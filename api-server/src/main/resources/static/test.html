@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bookae - AI Edit Studio (Test Page)</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body { font-family: 'Noto Sans KR', sans-serif; background-color: #f8f9fa; }
+        .container { max-width: 960px; }
+        .card { transition: box-shadow .3s; margin-bottom: 1.5rem; }
+        .card:hover { box-shadow: 0 .5rem 1rem rgba(0,0,0,.15); }
+        .header { background-color: #fff; padding: 2rem 0; margin-bottom: 2rem; border-bottom: 1px solid #dee2e6; }
+        .header h1 { font-weight: 700; color: #343a40; }
+        .header .lead { color: #6c757d; }
+        .status-card { background-color: #fff; border-left: 5px solid #6c757d; }
+        .status-card.status-processing, .status-card.status-editing { border-left-color: #0d6efd; }
+        .status-card.status-completed { border-left-color: #198754; }
+        .status-card.status-failed { border-left-color: #dc3545; }
+        .status-badge { font-size: 0.9rem; font-weight: 700; }
+        #status-container .card-body { padding: 1rem 1.25rem; }
+        .step-title { border-bottom: 2px solid #0d6efd; padding-bottom: 0.5rem; margin-bottom: 1rem; }
+        pre { white-space: pre-wrap; word-wrap: break-word; }
+    </style>
+</head>
+<body>
+    <div class="header text-center">
+        <h1>Bookae - AI Edit Studio 🧪</h1>
+        <p class="lead">새로운 2-Step 워크플로우를 테스트합니다.</p>
+    </div>
+
+    <div class="container">
+        <!-- 1단계: 스크립트 생성 -->
+        <div class="card">
+            <div class="card-body">
+                <h5 class="card-title fw-bold step-title">1단계: AI 스크립트 생성</h5>
+                <p class="card-text text-muted">광고할 상품의 URL을 입력하면, AI가 40초 분량의 영상 스크립트를 생성합니다.</p>
+                <div class="mb-3">
+                    <label for="productUrl" class="form-label">상품 URL</label>
+                    <input type="text" class="form-control" id="productUrl" value="https://www.coupang.com/vp/products/7674805933">
+                </div>
+                <button id="createScriptBtn" class="btn btn-primary">스크립트 생성 요청</button>
+                <div id="script-status-container" class="mt-3"></div>
+            </div>
+        </div>
+
+        <!-- 2단계: 비디오 생성 및 편집 -->
+        <div id="video-step-card" class="card" style="display: none;">
+            <div class="card-body">
+                <h5 class="card-title fw-bold step-title">2단계: 영상 업로드 및 편집</h5>
+                <p class="card-text text-muted">생성된 스크립트에 맞춰 촬영한 영상을 업로드하고, 최종 편집을 요청합니다.</p>
+                <div class="mb-3">
+                    <label for="videoName" class="form-label">비디오 이름</label>
+                    <input type="text" class="form-control" id="videoName" value="AI 추천 스크립트 기반 영상">
+                </div>
+                <button id="createVideoBtn" class="btn btn-secondary">비디오 컨테이너 생성</button>
+                <hr>
+                <div id="edit-section" style="display: none;">
+                    <div class="mb-3">
+                        <label for="videoFile" class="form-label">촬영한 영상 파일 업로드</label>
+                        <input class="form-control" type="file" id="videoFile" accept="video/*">
+                    </div>
+                    <div class="mb-3" id="upload-progress-container" style="display: none;">
+                        <div class="progress"><div id="upload-progress-bar" class="progress-bar" role="progressbar" style="width: 0%"></div></div>
+                        <div id="upload-status" class="form-text"></div>
+                    </div>
+                    <button id="startEditBtn" class="btn btn-success" disabled>AI 편집 시작</button>
+                </div>
+                <div id="edit-status-container" class="mt-3"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Firebase & Stomp & SockJS -->
+    <script type="module">
+      import { initializeApp } from "https://www.gstatic.com/firebasejs/12.5.0/firebase-app.js";
+      import { getStorage, ref, uploadBytesResumable, getDownloadURL } from "https://www.gstatic.com/firebasejs/12.5.0/firebase-storage.js";
+      
+      fetch('/firebase-config')
+        .then(response => response.json())
+        .then(firebaseConfig => {
+          console.log("Firebase config loaded:", firebaseConfig);
+          const app = initializeApp(firebaseConfig);
+          const storage = getStorage(app);
+          window.firebaseStorage = { storage, ref, uploadBytesResumable, getDownloadURL };
+        })
+        .catch(error => {
+          console.error("Error loading Firebase config:", error);
+          alert("Firebase 설정을 불러오는 데 실패했습니다. 페이지를 새로고침해주세요.");
+        });
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1.6.1/dist/sockjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
+
+    <script>
+        const API_BASE_URL = 'http://localhost:8080/api/v1';
+        let stompClient = null;
+        let uploadedRawVideoUrl = null;
+        let currentVideoId = null;
+
+        // --- WebSocket 공통 로직 ---
+        function getStompClient() {
+            if (stompClient && stompClient.connected) {
+                return Promise.resolve(stompClient);
+            }
+            return new Promise((resolve, reject) => {
+                const socket = new SockJS('/ws');
+                const client = Stomp.over(socket);
+                client.connect({}, (frame) => {
+                    console.log('Connected: ' + frame);
+                    stompClient = client;
+                    resolve(client);
+                }, (error) => {
+                    console.error('STOMP error: ' + error);
+                    reject(error);
+                });
+            });
+        }
+
+        // --- 1단계: 스크립트 생성 ---
+        document.getElementById('createScriptBtn').addEventListener('click', () => {
+            const productUrl = document.getElementById('productUrl').value;
+            fetch(`${API_BASE_URL}/scripts`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ productUrl })
+            })
+            .then(res => res.json()).then(data => {
+                if (data.id) {
+                    addStatusCard('script-status-container', 'script', data);
+                    getStompClient().then(client => {
+                        client.subscribe(`/topic/scripts/${data.id}`, (message) => {
+                            updateStatusCard('script-status-container', 'script', JSON.parse(message.body));
+                        });
+                    });
+                }
+            });
+        });
+
+        // --- 2단계: 비디오 생성 및 편집 ---
+        document.getElementById('createVideoBtn').addEventListener('click', () => {
+            const videoName = document.getElementById('videoName').value;
+            fetch(`${API_BASE_URL}/videos`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ videoName, description: '' })
+            })
+            .then(res => res.json()).then(data => {
+                if (data.id) {
+                    currentVideoId = data.id;
+                    document.getElementById('edit-section').style.display = 'block';
+                    document.getElementById('createVideoBtn').disabled = true;
+                    alert(`비디오 컨테이너 생성 성공! ID: ${currentVideoId}`);
+                }
+            });
+        });
+
+        document.getElementById('videoFile').addEventListener('change', (e) => uploadFileToFirebase(e.target.files[0]));
+
+        function uploadFileToFirebase(file) {
+            if (!file) return;
+            const { storage, ref, uploadBytesResumable, getDownloadURL } = window.firebaseStorage;
+            const storageRef = ref(storage, 'uploads/' + Date.now() + '_' + file.name);
+            const uploadTask = uploadBytesResumable(storageRef, file);
+            
+            const progressContainer = document.getElementById('upload-progress-container');
+            const progressBar = document.getElementById('upload-progress-bar');
+            const uploadStatus = document.getElementById('upload-status');
+            const startEditBtn = document.getElementById('startEditBtn');
+
+            progressContainer.style.display = 'block';
+            startEditBtn.disabled = true;
+
+            uploadTask.on('state_changed', 
+                (snapshot) => {
+                    const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
+                    progressBar.style.width = progress + '%';
+                    uploadStatus.textContent = `업로드 중... ${Math.round(progress)}%`;
+                }, 
+                (error) => {
+                    uploadStatus.textContent = `❌ 업로드 실패: ${error.code}`;
+                }, 
+                () => {
+                    getDownloadURL(uploadTask.snapshot.ref).then((downloadURL) => {
+                        uploadStatus.textContent = `✅ 업로드 성공!`;
+                        uploadedRawVideoUrl = downloadURL;
+                        startEditBtn.disabled = false;
+                    });
+                }
+            );
+        }
+
+        document.getElementById('startEditBtn').addEventListener('click', () => {
+            if (!currentVideoId || !uploadedRawVideoUrl) {
+                alert('비디오 컨테이너를 생성하고, 영상을 업로드해주세요.');
+                return;
+            }
+            const productUrl = document.getElementById('productUrl').value;
+            fetch(`${API_BASE_URL}/videos/${currentVideoId}/edits`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ rawVideoUrl: uploadedRawVideoUrl, productUrl })
+            })
+            .then(res => res.json()).then(data => {
+                if (data.id) {
+                    addStatusCard('edit-status-container', 'edit', data);
+                    getStompClient().then(client => {
+                        client.subscribe(`/topic/edits/${data.id}`, (message) => {
+                            updateStatusCard('edit-status-container', 'edit', JSON.parse(message.body));
+                        });
+                    });
+                }
+            });
+        });
+
+        // --- UI 헬퍼 함수 ---
+        function addStatusCard(containerId, type, data) {
+            const container = document.getElementById(containerId);
+            if (container.querySelector('p')) container.innerHTML = '';
+            const cardHtml = `<div id="${type}-${data.id}" class="card mb-3 status-card status-${data.status.toLowerCase()}"><div class="card-body">...</div></div>`;
+            container.insertAdjacentHTML('beforeend', cardHtml);
+            updateStatusCard(containerId, type, data);
+        }
+
+        function updateStatusCard(containerId, type, data) {
+            const card = document.getElementById(`${type}-${data.id}`);
+            if (!card) return;
+
+            card.className = `card mb-3 status-card status-${data.status.toLowerCase()}`;
+            const badge = getBadgeClass(data.status);
+            
+            let contentHtml = `
+                <div class="d-flex justify-content-between align-items-center">
+                    <div>
+                        <h6 class="card-subtitle mb-1 fw-bold">${type === 'script' ? 'Script' : 'Edit'} ID</h6>
+                        <p class="card-text small text-muted">${data.id}</p>
+                    </div>
+                    <span class="status-badge badge ${badge.class}">${badge.text}</span>
+                </div>`;
+
+            if (data.progressDetail && (data.status === 'EDITING' || data.status === 'PROCESSING')) {
+                contentHtml += `<div class="progress mt-2" style="height: 1rem;">
+                                    <div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" style="width: 100%"></div>
+                                </div>
+                                <p class="mb-0 mt-1 small text-center text-primary fw-bold">${data.progressDetail}</p>`;
+            }
+
+            if (type === 'script' && data.status === 'COMPLETED') {
+                contentHtml += `<hr><p class="mb-1 small"><strong>생성된 스크립트:</strong></p><pre class="bg-light p-2 rounded small">${data.generatedScript}</pre>`;
+                document.getElementById('video-step-card').style.display = 'block';
+            }
+            if (type === 'edit' && data.status === 'COMPLETED') {
+                contentHtml += `<hr><p class="mb-1 small"><strong>결과물:</strong> <a href="${data.finalVideoUrl}" target="_blank">${data.finalVideoUrl}</a></p>`;
+            }
+            card.querySelector('.card-body').innerHTML = contentHtml;
+        }
+
+        function getBadgeClass(status) {
+            switch(status) {
+                case 'PENDING':
+                case 'QUEUED': return { class: 'text-bg-secondary', text: status };
+                case 'PROCESSING':
+                case 'EDITING': return { class: 'text-bg-primary', text: status };
+                case 'COMPLETED': return { class: 'text-bg-success', text: status };
+                case 'FAILED': return { class: 'text-bg-danger', text: status };
+                default: return { class: 'text-bg-dark', text: status };
+            }
+        }
+    </script>
+</body>
+</html>
