@@ -1,7 +1,7 @@
 package com.java.bookae.video.entity;
 
 import com.fasterxml.jackson.annotation.JsonManagedReference;
-import com.java.bookae.edit.entity.VideoEdit;
+import com.java.bookae.studio.entity.StudioJob;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -33,7 +33,7 @@ public class Video {
 
     @OneToMany(mappedBy = "video", cascade = CascadeType.ALL, orphanRemoval = true)
     @JsonManagedReference
-    private List<VideoEdit> videoEdits = new ArrayList<>();
+    private List<StudioJob> studioJobs = new ArrayList<>();
 
     @CreationTimestamp
     @Column(nullable = false, updatable = false)

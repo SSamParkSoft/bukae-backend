@@ -1,7 +1,7 @@
 # -------------------------
 # Dockerfile (Playwright 1.45.0 + Python)
 # -------------------------
-    FROM mcr.microsoft.com/playwright/python:v1.45.0-jammy
+    FROM python:3.10-slim-bullseye
 
     # 작업 디렉토리 설정
     WORKDIR /usr/src/app
@@ -31,8 +31,8 @@
     # pip로 의존성 설치
     RUN pip install --no-cache-dir -r requirements.txt
     
-    # Playwright 브라우저 바이너리/시스템 의존성 설치
-    RUN python -m playwright install --with-deps
+    # Playwright 브라우저 바이너리/시스템 의존성 설치 (더 이상 필요 없음)
+    # RUN python -m playwright install --with-deps
     
     # 애플리케이션 코드 복사
     COPY . .

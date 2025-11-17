@@ -25,12 +25,13 @@ celery_app = Celery(
     broker=amqp_url,
     backend=result_backend_url,
     include=[
-        'app.tasks.script_tasks',
-        'app.tasks.video_tasks'
-    ]  # Celery가 작업을 찾을 수 있도록 task 모듈을 포함
+        'app.tasks.pipeline_task',
+        'app.tasks.media_tasks',
+        'app.tasks.ai_tasks'
+    ]
 )
 
-# Celery 설정을 업데이트할 수 있습니다.
+# Celery 설정을 업데이트할 수 있습니다。
 celery_app.conf.update(
     task_serializer='json',
     accept_content=['json'],
@@ -43,3 +44,19 @@ celery_app.conf.update(
         'qos': {'prefetch_count': 1, 'global_qos': False}
     }
 )
+
+from kombu import Queue
+
+# 1. 역할별 큐 정의
+celery_app.conf.task_queues = (
+    Queue('pipeline', routing_key='pipeline.#'),
+    Queue('media_tasks', routing_key='media.#'),
+    Queue('ai_tasks', routing_key='ai.#'),
+)
+
+# 2. 태스크의 경로에 따라 어떤 큐로 보낼지 결정
+celery_app.conf.task_routes = {
+    'app.tasks.pipeline_task.*': {'queue': 'pipeline'},
+    'app.tasks.media_tasks.*': {'queue': 'media_tasks'},
+    'app.tasks.ai_tasks.*': {'queue': 'ai_tasks'},
+}

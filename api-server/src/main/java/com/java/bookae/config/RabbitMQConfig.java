@@ -9,6 +9,7 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.rabbit.core.RabbitAdmin;
 import org.springframework.amqp.core.AmqpAdmin;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import java.util.Map;
@@ -16,14 +17,18 @@ import java.util.Map;
 @Configuration
 public class RabbitMQConfig {
 
-    public static final String EXCHANGE = "bookae.exchange";
-    public static final String DLX_EXCHANGE = "bookae.dlx";
-    public static final String SCRIPT_QUEUE = "script.request";
-    public static final String EDIT_QUEUE = "edit.request";
-    public static final String SCRIPT_DLQ = "script.request.dlq";
-    public static final String EDIT_DLQ = "edit.request.dlq";
+    @Value("${rabbitmq.exchange.name}")
+    private String exchangeName;
 
-    // ConnectionFactory와 RabbitTemplate은 Spring Boot 오토컨피그를 사용하되, 메시지 컨버터만 주입
+    @Value("${rabbitmq.routing.key.auto_edit_uploaded_video}")
+    private String autoEditRoutingKey;
+
+    @Value("${rabbitmq.routing.key.auto_create_video_from_data}")
+    private String autoCreateRoutingKey;
+
+    public static final String SPRING_IN_QUEUE = "spring_in";
+    public static final String DLX_EXCHANGE = "bookae.dlx";
+    public static final String SPRING_IN_DLQ = "spring_in.dlq";
 
     @Bean
     public Jackson2JsonMessageConverter jackson2JsonMessageConverter() {
@@ -46,7 +51,7 @@ public class RabbitMQConfig {
 
     @Bean
     public TopicExchange appExchange() {
-        return new TopicExchange(EXCHANGE, true, false);
+        return new TopicExchange(exchangeName, true, false);
     }
 
     @Bean
@@ -54,50 +59,34 @@ public class RabbitMQConfig {
         return new TopicExchange(DLX_EXCHANGE, true, false);
     }
 
+    // --- Single Ingress Queue Setup ---
+
     @Bean
-    public Queue scriptQueue() {
-        return new Queue(SCRIPT_QUEUE, true, false, false, Map.of(
+    public Queue springInQueue() {
+        return new Queue(SPRING_IN_QUEUE, true, false, false, Map.of(
                 "x-dead-letter-exchange", DLX_EXCHANGE,
-                "x-dead-letter-routing-key", SCRIPT_DLQ
+                "x-dead-letter-routing-key", SPRING_IN_DLQ
         ));
     }
 
     @Bean
-    public Queue editQueue() {
-        return new Queue(EDIT_QUEUE, true, false, false, Map.of(
-                "x-dead-letter-exchange", DLX_EXCHANGE,
-                "x-dead-letter-routing-key", EDIT_DLQ
-        ));
+    public Queue springInDlq() {
+        return new Queue(SPRING_IN_DLQ, true);
     }
 
     @Bean
-    public Binding bindScriptQueue(Queue scriptQueue, TopicExchange appExchange) {
-        return BindingBuilder.bind(scriptQueue).to(appExchange).with(SCRIPT_QUEUE);
+    public Binding bindAutoCreateToSpringIn(Queue springInQueue, TopicExchange appExchange) {
+        return BindingBuilder.bind(springInQueue).to(appExchange).with(autoCreateRoutingKey);
     }
 
     @Bean
-    public Binding bindEditQueue(Queue editQueue, TopicExchange appExchange) {
-        return BindingBuilder.bind(editQueue).to(appExchange).with(EDIT_QUEUE);
+    public Binding bindAutoEditToSpringIn(Queue springInQueue, TopicExchange appExchange) {
+        return BindingBuilder.bind(springInQueue).to(appExchange).with(autoEditRoutingKey);
     }
 
     @Bean
-    public Queue scriptDlq() {
-        return new Queue(SCRIPT_DLQ, true);
-    }
-
-    @Bean
-    public Queue editDlq() {
-        return new Queue(EDIT_DLQ, true);
-    }
-
-    @Bean
-    public Binding bindScriptDlq(Queue scriptDlq, TopicExchange dlxExchange) {
-        return BindingBuilder.bind(scriptDlq).to(dlxExchange).with(SCRIPT_DLQ);
-    }
-
-    @Bean
-    public Binding bindEditDlq(Queue editDlq, TopicExchange dlxExchange) {
-        return BindingBuilder.bind(editDlq).to(dlxExchange).with(EDIT_DLQ);
+    public Binding bindSpringInDlq(Queue springInDlq, TopicExchange dlxExchange) {
+        return BindingBuilder.bind(springInDlq).to(dlxExchange).with(SPRING_IN_DLQ);
     }
 }
 
