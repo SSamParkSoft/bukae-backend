@@ -18,7 +18,7 @@ class ApiClient:
         """
         StudioJob의 상태를 API 서버에 업데이트합니다.
         """
-        logger.info(f"Calling API to update job {job_id} to status {status}")
+        logger.info(f"API 호출: Job {job_id}의 상태를 {status}로 업데이트합니다.")
         try:
             url = f"{self.api_server_url}/api/v1/studio/jobs/{job_id}/status"
             payload = {
@@ -31,7 +31,7 @@ class ApiClient:
             
             response = requests.patch(url, json=payload)
             response.raise_for_status()
-            logger.info(f"Successfully updated status for job {job_id}")
+            logger.info(f"Job {job_id}의 상태 업데이트 성공")
         except requests.exceptions.RequestException as e:
             logger.error(f"Failed to update status for job {job_id}: {e}")
             raise

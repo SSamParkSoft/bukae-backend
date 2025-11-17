@@ -20,9 +20,6 @@ public class RabbitMQConfig {
     @Value("${rabbitmq.exchange.name}")
     private String exchangeName;
 
-    @Value("${rabbitmq.routing.key.auto_edit_uploaded_video}")
-    private String autoEditRoutingKey;
-
     @Value("${rabbitmq.routing.key.auto_create_video_from_data}")
     private String autoCreateRoutingKey;
 
@@ -80,13 +77,7 @@ public class RabbitMQConfig {
     }
 
     @Bean
-    public Binding bindAutoEditToSpringIn(Queue springInQueue, TopicExchange appExchange) {
-        return BindingBuilder.bind(springInQueue).to(appExchange).with(autoEditRoutingKey);
-    }
-
-    @Bean
     public Binding bindSpringInDlq(Queue springInDlq, TopicExchange dlxExchange) {
         return BindingBuilder.bind(springInDlq).to(dlxExchange).with(SPRING_IN_DLQ);
     }
 }
-

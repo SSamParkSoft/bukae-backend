@@ -1,5 +1,5 @@
 # -------------------------
-# Dockerfile (Playwright 1.45.0 + Python)
+# Dockerfile (Python)
 # -------------------------
     FROM python:3.10-slim-bullseye
 
@@ -22,17 +22,11 @@
     # (주의: 보안 영향을 확인하세요)
     RUN if [ -f /etc/ImageMagick-6/policy.xml ]; then mv /etc/ImageMagick-6/policy.xml /etc/ImageMagick-6/policy.xml.off; fi
     
-    # Playwright 브라우저 설치 경로 환경변수(캐시 목적)
-    ENV PLAYWRIGHT_BROWSERS_PATH=/usr/src/app/ms-playwright
-    
     # requirements 먼저 복사하여 레이어 캐시 활용
     COPY requirements.txt ./
     
     # pip로 의존성 설치
     RUN pip install --no-cache-dir -r requirements.txt
-    
-    # Playwright 브라우저 바이너리/시스템 의존성 설치 (더 이상 필요 없음)
-    # RUN python -m playwright install --with-deps
     
     # 애플리케이션 코드 복사
     COPY . .
@@ -53,10 +47,7 @@
     # appuser로 전환
     USER appuser
     
-    # appuser 권한으로 모델 다운로드 스크립트를 실행 (만약 모델이 크다면 빌드타임에 캐시됨)
-    # (주의: 모델 다운로드가 필요 없거나 권한 이슈가 있으면 이 라인을 주석 처리)
-    RUN python app/download_model.py
-    
     # 기본 커맨드 (docker-compose에서 override 가능)
     CMD ["celery", "-A", "app.celery", "worker", "-l", "info"]
+
     

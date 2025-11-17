@@ -16,7 +16,7 @@ class PipelineTask(celery_app.Task):
         status_update = data.get("status_update")
         if job_id and status_update:
             ApiClient().update_studio_job_status(job_id, "PROCESSING", status_update)
-            logger.info(f"PIPELINE: Updated status for job {job_id}: {status_update}")
+            logger.info(f"파이프라인: Job {job_id} 상태 업데이트: {status_update}")
 
     def on_failure(self, exc, task_id, args, kwargs, einfo):
         """태스크 체인 중 하나라도 실패하면 호출됩니다."""

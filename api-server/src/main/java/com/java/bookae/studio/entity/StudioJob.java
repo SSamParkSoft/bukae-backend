@@ -1,7 +1,6 @@
 package com.java.bookae.studio.entity;
 
-import com.fasterxml.jackson.annotation.JsonBackReference;
-import com.java.bookae.video.entity.Video;
+import com.java.bookae.studio.dto.ImageScriptPair;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -12,7 +11,6 @@ import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 import org.hibernate.annotations.JdbcTypeCode;
@@ -30,11 +28,6 @@ public class StudioJob {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @ManyToOne(fetch = FetchType.EAGER)
-    @JoinColumn(name = "video_id")
-    @JsonBackReference
-    private Video video;
-
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private JobType jobType;
@@ -45,17 +38,7 @@ public class StudioJob {
 
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(columnDefinition = "jsonb")
-    private Map<String, Object> productInfo;
-
-    @Column(columnDefinition = "TEXT")
-    private String sourceVideoUrl; // For EDIT_USER_VIDEO type
-
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(columnDefinition = "jsonb")
-    private List<String> sourceImageUrls; // For GENERATE_FROM_ASSETS type
-
-    @Column(columnDefinition = "TEXT")
-    private String resultVideoUrl;
+    private List<ImageScriptPair> imageScriptPairs;
 
     @Column(columnDefinition = "TEXT")
     private String progressDetail;

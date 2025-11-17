@@ -6,15 +6,10 @@ from .media_tasks import (
     prepare_create_workspace,
     render_slideshow,
     upload_final_video,
-    download_source_video,
-    render_edited_video,
     cleanup_temp_dir
 )
 from .ai_tasks import (
-    generate_script,
-    generate_audio,
-    transcribe_audio,
-    generate_editing_plan
+    generate_audios
 )
 from .base_task import PipelineTask
 
@@ -26,7 +21,7 @@ def start_pipeline(initial_data: dict):
     """
     Bridge로부터 호출되어 전체 워크플로우를 시작하는 진입점 태스크.
     """
-    logger.info(f"TASK START: start_pipeline received data: {initial_data}")
+    logger.info(f"태스크 시작: start_pipeline 데이터 수신: {initial_data}")
     job_id = initial_data.get("jobId")
     job_type = initial_data.get("jobType")
     
@@ -34,28 +29,17 @@ def start_pipeline(initial_data: dict):
     data = {
         "job_id": job_id,
         "jobType": job_type,
-        "product_info": initial_data.get("productInfo"),
-        "source_image_urls": initial_data.get("sourceImageUrls"),
-        "source_video_url": initial_data.get("sourceVideoUrl"),
+        "productId": initial_data.get("productId"),
+        "imageScriptPairs": initial_data.get("imageScriptPairs"),
     }
 
-    logger.info(f"PIPELINE: Starting pipeline for job {job_id} with type {job_type}")
+    logger.info(f"파이프라인: Job {job_id} (타입: {job_type})에 대한 파이프라인을 시작합니다.")
 
     if job_type == "AUTO_CREATE_VIDEO_FROM_DATA":
         workflow = chain(
             prepare_create_workspace.s(data).set(queue='media_tasks'),
-            generate_script.s().set(queue='ai_tasks'),
-            generate_audio.s().set(queue='ai_tasks'),
+            generate_audios.s().set(queue='ai_tasks'),
             render_slideshow.s().set(queue='media_tasks'),
-            upload_final_video.s().set(queue='media_tasks'),
-            FinalizeTask.s().set(queue='pipeline')
-        )
-    elif job_type == "AUTO_EDIT_UPLOADED_VIDEO":
-        workflow = chain(
-            download_source_video.s(data).set(queue='media_tasks'),
-            transcribe_audio.s().set(queue='ai_tasks'),
-            generate_editing_plan.s().set(queue='ai_tasks'),
-            render_edited_video.s().set(queue='media_tasks'),
             upload_final_video.s().set(queue='media_tasks'),
             FinalizeTask.s().set(queue='pipeline')
         )
@@ -69,13 +53,13 @@ def start_pipeline(initial_data: dict):
 @celery_app.task(name="pipeline.finalize", base=PipelineTask)
 def FinalizeTask(data: dict):
     """워크플로우의 마지막을 처리하는 태스크 (성공 및 정리)"""
-    logger.info(f"TASK START: FinalizeTask received data: {data}")
+    logger.info(f"태스크 시작: FinalizeTask 데이터 수신: {data}")
     job_id = data.get("job_id")
     result_url = data.get("result_video_url")
     
     # 1. 최종 상태를 'COMPLETED'로 업데이트
     ApiClient().update_studio_job_status(job_id, "COMPLETED", result_video_url=result_url)
-    logger.info(f"PIPELINE: Job {job_id} completed successfully. Result URL: {result_url}")
+    logger.info(f"파이프라인: Job {job_id}가 성공적으로 완료되었습니다. 결과 URL: {result_url}")
     
     # 2. 임시 디렉토리 정리 태스크 호출
     cleanup_temp_dir.delay(data)
