@@ -33,6 +33,22 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-amqp'
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.5.0'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
+
+    // Email
+    implementation 'org.springframework.boot:spring-boot-starter-mail'
+
+    // Spring Security
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+    testImplementation 'org.springframework.security:spring-security-test'
+
+    // JWT
+    implementation 'io.jsonwebtoken:jjwt-api:0.12.5'
+    runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.12.5'
+    runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.12.5'
+
+    // Jackson - Java 8 Time support
+    implementation 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310'
+
     developmentOnly 'org.springframework.boot:spring-boot-devtools'
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'
@@ -43,4 +59,22 @@ dependencies {
 
 tasks.named('test') {
     useJUnitPlatform()
+
+    // Read .env file from the parent directory and set as system properties
+    def envFile = file('../.env')
+    if (envFile.exists()) {
+        envFile.eachLine { line ->
+            def parts = line.split('=', 2)
+            if (parts.length == 2) {
+                def key = parts[0].trim()
+                def rawValue = parts[1].trim()
+                // Remove comments from the value
+                def value = rawValue.split('#', 2)[0].trim()
+                // Skip comments and empty lines
+                if (!key.startsWith('#') && !key.isEmpty()) {
+                    systemProperty key, value
+                }
+            }
+        }
+    }
 }

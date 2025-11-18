@@ -27,6 +27,11 @@ public class RabbitMQConfig {
     public static final String DLX_EXCHANGE = "bookae.dlx";
     public static final String SPRING_IN_DLQ = "spring_in.dlq";
 
+    public static final String WORKER_STATUS_IN_QUEUE = "worker_status_in";
+    public static final String WORKER_STATUS_IN_DLQ = "worker_status_in.dlq";
+    public static final String WORKER_STATUS_UPDATE_ROUTING_KEY = "worker.status.update";
+
+
     @Bean
     public Jackson2JsonMessageConverter jackson2JsonMessageConverter() {
         return new Jackson2JsonMessageConverter();
@@ -79,5 +84,30 @@ public class RabbitMQConfig {
     @Bean
     public Binding bindSpringInDlq(Queue springInDlq, TopicExchange dlxExchange) {
         return BindingBuilder.bind(springInDlq).to(dlxExchange).with(SPRING_IN_DLQ);
+    }
+
+    // --- Worker Status Update Queue Setup ---
+
+    @Bean
+    public Queue workerStatusInQueue() {
+        return new Queue(WORKER_STATUS_IN_QUEUE, true, false, false, Map.of(
+                "x-dead-letter-exchange", DLX_EXCHANGE,
+                "x-dead-letter-routing-key", WORKER_STATUS_IN_DLQ
+        ));
+    }
+
+    @Bean
+    public Queue workerStatusInDlq() {
+        return new Queue(WORKER_STATUS_IN_DLQ, true);
+    }
+
+    @Bean
+    public Binding bindWorkerStatusToAppExchange(Queue workerStatusInQueue, TopicExchange appExchange) {
+        return BindingBuilder.bind(workerStatusInQueue).to(appExchange).with(WORKER_STATUS_UPDATE_ROUTING_KEY);
+    }
+
+    @Bean
+    public Binding bindWorkerStatusDlq(Queue workerStatusInDlq, TopicExchange dlxExchange) {
+        return BindingBuilder.bind(workerStatusInDlq).to(dlxExchange).with(WORKER_STATUS_IN_DLQ);
     }
 }

@@ -57,9 +57,9 @@ def FinalizeTask(data: dict):
     job_id = data.get("job_id")
     result_url = data.get("result_video_url")
     
-    # 1. 최종 상태를 'COMPLETED'로 업데이트
-    ApiClient().update_studio_job_status(job_id, "COMPLETED", result_video_url=result_url)
-    logger.info(f"파이프라인: Job {job_id}가 성공적으로 완료되었습니다. 결과 URL: {result_url}")
+    # 1. 최종 상태를 'COMPLETED'로 업데이트하는 이벤트를 발행합니다.
+    ApiClient().send_job_status_update_event(job_id, "COMPLETED", result_video_url=result_url)
+    logger.info(f"파이프라인: Job {job_id} 완료 이벤트가 발행되었습니다. 결과 URL: {result_url}")
     
     # 2. 임시 디렉토리 정리 태스크 호출
     cleanup_temp_dir.delay(data)
