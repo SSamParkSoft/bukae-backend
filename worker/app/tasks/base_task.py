@@ -15,7 +15,7 @@ class PipelineTask(celery_app.Task):
         job_id = data.get("job_id")
         status_update = data.get("status_update")
         if job_id and status_update:
-            ApiClient().update_studio_job_status(job_id, "PROCESSING", status_update)
+            ApiClient().send_job_status_update_event(job_id, "PROCESSING", progress_detail=status_update)
             logger.info(f"파이프라인: Job {job_id} 상태 업데이트: {status_update}")
 
     def on_failure(self, exc, task_id, args, kwargs, einfo):
@@ -25,7 +25,17 @@ class PipelineTask(celery_app.Task):
             job_id = args[0].get("job_id")
             if job_id:
                 error_message = f"Task {self.name} failed: {exc}"
-                ApiClient().update_studio_job_status(job_id, "FAILED", error_message)
                 logger.error(f"PIPELINE: Job {job_id} failed at task {self.name}. Reason: {exc}", exc_info=True)
-                # 실패 시 임시 디렉토리 정리 (순환 참조 방지를 위해 태스크 이름으로 호출)
-                celery_app.send_task('media.cleanup_temp_dir', args=[args[0]])
+                
+                # 1. API(이벤트 발행) 실패가 전체 로직을 중단시키지 않도록 예외 처리
+                try:
+                    ApiClient().send_job_status_update_event(job_id, "FAILED", error_message=error_message)
+                except Exception as api_exc:
+                    logger.critical(
+                        f"CRITICAL: Job {job_id}의 실패 상태 업데이트 이벤트 발행조차 실패했습니다. API 서버 또는 RabbitMQ 확인 필요. 원인: {api_exc}",
+                        exc_info=True
+                    )
+                
+                # 2. 실패 시 임시 디렉토리 정리 (결과를 무시하는 것이 안전)
+                celery_app.send_task('media.cleanup_temp_dir', args=[args[0]], ignore_result=True)
+

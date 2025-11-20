@@ -5,6 +5,10 @@ from dotenv import load_dotenv
 # .env 파일에서 환경 변수 로드
 load_dotenv()
 
+# Firebase 초기화 (Celery 워커 시작 시 1회 수행)
+from app.clients.storage_client import initialize_firebase
+initialize_firebase()
+
 # RabbitMQ Broker URL
 amqp_url = os.getenv('AMQP_URL')
 if not amqp_url:

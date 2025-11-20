@@ -3,6 +3,7 @@ import os
 from app.celery import celery_app
 from app.core.llm.generation import generate_script as llm_generate_script
 from app.clients.tts_client import generate_audio_from_text as tts_generate_audio
+from app.core.rendering.video_constants import DEFAULT_TTS_SPEED
 from .base_task import PipelineTask
 
 logger = logging.getLogger(__name__)
@@ -40,7 +41,7 @@ def generate_audios(data: dict) -> dict:
         script = pair['script']
         audio_path = os.path.join(temp_dir, f"audio_{i}.mp3")
         logger.info(f"AI 태스크: Job {data.get('job_id')}의 {i+1}/{len(image_script_pairs)}번째 스크립트에 대한 음성 생성 중")
-        tts_generate_audio(script, audio_path, speed=1.5)
+        tts_generate_audio(script, audio_path, speed=DEFAULT_TTS_SPEED)
         audio_paths.append(audio_path)
 
     data["audio_paths"] = audio_paths

@@ -1,7 +1,7 @@
 import json
 import logging
 
-from app.clients.gemini_client import model
+from app.core.llm import model
 from .prompts import EDITING_PLAN_PROMPT, PRE_EDITING_PLAN_PROMPT, SCRIPT_GENERATION_PROMPT
 from .parsers import parse_llm_json_response
 

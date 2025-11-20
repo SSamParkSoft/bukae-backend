@@ -9,8 +9,17 @@ RUN ./gradlew build --no-daemon
 FROM eclipse-temurin:17-jre-jammy
 WORKDIR /app
 
+# non-root 사용자 생성
+RUN useradd -ms /bin/bash appuser
+
 # 빌드 단계에서 생성된 JAR 파일을 복사
 COPY --from=build /home/gradle/src/build/libs/*.jar app.jar
+
+# 파일 소유권을 appuser로 변경
+RUN chown appuser:appuser app.jar
+
+# non-root 사용자로 전환
+USER appuser
 
 # 4. 애플리케이션 포트 노출
 EXPOSE 8080

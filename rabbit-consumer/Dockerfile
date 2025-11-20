@@ -11,5 +11,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 # 소스 코드 복사
 COPY . .
 
+# non-root 사용자 생성 및 소유권 변경
+RUN useradd -ms /bin/bash appuser && chown -R appuser:appuser /usr/src/app
+
+# non-root 사용자로 전환
+USER appuser
+
 # 컨테이너 실행 시 consumer.py 실행
 CMD ["python", "consumer.py"]

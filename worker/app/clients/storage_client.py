@@ -61,7 +61,7 @@ def upload_to_firebase(file_path: str, destination_blob_name: str) -> str:
         RuntimeError: Firebase SDK가 제대로 초기화되지 않았을 경우 발생합니다.
         Exception: 파일 업로드 또는 공개 설정 과정에서 발생하는 모든 예외.
     """
-    initialize_firebase() # 함수 호출 시 초기화 보장
+    # initialize_firebase() # 함수 호출 시 초기화 보장 (제거됨)
 
     try:
         if not firebase_admin._apps:
