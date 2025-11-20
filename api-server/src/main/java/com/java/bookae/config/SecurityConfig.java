@@ -4,6 +4,8 @@ import com.java.bookae.security.CustomUserDetailsService;
 import com.java.bookae.security.JwtAccessDeniedHandler;
 import com.java.bookae.security.JwtAuthenticationEntryPoint;
 import com.java.bookae.security.JwtAuthenticationFilter;
+import java.util.List;
+
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -16,6 +18,9 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 /**
  * Spring Security 설정을 담당하는 클래스입니다.
@@ -63,8 +68,8 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
-                // CORS(Cross-Origin Resource Sharing) 설정을 비활성화합니다. (개발 편의성, 실제 서비스에서는 필요에 따라 설정)
-                .cors(cors -> cors.disable())
+                // CORS(Cross-Origin Resource Sharing) 설정
+                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 // CSRF(Cross-Site Request Forgery) 보호 기능을 비활성화합니다. (Stateless REST API에서는 일반적으로 필요 없음)
                 .csrf(csrf -> csrf.disable())
                 // 예외 처리 설정을 정의합니다.
@@ -90,5 +95,19 @@ public class SecurityConfig {
         http.addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build(); // HttpSecurity 설정을 기반으로 SecurityFilterChain을 빌드하여 반환합니다.
+    }
+
+    @Bean
+    public CorsConfigurationSource corsConfigurationSource() {
+        CorsConfiguration configuration = new CorsConfiguration();
+        configuration.setAllowedOrigins(List.of("http://localhost:3000"));
+        configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        configuration.addAllowedHeader("*");
+        configuration.setAllowCredentials(true);
+        configuration.addExposedHeader("Authorization");
+
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/**", configuration);
+        return source;
     }
 }
