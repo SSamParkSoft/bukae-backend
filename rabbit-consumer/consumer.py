@@ -88,7 +88,7 @@ def main():
 
     # 메시지를 수신할 큐 선언 (api-server와 동일한 설정으로)
     dlx_args = {
-        'x-dead-letter-exchange': 'bookae.dlx',
+        'x-dead-letter-exchange': 'bukae.dlx',
         'x-dead-letter-routing-key': 'spring_in.dlq'
     }
     channel.queue_declare(queue=SPRING_IN_QUEUE, durable=True, arguments=dlx_args)
