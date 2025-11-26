@@ -5,6 +5,7 @@ import requests
 from celery import Celery
 import time
 from dotenv import load_dotenv
+from kombu import Queue  # <--- [필수 추가] 큐 설정을 위해 필요
 
 # .env 파일 로드 (프로젝트 루트에 있을 경우)
 dotenv_path = os.path.join(os.path.dirname(__file__), '..', '.env')
@@ -21,6 +22,17 @@ if not AMQP_URL:
 
 # Celery 앱 인스턴스 생성 (태스크 전송용)
 celery_app = Celery('bridge', broker=AMQP_URL)
+
+# -----------------------------------------------------------
+# [중요 수정] RabbitMQ 4.0 대응: Celery 클라이언트 설정 추가
+# send_task를 할 때 큐가 Quorum 타입임을 명시해야 에러가 발생하지 않습니다.
+# -----------------------------------------------------------
+celery_app.conf.task_queues = (
+    Queue('pipeline', routing_key='pipeline.#', queue_arguments={'x-queue-type': 'quorum'}),
+    Queue('media_tasks', routing_key='media.#', queue_arguments={'x-queue-type': 'quorum'}),
+    Queue('ai_tasks', routing_key='ai.#', queue_arguments={'x-queue-type': 'quorum'}),
+)
+# -----------------------------------------------------------
 
 def callback(ch, method, properties, body):
     """메시지 수신 시 호출될 콜백 함수"""
@@ -54,6 +66,7 @@ def callback(ch, method, properties, body):
                     raise # 5번 모두 실패 시 예외 발생
 
         # 3. Celery에 파이프라인 시작 태스크 전달
+        # 위에서 설정한 큐 정보를 바탕으로 Quorum 타입 큐로 전송됩니다.
         celery_app.send_task(
             'app.tasks.pipeline_task.start_pipeline', # 실행할 태스크 경로
             args=[data],                              # 태스크에 전달할 데이터
@@ -89,7 +102,8 @@ def main():
     # 메시지를 수신할 큐 선언 (api-server와 동일한 설정으로)
     dlx_args = {
         'x-dead-letter-exchange': 'bukae.dlx',
-        'x-dead-letter-routing-key': 'spring_in.dlq'
+        'x-dead-letter-routing-key': 'spring_in.dlq',
+        'x-queue-type': 'quorum'  # RabbitMQ 4.0 호환성을 위해 큐 타입을 quorum으로 명시
     }
     channel.queue_declare(queue=SPRING_IN_QUEUE, durable=True, arguments=dlx_args)
 

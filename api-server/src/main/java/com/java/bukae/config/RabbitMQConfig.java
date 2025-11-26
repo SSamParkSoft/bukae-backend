@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import java.util.Map;
+import java.util.HashMap;
 
 @Configuration
 public class RabbitMQConfig {
@@ -65,15 +66,22 @@ public class RabbitMQConfig {
 
     @Bean
     public Queue springInQueue() {
-        return new Queue(SPRING_IN_QUEUE, true, false, false, Map.of(
-                "x-dead-letter-exchange", DLX_EXCHANGE,
-                "x-dead-letter-routing-key", SPRING_IN_DLQ
-        ));
+        // RabbitMQ 4.0 대응: Quorum Queue 사용 ("x-queue-type": "quorum")
+        Map<String, Object> args = new HashMap<>();
+        args.put("x-dead-letter-exchange", DLX_EXCHANGE);
+        args.put("x-dead-letter-routing-key", SPRING_IN_DLQ);
+        args.put("x-queue-type", "quorum");
+
+        return new Queue(SPRING_IN_QUEUE, true, false, false, args);
     }
 
     @Bean
     public Queue springInDlq() {
-        return new Queue(SPRING_IN_DLQ, true);
+        // DLQ도 안정성을 위해 Quorum Queue로 설정 권장
+        Map<String, Object> args = new HashMap<>();
+        args.put("x-queue-type", "quorum");
+
+        return new Queue(SPRING_IN_DLQ, true, false, false, args);
     }
 
     @Bean
@@ -90,15 +98,22 @@ public class RabbitMQConfig {
 
     @Bean
     public Queue workerStatusInQueue() {
-        return new Queue(WORKER_STATUS_IN_QUEUE, true, false, false, Map.of(
-                "x-dead-letter-exchange", DLX_EXCHANGE,
-                "x-dead-letter-routing-key", WORKER_STATUS_IN_DLQ
-        ));
+        // RabbitMQ 4.0 대응: Quorum Queue 사용
+        Map<String, Object> args = new HashMap<>();
+        args.put("x-dead-letter-exchange", DLX_EXCHANGE);
+        args.put("x-dead-letter-routing-key", WORKER_STATUS_IN_DLQ);
+        args.put("x-queue-type", "quorum");
+
+        return new Queue(WORKER_STATUS_IN_QUEUE, true, false, false, args);
     }
 
     @Bean
     public Queue workerStatusInDlq() {
-        return new Queue(WORKER_STATUS_IN_DLQ, true);
+        // DLQ도 안정성을 위해 Quorum Queue로 설정 권장
+        Map<String, Object> args = new HashMap<>();
+        args.put("x-queue-type", "quorum");
+
+        return new Queue(WORKER_STATUS_IN_DLQ, true, false, false, args);
     }
 
     @Bean

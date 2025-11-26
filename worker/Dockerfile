@@ -1,7 +1,7 @@
 # -------------------------
 # Dockerfile (Python)
 # -------------------------
-    FROM python:3.10-slim-bullseye
+    FROM python:3.11-slim
 
     # 작업 디렉토리 설정
     WORKDIR /usr/src/app
@@ -18,9 +18,9 @@
         && fc-cache -fv \
         && rm -rf /var/lib/apt/lists/*
     
-    # ImageMagick의 보안 정책 파일을 비활성화하여 MoviePy의 TextClip이 동작하도록 함
-    # (주의: 보안 영향을 확인하세요)
-    RUN if [ -f /etc/ImageMagick-6/policy.xml ]; then mv /etc/ImageMagick-6/policy.xml /etc/ImageMagick-6/policy.xml.off; fi
+    # ImageMagick의 보안 정책을 수정하여 MoviePy TextClip이 임시 파일을 사용하도록 허용합니다.
+    # 모든 policy.xml 파일을 찾아 path 관련 권한을 조정합니다.
+    RUN find / -name "policy.xml" -exec sed -i 's/<policy domain="path" rights="none" pattern="@\*"/<policy domain="path" rights="read|write" pattern="@\*"/g' {} +
     
     # requirements 먼저 복사하여 레이어 캐시 활용
     COPY requirements.txt ./

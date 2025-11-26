@@ -1,6 +1,7 @@
 import os
 from celery import Celery
 from dotenv import load_dotenv
+from kombu import Queue
 
 # .env 파일에서 환경 변수 로드
 load_dotenv()
@@ -43,22 +44,26 @@ celery_app.conf.update(
     timezone='Asia/Seoul',
     enable_utc=False,
     broker_connection_retry_on_startup=True,
-    # QoS 설정을 명시적으로 추가하여 global_qos 경고를 해결합니다.
+    
+    # -------------------------------------------------------
+    # RabbitMQ 4.0 대응: Prefetch 설정
+    # global_qos=False를 명시적으로 설정하여 경고를 방지합니다.
+    # -------------------------------------------------------
+    worker_prefetch_multiplier=1, # 워커가 한 번에 1개만 가져감 (Pika의 prefetch_count=1과 동일)
+    task_acks_late=True,          # 작업 완료 후 Ack (안전성)
     broker_transport_options={
-        'qos': {'prefetch_count': 1, 'global_qos': False}
+        'global_qos': False,      # RabbitMQ 4.0 호환 (채널 단위가 아닌 소비자 단위 QoS)
     }
 )
 
-from kombu import Queue
-
 # 1. 역할별 큐 정의
 celery_app.conf.task_queues = (
-    Queue('pipeline', routing_key='pipeline.#'),
-    Queue('media_tasks', routing_key='media.#'),
-    Queue('ai_tasks', routing_key='ai.#'),
+    Queue('pipeline', routing_key='pipeline.#', queue_arguments={'x-queue-type': 'quorum'}),
+    Queue('media_tasks', routing_key='media.#', queue_arguments={'x-queue-type': 'quorum'}),
+    Queue('ai_tasks', routing_key='ai.#', queue_arguments={'x-queue-type': 'quorum'}),
 )
 
-# 2. 태스크의 경로에 따라 어떤 큐로 보낼지 결정
+# 태스크 라우팅
 celery_app.conf.task_routes = {
     'app.tasks.pipeline_task.*': {'queue': 'pipeline'},
     'app.tasks.media_tasks.*': {'queue': 'media_tasks'},

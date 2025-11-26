@@ -25,7 +25,7 @@ public class DataInitializer implements CommandLineRunner {
     }
 
     @Override
-    public void run(String... args) throws Exception {
+    public void run(String... args) {
         if (productRepository.count() == 0) {
             logger.info("데이터베이스에 상품이 없어 테스트용 상품을 생성합니다.");
             Product testProduct = Product.builder()

@@ -13,6 +13,7 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -70,8 +71,8 @@ public class SecurityConfig {
         http
                 // CORS(Cross-Origin Resource Sharing) 설정
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
-                // CSRF(Cross-Site Request Forgery) 보호 기능을 비활성화합니다. (Stateless REST API에서는 일반적으로 필요 없음)
-                .csrf(csrf -> csrf.disable())
+                // CSRF(Cross-Site Request Forgery) 보호 기능을 비활성화합니다. (Stateless REST API 에서는 일반적으로 필요 없음)
+                .csrf(AbstractHttpConfigurer::disable)
                 // 예외 처리 설정을 정의합니다.
                 .exceptionHandling(exception -> exception
                         // 인증되지 않은 사용자가 보호된 리소스에 접근할 때 사용할 핸들러를 지정합니다.
