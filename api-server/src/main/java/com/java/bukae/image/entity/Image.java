@@ -52,6 +52,12 @@ public class Image {
     private String filename;
 
     /**
+     * Gemini API가 분석한 이미지 설명
+     */
+    @Column(columnDefinition = "TEXT")
+    private String analysis;
+
+    /**
      * 생성 일시
      */
     @CreationTimestamp
