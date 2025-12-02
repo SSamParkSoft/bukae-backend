@@ -1,19 +1,24 @@
 package com.java.bukae.image.service;
 
 import com.java.bukae.gemini.service.GeminiClient;
+import com.java.bukae.image.dto.ScriptRequest;
+import com.java.bukae.image.dto.ScriptResponse;
 import com.java.bukae.image.entity.Image;
 import com.java.bukae.image.event.ImageCreatedEvent;
 import com.java.bukae.image.repository.ImageRepository;
+import com.java.bukae.product.entity.Product;
+import com.java.bukae.product.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
-import java.util.UUID;
+import java.util.*;
+import java.util.stream.Collectors;
 
 /**
  * 이미지 분석 및 설명을 처리하는 서비스
@@ -23,6 +28,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ImageEnrichmentService {
 
+    private final ProductRepository productRepository;
     private final ImageRepository imageRepository;
     private final GeminiClient geminiClient;
 
@@ -30,11 +36,17 @@ public class ImageEnrichmentService {
      * 트랜잭션 커밋 후 ImageCreatedEvent를 비동기적으로 처리하는 리스너
      * @param event 이미지 생성 이벤트
      */
-    @Async
+    @Async("myThreadPool")
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleImageCreatedEvent(ImageCreatedEvent event) {
-        log.info("이미지 생성 이벤트 수신 (커밋 후): {}", event.getImageId());
-        enrichImage(event.getImageId(), event.getProductDescription());
+        try {
+            log.info("이미지 생성 이벤트 수신 (커밋 후): {}", event.imageId());
+            enrichImage(event.imageId(), event.productDescription());
+        } catch (Exception e) {
+            log.error("이미지 후처리 실패 - ID: {}, 사유: {}", event.imageId(), e.getMessage());
+            // 필요 시 여기서 '실패 상태'로 DB를 업데이트하거나, 알림을 보내는 로직 추가
+        }
     }
 
     /**
@@ -61,5 +73,44 @@ public class ImageEnrichmentService {
             log.error("이미지 분석 중 오류 발생 (ID: {}): {}", imageId, e.getMessage(), e);
             // TODO: 오류 발생 시 처리 로직 (예: 재시도, 상태 업데이트, 알림 등)
         }
+    }
+
+    public List<ScriptResponse> generateScripts(ScriptRequest request) {
+        Product product = productRepository.findById(request.getProductId())
+                .orElseThrow(() -> new IllegalArgumentException("Product not found: " + request.getProductId()));
+
+        List<UUID> imageIds = request.getImageIds();
+
+        List<Image> images = imageRepository.findAllById(imageIds);
+        Map<UUID, Image> imageMap = images.stream()
+                .collect(Collectors.toMap(Image::getId, img -> img));
+
+        List<String> analyses = new ArrayList<>();
+        for (UUID id : imageIds) {
+            Image img = imageMap.get(id);
+            if (img == null) throw new IllegalArgumentException("이미지 없음: " + id);
+
+            String analysis = (img.getAnalysis() != null) ? img.getAnalysis() : "이미지 설명 없음";
+            analyses.add(analysis);
+        }
+
+        List<String> scriptSegments = geminiClient.generateScript(
+                product.getDescription(),
+                analyses,
+                request.getType()
+        );
+
+        List<ScriptResponse> scriptResponses = new ArrayList<>();
+
+        int size = Math.min(imageIds.size(), scriptSegments.size());
+
+        for (int i = 0; i < size; i++) {
+            UUID imgId = imageIds.get(i);
+            String scriptPart = scriptSegments.get(i);
+
+            scriptResponses.add(new ScriptResponse(imgId, scriptPart));
+        }
+
+        return scriptResponses;
     }
 }

@@ -1,7 +1,11 @@
 package com.java.bukae.image.controller;
 
+import com.java.bukae.gemini.dto.imageScriptPair;
 import com.java.bukae.image.dto.ImageRequest;
+import com.java.bukae.image.dto.ScriptRequest;
+import com.java.bukae.image.dto.ScriptResponse;
 import com.java.bukae.image.entity.Image;
+import com.java.bukae.image.service.ImageEnrichmentService;
 import com.java.bukae.image.service.ImageService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -24,6 +28,7 @@ import java.util.UUID;
 public class ImageController {
 
     private final ImageService imageService;
+    private final ImageEnrichmentService imageEnrichmentService;
 
     /**
      * 새로운 이미지를 생성합니다.
@@ -83,5 +88,17 @@ public class ImageController {
     public ResponseEntity<Void> deleteImage(@PathVariable UUID id) {
         imageService.deleteImage(id);
         return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * 선택한 이미지들에 맞춰 AI 쇼츠 대본을 생성합니다.
+     * @param request 스타일 요청 목록 (필수: [ENTERTAINMENT, INFORMATION, EMPATHY, HEALING])
+     * @return 생성된 대본 리스트
+     */
+    @Operation(summary = "AI 쇼츠 대본 생성", description = "선택한 이미지들에 맞춰 AI 대본을 생성합니다.")
+    @PostMapping("/script")
+    public ResponseEntity<List<ScriptResponse>> generateScript(@RequestBody ScriptRequest request) {
+        List<ScriptResponse> list = imageEnrichmentService.generateScripts(request);
+        return ResponseEntity.ok(list);
     }
 }

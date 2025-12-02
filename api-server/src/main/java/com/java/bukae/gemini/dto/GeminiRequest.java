@@ -1,47 +1,92 @@
 package com.java.bukae.gemini.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
-import lombok.Getter;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
 
 import java.util.List;
 
-@Getter
+/**
+ * Google Gemini API 요청 객체 (v1beta)
+ * - Multi-modal 지원 (Text + Image)
+ * - JSON Mode 설정 지원
+ * - Safety Setting 지원
+ */
+@Data
+@Builder
+@NoArgsConstructor
 @AllArgsConstructor
+@JsonInclude(JsonInclude.Include.NON_NULL) // null인 필드는 JSON에서 아예 제외
 public class GeminiRequest {
+
     private List<Content> contents;
 
-    @Getter
+    @JsonProperty("generation_config")
+    private GenerationConfig generationConfig;
+
+    @JsonProperty("safety_settings")
+    private List<SafetySetting> safetySettings;
+
+    // --- Inner Classes ---
+
+    @Data
+    @NoArgsConstructor
     @AllArgsConstructor
+    @Builder
     public static class Content {
         private List<Part> parts;
     }
 
-    @Getter
-    @JsonInclude(JsonInclude.Include.NON_NULL) // 필드가 null이면 JSON 변환 시 제외
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
     public static class Part {
         private String text;
-        private InlineData inline_data;
 
-        // 텍스트 파트 생성을 위한 정적 팩토리 메소드
+        @JsonProperty("inline_data")
+        private InlineData inlineData;
+
+        // 편의 메서드: 텍스트 파트 생성
         public static Part fromText(String text) {
-            Part part = new Part();
-            part.text = text;
-            return part;
+            return Part.builder()
+                    .text(text)
+                    .build();
         }
 
-        // 이미지 파트 생성을 위한 정적 팩토리 메소드
+        // 편의 메서드: 이미지 파트 생성
         public static Part fromImage(String mimeType, String base64Data) {
-            Part part = new Part();
-            part.inline_data = new InlineData(mimeType, base64Data);
-            return part;
+            return Part.builder()
+                    .inlineData(new InlineData(mimeType, base64Data))
+                    .build();
         }
     }
 
-    @Getter
+    @Data
+    @NoArgsConstructor
     @AllArgsConstructor
     public static class InlineData {
-        private String mime_type;
+        @JsonProperty("mime_type")
+        private String mimeType;
         private String data;
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class GenerationConfig {
+        @JsonProperty("response_mime_type")
+        private String responseMimeType; // 예: "application/json"
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class SafetySetting {
+        private String category;  // 예: "HARM_CATEGORY_DANGEROUS_CONTENT"
+        private String threshold; // 예: "BLOCK_ONLY_HIGH"
     }
 }

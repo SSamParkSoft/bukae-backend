@@ -78,4 +78,6 @@ public class ImageService {
         Image image = getImageById(id);
         imageRepository.delete(image);
     }
+
+
 }
