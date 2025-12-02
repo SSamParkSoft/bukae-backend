@@ -6,7 +6,6 @@ from kombu import Queue
 # .env 파일에서 환경 변수 로드
 load_dotenv()
 
-# Firebase 초기화 (Celery 워커 시작 시 1회 수행)
 from app.clients.storage_client import initialize_firebase
 initialize_firebase()
 
@@ -35,22 +34,25 @@ celery_app.conf.update(
     enable_utc=False,
     broker_connection_retry_on_startup=True,
     task_ignore_result=True,
-    # -------------------------------------------------------
-    # RabbitMQ 4.0 대응: Prefetch 설정
-    # global_qos=False를 명시적으로 설정하여 경고를 방지합니다.
-    # -------------------------------------------------------
-    worker_prefetch_multiplier=1, # 워커가 한 번에 1개만 가져감 (Pika의 prefetch_count=1과 동일)
-    task_acks_late=True,          # 작업 완료 후 Ack (안전성)
+    worker_prefetch_multiplier=1,
+    task_acks_late=True,
     broker_transport_options={
-        'global_qos': False,      # RabbitMQ 4.0 호환 (채널 단위가 아닌 소비자 단위 QoS)
+        'global_qos': False,
     }
 )
 
-# 1. 역할별 큐 정의
+# DLX 설정 (Consumer와 동일한 Exchange 사용)
+dlx_args = {
+    'x-queue-type': 'quorum',
+    'x-dead-letter-exchange': 'bukae.dlx',
+    'x-dead-letter-routing-key': 'dead.tasks'
+}
+
+# 1. 역할별 큐 정의 (DLX 설정 추가됨)
 celery_app.conf.task_queues = (
-    Queue('pipeline', routing_key='pipeline.#', queue_arguments={'x-queue-type': 'quorum'}),
-    Queue('media_tasks', routing_key='media.#', queue_arguments={'x-queue-type': 'quorum'}),
-    Queue('ai_tasks', routing_key='ai.#', queue_arguments={'x-queue-type': 'quorum'}),
+    Queue('pipeline', routing_key='pipeline.#', queue_arguments=dlx_args),
+    Queue('media_tasks', routing_key='media.#', queue_arguments=dlx_args),
+    Queue('ai_tasks', routing_key='ai.#', queue_arguments=dlx_args),
 )
 
 # 태스크 라우팅

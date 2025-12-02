@@ -2,126 +2,154 @@ import pika
 import json
 import os
 import requests
-from celery import Celery
+import logging
 import time
+from celery import Celery
 from dotenv import load_dotenv
-from kombu import Queue  # <--- [필수 추가] 큐 설정을 위해 필요
+from kombu import Queue
+from functools import partial # 콜백에 인자를 넘기기 위해 사용
 
-# .env 파일 로드 (프로젝트 루트에 있을 경우)
+# --- 로깅 설정 (운영 환경 표준) ---
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
+
+# .env 파일 로드
 dotenv_path = os.path.join(os.path.dirname(__file__), '..', '.env')
 load_dotenv(dotenv_path=dotenv_path)
 
 # --- 환경 변수 로드 ---
-RABBITMQ_HOST = os.getenv('RABBITMQ_HOST', 'localhost')
-API_SERVER_URL = os.getenv('API_SERVER_URL', 'http://localhost:8080')
 AMQP_URL = os.getenv('AMQP_URL')
-SPRING_IN_QUEUE = os.getenv('SPRING_IN_QUEUE', 'spring_in') # Spring 메시지를 수신할 큐 이름
+API_SERVER_URL = os.getenv('API_SERVER_URL', 'http://localhost:8080')
+SPRING_IN_QUEUE = os.getenv('SPRING_IN_QUEUE', 'spring_in')
 
 if not AMQP_URL:
-    raise ValueError("AMQP_URL environment variable is not set.")
+    logger.error("AMQP_URL 환경 변수가 설정되지 않았습니다.")
+    raise ValueError("AMQP_URL 환경 변수가 설정되지 않았습니다.")
 
-# Celery 앱 인스턴스 생성 (태스크 전송용)
+# --- Celery 설정 ---
 celery_app = Celery('bridge', broker=AMQP_URL)
-
-# -----------------------------------------------------------
-# [중요 수정] RabbitMQ 4.0 대응: Celery 클라이언트 설정 추가
-# send_task를 할 때 큐가 Quorum 타입임을 명시해야 에러가 발생하지 않습니다.
-# -----------------------------------------------------------
 celery_app.conf.task_queues = (
     Queue('pipeline', routing_key='pipeline.#', queue_arguments={'x-queue-type': 'quorum'}),
     Queue('media_tasks', routing_key='media.#', queue_arguments={'x-queue-type': 'quorum'}),
     Queue('ai_tasks', routing_key='ai.#', queue_arguments={'x-queue-type': 'quorum'}),
 )
-# -----------------------------------------------------------
 
-def callback(ch, method, properties, body):
-    """메시지 수신 시 호출될 콜백 함수"""
-    print(f" [x] Received message from Spring: {body.decode()}")
+def callback(ch, method, properties, body, connection):
+    """
+    메시지 수신 시 호출될 콜백 함수
+    connection 인자를 받아 Heartbeat를 유지하며 대기할 수 있음
+    """
     try:
-        # 1. Spring 메시지 파싱
+        logger.info(f" [x] 메시지 수신: {body.decode()}")
+        
+        # 1. 메시지 파싱
         data = json.loads(body)
         job_id = data.get('jobId')
 
         if not job_id:
-            print(" [!] No jobId in message. Acknowledging and skipping.")
+            logger.warning(" [!] 메시지에 jobId가 없습니다. 건너뜁니다 (ACK 처리).")
             ch.basic_ack(delivery_tag=method.delivery_tag)
             return
 
-        # 2. API 서버에 상태 업데이트 ("PROCESSING")
-        # api-server가 완전히 뜨기 전에 요청이 갈 수 있으므로 재시도 로직 추가
+        # 2. API 서버 상태 업데이트 (재시도 로직 포함)
+        api_updated = False
         for attempt in range(5):
             try:
+                # timeout 설정 필수 (서버가 응답 없을 때 무한 대기 방지)
                 response = requests.patch(
                     f"{API_SERVER_URL}/api/v1/studio/jobs/{job_id}/status",
-                    json={"status": "PROCESSING"}
+                    json={"status": "PROCESSING"},
+                    timeout=5 
                 )
-                response.raise_for_status() # 2xx 응답이 아니면 예외 발생
-                print(f" [+] Updated job {job_id} status to PROCESSING")
-                break # 성공 시 루프 탈출
+                response.raise_for_status()
+                logger.info(f" [+] 작업 {job_id} 상태를 PROCESSING으로 업데이트했습니다.")
+                api_updated = True
+                break
             except requests.exceptions.RequestException as e:
-                print(f" [!] API server request failed (attempt {attempt+1}/5): {e}")
+                logger.warning(f" [!] API 상태 업데이트 실패 ({attempt+1}/5회 시도): {e}")
                 if attempt < 4:
-                    time.sleep(5) # 5초 대기 후 재시도
-                else:
-                    raise # 5번 모두 실패 시 예외 발생
+                    # [핵심] time.sleep 대신 connection.sleep 사용
+                    # 대기하는 동안 RabbitMQ Heartbeat 프레임을 전송하여 연결 끊김 방지
+                    connection.sleep(2)
 
-        # 3. Celery에 파이프라인 시작 태스크 전달
-        # 위에서 설정한 큐 정보를 바탕으로 Quorum 타입 큐로 전송됩니다.
+        if not api_updated:
+            logger.error(f" [!] 작업 {job_id} 상태 업데이트 실패. 작업을 계속 진행합니다.")
+            # API 서버가 죽었더라도, 사용자를 위해 영상 생성은 진행하는 것이 좋음.
+            # 만약 엄격한 정합성이 필요하면 여기서 raise Exception을 해서 NACK 처리해야 함.
+
+        # 3. Celery 태스크 전송
         celery_app.send_task(
-            'app.tasks.pipeline_task.start_pipeline', # 실행할 태스크 경로
-            args=[data],                              # 태스크에 전달할 데이터
-            queue='pipeline'                          # 보낼 큐 지정
+            'app.tasks.pipeline_task.start_pipeline',
+            args=[data], # StudioTaskMessage 전체를 넘김
+            queue='pipeline'
         )
-        print(f" [+] Sent task for job {job_id} to 'pipeline' queue")
+        logger.info(f" [+] 작업 {job_id}을(를) 'pipeline' 큐로 전송했습니다.")
 
-        # 메시지 처리 완료 Acknowledgment
+        # 4. 처리 완료 ACK
         ch.basic_ack(delivery_tag=method.delivery_tag)
 
-    except json.JSONDecodeError as e:
-        print(f" [!] JSON decoding failed: {e}")
-        ch.basic_ack(delivery_tag=method.delivery_tag) # 잘못된 형식의 메시지는 버림
+    except json.JSONDecodeError:
+        logger.error(" [!] JSON 파싱 실패. 메시지를 폐기합니다.")
+        ch.basic_ack(delivery_tag=method.delivery_tag)
     except Exception as e:
-        print(f" [!] An unexpected error occurred: {e}")
-        # 예상치 못한 에러 발생 시 메시지를 nack 처리하여 DLQ로 보내거나 재시도
+        logger.error(f" [!] 예상치 못한 오류 발생: {e}")
+        # 예기치 못한 에러 시 NACK 처리 (Requeue=False하여 DLQ로 보냄)
         ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
 
 def main():
-    """RabbitMQ에 연결하고 메시지 소비를 시작하는 메인 함수"""
+    """RabbitMQ 연결 및 소비 시작"""
     connection = None
+    
+    # RabbitMQ 연결 재시도 루프
     while not connection:
         try:
-            print(" [*] Connecting to RabbitMQ...")
+            logger.info(" [*] RabbitMQ 연결 시도 중...")
             connection = pika.BlockingConnection(pika.URLParameters(AMQP_URL))
-            print(" [+] RabbitMQ connected.")
+            logger.info(" [+] RabbitMQ 연결 성공.")
         except pika.exceptions.AMQPConnectionError:
-            print(" [!] RabbitMQ connection failed. Retrying in 5 seconds...")
-            time.sleep(5)
+            logger.warning(" [!] 연결 실패. 5초 후 재시도합니다...")
+            time.sleep(5) # 연결 전이므로 time.sleep 사용 가능
 
     channel = connection.channel()
 
-    # 메시지를 수신할 큐 선언 (api-server와 동일한 설정으로)
-    dlx_args = {
-        'x-dead-letter-exchange': 'bukae.dlx',
-        'x-dead-letter-routing-key': 'spring_in.dlq',
-        'x-queue-type': 'quorum'  # RabbitMQ 4.0 호환성을 위해 큐 타입을 quorum으로 명시
-    }
-    channel.queue_declare(queue=SPRING_IN_QUEUE, durable=True, arguments=dlx_args)
+    # --- DLX (Dead Letter Exchange) 안전 장치 선언 ---
+    # Spring Boot보다 Consumer가 먼저 뜰 경우를 대비해 여기서도 선언
+    dlx_name = 'bukae.dlx'
+    dlq_name = 'spring_in.dlq'
+    
+    channel.exchange_declare(exchange=dlx_name, exchange_type='topic', durable=True)
+    channel.queue_declare(queue=dlq_name, durable=True, arguments={'x-queue-type': 'quorum'})
+    channel.queue_bind(exchange=dlx_name, queue=dlq_name, routing_key=dlq_name)
 
-    # Prefetch count 설정 (한 번에 하나의 메시지만 처리)
+    # --- 메인 큐 선언 ---
+    queue_args = {
+        'x-dead-letter-exchange': dlx_name,
+        'x-dead-letter-routing-key': dlq_name,
+        'x-queue-type': 'quorum' # RabbitMQ 4.0 필수
+    }
+    channel.queue_declare(queue=SPRING_IN_QUEUE, durable=True, arguments=queue_args)
+
+    # QoS 설정 (한 번에 하나씩 처리)
     channel.basic_qos(prefetch_count=1)
 
-    # 메시지 소비 시작
-    channel.basic_consume(queue=SPRING_IN_QUEUE, on_message_callback=callback)
+    # partial을 사용하여 connection 객체를 callback에 전달
+    on_message_callback = partial(callback, connection=connection)
 
-    print(f" [*] Waiting for messages on queue '{SPRING_IN_QUEUE}'. To exit press CTRL+C")
+    channel.basic_consume(queue=SPRING_IN_QUEUE, on_message_callback=on_message_callback)
+
+    logger.info(f" [*] '{SPRING_IN_QUEUE}' 큐에서 메시지 대기 중. 종료하려면 CTRL+C를 누르세요.")
     try:
         channel.start_consuming()
     except KeyboardInterrupt:
-        print("Interrupted")
+        logger.info("사용자에 의해 중단됨")
         channel.stop_consuming()
     finally:
-        connection.close()
-        print("RabbitMQ connection closed.")
+        if connection and not connection.is_closed:
+            connection.close()
+        logger.info("RabbitMQ 연결 종료됨.")
 
 if __name__ == '__main__':
     main()

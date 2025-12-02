@@ -19,19 +19,14 @@ public class StudioJobStatusListener {
     @RabbitListener(queues = RabbitMQConfig.WORKER_STATUS_IN_QUEUE)
     public void handleWorkerStatusUpdate(WorkerJobStatusUpdate update) {
         log.info("Received worker status update for job {}: {}", update.getJobId(), update.getStatus());
-        try {
-            StudioJobStatusUpdateRequest serviceRequest = new StudioJobStatusUpdateRequest();
-            serviceRequest.setStatus(update.getStatus());
-            serviceRequest.setProgressDetail(update.getProgressDetail());
-            serviceRequest.setResultVideoUrl(update.getResultVideoUrl());
-            serviceRequest.setErrorMessage(update.getErrorMessage());
 
-            studioService.updateStudioJobStatus(update.getJobId(), serviceRequest);
-        } catch (Exception e) {
-            log.error("Error processing worker status update for job {}", update.getJobId(), e);
-            // Depending on the error, we might want to throw an exception to trigger a nack
-            // and send the message to the DLQ.
-            // For now, just logging.
-        }
+        // 예외가 발생하면 밖으로 던져서 RabbitMQ가 NACK 처리를 하도록 해야 함.
+        StudioJobStatusUpdateRequest serviceRequest = new StudioJobStatusUpdateRequest();
+        serviceRequest.setStatus(update.getStatus());
+        serviceRequest.setProgressDetail(update.getProgressDetail());
+        serviceRequest.setResultVideoUrl(update.getResultVideoUrl());
+        serviceRequest.setErrorMessage(update.getErrorMessage());
+
+        studioService.updateStudioJobStatus(update.getJobId(), serviceRequest);
     }
 }
