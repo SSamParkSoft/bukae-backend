@@ -4,18 +4,13 @@ x-worker-base: &worker-base
   restart: on-failure
 
 x-worker-envs: &worker-envs
-  AMQP_URL: "amqp://guest:guest@rabbitmq:5672/"
+  AMQP_URL: ${AMQP_URL}
   API_SERVER_URL: "http://api-server:8080"
   GOOGLE_API_KEY: ${GOOGLE_API_KEY}
   FIREBASE_CREDENTIALS_JSON: ${FIREBASE_CREDENTIALS_JSON}
   GEMINI_MODEL_NAME: ${GEMINI_MODEL_NAME}
-  WHISPER_MODEL_SIZE: ${WHISPER_MODEL_SIZE}
-  WHISPER_DEVICE: ${WHISPER_DEVICE}
-  WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE}
-  STT_TIMEOUT: ${STT_TIMEOUT}
   DEFAULT_WATERMARK_TEXT: ${DEFAULT_WATERMARK_TEXT}
   DEFAULT_FONT_PATH: /usr/share/fonts/truetype/nanum/NanumGothicBold.ttf
-  SPRING_IN_QUEUE: spring_in
 
 services:
   rabbitmq:
@@ -26,8 +21,8 @@ services:
       - "15672:15672"
       - "61613:61613"
     environment:
-      RABBITMQ_DEFAULT_USER: guest
-      RABBITMQ_DEFAULT_PASS: guest
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
     command: >
       bash -lc "rabbitmq-plugins enable --offline rabbitmq_stomp && rabbitmq-server"
     healthcheck:
@@ -66,24 +61,10 @@ services:
       timeout: 5s
       retries: 30
       start_period: 30s
-
-  rabbit-consumer:
-    build: ./rabbit-consumer
-    container_name: bukae-rabbit-consumer
-    command: ["python", "consumer.py"]
-    depends_on:
-      rabbitmq:
-        condition: service_healthy
-      api-server:
-        condition: service_healthy
-    <<: *worker-base
-    environment:
-      <<: *worker-envs
-
-  worker-pipeline:
+  worker-video:
     build: ./worker
-    container_name: bukae-worker-pipeline
-    command: ["/usr/src/app/start.sh"]
+    container_name: bukae-worker-video
+    command: ["celery", "-A", "tasks", "worker", "--loglevel=info", "-Q", "spring_in"]
     user: root
     depends_on:
       rabbitmq:
@@ -93,37 +74,10 @@ services:
     <<: *worker-base
     environment:
       <<: *worker-envs
-      CELERY_QUEUE: pipeline
-
-  worker-media:
-    build: ./worker
-    container_name: bukae-worker-media
-    command: ["/usr/src/app/start.sh"]
-    user: root
-    depends_on:
-      rabbitmq:
-        condition: service_healthy
-    volumes:
-      - shared-workspace:/workspace
-    <<: *worker-base
-    environment:
-      <<: *worker-envs
-      CELERY_QUEUE: media_tasks
-
-  worker-ai:
-    build: ./worker
-    container_name: bukae-worker-ai
-    command: ["/usr/src/app/start.sh"]
-    user: root
-    depends_on:
-      rabbitmq:
-        condition: service_healthy
-    volumes:
-      - shared-workspace:/workspace
-    <<: *worker-base
-    environment:
-      <<: *worker-envs
-      CELERY_QUEUE: ai_tasks
+      CELERY_BROKER_URL: ${AMQP_URL}
+      RABBITMQ_EXCHANGE_NAME: ${RABBITMQ_EXCHANGE_NAME}
+      SPRING_IN_QUEUE: ${RABBITMQ_WORK_QUEUE_NAME} # studio.work.queue
+      WORKER_STATUS_UPDATE_ROUTING_KEY: ${RABBITMQ_STATUS_ROUTING_KEY} # studio.status.update
 
 volumes:
   shared-workspace:

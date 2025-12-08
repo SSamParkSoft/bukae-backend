@@ -1,5 +1,6 @@
 package com.java.bukae.studio.dto;
 
+import com.java.bukae.studio.dto.encoding.request.VideoEncodingRequestDto;
 import com.java.bukae.studio.entity.JobType;
 import com.java.bukae.studio.entity.StudioJob;
 import com.java.bukae.studio.entity.StudioJobStatus;
@@ -7,7 +8,7 @@ import lombok.Builder;
 import lombok.Data;
 
 import java.time.LocalDateTime;
-import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Data
@@ -19,9 +20,10 @@ public class StudioJobDetailResponse {
     private JobType jobType;
     private StudioJobStatus status;
 
-    private List<ImageScriptPair> imageScriptPairs;
+    private Map<String, Object> progressDetail;
 
-    private String progressDetail;
+    private VideoEncodingRequestDto requestPayload;
+
     private String errorMessage;
     private String resultVideoUrl;
 
@@ -34,8 +36,8 @@ public class StudioJobDetailResponse {
                 .userId(job.getUserId())
                 .jobType(job.getJobType())
                 .status(job.getStatus())
-                .imageScriptPairs(job.getImageScriptPairs())
                 .progressDetail(job.getProgressDetail())
+                .requestPayload(job.getRequestPayload())
                 .errorMessage(job.getErrorMessage())
                 .resultVideoUrl(job.getResultVideoUrl())
                 .createdAt(job.getCreatedAt())

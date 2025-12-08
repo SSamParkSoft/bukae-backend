@@ -6,7 +6,7 @@ import lombok.Getter;
 import lombok.Setter;
 
 /**
- * 이메일 인증 코드 발송 요청 데이터를 담는 DTO입니다.
+ * 이메일 인증 코드 발송 요청 데이터를 담는 DTO 입니다.
  */
 @Getter
 @Setter

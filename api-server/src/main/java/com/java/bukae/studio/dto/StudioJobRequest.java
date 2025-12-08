@@ -21,7 +21,7 @@ import java.util.UUID;
 public abstract class StudioJobRequest {
 
     @NotNull
-    private UUID productId;
+    private Long productId;
 
     @NotNull
     private JobType jobType;

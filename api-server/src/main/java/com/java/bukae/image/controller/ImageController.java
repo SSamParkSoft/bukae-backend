@@ -1,9 +1,6 @@
 package com.java.bukae.image.controller;
 
-import com.java.bukae.gemini.dto.imageScriptPair;
-import com.java.bukae.image.dto.ImageRequest;
-import com.java.bukae.image.dto.ScriptRequest;
-import com.java.bukae.image.dto.ScriptResponse;
+import com.java.bukae.image.dto.*;
 import com.java.bukae.image.entity.Image;
 import com.java.bukae.image.service.ImageEnrichmentService;
 import com.java.bukae.image.service.ImageService;
@@ -11,20 +8,25 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.UUID;
 
 /**
  * 이미지 정보 관리를 위한 컨트롤러
  */
-@Tag(name = "Image API", description = "이미지 CRUD를 위한 API")
+@Tag(name = "이미지 API", description = "이미지 CRUD 및 AI 처리를 위한 API")
 @RestController
 @RequestMapping("/api/v1/images")
 @RequiredArgsConstructor
+@Slf4j
 public class ImageController {
 
     private final ImageService imageService;
@@ -32,72 +34,68 @@ public class ImageController {
 
     /**
      * 새로운 이미지를 생성합니다.
-     * @param request 이미지 생성 요청 정보
-     * @return 생성된 이미지 정보
      */
     @Operation(summary = "이미지 생성", description = "새로운 이미지 정보를 시스템에 등록합니다.")
     @PostMapping
-    public ResponseEntity<Image> createImage(@Valid @RequestBody ImageRequest request) {
+    public ResponseEntity<ImageResponse> createImage(@Valid @RequestBody ImageRequest request) {
+        log.info("이미지 생성 요청: URL={}", request.getUrl());
         Image createdImage = imageService.createImage(request);
-        return new ResponseEntity<>(createdImage, HttpStatus.CREATED);
+        return new ResponseEntity<>(ImageResponse.from(createdImage), HttpStatus.CREATED);
     }
 
     /**
-     * 모든 이미지 목록을 조회합니다.
-     * @return 이미지 정보 목록
+     * 모든 이미지 목록을 조회합니다. (페이징 적용)
      */
-    @Operation(summary = "모든 이미지 조회", description = "시스템에 등록된 모든 이미지 목록을 조회합니다.")
+    @Operation(summary = "모든 이미지 조회 (페이징)", description = "시스템에 등록된 이미지 목록을 페이지 단위로 조회합니다.")
     @GetMapping
-    public ResponseEntity<List<Image>> getAllImages() {
-        List<Image> images = imageService.getAllImages();
-        return ResponseEntity.ok(images);
+    public ResponseEntity<Page<ImageResponse>> getAllImages(
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
+        log.info("이미지 목록 조회 요청: 페이지={}", pageable.getPageNumber());
+        Page<ImageResponse> response = imageService.getAllImages(pageable)
+                .map(ImageResponse::from);
+        return ResponseEntity.ok(response);
     }
 
     /**
-     * 특정 ID의 이미지를 조회합니다.
-     * @param id 조회할 이미지의 ID
-     * @return 이미지 정보
+     * 특정 ID(TSID)의 이미지를 조회합니다.
      */
-    @Operation(summary = "특정 이미지 조회", description = "ID를 사용하여 특정 이미지 정보를 조회합니다.")
+    @Operation(summary = "특정 이미지 조회", description = "ID(TSID)를 사용하여 특정 이미지 정보를 조회합니다.")
     @GetMapping("/{id}")
-    public ResponseEntity<Image> getImageById(@PathVariable UUID id) {
+    public ResponseEntity<ImageResponse> getImageById(@PathVariable Long id) {
+        log.info("이미지 조회 요청: ID={}", id);
         Image image = imageService.getImageById(id);
-        return ResponseEntity.ok(image);
+        return ResponseEntity.ok(ImageResponse.from(image));
     }
 
     /**
-     * 특정 ID의 이미지 정보를 수정합니다.
-     * @param id 수정할 이미지의 ID
-     * @param request 수정할 이미지 정보
-     * @return 수정된 이미지 정보
+     * DTO에 포함된 ID를 사용하여 이미지 정보를 수정합니다.
      */
-    @Operation(summary = "이미지 정보 수정", description = "ID를 사용하여 특정 이미지 정보를 수정합니다.")
-    @PutMapping("/{id}")
-    public ResponseEntity<Image> updateImage(@PathVariable UUID id, @Valid @RequestBody ImageRequest request) {
-        Image updatedImage = imageService.updateImage(id, request);
-        return ResponseEntity.ok(updatedImage);
+    @Operation(summary = "이미지 정보 수정", description = "DTO에 포함된 ID를 사용하여 이미지 정보를 수정합니다.")
+    @PutMapping
+    public ResponseEntity<ImageResponse> updateImage(@Valid @RequestBody ImageRequest request) {
+        log.info("이미지 수정 요청: ID={}", request.getId());
+        Image updatedImage = imageService.updateImage(request);
+        return ResponseEntity.ok(ImageResponse.from(updatedImage));
     }
 
     /**
-     * 특정 ID의 이미지를 삭제합니다.
-     * @param id 삭제할 이미지의 ID
-     * @return 응답 없음
+     * DTO에 포함된 ID를 사용하여 이미지를 삭제합니다.
      */
-    @Operation(summary = "이미지 삭제", description = "ID를 사용하여 특정 이미지 정보를 삭제합니다.")
-    @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteImage(@PathVariable UUID id) {
-        imageService.deleteImage(id);
+    @Operation(summary = "이미지 삭제", description = "DTO에 포함된 ID를 사용하여 이미지를 삭제합니다.")
+    @DeleteMapping
+    public ResponseEntity<Void> deleteImage(@Valid @RequestBody ImageDeleteRequest request) {
+        log.info("이미지 삭제 요청: ID={}", request.getId());
+        imageService.deleteImage(request.getId());
         return ResponseEntity.noContent().build();
     }
 
     /**
      * 선택한 이미지들에 맞춰 AI 쇼츠 대본을 생성합니다.
-     * @param request 스타일 요청 목록 (필수: [ENTERTAINMENT, INFORMATION, EMPATHY, HEALING])
-     * @return 생성된 대본 리스트
      */
     @Operation(summary = "AI 쇼츠 대본 생성", description = "선택한 이미지들에 맞춰 AI 대본을 생성합니다.")
     @PostMapping("/script")
     public ResponseEntity<List<ScriptResponse>> generateScript(@RequestBody ScriptRequest request) {
+        log.info("AI 대본 생성 요청");
         List<ScriptResponse> list = imageEnrichmentService.generateScripts(request);
         return ResponseEntity.ok(list);
     }

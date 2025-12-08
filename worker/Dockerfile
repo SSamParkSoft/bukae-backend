@@ -1,53 +1,36 @@
-# -------------------------
-# Dockerfile (Python)
-# -------------------------
-    FROM python:3.11-slim
+# 1. 베이스 이미지: 가볍고 안정적인 Python 3.11 Slim 버전 (Debian 기반)
+# Alpine 리눅스는 FFmpeg 및 Python 라이브러리 호환성 문제가 잦아 Slim 추천
+FROM python:3.11-slim
 
-    # 작업 디렉토리 설정
-    WORKDIR /usr/src/app
-    
-    # root 권한으로 시스템 패키지 설치 (ffmpeg 등)
-    USER root
-    RUN apt-get update && apt-get install -y --no-install-recommends \
-        ffmpeg \
-        imagemagick \
-        fonts-nanum \
-        ca-certificates \
-        git \
-        build-essential \
-        && fc-cache -fv \
-        && rm -rf /var/lib/apt/lists/*
-    
-    # ImageMagick의 보안 정책을 수정하여 MoviePy TextClip이 임시 파일을 사용하도록 허용합니다.
-    # 모든 policy.xml 파일을 찾아 path 관련 권한을 조정합니다.
-    RUN find / -name "policy.xml" -exec sed -i 's/<policy domain="path" rights="none" pattern="@\*"/<policy domain="path" rights="read|write" pattern="@\*"/g' {} +
-    
-    # requirements 먼저 복사하여 레이어 캐시 활용
-    COPY requirements.txt ./
-    
-    # pip로 의존성 설치
-    RUN pip install --no-cache-dir -r requirements.txt
-    
-    # 애플리케이션 코드 복사
-    COPY . .
-    
-    # 서비스 계정 키가 빌드 컨텍스트에 있을 경우(개발용)
-    # -> 빌드 시점에 파일을 이미지에 포함시키는 방식 (주의: 키가 이미지에 포함되므로 보안상 권장하지 않음)
-    # 아래 COPY 라인을 사용하려면 반드시 .gitignore에 firebase-key.json을 추가하세요.
-    # COPY firebase-key.json /usr/src/app/firebase-key.json
-    
-    # 환경변수로 GOOGLE_APPLICATION_CREDENTIALS를 설정하면 앱이 해당 경로를 참조하도록 합니다.
-    # (권장: 프로덕션에서는 Docker secret 또는 마운트 방식 사용)
-    ENV GOOGLE_APPLICATION_CREDENTIALS=/usr/src/app/firebase-key.json
-    ENV FIREBASE_STORAGE_BUCKET=bookae-ca660.appspot.com
-    
-    # non-root 사용자 생성 및 소유권 변경
-    RUN useradd -ms /bin/bash appuser && chown -R appuser:appuser /usr/src/app
-    
-    # appuser로 전환
-    USER appuser
-    
-    # 기본 커맨드 (docker-compose에서 override 가능)
-    CMD ["celery", "-A", "app.celery", "worker", "-l", "info"]
+# 2. 환경 변수 설정
+# - 파이썬 버퍼링 제거 (로그가 즉시 출력되도록)
+# - .pyc 파일 생성 방지
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
 
-    
+# 3. 작업 디렉토리 설정
+WORKDIR /usr/src/app
+
+# 4. 필수 시스템 패키지 설치
+# - ffmpeg: 영상 처리 핵심 엔진
+# - fonts-nanum: 한글 자막 렌더링을 위한 폰트 (설치 위치: /usr/share/fonts/truetype/nanum/)
+# - curl: 헬스체크 및 디버깅용
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ffmpeg \
+    fonts-nanum \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# 5. 의존성 파일 복사 및 설치
+# (캐시 효율성을 위해 requirements.txt만 먼저 복사)
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# 6. 소스 코드 및 실행 스크립트 복사
+COPY . .
+
+# 7. 실행 스크립트 권한 부여
+RUN chmod +x start.sh
+
+# 8. 컨테이너 실행 명령 (docker-compose에서 command로 덮어쓰지만 기본값 설정)
+CMD ["./start.sh"]

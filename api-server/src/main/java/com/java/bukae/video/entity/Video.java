@@ -1,9 +1,9 @@
 package com.java.bukae.video.entity;
 
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
+import lombok.AccessLevel;
 import lombok.Builder;
-import lombok.Data;
+import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
@@ -13,10 +13,8 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "videos")
-@Data
-@Builder
-@NoArgsConstructor
-@AllArgsConstructor
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Video {
 
     @Id
@@ -39,4 +37,11 @@ public class Video {
     @UpdateTimestamp
     @Column(nullable = false)
     private LocalDateTime updatedAt;
+
+    @Builder
+    public Video(String title, String url, UUID studioJobId) {
+        this.title = title;
+        this.url = url;
+        this.studioJobId = studioJobId;
+    }
 }
