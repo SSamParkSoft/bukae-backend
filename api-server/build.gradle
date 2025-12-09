@@ -1,6 +1,6 @@
 plugins {
     id 'java'
-    id 'org.springframework.boot' version '3.3.0'
+    id 'org.springframework.boot' version '3.5.8'
     id 'io.spring.dependency-management' version '1.1.7'
 }
 
@@ -25,33 +25,39 @@ repositories {
 }
 
 dependencies {
+    // Web & Core
     implementation 'org.springframework.boot:spring-boot-starter-web'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-websocket'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    
+    // Database & Messaging
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     implementation 'org.postgresql:postgresql'
     implementation 'org.springframework.boot:spring-boot-starter-amqp'
-    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.5.0'
-    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'com.github.f4b6a3:tsid-creator:5.2.6'
+
+    // Documentation
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.14'
 
     // Email
     implementation 'org.springframework.boot:spring-boot-starter-mail'
 
-    // Spring Security
+    // Security
     implementation 'org.springframework.boot:spring-boot-starter-security'
     testImplementation 'org.springframework.security:spring-security-test'
 
     // JWT
-    implementation 'io.jsonwebtoken:jjwt-api:0.12.5'
-    runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.12.5'
-    runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.12.5'
+    implementation 'io.jsonwebtoken:jjwt-api:0.12.6'
+    runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.12.6'
+    runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.12.6'
 
-    // Jackson - Java 8 Time support
-    implementation 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310'
-
+    // Utils & Dev
     developmentOnly 'org.springframework.boot:spring-boot-devtools'
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'
+    
+    // Testing
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testRuntimeOnly 'com.h2database:h2'
@@ -60,7 +66,7 @@ dependencies {
 tasks.named('test') {
     useJUnitPlatform()
 
-    // Read .env file from the parent directory and set as system properties
+    // .env 로딩 로직 (그대로 유지)
     def envFile = file('../.env')
     if (envFile.exists()) {
         envFile.eachLine { line ->
@@ -68,9 +74,7 @@ tasks.named('test') {
             if (parts.length == 2) {
                 def key = parts[0].trim()
                 def rawValue = parts[1].trim()
-                // Remove comments from the value
                 def value = rawValue.split('#', 2)[0].trim()
-                // Skip comments and empty lines
                 if (!key.startsWith('#') && !key.isEmpty()) {
                     systemProperty key, value
                 }

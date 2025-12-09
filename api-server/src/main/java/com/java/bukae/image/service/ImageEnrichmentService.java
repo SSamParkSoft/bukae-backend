@@ -17,7 +17,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -34,29 +37,29 @@ public class ImageEnrichmentService {
 
     /**
      * 트랜잭션 커밋 후 ImageCreatedEvent를 비동기적으로 처리하는 리스너
-     * @param event 이미지 생성 이벤트
      */
     @Async("myThreadPool")
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleImageCreatedEvent(ImageCreatedEvent event) {
         try {
-            log.info("이미지 생성 이벤트 수신 (커밋 후): {}", event.imageId());
+            // Record는 getPrefix 없이 필드명 그대로 메서드 호출
+            log.info("이미지 생성 이벤트 수신 (커밋 후): ID={}", event.imageId());
+
+            // event.getProductDescription() -> event.productDescription()
             enrichImage(event.imageId(), event.productDescription());
+
         } catch (Exception e) {
             log.error("이미지 후처리 실패 - ID: {}, 사유: {}", event.imageId(), e.getMessage());
-            // 필요 시 여기서 '실패 상태'로 DB를 업데이트하거나, 알림을 보내는 로직 추가
         }
     }
 
     /**
      * 특정 이미지를 분석하고 그 결과를 저장합니다. (동기 처리)
-     * @param imageId 분석할 이미지의 ID
-     * @param productDescription 이미지와 관련된 상품 설명
      */
     @Transactional
-    public void enrichImage(UUID imageId, String productDescription) {
-        log.info("이미지 분석 시작: {}", imageId);
+    public void enrichImage(Long imageId, String productDescription) {
+        log.info("이미지 분석 시작: ID={}", imageId);
         try {
             Image image = imageRepository.findById(imageId)
                     .orElseThrow(() -> new IllegalArgumentException("Image not found with id: " + imageId));
@@ -64,33 +67,42 @@ public class ImageEnrichmentService {
             // GeminiClient를 통해 이미지 분석 요청
             String analysisResult = geminiClient.analyzeImage(image.getUrl(), productDescription);
 
-            // 분석 결과를 이미지 엔티티에 저장
+            // 분석 결과를 이미지 엔티티에 저장 (Dirty Checking)
             image.setAnalysis(analysisResult);
-            imageRepository.save(image);
-            log.info("이미지 분석 및 저장 완료: {} -> {}", imageId, analysisResult);
+
+            log.info("이미지 분석 및 저장 완료: ID={}", imageId);
 
         } catch (Exception e) {
             log.error("이미지 분석 중 오류 발생 (ID: {}): {}", imageId, e.getMessage(), e);
-            // TODO: 오류 발생 시 처리 로직 (예: 재시도, 상태 업데이트, 알림 등)
         }
     }
 
+    /**
+     * 선택한 이미지들에 맞춰 쇼츠 대본을 생성합니다.
+     */
+    @Transactional(readOnly = true)
     public List<ScriptResponse> generateScripts(ScriptRequest request) {
         Product product = productRepository.findById(request.getProductId())
                 .orElseThrow(() -> new IllegalArgumentException("Product not found: " + request.getProductId()));
 
-        List<UUID> imageIds = request.getImageIds();
+        List<Long> imageIds = request.getImageIds();
 
         List<Image> images = imageRepository.findAllById(imageIds);
-        Map<UUID, Image> imageMap = images.stream()
-                .collect(Collectors.toMap(Image::getId, img -> img));
+
+        Map<Long, Image> imageMap = images.stream()
+                .collect(Collectors.toMap(Image::getId, Function.identity()));
 
         List<String> analyses = new ArrayList<>();
-        for (UUID id : imageIds) {
-            Image img = imageMap.get(id);
-            if (img == null) throw new IllegalArgumentException("이미지 없음: " + id);
 
-            String analysis = (img.getAnalysis() != null) ? img.getAnalysis() : "이미지 설명 없음";
+        for (Long id : imageIds) {
+            Image img = imageMap.get(id);
+            if (img == null) {
+                throw new IllegalArgumentException("이미지 없음: " + id);
+            }
+
+            String analysis = (img.getAnalysis() != null && !img.getAnalysis().isEmpty())
+                    ? img.getAnalysis()
+                    : "이미지 설명 없음 (분석 전)";
             analyses.add(analysis);
         }
 
@@ -101,13 +113,11 @@ public class ImageEnrichmentService {
         );
 
         List<ScriptResponse> scriptResponses = new ArrayList<>();
-
         int size = Math.min(imageIds.size(), scriptSegments.size());
 
         for (int i = 0; i < size; i++) {
-            UUID imgId = imageIds.get(i);
+            Long imgId = imageIds.get(i);
             String scriptPart = scriptSegments.get(i);
-
             scriptResponses.add(new ScriptResponse(imgId, scriptPart));
         }
 

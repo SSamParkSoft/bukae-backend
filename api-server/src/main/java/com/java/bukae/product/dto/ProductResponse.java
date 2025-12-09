@@ -1,14 +1,18 @@
 package com.java.bukae.product.dto;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import com.java.bukae.image.dto.ImageResponse;
+import com.java.bukae.product.entity.Product;
 import com.java.bukae.product.entity.ShoppingMall;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.util.List;
-import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * 상품 정보 조회를 위한 응답 DTO
@@ -17,45 +21,49 @@ import java.util.UUID;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
+@Schema(description = "상품 조회 응답")
 public class ProductResponse {
 
-    /**
-     * 상품 ID
-     */
-    private UUID id;
+    @Schema(description = "상품 ID (TSID)", type = "string", example = "495829102938123")
+    @JsonSerialize(using = ToStringSerializer.class)
+    private Long id;
 
-    /**
-     * 상품명
-     */
+    @Schema(description = "상품명")
     private String name;
 
-    /**
-     * 상품 설명
-     */
+    @Schema(description = "상품 설명")
     private String description;
 
-    /**
-     * 상품이 등록된 쇼핑몰
-     */
+    @Schema(description = "쇼핑몰 유형")
     private ShoppingMall shoppingMall;
 
-    /**
-     * 상품 별점
-     */
+    @Schema(description = "별점")
     private Double rating;
 
-    /**
-     * 상품 리뷰 수
-     */
+    @Schema(description = "리뷰 수")
     private Integer reviewCount;
 
-    /**
-     * 상품 가격
-     */
+    @Schema(description = "가격")
     private Long price;
 
-    /**
-     * 상품에 포함된 이미지 정보 목록
-     */
+    @Schema(description = "이미지 목록")
     private List<ImageResponse> images;
+
+    public static ProductResponse from(Product product) {
+        return ProductResponse.builder()
+                .id(product.getId())
+                .name(product.getName())
+                .description(product.getDescription())
+                .shoppingMall(product.getShoppingMall())
+                .rating(product.getRating())
+                .reviewCount(product.getReviewCount())
+                .price(product.getPrice())
+                .images(product.getImages().stream()
+                        .map(image -> ImageResponse.builder()
+                                .id(image.getId())
+                                .url(image.getUrl())
+                                .build())
+                        .collect(Collectors.toList()))
+                .build();
+    }
 }

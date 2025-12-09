@@ -1,6 +1,6 @@
 package com.java.bukae.video.controller;
 
-import com.java.bukae.video.entity.Video;
+import com.java.bukae.video.dto.VideoResponse;
 import com.java.bukae.video.service.VideoService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -21,16 +21,16 @@ public class VideoController {
 
     @Operation(summary = "비디오 상세 조회", description = "Video ID를 사용하여 특정 비디오의 상세 정보를 조회합니다.")
     @GetMapping("/{videoId}")
-    public ResponseEntity<Video> getVideo(@PathVariable UUID videoId) {
-        Video video = videoService.getVideoById(videoId);
-        return ResponseEntity.ok(video);
+    public ResponseEntity<VideoResponse> getVideo(@PathVariable UUID videoId) {
+        VideoResponse response = videoService.getVideoById(videoId);
+        return ResponseEntity.ok(response);
     }
 
     @Operation(summary = "비디오 목록 조회", description = "생성된 비디오 전체 목록을 조회합니다.")
     @GetMapping
-    public ResponseEntity<List<Video>> getAllVideos() {
-        List<Video> videos = videoService.getAllVideos();
-        return ResponseEntity.ok(videos);
+    public ResponseEntity<List<VideoResponse>> getAllVideos() {
+        List<VideoResponse> responses = videoService.getAllVideos();
+        return ResponseEntity.ok(responses);
     }
 
     @Operation(summary = "비디오 삭제", description = "특정 비디오를 삭제합니다.")

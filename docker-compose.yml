@@ -4,18 +4,17 @@ x-worker-base: &worker-base
   restart: on-failure
 
 x-worker-envs: &worker-envs
-  AMQP_URL: "amqp://guest:guest@rabbitmq:5672/"
+  AMQP_URL: ${AMQP_URL}
   API_SERVER_URL: "http://api-server:8080"
   GOOGLE_API_KEY: ${GOOGLE_API_KEY}
   FIREBASE_CREDENTIALS_JSON: ${FIREBASE_CREDENTIALS_JSON}
   GEMINI_MODEL_NAME: ${GEMINI_MODEL_NAME}
-  WHISPER_MODEL_SIZE: ${WHISPER_MODEL_SIZE}
-  WHISPER_DEVICE: ${WHISPER_DEVICE}
-  WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE}
-  STT_TIMEOUT: ${STT_TIMEOUT}
   DEFAULT_WATERMARK_TEXT: ${DEFAULT_WATERMARK_TEXT}
-  DEFAULT_FONT_PATH: /usr/share/fonts/truetype/nanum/NanumGothicBold.ttf
-  SPRING_IN_QUEUE: spring_in
+  DEFAULT_FONT_PATH: ${DEFAULT_FONT_PATH}
+  # Whisper 설정 추가
+  WHISPER_DEVICE: ${WHISPER_DEVICE}
+  WHISPER_MODEL_SIZE: ${WHISPER_MODEL_SIZE}
+  WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE}
 
 services:
   rabbitmq:
@@ -26,8 +25,8 @@ services:
       - "15672:15672"
       - "61613:61613"
     environment:
-      RABBITMQ_DEFAULT_USER: guest
-      RABBITMQ_DEFAULT_PASS: guest
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
     command: >
       bash -lc "rabbitmq-plugins enable --offline rabbitmq_stomp && rabbitmq-server"
     healthcheck:
@@ -46,20 +45,31 @@ services:
       - "8080:8080"
     env_file:
       - ./.env
-
+    # env_file에 다 있지만, Docker 내부 네트워크를 써야 하는 RabbitMQ Host 같은 건 명시해주는 게 안전함
     environment:
+      # --- DB (Supabase) ---
       POSTGRES_HOST: ${POSTGRES_HOST}
       POSTGRES_PORT: ${POSTGRES_PORT}
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      
+      # --- RabbitMQ (Internal Docker Network) ---
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_PORT: 5672
-      SPRING_RABBITMQ_USERNAME: guest
-      SPRING_RABBITMQ_PASSWORD: guest
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_DEFAULT_USER}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS}
+      
+      # --- Security & Mail & Firebase ---
+      # env_file에 있는 값들이 Spring Boot의 application.yml 변수명과 일치한다면 자동 주입됨
+      # 불일치할 경우 아래처럼 명시적 매핑 필요. (예시)
       APP_JWT_SECRET: ${APP_JWT_SECRET}
       APP_JWT_ACCESS_TOKEN_EXPIRATION_MS: ${APP_JWT_ACCESS_TOKEN_EXPIRATION_MS}
       APP_JWT_REFRESH_TOKEN_EXPIRATION_MS: ${APP_JWT_REFRESH_TOKEN_EXPIRATION_MS}
+      SPRING_MAIL_USERNAME: ${SPRING_MAIL_USERNAME}
+      SPRING_MAIL_PASSWORD: ${SPRING_MAIL_PASSWORD}
+      FIREBASE_CREDENTIALS_JSON: ${FIREBASE_CREDENTIALS_JSON}
+      
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
       interval: 10s
@@ -67,23 +77,11 @@ services:
       retries: 30
       start_period: 30s
 
-  rabbit-consumer:
-    build: ./rabbit-consumer
-    container_name: bukae-rabbit-consumer
-    command: ["python", "consumer.py"]
-    depends_on:
-      rabbitmq:
-        condition: service_healthy
-      api-server:
-        condition: service_healthy
-    <<: *worker-base
-    environment:
-      <<: *worker-envs
-
-  worker-pipeline:
+  worker-video:
     build: ./worker
-    container_name: bukae-worker-pipeline
-    command: ["/usr/src/app/start.sh"]
+    container_name: bukae-worker-video
+    # celery app 모듈 경로 지정 (-A src.celery_app) 주의
+    command: ["celery", "-A", "src.celery_app", "worker", "--loglevel=info", "-Q", "${RABBITMQ_WORK_QUEUE_NAME}"]
     user: root
     depends_on:
       rabbitmq:
@@ -93,37 +91,20 @@ services:
     <<: *worker-base
     environment:
       <<: *worker-envs
-      CELERY_QUEUE: pipeline
-
-  worker-media:
-    build: ./worker
-    container_name: bukae-worker-media
-    command: ["/usr/src/app/start.sh"]
-    user: root
-    depends_on:
-      rabbitmq:
-        condition: service_healthy
-    volumes:
-      - shared-workspace:/workspace
-    <<: *worker-base
-    environment:
-      <<: *worker-envs
-      CELERY_QUEUE: media_tasks
-
-  worker-ai:
-    build: ./worker
-    container_name: bukae-worker-ai
-    command: ["/usr/src/app/start.sh"]
-    user: root
-    depends_on:
-      rabbitmq:
-        condition: service_healthy
-    volumes:
-      - shared-workspace:/workspace
-    <<: *worker-base
-    environment:
-      <<: *worker-envs
-      CELERY_QUEUE: ai_tasks
-
+      # Celery Config
+      CELERY_BROKER_URL: ${AMQP_URL}
+      RABBITMQ_EXCHANGE_NAME: ${RABBITMQ_EXCHANGE_NAME}
+      
+      # Queue Config (env 파일 변수명 매핑)
+      RABBITMQ_WORK_QUEUE_NAME: ${RABBITMQ_WORK_QUEUE_NAME}
+      RABBITMQ_WORK_ROUTING_KEY: ${RABBITMQ_WORK_ROUTING_KEY}
+      RABBITMQ_STATUS_QUEUE_NAME: ${RABBITMQ_STATUS_QUEUE_NAME}
+      RABBITMQ_STATUS_ROUTING_KEY: ${RABBITMQ_STATUS_ROUTING_KEY}
+      
+      # Supabase Config (Worker에서 업로드용)
+      SUPABASE_URL: "https://${POSTGRES_HOST}" # Supabase URL 구성 확인 필요 (보통 URL은 별도)
+      # 주의: SUPABASE_URL은 POSTGRES_HOST와 다를 수 있습니다. 확인 필요. 
+      # .env에 SUPABASE_URL과 KEY가 없다면 추가해야 합니다.
+      
 volumes:
   shared-workspace:

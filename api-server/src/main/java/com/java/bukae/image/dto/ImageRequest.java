@@ -1,24 +1,29 @@
 package com.java.bukae.image.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Data;
+import lombok.NoArgsConstructor;
 import org.hibernate.validator.constraints.URL;
 
-/**
- * 이미지 생성 및 수정을 위한 요청 DTO
- */
 @Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class ImageRequest {
 
-    /**
-     * 이미지 URL
-     */
-    @NotBlank(message = "Image URL is required")
-    @URL(message = "Image URL must be a valid URL")
+    private Long id;
+
+    @NotNull(message = "상품 ID는 필수입니다.")
+    private Long productId;
+
+    @NotBlank(message = "이미지 URL은 필수입니다.")
+    @URL(message = "유효한 URL 형식이 아닙니다.")
     private String url;
 
-    /**
-     * 이미지 파일명 (선택 사항)
-     */
     private String filename;
+
+    private String analysis;
 }

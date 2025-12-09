@@ -1,24 +1,28 @@
 package com.java.bukae.studio.dto;
 
+import com.fasterxml.jackson.annotation.JsonSubTypes;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.java.bukae.studio.entity.JobType;
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
-import java.util.List;
 import java.util.UUID;
 
 @Data
-public class StudioJobRequest {
+@JsonTypeInfo(
+        use = JsonTypeInfo.Id.NAME,
+        include = JsonTypeInfo.As.EXISTING_PROPERTY,
+        property = "jobType",
+        visible = true
+)
+@JsonSubTypes({
+        @JsonSubTypes.Type(value = AutoCreateJobRequest.class, name = "AUTO_CREATE_VIDEO_FROM_DATA")
+})
+public abstract class StudioJobRequest {
 
-    @NotNull(message = "Product ID is required")
-    private UUID productId;
+    @NotNull
+    private Long productId;
 
-    @NotNull(message = "Job type is required")
+    @NotNull
     private JobType jobType;
-
-    @Valid
-    @NotEmpty
-    private List<ImageScriptPair> imageScriptPairs;
 }
