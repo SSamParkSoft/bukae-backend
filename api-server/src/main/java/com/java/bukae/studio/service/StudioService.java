@@ -16,6 +16,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import java.util.List;
+import java.util.Map;
 
 import java.util.UUID;
 
@@ -78,24 +80,49 @@ public class StudioService {
         return builder.build();
     }
 
+    /**
+     * RabbitMQ로 작업 메시지를 발행합니다.
+     * Celery가 이해할 수 있는 표준 프로토콜(v2) [args, kwargs, embed] 형태에 맞춰 전송합니다.
+     */
     private void publishToWorker(StudioJob job, StudioJobRequest request) {
         if (request instanceof AutoCreateJobRequest autoReq) {
             VideoEncodingRequestDto originalDto = autoReq.getEncodingRequest();
 
+            // 1. Worker에게 보낼 DTO 생성
             VideoEncodingRequestDto payload = new VideoEncodingRequestDto(
-                    job.getId().toString(), // ★ 핵심: UUID 주입
-                    originalDto.videoTitle(),
-                    originalDto.renderSettings(),
-                    originalDto.audio(),
-                    originalDto.scenes(),
-                    originalDto.metadata()
+                job.getId().toString(),
+                originalDto.videoTitle(),
+                originalDto.renderSettings(),
+                originalDto.audio(),
+                originalDto.scenes(),
+                originalDto.metadata()
             );
 
-            // 3. RabbitMQ 전송
-            // Celery는 'application/json' 헤더를 기대하므로 RabbitTemplate 설정 확인 필요
-            rabbitTemplate.convertAndSend(exchangeName, workerRoutingKey, payload);
+            // 2. ★ [핵심 변경] Celery Protocol v2 포맷으로 감싸기
+            // 구조: [ args(List), kwargs(Map), embed(Map) ]
+            // Python Task 정의: def process_video(self, data):
+            // 여기서 payload가 'data' 인자로 들어갑니다.
+            List<Object> args = List.of(payload);       // 첫 번째 인자 (data)
+            Map<String, Object> kwargs = Map.of();      // 키워드 인자 (없음)
+            Map<String, Object> embed = Map.of();       // 메타데이터 (없음)
 
-            log.info("RabbitMQ 메시지 발행 완료 - RoutingKey: {}, PayloadID: {}", workerRoutingKey, payload.videoId());
+            // 최종 전송될 Body: [[payload], {}, {}]
+            List<Object> celeryMessageBody = List.of(args, kwargs, embed);
+
+            // 3. RabbitMQ 전송
+            rabbitTemplate.convertAndSend(exchangeName, workerRoutingKey, celeryMessageBody, message -> {
+                // Header 설정
+                message.getMessageProperties().setHeader("task", "tasks.process_video");
+                message.getMessageProperties().setHeader("id", job.getId().toString());
+                
+                // Content-Type 및 Encoding 설정 (Celery 호환성 필수)
+                message.getMessageProperties().setContentType("application/json");
+                message.getMessageProperties().setContentEncoding("utf-8");
+                
+                return message;
+            });
+            
+            log.info("RabbitMQ 메시지 발행 완료 (Celery Format) - RoutingKey: {}, JobID: {}", workerRoutingKey, payload.videoId());
         } else {
             log.warn("메시지 큐 발행 실패 - 알 수 없는 작업 유형: {}", job.getJobType());
         }

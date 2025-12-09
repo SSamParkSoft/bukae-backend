@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, field_validator, ValidationInfo
 from typing import List, Optional, Literal
 
 # --- Common ---
@@ -26,13 +26,43 @@ class RenderSettings(BaseModel):
     fps: int = 30
     playbackSpeed: float = 1.0
     outputFormat: str = "mp4"
-    codec: str = "h264"
-    bitrate: str = "8M"
+    
+    # [수정] Java에서 null을 보낼 수 있으므로 Optional로 선언
+    codec: Optional[str] = "h264"
+    bitrate: Optional[str] = "8M"
+    
     backgroundColor: str = "#000000"
+
+    # [검증 1] 코덱/비트레이트가 null(None)이면 기본값 할당
+    @field_validator('codec', 'bitrate', mode='before')
+    @classmethod
+    def set_defaults(cls, v: Optional[str], info: ValidationInfo) -> str:
+        if v is None:
+            if info.field_name == 'codec':
+                return "h264"
+            if info.field_name == 'bitrate':
+                return "8M"
+        return v
+
+    # [검증 2] 재생 속도가 0.0이거나 null이면 1.0으로 안전하게 보정 (FFmpeg 에러 방지)
+    @field_validator('playbackSpeed', mode='before')
+    @classmethod
+    def validate_speed(cls, v):
+        if v is None:
+            return 1.0
+        try:
+            # 0.0 이거나 음수면 1.0으로 강제
+            if float(v) <= 0.001:
+                return 1.0
+        except (ValueError, TypeError):
+            return 1.0
+        return v
 
 class Transition(BaseModel):
     type: Literal['fade', 'slide', 'zoom', 'wipe', 'rotate', 'none'] = 'fade'
     duration: float = 0.5
+    
+    # Java에서 해당 타입이 아닐 때 null을 보내므로 Optional 처리
     direction: Optional[str] = None
     scale: Optional[float] = None
     angle: Optional[int] = None

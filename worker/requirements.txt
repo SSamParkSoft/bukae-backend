@@ -1,6 +1,17 @@
+# --- Core Task Queue ---
 celery==5.6.0
 amqp==5.3.1
+kombu==5.6.1
+
+# --- Video Processing ---
 ffmpeg-python==0.2.0
+
+# --- HTTP & Storage ---
 requests==2.32.5
-boto3==1.42.2
-python-dotenv==1.0.0
+supabase==2.25.0
+firebase-admin==6.5.0
+# --- Data Validation (DTO) ---
+pydantic==2.12.5
+
+# --- Utils ---
+python-dotenv==1.0.1
