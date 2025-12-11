@@ -1,6 +1,5 @@
 package com.java.bukae.exception;
 
-import com.java.bukae.email.exception.EmailSendingException;
 import com.java.bukae.email.exception.ExpiredVerificationCodeException;
 import com.java.bukae.email.exception.InvalidVerificationCodeException;
 import org.slf4j.Logger;
@@ -22,20 +21,29 @@ public class GlobalExceptionHandler {
 
     private static final Logger logger = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
-    @ExceptionHandler(ResourceNotFoundException.class)
-    public ResponseEntity<ErrorResponse> handleResourceNotFoundException(ResourceNotFoundException ex, WebRequest request) {
-        ErrorResponse errorResponse = new ErrorResponse(
-                LocalDateTime.now(),
-                HttpStatus.NOT_FOUND.value(),
-                "Not Found",
-                ex.getMessage(),
-                request.getDescription(false).replace("uri=", "")
-        );
-        return new ResponseEntity<>(errorResponse, HttpStatus.NOT_FOUND);
+    // [공통] 에러 응답 생성 헬퍼 메서드
+    private ErrorResponse createErrorResponse(HttpStatus status, String message, WebRequest request) {
+        return ErrorResponse.builder()
+                .timestamp(LocalDateTime.now())
+                .status(status.value())
+                .error(status.getReasonPhrase())
+                .message(message)
+                .path(request.getDescription(false).replace("uri=", ""))
+                .build();
     }
 
+    // 1. 리소스 못 찾음 (404)
+    @ExceptionHandler(ResourceNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleResourceNotFoundException(ResourceNotFoundException ex, WebRequest request) {
+        return new ResponseEntity<>(
+                createErrorResponse(HttpStatus.NOT_FOUND, ex.getMessage(), request),
+                HttpStatus.NOT_FOUND
+        );
+    }
+
+    // 2. 유효성 검사 실패 (400) - @Valid
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException ex, WebRequest request) {
+    public ResponseEntity<ErrorResponse> handleMethodArgumentNotValid(MethodArgumentNotValidException ex, WebRequest request) {
         Map<String, String> errors = new HashMap<>();
         ex.getBindingResult().getAllErrors().forEach((error) -> {
             String fieldName = ((FieldError) error).getField();
@@ -43,66 +51,44 @@ public class GlobalExceptionHandler {
             errors.put(fieldName, errorMessage);
         });
 
-        ErrorResponse errorResponse = new ErrorResponse(
-                LocalDateTime.now(),
-                HttpStatus.BAD_REQUEST.value(),
-                "Validation Failed",
-                errors.toString(),
-                request.getDescription(false).replace("uri=", "")
-        );
+        // [수정] Map을 문자열로 바꾸지 않고, validationErrors 필드에 그대로 넣음
+        ErrorResponse errorResponse = ErrorResponse.builder()
+                .timestamp(LocalDateTime.now())
+                .status(HttpStatus.BAD_REQUEST.value())
+                .error("Validation Failed")
+                .message("입력값 유효성 검사에 실패했습니다.") // 대표 메시지
+                .path(request.getDescription(false).replace("uri=", ""))
+                .validationErrors(errors) // 상세 에러는 여기에 구조화되어 들어감
+                .build();
+
         return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
     }
 
+    // 3. 이메일 인증 실패 (400)
     @ExceptionHandler(InvalidVerificationCodeException.class)
     public ResponseEntity<ErrorResponse> handleInvalidVerificationCodeException(InvalidVerificationCodeException ex, WebRequest request) {
-        ErrorResponse errorResponse = new ErrorResponse(
-                LocalDateTime.now(),
-                HttpStatus.BAD_REQUEST.value(),
-                "Invalid Code",
-                ex.getMessage(),
-                request.getDescription(false).replace("uri=", "")
+        return new ResponseEntity<>(
+                createErrorResponse(HttpStatus.BAD_REQUEST, ex.getMessage(), request),
+                HttpStatus.BAD_REQUEST
         );
-        return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
     }
 
+    // 4. 이메일 인증 만료 (400)
     @ExceptionHandler(ExpiredVerificationCodeException.class)
     public ResponseEntity<ErrorResponse> handleExpiredVerificationCodeException(ExpiredVerificationCodeException ex, WebRequest request) {
-        ErrorResponse errorResponse = new ErrorResponse(
-                LocalDateTime.now(),
-                HttpStatus.BAD_REQUEST.value(),
-                "Expired Code",
-                ex.getMessage(),
-                request.getDescription(false).replace("uri=", "")
+        return new ResponseEntity<>(
+                createErrorResponse(HttpStatus.BAD_REQUEST, ex.getMessage(), request),
+                HttpStatus.BAD_REQUEST
         );
-        return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
     }
 
-    @ExceptionHandler(EmailSendingException.class)
-    public ResponseEntity<ErrorResponse> handleEmailSendingException(EmailSendingException ex, WebRequest request) {
-        logger.error("Email sending failed", ex);
-        ErrorResponse errorResponse = new ErrorResponse(
-                LocalDateTime.now(),
-                HttpStatus.INTERNAL_SERVER_ERROR.value(),
-                "Email Sending Failed",
-                ex.getMessage(),
-                request.getDescription(false).replace("uri=", "")
-        );
-        return new ResponseEntity<>(errorResponse, HttpStatus.INTERNAL_SERVER_ERROR);
-    }
-
-    // 다른 종류의 예외 핸들러들을 여기에 추가할 수 있습니다.
+    // 5. 나머지 모든 예외 (500)
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleGlobalException(Exception ex, WebRequest request) {
-        // 서버 로그에 전체 스택 트레이스 기록
-        logger.error("Unhandled exception occurred", ex);
-
-        ErrorResponse errorResponse = new ErrorResponse(
-                LocalDateTime.now(),
-                HttpStatus.INTERNAL_SERVER_ERROR.value(),
-                "Internal Server Error",
-                ex.getMessage(),
-                request.getDescription(false).replace("uri=", "")
+        logger.error("Unhandled exception occurred", ex); // 중요: 스택 트레이스 기록
+        return new ResponseEntity<>(
+                createErrorResponse(HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다.", request),
+                HttpStatus.INTERNAL_SERVER_ERROR
         );
-        return new ResponseEntity<>(errorResponse, HttpStatus.INTERNAL_SERVER_ERROR);
     }
 }

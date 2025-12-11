@@ -1,10 +1,14 @@
 import ffmpeg
 import os
 import uuid
+import glob
+import logging  # [추가] 로깅 모듈
 from src.dtos import Scene
 from src.config import config
-# [중요] 함수 이름 확인
-from src.utils.transform import calculate_bbox_position, hex_to_ffmpeg_color, rad_to_deg
+from src.utils.transform import calculate_bbox_position, hex_to_ffmpeg_color
+
+# [설정] 로거 초기화 (Celery 로그 포맷을 따르게 됨)
+logger = logging.getLogger(__name__)
 
 class VideoEngine:
     """
@@ -17,68 +21,63 @@ class VideoEngine:
         os.makedirs(work_dir, exist_ok=True)
 
     def render_scene(self, scene: Scene, image_path: str) -> str:
-        # ... (상단 동일) ...
+        """
+        [메인 함수] 씬 정보(DTO)와 로컬 이미지 경로를 받아 MP4 파일을 생성합니다.
+        """
         output_filename = f"scene_{scene.sceneId}_{uuid.uuid4().hex[:6]}.mp4"
         output_path = os.path.join(self.work_dir, output_filename)
         
-        print(f"🎬 [VideoEngine] 씬 {scene.sceneId} 렌더링 준비 시작 (Duration: {scene.duration}s)")
+        # [INFO] 작업 시작 로그
+        logger.info(f"🎬 [VideoEngine] 씬 {scene.sceneId} 렌더링 시작 (Duration: {scene.duration}s)")
+        logger.debug(f"   - 소스: {image_path} -> 타겟: {output_path}")
 
         try:
-            # 1. 영상 스트림 생성 (이미지 -> 동영상)
+            # 1. 스트림 생성
             video_inp = ffmpeg.input(image_path, loop=1, t=scene.duration)
             
-            # [추가] 2. 무음 오디오 스트림 생성 (필수! 합치기 에러 방지용)
-            # anullsrc: 무음 소스, r=44100: 샘플레이트, cl=stereo: 채널
-            # t=scene.duration: 영상 길이만큼 무음 생성
+            # [Audio] 무음 오디오 생성 (필수)
             audio_inp = ffmpeg.input('anullsrc=r=44100:cl=stereo', f='lavfi', t=scene.duration)
 
-            # 3. 이미지 필터 (Fit)
+            # 2. 필터 적용
+            logger.info(f"🖼️ [VideoEngine] 이미지 필터 적용 (Fit: {scene.image.fit})")
             pipeline = self._apply_image_fit(video_inp, scene.image)
             
-            # 4. 자막 필터
             if scene.text and scene.text.visible:
+                logger.info(f"📝 [VideoEngine] 자막 오버레이 적용 (내용: '{scene.text.content[:10]}...')")
                 pipeline = self._apply_text_overlay(pipeline, scene.text)
 
-            # 5. 최종 렌더링 (영상 + 오디오 합치기)
-            # output 함수에 audio_inp를 같이 넣어줍니다.
-            # aac 코덱 사용 (호환성 좋음)
-            print(f"🚀 [VideoEngine] FFmpeg 인코딩 (Video + Silent Audio)...")
+            # 3. 인코딩 실행
+            logger.info(f"🚀 [VideoEngine] FFmpeg 인코딩 수행 중...")
+            
             (
                 ffmpeg
                 .output(
-                    pipeline,           # 처리된 영상 스트림
-                    audio_inp,          # 무음 오디오 스트림
+                    pipeline,
+                    audio_inp,
                     output_path, 
                     vcodec='libx264', 
                     pix_fmt='yuv420p', 
                     r=30, 
                     preset='ultrafast',
-                    acodec='aac',       # 오디오 코덱 추가
-                    shortest=None       # 영상/오디오 중 짧은 쪽에 맞춤 (보통 같음)
+                    acodec='aac',
+                    shortest=None
                 )
                 .run(overwrite_output=True, capture_stdout=True, capture_stderr=True)
             )
             
-            print(f"✅ [VideoEngine] 씬 {scene.sceneId} 렌더링 성공 완료!")
+            logger.info(f"✅ [VideoEngine] 씬 {scene.sceneId} 생성 완료!")
             return output_path
 
         except ffmpeg.Error as e:
-            # ... (에러 처리 로직 동일) ...
+            # [ERROR] FFmpeg 내부 에러 로그 캡처
             error_log = e.stderr.decode('utf8') if e.stderr else "No stderr captured"
-            print(f"❌ [VideoEngine] 씬 {scene.sceneId} FFmpeg 렌더링 실패!")
-            print(error_log)
+            logger.error(f"❌ [VideoEngine] 씬 {scene.sceneId} FFmpeg 실패!")
+            logger.error(f"--- FFmpeg Log ---\n{error_log}\n------------------")
             raise RuntimeError(f"FFmpeg Error: {error_log}")
-
-        except ffmpeg.Error as e:
-            # FFmpeg 에러 로그 상세 출력
-            error_log = e.stderr.decode('utf8') if e.stderr else "No stderr captured"
-            print(f"❌ [VideoEngine] 씬 {scene.sceneId} FFmpeg 렌더링 실패!")
-            print("==================== [FFmpeg Error Log] ====================")
-            print(error_log)
-            print("============================================================")
-            raise RuntimeError(f"FFmpeg Error: {error_log}")
+            
         except Exception as e:
-            print(f"❌ [VideoEngine] 알 수 없는 에러 발생: {e}")
+            # [ERROR] 일반 파이썬 에러 (스택트레이스 포함)
+            logger.error(f"❌ [VideoEngine] 알 수 없는 에러 발생: {e}", exc_info=True)
             raise e
 
     def _apply_image_fit(self, stream, image_layer):
@@ -108,21 +107,43 @@ class VideoEngine:
             )
 
     def _apply_text_overlay(self, stream, text_obj):
-        # 1. 좌표 변환
         tf_dict = text_obj.transform.model_dump()
         x, y = calculate_bbox_position(tf_dict)
         
-        # 2. 폰트 및 스타일
         font_path = config.DEFAULT_FONT_PATH
         
-        # 폰트 파일 존재 여부 확인 로그
+        # 폰트 Fallback 로직
         if not os.path.exists(font_path):
-            print(f"⚠️ [Warning] 폰트 파일이 없습니다: {font_path}")
-        
+            logger.warning(f"⚠️ [Font] 설정된 폰트({font_path}) 부재. 시스템 폰트 검색 중...")
+            
+            common_paths = [
+                "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
+                "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            ]
+            
+            found = False
+            for path in common_paths:
+                if os.path.exists(path):
+                    font_path = path
+                    found = True
+                    logger.info(f"   -> 대체 폰트 발견: {font_path}")
+                    break
+            
+            if not found:
+                system_fonts = glob.glob("/usr/share/fonts/**/*.ttf", recursive=True)
+                if system_fonts:
+                    font_path = system_fonts[0]
+                    logger.info(f"   -> 시스템 임의 폰트 사용: {font_path}")
+                else:
+                    logger.error("❌ [Font] 사용 가능한 폰트가 시스템에 없습니다. 자막 스킵.")
+                    return stream
+
         font_size = text_obj.font.size
         font_color = hex_to_ffmpeg_color(text_obj.color)
         
-        print(f"   - 폰트 설정: {font_path}, 크기: {font_size}, 위치: ({x}, {y})")
+        # [DEBUG] 상세 좌표 정보는 DEBUG 레벨로 (평소엔 안 보임)
+        logger.debug(f"   - 폰트: {os.path.basename(font_path)} | 크기: {font_size} | 위치: ({x}, {y})")
 
         drawtext_options = {
             'text': text_obj.content,

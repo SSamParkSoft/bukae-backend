@@ -1,9 +1,6 @@
 package com.java.bukae.studio.controller;
 
-import com.java.bukae.studio.dto.StudioJobCreateResponse;
-import com.java.bukae.studio.dto.StudioJobDetailResponse;
-import com.java.bukae.studio.dto.StudioJobRequest;
-import com.java.bukae.studio.dto.StudioJobStatusUpdateRequest;
+import com.java.bukae.studio.dto.*;
 import com.java.bukae.studio.entity.StudioJob;
 import com.java.bukae.studio.service.StudioService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -47,5 +44,17 @@ public class StudioController {
             @Valid @RequestBody StudioJobStatusUpdateRequest request) {
         StudioJob updatedJob = studioService.updateStudioJobStatus(jobId, request);
         return ResponseEntity.ok(updatedJob);
+    }
+
+    @Operation(summary = "영상 제목 자동 생성 (AI)", description = "상품 설명과 대본을 분석하여 유튜브용 어그로성 제목을 생성합니다.")
+    @PostMapping("/jobs/title")
+    public ResponseEntity<CreateTitleResponse> createTitle(@Valid @RequestBody CreateTitleRequest request) { // @Valid 추가 권장
+
+        String generatedTitle = studioService.createVideoTitle(
+                request.productDescription(),
+                request.script()
+        );
+
+        return ResponseEntity.ok(new CreateTitleResponse(generatedTitle));
     }
 }

@@ -1,7 +1,11 @@
 import ffmpeg
 import os
+import logging
 from typing import List
 from src.dtos import Scene
+
+# 로거 설정 (Celery 로그 포맷과 통합됨)
+logger = logging.getLogger(__name__)
 
 class Composer:
     """
@@ -19,6 +23,7 @@ class Composer:
         FFmpeg xfade는 'slide', 'zoom' 같은 추상적인 이름을 받지 않고,
         'slideleft', 'circleopen' 같은 구체적인 이름을 요구합니다.
         """
+        # 기본값 방어
         if not type_name or type_name == 'none':
             return 'fade'
             
@@ -55,10 +60,11 @@ class Composer:
         output_path = os.path.join(self.work_dir, "final_result.mp4")
         
         if not clip_paths:
-            raise ValueError("❌ [Composer] 합칠 영상 클립이 없습니다.")
+            logger.error("❌ [Composer] 합칠 영상 클립이 없습니다.")
+            raise ValueError("No clips found")
 
-        print(f"🎬 [Composer] 최종 영상 합치기 시작 (클립 수: {len(clip_paths)}개)")
-        print(f"   - BGM 경로: {bgm_path if bgm_path else '없음'}")
+        logger.info(f"🎬 [Composer] 최종 영상 합치기 시작 (클립 수: {len(clip_paths)}개)")
+        logger.debug(f"   - BGM 경로: {bgm_path if bgm_path else '없음'}")
 
         # ----------------------------------------------------------------
         # 1. 입력 스트림 준비 (영상 & 오디오 분리)
@@ -66,6 +72,8 @@ class Composer:
         # VideoEngine에서 'anullsrc(무음)'를 추가했으므로 모든 클립은 오디오 스트림을 가집니다.
         input_streams = [ffmpeg.input(p) for p in clip_paths]
         
+        
+
         # 첫 번째 클립으로 초기화
         joined_video = input_streams[0].video
         joined_audio = input_streams[0].audio
@@ -97,6 +105,7 @@ class Composer:
             
             # [영상 처리 - xfade]
             # offset 시점부터 두 영상을 겹칩니다.
+            # 겹치는 시간(trans_dur)만큼 전체 영상 길이는 줄어듭니다.
             xfade_offset = current_offset - trans_dur
             if xfade_offset < 0: xfade_offset = 0
 
@@ -128,7 +137,7 @@ class Composer:
         final_audio = joined_audio
         
         if bgm_path and os.path.exists(bgm_path):
-            print("   - BGM 믹싱 적용 중...")
+            logger.info("   - BGM 믹싱 적용 중...")
             bgm_inp = ffmpeg.input(bgm_path, stream_loop=-1)
             bgm_inp = bgm_inp.filter('volume', 0.3)
             
@@ -139,7 +148,8 @@ class Composer:
         # 4. 최종 출력 및 렌더링
         # ----------------------------------------------------------------
         try:
-            print("🚀 [Composer] 최종 렌더링 시작 (FFmpeg Merge)...")
+            logger.info("🚀 [Composer] 최종 렌더링 시작 (FFmpeg Merge)...")
+            
             pipeline = ffmpeg.output(
                 joined_video,
                 final_audio,
@@ -154,14 +164,12 @@ class Composer:
             # 로그 캡처
             pipeline.run(overwrite_output=True, capture_stdout=True, capture_stderr=True)
             
-            print(f"✅ [Composer] 최종 영상 생성 완료: {output_path}")
+            logger.info(f"✅ [Composer] 최종 영상 생성 완료: {output_path}")
             return output_path
 
         except ffmpeg.Error as e:
             # 상세 에러 로그 출력
             error_msg = e.stderr.decode('utf8') if e.stderr else "No stderr captured"
-            print(f"❌ [Composer] 최종 합치기 실패!")
-            print("================ [FFmpeg Merge Error Log] ================")
-            print(error_msg)
-            print("==========================================================")
+            logger.error(f"❌ [Composer] 최종 합치기 실패!")
+            logger.error(f"--- FFmpeg Merge Log ---\n{error_msg}\n------------------------")
             raise RuntimeError(f"Composition Failed: {error_msg}")
