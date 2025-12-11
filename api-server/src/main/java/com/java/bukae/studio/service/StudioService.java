@@ -1,5 +1,6 @@
 package com.java.bukae.studio.service;
 
+import com.java.bukae.gemini.service.GeminiClient;
 import com.java.bukae.product.service.ProductService;
 import com.java.bukae.studio.dto.AutoCreateJobRequest;
 import com.java.bukae.studio.dto.StudioJobRequest;
@@ -30,6 +31,7 @@ public class StudioService {
     private final ProductService productService;
     private final RabbitTemplate rabbitTemplate;
     private final ApplicationEventPublisher eventPublisher;
+    private final GeminiClient geminiClient;
 
     @Value("${rabbitmq.exchange.name}")
     private String exchangeName;
@@ -157,5 +159,22 @@ public class StudioService {
         eventPublisher.publishEvent(new StudioJobStatusChangedEvent(updatedJob));
 
         return updatedJob;
+    }
+
+    /**
+     * AI를 이용한 영상 제목 생성
+     */
+    public String createVideoTitle(String productDescription, String script) {
+        // 입력값 검증
+        if (productDescription == null || productDescription.isBlank()) {
+            throw new IllegalArgumentException("상품 설명이 필요합니다.");
+        }
+        if (script == null || script.isBlank()) {
+            throw new IllegalArgumentException("영상 대본이 필요합니다.");
+        }
+
+        log.info("영상 제목 생성 요청 - 상품설명 길이: {}, 스크립트 길이: {}", productDescription.length(), script.length());
+
+        return geminiClient.generateVideoTitle(productDescription, script);
     }
 }

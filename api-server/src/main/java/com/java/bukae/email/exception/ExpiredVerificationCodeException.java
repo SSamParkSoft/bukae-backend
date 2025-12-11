@@ -1,9 +1,8 @@
 package com.java.bukae.email.exception;
 
-import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.ResponseStatus;
-
-@ResponseStatus(HttpStatus.BAD_REQUEST)
+/**
+ * 이메일 인증 코드가 만료되었을 때 던지는 예외
+ */
 public class ExpiredVerificationCodeException extends RuntimeException {
     public ExpiredVerificationCodeException(String message) {
         super(message);

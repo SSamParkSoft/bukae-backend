@@ -9,8 +9,6 @@ import lombok.EqualsAndHashCode;
 @Data
 @EqualsAndHashCode(callSuper = true)
 public class AutoCreateJobRequest extends StudioJobRequest {
-
-    // 프론트엔드가 생성한 렌더링 명세서 전체
     @Valid
     @NotNull
     private VideoEncodingRequestDto encodingRequest;
