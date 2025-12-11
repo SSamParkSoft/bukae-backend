@@ -4,37 +4,42 @@ x-worker-base: &worker-base
   restart: on-failure
 
 x-worker-envs: &worker-envs
-  AMQP_URL: ${AMQP_URL}
+  # Docker 내부 통신이므로 RabbitMQ 호스트 주소 주의 (localhost 아님)
+  # .env의 AMQP_URL이 'amqp://guest:guest@localhost:5672'라면
+  # 여기서는 'amqp://guest:guest@rabbitmq:5672' 여야 합니다.
+  # 이를 위해 아래에서 개별 환경변수로 조합하거나 .env를 수정해야 합니다.
+  AMQP_URL: "amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672"
   API_SERVER_URL: "http://api-server:8080"
   GOOGLE_API_KEY: ${GOOGLE_API_KEY}
   FIREBASE_CREDENTIALS_JSON: ${FIREBASE_CREDENTIALS_JSON}
   GEMINI_MODEL_NAME: ${GEMINI_MODEL_NAME}
   DEFAULT_WATERMARK_TEXT: ${DEFAULT_WATERMARK_TEXT}
   DEFAULT_FONT_PATH: ${DEFAULT_FONT_PATH}
-  # Whisper 설정 추가
   WHISPER_DEVICE: ${WHISPER_DEVICE}
   WHISPER_MODEL_SIZE: ${WHISPER_MODEL_SIZE}
   WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE}
 
 services:
+  # 1. 메시지 큐
   rabbitmq:
     image: rabbitmq:4.2.1
     container_name: bukae-rabbitmq
     ports:
-      - "5672:5672"
-      - "15672:15672"
-      - "61613:61613"
+      - "5672:5672"   # AMQP
+      - "15672:15672" # Management UI
+      - "61613:61613" # STOMP (WebSocket)
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
     command: >
-      bash -lc "rabbitmq-plugins enable --offline rabbitmq_stomp && rabbitmq-server"
+      bash -lc "rabbitmq-plugins enable --offline rabbitmq_stomp rabbitmq_management && rabbitmq-server"
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 30
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
+  # 2. 스프링 부트 API 서버
   api-server:
     build: ./api-server
     container_name: bukae-api-server
@@ -45,9 +50,9 @@ services:
       - "8080:8080"
     env_file:
       - ./.env
-    # env_file에 다 있지만, Docker 내부 네트워크를 써야 하는 RabbitMQ Host 같은 건 명시해주는 게 안전함
     environment:
-      # --- DB (Supabase) ---
+      # --- DB (Supabase / External) ---
+      # 로컬 DB가 아니라 외부(Supabase)라면 host.docker.internal 불필요
       POSTGRES_HOST: ${POSTGRES_HOST}
       POSTGRES_PORT: ${POSTGRES_PORT}
       POSTGRES_DB: ${POSTGRES_DB}
@@ -55,34 +60,30 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       
       # --- RabbitMQ (Internal Docker Network) ---
+      # 컨테이너끼리는 서비스 이름(rabbitmq)으로 통신해야 함
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_PORT: 5672
       SPRING_RABBITMQ_USERNAME: ${RABBITMQ_DEFAULT_USER}
       SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS}
       
-      # --- Security & Mail & Firebase ---
-      # env_file에 있는 값들이 Spring Boot의 application.yml 변수명과 일치한다면 자동 주입됨
-      # 불일치할 경우 아래처럼 명시적 매핑 필요. (예시)
+      # --- Application Config ---
       APP_JWT_SECRET: ${APP_JWT_SECRET}
-      APP_JWT_ACCESS_TOKEN_EXPIRATION_MS: ${APP_JWT_ACCESS_TOKEN_EXPIRATION_MS}
-      APP_JWT_REFRESH_TOKEN_EXPIRATION_MS: ${APP_JWT_REFRESH_TOKEN_EXPIRATION_MS}
-      SPRING_MAIL_USERNAME: ${SPRING_MAIL_USERNAME}
-      SPRING_MAIL_PASSWORD: ${SPRING_MAIL_PASSWORD}
-      FIREBASE_CREDENTIALS_JSON: ${FIREBASE_CREDENTIALS_JSON}
       
+    # Selenium 실행 시 공유 메모리 부족 방지
+    shm_size: '2gb' 
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health || exit 1"]
       interval: 10s
       timeout: 5s
-      retries: 30
-      start_period: 30s
+      retries: 10
+      start_period: 40s
 
+  # 3. Python Worker (영상 렌더링)
   worker-video:
     build: ./worker
     container_name: bukae-worker-video
-    # celery app 모듈 경로 지정 (-A src.celery_app) 주의
     command: ["celery", "-A", "src.celery_app", "worker", "--loglevel=info", "-Q", "${RABBITMQ_WORK_QUEUE_NAME}"]
-    user: root
+    # user: root # 필요시에만 사용 (보안상 권장하지 않으나 권한 문제 시 사용)
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -92,19 +93,18 @@ services:
     environment:
       <<: *worker-envs
       # Celery Config
-      CELERY_BROKER_URL: ${AMQP_URL}
+      CELERY_BROKER_URL: "amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672"
       RABBITMQ_EXCHANGE_NAME: ${RABBITMQ_EXCHANGE_NAME}
       
-      # Queue Config (env 파일 변수명 매핑)
+      # Queue Config
       RABBITMQ_WORK_QUEUE_NAME: ${RABBITMQ_WORK_QUEUE_NAME}
-      RABBITMQ_WORK_ROUTING_KEY: ${RABBITMQ_WORK_ROUTING_KEY}
-      RABBITMQ_STATUS_QUEUE_NAME: ${RABBITMQ_STATUS_QUEUE_NAME}
-      RABBITMQ_STATUS_ROUTING_KEY: ${RABBITMQ_STATUS_ROUTING_KEY}
       
-      # Supabase Config (Worker에서 업로드용)
-      SUPABASE_URL: "https://${POSTGRES_HOST}" # Supabase URL 구성 확인 필요 (보통 URL은 별도)
-      # 주의: SUPABASE_URL은 POSTGRES_HOST와 다를 수 있습니다. 확인 필요. 
-      # .env에 SUPABASE_URL과 KEY가 없다면 추가해야 합니다.
-      
+      # Supabase Config
+      # 주의: SUPABASE_URL은 보통 'https://xyz.supabase.co' 형태입니다.
+      # POSTGRES_HOST(db.xyz.supabase.co)와 다르니 .env 확인 필요
+      SUPABASE_URL: ${SUPABASE_URL} 
+      SUPABASE_KEY: ${SUPABASE_KEY}
+      SUPABASE_BUCKET_NAME: ${SUPABASE_BUCKET_NAME}
+
 volumes:
   shared-workspace:

@@ -1,8 +1,6 @@
 package com.java.bukae.product.controller;
 
-import com.java.bukae.product.dto.ProductDeleteRequest;
-import com.java.bukae.product.dto.ProductRequest;
-import com.java.bukae.product.dto.ProductResponse;
+import com.java.bukae.product.dto.*;
 import com.java.bukae.product.service.ProductService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -20,7 +18,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.stream.Collectors;
 
-@Tag(name = "상품 API", description = "상품 CRUD 및 관리를 위한 API")
+@Tag(name = "상품 API", description = "상품 CRUD 및 쿠팡 연동(검색/임포트) API")
 @RestController
 @RequestMapping("/api/v1/products")
 @RequiredArgsConstructor
@@ -29,62 +27,61 @@ public class ProductController {
 
     private final ProductService productService;
 
-    @Operation(summary = "내부 로직으로 상품 일괄 생성")
-    @PostMapping("/init") // 경로가 겹칠 수 있어 명시적 경로 추가 권장
-    public ResponseEntity<List<ProductResponse>> generateAndSaveProducts() {
-        log.info("상품 생성/저장 요청 시작");
-        List<ProductResponse> response = productService.generateAndSaveInternalProducts().stream()
-                .map(ProductResponse::from)
-                .collect(Collectors.toList());
-        return new ResponseEntity<>(response, HttpStatus.CREATED);
-    }
+    // ================= [기본 CRUD] =================
 
-    /**
-     * 페이징이 적용된 상품 조회
-     * 예시: /api/v1/products?page=0&size=20&sort=createdAt,desc
-     */
     @Operation(summary = "모든 상품 조회 (페이징)", description = "상품 목록을 페이지 단위로 조회합니다. (기본 20개, 최신순)")
     @GetMapping
     public ResponseEntity<Page<ProductResponse>> getAllProducts(
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-
-        log.info("상품 목록 조회 요청: 페이지={}, 사이즈={}", pageable.getPageNumber(), pageable.getPageSize());
-        Page<ProductResponse> response = productService.getAllProducts(pageable)
-                .map(ProductResponse::from);
-
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(productService.getAllProducts(pageable).map(ProductResponse::from));
     }
 
-    /**
-     * Body에 포함된 ID로 상품 수정
-     * URL: PUT /api/v1/products
-     */
-    @Operation(summary = "상품 정보 수정", description = "DTO에 포함된 ID를 사용하여 상품 정보를 수정합니다.")
-    @PutMapping
-    public ResponseEntity<ProductResponse> updateProduct(@Valid @RequestBody ProductRequest request) {
-        log.info("상품 수정 요청: ID={}", request.getId());
-        ProductResponse response = ProductResponse.from(productService.updateProduct(request));
-        return ResponseEntity.ok(response);
-    }
-
-    /**
-     * Body에 포함된 ID로 상품 삭제
-     * URL: DELETE /api/v1/products
-     * 주의: 일부 프록시나 클라이언트는 DELETE 메서드에 Body를 담는 것을 제한할 수 있습니다.
-     */
-    @Operation(summary = "상품 삭제", description = "DTO에 포함된 ID를 사용하여 상품을 삭제합니다.")
-    @DeleteMapping
-    public ResponseEntity<Void> deleteProduct(@Valid @RequestBody ProductDeleteRequest request) {
-        log.info("상품 삭제 요청: ID={}", request.getId());
-        productService.deleteProduct(request.getId());
-        return ResponseEntity.noContent().build();
-    }
-
-    // 단건 조회는 여전히 PathVariable이 자연스럽지만, 원한다면 이것도 Query Param으로 바꿀 수 있습니다.
-    // 하지만 리소스 식별 원칙상 GET은 Path나 Query Param을 유지하는 게 좋습니다.
     @Operation(summary = "특정 상품 조회")
     @GetMapping("/{id}")
     public ResponseEntity<ProductResponse> getProductById(@PathVariable Long id) {
         return ResponseEntity.ok(ProductResponse.from(productService.getProductById(id)));
+    }
+
+    @Operation(summary = "상품 정보 수정")
+    @PutMapping
+    public ResponseEntity<ProductResponse> updateProduct(@Valid @RequestBody ProductRequest request) {
+        return ResponseEntity.ok(ProductResponse.from(productService.updateProduct(request)));
+    }
+
+    @Operation(summary = "상품 삭제")
+    @DeleteMapping
+    public ResponseEntity<Void> deleteProduct(@Valid @RequestBody ProductDeleteRequest request) {
+        productService.deleteProduct(request.getId());
+        return ResponseEntity.noContent().build();
+    }
+
+    // ================= [쿠팡 API 연동] =================
+
+    @Operation(summary = "[관리자] 쿠팡 키워드 검색", description = "쿠팡 파트너스 API로 상품을 검색합니다. (DB 저장 X)")
+    @GetMapping("/search/coupang")
+    public ResponseEntity<List<InternalProductDto>> searchCoupang(@RequestParam String keyword) {
+        return ResponseEntity.ok(productService.searchCoupang(keyword));
+    }
+
+    @Operation(summary = "[관리자] 골드박스(특가) 조회", description = "오늘의 특가 상품 목록을 가져옵니다.")
+    @GetMapping("/search/coupang/goldbox")
+    public ResponseEntity<List<InternalProductDto>> getGoldBox() {
+        return ResponseEntity.ok(productService.getGoldBoxProducts());
+    }
+
+    @Operation(summary = "[관리자] 카테고리 베스트 조회", description = "카테고리 ID 기반 인기 상품을 가져옵니다. (예: 가전=101500)")
+    @GetMapping("/search/coupang/best/{categoryId}")
+    public ResponseEntity<List<InternalProductDto>> getBestProducts(@PathVariable int categoryId) {
+        return ResponseEntity.ok(productService.getBestProducts(categoryId));
+    }
+
+    // ================= [쿠팡 임포트 (핵심)] =================
+
+    @Operation(summary = "[관리자] 쿠팡 상품 가져오기 (Import)", description = "선택한 쿠팡 상품을 DB에 저장하고, 상세 이미지를 크롤링하여 AI 분석을 시작합니다.")
+    @PostMapping("/import/coupang")
+    public ResponseEntity<ProductResponse> importCoupang(@Valid @RequestBody CoupangImportRequest request) {
+        log.info("쿠팡 상품 임포트 요청: {}", request.getName());
+        var product = productService.importCoupangProduct(request);
+        return ResponseEntity.ok(ProductResponse.from(product));
     }
 }

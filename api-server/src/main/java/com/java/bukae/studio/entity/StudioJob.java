@@ -13,13 +13,9 @@ import java.util.Map;
 import java.util.UUID;
 
 @Entity
-@Table(
-        name = "studio_jobs",
-        indexes = {
-                @Index(name = "idx_studio_jobs_user_id", columnList = "userId"),
-                @Index(name = "idx_studio_jobs_created_at", columnList = "createdAt")
-        }
-)
+@Table(name = "studio_jobs", indexes = {
+        @Index(name = "idx_studio_jobs_user_id", columnList = "userId")
+})
 @Getter
 @Setter
 @Builder

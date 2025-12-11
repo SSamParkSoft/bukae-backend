@@ -20,6 +20,7 @@ import java.util.UUID;
 public class StudioController {
 
     private final StudioService studioService;
+    private static final UUID DUMMY_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000000");
 
     @Operation(summary = "영상 생성 요청")
     @PostMapping("/jobs")
@@ -46,15 +47,19 @@ public class StudioController {
         return ResponseEntity.ok(updatedJob);
     }
 
-    @Operation(summary = "영상 제목 자동 생성 (AI)", description = "상품 설명과 대본을 분석하여 유튜브용 어그로성 제목을 생성합니다.")
+    @Operation(summary = "영상 제목 및 설명 생성 (AI)", description = "AI 제목 생성 및 유저 영상 순번에 따른 설명을 반환합니다.")
     @PostMapping("/jobs/title")
-    public ResponseEntity<CreateTitleResponse> createTitle(@Valid @RequestBody CreateTitleRequest request) { // @Valid 추가 권장
-
-        String generatedTitle = studioService.createVideoTitle(
+    public ResponseEntity<CreateTitleResponse> createTitle(
+            @Valid @RequestBody CreateTitleRequest request
+            // 추후에는 @AuthenticationPrincipal로 유저 ID를 받아야 합니다.
+    ) {
+        // [수정] userId를 같이 넘겨줌
+        CreateTitleResponse response = studioService.createVideoTitle(
+                DUMMY_USER_ID, // 실제 서비스 시: userDetails.getId()
                 request.productDescription(),
                 request.script()
         );
 
-        return ResponseEntity.ok(new CreateTitleResponse(generatedTitle));
+        return ResponseEntity.ok(response);
     }
 }
