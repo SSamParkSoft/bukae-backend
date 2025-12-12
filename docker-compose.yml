@@ -68,6 +68,14 @@ services:
       
       # --- Application Config ---
       APP_JWT_SECRET: ${APP_JWT_SECRET}
+
+      # 유튜브용 (기존)
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+      
+      # [추가] 로그인용 (신규)
+      GOOGLE_LOGIN_CLIENT_ID: ${GOOGLE_LOGIN_CLIENT_ID}
+      GOOGLE_LOGIN_CLIENT_SECRET: ${GOOGLE_LOGIN_CLIENT_SECRET}
       
     # Selenium 실행 시 공유 메모리 부족 방지
     shm_size: '2gb' 

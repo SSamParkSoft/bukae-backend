@@ -1,4 +1,4 @@
-package com.java.bukae.security;
+package com.java.bukae.security.jwt;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.exception.ErrorResponse;

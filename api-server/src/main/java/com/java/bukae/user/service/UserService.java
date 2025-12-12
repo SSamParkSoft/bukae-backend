@@ -1,71 +1,72 @@
 package com.java.bukae.user.service;
 
-import com.java.bukae.email.entity.EmailVerification;
-import com.java.bukae.email.repository.EmailVerificationRepository;
+import com.java.bukae.security.jwt.JwtTokenProvider;
 import com.java.bukae.user.dto.LoginRequest;
 import com.java.bukae.user.dto.SignUpRequest;
 import com.java.bukae.user.dto.TokenResponse;
+import com.java.bukae.user.dto.UserResponse;
+import com.java.bukae.user.entity.Role;
 import com.java.bukae.user.entity.User;
 import com.java.bukae.user.repository.UserRepository;
-import com.java.bukae.security.JwtTokenProvider;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
-import java.util.Collections;
-import java.util.Optional;
-
-/**
- * 사용자 관련 비즈니스 로직을 처리하는 서비스 클래스입니다.
- * 회원가입, 로그인, 이메일 인증 등의 기능을 제공합니다.
- */
-@Service // Spring 서비스 빈으로 등록합니다.
-@RequiredArgsConstructor // final 필드에 대한 생성자를 자동으로 생성합니다.
-@Transactional // 클래스 내 모든 메서드에 트랜잭션 기능을 적용합니다.
+@Slf4j
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true) // 읽기 전용 트랜잭션을 기본으로 설정 (성능 최적화)
 public class UserService {
 
-    private final UserRepository userRepository; // 사용자 데이터 접근을 위한 Repository 주입
-    private final PasswordEncoder passwordEncoder; // 비밀번호 암호화를 위한 PasswordEncoder 주입
-    private final AuthenticationManager authenticationManager; // 사용자 인증을 위한 AuthenticationManager 주입
-    private final JwtTokenProvider tokenProvider; // JWT 토큰 생성 및 관리를 위한 Provider 주입
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final AuthenticationManager authenticationManager;
+    private final JwtTokenProvider tokenProvider;
 
     /**
-     * 새로운 사용자를 등록합니다.
-     * @param signUpRequest 회원가입 요청 DTO (이메일, 비밀번호, 이름 포함)
-     * @return 등록된 사용자 엔티티
-     * @throws IllegalArgumentException 이미 사용 중인 이메일 주소일 경우 발생
+     * 새로운 사용자를 등록합니다. (이메일 회원가입)
+     * @param signUpRequest 회원가입 요청 DTO
+     * @return 등록된 사용자 정보 DTO (UserResponse)
      */
-    public User registerUser(SignUpRequest signUpRequest) {
-        // 이메일 중복 여부를 확인합니다.
-        if (userRepository.existsByEmail(signUpRequest.getEmail())) {
-            // TODO: 이 경우를 위한 특정 예외 클래스를 생성하는 것이 좋습니다.
-            throw new IllegalArgumentException("Email Address already in use!");
+    @Transactional // 쓰기 작업이므로 readOnly = false (기본값)
+    public UserResponse registerUser(SignUpRequest signUpRequest) {
+        // 1. 이메일 중복 검사
+        if (userRepository.findByEmail(signUpRequest.getEmail()).isPresent()) {
+            throw new IllegalArgumentException("이미 가입된 이메일 주소입니다.");
         }
 
-        // User 엔티티를 빌더 패턴을 사용하여 생성합니다.
+        // 2. User 엔티티 생성
         User user = User.builder()
-                .name(signUpRequest.getName()) // 사용자 이름 설정
-                .email(signUpRequest.getEmail()) // 사용자 이메일 설정
-                .password(passwordEncoder.encode(signUpRequest.getPassword())) // 비밀번호를 암호화하여 설정
-                .roles(Collections.singletonList("ROLE_USER")) // 기본 역할로 "ROLE_USER" 부여
+                .email(signUpRequest.getEmail())
+                .password(passwordEncoder.encode(signUpRequest.getPassword())) // 비밀번호 암호화
+                .name(signUpRequest.getName())
+                .provider(null) // 이메일 가입이므로 null
+                .providerId(null)
                 .build();
 
-        return userRepository.save(user); // 데이터베이스에 사용자 정보를 저장하고 반환합니다.
+        // 3. 기본 권한(USER) 부여 - Enum 사용
+        user.addRole(Role.USER);
+
+        // 4. 저장 및 DTO 변환 반환
+        User savedUser = userRepository.save(user);
+        log.info("신규 회원 가입: {}", savedUser.getEmail());
+
+        return UserResponse.from(savedUser);
     }
 
     /**
-     * 사용자 로그인을 처리하고, 성공 시 Access Token과 Refresh Token을 발급합니다.
-     * @param loginRequest 로그인 요청 DTO (이메일, 비밀번호 포함)
-     * @return 발급된 Access Token과 Refresh Token을 포함하는 TokenResponse DTO
+     * 사용자 로그인을 처리하고 JWT 토큰을 발급합니다.
+     * @param loginRequest 로그인 요청 DTO
+     * @return Access/Refresh Token
      */
+    @Transactional // Refresh Token 저장 로직 등이 추가될 수 있으므로 Transactional 유지
     public TokenResponse loginUser(LoginRequest loginRequest) {
-        // AuthenticationManager를 사용하여 사용자 인증을 시도합니다.
+        // 1. 인증 시도 (AuthenticationManager가 UserDetailsService를 호출하여 검증)
         Authentication authentication = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(
                         loginRequest.getEmail(),
@@ -73,15 +74,13 @@ public class UserService {
                 )
         );
 
-        // 인증된 사용자 정보를 가져옵니다.
-        User user = (User) authentication.getPrincipal();
-
-        // 인증에 성공하면 JwtTokenProvider를 사용하여 Access Token을 생성합니다.
+        // 2. 인증 정보로 토큰 생성
         String accessToken = tokenProvider.generateAccessToken(authentication);
-        // Refresh Token을 생성합니다.
         String refreshToken = tokenProvider.generateRefreshToken(authentication);
 
-        // 생성된 토큰들을 TokenResponse DTO에 담아 반환합니다.
-        return new TokenResponse(accessToken, refreshToken);
+        log.info("로그인 성공: {}", loginRequest.getEmail());
+
+        // 3. 응답 DTO 반환
+        return TokenResponse.of(accessToken, refreshToken);
     }
 }

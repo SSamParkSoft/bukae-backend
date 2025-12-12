@@ -10,10 +10,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.List;
-import java.util.UUID;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Entity
@@ -33,14 +30,27 @@ public class User implements UserDetails {
     private String email;
 
     @Column(nullable = false)
-    private String password;
-
-    @Column(nullable = false)
     private String name;
 
+    // [이메일 로그인용] 소셜 로그인은 비밀번호가 없으므로 null 허용
+    @Column
+    private String password;
+
+    // [소셜 로그인용] 이메일 로그인은 provider가 없으므로 null 허용
+    @Column
+    private String provider;    // google, naver 등
+
+    @Column
+    private String providerId;  // sub, id 등 식별자
+
+    // [권한 관리]
+    // 나중에 플랜이 추가되어도 Enum만 수정하면 DB 스키마 변경 없이 그대로 사용 가능합니다.
     @ElementCollection(fetch = FetchType.EAGER)
+    @Enumerated(EnumType.STRING)
+    @CollectionTable(name = "user_roles", joinColumns = @JoinColumn(name = "user_id"))
+    @Column(name = "role")
     @Builder.Default
-    private List<String> roles = new ArrayList<>();
+    private Set<Role> roles = new HashSet<>();
 
     @CreatedDate
     @Column(updatable = false)
@@ -49,21 +59,37 @@ public class User implements UserDetails {
     @LastModifiedDate
     private LocalDateTime updatedAt;
 
-    // --- UserDetails Implementation ---
+    // --- 편의 메서드 ---
+
+    // 회원가입 시 기본 권한 추가용
+    public void addRole(Role role) {
+        this.roles.add(role);
+    }
+
+    public User updateName(String name) {
+        this.name = name;
+        return this;
+    }
+
+    // --- UserDetails 구현 ---
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
         return this.roles.stream()
-                .map(SimpleGrantedAuthority::new)
+                .map(role -> new SimpleGrantedAuthority(role.getKey()))
                 .collect(Collectors.toList());
     }
 
     @Override
-    public String getUsername() {
-        return email;
+    public String getPassword() {
+        return this.password;
     }
 
-    // 아래 로직들은 필요 시(휴면 계정 등) 커스텀하고, 기본은 true 반환으로 간소화
+    @Override
+    public String getUsername() {
+        return this.email;
+    }
+
     @Override
     public boolean isAccountNonExpired() { return true; }
 
