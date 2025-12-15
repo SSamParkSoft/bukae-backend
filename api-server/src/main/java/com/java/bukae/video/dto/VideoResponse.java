@@ -1,6 +1,6 @@
 package com.java.bukae.video.dto;
 
-import com.java.bukae.product.entity.ShoppingMall;
+import com.java.bukae.studio.entity.PlatformType;
 import com.java.bukae.video.entity.Video;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -10,40 +10,38 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-@Schema(description = "비디오 상세 정보 응답")
+@Schema(description = "비디오 상세 정보 응답 DTO")
 public record VideoResponse(
-        @Schema(description = "Video ID")
+        @Schema(description = "Video ID (UUID)", example = "550e8400-e29b-41d4-a716-446655440000")
         UUID id,
 
-        @Schema(description = "유저 ID")
+        @Schema(description = "소유자 User ID", example = "00000000-0000-0000-0000-000000000000")
         UUID userId,
 
-        @Schema(description = "영상 제목")
+        @Schema(description = "영상 제목", example = "3단 접이식 우산 리뷰! #shorts")
         String title,
 
-        @Schema(description = "영상 설명")
+        @Schema(description = "영상 설명", example = "자세한 정보는 프로필 링크 1번을 참고해주세요.")
         String description,
 
-        @Schema(description = "원본 영상 파일 주소 (Supabase/S3)")
+        @Schema(description = "완성된 영상 파일 URL (Supabase CDN)", example = "https://your-project.supabase.co/storage/v1/object/public/videos/result_123.mp4")
         String fileUrl,
 
-        @Schema(description = "수익화 파트너스 링크")
+        @Schema(description = "수익화 파트너스 링크 (딥링크)", example = "https://link.coupang.com/a/bCdeF")
         String partnersLink,
 
-        @Schema(description = "쇼핑몰 종류 (COUPANG 등)")
-        ShoppingMall shoppingMall,
+        @Schema(description = "상품 출처 플랫폼", example = "COUPANG")
+        PlatformType platformType,
 
-        // [수정] 단일 youtubeUrl 삭제 -> 업로드된 플랫폼 리스트로 변경
-        @Schema(description = "업로드된 플랫폼 목록 (유튜브, 틱톡 등)")
+        @Schema(description = "소셜 미디어 업로드 내역 목록")
         List<VideoPostResponse> posts,
 
-        @Schema(description = "유저의 N번째 작품 (순번)")
+        @Schema(description = "유저의 N번째 작품 (순번)", example = "1")
         Long sequence,
 
-        @Schema(description = "생성 일시")
+        @Schema(description = "생성 일시", example = "2025-12-14T15:30:00")
         LocalDateTime createdAt
 ) {
-    // Entity -> DTO 변환 메서드
     public static VideoResponse from(Video video) {
         return new VideoResponse(
                 video.getId(),
@@ -52,16 +50,12 @@ public record VideoResponse(
                 video.getDescription(),
                 video.getFileUrl(),
                 video.getPartnersLink(),
-                video.getShoppingMall(),
-
-                // [핵심] VideoPost 엔티티 리스트를 DTO 리스트로 변환
-                // null 체크를 하여 안전하게 변환
+                video.getPlatformType(),
                 (video.getPosts() != null)
                         ? video.getPosts().stream()
                         .map(VideoPostResponse::from)
                         .collect(Collectors.toList())
                         : Collections.emptyList(),
-
                 video.getSequence(),
                 video.getCreatedAt()
         );

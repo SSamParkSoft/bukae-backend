@@ -28,71 +28,67 @@ dependencies {
     // ==========================================
     // 1. 웹 & 코어 (Web & Core)
     // ==========================================
-    implementation 'org.springframework.boot:spring-boot-starter-web'       // REST API 구축, 톰캣 내장
-    implementation 'org.springframework.boot:spring-boot-starter-validation' // 유효성 검사 (@NotNull 등)
-    implementation 'org.springframework.boot:spring-boot-starter-websocket'  // 웹소켓 통신 (실시간 알림 등)
-    implementation 'org.springframework.boot:spring-boot-starter-actuator'   // 서버 상태 모니터링 (Health Check)
+    implementation 'org.springframework.boot:spring-boot-starter-web'       // REST API, Tomcat
+    implementation 'org.springframework.boot:spring-boot-starter-validation' // 유효성 검사 (@NotNull)
+    implementation 'org.springframework.boot:spring-boot-starter-websocket'  // 웹소켓 (상태 알림)
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'   // 헬스 체크
 
     // ==========================================
     // 2. 데이터베이스 & 메시징 (DB & Messaging)
     // ==========================================
-    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'  // JPA (ORM)
-    implementation 'org.postgresql:postgresql'                              // PostgreSQL DB 드라이버
-    implementation 'com.github.f4b6a3:tsid-creator:5.2.6'                  // TSID 생성기 (고성능 PK 전략)
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'  // JPA (Video, StudioJob)
+    implementation 'org.postgresql:postgresql'                              // DB 드라이버
 
-    implementation 'org.springframework.boot:spring-boot-starter-amqp'      // RabbitMQ 연동 (메시지 큐)
-    implementation 'org.springframework.boot:spring-boot-starter-reactor-netty' // 비동기 네트워크 (WebClient 등)
+    implementation 'org.springframework.boot:spring-boot-starter-amqp'      // RabbitMQ (Worker 연동)
+    // WebClient 사용을 위해 WebFlux 추가 (GeminiClient 등 비동기 통신용)
+    implementation 'org.springframework.boot:spring-boot-starter-webflux'
 
     // ==========================================
     // 3. 보안 & 인증 (Security & Auth)
     // ==========================================
-    implementation 'org.springframework.boot:spring-boot-starter-security'  // 스프링 시큐리티 (인증/인가)
+    implementation 'org.springframework.boot:spring-boot-starter-security'  // 시큐리티
 
-    // JWT (Json Web Token) - 토큰 발급 및 검증 라이브러리
+    // JWT - 토큰 발급/검증
     implementation 'io.jsonwebtoken:jjwt-api:0.12.6'
     runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.12.6'
     runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.12.6'
 
-    // OAuth2 Client (구글/네이버 로그인)
+    // OAuth2 Client (소셜 로그인)
     implementation 'org.springframework.boot:spring-boot-starter-oauth2-client'
 
     // ==========================================
     // 4. 외부 API 연동 (Google & YouTube)
     // ==========================================
-    implementation 'com.google.api-client:google-api-client:2.4.0'          // 구글 API 통신 코어
-    implementation 'com.google.oauth-client:google-oauth-client-jetty:1.35.0' // 구글 OAuth 인증 처리
-    implementation 'com.google.apis:google-api-services-youtube:v3-rev20240514-2.0.0' // 유튜브 Data API v3
+    implementation 'com.google.api-client:google-api-client:2.4.0'          // Google Core
+    implementation 'com.google.oauth-client:google-oauth-client-jetty:1.35.0' // Auth Flow
+    implementation 'com.google.apis:google-api-services-youtube:v3-rev20240514-2.0.0' // YouTube API
+
+    // [삭제됨] 크롤링 관련 (Selenium, Jsoup) - 서버 부하 감소
 
     // ==========================================
-    // 5. 크롤링 & 자동화 (Crawling & Automation)
+    // 5. 유틸리티 & 문서화 (Utils & Docs)
     // ==========================================
-    implementation 'org.seleniumhq.selenium:selenium-java:4.39.0'           // 셀레니움 (브라우저 자동 제어)
-    implementation 'io.github.bonigarcia:webdrivermanager:6.3.3'            // 크롬 드라이버 자동 설치/관리
-    implementation 'org.jsoup:jsoup:1.21.2'                                 // HTML 파싱 (가벼운 스크래핑용)
+    // [삭제됨] Mail Sender (소셜 로그인만 사용)
 
-    // ==========================================
-    // 6. 유틸리티 & 문서화 (Utils & Docs)
-    // ==========================================
-    implementation 'org.springframework.boot:spring-boot-starter-mail'      // 이메일 발송 서비스
-    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.14' // Swagger (API 문서 자동화)
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.14' // Swagger
 
-    compileOnly 'org.projectlombok:lombok'                                  // 롬복 (Boilerplate 코드 제거)
+    compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'
-    developmentOnly 'org.springframework.boot:spring-boot-devtools'         // 개발 편의 도구 (Hot Swap 등)
+    developmentOnly 'org.springframework.boot:spring-boot-devtools'
 
     // ==========================================
-    // 7. 테스트 (Testing)
+    // 6. 테스트 (Testing)
     // ==========================================
-    testImplementation 'org.springframework.boot:spring-boot-starter-test'  // 통합 테스트 지원
-    testImplementation 'org.springframework.security:spring-security-test'  // 시큐리티 관련 테스트
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.security:spring-security-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
-    testRuntimeOnly 'com.h2database:h2'                                     // 테스트용 인메모리 DB (H2)
+    testRuntimeOnly 'com.h2database:h2'
 }
 
 tasks.named('test') {
     useJUnitPlatform()
 
-    // .env 파일 로드 로직 (로컬 테스트 환경 변수 주입용)
+    // .env 파일 로드 로직 (로컬 테스트용)
     def envFile = file('../.env')
     if (envFile.exists()) {
         envFile.eachLine { line ->

@@ -11,9 +11,10 @@ import com.google.api.client.json.JsonFactory;
 import com.google.api.client.json.gson.GsonFactory;
 import com.google.api.services.youtube.YouTube;
 import com.google.api.services.youtube.model.*;
-import com.java.bukae.exception.ResourceNotFoundException;
+import com.java.bukae.exception.BusinessException;
+import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.video.dto.VideoResponse;
-import com.java.bukae.video.entity.SocialPlatform;
+import com.java.bukae.video.entity.SocialChannel;
 import com.java.bukae.video.entity.VideoPost;
 import com.java.bukae.video.repository.VideoPostRepository;
 import com.java.bukae.video.service.VideoService;
@@ -26,11 +27,14 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.io.InputStream;
+import java.io.IOException;
 import java.net.URL;
+import java.security.GeneralSecurityException;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Slf4j
 @Service
@@ -56,9 +60,12 @@ public class YouTubeService {
             "https://www.googleapis.com/auth/youtube.readonly"
     );
 
-    // ================= [1. 인증 관련] =================
+    // 유튜브 비디오 ID 추출용 정규식 패턴
+    private static final Pattern YOUTUBE_ID_PATTERN = Pattern.compile(
+            "(v=|shorts/|youtu.be/|embed/)([a-zA-Z0-9_-]{11})"
+    );
 
-    public String getAuthorizationUrl() throws Exception {
+    public String getAuthorizationUrl() throws GeneralSecurityException, IOException {
         return getFlow().newAuthorizationUrl()
                 .setRedirectUri(redirectUri)
                 .setAccessType("offline")
@@ -67,7 +74,7 @@ public class YouTubeService {
     }
 
     @Transactional
-    public void exchangeAndSaveToken(String code, UUID userId) throws Exception {
+    public void exchangeAndSaveToken(String code, UUID userId) throws GeneralSecurityException, IOException {
         TokenResponse response = getFlow().newTokenRequest(code).setRedirectUri(redirectUri).execute();
 
         if (response.getRefreshToken() != null) {
@@ -75,26 +82,23 @@ public class YouTubeService {
                     .orElse(YouTubeCredential.builder().userId(userId).build());
             credential.updateRefreshToken(response.getRefreshToken());
             credentialRepository.save(credential);
-            log.info("유튜브 토큰 저장 완료: {}", userId);
+            log.info("✅ 유튜브 토큰 저장 완료: {}", userId);
+        } else {
+            log.warn("⚠️ Refresh Token 없음.");
+            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
     }
 
-    // ================= [2. 업로드 관련] =================
-
     @Transactional
     public String uploadVideoToYouTube(UUID userId, UUID videoId) throws Exception {
-        // 1. 영상 정보 가져오기
-        VideoResponse videoInfo = videoService.getVideoById(videoId);
-
-        // 2. 유튜브 클라이언트 준비
+        // 소유권 검증된 영상 정보 획득
+        VideoResponse videoInfo = videoService.getVideo(userId, videoId);
         YouTube youtube = buildYouTubeClient(userId);
 
-        // 3. 메타데이터 설정
         Video video = new Video();
         VideoSnippet snippet = new VideoSnippet();
         snippet.setTitle(videoInfo.title());
 
-        // [개선] 설명 조립 (Null 체크)
         StringBuilder descBuilder = new StringBuilder();
         if (videoInfo.description() != null) {
             descBuilder.append(videoInfo.description());
@@ -108,16 +112,16 @@ public class YouTubeService {
         video.setSnippet(snippet);
 
         VideoStatus status = new VideoStatus();
-        status.setPrivacyStatus("private"); // 기본 비공개
+        status.setPrivacyStatus("private"); // 기본 비공개 업로드
         video.setStatus(status);
 
-        // 4. 파일 스트리밍
+        // 영상 파일 스트림 로드
         InputStreamContent mediaContent = new InputStreamContent(
                 "video/mp4",
                 new URL(videoInfo.fileUrl()).openStream()
         );
 
-        // 5. 업로드 실행
+        // 유튜브 API를 통한 업로드 요청
         YouTube.Videos.Insert request = youtube.videos()
                 .insert(Collections.singletonList("snippet,status"), video, mediaContent);
         Video response = request.execute();
@@ -125,36 +129,33 @@ public class YouTubeService {
         String youtubeVideoId = response.getId();
         String youtubeUrl = "https://www.youtube.com/shorts/" + youtubeVideoId;
 
-        // 6. DB 기록
-        videoService.addPostRecord(videoId, SocialPlatform.YOUTUBE, youtubeUrl);
+        // 업로드 기록 저장
+        videoService.addPostRecord(videoId, SocialChannel.YOUTUBE, youtubeUrl);
 
-        log.info("유튜브 업로드 성공! VideoID: {}", youtubeVideoId);
+        log.info("✅ 유튜브 업로드 성공! VideoID: {}", youtubeVideoId);
         return youtubeUrl;
     }
 
-    // ================= [3. 통계 조회 관련] =================
-
     @Transactional(readOnly = true)
-    public YouTubeStatsResponse getVideoStats(UUID videoId) throws Exception {
-        // 1. [개선] VideoPost 조회 시 가짜 엔티티 대신 ID로 바로 조회
-        VideoPost post = videoPostRepository.findByVideoIdAndPlatform(videoId, SocialPlatform.YOUTUBE)
-                .orElseThrow(() -> new ResourceNotFoundException("유튜브에 업로드되지 않은 영상입니다."));
+    public YouTubeStatsResponse getVideoStats(UUID userId, UUID videoId) throws Exception {
+        // 소유권 검증 (내 영상인지 확인)
+        videoService.getVideo(userId, videoId);
 
-        // 2. URL 파싱
+        // 유튜브 업로드 기록 조회
+        VideoPost post = videoPostRepository.findByVideoIdAndChannel(videoId, SocialChannel.YOUTUBE)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+
         String youtubeVideoId = extractVideoIdFromUrl(post.getPostUrl());
 
-        // 3. 업로더(유저) ID 조회
-        UUID userId = videoService.getVideoById(videoId).userId();
-
-        // 4. API 호출
         YouTube youtube = buildYouTubeClient(userId);
 
+        // 유튜브 API를 통한 통계 조회
         VideoListResponse response = youtube.videos().list(Collections.singletonList("statistics"))
                 .setId(Collections.singletonList(youtubeVideoId))
                 .execute();
 
         if (response.getItems().isEmpty()) {
-            throw new ResourceNotFoundException("유튜브에서 영상을 찾을 수 없습니다.");
+            throw new BusinessException(ErrorCode.VIDEO_NOT_FOUND);
         }
 
         VideoStatistics stats = response.getItems().get(0).getStatistics();
@@ -168,10 +169,11 @@ public class YouTubeService {
 
     // ================= [Helpers] =================
 
-    private YouTube buildYouTubeClient(UUID userId) throws Exception {
+    private YouTube buildYouTubeClient(UUID userId) throws GeneralSecurityException, IOException {
         YouTubeCredential userCred = credentialRepository.findByUserId(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("유튜브 연동이 필요합니다."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_REQUIRED));
 
+        // Refresh Token 으로 Credential 객체 생성 (자동 Access Token 갱신 기능 포함)
         Credential credential = getFlow().createAndStoreCredential(
                 new TokenResponse().setRefreshToken(userCred.getRefreshToken()),
                 userId.toString()
@@ -182,7 +184,7 @@ public class YouTubeService {
                 .build();
     }
 
-    private GoogleAuthorizationCodeFlow getFlow() throws Exception {
+    private GoogleAuthorizationCodeFlow getFlow() throws GeneralSecurityException, IOException {
         NetHttpTransport httpTransport = GoogleNetHttpTransport.newTrustedTransport();
         GoogleClientSecrets.Details details = new GoogleClientSecrets.Details();
         details.setClientId(clientId);
@@ -195,20 +197,20 @@ public class YouTubeService {
                 .build();
     }
 
+    /**
+     * URL 에서 11자리 유튜브 비디오 ID 추출
+     */
     private String extractVideoIdFromUrl(String url) {
-        // [개선] URL 뒤에 파라미터(?feature=share 등)가 있을 경우 제거
-        // "https://www.youtube.com/shorts/VIDEO_ID?feature=share" -> "VIDEO_ID"
-
-        String cleanUrl = url;
-        int queryParamIndex = url.indexOf("?");
-        if (queryParamIndex != -1) {
-            cleanUrl = url.substring(0, queryParamIndex);
+        if (url == null || url.isBlank()) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
 
-        if (cleanUrl.endsWith("/")) {
-            cleanUrl = cleanUrl.substring(0, cleanUrl.length() - 1);
+        Matcher matcher = YOUTUBE_ID_PATTERN.matcher(url);
+        if (matcher.find()) {
+            return matcher.group(2); // ID 부분 반환
         }
 
-        return cleanUrl.substring(cleanUrl.lastIndexOf("/") + 1);
+        log.error("❌ 유튜브 Video ID 추출 실패: {}", url);
+        throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
     }
 }

@@ -1,10 +1,16 @@
 package com.java.bukae.studio.dto.encoding.audio;
 
-// 전체 오디오 설정
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
+
+@Schema(description = "영상 오디오 전체 설정 (BGM + TTS)")
 public record AudioSettingsDto(
-        // 배경음악 설정
+
+        @Valid
+        @Schema(description = "배경음악 설정")
         BgmSettingsDto bgm,
 
-        // 음성(TTS) 전역 설정
+        @Valid
+        @Schema(description = "음성(TTS) 전역 설정 (기본 목소리 등)")
         VoiceSettingsDto voice
 ) {}

@@ -9,7 +9,7 @@ ffmpeg-python==0.2.0
 # --- HTTP & Storage ---
 requests==2.32.5
 supabase==2.25.0
-firebase-admin==6.5.0
+
 # --- Data Validation (DTO) ---
 pydantic==2.12.5
 

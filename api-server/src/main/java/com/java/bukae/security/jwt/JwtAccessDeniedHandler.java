@@ -2,7 +2,6 @@ package com.java.bukae.security.jwt;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.exception.ErrorResponse;
-import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -24,11 +23,17 @@ public class JwtAccessDeniedHandler implements AccessDeniedHandler {
     private final ObjectMapper objectMapper;
 
     @Override
-    public void handle(HttpServletRequest request,
-                       HttpServletResponse response,
-                       AccessDeniedException accessDeniedException) throws IOException, ServletException {
+    public void handle(
+            HttpServletRequest request,
+            HttpServletResponse response,
+            AccessDeniedException accessDeniedException
+    ) throws IOException {
 
-        log.error("Access Denied error: {}", accessDeniedException.getMessage());
+        log.warn(
+                "[AUTH] 접근 권한 부족 (403): URI={}, Message={}",
+                request.getRequestURI(),
+                accessDeniedException.getMessage()
+        );
 
         response.setStatus(HttpServletResponse.SC_FORBIDDEN);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
@@ -37,11 +42,14 @@ public class JwtAccessDeniedHandler implements AccessDeniedHandler {
         ErrorResponse errorResponse = new ErrorResponse(
                 LocalDateTime.now(),
                 HttpStatus.FORBIDDEN.value(),
-                "Access Denied",
-                accessDeniedException.getMessage(),
-                request.getRequestURI()
+                "Forbidden",
+                "접근 권한이 없습니다. (관리자 권한이 필요하거나 허용되지 않은 요청입니다.)",
+                request.getRequestURI(),
+                null
         );
 
-        response.getWriter().write(objectMapper.writeValueAsString(errorResponse));
+        response.getWriter().write(
+                objectMapper.writeValueAsString(errorResponse)
+        );
     }
 }

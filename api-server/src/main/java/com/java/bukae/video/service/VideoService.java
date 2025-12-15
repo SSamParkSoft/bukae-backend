@@ -1,15 +1,16 @@
 package com.java.bukae.video.service;
 
-import com.java.bukae.product.entity.ShoppingMall;
+import com.java.bukae.exception.BusinessException;
+import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.studio.entity.PlatformType;
 import com.java.bukae.video.dto.VideoResponse;
-import com.java.bukae.video.entity.SocialPlatform;
+import com.java.bukae.video.entity.SocialChannel;
 import com.java.bukae.video.entity.Video;
 import com.java.bukae.video.entity.VideoCounter;
 import com.java.bukae.video.entity.VideoPost;
 import com.java.bukae.video.repository.VideoCounterRepository;
 import com.java.bukae.video.repository.VideoPostRepository;
 import com.java.bukae.video.repository.VideoRepository;
-import com.java.bukae.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -29,107 +30,105 @@ public class VideoService {
     private final VideoPostRepository videoPostRepository;
 
     /**
-     * [영상 생성 저장]
-     * - StudioJob 완료 후 호출됨
-     * - 파일 URL, 파트너스 링크, 쇼핑몰 정보 등을 모두 저장
-     * - 비관적 락을 통해 유저별 순번(Sequence) 채번
+     * Studio 작업 완료 후 생성된 영상 정보를 저장하고 유저별 시퀀스를 증가시킵니다.
      */
     @Transactional
     public void saveVideoResult(UUID userId, UUID studioJobId,
                                 String fileUrl, String title, String description,
-                                String partnersLink, ShoppingMall shoppingMall) {
+                                String partnersLink, PlatformType platformType) {
 
-        // 1. [Lock] 유저의 카운터 조회 (없으면 초기화)
+        // 1. 유저의 카운터 조회 (Pessimistic Lock 적용 권장)
+        // 없을 경우 새로 생성하여 0부터 시작
         VideoCounter counter = videoCounterRepository.findByUserIdWithLock(userId)
                 .orElseGet(() -> videoCounterRepository.save(
                         VideoCounter.builder().userId(userId).count(0L).build()
                 ));
 
-        // 2. 카운트 증가
+        // 2. 카운트 증가 및 시퀀스 획득
         counter.increase();
         Long sequence = counter.getCount();
 
-        // 3. 엔티티 생성
+        // 3. Video 엔티티 생성 및 저장
         Video video = Video.builder()
                 .userId(userId)
                 .studioJobId(studioJobId)
-                .fileUrl(fileUrl)           // [수정] url -> fileUrl
-                .partnersLink(partnersLink) // [추가]
-                .shoppingMall(shoppingMall) // [추가]
+                .fileUrl(fileUrl)
+                .partnersLink(partnersLink)
+                .platformType(platformType)
                 .title(title)
                 .description(description)
                 .sequence(sequence)
                 .build();
 
-        // 4. 저장
         videoRepository.save(video);
-        log.info("영상 저장 완료 - User: {}, Seq: {}, Mall: {}", userId, sequence, shoppingMall);
+        log.info("✅ 영상 저장 완료 - User: {}, Seq: {}", userId, sequence);
     }
 
     /**
-     * [업로드 기록 저장]
-     * - 유튜브/틱톡 등에 업로드 후 호출됨
-     * - 중복 업로드 방지 로직 포함
+     * 영상이 소셜 미디어에 업로드되었음을 기록합니다.
      */
     @Transactional
-    public void addPostRecord(UUID videoId, SocialPlatform platform, String postUrl) {
+    public void addPostRecord(UUID videoId, SocialChannel channel, String postUrl) {
         Video video = videoRepository.findById(videoId)
-                .orElseThrow(() -> new ResourceNotFoundException("영상을 찾을 수 없습니다."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.VIDEO_NOT_FOUND));
 
-        // [추가] 이미 해당 플랫폼에 업로드된 기록이 있는지 확인
-        if (videoPostRepository.existsByVideoAndPlatform(video, platform)) {
-            log.warn("이미 {}에 업로드된 영상입니다. (VideoID: {})", platform, videoId);
-            // 필요 시 예외를 던지거나, 기존 URL을 업데이트하는 방식으로 변경 가능
-            // throw new IllegalStateException("이미 업로드된 영상입니다.");
+        // 중복 업로드 기록 체크
+        if (videoPostRepository.existsByVideoAndChannel(video, channel)) {
+            log.warn("⚠️ 이미 업로드된 기록: Channel={}, VideoID={}", channel, videoId);
             return;
         }
 
         VideoPost post = VideoPost.builder()
                 .video(video)
-                .platform(platform)
+                .channel(channel)
                 .postUrl(postUrl)
                 .build();
 
         videoPostRepository.save(post);
-        log.info("플랫폼 업로드 기록 저장 - Platform: {}, URL: {}", platform, postUrl);
+        log.info("✅ 플랫폼 업로드 기록 저장 - Channel: {}, URL: {}", channel, postUrl);
     }
 
     /**
-     * [단건 조회]
-     * - 영상 상세 정보 조회
+     * 영상 상세 정보를 조회하고 소유권을 검증합니다.
      */
     @Transactional(readOnly = true)
-    public VideoResponse getVideoById(UUID videoId) {
+    public VideoResponse getVideo(UUID userId, UUID videoId) {
         Video video = videoRepository.findById(videoId)
-                .orElseThrow(() -> new ResourceNotFoundException("Video not found with id: " + videoId));
+                .orElseThrow(() -> new BusinessException(ErrorCode.VIDEO_NOT_FOUND));
+
+        // [보안] 소유권 검증
+        if (!video.getUserId().equals(userId)) {
+            log.warn("🚨 타인 영상 조회 시도 - User: {}, VideoID: {}", userId, videoId);
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
+
         return VideoResponse.from(video);
     }
 
     /**
-     * [목록 조회] 내 영상만 조회하기
-     * - 기존 getAllVideos()는 모든 유저의 영상을 가져오므로 삭제했습니다.
-     * - 대신 유저 ID를 기반으로 조회합니다.
+     * 특정 유저가 생성한 모든 영상을 최신순으로 조회합니다.
      */
     @Transactional(readOnly = true)
     public List<VideoResponse> getMyVideos(UUID userId) {
-        return videoRepository.findAllByUserIdOrderByCreatedAtDesc(userId).stream() // 최신순 정렬 권장
+        return videoRepository.findAllByUserIdOrderByCreatedAtDesc(userId).stream()
                 .map(VideoResponse::from)
                 .collect(Collectors.toList());
     }
 
     /**
-     * [삭제] 영상 삭제
-     * - 연관된 VideoPost(업로드 기록)도 Cascade 설정에 의해 같이 삭제됨
+     * 영상을 삭제하고 소유권을 검증합니다.
      */
     @Transactional
-    public void deleteVideo(UUID videoId) {
+    public void deleteVideo(UUID userId, UUID videoId) {
         Video video = videoRepository.findById(videoId)
-                .orElseThrow(() -> new ResourceNotFoundException("Video not found with id: " + videoId));
+                .orElseThrow(() -> new BusinessException(ErrorCode.VIDEO_NOT_FOUND));
 
-        // 실제 파일(S3/Supabase) 삭제 로직도 여기에 추가하면 좋습니다.
-        // storageService.deleteFile(video.getFileUrl());
+        if (!video.getUserId().equals(userId)) {
+            log.warn("🚨 타인 영상 삭제 시도 - User: {}, VideoID: {}", userId, videoId);
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
 
         videoRepository.delete(video);
-        log.info("영상 삭제 완료 - VideoID: {}", videoId);
+        log.info("🗑️ 영상 삭제 완료 - User: {}, VideoID: {}", userId, videoId);
     }
 }

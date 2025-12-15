@@ -10,16 +10,15 @@ import lombok.NoArgsConstructor;
 import java.util.List;
 
 /**
- * Google Gemini API 요청 객체 (v1beta)
- * - Multi-modal 지원 (Text + Image)
- * - JSON Mode 설정 지원
- * - Safety Setting 지원
+ * [Gemini API 요청 DTO]
+ * - Multi-modal (Text + Image) 지원
+ * - Generation Config (JSON Mode) 지원
  */
 @Data
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@JsonInclude(JsonInclude.Include.NON_NULL) // null인 필드는 JSON에서 아예 제외
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public class GeminiRequest {
 
     private List<Content> contents;
@@ -50,18 +49,14 @@ public class GeminiRequest {
         @JsonProperty("inline_data")
         private InlineData inlineData;
 
-        // 편의 메서드: 텍스트 파트 생성
+        // 텍스트 파트 생성 팩토리
         public static Part fromText(String text) {
-            return Part.builder()
-                    .text(text)
-                    .build();
+            return Part.builder().text(text).build();
         }
 
-        // 편의 메서드: 이미지 파트 생성
+        // 이미지 파트 생성 팩토리
         public static Part fromImage(String mimeType, String base64Data) {
-            return Part.builder()
-                    .inlineData(new InlineData(mimeType, base64Data))
-                    .build();
+            return Part.builder().inlineData(new InlineData(mimeType, base64Data)).build();
         }
     }
 
@@ -71,7 +66,7 @@ public class GeminiRequest {
     public static class InlineData {
         @JsonProperty("mime_type")
         private String mimeType;
-        private String data;
+        private String data; // Base64 Encoded
     }
 
     @Data
@@ -79,14 +74,14 @@ public class GeminiRequest {
     @AllArgsConstructor
     public static class GenerationConfig {
         @JsonProperty("response_mime_type")
-        private String responseMimeType; // 예: "application/json"
+        private String responseMimeType; // "application/json"
     }
 
     @Data
     @NoArgsConstructor
     @AllArgsConstructor
     public static class SafetySetting {
-        private String category;  // 예: "HARM_CATEGORY_DANGEROUS_CONTENT"
-        private String threshold; // 예: "BLOCK_ONLY_HIGH"
+        private String category;
+        private String threshold;
     }
 }

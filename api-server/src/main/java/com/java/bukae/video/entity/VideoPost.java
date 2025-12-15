@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "video_posts", indexes = {
         @Index(name = "idx_post_video_id", columnList = "video_id"),
-        @Index(name = "idx_post_platform", columnList = "platform")
+        @Index(name = "idx_post_channel", columnList = "channel")
 })
 @Getter
 @Builder
@@ -26,10 +26,10 @@ public class VideoPost {
     @JoinColumn(name = "video_id", nullable = false)
     private Video video;
 
-    // 어느 플랫폼인가?
+    // 어느 채널에 올렸는가? (Target: 유튜브, 틱톡 등)
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
-    private SocialPlatform platform;
+    private SocialChannel channel;
 
     // 실제 업로드된 게시물 주소 (예: https://youtu.be/...)
     @Column(nullable = false, columnDefinition = "TEXT")

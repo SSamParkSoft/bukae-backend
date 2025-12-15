@@ -1,8 +1,6 @@
 package com.java.bukae.security.jwt;
 
-import com.java.bukae.security.CustomUserDetailsService;
-import com.java.bukae.security.oauth.CustomOAuth2User;
-import com.java.bukae.user.entity.User;
+import com.java.bukae.security.principal.UserPrincipal;
 import io.jsonwebtoken.*;
 import io.jsonwebtoken.security.Keys;
 import jakarta.annotation.PostConstruct;
@@ -12,11 +10,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
-import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Date;
 import java.util.UUID;
@@ -36,8 +35,6 @@ public class JwtTokenProvider {
     @Value("${app.jwt.refresh-token-expiration-ms}")
     private long refreshTokenExpirationMs;
 
-    private final CustomUserDetailsService customUserDetailsService;
-
     private SecretKey key;
     private JwtParser jwtParser;
 
@@ -47,114 +44,91 @@ public class JwtTokenProvider {
         this.jwtParser = Jwts.parser().verifyWith(key).build();
     }
 
-    /**
-     * [High-Level] Access Token 생성 (Authentication 객체 기반)
-     * - 이메일 로그인(User)과 소셜 로그인(CustomOAuth2User) 모두 처리
-     */
+    // --- 1. 토큰 생성 ---
+
     public String generateAccessToken(Authentication authentication) {
-        Object principal = authentication.getPrincipal();
-
-        UUID userId;
-        String email;
-        Collection<? extends GrantedAuthority> authorities;
-
-        if (principal instanceof User user) {
-            userId = user.getId();
-            email = user.getEmail();
-            authorities = user.getAuthorities();
-        } else if (principal instanceof CustomOAuth2User oauthUser) {
-            userId = oauthUser.getUser().getId();
-            email = oauthUser.getUser().getEmail();
-            authorities = oauthUser.getAuthorities();
-        } else {
-            throw new IllegalArgumentException("지원하지 않는 인증 타입입니다: " + principal.getClass());
-        }
-
-        return createAccessToken(userId, email, authorities);
+        UserPrincipal userPrincipal = (UserPrincipal) authentication.getPrincipal();
+        return createToken(userPrincipal, accessTokenExpirationMs, true);
     }
 
-    /**
-     * [High-Level] Refresh Token 생성 (Authentication 객체 기반)
-     */
     public String generateRefreshToken(Authentication authentication) {
-        Object principal = authentication.getPrincipal();
-        UUID userId;
-
-        if (principal instanceof User user) {
-            userId = user.getId();
-        } else if (principal instanceof CustomOAuth2User oauthUser) {
-            userId = oauthUser.getUser().getId();
-        } else {
-            throw new IllegalArgumentException("지원하지 않는 인증 타입입니다.");
-        }
-
-        return createRefreshToken(userId);
+        UserPrincipal userPrincipal = (UserPrincipal) authentication.getPrincipal();
+        // Refresh Token은 권한 정보 제외 (가볍게)
+        return createToken(userPrincipal, refreshTokenExpirationMs, false);
     }
 
-    /**
-     * [Low-Level] Access Token 생성 (직접 호출 가능)
-     */
-    public String createAccessToken(UUID userId, String email, Collection<? extends GrantedAuthority> authorities) {
+    private String createToken(UserPrincipal user, long expirationMs, boolean includeRoles) {
         Date now = new Date();
-        Date expiryDate = new Date(now.getTime() + accessTokenExpirationMs);
+        Date expiryDate = new Date(now.getTime() + expirationMs);
 
         JwtBuilder builder = Jwts.builder()
-                .subject(email)
+                .subject(user.getId().toString()) // Subject = UserID
                 .issuedAt(now)
                 .expiration(expiryDate)
-                .claim("id", userId.toString())
                 .signWith(key);
 
-        if (authorities != null) {
-            builder.claim("roles", authorities.stream()
+        if (includeRoles) {
+            String authorities = user.getAuthorities().stream()
                     .map(GrantedAuthority::getAuthority)
-                    .collect(Collectors.toList()));
+                    .collect(Collectors.joining(","));
+            builder.claim("roles", authorities);
+            builder.claim("email", user.getEmail());
         }
 
         return builder.compact();
     }
 
+    // --- 2. 토큰 정보 추출 ---
+
     /**
-     * [Low-Level] Refresh Token 생성 (직접 호출 가능)
-     * - 메서드 이름을 createRefreshTokenFromId -> createRefreshToken으로 변경하여 통일
+     * [Authentication 객체 생성] - Access Token 용
+     * DB 조회 없이 토큰의 Claims(Role, Email)만으로 즉시 인증 객체를 만듭니다. (성능 최적화)
      */
-    public String createRefreshToken(UUID userId) {
-        Date now = new Date();
-        Date expiryDate = new Date(now.getTime() + refreshTokenExpirationMs);
-
-        return Jwts.builder()
-                .subject(userId.toString())
-                .claim("id", userId.toString())
-                .issuedAt(now)
-                .expiration(expiryDate)
-                .signWith(key)
-                .compact();
-    }
-
-    // ... (getAuthentication, validateToken 등 나머지 검증 로직은 기존과 동일) ...
     public Authentication getAuthentication(String token) {
-        UUID userId = getUserIdFromJWT(token);
-        UserDetails userDetails = customUserDetailsService.loadUserById(userId);
-        return new UsernamePasswordAuthenticationToken(userDetails, token, userDetails.getAuthorities());
+        Claims claims = jwtParser.parseSignedClaims(token).getPayload();
+
+        String userId = claims.getSubject();
+        String email = claims.get("email", String.class);
+        String roles = claims.get("roles", String.class);
+
+        Collection<? extends GrantedAuthority> authorities = Arrays.stream(roles.split(","))
+                .filter(role -> !role.trim().isEmpty())
+                .map(SimpleGrantedAuthority::new)
+                .collect(Collectors.toList());
+
+        UserPrincipal principal = new UserPrincipal(
+                UUID.fromString(userId),
+                email,
+                authorities,
+                null
+        );
+
+        return new UsernamePasswordAuthenticationToken(principal, token, authorities);
     }
 
+    /**
+     * [User ID 추출] - Refresh Token 용 (AuthService에서 사용)
+     * 단순히 토큰의 Subject(UserID)만 꺼냅니다.
+     */
     public UUID getUserIdFromJWT(String token) {
         Claims claims = jwtParser.parseSignedClaims(token).getPayload();
-        return UUID.fromString(claims.get("id", String.class));
+        return UUID.fromString(claims.getSubject());
     }
+
+    // --- 3. 토큰 검증 ---
 
     public boolean validateToken(String token) {
         try {
             jwtParser.parseSignedClaims(token);
             return true;
-        } catch (io.jsonwebtoken.security.SecurityException | MalformedJwtException e) {
-            log.warn("Invalid JWT signature.");
+        } catch (SecurityException | MalformedJwtException e) {
+            log.warn("[JWT] 잘못된 서명: {}", e.getMessage());
         } catch (ExpiredJwtException e) {
-            log.warn("Expired JWT token.");
+            log.warn("[JWT] 만료된 토큰"); // 로그 레벨 조절 가능
         } catch (UnsupportedJwtException e) {
-            log.warn("Unsupported JWT token.");
+            log.warn("[JWT] 지원되지 않는 형식");
         } catch (IllegalArgumentException e) {
-            log.warn("JWT claims string is empty.");
+            log.warn("[JWT] 잘못된 토큰");
         }
         return false;
     }

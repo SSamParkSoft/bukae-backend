@@ -28,23 +28,27 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void registerStompEndpoints(@NonNull StompEndpointRegistry registry) {
+        // [Endpoint] 클라이언트가 최초로 웹소켓 연결을 맺는 주소
         registry.addEndpoint("/ws")
-                .setAllowedOriginPatterns("*")
-                .withSockJS();
+                .setAllowedOriginPatterns("*") // 개발 환경: 모든 도메인 허용 (운영 시 프론트 도메인으로 제한 권장)
+                .withSockJS(); // 브라우저 호환성을 위한 SockJS 지원
     }
 
     @Override
     public void configureMessageBroker(@NonNull MessageBrokerRegistry registry) {
-        
-        // RabbitMQ 외부 브로커 활성화
-        registry.enableStompBrokerRelay("/topic")
-                .setRelayHost(Objects.requireNonNull(rabbitHost, "RabbitMQ Host cannot be null"))
-                .setRelayPort(stompPort)
-                .setClientLogin(Objects.requireNonNull(rabbitUser, "RabbitMQ User cannot be null"))
-                .setClientPasscode(Objects.requireNonNull(rabbitPass, "RabbitMQ Password cannot be null"))
-                .setSystemLogin(Objects.requireNonNull(rabbitUser, "System Login cannot be null"))
-                .setSystemPasscode(Objects.requireNonNull(rabbitPass, "System Passcode cannot be null"));
 
+        // [Message Broker] RabbitMQ STOMP Relay 활성화
+        // 내장 브로커 대신 RabbitMQ가 메시지 라우팅을 전담합니다.
+        registry.enableStompBrokerRelay("/topic")
+                .setRelayHost(Objects.requireNonNull(rabbitHost, "RabbitMQ 호스트 주소가 설정되지 않았습니다."))
+                .setRelayPort(stompPort)
+                .setClientLogin(Objects.requireNonNull(rabbitUser, "RabbitMQ 사용자 ID가 설정되지 않았습니다."))
+                .setClientPasscode(Objects.requireNonNull(rabbitPass, "RabbitMQ 비밀번호가 설정되지 않았습니다."))
+                .setSystemLogin(Objects.requireNonNull(rabbitUser, "시스템 로그인 ID가 설정되지 않았습니다."))
+                .setSystemPasscode(Objects.requireNonNull(rabbitPass, "시스템 로그인 비밀번호가 설정되지 않았습니다."));
+
+        // [Application Prefix] 클라이언트 -> 서버로 메시지 보낼 때의 접두사
+        // 예: /app/chat -> @MessageMapping("/chat")
         registry.setApplicationDestinationPrefixes("/app");
     }
 }

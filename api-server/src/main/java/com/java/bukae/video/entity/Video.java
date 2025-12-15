@@ -1,6 +1,6 @@
 package com.java.bukae.video.entity;
 
-import com.java.bukae.product.entity.ShoppingMall;
+import com.java.bukae.studio.entity.PlatformType;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -34,18 +34,18 @@ public class Video {
     private String description;
 
     @Column(nullable = false, columnDefinition = "TEXT")
-    private String fileUrl; // 원본 파일
+    private String fileUrl; // 생성된 최종 영상 URL (CDN)
 
     @Column(columnDefinition = "TEXT")
-    private String partnersLink; // 수익화 링크
+    private String partnersLink; // 수익화 링크 (쿠팡 파트너스 URL 등)
 
+    // [수정] ShoppingMall -> PlatformType (상품 출처)
     @Enumerated(EnumType.STRING)
-    private ShoppingMall shoppingMall;
-
-    // [삭제] private String youtubeUrl;
+    @Column(name = "source_platform") // 컬럼명도 명확하게 source_platform 추천
+    private PlatformType platformType;
 
     // [추가] 업로드 내역 (OneToMany)
-    // 영상 하나를 조회할 때 어디어디 올렸는지 같이 보고 싶다면 추가
+    // VideoPost 안에서 SocialChannel Enum을 사용하게 됨
     @OneToMany(mappedBy = "video", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<VideoPost> posts = new ArrayList<>();
 
@@ -62,13 +62,15 @@ public class Video {
     private LocalDateTime updatedAt;
 
     @Builder
-    public Video(UUID userId, String title, String description, String fileUrl, String partnersLink, ShoppingMall shoppingMall, Long sequence, UUID studioJobId) {
+    public Video(UUID userId, String title, String description, String fileUrl,
+                 String partnersLink, PlatformType platformType, // 타입 변경
+                 Long sequence, UUID studioJobId) {
         this.userId = userId;
         this.title = title;
         this.description = description;
         this.fileUrl = fileUrl;
         this.partnersLink = partnersLink;
-        this.shoppingMall = shoppingMall;
+        this.platformType = platformType; // 필드명 변경
         this.sequence = sequence;
         this.studioJobId = studioJobId;
     }

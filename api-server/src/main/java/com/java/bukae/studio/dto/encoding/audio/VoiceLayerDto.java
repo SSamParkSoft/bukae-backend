@@ -1,16 +1,19 @@
 package com.java.bukae.studio.dto.encoding.audio;
 
-// 씬 전용 음성(TTS) 레이어
+import io.swagger.v3.oas.annotations.media.Schema;
+
+@Schema(description = "씬(Scene)별 음성 레이어 설정")
 public record VoiceLayerDto(
-        // 사용 여부
+
+        @Schema(description = "음성 출력 여부", example = "true")
         boolean enabled,
 
-        // TTS 로 변환된 텍스트
+        @Schema(description = "TTS 로 변환된 대본 텍스트", example = "이 제품은 정말 가볍습니다.")
         String text,
 
-        // 씬 시작 후 재생 시작 시간 (딜레이, 초 단위)
+        @Schema(description = "씬 시작 후 재생 딜레이 (초)", example = "0.5")
         double startTime,
 
-        // (선택) 직접 업로드한 음성 파일 URL
+        @Schema(description = "(옵션) 유저가 직접 녹음/업로드한 음성 파일 URL", example = "https://cdn.supabase.co/user_voice/rec_001.mp3")
         String url
 ) {}
