@@ -1,0 +1,42 @@
+package com.java.bukae.gemini.dto;
+
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.util.List;
+
+/**
+ * [Gemini API 응답 DTO]
+ * Lombok 어노테이션을 추가하여 "값이 대입되지 않음" 경고를 제거하고,
+ * Jackson이 객체를 더 원활하게 생성할 수 있도록 돕습니다.
+ */
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class GeminiResponse {
+
+    private List<Candidate> candidates;
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class Candidate {
+        private Content content;
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class Content {
+        private List<Part> parts;
+        private String role;
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class Part {
+        private String text;
+    }
+}

@@ -1,0 +1,103 @@
+# ==============================================================================
+# [1] 공통 설정 (Anchors)
+# ==============================================================================
+x-worker-base: &worker-base
+  env_file:
+    - ./.env
+  restart: on-failure
+
+x-worker-envs: &worker-envs
+  # Docker 내부 통신: RabbitMQ 호스트를 'localhost'가 아닌 서비스명 'rabbitmq'로 지정
+  AMQP_URL: "amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672"
+  
+  # AI & Fonts
+  GOOGLE_API_KEY: ${GOOGLE_API_KEY}
+  GEMINI_MODEL_NAME: ${GEMINI_MODEL_NAME}
+  DEFAULT_FONT_PATH: ${DEFAULT_FONT_PATH}
+  
+  # Storage (Supabase CDN)
+  SUPABASE_URL: ${SUPABASE_URL}
+  SUPABASE_KEY: ${SUPABASE_KEY}
+  SUPABASE_BUCKET_NAME: ${SUPABASE_BUCKET_NAME}
+
+services:
+  # ============================================================================
+  # 1. 메시지 큐 (RabbitMQ)
+  # ============================================================================
+  rabbitmq:
+    image: rabbitmq:4.2.1
+    container_name: bukae-rabbitmq
+    ports:
+      - "5672:5672"   # AMQP (서버/워커 통신)
+      - "15672:15672" # Management UI (웹 관리자)
+      - "61613:61613" # STOMP (프론트엔드 웹소켓)
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
+    # STOMP 플러그인 활성화
+    command: >
+      bash -lc "rabbitmq-plugins enable --offline rabbitmq_stomp rabbitmq_management && rabbitmq-server"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================================================
+  # 2. 스프링 부트 API 서버
+  # ============================================================================
+  api-server:
+    build: ./api-server
+    container_name: bukae-api-server
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    env_file:
+      - ./.env
+    environment:
+      # [Override] Docker 내부 통신용 RabbitMQ 설정
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_DEFAULT_USER}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS}
+      
+      # DB 및 기타 설정은 .env 파일에서 자동으로 로드됩니다.
+      # (POSTGRES_..., APP_JWT_..., GOOGLE_...)
+      
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # ============================================================================
+  # 3. Python Worker (영상 렌더링)
+  # ============================================================================
+  worker-video:
+    build: ./worker
+    container_name: bukae-worker-video
+    # Celery 실행 명령 (큐 이름 주의)
+    command: ["celery", "-A", "src.celery_app", "worker", "--loglevel=info", "-Q", "${RABBITMQ_WORK_QUEUE_NAME}"]
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    volumes:
+      # 렌더링 중 임시 파일 저장소 (호스트와 공유)
+      - shared-workspace:/workspace
+    <<: *worker-base
+    environment:
+      <<: *worker-envs
+      # Celery Broker
+      CELERY_BROKER_URL: "amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672"
+      
+      # Queue Names
+      RABBITMQ_EXCHANGE_NAME: ${RABBITMQ_EXCHANGE_NAME}
+      RABBITMQ_WORK_QUEUE_NAME: ${RABBITMQ_WORK_QUEUE_NAME}
+      RABBITMQ_STATUS_QUEUE_NAME: ${RABBITMQ_STATUS_QUEUE_NAME}
+      RABBITMQ_STATUS_ROUTING_KEY: ${RABBITMQ_STATUS_ROUTING_KEY}
+
+volumes:
+  shared-workspace:

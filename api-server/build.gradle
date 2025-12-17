@@ -1,0 +1,106 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '3.5.8'
+    id 'io.spring.dependency-management' version '1.1.7'
+}
+
+group = 'com.java'
+version = '0.0.1-SNAPSHOT'
+description = 'api-server'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+}
+
+configurations {
+    compileOnly {
+        extendsFrom annotationProcessor
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // ==========================================
+    // 1. 웹 & 코어 (Web & Core)
+    // ==========================================
+    implementation 'org.springframework.boot:spring-boot-starter-web'       // REST API, Tomcat
+    implementation 'org.springframework.boot:spring-boot-starter-validation' // 유효성 검사 (@NotNull)
+    implementation 'org.springframework.boot:spring-boot-starter-websocket'  // 웹소켓 (상태 알림)
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'   // 헬스 체크
+
+    // ==========================================
+    // 2. 데이터베이스 & 메시징 (DB & Messaging)
+    // ==========================================
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'  // JPA (Video, StudioJob)
+    implementation 'org.postgresql:postgresql'                              // DB 드라이버
+
+    implementation 'org.springframework.boot:spring-boot-starter-amqp'      // RabbitMQ (Worker 연동)
+    // WebClient 사용을 위해 WebFlux 추가 (GeminiClient 등 비동기 통신용)
+    implementation 'org.springframework.boot:spring-boot-starter-webflux'
+
+    // ==========================================
+    // 3. 보안 & 인증 (Security & Auth)
+    // ==========================================
+    implementation 'org.springframework.boot:spring-boot-starter-security'  // 시큐리티
+
+    // JWT - 토큰 발급/검증
+    implementation 'io.jsonwebtoken:jjwt-api:0.12.6'
+    runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.12.6'
+    runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.12.6'
+
+    // OAuth2 Client (소셜 로그인)
+    implementation 'org.springframework.boot:spring-boot-starter-oauth2-client'
+
+    // ==========================================
+    // 4. 외부 API 연동 (Google & YouTube)
+    // ==========================================
+    implementation 'com.google.api-client:google-api-client:2.4.0'          // Google Core
+    implementation 'com.google.oauth-client:google-oauth-client-jetty:1.35.0' // Auth Flow
+    implementation 'com.google.apis:google-api-services-youtube:v3-rev20240514-2.0.0' // YouTube API
+
+    // [삭제됨] 크롤링 관련 (Selenium, Jsoup) - 서버 부하 감소
+
+    // ==========================================
+    // 5. 유틸리티 & 문서화 (Utils & Docs)
+    // ==========================================
+    // [삭제됨] Mail Sender (소셜 로그인만 사용)
+
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.14' // Swagger
+
+    compileOnly 'org.projectlombok:lombok'
+    annotationProcessor 'org.projectlombok:lombok'
+    developmentOnly 'org.springframework.boot:spring-boot-devtools'
+
+    // ==========================================
+    // 6. 테스트 (Testing)
+    // ==========================================
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.security:spring-security-test'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testRuntimeOnly 'com.h2database:h2'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+
+    // .env 파일 로드 로직 (로컬 테스트용)
+    def envFile = file('../.env')
+    if (envFile.exists()) {
+        envFile.eachLine { line ->
+            def parts = line.split('=', 2)
+            if (parts.length == 2) {
+                def key = parts[0].trim()
+                def rawValue = parts[1].trim()
+                def value = rawValue.split('#', 2)[0].trim()
+                if (!key.startsWith('#') && !key.isEmpty()) {
+                    systemProperty key, value
+                }
+            }
+        }
+    }
+}
