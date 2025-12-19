@@ -12,12 +12,13 @@ studio_exchange = Exchange(config.EXCHANGE_NAME, type='topic', durable=True)
 # 3. Queue 정의 (Java의 workQueue와 동일하게)
 # Java에서 이미 Quorum 및 DLX 설정을 했으므로, 여기서는 이름과 라우팅 키만 맞춰도 됨.
 # 하지만 Python이 먼저 뜰 경우를 대비해 arguments도 맞춰주는 것이 안전함.
+# [수정 후 - 현업 실무급 반영]
 work_queue_args = {
     "x-queue-type": "quorum",
     "x-dead-letter-exchange": "studio.dlx",
-    "x-dead-letter-routing-key": f"{config.WORK_QUEUE_NAME}.dlq"
+    "x-dead-letter-routing-key": f"{config.WORK_QUEUE_NAME}.dlq",
+    "x-delivery-limit": 5
 }
-
 app.conf.update(
     # [Serialization] Java와 통신하므로 JSON 필수
     task_serializer='json',

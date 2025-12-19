@@ -52,3 +52,4 @@ EXPOSE 8080
 # 2-8. 실행 명령
 ENTRYPOINT ["/usr/bin/dumb-init", "--", "java", "-jar", "/app/app.jar"]
 
+#test
