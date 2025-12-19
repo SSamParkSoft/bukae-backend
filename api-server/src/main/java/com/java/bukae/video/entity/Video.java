@@ -27,7 +27,7 @@ public class Video {
     @Column(columnDefinition = "uuid")
     private UUID id;
 
-    @Column(nullable = false, columnDefinition = "BINARY(16)")
+    @Column(nullable = false, columnDefinition = "uuid")
     private UUID userId;
 
     @Column(nullable = false)
@@ -55,7 +55,7 @@ public class Video {
     @Column(nullable = false)
     private Long sequence;
 
-    @Column(unique = true, columnDefinition = "BINARY(16)")
+    @Column(unique = true, columnDefinition = "uuid")
     private UUID studioJobId;
 
     @CreationTimestamp

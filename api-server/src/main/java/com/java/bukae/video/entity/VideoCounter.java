@@ -29,7 +29,7 @@ import java.util.UUID;
 public class VideoCounter {
 
     @Id
-    @Column(columnDefinition = "BINARY(16)")
+    @Column(columnDefinition = "uuid")
     private UUID userId;
 
     @Builder.Default

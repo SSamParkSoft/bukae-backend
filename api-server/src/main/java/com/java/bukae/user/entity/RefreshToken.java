@@ -28,7 +28,7 @@ public class RefreshToken {
     @Column(nullable = false, unique = true, length = 500) // JWT 길이를 고려한 넉넉한 길이
     private String tokenValue;
 
-    @Column(nullable = false, columnDefinition = "BINARY(16)") // User 엔티티의 ID 타입과 일치
+    @Column(nullable = false, columnDefinition = "uuid")
     private UUID userId;
 
     @Column(nullable = false)
