@@ -40,7 +40,7 @@ public class UserService {
      * @throws BusinessException 해당 이메일을 가진 회원이 존재하지 않을 경우 ({@code USER_NOT_FOUND})
      */
     public User getByEmail(String email) {
-        return userRepository.findByEmail(email)
+        return userRepository.findWithRolesByEmail(email)
                 .orElseThrow(() -> {
                     // 로그 레벨은 DEBUG나 INFO 권장 (WARN/ERROR는 시스템 장애가 아니므로 지양)
                     log.debug("🔍 [User Lookup Fail] 존재하지 않는 이메일 조회 시도. (Email: {})", email);
@@ -57,7 +57,7 @@ public class UserService {
      * @throws BusinessException 해당 ID의 회원이 물리적으로 존재하지 않을 경우 ({@code USER_NOT_FOUND})
      */
     public User getById(UUID id) {
-        return userRepository.findById(id)
+        return userRepository.findWithRolesById(id)
                 .orElseThrow(() -> {
                     log.error("🚨 [Data Integrity] 존재하지 않는 UserID로 조회 요청 발생. (ID: {})", id);
                     return new BusinessException(ErrorCode.USER_NOT_FOUND);

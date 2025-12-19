@@ -24,4 +24,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      */
     @EntityGraph(attributePaths = "roles") // User 엔티티에 정의된 List<Role> roles 필드명
     Optional<User> findWithRolesByEmail(String email);
+
+    @EntityGraph(attributePaths = "roles") // ✅ ID 기반 조회를 위해 추가
+    Optional<User> findWithRolesById(UUID id);
 }
