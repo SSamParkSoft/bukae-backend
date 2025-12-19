@@ -49,7 +49,7 @@ public class User {
      */
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
-    @Column(columnDefinition = "BINARY(16)")
+    @Column(columnDefinition = "uuid")
     private UUID id;
 
     @Column(nullable = false, unique = true, length = 100)
@@ -76,11 +76,6 @@ public class User {
     @Builder.Default
     private UserStatus status = UserStatus.ACTIVE;
 
-    /*
-     * [Optimization]
-     * 1. FetchType.LAZY: 불필요한 조인을 막아 조회 성능 확보
-     * 2. @BatchSize(100): 'IN' 쿼리를 사용하여 N+1 문제 해결 (User 목록 조회 시 성능 향상)
-     */
     @ElementCollection(fetch = FetchType.LAZY)
     @Enumerated(EnumType.STRING)
     @CollectionTable(
