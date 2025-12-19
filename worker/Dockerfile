@@ -47,3 +47,5 @@ RUN sed -i 's/\r$//' start.sh && \
 # 8. 컨테이너 실행 명령
 # docker-compose.yml의 command가 있다면 그게 우선이지만, 단독 실행 시를 위한 기본값
 CMD ["./start.sh"]
+
+#test
