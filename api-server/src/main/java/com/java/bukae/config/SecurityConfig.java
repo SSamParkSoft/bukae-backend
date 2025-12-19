@@ -71,85 +71,42 @@ public class SecurityConfig {
         log.info("Applying Security Configuration...");
 
         http
-                // =========================================================
-                // 1. 기본 설정 (Stateless & JWT)
-                // =========================================================
-                .httpBasic(AbstractHttpConfigurer::disable) // UI가 없는 REST API 이므로 비활성화
-                .formLogin(AbstractHttpConfigurer::disable) // 기본 폼 로그인 비활성화
-                .csrf(AbstractHttpConfigurer::disable)      // CSRF 비활성화 (JWT 사용 시 쿠키 세션을 사용하지 않으므로 안전)
-                .cors(cors -> cors.configurationSource(corsConfigurationSource())) // CORS 설정 적용
-
-                // H2 Console 허용 (X-Frame-Options: SAME ORIGIN)
+                .httpBasic(AbstractHttpConfigurer::disable)
+                .formLogin(AbstractHttpConfigurer::disable)
+                .csrf(AbstractHttpConfigurer::disable)
+                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .headers(headers -> headers.frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin))
-
-                // 세션 관리: STATELESS (서버가 세션을 기억하지 않음)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-
-                // =========================================================
-                // 2. 예외 처리 (Exception Handling)
-                // =========================================================
                 .exceptionHandling(exception -> exception
-                        .authenticationEntryPoint(unauthorizedHandler) // 401: 인증되지 않은 사용자
-                        .accessDeniedHandler(accessDeniedHandler)      // 403: 권한이 없는 사용자
+                        .authenticationEntryPoint(unauthorizedHandler)
+                        .accessDeniedHandler(accessDeniedHandler)
                 )
-
-                // =========================================================
-                // 3. 요청 권한 관리 (Authorization)
-                // =========================================================
                 .authorizeHttpRequests(auth -> auth
-                        // 정적 리소스 (images, js, css 등)는 보안 필터링 제외
                         .requestMatchers(PathRequest.toStaticResources().atCommonLocations()).permitAll()
+                        .requestMatchers("/h2-console/**", "/favicon.ico", "/error", "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
 
-                        // Swagger 및 시스템 모니터링
-                        .requestMatchers(
-                                "/h2-console/**",
-                                "/favicon.ico",
-                                "/error",
-                                "/swagger-ui/**",
-                                "/swagger-ui.html",
-                                "/v3/api-docs/**"
-                        ).permitAll()
+                        // ✅ [수정] 로그아웃은 반드시 인증이 필요함
+                        .requestMatchers("/api/v1/auth/logout").authenticated()
 
-                        // 공개 API
-                        .requestMatchers(
-                                "/api/v1/auth/**",  // 로그인, 토큰 재발급 등
-                                "/oauth2/**",       // 소셜 로그인 진입점
-                                "/ws/**",           // 웹소켓 연결 (Handshake)
-                                "/"                 // 헬스체크용 Root
-                        ).permitAll()
+                        // 그 외 인증 관련 API는 모두 허용
+                        .requestMatchers("/api/v1/auth/**", "/oauth2/**", "/ws/**", "/").permitAll()
 
-                        // Actuator Health Check (AWS 로드밸런서가 호출)
                         .requestMatchers("/actuator/health").permitAll()
-
-                        // 관리자 영역
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
-
-                        // 그 외 모든 요청은 인증 필요
                         .anyRequest().authenticated()
                 )
-
-                // =========================================================
-                // 4. OAuth2 로그인 설정
-                // =========================================================
                 .oauth2Login(oauth2 -> oauth2
-                        // 로그인 페이지 커스텀 (프론트엔드로 리다이렉트하거나 직접 설정 가능)
-                        // 여기서는 백엔드 엔드포인트만 정의
                         .authorizationEndpoint(endpoint -> endpoint
                                 .baseUri("/oauth2/authorization")
-                                // 세션 대신 쿠키에 Authorization Request 저장
                                 .authorizationRequestRepository(httpCookieOAuth2AuthorizationRequestRepository)
                         )
-                        // 리소스 서버(Google, Kakao)로부터 유저 정보를 가져오는 서비스
                         .userInfoEndpoint(userInfo -> userInfo.userService(customOAuth2UserService))
-                        // 성공/실패 핸들러 등록
                         .successHandler(oAuth2SuccessHandler)
                         .failureHandler(oAuth2FailureHandler)
                 )
+                // ✅ [추가] 기본 로그아웃 필터 비활성화 (우리가 직접 만든 컨트롤러 사용)
+                .logout(AbstractHttpConfigurer::disable)
 
-                // =========================================================
-                // 5. 커스텀 필터 등록
-                // =========================================================
-                // UsernamePasswordAuthenticationFilter 이전에 JWT 인증 필터 실행
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();

@@ -59,7 +59,7 @@ public class CookieUtils {
      * @param value    쿠키 값 (String)
      * @param maxAge   쿠키 만료 시간 (초 단위)
      */
-    public static void addCookie(HttpServletResponse response, String name, String value, int maxAge) {
+    public static void addCookie(HttpServletResponse response, String name, String value, long maxAge) {
         // Spring의 ResponseCookie 빌더를 사용하여 SameSite 속성 등 최신 보안 표준을 준수합니다.
         // 기존 new Cookie() 방식은 SameSite 설정을 지원하지 않아 크롬 등 최신 브라우저에서 이슈가 발생할 수 있습니다.
         ResponseCookie cookie = ResponseCookie.from(name, value)

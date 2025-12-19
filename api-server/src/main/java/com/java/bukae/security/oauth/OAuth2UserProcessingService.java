@@ -39,9 +39,9 @@ public class OAuth2UserProcessingService {
      */
     @Transactional
     public User processUser(OAuthAttributes attributes) {
-        return userRepository.findByEmail(attributes.email())
-                .map(entity -> validateAndUpdateUser(entity, attributes)) // 기존 회원
-                .orElseGet(() -> createUser(attributes));                 // 신규 회원
+        return userRepository.findWithRolesByEmail(attributes.email())
+                .map(entity -> validateAndUpdateUser(entity, attributes))
+                .orElseGet(() -> createUser(attributes));
     }
 
     /**

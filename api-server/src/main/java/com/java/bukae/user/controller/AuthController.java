@@ -1,13 +1,18 @@
 package com.java.bukae.user.controller;
 
+import com.java.bukae.security.principal.UserPrincipal;
+import com.java.bukae.security.util.CookieUtils;
 import com.java.bukae.user.controller.docs.AuthControllerDocs;
 import com.java.bukae.user.dto.RefreshTokenRequest;
 import com.java.bukae.user.dto.TokenResponse;
 import com.java.bukae.user.service.AuthService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -29,5 +34,19 @@ public class AuthController implements AuthControllerDocs {
         TokenResponse tokenResponse = authService.reissue(request.refreshToken());
 
         return ResponseEntity.ok(tokenResponse);
+    }
+
+    @Override
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(
+            @AuthenticationPrincipal UserPrincipal principal,
+            HttpServletRequest request, // ✅ 쿠키 조회를 위해 추가
+            HttpServletResponse response
+    ) {
+        log.info("🚪 [API] 로그아웃 요청 - User: {}", principal.getEmail());
+        authService.logout(principal.getId());
+        CookieUtils.deleteCookie(request, response, "refresh_token");
+
+        return ResponseEntity.noContent().build();
     }
 }

@@ -8,6 +8,8 @@ import com.java.bukae.security.jwt.JwtTokenProvider;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
 import com.java.bukae.security.util.CookieUtils;
+import com.java.bukae.user.entity.RefreshToken;
+import com.java.bukae.user.repository.RefreshTokenRepository;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -49,13 +51,14 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
 
     private final JwtTokenProvider jwtTokenProvider;
     private final HttpCookieOAuth2AuthorizationRequestRepository httpCookieOAuth2AuthorizationRequestRepository;
+    private final RefreshTokenRepository refreshTokenRepository;
     private final ObjectMapper objectMapper; // JSON 응답 변환용
 
     @Value("${app.oauth2.authorized-redirect-uris}")
     private List<String> authorizedRedirectUris;
 
     @Value("${app.jwt.refresh-token-expiration-ms}")
-    private int refreshTokenExpirationMs;
+    private long refreshTokenExpirationMs;
 
     /**
      * 인증 성공 시 호출되는 메인 메서드.
@@ -90,40 +93,46 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
         }
     }
 
-    /**
-     * 리다이렉트될 타겟 URL을 결정하고 토큰을 생성하는 핵심 로직.
-     */
     @Override
     protected String determineTargetUrl(HttpServletRequest request, HttpServletResponse response, Authentication authentication) {
-        // 1. 쿠키에서 리다이렉트 URI 추출 (로그인 요청 시 프론트가 전달한 값)
         Optional<String> redirectUri = CookieUtils.getCookie(request, REDIRECT_URI_PARAM_COOKIE_NAME)
                 .map(Cookie::getValue);
 
-        // 2. [Security] Open Redirect 방지 검증
-        // 해커가 redirect_uri 파라미터를 조작하여 피싱 사이트로 유도하는 것을 방지하기 위해 화이트리스트 검사 수행
         if (redirectUri.isPresent() && !isAuthorizedRedirectUri(redirectUri.get())) {
-            log.warn("🚨 [보안경고] 승인되지 않은 리다이렉트 URI 감지 (Client IP: {}, URI: {})",
-                    request.getRemoteAddr(), redirectUri.get());
             throw new BusinessException(ErrorCode.INVALID_REDIRECT_URI);
         }
 
-        // 3. 타겟 URL 확정 (쿠키 값이 없으면 기본값 사용)
         String targetUrl = redirectUri.orElse(fetchDefaultRedirectUri());
 
-        // 4. JWT 토큰 생성 (Access + Refresh)
+        // 1. 토큰 생성
         String accessToken = jwtTokenProvider.generateAccessToken(authentication);
         String refreshToken = jwtTokenProvider.generateRefreshToken(authentication);
 
-        // 5. Refresh Token은 보안 쿠키(HttpOnly)에 저장
+        // 2. ✅ [DB 저장] 리프레시 토큰 상태 저장 (Upsert)
+        UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
+        saveOrUpdateRefreshToken(principal.getId(), refreshToken);
+
+        // 3. 쿠키 및 리다이렉트 처리
         addRefreshTokenCookie(response, refreshToken);
 
-        // 6. Access Token은 URL 쿼리 파라미터로 전달
-        UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
-        log.info("✅ [OAuth2] 로그인 성공 - User: {}, Redirect: {}", principal.getEmail(), targetUrl);
+        log.info("✅ [OAuth2-SUCCESS] 로그인 성공 및 DB 토큰 저장 완료 - User: {}", principal.getEmail());
 
         return UriComponentsBuilder.fromUriString(targetUrl)
                 .queryParam("accessToken", accessToken)
                 .build().toUriString();
+    }
+
+    /**
+     * ✅ 사용자의 기존 리프레시 토큰이 있으면 갱신, 없으면 신규 생성
+     */
+    private void saveOrUpdateRefreshToken(UUID userId, String tokenValue) {
+        RefreshToken token = refreshTokenRepository.findByUserId(userId)
+                .orElse(RefreshToken.builder()
+                        .userId(userId)
+                        .build());
+
+        token.updateToken(tokenValue, refreshTokenExpirationMs);
+        refreshTokenRepository.save(token);
     }
 
     /**

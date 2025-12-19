@@ -1,6 +1,7 @@
 package com.java.bukae.user.controller.docs;
 
 import com.java.bukae.exception.ErrorResponse;
+import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.user.dto.RefreshTokenRequest;
 import com.java.bukae.user.dto.TokenResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -11,6 +12,8 @@ import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.ResponseEntity;
 
 @Tag(name = "Auth API", description = "인증/인가 관리 (토큰 갱신 및 보안)")
@@ -108,5 +111,25 @@ public interface AuthControllerDocs {
                     )
             )
             RefreshTokenRequest request
+    );
+
+    @Operation(
+            summary = "로그아웃 (토큰 폐기)",
+            description = """
+                    서버 DB에 저장된 **Refresh Token을 삭제**하여 세션을 무효화하고, 브라우저의 쿠키를 정리합니다.
+                    
+                    ### 🛠️ 후속 조치
+                    1. 서버 측: DB의 `refresh_tokens` 테이블에서 해당 유저 데이터 삭제
+                    2. 클라이언트 측: 로컬의 Access Token 파기 및 로그인 페이지로 이동
+                    """
+    )
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "204", description = "로그아웃 성공"),
+            @ApiResponse(responseCode = "401", description = "인증되지 않은 사용자의 접근")
+    })
+    ResponseEntity<Void> logout(
+            @Schema(hidden = true) UserPrincipal principal,
+            HttpServletRequest request,
+            HttpServletResponse response
     );
 }
