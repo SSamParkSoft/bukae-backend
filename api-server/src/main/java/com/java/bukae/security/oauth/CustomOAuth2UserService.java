@@ -29,7 +29,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class CustomOAuth2UserService implements OAuth2UserService<OAuth2UserRequest, OAuth2User> {
 
-    OAuth2UserProcessingService oAuth2UserProcessingService;
+    private final OAuth2UserProcessingService oAuth2UserProcessingService;
 
     /**
      * OAuth2UserRequest를 받아 사용자 정보를 로드하고 인증 객체를 반환합니다.
