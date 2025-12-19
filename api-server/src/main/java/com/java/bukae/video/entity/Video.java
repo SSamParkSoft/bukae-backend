@@ -2,10 +2,7 @@ package com.java.bukae.video.entity;
 
 import com.java.bukae.studio.entity.PlatformType;
 import jakarta.persistence.*;
-import lombok.AccessLevel;
-import lombok.Builder;
-import lombok.Getter;
-import lombok.NoArgsConstructor;
+import lombok.*; // Lombok 전체 Import
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
@@ -15,16 +12,22 @@ import java.util.List;
 import java.util.UUID;
 
 @Entity
-@Table(name = "videos")
+@Table(name = "videos", indexes = {
+        @Index(name = "idx_video_user_id", columnList = "userId"),
+        @Index(name = "idx_video_studio_job_id", columnList = "studioJobId", unique = true)
+})
 @Getter
+@Builder
+@AllArgsConstructor
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Video {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
+    @Column(columnDefinition = "BINARY(16)")
     private UUID id;
 
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "BINARY(16)")
     private UUID userId;
 
     @Column(nullable = false)
@@ -33,43 +36,40 @@ public class Video {
     @Column(columnDefinition = "TEXT")
     private String description;
 
-    @Column(columnDefinition = "TEXT")
-    private String fileUrl; // 생성된 최종 영상 URL (CDN)
+    @Column(columnDefinition = "TEXT", nullable = false)
+    private String fileUrl;
 
     @Column(columnDefinition = "TEXT")
-    private String partnersLink; // 수익화 링크 (쿠팡 파트너스 URL 등)
+    private String partnersLink;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "source_platform") // 컬럼명도 명확하게 source_platform 추천
+    @Column(name = "source_platform", length = 50)
     private PlatformType platformType;
 
-    // VideoPost 안에서 SocialChannel Enum을 사용하게 됨
+    // [수정 2] 클래스 레벨 @Builder 덕분에 @Builder.Default가 정상 작동함
+    // -> 빌더 패턴 사용 시에도 new ArrayList<>() 초기화가 보장됨
+    @Builder.Default
     @OneToMany(mappedBy = "video", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<VideoPost> posts = new ArrayList<>();
 
     @Column(nullable = false)
     private Long sequence;
 
-    @Column(unique = true)
+    @Column(unique = true, columnDefinition = "BINARY(16)")
     private UUID studioJobId;
 
     @CreationTimestamp
+    @Column(updatable = false)
     private LocalDateTime createdAt;
 
     @UpdateTimestamp
     private LocalDateTime updatedAt;
 
-    @Builder
-    public Video(UUID userId, String title, String description, String fileUrl,
-                 String partnersLink, PlatformType platformType,
-                 Long sequence, UUID studioJobId) {
-        this.userId = userId;
-        this.title = title;
-        this.description = description;
-        this.fileUrl = fileUrl;
-        this.partnersLink = partnersLink;
-        this.platformType = platformType;
-        this.sequence = sequence;
-        this.studioJobId = studioJobId;
+    /**
+     * [연관관계 편의 메서드]
+     */
+    public void addPost(VideoPost post) {
+        this.posts.add(post);
+        post.setVideo(this);
     }
 }

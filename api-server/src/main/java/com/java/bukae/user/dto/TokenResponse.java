@@ -1,31 +1,38 @@
 package com.java.bukae.user.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import lombok.AllArgsConstructor;
 import lombok.Builder;
-import lombok.Data;
 
-@Data
 @Builder
-@AllArgsConstructor
-@Schema(description = "JWT 토큰 발급(재발급) 응답 DTO")
-public class TokenResponse {
+@Schema(description = "JWT 인증 토큰 응답 (Access + Refresh)")
+public record TokenResponse(
+        @Schema(description = "Access Token", example = "eyJhb...")
+        String accessToken,
 
-    @Schema(description = "새로 발급된 Access Token (유효기간 짧음)", example = "eyJhbGciOiJIUzI1NiJ9...")
-    private String accessToken;
+        @Schema(description = "Access Token 만료 시간 (초)", example = "1800")
+        long accessExpiresIn,
 
-    @Schema(description = "새로 발급된 Refresh Token (RTR 적용 시 변경될 수 있음)", example = "dGhpcyBpcyBhIHJlZnJlc2ggdG9rZW4...")
-    private String refreshToken;
+        @Schema(description = "Refresh Token", example = "dGhpBpy...")
+        String refreshToken,
 
-    @Schema(description = "토큰 타입 (Authorization 헤더 접두사)", example = "Bearer")
-    private String tokenType; // "Bearer"
+        @Schema(description = "Refresh Token 만료 시간 (초)", example = "604800")
+        long refreshExpiresIn,
 
-    // 편의 생성자
-    public static TokenResponse of(String accessToken, String refreshToken) {
+        @Schema(description = "토큰 타입", example = "Bearer")
+        String tokenType
+) {
+    /**
+     * [Static Factory Method]
+     * record 내부에도 static 메서드를 정의할 수 있습니다.
+     */
+    public static TokenResponse of(String accessToken, long accessExpiresIn,
+                                   String refreshToken, long refreshExpiresIn) {
         return TokenResponse.builder()
                 .accessToken(accessToken)
+                .accessExpiresIn(accessExpiresIn)
                 .refreshToken(refreshToken)
-                .tokenType("Bearer")
+                .refreshExpiresIn(refreshExpiresIn)
+                .tokenType("Bearer") // 기본값 직접 주입
                 .build();
     }
 }

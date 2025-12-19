@@ -3,33 +3,43 @@ package com.java.bukae.user.dto;
 import com.java.bukae.user.entity.User;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
-import lombok.Data;
 
+import java.util.Collections;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
-@Data
 @Builder
-@Schema(description = "사용자 정보 조회 응답 DTO")
-public class UserResponse {
+@Schema(description = "사용자 프로필 정보 응답 DTO")
+public record UserResponse(
+        @Schema(description = "사용자 고유 ID", example = "550e8400...")
+        UUID id,
 
-    @Schema(description = "사용자 고유 ID (UUID)", example = "550e8400-e29b-41d4-a716-446655440000")
-    private UUID id;
+        @Schema(description = "이메일", example = "user@example.com")
+        String email,
 
-    @Schema(description = "사용자 이메일", example = "test@example.com")
-    private String email;
+        @Schema(description = "닉네임", example = "부캐마스터")
+        String name,
 
-    @Schema(description = "사용자 이름 (닉네임)", example = "김부캐")
-    private String name;
+        @Schema(description = "프로필 이미지 URL")
+        String profileImageUrl,
 
-    @Schema(description = "프로필 이미지 URL", example = "https://lh3.googleusercontent.com/a/ACg8oc...")
-    private String profileImageUrl;
+        @Schema(description = "로그인 제공자", example = "kakao")
+        String provider,
 
+        @Schema(description = "사용자 권한 목록")
+        Set<String> roles
+) {
     public static UserResponse from(User user) {
         return UserResponse.builder()
                 .id(user.getId())
                 .email(user.getEmail())
                 .name(user.getName())
                 .profileImageUrl(user.getProfileImageUrl())
+                .provider(user.getProvider())
+                .roles(user.getRoles() != null
+                        ? user.getRoles().stream().map(Enum::name).collect(Collectors.toSet())
+                        : Collections.emptySet())
                 .build();
     }
 }

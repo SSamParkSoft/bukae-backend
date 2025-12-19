@@ -6,6 +6,12 @@ import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDateTime;
 
+/**
+ * <h2>[Upload History]</h2>
+ * <p>
+ * 생성된 영상이 외부 소셜 미디어(Youtube, Instagram 등)에 업로드된 이력을 관리합니다.
+ * </p>
+ */
 @Entity
 @Table(name = "video_posts", indexes = {
         @Index(name = "idx_post_video_id", columnList = "video_id"),
@@ -21,20 +27,19 @@ public class VideoPost {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    // 어떤 영상의 게시물인가?
+    @Setter(AccessLevel.PACKAGE)
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "video_id", nullable = false)
     private Video video;
 
-    // 어느 채널에 올렸는가? (Target: 유튜브, 틱톡 등)
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private SocialChannel channel;
 
-    // 실제 업로드된 게시물 주소 (예: https://youtu.be/...)
     @Column(nullable = false, columnDefinition = "TEXT")
     private String postUrl;
 
     @CreationTimestamp
+    @Column(updatable = false)
     private LocalDateTime postedAt;
 }

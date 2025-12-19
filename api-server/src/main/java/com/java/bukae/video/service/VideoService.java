@@ -18,19 +18,21 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * 영상(Video) 도메인 관련 비즈니스 로직을 처리하는 서비스입니다.
+ * <h2>[Video Domain Service]</h2>
+ * 영상 자원(Asset)의 생명주기 및 메타데이터를 관리하는 핵심 비즈니스 로직입니다.
  * <p>
- * 주요 기능:
+ * <b>주요 책임:</b>
  * <ul>
- * <li>영상 생성 결과 저장 및 메타데이터 관리</li>
- * <li>소셜 미디어 업로드 이력 관리</li>
- * <li>영상 조회/삭제 및 소유권 검증</li>
- * <li>영상 시퀀스(번호표) 발급 (동시성 제어 포함)</li>
+ * <li>영상 메타데이터 저장 및 조회 (CRUD)</li>
+ * <li>영상 소유권 검증 (Resource Ownership Check)</li>
+ * <li>외부 플랫폼(Youtube, Instagram 등) 업로드 이력 관리</li>
+ * <li>영상 시퀀스(번호표) 발급 및 동시성 제어</li>
  * </ul>
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
+@Transactional(readOnly = true) // [Performance] 기본적으로 조회 모드로 동작 (Dirty Checking 비용 절감)
 public class VideoService {
 
     private final VideoRepository videoRepository;
@@ -38,159 +40,150 @@ public class VideoService {
     private final VideoPostRepository videoPostRepository;
 
     /**
-     * 비동기 작업(영상 생성) 완료 후, 최종 결과를 DB에 저장합니다.
+     * <b>[비동기 작업 결과 저장]</b><br>
+     * 스튜디오(Studio)에서 생성이 완료된 영상의 최종 결과를 DB에 적재합니다.
      * <p>
-     * 주의: 시퀀스(Sequence)는 작업 요청 시점에 이미 발급받은 값을 사용하므로,
-     * 이 메서드 내부에서는 카운터를 증가시키지 않습니다.
+     * Note: 파라미터가 많아지는 경우 'SaveVideoCommand' 객체로 리팩토링을 고려할 수 있습니다.
      *
-     * @param userId       요청자 ID
-     * @param studioJobId  연관된 스튜디오 작업 ID
-     * @param fileUrl      최종 생성된 영상 파일 URL (CDN)
+     * @param userId       요청자(소유자) ID
+     * @param studioJobId  비동기 작업 식별자 (Trace ID)
+     * @param fileUrl      CDN 에 업로드된 최종 영상 URL
      * @param title        영상 제목
-     * @param description  영상 설명
-     * @param partnersLink 수익화 링크 (예: 쿠팡 파트너스)
-     * @param platformType 영상 소스 플랫폼 타입
-     * @param sequence     사전에 발급받은 영상 순서 번호
+     * @param sequence     사전에 발급받은 시퀀스 번호 (nullable check 필요)
      */
-    @Transactional
+    @Transactional // Write 모드
     public void saveVideoResult(UUID userId, UUID studioJobId,
                                 String fileUrl, String title, String description,
                                 String partnersLink, PlatformType platformType,
                                 Long sequence) {
 
+        // 빌더 패턴을 사용하여 엔티티 생성
         Video video = Video.builder()
                 .userId(userId)
                 .studioJobId(studioJobId)
                 .fileUrl(fileUrl)
-                .partnersLink(partnersLink)
-                .platformType(platformType)
                 .title(title)
                 .description(description)
-                .sequence(sequence)
+                .partnersLink(partnersLink)
+                .platformType(platformType)
+                .sequence(sequence != null ? sequence : 0L) // Null Safety
                 .build();
 
         videoRepository.save(video);
+
         log.info("✅ 영상 데이터 저장 완료 - User: {}, JobID: {}, Seq: {}", userId, studioJobId, sequence);
     }
 
     /**
-     * 영상이 특정 소셜 미디어 채널에 업로드되었음을 기록합니다.
-     * <p>
-     * 중복 업로드 기록을 방지하기 위해 존재 여부를 먼저 확인합니다.
-     *
-     * @param videoId 대상 영상 ID
-     * @param channel 업로드된 소셜 채널 (YOUTUBE, INSTAGRAM 등)
-     * @param postUrl 실제 업로드된 게시물 URL
-     * @throws BusinessException 영상이 존재하지 않을 경우 발생
+     * <b>[업로드 이력 기록]</b><br>
+     * 영상이 외부 소셜 미디어에 업로드되었음을 기록합니다.
      */
     @Transactional
     public void addPostRecord(UUID videoId, SocialChannel channel, String postUrl) {
         Video video = videoRepository.findById(videoId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.VIDEO_NOT_FOUND));
 
-        // [Validation] 중복 기록 방지
         if (videoPostRepository.existsByVideoAndChannel(video, channel)) {
-            log.warn("⚠️ 중복 업로드 기록 감지 (Skip) - Channel: {}, VideoID: {}", channel, videoId);
+            log.info("⚠️ 이미 업로드된 이력이 존재합니다 (Skip) - Channel: {}, VideoID: {}", channel, videoId);
             return;
         }
 
         VideoPost post = VideoPost.builder()
-                .video(video)
                 .channel(channel)
                 .postUrl(postUrl)
                 .build();
 
-        videoPostRepository.save(post);
+        video.addPost(post);
+
         log.info("✅ 플랫폼 업로드 이력 저장 - Channel: {}, URL: {}", channel, postUrl);
     }
 
     /**
-     * 영상 상세 정보를 조회합니다.
-     * <p>
-     * <strong>보안 검증:</strong> 요청한 사용자가 해당 영상의 소유자인지 확인합니다.
+     * <b>[영상 상세 조회]</b><br>
+     * 소유권 검증을 포함하여 영상 정보를 반환합니다.
      *
-     * @param userId  요청자 ID
-     * @param videoId 조회할 영상 ID
-     * @return 영상 상세 응답 DTO
-     * @throws BusinessException 영상이 없거나, 소유권이 없는 경우(ACCESS_DENIED) 발생
+     * @return VideoResponse (Record or DTO)
+     * @throws BusinessException 소유권이 없거나 영상이 존재하지 않을 때
      */
-    @Transactional(readOnly = true)
     public VideoResponse getVideo(UUID userId, UUID videoId) {
         Video video = videoRepository.findById(videoId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.VIDEO_NOT_FOUND));
 
-        // [Security] 부적절한 객체 참조 방지 - 소유권 검증
-        if (!video.getUserId().equals(userId)) {
-            log.warn("🚨 타인 영상 조회 시도 차단 - User: {}, TargetVideo: {}", userId, videoId);
-            throw new BusinessException(ErrorCode.ACCESS_DENIED);
-        }
+        validateOwnership(video, userId); // 소유권 검증 로직 분리 (Clean Code)
 
         return VideoResponse.from(video);
     }
 
     /**
-     * 사용자가 보유한 모든 영상 목록을 조회합니다.
-     *
-     * @param userId 요청자 ID
-     * @return 최신순으로 정렬된 영상 목록 DTO 리스트
+     * <b>[내 영상 목록 조회]</b><br>
+     * 유저의 모든 영상을 최신순으로 조회합니다.
      */
-    @Transactional(readOnly = true)
     public List<VideoResponse> getMyVideos(UUID userId) {
         return videoRepository.findAllByUserIdOrderByCreatedAtDesc(userId).stream()
-                .map(VideoResponse::from)
+                .map(VideoResponse::from) // Java 17+ Record의 static method 활용
                 .collect(Collectors.toList());
     }
 
     /**
-     * 영상을 삭제합니다.
-     * <p>
-     * <strong>보안 검증:</strong> 요청한 사용자가 해당 영상의 소유자인지 확인 후 삭제합니다.
-     *
-     * @param userId  요청자 ID
-     * @param videoId 삭제할 영상 ID
-     * @throws BusinessException 영상이 없거나, 소유권이 없는 경우 발생
+     * <b>[영상 삭제]</b><br>
+     * 소유권 확인 후 영상을 영구 삭제합니다 (Hard Delete).
      */
     @Transactional
     public void deleteVideo(UUID userId, UUID videoId) {
         Video video = videoRepository.findById(videoId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.VIDEO_NOT_FOUND));
 
-        // [Security] 소유권 검증
-        if (!video.getUserId().equals(userId)) {
-            log.warn("🚨 타인 영상 삭제 시도 차단 - User: {}, TargetVideo: {}", userId, videoId);
-            throw new BusinessException(ErrorCode.ACCESS_DENIED);
-        }
+        validateOwnership(video, userId);
 
         videoRepository.delete(video);
         log.info("🗑️ 영상 삭제 완료 - User: {}, VideoID: {}", userId, videoId);
     }
 
     /**
-     * 다음 영상 생성을 위한 고유 시퀀스 번호를 발급(예약)합니다.
-     * <p>
-     * <strong>동시성 제어:</strong>
-     * 다수의 요청이 동시에 발생할 경우 중복 번호 발급을 막기 위해
-     * {@code PESSIMISTIC_WRITE} 락을 사용하여 순차적으로 처리합니다.
+     * <b>[시퀀스 발급 (동시성 제어)]</b><br>
+     * "비관적 락(Pessimistic Lock)"을 사용하여 중복되지 않는 순차 번호를 발급합니다.
+     * *
+     /**
+     * <b>[시퀀스 발급 (동시성 제어)]</b><br>
+     * "비관적 락(Pessimistic Lock)"을 사용하여 중복되지 않는 순차 번호를 발급합니다.
      *
-     * @param userId 요청자 ID
-     * @return 발급된 시퀀스 번호 (1부터 시작)
+     * @return 1부터 시작하는 증가된 시퀀스 값
      */
     @Transactional
     public Long reserveNextSequence(UUID userId) {
-        // 1. [Lock] 유저별 카운터 조회 (없으면 초기값 0으로 생성)
-        // 비관적 락을 통해 트랜잭션 종료 시까지 다른 요청의 접근을 대기시킴
-        VideoCounter counter = videoCounterRepository.findByUserIdWithLock(userId)
+        /*
+         * 1. [Create-If-Not-Exists]
+         * 락을 걸기 전에 데이터가 있는지 확인하고, 없으면 생성합니다.
+         */
+        videoCounterRepository.findByUserId(userId)
                 .orElseGet(() -> videoCounterRepository.save(
-                        VideoCounter.builder()
-                                .userId(userId)
-                                .count(0L) // 초기값 0 -> increase() 후 1 반환
-                                .build()
+                        VideoCounter.builder().userId(userId).count(0L).build()
                 ));
 
-        // 2. [Atomic Operation] 카운트 증가
-        counter.increase();
+        /*
+         * 2. [Lock & Update]
+         * PESSIMISTIC_WRITE 락으로 레코드를 잡고 카운트를 증가시킵니다.
+         * 다른 트랜잭션은 이 블록이 끝날 때까지 대기합니다.
+         */
+        VideoCounter lockedCounter = videoCounterRepository.findByUserIdWithLock(userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.SYSTEM_ERROR));
 
-        log.info("🎫 영상 번호표 발급 - User: {}, AssignedSeq: {}", userId, counter.getCount());
-        return counter.getCount();
+        lockedCounter.increase();
+
+        log.info("🎫 영상 번호표 발급 - User: {}, AssignedSeq: {}", userId, lockedCounter.getCount());
+        return lockedCounter.getCount();
+    }
+
+    // --- Private Helper Methods ---
+
+    /**
+     * 영상 소유권 검증 (Private Helper)
+     * 중복되는 검증 로직을 추출하여 재사용성을 높입니다.
+     */
+    private void validateOwnership(Video video, UUID userId) {
+        if (!video.getUserId().equals(userId)) {
+            log.warn("🚨 권한 없는 접근 감지 - Requester: {}, Owner: {}, Video: {}", userId, video.getUserId(), video.getId());
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
     }
 }

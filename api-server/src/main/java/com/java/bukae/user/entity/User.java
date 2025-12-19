@@ -2,6 +2,7 @@ package com.java.bukae.user.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.BatchSize;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
@@ -11,98 +12,122 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
+/**
+ * <h2>[사용자 엔티티]</h2>
+ * <p>
+ * 서비스의 핵심 회원 정보를 담고 있습니다.<br>
+ * 환경에 맞춰 <b>UUID(v4)</b>를 PK로 사용하며,
+ * 대용량 처리를 대비해 <b>인덱스 및 스토리지 최적화</b>가 적용되어 있습니다.
+ * </p>
+ */
 @Entity
-@Table(name = "users")
 @Getter
 @Builder
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 @EntityListeners(AuditingEntityListener.class)
+@Table(
+        name = "users",
+        uniqueConstraints = {
+                @UniqueConstraint(
+                        name = "uk_users_provider", // 소셜 계정 중복 방지
+                        columnNames = {"provider", "providerId"}
+                )
+        },
+        indexes = {
+                @Index(name = "idx_users_email", columnList = "email") // 로그인 성능 최적화
+        }
+)
 public class User {
 
-    // --- 기본 정보 ---
-
+    /**
+     * PK 전략: UUID v4
+     * <p>
+     * <b>[Optimization]</b><br>
+     * 문자열(VARCHAR 36) 대신 <b>BINARY(16)</b>로 저장하여 스토리지 40% 절약 및 인덱스 스캔 속도를 향상시킵니다.
+     * MySQL 기준 가장 효율적인 UUID 저장 방식입니다.
+     */
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
-    @Column(columnDefinition = "uuid")
-    private UUID id; // 사용자 고유 식별자
+    @Column(columnDefinition = "BINARY(16)")
+    private UUID id;
 
-    @Column(nullable = false, unique = true)
-    private String email; // 로그인 이메일 (ID 역할)
+    @Column(nullable = false, unique = true, length = 100)
+    private String email;
 
-    @Column(nullable = false)
-    private String name; // 사용자 이름 (닉네임)
+    @Column(nullable = false, length = 50)
+    private String name;
 
     @Column(columnDefinition = "TEXT")
-    private String profileImageUrl; // 프로필 이미지 URL
+    private String profileImageUrl;
 
-    // --- 소셜 로그인 정보 ---
+    // --- OAuth2 (Social Login) ---
 
-    @Column(nullable = false)
-    private String provider; // 가입 경로 (google, kakao 등)
+    @Column(nullable = false, length = 20)
+    private String provider;   // google, kakao, naver
 
-    @Column(nullable = false)
-    private String providerId; // 소셜 서비스 측의 유저 고유 ID
+    @Column(nullable = false, length = 100)
+    private String providerId; // sub (unique id)
 
-    // --- 계정 상태 및 권한 ---
+    // --- Status & Security ---
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(nullable = false, length = 20)
     @Builder.Default
-    private UserStatus status = UserStatus.ACTIVE; // 계정 상태 (활성, 정지, 탈퇴)
+    private UserStatus status = UserStatus.ACTIVE;
 
-    @ElementCollection(fetch = FetchType.EAGER)
+    /*
+     * [Optimization]
+     * 1. FetchType.LAZY: 불필요한 조인을 막아 조회 성능 확보
+     * 2. @BatchSize(100): 'IN' 쿼리를 사용하여 N+1 문제 해결 (User 목록 조회 시 성능 향상)
+     */
+    @ElementCollection(fetch = FetchType.LAZY)
     @Enumerated(EnumType.STRING)
-    @CollectionTable(name = "user_roles", joinColumns = @JoinColumn(name = "user_id"))
-    @Column(name = "role")
+    @CollectionTable(
+            name = "user_roles",
+            joinColumns = @JoinColumn(name = "user_id", foreignKey = @ForeignKey(name = "fk_user_roles_user_id"))
+    )
+    @Column(name = "role", length = 20)
+    @BatchSize(size = 100)
     @Builder.Default
-    private Set<Role> roles = new HashSet<>(); // 사용자 권한 목록 (USER, ADMIN)
+    private Set<Role> roles = new HashSet<>();
 
-    // --- 약관 및 활동 정보 ---
+    // --- Meta Data ---
 
     @Column(nullable = false)
     @Builder.Default
-    private boolean agreeMarketing = false; // 마케팅 정보 수신 동의 여부
+    private boolean agreeMarketing = false;
 
     @Column
-    private LocalDateTime lastLoginAt; // 마지막 로그인 시간
+    private LocalDateTime lastLoginAt;
 
     @CreatedDate
     @Column(updatable = false, nullable = false)
-    private LocalDateTime createdAt; // 가입일
+    private LocalDateTime createdAt;
 
     @LastModifiedDate
     @Column(nullable = false)
-    private LocalDateTime updatedAt; // 회원정보 수정일
+    private LocalDateTime updatedAt;
 
-    // ================= [비즈니스 로직] =================
+    // ================= [Business Logic] =================
 
-    /**
-     * 권한 추가
-     */
     public void addRole(Role role) {
         this.roles.add(role);
     }
 
-    /**
-     * 프로필 정보 동기화 (OAuth 로그인 시)
-     */
-    public User updateProfile(String name, String profileImageUrl) {
-        this.name = name;
-        this.profileImageUrl = profileImageUrl;
-        return this;
+    public void updateProfile(String name, String profileImageUrl) {
+        if (name != null && !name.isBlank()) {
+            this.name = name;
+        }
+        if (profileImageUrl != null && !profileImageUrl.isBlank()) {
+            this.profileImageUrl = profileImageUrl;
+        }
     }
 
-    /**
-     * 로그인 성공 시 마지막 접속 시간 갱신
-     */
     public void updateLastLogin() {
         this.lastLoginAt = LocalDateTime.now();
     }
 
-    /**
-     * 관리자에 의한 계정 정지
-     */
     public void banUser() {
         this.status = UserStatus.BANNED;
     }

@@ -4,34 +4,66 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import org.springframework.http.HttpStatus;
 
+/**
+ * [에러 코드 정의]
+ * <p>
+ * 애플리케이션 전역에서 사용되는 에러 코드를 정의한 Enum 입니다.
+ * </p>
+ *
+ * <h3>코드 네이밍 규칙:</h3>
+ * <ul>
+ * <li><b>C (Common):</b> 공통 에러 (C001 ~)</li>
+ * <li><b>A (Auth):</b> 인증/인가 관련 (A001 ~)</li>
+ * <li><b>U (User):</b> 사용자 관련 (U001 ~)</li>
+ * <li><b>V (Video/Job):</b> 비즈니스 도메인 관련 (V001 ~)</li>
+ * </ul>
+ */
 @Getter
 @AllArgsConstructor
 public enum ErrorCode {
 
-    // --- 400 Bad Request ---
-    INVALID_INPUT_VALUE(HttpStatus.BAD_REQUEST, "입력값이 올바르지 않습니다."),
-    INVALID_TYPE_VALUE(HttpStatus.BAD_REQUEST, "요청 타입이 올바르지 않습니다."),
+    // =========================================================================
+    // Common (공통)
+    // =========================================================================
+    INVALID_INPUT_VALUE(HttpStatus.BAD_REQUEST, "C001", "입력값이 올바르지 않습니다."),
+    INVALID_TYPE_VALUE(HttpStatus.BAD_REQUEST, "C002", "요청 타입이 올바르지 않습니다."),
+    METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "C003", "지원하지 않는 HTTP 메서드입니다."),
+    RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "C004", "요청한 리소스를 찾을 수 없습니다."),
 
-    // --- 401 Unauthorized ---
-    INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "Refresh Token이 유효하지 않거나 만료되었습니다."),
-    LOGIN_REQUIRED(HttpStatus.UNAUTHORIZED, "로그인이 필요한 서비스입니다."),
+    // 500 계열
+    INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "C500", "서버 내부 오류가 발생했습니다. (Unhandled Exception)"),
+    EXTERNAL_API_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "C501", "외부 API 호출 중 오류가 발생했습니다."),
+    SERVER_CONFIG_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "C502", "서버 설정 오류가 발생했습니다."),
 
-    // --- 403 Forbidden ---
-    ACCESS_DENIED(HttpStatus.FORBIDDEN, "접근 권한이 없습니다."),
+    // [추가됨] 시스템 논리 오류 (DB 데이터 불일치 등)
+    SYSTEM_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "C503", "치명적인 시스템 오류가 발생했습니다."),
 
-    // --- 404 Not Found ---
-    RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 리소스를 찾을 수 없습니다."),
-    USER_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 사용자입니다."),
-    VIDEO_NOT_FOUND(HttpStatus.NOT_FOUND, "해당 비디오를 찾을 수 없습니다."),
-    JOB_NOT_FOUND(HttpStatus.NOT_FOUND, "작업 정보를 찾을 수 없습니다."),
+    // =========================================================================
+    // Auth & Security (인증/권한)
+    // =========================================================================
+    LOGIN_REQUIRED(HttpStatus.UNAUTHORIZED, "A001", "로그인이 필요한 서비스입니다."),
+    INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "A002", "Refresh Token이 유효하지 않거나 만료되었습니다."),
+    ACCESS_DENIED(HttpStatus.FORBIDDEN, "A003", "접근 권한이 없습니다."),
+    INVALID_REDIRECT_URI(HttpStatus.BAD_REQUEST, "A004", "허용되지 않은 리다이렉트 URI 입니다."),
 
-    // --- 409 Conflict ---
-    EMAIL_DUPLICATION(HttpStatus.CONFLICT, "이미 사용 중인 이메일입니다."),
+    // =========================================================================
+    // User (사용자)
+    // =========================================================================
+    USER_NOT_FOUND(HttpStatus.NOT_FOUND, "U001", "존재하지 않는 사용자입니다."),
+    EMAIL_DUPLICATION(HttpStatus.CONFLICT, "U002", "이미 사용 중인 이메일입니다."),
 
-    // --- 500 Internal Server Error ---
-    INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다."),
-    EXTERNAL_API_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "외부 API 호출 중 오류가 발생했습니다.");
+    // =========================================================================
+    // Domain: Video & Job (도메인 비즈니스)
+    // =========================================================================
+    VIDEO_NOT_FOUND(HttpStatus.NOT_FOUND, "V001", "해당 비디오를 찾을 수 없습니다."),
+    JOB_NOT_FOUND(HttpStatus.NOT_FOUND, "V002", "작업 정보를 찾을 수 없습니다."),
+    // AI Title Generation 관련 (추가)
+    AI_GENERATION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "V100", "AI 제목 생성 중 오류가 발생했습니다."),
+    AI_RESPONSE_EMPTY(HttpStatus.INTERNAL_SERVER_ERROR, "V101", "AI가 유효한 제목을 생성하지 못했습니다."),
+    AI_TIMEOUT(HttpStatus.GATEWAY_TIMEOUT, "V102", "AI 응답 시간이 초과되었습니다."),
+    AI_INAPPROPRIATE_CONTENT(HttpStatus.BAD_REQUEST, "V103", "입력 내용에 부적절한 표현이 포함되어 제목을 생성할 수 없습니다.");
 
     private final HttpStatus status;
+    private final String code; // 프론트엔드 식별용 고유 코드
     private final String message;
 }

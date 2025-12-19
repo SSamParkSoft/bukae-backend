@@ -3,9 +3,12 @@ package com.java.bukae.studio.dto;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.java.bukae.studio.entity.JobType;
+import com.java.bukae.studio.entity.StudioJob;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
+
+import java.util.UUID;
 
 @Data
 @JsonTypeInfo(
@@ -31,4 +34,6 @@ public abstract class StudioJobRequest {
             requiredMode = Schema.RequiredMode.REQUIRED
     )
     private JobType jobType;
+
+    public abstract StudioJob toEntity(UUID userId);
 }

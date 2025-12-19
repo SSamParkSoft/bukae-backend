@@ -1,50 +1,112 @@
 package com.java.bukae.user.controller.docs;
 
+import com.java.bukae.exception.ErrorResponse;
 import com.java.bukae.user.dto.RefreshTokenRequest;
 import com.java.bukae.user.dto.TokenResponse;
 import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
 
-@Tag(name = "Auth API", description = "인증 관리 (토큰 재발급)")
+@Tag(name = "Auth API", description = "인증/인가 관리 (토큰 갱신 및 보안)")
 public interface AuthControllerDocs {
 
     @Operation(
-            summary = "액세스 토큰 재발급",
+            summary = "액세스 토큰 재발급 (RTR 적용)",
             description = """
-                    기존 Access Token이 만료되었을 때, **Refresh Token**을 이용하여 새로운 Access Token과 Refresh Token을 발급받습니다.<br>
-                    Refresh Token 조차 만료되었다면 401 에러가 발생하며, 이 경우 사용자는 다시 로그인해야 합니다.
+                    기존 Access Token이 만료되었을 때, **Refresh Token**을 검증하여 새로운 토큰 쌍을 발급합니다.
+                    
+                    ### 🛡️ 보안 정책: RTR (Refresh Token Rotation)
+                    1. **일회용 원칙:** 사용된 Refresh Token은 즉시 **폐기**됩니다.
+                    2. **재발급:** 응답으로 **새 Access Token**과 **새 Refresh Token**이 모두 내려갑니다.
+                    3. **클라이언트 조치:** 반드시 로컬 스토리지(또는 쿠키)의 **두 토큰을 모두 갱신**해야 합니다.
                     """
     )
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "200",
                     description = "토큰 재발급 성공",
-                    content = @Content(schema = @Schema(implementation = TokenResponse.class))
+                    content = @Content(
+                            mediaType = "application/json",
+                            schema = @Schema(implementation = TokenResponse.class)
+                    )
             ),
             @ApiResponse(
                     responseCode = "400",
-                    description = "잘못된 요청 (Refresh Token 누락 또는 형식 오류)",
-                    content = @Content(schema = @Schema(hidden = true))
+                    description = "잘못된 요청 (Body 누락 또는 형식 오류)",
+                    content = @Content(
+                            mediaType = "application/json",
+                            schema = @Schema(implementation = ErrorResponse.class),
+                            examples = @ExampleObject(
+                                    name = "Body Missing",
+                                    summary = "요청 본문 누락 예시",
+                                    value = """
+                                            {
+                                                "timestamp": "2024-12-17 20:50:00",
+                                                "status": 400,
+                                                "code": "C001",
+                                                "error": "Bad Request",
+                                                "message": "요청 본문(refreshToken)은 필수입니다.",
+                                                "path": "/api/v1/auth/refresh"
+                                            }
+                                            """
+                            )
+                    )
             ),
             @ApiResponse(
                     responseCode = "401",
-                    description = "인증 실패 (Refresh Token 만료됨, 위조됨, 또는 DB에 없음)",
-                    content = @Content(schema = @Schema(hidden = true))
+                    description = "인증 실패 (만료/위조/재사용된 토큰 -> 강제 로그아웃 필요)",
+                    content = @Content(
+                            mediaType = "application/json",
+                            schema = @Schema(implementation = ErrorResponse.class),
+                            examples = @ExampleObject(
+                                    name = "Token Expired",
+                                    summary = "리프레시 토큰 만료 예시",
+                                    value = """
+                                            {
+                                                "timestamp": "2024-12-17 20:51:00",
+                                                "status": 401,
+                                                "code": "A002",
+                                                "error": "Unauthorized",
+                                                "message": "Refresh Token이 만료되었습니다. 다시 로그인해주세요.",
+                                                "path": "/api/v1/auth/refresh"
+                                            }
+                                            """
+                            )
+                    )
             ),
             @ApiResponse(
                     responseCode = "404",
-                    description = "사용자 정보 없음 (토큰 소유자를 찾을 수 없음)",
-                    content = @Content(schema = @Schema(hidden = true))
+                    description = "사용자 정보 불일치 (토큰은 유효하나 회원이 DB에 없음)",
+                    content = @Content(
+                            mediaType = "application/json",
+                            schema = @Schema(implementation = ErrorResponse.class)
+                    )
             )
     })
     ResponseEntity<TokenResponse> refreshToken(
-            @Parameter(description = "Refresh Token 요청 객체", required = true)
+            @RequestBody(
+                    description = "리프레시 토큰 요청 데이터",
+                    required = true,
+                    content = @Content(
+                            mediaType = "application/json",
+                            schema = @Schema(implementation = RefreshTokenRequest.class),
+                            examples = @ExampleObject(
+                                    name = "Valid Request",
+                                    summary = "정상 요청 예시",
+                                    value = """
+                                            {
+                                              "refreshToken": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ..."
+                                            }
+                                            """
+                            )
+                    )
+            )
             RefreshTokenRequest request
     );
 }

@@ -2,7 +2,6 @@ package com.java.bukae.studio.service;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
-import com.java.bukae.studio.dto.AutoCreateJobRequest;
 import com.java.bukae.studio.dto.StudioJobRequest;
 import com.java.bukae.studio.dto.StudioJobStatusUpdateRequest;
 import com.java.bukae.studio.entity.StudioJob;
@@ -18,6 +17,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
 
+/**
+ * [스튜디오 작업 도메인 서비스]
+ * 핵심 역할: 영상 생성 작업의 생명주기(Lifecycle) 관리 및 상태 전이 제어
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -27,50 +30,101 @@ public class StudioService {
     private final ApplicationEventPublisher eventPublisher;
 
     /**
-     * [Step 1] 작업 생성 요청 -> DB 저장 -> 생성 이벤트 발행
+     * [1. 작업 생성]
+     * 사용자의 요청을 기반으로 새로운 영상 제작 작업을 시스템에 등록합니다.
+     * * @param userId 요청자 식별자
+     * @param request 다형성이 적용된 작업 요청 DTO
+     * @return 생성 및 저장된 StudioJob 엔티티
      */
     @Transactional
     public StudioJob createStudioJob(UUID userId, StudioJobRequest request) {
-        log.info("🎬 영상 생성 요청 - User: {}, Type: {}", userId, request.getJobType());
+        log.info("🎬 [STUDIO-SERVICE] 신규 작업 생성 시작 - User: {}, Type: {}", userId, request.getJobType());
 
-        // 1. 엔티티 생성
-        StudioJob job = buildJobEntity(request, userId);
-
-        // 2. DB 저장
+        // [OCP 준수] DTO가 스스로 엔티티 변환 책임을 가짐으로써 신규 작업 타입 추가 시 서비스 수정 불필요
+        StudioJob job = request.toEntity(userId);
         StudioJob savedJob = studioJobRepository.save(job);
 
-        // 3. 이벤트 발행 (트랜잭션 커밋 후 비동기 리스너가 MQ 발송)
+        // [이벤트 발행] 트랜잭션 커밋 후(After Commit) 외부 시스템 연동을 위해 이벤트 발행
         eventPublisher.publishEvent(new StudioJobCreatedEvent(savedJob, request));
 
+        log.info("✅ [STUDIO-SERVICE] 작업 생성 완료 - JobID: {}", savedJob.getId());
         return savedJob;
     }
 
     /**
-     * [Step 2] 작업 조회 (소유권 검증 포함)
+     * [2. 작업 조회]
+     * 특정 작업의 상세 정보를 조회하며, 호출자의 소유권 여부를 엄격히 검증합니다.
      */
     @Transactional(readOnly = true)
     public StudioJob getStudioJob(UUID jobId, UUID userId) {
-        StudioJob job = getStudioJobInternal(jobId);
+        StudioJob job = findByIdOrThrow(jobId);
 
-        // 소유권 검증
         if (!job.getUserId().equals(userId)) {
-            log.warn("🚨 타인 작업 접근 차단 - User: {}, Job: {}", userId, jobId);
+            log.warn("🚨 [STUDIO-SECURITY] 권한 없는 작업 접근 시도 - User: {}, Job: {}", userId, jobId);
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
         return job;
     }
 
     /**
-     * [Step 3] 작업 상태 업데이트 (RabbitMQ Listener 에서 호출)
-     * 리턴 타입을 void로 변경하여 "반환값 미사용" 경고 해결
+     * [3. 상태 업데이트 및 비즈니스 검증]
+     * Worker 로부터 전달받은 상태 정보를 검증하고 엔티티에 반영합니다.
+     * * @param jobId 업데이트할 대상 작업 식별자
+     * @param request 변경될 상태 정보 및 결과 데이터
      */
     @Transactional
     public void updateStudioJobStatus(UUID jobId, StudioJobStatusUpdateRequest request) {
-        StudioJob job = getStudioJobInternal(jobId);
+        StudioJob job = findByIdOrThrow(jobId);
 
-        log.info("🔄 작업 상태 업데이트 - JobID: {}, Status: {}", jobId, request.getStatus());
+        log.info("🔄 [STUDIO-SERVICE] 상태 변경 요청 수신 - Job: {}, Status: {} -> {}",
+                jobId, job.getStatus(), request.getStatus());
 
-        // 상태 변경 (엔티티 메서드 활용)
+        // [QC] 상태 전이 가드: 이미 최종 상태(완료/실패)인 경우 업데이트를 차단 (멱등성 확보)
+        if (job.getStatus().isTerminalState()) {
+            log.warn("⚠️ [STUDIO-SERVICE] 이미 종료된 작업입니다. 업데이트를 무시합니다. - Job: {}, CurrentStatus: {}",
+                    jobId, job.getStatus());
+            return;
+        }
+
+        // [QC] 비즈니스 데이터 무결성 검증
+        validateStatusUpdateRequest(request);
+
+        // 1. 엔티티 도메인 로직 호출 (상태 변경 및 필드 업데이트)
+        applyStatusTransition(job, request);
+
+        // 2. 상태 변경 이벤트 발행 (웹소켓 알림 및 후속 자산 생성 처리용)
+        // Dirty Checking에 의해 트랜잭션 종료 시 Update 쿼리 실행됨
+        eventPublisher.publishEvent(new StudioJobStatusChangedEvent(job));
+
+        log.info("✅ [STUDIO-SERVICE] 상태 변경 반영 완료 - JobID: {}", jobId);
+    }
+
+    // ================= [Private Helpers / Business Rules] =================
+
+    /**
+     * 작업 엔티티 조회 (공통 예외 처리)
+     */
+    private StudioJob findByIdOrThrow(UUID jobId) {
+        return studioJobRepository.findById(jobId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.JOB_NOT_FOUND));
+    }
+
+    /**
+     * 상태에 따른 필수 데이터 존재 여부 검증 (Data Integrity Check)
+     */
+    private void validateStatusUpdateRequest(StudioJobStatusUpdateRequest request) {
+        if (request.getStatus() == StudioJobStatus.COMPLETED && request.getResultVideoUrl() == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE); // "완료 상태에는 결과 URL이 필수입니다."
+        }
+        if (request.getStatus() == StudioJobStatus.FAILED && !request.hasError()) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE); // "실패 상태에는 에러 메시지가 필수입니다."
+        }
+    }
+
+    /**
+     * 엔티티의 상태 변경 메서드를 호출하는 헬퍼 메서드
+     */
+    private void applyStatusTransition(StudioJob job, StudioJobStatusUpdateRequest request) {
         switch (request.getStatus()) {
             case COMPLETED -> job.complete(request.getResultVideoUrl());
             case FAILED -> job.fail(request.getErrorMessage());
@@ -81,34 +135,5 @@ public class StudioService {
                 }
             }
         }
-
-        // Dirty Checking 으로 자동 저장되지만, 명시적으로 save 호출 (이벤트 발행용 객체 확정)
-        StudioJob updatedJob = studioJobRepository.save(job);
-
-        // 상태 변경 이벤트 발행
-        eventPublisher.publishEvent(new StudioJobStatusChangedEvent(updatedJob));
-
-        // return 문 제거됨
-    }
-
-    // ================= [Private Helpers] =================
-
-    private StudioJob getStudioJobInternal(UUID jobId) {
-        return studioJobRepository.findById(jobId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.JOB_NOT_FOUND));
-    }
-
-    private StudioJob buildJobEntity(StudioJobRequest request, UUID userId) {
-        StudioJob.StudioJobBuilder builder = StudioJob.builder()
-                .userId(userId)
-                .jobType(request.getJobType())
-                .status(StudioJobStatus.PENDING);
-
-        if (request instanceof AutoCreateJobRequest autoReq) {
-            builder.requestPayload(autoReq.getEncodingRequest());
-        } else {
-            throw new BusinessException(ErrorCode.INVALID_TYPE_VALUE);
-        }
-        return builder.build();
     }
 }

@@ -1,83 +1,201 @@
 package com.java.bukae.exception;
 
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.validation.BindException;
+import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
 
+/**
+ * <h2>[전역 예외 처리 핸들러]</h2>
+ * <p>
+ * 애플리케이션 전역(Controller 레벨)에서 발생하는 예외를 감지하여,
+ * 클라이언트에게 표준화된 JSON 응답({@link ErrorResponse})을 반환합니다.
+ * </p>
+ *
+ * <h3>운영 및 로그 정책:</h3>
+ * <ul>
+ * <li><b>TraceId:</b> 모든 에러 응답에 TraceId를 포함시켜, 클라이언트 문의 시 로그 추적이 가능하도록 합니다.</li>
+ * <li><b>WARN Level:</b> 클라이언트 과실(400 Bad Request) 및 예상 가능한 비즈니스 예외는 WARN 로그로 남깁니다.</li>
+ * <li><b>ERROR Level:</b> 서버 로직 오류(NullPointer 등) 및 시스템 장애(500)는 ERROR 로그로 남겨 즉각적인 알람 대상이 되게 합니다.</li>
+ * </ul>
+ */
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    private ErrorResponse createErrorResponse(HttpStatus status, String message, WebRequest request) {
-        String traceId = org.slf4j.MDC.get("traceId");
-        if (traceId == null) {
-            traceId = java.util.UUID.randomUUID().toString();
-        }
+    private static final String TRACE_ID_NAME = "traceId";
 
-        return ErrorResponse.builder()
-                .timestamp(LocalDateTime.now())
-                .status(status.value())
-                .error(status.getReasonPhrase())
-                .message(message)
-                .path(request.getDescription(false).replace("uri=", ""))
-                .traceId(traceId)
-                .build();
-    }
-
-    // [핵심] 비즈니스 로직 예외 통합 처리 (400, 401, 403, 404, 409 등 모두 여기서 처리)
+    /**
+     * [Custom Business Exception]
+     * 개발자가 의도적으로 발생시킨 비즈니스 예외 처리 (예: 중복 이메일, 잔액 부족 등)
+     */
     @ExceptionHandler(BusinessException.class)
-    public ResponseEntity<ErrorResponse> handleBusinessException(BusinessException ex, WebRequest request) {
+    public ResponseEntity<ErrorResponse> handleBusinessException(BusinessException ex, HttpServletRequest request) {
         ErrorCode errorCode = ex.getErrorCode();
-
-        // WARN 레벨로 로깅 (서버 에러가 아닌, 클라이언트/비즈니스 예외이므로)
-        log.warn("🚨 Business Exception: {} - {}", errorCode.name(), ex.getMessage());
-
-        return new ResponseEntity<>(
-                createErrorResponse(errorCode.getStatus(), errorCode.getMessage(), request),
-                errorCode.getStatus()
-        );
+        log.warn("[비즈니스 예외] TraceId: {}, 코드: {}, 메시지: {}", getTraceId(), errorCode.getCode(), ex.getMessage());
+        return createErrorResponseEntity(errorCode.getStatus(), errorCode.getCode(), errorCode.getMessage(), request);
     }
 
-    // @Valid 유효성 검사 실패 처리
+    /**
+     * [Validation Error - @Valid DTO]
+     * API 요청 바디(@RequestBody)의 유효성 검사 실패 (JSON 필드 검증 실패)
+     */
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ErrorResponse> handleMethodArgumentNotValid(MethodArgumentNotValidException ex, WebRequest request) {
+    public ResponseEntity<ErrorResponse> handleMethodArgumentNotValidException(MethodArgumentNotValidException ex, HttpServletRequest request) {
+        log.warn("[유효성 검사 실패] TraceId: {}, URL: {}, 메시지: {}", getTraceId(), request.getRequestURI(), ex.getMessage());
+        return createValidationResponseEntity(ex.getBindingResult(), request);
+    }
+
+    /**
+     * [Validation Error - @ModelAttribute]
+     * 폼 데이터 전송 또는 Query Parameter 바인딩 실패
+     */
+    @ExceptionHandler(BindException.class)
+    public ResponseEntity<ErrorResponse> handleBindException(BindException ex, HttpServletRequest request) {
+        log.warn("[파라미터 바인딩 실패] TraceId: {}, URL: {}, 메시지: {}", getTraceId(), request.getRequestURI(), ex.getMessage());
+        return createValidationResponseEntity(ex.getBindingResult(), request);
+    }
+
+    /**
+     * [Validation Error - @RequestParam / @PathVariable]
+     * 컨트롤러 파라미터 레벨의 유효성 검사 실패 시 발생 (예: @Min(1) Long id)
+     * -> 이 예외 처리가 없으면 500 에러로 나가는 경우가 많음
+     */
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<ErrorResponse> handleConstraintViolationException(ConstraintViolationException ex, HttpServletRequest request) {
+        log.warn("[파라미터 제약조건 위반] TraceId: {}, URL: {}, 메시지: {}", getTraceId(), request.getRequestURI(), ex.getMessage());
+        return createErrorResponseEntity(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_INPUT_VALUE.getCode(), "요청 파라미터 값이 유효하지 않습니다.", request);
+    }
+
+    /**
+     * [400 Bad Request - Type Mismatch]
+     * 파라미터 타입 불일치 (예: Long 필드에 "abc" 문자열 입력)
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ErrorResponse> handleMethodArgumentTypeMismatchException(MethodArgumentTypeMismatchException ex, HttpServletRequest request) {
+        log.warn("[파라미터 타입 불일치] TraceId: {}, URL: {}, 필드명: {}, 입력값: {}", getTraceId(), request.getRequestURI(), ex.getName(), ex.getValue());
+        return createErrorResponseEntity(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_TYPE_VALUE.getCode(), "요청 파라미터의 타입이 올바르지 않습니다.", request);
+    }
+
+    /**
+     * [400 Bad Request - JSON Parse Error]
+     * JSON 문법 오류 또는 지원하지 않는 포맷 요청 시 발생
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ErrorResponse> handleHttpMessageNotReadableException(HttpMessageNotReadableException ex, HttpServletRequest request) {
+        log.warn("[JSON 파싱 실패] TraceId: {}, URL: {}, 메시지: {}", getTraceId(), request.getRequestURI(), ex.getMessage());
+        return createErrorResponseEntity(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_INPUT_VALUE.getCode(), "요청 본문(Body)을 읽을 수 없습니다. JSON 형식을 확인해주세요.", request);
+    }
+
+    /**
+     * [404 Not Found - Spring Boot 3.2+]
+     * 존재하지 않는 URL 요청 시 발생 (정적 리소스 포함)
+     */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ErrorResponse> handleNoResourceFoundException(NoResourceFoundException ex, HttpServletRequest request) {
+        log.warn("[페이지 없음-404] TraceId: {}, URL: {}, 원인: {}", getTraceId(), request.getRequestURI(), ex.getMessage());
+        return createErrorResponseEntity(HttpStatus.NOT_FOUND, "G404", "요청하신 리소스(URL)를 찾을 수 없습니다.", request);
+    }
+
+    /**
+     * [405 Method Not Allowed]
+     * 잘못된 HTTP 메서드 요청 (예: GET 엔드포인트에 POST 요청)
+     */
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleHttpRequestMethodNotSupportedException(HttpRequestMethodNotSupportedException ex, HttpServletRequest request) {
+        log.warn("[지원하지 않는 메서드] TraceId: {}, URL: {}, 시도한 메서드: {}", getTraceId(), request.getRequestURI(), ex.getMethod());
+        return createErrorResponseEntity(HttpStatus.METHOD_NOT_ALLOWED, ErrorCode.METHOD_NOT_ALLOWED.getCode(), "지원하지 않는 HTTP 메서드입니다.", request);
+    }
+
+    /**
+     * [403 Forbidden - Access Denied]
+     * 인가(Authorization) 처리 실패 - Spring Security 예외
+     */
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ErrorResponse> handleAccessDeniedException(AccessDeniedException ex, HttpServletRequest request) {
+        log.warn("[접근 권한 거부] TraceId: {}, URL: {}, 메시지: {}", getTraceId(), request.getRequestURI(), ex.getMessage());
+        return createErrorResponseEntity(HttpStatus.FORBIDDEN, ErrorCode.ACCESS_DENIED.getCode(), "접근 권한이 없습니다.", request);
+    }
+
+    /**
+     * [500 Internal Server Error]
+     * 정의되지 않은 모든 예외를 처리하는 최후의 보루 (Fail-Safe)
+     * -> 스택 트레이스를 로그에 남겨 장애 원인을 추적해야 함
+     */
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ErrorResponse> handleException(Exception ex, HttpServletRequest request) {
+        // ERROR 레벨 로그에는 예외 객체(ex)를 함께 넘겨야 스택 트레이스가 남습니다.
+        log.error("[서버 내부 오류] TraceId: {}, URL: {}, 원인: {}", getTraceId(), request.getRequestURI(), ex.getMessage(), ex);
+        return createErrorResponseEntity(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_SERVER_ERROR.getCode(), "서버 내부 오류가 발생했습니다. 관리자에게 문의하세요.", request);
+    }
+
+
+    // =================================================================================
+    // Helper Methods
+    // =================================================================================
+
+    private ResponseEntity<ErrorResponse> createErrorResponseEntity(HttpStatus status, String code, String message, HttpServletRequest request) {
+        return ResponseEntity.status(status)
+                .body(ErrorResponse.builder()
+                        .timestamp(LocalDateTime.now())
+                        .status(status.value())
+                        .code(code)
+                        .error(status.getReasonPhrase())
+                        .message(message)
+                        .path(request.getRequestURI())
+                        .traceId(getTraceId())
+                        .build());
+    }
+
+    private ResponseEntity<ErrorResponse> createValidationResponseEntity(BindingResult bindingResult, HttpServletRequest request) {
         Map<String, String> errors = new HashMap<>();
-        ex.getBindingResult().getAllErrors().forEach((error) -> {
-            String fieldName = ((FieldError) error).getField();
+
+        bindingResult.getAllErrors().forEach(error -> {
+            String fieldName = (error instanceof FieldError) ? ((FieldError) error).getField() : error.getObjectName();
             String errorMessage = error.getDefaultMessage();
             errors.put(fieldName, errorMessage);
         });
 
-        log.warn("⚠️ Validation Failed: {}", errors);
-
-        ErrorResponse errorResponse = ErrorResponse.builder()
-                .timestamp(LocalDateTime.now())
-                .status(HttpStatus.BAD_REQUEST.value())
-                .error("Validation Failed")
-                .message("입력값 유효성 검사에 실패했습니다.")
-                .path(request.getDescription(false).replace("uri=", ""))
-                .validationErrors(errors)
-                .build();
-
-        return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ErrorResponse.builder()
+                        .timestamp(LocalDateTime.now())
+                        .status(HttpStatus.BAD_REQUEST.value())
+                        .code(ErrorCode.INVALID_INPUT_VALUE.getCode())
+                        .error("Validation Failed")
+                        .message("입력값 유효성 검사에 실패했습니다.")
+                        .path(request.getRequestURI())
+                        .traceId(getTraceId())
+                        .validationErrors(errors)
+                        .build());
     }
 
-    // 그 외 예상치 못한 모든 에러 (500)
-    @ExceptionHandler(Exception.class)
-    public ResponseEntity<ErrorResponse> handleGlobalException(Exception ex, WebRequest request) {
-        log.error("❌ Unhandled Exception Occurred", ex);
-        return new ResponseEntity<>(
-                createErrorResponse(HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다.", request),
-                HttpStatus.INTERNAL_SERVER_ERROR
-        );
+    /**
+     * MDC 에서 TraceId 조회
+     * (없을 경우 임시 ID 생성하여 추적 끊김 방지)
+     */
+    private String getTraceId() {
+        String traceId = MDC.get(TRACE_ID_NAME);
+        if (traceId == null) {
+            traceId = "GEN-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+            log.debug("MDC 에 TraceId가 없어 임시 ID를 생성했습니다: {}", traceId);
+        }
+        return traceId;
     }
 }

@@ -1,22 +1,27 @@
 package com.java.bukae.user.repository;
 
 import com.java.bukae.user.entity.User;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.stereotype.Repository;
 
 import java.util.Optional;
 import java.util.UUID;
 
-@Repository
 public interface UserRepository extends JpaRepository<User, UUID> {
 
     /**
-     * 이메일로 사용자를 조회합니다.
+     * 이메일 중복 검사 시 사용 (Count Query 최적화)
+     */
+    boolean existsByEmail(String email);
+
+    /*
+     * 1. 단순 조회용 (User 정보만 필요할 때)
      */
     Optional<User> findByEmail(String email);
 
-    /**
-     * 이메일 존재 여부를 확인합니다.
+    /*
+     * 2. 로그인/인증용 (Performance Tuning)
      */
-    boolean existsByEmail(String email);
+    @EntityGraph(attributePaths = "roles") // User 엔티티에 정의된 List<Role> roles 필드명
+    Optional<User> findWithRolesByEmail(String email);
 }

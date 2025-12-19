@@ -3,6 +3,7 @@ package com.java.bukae.video.controller;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.video.controller.docs.VideoControllerDocs;
 import com.java.bukae.video.dto.VideoResponse;
+import com.java.bukae.video.dto.VideoSequenceResponse; // 새로 추가된 DTO
 import com.java.bukae.video.service.VideoService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -11,7 +12,6 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 @Slf4j
@@ -26,7 +26,7 @@ public class VideoController implements VideoControllerDocs {
     @GetMapping("/{videoId}")
     public ResponseEntity<VideoResponse> getVideo(
             @AuthenticationPrincipal UserPrincipal principal,
-            @PathVariable UUID videoId
+            @PathVariable(name = "videoId") UUID videoId
     ) {
         log.info("🎥 [API] 비디오 상세 조회 - User: {}, VideoID: {}", principal.getId(), videoId);
         return ResponseEntity.ok(videoService.getVideo(principal.getId(), videoId));
@@ -45,7 +45,7 @@ public class VideoController implements VideoControllerDocs {
     @DeleteMapping("/{videoId}")
     public ResponseEntity<Void> deleteVideo(
             @AuthenticationPrincipal UserPrincipal principal,
-            @PathVariable UUID videoId
+            @PathVariable(name = "videoId") UUID videoId
     ) {
         log.info("🗑️ [API] 비디오 삭제 - User: {}, VideoID: {}", principal.getId(), videoId);
         videoService.deleteVideo(principal.getId(), videoId);
@@ -54,11 +54,11 @@ public class VideoController implements VideoControllerDocs {
 
     @Override
     @PostMapping("/sequence")
-    public ResponseEntity<Map<String, Long>> getNextSequence(
-            @AuthenticationPrincipal UserPrincipal principal
+    public ResponseEntity<VideoSequenceResponse> getNextSequence(
+                                                                  @AuthenticationPrincipal UserPrincipal principal
     ) {
         log.info("🎫 [API] 시퀀스(번호표) 발급 요청 - User: {}", principal.getId());
         Long nextSequence = videoService.reserveNextSequence(principal.getId());
-        return ResponseEntity.ok(Map.of("sequence", nextSequence));
+        return ResponseEntity.ok(new VideoSequenceResponse(nextSequence));
     }
 }

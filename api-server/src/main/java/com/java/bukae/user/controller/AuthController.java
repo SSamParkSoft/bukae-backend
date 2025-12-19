@@ -24,8 +24,10 @@ public class AuthController implements AuthControllerDocs {
     @Override
     @PostMapping("/refresh")
     public ResponseEntity<TokenResponse> refreshToken(@Valid @RequestBody RefreshTokenRequest request) {
-        log.info("🔑 [API] 토큰 재발급 요청 수신");
-        TokenResponse tokenResponse = authService.reissue(request.getRefreshToken());
+        log.info("🔑 [API] 토큰 재발급 요청 시작");
+
+        TokenResponse tokenResponse = authService.reissue(request.refreshToken());
+
         return ResponseEntity.ok(tokenResponse);
     }
 }
