@@ -55,7 +55,7 @@ public class StudioJobEventListener {
         try {
             log.debug("📡 [Event] 웹소켓 알림 전송 - JobID: {}, Status: {}", jobId, event.studioJob().getStatus());
             messagingTemplate.convertAndSend(
-                    "/topic/studio/jobs/" + jobId,
+                    "/topic/studio.jobs." + jobId,
                     StudioJobDetailResponse.from(event.studioJob())
             );
         } catch (Exception e) {
