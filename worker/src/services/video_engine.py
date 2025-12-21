@@ -117,24 +117,27 @@ class VideoEngine:
 
     def _apply_text_overlay(self, stream, text_obj):
         """
-        [폰트 깨짐 방지 적용] 한글 폰트 경로와 렌더링 옵션을 강화합니다.
+        [오류 수정] 지원되지 않는 shaping 옵션을 제거하고 폰트 체크를 강화합니다.
         """
         tf_dict = text_obj.transform.model_dump()
         x, y = calculate_bbox_position(tf_dict)
         
-        # 1. 폰트 경로 절대 경로화 및 이스케이프 처리
+        # 1. 폰트 경로 절대 경로화
         font_raw_path = os.path.abspath(config.DEFAULT_FONT_PATH)
-        if not os.path.exists(font_raw_path):
-            logger.warning(f"⚠️ [Font] 폰트 파일을 찾을 수 없습니다: {font_raw_path}")
-            # 시스템 기본 폰트 시도 로직(기존 유지)은 생략 가능하나 필요시 추가
         
-        # FFmpeg 필터에서 경로 내 ':'나 '\'가 문제를 일으키지 않도록 처리
+        # 폰트 파일 존재 여부 재확인 (로그 출력)
+        if not os.path.exists(font_raw_path):
+            logger.error(f"❌ [Font Error] 폰트 파일이 경로에 없습니다: {font_raw_path}")
+            # 파일이 없으면 자막 없이 영상만이라도 나오게 스트림 반환 (선택 사항)
+            # return stream 
+        
+        # FFmpeg 이스케이프 처리
         font_path = font_raw_path.replace(':', '\\:').replace('\\', '/')
 
         font_size = text_obj.font.size
         font_color = hex_to_ffmpeg_color(text_obj.color)
         
-        # 2. drawtext 옵션 설정
+        # 2. drawtext 옵션 설정 (shaping 옵션 제거)
         drawtext_options = {
             'text': text_obj.content,
             'fontfile': font_path,
@@ -142,7 +145,7 @@ class VideoEngine:
             'fontcolor': font_color,
             'x': x,
             'y': y,
-            'shaping': 'complex' # [추가] 한글/특수문자 렌더링 엔진 개선
+            # 'shaping': 'complex'  <-- 이 줄이 에러의 원인이므로 삭제했습니다.
         }
         
         if text_obj.stroke.enabled:

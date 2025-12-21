@@ -31,7 +31,11 @@ class Config:
     TEMP_DIR: str = "/workspace/temp"
     
     # [폰트 경로]
-    DEFAULT_FONT_PATH: str = "/workspace/fonts/NanumGothicBold.ttf"
+    # src/config.py
+    DEFAULT_FONT_PATH: str = os.getenv(
+        'DEFAULT_FONT_PATH', 
+        '/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf' # 도커 패키지 설치 기본 경로
+    )
 
 # 전역에서 사용할 설정 인스턴스 생성
 config = Config()
