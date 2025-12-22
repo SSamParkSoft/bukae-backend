@@ -10,79 +10,66 @@ class Composer:
     def __init__(self, work_dir: str):
         self.work_dir = work_dir
 
-    def _get_ffmpeg_transition(self, type_name: str, direction: str = None) -> str:
-        if not type_name or type_name == 'none': return 'fade'
-        type_name = type_name.lower()
-        direction = direction.lower() if direction else 'left'
-        if type_name == 'slide': return f"slide{direction}"
-        if type_name == 'wipe': return f"wipe{direction}"
-        if type_name == 'zoom': return 'circleopen'
-        return 'fade'
-
     def concat_with_transitions(self, clip_paths: List[str], scenes: List[Scene], bgm_path: str = None) -> str:
-        """
-        [최종 수정] 누적 오프셋을 정확히 계산하여 전체 영상 길이를 보장합니다.
-        """
         output_path = os.path.join(self.work_dir, "final_result.mp4")
-        input_streams = [ffmpeg.input(p) for p in clip_paths]
-
-        # 1. 초기 스트림 (첫 번째 클립)
-        joined_video = input_streams[0].video
-        joined_audio = input_streams[0].audio
         
-        # [핵심] current_offset은 현재까지 '물리적으로 이어진 영상의 총 길이'입니다.
-        current_offset = scenes[0].duration
+        # 1. 모든 클립을 입력 스트림으로 로드
+        input_streams = [ffmpeg.input(p) for p in clip_paths]
+        
+        v_stream = input_streams[0].video
+        a_stream = input_streams[0].audio
+        
+        # 현재까지 물리적으로 이어진 영상의 끝점 (트랜지션 제외 순수 길이)
+        current_total_duration = scenes[0].duration
 
-        # 2. 트랜지션 루프
         for i in range(1, len(input_streams)):
-            next_video = input_streams[i].video
-            next_audio = input_streams[i].audio
+            next_v = input_streams[i].video
+            next_a = input_streams[i].audio
             curr_scene = scenes[i]
             
-            # 트랜지션 설정
-            is_none = curr_scene.transition.type == 'none'
-            trans_dur = 0.0 if is_none else curr_scene.transition.duration
-            ffmpeg_trans_name = self._get_ffmpeg_transition(curr_scene.transition.type, curr_scene.transition.direction)
+            trans_dur = curr_scene.transition.duration if curr_scene.transition.type != 'none' else 0.0
             
-            # [핵심 계산] xfade_offset = (현재까지의 총 길이) - (겹칠 시간)
-            xfade_offset = current_offset - trans_dur
-            if xfade_offset < 0: xfade_offset = 0
+            if trans_dur > 0:
+                # [Case A] 트랜지션이 있는 경우: xfade / acrossfade 사용
+                xfade_offset = current_total_duration - trans_dur
+                ffmpeg_trans_name = self._get_ffmpeg_transition(curr_scene.transition.type, curr_scene.transition.direction)
+                
+                logger.info(f"🎞️ [Composer] Clip {i} 연결 (XFade): Offset {xfade_offset}s | Trans {trans_dur}s")
+                
+                v_stream = ffmpeg.filter([v_stream, next_v], 'xfade', 
+                                       transition=ffmpeg_trans_name, 
+                                       duration=trans_dur, offset=xfade_offset)
+                a_stream = ffmpeg.filter([a_stream, next_a], 'acrossfade', 
+                                       d=trans_dur, c1='tri', c2='tri')
+                
+                # 트랜지션만큼 길이가 줄어듦
+                current_total_duration = xfade_offset + curr_scene.duration
+            else:
+                # [Case B] 트랜지션이 없는 경우: 안정적인 concat 사용
+                logger.info(f"🎞️ [Composer] Clip {i} 연결 (Direct): Offset {current_total_duration}s")
+                
+                # 영상과 오디오를 단순 연결
+                joined = ffmpeg.concat(v_stream, a_stream, next_v, next_a, v=1, a=1).node
+                v_stream = joined[0]
+                a_stream = joined[1]
+                
+                current_total_duration += curr_scene.duration
 
-            logger.info(f"🎞️ [Composer] Clip {i} 연결: Offset {xfade_offset}s | Trans {trans_dur}s")
-
-            # 영상 필터 (xfade)
-            joined_video = ffmpeg.filter(
-                [joined_video, next_video],
-                'xfade',
-                transition=ffmpeg_trans_name,
-                duration=trans_dur,
-                offset=xfade_offset
-            )
-            
-            # 오디오 필터 (acrossfade)
-            joined_audio = ffmpeg.filter(
-                [joined_audio, next_audio],
-                'acrossfade',
-                d=trans_dur,
-                c1='tri', c2='tri'
-            )
-            
-            # [핵심] 다음 오프셋 업데이트: (현재 시작점) + (새 클립 길이)
-            current_offset = xfade_offset + curr_scene.duration
-
-        # 3. BGM 믹싱
-        final_audio = joined_audio
+        # 2. BGM 믹싱
         if bgm_path and os.path.exists(bgm_path):
-            bgm_inp = ffmpeg.input(bgm_path, stream_loop=-1).filter('volume', 0.2)
-            final_audio = ffmpeg.filter([joined_audio, bgm_inp], 'amix', inputs=2, duration='first')
+            bgm_inp = ffmpeg.input(bgm_path, stream_loop=-1).filter('volume', 0.15)
+            a_stream = ffmpeg.filter([a_stream, bgm_inp], 'amix', inputs=2, duration='first')
 
-        # 4. 최종 출력
+        # 3. 최종 출력 (FPS 및 포맷 강제 지정으로 싱크 보정)
         try:
-            logger.info(f"🚀 [Composer] 최종 렌더링... 예상 길이: {current_offset}s")
+            logger.info(f"🚀 [Composer] 최종 렌더링 시작... 목표 길이: {current_total_duration}s")
             (
                 ffmpeg
-                .output(joined_video, final_audio, output_path,
-                        vcodec='libx264', acodec='aac', r=30, preset='ultrafast')
+                .output(v_stream, a_stream, output_path,
+                        vcodec='libx264', acodec='aac', 
+                        r=30, pix_fmt='yuv420p', # FPS와 픽셀포맷 고정
+                        preset='medium', # 품질을 위해 medium 권장
+                        shortest=None) # amix의 duration=first와 충돌 방지
                 .run(overwrite_output=True, capture_stdout=True, capture_stderr=True)
             )
             return output_path
