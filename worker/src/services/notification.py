@@ -1,4 +1,3 @@
-import json
 import logging
 from datetime import datetime
 from kombu import Exchange, Producer
@@ -14,23 +13,21 @@ class JobStatus:
     FAILED = "FAILED"
 
 class Notifier:
-    """
-    [현업 실무급 Notifier]
-    - Java 서버와 규격화된 메시지 통신
-    - RabbitMQ 연결 안정성 확보
-    """
-    
     def __init__(self):
-        # EXCHANGE_NAME이 None일 경우를 대비해 기본값 studio.exchange 사용
-        self.exchange_name = str(config.EXCHANGE_NAME or "studio.exchange")
+        # 1. 환경변수 로드 및 기본값 강제 적용 (None 방지)
+        ex_name = str(config.EXCHANGE_NAME or "studio.exchange")
+        rt_key = str(config.STATUS_ROUTING_KEY or "studio.status.update")
+        
+        # 2. Exchange 객체 생성
         self.exchange = Exchange(
-            name=self.exchange_name, 
+            name=ex_name, 
             type='topic', 
             durable=True
         )
+        self.routing_key = rt_key
+        logger.debug(f"✅ Notifier 초기화됨: Exchange={ex_name}, RoutingKey={rt_key}")
 
     def _create_envelope(self, task_id: str, status: str, payload: dict) -> dict:
-        """메시지 표준 포맷(Envelope) 생성"""
         return {
             "header": {
                 "version": "1.0",
@@ -38,35 +35,28 @@ class Notifier:
                 "source": "worker-video-engine"
             },
             "body": {
-                "jobId": str(task_id),
-                "status": status,
-                "detail": payload,
+                "jobId": str(task_id or "unknown"),
+                "status": str(status or "UNKNOWN"),
+                "detail": payload or {},
                 "resultVideoUrl": payload.get("videoUrl") if payload else None,
                 "errorMessage": payload.get("error") if payload else None
             }
         }
 
     def send_status(self, task_id: str, status: str, payload: dict = None):
-        """
-        RabbitMQ 브로커를 통해 Spring Boot 서버로 상태 전송
-        """
-        if payload is None: 
-            payload = {}
-        
+        if payload is None: payload = {}
         message = self._create_envelope(task_id, status, payload)
         
-        # [중요] Byte 에러 방지: routing_key와 exchange 명칭이 반드시 문자열임을 보장
-        target_routing_key = str(config.STATUS_ROUTING_KEY or "studio.status.update")
-        
         try:
-            # 커넥션 풀을 통해 안정적으로 RabbitMQ 접근
             with app.pool.acquire(block=True) as conn:
+                # [실무 포인트] exchange에는 문자열 이름이 아닌 Exchange 객체 자체를 넘기는 것이 가장 안전합니다.
                 producer = Producer(conn)
                 
+                # 3. 모든 파라미터가 bytes로 변환 가능한지 최종 확인
                 producer.publish(
                     message,
-                    exchange=self.exchange_name, # 객체가 아닌 문자열 이름 전달
-                    routing_key=target_routing_key,
+                    exchange=self.exchange,  # 객체 전달
+                    routing_key=str(self.routing_key), # 명시적 형변환
                     declare=[self.exchange],
                     serializer='json',
                     content_type='application/json',
@@ -75,23 +65,18 @@ class Notifier:
                         "interval_start": 0.5,
                         "interval_step": 1,
                         "interval_max": 5,
-                        "max_retries": 5
+                        "max_retries": 3
                     },
-                    delivery_mode=2 # 메시지 영속성 보장
+                    delivery_mode=2
                 )
-                
-                logger.info(f"📡 [Status] {status} | Job: {task_id}")
+                logger.info(f"📡 [Status Update] {status} | Job: {task_id}")
                 
         except Exception as e:
-            # 알림 실패가 전체 작업을 중단시키지 않도록 로깅만 수행
-            logger.critical(
-                f"🚨 [CRITICAL] 알림 전송 불가 (Job: {task_id}, Status: {status}): {e}", 
-                exc_info=True
-            )
+            # 여기서 에러가 나면 환경변수가 비어있는지 반드시 확인해야 합니다.
+            logger.critical(f"🚨 [CRITICAL] 알림 전송 불가: {e} | Ex: {self.exchange.name} | RK: {self.routing_key}")
 
     def progress(self, task_id: str, percent: int, msg: str):
-        """진행률 업데이트용 편의 메서드"""
         self.send_status(task_id, JobStatus.PROCESSING, {
             "progress": percent,
-            "msg": msg
+            "msg": str(msg or "")
         })
