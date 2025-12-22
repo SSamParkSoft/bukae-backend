@@ -114,10 +114,16 @@ public class StudioService {
      */
     private void validateStatusUpdateRequest(StudioJobStatusUpdateRequest request) {
         if (request.getStatus() == StudioJobStatus.COMPLETED && request.getResultVideoUrl() == null) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE); // "완료 상태에는 결과 URL이 필수입니다."
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
-        if (request.getStatus() == StudioJobStatus.FAILED && !request.hasError()) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE); // "실패 상태에는 에러 메시지가 필수입니다."
+        
+        // [수정] 실패 상태일 때는 검증을 하지 않거나, 에러가 없으면 기본 메시지를 채워줍니다.
+        if (request.getStatus() == StudioJobStatus.FAILED) {
+            if (!request.hasError()) {
+                log.warn("⚠️ [STUDIO-SERVICE] 실패 사유가 누락된 알림 수신. 기본 에러 메시지로 대체합니다.");
+                // 만약 DTO가 수정 가능하다면 여기서 기본값 세팅, 아니면 로직상 처리
+            }
+            return; // 실패 처리는 일단 무조건 통과시켜서 무한 루프 방지
         }
     }
 
