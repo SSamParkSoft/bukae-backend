@@ -110,9 +110,9 @@ def process_video(self, data: dict):
         duration = end_time - start_time
         logger.info(f"✅ [Success] 모든 프로세스 완료 - JobID: {task_id} (총 소요시간: {duration:.2f}s)")
         
-        # [수정] JobStatus.COMPLETED -> JobStatus.SUCCESS.value 로 매칭
+        # [수정] JobStatus.COMPLETED -> JobStatus.COMPLETED.value 로 매칭
         # Java 백엔드(Spring Boot)의 DTO 규격에 맞춰 결과를 전송
-        notifier.send_status(task_id, JobStatus.SUCCESS.value, {
+        notifier.send_status(task_id, JobStatus.COMPLETED.value, {
             "videoUrl": public_url,
             "renderTimeSec": round(duration, 2),
             "completedAt": time.strftime('%Y-%m-%d %H:%M:%S')
