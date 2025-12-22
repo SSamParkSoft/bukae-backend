@@ -42,17 +42,17 @@ jobs:
             sudo docker run -d \
               --name bukae-worker-video \
               -e TZ=Asia/Seoul \
-              -e AMQP_URL="amqp://${{ secrets.RABBITMQ_DEFAULT_USER }}:${{ secrets.RABBITMQ_DEFAULT_PASS }}@${{ secrets.RABBITMQ_PRIVATE_IP }}:5672" \
-              -e CELERY_BROKER_URL="amqp://${{ secrets.RABBITMQ_DEFAULT_USER }}:${{ secrets.RABBITMQ_DEFAULT_PASS }}@${{ secrets.RABBITMQ_PRIVATE_IP }}:5672" \
-              -e RABBITMQ_EXCHANGE_NAME="studio.exchange" \
-              -e RABBITMQ_WORK_QUEUE_NAME="studio.work.queue" \
-              -e RABBITMQ_WORK_ROUTING_KEY="studio.work.create" \
-              -e RABBITMQ_STATUS_ROUTING_KEY="studio.status.update" \
+              -e AMQP_URL=amqp://${{ secrets.RABBITMQ_DEFAULT_USER }}:${{ secrets.RABBITMQ_DEFAULT_PASS }}@${{ secrets.RABBITMQ_PRIVATE_IP }}:5672 \
+              -e CELERY_BROKER_URL=amqp://${{ secrets.RABBITMQ_DEFAULT_USER }}:${{ secrets.RABBITMQ_DEFAULT_PASS }}@${{ secrets.RABBITMQ_PRIVATE_IP }}:5672 \
+              -e RABBITMQ_EXCHANGE_NAME=studio.exchange \
+              -e RABBITMQ_WORK_QUEUE_NAME=studio.work.queue \
+              -e RABBITMQ_WORK_ROUTING_KEY=studio.work.create \
+              -e RABBITMQ_STATUS_ROUTING_KEY=studio.status.update \
               -e GOOGLE_API_KEY=${{ secrets.GOOGLE_API_KEY }} \
               -e SUPABASE_URL=${{ secrets.SUPABASE_URL }} \
               -e SUPABASE_KEY=${{ secrets.SUPABASE_KEY }} \
               -e SUPABASE_BUCKET_NAME=${{ secrets.SUPABASE_BUCKET_NAME }} \
-              -e DEFAULT_FONT_PATH="/usr/share/fonts/truetype/custom" \
+              -e DEFAULT_FONT_PATH=/usr/share/fonts/truetype/custom \
               -e WORKER_CONCURRENCY=2 \
               ${{ secrets.DOCKER_USERNAME }}/bukae-worker:latest \
               celery -A src.celery_app worker --loglevel=info -Q studio.work.queue
