@@ -7,12 +7,15 @@ import com.java.bukae.studio.entity.PlatformType;
 import com.java.bukae.studio.entity.StudioJob;
 import com.java.bukae.studio.entity.StudioJobStatus;
 import com.java.bukae.studio.producer.StudioMessageProducer;
+import com.java.bukae.studio.repository.StudioJobRepository;
 import com.java.bukae.video.service.VideoService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
@@ -25,6 +28,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @RequiredArgsConstructor
 public class StudioJobEventListener {
 
+    private final StudioJobRepository studioJobRepository;
     private final StudioMessageProducer studioMessageProducer;
     private final SimpMessagingTemplate messagingTemplate;
     private final VideoService videoService;
@@ -69,18 +73,31 @@ public class StudioJobEventListener {
      * 이 작업은 '완료' 상태로 DB 커밋이 완료된 직후 단 한 번만 실행됩니다.
      */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void createVideoEntityOnComplete(StudioJobStatusChangedEvent event) {
-        StudioJob job = event.studioJob();
+        StudioJob job = studioJobRepository.findById(event.studioJob().getId())
+                .orElseThrow();
 
-        // [방어 코드] 완료 상태이고 결과 URL이 존재하는지 최종 확인
-        if (job.getStatus() != StudioJobStatus.COMPLETED || job.getResultVideoUrl() == null) {
+        // ❌ 완료 아님
+        if (job.getStatus() != StudioJobStatus.COMPLETED) {
+            return;
+        }
+
+        // ❌ URL 없음 (중요)
+        if (job.getResultVideoUrl() == null) {
+            log.warn("⚠️ [STUDIO][VIDEO] COMPLETED 상태이나 결과 URL 없음 - Job: {}", job.getId());
+            return;
+        }
+
+        // 🔁 멱등 가드
+        if (job.isVideoCreated()) {
+            log.info("🔁 [STUDIO][VIDEO] 이미 Video 자산 생성됨 - Job: {}", job.getId());
             return;
         }
 
         try {
-            log.info("🎉 [Event] 영상 제작 완료! Video 도메인 연동 시작 - Job: {}", job.getId());
+            log.info("🎉 [STUDIO][VIDEO] 영상 자산 생성 시작 - Job: {}", job.getId());
 
-            // 페이로드 데이터 추출 (추출 로직은 복잡할 경우 별도 Mapper로 분리 권장)
             VideoEncodingRequestDto payload = job.getRequestPayload();
 
             videoService.saveVideoResult(
@@ -94,11 +111,15 @@ public class StudioJobEventListener {
                     payload != null && payload.sequence() != null ? payload.sequence() : 0L
             );
 
+            job.markVideoCreated();
+
+            log.info("✅ [STUDIO][VIDEO] 영상 자산 생성 완료 - Job: {}", job.getId());
+
         } catch (Exception e) {
-            // [중요] AFTER_COMMIT 에서 발생한 예외는 롤백되지 않음. 실패 시 관리자 알림 필수.
-            log.error("❌ [Critical] Video 자산 생성 실패 (수동 복구 필요) - Job: {}", job.getId(), e);
+            log.error("❌ [STUDIO][VIDEO][CRITICAL] 영상 자산 생성 실패 (수동 복구 필요) - Job: {}", job.getId(), e);
         }
     }
+
 
     // --- 데이터 추출 가독성을 위한 유틸리티 로직 ---
 

@@ -1,6 +1,7 @@
 package com.java.bukae.config;
 
 import org.springframework.amqp.core.*;
+import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitAdmin;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -44,6 +45,30 @@ public class RabbitMQConfig {
     public static final String DLX_EXCHANGE = "studio.dlx";
 
     // --- 1. 기본 빈 설정 ---
+
+    @Bean
+    public ConnectionFactory rabbitConnectionFactory(
+            @Value("${spring.rabbitmq.host}") String host,
+            @Value("${spring.rabbitmq.port}") int port,
+            @Value("${spring.rabbitmq.username}") String username,
+            @Value("${spring.rabbitmq.password}") String password,
+            @Value("${spring.rabbitmq.virtual-host:/}") String vhost
+    ) {
+        CachingConnectionFactory factory = new CachingConnectionFactory(host, port);
+
+        factory.setUsername(username);
+        factory.setPassword(password);
+        factory.setVirtualHost(vhost);
+
+        factory.setCacheMode(CachingConnectionFactory.CacheMode.CHANNEL);
+        factory.setChannelCacheSize(8);
+
+        // ================== [운영 안정성] ==================
+        factory.setConnectionTimeout(3000);
+        factory.setRequestedHeartBeat(30);
+
+        return factory;
+    }
 
     @Bean
     public MessageConverter jackson2JsonMessageConverter() {

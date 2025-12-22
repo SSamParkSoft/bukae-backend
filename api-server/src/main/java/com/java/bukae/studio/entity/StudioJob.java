@@ -56,6 +56,10 @@ public class StudioJob {
     @Column(columnDefinition = "TEXT")
     private String errorMessage;
 
+    @Column(nullable = false)
+    @Builder.Default
+    private boolean videoCreated = false;
+
     @Column(length = 2048)
     private String resultVideoUrl;
 
@@ -74,8 +78,17 @@ public class StudioJob {
      * 작업 완료 처리 (URL 저장 및 상태 완료 변경)
      */
     public void complete(String resultVideoUrl) {
+        if (this.status == StudioJobStatus.COMPLETED) {
+            return;
+        }
         this.resultVideoUrl = resultVideoUrl;
         this.status = StudioJobStatus.COMPLETED;
+    }
+
+
+    public void markVideoCreated() {
+        if (this.videoCreated) return;
+        this.videoCreated = true;
     }
 
     /**

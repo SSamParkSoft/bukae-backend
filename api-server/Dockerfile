@@ -50,6 +50,8 @@ USER appuser
 EXPOSE 8080
 
 # 2-8. 실행 명령
-ENTRYPOINT ["/usr/bin/dumb-init", "--", "java", "-jar", "/app/app.jar"]
-
+ENTRYPOINT ["/usr/bin/dumb-init", "--", "java", "-XX:MaxRAMPercentage=75", "-XX:+UseContainerSupport", "-jar", "/app/app.jar"]
 #test
+
+HEALTHCHECK --interval=30s --timeout=3s \
+  CMD wget -qO- http://localhost:8080/actuator/health || exit 1

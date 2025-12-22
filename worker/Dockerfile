@@ -16,6 +16,10 @@ ENV PYTHONUNBUFFERED=1 \
 # 3. 작업 디렉토리 설정
 WORKDIR /usr/src/app
 
+RUN useradd -m celery
+USER celery
+
+
 # 4. 필수 시스템 패키지 설치
 # - ffmpeg: 영상 처리 핵심 엔진
 # - fonts-nanum: 한글 자막 렌더링을 위한 나눔고딕 폰트
@@ -49,3 +53,5 @@ RUN sed -i 's/\r$//' start.sh && \
 CMD ["./start.sh"]
 
 #test
+HEALTHCHECK --interval=30s --timeout=5s \
+  CMD celery -A src.celery_app status || exit 1

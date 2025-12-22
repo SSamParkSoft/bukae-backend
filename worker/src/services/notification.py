@@ -42,7 +42,13 @@ class Notifier:
                     exchange=self.exchange,
                     routing_key=self.routing_key,
                     serializer='json', 
-                    retry=True
+                    retry=True,
+                    retry_policy={
+                        "interval_start": 1,
+                        "interval_step": 2,
+                        "interval_max": 10,
+                        "max_retries": 3
+                    }
                 )
                 
                 logger.info(f"📡 [Status -> Java] Job: {task_id} | Status: {status} | Detail: {log_detail}")

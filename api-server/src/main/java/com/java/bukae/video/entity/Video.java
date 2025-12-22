@@ -24,7 +24,7 @@ public class Video {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
-    @Column(columnDefinition = "uuid")
+    @Column(columnDefinition = "uuid", unique = true)
     private UUID id;
 
     @Column(nullable = false, columnDefinition = "uuid")

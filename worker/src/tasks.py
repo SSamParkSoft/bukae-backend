@@ -10,12 +10,11 @@ from src.services.notification import Notifier
 
 logger = logging.getLogger(__name__)
 
-@app.task(name='tasks.process_video', bind=True, max_retries=3)
+@app.task(name='tasks.process_video', bind=True, max_retries=3, default_retry_delay=10, acks_late=True)
 def process_video(self, data: dict):
     task_id = "UNKNOWN"
     try:
         logger.info(f"📥 [Task] 메시지 수신 완료.")
-        # [주의] Java 페이로드 구조에 따라 VideoJobPayload(**data).encodingRequest가 필요할 수 있음
         request_dto = EncodingRequest(**data)
         task_id = request_dto.videoId
         logger.info(f"🎬 [Start] 작업 시작 - JobID: {task_id}")
@@ -71,9 +70,25 @@ def process_video(self, data: dict):
         return "SUCCESS"
 
     except Exception as e:
-        logger.error(f"❌ [Task Error] 실패: {e}", exc_info=True)
+        logger.error(
+            f"❌ [Task Error] jobId={task_id}, retry={self.request.retries}/{self.max_retries}",
+            exc_info=True
+        )
+
+        # 🔁 아직 재시도 가능하면 retry
+        if self.request.retries < self.max_retries:
+            raise self.retry(exc=e)
+
+        # ❌ 최종 실패일 때만 FAILED 상태 전송
         if task_id != "UNKNOWN":
-            notifier.send_status(task_id, "FAILED", {"error": str(e)})
-        return "FAILED"
+            notifier.send_status(
+                task_id,
+                "FAILED",
+                {"error": str(e)}
+            )
+
+        raise  # ← 중요: return ❌, 반드시 raise
+
     finally:
-        if asset_mgr: asset_mgr.cleanup()
+        if asset_mgr:
+            asset_mgr.cleanup()

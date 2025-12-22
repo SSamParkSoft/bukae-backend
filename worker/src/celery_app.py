@@ -25,6 +25,7 @@ app.conf.update(
     accept_content=['json'],  
     result_serializer='json',
     
+    task_reject_on_worker_lost=True,
     # [Timezone]
     timezone='Asia/Seoul',
     enable_utc=True,
@@ -48,6 +49,7 @@ app.conf.update(
             'routing_key': config.WORK_ROUTING_KEY,
         }
     },
+    worker_concurrency=2,
 
     # [Prefetch] 영상 처리는 무거우므로 한 번에 하나씩만 가져감
     worker_prefetch_multiplier=1,
