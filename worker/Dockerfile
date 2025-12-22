@@ -16,8 +16,6 @@ ENV PYTHONUNBUFFERED=1 \
 # 3. 작업 디렉토리 설정
 WORKDIR /usr/src/app
 
-RUN useradd -m celery
-USER celery
 
 
 # 4. 필수 시스템 패키지 설치
@@ -48,6 +46,9 @@ COPY . .
 RUN sed -i 's/\r$//' start.sh && \
     chmod +x start.sh
 
+
+RUN useradd -m celery
+USER celery
 # 8. 컨테이너 실행 명령
 # docker-compose.yml의 command가 있다면 그게 우선이지만, 단독 실행 시를 위한 기본값
 CMD ["./start.sh"]
