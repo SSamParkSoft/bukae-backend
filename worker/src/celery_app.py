@@ -3,7 +3,7 @@ from kombu import Queue, Exchange
 from src.config import config
 
 # ---------------------------------------------------------------------------
-# 1. Celery App 초기화
+# 1. Celery App 인스턴스화
 # ---------------------------------------------------------------------------
 app = Celery(
     'bukae_worker',
@@ -12,28 +12,24 @@ app = Celery(
 )
 
 # ---------------------------------------------------------------------------
-# 2. Exchange & Queue 설정 (Spring Boot와 100% 일치)
+# 2. 메시지 라우팅 설정 (RabbitMQ 구조체 정의)
 # ---------------------------------------------------------------------------
+# Spring Boot와 공유하는 메인 Exchange
 studio_exchange = Exchange(
     name=config.EXCHANGE_NAME,
     type='topic',
     durable=True
 )
 
-# [고도화] DLX 설정 상수화 및 동적 매핑
+# Dead Letter Exchange (실패한 작업 관리용)
 DLX_EXCHANGE_NAME = "studio.dlx"
-work_queue_args = {
-    "x-queue-mode": "lazy",  # 디스크 기반 큐 (메모리 절약)
-    "x-dead-letter-exchange": DLX_EXCHANGE_NAME,
-    "x-dead-letter-routing-key": f"{config.WORK_QUEUE_NAME}.dlq"
-}
 
 # ---------------------------------------------------------------------------
-# 3. 실무급 상세 설정 (Worker Tuning)
+# 3. 상세 구성 (Performance & Reliability Tuning)
 # ---------------------------------------------------------------------------
 app.conf.update(
-    # ---- 브로커 연결 안정성 ----
-    broker_connection_retry_on_startup=True, # 시작 시 연결 실패하면 재시도
+    # [네트워크] 브로커 연결 실패 시 초기 기동 허용 및 재시도 전략
+    broker_connection_retry_on_startup=True,
     broker_transport_options={
         'max_retries': 5,
         'interval_start': 0.5,
@@ -41,44 +37,48 @@ app.conf.update(
         'interval_max': 5,
     },
 
-    # ---- 데이터 규격 (Java 호환성) ----
+    # [직렬화] Java <-> Python 호환성을 위한 JSON 규격 강제
     task_serializer='json',
     accept_content=['json'],
     result_serializer='json',
 
-    # ---- 시간 설정 ----
+    # [시간대]
     timezone='Asia/Seoul',
     enable_utc=True,
 
-    # ---- 큐 정의 ----
+    # [큐 정의] DLX 및 Lazy Mode 적용
     task_queues=[
         Queue(
             name=config.WORK_QUEUE_NAME,
             exchange=studio_exchange,
             routing_key=config.WORK_ROUTING_KEY,
-            queue_arguments=work_queue_args
+            queue_arguments={
+                "x-queue-mode": "lazy",               # 메모리 효율 극대화
+                "x-dead-letter-exchange": DLX_EXCHANGE_NAME,
+                "x-dead-letter-routing-key": f"{config.WORK_QUEUE_NAME}.dlq"
+            }
         )
     ],
 
-    # ---- 라우팅 정의 ----
+    # [라우팅] 특정 태스크를 특정 큐로 고정
     task_routes={
-        'tasks.process_video': {
+        'src.tasks.process_video': {
             'queue': config.WORK_QUEUE_NAME,
             'exchange': config.EXCHANGE_NAME,
             'routing_key': config.WORK_ROUTING_KEY,
         }
     },
 
-    # ---- 워커 성능 최적화 (FFmpeg 작업 특화) ----
-    # FFmpeg는 CPU를 많이 쓰므로 동시 작업 수를 제한하는 것이 정석입니다.
+    # [워커 성능 최적화] FFmpeg 작업과 같은 무거운 연산에 최적화
     worker_concurrency=config.WORKER_CONCURRENCY,
-    worker_prefetch_multiplier=1,      # 긴 작업이므로 미리 가져오지 않음
-    task_acks_late=True,               # 작업 완료 후 ack (유실 방지)
-    task_reject_on_worker_lost=True,   # 프로세스 다운 시 작업 자동 복구
+    worker_prefetch_multiplier=1,      # 한 번에 한 작업만 가져와서 점유
+    task_acks_late=True,               # 작업이 완전히 성공한 후 ACK 전송 (유실 방지)
+    task_reject_on_worker_lost=True,   # 워커 다운 시 작업을 큐에 다시 넣음
     
-    # ---- 기타 보안 및 안정성 ----
-    worker_max_tasks_per_child=50,     # 메모리 누수 방지를 위해 주기적으로 프로세스 재시작
-    task_time_limit=600,               # 한 작업당 최대 10분 제한 (무한 루프 방지)
+    # [안정성] 프로세스 재시작 및 타임아웃
+    worker_max_tasks_per_child=50,     # 메모리 누수 방지를 위한 주기적 자식 프로세스 재생성
+    task_time_limit=900,               # 전체 작업 최대 15분 제한
+    task_soft_time_limit=600,          # 10분 초과 시 소프트 경고/종료 시도
 )
 
 if __name__ == "__main__":
