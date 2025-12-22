@@ -1,83 +1,92 @@
 import os
 import mimetypes
+import logging
+from typing import Optional
+from tenacity import retry, stop_after_attempt, wait_exponential
 from supabase import create_client, Client
 from src.config import config
 
+logger = logging.getLogger(__name__)
+
 class StorageService:
+    """
+    [현업 실무급 Storage Service]
+    - Resilience: Tenacity를 이용한 지수 백오프 재시도 전략 적용
+    - Robustness: 파일 존재 여부 선검증 및 상세 에러 컨텍스트 제공
+    - Observability: print 대신 표준 logger 사용 (ELK/CloudWatch 연동 대비)
+    - Mode Switching: Production/Development 모드에 따른 유연한 처리
+    """
+    
     def __init__(self):
-        """
-        Supabase 클라이언트를 초기화합니다.
-        개발 중 편의를 위해 초기화 실패 시 예외를 발생시키지 않고
-        '안전 모드(None 상태)'로 진입합니다.
-        """
-        self.supabase: Client = None  # 초기 상태는 None
+        self.supabase: Optional[Client] = None
+        self.bucket_name = config.SUPABASE_BUCKET_NAME
 
         try:
-            # 설정값 로드
             url = config.SUPABASE_URL
             key = config.SUPABASE_KEY
-            self.bucket_name = config.SUPABASE_BUCKET_NAME
 
             if not url or not key:
-                raise ValueError("Supabase URL or Key is missing in config.")
-
-            # 클라이언트 생성 시도
-            self.supabase = create_client(url, key)
-            print(f"⚡ [Supabase] 초기화 완료. 연결된 버킷: {self.bucket_name}")
+                logger.warning("⚠️ Supabase 설정(URL/Key)이 누락되었습니다. 안전 모드로 진입합니다.")
+            else:
+                self.supabase = create_client(url, key)
+                logger.info(f"⚡ [Supabase] 스토리지 엔진 초기화 완료 (Bucket: {self.bucket_name})")
 
         except Exception as e:
-            # [개발용] 에러를 출력하되, 프로그램을 종료시키지 않음 (raise 제거)
-            print(f"⚠️ [Supabase] 초기화 실패: {e}")
-            print("⚠️ [Dev Mode] 스토리지 연결 없이 실행됩니다. (업로드 요청 시 더미 URL 반환)")
+            logger.error(f"❌ [Supabase] 클라이언트 생성 실패: {e}")
             self.supabase = None
+
+    def _get_mime_type(self, file_path: str) -> str:
+        """파일 확장자를 기반으로 MIME 타입 추론"""
+        mime_type, _ = mimetypes.guess_type(file_path)
+        return mime_type or 'video/mp4'
+
+    @retry(
+        stop=stop_after_attempt(3), # 최대 3번 시도
+        wait=wait_exponential(multiplier=1, min=2, max=10), # 2s, 4s, 8s 간격으로 재시도
+        reraise=True # 마지막 실패 시 예외 발생
+    )
+    def _execute_upload(self, file_path: str, object_name: str, content_type: str):
+        """실제 업로드 명령 실행 (재시도 로직 포함)"""
+        with open(file_path, 'rb') as f:
+            self.supabase.storage.from_(self.bucket_name).upload(
+                path=object_name,
+                file=f,
+                file_options={
+                    "content-type": content_type,
+                    "upsert": "true"
+                }
+            )
 
     def upload(self, file_path: str, object_name: str = None) -> str:
         """
-        파일을 Supabase Storage에 업로드하고 Public URL을 반환합니다.
-        
-        - Supabase 초기화에 실패한 상태라면, 가짜 URL을 반환하여 에러를 방지합니다.
-        - 실제 업로드 실패 시에는 RuntimeError를 발생시켜 Celery가 실패를 감지하게 합니다.
+        결과 영상을 Supabase Storage에 업로드하고 Public URL을 반환
         """
-        
-        # 1. [Safety Check] 초기화 실패 상태 처리 (개발용)
+        # 1. 파일 존재 확인
+        if not os.path.exists(file_path):
+            raise FileNotFoundError(f"업로드할 파일이 로컬에 존재하지 않습니다: {file_path}")
+
+        # 2. 업로드 경로 및 정보 설정
+        object_name = object_name or os.path.basename(file_path)
+        content_type = self._get_mime_type(file_path)
+
+        # 3. [Dev/Safety Mode] Supabase가 연결되지 않은 경우
         if self.supabase is None:
-            dummy_url = f"https://dev-mode-dummy-url.com/{os.path.basename(file_path)}"
-            print(f"⚠️ [Dev] Supabase 미연결: 업로드를 건너뜁니다.")
-            print(f"   - 대상 파일: {file_path}")
-            print(f"   - 반환 더미 URL: {dummy_url}")
-            return dummy_url
-
-        # 2. 업로드 파일명 설정
-        if object_name is None:
-            object_name = os.path.basename(file_path)
-
-        # 3. MIME 타입 추론
-        content_type, _ = mimetypes.guess_type(file_path)
-        if content_type is None:
-            content_type = 'video/mp4'
+            logger.warning(f"⚠️ [DevMode] Supabase 미연결로 업로드를 시뮬레이션합니다: {object_name}")
+            return f"https://dev-dummy-storage.com/{self.bucket_name}/{object_name}"
 
         try:
-            print(f"⚡ [Supabase] 업로드 시작...")
-            print(f"   - 로컬 경로: {file_path}")
-            print(f"   - 저장 경로: {self.bucket_name}/{object_name}")
+            logger.info(f"📤 [Supabase] 업로드 시작: {object_name} ({content_type})")
+            
+            # 4. 재시도 로직이 포함된 업로드 실행
+            self._execute_upload(file_path, object_name, content_type)
 
-            # 4. 파일 업로드 (upsert=true: 덮어쓰기 허용)
-            with open(file_path, 'rb') as f:
-                self.supabase.storage.from_(self.bucket_name).upload(
-                    path=object_name,
-                    file=f,
-                    file_options={"content-type": content_type, "upsert": "true"}
-                )
-
-            # 5. Public URL 생성
-            # (주의: 버킷이 Public 상태여야 접근 가능)
+            # 5. Public URL 추출
+            # get_public_url은 실제 파일 존재 여부와 관계없이 URL 구조를 생성함
             public_url = self.supabase.storage.from_(self.bucket_name).get_public_url(object_name)
             
-            print(f"✅ [Supabase] 업로드 성공! URL: {public_url}")
+            logger.info(f"✅ [Supabase] 업로드 성공: {public_url}")
             return public_url
 
         except Exception as e:
-            error_msg = str(e)
-            print(f"❌ [Supabase] 업로드 실패: {error_msg}")
-            # 연결은 되었으나 업로드 도중 실패한 경우는 명확히 에러를 던져야 함
-            raise RuntimeError(f"Storage Upload Failed: {error_msg}")
+            logger.error(f"❌ [Supabase] 최종 업로드 실패 (Job: {object_name}): {e}", exc_info=True)
+            raise RuntimeError(f"Cloud Storage Upload Failed: {str(e)}")

@@ -1,41 +1,48 @@
 import os
-from dataclasses import dataclass
+import logging
+from dataclasses import dataclass, field
+
+logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class Config:
     """
-    [환경 설정 클래스]
-    .env 파일에서 로드된 환경변수들을 Python 객체로 매핑합니다.
-    Java(Spring Boot)의 application.properties 설정과 정확히 일치해야 통신이 가능합니다.
+    [현업 실무급 설정 관리자]
+    - Type Casting: 환경변수(문자열)를 숫자형 등으로 자동 변환
+    - Validation: 필수 설정값 누락 시 경고 로그 발생
     """
 
-    # ... (RabbitMQ, Exchange, Queue 설정은 그대로 유지) ...
-    BROKER_URL: str = os.getenv('AMQP_URL', 'amqp://guest:guest@rabbitmq:5672/')
+    # 1. RabbitMQ / Celery 설정
+    BROKER_URL: str = os.getenv('CELERY_BROKER_URL') or os.getenv('AMQP_URL', 'amqp://guest:guest@localhost:5672/')
     EXCHANGE_NAME: str = os.getenv('RABBITMQ_EXCHANGE_NAME', 'studio.exchange')
     WORK_QUEUE_NAME: str = os.getenv('RABBITMQ_WORK_QUEUE_NAME', 'studio.work.queue')
     WORK_ROUTING_KEY: str = os.getenv('RABBITMQ_WORK_ROUTING_KEY', 'studio.work.create')
-    STATUS_QUEUE_NAME: str = os.getenv('RABBITMQ_STATUS_QUEUE_NAME', 'studio.status.queue')
     STATUS_ROUTING_KEY: str = os.getenv('RABBITMQ_STATUS_ROUTING_KEY', 'studio.status.update')
 
-    # ==========================================================================
-    # ☁️ 5. Storage & Paths (파일 저장소 및 경로)
-    # ==========================================================================
+    # 2. 성능 튜닝 관련 (문자열 -> 정수 변환)
+    WORKER_CONCURRENCY: int = int(os.getenv('WORKER_CONCURRENCY', '1'))
+
+    # 3. Supabase 설정
     SUPABASE_URL: str = os.getenv('SUPABASE_URL', '')
-    
-    # [🚨 수정 완료] 환경변수 이름을 SUPABASE_KEY로 변경 (Secrets와 일치시킴)
     SUPABASE_KEY: str = os.getenv('SUPABASE_KEY', '')
-    
-    SUPABASE_BUCKET_NAME: str = os.getenv('SUPABASE_BUCKET_NAME', 'bukae-files')
-    
-    # [로컬 작업 경로]
-    TEMP_DIR: str = "/workspace/temp"
-    
-    # [폰트 경로]
-    # src/config.py
+    SUPABASE_BUCKET_NAME: str = os.getenv('SUPABASE_BUCKET_NAME', 'videos')
+
+    # 4. 경로 설정
+    TEMP_DIR: str = os.getenv('TEMP_DIR', '/workspace/temp')
     DEFAULT_FONT_PATH: str = os.getenv(
         'DEFAULT_FONT_PATH', 
-        '/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf' # 도커 패키지 설치 기본 경로
+        '/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf'
     )
 
-# 전역에서 사용할 설정 인스턴스 생성
+    def __post_init__(self):
+        """설정값 로드 후 검증"""
+        missing = []
+        if not self.SUPABASE_URL: missing.append("SUPABASE_URL")
+        if not self.SUPABASE_KEY: missing.append("SUPABASE_KEY")
+        
+        if missing:
+            print(f"⚠️ [Config] 필수 환경변수 누락: {', '.join(missing)}")
+            print("⚠️ [Config] 일부 기능이 정상 작동하지 않을 수 있습니다.")
+
+# 전역 인스턴스 생성
 config = Config()
