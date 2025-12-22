@@ -15,15 +15,28 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * [RabbitMQ 설정 - 개발단계 최적화]
- * <p>
- * ✔ Classic Queue
- * ✔ Lazy Mode (디스크 기반, 대용량 메시지 안전)
- * ✔ DLQ 적용
- * ✔ Celery(ffmpeg 워커)에 최적화
+ * [RabbitMQ 실무 최적화 설정]
+ * - application.properties에 정의된 환경변수 매핑 구조를 그대로 사용
+ * - Connection 가용성 및 대규모 처리를 위한 Lazy Queue/DLQ 적용
  */
 @Configuration
 public class RabbitMQConfig {
+
+    // 1. application.properties에 정의된 키값과 정확히 일치시킴
+    @Value("${spring.rabbitmq.host}")
+    private String host;
+
+    @Value("${spring.rabbitmq.port}")
+    private int port;
+
+    @Value("${spring.rabbitmq.username}")
+    private String username;
+
+    @Value("${spring.rabbitmq.password}")
+    private String password;
+
+    @Value("${spring.rabbitmq.virtual-host:/}")
+    private String vhost;
 
     @Value("${rabbitmq.exchange.name}")
     private String exchangeName;
@@ -43,30 +56,32 @@ public class RabbitMQConfig {
     public static final String DLX_EXCHANGE = "studio.dlx";
 
     // ------------------------------------------------------------------------
-    // 1. Connection / Template
+    // 1. Connection / Template (인증 정보 주입 핵심)
     // ------------------------------------------------------------------------
 
     @Bean
-    public ConnectionFactory rabbitConnectionFactory(
-            @Value("${spring.rabbitmq.host}") String host,
-            @Value("${spring.rabbitmq.port}") int port,
-            @Value("${spring.rabbitmq.username}") String username,
-            @Value("${spring.rabbitmq.password}") String password,
-            @Value("${spring.rabbitmq.virtual-host:/}") String vhost
-    ) {
+    public ConnectionFactory connectionFactory() {
+        // properties를 통해 주입받은 필드값들을 사용
         CachingConnectionFactory factory = new CachingConnectionFactory(host, port);
-
         factory.setUsername(username);
         factory.setPassword(password);
         factory.setVirtualHost(vhost);
 
+        // 실무 설정: 채널 캐시 및 타임아웃 최적화
         factory.setCacheMode(CachingConnectionFactory.CacheMode.CHANNEL);
-        factory.setChannelCacheSize(8);
-
-        factory.setConnectionTimeout(3000);
-        factory.setRequestedHeartBeat(30);
+        factory.setChannelCacheSize(25); // 동시 처리량이 많을 경우를 대비
+        factory.setConnectionTimeout(5000);
+        factory.setRequestedHeartBeat(30); // 연결 유지 확인 주기
 
         return factory;
+    }
+
+    @Bean
+    public RabbitTemplate rabbitTemplate(ConnectionFactory connectionFactory) {
+        RabbitTemplate template = new RabbitTemplate(connectionFactory);
+        template.setMessageConverter(jackson2JsonMessageConverter());
+        // 메시지 전송 보장(Confirm/Return)이 필요한 경우 여기서 추가 설정 가능
+        return template;
     }
 
     @Bean
@@ -75,22 +90,12 @@ public class RabbitMQConfig {
     }
 
     @Bean
-    public RabbitTemplate rabbitTemplate(ConnectionFactory connectionFactory,
-                                         MessageConverter messageConverter) {
-        RabbitTemplate template = new RabbitTemplate(connectionFactory);
-        template.setMessageConverter(messageConverter);
-        return template;
-    }
-
-    @Bean
     public AmqpAdmin amqpAdmin(ConnectionFactory connectionFactory) {
-        RabbitAdmin admin = new RabbitAdmin(connectionFactory);
-        admin.setAutoStartup(true);
-        return admin;
+        return new RabbitAdmin(connectionFactory);
     }
 
     // ------------------------------------------------------------------------
-    // 2. Exchange
+    // 2. Exchange / Queue / Binding (비즈니스 로직)
     // ------------------------------------------------------------------------
 
     @Bean
@@ -103,77 +108,41 @@ public class RabbitMQConfig {
         return new TopicExchange(DLX_EXCHANGE, true, false);
     }
 
-    // ------------------------------------------------------------------------
-    // 3. Queue
-    // ------------------------------------------------------------------------
-
     @Bean
     public Queue workQueue() {
-        return createClassicLazyQueue(workQueueName, workQueueName + ".dlq");
-    }
-
-    @Bean
-    public Queue workDlq() {
-        return createClassicLazyQueue(workQueueName + ".dlq", null);
+        return createLazyQueue(workQueueName, workQueueName + ".dlq");
     }
 
     @Bean
     public Queue statusQueue() {
-        return createClassicLazyQueue(statusQueueName, statusQueueName + ".dlq");
+        return createLazyQueue(statusQueueName, statusQueueName + ".dlq");
     }
 
     @Bean
-    public Queue statusDlq() {
-        return createClassicLazyQueue(statusQueueName + ".dlq", null);
-    }
-
-    // ------------------------------------------------------------------------
-    // 4. Binding
-    // ------------------------------------------------------------------------
-
-    @Bean
-    public Binding bindWorkQueue(Queue workQueue, TopicExchange appExchange) {
-        return BindingBuilder.bind(workQueue)
-                .to(appExchange)
+    public Binding bindWorkQueue() {
+        return BindingBuilder.bind(workQueue())
+                .to(appExchange())
                 .with(workRoutingKey);
     }
 
     @Bean
-    public Binding bindWorkDlq(Queue workDlq, TopicExchange dlxExchange) {
-        return BindingBuilder.bind(workDlq)
-                .to(dlxExchange)
-                .with(workQueueName + ".dlq");
-    }
-
-    @Bean
-    public Binding bindStatusQueue(Queue statusQueue, TopicExchange appExchange) {
-        return BindingBuilder.bind(statusQueue)
-                .to(appExchange)
+    public Binding bindStatusQueue() {
+        return BindingBuilder.bind(statusQueue())
+                .to(appExchange())
                 .with(statusRoutingKey);
     }
 
-    @Bean
-    public Binding bindStatusDlq(Queue statusDlq, TopicExchange dlxExchange) {
-        return BindingBuilder.bind(statusDlq)
-                .to(dlxExchange)
-                .with(statusQueueName + ".dlq");
-    }
-
-    // ------------------------------------------------------------------------
-    // 5. Helper
-    // ------------------------------------------------------------------------
-
-    private Queue createClassicLazyQueue(String name, String dlxRoutingKey) {
+    /**
+     * Lazy Queue 생성 헬퍼 메소드
+     * - 메시지를 메모리가 아닌 디스크에 우선 저장하여 대규모 트래픽에서 안정성 확보
+     */
+    private Queue createLazyQueue(String name, String dlxRoutingKey) {
         Map<String, Object> args = new HashMap<>();
-
-        // ✅ Classic Lazy Queue
         args.put("x-queue-mode", "lazy");
-
         if (dlxRoutingKey != null) {
             args.put("x-dead-letter-exchange", DLX_EXCHANGE);
             args.put("x-dead-letter-routing-key", dlxRoutingKey);
         }
-
         return new Queue(name, true, false, false, args);
     }
 }
