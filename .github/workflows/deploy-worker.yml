@@ -9,6 +9,7 @@ on:
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -35,26 +36,30 @@ jobs:
           key: ${{ secrets.EC2_SSH_KEY_WORKER }}
           port: 22
           script: |
+            # 1. 최신 이미지 풀
             sudo docker pull ${{ secrets.DOCKER_USERNAME }}/bukae-worker:latest
-            sudo docker stop bukae-worker-video || true
+            
+            # 2. 기존 컨테이너 안전 종료 (최대 30초 대기하여 수행 중인 태스크 보호)
+            sudo docker stop -t 30 bukae-worker-video || true
             sudo docker rm bukae-worker-video || true
             
+            # 3. 새 컨테이너 실행
+            # 보안 및 가독성을 위해 환경 변수 값을 따옴표("")로 감싸는 것을 권장합니다.
             sudo docker run -d \
               --name bukae-worker-video \
+              --restart always \
               -e TZ=Asia/Seoul \
-              -e AMQP_URL=amqp://${{ secrets.RABBITMQ_DEFAULT_USER }}:${{ secrets.RABBITMQ_DEFAULT_PASS }}@${{ secrets.RABBITMQ_PRIVATE_IP }}:5672 \
-              -e CELERY_BROKER_URL=amqp://${{ secrets.RABBITMQ_DEFAULT_USER }}:${{ secrets.RABBITMQ_DEFAULT_PASS }}@${{ secrets.RABBITMQ_PRIVATE_IP }}:5672 \
-              -e RABBITMQ_EXCHANGE_NAME=studio.exchange \
-              -e RABBITMQ_WORK_QUEUE_NAME=studio.work.queue \
-              -e RABBITMQ_WORK_ROUTING_KEY=studio.work.create \
-              -e RABBITMQ_STATUS_ROUTING_KEY=studio.status.update \
-              -e GOOGLE_API_KEY=${{ secrets.GOOGLE_API_KEY }} \
-              -e SUPABASE_URL=${{ secrets.SUPABASE_URL }} \
-              -e SUPABASE_KEY=${{ secrets.SUPABASE_KEY }} \
-              -e SUPABASE_BUCKET_NAME=${{ secrets.SUPABASE_BUCKET_NAME }} \
-              -e DEFAULT_FONT_PATH=/usr/share/fonts/truetype/custom \
-              -e WORKER_CONCURRENCY=2 \
+              -e AMQP_URL="amqp://${{ secrets.RABBITMQ_DEFAULT_USER }}:${{ secrets.RABBITMQ_DEFAULT_PASS }}@${{ secrets.RABBITMQ_PRIVATE_IP }}:5672" \
+              -e RABBITMQ_EXCHANGE_NAME="studio.exchange" \
+              -e RABBITMQ_WORK_QUEUE_NAME="studio.work.queue" \
+              -e RABBITMQ_STATUS_ROUTING_KEY="studio.status.update" \
+              -e GOOGLE_API_KEY="${{ secrets.GOOGLE_API_KEY }}" \
+              -e SUPABASE_URL="${{ secrets.SUPABASE_URL }}" \
+              -e SUPABASE_KEY="${{ secrets.SUPABASE_KEY }}" \
+              -e SUPABASE_BUCKET_NAME="${{ secrets.SUPABASE_BUCKET_NAME }}" \
+              -e WORKER_CONCURRENCY=4 \
               ${{ secrets.DOCKER_USERNAME }}/bukae-worker:latest \
               celery -A src.celery_app worker --loglevel=info -Q studio.work.queue
             
+            # 4. 미사용 이미지(Dangling Images) 정리
             sudo docker image prune -f
