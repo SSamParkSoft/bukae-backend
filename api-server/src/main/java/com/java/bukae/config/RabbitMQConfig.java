@@ -15,14 +15,14 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * [RabbitMQ 실무 최적화 설정]
- * - application.properties에 정의된 환경변수 매핑 구조를 그대로 사용
- * - Connection 가용성 및 대규모 처리를 위한 Lazy Queue/DLQ 적용
+ * [RabbitMQ 실무 최적화 설정 - 최종본]
+ * 1. application.properties의 RABBITMQ_DEFAULT_USER 등 환경변수 완벽 대응
+ * 2. DLQ(Dead Letter Queue) 자동 생성을 위한 빈 등록 완료
+ * 3. Lazy Mode 적용으로 대용량 메시지 처리 안정성 확보
  */
 @Configuration
 public class RabbitMQConfig {
 
-    // 1. application.properties에 정의된 키값과 정확히 일치시킴
     @Value("${spring.rabbitmq.host}")
     private String host;
 
@@ -56,22 +56,21 @@ public class RabbitMQConfig {
     public static final String DLX_EXCHANGE = "studio.dlx";
 
     // ------------------------------------------------------------------------
-    // 1. Connection / Template (인증 정보 주입 핵심)
+    // 1. Connection & Infrastructure
     // ------------------------------------------------------------------------
 
     @Bean
     public ConnectionFactory connectionFactory() {
-        // properties를 통해 주입받은 필드값들을 사용
         CachingConnectionFactory factory = new CachingConnectionFactory(host, port);
         factory.setUsername(username);
         factory.setPassword(password);
         factory.setVirtualHost(vhost);
 
-        // 실무 설정: 채널 캐시 및 타임아웃 최적화
+        // 실무급 튜닝: 채널 캐시 및 연결 유지 설정
         factory.setCacheMode(CachingConnectionFactory.CacheMode.CHANNEL);
-        factory.setChannelCacheSize(25); // 동시 처리량이 많을 경우를 대비
+        factory.setChannelCacheSize(25);
         factory.setConnectionTimeout(5000);
-        factory.setRequestedHeartBeat(30); // 연결 유지 확인 주기
+        factory.setRequestedHeartBeat(30);
 
         return factory;
     }
@@ -80,7 +79,6 @@ public class RabbitMQConfig {
     public RabbitTemplate rabbitTemplate(ConnectionFactory connectionFactory) {
         RabbitTemplate template = new RabbitTemplate(connectionFactory);
         template.setMessageConverter(jackson2JsonMessageConverter());
-        // 메시지 전송 보장(Confirm/Return)이 필요한 경우 여기서 추가 설정 가능
         return template;
     }
 
@@ -95,7 +93,7 @@ public class RabbitMQConfig {
     }
 
     // ------------------------------------------------------------------------
-    // 2. Exchange / Queue / Binding (비즈니스 로직)
+    // 2. Exchange (메인 및 Dead Letter Exchange)
     // ------------------------------------------------------------------------
 
     @Bean
@@ -108,16 +106,37 @@ public class RabbitMQConfig {
         return new TopicExchange(DLX_EXCHANGE, true, false);
     }
 
+    // ------------------------------------------------------------------------
+    // 3. Queue (Main 및 DLQ 명시적 등록)
+    // ------------------------------------------------------------------------
+
+    // [Work Queue]
     @Bean
     public Queue workQueue() {
         return createLazyQueue(workQueueName, workQueueName + ".dlq");
     }
 
     @Bean
+    public Queue workDlq() {
+        return new Queue(workQueueName + ".dlq", true);
+    }
+
+    // [Status Queue]
+    @Bean
     public Queue statusQueue() {
         return createLazyQueue(statusQueueName, statusQueueName + ".dlq");
     }
 
+    @Bean
+    public Queue statusDlq() {
+        return new Queue(statusQueueName + ".dlq", true);
+    }
+
+    // ------------------------------------------------------------------------
+    // 4. Binding
+    // ------------------------------------------------------------------------
+
+    // Work Queue Binding
     @Bean
     public Binding bindWorkQueue() {
         return BindingBuilder.bind(workQueue())
@@ -126,23 +145,40 @@ public class RabbitMQConfig {
     }
 
     @Bean
+    public Binding bindWorkDlq() {
+        return BindingBuilder.bind(workDlq())
+                .to(dlxExchange())
+                .with(workQueueName + ".dlq");
+    }
+
+    // Status Queue Binding
+    @Bean
     public Binding bindStatusQueue() {
         return BindingBuilder.bind(statusQueue())
                 .to(appExchange())
                 .with(statusRoutingKey);
     }
 
-    /**
-     * Lazy Queue 생성 헬퍼 메소드
-     * - 메시지를 메모리가 아닌 디스크에 우선 저장하여 대규모 트래픽에서 안정성 확보
-     */
+    @Bean
+    public Binding bindStatusDlq() {
+        return BindingBuilder.bind(statusDlq())
+                .to(dlxExchange())
+                .with(statusQueueName + ".dlq");
+    }
+
+    // ------------------------------------------------------------------------
+    // 5. Helper Methods
+    // ------------------------------------------------------------------------
+
     private Queue createLazyQueue(String name, String dlxRoutingKey) {
         Map<String, Object> args = new HashMap<>();
+        // ✅ Lazy Mode: 메시지를 메모리가 아닌 디스크에 먼저 저장 (대규모 작업에 유리)
         args.put("x-queue-mode", "lazy");
-        if (dlxRoutingKey != null) {
-            args.put("x-dead-letter-exchange", DLX_EXCHANGE);
-            args.put("x-dead-letter-routing-key", dlxRoutingKey);
-        }
+
+        // ✅ Dead Letter 설정: 처리 실패 시 해당 DLX와 Routing Key로 이동
+        args.put("x-dead-letter-exchange", DLX_EXCHANGE);
+        args.put("x-dead-letter-routing-key", dlxRoutingKey);
+
         return new Queue(name, true, false, false, args);
     }
 }
