@@ -41,16 +41,26 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 
 # 7. 실행 스크립트 권한 부여 및 줄바꿈 문자 수정
-# [중요] 윈도우에서 작성된 start.sh는 CRLF(\r\n) 줄바꿈을 가질 수 있어 리눅스에서 에러 발생 가능
-# sed 명령어로 \r 문자를 제거하여 안전하게 만듦
 RUN sed -i 's/\r$//' start.sh && \
     chmod +x start.sh
 
-
+# ==============================================================================
+# [수정 사항] 권한 설정 부분
+# ==============================================================================
+# 1. celery 유저 생성
 RUN useradd -m celery
+
+# 2. 파이썬 코드에서 사용하려는 /workspace 폴더를 미리 만들고 소유권 변경
+# - /workspace/temp 등 하위 폴더 생성 권한을 주기 위해 소유자를 celery로 지정
+RUN mkdir -p /workspace && chown -R celery:celery /workspace
+
+# 3. 작업 디렉토리(/usr/src/app)에 대해서도 소유권 부여 (로그나 임시파일 생성 대비)
+RUN chown -R celery:celery /usr/src/app
+
+# 이제부터 모든 명령은 celery 유저로 실행됨
 USER celery
+
 # 8. 컨테이너 실행 명령
-# docker-compose.yml의 command가 있다면 그게 우선이지만, 단독 실행 시를 위한 기본값
 CMD ["./start.sh"]
 
 #test
