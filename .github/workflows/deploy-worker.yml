@@ -9,7 +9,6 @@ on:
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -40,7 +39,6 @@ jobs:
             sudo docker stop bukae-worker-video || true
             sudo docker rm bukae-worker-video || true
             
-            # Celery Broker URL 조합 (user:pass@ip:port)
             sudo docker run -d \
               --name bukae-worker-video \
               -e TZ=Asia/Seoul \
@@ -48,15 +46,14 @@ jobs:
               -e CELERY_BROKER_URL="amqp://${{ secrets.RABBITMQ_DEFAULT_USER }}:${{ secrets.RABBITMQ_DEFAULT_PASS }}@${{ secrets.RABBITMQ_PRIVATE_IP }}:5672" \
               -e RABBITMQ_EXCHANGE_NAME="studio.exchange" \
               -e RABBITMQ_WORK_QUEUE_NAME="studio.work.queue" \
-              -e RABBITMQ_STATUS_QUEUE_NAME="studio.status.queue" \
+              -e RABBITMQ_WORK_ROUTING_KEY="studio.work.create" \
               -e RABBITMQ_STATUS_ROUTING_KEY="studio.status.update" \
               -e GOOGLE_API_KEY=${{ secrets.GOOGLE_API_KEY }} \
-              -e GEMINI_MODEL_NAME="gemini-2.5-flash-lite" \
               -e SUPABASE_URL=${{ secrets.SUPABASE_URL }} \
               -e SUPABASE_KEY=${{ secrets.SUPABASE_KEY }} \
               -e SUPABASE_BUCKET_NAME=${{ secrets.SUPABASE_BUCKET_NAME }} \
-              -e DEFAULT_FONT_PATH="/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf" \
-              -e WORKER_CONCURRENCY=4 \
+              -e DEFAULT_FONT_PATH="/usr/share/fonts/truetype/custom" \
+              -e WORKER_CONCURRENCY=2 \
               ${{ secrets.DOCKER_USERNAME }}/bukae-worker:latest \
               celery -A src.celery_app worker --loglevel=info -Q studio.work.queue
             
