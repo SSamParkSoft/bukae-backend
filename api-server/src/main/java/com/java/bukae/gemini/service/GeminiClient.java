@@ -444,38 +444,44 @@ public class GeminiClient {
     private static final Pattern JSON_OBJECT_PATTERN = Pattern.compile("\\{.*}", Pattern.DOTALL);
 
     /**
-     * <h2>쇼핑 검색 정보 추출 (Korean Search Optimized)</h2>
+     * <h2>쇼핑 검색 정보 추출 (Korean Search Optimized & Pagination)</h2>
      * <p>
-     * 알리익스프레스 한국 서비스에 최적화된 검색을 위해
-     * 사용자의 자연어에서 불필요한 수식어를 제거한 '단일 핵심 한글 명사'를 추출합니다.
+     * 사용자의 자연어에서 불필요한 수식어를 제거한 '단일 핵심 한글 명사'와
+     * 결과 개수 제한(pageSize)을 포함한 검색 의도를 추출합니다.
      * </p>
      */
     public SearchIntent analyzeShoppingQuery(String userQuery) {
-        log.info("🔍 한글 핵심 키워드 분석 시작: [{}]", userQuery);
+        log.info("🔍 검색 의도 및 결과 제한 분석 시작: [{}]", userQuery);
 
-        // 1. 프롬프트 구성: 한글 검색 효율 극대화 전략
+        // 1. 프롬프트 구성: 단일 명사 추출 + 결과 개수 파악 지침 추가
         String prompt = """
-            당신은 쇼핑 검색 전문가입니다. 사용자의 요청에서 검색 결과가 가장 풍부하게 나올 수 있는 핵심 명사 위주의 한글 키워드를 JSON 으로 추출하세요.
-            
-            ### 지침:
-            1. keywords:
-               - '가성비', '좋은', '추천', '저렴한' 같은 주관적인 형용사는 무조건 제거하세요.
-               - 상품의 본질을 나타내는 **단일 핵심 명사(또는 복합 명사)** 1개만 리스트에 담으세요.
-               - 예: "캠핑가서 쓰기 좋은 릴렉스 체어" -> ["릴렉스 체어"]
-               - 예: "100만원 이하 게이밍 노트북" -> ["게이밍 노트북"]
-            2. category: 상품의 표준 카테고리를 한국어로 추출하세요.
-            3. maxPrice: 사용자의 예산을 숫자만 추출하세요. (단위 계산 필수, 예: 100만원 -> 1000000). 없으면 null.
-            
-            ### 사용자 요청:
-            "%s"
-            
-            ### 출력 형식 (Strict JSON):
-            {
-              "keywords": ["한글 핵심 키워드"],
-              "category": "카테고리명",
-              "maxPrice": 1000000
-            }
-            """.formatted(userQuery);
+        당신은 쇼핑 검색 전문가입니다. 사용자의 요청에서 검색 효율이 가장 높은 명사 위주의 한글 키워드와
+        필요한 결과 개수를 JSON 으로 추출하세요.
+        
+        ### 지침:
+        1. keywords:
+           - '가성비', '좋은', '추천', '저렴한' 같은 주관적인 형용사는 무조건 제거하세요.
+           - 상품의 본질을 나타내는 **단일 핵심 명사(또는 복합 명사)** 1개만 리스트에 담으세요.
+           - 예: "캠핑가서 쓰기 좋은 릴렉스 체어" -> ["릴렉스 체어"]
+        2. category: 상품의 표준 카테고리를 한국어로 추출하세요.
+        3. maxPrice: 사용자의 예산을 숫자만 추출하세요. (100만원 -> 1000000). 없으면 null.
+        4. pageSize:
+           - 사용자가 특정 개수를 언급했다면 그 숫자를 추출하세요 (예: "3개 보여줘" -> 3).
+           - "많이", "리스트" 등의 표현이 있으면 50을 추출하세요.
+           - 특별한 언급이 없으면 기본값인 20을 추출하세요.
+           - 최대치는 50으로 제한합니다.
+        
+        ### 사용자 요청:
+        "%s"
+        
+        ### 출력 형식 (Strict JSON):
+        {
+          "keywords": ["한글 핵심 키워드"],
+          "category": "카테고리명",
+          "maxPrice": 1000000,
+          "pageSize": 20
+        }
+        """.formatted(userQuery);
 
         // 2. API 요청 (JSON 모드 활용)
         GeminiRequest requestBody = GeminiRequest.builder()
@@ -488,14 +494,18 @@ public class GeminiClient {
             GeminiResponse response = sendGeminiRequest(requestBody);
             String jsonText = extractText(response);
 
+            // 3. JSON 파싱 (pageSize 필드가 포함된 SearchIntent DTO 로 매핑)
             SearchIntent intent = parseSearchIntent(jsonText);
-            log.info("🧠 AI 분석 완료: 추출 키워드 -> {}", intent.keywords());
+
+            log.info("🧠 AI 분석 완료: 키워드={}, 가격제한={}, 페이지크기={}",
+                    intent.keywords(), intent.maxPrice(), intent.pageSize());
+
             return intent;
 
         } catch (Exception e) {
             log.error("❌ Gemini 분석 중 오류 발생: {}", e.getMessage());
-            // 예외 발생 시 원문 쿼리를 키워드로 사용하는 세이프티 로직
-            return new SearchIntent(List.of(userQuery), null, "ETC", null);
+            // 장애 발생 시 세이프티 폴백: 원문 키워드 + 시스템 기본 pageSize(20)
+            return new SearchIntent(List.of(userQuery), null, "ETC", null, 20);
         }
     }
 

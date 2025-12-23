@@ -55,11 +55,14 @@ public class AliExpressAdapter implements ShoppingAdapter {
         log.info("🔎 [AliExpress Adapter] 최적화 검색 실행 | Primary Keyword: [{}] | Max Price: [{}]",
                 primaryKeyword, intent.maxPrice());
 
+        int limit = (intent.pageSize() != null) ? intent.pageSize() : 20;
+
         // 1. 인프라 클라이언트를 통한 외부 API 통신 (HmacSHA256 서명 처리 포함)
         AliSearchRawResponse rawResponse = aliExpressClient.fetchFromAliApi(
                 primaryKeyword,
                 intent.maxPrice(),
-                userTrackingId
+                userTrackingId,
+                limit
         );
 
         // 2. 데이터 추출 및 계층 편평화 (NPE 방어)

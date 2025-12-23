@@ -51,9 +51,10 @@ public class AliExpressClient {
      * @param keyword 검색어 (영문/한글 혼합 가능)
      * @param userTrackingId 사용자별 트래킹 ID
      */
-    public AliSearchRawResponse fetchFromAliApi(String keyword, Integer maxPrice, String userTrackingId) {
+    public AliSearchRawResponse fetchFromAliApi(String keyword, Integer maxPrice, String userTrackingId, Integer pageSize) {
         String finalTrackingId = (userTrackingId != null && !userTrackingId.isBlank())
                 ? userTrackingId : defaultTrackingId;
+        int finalPageSize = (pageSize != null && pageSize > 0) ? Math.min(pageSize, 50) : 20;
 
         // 1. 파라미터 구성 (정렬을 위해 처음부터 TreeMap 사용)
         TreeMap<String, String> params = new TreeMap<>();
@@ -64,6 +65,8 @@ public class AliExpressClient {
         params.put("v", "2.0");
         params.put("sign_method", "sha256");
         params.put("keywords", keyword);
+        params.put("page_size", String.valueOf(finalPageSize)); // ⭐️ 결과 개수 제한 추가
+        params.put("page_no", "1"); // 첫 페이지 고정
         params.put("tracking_id", finalTrackingId);
         params.put("target_currency", "KRW");
         params.put("target_language", "KO");
