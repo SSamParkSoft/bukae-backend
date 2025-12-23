@@ -1,5 +1,6 @@
 package com.java.bukae.product.infrastructure.aliexpress;
 
+import com.fasterxml.jackson.databind.ObjectMapper; // ✨ 추가
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.product.dto.AliSearchRawResponse;
@@ -25,6 +26,7 @@ import java.util.TreeMap;
 public class AliExpressClient {
 
     private final RestTemplate restTemplate;
+    private final ObjectMapper objectMapper; // ✨ JSON 수동 파싱을 위한 매퍼 주입
 
     @Value("${aliexpress.app-key}")
     private String appKey;
@@ -39,11 +41,10 @@ public class AliExpressClient {
     private static final String METHOD_QUERY = "aliexpress.affiliate.product.query";
 
     public AliSearchRawResponse fetchFromAliApi(String keyword, Integer maxPrice, String userTrackingId) {
-        // [고도화] 사용자 ID가 없으면 운영자 ID로 안전하게 Fallback
         String finalTrackingId = (userTrackingId != null && !userTrackingId.isBlank())
                 ? userTrackingId : defaultTrackingId;
 
-        log.info("📡 [AliExpress API] 호출: Keyword=[{}], TrackingID=[{}]", keyword, finalTrackingId);
+        log.info("📡 [AliExpress API] 호출 준비 | Keyword: [{}], TrackingID: [{}]", keyword, finalTrackingId);
 
         Map<String, String> params = new HashMap<>();
         params.put("app_key", appKey);
@@ -60,17 +61,30 @@ public class AliExpressClient {
 
         if (maxPrice != null) params.put("max_sale_price", String.valueOf(maxPrice));
 
-        // 서명 생성 및 요청
         params.put("sign", generateSignature(params));
 
         UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(API_BASE_URL).queryParam("method", METHOD_QUERY);
         params.forEach((k, v) -> { if (!k.equals("method")) builder.queryParam(k, v); });
 
+        URI finalUri = builder.build().encode().toUri();
+
         try {
-            return restTemplate.getForObject(builder.build().encode().toUri(), AliSearchRawResponse.class);
+            // ⭐️ [변경 포인트] DTO로 바로 받지 않고 String 으로 수신
+            String rawJsonResponse = restTemplate.getForObject(finalUri, String.class);
+
+            // 🔍 [QA/QC 핵심] 실제 알리 서버가 보낸 Body 전체를 로그로 출력
+            log.info("📦 [AliExpress API] RAW RESPONSE BODY: {}", rawJsonResponse);
+
+            if (rawJsonResponse == null) {
+                throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, "응답 바디가 비어 있습니다.");
+            }
+
+            // 수동으로 DTO 변환 (여기서 에러가 나면 DTO 구조가 틀린 것임)
+            return objectMapper.readValue(rawJsonResponse, AliSearchRawResponse.class);
+
         } catch (Exception e) {
-            log.error("❌ [AliExpress API] 통신 에러: {}", e.getMessage());
-            throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR);
+            log.error("❌ [AliExpress API] 처리 중 오류 발생: {}", e.getMessage());
+            throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, "알리 API 응답 처리 실패");
         }
     }
 
