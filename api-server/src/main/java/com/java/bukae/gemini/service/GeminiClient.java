@@ -444,37 +444,37 @@ public class GeminiClient {
     private static final Pattern JSON_OBJECT_PATTERN = Pattern.compile("\\{.*}", Pattern.DOTALL);
 
     /**
-     * <h2>[기능 4] 쇼핑 검색 정보 추출 (Shopping Intent Extraction)</h2>
+     * <h2>쇼핑 검색 정보 추출 (Global Search Optimized)</h2>
      * <p>
-     * 사용자의 자연어 쿼리에서 검색 키워드, 카테고리, 최대 가격 등을 정교하게 추출합니다.
-     * 쇼핑몰 결정(MallType)은 프론트엔드에서 수행하므로 본 메서드는 순수 정보 추출만 담당합니다.
+     * 알리익스프레스와 같은 글로벌 몰의 검색 성능을 위해
+     * 한국어 키워드와 대응하는 고품질 영문 키워드를 동시에 추출합니다.
      * </p>
-     *
-     * @param userQuery 사용자가 입력한 자연어 문장
-     * @return 추출된 키워드 및 가격 정보를 담은 SearchIntent (mallType 제외 필드 채움)
      */
     public SearchIntent analyzeShoppingQuery(String userQuery) {
-        log.info("🔍 자연어 키워드 추출 시작: [{}]", userQuery);
+        log.info("🔍 글로벌 키워드 분석 및 추출 시작: [{}]", userQuery);
 
-        // 1. 프롬프트 구성: 정보 추출(Information Extraction)에만 집중
+        // 1. 프롬프트 구성: 글로벌 쇼핑몰 인덱싱에 최적화된 전략 적용
         String prompt = """
-                당신은 쇼핑 검색 최적화 전문가입니다. 사용자의 요청에서 검색에 필요한 정보를 JSON 으로 추출하세요.
-                
-                ### 지침:
-                1. keywords: 검색 결과가 가장 잘 나올 수 있는 핵심 검색어 1~3개를 리스트로 생성.
-                2. category: 상품의 카테고리를 한국어로 추출.
-                3. maxPrice: 문맥상 최대 예산이나 금액이 언급되었다면 숫자만 추출. 없으면 null.
-                
-                ### 사용자 요청:
-                "%s"
-                
-                ### 출력 형식 (Strict JSON):
-                {
-                  "keywords": ["키워드1", "키워드2"],
-                  "category": "카테고리명",
-                  "maxPrice": 50000
-                }
-                """.formatted(userQuery);
+            당신은 글로벌 쇼핑 검색 최적화 전문가입니다. 사용자의 요청에서 검색에 필요한 정보를 JSON 으로 추출하세요.
+            
+            ### 지침:
+            1. keywords:
+               - 알리익스프레스와 같은 해외 쇼핑몰 검색을 위해 **한국어 핵심어**와 **대응하는 고품질 영문 키워드**를 각각 추출하세요.
+               - 영문 키워드는 해당 카테고리에서 가장 범용적으로 쓰이는 용어를 선택하세요. (예: 경량 체어 -> Lightweight Chair)
+               - 영문 키워드를 리스트의 0번째 인덱스에 배치하세요.
+            2. category: 상품의 카테고리를 한국어로 추출.
+            3. maxPrice: 사용자의 예산을 숫자만 추출. 없거나 무제한이면 null.
+            
+            ### 사용자 요청:
+            "%s"
+            
+            ### 출력 형식 (Strict JSON):
+            {
+              "keywords": ["영문 키워드", "한국어 키워드"],
+              "category": "카테고리명",
+              "maxPrice": 1000000
+            }
+            """.formatted(userQuery);
 
         // 2. API 요청 (JSON 모드 활용)
         GeminiRequest requestBody = GeminiRequest.builder()
@@ -483,11 +483,18 @@ public class GeminiClient {
                 .safetySettings(DEFAULT_SAFETY_SETTINGS)
                 .build();
 
-        // 3. 호출 및 파싱
-        GeminiResponse response = sendGeminiRequest(requestBody);
-        String jsonText = extractText(response);
+        try {
+            GeminiResponse response = sendGeminiRequest(requestBody);
+            String jsonText = extractText(response);
 
-        return parseSearchIntent(jsonText);
+            SearchIntent intent = parseSearchIntent(jsonText);
+            log.info("🧠 AI 분석 완료: 영문 우선 키워드 -> {}", intent.keywords());
+            return intent;
+
+        } catch (Exception e) {
+            log.error("❌ Gemini 분석 중 오류 발생: {}", e.getMessage());
+            return new SearchIntent(List.of(userQuery), null, "Unknown", null);
+        }
     }
 
     /**
