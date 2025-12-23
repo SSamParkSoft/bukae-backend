@@ -2,6 +2,7 @@ package com.java.bukae.product.controller.docs;
 
 import com.java.bukae.product.dto.ProductSearchRequest;
 import com.java.bukae.product.dto.ProductSearchResponse;
+import com.java.bukae.security.principal.UserPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -9,85 +10,82 @@ import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 
 /**
- * <h2>상품 검색 도메인 비동기 API 명세</h2>
- * <p>
- * 본 서비스는 LLM(Gemini)을 활용하여 사용자의 검색 의도를 분석하고,
- * 알리익스프레스 등의 글로벌 커머스에서 실시간으로 상품을 큐레이션합니다.
- * </p>
- * * <h3>🔄 비동기 검색 워크플로우 (Flow)</h3>
- * <ol>
- * <li><b>Client:</b> <code>POST /api/v1/products/search</code> 호출</li>
- * <li><b>Server:</b> 요청 유효성 검사 후 즉시 <code>202 Accepted</code>와 함께 <code>correlationId</code> 발급</li>
- * <li><b>Client:</b> 전달받은 ID를 기반으로 <b>WebSocket(STOMP)</b> 채널 구독</li>
- * <li><b>Internal:</b> Gemini 분석 → 쇼핑몰 API 호출 → 데이터 정규화(ACL) 수행</li>
- * <li><b>Server:</b> 작업 완료 시 구독 중인 채널로 최종 결과물 <b>Push</b></li>
- * </ol>
+ * <h2>상품 검색 도메인 API Specification</h2>
  */
 @Tag(name = "Product Search", description = "AI 기반 비동기 상품 검색 및 실시간 결과 푸시 API")
 @RequestMapping("/api/v1/products")
 public interface ProductSearchControllerDocs {
 
-    /**
-     * <h3>[비동기] 자연어 기반 상품 검색 요청</h3>
-     * <p>사용자의 자연어 입력(예: "10만원 이하의 캠핑용 경량 체어")을 분석하여 최적화된 제휴 링크 목록을 생성합니다.</p>
-     * * <h4>📡 WebSocket(STOMP) 구독 상세 가이드</h4>
-     * <ul>
-     * <li><b>Broker Endpoint:</b> <code>/ws-stomp</code></li>
-     * <li><b>성공 시 데이터 수신 (Success):</b>
-     * <br/> - Path: <code>/topic/products.{correlationId}</code>
-     * <br/> - Payload: <code>List&lt;ProductResponse&gt;</code> (JSON 배열)
-     * </li>
-     * <li><b>장애 발생 시 알림 (Error):</b>
-     * <br/> - Path: <code>/topic/errors.{correlationId}</code>
-     * <br/> - Payload: <code>String</code> (에러 메시지 문구)
-     * </li>
-     * </ul>
-     *
-     * @param request 검색 쿼리, 대상 몰, 사용자 제휴 ID를 포함한 객체
-     * @return 202 Accepted - 작업이 정상적으로 큐(MQ)에 적재되었음을 의미
-     */
     @Operation(
-            summary = "상품 검색 파이프라인 가동",
-            description = "자연어 쿼리를 수신하여 AI 분석 및 상품 수집 프로세스를 시작합니다. 결과는 개별 WebSocket 채널로 전송됩니다."
+            summary = "상품 검색 비동기 작업 요청",
+            description = """
+            ### 🚀 AI 기반 상품 검색 연동 가이드 (Full Flow)
+            
+            본 API는 **비동기 파이프라인**으로 동작합니다. 호출 후 반드시 웹소켓 구독을 수행해야 결과를 받을 수 있습니다.
+            
+            ---
+            #### 1. 인증 (Authentication)
+            - **Header:** `Authorization: Bearer {JWT_TOKEN}` 포함 필수.
+            - 권한이 없는 경우 `401 Unauthorized`가 반환됩니다.
+            
+            #### 2. 작업 요청 (HTTP POST)
+            - 사용자의 자연어 쿼리를 전송합니다.
+            - 응답으로 받은 `correlationId`를 메모리에 저장하십시오.
+            
+            #### 3. 웹소켓 설정 (WebSocket/STOMP)
+            - **Endpoint:** `/ws-stomp` (SockJS 호환)
+            - **Handshake:** 연결 시점에 JWT 토큰 인증이 필요할 수 있습니다.
+            
+            #### 4. 결과 구독 (Subscription)
+            응답받은 `correlationId`를 경로에 포함하여 아래 두 채널을 **즉시** 구독하십시오.
+            - **성공 채널:** `/topic/products.{correlationId}`
+              - 수신 데이터: `List<ProductResponse>` (상품 정보 리스트)
+            - **에러 채널:** `/topic/errors.{correlationId}`
+              - 수신 데이터: `String` (장애 발생 메시지)
+            
+            ---
+            *주의: 요청 후 구독이 늦어질 경우 결과 메시지를 놓칠 수 있으므로 즉시 구독을 권장합니다.*
+            """,
+            security = @SecurityRequirement(name = "Bearer Authentication")
     )
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "202",
-                    description = "작업 접수 성공. 클라이언트는 즉시 WebSocket 구독을 시작해야 합니다.",
+                    description = "작업 접수 성공 (Accepted). correlationId를 사용하여 웹소켓 구독을 시작하십시오.",
                     content = @Content(
                             mediaType = "application/json",
                             schema = @Schema(implementation = ProductSearchResponse.class),
                             examples = @ExampleObject(
-                                    name = "정상 접수 예시",
-                                    value = "{ \"correlationId\": \"550e8400-e29b-41d4-a716-446655440000\", \"status\": \"ACCEPTED\" }"
+                                    name = "정상 응답 예시",
+                                    value = """
+                        {
+                          "correlationId": "550e8400-e29b-41d4-a716-446655440000",
+                          "status": "ACCEPTED"
+                        }
+                        """
                             )
                     )
             ),
-            @ApiResponse(
-                    responseCode = "400",
-                    description = "잘못된 요청 (필수 파라미터 누락, 지원하지 않는 쇼핑몰 코드 등)",
-                    content = @Content(
-                            mediaType = "application/json",
-                            examples = @ExampleObject(value = "{ \"message\": \"검색어는 최소 2자 이상이어야 합니다.\", \"code\": \"INVALID_INPUT\" }")
-                    )
-            ),
-            @ApiResponse(
-                    responseCode = "500",
-                    description = "서버 내부 시스템 장애 또는 메시지 브로커(RabbitMQ) 통신 실패",
-                    content = @Content(mediaType = "application/json")
-            )
+            @ApiResponse(responseCode = "401", description = "인증 실패 (유효하지 않은 토큰)"),
+            @ApiResponse(responseCode = "400", description = "요청 파라미터 오류"),
+            @ApiResponse(responseCode = "500", description = "서버 내부 장애")
     })
     @PostMapping("/search")
     ResponseEntity<ProductSearchResponse> search(
             @RequestBody
-            @Parameter(description = "검색 조건 명세", required = true)
-            ProductSearchRequest request
+            @Parameter(description = "검색 쿼리 및 조건 명세", required = true)
+            ProductSearchRequest request,
+
+            @Parameter(hidden = true)
+            @AuthenticationPrincipal UserPrincipal userPrincipal
     );
 }
