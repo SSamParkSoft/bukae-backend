@@ -16,10 +16,17 @@ import org.springframework.util.CollectionUtils;
 import java.util.List;
 
 /**
- * <h2>상품 검색 비동기 컨슈머</h2>
+ * <h2>상품 검색 비동기 메시지 컨슈머</h2>
  * <p>
- * RabbitMQ 로부터 검색 작업을 수신하여 AI 분석, 외부 API 호출, 웹소켓 푸시를 수행합니다.
+ * 본 클래스는 RabbitMQ로부터 수신된 검색 요청을 처리하는 비동기 워커입니다.
+ * 자연어 처리(LLM), 쇼핑몰 어댑터 라우팅, 실시간 결과 푸시(WebSocket)의 오케스트레이션을 담당합니다.
  * </p>
+ * * <h3>주요 설계 특징</h3>
+ * <ul>
+ * <li><b>Reliability:</b> AI 분석 실패 시 원문 쿼리를 활용한 Self-Healing 폴백 로직 적용</li>
+ * <li><b>Context Propagation:</b> 사용자별 제휴 식별자(userTrackingId)를 외부 API까지 안전하게 전달</li>
+ * <li><b>Observability:</b> Correlation ID 기반의 전구간 로깅으로 분산 환경 이슈 추적 용이</li>
+ * </ul>
  */
 @Slf4j
 @Component
@@ -31,88 +38,95 @@ public class ProductSearchConsumer {
     private final SimpMessagingTemplate messagingTemplate;
 
     /**
-     * 상품 검색 큐 리스너
-     * 1. Gemini를 이용한 검색 의도 파악
-     * 2. 선택된 쇼핑몰 어댑터를 통한 API 호출
-     * 3. WebSocket(STOMP)을 이용한 결과 전송
+     * RabbitMQ 상품 검색 큐 리스너
+     * * @param message 큐에서 수신된 검색 작업 명세 (ID, 쿼리, 대상 몰, 사용자 트래킹 ID 포함)
      */
     @RabbitListener(queues = "${rabbitmq.product.search.queue.name}")
     public void processSearch(SearchTaskMessage message) {
-        long startTime = System.currentTimeMillis();
-        String correlationId = message.correlationId();
+        final long startTime = System.currentTimeMillis();
+        final String correlationId = message.correlationId();
+        final String userTrackingId = message.userTrackingId();
 
-        log.info("🚀 [Async Start] 검색 작업 수락: ID=[{}], 요청=[{}]", correlationId, message.query());
+        log.info("🚀 [Async Pipeline] 작업 수락 | ID: [{}] | Mall: [{}] | UserID: [{}]",
+                correlationId, message.targetMall(), userTrackingId);
 
         try {
-            // 1. [AI 단계] Gemini를 통한 검색 의도 분석 (키워드, 카테고리, 가격 추출)
+            // STEP 1: [AI Analysis] Gemini를 활용한 자연어 의도 파악 및 구조화
+            // 인프라 장애에 대비하여 내부 Fallback 로직이 적용된 메서드 호출
             SearchIntent intentFromAI = analyzeIntentWithFallback(message.query());
 
-            // 2. [병합 단계] AI 분석 결과와 프론트엔드 전달 데이터(MallType) 병합
+            // STEP 2: [Intent Merge] AI 추출 데이터와 메시지 큐의 메타데이터 병합
             SearchIntent finalIntent = new SearchIntent(
                     intentFromAI.keywords(),
                     message.targetMall(),
                     intentFromAI.category(),
                     intentFromAI.maxPrice()
             );
-            log.info("🧠 [AI Analysis] 분석 완료: 키워드={}, 카테고리={}, 최대가격={}",
-                    finalIntent.keywords(), finalIntent.category(), finalIntent.maxPrice());
 
-            // 3. [검색 단계] 어댑터 레지스트리를 통한 쇼핑몰 검색 수행
-            log.info("🛒 [Adapter Call] 쇼핑몰 검색 실행: Mall=[{}]", finalIntent.mallType());
+            log.info("🧠 [AI Result] 의도 분석 완료 | Keywords: {} | Category: {}",
+                    finalIntent.keywords(), finalIntent.category());
+
+            // STEP 3: [Adapter Execution] 전략 패턴 기반의 쇼핑몰 검색 수행
+            // ⭐️ 고도화 포인트: 인터페이스 규격에 맞춰 userTrackingId를 동적으로 전달
+            log.info("🛒 [Adapter Call] 검색 어댑터 호출 시작 | Mall: [{}]", finalIntent.mallType());
             List<ProductResponse> results = adapterRegistry.getAdapter(finalIntent.mallType())
-                    .search(finalIntent);
+                    .search(finalIntent, userTrackingId);
 
-            // 4. [전송 단계] WebSocket을 통한 결과 푸시 (STOMP Relay)
+            // STEP 4: [Real-time Delivery] STOMP 프로토콜을 이용한 실시간 클라이언트 푸시
             sendResultsToUser(correlationId, results);
 
             long duration = System.currentTimeMillis() - startTime;
-            log.info("✅ [Async Success] 검색 처리 완료: ID=[{}], 결과=[{}건], 소요시간=[{}ms]",
+            log.info("✅ [Pipeline Success] 전체 처리 완료 | ID: [{}] | Results: {}건 | Latency: {}ms",
                     correlationId, results.size(), duration);
 
         } catch (BusinessException e) {
-            log.warn("⚠️ [Business Error] 비즈니스 로직 예외 발생: ID=[{}], 사유=[{}]", correlationId, e.getMessage());
+            // 예상 가능한 비즈니스 예외 (API 제한, 잘못된 파라미터 등)
+            log.warn("⚠️ [Business Warn] 처리 중단 | ID: [{}] | Reason: {}", correlationId, e.getMessage());
             sendErrorMessage(correlationId, e.getMessage());
         } catch (Exception e) {
-            log.error("❌ [System Error] 치명적 오류 발생: ID=[{}], 에러=[{}]", correlationId, e.getMessage(), e);
-            sendErrorMessage(correlationId, "서버 내부 사정으로 검색이 중단되었습니다.");
+            // 예상치 못한 시스템 장애 (네트워크 단절, NPE 등)
+            log.error("❌ [System Error] 치명적 장애 발생 | ID: [{}] | Message: {}", correlationId, e.getMessage(), e);
+            sendErrorMessage(correlationId, "서버 통신 중 장애가 발생했습니다. 잠시 후 다시 시도해주세요.");
         }
     }
 
     /**
-     * Gemini 분석 실패 시 원문 쿼리를 키워드로 사용하는 폴백 로직
+     * AI 분석 장애 혹은 키워드 미추출 시 시스템 가용성을 보장하기 위한 폴백 로직
+     * * @param query 사용자의 원문 검색어
+     * @return 최소한의 검색이 가능한 SearchIntent 객체
      */
     private SearchIntent analyzeIntentWithFallback(String query) {
         try {
             SearchIntent intent = geminiClient.analyzeShoppingQuery(query);
 
-            // 만약 AI가 키워드를 하나도 뽑지 못했다면 폴백 처리
+            // AI가 의미 있는 키워드를 추출하지 못한 경우, 원문 전체를 키워드로 전환
             if (CollectionUtils.isEmpty(intent.keywords())) {
-                log.warn("⚠️ AI가 키워드 추출에 실패하여 원문 쿼리를 사용합니다.");
-                return new SearchIntent(List.of(query), null, "Unknown", null);
+                log.warn("⚠️ [Fallback] AI 키워드 추출 실패 -> 원문 쿼리 직접 사용");
+                return new SearchIntent(List.of(query), null, "ETC", null);
             }
             return intent;
         } catch (Exception e) {
-            log.error("⚠️ Gemini API 장애로 인한 폴백 검색 수행: {}", e.getMessage());
-            // AI 장애 시 최소한의 검색이라도 수행할 수 있도록 기본 Intent 생성
-            return new SearchIntent(List.of(query), null, "Unknown", null);
+            // AI API 장애(Quota 초과, 타임아웃 등) 발생 시 검색 프로세스 중단을 방지
+            log.error("⚠️ [Fallback] AI 모듈 응답 불능 -> 기본 검색 모드로 전환: {}", e.getMessage());
+            return new SearchIntent(List.of(query), null, "ETC", null);
         }
     }
 
     /**
-     * 최종 검색 결과를 웹소켓 채널로 푸시
+     * WebSocket 채널을 통해 검색 성공 결과 전송
      */
     private void sendResultsToUser(String correlationId, List<ProductResponse> results) {
         String destination = "/topic/products." + correlationId;
         messagingTemplate.convertAndSend(destination, results);
-        log.debug("📤 [WS Push] 결과 전송 완료: Dest=[{}]", destination);
+        log.debug("📤 [WS Push] 결과 전송 성공 | Channel: [{}]", destination);
     }
 
     /**
-     * 처리 중 에러 발생 시 사용자에게 에러 알림 푸시
+     * WebSocket 채널을 통해 에러 메시지 전송
      */
     private void sendErrorMessage(String correlationId, String errorMessage) {
         String destination = "/topic/errors." + correlationId;
         messagingTemplate.convertAndSend(destination, errorMessage);
-        log.debug("📤 [WS Push] 에러 알림 전송: Dest=[{}]", destination);
+        log.debug("📤 [WS Push] 에러 알림 전송 | Channel: [{}]", destination);
     }
 }

@@ -48,7 +48,8 @@ public class ProductSearchFacade {
         SearchTaskMessage message = new SearchTaskMessage(
                 correlationId,
                 request.query().trim(),
-                mallType
+                mallType,
+                request.userTrackingId()
         );
 
         // 4. RabbitMQ 메시지 발행
