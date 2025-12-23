@@ -53,6 +53,12 @@ public class RabbitMQConfig {
     @Value("${rabbitmq.status.routing.key}")
     private String statusRoutingKey;
 
+    @Value("${rabbitmq.product.search.queue.name}")
+    private String productSearchQueueName;
+
+    @Value("${rabbitmq.product.search.routing.key}")
+    private String productSearchRoutingKey;
+
     public static final String DLX_EXCHANGE = "studio.dlx";
 
     // ------------------------------------------------------------------------
@@ -132,6 +138,15 @@ public class RabbitMQConfig {
         return new Queue(statusQueueName + ".dlq", true);
     }
 
+    @Bean
+    public Queue productSearchQueue() {
+        return createLazyQueue(productSearchQueueName, productSearchQueueName + ".dlq");
+    }
+    @Bean
+    public Queue productSearchDlq() {
+        return new Queue(productSearchQueueName + ".dlq", true);
+    }
+
     // ------------------------------------------------------------------------
     // 4. Binding
     // ------------------------------------------------------------------------
@@ -166,6 +181,15 @@ public class RabbitMQConfig {
                 .with(statusQueueName + ".dlq");
     }
 
+    @Bean
+    public Binding bindProductSearchQueue() {
+        return BindingBuilder.bind(productSearchQueue()).to(appExchange()).with(productSearchRoutingKey);
+    }
+    @Bean
+    public Binding bindProductSearchDlq() {
+        return BindingBuilder.bind(productSearchDlq()).to(dlxExchange()).with(productSearchQueueName + ".dlq");
+    }
+
     // ------------------------------------------------------------------------
     // 5. Helper Methods
     // ------------------------------------------------------------------------
@@ -175,7 +199,7 @@ public class RabbitMQConfig {
         // ✅ Lazy Mode: 메시지를 메모리가 아닌 디스크에 먼저 저장 (대규모 작업에 유리)
         args.put("x-queue-mode", "lazy");
 
-        // ✅ Dead Letter 설정: 처리 실패 시 해당 DLX와 Routing Key로 이동
+        // ✅ Dead Letter 설정: 처리 실패 시 해당 DLX 와 Routing Key로 이동
         args.put("x-dead-letter-exchange", DLX_EXCHANGE);
         args.put("x-dead-letter-routing-key", dlxRoutingKey);
 

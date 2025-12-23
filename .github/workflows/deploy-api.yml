@@ -58,6 +58,8 @@ jobs:
               -e RABBITMQ_WORK_ROUTING_KEY="studio.work.create" \
               -e RABBITMQ_STATUS_QUEUE_NAME="studio.status.queue" \
               -e RABBITMQ_STATUS_ROUTING_KEY="studio.status.update" \
+              -e RABBITMQ_PRODUCT_SEARCH_QUEUE_NAME="product.search.request.queue" \
+              -e RABBITMQ_PRODUCT_SEARCH_ROUTING_KEY="product.search.request.key" \
               -e APP_JWT_SECRET=${{ secrets.APP_JWT_SECRET }} \
               -e APP_JWT_ACCESS_TOKEN_EXPIRATION_MS=3600000 \
               -e APP_JWT_REFRESH_TOKEN_EXPIRATION_MS=604800000 \
@@ -70,6 +72,8 @@ jobs:
               -e OAUTH_REDIRECT_URIS="${{ secrets.OAUTH_REDIRECT_URIS }}" \
               -e COUPANG_ACCESS_KEY=${{ secrets.COUPANG_ACCESS_KEY }} \
               -e COUPANG_SECRET_KEY=${{ secrets.COUPANG_SECRET_KEY }} \
+              -e ALIEXPRESS_APP_KEY=${{ secrets.ALIEXPRESS_APP_KEY }} \
+              -e ALIEXPRESS_APP_SECRET=${{ secrets.ALIEXPRESS_APP_SECRET }} \
               ${{ secrets.DOCKER_USERNAME }}/bukae-api-server:latest
             
             sudo docker image prune -f

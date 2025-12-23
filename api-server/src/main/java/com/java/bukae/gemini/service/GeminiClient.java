@@ -7,6 +7,7 @@ import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.gemini.dto.GeminiRequest;
 import com.java.bukae.gemini.dto.GeminiResponse;
+import com.java.bukae.product.dto.SearchIntent;
 import com.java.bukae.studio.entity.ShortsScriptType;
 import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
@@ -436,6 +437,79 @@ public class GeminiClient {
             log.warn("❌ 이미지 다운로드 실패: URL=[{}], Error=[{}]", imageUrl, e.getMessage());
             throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "이미지 다운로드에 실패했습니다. URL을 확인해주세요.");
         }
+    }
+    /**
+     * LLM 응답에서 순수 JSON 객체({})만 추출하기 위한 정규식.
+     */
+    private static final Pattern JSON_OBJECT_PATTERN = Pattern.compile("\\{.*}", Pattern.DOTALL);
+
+    /**
+     * <h2>[기능 4] 쇼핑 검색 정보 추출 (Shopping Intent Extraction)</h2>
+     * <p>
+     * 사용자의 자연어 쿼리에서 검색 키워드, 카테고리, 최대 가격 등을 정교하게 추출합니다.
+     * 쇼핑몰 결정(MallType)은 프론트엔드에서 수행하므로 본 메서드는 순수 정보 추출만 담당합니다.
+     * </p>
+     *
+     * @param userQuery 사용자가 입력한 자연어 문장
+     * @return 추출된 키워드 및 가격 정보를 담은 SearchIntent (mallType 제외 필드 채움)
+     */
+    public SearchIntent analyzeShoppingQuery(String userQuery) {
+        log.info("🔍 자연어 키워드 추출 시작: [{}]", userQuery);
+
+        // 1. 프롬프트 구성: 정보 추출(Information Extraction)에만 집중
+        String prompt = """
+                당신은 쇼핑 검색 최적화 전문가입니다. 사용자의 요청에서 검색에 필요한 정보를 JSON 으로 추출하세요.
+                
+                ### 지침:
+                1. keywords: 검색 결과가 가장 잘 나올 수 있는 핵심 검색어 1~3개를 리스트로 생성.
+                2. category: 상품의 카테고리를 한국어로 추출.
+                3. maxPrice: 문맥상 최대 예산이나 금액이 언급되었다면 숫자만 추출. 없으면 null.
+                
+                ### 사용자 요청:
+                "%s"
+                
+                ### 출력 형식 (Strict JSON):
+                {
+                  "keywords": ["키워드1", "키워드2"],
+                  "category": "카테고리명",
+                  "maxPrice": 50000
+                }
+                """.formatted(userQuery);
+
+        // 2. API 요청 (JSON 모드 활용)
+        GeminiRequest requestBody = GeminiRequest.builder()
+                .contents(List.of(createContent(prompt)))
+                .generationConfig(new GeminiRequest.GenerationConfig("application/json"))
+                .safetySettings(DEFAULT_SAFETY_SETTINGS)
+                .build();
+
+        // 3. 호출 및 파싱
+        GeminiResponse response = sendGeminiRequest(requestBody);
+        String jsonText = extractText(response);
+
+        return parseSearchIntent(jsonText);
+    }
+
+    /**
+     * LLM의 JSON 응답을 SearchIntent DTO로 안전하게 변환합니다.
+     */
+    private SearchIntent parseSearchIntent(String jsonText) {
+        try {
+            // 마크다운 코드 블록(```json) 등을 제거하고 순수 { } 내용만 추출
+            String cleanedJson = extractJsonObject(jsonText);
+            return objectMapper.readValue(cleanedJson, SearchIntent.class);
+        } catch (JsonProcessingException e) {
+            log.error("❌ 쇼핑 의도 JSON 파싱 실패. 원본: {}", jsonText, e);
+            throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, "AI 분석 결과를 처리하는 중 오류가 발생했습니다.");
+        }
+    }
+
+    private String extractJsonObject(String text) {
+        Matcher matcher = JSON_OBJECT_PATTERN.matcher(text);
+        if (matcher.find()) {
+            return matcher.group();
+        }
+        return text.trim();
     }
 
     private String guessMimeTypeFromExtension(String imageUrl) {
