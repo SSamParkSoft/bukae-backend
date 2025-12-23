@@ -444,33 +444,34 @@ public class GeminiClient {
     private static final Pattern JSON_OBJECT_PATTERN = Pattern.compile("\\{.*}", Pattern.DOTALL);
 
     /**
-     * <h2>쇼핑 검색 정보 추출 (Global Search Optimized)</h2>
+     * <h2>쇼핑 검색 정보 추출 (Korean Search Optimized)</h2>
      * <p>
-     * 알리익스프레스와 같은 글로벌 몰의 검색 성능을 위해
-     * 한국어 키워드와 대응하는 고품질 영문 키워드를 동시에 추출합니다.
+     * 알리익스프레스 한국 서비스에 최적화된 검색을 위해
+     * 사용자의 자연어에서 불필요한 수식어를 제거한 '단일 핵심 한글 명사'를 추출합니다.
      * </p>
      */
     public SearchIntent analyzeShoppingQuery(String userQuery) {
-        log.info("🔍 글로벌 키워드 분석 및 추출 시작: [{}]", userQuery);
+        log.info("🔍 한글 핵심 키워드 분석 시작: [{}]", userQuery);
 
-        // 1. 프롬프트 구성: 글로벌 쇼핑몰 인덱싱에 최적화된 전략 적용
+        // 1. 프롬프트 구성: 한글 검색 효율 극대화 전략
         String prompt = """
-            당신은 글로벌 쇼핑 검색 최적화 전문가입니다. 사용자의 요청에서 검색에 필요한 정보를 JSON 으로 추출하세요.
+            당신은 쇼핑 검색 전문가입니다. 사용자의 요청에서 검색 결과가 가장 풍부하게 나올 수 있는 핵심 명사 위주의 한글 키워드를 JSON 으로 추출하세요.
             
             ### 지침:
             1. keywords:
-               - 알리익스프레스와 같은 해외 쇼핑몰 검색을 위해 **한국어 핵심어**와 **대응하는 고품질 영문 키워드**를 각각 추출하세요.
-               - 영문 키워드는 해당 카테고리에서 가장 범용적으로 쓰이는 용어를 선택하세요. (예: 경량 체어 -> Lightweight Chair)
-               - 영문 키워드를 리스트의 0번째 인덱스에 배치하세요.
-            2. category: 상품의 카테고리를 한국어로 추출.
-            3. maxPrice: 사용자의 예산을 숫자만 추출. 없거나 무제한이면 null.
+               - '가성비', '좋은', '추천', '저렴한' 같은 주관적인 형용사는 무조건 제거하세요.
+               - 상품의 본질을 나타내는 **단일 핵심 명사(또는 복합 명사)** 1개만 리스트에 담으세요.
+               - 예: "캠핑가서 쓰기 좋은 릴렉스 체어" -> ["릴렉스 체어"]
+               - 예: "100만원 이하 게이밍 노트북" -> ["게이밍 노트북"]
+            2. category: 상품의 표준 카테고리를 한국어로 추출하세요.
+            3. maxPrice: 사용자의 예산을 숫자만 추출하세요. (단위 계산 필수, 예: 100만원 -> 1000000). 없으면 null.
             
             ### 사용자 요청:
             "%s"
             
             ### 출력 형식 (Strict JSON):
             {
-              "keywords": ["영문 키워드", "한국어 키워드"],
+              "keywords": ["한글 핵심 키워드"],
               "category": "카테고리명",
               "maxPrice": 1000000
             }
@@ -488,12 +489,13 @@ public class GeminiClient {
             String jsonText = extractText(response);
 
             SearchIntent intent = parseSearchIntent(jsonText);
-            log.info("🧠 AI 분석 완료: 영문 우선 키워드 -> {}", intent.keywords());
+            log.info("🧠 AI 분석 완료: 추출 키워드 -> {}", intent.keywords());
             return intent;
 
         } catch (Exception e) {
             log.error("❌ Gemini 분석 중 오류 발생: {}", e.getMessage());
-            return new SearchIntent(List.of(userQuery), null, "Unknown", null);
+            // 예외 발생 시 원문 쿼리를 키워드로 사용하는 세이프티 로직
+            return new SearchIntent(List.of(userQuery), null, "ETC", null);
         }
     }
 
