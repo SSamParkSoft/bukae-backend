@@ -3,6 +3,7 @@ package com.java.bukae.product.controller.docs;
 import com.java.bukae.product.dto.ProductSearchRequest;
 import com.java.bukae.product.dto.ProductSearchResponse;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -10,80 +11,83 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
 
 /**
- * <h2>상품 검색 도메인 API 명세 (Asynchronous Interface)</h2>
+ * <h2>상품 검색 도메인 비동기 API 명세</h2>
  * <p>
- * AI 기반의 자연어 분석을 거쳐 알리익스프레스 등 외부 쇼핑몰의 상품을 실시간 검색하는 기능을 제공합니다.
+ * 본 서비스는 LLM(Gemini)을 활용하여 사용자의 검색 의도를 분석하고,
+ * 알리익스프레스 등의 글로벌 커머스에서 실시간으로 상품을 큐레이션합니다.
  * </p>
- *
- * <h3>⚠️ 비동기 처리 아키텍처 가이드</h3>
- * <p>
- * 본 API 는 즉각적인 결과를 반환하지 않는 <b>비동기 파이프라인</b>으로 구성되어 있습니다.
- * </p>
+ * * <h3>🔄 비동기 검색 워크플로우 (Flow)</h3>
  * <ol>
- * <li><b>STEP 1 (HTTP POST):</b> 사용자는 검색 조건과 함께 API 를 호출합니다. 시스템은 즉시 작업 고유 ID(correlationId)를 반환합니다.</li>
- * <li><b>STEP 2 (STOMP Subscribe):</b> 클라이언트는 반환받은 ID 를 이용해 전용 WebSocket 채널을 구독합니다.</li>
- * <li><b>STEP 3 (WebSocket Push):</b> 백엔드에서 AI 분석 및 쇼핑몰 조회가 완료되면 구독 중인 채널로 최종 데이터를 푸시합니다.</li>
+ * <li><b>Client:</b> <code>POST /api/v1/products/search</code> 호출</li>
+ * <li><b>Server:</b> 요청 유효성 검사 후 즉시 <code>202 Accepted</code>와 함께 <code>correlationId</code> 발급</li>
+ * <li><b>Client:</b> 전달받은 ID를 기반으로 <b>WebSocket(STOMP)</b> 채널 구독</li>
+ * <li><b>Internal:</b> Gemini 분석 → 쇼핑몰 API 호출 → 데이터 정규화(ACL) 수행</li>
+ * <li><b>Server:</b> 작업 완료 시 구독 중인 채널로 최종 결과물 <b>Push</b></li>
  * </ol>
  */
-@Tag(name = "Product Search", description = "AI 기반 상품 검색 및 비동기 결과 푸시 관리")
+@Tag(name = "Product Search", description = "AI 기반 비동기 상품 검색 및 실시간 결과 푸시 API")
+@RequestMapping("/api/v1/products")
 public interface ProductSearchControllerDocs {
 
     /**
-     * <h3>[비동기] 상품 검색 작업 요청</h3>
-     * <p>
-     * AI 분석을 통해 사용자의 구매 의도를 파악하고, 최적의 제휴 상품 링크를 생성하여 비동기로 배달합니다.
-     * </p>
-     *
-     * <h4>🚀 WebSocket(STOMP) 연동 상세</h4>
+     * <h3>[비동기] 자연어 기반 상품 검색 요청</h3>
+     * <p>사용자의 자연어 입력(예: "10만원 이하의 캠핑용 경량 체어")을 분석하여 최적화된 제휴 링크 목록을 생성합니다.</p>
+     * * <h4>📡 WebSocket(STOMP) 구독 상세 가이드</h4>
      * <ul>
-     * <li><b>Connection Endpoint:</b> <code>/ws-stomp</code></li>
-     * <li><b>Data Subscribe (성공):</b> <code>/topic/products.{correlationId}</code>
-     * <br/> - 수신 데이터: <code>List&lt;ProductResponse&gt;</code> (JSON Array)
+     * <li><b>Broker Endpoint:</b> <code>/ws-stomp</code></li>
+     * <li><b>성공 시 데이터 수신 (Success):</b>
+     * <br/> - Path: <code>/topic/products.{correlationId}</code>
+     * <br/> - Payload: <code>List&lt;ProductResponse&gt;</code> (JSON 배열)
      * </li>
-     * <li><b>Error Subscribe (실패):</b> <code>/topic/errors.{correlationId}</code>
-     * <br/> - 수신 데이터: <code>String</code> (에러 메시지 문구)
+     * <li><b>장애 발생 시 알림 (Error):</b>
+     * <br/> - Path: <code>/topic/errors.{correlationId}</code>
+     * <br/> - Payload: <code>String</code> (에러 메시지 문구)
      * </li>
      * </ul>
      *
-     * @param request 검색 쿼리(자연어), 대상 쇼핑몰 코드, 사용자 개인 트래킹 ID(Affiliate ID)
-     * @return 202 Accepted - 작업이 정상 접수되었으며, 추적용 ID(correlationId)가 포함된 응답
+     * @param request 검색 쿼리, 대상 몰, 사용자 제휴 ID를 포함한 객체
+     * @return 202 Accepted - 작업이 정상적으로 큐(MQ)에 적재되었음을 의미
      */
     @Operation(
-            summary = "상품 검색 파이프라인 가동 (비동기)",
-            description = "자연어 기반 AI 분석 및 쇼핑몰 검색 작업을 큐에 등록합니다. 결과는 WebSocket 채널로 개별 전송됩니다."
+            summary = "상품 검색 파이프라인 가동",
+            description = "자연어 쿼리를 수신하여 AI 분석 및 상품 수집 프로세스를 시작합니다. 결과는 개별 WebSocket 채널로 전송됩니다."
     )
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "202",
-                    description = "작업 접수 성공 (Accepted)",
+                    description = "작업 접수 성공. 클라이언트는 즉시 WebSocket 구독을 시작해야 합니다.",
                     content = @Content(
                             mediaType = "application/json",
                             schema = @Schema(implementation = ProductSearchResponse.class),
                             examples = @ExampleObject(
+                                    name = "정상 접수 예시",
                                     value = "{ \"correlationId\": \"550e8400-e29b-41d4-a716-446655440000\", \"status\": \"ACCEPTED\" }"
                             )
                     )
             ),
             @ApiResponse(
                     responseCode = "400",
-                    description = "유효하지 않은 요청 데이터 (필수 파라미터 누락 등)",
-                    content = @Content(mediaType = "application/json")
-            ),
-            @ApiResponse(
-                    responseCode = "401",
-                    description = "사용자 인증 실패 또는 트래킹 권한 없음",
-                    content = @Content(mediaType = "application/json")
+                    description = "잘못된 요청 (필수 파라미터 누락, 지원하지 않는 쇼핑몰 코드 등)",
+                    content = @Content(
+                            mediaType = "application/json",
+                            examples = @ExampleObject(value = "{ \"message\": \"검색어는 최소 2자 이상이어야 합니다.\", \"code\": \"INVALID_INPUT\" }")
+                    )
             ),
             @ApiResponse(
                     responseCode = "500",
-                    description = "내부 시스템 장애 (AI 분석 불능 또는 MQ 통신 실패)",
+                    description = "서버 내부 시스템 장애 또는 메시지 브로커(RabbitMQ) 통신 실패",
                     content = @Content(mediaType = "application/json")
             )
     })
+    @PostMapping("/search")
     ResponseEntity<ProductSearchResponse> search(
-            @RequestBody ProductSearchRequest request
+            @RequestBody
+            @Parameter(description = "검색 조건 명세", required = true)
+            ProductSearchRequest request
     );
 }
