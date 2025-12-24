@@ -28,7 +28,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Value("${spring.rabbitmq.host}") private String rabbitHost;
     @Value("${spring.rabbitmq.username}") private String rabbitUser;
     @Value("${spring.rabbitmq.password}") private String rabbitPass;
-    @Value("${spring.rabbitmq.virtual-host") private String vhost;
+    @Value("${spring.rabbitmq.virtual-host}") private String vhost;
 
     // [중요] RabbitMQ STOMP Plugin 포트는 기본 61613입니다. (AMQP 5672와 다름에 주의)
     // application.yml에 설정이 없으면 기본값 61613을 사용합니다.
