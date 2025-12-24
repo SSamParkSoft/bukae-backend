@@ -80,6 +80,6 @@ app.conf.update(
     task_time_limit=900,               # 전체 작업 최대 15분 제한
     task_soft_time_limit=600,          # 10분 초과 시 소프트 경고/종료 시도
 )
-
+#test
 if __name__ == "__main__":
     app.start()
