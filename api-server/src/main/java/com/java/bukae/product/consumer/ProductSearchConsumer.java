@@ -111,7 +111,7 @@ public class ProductSearchConsumer {
     private void sendResultsToUser(String correlationId, List<ProductResponse> results) {
         String destination = "/topic/products." + correlationId;
         messagingTemplate.convertAndSend(destination, results);
-        log.debug("📤 [WS Push] 결과 전송 성공 | Channel: [{}]", destination);
+        log.info("📤 [WS Push] 결과 전송 성공 | Channel: [{}]", destination);
     }
 
     /**
@@ -120,6 +120,6 @@ public class ProductSearchConsumer {
     private void sendErrorMessage(String correlationId, String errorMessage) {
         String destination = "/topic/errors." + correlationId;
         messagingTemplate.convertAndSend(destination, errorMessage);
-        log.debug("📤 [WS Push] 에러 알림 전송 | Channel: [{}]", destination);
+        log.info("📤 [WS Push] 에러 알림 전송 | Channel: [{}]", destination);
     }
 }
