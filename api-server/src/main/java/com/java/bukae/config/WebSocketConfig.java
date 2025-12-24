@@ -3,13 +3,19 @@ package com.java.bukae.config;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.lang.NonNull;
+import org.springframework.messaging.Message;
+import org.springframework.messaging.MessageChannel;
+import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
+import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
+import org.springframework.messaging.support.ChannelInterceptor;
+import org.springframework.messaging.support.MessageHeaderAccessor;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 
 import java.util.Objects;
-
+import lombok.extern.slf4j.Slf4j;
 /**
  * WebSocket 및 STOMP 메시징 설정 클래스.
  * <p>
@@ -21,6 +27,7 @@ import java.util.Objects;
  * </ul>
  * </p>
  */
+@Slf4j
 @Configuration
 @EnableWebSocketMessageBroker
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
@@ -48,6 +55,23 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                         "http://localhost:3000"
                 )
                 .withSockJS(); // WebSocket을 지원하지 않는 구형 브라우저를 위한 Fallback 옵션
+    }
+
+    @Override
+    public void configureClientInboundChannel(ChannelRegistration registration) {
+        registration.interceptors(new ChannelInterceptor() {
+            @Override
+            public Message<?> preSend(@NonNull Message<?> message, @NonNull MessageChannel channel) {
+                StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
+
+                if (accessor != null && accessor.getCommand() != null) {
+                    // 프론트엔드에서 오는 모든 STOMP 명령어를 로그로 기록
+                    log.info("📥 [Inbound WS] Command: {} | Destination: {} | SessionID: {}",
+                            accessor.getCommand(), accessor.getDestination(), accessor.getSessionId());
+                }
+                return message;
+            }
+        });
     }
 
     /**
