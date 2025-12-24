@@ -60,6 +60,7 @@ jobs:
               -e RABBITMQ_STATUS_ROUTING_KEY="studio.status.update" \
               -e RABBITMQ_PRODUCT_SEARCH_QUEUE_NAME="product.search.request.queue" \
               -e RABBITMQ_PRODUCT_SEARCH_ROUTING_KEY="product.search.request.key" \
+              -e SPRING_RABBITMQ_VIRTUAL_HOST=${{ secrets.SPRING_RABBITMQ_VIRTUAL_HOST }} \
               -e APP_JWT_SECRET=${{ secrets.APP_JWT_SECRET }} \
               -e APP_JWT_ACCESS_TOKEN_EXPIRATION_MS=3600000 \
               -e APP_JWT_REFRESH_TOKEN_EXPIRATION_MS=604800000 \

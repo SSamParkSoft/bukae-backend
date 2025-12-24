@@ -35,7 +35,7 @@ public class RabbitMQConfig {
     @Value("${spring.rabbitmq.password}")
     private String password;
 
-    @Value("${spring.rabbitmq.virtual-host:/}")
+    @Value("${spring.rabbitmq.virtual-host:/celery}")
     private String vhost;
 
     @Value("${rabbitmq.exchange.name}")

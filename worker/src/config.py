@@ -41,7 +41,7 @@ class Config:
             return str(val).strip().strip('"').strip("'")
 
         # 필수값 검증 및 할당
-        object.__setattr__(self, 'BROKER_URL', _get_clean_env('AMQP_URL', 'amqp://guest:guest@localhost:5672/'))
+        object.__setattr__(self, 'BROKER_URL', _get_clean_env('AMQP_URL'))
         object.__setattr__(self, 'EXCHANGE_NAME', _get_clean_env('RABBITMQ_EXCHANGE_NAME', 'studio.exchange'))
         object.__setattr__(self, 'WORK_QUEUE_NAME', _get_clean_env('RABBITMQ_WORK_QUEUE_NAME', 'studio.work.queue'))
         object.__setattr__(self, 'WORK_ROUTING_KEY', _get_clean_env('RABBITMQ_WORK_ROUTING_KEY', 'studio.work.create'))

@@ -49,7 +49,7 @@ jobs:
               --name bukae-worker-video \
               --restart always \
               -e TZ=Asia/Seoul \
-              -e AMQP_URL="amqp://${{ secrets.RABBITMQ_DEFAULT_USER }}:${{ secrets.RABBITMQ_DEFAULT_PASS }}@${{ secrets.RABBITMQ_PRIVATE_IP }}:5672" \
+              -e AMQP_URL="amqp://${{ secrets.RABBITMQ_DEFAULT_USER }}:${{ secrets.RABBITMQ_DEFAULT_PASS }}@${{ secrets.RABBITMQ_PRIVATE_IP }}:5672/celery" \
               -e RABBITMQ_EXCHANGE_NAME="studio.exchange" \
               -e RABBITMQ_WORK_QUEUE_NAME="studio.work.queue" \
               -e RABBITMQ_STATUS_ROUTING_KEY="studio.status.update" \
