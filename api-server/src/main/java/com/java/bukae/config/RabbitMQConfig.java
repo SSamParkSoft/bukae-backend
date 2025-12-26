@@ -16,48 +16,31 @@ import java.util.Map;
 
 /**
  * [RabbitMQ 실무 최적화 설정 - 최종본]
- * 1. application.properties의 RABBITMQ_DEFAULT_USER 등 환경변수 완벽 대응
- * 2. DLQ(Dead Letter Queue) 자동 생성을 위한 빈 등록 완료
- * 3. Lazy Mode 적용으로 대용량 메시지 처리 안정성 확보
+ * 1. 전용 큐 분리: Search, Detail, Work, Status 독립 운영
+ * 2. 신뢰성 보장: 모든 메인 큐에 DLQ(Dead Letter Queue) 및 Lazy Mode 적용
  */
 @Configuration
 public class RabbitMQConfig {
 
-    @Value("${spring.rabbitmq.host}")
-    private String host;
+    @Value("${spring.rabbitmq.host}") private String host;
+    @Value("${spring.rabbitmq.port}") private int port;
+    @Value("${spring.rabbitmq.username}") private String username;
+    @Value("${spring.rabbitmq.password}") private String password;
+    @Value("${spring.rabbitmq.virtual-host:/celery}") private String vhost;
 
-    @Value("${spring.rabbitmq.port}")
-    private int port;
+    @Value("${rabbitmq.exchange.name}") private String exchangeName;
 
-    @Value("${spring.rabbitmq.username}")
-    private String username;
+    // Queue Names & Routing Keys
+    @Value("${rabbitmq.work.queue.name}") private String workQueueName;
+    @Value("${rabbitmq.work.routing.key}") private String workRoutingKey;
+    @Value("${rabbitmq.status.queue.name}") private String statusQueueName;
+    @Value("${rabbitmq.status.routing.key}") private String statusRoutingKey;
 
-    @Value("${spring.rabbitmq.password}")
-    private String password;
+    @Value("${rabbitmq.product.search.queue.name}") private String productSearchQueueName;
+    @Value("${rabbitmq.product.search.routing.key}") private String productSearchRoutingKey;
 
-    @Value("${spring.rabbitmq.virtual-host:/celery}")
-    private String vhost;
-
-    @Value("${rabbitmq.exchange.name}")
-    private String exchangeName;
-
-    @Value("${rabbitmq.work.queue.name}")
-    private String workQueueName;
-
-    @Value("${rabbitmq.work.routing.key}")
-    private String workRoutingKey;
-
-    @Value("${rabbitmq.status.queue.name}")
-    private String statusQueueName;
-
-    @Value("${rabbitmq.status.routing.key}")
-    private String statusRoutingKey;
-
-    @Value("${rabbitmq.product.search.queue.name}")
-    private String productSearchQueueName;
-
-    @Value("${rabbitmq.product.search.routing.key}")
-    private String productSearchRoutingKey;
+    @Value("${rabbitmq.product.detail.queue.name}") private String productDetailQueueName;
+    @Value("${rabbitmq.product.detail.routing.key}") private String productDetailRoutingKey;
 
     public static final String DLX_EXCHANGE = "studio.dlx";
 
@@ -71,13 +54,10 @@ public class RabbitMQConfig {
         factory.setUsername(username);
         factory.setPassword(password);
         factory.setVirtualHost(vhost);
-
-        // 실무급 튜닝: 채널 캐시 및 연결 유지 설정
         factory.setCacheMode(CachingConnectionFactory.CacheMode.CHANNEL);
         factory.setChannelCacheSize(25);
         factory.setConnectionTimeout(5000);
         factory.setRequestedHeartBeat(30);
-
         return factory;
     }
 
@@ -99,7 +79,7 @@ public class RabbitMQConfig {
     }
 
     // ------------------------------------------------------------------------
-    // 2. Exchange (메인 및 Dead Letter Exchange)
+    // 2. Exchange (Topic & DLX)
     // ------------------------------------------------------------------------
 
     @Bean
@@ -113,81 +93,42 @@ public class RabbitMQConfig {
     }
 
     // ------------------------------------------------------------------------
-    // 3. Queue (Main 및 DLQ 명시적 등록)
+    // 3. Queue Registration (Main & DLQ Pairs)
     // ------------------------------------------------------------------------
 
-    // [Work Queue]
-    @Bean
-    public Queue workQueue() {
-        return createLazyQueue(workQueueName, workQueueName + ".dlq");
-    }
+    @Bean public Queue workQueue() { return createLazyQueue(workQueueName, workQueueName + ".dlq"); }
+    @Bean public Queue workDlq() { return new Queue(workQueueName + ".dlq", true); }
 
-    @Bean
-    public Queue workDlq() {
-        return new Queue(workQueueName + ".dlq", true);
-    }
+    @Bean public Queue statusQueue() { return createLazyQueue(statusQueueName, statusQueueName + ".dlq"); }
+    @Bean public Queue statusDlq() { return new Queue(statusQueueName + ".dlq", true); }
 
-    // [Status Queue]
-    @Bean
-    public Queue statusQueue() {
-        return createLazyQueue(statusQueueName, statusQueueName + ".dlq");
-    }
+    @Bean public Queue productSearchQueue() { return createLazyQueue(productSearchQueueName, productSearchQueueName + ".dlq"); }
+    @Bean public Queue productSearchDlq() { return new Queue(productSearchQueueName + ".dlq", true); }
 
-    @Bean
-    public Queue statusDlq() {
-        return new Queue(statusQueueName + ".dlq", true);
-    }
-
-    @Bean
-    public Queue productSearchQueue() {
-        return createLazyQueue(productSearchQueueName, productSearchQueueName + ".dlq");
-    }
-    @Bean
-    public Queue productSearchDlq() {
-        return new Queue(productSearchQueueName + ".dlq", true);
-    }
+    @Bean public Queue productDetailQueue() { return createLazyQueue(productDetailQueueName, productDetailQueueName + ".dlq"); }
+    @Bean public Queue productDetailDlq() { return new Queue(productDetailQueueName + ".dlq", true); }
 
     // ------------------------------------------------------------------------
-    // 4. Binding
+    // 4. Bindings
     // ------------------------------------------------------------------------
 
-    // Work Queue Binding
+    @Bean public Binding bindWorkQueue() { return BindingBuilder.bind(workQueue()).to(appExchange()).with(workRoutingKey); }
+    @Bean public Binding bindWorkDlq() { return BindingBuilder.bind(workDlq()).to(dlxExchange()).with(workQueueName + ".dlq"); }
+
+    @Bean public Binding bindStatusQueue() { return BindingBuilder.bind(statusQueue()).to(appExchange()).with(statusRoutingKey); }
+    @Bean public Binding bindStatusDlq() { return BindingBuilder.bind(statusDlq()).to(dlxExchange()).with(statusQueueName + ".dlq"); }
+
+    @Bean public Binding bindProductSearchQueue() { return BindingBuilder.bind(productSearchQueue()).to(appExchange()).with(productSearchRoutingKey); }
+    @Bean public Binding bindProductSearchDlq() { return BindingBuilder.bind(productSearchDlq()).to(dlxExchange()).with(productSearchQueueName + ".dlq"); }
+
     @Bean
-    public Binding bindWorkQueue() {
-        return BindingBuilder.bind(workQueue())
-                .to(appExchange())
-                .with(workRoutingKey);
+    public Binding bindProductDetailQueue() {
+        return BindingBuilder.bind(productDetailQueue()).to(appExchange()).with(productDetailRoutingKey);
     }
 
     @Bean
-    public Binding bindWorkDlq() {
-        return BindingBuilder.bind(workDlq())
-                .to(dlxExchange())
-                .with(workQueueName + ".dlq");
-    }
-
-    // Status Queue Binding
-    @Bean
-    public Binding bindStatusQueue() {
-        return BindingBuilder.bind(statusQueue())
-                .to(appExchange())
-                .with(statusRoutingKey);
-    }
-
-    @Bean
-    public Binding bindStatusDlq() {
-        return BindingBuilder.bind(statusDlq())
-                .to(dlxExchange())
-                .with(statusQueueName + ".dlq");
-    }
-
-    @Bean
-    public Binding bindProductSearchQueue() {
-        return BindingBuilder.bind(productSearchQueue()).to(appExchange()).with(productSearchRoutingKey);
-    }
-    @Bean
-    public Binding bindProductSearchDlq() {
-        return BindingBuilder.bind(productSearchDlq()).to(dlxExchange()).with(productSearchQueueName + ".dlq");
+    public Binding bindProductDetailDlq() {
+        return BindingBuilder.bind(productDetailDlq()).to(dlxExchange()).with(productDetailQueueName + ".dlq");
     }
 
     // ------------------------------------------------------------------------
@@ -196,13 +137,9 @@ public class RabbitMQConfig {
 
     private Queue createLazyQueue(String name, String dlxRoutingKey) {
         Map<String, Object> args = new HashMap<>();
-        // ✅ Lazy Mode: 메시지를 메모리가 아닌 디스크에 먼저 저장 (대규모 작업에 유리)
         args.put("x-queue-mode", "lazy");
-
-        // ✅ Dead Letter 설정: 처리 실패 시 해당 DLX 와 Routing Key로 이동
         args.put("x-dead-letter-exchange", DLX_EXCHANGE);
         args.put("x-dead-letter-routing-key", dlxRoutingKey);
-
         return new Queue(name, true, false, false, args);
     }
 }

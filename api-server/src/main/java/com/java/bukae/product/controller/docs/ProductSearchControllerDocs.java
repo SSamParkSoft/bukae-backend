@@ -42,7 +42,7 @@ public interface ProductSearchControllerDocs {
             - 응답으로 받은 `correlationId`를 메모리에 저장하십시오.
             
             #### 3. 웹소켓 설정 (WebSocket/STOMP)
-            - **Endpoint:** `/ws-stomp` (SockJS 호환)
+            - **Endpoint:** `/ws` (SockJS 호환)
             - **Handshake:** 연결 시점에 JWT 토큰 인증이 필요할 수 있습니다.
             
             #### 4. 결과 구독 (Subscription)

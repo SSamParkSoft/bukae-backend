@@ -1,5 +1,6 @@
 package com.java.bukae.product.adapter;
 
+import com.java.bukae.product.dto.ProductDetailResponse;
 import com.java.bukae.product.dto.ProductResponse;
 import com.java.bukae.product.dto.SearchIntent;
 import com.java.bukae.product.entity.MallType;
@@ -12,7 +13,9 @@ public interface ShoppingAdapter {
      */
     List<ProductResponse> search(SearchIntent intent, String userTrackingId);
 
-    List<ProductResponse> fetchTrending();
+    // ⭐️ 상세 조회 기능 표준화
+    ProductDetailResponse fetchDetail(String productId, String userTrackingId);
 
+    List<ProductResponse> fetchTrending();
     MallType getMallType();
 }
