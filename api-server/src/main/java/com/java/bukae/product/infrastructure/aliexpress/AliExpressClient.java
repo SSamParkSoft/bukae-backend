@@ -114,6 +114,7 @@ public class AliExpressClient {
             log.info("📡 [AliExpress API] 호출 시작 | Method: [{}], URI: [{}]", params.get("method"), requestUri);
 
             String rawJsonResponse = restTemplate.getForObject(requestUri, String.class);
+            log.info("🔍 [AliExpress Raw Response] : {}", rawJsonResponse);
             stopWatch.stop();
 
             if (!StringUtils.hasText(rawJsonResponse)) {
