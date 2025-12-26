@@ -36,14 +36,15 @@ jobs:
           key: ${{ secrets.EC2_SSH_KEY_API }}
           port: 22
           script: |
-            # 1. 최신 이미지 풀
+            # 1. 최신 이미지 가져오기
             sudo docker pull ${{ secrets.DOCKER_USERNAME }}/bukae-api-server:latest
             
-            # 2. 기존 컨테이너 중지 및 제거
+            # 2. 기존 컨테이너 안전하게 중지 및 제거
             sudo docker stop bukae-api-server || true
             sudo docker rm bukae-api-server || true
             
-            # 3. 새 컨테이너 실행 (환경 변수 업데이트됨)
+            # 3. 신규 컨테이너 실행
+            # 주의: 역슬래시(\) 뒤에는 어떠한 공백이나 주석도 포함되어서는 안 됩니다.
             sudo docker run -d \
               --name bukae-api-server \
               -p 8080:8080 \
@@ -60,29 +61,19 @@ jobs:
               -e RABBITMQ_DEFAULT_PASS=${{ secrets.RABBITMQ_DEFAULT_PASS }} \
               -e RABBITMQ_EXCHANGE_NAME="studio.exchange" \
               -e SPRING_RABBITMQ_VIRTUAL_HOST=${{ secrets.SPRING_RABBITMQ_VIRTUAL_HOST }} \
-              \
-              # [Work & Status]
               -e RABBITMQ_WORK_QUEUE_NAME="studio.work.queue" \
               -e RABBITMQ_WORK_ROUTING_KEY="studio.work.create" \
               -e RABBITMQ_STATUS_QUEUE_NAME="studio.status.queue" \
               -e RABBITMQ_STATUS_ROUTING_KEY="studio.status.update" \
-              \
-              # [Product Search]
               -e RABBITMQ_PRODUCT_SEARCH_QUEUE_NAME="product.search.request.queue" \
               -e RABBITMQ_PRODUCT_SEARCH_ROUTING_KEY="product.search.request.key" \
-              \
-              # [Product Detail - 신규 추가 ✨]
               -e RABBITMQ_PRODUCT_DETAIL_QUEUE_NAME="product.detail.request.queue" \
               -e RABBITMQ_PRODUCT_DETAIL_ROUTING_KEY="product.detail.request.key" \
-              \
-              # [Security & AI]
               -e APP_JWT_SECRET=${{ secrets.APP_JWT_SECRET }} \
               -e APP_JWT_ACCESS_TOKEN_EXPIRATION_MS=3600000 \
               -e APP_JWT_REFRESH_TOKEN_EXPIRATION_MS=604800000 \
               -e GOOGLE_API_KEY=${{ secrets.GOOGLE_API_KEY }} \
-              -e GEMINI_MODEL_NAME="gemini-2.0-flash" \
-              \
-              # [OAuth2 & External API]
+              -e GEMINI_MODEL_NAME="gemini-2.5-flash-lite" \
               -e GOOGLE_LOGIN_CLIENT_ID=${{ secrets.GOOGLE_LOGIN_CLIENT_ID }} \
               -e GOOGLE_LOGIN_CLIENT_SECRET=${{ secrets.GOOGLE_LOGIN_CLIENT_SECRET }} \
               -e GOOGLE_CLIENT_ID=${{ secrets.GOOGLE_CLIENT_ID }} \
@@ -94,5 +85,5 @@ jobs:
               -e ALIEXPRESS_APP_SECRET=${{ secrets.ALIEXPRESS_APP_SECRET }} \
               ${{ secrets.DOCKER_USERNAME }}/bukae-api-server:latest
             
-            # 4. 미사용 이미지 정리
+            # 4. 사용하지 않는 이미지 정리 (디스크 용량 확보)
             sudo docker image prune -f
