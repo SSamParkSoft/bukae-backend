@@ -14,26 +14,10 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * <h2>RabbitMQ 인프라 설정</h2>
- *
- * <p>
- * 영상 인코딩 요청, 작업 상태 업데이트 등
- * <b>비동기·고비용 작업을 API 서버에서 분리</b>하기 위한 메시징 인프라 설정입니다.
- * </p>
- *
- * <h3>설계 원칙 (실무 기준)</h3>
- * <ul>
- *   <li>API 서버는 가볍게 (t3.small 최적화)</li>
- *   <li>메시지 유실 방지 (Durable + DLQ)</li>
- *   <li>메모리 보호 (Lazy Queue)</li>
- * </ul>
+ * <h2>RabbitMQ 인프라 설정 (최종 수정본)</h2>
  */
 @Configuration
 public class RabbitMQConfig {
-
-    // ======================================================
-    // Connection Properties
-    // ======================================================
 
     @Value("${spring.rabbitmq.host}") private String host;
     @Value("${spring.rabbitmq.port}") private int port;
@@ -41,64 +25,25 @@ public class RabbitMQConfig {
     @Value("${spring.rabbitmq.password}") private String password;
     @Value("${spring.rabbitmq.virtual-host:/celery}") private String vhost;
 
-    // ======================================================
-    // Exchange & Routing
-    // ======================================================
+    @Value("${rabbitmq.exchange.name}") private String exchangeName;
+    @Value("${rabbitmq.work.queue.name}") private String workQueueName;
+    @Value("${rabbitmq.work.routing.key}") private String workRoutingKey;
+    @Value("${rabbitmq.status.queue.name}") private String statusQueueName;
+    @Value("${rabbitmq.status.routing.key}") private String statusRoutingKey;
 
-    @Value("${rabbitmq.exchange.name}")
-    private String exchangeName;
-
-    @Value("${rabbitmq.work.queue.name}")
-    private String workQueueName;
-
-    @Value("${rabbitmq.work.routing.key}")
-    private String workRoutingKey;
-
-    @Value("${rabbitmq.status.queue.name}")
-    private String statusQueueName;
-
-    @Value("${rabbitmq.status.routing.key}")
-    private String statusRoutingKey;
-
-    /**
-     * Dead Letter Exchange
-     * - 모든 실패 메시지를 수집하는 단일 DLX
-     */
     public static final String DLX_EXCHANGE = "studio.dlx";
 
-    // ======================================================
-    // Connection / Template
-    // ======================================================
-
-    /**
-     * RabbitMQ Connection Factory
-     *
-     * <p>
-     * t3.small 환경을 고려하여
-     * 과도한 채널 캐싱을 피하고 안정성을 우선
-     * </p>
-     */
     @Bean
     public ConnectionFactory connectionFactory() {
-        CachingConnectionFactory factory =
-                new CachingConnectionFactory(host, port);
-
+        CachingConnectionFactory factory = new CachingConnectionFactory(host, port);
         factory.setUsername(username);
         factory.setPassword(password);
         factory.setVirtualHost(vhost);
-
-        // 채널 캐시 (과도한 동시성 방지)
         factory.setCacheMode(CachingConnectionFactory.CacheMode.CHANNEL);
         factory.setChannelCacheSize(10);
-
-        factory.setConnectionTimeout(5000);
         return factory;
     }
 
-    /**
-     * JSON 기반 메시지 전송 템플릿
-     * - Python Worker, 다른 JVM 서비스와의 호환성 확보
-     */
     @Bean
     public RabbitTemplate rabbitTemplate(ConnectionFactory cf) {
         RabbitTemplate template = new RabbitTemplate(cf);
@@ -126,12 +71,13 @@ public class RabbitMQConfig {
     }
 
     // ======================================================
-    // Queues (Lazy + DLQ)
+    // Queues (에러 해결 핵심 포인트 ✨)
     // ======================================================
 
     @Bean
     public Queue workQueue() {
-        return createLazyQueue(workQueueName);
+        // DLQ 전전용 라우팅 키를 명시적으로 전달
+        return createLazyQueue(workQueueName, workQueueName + ".dlq");
     }
 
     @Bean
@@ -141,7 +87,7 @@ public class RabbitMQConfig {
 
     @Bean
     public Queue statusQueue() {
-        return createLazyQueue(statusQueueName);
+        return createLazyQueue(statusQueueName, statusQueueName + ".dlq");
     }
 
     @Bean
@@ -150,46 +96,51 @@ public class RabbitMQConfig {
     }
 
     // ======================================================
-    // Bindings
+    // Bindings (DLQ 바인딩 세분화)
     // ======================================================
 
     @Bean
     public Binding bindWorkQueue() {
-        return BindingBuilder.bind(workQueue())
-                .to(appExchange())
-                .with(workRoutingKey);
+        return BindingBuilder.bind(workQueue()).to(appExchange()).with(workRoutingKey);
     }
 
     @Bean
     public Binding bindStatusQueue() {
-        return BindingBuilder.bind(statusQueue())
-                .to(appExchange())
-                .with(statusRoutingKey);
+        return BindingBuilder.bind(statusQueue()).to(appExchange()).with(statusRoutingKey);
     }
 
+    /**
+     * Work용 DLQ 바인딩
+     */
     @Bean
-    public Binding bindDlq() {
-        return BindingBuilder.bind(workDlq())
-                .to(dlxExchange())
-                .with("#");
+    public Binding bindWorkDlq() {
+        return BindingBuilder.bind(workDlq()).to(dlxExchange()).with(workQueueName + ".dlq");
+    }
+
+    /**
+     * Status용 DLQ 바인딩
+     */
+    @Bean
+    public Binding bindStatusDlq() {
+        return BindingBuilder.bind(statusDlq()).to(dlxExchange()).with(statusQueueName + ".dlq");
     }
 
     // ======================================================
-    // Queue Factory
+    // Queue Factory (수정됨)
     // ======================================================
 
     /**
-     * Lazy Queue 생성 유틸
-     *
-     * <p>
-     * 메시지를 메모리보다 디스크에 우선 적재하여
-     * 트래픽 급증 시에도 브로커 OOM을 방지
-     * </p>
+     * @param name 큐 이름
+     * @param dlqRoutingKey 실패 시 DLX 로 던질 때 사용할 라우팅 키
      */
-    private Queue createLazyQueue(String name) {
+    private Queue createLazyQueue(String name, String dlqRoutingKey) {
         Map<String, Object> args = new HashMap<>();
         args.put("x-queue-mode", "lazy");
         args.put("x-dead-letter-exchange", DLX_EXCHANGE);
+
+        // ✨ 에러 해결의 핵심: 로그에 찍힌 그 값을 명시적으로 추가
+        args.put("x-dead-letter-routing-key", dlqRoutingKey);
+
         return new Queue(name, true, false, false, args);
     }
 }
