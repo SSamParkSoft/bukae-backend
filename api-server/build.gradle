@@ -10,6 +10,7 @@ description = 'api-server'
 
 java {
     toolchain {
+        // ✔ 운영 안정성과 라이브러리 호환성을 고려한 LTS
         languageVersion = JavaLanguageVersion.of(17)
     }
 }
@@ -25,70 +26,113 @@ repositories {
 }
 
 dependencies {
-    // ==========================================
-    // 1. 웹 & 코어 (Web & Core)
-    // ==========================================
-    implementation 'org.springframework.boot:spring-boot-starter-web'       // REST API, Tomcat
-    implementation 'org.springframework.boot:spring-boot-starter-validation' // 유효성 검사 (@NotNull)
-    implementation 'org.springframework.boot:spring-boot-starter-websocket'  // 웹소켓 (상태 알림)
-    implementation 'org.springframework.boot:spring-boot-starter-actuator'   // 헬스 체크
 
-    // ==========================================
-    // 2. 데이터베이스 & 메시징 (DB & Messaging)
-    // ==========================================
-    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'  // JPA (Video, StudioJob)
-    implementation 'org.postgresql:postgresql'                              // DB 드라이버
+    // ======================================================
+    // 1. Web & Core (REST API 서버 핵심)
+    // ======================================================
 
-    implementation 'org.springframework.boot:spring-boot-starter-amqp'      // RabbitMQ (Worker 연동)
-    // WebClient 사용을 위해 WebFlux 추가 (GeminiClient 등 비동기 통신용)
-    implementation 'org.springframework.boot:spring-boot-starter-webflux'
+    // ✔ Spring MVC 기반 REST API (Tomcat)
+    // - WebFlux 미사용 → 단순하고 예측 가능한 스레드 모델
+    implementation 'org.springframework.boot:spring-boot-starter-web'
 
-    // ==========================================
-    // 3. 보안 & 인증 (Security & Auth)
-    // ==========================================
-    implementation 'org.springframework.boot:spring-boot-starter-security'  // 시큐리티
+    // ✔ 요청 DTO 유효성 검사 (@NotNull, @Size 등)
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
 
-    // JWT - 토큰 발급/검증
+    // ✔ 헬스체크, 메트릭, readiness/liveness probe
+    // - AWS / Docker / Kubernetes 대응
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+
+
+    // ======================================================
+    // 2. Database & Messaging
+    // ======================================================
+
+    // ✔ JPA 기반 데이터 접근 계층
+    // - Video, Job, User 등 핵심 도메인 관리
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+
+    // ✔ 운영 DB (PostgreSQL)
+    runtimeOnly 'org.postgresql:postgresql'
+
+    // ✔ 비동기 워커 연동 (영상 생성, 외부 API 처리 등)
+    // - API 서버 부하 분산 목적
+    implementation 'org.springframework.boot:spring-boot-starter-amqp'
+
+
+    // ======================================================
+    // 3. Security & Authentication
+    // ======================================================
+
+    // ✔ Spring Security Core
+    // - 인증/인가 필터 체인 구성
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+
+    // ✔ OAuth2 Resource Server
+    // - 이 서버는 "로그인"이 아니라 "토큰 검증"만 수행
+    // - Authorization: Bearer <JWT>
+    implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
+    implementation 'org.springframework.boot:spring-boot-starter-oauth2-client'
+
+    // ✔ JWT 토큰 파싱 / 서명 검증
+    // - Access Token 자체 검증용
     implementation 'io.jsonwebtoken:jjwt-api:0.12.6'
     runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.12.6'
     runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.12.6'
 
-    // OAuth2 Client (소셜 로그인)
-    implementation 'org.springframework.boot:spring-boot-starter-oauth2-client'
 
-    // ==========================================
-    // 4. 외부 API 연동 (Google & YouTube)
-    // ==========================================
-    implementation 'com.google.api-client:google-api-client:2.4.0'          // Google Core
-    implementation 'com.google.oauth-client:google-oauth-client-jetty:1.35.0' // Auth Flow
-    implementation 'com.google.apis:google-api-services-youtube:v3-rev20240514-2.0.0' // YouTube API
+    // ======================================================
+    // 4. External API (Google / YouTube)
+    // ======================================================
 
-    // [삭제됨] 크롤링 관련 (Selenium, Jsoup) - 서버 부하 감소
+    // ✔ Google API 공통 클라이언트
+    // - OAuth 인증 결과로 받은 토큰을 사용해 API 호출
+    implementation 'com.google.api-client:google-api-client:2.4.0'
 
-    // ==========================================
-    // 5. 유틸리티 & 문서화 (Utils & Docs)
-    // ==========================================
-    // [삭제됨] Mail Sender (소셜 로그인만 사용)
+    // ✔ YouTube Data API v3
+    // - 영상 메타데이터 수집, 검색 등
+    implementation 'com.google.apis:google-api-services-youtube:v3-rev20240514-2.0.0'
 
-    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.14' // Swagger
 
+    // ======================================================
+    // 5. Docs & Developer Experience
+    // ======================================================
+
+    // ✔ Swagger / OpenAPI 문서 자동화
+    // - 프론트/기획/QA 협업용
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.14'
+
+    // ✔ Lombok (보일러플레이트 제거)
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'
+
+    // ✔ 로컬 개발 편의 (운영 배포 시 자동 제외)
     developmentOnly 'org.springframework.boot:spring-boot-devtools'
 
-    // ==========================================
-    // 6. 테스트 (Testing)
-    // ==========================================
+
+    // ======================================================
+    // 6. Testing
+    // ======================================================
+
+    // ✔ Spring Boot 테스트 기본 세트
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+
+    // ✔ Security Filter / 인증 테스트
     testImplementation 'org.springframework.security:spring-security-test'
+
+    // ✔ JUnit 플랫폼 런처
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
+    // ✔ 테스트 전용 인메모리 DB
     testRuntimeOnly 'com.h2database:h2'
 }
 
 tasks.named('test') {
     useJUnitPlatform()
 
-    // .env 파일 로드 로직 (로컬 테스트용)
+    // ======================================================
+    // 로컬 테스트 환경 변수(.env) 자동 로드
+    // - CI/CD 및 로컬 실행 환경 분리 목적
+    // ======================================================
     def envFile = file('../.env')
     if (envFile.exists()) {
         envFile.eachLine { line ->

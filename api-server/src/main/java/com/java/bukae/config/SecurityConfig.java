@@ -17,7 +17,6 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
-import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -30,11 +29,20 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import java.util.List;
 
 /**
- * [Spring Security 설정 - Production Level]
+ * <h2>Spring Security 통합 보안 설정</h2>
+ *
  * <p>
- * 인증(Authentication)과 인가(Authorization)를 담당하는 핵심 설정 클래스입니다.
- * JWT 기반의 Stateless 아키텍처와 OAuth2 소셜 로그인을 통합하여 구성되었습니다.
+ * 본 설정은 <b>JWT 기반 Stateless REST API 보안 모델</b>을 중심으로 구성되어 있습니다.
+ * 세션을 사용하지 않으며, 모든 인증 상태는 클라이언트가 보유한 토큰(JWT)에 의해 검증됩니다.
  * </p>
+ *
+ * <h3>보안 설계 핵심 원칙</h3>
+ * <ul>
+ *   <li><b>Stateless Architecture</b> : 서버는 인증 상태를 저장하지 않음</li>
+ *   <li><b>JWT First</b> : 모든 비즈니스 API는 JWT 인증을 전제로 설계</li>
+ *   <li><b>OAuth2 연동</b> : 소셜 로그인 흐름은 JWT 발급의 진입점 역할</li>
+ *   <li><b>REST 중심</b> : WebSocket / SSE 등 Push 모델은 사용하지 않음</li>
+ * </ul>
  */
 @Slf4j
 @Configuration
@@ -43,93 +51,119 @@ import java.util.List;
 @RequiredArgsConstructor
 public class SecurityConfig {
 
-    private final JwtAuthenticationEntryPoint unauthorizedHandler;
+    private final JwtAuthenticationEntryPoint authenticationEntryPoint;
     private final JwtAccessDeniedHandler accessDeniedHandler;
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
 
-    // OAuth2 Components
     private final CustomOAuth2UserService customOAuth2UserService;
     private final OAuth2SuccessHandler oAuth2SuccessHandler;
     private final OAuth2AuthenticationFailureHandler oAuth2FailureHandler;
-    private final HttpCookieOAuth2AuthorizationRequestRepository httpCookieOAuth2AuthorizationRequestRepository;
+    private final HttpCookieOAuth2AuthorizationRequestRepository authorizationRequestRepository;
 
-    // [운영] CORS 허용 도메인을 환경변수나 프로퍼티로 관리하는 것이 좋습니다.
-    @Value("${app.cors.allowed-origins:http://localhost:3000,https://bukae.co.kr,https://www.bukae.co.kr}")
+    @Value("${app.cors.allowed-origins}")
     private List<String> allowedOrigins;
 
     /**
-     * [비밀번호 암호화 빈 등록]
-     * 소셜 로그인 외에 관리자 계정 생성이나 추후 자체 회원가입 도입을 대비해 필수적으로 등록해야 합니다.
+     * 비밀번호 해싱을 위한 표준 인코더
+     * <p>BCrypt는 단방향 해시 + Salt를 제공하여 실무에서 안전성이 검증된 방식</p>
      */
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
     }
 
+    /**
+     * Spring Security 메인 필터 체인 구성
+     */
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
-        log.info("Applying Security Configuration...");
+        log.info("🛡️ [SECURITY] Security Filter Chain 초기화");
 
         http
+                // ------------------------------------------------------------------
+                // 1️⃣ 기본 보안 메커니즘 비활성화 (REST API 최적화)
+                // ------------------------------------------------------------------
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
-                .headers(headers -> headers.frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin))
-                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .exceptionHandling(exception -> exception
-                        .authenticationEntryPoint(unauthorizedHandler)
-                        .accessDeniedHandler(accessDeniedHandler)
+
+                // ------------------------------------------------------------------
+                // 2️⃣ 세션 정책: 완전 Stateless
+                // ------------------------------------------------------------------
+                .sessionManagement(session ->
+                        session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
                 )
+
+                // ------------------------------------------------------------------
+                // 3️⃣ 인증 / 인가 실패 처리
+                // ------------------------------------------------------------------
+                .exceptionHandling(exception -> exception
+                        .authenticationEntryPoint(authenticationEntryPoint) // 401
+                        .accessDeniedHandler(accessDeniedHandler)             // 403
+                )
+
+                // ------------------------------------------------------------------
+                // 4️⃣ 요청별 접근 제어 정책
+                // ------------------------------------------------------------------
                 .authorizeHttpRequests(auth -> auth
+                        // 정적 리소스
                         .requestMatchers(PathRequest.toStaticResources().atCommonLocations()).permitAll()
-                        .requestMatchers("/h2-console/**", "/favicon.ico", "/error", "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
+                        .requestMatchers("/favicon.ico", "/error").permitAll()
 
-                        // ✅ [수정] 로그아웃은 반드시 인증이 필요함
-                        .requestMatchers("/api/v1/auth/logout").authenticated()
+                        // API 문서
+                        .requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()
 
-                        // 그 외 인증 관련 API는 모두 허용
-                        .requestMatchers("/api/v1/auth/**", "/oauth2/**", "/ws/**", "/").permitAll()
+                        // 인증 관련 엔드포인트
+                        .requestMatchers("/api/v1/auth/login", "/api/v1/auth/refresh").permitAll()
+                        .requestMatchers("/oauth2/**", "/").permitAll()
 
+                        // 헬스체크
                         .requestMatchers("/actuator/health").permitAll()
+
+                        // 관리자 API
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
+
+                        // 그 외 모든 API는 인증 필수
                         .anyRequest().authenticated()
                 )
+
+                // ------------------------------------------------------------------
+                // 5️⃣ OAuth2 로그인 설정 (JWT 발급을 위한 진입점)
+                // ------------------------------------------------------------------
                 .oauth2Login(oauth2 -> oauth2
                         .authorizationEndpoint(endpoint -> endpoint
                                 .baseUri("/oauth2/authorization")
-                                .authorizationRequestRepository(httpCookieOAuth2AuthorizationRequestRepository)
+                                .authorizationRequestRepository(authorizationRequestRepository)
                         )
-                        .userInfoEndpoint(userInfo -> userInfo.userService(customOAuth2UserService))
+                        .userInfoEndpoint(userInfo ->
+                                userInfo.userService(customOAuth2UserService)
+                        )
                         .successHandler(oAuth2SuccessHandler)
                         .failureHandler(oAuth2FailureHandler)
                 )
-                // ✅ [추가] 기본 로그아웃 필터 비활성화 (우리가 직접 만든 컨트롤러 사용)
-                .logout(AbstractHttpConfigurer::disable)
 
+                // ------------------------------------------------------------------
+                // 6️⃣ JWT 인증 필터 등록
+                // ------------------------------------------------------------------
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }
 
     /**
-     * [CORS 설정]
-     * 프론트엔드 도메인에서의 요청을 허용합니다.
+     * CORS 중앙 설정
+     * <p>
+     * 프론트엔드에서 Authorization / Set-Cookie 헤더 접근이 가능하도록 노출 설정
+     * </p>
      */
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-
-        // 환경변수 또는 프로퍼티에서 도메인 리스트를 가져옵니다.
         configuration.setAllowedOrigins(allowedOrigins);
-
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("*"));
-
-        // Credentials(쿠키/인증헤더) 허용 시 AllowedOrigins에 와일드카드('*') 사용 불가
         configuration.setAllowCredentials(true);
-
-        // 클라이언트가 응답 헤더에서 토큰을 읽을 수 있도록 허용
         configuration.setExposedHeaders(List.of("Authorization", "Set-Cookie"));
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

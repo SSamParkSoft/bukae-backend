@@ -17,13 +17,11 @@ import java.util.TimeZone;
  *
  * <h3>🛠 전역 설정 요약</h3>
  * <ul>
- * <li><b>@EnableAsync:</b> 이메일 발송, 이미지 업로드 등 오래 걸리는 작업을 별도 스레드에서 비동기로 처리하기 위해 활성화합니다.</li>
  * <li><b>@EnableScheduling:</b> 정기적인 배치 작업(예: 통계 집계, 데이터 정리) 실행을 위한 스케줄러를 활성화합니다.</li>
  * <li><b>TimeZone Strategy:</b> 클라우드 환경(AWS/Docker)의 기본 시간대(UTC)와 관계없이, 애플리케이션 레벨에서 'Asia/Seoul' 로 시간을 고정합니다.</li>
  * </ul>
  */
 @Slf4j // System.out.println 대신 표준 로거(SLF4J) 사용
-@EnableAsync
 @EnableScheduling
 @SpringBootApplication
 public class ApiServerApplication {
@@ -43,6 +41,6 @@ public class ApiServerApplication {
     @PostConstruct
     public void init() {
         TimeZone.setDefault(TimeZone.getTimeZone("Asia/Seoul"));
-        log.info("✅ [Server Init] Current TimeZone set to 'Asia/Seoul' (KST)");
+        log.info("✅ [서버 초기화] 기본 타임존을 Asia/Seoul(KST)로 설정했습니다.");
     }
 }
