@@ -63,38 +63,61 @@ public class GeminiClient {
         return "https://generativelanguage.googleapis.com/v1beta/models/" + modelId + ":generateContent";
     }
 
-    // ========================================================================
-    // 🔍 [기능 1] 쇼핑 검색 의도 분석 (글로벌 이커머스 최적화)
-    // ========================================================================
+    /**
+     * [최종형] AI 기반 쇼핑 검색 의도 분석
+     * 카테고리 대신 키워드 조합과 가격 필터로 검색 정확도를 극대화합니다.
+     */
     public SearchIntent analyzeShoppingQuery(String userQuery) {
-        log.info("🔍 [AI 검색 분석] 사용자 쿼리 분석 시작: [{}]", userQuery);
+        log.info("🔍 [AI 검색 분석] 프로세스 시작 - 입력: [{}]", userQuery);
+        long startTime = System.currentTimeMillis();
 
         String prompt = """
-        당신은 글로벌 이커머스 데이터 분석가입니다. 사용자의 검색 의도를 분석하여 AliExpress API 호출에 최적화된 데이터를 추출하세요.
-        
-        ### 분석 가이드라인:
-        - keywords: 인덱싱 성능을 위해 [영문 핵심 명사, 한글 핵심 명사] 형태로 구성하세요.
-        - category: 상품과 가장 밀접한 한글 표준 카테고리명을 지정하세요.
-        - maxPrice: 예산 언급이 있다면 숫자만 추출하고, 없다면 null을 반환하세요.
-        
-        ### 사용자 요청:
-        "%s"
-        
-        ### 출력 형식 (반드시 JSON 객체 하나만 반환):
-        {
-          "keywords": ["English Keyword", "한글 키워드"],
-          "category": "카테고리명",
-          "maxPrice": 10000,
-          "pageSize": 20
-        }
-        """.formatted(userQuery);
+            당신은 '글로벌 이커머스 검색 최적화(SEO) 전문가'입니다.
+            사용자의 검색어를 분석하여 AliExpress 에서 본체 상품이 가장 잘 노출될 파라미터를 생성하세요.
+            
+            ### 지침:
+            1. keywords:
+               - [영문 보강 키워드 리스트]와 [한글 핵심 명사]를 포함하세요.
+               - 본체 상품임을 명시하는 단어들을 조합하세요. (예: "노트북" -> "Laptop", "Computer", "Notebook")
+            2. sort:
+               - 기본값은 "VOLUME_DESC"(인기순)입니다.
+               - 사용자가 '싼 순서', '최저가'를 언급하면 "SALE_PRICE_ASC"를 사용하세요.
+            3. minPrice (중요):
+               - 해당 상품이 '액세서리(가방, 케이스 등)'일 수 없는 최소 본체 가격을 추정하여 숫자로 넣으세요.
+               - 예: 노트북(200000), 이어폰(15000). 특별한 추정이 어려우면 null.
+            
+            ### 사용자 요청: "%s"
+            
+            ### 출력 형식 (JSON):
+            {
+              "keywords": ["English Primary", "English Secondary", "한글 핵심"],
+              "sort": "VOLUME_DESC",
+              "minPrice": 200000,
+              "maxPrice": null,
+              "pageSize": 20
+            }
+            """.formatted(userQuery);
 
         try {
             String jsonText = callGeminiText(prompt, true, 0.1f, "쇼핑 의도 분석");
-            return objectMapper.readValue(extractJsonObject(jsonText), SearchIntent.class);
+            SearchIntent intent = objectMapper.readValue(extractJsonObject(jsonText), SearchIntent.class);
+
+            log.info("✅ [AI 검색 분석] 완료 | 키워드: {} | 소요시간: {}ms",
+                    intent.getCombinedKeywords(), (System.currentTimeMillis() - startTime));
+
+            return intent;
+
         } catch (Exception e) {
-            log.error("❌ [AI 검색 분석] 장애 발생 - 원문 유지 폴백 실행: {}", e.getMessage());
-            return new SearchIntent(List.of(userQuery, userQuery), null, "ETC", null, 20);
+            log.error("❌ [AI 검색 분석] 장애 발생 - 폴백 모드 전환: {}", e.getMessage());
+
+            // [수정 포인트] DTO 구조에 맞춰 "ETC"를 제거하고 null/Integer를 배치
+            return new SearchIntent(
+                    List.of(userQuery), // 원문 그대로 키워드 사용
+                    "VOLUME_DESC",      // 기본 인기순
+                    null,               // 가격 제한 없음 (안전)
+                    null,
+                    20                  // 기본 페이지 사이즈
+            );
         }
     }
 
@@ -112,6 +135,7 @@ public class GeminiClient {
                 1. 오프닝은 3초 안에 시청자를 사로잡는 강력한 훅(Hook)을 사용하세요.
                 2. 각 씬은 이미 분석된 이미지 내용과 자연스럽게 연결되어야 합니다.
                 3. 반드시 지정된 JSON 배열 포맷으로만 응답하세요.
+                4. 이모지는 사용하면 안됩니다.
                 
                 ### 데이터:
                 - 상품 정보: %s
@@ -134,13 +158,33 @@ public class GeminiClient {
         return callGeminiText(prompt, false, 0.8f, "영상 제목 생성");
     }
 
+    /**
+     * [기능 2] 영상 상세 설명 생성: 마크다운 배제 및 가독성 최적화 버전
+     */
     public String generateVideoDescription(String productDescription, String fullScript) {
+        log.info("📝 [AI 상세설명 생성] 마크다운 배제 모드로 프로세스 시작");
+
         String prompt = """
-                당신은 SNS 마케팅 전문가입니다. 검색 노출을 최적화하고 구매 전환을 만드는 상세 설명을 작성하세요.
-                - 구조: 핵심 요약 후킹 문구 -> 상품 장점(불렛포인트) -> 강력한 행동 유도(CTA).
-                - 규칙: 가독성을 위해 줄바꿈을 활용하되, 본문 내용만 깔끔하게 출력.
-                - 컨텍스트: 상품[%s], 대본[%s]
-                """.formatted(productDescription, fullScript);
+            당신은 SNS 마케팅 전문가입니다. 영상의 노출 알고리즘을 최적화하고 구매를 유도하는 상세 설명을 작성하세요.
+            
+            ### 작성 규칙 (필독):
+            1. **절대 마크다운(Markdown) 기법을 사용하지 마세요.** (예: **, ##, __ 등 사용 금지)
+            2. 강조하고 싶은 부분은 마크다운 대신 적절한 이모지(✅, 🚀, ✨ 등)를 사용하세요.
+            3. 문단 사이에는 반드시 빈 줄을 두어 모바일 가독성을 극대화하세요.
+            4. 첫 줄은 시선을 끄는 후킹 문구로 시작하고, 하단에는 강력한 행동 유도(CTA)를 포함하세요.
+            
+            ### 구성 요소:
+            - 첫 줄: 영상 내용을 요약하는 강력한 한 줄.
+            - 본문: 상품의 핵심 장점들을 개행을 활용하여 나열.
+            - 하단: "프로필 링크 확인" 등 행동 유도.
+            
+            ### 데이터:
+            - 상품 정보: %s
+            - 대본 내용: %s
+            
+            ### 출력 형식:
+            사설 없이 개행과 텍스트, 이모지만으로 구성된 본문만 출력하세요.
+            """.formatted(productDescription, fullScript);
 
         return callGeminiText(prompt, false, 0.7f, "상세 설명 생성");
     }

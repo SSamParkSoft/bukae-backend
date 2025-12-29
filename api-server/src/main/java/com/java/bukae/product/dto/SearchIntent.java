@@ -2,15 +2,19 @@ package com.java.bukae.product.dto;
 
 import java.util.List;
 
+/**
+ * [쇼핑 검색 의도 DTO]
+ * AI가 분석한 결과를 바탕으로 외부 API 파라미터를 구성하는 데이터 객체입니다.
+ */
 public record SearchIntent(
-        List<String> keywords,
-        String mallType,
-        String category,
-        Integer maxPrice,
-        Integer pageSize // ⭐️ 추가: 검색하고자 하는 상품 개수
+        List<String> keywords,     // 보강된 키워드 리스트 (예: ["Laptop", "Notebook"])
+        String sort,               // 정렬 기준 (VOLUME_DESC, SALE_PRICE_ASC 등)
+        Integer minPrice,          // 최소 가격 (액세서리 필터링용)
+        Integer maxPrice,          // 최대 가격
+        Integer pageSize           // 페이지당 결과 수
 ) {
-    // 정적 팩토리 메서드로 기본값 설정 가능
-    public static SearchIntent of(List<String> keywords, Integer maxPrice) {
-        return new SearchIntent(keywords, null, "Unknown", maxPrice, 20); // 기본 20개
+    // API 호출 시 키워드들을 공백으로 합쳐서 사용하기 위한 헬퍼 메서드
+    public String getCombinedKeywords() {
+        return (keywords == null || keywords.isEmpty()) ? "" : String.join(" ", keywords);
     }
 }
