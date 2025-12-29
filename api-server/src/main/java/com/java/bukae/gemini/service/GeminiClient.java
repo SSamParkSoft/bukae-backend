@@ -1,6 +1,7 @@
 package com.java.bukae.gemini.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
@@ -121,29 +122,43 @@ public class GeminiClient {
         }
     }
 
-    // ========================================================================
-    // 🎬 [기능 2] 영상 대본 및 메타데이터 생성 (바이럴 마케팅 고도화)
-    // ========================================================================
-
+    /**
+     * [기능 2] 장면별 분석 데이터를 기반으로 유기적인 통합 대본 생성
+     */
     public List<String> generateScript(String productDescription, List<String> imageAnalyses, ShortsScriptType scriptType) {
-        log.info("📝 [AI 대본 생성] 프로세스 시작 - 상품: {}", productDescription);
+        log.info("📝 [AI 통합 대본 생성] {}개의 장면 분석 데이터로 스토리보딩 시작", imageAnalyses.size());
+
+        // 분석된 텍스트들을 장면 순서대로 컨텍스트화
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < imageAnalyses.size(); i++) {
+            sb.append(String.format("- 장면 %d (화면 내용): %s\n", i + 1, imageAnalyses.get(i)));
+        }
 
         String prompt = """
-                당신은 유튜브 쇼츠 전문 작가입니다. 시각적 맥락과 상품 정보를 결합하여 몰입감 있는 대본을 작성하세요.
-                
-                ### 제약 사항:
-                1. 오프닝은 3초 안에 시청자를 사로잡는 강력한 훅(Hook)을 사용하세요.
-                2. 각 씬은 이미 분석된 이미지 내용과 자연스럽게 연결되어야 합니다.
-                3. 반드시 지정된 JSON 배열 포맷으로만 응답하세요.
-                4. 이모지는 사용하면 안됩니다.
-                
-                ### 데이터:
-                - 상품 정보: %s
-                - 컨셉: %s
-                - 이미지 분석: %s
-                """.formatted(productDescription, scriptType.getTitle(), buildImageAnalysisText(imageAnalyses));
+            당신은 시청자의 시선을 0.1초 만에 훔치는 '숏폼 영상 전문 감독'입니다.
+            제공된 [장면별 시각 데이터] 리스트를 순서대로 활용하여, 하나의 매끄러운 '슬라이드쇼 대본'을 작성하세요.
+            
+            ### 핵심 가이드:
+            1. 연결성(Transition): 각 장면이 따로 놀지 않도록 "보시는 것처럼", "여기에 더해", "이게 바로" 같은 전환어를 적극 사용하세요.
+            2. 싱크로율: 나레이션 내용은 반드시 해당 [장면의 화면 내용]과 시각적으로 일치해야 합니다.
+            3. 기승전결: 첫 장면은 강력한 후킹으로, 마지막 장면은 명확한 구매 유도(CTA)로 구성하세요.
+            4. 제약: 이모지 절대 금지. 마크다운 금지. 각 장면당 1~2문장으로 임팩트 있게.
+            
+            ### 입력 데이터:
+            - 상품 정보: %s
+            - 영상 컨셉: %s
+            - 장면별 시각 데이터:
+            %s
+            
+            ### 출력 형식 (Strict JSON Array):
+            [
+              { "scene": 1, "script": "첫 번째 나레이션..." },
+              { "scene": 2, "script": "두 번째 나레이션..." }
+            ]
+            """.formatted(productDescription, scriptType.getTitle(), sb.toString());
 
-        String jsonResponse = callGeminiText(prompt, true, 0.3f, "영상 대본 생성");
+        // 대본의 유기적 흐름을 위해 temperature를 0.4 정도로 설정 (적당한 창의성)
+        String jsonResponse = callGeminiText(prompt, true, 0.4f, "통합 대본 생성");
         return parseScriptResponse(jsonResponse, imageAnalyses.size());
     }
 
@@ -296,16 +311,48 @@ public class GeminiClient {
 
     private List<String> parseScriptResponse(String jsonText, int requiredSize) {
         try {
-            List<SceneScript> scripts = objectMapper.readValue(extractJsonArray(jsonText), new TypeReference<>() {});
+            String json = extractJsonArray(jsonText);
+            JsonNode node = objectMapper.readTree(json);
+
             List<String> result = new ArrayList<>();
-            for (SceneScript s : scripts) result.add(s.getScript());
-            while (result.size() < requiredSize) result.add("");
+
+            if (node.isArray()) {
+                // ✅ case 1: ["대본1", "대본2"]
+                if (!node.isEmpty() && node.get(0).isTextual()) {
+                    for (JsonNode n : node) {
+                        result.add(n.asText());
+                    }
+                }
+                // ✅ case 2: [{ "script": "..." }]
+                else if (!node.isEmpty() && node.get(0).has("script")) {
+                    for (JsonNode n : node) {
+                        JsonNode s = n.get("script");
+
+                        if (s.isTextual()) {
+                            result.add(s.asText());
+                        } else if (s.isArray()) {
+                            // 💡 Gemini가 script를 배열로 준 경우
+                            List<String> lines = objectMapper.convertValue(
+                                    s, new TypeReference<List<String>>() {});
+                            result.add(String.join(" ", lines));
+                        }
+                    }
+                }
+            }
+
+            // 🔥 길이 보정 (이미지 수만큼)
+            while (result.size() < requiredSize) {
+                result.add("");
+            }
+
             return result;
+
         } catch (Exception e) {
-            log.error("❌ [AI 대본 파싱] JSON 구조 해석 실패: {}", e.getMessage());
+            log.error("❌ [AI 대본 파싱] 실패 - 원문 응답:\n{}", jsonText, e);
             throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR);
         }
     }
+
 
     private ImagePayload downloadImage(String imageUrl) {
         try {

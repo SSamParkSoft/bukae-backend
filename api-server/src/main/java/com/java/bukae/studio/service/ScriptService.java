@@ -98,31 +98,30 @@ public class ScriptService {
         }
     }
 
-    /**
-     * Scatter-Gather Pattern 구현부.
-     * 여러 이미지를 별도의 스레드에서 동시에 분석하여 전체 응답 시간을 단축합니다.
-     *
-     * @param imageUrls 분석할 이미지 URL 리스트
-     * @param context   이미지 분석 시 참고할 문맥(Context)
-     * @return 순서가 보장된 분석 결과 리스트
+    /*
+     * [고도화된 이미지 병렬 분석]
+     * 각 이미지의 개별 특징을 추출하되, 순서 정보를 부여하여 나중에 스토리를 엮을 수 있게 합니다.
      */
-    private List<String> analyzeImagesParallel(List<String> imageUrls, String context) {
-        List<CompletableFuture<String>> futures = imageUrls.stream()
-                .map(url -> CompletableFuture.supplyAsync(() -> {
-                    // [Async Execution] IO 바운드 작업이므로 전용 Executor 사용
-                    try {
-                        return geminiClient.analyzeImage(url, context);
-                    } catch (Exception e) {
-                        // [Fail-Safe Strategy]
-                        // 개별 이미지 분석 실패가 전체 트랜잭션을 롤백시키지 않도록 Fallback 처리
-                        log.warn("[Script-ImageAnalysis] 분석 실패 (Soft Fail). URL: {} - Cause: {}", url, e.getMessage());
-                        return ANALYSIS_FALLBACK_TEXT;
-                    }
-                }, apiExecutor))
-                .toList();
+    private List<String> analyzeImagesParallel(List<String> imageUrls, String productInfo) {
+        int totalCount = imageUrls.size();
 
-        // [Blocking] 모든 비동기 작업이 완료될 때까지 대기 (join)
-        // Stream의 순서는 유지되므로 입력된 이미지 순서와 결과 리스트의 순서가 일치함이 보장됨.
+        List<CompletableFuture<String>> futures = new ArrayList<>();
+        for (int i = 0; i < totalCount; i++) {
+            final int seq = i + 1; // 1번 장면, 2번 장면...
+            final String url = imageUrls.get(i);
+
+            futures.add(CompletableFuture.supplyAsync(() -> {
+                try {
+                    // 단순 상품 정보가 아니라 "몇 번째 장면인지" 힌트를 주어 분석력을 높임
+                    String promptContext = String.format("[%d/%d 장면] 상품명: %s", seq, totalCount, productInfo);
+                    return geminiClient.analyzeImage(url, promptContext);
+                } catch (Exception e) {
+                    log.warn("⚠️ [장면 {} 분석 실패] URL: {}", seq, url);
+                    return ANALYSIS_FALLBACK_TEXT;
+                }
+            }, apiExecutor));
+        }
+
         return futures.stream()
                 .map(CompletableFuture::join)
                 .toList();
