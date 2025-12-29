@@ -1,6 +1,5 @@
 package com.java.bukae.gemini.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.exception.BusinessException;
@@ -14,44 +13,22 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
-import org.springframework.util.StringUtils;
 import org.springframework.web.client.HttpStatusCodeException;
-import org.springframework.web.client.ResourceAccessException;
-import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
-import java.net.SocketTimeoutException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * <h2>Google Gemini API 연동 클라이언트</h2>
+ * <h2>Google Gemini API 통합 클라이언트 (v1.3.0)</h2>
  * <p>
- * Google의 Generative AI (Gemini Pro/Flash) 모델과 HTTP 통신을 수행하여
- * 텍스트 생성(Text Generation) 및 멀티모달 이미지 분석(Vision) 기능을 제공합니다.
+ * 본 서비스는 AI를 활용한 쇼핑 의도 분석 및 영상 콘텐츠 메타데이터 생성을 담당합니다.
+ * 모든 프롬프트는 페르소나 주입(Persona Injection) 기법을 사용하여 출력 품질을 극대화했습니다.
  * </p>
- *
- * <h3>🛠 아키텍처 및 설계 의도</h3>
- * <ul>
- * <li><b>Stateless:</b> 본 서비스는 상태를 저장하지 않으며, 모든 요청은 독립적인 트랜잭션으로 처리됩니다.</li>
- * <li><b>Fail-Fast:</b> 외부 API 장애 시 {@link BusinessException}을 즉시 발생시켜 상위 레이어에서 핸들링하도록 설계되었습니다.</li>
- * <li><b>Safety First:</b> 구글의 AI 유해성 필터 정책을 준수하며, {@code BLOCK_ONLY_HIGH} 설정을 통해 과도한 필터링으로 인한 서비스 거부를 방지합니다.</li>
- * </ul>
- *
- * <h3>⚠️ 운영 및 유지보수 가이드</h3>
- * <ul>
- * <li><b>Quota & Rate Limit:</b> 429 에러(Too Many Requests) 발생 시, 재시도(Retry) 로직이나 지수 백오프(Exponential Backoff) 적용이 필요할 수 있습니다.</li>
- * <li><b>Latency:</b> 이미지 분석 요청은 평균 3~5초, 긴 텍스트 생성은 최대 10초까지 소요될 수 있습니다.
- * Client(Front-end) 및 Web Server(Nginx 등)의 Timeout 설정을 확인하십시오.</li>
- * <li><b>Data Privacy:</b> 로깅 시 {@code apiKey}나 민감한 프롬프트 내용이 노출되지 않도록 Log Level 관리가 필요합니다.</li>
- * </ul>
- *
- * @author Java-Expert-Agent
- * @version 1.1.0
- * @see <a href="https://ai.google.dev/docs">Gemini API Documentation</a>
  */
 @Slf4j
 @Service
@@ -63,25 +40,9 @@ public class GeminiClient {
     private final String modelId;
 
     private static final String GOOGLE_API_HEADER = "x-goog-api-key";
-
-    /**
-     * LLM 응답에서 순수 JSON 배열([])만 추출하기 위한 정규식.
-     * <p>
-     * Gemini가 가끔 "Here is the JSON:" 같은 사족(chatty response)이나
-     * 마크다운 코드 블록(```json ... ```)을 포함하여 응답하는 경우가 있어,
-     * 이를 제거하고 순수 데이터만 파싱하기 위해 사용합니다. (Non-greedy 매칭 적용)
-     * </p>
-     */
     private static final Pattern JSON_ARRAY_PATTERN = Pattern.compile("\\[.*?]", Pattern.DOTALL);
+    private static final Pattern JSON_OBJECT_PATTERN = Pattern.compile("\\{.*}", Pattern.DOTALL);
 
-    /**
-     * [Safety Settings] 유해 콘텐츠 차단 수준 설정.
-     * <p>
-     * <b>BLOCK_ONLY_HIGH:</b> 높은 확률로 유해하다고 판단되는 경우만 차단합니다.
-     * 쇼츠 대본 특성상 약간의 자극적인 표현(어그로)이 포함될 수 있으므로,
-     * 필터링 강도를 낮추어 정상적인 콘텐츠 생성 실패율을 최소화합니다.
-     * </p>
-     */
     private static final List<GeminiRequest.SafetySetting> DEFAULT_SAFETY_SETTINGS = List.of(
             new GeminiRequest.SafetySetting("HARM_CATEGORY_DANGEROUS_CONTENT", "BLOCK_ONLY_HIGH"),
             new GeminiRequest.SafetySetting("HARM_CATEGORY_HATE_SPEECH", "BLOCK_ONLY_HIGH"),
@@ -89,447 +50,256 @@ public class GeminiClient {
             new GeminiRequest.SafetySetting("HARM_CATEGORY_SEXUALLY_EXPLICIT", "BLOCK_ONLY_HIGH")
     );
 
-    public GeminiClient(RestTemplate restTemplate,
-                        ObjectMapper objectMapper,
+    public GeminiClient(RestTemplate restTemplate, ObjectMapper objectMapper,
                         @Value("${gemini.api.key}") String apiKey,
-                        @Value("${gemini.model.id:gemini-2.0-flash}") String modelId) {
+                        @Value("${gemini.model.id}") String modelId) {
         this.restTemplate = restTemplate;
         this.objectMapper = objectMapper;
         this.apiKey = apiKey;
         this.modelId = modelId;
     }
 
-    /**
-     * 현재 설정된 모델 ID에 기반한 API 엔드포인트를 반환합니다.
-     * <p>모델 변경(예: pro -> flash) 시 application.yml만 수정하면 반영됩니다.</p>
-     */
     private String getApiUrl() {
         return "https://generativelanguage.googleapis.com/v1beta/models/" + modelId + ":generateContent";
     }
 
-    /**
-     * 씬(Scene)별 대본 DTO.
-     * <p>내부 클래스로 선언하여 외부 의존성을 줄이고 응집도를 높였습니다.</p>
-     */
-    @Data
-    public static class SceneScript {
-        private int scene;
-        private String script;
-    }
+    // ========================================================================
+    // 🔍 [기능 1] 쇼핑 검색 의도 분석 (글로벌 이커머스 최적화)
+    // ========================================================================
+    public SearchIntent analyzeShoppingQuery(String userQuery) {
+        log.info("🔍 [AI 검색 분석] 사용자 쿼리 분석 시작: [{}]", userQuery);
 
-    /**
-     * <h2>[기능 1] 쇼츠 대본 생성 (Text Generation)</h2>
-     * <p>
-     * 상품 정보와 Vision API로 분석된 이미지 정보를 결합하여, JSON 포맷의 구조화된 대본을 생성합니다.
-     * </p>
-     *
-     * <h3>프로세스:</h3>
-     * <ol>
-     * <li>Prompt Engineering: 상품 설명 + 스타일 + 이미지 분석 결과를 하나의 컨텍스트로 병합합니다.</li>
-     * <li>Request: JSON 모드를 강제하여 응답의 파싱 안정성을 확보합니다.</li>
-     * <li>Parsing: 응답에서 JSON 배열을 추출하고, 요청한 씬 개수(List Size)와 일치하도록 보정합니다.</li>
-     * </ol>
-     *
-     * @param productDescription 사용자가 입력한 상품명 및 상세 설명
-     * @param imageAnalyses      Vision API를 통해 사전 분석된 이미지 묘사 텍스트 리스트
-     * @param scriptType         대본 스타일 (감성형, 정보형, 리뷰형 등 전략 패턴 적용 가능)
-     * @return 씬 순서대로 정렬된 대본 텍스트 리스트 (실패 시 빈 문자열로 채워짐)
-     * @throws BusinessException JSON 파싱 실패 또는 API 연동 오류 발생 시
-     */
-    public List<String> generateScript(String productDescription, List<String> imageAnalyses, ShortsScriptType scriptType) {
-        log.info("📝 대본 생성 요청 - 상품: [{}], 씬 개수: [{}]", productDescription, imageAnalyses.size());
-
-        // 1. 프롬프트 구성 (Text Block 활용으로 가독성 및 유지보수 용이성 확보)
-        // Prompt Engineering: Role 부여 + Context 제공 + Constraints 명시
-        String imageAnalysisText = buildImageAnalysisText(imageAnalyses);
         String prompt = """
-                당신은 유튜브 쇼츠(Shorts) 광고 대본을 작성하는 전문 카피라이터입니다.
-                주어진 상품 설명과 이미지 분석 결과를 바탕으로, 시청자의 구매 욕구를 자극하는 대본을 작성하세요.
-                
-                ### 1. 상품 정보
-                %s
-                
-                ### 2. 스타일 가이드
-                - 컨셉: %s
-                - 지침: %s
-                - 오프닝: "%s" 느낌으로 강렬하게 시작.
-                - 길이: 각 씬당 1~2문장으로 짧고 임팩트 있게.
-                
-                ### 3. 장면별 이미지 분석 (시각적 맥락)
-                %s
-                
-                ### 4. 출력 형식 (Strict JSON)
-                반드시 아래 JSON 배열 포맷으로만 응답하세요. 마크다운(```json)이나 부가 설명은 절대 포함하지 마세요.
-                [
-                  { "scene": 1, "script": "대본 내용..." },
-                  { "scene": 2, "script": "대본 내용..." }
-                ]
-                """.formatted(
-                productDescription,
-                scriptType.getTitle(),
-                scriptType.getPromptInstruction(),
-                scriptType.getOpeningPhrase(),
-                imageAnalysisText
-        );
+        당신은 글로벌 이커머스 데이터 분석가입니다. 사용자의 검색 의도를 분석하여 AliExpress API 호출에 최적화된 데이터를 추출하세요.
+        
+        ### 분석 가이드라인:
+        - keywords: 인덱싱 성능을 위해 [영문 핵심 명사, 한글 핵심 명사] 형태로 구성하세요.
+        - category: 상품과 가장 밀접한 한글 표준 카테고리명을 지정하세요.
+        - maxPrice: 예산 언급이 있다면 숫자만 추출하고, 없다면 null을 반환하세요.
+        
+        ### 사용자 요청:
+        "%s"
+        
+        ### 출력 형식 (반드시 JSON 객체 하나만 반환):
+        {
+          "keywords": ["English Keyword", "한글 키워드"],
+          "category": "카테고리명",
+          "maxPrice": 10000,
+          "pageSize": 20
+        }
+        """.formatted(userQuery);
 
-        // 2. 요청 객체 생성 (JSON 모드 활성화로 환각(Hallucination) 및 포맷 오류 최소화)
-        GeminiRequest requestBody = GeminiRequest.builder()
-                .contents(List.of(createContent(prompt)))
-                .generationConfig(new GeminiRequest.GenerationConfig("application/json"))
-                .safetySettings(DEFAULT_SAFETY_SETTINGS)
-                .build();
-
-        // 3. API 호출
-        GeminiResponse response = sendGeminiRequest(requestBody);
-        String jsonText = extractText(response);
-
-        // 4. 파싱 및 결과 보정 (UI 렌더링 에러 방지를 위한 방어 로직 포함)
-        return parseScriptResponse(jsonText, imageAnalyses.size());
+        try {
+            String jsonText = callGeminiText(prompt, true, 0.1f, "쇼핑 의도 분석");
+            return objectMapper.readValue(extractJsonObject(jsonText), SearchIntent.class);
+        } catch (Exception e) {
+            log.error("❌ [AI 검색 분석] 장애 발생 - 원문 유지 폴백 실행: {}", e.getMessage());
+            return new SearchIntent(List.of(userQuery, userQuery), null, "ETC", null, 20);
+        }
     }
 
-    /**
-     * <h2>[기능 2] 이미지 분석 (Multimodal Vision)</h2>
-     * <p>
-     * 외부 이미지 URL을 다운로드하여 Base64로 인코딩한 후, Gemini 에게 이미지 묘사를 요청합니다.
-     * </p>
-     *
-     * @param imageUrl           분석할 이미지의 원격 URL
-     * @param productDescription 상품 설명 (이미지 분석의 정확도를 높이기 위한 힌트로 제공)
-     * @return 이미지를 묘사한 텍스트 (2문장 내외)
-     * @throws BusinessException 이미지 다운로드 실패(404), 용량 초과(10MB), 또는 API 오류 시
-     */
+    // ========================================================================
+    // 🎬 [기능 2] 영상 대본 및 메타데이터 생성 (바이럴 마케팅 고도화)
+    // ========================================================================
+
+    public List<String> generateScript(String productDescription, List<String> imageAnalyses, ShortsScriptType scriptType) {
+        log.info("📝 [AI 대본 생성] 프로세스 시작 - 상품: {}", productDescription);
+
+        String prompt = """
+                당신은 유튜브 쇼츠 전문 작가입니다. 시각적 맥락과 상품 정보를 결합하여 몰입감 있는 대본을 작성하세요.
+                
+                ### 제약 사항:
+                1. 오프닝은 3초 안에 시청자를 사로잡는 강력한 훅(Hook)을 사용하세요.
+                2. 각 씬은 이미 분석된 이미지 내용과 자연스럽게 연결되어야 합니다.
+                3. 반드시 지정된 JSON 배열 포맷으로만 응답하세요.
+                
+                ### 데이터:
+                - 상품 정보: %s
+                - 컨셉: %s
+                - 이미지 분석: %s
+                """.formatted(productDescription, scriptType.getTitle(), buildImageAnalysisText(imageAnalyses));
+
+        String jsonResponse = callGeminiText(prompt, true, 0.3f, "영상 대본 생성");
+        return parseScriptResponse(jsonResponse, imageAnalyses.size());
+    }
+
+    public String generateVideoTitle(String productDescription, String fullScript) {
+        String prompt = """
+                당신은 100만 유튜버의 썸네일 전략가입니다. 클릭률(CTR)을 폭발시킬 수 있는 제목을 작성하세요.
+                - 목표: 호기심 유도, 이득 강조, 짧고 강렬함.
+                - 규칙: 20자 이내, 이모지 1개 포함, 제목 텍스트만 출력.
+                - 컨텍스트: 상품[%s], 대본[%s]
+                """.formatted(productDescription, fullScript);
+
+        return callGeminiText(prompt, false, 0.8f, "영상 제목 생성");
+    }
+
+    public String generateVideoDescription(String productDescription, String fullScript) {
+        String prompt = """
+                당신은 SNS 마케팅 전문가입니다. 검색 노출을 최적화하고 구매 전환을 만드는 상세 설명을 작성하세요.
+                - 구조: 핵심 요약 후킹 문구 -> 상품 장점(불렛포인트) -> 강력한 행동 유도(CTA).
+                - 규칙: 가독성을 위해 줄바꿈을 활용하되, 본문 내용만 깔끔하게 출력.
+                - 컨텍스트: 상품[%s], 대본[%s]
+                """.formatted(productDescription, fullScript);
+
+        return callGeminiText(prompt, false, 0.7f, "상세 설명 생성");
+    }
+
+    public String generateVideoHashtags(String productDescription, String fullScript) {
+        String prompt = """
+                당신은 소셜 미디어 알고리즘 전문가입니다. 노출 범위를 극대화할 해시태그 10-12개를 추출하세요.
+                - 전략: 메가 키워드 30%%, 타겟 키워드 50%%, 바이럴 키워드 20%% 조합.
+                - 규칙: '#' 포함, 공백 구분, 사설 없이 해시태그 리스트만 출력.
+                - 데이터: %s / %s
+                """.formatted(productDescription, fullScript);
+
+        return callGeminiText(prompt, false, 0.6f, "해시태그 생성");
+    }
+
+    // ========================================================================
+    // 🖼️ [기능 3] 이미지 분석 (멀티모달 비전)
+    // ========================================================================
     public String analyzeImage(String imageUrl, String productDescription) {
-        log.info("🖼️ 이미지 분석 요청: URL=[{}]", imageUrl);
+        log.info("🖼️ [AI 이미지 분석] 이미지 분석 시도 - URL: {}", imageUrl);
+        ImagePayload payload = downloadImage(imageUrl);
 
-        // 1. 이미지 다운로드 및 유효성 검증 (용량, MIME Type)
-        ImagePayload imagePayload = downloadImage(imageUrl);
-
-        // 2. Vision 프롬프트 구성
-        // 상품 정보를 힌트로 주어 엉뚱한 사물로 인식하는 것을 방지합니다.
         String prompt = String.format(
-                "이 이미지는 '%s' 상품의 사진입니다. " +
-                        "쇼츠 영상의 배경으로 쓰일 때, 이 장면에서 시각적으로 강조해야 할 특징, 분위기, 주요 피사체를 2문장 내외로 묘사해주세요.",
+                "이 사진은 '%s' 상품의 장면입니다. 영상 대본에 활용할 수 있도록 시각적 특징과 분위기를 2문장 내외로 묘사하세요.",
                 productDescription
         );
 
-        // 3. 요청 생성 (Text + Image 멀티모달 요청)
         GeminiRequest requestBody = GeminiRequest.builder()
-                .contents(List.of(
-                        GeminiRequest.Content.builder()
-                                .parts(List.of(
-                                        GeminiRequest.Part.fromText(prompt),
-                                        GeminiRequest.Part.fromImage(imagePayload.mimeType(), imagePayload.base64Data())
-                                ))
-                                .build()
-                ))
+                .contents(List.of(GeminiRequest.Content.builder()
+                        .parts(List.of(GeminiRequest.Part.fromText(prompt), GeminiRequest.Part.fromImage(payload.mimeType(), payload.base64Data())))
+                        .build()))
                 .safetySettings(DEFAULT_SAFETY_SETTINGS)
                 .build();
 
-        // 4. API 호출 및 텍스트 추출
-        GeminiResponse response = sendGeminiRequest(requestBody);
-        return extractText(response);
+        return extractText(sendGeminiRequest(requestBody, "이미지 분석"));
     }
 
-    /**
-     * <h2>[기능 3] 영상 제목 생성 (Creative Text)</h2>
-     * <p>클릭률(CTR)을 높이기 위한 자극적이고 트렌디한 제목을 생성합니다.</p>
-     * * @param productDescription 상품 정보
-     * @param fullScript         생성된 전체 대본 (대본의 맥락을 반영한 제목 생성)
-     * @return 이모지가 포함된 20자 이내의 제목 문자열
-     */
-    public String generateVideoTitle(String productDescription, String fullScript) {
-        String prompt = """
-                당신은 유튜브 썸네일/제목 전문 '어그로 장인'입니다.
-                아래 정보를 바탕으로 클릭률(CTR)을 극대화할 수 있는 제목 1개를 작성하세요.
-                
-                ### 가이드
-                - 20자 이내, 강렬하고 짧게.
-                - 호기심 자극, 이득(Benefit) 강조.
-                - 이모지(🔥, ✨, 😲) 1개 필수 포함.
-                - 따옴표나 설명 없이 **제목 텍스트만** 출력.
-                
-                ### 상품 정보: %s
-                ### 대본 내용: %s
-                """.formatted(productDescription, fullScript);
+    // ========================================================================
+    // 🛠️ [Internal Helpers] 공통 통신 및 가공 로직
+    // ========================================================================
+
+    private String callGeminiText(String prompt, boolean isJsonResponse, float temperature, String taskName) {
+        GeminiRequest.GenerationConfig config = GeminiRequest.GenerationConfig.builder()
+                .temperature(temperature)
+                .maxOutputTokens(2048)
+                .responseMimeType(isJsonResponse ? "application/json" : null)
+                .build();
 
         GeminiRequest requestBody = GeminiRequest.builder()
                 .contents(List.of(createContent(prompt)))
+                .generationConfig(config)
                 .safetySettings(DEFAULT_SAFETY_SETTINGS)
                 .build();
 
-        GeminiResponse response = sendGeminiRequest(requestBody);
-        return extractText(response).trim();
+        return extractText(sendGeminiRequest(requestBody, taskName)).trim();
     }
 
-
-    // ========================================================================
-    // Private Helper Methods (Internal Logic)
-    // ========================================================================
-
-    /**
-     * <h2>Gemini API 실제 통신 및 예외 처리</h2>
-     * <p>
-     * 네트워크 오류, 타임아웃, API 제한(429), 유해성 필터링 등을 구분하여 처리합니다.
-     * </p>
-     */
-    private GeminiResponse sendGeminiRequest(GeminiRequest requestBody) {
+    private GeminiResponse sendGeminiRequest(GeminiRequest requestBody, String taskName) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.set(GOOGLE_API_HEADER, apiKey);
 
-        HttpEntity<GeminiRequest> httpEntity = new HttpEntity<>(requestBody, headers);
         long startTime = System.currentTimeMillis();
-
         try {
-            log.debug("📡 [Gemini API 요청] 모델: {}", modelId);
+            ResponseEntity<GeminiResponse> response = restTemplate.exchange(
+                    getApiUrl(), HttpMethod.POST, new HttpEntity<>(requestBody, headers), GeminiResponse.class);
 
-            ResponseEntity<GeminiResponse> responseEntity = restTemplate.exchange(
-                    getApiUrl(), HttpMethod.POST, httpEntity, GeminiResponse.class
-            );
-
-            GeminiResponse response = responseEntity.getBody();
-
-            // 1. 성공 응답 내 데이터 존재 여부 검증
-            if (response == null || response.getCandidates() == null || response.getCandidates().isEmpty()) {
-                log.error("❌ [Gemini API] 응답 데이터가 비어 있음 (Safety Filter 차단 가능성)");
+            if (response.getBody() == null || response.getBody().getCandidates().isEmpty()) {
+                log.error("❌ [AI {}] 응답 결과가 비어 있음 (Safety Filter 차단 가능성)", taskName);
                 throw new BusinessException(ErrorCode.AI_RESPONSE_EMPTY);
             }
 
-            log.debug("✅ [Gemini API] 통신 성공 - 소요시간: {}ms", System.currentTimeMillis() - startTime);
-            return response;
-
+            log.info("✅ [AI {}] 요청 성공 - 소요시간: {}ms", taskName, System.currentTimeMillis() - startTime);
+            return response.getBody();
         } catch (HttpStatusCodeException e) {
-            // 2. HTTP 상태 코드 에러 (4xx, 5xx)
-            log.error("❌ [Gemini API] HTTP 오류 발생 - 상태코드: {}, 응답내용: {}", e.getStatusCode(), e.getResponseBodyAsString());
-
-            if (e.getStatusCode() == HttpStatus.TOO_MANY_REQUESTS) {
-                // Rate Limit 초과 시 (실무에서는 여기서 Retry 전략을 고민해야 함)
-                throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, "AI 호출 한도를 초과했습니다.");
-            }
+            log.error("❌ [AI {}] HTTP 오류 발생 - 상태코드: {}, 응답내용: {}", taskName, e.getStatusCode(), e.getResponseBodyAsString());
             throw new BusinessException(ErrorCode.AI_GENERATION_FAILED);
-
-        } catch (ResourceAccessException e) {
-            // 3. 타임아웃 또는 네트워크 연결 실패
-            log.error("❌ [Gemini API] 네트워크/타임아웃 오류 - 사유: {}", e.getMessage());
-
-            if (e.getCause() instanceof SocketTimeoutException) {
-                throw new BusinessException(ErrorCode.AI_TIMEOUT);
-            }
-            throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, "AI 서버와 연결할 수 없습니다.");
-
         } catch (Exception e) {
-            // 4. 기타 예상치 못한 오류
-            log.error("❌ [Gemini API] 알 수 없는 오류 - 타입: {}, 메시지: {}", e.getClass().getSimpleName(), e.getMessage());
-            throw new BusinessException(ErrorCode.AI_GENERATION_FAILED);
+            log.error("❌ [AI {}] 통신 장애 발생 - 메시지: {}", taskName, e.getMessage());
+            throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR);
         }
+    }
+
+    private String extractText(GeminiResponse response) {
+        return response.getCandidates().get(0).getContent().getParts().get(0).getText();
+    }
+
+    private String extractJsonObject(String text) {
+        Matcher matcher = JSON_OBJECT_PATTERN.matcher(text);
+        return matcher.find() ? matcher.group() : text.trim();
+    }
+
+    private String extractJsonArray(String text) {
+        Matcher matcher = JSON_ARRAY_PATTERN.matcher(text);
+        return matcher.find() ? matcher.group() : text.trim();
     }
 
     private GeminiRequest.Content createContent(String text) {
-        return GeminiRequest.Content.builder()
-                .parts(List.of(GeminiRequest.Part.fromText(text)))
-                .build();
-    }
-
-    /**
-     * 복잡한 Gemini 응답 객체 구조에서 실제 텍스트 내용만 안전하게 추출합니다.
-     */
-    private String extractText(GeminiResponse response) {
-        try {
-            return response.getCandidates().get(0).getContent().getParts().get(0).getText();
-        } catch (NullPointerException | IndexOutOfBoundsException e) {
-            log.error("❌ Gemini 응답 파싱 실패: 예상치 못한 응답 구조. Response: {}", response);
-            throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, "AI 응답 형식이 올바르지 않습니다.");
-        }
+        return GeminiRequest.Content.builder().parts(List.of(GeminiRequest.Part.fromText(text))).build();
     }
 
     private String buildImageAnalysisText(List<String> analyses) {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < analyses.size(); i++) {
-            sb.append(String.format("- Scene %d: %s\n", i + 1, analyses.get(i)));
+            sb.append("- 장면 ").append(i + 1).append(": ").append(analyses.get(i)).append("\n");
         }
         return sb.toString();
     }
 
-    /**
-     * LLM이 생성한 JSON 문자열을 파싱하여 Java 리스트로 변환합니다.
-     * <p>
-     * LLM은 요청한 개수보다 적게 생성하거나 형식을 틀릴 수 있으므로,
-     * 요청한 씬 개수({@code requiredSize})만큼 빈 데이터를 채워주는 Fallback 로직이 포함되어 있습니다.
-     * </p>
-     */
     private List<String> parseScriptResponse(String jsonText, int requiredSize) {
         try {
-            // Regex를 사용해 Markdown Backticks 등을 제거하고 순수 JSON 배열만 추출
-            String cleanedJson = extractJsonArray(jsonText);
-            List<SceneScript> sceneScripts = objectMapper.readValue(cleanedJson, new TypeReference<>() {});
-
-            List<String> finalScripts = new ArrayList<>();
-            for (SceneScript item : sceneScripts) {
-                finalScripts.add(item.getScript());
-            }
-
-            // [Defensive Programming] 요청한 이미지 개수보다 대본이 적게 생성된 경우, UI 인덱스 오류 방지를 위해 빈 값 채움
-            while (finalScripts.size() < requiredSize) {
-                log.warn("⚠️ 생성된 대본 개수가 부족하여 빈 값으로 채웁니다. (요청: {}, 생성: {})", requiredSize, finalScripts.size());
-                finalScripts.add("");
-            }
-            return finalScripts;
-        } catch (JsonProcessingException e) {
-            log.error("❌ JSON 파싱 실패. 원본 텍스트: {}", jsonText, e);
-            throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, "대본 생성 결과를 처리하는 중 오류가 발생했습니다.");
+            List<SceneScript> scripts = objectMapper.readValue(extractJsonArray(jsonText), new TypeReference<>() {});
+            List<String> result = new ArrayList<>();
+            for (SceneScript s : scripts) result.add(s.getScript());
+            while (result.size() < requiredSize) result.add("");
+            return result;
+        } catch (Exception e) {
+            log.error("❌ [AI 대본 파싱] JSON 구조 해석 실패: {}", e.getMessage());
+            throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR);
         }
     }
 
-    private String extractJsonArray(String text) {
-        Matcher matcher = JSON_ARRAY_PATTERN.matcher(text);
-        if (matcher.find()) {
-            return matcher.group();
-        }
-        // 매칭되는 패턴이 없으면 원본 텍스트가 순수 JSON일 수 있으므로 그대로 반환
-        return text.trim();
-    }
-
-    /**
-     * 이미지 데이터 처리를 위한 불변 객체 (Java 16+ Record).
-     * <p>Lombok @Data 대신 Record를 사용하여 불변성 보장 및 보일러플레이트 코드 제거.</p>
-     */
-    private record ImagePayload(String mimeType, String base64Data) {}
-
-    /**
-     * UR 로부터 이미지를 다운로드하고 유효성을 검사합니다.
-     * @param imageUrl 다운로드할 이미지 URL
-     * @return MIME 타입과 Base64 인코딩된 문자열을 포함한 Payload
-     * @throws BusinessException URL이 비어있거나, 다운로드 실패, 또는 용량 제한(10MB) 초과 시
-     */
-    @SuppressWarnings("HttpUrlsUsage")
     private ImagePayload downloadImage(String imageUrl) {
-        if (!StringUtils.hasText(imageUrl)) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "이미지 URL이 비어있습니다.");
-        }
-        // [보안 추가] SSRF 방어: 허용되지 않은 프로토콜 및 도메인 체크
-        if (!imageUrl.startsWith("http://") && !imageUrl.startsWith("https://")) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "허용되지 않은 프로토콜입니다.");
-        }
-        // TODO: 프로덕션 환경에서는 도메인 화이트리스트 검증 로직 추가 권장
-
         try {
-            ResponseEntity<byte[]> response = restTemplate.getForEntity(imageUrl, byte[].class);
-            byte[] bytes = response.getBody();
+            ResponseEntity<byte[]> res = restTemplate.getForEntity(imageUrl, byte[].class);
 
+            // 1. 응답 바디(Body) 널 체크
+            byte[] bytes = res.getBody();
             if (bytes == null || bytes.length == 0) {
-                throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "이미지 데이터를 불러올 수 없습니다 (Empty Response).");
+                log.error("❌ [이미지 다운로드] 실패 - 응답 바디가 비어 있음: {}", imageUrl);
+                throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
             }
 
-            // [Resource Limit] Gemini API는 단일 이미지 20MB 제한이 있으나, 네트워크 부하를 고려하여 10MB로 제한
-            if (bytes.length > 10 * 1024 * 1024) {
-                log.warn("⚠️ 이미지 용량 초과: {} bytes, Url: {}", bytes.length, imageUrl);
-                throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "이미지 크기는 10MB를 초과할 수 없습니다.");
-            }
+            // 2. Content-Type 추출 및 NPE 방지 전략
+            String mimeType = Optional.ofNullable(res.getHeaders().getContentType())
+                    .map(MediaType::toString)
+                    .orElseGet(() -> guessMimeTypeFromExtension(imageUrl));
 
-            // Content-Type 헤더가 없는 경우 확장자를 통해 추론하는 Fallback 로직
-            MediaType contentType = response.getHeaders().getContentType();
-            String mimeType = (contentType != null) ? contentType.toString() : guessMimeTypeFromExtension(imageUrl);
+            log.info("📥 [이미지 다운로드] 성공 - MIME: {}, 크기: {} bytes", mimeType, bytes.length);
 
-            String base64Data = Base64.getEncoder().encodeToString(bytes);
-            return new ImagePayload(mimeType, base64Data);
-
-        } catch (RestClientException e) {
-            log.warn("❌ 이미지 다운로드 실패: URL=[{}], Error=[{}]", imageUrl, e.getMessage());
-            throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "이미지 다운로드에 실패했습니다. URL을 확인해주세요.");
-        }
-    }
-    /**
-     * LLM 응답에서 순수 JSON 객체({})만 추출하기 위한 정규식.
-     */
-    private static final Pattern JSON_OBJECT_PATTERN = Pattern.compile("\\{.*}", Pattern.DOTALL);
-
-    /**
-     * <h2>쇼핑 검색 정보 추출 (Global Search Optimized)</h2>
-     * <p>
-     * 알리익스프레스 글로벌 서버의 검색 인덱싱 성능을 극대화하기 위해,
-     * 사용자의 자연어 의도에서 '영문 핵심 키워드'를 최우선으로 추출합니다.
-     * </p>
-     */
-    public SearchIntent analyzeShoppingQuery(String userQuery) {
-        log.info("🔍 글로벌 검색 의도 분석 시작 (영문 우선): [{}]", userQuery);
-
-        // 1. 프롬프트 구성: 영문 명사 키워드 추출 전략 강화
-        String prompt = """
-        당신은 글로벌 쇼핑 검색 전문가입니다. 사용자의 요청을 분석하여 AliExpress 에서 검색 결과가 가장 정확하게 나올 수 있는 **영문 핵심 명사**와 정보를 JSON 으로 추출하세요.
-        
-        ### 지침:
-        1. keywords:
-           - 반드시 **2개의 요소**를 리스트에 담으세요.
-           - 첫 번째 요소(Index 0): 상품을 가장 잘 나타내는 **글로벌 통용 영문 명사**. (예: "수저세트" -> "Spoon and Chopstick Set")
-           - 두 번째 요소(Index 1): 상품의 핵심 한글 명사. (예: "수저세트")
-           - '가성비', '좋은', '추천' 같은 수식어는 절대 포함하지 마세요.
-        2. category: 상품의 표준 카테고리를 한국어로 추출하세요.
-        3. maxPrice: 사용자의 예산을 숫자만 추출하세요 (100만원 -> 1000000). 없으면 null.
-        4. pageSize: 사용자의 요청(개수 언급 등)을 고려하여 1~50 사이의 숫자를 반환하세요. 기본값 20.
-        
-        ### 사용자 요청:
-        "%s"
-        
-        ### 출력 형식 (Strict JSON):
-        {
-          "keywords": ["English Primary Keyword", "한글 키워드"],
-          "category": "카테고리명",
-          "maxPrice": 1000000,
-          "pageSize": 20
-        }
-        """.formatted(userQuery);
-
-        GeminiRequest requestBody = GeminiRequest.builder()
-                .contents(List.of(createContent(prompt)))
-                .generationConfig(new GeminiRequest.GenerationConfig("application/json"))
-                .safetySettings(DEFAULT_SAFETY_SETTINGS)
-                .build();
-
-        try {
-            GeminiResponse response = sendGeminiRequest(requestBody);
-            String jsonText = extractText(response);
-
-            SearchIntent intent = parseSearchIntent(jsonText);
-
-            log.info("🧠 AI 분석 완료 | 영문 키워드: [{}], 한글 키워드: [{}], 페이지크기: [{}]",
-                    intent.keywords().get(0), intent.keywords().get(1), intent.pageSize());
-
-            return intent;
+            return new ImagePayload(mimeType, Base64.getEncoder().encodeToString(bytes));
 
         } catch (Exception e) {
-            log.error("❌ Gemini 분석 장애 발생: {}", e.getMessage());
-            // 장애 발생 시 세이프티 폴백 (원문 사용 및 기본값 20)
-            return new SearchIntent(List.of(userQuery, userQuery), null, "ETC", null, 20);
+            log.error("❌ [이미지 다운로드] 장애 발생 - URL: {}, 사유: {}", imageUrl, e.getMessage());
+            throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
         }
     }
 
     /**
-     * LLM의 JSON 응답을 SearchIntent DTO로 안전하게 변환합니다.
+     * URL 확장자를 통해 MIME 타입을 추론하는 폴백(Fallback) 메서드
      */
-    private SearchIntent parseSearchIntent(String jsonText) {
-        try {
-            // 마크다운 코드 블록(```json) 등을 제거하고 순수 { } 내용만 추출
-            String cleanedJson = extractJsonObject(jsonText);
-            return objectMapper.readValue(cleanedJson, SearchIntent.class);
-        } catch (JsonProcessingException e) {
-            log.error("❌ 쇼핑 의도 JSON 파싱 실패. 원본: {}", jsonText, e);
-            throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, "AI 분석 결과를 처리하는 중 오류가 발생했습니다.");
-        }
-    }
-
-    private String extractJsonObject(String text) {
-        Matcher matcher = JSON_OBJECT_PATTERN.matcher(text);
-        if (matcher.find()) {
-            return matcher.group();
-        }
-        return text.trim();
-    }
-
     private String guessMimeTypeFromExtension(String imageUrl) {
-        String lower = imageUrl.toLowerCase();
-        if (lower.endsWith(".png")) return "image/png";
-        if (lower.endsWith(".webp")) return "image/webp";
-        if (lower.endsWith(".gif")) return "image/gif";
-        return "image/jpeg"; // Default Fallback
+        String lowerUrl = imageUrl.toLowerCase();
+        if (lowerUrl.endsWith(".png")) return "image/png";
+        if (lowerUrl.endsWith(".webp")) return "image/webp";
+        if (lowerUrl.endsWith(".gif")) return "image/gif";
+        return "image/jpeg"; // 가장 일반적인 기본값
     }
+
+    private record ImagePayload(String mimeType, String base64Data) {}
+    @Data public static class SceneScript { private int scene; private String script; }
 }

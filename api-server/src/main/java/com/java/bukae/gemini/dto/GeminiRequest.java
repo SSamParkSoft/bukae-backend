@@ -11,8 +11,8 @@ import java.util.List;
 
 /**
  * [Gemini API 요청 DTO]
- * - Multi-modal (Text + Image) 지원
- * - Generation Config (JSON Mode) 지원
+ * - Multi-modal (Text + Image) 및 텍스트 생성 파라미터 제어 지원
+ * - JSON 모드 및 생성 환경(Temperature 등) 최적화
  */
 @Data
 @Builder
@@ -49,12 +49,10 @@ public class GeminiRequest {
         @JsonProperty("inline_data")
         private InlineData inlineData;
 
-        // 텍스트 파트 생성 팩토리
         public static Part fromText(String text) {
             return Part.builder().text(text).build();
         }
 
-        // 이미지 파트 생성 팩토리
         public static Part fromImage(String mimeType, String base64Data) {
             return Part.builder().inlineData(new InlineData(mimeType, base64Data)).build();
         }
@@ -72,9 +70,19 @@ public class GeminiRequest {
     @Data
     @NoArgsConstructor
     @AllArgsConstructor
+    @Builder
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public static class GenerationConfig {
         @JsonProperty("response_mime_type")
         private String responseMimeType; // "application/json"
+
+        private Float temperature;        // 0.0 ~ 2.0 (창의성 조절)
+
+        @JsonProperty("top_p")
+        private Float topP;
+
+        @JsonProperty("max_output_tokens")
+        private Integer maxOutputTokens;  // 응답 텍스트 최대 길이
     }
 
     @Data
