@@ -9,7 +9,6 @@ import com.java.bukae.gemini.dto.GeminiRequest;
 import com.java.bukae.gemini.dto.GeminiResponse;
 import com.java.bukae.product.dto.SearchIntent;
 import com.java.bukae.studio.entity.ShortsScriptType;
-import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
@@ -125,40 +124,55 @@ public class GeminiClient {
     /**
      * [기능 2] 장면별 분석 데이터를 기반으로 유기적인 통합 대본 생성
      */
+    /**
+     * [초정밀 고도화] 컨셉별 페르소나와 이미지 시퀀스를 결합한 통합 대본 생성
+     */
     public List<String> generateScript(String productDescription, List<String> imageAnalyses, ShortsScriptType scriptType) {
-        log.info("📝 [AI 통합 대본 생성] {}개의 장면 분석 데이터로 스토리보딩 시작", imageAnalyses.size());
+        log.info("📝 [AI 통합 대본 생성] 컨셉: {}, 장면 수: {}건", scriptType.getTitle(), imageAnalyses.size());
 
-        // 분석된 텍스트들을 장면 순서대로 컨텍스트화
-        StringBuilder sb = new StringBuilder();
+        // 1. 장면별 시각 데이터를 타임라인 형태로 가공
+        StringBuilder storyboardBuilder = new StringBuilder();
         for (int i = 0; i < imageAnalyses.size(); i++) {
-            sb.append(String.format("- 장면 %d (화면 내용): %s\n", i + 1, imageAnalyses.get(i)));
+            storyboardBuilder.append(String.format("[장면 %d 화면]: %s\n", i + 1, imageAnalyses.get(i)));
         }
 
+        // 2. 고도화된 프롬프트 구성
         String prompt = """
-            당신은 시청자의 시선을 0.1초 만에 훔치는 '숏폼 영상 전문 감독'입니다.
-            제공된 [장면별 시각 데이터] 리스트를 순서대로 활용하여, 하나의 매끄러운 '슬라이드쇼 대본'을 작성하세요.
+            당신은 숏폼(Shorts, Reels, TikTok) 시장을 씹어먹는 '천재 카피라이터'이자 '영상 감독'입니다.
+            제공된 [장면별 시각 데이터]를 바탕으로, 시청자의 뇌에 박히는 유기적인 슬라이드쇼 대본을 작성하세요.
             
-            ### 핵심 가이드:
-            1. 연결성(Transition): 각 장면이 따로 놀지 않도록 "보시는 것처럼", "여기에 더해", "이게 바로" 같은 전환어를 적극 사용하세요.
-            2. 싱크로율: 나레이션 내용은 반드시 해당 [장면의 화면 내용]과 시각적으로 일치해야 합니다.
-            3. 기승전결: 첫 장면은 강력한 후킹으로, 마지막 장면은 명확한 구매 유도(CTA)로 구성하세요.
-            4. 제약: 이모지 절대 금지. 마크다운 금지. 각 장면당 1~2문장으로 임팩트 있게.
+            ### 1. 필독: 스타일 가이드 (Persona)
+            - **컨셉**: %s
+            - **핵심 지침**: %s
+            - **오프닝 강제**: 영상의 첫 문장은 반드시 "%s" 느낌으로 시작하거나 이 문구를 적절히 변형하여 강력하게 후킹하세요.
             
-            ### 입력 데이터:
-            - 상품 정보: %s
-            - 영상 컨셉: %s
-            - 장면별 시각 데이터:
+            ### 2. 작성 원칙 (Strict Rules)
+            - **장면 연결성(Flow)**: 슬라이드가 넘어갈 때 말이 툭툭 끊기지 않도록 "그런데 말이죠", "자, 이제", "사실 이건" 등 컨셉에 맞는 전환어를 사용하여 장면 간의 이음새를 매끄럽게 만드세요.
+            - **시각적 동기화(Sync)**: 각 나레이션은 반드시 해당 [장면 화면]에 묘사된 내용과 직접적으로 연관되어야 합니다. (화면에 없는 허구의 묘사 금지)
+            - **길이 제어**: 장면당 1~2문장 이내로 짧고 강렬하게 작성하세요.
+            - **금지 사항**: 이모지 절대 사용 금지, 마크다운 기법(**, # 등) 사용 금지.
+            
+            ### 3. 입력 데이터
+            - **상품 정보**: %s
+            - **장면별 시각 데이터 (타임라인)**:
             %s
             
-            ### 출력 형식 (Strict JSON Array):
+            ### 4. 출력 형식 (Strict JSON Array)
+            반드시 아래 JSON 포맷으로만 응답하세요.
             [
-              { "scene": 1, "script": "첫 번째 나레이션..." },
-              { "scene": 2, "script": "두 번째 나레이션..." }
+              { "scene": 1, "script": "오프닝 후킹 멘트" },
+              { "scene": 2, "script": "연결되는 상세 설명" }
             ]
-            """.formatted(productDescription, scriptType.getTitle(), sb.toString());
+            """.formatted(
+                scriptType.getTitle(),
+                scriptType.getPromptInstruction(), // 말투, 텐션, 반말/존댓말 지침 적용
+                scriptType.getOpeningPhrase(),      // 고정 오프닝 멘트 주입
+                productDescription,
+                storyboardBuilder.toString()
+        );
 
-        // 대본의 유기적 흐름을 위해 temperature를 0.4 정도로 설정 (적당한 창의성)
-        String jsonResponse = callGeminiText(prompt, true, 0.4f, "통합 대본 생성");
+        // 컨셉의 일관성을 극대화하기 위해 temperature를 0.3으로 낮춰 설정 (정체성 유지)
+        String jsonResponse = callGeminiText(prompt, true, 0.3f, "컨셉별 통합 대본 생성");
         return parseScriptResponse(jsonResponse, imageAnalyses.size());
     }
 
@@ -333,7 +347,8 @@ public class GeminiClient {
                         } else if (s.isArray()) {
                             // 💡 Gemini가 script를 배열로 준 경우
                             List<String> lines = objectMapper.convertValue(
-                                    s, new TypeReference<List<String>>() {});
+                                    s, new TypeReference<>() {
+                                    });
                             result.add(String.join(" ", lines));
                         }
                     }
@@ -392,5 +407,4 @@ public class GeminiClient {
     }
 
     private record ImagePayload(String mimeType, String base64Data) {}
-    @Data public static class SceneScript { private int scene; private String script; }
 }
