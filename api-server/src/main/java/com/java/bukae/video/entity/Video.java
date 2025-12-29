@@ -1,12 +1,9 @@
 package com.java.bukae.video.entity;
 
+import com.java.bukae.common.entity.BaseTimeEntity;
 import com.java.bukae.studio.entity.PlatformType;
 import jakarta.persistence.*;
-import lombok.*; // Lombok 전체 Import
-import org.hibernate.annotations.CreationTimestamp;
-import org.hibernate.annotations.UpdateTimestamp;
-
-import java.time.LocalDateTime;
+import lombok.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -20,7 +17,7 @@ import java.util.UUID;
 @Builder
 @AllArgsConstructor
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class Video {
+public class Video extends BaseTimeEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -57,13 +54,6 @@ public class Video {
 
     @Column(unique = true, columnDefinition = "uuid")
     private UUID studioJobId;
-
-    @CreationTimestamp
-    @Column(updatable = false)
-    private LocalDateTime createdAt;
-
-    @UpdateTimestamp
-    private LocalDateTime updatedAt;
 
     /**
      * [연관관계 편의 메서드]

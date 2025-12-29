@@ -1,15 +1,11 @@
 package com.java.bukae.studio.entity;
 
+import com.java.bukae.common.entity.BaseTimeEntity;
 import com.java.bukae.studio.dto.encoding.request.VideoEncodingRequestDto;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
-import org.springframework.data.annotation.CreatedDate;
-import org.springframework.data.annotation.LastModifiedDate;
-import org.springframework.data.jpa.domain.support.AuditingEntityListener;
-
-import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.UUID;
 
@@ -21,8 +17,7 @@ import java.util.UUID;
 @Builder
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
-@EntityListeners(AuditingEntityListener.class)
-public class StudioJob {
+public class StudioJob extends BaseTimeEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -62,14 +57,6 @@ public class StudioJob {
 
     @Column(length = 2048)
     private String resultVideoUrl;
-
-    @CreatedDate
-    @Column(nullable = false, updatable = false)
-    private LocalDateTime createdAt;
-
-    @LastModifiedDate
-    @Column(nullable = false)
-    private LocalDateTime updatedAt;
 
     // ================= [비즈니스 로직 메서드] =================
     // setStatus, setProgressDetail은 위에서 @Setter로 대체됨 (경고 제거)

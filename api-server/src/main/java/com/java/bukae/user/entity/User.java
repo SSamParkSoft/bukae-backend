@@ -1,5 +1,6 @@
 package com.java.bukae.user.entity;
 
+import com.java.bukae.common.entity.BaseTimeEntity;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.BatchSize;
@@ -25,7 +26,6 @@ import java.util.UUID;
 @Builder
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
-@EntityListeners(AuditingEntityListener.class)
 @Table(
         name = "users",
         uniqueConstraints = {
@@ -38,7 +38,7 @@ import java.util.UUID;
                 @Index(name = "idx_users_email", columnList = "email") // 로그인 성능 최적화
         }
 )
-public class User {
+public class User extends BaseTimeEntity {
 
     /**
      * PK 전략: UUID v4
@@ -95,14 +95,6 @@ public class User {
 
     @Column
     private LocalDateTime lastLoginAt;
-
-    @CreatedDate
-    @Column(updatable = false, nullable = false)
-    private LocalDateTime createdAt;
-
-    @LastModifiedDate
-    @Column(nullable = false)
-    private LocalDateTime updatedAt;
 
     // ================= [Business Logic] =================
 

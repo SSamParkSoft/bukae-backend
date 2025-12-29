@@ -1,10 +1,8 @@
 package com.java.bukae.video.entity;
 
+import com.java.bukae.common.entity.BaseTimeEntity;
 import jakarta.persistence.*;
 import lombok.*;
-import org.hibernate.annotations.CreationTimestamp;
-
-import java.time.LocalDateTime;
 
 /**
  * <h2>[Upload History]</h2>
@@ -21,7 +19,7 @@ import java.time.LocalDateTime;
 @Builder
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
-public class VideoPost {
+public class VideoPost extends BaseTimeEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -38,8 +36,4 @@ public class VideoPost {
 
     @Column(nullable = false, columnDefinition = "TEXT")
     private String postUrl;
-
-    @CreationTimestamp
-    @Column(updatable = false)
-    private LocalDateTime postedAt;
 }
