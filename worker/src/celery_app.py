@@ -78,6 +78,9 @@ app.conf.update(
 
     # [t3.small 보호] 코드 레벨에서 컨커런시 강제 (배포 환경 변수 우선 적용)
     worker_concurrency=config.WORKER_CONCURRENCY,
+    task_default_queue=config.WORK_QUEUE_NAME,
+    task_default_exchange=config.EXCHANGE_NAME,
+    task_default_routing_key=config.WORK_ROUTING_KEY,
     
     # 기타 안정성 설정
     task_serializer='json',

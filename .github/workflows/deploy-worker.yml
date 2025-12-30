@@ -36,13 +36,18 @@ jobs:
           key: ${{ secrets.EC2_SSH_KEY_WORKER }}
           port: 22
           script: |
+
+            echo "📂 [준비] 호스트 임시 폴더 권한 설정 중..."
+            sudo mkdir -p /tmp/bukae_temp
+            sudo chmod -R 777 /tmp/bukae_temp
+
             # 1. 최신 이미지 가져오기
             sudo docker pull ${{ secrets.DOCKER_USERNAME }}/bukae-worker:latest
 
             # 2. 기존 워커 컨테이너 안전 종료 (Graceful Shutdown)
             # Heavy 워커는 진행 중인 영상 처리를 위해 최대 10분을 기다려줍니다.
             echo "🔄 [배포] 기존 워커 종료 중 (Heavy: 600초, Light: 30초 대기)..."
-            sudo docker stop -t 60 worker-heavy || true
+            sudo docker stop -t 60 worker-heavy || trueㄴ
             sudo docker stop -t 30 worker-light || true
             sudo docker rm worker-heavy worker-light || true
 
