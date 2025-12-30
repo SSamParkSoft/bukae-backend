@@ -1,6 +1,6 @@
 package com.java.bukae.studio.entity;
 
-import com.java.bukae.common.entity.BaseTimeEntity;
+import com.java.bukae.common.BaseTimeEntity;
 import com.java.bukae.studio.dto.encoding.request.VideoEncodingRequestDto;
 import jakarta.persistence.*;
 import lombok.*;

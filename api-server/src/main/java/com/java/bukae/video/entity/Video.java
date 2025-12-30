@@ -1,6 +1,6 @@
 package com.java.bukae.video.entity;
 
-import com.java.bukae.common.entity.BaseTimeEntity;
+import com.java.bukae.common.BaseTimeEntity;
 import com.java.bukae.studio.entity.PlatformType;
 import jakarta.persistence.*;
 import lombok.*;

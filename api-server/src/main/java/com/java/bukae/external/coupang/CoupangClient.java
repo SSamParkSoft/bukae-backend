@@ -1,0 +1,157 @@
+package com.java.bukae.external.coupang;
+
+import com.java.bukae.affiliate.dto.CoupangReportDto;
+import com.java.bukae.affiliate.entity.CoupangReportType;
+import com.java.bukae.exception.BusinessException;
+import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.product.dto.CoupangSearchRawResponse;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.codec.binary.Hex;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.*;
+import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestTemplate;
+import org.springframework.web.util.UriComponentsBuilder;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+
+/**
+ * <h2>쿠팡 파트너스 API 인프라 클라이언트</h2>
+ * <p>
+ * 외부 연동 시 가장 큰 리스크는 '타임아웃'과 '상대 측 응답 지연'입니다.
+ * 이 클라이언트는 모든 외부 통신 예외를 BusinessException 으로 래핑하여 상위 트랜잭션으로 장애가 전파되는 것을 차단합니다.
+ * </p>
+ */
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class CoupangClient {
+
+    private final RestTemplate restTemplate;
+
+    @Value("${coupang.api.access-key}") private String accessKey;
+    @Value("${coupang.api.secret-key}") private String secretKey;
+
+    private static final String DOMAIN = "https://api-gateway.coupang.com";
+    private static final String SEARCH_PATH = "/v2/providers/affiliate_open_api/apis/openapi/v1/products/search";
+    private static final String HMAC_ALGORITHM = "HmacSHA256";
+
+    // SimpleDateFormat의 스레드 안전성 문제를 해결하기 위해 DateTimeFormatter 사용 (성능 및 안정성)
+    private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyMMdd'T'HHmmss'Z'")
+            .withZone(ZoneId.of("UTC"));
+
+    public CoupangSearchRawResponse search(String keyword, Integer limit, String subId) {
+        UriComponentsBuilder builder = UriComponentsBuilder.fromUriString(DOMAIN + SEARCH_PATH)
+                .queryParam("keyword", keyword)
+                .queryParam("limit", limit != null ? Math.min(limit, 10) : 10);
+
+        if (StringUtils.hasText(subId)) builder.queryParam("subId", subId);
+
+        return execute(builder.build().encode(StandardCharsets.UTF_8).toUri(),
+                new ParameterizedTypeReference<>() {
+                });
+    }
+
+    public <T> CoupangReportDto.ResponseWrapper<T> fetchReport(
+            CoupangReportType type,
+            CoupangReportDto.Request request,
+            ParameterizedTypeReference<CoupangReportDto.ResponseWrapper<T>> typeRef) {
+
+        UriComponentsBuilder builder = UriComponentsBuilder.fromUriString(DOMAIN + type.getApiUrlPath())
+                .queryParam("startDate", request.getStartDate())
+                .queryParam("endDate", request.getEndDate())
+                .queryParam("page", request.getPage());
+
+        if (StringUtils.hasText(request.getSubId())) builder.queryParam("subId", request.getSubId());
+
+        return execute(builder.build().encode(StandardCharsets.UTF_8).toUri(), typeRef);
+    }
+
+    /**
+     * 공통 실행 로직: 인증 헤더 주입 및 통신 결과 검증
+     */
+    private <T> T execute(URI uri, ParameterizedTypeReference<T> typeRef) {
+        String authHeader = generateSignature(HttpMethod.GET.name(), uri);
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.set(HttpHeaders.AUTHORIZATION, authHeader);
+        headers.setContentType(MediaType.APPLICATION_JSON);
+
+        try {
+            // 운영 환경에서 URL 전체가 아닌 Path와 Query 위주로 남겨 민감 정보 노출을 최소화함
+            log.info("📡 [쿠팡 API 요청] 경로: {} | 쿼리: {}", uri.getPath(), uri.getQuery());
+
+            ResponseEntity<T> response = restTemplate.exchange(
+                    uri, HttpMethod.GET, new HttpEntity<>(headers), typeRef);
+
+            T body = response.getBody();
+            validateCoupangResponse(body);
+
+            log.info("✅ [쿠팡 API 응답 성공] 경로: {}", uri.getPath());
+            return body;
+
+        } catch (Exception e) {
+            // 외부 API 장애가 우리 서비스 전체의 락(Lock)이나 리소스 고갈로 이어지지 않도록 예외 처리 철저히 관리
+            log.error("❌ [쿠팡 API 통신 장애] 경로: {} | 사유: {}", uri.getPath(), e.getMessage());
+            throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR);
+        }
+    }
+
+    /**
+     * 쿠팡 특유의 rCode 응답 구조 검증
+     * HTTP Status가 200이어도 비즈니스 로직상 실패인 경우가 많으므로 반드시 체크 필요
+     */
+    private void validateCoupangResponse(Object body) {
+        if (body == null) {
+            log.warn("⚠️ [쿠팡 API 검증 실패] 응답 바디가 비어있음");
+            throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, "응답 데이터가 존재하지 않습니다.");
+        }
+
+        if (body instanceof CoupangSearchRawResponse raw && !"0".equals(raw.getRCode())) {
+            log.error("⚠️ [쿠팡 API 비즈니스 에러] 코드: {} | 메시지: {}", raw.getRCode(), raw.getRMessage());
+            throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, raw.getRMessage());
+        }
+
+        if (body instanceof CoupangReportDto.ResponseWrapper<?> wrapper && !"0".equals(wrapper.getRCode())) {
+            log.error("⚠️ [쿠팡 API 리포트 에러] 코드: {} | 메시지: {}", wrapper.getRCode(), wrapper.getRMessage());
+            throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, wrapper.getRMessage());
+        }
+    }
+
+    /**
+     * HMAC Signature 생성
+     * 보안 민감 로직이므로 장애 발생 시 명확한 에러 로그가 필수
+     */
+    private String generateSignature(String method, URI uri) {
+        String path = uri.getPath();
+        String query = uri.getRawQuery();
+        String datetime = DATE_FORMATTER.format(ZonedDateTime.now());
+
+        String message = datetime + method + path + (StringUtils.hasText(query) ? "?" + query : "");
+
+        try {
+            SecretKeySpec signingKey = new SecretKeySpec(secretKey.getBytes(StandardCharsets.UTF_8), HMAC_ALGORITHM);
+            Mac mac = Mac.getInstance(HMAC_ALGORITHM);
+            mac.init(signingKey);
+
+            String signature = Hex.encodeHexString(mac.doFinal(message.getBytes(StandardCharsets.UTF_8)));
+
+            return String.format("CEA algorithm=%s, access-key=%s, signed-date=%s, signature=%s",
+                    HMAC_ALGORITHM, accessKey, datetime, signature);
+
+        } catch (GeneralSecurityException e) {
+            log.error("🚨 [쿠팡 인증 서명 생성 실패] 암호화 알고리즘 오류 또는 키 설정 미비");
+            throw new BusinessException(ErrorCode.SERVER_CONFIG_ERROR);
+        }
+    }
+}

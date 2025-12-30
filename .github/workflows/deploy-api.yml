@@ -67,8 +67,6 @@ jobs:
               -e GEMINI_MODEL_NAME="gemini-2.5-flash-lite" \
               -e GOOGLE_LOGIN_CLIENT_ID=${{ secrets.GOOGLE_LOGIN_CLIENT_ID }} \
               -e GOOGLE_LOGIN_CLIENT_SECRET=${{ secrets.GOOGLE_LOGIN_CLIENT_SECRET }} \
-              -e GOOGLE_CLIENT_ID=${{ secrets.GOOGLE_CLIENT_ID }} \
-              -e GOOGLE_CLIENT_SECRET=${{ secrets.GOOGLE_CLIENT_SECRET }} \
               -e OAUTH_REDIRECT_URIS="${{ secrets.OAUTH_REDIRECT_URIS }}" \
               -e COUPANG_ACCESS_KEY=${{ secrets.COUPANG_ACCESS_KEY }} \
               -e COUPANG_SECRET_KEY=${{ secrets.COUPANG_SECRET_KEY }} \

@@ -1,4 +1,4 @@
-package com.java.bukae.gemini.dto;
+package com.java.bukae.external.gemini.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;

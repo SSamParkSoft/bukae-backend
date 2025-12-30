@@ -1,12 +1,9 @@
 package com.java.bukae.user.entity;
 
-import com.java.bukae.common.entity.BaseTimeEntity;
+import com.java.bukae.common.BaseTimeEntity;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.BatchSize;
-import org.springframework.data.annotation.CreatedDate;
-import org.springframework.data.annotation.LastModifiedDate;
-import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.time.LocalDateTime;
 import java.util.HashSet;

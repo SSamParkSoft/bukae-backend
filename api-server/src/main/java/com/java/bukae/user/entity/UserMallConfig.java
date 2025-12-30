@@ -1,8 +1,7 @@
 package com.java.bukae.user.entity;
 
-import com.java.bukae.common.entity.BaseTimeEntity;
+import com.java.bukae.common.BaseTimeEntity;
 import com.java.bukae.product.entity.MallType;
-import com.java.bukae.user.entity.User;
 import jakarta.persistence.*;
 import lombok.*;
 

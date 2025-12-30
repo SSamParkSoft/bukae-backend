@@ -1,6 +1,6 @@
 package com.java.bukae.studio.service;
 
-import com.java.bukae.gemini.service.GeminiClient;
+import com.java.bukae.external.gemini.service.GeminiClient;
 import com.java.bukae.studio.dto.ScriptRequest;
 import com.java.bukae.studio.dto.ScriptResponse;
 import lombok.extern.slf4j.Slf4j;

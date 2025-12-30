@@ -2,7 +2,7 @@ package com.java.bukae.product.adapter;
 
 import com.java.bukae.product.dto.*;
 import com.java.bukae.product.entity.MallType;
-import com.java.bukae.product.infrastructure.aliexpress.AliExpressClient;
+import com.java.bukae.external.aliexpress.AliExpressClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;

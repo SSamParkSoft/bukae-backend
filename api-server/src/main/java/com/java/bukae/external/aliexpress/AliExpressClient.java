@@ -1,4 +1,4 @@
-package com.java.bukae.product.infrastructure.aliexpress;
+package com.java.bukae.external.aliexpress;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;

@@ -1,4 +1,4 @@
-package com.java.bukae.common.entity;
+package com.java.bukae.common;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.EntityListeners;

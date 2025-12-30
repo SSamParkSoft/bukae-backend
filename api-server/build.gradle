@@ -88,10 +88,6 @@ dependencies {
     // - OAuth 인증 결과로 받은 토큰을 사용해 API 호출
     implementation 'com.google.api-client:google-api-client:2.4.0'
 
-    // ✔ YouTube Data API v3
-    // - 영상 메타데이터 수집, 검색 등
-    implementation 'com.google.apis:google-api-services-youtube:v3-rev20240514-2.0.0'
-
 
     // ======================================================
     // 5. Docs & Developer Experience
