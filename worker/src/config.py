@@ -17,6 +17,7 @@ class Config:
     EXCHANGE_NAME: str = field(init=False)
     WORK_QUEUE_NAME: str = field(init=False)
     WORK_ROUTING_KEY: str = field(init=False)
+    STATUS_QUEUE_NAME: str = field(init=False)
     STATUS_ROUTING_KEY: str = field(init=False)
     
     GOOGLE_API_KEY: str = field(init=False)
@@ -45,6 +46,7 @@ class Config:
         object.__setattr__(self, 'EXCHANGE_NAME', _get_clean_env('RABBITMQ_EXCHANGE_NAME', 'studio.exchange'))
         object.__setattr__(self, 'WORK_QUEUE_NAME', _get_clean_env('RABBITMQ_WORK_QUEUE_NAME', 'studio.work.queue'))
         object.__setattr__(self, 'WORK_ROUTING_KEY', _get_clean_env('RABBITMQ_WORK_ROUTING_KEY', 'studio.work.create'))
+        object.__setattr__(self, 'STATUS_QUEUE_NAME', _get_clean_env('RABBITMQ_STATUS_QUEUE_NAME', 'studio.status.queue'))
         object.__setattr__(self, 'STATUS_ROUTING_KEY', _get_clean_env('RABBITMQ_STATUS_ROUTING_KEY', 'studio.status.update'))
 
         object.__setattr__(self, 'GOOGLE_API_KEY', _get_clean_env('GOOGLE_API_KEY'))
