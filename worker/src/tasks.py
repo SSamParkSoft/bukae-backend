@@ -6,7 +6,7 @@ from pydantic import ValidationError
 
 from src.celery_app import app
 from src.config import config
-from src.dtos import VideoJobPayload
+from src.dtos import VideoJobPayload, EncodingRequest
 from src.services.asset_manager import AssetManager
 from src.services.video_engine import VideoEngine
 from src.services.composer import Composer
@@ -51,9 +51,9 @@ def process_video(self, data: dict):
     [영상 제작 마스터 파이프라인]
     
     운영 전략:
-    1. 내부 위임: 모든 상태 알림은 'python.internal.status.queue'로 던져 Light 워커가 처리하도록 함.
-    2. 멱등성: 재시도 시 이미 로컬 디스크에 존재하는 mp4 클립은 인코딩을 생략하여 CPU 자원 보호.
-    3. 장애 복구: FFmpeg 에러 시 임시 파일을 즉시 정리하고 상태를 기록함.
+    1. 데이터 유연성: Java에서 껍데기(Wrapper) 없이 데이터를 보내도 자동으로 탐지하여 파싱함.
+    2. 내부 위임: 모든 상태 알림은 'python.internal.status.queue'로 던져 Light 워커가 처리하도록 함.
+    3. 멱등성: 재시도 시 이미 로컬 디스크에 존재하는 mp4 클립은 인코딩을 생략하여 CPU 자원 보호.
     """
     start_time = time.perf_counter()
     task_id = "UNKNOWN"
@@ -73,7 +73,6 @@ def process_video(self, data: dict):
             "videoUrl": video_url,
             "error": error_msg
         }
-        # 수정: 목적지 큐를 python 전용 내부 위임 큐로 강제 고정 ✨
         update_status_task.apply_async(
             args=[update_payload],
             queue='python.internal.status.queue'
@@ -81,21 +80,28 @@ def process_video(self, data: dict):
 
     try:
         # ---------------------------------------------------------
-        # 1. 데이터 검증 (Java Root Payload 대응)
+        # 1. 데이터 검증 및 유연한 파싱 (Java Payload 대응 ✨)
         # ---------------------------------------------------------
         try:
-            root_payload = VideoJobPayload(**data)
-            request_dto = root_payload.encodingRequest
+            # Java에서 'encodingRequest'라는 키로 감싸서 보냈는지 확인
+            if "encodingRequest" in data:
+                root_payload = VideoJobPayload(**data)
+                request_dto = root_payload.encodingRequest
+            else:
+                # 감싸지 않고 알맹이 데이터만 바로 보낸 경우 (현재 장애 발생 지점 해결)
+                request_dto = EncodingRequest(**data)
+            
             task_id = request_dto.videoId
             logger.info(f"🎬 [시작] 영상 생성 작업 개시 - 영상ID: {task_id}")
         except ValidationError as ve:
-            logger.error(f"❌ [데이터 규격 오류] 영상ID: {task_id} | 원인: {ve}")
+            # 스키마 오류는 재시도해도 해결되지 않으므로 Fatal로 간주
+            logger.error(f"❌ [데이터 규격 오류] 파싱 실패. 원인: {ve}")
             return "INVALID_PAYLOAD"
 
         # ---------------------------------------------------------
         # 2. 인프라 준비 및 초기 알림
         # ---------------------------------------------------------
-        dispatch_status(JobStatus.PROCESSING.value, "작업 디렉토리 생성 및 리소스 확보 중", 5)
+        dispatch_status(JobStatus.PROCESSING.value, "리소스 확보 및 작업 환경 구축 중", 5)
         
         asset_mgr = AssetManager(task_id)
         video_engine = VideoEngine(asset_mgr.work_dir)
@@ -118,11 +124,11 @@ def process_video(self, data: dict):
             dispatch_status(JobStatus.PROCESSING.value, f"장면 생성 중 ({idx + 1}/{total_scenes})", progress)
             
             # [멱등성 체크] 이전 시도에서 이미 생성된 클립이 있다면 건너뜀 (CPU 보호)
-            expected_clip_name = f"scene_{scene.order}.mp4" 
+            expected_clip_name = f"scene_{scene.sceneId}.mp4" 
             potential_path = os.path.join(asset_mgr.work_dir, expected_clip_name)
             
             if os.path.exists(potential_path):
-                logger.info(f"⏭️ [건너뛰기] 기존 생성된 클립 사용: {expected_clip_name}")
+                logger.info(f"⏭️ [건너뛰기] 기존 클립 재사용: {expected_clip_name}")
                 clip_paths.append(potential_path)
                 continue
 
@@ -130,7 +136,7 @@ def process_video(self, data: dict):
             img_path = asset_mgr.download_image(scene.image.url, idx)
             voice_path = asset_mgr.download_voice(scene.voice.url, idx) if scene.voice and scene.voice.url else None
             
-            # VideoEngine: FFmpeg의 align 옵션이 제거된 안정화 버전 호출
+            # VideoEngine: 자막 개행 및 좌표 보정이 완료된 엔진 호출
             clip_path = video_engine.render_scene(scene, img_path, voice_path)
             clip_paths.append(clip_path)
 
@@ -157,7 +163,6 @@ def process_video(self, data: dict):
         return "SUCCESS"
 
     except SoftTimeLimitExceeded:
-        # t3.small 환경에서 타임아웃 발생 시 안전 종료 기회 확보
         error_msg = "인코딩 허용 시간 초과 (Soft Timeout)"
         logger.error(f"⚠️ [타임아웃] 영상ID: {task_id}")
         dispatch_status(JobStatus.FAILED.value, error_msg, error_msg=error_msg)
@@ -166,11 +171,9 @@ def process_video(self, data: dict):
     except Exception as e:
         logger.error(f"❌ [작업 실패] 영상ID: {task_id} | 재시도: {self.request.retries}/{self.max_retries} | 사유: {str(e)}", exc_info=True)
         
-        # 마지막 시도까지 실패했을 경우에만 최종 실패 보고
         if self.request.retries >= self.max_retries:
             dispatch_status(JobStatus.FAILED.value, "최종 작업 실패", error_msg=str(e))
         
-        # 네트워크/리소스 등 일시적 오류 가능성을 전제로 재시도 수행
         raise self.retry(exc=e)
 
     finally:
