@@ -129,15 +129,19 @@ public class CoupangClient {
     }
 
     /**
-     * HMAC Signature 생성
-     * 보안 민감 로직이므로 장애 발생 시 명확한 에러 로그가 필수
+     * <h2>HMAC Signature 생성기 수정 버전</h2>
+     * <p>
+     * 쿠팡 가이드라인 준수: {datetime}{method}{path}{query} (물음표 제외)
+     * </p>
      */
     private String generateSignature(String method, URI uri) {
         String path = uri.getPath();
+        // getRawQuery()는 물음표(?)를 포함하지 않는 인코딩된 쿼리 스트링을 반환함
         String query = uri.getRawQuery();
         String datetime = DATE_FORMATTER.format(ZonedDateTime.now());
 
-        String message = datetime + method + path + (StringUtils.hasText(query) ? "?" + query : "");
+        // 공식 문서 규격: datetime + method + path + query (중간에 ? 없음)
+        String message = datetime + method + path + (query != null ? query : "");
 
         try {
             SecretKeySpec signingKey = new SecretKeySpec(secretKey.getBytes(StandardCharsets.UTF_8), HMAC_ALGORITHM);
@@ -150,7 +154,7 @@ public class CoupangClient {
                     HMAC_ALGORITHM, accessKey, datetime, signature);
 
         } catch (GeneralSecurityException e) {
-            log.error("🚨 [쿠팡 인증 서명 생성 실패] 암호화 알고리즘 오류 또는 키 설정 미비");
+            log.error("🚨 [쿠팡 인증 서명 생성 실패] {}", e.getMessage());
             throw new BusinessException(ErrorCode.SERVER_CONFIG_ERROR);
         }
     }
