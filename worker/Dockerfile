@@ -54,3 +54,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
 
 # 9. 최종 실행 명령
 ENTRYPOINT ["./start.sh"]
+CMD ["celery", "-A", "src.celery_app", "worker", "--loglevel=info"]
