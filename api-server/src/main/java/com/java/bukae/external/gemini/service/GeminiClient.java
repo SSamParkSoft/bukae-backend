@@ -50,39 +50,38 @@ public class GeminiClient {
     }
 
     public SearchIntent analyzeShoppingQuery(String userQuery) {
-        log.info("🔍 [AI 검색 분석] 시작: [{}]", userQuery);
+        log.info("🔍 [AI 검색 분석] 핵심 키워드 추출 시작: [{}]", userQuery);
+
         String prompt = """
-            당신은 '글로벌 이커머스 검색 최적화(SEO) 전문가'입니다.
-            사용자의 검색어를 분석하여 AliExpress 에서 본체 상품이 가장 잘 노출될 파라미터를 생성하세요.
-            
-            ### 지침:
-            1. keywords:
-               - [영문 보강 키워드 리스트]와 [한글 핵심 명사]를 포함하세요.
-               - 본체 상품임을 명시하는 단어들을 조합하세요. (예: "노트북" -> "Laptop", "Computer", "Notebook")
-            2. sort:
-               - 기본값은 "VOLUME_DESC"(인기순)입니다.
-               - 사용자가 '싼 순서', '최저가'를 언급하면 "SALE_PRICE_ASC"를 사용하세요.
-            3. minPrice (중요):
-               - 해당 상품이 '액세서리(가방, 케이스 등)'일 수 없는 최소 본체 가격을 추정하여 숫자로 넣으세요.
-               - 예: 노트북(200000), 이어폰(15000). 특별한 추정이 어려우면 null.
-            
-            ### 사용자 요청: "%s"
-            
-            ### 출력 형식 (JSON):
-            {
-              "keywords": ["English Primary", "English Secondary", "한글 핵심"],
-              "sort": "VOLUME_DESC",
-              "minPrice": 200000,
-              "maxPrice": null,
-              "pageSize": 20
-            }
-            """.formatted(userQuery);
+                당신은 '쇼핑 검색어 추출 전문가'입니다.
+                사용자의 요청 문장에서 구매하려는 **가장 핵심적인 상품 키워드 1개**만 추출하여 반드시 JSON 으로 응답하세요.
+        
+                ### 규칙:
+                1. keywords:
+                   - 브랜드명과 상품명이 포함된 가장 구체적인 명사 1개만 선택하세요. (예: "레노버 노트북")
+                   - 수식어(최근에, 찾고있는데 등)는 모두 제거합니다.
+                   - 반드시 한글 위주로 추출하되, 모델명은 영문을 허용합니다.
+                   - 전체 길이는 공백 포함 20자 이내로 제한합니다.
+                2. sort: 기본값 "VOLUME_DESC". (단, '싼', '최저가' 언급 시 "SALE_PRICE_ASC")
+                3. minPrice: 본체 상품임을 보장하는 최소 가격 (추정 불가 시 null)
+        
+                ### 사용자 요청: "%s"
+        
+                ### 출력 형식 (JSON):
+                {
+                  "keywords": ["추출된_키워드"],
+                  "sort": "VOLUME_DESC",
+                  "minPrice": 100000,
+                  "maxPrice": null,
+                  "pageSize": 20
+                }
+                """.formatted(userQuery);
 
         try {
             String jsonText = callGeminiText(prompt, true, 0.1f, "쇼핑 의도 분석");
             return objectMapper.readValue(processor.extractJsonObject(jsonText), SearchIntent.class);
         } catch (Exception e) {
-            log.error("❌ [AI 검색 분석] 장애 발생 - 폴백 모드 전환");
+            log.error("❌ [AI 분석 실패] 폴백 처리: {}", userQuery);
             return new SearchIntent(List.of(userQuery), "VOLUME_DESC", null, null, 20);
         }
     }
