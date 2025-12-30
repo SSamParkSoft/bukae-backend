@@ -9,39 +9,44 @@ logger = logging.getLogger(__name__)
 class JobStatus(Enum):
     PENDING = "PENDING"
     PROCESSING = "PROCESSING"
-    COMPLETED = "COMPLETED" # Java StudioJobStatus와 매칭
+    COMPLETED = "COMPLETED"
     FAILED = "FAILED"
 
 class Notifier:
+    """
+    [Java Spring Boot 호환성 특화 서비스]
+    Python의 dict 구조를 Java의 WorkerJobStatusUpdate DTO로 변환하여 전송합니다.
+    """
     def __init__(self):
-        self.ex_name = str(config.EXCHANGE_NAME)
-        self.rk_name = str(config.STATUS_ROUTING_KEY)
+        self.ex_name = config.EXCHANGE_NAME
+        self.rk_name = config.STATUS_ROUTING_KEY
+        # Java TopicExchange와 호환되도록 설정
         self.exchange_obj = Exchange(name=self.ex_name, type='topic', durable=True)
 
-    def send_status(self, task_id: str, status: str, payload: dict = None):
+    def execute_send(self, payload: dict):
         """
-        [핵심 수정] Java DTO의 Map<String, Object> progressDetail 규격 준수
+        worker-light에 의해 호출되는 실제 RabbitMQ 메시지 발행 메서드.
         """
-        if payload is None: payload = {}
         from src.celery_app import app
         
-        # 1. progressDetail을 Map 형태로 구성
-        # 자바에서 Map으로 선언되어 있으므로 반드시 딕셔너리 형태여야 함
-        prog_detail = {
+        # 1. Java DTO 규격에 맞춘 데이터 정규화
+        # Java 측 progressDetail은 Map<String, Object> 형태임
+        progress_detail = {
             "message": payload.get("msg", ""),
             "percent": payload.get("progress", 0)
         }
 
-        # 2. 자바 DTO 필드명과 1:1 매칭
+        # 2. 최종 메시지 구성 (CamelCase 필드명 준수)
         message = {
-            "jobId": str(task_id),
-            "status": str(status),
-            "progressDetail": prog_detail,           # 👈 핵심: 문자열이 아닌 Dict 전달
+            "jobId": str(payload.get("jobId")),
+            "status": str(payload.get("status")),
+            "progressDetail": progress_detail,
             "resultVideoUrl": payload.get("videoUrl"),
             "errorMessage": payload.get("error"),
             "timestamp": datetime.utcnow().isoformat()
         }
         
+        # 3. RabbitMQ 전송 (커넥션 풀 활용)
         try:
             with app.pool.acquire(block=True) as conn:
                 producer = Producer(conn)
@@ -52,26 +57,9 @@ class Notifier:
                     declare=[self.exchange_obj],
                     serializer='json',
                     retry=True,
-                    delivery_mode=2
+                    delivery_mode=2  # Persistent (메시지 보존)
                 )
-                logger.info(f"📡 [MQ-PUSH] {status} | Job: {task_id}")
+                logger.info(f"📡 [MQ-PUSH] {payload.get('status')} | Job: {payload.get('jobId')}")
         except Exception as e:
-            logger.error(f"🚨 [MQ-NOTIFY-ERROR] {e} | Job: {task_id}")
-
-    def progress(self, task_id: str, percent: int, msg: str):
-        self.send_status(task_id, JobStatus.PROCESSING.value, {
-            "progress": percent, 
-            "msg": msg
-        })
-
-    def success(self, task_id: str, video_url: str):
-        self.send_status(task_id, JobStatus.COMPLETED.value, {
-            "videoUrl": video_url,
-            "msg": "렌더링 완료"
-        })
-
-    def failure(self, task_id: str, error_msg: str):
-        self.send_status(task_id, JobStatus.FAILED.value, {
-            "error": error_msg,
-            "msg": "작업 실패"
-        })
+            logger.error(f"🚨 [MQ-NOTIFY-ERROR] 전송 실패: {e}")
+            raise e

@@ -36,22 +36,21 @@ jobs:
           key: ${{ secrets.EC2_SSH_KEY_WORKER }}
           port: 22
           script: |
-
+            # 1. 호스트 볼륨 권한 사전 확보 (Permission Denied 방지)
             echo "📂 [준비] 호스트 임시 폴더 권한 설정 중..."
             sudo mkdir -p /tmp/bukae_temp
             sudo chmod -R 777 /tmp/bukae_temp
 
-            # 1. 최신 이미지 가져오기
+            # 2. 최신 이미지 가져오기
             sudo docker pull ${{ secrets.DOCKER_USERNAME }}/bukae-worker:latest
 
-            # 2. 기존 워커 컨테이너 안전 종료 (Graceful Shutdown)
-            # Heavy 워커는 진행 중인 영상 처리를 위해 최대 10분을 기다려줍니다.
-            echo "🔄 [배포] 기존 워커 종료 중 (Heavy: 600초, Light: 30초 대기)..."
-            sudo docker stop -t 60 worker-heavy || trueㄴ
-            sudo docker stop -t 30 worker-light || true
-            sudo docker rm worker-heavy worker-light || true
+            # 3. 기존 워커 컨테이너 강제 삭제 (Restarting 루프 대비 -f 적용)
+            echo "🔄 [배포] 기존 워커 제거 중..."
+            sudo docker stop -t 5 worker-heavy || true
+            sudo docker stop -t 5 worker-light || true
+            sudo docker rm -f worker-heavy worker-light || true
 
-            # 3. 공통 환경 변수 정의 (중복 제거)
+            # 4. 공통 환경 변수 (따옴표 이슈 방지)
             ENV_OPTS="-e TZ=Asia/Seoul \
               -e AMQP_URL='amqp://${{ secrets.RABBITMQ_DEFAULT_USER }}:${{ secrets.RABBITMQ_DEFAULT_PASS }}@${{ secrets.RABBITMQ_PRIVATE_IP }}:5672/celery' \
               -e RABBITMQ_EXCHANGE_NAME=studio.exchange \
@@ -65,43 +64,25 @@ jobs:
               -e SUPABASE_BUCKET_NAME='${{ secrets.SUPABASE_BUCKET_NAME }}' \
               -e TEMP_DIR='/workspace/temp'"
 
-            # 4. [Heavy Worker] 영상 처리 전용 실행
-            # - t3.small의 2GB RAM 보호를 위해 메모리 제한(1.2G) 설정
-            # - 인코딩 중 메모리 부족 시 즉사 방지를 위해 swap 2G 허용
-            # - concurrency=1로 설정하여 CPU/메모리 경합 절대 방지
-            echo "🎬 [배포] Heavy 워커(영상 처리 전용) 실행..."
-            sudo docker run -d \
-              --name worker-heavy \
-              --restart always \
-              --memory="1.2g" \
-              --memory-swap="2g" \
+            # 5. [Heavy Worker] 전용 실행
+            # - concurrency 1 강제하여 t3.small 메모리 보호
+            echo "🎬 [배포] Heavy 워커(영상 처리) 실행..."
+            sudo docker run -d --name worker-heavy \
+              --restart always --memory="1.2g" --memory-swap="2g" \
               -v /tmp/bukae_temp:/workspace/temp \
-              $ENV_OPTS \
-              -e WORKER_CONCURRENCY=1 \
+              $ENV_OPTS -e WORKER_CONCURRENCY=1 \
               ${{ secrets.DOCKER_USERNAME }}/bukae-worker:latest \
-              celery -A src.celery_app worker \
-                --loglevel=info \
-                -Q studio.work.queue \
-                -n heavy_worker@%h \
-                --without-gossip --without-mingle
+              celery -A src.celery_app worker -Q studio.work.queue -c 1 -n heavy@%h --loglevel=info
 
-            # 5. [Light Worker] 상태 및 알림 전용 실행
-            # - 인코딩 중에도 즉각적인 상태 보고를 위해 별도 프로세스로 실행
-            # - 메모리 점유를 최소화(300MB)하여 안정성 확보
-            echo "🔔 [배포] Light 워커(상태/알림 전용) 실행..."
-            sudo docker run -d \
-              --name worker-light \
-              --restart always \
-              --memory="300m" \
-              $ENV_OPTS \
-              -e WORKER_CONCURRENCY=2 \
+            # 6. [Light Worker] 전용 실행
+            # - -Q 옵션을 내부 위임용 큐(python.internal.status.queue)로 변경 ✨
+            # - Java와의 메시지 경합을 원천 차단
+            echo "🔔 [배포] Light 워커(상태 알림) 실행..."
+            sudo docker run -d --name worker-light \
+              --restart always --memory="300m" \
+              $ENV_OPTS -e WORKER_CONCURRENCY=2 \
               ${{ secrets.DOCKER_USERNAME }}/bukae-worker:latest \
-              celery -A src.celery_app worker \
-                --loglevel=info \
-                -Q studio.status.queue \
-                -n light_worker@%h \
-                --without-gossip --without-mingle
+              celery -A src.celery_app worker -Q python.internal.status.queue -c 2 -n light@%h --loglevel=info
 
-            # 6. 환경 정리
             sudo docker image prune -f
-            echo "✅ [배포 완료] t3.small 최적화 모드로 워커가 재시작되었습니다."
+            echo "✅ [완료] t3.small 최적화 및 역할 분리 배포 성공."

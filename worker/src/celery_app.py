@@ -6,6 +6,7 @@ from celery.signals import worker_ready
 from kombu import Queue, Exchange
 from src.config import config
 
+# 로거 설정
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -14,25 +15,25 @@ logger = logging.getLogger(__name__)
 app = Celery(
     'bukae_worker',
     broker=config.BROKER_URL,
-    include=['src.tasks'] # include 경로와 task_routes 이름은 일치해야 함
+    include=['src.tasks']
 )
 
 # ---------------------------------------------------------------------------
-# 2. 인프라 구조 정의 (Spring Boot와 1:1 매칭)
+# 2. 인프라 구조 정의 (Spring Boot와 1:1 매칭 및 내부 전용 익스체인지)
 # ---------------------------------------------------------------------------
-# Java가 사용하는 Topic Exchange 명시
-studio_exchange = Exchange(
-    name=config.EXCHANGE_NAME,
-    type='topic',
-    durable=True
-)
+# Java 공용 익스체인지
+studio_exchange = Exchange(name=config.EXCHANGE_NAME, type='topic', durable=True)
+
+# Python 내부 알림 위임용 익스체인지 (Light 워커 전용 우체통)
+internal_exchange = Exchange(name='python.internal', type='direct', durable=True)
 
 DLX_EXCHANGE_NAME = "studio.dlx"
 
 # ---------------------------------------------------------------------------
-# 3. 큐 정의 (Java Config와 완벽 동기화)
+# 3. 큐 정의 (역할 분리 핵심 ✨)
 # ---------------------------------------------------------------------------
 task_queues = [
+    # [A] 영상 작업 큐 (Heavy 워커가 구독)
     Queue(
         name=config.WORK_QUEUE_NAME,
         exchange=studio_exchange,
@@ -43,6 +44,14 @@ task_queues = [
             "x-dead-letter-routing-key": f"{config.WORK_QUEUE_NAME}.dlq"
         }
     ),
+    # [B] Python 내부 알림 위임 큐 (Light 워커가 구독 ✨)
+    # Java와 큐 경합을 방지하기 위해 별도의 내부 큐를 사용합니다.
+    Queue(
+        name="python.internal.status.queue",
+        exchange=internal_exchange,
+        routing_key="status.dispatch"
+    ),
+    # [C] Java 상태 수신용 큐 (Python은 '선언'만 하고 '구독'하지 않음)
     Queue(
         name=config.STATUS_QUEUE_NAME,
         exchange=studio_exchange,
@@ -56,33 +65,34 @@ task_queues = [
 ]
 
 # ---------------------------------------------------------------------------
-# 4. 상세 구성 (장애 방지 최강화)
+# 4. 상세 구성 (라우팅 및 리소스 최적화)
 # ---------------------------------------------------------------------------
 app.conf.update(
     task_queues=task_queues,
     
-    # [핵심 리팩토링] 로그에 찍힌 태스크 이름 'tasks.process_video'와 100% 일치시켜야 함
+    # [라우팅 전략]
     task_routes={
+        # 영상 처리: Heavy 큐로 전송
         'tasks.process_video': {
             'queue': config.WORK_QUEUE_NAME,
             'routing_key': config.WORK_ROUTING_KEY,
         },
+        # 알림 요청: Light 워커만 보는 내부 큐로 전송하여 Java와의 가로채기 방지
         'tasks.send_notification': {
-            'queue': config.STATUS_QUEUE_NAME,
-            'routing_key': config.STATUS_ROUTING_KEY,
+            'queue': 'python.internal.status.queue',
+            'routing_key': 'status.dispatch',
         }
     },
 
-    # [운영 안전장치] 정의되지 않은 큐를 자동으로 생성하지 않음 (설정 오류 즉시 발견용)
-    task_create_missing_queues=False,
-
-    # [t3.small 보호] 코드 레벨에서 컨커런시 강제 (배포 환경 변수 우선 적용)
+    # [운영 안전장치]
     worker_concurrency=config.WORKER_CONCURRENCY,
+    
+    # [기본값 설정]
     task_default_queue=config.WORK_QUEUE_NAME,
     task_default_exchange=config.EXCHANGE_NAME,
     task_default_routing_key=config.WORK_ROUTING_KEY,
     
-    # 기타 안정성 설정
+    # [안정성 규격]
     task_serializer='json',
     accept_content=['json'],
     result_serializer='json',
@@ -90,9 +100,12 @@ app.conf.update(
     worker_prefetch_multiplier=1,
     task_acks_late=True,
     task_reject_on_worker_lost=True,
+    
+    # [타임아웃]
     task_soft_time_limit=900,
     task_time_limit=1200,
     worker_max_tasks_per_child=10,
+    
     broker_connection_retry_on_startup=True,
     timezone='Asia/Seoul',
     enable_utc=True,
