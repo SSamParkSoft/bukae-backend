@@ -67,34 +67,27 @@ class VideoEngine:
 
     def _apply_text_overlay(self, stream, text_obj):
         """
-        [리팩토링 포인트]
-        - 개행(\n)에 따른 텍스트 블록 전체 높이 계산
-        - Anchor Y 값에 따른 수직 좌표(Y) 오프셋 보정
+        [리팩토링] FFmpeg 호환성 문제를 해결한 자막 렌더링
+        - align 옵션 제거 (버전 호환성 방지)
+        - 개행(\n) 및 수직 좌표 보정 로직 유지
         """
-        # 1. 기준 좌표 산출 (Transform 정보 기반)
         raw_x, raw_y = calculate_bbox_position(text_obj.transform.model_dump())
         
-        # 2. 개행 처리 및 블록 높이 계산
-        content = text_obj.content.replace('\r', '') # Windows 개행 코드 정제
+        content = text_obj.content.replace('\r', '')
         lines = content.split('\n')
         line_count = len(lines)
         
         font_size = text_obj.font.size
-        line_spacing = font_size * 0.2  # 줄 간격을 폰트 크기의 20%로 설정
-        
-        # 전체 텍스트 블록 높이 = (폰트 높이 * 줄 수) + (간격 * (줄 수-1))
+        line_spacing = font_size * 0.2
         total_block_height = (font_size * line_count) + (line_spacing * (line_count - 1))
 
-        # 3. Y축 좌표 보정 (수직 중앙 정렬 핵심 ✨)
-        # FFmpeg drawtext는 지정한 y를 첫 줄의 상단으로 인식함.
-        # Anchor가 중앙(0.5)일 경우, 블록 높이의 절반만큼 위로 올려야 정확히 중앙에 위치함.
+        # Y축 좌표 보정 (수직 중앙 정렬)
         anchor_y = text_obj.transform.anchor.y
         corrected_y = raw_y - (total_block_height * anchor_y)
 
-        # 4. 폰트 경로 확보
         font_path = self._get_font_path(getattr(text_obj.font, 'family', 'NanumGothicBold'))
 
-        # 5. FFmpeg drawtext 필터 구성
+        # drawtext 인자 구성 (문제가 된 align 제거)
         drawtext_args = {
             'text': content,
             'fontfile': font_path,
@@ -102,12 +95,10 @@ class VideoEngine:
             'fontcolor': hex_to_ffmpeg_color(text_obj.color),
             'x': raw_x,
             'y': corrected_y,
-            'line_spacing': line_spacing, # 행간 추가
-            'fix_bounds': True,           # 화면 경계 이탈 방지
-            'align': text_obj.alignment or 'center' # 자막 박스 내 텍스트 정렬
+            'line_spacing': line_spacing,
+            'fix_bounds': True
         }
         
-        # 테두리(Stroke) 적용
         if hasattr(text_obj, 'stroke') and text_obj.stroke.enabled:
             drawtext_args['borderw'] = text_obj.stroke.width
             drawtext_args['bordercolor'] = hex_to_ffmpeg_color(text_obj.stroke.color)
