@@ -49,11 +49,11 @@ jobs:
             # 3. 공통 환경 변수 정의 (중복 제거)
             ENV_OPTS="-e TZ=Asia/Seoul \
               -e AMQP_URL='amqp://${{ secrets.RABBITMQ_DEFAULT_USER }}:${{ secrets.RABBITMQ_DEFAULT_PASS }}@${{ secrets.RABBITMQ_PRIVATE_IP }}:5672/celery' \
-              -e RABBITMQ_EXCHANGE_NAME='studio.exchange' \
-              -e RABBITMQ_WORK_QUEUE_NAME='studio.work.queue' \
-              -e RABBITMQ_WORK_ROUTING_KEY='studio.work.create' \
-              -e RABBITMQ_STATUS_QUEUE_NAME='studio.status.queue' \
-              -e RABBITMQ_STATUS_ROUTING_KEY='studio.status.update' \
+              -e RABBITMQ_EXCHANGE_NAME=studio.exchange \
+              -e RABBITMQ_WORK_QUEUE_NAME=studio.work.queue \
+              -e RABBITMQ_WORK_ROUTING_KEY=studio.work.create \
+              -e RABBITMQ_STATUS_QUEUE_NAME=studio.status.queue \
+              -e RABBITMQ_STATUS_ROUTING_KEY=studio.status.update \
               -e GOOGLE_API_KEY='${{ secrets.GOOGLE_API_KEY }}' \
               -e SUPABASE_URL='${{ secrets.SUPABASE_URL }}' \
               -e SUPABASE_KEY='${{ secrets.SUPABASE_KEY }}' \

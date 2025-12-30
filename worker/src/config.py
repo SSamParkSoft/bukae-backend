@@ -39,7 +39,10 @@ class Config:
             if not val:
                 return default
             # 따옴표(" , ') 및 양끝 공백 제거 (GitHub Actions 이슈 해결)
-            return str(val).strip().strip('"').strip("'")
+            cleaned = str(val).strip().replace('"', '').replace("'", "").strip()
+            # 디버깅용 로그 (운영 초기 확인용)
+            logger.debug(f"🔍 [Config] {key} 로드 완료: {cleaned}")
+            return cleaned
 
         # 필수값 검증 및 할당
         object.__setattr__(self, 'BROKER_URL', _get_clean_env('AMQP_URL'))
