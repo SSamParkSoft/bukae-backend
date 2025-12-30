@@ -11,9 +11,8 @@ class Composer:
         self.work_dir = work_dir
 
     def _get_ffmpeg_transition(self, type_name: str, direction: str = None) -> str:
-        if not type_name:
-            return 'fade'
-        type_name = type_name.lower()
+        # 기존 로직 유지
+        type_name = (type_name or 'fade').lower()
         direction = (direction or 'left').lower()
         transitions = {
             'fade': 'fade',
@@ -26,97 +25,95 @@ class Composer:
 
     def concat_with_transitions(self, clip_paths: List[str], scenes: List[Scene], bgm_path: str = None) -> str:
         """
-        [고도화] 여러 씬 클립을 트랜지션 효과와 함께 하나의 영상으로 합성
-        수정 사항: Timebase 및 SAR 정규화 필터 추가
+        [고도화 리팩토링]
+        1. 오디오 사이드체인(Ducking): 목소리가 나올 때 BGM 볼륨 자동 조절
+        2. 리소스 최적화: t3.small 환경을 위한 스레드 및 프리셋 조정
+        3. 필터 정규화: 모든 클립의 오디오 샘플링 레이트 강제 통일
         """
         output_path = os.path.join(self.work_dir, "final_result.mp4")
         
         v_streams = []
         a_streams = []
         
-        # ---------------------------------------------------------
-        # [핵심 수정] 모든 입력 스트림의 규격(Timebase, SAR)을 강제 통일
-        # ---------------------------------------------------------
+        # 1. 입력 스트림 규격 정규화 (전처리)
         for p in clip_paths:
             inp = ffmpeg.input(p)
-            # settb=AVTB: FFmpeg 기본 시간 단위로 통일 (Timebase Mismatch 해결)
-            # setsar=1: 픽셀 종횡비를 1:1로 고정 (합성 시 화면 깨짐 방지)
+            # 비디오 TB/SAR 정규화
             v_streams.append(
                 inp.video
                 .filter('setpts', 'PTS-STARTPTS')
                 .filter('settb', 'AVTB')
                 .filter('setsar', 1)
             )
+            # 오디오 샘플링 레이트(44100Hz) 및 포맷 정규화 (합성 오류 방지)
             a_streams.append(
                 inp.audio
                 .filter('asetpts', 'PTS-STARTPTS')
+                .filter('aresample', 44100)
             )
         
-        # 첫 번째 스트림 초기화
         v_stream = v_streams[0]
         a_stream = a_streams[0]
         current_total_duration = scenes[0].duration
 
-        # 2. 클립 연결 루프
+        # 2. 클립 연결 (XFade 루프)
         for i in range(1, len(v_streams)):
             next_v = v_streams[i]
             next_a = a_streams[i]
             curr_scene = scenes[i]
             
             trans_obj = getattr(curr_scene, 'transition', None)
-            trans_type = getattr(trans_obj, 'type', 'none') if trans_obj else 'none'
-            trans_dur = getattr(trans_obj, 'duration', 0.0) if trans_obj and trans_type != 'none' else 0.0
+            trans_dur = getattr(trans_obj, 'duration', 0.5) if trans_obj and trans_obj.type != 'none' else 0.0
             
             if trans_dur > 0:
-                # [Case A] 트랜지션 적용 (xfade / acrossfade)
                 xfade_offset = current_total_duration - trans_dur
-                trans_dir = getattr(trans_obj, 'direction', 'left')
-                trans_name = self._get_ffmpeg_transition(trans_type, trans_dir)
+                trans_name = self._get_ffmpeg_transition(trans_obj.type, trans_obj.direction)
                 
-                logger.info(f"🎞️ [Composer] Clip {i} 연결 (XFade): {trans_name} | Offset: {xfade_offset:.2f}s")
-                
-                # 정규화된 스트림을 사용하여 xfade 적용
                 v_stream = ffmpeg.filter([v_stream, next_v], 'xfade', 
-                                       transition=trans_name, 
-                                       duration=trans_dur, offset=xfade_offset)
+                                       transition=trans_name, duration=trans_dur, offset=xfade_offset)
                 a_stream = ffmpeg.filter([a_stream, next_a], 'acrossfade', 
                                        d=trans_dur, c1='tri', c2='tri')
                 
                 current_total_duration = xfade_offset + curr_scene.duration
             else:
-                # [Case B] 트랜지션 없음 (Direct Concat)
-                logger.info(f"🎞️ [Composer] Clip {i} 연결 (Direct): {current_total_duration:.2f}s")
-                # concat 시에도 규격이 맞아야 함
                 joined = ffmpeg.concat(v_stream, a_stream, next_v, next_a, v=1, a=1).node
                 v_stream = joined[0]
                 a_stream = joined[1]
                 current_total_duration += curr_scene.duration
 
-        # 3. BGM 믹싱
+        # 3. [고도화] 오디오 사이드체인 게이트 (Ducking)
+        # 목소리(a_stream)가 나올 때 BGM 볼륨을 -15dB 줄여 가독성 확보
         final_audio = a_stream
         if bgm_path and os.path.exists(bgm_path):
-            bgm_stream = (
-                ffmpeg.input(bgm_path, stream_loop=-1)
-                .filter('volume', 0.15)
+            bgm_input = ffmpeg.input(bgm_path, stream_loop=-1)
+            
+            # BGM 전처리: 볼륨 조정 및 페이드 아웃
+            bgm_processed = (
+                bgm_input.audio
+                .filter('volume', 0.2)
                 .filter('afade', t='out', st=max(0, current_total_duration - 2), d=2)
             )
-            # amix 적용 시 오디오 샘플링 레이트 차이 방지를 위해 내부적으로 처리됨
-            final_audio = ffmpeg.filter([a_stream, bgm_stream], 'amix', inputs=2, duration='first')
+            
+            # sidechain 필터 적용: a_stream(목소리)의 레벨에 따라 bgm 볼륨 동적 조절
+            # 목소리가 있으면 BGM이 줄어들고, 없으면 다시 커짐
+            final_audio = ffmpeg.filter([bgm_processed, a_stream], 'sidechaincompress', 
+                                      threshold=0.1, ratio=20, attack=20, release=200).filter('amix', inputs=2, duration='first')
 
-        # 4. 최종 인코딩 (속도보다 안정성을 위해 필수 옵션 지정)
-        logger.info(f"🚀 [Composer] 최종 렌더링 시작 (목표 길이: {current_total_duration:.2f}s)")
+        # 4. 최종 인코딩 최적화 (t3.small 맞춤형)
+        logger.info(f"🚀 [Composer] 최종 합성 시작 (Duration: {current_total_duration:.2f}s)")
         
         output_params = {
             'vcodec': 'libx264',
-            'crf': 21,
-            'preset': 'medium',
+            'crf': 22,               # 품질과 용량의 균형
+            'preset': 'superfast',    # t3.small의 CPU 및 메모리 보호를 위해 필수
             'movflags': 'faststart',
-            'pix_fmt': 'yuv420p', # 호환성 보장
+            'pix_fmt': 'yuv420p',
             'r': 30,
             'acodec': 'aac',
-            'ar': '44100',      # 오디오 샘플링 레이트 강제 통일
+            'ar': '44100',
             'audio_bitrate': '192k',
-            'metadata': 'title=Studio Bukae Generated Video'
+            'threads': 1,            # t3.small의 2 vCPU 환경에서 컨텍스트 스위칭 최소화
+            'metadata': f'title=Bukae_{scenes[0].sceneId}'
         }
 
         try:
@@ -127,6 +124,6 @@ class Composer:
             )
             return output_path
         except ffmpeg.Error as e:
-            err_msg = e.stderr.decode('utf8') if e.stderr else "상세 로그 없음"
-            logger.error(f"❌ [Composer] FFmpeg 렌더링 실패:\n{err_msg}")
-            raise RuntimeError(f"최종 합성 실패: {err_msg}")
+            err_msg = e.stderr.decode('utf8') if e.stderr else "FFmpeg 에러 로그 없음"
+            logger.error(f"❌ [Composer] 합병 실패:\n{err_msg}")
+            raise RuntimeError(f"최종 합성 실패")

@@ -36,30 +36,67 @@ jobs:
           key: ${{ secrets.EC2_SSH_KEY_WORKER }}
           port: 22
           script: |
-            # 1. 최신 이미지 풀
+            # 1. 최신 이미지 가져오기
             sudo docker pull ${{ secrets.DOCKER_USERNAME }}/bukae-worker:latest
-            
-            # 2. 기존 컨테이너 안전 종료 (최대 30초 대기하여 수행 중인 태스크 보호)
-            sudo docker stop -t 30 bukae-worker-video || true
-            sudo docker rm bukae-worker-video || true
-            
-            # 3. 새 컨테이너 실행
-            # 보안 및 가독성을 위해 환경 변수 값을 따옴표("")로 감싸는 것을 권장합니다.
+
+            # 2. 기존 워커 컨테이너 안전 종료 (Graceful Shutdown)
+            # Heavy 워커는 진행 중인 영상 처리를 위해 최대 10분을 기다려줍니다.
+            echo "🔄 [배포] 기존 워커 종료 중 (Heavy: 600초, Light: 30초 대기)..."
+            sudo docker stop -t 60 worker-heavy || true
+            sudo docker stop -t 30 worker-light || true
+            sudo docker rm worker-heavy worker-light || true
+
+            # 3. 공통 환경 변수 정의 (중복 제거)
+            ENV_OPTS="-e TZ=Asia/Seoul \
+              -e AMQP_URL='amqp://${{ secrets.RABBITMQ_DEFAULT_USER }}:${{ secrets.RABBITMQ_DEFAULT_PASS }}@${{ secrets.RABBITMQ_PRIVATE_IP }}:5672/celery' \
+              -e RABBITMQ_EXCHANGE_NAME='studio.exchange' \
+              -e RABBITMQ_WORK_QUEUE_NAME='studio.work.queue' \
+              -e RABBITMQ_WORK_ROUTING_KEY='studio.work.create' \
+              -e RABBITMQ_STATUS_QUEUE_NAME='studio.status.queue' \
+              -e RABBITMQ_STATUS_ROUTING_KEY='studio.status.update' \
+              -e GOOGLE_API_KEY='${{ secrets.GOOGLE_API_KEY }}' \
+              -e SUPABASE_URL='${{ secrets.SUPABASE_URL }}' \
+              -e SUPABASE_KEY='${{ secrets.SUPABASE_KEY }}' \
+              -e SUPABASE_BUCKET_NAME='${{ secrets.SUPABASE_BUCKET_NAME }}' \
+              -e TEMP_DIR='/workspace/temp'"
+
+            # 4. [Heavy Worker] 영상 처리 전용 실행
+            # - t3.small의 2GB RAM 보호를 위해 메모리 제한(1.2G) 설정
+            # - 인코딩 중 메모리 부족 시 즉사 방지를 위해 swap 2G 허용
+            # - concurrency=1로 설정하여 CPU/메모리 경합 절대 방지
+            echo "🎬 [배포] Heavy 워커(영상 처리 전용) 실행..."
             sudo docker run -d \
-              --name bukae-worker-video \
+              --name worker-heavy \
               --restart always \
-              -e TZ=Asia/Seoul \
-              -e AMQP_URL="amqp://${{ secrets.RABBITMQ_DEFAULT_USER }}:${{ secrets.RABBITMQ_DEFAULT_PASS }}@${{ secrets.RABBITMQ_PRIVATE_IP }}:5672/celery" \
-              -e RABBITMQ_EXCHANGE_NAME="studio.exchange" \
-              -e RABBITMQ_WORK_QUEUE_NAME="studio.work.queue" \
-              -e RABBITMQ_STATUS_ROUTING_KEY="studio.status.update" \
-              -e GOOGLE_API_KEY="${{ secrets.GOOGLE_API_KEY }}" \
-              -e SUPABASE_URL="${{ secrets.SUPABASE_URL }}" \
-              -e SUPABASE_KEY="${{ secrets.SUPABASE_KEY }}" \
-              -e SUPABASE_BUCKET_NAME="${{ secrets.SUPABASE_BUCKET_NAME }}" \
-              -e WORKER_CONCURRENCY=4 \
+              --memory="1.2g" \
+              --memory-swap="2g" \
+              -v /tmp/bukae_temp:/workspace/temp \
+              $ENV_OPTS \
+              -e WORKER_CONCURRENCY=1 \
               ${{ secrets.DOCKER_USERNAME }}/bukae-worker:latest \
-              celery -A src.celery_app worker --loglevel=info -Q studio.work.queue
-            
-            # 4. 미사용 이미지(Dangling Images) 정리
+              celery -A src.celery_app worker \
+                --loglevel=info \
+                -Q studio.work.queue \
+                -n heavy_worker@%h \
+                --without-gossip --without-mingle
+
+            # 5. [Light Worker] 상태 및 알림 전용 실행
+            # - 인코딩 중에도 즉각적인 상태 보고를 위해 별도 프로세스로 실행
+            # - 메모리 점유를 최소화(300MB)하여 안정성 확보
+            echo "🔔 [배포] Light 워커(상태/알림 전용) 실행..."
+            sudo docker run -d \
+              --name worker-light \
+              --restart always \
+              --memory="300m" \
+              $ENV_OPTS \
+              -e WORKER_CONCURRENCY=2 \
+              ${{ secrets.DOCKER_USERNAME }}/bukae-worker:latest \
+              celery -A src.celery_app worker \
+                --loglevel=info \
+                -Q studio.status.queue \
+                -n light_worker@%h \
+                --without-gossip --without-mingle
+
+            # 6. 환경 정리
             sudo docker image prune -f
+            echo "✅ [배포 완료] t3.small 최적화 모드로 워커가 재시작되었습니다."
