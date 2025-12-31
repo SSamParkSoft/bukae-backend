@@ -75,12 +75,14 @@ public class AliExpressClient {
         params.put("tracking_id", finalTrackingId);
 
         // 가격 필터 (AI가 분석한 결과가 있을 때만 적용하여 자유도 보장)
-        // [검증 완료] AliExpress API는 'min_sale_price'를 target_currency(KRW) 단위 그대로 인식합니다.
-        // 예: 2142 전송 시 -> 2142원 이상 상품 노출됨. 따라서 변환 없이 그대로 전송합니다.
+        // [수정] AliExpress API 'min_sale_price'는 target_currency(KRW)와 무관하게 **USD 단위**를
+        // 요구함이 확인됨.
+        // 예: 30,000원 -> $21.4 (약 21)로 전송해야 함.
+        // 안전하게 1400원으로 나눕니다.
         if (intent.minPrice() != null)
-            params.put("min_sale_price", String.valueOf(intent.minPrice()));
+            params.put("min_sale_price", String.valueOf(intent.minPrice() / 1400));
         if (intent.maxPrice() != null)
-            params.put("max_sale_price", String.valueOf(intent.maxPrice()));
+            params.put("max_sale_price", String.valueOf(intent.maxPrice() / 1400));
 
         // 응답 필드 정의
         params.put("fields",

@@ -90,10 +90,12 @@ public class ProductSearchFacade {
                 })))
                 .toList();
 
-        // 4. 결과 합산 및 셔플 (다양성 극대화)
+        // 4. 결과 합산 및 중복 제거 (Product ID 기준)
+        // [중요] 여러 키워드로 검색 시 동일한 인기 상품이 중복되어 나올 수 있으므로 반드시 제거해야 합니다.
         List<ProductResponse> totalResults = futures.stream()
                 .map(CompletableFuture::join)
                 .flatMap(List::stream)
+                .filter(distinctByKey(ProductResponse::productId)) // 중복 제거
                 .collect(Collectors.toList());
 
         // [UX] 카테고리가 뭉쳐서 나오지 않도록 랜덤 섞기 실 (예: 가습기, 발매트, 가습기...)
@@ -134,5 +136,11 @@ public class ProductSearchFacade {
                 aiIntent.minPrice(),
                 aiIntent.maxPrice(),
                 request.pageSize() != null ? request.pageSize() : aiIntent.pageSize());
+    }
+
+    private static <T> java.util.function.Predicate<T> distinctByKey(
+            java.util.function.Function<? super T, ?> keyExtractor) {
+        java.util.Map<Object, Boolean> seen = new java.util.concurrent.ConcurrentHashMap<>();
+        return t -> seen.putIfAbsent(keyExtractor.apply(t), Boolean.TRUE) == null;
     }
 }
