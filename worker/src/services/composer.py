@@ -4,13 +4,15 @@ import logging
 import subprocess
 from typing import List
 from src.dtos import Scene
+from src.logger import get_logger
+from src.exceptions import CompositionError, ErrorCode
 
-# 로거 설정
-logger = logging.getLogger(__name__)
+
 
 class Composer:
-    def __init__(self, work_dir: str):
+    def __init__(self, work_dir: str, task_id: str):
         self.work_dir = work_dir
+        self.logger = get_logger(__name__, job_id=task_id)
 
     def _get_ffmpeg_transition(self, type_name: str, direction: str = None) -> str:
         """씬 전환 효과 매핑"""
@@ -91,8 +93,14 @@ class Composer:
         else:
             final_audio = a_stream
 
+        # [Mastering] 오디오 음량 평준화 (Loudness Normalization)
+        # dynaudnorm: 싱글 패스 동적 정규화 필터 (CPU 부하 적음)
+        # - f=50: 프레임 길이 (ms)
+        # - g=31: 가우시안 필터 크기 (반응 속도 조절)
+        final_audio = final_audio.filter('dynaudnorm', f=50, g=31)
+
         # 4. 최종 인코딩 (t3.small 최적화)
-        logger.info(f"🚀 [Composer] 최종 인코딩 시작 (예상 길이: {current_total_duration:.2f}s)")
+        self.logger.info(f"🚀 [Composer] 최종 인코딩 시작 (예상 길이: {current_total_duration:.2f}s)")
         
         try:
             (
@@ -105,6 +113,10 @@ class Composer:
             return output_path
         except ffmpeg.Error as e:
             err_log = e.stderr.decode('utf-8') if e.stderr else str(e)
-            logger.error(f"❌ [Composer] 최종 합성 실패. 상세내역:\n{err_log}")
+            self.logger.error(f"❌ [Composer] 최종 합성 실패. 상세내역:\n{err_log}")
             # 장애 대응: 운영자가 즉시 알 수 있도록 예외 재발생
-            raise RuntimeError("FFmpeg 최종 인코딩 프로세스 실패")
+            raise CompositionError(
+                "FFmpeg 최종 영상 합성 프로세스가 실패했습니다.", 
+                details={"stderr": err_log},
+                original_exception=e
+            )

@@ -8,8 +8,12 @@ from typing import Optional
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 from src.config import config
+from src.logger import get_logger
+from src.exceptions import AssetDownloadError, ErrorCode, WorkerError
+from PIL import Image
 
-logger = logging.getLogger(__name__)
+# Removed global logger to use instance-specific logger with job_id
+
 
 class AssetManager:
     """
@@ -20,8 +24,10 @@ class AssetManager:
     - 확장성 있는 다운로드 로직: 이미지, BGM, 보이스 통합 처리
     """
     
+    
     def __init__(self, task_id: str):
         self.task_id = task_id
+        self.logger = get_logger(__name__, job_id=task_id)
         self.work_dir = Path(config.TEMP_DIR) / task_id
         self.images_dir = self.work_dir / "images"
         self.audio_dir = self.work_dir / "audio"
@@ -49,10 +55,12 @@ class AssetManager:
         try:
             self.images_dir.mkdir(parents=True, exist_ok=True)
             self.audio_dir.mkdir(parents=True, exist_ok=True)
-            logger.debug(f"📂 [AssetManager] 작업 디렉토리 준비 완료: {self.work_dir}")
+            self.images_dir.mkdir(parents=True, exist_ok=True)
+            self.audio_dir.mkdir(parents=True, exist_ok=True)
+            self.logger.debug(f"📂 [AssetManager] 작업 디렉토리 준비 완료: {self.work_dir}")
         except Exception as e:
-            logger.error(f"❌ [AssetManager] 디렉토리 생성 실패: {e}")
-            raise OSError(f"Failed to create workspace: {self.work_dir}")
+            self.logger.error(f"❌ [AssetManager] 디렉토리 생성 실패: {e}")
+            raise OSError(f"작업 디렉토리 생성 실패: {self.work_dir}")
 
     def _download_file(self, url: str, save_path: Path, timeout: int = 20) -> str:
         """
@@ -82,35 +90,104 @@ class AssetManager:
             tmp_path.replace(save_path)
             return str(save_path)
 
+        except requests.exceptions.HTTPError as e:
+            # 404, 403 등 클라이언트 에러는 재시도 불필요 (Fatal)
+            status_code = e.response.status_code
+            if 400 <= status_code < 500:
+                 self.logger.error(f"❌ [AssetManager] 리소스 접근 불가 (Status: {status_code}): {url}")
+                 raise AssetDownloadError(
+                     f"리소스를 찾을 수 없습니다: {url}", 
+                     code=ErrorCode.AST_FILE_NOT_FOUND,
+                     details={"url": url, "status": status_code},
+                     retryable=False,
+                     original_exception=e
+                 )
+            # 500번대 서버 에러는 재시도 (Retryable)
+            self.logger.error(f"❌ [AssetManager] 서버 오류 (Status: {status_code}): {url}")
+            raise AssetDownloadError(
+                f"리소스 서버 오류: {url}",
+                code=ErrorCode.AST_DOWNLOAD_FAILED,
+                details={"url": url, "status": status_code},
+                retryable=True,
+                original_exception=e
+            )
+
         except Exception as e:
+            # 기타 네트워크 에러 등은 기본적으로 재시도
             if tmp_path.exists():
-                tmp_path.unlink() # 실패한 임시 파일 제거
-            logger.error(f"❌ [AssetManager] 다운로드 실패 ({url}): {e}")
-            raise RuntimeError(f"Download failed for {url}")
+                tmp_path.unlink() 
+            self.logger.error(f"❌ [AssetManager] 다운로드 실패 ({url}): {e}")
+            raise AssetDownloadError(
+                f"리소스 다운로드 중 예기치 않은 오류: {url}", 
+                code=ErrorCode.AST_DOWNLOAD_FAILED,
+                details={"url": url},
+                original_exception=e
+            )
 
     def download_image(self, url: str, index: int) -> str:
         """이미지 리소스 다운로드"""
-        logger.info(f"⬇️ [AssetManager] 이미지 다운로드 ({index}번): {url}")
+        self.logger.info(f"⬇️ [AssetManager] 이미지 다운로드 ({index}번): {url}")
         # 파일명 패딩(001, 002...)을 통해 FFmpeg 정렬 안정성 확보
         filename = f"{index:03d}"
         save_path = self.images_dir / filename
-        return self._download_file(url, save_path, timeout=15)
+        
+        # 1. 원본 다운로드
+        downloaded_path = self._download_file(url, save_path, timeout=15)
+        
+        # 2. [안전 모드] 메모리 최적화를 위한 리사이징 (Fail-Safe 적용)
+        return str(self._optimize_image(Path(downloaded_path)))
+
+    def _optimize_image(self, path: Path) -> Path:
+        """
+        [메모리 안전 장치]
+        - 목적: FFmpeg가 4K/8K 이미지를 로드하다가 OOM(Out Of Memory)으로 죽는 것을 방지
+        - 전략: 1920x1920 초과 시 리사이징 수행
+        - 안정성: Pillow 처리 실패 시 원본 경로를 그대로 반환하여 파이프라인 중단 방지
+        """
+        try:
+            with Image.open(path) as img:
+                # 리사이징이 필요한 경우에만 처리 (불필요한 I/O 방지)
+                if img.width > 1920 or img.height > 1920:
+                    self.logger.info(f"📐 [AssetManager] 고해상도 이미지 감지 ({img.width}x{img.height}) -> 최적화 수행")
+                    
+                    # P 모드(팔레트) 등은 JPEG 저장 시 오류 발생 가능 -> RGB 변환
+                    img = img.convert('RGB')
+                    
+                    # 화질 저하를 최소화하며 리사이징 (LANCZOS 필터)
+                    img.thumbnail((1920, 1920), Image.Resampling.LANCZOS)
+                    
+                    new_path = path.with_suffix(".opt.jpg")
+                    img.save(new_path, quality=90, optimize=True)
+                    
+                    # 원본 삭제하여 디스크 공간 확보
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass # 삭제 실패는 무시
+                        
+                    return new_path
+                    
+        except Exception as e:
+            # 💥 최악의 경우에도 시스템이 멈추지 않도록 원본 반환 (Fail-Safe)
+            self.logger.warning(f"⚠️ [AssetManager] 이미지 최적화 실패 (원본 사용): {e}")
+            
+        return path
 
     def download_audio(self, url: str, prefix: str = "bgm") -> Optional[str]:
         """BGM 리소스 다운로드 (실패 시 None 반환 및 경고 로그)"""
         if not url: return None
-        logger.info(f"🎵 [AssetManager] BGM 다운로드: {url}")
+        self.logger.info(f"🎵 [AssetManager] BGM 다운로드: {url}")
         save_path = self.audio_dir / f"{prefix}.mp3"
         try:
             return self._download_file(url, save_path, timeout=30)
-        except Exception:
-            logger.warning(f"⚠️ [AssetManager] BGM 다운로드 실패 (작업 계속 진행)")
+        except Exception as e:
+            self.logger.warning(f"⚠️ [AssetManager] BGM 다운로드 실패 (작업 계속 진행): {e}")
             return None
 
     def download_voice(self, url: str, index: int) -> Optional[str]:
         """각 씬별 TTS 음성 다운로드"""
         if not url: return None
-        logger.info(f"🎤 [AssetManager] 씬 {index} 음성 다운로드: {url}")
+        self.logger.info(f"🎤 [AssetManager] 씬 {index} 음성 다운로드: {url}")
         save_path = self.audio_dir / f"voice_{index:03d}.mp3"
         return self._download_file(url, save_path, timeout=20)
 
@@ -120,6 +197,6 @@ class AssetManager:
         if self.work_dir.exists():
             try:
                 shutil.rmtree(self.work_dir)
-                logger.info(f"🧹 [AssetManager] 작업 디렉토리 정리 완료: {self.work_dir}")
+                self.logger.info(f"🧹 [AssetManager] 작업 디렉토리 정리 완료: {self.work_dir}")
             except Exception as e:
-                logger.warning(f"⚠️ [AssetManager] 정리 실패: {e}")
+                self.logger.warning(f"⚠️ [AssetManager] 정리 실패: {e}")

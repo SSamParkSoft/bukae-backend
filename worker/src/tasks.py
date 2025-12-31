@@ -12,9 +12,18 @@ from src.services.video_engine import VideoEngine
 from src.services.composer import Composer
 from src.services.storage_service import StorageService
 from src.services.notification import JobStatus, Notifier
+from src.logger import get_logger
+from src.exceptions import (
+    InvalidPayloadError, 
+    AssetDownloadError, 
+    RenderingError, 
+    CompositionError, 
+    UploadError,
+    WorkerError
+)
 
-# 로거 설정
-logger = logging.getLogger(__name__)
+# 로거 설정 (이제 각 태스크 내부에서 get_logger로 생성하거나 전역 로거 사용)
+logger = get_logger(__name__)
 
 # ---------------------------------------------------------------------------
 # [Light Task] 상태 업데이트 전용 (worker-light 전용 프로세스)
@@ -31,7 +40,7 @@ def update_status_task(self, payload: dict):
         notifier = Notifier()
         notifier.execute_send(payload)
     except Exception as e:
-        logger.error(f"🚨 [알림 전송 실패] 재시도 중... 사유: {e}")
+        logger.error(f"🚨 [알림 전송 실패] 재시도 중... 사유: {e}", exc_info=True)
         # 5초 간격으로 최대 5번 재시도하여 Java 백엔드와의 동기화 보장
         raise self.retry(exc=e, countdown=5)
 
@@ -58,6 +67,9 @@ def process_video(self, data: dict):
     start_time = time.perf_counter()
     task_id = "UNKNOWN"
     asset_mgr = None
+    
+    # 초기 로거 (task_id 파싱 전)
+    task_logger = get_logger(__name__, job_id="INIT")
 
     # [핵심 리팩토링] 상태 업데이트 위임 헬퍼 함수
     def dispatch_status(status: str, detail_msg: str, progress: int = 0, video_url: str = None, error_msg: str = None):
@@ -91,11 +103,16 @@ def process_video(self, data: dict):
                 # 감싸지 않고 알맹이 데이터만 바로 보낸 경우 (현재 장애 발생 지점 해결)
                 request_dto = EncodingRequest(**data)
             
+            
             task_id = request_dto.videoId
-            logger.info(f"🎬 [시작] 영상 생성 작업 개시 - 영상ID: {task_id}")
+            # task_id가 확보되었으므로 구조화된 로거로 교체
+            task_logger = get_logger(__name__, job_id=task_id)
+            task_logger.info(f"🎬 [시작] 영상 생성 작업 개시 - 영상ID: {task_id}")
+            
         except ValidationError as ve:
             # 스키마 오류는 재시도해도 해결되지 않으므로 Fatal로 간주
-            logger.error(f"❌ [데이터 규격 오류] 파싱 실패. 원인: {ve}")
+            # job_id가 없을 수도 있으니 가능한 범위 내에서 로깅
+            logger.error(f"❌ [데이터 규격 오류] 파싱 실패. 원인: {ve}", exc_info=True)
             return "INVALID_PAYLOAD"
 
         # ---------------------------------------------------------
@@ -103,9 +120,10 @@ def process_video(self, data: dict):
         # ---------------------------------------------------------
         dispatch_status(JobStatus.PROCESSING.value, "리소스 확보 및 작업 환경 구축 중", 5)
         
+        
         asset_mgr = AssetManager(task_id)
-        video_engine = VideoEngine(asset_mgr.work_dir)
-        composer = Composer(asset_mgr.work_dir)
+        video_engine = VideoEngine(asset_mgr.work_dir, task_id=task_id)
+        composer = Composer(asset_mgr.work_dir, task_id=task_id)
         
         # 3. 전역 리소스(BGM) 다운로드
         bgm_path = None
@@ -127,8 +145,9 @@ def process_video(self, data: dict):
             expected_clip_name = f"scene_{scene.sceneId}.mp4" 
             potential_path = os.path.join(asset_mgr.work_dir, expected_clip_name)
             
+            
             if os.path.exists(potential_path):
-                logger.info(f"⏭️ [건너뛰기] 기존 클립 재사용: {expected_clip_name}")
+                task_logger.info(f"⏭️ [건너뛰기] 기존 클립 재사용: {expected_clip_name}")
                 clip_paths.append(potential_path)
                 continue
 
@@ -150,29 +169,57 @@ def process_video(self, data: dict):
         # 6. 결과물 클라우드 업로드
         # ---------------------------------------------------------
         dispatch_status(JobStatus.PROCESSING.value, "최종 결과물 서버 업로드 중", 95)
-        uploader = StorageService()
+        uploader = StorageService(task_id=task_id)
         public_url = uploader.upload(final_output_path, object_name=f"jobs/{task_id}/result.mp4")
 
         # ---------------------------------------------------------
         # 7. 성공 결과 보고
         # ---------------------------------------------------------
         duration = time.perf_counter() - start_time
-        logger.info(f"✅ [성공] 영상 생성 완료 - 영상ID: {task_id} (소요시간: {duration:.2f}초)")
+        task_logger.info(f"✅ [성공] 영상 생성 완료 - 영상ID: {task_id} (소요시간: {duration:.2f}초)")
         
         dispatch_status(JobStatus.COMPLETED.value, "영상 생성 완료", 100, video_url=public_url)
         return "SUCCESS"
 
     except SoftTimeLimitExceeded:
         error_msg = "인코딩 허용 시간 초과 (Soft Timeout)"
-        logger.error(f"⚠️ [타임아웃] 영상ID: {task_id}")
+        task_logger.error(f"⚠️ [타임아웃] 영상ID: {task_id}")
         dispatch_status(JobStatus.FAILED.value, error_msg, error_msg=error_msg)
         raise 
 
+    except WorkerError as we:
+        # [Custom Exception Handling]
+        # 에러 코드와 로깅용 상세 데이터를 포함하여 구조화된 로그 기록
+        error_context = we.to_dict()
+        task_logger.error(f"❌ [작업 실패] {we.__class__.__name__}: {we.message}", extra={"original_extra": error_context})
+        
+        # 1. 재시도 불가능한 에러 (Fatal)
+        if not we.retryable:
+             task_logger.warning(f"⛔ [중단] 재시도 불가능한 에러 발생 (Code: {we.code.value})")
+             dispatch_status(
+                 JobStatus.FAILED.value, 
+                 f"작업 실패: {we.message}", 
+                 error_msg=we.message
+             )
+             # Celery 재시도 루프를 끊고 즉시 실패 처리
+             return "FAILED"
+        
+        # 2. 재시도 가능한 에러 (Retryable)
+        current_retry = self.request.retries
+        task_logger.info(f"🔄 [재시도] 일시적 오류 감지. 재시도 예정 ({current_retry + 1}/{self.max_retries})")
+
+        if current_retry >= self.max_retries:
+            dispatch_status(JobStatus.FAILED.value, "최종 작업 실패 (재시도 초과)", error_msg=we.message)
+            
+        # Backoff 전략으로 재시도
+        raise self.retry(exc=we, countdown=2 ** current_retry)
+
     except Exception as e:
-        logger.error(f"❌ [작업 실패] 영상ID: {task_id} | 재시도: {self.request.retries}/{self.max_retries} | 사유: {str(e)}", exc_info=True)
+        # [Fallback Handling]
+        task_logger.error(f"❌ [미분류 에러] 영상ID: {task_id} | 재시도: {self.request.retries}/{self.max_retries} | 사유: {str(e)}", exc_info=True)
         
         if self.request.retries >= self.max_retries:
-            dispatch_status(JobStatus.FAILED.value, "최종 작업 실패", error_msg=str(e))
+            dispatch_status(JobStatus.FAILED.value, "최종 작업 실패 (System Error)", error_msg=str(e))
         
         raise self.retry(exc=e)
 
@@ -182,4 +229,5 @@ def process_video(self, data: dict):
         # ---------------------------------------------------------
         if asset_mgr:
             asset_mgr.cleanup()
-            logger.info(f"🧹 [정리] 임시 디렉토리 삭제 완료. 영상ID: {task_id}")
+            if 'task_logger' in locals():
+                task_logger.info(f"🧹 [정리] 임시 디렉토리 삭제 완료. 영상ID: {task_id}")

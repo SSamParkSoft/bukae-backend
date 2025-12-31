@@ -6,9 +6,10 @@ from typing import Optional, Tuple
 from src.dtos import Scene
 from src.config import config
 from src.utils.transform import calculate_bbox_position, hex_to_ffmpeg_color
+from src.logger import get_logger
+from src.exceptions import RenderingError, ErrorCode, WorkerError
 
-# 로거 설정
-logger = logging.getLogger(__name__)
+
 
 class VideoEngine:
     """
@@ -24,8 +25,11 @@ class VideoEngine:
     DEFAULT_FPS = 30
     DEFAULT_PIX_FMT = 'yuv420p'
 
-    def __init__(self, work_dir: str):
+
+
+    def __init__(self, work_dir: str, task_id: str):
         self.work_dir = work_dir
+        self.logger = get_logger(__name__, job_id=task_id)
         if not os.path.exists(work_dir):
             os.makedirs(work_dir, exist_ok=True)
 
@@ -47,14 +51,14 @@ class VideoEngine:
 
             # 2. 비디오 스트림 기본 구성
             video_stream = ffmpeg.input(image_path, loop=1, t=actual_duration)
-            video_stream = self._apply_image_fit(video_stream, scene.image)
+            video_stream = self._apply_image_fit(video_stream, scene.image, actual_duration)
             
             # 3. [핵심] 개행 지원 자막 오버레이 적용
             if scene.text and scene.text.visible:
                 video_stream = self._apply_text_overlay(video_stream, scene.text)
 
             # 4. 최종 인코딩 실행
-            logger.info(f"🎬 [VideoEngine] 씬 {scene.sceneId} 렌더링 시작 ({actual_duration:.3f}s)")
+            self.logger.info(f"🎬 [VideoEngine] 씬 {scene.sceneId} 렌더링 시작 ({actual_duration:.3f}s)")
             self._execute_ffmpeg(video_stream, audio_stream, output_path, actual_duration)
 
             scene.duration = actual_duration
@@ -62,8 +66,12 @@ class VideoEngine:
 
         except ffmpeg.Error as e:
             stderr = e.stderr.decode('utf8') if e.stderr else "상세 로그 없음"
-            logger.error(f"❌ [VideoEngine] FFmpeg 에러:\n{stderr}")
-            raise RuntimeError(f"씬 {scene.sceneId} 렌더링 실패")
+            self.logger.error(f"❌ [VideoEngine] FFmpeg 에러:\n{stderr}")
+            raise RenderingError(
+                f"씬 {scene.sceneId} 렌더링에 실패했습니다.", 
+                details={"sceneId": scene.sceneId, "stderr": stderr},
+                original_exception=e
+            )
 
     def _apply_text_overlay(self, stream, text_obj):
         """
@@ -87,6 +95,14 @@ class VideoEngine:
 
         font_path = self._get_font_path(getattr(text_obj.font, 'family', 'NanumGothicBold'))
 
+        # [Text Animation] 키네틱 타이포그래피 적용 (CPU 부하 최소화)
+        # 1. Fade In (0.5초간 투명도 0 -> 1)
+        alpha_expr = "if(lt(t,0.5),t/0.5,1)"
+        
+        # 2. Slide Up (1초간 아래에서 위로 30px 이동)
+        # corrected_y는 최종 위치이므로, 초기에는 +30 픽셀 아래에 있다가 0으로 수렴
+        y_expr = f"{corrected_y} + if(lt(t,1),(1-t)*30,0)"
+
         # drawtext 인자 구성 (문제가 된 align 제거)
         drawtext_args = {
             'text': content,
@@ -94,7 +110,8 @@ class VideoEngine:
             'fontsize': font_size,
             'fontcolor': hex_to_ffmpeg_color(text_obj.color),
             'x': raw_x,
-            'y': corrected_y,
+            'y': y_expr, # 수식 적용
+            'alpha': alpha_expr, # 투명도 수식 적용
             'line_spacing': line_spacing,
             'fix_bounds': True
         }
@@ -145,14 +162,28 @@ class VideoEngine:
             .run(capture_stdout=True, capture_stderr=True)
         )
 
-    def _apply_image_fit(self, stream, image_layer):
+    def _apply_image_fit(self, stream, image_layer, duration):
         fit = getattr(image_layer, 'fit', 'cover')
-        if fit == 'cover':
-            stream = (stream
-                      .filter('scale', w=self.CANVAS_W, h=self.CANVAS_H, force_original_aspect_ratio='increase')
-                      .filter('crop', self.CANVAS_W, self.CANVAS_H))
+        
+        # [Ken Burns] 메모리 효율적인 Scale + Crop 애니메이션 효과
+        if fit == 'cover' and duration > 0:
+             w = self.CANVAS_W
+             h = self.CANVAS_H
+             
+             # 영상 시간(t)에 따라 Crop 영역 이동
+             # Zoom 효과: 1.2배(여유분) -> Crop
+             # x: (iw-w)/2 (중앙)
+             # y: (ih-h)/2 + (t/duration)*(ih-h)*0.2 (중앙에서 아래로 20% 이동)
+             stream = (stream
+                 .filter('scale', w=f"{w}*1.2", h=f"{h}*1.2", force_original_aspect_ratio='increase')
+                 .filter('crop', w=w, h=h, 
+                         x=f"(iw-{w})/2", 
+                         y=f"(ih-{h})/2 + (t/{duration})*(ih-{h})*0.2")
+             )
         else:
+            # Contain 모드: 줌 효과 없음
             stream = (stream
                       .filter('scale', w=self.CANVAS_W, h=self.CANVAS_H, force_original_aspect_ratio='decrease')
                       .filter('pad', self.CANVAS_W, self.CANVAS_H, '(ow-iw)/2', '(oh-ih)/2', color='black'))
+        
         return stream.filter('setsar', 1).filter('format', self.DEFAULT_PIX_FMT)

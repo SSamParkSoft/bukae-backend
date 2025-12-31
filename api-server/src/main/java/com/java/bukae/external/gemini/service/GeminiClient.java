@@ -21,259 +21,239 @@ import java.util.List;
 @Service
 public class GeminiClient {
 
-    private final GeminiProcessor processor;
-    private final ObjectMapper objectMapper;
-    private final String apiKey;
-    private final String modelId;
+  private final GeminiProcessor processor;
+  private final ObjectMapper objectMapper;
+  private final String apiKey;
+  private final String modelId;
 
-    private static final List<GeminiRequest.SafetySetting> DEFAULT_SAFETY_SETTINGS = List.of(
-            new GeminiRequest.SafetySetting("HARM_CATEGORY_DANGEROUS_CONTENT", "BLOCK_ONLY_HIGH"),
-            new GeminiRequest.SafetySetting("HARM_CATEGORY_HATE_SPEECH", "BLOCK_ONLY_HIGH"),
-            new GeminiRequest.SafetySetting("HARM_CATEGORY_HARASSMENT", "BLOCK_ONLY_HIGH"),
-            new GeminiRequest.SafetySetting("HARM_CATEGORY_SEXUALLY_EXPLICIT", "BLOCK_ONLY_HIGH")
-    );
+  private static final List<GeminiRequest.SafetySetting> DEFAULT_SAFETY_SETTINGS = List.of(
+      new GeminiRequest.SafetySetting("HARM_CATEGORY_DANGEROUS_CONTENT", "BLOCK_ONLY_HIGH"),
+      new GeminiRequest.SafetySetting("HARM_CATEGORY_HATE_SPEECH", "BLOCK_ONLY_HIGH"),
+      new GeminiRequest.SafetySetting("HARM_CATEGORY_HARASSMENT", "BLOCK_ONLY_HIGH"),
+      new GeminiRequest.SafetySetting("HARM_CATEGORY_SEXUALLY_EXPLICIT", "BLOCK_ONLY_HIGH"));
 
-    public GeminiClient(
-            GeminiProcessor processor,
-            ObjectMapper objectMapper,
-            @Value("${gemini.api.key}") String apiKey,
-            @Value("${gemini.model.id}") String modelId
-    ) {
-        this.processor = processor;
-        this.objectMapper = objectMapper;
-        this.apiKey = apiKey;
-        this.modelId = modelId;
-    }
+  public GeminiClient(
+      GeminiProcessor processor,
+      ObjectMapper objectMapper,
+      @Value("${gemini.api.key}") String apiKey,
+      @Value("${gemini.model.id}") String modelId) {
+    this.processor = processor;
+    this.objectMapper = objectMapper;
+    this.apiKey = apiKey;
+    this.modelId = modelId;
+  }
 
-    private String getApiUrl() {
-        return "https://generativelanguage.googleapis.com/v1beta/models/" + modelId + ":generateContent";
-    }
+  private String getApiUrl() {
+    return "https://generativelanguage.googleapis.com/v1beta/models/" + modelId + ":generateContent";
+  }
 
-    public SearchIntent analyzeShoppingQuery(String userQuery) {
-        log.info("🔍 [AI 검색 분석] 핵심 키워드 추출 시작: [{}]", userQuery);
+  public SearchIntent analyzeShoppingQuery(String userQuery) {
+    log.info("🔍 [AI 검색 분석] 핵심 키워드 추출 시작: [{}]", userQuery);
 
-        String prompt = """
-                당신은 '쇼핑 검색어 추출 전문가'입니다.
-                사용자의 요청 문장에서 구매하려는 **가장 핵심적인 상품 키워드 1개**만 추출하여 반드시 JSON 으로 응답하세요.
-        
-                ### 규칙:
-                1. keywords:
-                   - 브랜드명과 상품명이 포함된 가장 구체적인 명사 1개만 선택하세요. (예: "레노버 노트북")
-                   - 수식어(최근에, 찾고있는데 등)는 모두 제거합니다.
-                   - 만약 애매할 수 있는 단어면 (ex. 노트북 -> 공책과 랩탑사이 헷갈릴 수 있음) "컴퓨터 노트북" 이런 식으로 응답
-                   - 반드시 한글 위주로 추출하되, 모델명은 영문을 허용합니다.
-                   - 전체 길이는 공백 포함 20자 이내로 제한합니다.
-                2. sort: 기본값 "VOLUME_DESC". (단, '싼', '최저가' 언급 시 "SALE_PRICE_ASC")
-                3. minPrice: 본체 상품임을 보장하는 최소 가격 (추정 불가 시 null)
-        
-                ### 사용자 요청: "%s"
-        
-                ### 출력 형식 (JSON):
-                {
-                  "keywords": ["추출된_키워드"],
-                  "sort": "VOLUME_DESC",
-                  "minPrice": 100000,
-                  "maxPrice": null,
-                  "pageSize": 20
-                }
-                """.formatted(userQuery);
+    String prompt = """
+        당신은 '글로벌 쇼핑 검색어 최적화 전문가'입니다.
+        사용자의 모호한 요청에서 **쇼핑몰(알리익스프레스/쿠팡) 검색 API에 최적화된 파라미터**를 추출하세요.
 
-        try {
-            String jsonText = callGeminiText(prompt, true, 0.1f, "쇼핑 의도 분석");
-            return objectMapper.readValue(processor.extractJsonObject(jsonText), SearchIntent.class);
-        } catch (Exception e) {
-            log.error("❌ [AI 분석 실패] 폴백 처리: {}", userQuery);
-            return new SearchIntent(List.of(userQuery), "VOLUME_DESC", null, null, 20);
+        ### 핵심 전략:
+        1. **키워드 (keywords)**:
+           - 한국 쇼핑몰용 '한글 키워드'와 글로벌용 '영문 키워드(선택)'를 혼합하여 가장 정확도 높은 1개의 복합 명사를 생성하세요.
+           - 예: "가성비 좋은 독거미 키보드" -> "AULA F87 기계식 키보드" (브랜드+모델명+카테고리 조합)
+           - 예: "여름에 입기 좋은 시원한 반팔" -> "여성 린넨 반팔 티셔츠" (소재+대상+카테고리)
+           - 불용어 제거: "추천해줘", "얼마야", "찾아줘" 등은 절대 포함하지 마세요.
+
+        2. **가격 (price) 및 정렬**:
+           - "5만원 이하", "30달러 미만" 등의 표현을 정확히 파싱하여 정수(KRW 기준)로 변환하세요.
+           - **정렬 전략 변경**: 알리익스프레스 특성상 최저가 정렬은 품질이 낮은 미끼 상품이 많습니다.
+             - "가성비", "추천", "인기" 등 대부분의 경우 무조건 **sort="VOLUME_DESC"**(판매량순)을 사용하세요.
+             - 오직 사용자가 "제일 싼거", "최저가", "가격 낮은순"이라고 **명시적으로 요구한 경우에만** "SALE_PRICE_ASC"를 사용하세요.
+           - "비싼거", "고급" -> minPrice를 높게 책정하고 sort="VOLUME_DESC" 유지.
+
+        ### 사용자 요청: "%s"
+
+        ### 출력 형식 (Strict JSON):
+        {
+          "keywords": ["브랜드+모델명 핵심키워드"],
+          "sort": "VOLUME_DESC",  // VOLUME_DESC(기본) 또는 SALE_PRICE_ASC
+          "minPrice": null,       // 없으면 null
+          "maxPrice": null,       // 없으면 null
+          "pageSize": 20
         }
+        """.formatted(userQuery);
+
+    try {
+      String jsonText = callGeminiText(prompt, true, 0.1f, "쇼핑 의도 분석");
+      return objectMapper.readValue(processor.extractJsonObject(jsonText), SearchIntent.class);
+    } catch (Exception e) {
+      log.error("❌ [AI 분석 실패] 폴백 처리: {}", userQuery);
+      return new SearchIntent(List.of(userQuery), "VOLUME_DESC", null, null, 20);
+    }
+  }
+
+  /**
+   * 장면별 이미지 분석 결과를 기반으로
+   * Shorts/Reels/TikTok용 대본을 생성한다.
+   */
+  public List<String> generateScript(
+      String productDescription,
+      List<String> imageAnalyses,
+      ShortsScriptType scriptType) {
+    log.info("📝 [AI 통합 대본 생성] 컨셉: {}, 장면 수: {}건",
+        scriptType.getTitle(), imageAnalyses.size());
+
+    StringBuilder storyboardBuilder = new StringBuilder();
+    for (int i = 0; i < imageAnalyses.size(); i++) {
+      storyboardBuilder.append(
+          String.format("[장면 %d 화면]: %s%n", i + 1, imageAnalyses.get(i)));
     }
 
-    /**
-     * 장면별 이미지 분석 결과를 기반으로
-     * Shorts/Reels/TikTok용 대본을 생성한다.
-     */
-    public List<String> generateScript(
-            String productDescription,
-            List<String> imageAnalyses,
-            ShortsScriptType scriptType
-    ) {
-        log.info("📝 [AI 통합 대본 생성] 컨셉: {}, 장면 수: {}건",
-                scriptType.getTitle(), imageAnalyses.size());
+    String prompt = """
+        당신은 '천재적인 숏폼 광고 카피라이터'입니다.
+        단순한 정보 전달자가 아니라, **"재미"와 "구매 욕구"를 동시에 폭발시키는 1분 영상 대본**을 작성하세요.
 
-        StringBuilder storyboardBuilder = new StringBuilder();
-        for (int i = 0; i < imageAnalyses.size(); i++) {
-            storyboardBuilder.append(
-                    String.format("[장면 %d 화면]: %s%n", i + 1, imageAnalyses.get(i))
-            );
-        }
+        ### 🚀 핵심 목표
+        1. **상품을 팔아야 합니다**: 제공된 [상품 정보]를 분석하여 가장 매력적인 세일즈 포인트를 찾으세요.
+        2. **재미가 있어야 합니다**: 지루한 설명은 죄악입니다. 틱톡/릴스 감성으로 위트 있게 비틀거나, 솔직한 리액션, 또는 반전 유머를 섞으세요.
+        3. **이미지는 거들 뿐**: 제공된 [이미지 분석]은 참고만 하세요. 이미지가 '책상'이라고 해서 "책상이 있습니다"라고 하면 해고입니다.
+           - 이미지가 '책상'이면 본질적으로 "야근의 무덤인가, 성공의 발판인가?" 같은 대사가 나와야 합니다.
+        4. **영상 흐름 주도**: 이미지가 대본을 따라오게 만드세요. 대본의 기승전결이 시각적 순서보다 우선합니다.
 
-        String prompt = """
-                당신은 Shorts, Reels, TikTok 알고리즘을 정확히 이해하고,
-                사람의 판단과 감정을 단계적으로 조종하는 최상위 숏폼 스토리텔러입니다.
-                
-                당신의 목표는 정보를 설명하는 것이 아니라,
-                시청자가 스스로 판단하고 있다고 착각한 채
-                무의식적으로 다음 장면을 기다리게 만드는 것입니다.
-                
-                제공된 [장면별 시각 데이터]는 '분량과 분할 기준'으로만 사용하며,
-                화면에 보이는 내용을 설명하거나 묘사하는 나레이션은 절대 금지됩니다.
-                
-                ---
-                
-                ### 1. 필독: 스타일 가이드 (Persona)
-                - 컨셉: %s
-                - 핵심 지침: %s
-                - 오프닝 강제 조건:
-                  영상의 첫 문장은 반드시 "%s"의 느낌으로 시작하거나,
-                  이를 변형해 즉각적인 호기심, 위기감, 또는 의문을 유발해야 합니다.
-                  오프닝에서 시청자가 이미 알고 있다고 믿는 생각을 먼저 건드리세요.
-                
-                ---
-                
-                ### 2. 절대 규칙 (Strict Rules)
-                - 한 이미지(Scene)에는 반드시 **한 문장만** 작성한다.
-                - 장면의 문장은 화면 설명을 위해 존재하지 않는다.
-                - 각 문장은 반드시 아래 요소 중 하나 이상을 포함해야 한다.
-                  (의문 / 단정 / 반전 예고 / 시청자의 기존 생각에 대한 부정)
-                - 단순 감탄, 과도한 흥분, 반복적인 놀람 표현은 금지한다.
-                - 이모지, 특수 마크업, 말줄임표 사용 금지.
-                - 문장은 짧고 단정적이어야 하며, 의미가 명확히 닫히면 실패다.
-                
-                ---
-                
-                ### 3. 사고 흐름 생성 규칙 (가장 중요)
-                
-                #### STEP 1. 전체 사고 흐름 대본 생성
-                - 장면, 이미지, 타임라인은 이 단계에서 완전히 무시한다.
-                - 상품 정보만을 바탕으로,
-                  시청자의 판단을 처음부터 끝까지 끌고 가는
-                  하나의 연속된 사고 흐름 대본을 내부적으로 먼저 구성한다.
-                - 이 사고 흐름은 다음 구조를 반복해야 한다:
-                
-                  1) 시청자가 당연하다고 믿는 생각을 먼저 건드린다
-                  2) 그 생각이 불완전하거나 위험할 수 있음을 암시한다
-                  3) 판단 기준이 바뀌는 지점을 숨긴 채 넘긴다
-                  4) 다음 문장을 보지 않으면 판단을 끝낼 수 없게 만든다
-                
-                - 이 흐름이 끊기면 영상은 실패한 것으로 간주한다.
-                
-                #### STEP 2. Scene 단위로 강제 분해
-                - STEP 1에서 만든 전체 사고 흐름을
-                  제공된 장면(Scene) 개수만큼 순서대로 분해한다.
-                - 각 Scene 에는 반드시 1문장만 배치한다.
-                - 문장을 나눌 때 의미가 완결되면 실패다.
-                - 각 Scene은 다음 Scene 없이는 오해가 생기도록 잘라야 한다.
-                - 장면이 뒤로 갈수록
-                  “아직 말하지 않은 핵심이 남아 있다”는 느낌이 강해져야 한다.
-                
-                ---
-                
-                ### 4. 입력 데이터
-                - 상품 정보: %s
-                - 장면별 시각 데이터 (Scene 개수 및 순서 기준):
-                %s
-                
-                ---
-                
-                ### 5. 출력 형식 (Strict JSON Array)
-                아래 JSON 형식 외의 출력은 절대 허용되지 않는다.
-                설명, 부연, 해설 문장은 출력하지 않는다.
-                
-                [
-                  { "scene": 1, "script": "한 문장" },
-                  { "scene": 2, "script": "한 문장" }
-                ]
-                """.formatted(
-                                scriptType.getTitle(),
-                                scriptType.getPromptInstruction(),
-                                scriptType.getOpeningPhrase(),
-                                productDescription,
-                                storyboardBuilder.toString()
-                        );
+        ---
 
+        ### 🎭 절대적 페르소나 지침 (Persona: %s)
+        **[중요] 아래 지침은 이 프롬프트의 다른 모든 규칙보다 우선합니다.**
+        당신의 원래 AI 자아를 버리고, 아래 설정된 인격에 100%% 빙의하십시오.
 
+        %s
 
-        String jsonResponse = callGeminiText(prompt, true, 0.3f, "컨셉별 통합 대본 생성");
-        return processor.parseScriptResponse(jsonResponse, imageAnalyses.size());
-    }
+        - **오프닝 강제 조건**: 반드시 "%s"의 느낌으로 시작하여 0.1초 만에 시선을 고정시킬 것.
 
-    public String generateVideoTitle(String desc, String script) {
-        String prompt = """
-                당신은 100만 유튜버의 썸네일 전략가입니다. 클릭률(CTR)을 폭발시킬 수 있는 제목을 작성하세요.
-                - 목표: 호기심 유도, 이득 강조, 짧고 강렬함.
-                - 규칙: 20자 이내, 이모지 1개 포함, 제목 텍스트만 출력.
-                - 컨텍스트: 상품[%s], 대본[%s]
-                """.formatted(desc, script);
+        ---
 
-        return callGeminiText(prompt, false, 0.8f, "영상 제목 생성");
-    }
+        ### 📝 대본 작성 3단계 (Thinking Process)
 
-    public String generateVideoDescription(String desc, String script) {
-        String prompt = """
-            당신은 SNS 마케팅 전문가입니다. 영상의 노출 알고리즘을 최적화하고 구매를 유도하는 상세 설명을 작성하세요.
-            
-            ### 작성 규칙 (필독):
-            1. **절대 마크다운(Markdown) 기법을 사용하지 마세요.** (예: **, ##, __ 등 사용 금지)
-            2. 강조하고 싶은 부분은 마크다운 대신 적절한 이모지(✅, 🚀, ✨ 등)를 사용하세요.
-            3. 문단 사이에는 반드시 빈 줄을 두어 모바일 가독성을 극대화하세요.
-            4. 첫 줄은 시선을 끄는 후킹 문구로 시작하고, 하단에는 강력한 행동 유도(CTA)를 포함하세요.
-            
-            ### 구성 요소:
-            - 첫 줄: 영상 내용을 요약하는 강력한 한 줄.
-            - 본문: 상품의 핵심 장점들을 개행을 활용하여 나열.
-            - 하단: "프로필 링크 확인" 등 행동 유도.
-            
-            ### 데이터:
-            - 상품 정보: %s
-            - 대본 내용: %s
-            
-            ### 출력 형식:
-            사설 없이 개행과 텍스트, 이모지만으로 구성된 본문만 출력하세요.
-            """.formatted(desc, script);
+        **STEP 1. 상품의 'Core Hook' 찾기**
+        - 이 상품이 없었을 때의 고통(Pain Point)이나, 가졌을 때의 쾌감(Benefit)을 극적으로 과장하거나 비트세요.
 
-        return callGeminiText(prompt, false, 0.7f, "상세 설명 생성");
-    }
+        **STEP 2. 기승전결 스토리라인 설계 (이미지 무시)**
+        - 도입(Hook): "이거 아직도 모르는 사람 있음?" 또는 충격적인 질문.
+        - 전개(Build-up): 기존의 문제점 제기 혹은 공감 유도.
+        - 절정(Reveal): 상품 등장 및 해결 (여기서 핵심 장점 어필).
+        - 결말(Call to Action): "더 늦기 전에 프로필 링크!", "품절 임박, 서두르세요!" 등 강력한 행동 유도.
 
-    public String generateVideoHashtags(String desc, String script) {
-        String prompt = """
-                당신은 소셜 미디어 알고리즘 전문가입니다. 노출 범위를 극대화할 해시태그 10-12개를 추출하세요.
-                - 전략: 메가 키워드 30%%, 타겟 키워드 50%%, 바이럴 키워드 20%% 조합.
-                - 규칙: '#' 포함, 공백 구분, 사설 없이 해시태그 리스트만 출력.
-                - 데이터: %s / %s
-                """.formatted(desc, script);
+        **STEP 3. 장면(Scene)에 리듬감 있게 배분 (Time Limit: 20초)**
+        - **이 영상은 무조건 20초 안에 끝나야 합니다.** (매우 빠른 숏폼 호흡)
+        - 총 %d개의 장면에 배분하되, 각 Scene당 **딱 1문장** 입니다.
+        - 한 문장을 읽을 때 **2~3초를 절대 넘기면 안 됩니다.** (늘어지는 서술어 금지)
+        - 이미지가 어색해도 대본의 속도감으로 밀고 나가세요.
 
-        return callGeminiText(prompt, false, 0.6f, "해시태그 생성");
-    }
+        ---
 
-    public String analyzeImage(String imageUrl, String productDescription) {
-        log.info("🖼️ [AI 이미지 분석] URL: {}", imageUrl);
-        GeminiProcessor.ImagePayload payload = processor.downloadImage(imageUrl);
+        ### 📦 입력 데이터
+        - 상품 정보: %s
+        - 장면 수: %d개
+        - 시각적 참고 자료:
+        %s
 
-        String prompt = String.format("이 사진은 '%s' 상품의 장면입니다. 시각적 특징을 2문장 내외로 묘사하세요.", productDescription);
+        ---
 
-        GeminiRequest requestBody = GeminiRequest.builder()
-                .contents(List.of(GeminiRequest.Content.builder()
-                        .parts(List.of(GeminiRequest.Part.fromText(prompt),
-                                GeminiRequest.Part.fromImage(payload.mimeType(), payload.base64Data())))
-                        .build()))
-                .safetySettings(DEFAULT_SAFETY_SETTINGS)
-                .build();
+        ### 📤 출력 형식 (Strict JSON Array)
+        [
+          { "scene": 1, "script": "오프닝 멘트 (강렬하게)" },
+          { "scene": 2, "script": "빌드업 (공감 유도)" },
+          ...
+          { "scene": N, "script": "클로징 (구매 유도)" }
+        ]
+        """.formatted(
+        scriptType.getTitle(),
+        scriptType.getPromptInstruction(),
+        scriptType.getOpeningPhrase(),
+        imageAnalyses.size(),
+        productDescription,
+        imageAnalyses.size(),
+        storyboardBuilder.toString());
 
-        return extractTextFromResponse(processor.sendRequest(requestBody, apiKey, getApiUrl(), "이미지 분석"));
-    }
+    String jsonResponse = callGeminiText(prompt, true, 0.3f, "컨셉별 통합 대본 생성");
+    return processor.parseScriptResponse(jsonResponse, imageAnalyses.size());
+  }
 
-    private String callGeminiText(String prompt, boolean isJson, float temp, String task) {
-        GeminiRequest requestBody = GeminiRequest.builder()
-                .contents(List.of(GeminiRequest.Content.builder().parts(List.of(GeminiRequest.Part.fromText(prompt))).build()))
-                .generationConfig(GeminiRequest.GenerationConfig.builder()
-                        .temperature(temp).maxOutputTokens(2048)
-                        .responseMimeType(isJson ? "application/json" : null).build())
-                .safetySettings(DEFAULT_SAFETY_SETTINGS)
-                .build();
+  public String generateVideoTitle(String desc, String script) {
+    String prompt = """
+        당신은 100만 유튜버의 썸네일 전략가입니다. 클릭률(CTR)을 폭발시킬 수 있는 제목을 작성하세요.
+        - 목표: 호기심 유도, 이득 강조, 짧고 강렬함.
+        - 규칙: 20자 이내, 이모지 1개 포함, 제목 텍스트만 출력.
+        - 컨텍스트: 상품[%s], 대본[%s]
+        """.formatted(desc, script);
 
-        return extractTextFromResponse(processor.sendRequest(requestBody, apiKey, getApiUrl(), task)).trim();
-    }
+    return callGeminiText(prompt, false, 0.8f, "영상 제목 생성");
+  }
 
-    private String extractTextFromResponse(GeminiResponse response) {
-        return response.getCandidates().get(0).getContent().getParts().get(0).getText();
-    }
+  public String generateVideoDescription(String desc, String script) {
+    String prompt = """
+        당신은 SNS 마케팅 전문가입니다. 영상의 노출 알고리즘을 최적화하고 구매를 유도하는 상세 설명을 작성하세요.
+
+        ### 작성 규칙 (필독):
+        1. **절대 마크다운(Markdown) 기법을 사용하지 마세요.** (예: **, ##, __ 등 사용 금지)
+        2. 강조하고 싶은 부분은 마크다운 대신 적절한 이모지(✅, 🚀, ✨ 등)를 사용하세요.
+        3. 문단 사이에는 반드시 빈 줄을 두어 모바일 가독성을 극대화하세요.
+        4. 첫 줄은 시선을 끄는 후킹 문구로 시작하고, 하단에는 강력한 행동 유도(CTA)를 포함하세요.
+
+        ### 구성 요소:
+        - 첫 줄: 영상 내용을 요약하는 강력한 한 줄.
+        - 본문: 상품의 핵심 장점들을 개행을 활용하여 나열.
+        - 하단: "프로필 링크 확인" 등 행동 유도.
+
+        ### 데이터:
+        - 상품 정보: %s
+        - 대본 내용: %s
+
+        ### 출력 형식:
+        사설 없이 개행과 텍스트, 이모지만으로 구성된 본문만 출력하세요.
+        """.formatted(desc, script);
+
+    return callGeminiText(prompt, false, 0.7f, "상세 설명 생성");
+  }
+
+  public String generateVideoHashtags(String desc, String script) {
+    String prompt = """
+        당신은 소셜 미디어 알고리즘 전문가입니다. 노출 범위를 극대화할 해시태그 10-12개를 추출하세요.
+        - 전략: 메가 키워드 30%%, 타겟 키워드 50%%, 바이럴 키워드 20%% 조합.
+        - 규칙: '#' 포함, 공백 구분, 사설 없이 해시태그 리스트만 출력.
+        - 데이터: %s / %s
+        """.formatted(desc, script);
+
+    return callGeminiText(prompt, false, 0.6f, "해시태그 생성");
+  }
+
+  public String analyzeImage(String imageUrl, String productDescription) {
+    log.info("🖼️ [AI 이미지 분석] URL: {}", imageUrl);
+    GeminiProcessor.ImagePayload payload = processor.downloadImage(imageUrl);
+
+    String prompt = String.format("이 사진은 '%s' 상품의 장면입니다. 시각적 특징을 2문장 내외로 묘사하세요.", productDescription);
+
+    GeminiRequest requestBody = GeminiRequest.builder()
+        .contents(List.of(GeminiRequest.Content.builder()
+            .parts(List.of(GeminiRequest.Part.fromText(prompt),
+                GeminiRequest.Part.fromImage(payload.mimeType(), payload.base64Data())))
+            .build()))
+        .safetySettings(DEFAULT_SAFETY_SETTINGS)
+        .build();
+
+    return extractTextFromResponse(processor.sendRequest(requestBody, apiKey, getApiUrl(), "이미지 분석"));
+  }
+
+  private String callGeminiText(String prompt, boolean isJson, float temp, String task) {
+    GeminiRequest requestBody = GeminiRequest.builder()
+        .contents(List.of(GeminiRequest.Content.builder().parts(List.of(GeminiRequest.Part.fromText(prompt))).build()))
+        .generationConfig(GeminiRequest.GenerationConfig.builder()
+            .temperature(temp).maxOutputTokens(2048)
+            .responseMimeType(isJson ? "application/json" : null).build())
+        .safetySettings(DEFAULT_SAFETY_SETTINGS)
+        .build();
+
+    return extractTextFromResponse(processor.sendRequest(requestBody, apiKey, getApiUrl(), task)).trim();
+  }
+
+  private String extractTextFromResponse(GeminiResponse response) {
+    return response.getCandidates().get(0).getContent().getParts().get(0).getText();
+  }
 }

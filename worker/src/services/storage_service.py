@@ -6,7 +6,11 @@ from tenacity import retry, stop_after_attempt, wait_exponential
 from supabase import create_client, Client
 from src.config import config
 
-logger = logging.getLogger(__name__)
+
+from src.logger import get_logger
+from src.exceptions import UploadError, ErrorCode
+
+
 
 class StorageService:
     """
@@ -17,7 +21,9 @@ class StorageService:
     - Mode Switching: Production/Development 모드에 따른 유연한 처리
     """
     
-    def __init__(self):
+    def __init__(self, task_id: str = None):
+        self.task_id = task_id
+        self.logger = get_logger(__name__, job_id=task_id)
         self.supabase: Optional[Client] = None
         self.bucket_name = config.SUPABASE_BUCKET_NAME
 
@@ -26,13 +32,13 @@ class StorageService:
             key = config.SUPABASE_KEY
 
             if not url or not key:
-                logger.warning("⚠️ Supabase 설정(URL/Key)이 누락되었습니다. 안전 모드로 진입합니다.")
+                self.logger.warning("⚠️ Supabase 설정(URL/Key)이 누락되었습니다. 안전 모드로 진입합니다.")
             else:
                 self.supabase = create_client(url, key)
-                logger.info(f"⚡ [Supabase] 스토리지 엔진 초기화 완료 (Bucket: {self.bucket_name})")
+                self.logger.info(f"⚡ [Supabase] 스토리지 엔진 초기화 완료 (Bucket: {self.bucket_name})")
 
         except Exception as e:
-            logger.error(f"❌ [Supabase] 클라이언트 생성 실패: {e}")
+            self.logger.error(f"❌ [Supabase] 클라이언트 생성 실패: {e}")
             self.supabase = None
 
     def _get_mime_type(self, file_path: str) -> str:
@@ -71,11 +77,11 @@ class StorageService:
 
         # 3. [Dev/Safety Mode] Supabase가 연결되지 않은 경우
         if self.supabase is None:
-            logger.warning(f"⚠️ [DevMode] Supabase 미연결로 업로드를 시뮬레이션합니다: {object_name}")
+            self.logger.warning(f"⚠️ [DevMode] Supabase 미연결로 업로드를 시뮬레이션합니다: {object_name}")
             return f"https://dev-dummy-storage.com/{self.bucket_name}/{object_name}"
 
         try:
-            logger.info(f"📤 [Supabase] 업로드 시작: {object_name} ({content_type})")
+            self.logger.info(f"📤 [Supabase] 업로드 시작: {object_name} ({content_type})")
             
             # 4. 재시도 로직이 포함된 업로드 실행
             self._execute_upload(file_path, object_name, content_type)
@@ -84,9 +90,13 @@ class StorageService:
             # get_public_url은 실제 파일 존재 여부와 관계없이 URL 구조를 생성함
             public_url = self.supabase.storage.from_(self.bucket_name).get_public_url(object_name)
             
-            logger.info(f"✅ [Supabase] 업로드 성공: {public_url}")
+            self.logger.info(f"✅ [Supabase] 업로드 성공: {public_url}")
             return public_url
 
         except Exception as e:
-            logger.error(f"❌ [Supabase] 최종 업로드 실패 (Job: {object_name}): {e}", exc_info=True)
-            raise RuntimeError(f"Cloud Storage Upload Failed: {str(e)}")
+            self.logger.error(f"❌ [Supabase] 최종 업로드 실패 (Job: {object_name}): {e}", exc_info=True)
+            raise UploadError(
+                f"클라우드 스토리지 업로드에 실패했습니다: {str(e)}", 
+                details={"object_name": object_name},
+                original_exception=e
+            )
