@@ -97,7 +97,7 @@ public class AliExpressClient {
         stopWatch.start();
 
         try {
-            log.info("📡 [Ali API] 호출 시작 | 키워드: {}", params.get("keywords"));
+            log.info("📡 [Ali API] 호출 시작 | 키워드: {} | Params: {}", params.get("keywords"), params);
             String rawJsonResponse = restTemplate.getForObject(requestUri, String.class);
             stopWatch.stop();
 
