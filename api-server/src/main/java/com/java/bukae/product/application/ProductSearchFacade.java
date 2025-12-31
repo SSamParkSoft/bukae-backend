@@ -61,6 +61,7 @@ public class ProductSearchFacade {
 
         // 2. 검색 의도 확정
         SearchIntent aiIntent = analyzeIntentWithFallback(request.query());
+        log.info("🛒 [AI 의도 분석 결과] Query='{}' -> Intent={}", request.query(), aiIntent);
         SearchIntent finalIntent = mergeRequestWithIntent(aiIntent, request);
 
         // 3. 대상 어댑터 추출 및 병렬 실행
@@ -86,7 +87,8 @@ public class ProductSearchFacade {
         return totalResults;
     }
 
-    private String getEffectiveTrackingId(ProductSearchRequest request, MallType currentMall, Map<MallType, String> configMap) {
+    private String getEffectiveTrackingId(ProductSearchRequest request, MallType currentMall,
+            Map<MallType, String> configMap) {
         if (request.targetMall() == currentMall && StringUtils.hasText(request.userTrackingId())) {
             return request.userTrackingId();
         }
@@ -115,7 +117,6 @@ public class ProductSearchFacade {
                 aiIntent.sort(),
                 aiIntent.minPrice(),
                 aiIntent.maxPrice(),
-                request.pageSize() != null ? request.pageSize() : aiIntent.pageSize()
-        );
+                request.pageSize() != null ? request.pageSize() : aiIntent.pageSize());
     }
 }
