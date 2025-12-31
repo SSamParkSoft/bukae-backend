@@ -14,6 +14,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -64,24 +65,39 @@ public class ProductSearchFacade {
         log.info("🛒 [AI 의도 분석 결과] Query='{}' -> Intent={}", request.query(), aiIntent);
         SearchIntent finalIntent = mergeRequestWithIntent(aiIntent, request);
 
-        // 3. 대상 어댑터 추출 및 병렬 실행
+        // 3. 대상 어댑터 및 키워드별 병렬 실행 (다양성 확보)
         List<ShoppingAdapter> targetAdapters = getTargetAdapters(request.targetMall());
 
         List<CompletableFuture<List<ProductResponse>>> futures = targetAdapters.stream()
-                .map(adapter -> CompletableFuture.supplyAsync(() -> {
+                .flatMap(adapter -> finalIntent.keywords().stream().map(keyword -> CompletableFuture.supplyAsync(() -> {
                     String trackingId = getEffectiveTrackingId(request, adapter.getMallType(), userConfigMap);
-                    return adapter.search(finalIntent, trackingId);
+                    // 키워드별 개별 Intent 생성 (단건 검색)
+                    // [최적화] 키워드가 여러 개(즉, 다양성 검색)일 경우, 각 검색당 pageSize를 2개로 제한하여 총 20개 내외를 맞춥니다.
+                    // 이는 t3.small 환경에서 네트워크 부하를 줄이고 응답 속도를 높이는 핵심 전략입니다.
+                    int optimizedPageSize = (finalIntent.keywords().size() > 1) ? 2 : finalIntent.pageSize();
+
+                    SearchIntent subIntent = new SearchIntent(
+                            List.of(keyword),
+                            finalIntent.sort(),
+                            finalIntent.minPrice(),
+                            finalIntent.maxPrice(),
+                            optimizedPageSize);
+                    return adapter.search(subIntent, trackingId);
                 }, apiExecutor).exceptionally(ex -> {
-                    log.error("❌ [병렬 호출 실패] Mall: {} | 사유: {}", adapter.getMallType(), ex.getMessage());
+                    log.error("❌ [검색 실패] Mall: {}, Keyword: {} | 사유: {}", adapter.getMallType(), keyword,
+                            ex.getMessage());
                     return List.of();
-                }))
+                })))
                 .toList();
 
-        // 4. 결과 합산
+        // 4. 결과 합산 및 셔플 (다양성 극대화)
         List<ProductResponse> totalResults = futures.stream()
                 .map(CompletableFuture::join)
                 .flatMap(List::stream)
                 .collect(Collectors.toList());
+
+        // [UX] 카테고리가 뭉쳐서 나오지 않도록 랜덤 섞기 실 (예: 가습기, 발매트, 가습기...)
+        Collections.shuffle(totalResults);
 
         log.info("✅ [검색 완료] 총 건수: {} | 소요시간: {}ms", totalResults.size(), System.currentTimeMillis() - startTime);
         return totalResults;
