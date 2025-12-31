@@ -36,9 +36,12 @@ public class AliExpressClient {
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;
 
-    @Value("${aliexpress.app-key}") private String appKey;
-    @Value("${aliexpress.app-secret}") private String appSecret;
-    @Value("${aliexpress.tracking-id:bukae}") private String defaultTrackingId;
+    @Value("${aliexpress.app-key}")
+    private String appKey;
+    @Value("${aliexpress.app-secret}")
+    private String appSecret;
+    @Value("${aliexpress.tracking-id:bukae}")
+    private String defaultTrackingId;
 
     private static final String API_BASE_URL = "https://api-sg.aliexpress.com/sync";
     private static final String METHOD_QUERY = "aliexpress.affiliate.product.query";
@@ -46,7 +49,8 @@ public class AliExpressClient {
 
     /**
      * AliExpress 상품 검색 API 호출
-     * @param intent AI가 분석한 검색 의도 객체
+     * 
+     * @param intent         AI가 분석한 검색 의도 객체
      * @param userTrackingId 사용자별 트래킹 ID
      */
     public AliSearchRawResponse fetchFromAliApi(SearchIntent intent, String userTrackingId) {
@@ -60,7 +64,7 @@ public class AliExpressClient {
         params.put("keywords", combinedKeywords);
 
         // 검색 품질 고도화 파라미터
-        params.put("sort", intent.sort() != null ? intent.sort() : "VOLUME_DESC"); // 판매량순 기본
+        params.put("sort", intent.sort() != null ? intent.sort() : "LAST_VOLUME_DESC"); // 판매량순 기본
         params.put("ship_to_country", "KR"); // 한국 배송 가능 상품
         params.put("target_currency", "KRW");
         params.put("target_language", "KO");
@@ -71,13 +75,16 @@ public class AliExpressClient {
         params.put("tracking_id", finalTrackingId);
 
         // 가격 필터 (AI가 분석한 결과가 있을 때만 적용하여 자유도 보장)
-        if (intent.minPrice() != null) params.put("min_sale_price", String.valueOf(intent.minPrice()));
-        if (intent.maxPrice() != null) params.put("max_sale_price", String.valueOf(intent.maxPrice()));
+        if (intent.minPrice() != null)
+            params.put("min_sale_price", String.valueOf(intent.minPrice()));
+        if (intent.maxPrice() != null)
+            params.put("max_sale_price", String.valueOf(intent.maxPrice()));
 
         // 응답 필드 정의
-        params.put("fields", "product_id,product_title,product_main_image_url,product_small_image_urls,target_sale_price," +
-                "target_original_price,target_sale_price_currency,discount,promotion_link,evaluate_rate," +
-                "shop_name,shop_url,first_level_category_name,second_level_category_name,lastest_volume,commission_rate");
+        params.put("fields",
+                "product_id,product_title,product_main_image_url,product_small_image_urls,target_sale_price," +
+                        "target_original_price,target_sale_price_currency,discount,promotion_link,evaluate_rate," +
+                        "shop_name,shop_url,first_level_category_name,second_level_category_name,lastest_volume,commission_rate");
 
         return execute(params, AliSearchRawResponse.class);
     }
@@ -123,15 +130,21 @@ public class AliExpressClient {
 
     private String generateSignature(TreeMap<String, String> params) {
         StringBuilder query = new StringBuilder();
-        params.forEach((k, v) -> { if (StringUtils.hasText(v)) query.append(k).append(v); });
+        params.forEach((k, v) -> {
+            if (StringUtils.hasText(v))
+                query.append(k).append(v);
+        });
         try {
             Mac mac = Mac.getInstance(SIGN_ALGORITHM);
             mac.init(new SecretKeySpec(appSecret.getBytes(StandardCharsets.UTF_8), SIGN_ALGORITHM));
             byte[] bytes = mac.doFinal(query.toString().getBytes(StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder();
-            for (byte b : bytes) sb.append(String.format("%02X", b));
+            for (byte b : bytes)
+                sb.append(String.format("%02X", b));
             return sb.toString();
-        } catch (Exception e) { throw new BusinessException(ErrorCode.SERVER_CONFIG_ERROR); }
+        } catch (Exception e) {
+            throw new BusinessException(ErrorCode.SERVER_CONFIG_ERROR);
+        }
     }
 
     private URI buildRequestUri(TreeMap<String, String> params) {
@@ -143,13 +156,17 @@ public class AliExpressClient {
     private void logCondensedRawJson(String rawJson) {
         try {
             JsonNode root = objectMapper.readTree(rawJson);
-            JsonNode product = root.elements().next().path("resp_result").path("result").path("products").path("product").get(0);
-            if (product != null) log.debug("📥 [Ali API] 샘플 데이터: {}", product.path("product_title").asText());
-        } catch (Exception ignored) {}
+            JsonNode product = root.elements().next().path("resp_result").path("result").path("products")
+                    .path("product").get(0);
+            if (product != null)
+                log.debug("📥 [Ali API] 샘플 데이터: {}", product.path("product_title").asText());
+        } catch (Exception ignored) {
+        }
     }
 
     private void validateResponseStatus(Object response) {
-        if (response instanceof AliSearchRawResponse res && res.getRespCode() != null && res.getRespCode() != 200 && res.getRespCode() != 0) {
+        if (response instanceof AliSearchRawResponse res && res.getRespCode() != null && res.getRespCode() != 200
+                && res.getRespCode() != 0) {
             throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, res.getRespMsg());
         }
     }
