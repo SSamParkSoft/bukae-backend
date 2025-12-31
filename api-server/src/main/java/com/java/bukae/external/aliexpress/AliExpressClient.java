@@ -75,10 +75,11 @@ public class AliExpressClient {
         params.put("tracking_id", finalTrackingId);
 
         // 가격 필터 (AI가 분석한 결과가 있을 때만 적용하여 자유도 보장)
+        // API 스펙 상 'unit cent'를 요구하므로 KRW라도 *100을 수행해야 정상 필터링됨 (예: 30000원 -> 3000000)
         if (intent.minPrice() != null)
-            params.put("min_sale_price", String.valueOf(intent.minPrice()));
+            params.put("min_sale_price", String.valueOf(intent.minPrice() * 100));
         if (intent.maxPrice() != null)
-            params.put("max_sale_price", String.valueOf(intent.maxPrice()));
+            params.put("max_sale_price", String.valueOf(intent.maxPrice() * 100));
 
         // 응답 필드 정의
         params.put("fields",
