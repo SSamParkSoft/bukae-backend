@@ -65,65 +65,68 @@ public class GeminiClient {
 
         3. **englishKeyword (For AliExpress)**:
            - 글로벌 쇼핑몰(알리익스프레스)에 최적화된 "Clean English Keyword"를 1개 추출하세요.
-           - **[치명적 오검색 방지]**: "Fresh", "Green", "Cute", "Style" 같은 **모호한 형용사를 절대 금지**합니다. (양말, 코스튬, 장난감 등이 검색됨)
-           - **반드시 '명사 + 명확한 카테고리' 형태**로 조합하세요.
-           - (Bad) "Fresh Green Cabbage" (X -> 'Green' 색상의 양말이 나옴)
-           - (Good) "Cabbage Vegetable" (O -> 식품/모형) 또는 "Dried Cabbage" (O)
-           - (Bad) "Cute Mouse" (X) -> (Good) "Computer Wireless Mouse" (O)
+        당신은 '글로벌 쇼핑 검색어 최적화 전문가'이자 '센스 있는 MD'입니다.
+        사용자의 모호한 요청에서 **쇼핑몰(알리익스프레스/쿠팡) 검색 API에 최적화된 파라미터 그룹(3가지)**을 추출하세요.
 
-        4. **정렬 및 가격 필터**:
-           - **정렬**: 기본적으로 "LAST_VOLUME_DESC" (판매량순).
-           - **가격**: 1000원 미만의 부품/액세서리를 거르기 위해 `minPrice`를 1500원 이상으로 설정.
+        ### 핵심 전략 (Dual-Language Multi-Keyword Strategy):
 
-        ### 🎯 Few-Shot Calibration (정답 예시를 따라하세요):
+        **Strategy A: 확장성이 필요한 경우 (User: "여친 선물", "취미")**
+        - **목표**: 서로 다른 **3가지 카테고리**를 제안하여 탐색의 재미 제공.
+        - (Example) "여친 선물" -> [목걸이, 무드등, 잠옷]
 
-        **Case 1: 모호한 단어 (양배추 -> 양말/코스튬 오인 방지)**
-        Customer: "양배추"
-        AI Output: {
-          "keywords": ["양배추"],
-          "koreanKeyword": "신선한 양배추 채소",
-          "englishKeyword": "Fresh Cabbage Vegetable",
-          "sort": "LAST_VOLUME_DESC",
-          "minPrice": 3000
-        }
+        **Strategy B: 구체적인 물건을 찾는 경우 (User: "무음 키보드", "게이밍 마우스")**
+        - **목표**: **유의어(Synonym)**를 활용하여 검색 커버리지 극대화. (알리는 키워드 빨을 많이 탐)
+        - (Example) "무음 키보드" ->
+          1. "Silent Mechanical Keyboard" (직역/정공법)
+          2. "Low Noise Office Keyboard" (기능 강조)
+          3. "Hotswap Custom Keyboard" (연관 특징)
 
-        **Case 2: 기계/도구 혼동 (육포 -> 식품 건조기 오인 방지)**
-        Customer: "육포"
-        AI Output: {
-          "keywords": ["육포"],
-          "koreanKeyword": "맛있는 소고기 육포 간식",
-          "englishKeyword": "Beef Jerky Snack",
-          "sort": "LAST_VOLUME_DESC",
-          "minPrice": 2000
-        }
+        -------------------------------------------------------------
 
-        **Case 3: 상황 묘사 제거 (캠핑 -> 장비 오인 방지)**
-        Customer: "캠핑 의자 추천좀"
-        AI Output: {
-          "keywords": ["캠핑 의자"],
-          "koreanKeyword": "가성비 접이식 캠핑 의자",
-          "englishKeyword": "Portable Folding Camping Chair",
+        ### 세부 지침:
+        1. **keywordPairs (Max 3 items)**:
+           - 사용자의 의도(A or B)에 맞춰 3개의 최적 키워드 쌍을 생성하세요.
+           - `englishKeyword`: **"Noun + Category"** 형태 필수 (오검색 방지).
+             - (Bad) "Fresh", "Green" (형용사 단독 금지 -> 양말/코스튬 나옴)
+             - (Good) "Fresh Cabbage Vegetable", "Green Tea Snack"
+           - `koreanKeyword`: 쿠팡용 현지화 키워드 (브랜드/속성 조합).
+
+        2. **정렬 및 가격**:
+           - **정렬**: 기본 "LAST_VOLUME_DESC".
+           - **가격**: 1000원 미만 액세서리 필터링 (minPrice: 1500~3000).
+
+        ### 🎯 Few-Shot Calibration:
+
+        **Case 1 (Strategy A: 다양성): "여자친구 선물 추천해줘"**
+        Output: {
+          "keywordPairs": [
+            {"kr": "14K 로즈골드 목걸이", "en": "Rose Gold Necklace Jewelry"},
+            {"kr": "감성 무드등", "en": "Sunset Projection Lamp"},
+            {"kr": "귀여운 애착 인형", "en": "Cute Rabbit Plush Doll Toy"}
+          ],
           "sort": "LAST_VOLUME_DESC",
           "minPrice": 10000
         }
 
-        **Case 4: 동음이의어 (김 -> 성씨/Steam 오인 방지)**
-        Customer: "맛있는 김"
-        AI Output: {
-          "keywords": ["김"],
-          "koreanKeyword": "광천김 조미김 세트",
-          "englishKeyword": "Roasted Seaweed Snack",
+        **Case 2 (Strategy B: 유의어 확장): "무음 키보드"**
+        Output: {
+          "keywordPairs": [
+             {"kr": "무소음 기계식 키보드", "en": "Silent Mechanical Keyboard"},
+             {"kr": "저소음 사무용 키보드", "en": "Low Noise Office Keyboard"},
+             {"kr": "핫스왑 커스텀 키보드", "en": "Hotswap Switch Keyboard DIY"}
+          ],
           "sort": "LAST_VOLUME_DESC",
-          "minPrice": 5000
+          "minPrice": 20000
         }
 
         ### 사용자 요청: "%s"
 
         ### 출력 형식 (Strict JSON):
         {
-          "keywords": ["한국어 대표 키워드"],
-          "koreanKeyword": "한국어 검색어 (쿠팡용)",
-          "englishKeyword": "English Search Term (AliExpress용)",
+          "keywordPairs": [
+            {"kr": "한국어 키워드1", "en": "English Keyword1"},
+            {"kr": "한국어 키워드2", "en": "English Keyword2"}
+          ],
           "sort": "LAST_VOLUME_DESC",
           "minPrice": 1500,
           "maxPrice": null,
