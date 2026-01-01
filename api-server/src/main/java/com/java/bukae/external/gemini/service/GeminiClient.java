@@ -129,8 +129,7 @@ public class GeminiClient {
           ],
           "sort": "LAST_VOLUME_DESC",
           "minPrice": 1500,
-          "maxPrice": null,
-          "pageSize": 20
+          "maxPrice": null
         }
         """
         .formatted(userQuery);
@@ -142,7 +141,7 @@ public class GeminiClient {
       log.error("❌ [AI 분석 실패] 폴백 처리: {}", userQuery);
       return new SearchIntent(List.of(userQuery), userQuery, userQuery,
           List.of(new SearchIntent.KeywordPair(userQuery, userQuery)),
-          "VOLUME_DESC", null, null, 20);
+          "VOLUME_DESC", null, null, null);
     }
   }
 

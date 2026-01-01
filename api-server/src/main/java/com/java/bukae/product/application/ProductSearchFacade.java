@@ -143,11 +143,17 @@ public class ProductSearchFacade {
             log.warn("⚠️ [AI 의도분석 실패] 폴백 모드 사용 | query='{}'", query);
             // Fallback: Use user query for single pair
             return new SearchIntent(List.of(query), query, query,
-                    List.of(new SearchIntent.KeywordPair(query, query)), "VOLUME_DESC", null, null, 20);
+                    List.of(new SearchIntent.KeywordPair(query, query)), "VOLUME_DESC", null, null, null);
         }
     }
 
     private SearchIntent mergeRequestWithIntent(SearchIntent aiIntent, ProductSearchRequest request) {
+        // [Default PageSize Policy]
+        // 1. Frontend Request (Priority 1)
+        // 2. System Default: 80 (Priority 2) - AI opinion is ignored.
+        int defaultPageSize = 80;
+        int finalPageSize = request.pageSize() != null ? request.pageSize() : defaultPageSize;
+
         return new SearchIntent(
                 aiIntent.keywords(),
                 aiIntent.koreanKeyword(),
@@ -156,7 +162,7 @@ public class ProductSearchFacade {
                 aiIntent.sort(),
                 aiIntent.minPrice(),
                 aiIntent.maxPrice(),
-                request.pageSize() != null ? request.pageSize() : aiIntent.pageSize());
+                finalPageSize);
     }
 
     private static <T> java.util.function.Predicate<T> distinctByKey(
