@@ -117,8 +117,14 @@ public class ProductSearchFacade {
         // [UX] 카테고리 쏠림 방지를 위해 랜덤 셔플
         Collections.shuffle(totalResults);
 
-        log.info("✅ [검색 완료] 총 건수: {} | 소요시간: {}ms", totalResults.size(), System.currentTimeMillis() - startTime);
-        return totalResults;
+        // [Hard Cap] 최종 결과 개수 제한 (User Request or System Default)
+        // Over-fetching으로 품질을 확보한 뒤, 사용자가 원하는 개수만큼만 잘라서 반환합니다.
+        List<ProductResponse> finalResults = totalResults.stream()
+                .limit(finalIntent.pageSize() != null ? finalIntent.pageSize() : 40)
+                .collect(Collectors.toList());
+
+        log.info("✅ [검색 완료] 총 건수: {} | 소요시간: {}ms", finalResults.size(), System.currentTimeMillis() - startTime);
+        return finalResults;
     }
 
     private String getEffectiveTrackingId(ProductSearchRequest request, MallType currentMall,
@@ -150,8 +156,9 @@ public class ProductSearchFacade {
     private SearchIntent mergeRequestWithIntent(SearchIntent aiIntent, ProductSearchRequest request) {
         // [Default PageSize Policy]
         // 1. Frontend Request (Priority 1)
-        // 2. System Default: 80 (Priority 2) - AI opinion is ignored.
-        int defaultPageSize = 80;
+        // 2. System Default: 40 (Priority 2) - AI opinion is ignored.
+        // * Over-fetching을 위해 API 호출 시에는 N배수로 요청하더라도, 최종 응답은 이 값으로 제한됩니다.
+        int defaultPageSize = 40;
         int finalPageSize = request.pageSize() != null ? request.pageSize() : defaultPageSize;
 
         return new SearchIntent(
