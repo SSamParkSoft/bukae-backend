@@ -69,35 +69,25 @@ public class ProductSearchFacade {
         List<ShoppingAdapter> targetAdapters = getTargetAdapters(request.targetMall());
 
         List<CompletableFuture<List<ProductResponse>>> futures = targetAdapters.stream()
-                .flatMap(adapter -> finalIntent.keywords().stream().map(keyword -> CompletableFuture.supplyAsync(() -> {
+                .map(adapter -> CompletableFuture.supplyAsync(() -> {
                     String trackingId = getEffectiveTrackingId(request, adapter.getMallType(), userConfigMap);
-                    // 키워드별 개별 Intent 생성 (단건 검색)
-                    // [최적화] 키워드가 여러 개(즉, 다양성 검색)일 경우, 각 검색당 pageSize를 2개로 제한하여 총 20개 내외를 맞춥니다.
-                    // -> [수정] API 가격 필터가 불안정하여 Fallback(엉뚱한 가격)이 발생하므로, 넉넉히 10개를 가져와서 Java에서 직접 필터링
-                    // 후 2개를 취합니다.
-                    int optimizedPageSize = (finalIntent.keywords().size() > 1) ? 10 : finalIntent.pageSize();
 
-                    SearchIntent subIntent = new SearchIntent(
-                            List.of(keyword),
-                            finalIntent.sort(),
-                            finalIntent.minPrice(),
-                            finalIntent.maxPrice(),
-                            optimizedPageSize);
-
-                    List<ProductResponse> rawResults = adapter.search(subIntent, trackingId);
+                    // [Refactor] 어댑터가 직접 최적 언어(KR/EN)를 선택하도록 의도 객체를 그대로 전달합니다.
+                    // 기존의 다중 키워드 반복(`keywords.stream()`) 로직은 AI가 단일 최적 키워드를 뽑아주는 방식으로 변경됨에 따라
+                    // 제거했습니다.
+                    List<ProductResponse> rawResults = adapter.search(finalIntent, trackingId);
 
                     // [방어 로직] API가 가격 필터를 무시하고 Fallback 결과를 줄 경우, Java에서 강력하게 재검증
                     return rawResults.stream()
                             .filter(product -> isValidPriceRange(product, finalIntent.minPrice(),
                                     finalIntent.maxPrice()))
-                            .limit(finalIntent.keywords().size() > 1 ? 2 : 20) // 다양성 모드면 2개, 아니면 20개
+                            .limit(20) // 단일 키워드 검색이므로 충분히 가져옴
                             .collect(Collectors.toList());
 
                 }, apiExecutor).exceptionally(ex -> {
-                    log.error("❌ [검색 실패] Mall: {}, Keyword: {} | 사유: {}", adapter.getMallType(), keyword,
-                            ex.getMessage());
+                    log.error("❌ [검색 실패] Mall: {} | 사유: {}", adapter.getMallType(), ex.getMessage());
                     return List.of();
-                })))
+                }))
                 .toList();
 
         // 4. 결과 합산 및 중복 제거 (Product ID 기준)
@@ -135,13 +125,16 @@ public class ProductSearchFacade {
             return geminiClient.analyzeShoppingQuery(query);
         } catch (Exception e) {
             log.warn("⚠️ [AI 의도분석 실패] 폴백 모드 사용 | query='{}'", query);
-            return new SearchIntent(List.of(query), "VOLUME_DESC", null, null, 20);
+            // Fallback: Use user query for both keywords
+            return new SearchIntent(List.of(query), query, query, "VOLUME_DESC", null, null, 20);
         }
     }
 
     private SearchIntent mergeRequestWithIntent(SearchIntent aiIntent, ProductSearchRequest request) {
         return new SearchIntent(
                 aiIntent.keywords(),
+                aiIntent.koreanKeyword(),
+                aiIntent.englishKeyword(),
                 aiIntent.sort(),
                 aiIntent.minPrice(),
                 aiIntent.maxPrice(),

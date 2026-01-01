@@ -30,16 +30,19 @@ public class CoupangAdapter implements ShoppingAdapter {
 
     @Override
     public List<ProductResponse> search(SearchIntent intent, String userTrackingId) {
-        // 1. 키워드 검증
-        String combinedKeyword = intent.getCombinedKeywords();
-        if (!StringUtils.hasText(combinedKeyword)) {
+        // 1. 키워드 검증 (한국어 최적 키워드 우선 사용)
+        String searchKeyword = StringUtils.hasText(intent.koreanKeyword())
+                ? intent.koreanKeyword()
+                : intent.getCombinedKeywords();
+
+        if (!StringUtils.hasText(searchKeyword)) {
             log.warn("⚠️ [Coupang Adapter] 검색 키워드가 비어 있어 빈 결과를 반환합니다.");
             return Collections.emptyList();
         }
 
         try {
             // 2. API 호출 (쿠팡 파트너스 API는 limit 최대 10건)
-            CoupangSearchRawResponse raw = coupangClient.search(combinedKeyword, intent.pageSize(), userTrackingId);
+            CoupangSearchRawResponse raw = coupangClient.search(searchKeyword, intent.pageSize(), userTrackingId);
 
             // 3. 도메인 공통 규격으로 매핑
             return raw.getProductList().stream()

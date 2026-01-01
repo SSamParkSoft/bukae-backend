@@ -59,15 +59,22 @@ public class AliExpressClient {
         // 1. 파라미터 구성 (TreeMap을 사용하여 키 기준 정렬 보장 - 서명 생성 필수 조건)
         TreeMap<String, String> params = createBaseParams(METHOD_QUERY);
 
-        // AI가 보강한 키워드들을 공백으로 결합하여 검색 정확도 향상
-        String combinedKeywords = String.join(" ", intent.keywords());
-        params.put("keywords", combinedKeywords);
+        // [최적화] AI가 추출한 '영문 최적 키워드'를 우선 사용 (없으면 기존 결합 키워드)
+        String searchKeyword = StringUtils.hasText(intent.englishKeyword())
+                ? intent.englishKeyword()
+                : intent.getCombinedKeywords();
+        // 영문 키워드가 없으면(null) 기존 방식대로 동작
+        if (!StringUtils.hasText(searchKeyword)) {
+            searchKeyword = String.join(" ", intent.keywords());
+        }
+        params.put("keywords", searchKeyword);
 
         // 검색 품질 고도화 파라미터
-        params.put("sort", intent.sort() != null ? intent.sort() : "LAST_VOLUME_DESC"); // 판매량순 기본
+        // [최적화] 사용자가 명시적으로 최저가를 원한게 아니면, 무조건 '판매량순'으로 정렬하여 저품질 미끼 상품을 제거합니다.
+        params.put("sort", intent.sort() != null ? intent.sort() : "LAST_VOLUME_DESC");
         params.put("ship_to_country", "KR"); // 한국 배송 가능 상품
         params.put("target_currency", "KRW");
-        params.put("target_language", "KO");
+        params.put("target_language", "KO"); // 응답은 한국어로 받음
 
         // 페이지네이션 및 식별자
         params.put("page_size", String.valueOf(intent.pageSize() != null ? Math.min(intent.pageSize(), 50) : 20));
