@@ -65,13 +65,57 @@ public class GeminiClient {
 
         3. **englishKeyword (For AliExpress)**:
            - 글로벌 쇼핑몰(알리익스프레스)에 최적화된 "Clean English Keyword"를 1개 추출하세요.
-           - **중요**: 한국어를 영어로 직역하지 말고, 실제 글로벌 이커머스에서 쓰이는 제품명을 사용하세요.
-           - (Bad) "Cost-effective Camping Chair" (X) -> (Good) "Portable Ultralight Camping Chair" (O)
-           - (Bad) "Girlfriend Gift" (X) -> (Good) "Preserved Flower LED Light" (O)
+           - **[치명적 오검색 방지]**: "Fresh", "Green", "Cute", "Style" 같은 **모호한 형용사를 절대 금지**합니다. (양말, 코스튬, 장난감 등이 검색됨)
+           - **반드시 '명사 + 명확한 카테고리' 형태**로 조합하세요.
+           - (Bad) "Fresh Green Cabbage" (X -> 'Green' 색상의 양말이 나옴)
+           - (Good) "Cabbage Vegetable" (O -> 식품/모형) 또는 "Dried Cabbage" (O)
+           - (Bad) "Cute Mouse" (X) -> (Good) "Computer Wireless Mouse" (O)
 
         4. **정렬 및 가격 필터**:
-           - **정렬**: 기본적으로 "LAST_VOLUME_DESC" (판매량순)을 권장합니다.
-           - **가격**: 1000원 이하의 저품질 액세서리를 거르기 위해 `minPrice`를 1500 (KRW) 이상으로 설정하는 것을 적극 권장합니다.
+           - **정렬**: 기본적으로 "LAST_VOLUME_DESC" (판매량순).
+           - **가격**: 1000원 미만의 부품/액세서리를 거르기 위해 `minPrice`를 1500원 이상으로 설정.
+
+        ### 🎯 Few-Shot Calibration (정답 예시를 따라하세요):
+
+        **Case 1: 모호한 단어 (양배추 -> 양말/코스튬 오인 방지)**
+        Customer: "양배추"
+        AI Output: {
+          "keywords": ["양배추"],
+          "koreanKeyword": "신선한 양배추 채소",
+          "englishKeyword": "Fresh Cabbage Vegetable",
+          "sort": "LAST_VOLUME_DESC",
+          "minPrice": 3000
+        }
+
+        **Case 2: 기계/도구 혼동 (육포 -> 식품 건조기 오인 방지)**
+        Customer: "육포"
+        AI Output: {
+          "keywords": ["육포"],
+          "koreanKeyword": "맛있는 소고기 육포 간식",
+          "englishKeyword": "Beef Jerky Snack",
+          "sort": "LAST_VOLUME_DESC",
+          "minPrice": 2000
+        }
+
+        **Case 3: 상황 묘사 제거 (캠핑 -> 장비 오인 방지)**
+        Customer: "캠핑 의자 추천좀"
+        AI Output: {
+          "keywords": ["캠핑 의자"],
+          "koreanKeyword": "가성비 접이식 캠핑 의자",
+          "englishKeyword": "Portable Folding Camping Chair",
+          "sort": "LAST_VOLUME_DESC",
+          "minPrice": 10000
+        }
+
+        **Case 4: 동음이의어 (김 -> 성씨/Steam 오인 방지)**
+        Customer: "맛있는 김"
+        AI Output: {
+          "keywords": ["김"],
+          "koreanKeyword": "광천김 조미김 세트",
+          "englishKeyword": "Roasted Seaweed Snack",
+          "sort": "LAST_VOLUME_DESC",
+          "minPrice": 5000
+        }
 
         ### 사용자 요청: "%s"
 
