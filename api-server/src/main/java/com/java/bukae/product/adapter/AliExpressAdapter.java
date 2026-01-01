@@ -27,8 +27,11 @@ public class AliExpressAdapter implements ShoppingAdapter {
 
     @Override
     public List<ProductResponse> search(SearchIntent intent, String userTrackingId) {
-        // 1. 검색 키워드 유효성 검사
-        if (CollectionUtils.isEmpty(intent.keywords())) {
+        // 1. 검색 키워드 유효성 검사 (다중 키워드 전략 지원)
+        boolean hasEnglishKeyword = intent.englishKeyword() != null && !intent.englishKeyword().isBlank();
+        boolean hasLegacyKeywords = !CollectionUtils.isEmpty(intent.keywords());
+
+        if (!hasEnglishKeyword && !hasLegacyKeywords) {
             log.warn("⚠️ [AliExpress Adapter] 검색 키워드가 없어 빈 결과를 반환합니다.");
             return Collections.emptyList();
         }
