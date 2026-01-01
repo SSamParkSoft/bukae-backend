@@ -137,7 +137,9 @@ public class GeminiClient {
       return objectMapper.readValue(processor.extractJsonObject(jsonText), SearchIntent.class);
     } catch (Exception e) {
       log.error("❌ [AI 분석 실패] 폴백 처리: {}", userQuery);
-      return new SearchIntent(List.of(userQuery), userQuery, userQuery, "VOLUME_DESC", null, null, 20);
+      return new SearchIntent(List.of(userQuery), userQuery, userQuery,
+          List.of(new SearchIntent.KeywordPair(userQuery, userQuery)),
+          "VOLUME_DESC", null, null, 20);
     }
   }
 

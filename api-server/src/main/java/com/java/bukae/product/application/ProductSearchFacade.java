@@ -65,40 +65,56 @@ public class ProductSearchFacade {
         log.info("🛒 [AI 의도 분석 결과] Query='{}' -> Intent={}", request.query(), aiIntent);
         SearchIntent finalIntent = mergeRequestWithIntent(aiIntent, request);
 
-        // 3. 대상 어댑터 및 키워드별 병렬 실행 (다양성 확보)
+        // 3. 대상 어댑터 및 키워드별 병렬 실행 (Diversity Strategy)
         List<ShoppingAdapter> targetAdapters = getTargetAdapters(request.targetMall());
 
-        List<CompletableFuture<List<ProductResponse>>> futures = targetAdapters.stream()
-                .map(adapter -> CompletableFuture.supplyAsync(() -> {
+        // [다양성 전략] AI가 제안한 모든 KeywordPair에 대해, 모든 Adapter를 병렬로 실행합니다.
+        List<SearchIntent.KeywordPair> pairsToSearch = finalIntent.keywordPairs();
+        if (pairsToSearch == null || pairsToSearch.isEmpty()) {
+            // Fallback: Legacy Single Keyword if pairs missing
+            pairsToSearch = List
+                    .of(new SearchIntent.KeywordPair(finalIntent.koreanKeyword(), finalIntent.englishKeyword()));
+        }
+
+        List<CompletableFuture<List<ProductResponse>>> futures = pairsToSearch.stream()
+                .flatMap(pair -> targetAdapters.stream().map(adapter -> CompletableFuture.supplyAsync(() -> {
                     String trackingId = getEffectiveTrackingId(request, adapter.getMallType(), userConfigMap);
 
-                    // [Refactor] 어댑터가 직접 최적 언어(KR/EN)를 선택하도록 의도 객체를 그대로 전달합니다.
-                    // 기존의 다중 키워드 반복(`keywords.stream()`) 로직은 AI가 단일 최적 키워드를 뽑아주는 방식으로 변경됨에 따라
-                    // 제거했습니다.
-                    List<ProductResponse> rawResults = adapter.search(finalIntent, trackingId);
+                    // [Context Injection] 단일 키워드 검색을 위한 임시 의도 객체 생성 (Adapter는 단일 Intent를 기대함)
+                    SearchIntent perKeywordIntent = new SearchIntent(
+                            finalIntent.keywords(),
+                            pair.kr(), // 쿠팡용
+                            pair.en(), // 알리용
+                            List.of(pair),
+                            finalIntent.sort(),
+                            finalIntent.minPrice(),
+                            finalIntent.maxPrice(),
+                            finalIntent.pageSize() // 각 키워드당 N개씩
+                    );
 
-                    // [방어 로직] API가 가격 필터를 무시하고 Fallback 결과를 줄 경우, Java에서 강력하게 재검증
+                    List<ProductResponse> rawResults = adapter.search(perKeywordIntent, trackingId);
+
+                    // [방어 로직] 가격 검증 및 개수 제한
                     return rawResults.stream()
                             .filter(product -> isValidPriceRange(product, finalIntent.minPrice(),
                                     finalIntent.maxPrice()))
-                            .limit(20) // 단일 키워드 검색이므로 충분히 가져옴
+                            .limit(finalIntent.pageSize() != null ? finalIntent.pageSize() : 10)
                             .collect(Collectors.toList());
 
                 }, apiExecutor).exceptionally(ex -> {
-                    log.error("❌ [검색 실패] Mall: {} | 사유: {}", adapter.getMallType(), ex.getMessage());
+                    log.error("❌ [검색 실패] Keyword({}/{}): {}", pair.kr(), pair.en(), ex.getMessage());
                     return List.of();
-                }))
+                })))
                 .toList();
 
-        // 4. 결과 합산 및 중복 제거 (Product ID 기준)
-        // [중요] 여러 키워드로 검색 시 동일한 인기 상품이 중복되어 나올 수 있으므로 반드시 제거해야 합니다.
+        // 4. 결과 합산 및 셔플 (다양성 믹스)
         List<ProductResponse> totalResults = futures.stream()
                 .map(CompletableFuture::join)
                 .flatMap(List::stream)
                 .filter(distinctByKey(ProductResponse::productId)) // 중복 제거
                 .collect(Collectors.toList());
 
-        // [UX] 카테고리가 뭉쳐서 나오지 않도록 랜덤 섞기 실 (예: 가습기, 발매트, 가습기...)
+        // [UX] 카테고리 쏠림 방지를 위해 랜덤 셔플
         Collections.shuffle(totalResults);
 
         log.info("✅ [검색 완료] 총 건수: {} | 소요시간: {}ms", totalResults.size(), System.currentTimeMillis() - startTime);
@@ -125,8 +141,9 @@ public class ProductSearchFacade {
             return geminiClient.analyzeShoppingQuery(query);
         } catch (Exception e) {
             log.warn("⚠️ [AI 의도분석 실패] 폴백 모드 사용 | query='{}'", query);
-            // Fallback: Use user query for both keywords
-            return new SearchIntent(List.of(query), query, query, "VOLUME_DESC", null, null, 20);
+            // Fallback: Use user query for single pair
+            return new SearchIntent(List.of(query), query, query,
+                    List.of(new SearchIntent.KeywordPair(query, query)), "VOLUME_DESC", null, null, 20);
         }
     }
 
@@ -135,6 +152,7 @@ public class ProductSearchFacade {
                 aiIntent.keywords(),
                 aiIntent.koreanKeyword(),
                 aiIntent.englishKeyword(),
+                aiIntent.keywordPairs(),
                 aiIntent.sort(),
                 aiIntent.minPrice(),
                 aiIntent.maxPrice(),
