@@ -41,8 +41,7 @@ public class AuthController implements AuthControllerDocs {
     public ResponseEntity<Void> logout(
             @AuthenticationPrincipal UserPrincipal principal,
             HttpServletRequest request, // ✅ 쿠키 조회를 위해 추가
-            HttpServletResponse response
-    ) {
+            HttpServletResponse response) {
         log.info("🚪 [API] 로그아웃 요청 - User: {}", principal.getEmail());
         authService.logout(principal.getId());
         CookieUtils.deleteCookie(request, response, "refresh_token");

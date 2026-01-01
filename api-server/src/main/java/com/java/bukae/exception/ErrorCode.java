@@ -29,7 +29,7 @@ public enum ErrorCode {
     INVALID_TYPE_VALUE(HttpStatus.BAD_REQUEST, "C002", "요청 타입이 올바르지 않습니다."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "C003", "지원하지 않는 HTTP 메서드입니다."),
     RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "C004", "요청한 리소스를 찾을 수 없습니다."),
-    NOT_FOUND(HttpStatus.NOT_FOUND, "C005", "해당 정보를 찾을 수 없습니다."), // ⭐️ 이 줄을 추가하세요!
+    NOT_FOUND(HttpStatus.NOT_FOUND, "C005", "해당 정보를 찾을 수 없습니다."),
 
     // 500 계열
     INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "C500", "서버 내부 오류가 발생했습니다. (Unhandled Exception)"),

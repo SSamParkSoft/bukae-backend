@@ -20,6 +20,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
 
+/**
+ * [인증 서비스]
+ * <p>
+ * 토큰 발급/재발급(Refresh), 로그아웃 등 인증 관련 비즈니스 로직을 처리합니다.
+ * </p>
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -42,7 +48,14 @@ public class AuthService {
     public TokenResponse reissue(String refreshToken) {
 
         // 1. [Stateless 검증] 토큰 서명 및 기본 유효성 체크
-        if (refreshToken == null || !tokenProvider.validateToken(refreshToken)) {
+        if (refreshToken == null) {
+            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
+        }
+
+        try {
+            tokenProvider.validateToken(refreshToken);
+        } catch (Exception e) {
+            // 구체적인 원인 로그는 validateToken 내부에서 이미 출력됨
             throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
 
@@ -81,6 +94,7 @@ public class AuthService {
 
     /**
      * [로그아웃 - DB 토큰 폐기]
+     * 
      * @param userId 사용자 식별자
      */
     @Transactional

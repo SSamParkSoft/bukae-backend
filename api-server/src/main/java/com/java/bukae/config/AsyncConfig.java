@@ -13,7 +13,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ThreadPoolExecutor;
 
 /**
- * <h2>비동기 작업 실행기 설정 (Async Infrastructure)</h2>
+ * [비동기 작업 실행기 설정 (Async Infrastructure)]
  * <p>
  * 서비스의 응답 속도 향상을 위해 I/O 집약적 작업(Gemini API 등)을 별도 스레드 풀에서 처리합니다.
  * t3.small(2vCPU, 2GB RAM) 자원 제약 환경에 최적화된 스레드 모델을 정의합니다.
@@ -28,9 +28,12 @@ public class AsyncConfig {
      * <p>
      * <b>수치 결정 근거 (t3.small 맞춤형):</b>
      * <ul>
-     * <li><b>CorePoolSize(4):</b> t3.small의 2 vCPU 환경에서 컨텍스트 스위칭 부하를 최소화하면서 I/O 대기 시간을 활용하기 위한 최소 수치.</li>
-     * <li><b>MaxPoolSize(8):</b> 2GB 메모리 제약을 고려하여, 스레드 폭증으로 인한 OOM(Out Of Memory)을 방지하기 위해 50에서 20으로 하향 조정.</li>
-     * <li><b>QueueCapacity(30):</b> 메모리 점유를 줄이기 위해 큐 크기를 적절히 제한하되, 초과분은 CallerRunsPolicy로 처리.</li>
+     * <li><b>CorePoolSize(4):</b> t3.small의 2 vCPU 환경에서 컨텍스트 스위칭 부하를 최소화하면서 I/O 대기
+     * 시간을 활용하기 위한 최소 수치.</li>
+     * <li><b>MaxPoolSize(8):</b> 2GB 메모리 제약을 고려하여, 스레드 폭증으로 인한 OOM(Out Of Memory)을
+     * 방지하기 위해 50에서 20으로 하향 조정.</li>
+     * <li><b>QueueCapacity(30):</b> 메모리 점유를 줄이기 위해 큐 크기를 적절히 제한하되, 초과분은
+     * CallerRunsPolicy로 처리.</li>
      * </ul>
      */
     @Bean(name = "apiExecutor")

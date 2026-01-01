@@ -10,16 +10,17 @@ import lombok.*;
 import java.util.UUID;
 
 /**
- * <h2>[Sequence Generator]</h2>
+ * [Sequence Generator]
  * <p>
  * 사용자별 고유한 영상 번호(Sequence)를 발급하기 위한 카운터 엔티티입니다.
  * </p>
- *
- * <h3>설계 목적:</h3>
+ * <p>
+ * <b>설계 목적:</b>
  * <ul>
  * <li><b>동시성 제어:</b> PESSIMISTIC_LOCK을 사용하여 중복 번호 발급 방지</li>
  * <li><b>유저 스코프:</b> 전역 시퀀스가 아닌, 유저 개인별(1, 2, 3...) 번호 관리</li>
  * </ul>
+ * </p>
  */
 @Entity
 @Table(name = "video_counters")

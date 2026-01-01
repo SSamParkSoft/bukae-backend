@@ -42,8 +42,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     protected void doFilterInternal(
             @NonNull HttpServletRequest request,
             @NonNull HttpServletResponse response,
-            @NonNull FilterChain filterChain
-    ) throws ServletException, IOException {
+            @NonNull FilterChain filterChain) throws ServletException, IOException {
 
         // 1. TraceID 설정 (분산 추적용)
         // 외부(NGINX/FE)에서 넘어온 ID가 있으면 사용하고, 없으면 새로 생성
@@ -60,8 +59,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             String token = resolveToken(request);
 
             // 3. 토큰 유효성 검증
-            // validateToken 내부에서 만료/위변조 시 false 반환 및 로그 출력됨
-            if (StringUtils.hasText(token) && tokenProvider.validateToken(token)) {
+            if (StringUtils.hasText(token)) {
+                // validateToken이 실패하면 예외(JwtException 계열)를 던짐
+                tokenProvider.validateToken(token);
+
+                // 검증 성공 시 인증 객체 생성 및 저장
                 Authentication authentication = tokenProvider.getAuthentication(token);
                 SecurityContextHolder.getContext().setAuthentication(authentication);
 
@@ -71,11 +73,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
 
         } catch (Exception ex) {
-            // [중요] 필터 내 예외는 SecurityContext를 설정하지 않고 로그만 남긴 후 다음 체인으로 넘깁니다.
-            // 여기서 예외를 던지면(throw) AuthenticationEntryPoint가 동작하지 않고 500 에러가 발생할 수 있습니다.
-            log.error("[Auth] 인증 필터 처리 중 오류 발생 - URI: {}", requestURI, ex);
+            // [중요] 필터 내 예외는 SecurityContext를 설정하지 않고,
+            // request 속성에 예외 정보를 저장하여 AuthenticationEntryPoint에서 처리하도록 함.
+            request.setAttribute("exception", ex);
 
-            // 필요 시 SecurityContext를 명시적으로 비움 (일반적으로는 이미 비어있음)
+            // 상세 로그는 이미 Provider에서 남겼으므로 여기서는 흐름만 기록
+            log.debug("[Auth] 인증 실패 ({}) - URI: {}", ex.getClass().getSimpleName(), requestURI);
+
             SecurityContextHolder.clearContext();
         }
 

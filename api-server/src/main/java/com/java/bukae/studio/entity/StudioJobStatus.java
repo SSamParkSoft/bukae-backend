@@ -4,8 +4,10 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
 /**
- * [스튜디오 작업 상태 Enum]
- * 역할: 영상 생성 작업의 현재 단계 정의 및 상태 성격(종료 여부 등) 판단
+ * [스튜디오 작업 상태]
+ * <p>
+ * 영상 생성 작업의 현재 단계 정의 및 상태 성격(종료 여부 등)을 판단합니다.
+ * </p>
  */
 @Getter
 @RequiredArgsConstructor

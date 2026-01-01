@@ -23,26 +23,20 @@ import java.util.UUID;
 @Builder
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
-@Table(
-        name = "users",
-        uniqueConstraints = {
-                @UniqueConstraint(
-                        name = "uk_users_provider", // 소셜 계정 중복 방지
-                        columnNames = {"provider", "providerId"}
-                )
-        },
-        indexes = {
-                @Index(name = "idx_users_email", columnList = "email") // 로그인 성능 최적화
-        }
-)
+@Table(name = "users", uniqueConstraints = {
+        @UniqueConstraint(name = "uk_users_provider", // 소셜 계정 중복 방지
+                columnNames = { "provider", "providerId" })
+}, indexes = {
+        @Index(name = "idx_users_email", columnList = "email") // 로그인 성능 최적화
+})
 public class User extends BaseTimeEntity {
 
     /**
      * PK 전략: UUID v4
      * <p>
-     * <b>[Optimization]</b><br>
-     * 문자열(VARCHAR 36) 대신 <b>BINARY(16)</b>로 저장하여 스토리지 40% 절약 및 인덱스 스캔 속도를 향상시킵니다.
-     * MySQL 기준 가장 효율적인 UUID 저장 방식입니다.
+     * <b>[PostgreSQL Optimization]</b><br>
+     * PostgreSQL은 <b>uuid</b> 타입을 기본적으로 지원합니다.
+     * 문자열(VARCHAR) 대신 Native UUID 타입을 사용하여 저장 효율성과 인덱싱 성능을 최적화합니다.
      */
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -61,7 +55,7 @@ public class User extends BaseTimeEntity {
     // --- OAuth2 (Social Login) ---
 
     @Column(nullable = false, length = 20)
-    private String provider;   // google, kakao, naver
+    private String provider; // google, kakao, naver
 
     @Column(nullable = false, length = 100)
     private String providerId; // sub (unique id)
@@ -75,16 +69,17 @@ public class User extends BaseTimeEntity {
 
     @ElementCollection(fetch = FetchType.LAZY)
     @Enumerated(EnumType.STRING)
-    @CollectionTable(
-            name = "user_roles",
-            joinColumns = @JoinColumn(name = "user_id", foreignKey = @ForeignKey(name = "fk_user_roles_user_id"))
-    )
+    @CollectionTable(name = "user_roles", joinColumns = @JoinColumn(name = "user_id", foreignKey = @ForeignKey(name = "fk_user_roles_user_id")))
     @Column(name = "role", length = 20)
     @BatchSize(size = 100)
     @Builder.Default
     private Set<Role> roles = new HashSet<>();
 
     // --- Meta Data ---
+
+    @Embedded
+    @Builder.Default
+    private Membership membership = Membership.createDefault();
 
     @Column(nullable = false)
     @Builder.Default

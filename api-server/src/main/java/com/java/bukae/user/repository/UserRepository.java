@@ -7,24 +7,45 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.Optional;
 import java.util.UUID;
 
+/**
+ * [사용자 리포지토리]
+ * <p>
+ * 회원(User) 엔티티의 CRUD 및 조회를 담당합니다.
+ * </p>
+ */
 public interface UserRepository extends JpaRepository<User, UUID> {
 
     /**
-     * 이메일 중복 검사 시 사용 (Count Query 최적화)
+     * 이메일 중복 검사 (회원가입/프로필 수정 시 사용)
+     *
+     * @param email 검사할 이메일 주소
+     * @return 존재 여부 (true: 이미 가입됨)
      */
     boolean existsByEmail(String email);
 
-    /*
-     * 1. 단순 조회용 (User 정보만 필요할 때)
+    /**
+     * 이메일로 사용자 조회
+     *
+     * @param email 조회할 이메일
+     * @return 사용자 엔티티 (Optional)
      */
     Optional<User> findByEmail(String email);
 
-    /*
-     * 2. 로그인/인증용 (Performance Tuning)
+    /**
+     * 이메일로 사용자 및 권한(Role) 정보 함께 조회 (Fetch Join)
+     * <p>
+     * 로그인/인증 시 권한 정보를 함께 로딩하여 N+1 문제를 방지합니다.
+     * </p>
      */
-    @EntityGraph(attributePaths = "roles") // User 엔티티에 정의된 List<Role> roles 필드명
+    @EntityGraph(attributePaths = "roles")
     Optional<User> findWithRolesByEmail(String email);
 
-    @EntityGraph(attributePaths = "roles") // ✅ ID 기반 조회를 위해 추가
+    /**
+     * ID로 사용자 및 권한 정보 함께 조회
+     * <p>
+     * JWT 토큰 검증 후 SecurityContext 설정 시 사용될 수 있습니다.
+     * </p>
+     */
+    @EntityGraph(attributePaths = "roles")
     Optional<User> findWithRolesById(UUID id);
 }

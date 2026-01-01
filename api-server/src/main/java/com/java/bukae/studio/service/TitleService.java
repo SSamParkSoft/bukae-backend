@@ -12,8 +12,11 @@ import java.net.SocketTimeoutException;
 import java.util.UUID;
 
 /**
- * 스튜디오 도메인의 영상 콘텐츠 제목 생성을 담당하는 서비스 클래스.
- * Google Gemini LLM을 연동하여 비즈니스 로직을 수행합니다.
+ * [영상 제목 생성 서비스]
+ * <p>
+ * 스튜디오 도메인의 영상 콘텐츠 제목 생성을 담당하는 서비스 클래스입니다.
+ * (StudioMetaService와 역할이 중복될 수 있으므로 추후 통합 고려 대상입니다.)
+ * </p>
  */
 @Slf4j
 @Service

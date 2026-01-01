@@ -56,40 +56,61 @@ public class AliExpressAdapter implements ShoppingAdapter {
 
     private ProductResponse mapToProductResponse(AliSearchRawItem item) {
         List<String> images = item.getSmallImageUrls();
-        if (images.isEmpty()) images = List.of(item.getProductMainImageUrl());
+        if (images.isEmpty())
+            images = List.of(item.getProductMainImageUrl());
 
         String categoryPath = String.format("%s > %s", item.getCategoryName1(), item.getCategoryName2());
 
-        return new ProductResponse(
-                String.valueOf(item.getProductId()),
-                item.getProductTitle(),
-                parsePrice(item.getOriginalPrice()),
-                parsePrice(item.getSalePrice()),
-                item.getCurrency() != null ? item.getCurrency() : "KRW",
-                item.getDiscount(),
-                item.getProductMainImageUrl(),
-                images,
-                item.getPromotionLink(),
-                item.getProductDetailUrl(),
-                MALL_NAME,
-                item.getShopName(),
-                item.getShopUrl(),
-                categoryPath,
-                parseRating(item.getEvaluateRate()),
-                parseInteger(item.getLastestVolume()),
-                item.getCommissionRate()
-        );
+        return AliExpressProductResponse.builder()
+                .productId(String.valueOf(item.getProductId()))
+                .title(item.getProductTitle())
+                .originalPrice(parsePrice(item.getOriginalPrice()))
+                .salePrice(parsePrice(item.getSalePrice()))
+                .currency(item.getCurrency() != null ? item.getCurrency() : "KRW")
+                .discountRate(item.getDiscount())
+                .thumbnailUrl(item.getProductMainImageUrl())
+                .imageUrls(images)
+                .promotionUrl(item.getPromotionLink()) // Ali specific field
+                .detailUrl(item.getProductDetailUrl())
+                // .mallName(MALL_NAME)
+                .mallName(MALL_NAME)
+                .mallType(MallType.ALI_EXPRESS.name())
+                .shopName(item.getShopName())
+                .shopUrl(item.getShopUrl())
+                .categoryPath(categoryPath)
+                .rating(parseRating(item.getEvaluateRate()))
+                .salesVolume(parseInteger(item.getLastestVolume()))
+                .commissionRate(item.getCommissionRate())
+                .build();
     }
 
-    private Long parsePrice(String p) { try { return Double.valueOf(p).longValue(); } catch (Exception e) { return 0L; } }
+    private Long parsePrice(String p) {
+        try {
+            return Double.valueOf(p).longValue();
+        } catch (Exception e) {
+            return 0L;
+        }
+    }
+
     private Double parseRating(String r) {
         try {
             double percent = Double.parseDouble(r.replace("%", ""));
             return Math.round((percent / RATING_FACTOR) * 10.0) / 10.0;
-        } catch (Exception e) { return 0.0; }
+        } catch (Exception e) {
+            return 0.0;
+        }
     }
-    private Integer parseInteger(String s) { try { return Integer.parseInt(s.replaceAll("[^0-9]", "")); } catch (Exception e) { return 0; } }
+
+    private Integer parseInteger(String s) {
+        try {
+            return Integer.parseInt(s.replaceAll("[^0-9]", ""));
+        } catch (Exception e) {
+            return 0;
+        }
+    }
 
     @Override
-    public MallType getMallType() { return MallType.ALI_EXPRESS; }
+    public MallType getMallType() {
+        return MallType.ALI_EXPRESS;
+    }
 }

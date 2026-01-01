@@ -18,7 +18,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * <h2>[사용자 쇼핑몰 설정 서비스]</h2>
+ * [사용자 쇼핑몰 설정 서비스]
  * <p>
  * 유저별 트래킹 ID 관리 및 검색 로직을 위한 설정 데이터 조립을 담당합니다.
  * </p>
@@ -63,7 +63,9 @@ public class UserMallConfigService {
 
     /**
      * <h3>[유저별 전체 설정 조회]</h3>
-     * <p>조회된 엔티티 리스트를 Stream API를 통해 DTO 리스트로 변환하여 반환합니다.</p>
+     * <p>
+     * 조회된 엔티티 리스트를 Stream API를 통해 DTO 리스트로 변환하여 반환합니다.
+     * </p>
      */
     public List<MallConfigResponse> getConfigsByUserId(UUID userId) {
         log.debug("🔍 [MallConfig Lookup] 유저 설정 목록 조회 - userId: {}", userId);

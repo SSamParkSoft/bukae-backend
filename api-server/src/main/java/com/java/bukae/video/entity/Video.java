@@ -9,6 +9,12 @@ import java.util.List;
 import java.util.UUID;
 
 @Entity
+/**
+ * [영상 콘텐츠 엔티티]
+ * <p>
+ * 사용자가 생성한 숏폼 영상의 메타데이터와 파일 정보를 관리합니다.
+ * </p>
+ */
 @Table(name = "videos", indexes = {
         @Index(name = "idx_video_user_id", columnList = "userId"),
         @Index(name = "idx_video_studio_job_id", columnList = "studioJobId", unique = true)

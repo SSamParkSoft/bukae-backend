@@ -23,7 +23,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * <h2>[전역 예외 처리 핸들러]</h2>
+ * [전역 예외 처리 핸들러]
  * <p>
  * 애플리케이션 전역(Controller 레벨)에서 발생하는 예외를 감지하여,
  * 클라이언트에게 표준화된 JSON 응답({@link ErrorResponse})을 반환합니다.
@@ -31,9 +31,12 @@ import java.util.Map;
  *
  * <h3>운영 및 로그 정책:</h3>
  * <ul>
- * <li><b>TraceId:</b> 모든 에러 응답에 TraceId를 포함시켜, 클라이언트 문의 시 로그 추적이 가능하도록 합니다.</li>
- * <li><b>WARN Level:</b> 클라이언트 과실(400 Bad Request) 및 예상 가능한 비즈니스 예외는 WARN 로그로 남깁니다.</li>
- * <li><b>ERROR Level:</b> 서버 로직 오류(NullPointer 등) 및 시스템 장애(500)는 ERROR 로그로 남겨 즉각적인 알람 대상이 되게 합니다.</li>
+ * <li><b>TraceId:</b> 모든 에러 응답에 TraceId를 포함시켜, 클라이언트 문의 시 로그 추적이 가능하도록
+ * 합니다.</li>
+ * <li><b>WARN Level:</b> 클라이언트 과실(400 Bad Request) 및 예상 가능한 비즈니스 예외는 WARN 로그로
+ * 남깁니다.</li>
+ * <li><b>ERROR Level:</b> 서버 로직 오류(NullPointer 등) 및 시스템 장애(500)는 ERROR 로그로 남겨
+ * 즉각적인 알람 대상이 되게 합니다.</li>
  * </ul>
  */
 @Slf4j
@@ -58,7 +61,8 @@ public class GlobalExceptionHandler {
      * API 요청 바디(@RequestBody)의 유효성 검사 실패 (JSON 필드 검증 실패)
      */
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ErrorResponse> handleMethodArgumentNotValidException(MethodArgumentNotValidException ex, HttpServletRequest request) {
+    public ResponseEntity<ErrorResponse> handleMethodArgumentNotValidException(MethodArgumentNotValidException ex,
+            HttpServletRequest request) {
         log.warn("[유효성 검사 실패] TraceId: {}, URL: {}, 메시지: {}", getTraceId(), request.getRequestURI(), ex.getMessage());
         return createValidationResponseEntity(ex.getBindingResult(), request);
     }
@@ -79,9 +83,12 @@ public class GlobalExceptionHandler {
      * -> 이 예외 처리가 없으면 500 에러로 나가는 경우가 많음
      */
     @ExceptionHandler(ConstraintViolationException.class)
-    public ResponseEntity<ErrorResponse> handleConstraintViolationException(ConstraintViolationException ex, HttpServletRequest request) {
-        log.warn("[파라미터 제약조건 위반] TraceId: {}, URL: {}, 메시지: {}", getTraceId(), request.getRequestURI(), ex.getMessage());
-        return createErrorResponseEntity(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_INPUT_VALUE.getCode(), "요청 파라미터 값이 유효하지 않습니다.", request);
+    public ResponseEntity<ErrorResponse> handleConstraintViolationException(ConstraintViolationException ex,
+            HttpServletRequest request) {
+        log.warn("[파라미터 제약조건 위반] TraceId: {}, URL: {}, 메시지: {}", getTraceId(), request.getRequestURI(),
+                ex.getMessage());
+        return createErrorResponseEntity(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_INPUT_VALUE.getCode(),
+                "요청 파라미터 값이 유효하지 않습니다.", request);
     }
 
     /**
@@ -89,9 +96,12 @@ public class GlobalExceptionHandler {
      * 파라미터 타입 불일치 (예: Long 필드에 "abc" 문자열 입력)
      */
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
-    public ResponseEntity<ErrorResponse> handleMethodArgumentTypeMismatchException(MethodArgumentTypeMismatchException ex, HttpServletRequest request) {
-        log.warn("[파라미터 타입 불일치] TraceId: {}, URL: {}, 필드명: {}, 입력값: {}", getTraceId(), request.getRequestURI(), ex.getName(), ex.getValue());
-        return createErrorResponseEntity(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_TYPE_VALUE.getCode(), "요청 파라미터의 타입이 올바르지 않습니다.", request);
+    public ResponseEntity<ErrorResponse> handleMethodArgumentTypeMismatchException(
+            MethodArgumentTypeMismatchException ex, HttpServletRequest request) {
+        log.warn("[파라미터 타입 불일치] TraceId: {}, URL: {}, 필드명: {}, 입력값: {}", getTraceId(), request.getRequestURI(),
+                ex.getName(), ex.getValue());
+        return createErrorResponseEntity(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_TYPE_VALUE.getCode(),
+                "요청 파라미터의 타입이 올바르지 않습니다.", request);
     }
 
     /**
@@ -99,9 +109,11 @@ public class GlobalExceptionHandler {
      * JSON 문법 오류 또는 지원하지 않는 포맷 요청 시 발생
      */
     @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<ErrorResponse> handleHttpMessageNotReadableException(HttpMessageNotReadableException ex, HttpServletRequest request) {
+    public ResponseEntity<ErrorResponse> handleHttpMessageNotReadableException(HttpMessageNotReadableException ex,
+            HttpServletRequest request) {
         log.warn("[JSON 파싱 실패] TraceId: {}, URL: {}, 메시지: {}", getTraceId(), request.getRequestURI(), ex.getMessage());
-        return createErrorResponseEntity(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_INPUT_VALUE.getCode(), "요청 본문(Body)을 읽을 수 없습니다. JSON 형식을 확인해주세요.", request);
+        return createErrorResponseEntity(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_INPUT_VALUE.getCode(),
+                "요청 본문(Body)을 읽을 수 없습니다. JSON 형식을 확인해주세요.", request);
     }
 
     /**
@@ -109,7 +121,8 @@ public class GlobalExceptionHandler {
      * 존재하지 않는 URL 요청 시 발생 (정적 리소스 포함)
      */
     @ExceptionHandler(NoResourceFoundException.class)
-    public ResponseEntity<ErrorResponse> handleNoResourceFoundException(NoResourceFoundException ex, HttpServletRequest request) {
+    public ResponseEntity<ErrorResponse> handleNoResourceFoundException(NoResourceFoundException ex,
+            HttpServletRequest request) {
         log.warn("[페이지 없음-404] TraceId: {}, URL: {}, 원인: {}", getTraceId(), request.getRequestURI(), ex.getMessage());
         return createErrorResponseEntity(HttpStatus.NOT_FOUND, "G404", "요청하신 리소스(URL)를 찾을 수 없습니다.", request);
     }
@@ -119,9 +132,12 @@ public class GlobalExceptionHandler {
      * 잘못된 HTTP 메서드 요청 (예: GET 엔드포인트에 POST 요청)
      */
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
-    public ResponseEntity<ErrorResponse> handleHttpRequestMethodNotSupportedException(HttpRequestMethodNotSupportedException ex, HttpServletRequest request) {
-        log.warn("[지원하지 않는 메서드] TraceId: {}, URL: {}, 시도한 메서드: {}", getTraceId(), request.getRequestURI(), ex.getMethod());
-        return createErrorResponseEntity(HttpStatus.METHOD_NOT_ALLOWED, ErrorCode.METHOD_NOT_ALLOWED.getCode(), "지원하지 않는 HTTP 메서드입니다.", request);
+    public ResponseEntity<ErrorResponse> handleHttpRequestMethodNotSupportedException(
+            HttpRequestMethodNotSupportedException ex, HttpServletRequest request) {
+        log.warn("[지원하지 않는 메서드] TraceId: {}, URL: {}, 시도한 메서드: {}", getTraceId(), request.getRequestURI(),
+                ex.getMethod());
+        return createErrorResponseEntity(HttpStatus.METHOD_NOT_ALLOWED, ErrorCode.METHOD_NOT_ALLOWED.getCode(),
+                "지원하지 않는 HTTP 메서드입니다.", request);
     }
 
     /**
@@ -129,9 +145,11 @@ public class GlobalExceptionHandler {
      * 인가(Authorization) 처리 실패 - Spring Security 예외
      */
     @ExceptionHandler(AccessDeniedException.class)
-    public ResponseEntity<ErrorResponse> handleAccessDeniedException(AccessDeniedException ex, HttpServletRequest request) {
+    public ResponseEntity<ErrorResponse> handleAccessDeniedException(AccessDeniedException ex,
+            HttpServletRequest request) {
         log.warn("[접근 권한 거부] TraceId: {}, URL: {}, 메시지: {}", getTraceId(), request.getRequestURI(), ex.getMessage());
-        return createErrorResponseEntity(HttpStatus.FORBIDDEN, ErrorCode.ACCESS_DENIED.getCode(), "접근 권한이 없습니다.", request);
+        return createErrorResponseEntity(HttpStatus.FORBIDDEN, ErrorCode.ACCESS_DENIED.getCode(), "접근 권한이 없습니다.",
+                request);
     }
 
     /**
@@ -142,16 +160,18 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleException(Exception ex, HttpServletRequest request) {
         // ERROR 레벨 로그에는 예외 객체(ex)를 함께 넘겨야 스택 트레이스가 남습니다.
-        log.error("[서버 내부 오류] TraceId: {}, URL: {}, 원인: {}", getTraceId(), request.getRequestURI(), ex.getMessage(), ex);
-        return createErrorResponseEntity(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_SERVER_ERROR.getCode(), "서버 내부 오류가 발생했습니다. 관리자에게 문의하세요.", request);
+        log.error("[서버 내부 오류] TraceId: {}, URL: {}, 원인: {}", getTraceId(), request.getRequestURI(), ex.getMessage(),
+                ex);
+        return createErrorResponseEntity(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_SERVER_ERROR.getCode(),
+                "서버 내부 오류가 발생했습니다. 관리자에게 문의하세요.", request);
     }
-
 
     // =================================================================================
     // Helper Methods
     // =================================================================================
 
-    private ResponseEntity<ErrorResponse> createErrorResponseEntity(HttpStatus status, String code, String message, HttpServletRequest request) {
+    private ResponseEntity<ErrorResponse> createErrorResponseEntity(HttpStatus status, String code, String message,
+            HttpServletRequest request) {
         return ResponseEntity.status(status)
                 .body(ErrorResponse.builder()
                         .timestamp(LocalDateTime.now())
@@ -164,7 +184,8 @@ public class GlobalExceptionHandler {
                         .build());
     }
 
-    private ResponseEntity<ErrorResponse> createValidationResponseEntity(BindingResult bindingResult, HttpServletRequest request) {
+    private ResponseEntity<ErrorResponse> createValidationResponseEntity(BindingResult bindingResult,
+            HttpServletRequest request) {
         Map<String, String> errors = new HashMap<>();
 
         bindingResult.getAllErrors().forEach(error -> {

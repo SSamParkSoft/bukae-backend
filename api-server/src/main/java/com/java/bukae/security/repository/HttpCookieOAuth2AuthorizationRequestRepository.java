@@ -9,19 +9,26 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 /**
- * OAuth2 인증 과정 중 인증 요청 정보(Authorization Request)를 쿠키에 저장하고 검색하는 리포지토리.
+ * [쿠키 기반 OAuth2 인증 요청 저장소]
+ * <p>
+ * OIDC/OAuth2 인증 과정 중 인증 요청 정보(Authorization Request)를 세션이 아닌 <b>쿠키</b>에 저장하고
+ * 검색합니다.
+ * </p>
  * <p>
  * <b>역할 및 필요성:</b>
  * <ul>
- * <li>Spring Security OAuth2의 기본 구현은 `HttpSession`을 사용하여 `OAuth2AuthorizationRequest`를 저장합니다.</li>
- * <li>하지만 JWT 기반의 Stateless 아키텍처(REST API)에서는 세션을 유지하지 않으므로, 세션 대신 <b>쿠키</b>를 저장소로 사용해야 합니다.</li>
+ * <li>Spring Security OAuth2의 기본 구현은 `HttpSession`을 사용하여
+ * `OAuth2AuthorizationRequest`를 저장합니다.</li>
+ * <li>하지만 JWT 기반의 Stateless 아키텍처(REST API)에서는 세션을 유지하지 않으므로, 세션 대신 <b>쿠키</b>를
+ * 저장소로 사용해야 합니다.</li>
  * <li>인증 요청 시 생성된 state, nonce, redirect_uri 등의 정보를 쿠키에 암호화/직렬화하여 저장했다가,
  * 인증 제공자(구글, 카카오 등)로부터 콜백이 오면 쿠키에서 해당 정보를 복원하여 검증합니다.</li>
  * </ul>
  * </p>
  */
 @Component
-public class HttpCookieOAuth2AuthorizationRequestRepository implements AuthorizationRequestRepository<OAuth2AuthorizationRequest> {
+public class HttpCookieOAuth2AuthorizationRequestRepository
+        implements AuthorizationRequestRepository<OAuth2AuthorizationRequest> {
 
     public static final String OAUTH2_AUTHORIZATION_REQUEST_COOKIE_NAME = "oauth2_auth_request";
     public static final String REDIRECT_URI_PARAM_COOKIE_NAME = "redirect_uri";
@@ -48,7 +55,8 @@ public class HttpCookieOAuth2AuthorizationRequestRepository implements Authoriza
      * </p>
      */
     @Override
-    public void saveAuthorizationRequest(OAuth2AuthorizationRequest authorizationRequest, HttpServletRequest request, HttpServletResponse response) {
+    public void saveAuthorizationRequest(OAuth2AuthorizationRequest authorizationRequest, HttpServletRequest request,
+            HttpServletResponse response) {
         // authorizationRequest가 null 이면 쿠키를 삭제하고 종료 (초기화 로직)
         if (authorizationRequest == null) {
             removeAuthorizationRequestCookies(request, response);
@@ -60,10 +68,11 @@ public class HttpCookieOAuth2AuthorizationRequestRepository implements Authoriza
                 CookieUtils.serialize(authorizationRequest), COOKIE_EXPIRE_SECONDS);
 
         // 2. 로그인 성공 후 리다이렉트할 URI가 요청 파라미터에 있다면 쿠키에 임시 저장
-        //    (로그인 성공 핸들러에서 이 쿠키를 읽어 프론트엔드의 원래 페이지로 이동시킴)
+        // (로그인 성공 핸들러에서 이 쿠키를 읽어 프론트엔드의 원래 페이지로 이동시킴)
         String redirectUriAfterLogin = request.getParameter(REDIRECT_URI_PARAM_COOKIE_NAME);
         if (StringUtils.hasText(redirectUriAfterLogin)) {
-            CookieUtils.addCookie(response, REDIRECT_URI_PARAM_COOKIE_NAME, redirectUriAfterLogin, COOKIE_EXPIRE_SECONDS);
+            CookieUtils.addCookie(response, REDIRECT_URI_PARAM_COOKIE_NAME, redirectUriAfterLogin,
+                    COOKIE_EXPIRE_SECONDS);
         }
     }
 
@@ -76,7 +85,8 @@ public class HttpCookieOAuth2AuthorizationRequestRepository implements Authoriza
      * * @return 삭제 전 조회된 Authorization Request 객체
      */
     @Override
-    public OAuth2AuthorizationRequest removeAuthorizationRequest(HttpServletRequest request, HttpServletResponse response) {
+    public OAuth2AuthorizationRequest removeAuthorizationRequest(HttpServletRequest request,
+            HttpServletResponse response) {
         OAuth2AuthorizationRequest authorizationRequest = this.loadAuthorizationRequest(request);
 
         // 인증 프로세스가 진행되므로, 인증 요청 쿠키는 더 이상 필요하지 않아 삭제 처리

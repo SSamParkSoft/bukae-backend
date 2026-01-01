@@ -12,16 +12,19 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.UUID;
 
 /**
- * <h2>[사용자 도메인 서비스]</h2>
+ * [사용자 도메인 서비스]
  * <p>
  * 사용자(User) 엔티티의 생명주기(조회, 생성, 수정, 삭제)를 관리하는 핵심 비즈니스 로직입니다.
  * </p>
- *
- * <h3>🛠️ 기술적 특징</h3>
+ * <p>
+ * <b>기술적 특징:</b>
  * <ul>
- * <li><b>Read-Only Default:</b> 성능 최적화(Dirty Checking 비용 절감)를 위해 기본적으로 읽기 전용 트랜잭션을 사용합니다.</li>
- * <li><b>Fail-Fast:</b> 조회 실패 시 {@code null}을 반환하지 않고, 즉시 예외({@link BusinessException})를 던져 로직의 모호함을 없앱니다.</li>
+ * <li><b>Read-Only Default:</b> 성능 최적화(Dirty Checking 비용 절감)를 위해 기본적으로 읽기 전용
+ * 트랜잭션을 사용합니다.</li>
+ * <li><b>Fail-Fast:</b> 조회 실패 시 {@code null}을 반환하지 않고, 즉시
+ * 예외({@link BusinessException})를 던져 로직의 모호함을 없앱니다.</li>
  * </ul>
+ * </p>
  */
 @Slf4j
 @Service
@@ -54,7 +57,8 @@ public class UserService {
      *
      * @param id 조회할 사용자의 UUID (Primary Key)
      * @return 조회된 {@link User} 엔티티
-     * @throws BusinessException 해당 ID의 회원이 물리적으로 존재하지 않을 경우 ({@code USER_NOT_FOUND})
+     * @throws BusinessException 해당 ID의 회원이 물리적으로 존재하지 않을 경우
+     *                           ({@code USER_NOT_FOUND})
      */
     public User getById(UUID id) {
         return userRepository.findWithRolesById(id)

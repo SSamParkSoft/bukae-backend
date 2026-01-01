@@ -108,11 +108,11 @@ public class JwtTokenProvider {
         String roles = claims.get("roles", String.class);
 
         // 권한 정보 복원
-        Collection<? extends GrantedAuthority> authorities =
-                (roles == null || roles.isBlank()) ? Collections.emptyList() :
-                        Arrays.stream(roles.split(","))
-                                .map(SimpleGrantedAuthority::new)
-                                .collect(Collectors.toList());
+        Collection<? extends GrantedAuthority> authorities = (roles == null || roles.isBlank())
+                ? Collections.emptyList()
+                : Arrays.stream(roles.split(","))
+                        .map(SimpleGrantedAuthority::new)
+                        .collect(Collectors.toList());
 
         // UserPrincipal 재구성 (Stateless)
         UserPrincipal principal = UserPrincipal.createFromToken(userId, email, authorities);
@@ -130,25 +130,32 @@ public class JwtTokenProvider {
 
     /**
      * 토큰 정밀 검증
-     * [QC] 상세 예외 처리를 통해 에러 원인을 명확히 로그에 기록
+     * <p>
+     * 토큰의 서명, 만료 여부, 형식 등을 검증합니다.
+     * 유효하지 않은 경우 구체적인 예외(JwtException 계열)를 던져 필터에서 원인을 파악할 수 있게 합니다.
+     * </p>
+     *
+     * @param token 검증할 JWT 토큰 문자열
+     * @throws io.jsonwebtoken.JwtException 토큰이 유효하지 않은 경우 발생
      */
-    public boolean validateToken(String token) {
+    public void validateToken(String token) {
         try {
             jwtParser.parseSignedClaims(token);
-            return true;
         } catch (SignatureException e) {
-            log.warn("🚨 [JWT-Invalid] 잘못된 서명입니다.");
+            log.warn("🚨 [JWT-Invalid] 서명이 일치하지 않는 토큰입니다. (위변조 위험)");
+            throw e;
         } catch (MalformedJwtException e) {
-            log.warn("🚨 [JWT-Invalid] 손상된 토큰 형식입니다.");
+            log.warn("🚨 [JWT-Invalid] 손상된 형식의 토큰입니다.");
+            throw e;
         } catch (ExpiredJwtException e) {
-            log.warn("🚨 [JWT-Expired] 만료된 토큰입니다.");
+            log.debug("⏰ [JWT-Expired] 만료된 토큰입니다. (Refresh Token 요청 필요)");
+            throw e; // 만료는 자주 발생하는 정상 흐름이므로 debug 레벨 권장
         } catch (UnsupportedJwtException e) {
-            log.warn("🚨 [JWT-Invalid] 지원되지 않는 토큰 타입입니다.");
+            log.warn("🚨 [JWT-Unsupported] 지원되지 않는 형식의 토큰입니다.");
+            throw e;
         } catch (IllegalArgumentException e) {
-            log.warn("🚨 [JWT-Invalid] 토큰이 비어있거나 null 입니다.");
-        } catch (Exception e) {
-            log.error("🚨 [JWT-Error] 알 수 없는 오류 발생: {}", e.getMessage());
+            log.warn("🚨 [JWT-Empty] 토큰 값이 비어있거나 null 입니다.");
+            throw e;
         }
-        return false;
     }
 }

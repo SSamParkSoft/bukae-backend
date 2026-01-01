@@ -13,7 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
 /**
- * <h2>애플리케이션 공통 인프라 설정 (RestTemplate 최적화)</h2>
+ * [애플리케이션 공통 인프라 설정]
  * <p>
  * Java 17 내장 HttpClient를 기반으로 하며, t3.small 등 저사양 인스턴스에서
  * 메모리 효율성을 극대화하고 타임아웃 예외를 방지하도록 설계되었습니다.
@@ -27,7 +27,8 @@ public class AppConfig {
      * <h3>RestTemplate 빈 등록</h3>
      * <b>수정 포인트:</b>
      * <ul>
-     * <li>RestTemplateBuilder의 타임아웃 메서드 대신 Factory 내부 설정을 사용하여 리플렉션 에러(IllegalStateException) 해결</li>
+     * <li>RestTemplateBuilder의 타임아웃 메서드 대신 Factory 내부 설정을 사용하여 리플렉션
+     * 에러(IllegalStateException) 해결</li>
      * <li>HTTP/2 프로토콜을 활성화하여 Gemini API 등 최신 API 와의 멀티플렉싱 통신 지원</li>
      * </ul>
      */

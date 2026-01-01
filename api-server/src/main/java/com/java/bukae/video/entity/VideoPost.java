@@ -5,7 +5,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 /**
- * <h2>[Upload History]</h2>
+ * [Upload History]
  * <p>
  * 생성된 영상이 외부 소셜 미디어(Youtube, Instagram 등)에 업로드된 이력을 관리합니다.
  * </p>

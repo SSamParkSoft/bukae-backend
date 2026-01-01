@@ -1,6 +1,5 @@
 package com.java.bukae.security.principal;
 
-import com.java.bukae.user.entity.Role;
 import com.java.bukae.user.entity.User;
 import com.java.bukae.user.entity.UserStatus;
 import lombok.Getter;
@@ -18,7 +17,8 @@ import java.util.*;
  * <ol>
  * <li>일반 로그인(UserDetails)과 소셜 로그인(OAuth2User)을 하나의 클래스로 처리하여 인증 로직을 단일화함.</li>
  * <li>JWT 기반 인증이므로 비밀번호(Password)는 메모리에 남기지 않도록 null 처리함.</li>
- * <li>DB의 UserStatus(ACTIVE, BANNED 등)를 Spring Security의 상태 플래그(Enabled, Locked)와 연동함.</li>
+ * <li>DB의 UserStatus(ACTIVE, BANNED 등)를 Spring Security의 상태 플래그(Enabled,
+ * Locked)와 연동함.</li>
  * </ol>
  */
 @Getter
@@ -39,8 +39,7 @@ public class UserPrincipal implements OAuth2User, UserDetails {
             String email,
             Collection<? extends GrantedAuthority> authorities,
             Map<String, Object> attributes,
-            UserStatus status
-    ) {
+            UserStatus status) {
         this.id = id;
         this.email = email;
         this.authorities = authorities;
@@ -51,23 +50,26 @@ public class UserPrincipal implements OAuth2User, UserDetails {
     /**
      * User 엔티티로부터 Principal 객체 생성 (Factory Method)
      *
-     * @param user DB 에서 조회한 사용자 엔티티
+     * @param user       DB 에서 조회한 사용자 엔티티
      * @param attributes OAuth2 로그인 시 가져온 속성값 (일반 로그인은 null or empty)
      */
     public static UserPrincipal create(User user, Map<String, Object> attributes) {
-        // Role Enum -> SimpleGrantedAuthority 변환 (Stream 최적화)
-        List<GrantedAuthority> authorities = user.getRoles().stream()
-                .map(Role::getKey)               // "ROLE_USER"
-                .map(SimpleGrantedAuthority::new) // 권한 객체 생성
-                .collect(java.util.stream.Collectors.toList());
+        // 1. 기존 Role 기반 권한 (DB: user_roles)
+        Set<GrantedAuthority> authorities = new HashSet<>();
+        user.getRoles().forEach(role -> authorities.add(new SimpleGrantedAuthority(role.getKey())));
+
+        // 2. [신규] 구독 등급 기반 권한 (DB: users.grade -> Enum Mapping)
+        if (user.getMembership() != null && user.getMembership().getGrade() != null) {
+            user.getMembership().getGrade().getAuthorities()
+                    .forEach(auth -> authorities.add(new SimpleGrantedAuthority(auth)));
+        }
 
         return new UserPrincipal(
                 user.getId(),
                 user.getEmail(),
                 authorities,
                 attributes,
-                user.getStatus()
-        );
+                user.getStatus());
     }
 
     /**
@@ -78,7 +80,8 @@ public class UserPrincipal implements OAuth2User, UserDetails {
      * (보안 강화를 원하면 여기서 DB를 조회하거나, 토큰에 status를 포함해야 함)
      * </p>
      */
-    public static UserPrincipal createFromToken(UUID id, String email, Collection<? extends GrantedAuthority> authorities) {
+    public static UserPrincipal createFromToken(UUID id, String email,
+            Collection<? extends GrantedAuthority> authorities) {
         return new UserPrincipal(
                 id,
                 email,

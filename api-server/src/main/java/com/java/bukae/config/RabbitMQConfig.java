@@ -1,6 +1,7 @@
 package com.java.bukae.config;
 
 import org.springframework.amqp.core.*;
+import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
 import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -14,22 +15,36 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * <h2>RabbitMQ 인프라 설정 (최종 수정본)</h2>
+ * [RabbitMQ 인프라 설정]
+ * <p>
+ * RabbitMQ 연결, 메시지 변환기, 큐/Exchange 정의를 담당합니다.
+ * t3.micro(RabbitMQ) 및 t3.small(App) 환경을 고려하여 Prefetch 값을 보수적으로 설정합니다.
+ * </p>
  */
 @Configuration
 public class RabbitMQConfig {
 
-    @Value("${spring.rabbitmq.host}") private String host;
-    @Value("${spring.rabbitmq.port}") private int port;
-    @Value("${spring.rabbitmq.username}") private String username;
-    @Value("${spring.rabbitmq.password}") private String password;
-    @Value("${spring.rabbitmq.virtual-host:/celery}") private String vhost;
+    @Value("${spring.rabbitmq.host}")
+    private String host;
+    @Value("${spring.rabbitmq.port}")
+    private int port;
+    @Value("${spring.rabbitmq.username}")
+    private String username;
+    @Value("${spring.rabbitmq.password}")
+    private String password;
+    @Value("${spring.rabbitmq.virtual-host:/celery}")
+    private String vhost;
 
-    @Value("${rabbitmq.exchange.name}") private String exchangeName;
-    @Value("${rabbitmq.work.queue.name}") private String workQueueName;
-    @Value("${rabbitmq.work.routing.key}") private String workRoutingKey;
-    @Value("${rabbitmq.status.queue.name}") private String statusQueueName;
-    @Value("${rabbitmq.status.routing.key}") private String statusRoutingKey;
+    @Value("${rabbitmq.exchange.name}")
+    private String exchangeName;
+    @Value("${rabbitmq.work.queue.name}")
+    private String workQueueName;
+    @Value("${rabbitmq.work.routing.key}")
+    private String workRoutingKey;
+    @Value("${rabbitmq.status.queue.name}")
+    private String statusQueueName;
+    @Value("${rabbitmq.status.routing.key}")
+    private String statusRoutingKey;
 
     public static final String DLX_EXCHANGE = "studio.dlx";
 
@@ -54,6 +69,28 @@ public class RabbitMQConfig {
     @Bean
     public MessageConverter jackson2JsonMessageConverter() {
         return new Jackson2JsonMessageConverter();
+    }
+
+    /**
+     * [Listener Container Factory 설정]
+     * <p>
+     * 
+     * @RabbitListener 어노테이션이 붙은 메서드를 실행하는 컨테이너의 설정을 정의합니다.
+     *                 <b>중요:</b> t3.small 환경에서의 OOM 방지를 위해 Prefetch Count를 제한합니다.
+     *                 </p>
+     */
+    @Bean
+    public SimpleRabbitListenerContainerFactory rabbitListenerContainerFactory(ConnectionFactory connectionFactory) {
+        SimpleRabbitListenerContainerFactory factory = new SimpleRabbitListenerContainerFactory();
+        factory.setConnectionFactory(connectionFactory);
+        factory.setMessageConverter(jackson2JsonMessageConverter());
+
+        // [Resource Optimization]
+        // 한 번에 가져올 메시지 수 (기본값: 250 -> 5로 축소)
+        // 처리가 느린 작업이 섞여 있을 때 한 컨슈머가 메시지를 독점하거나 메모리를 과다 점유하는 것을 방지
+        factory.setPrefetchCount(5);
+
+        return factory;
     }
 
     // ======================================================
@@ -130,7 +167,7 @@ public class RabbitMQConfig {
     // ======================================================
 
     /**
-     * @param name 큐 이름
+     * @param name          큐 이름
      * @param dlqRoutingKey 실패 시 DLX 로 던질 때 사용할 라우팅 키
      */
     private Queue createLazyQueue(String name, String dlqRoutingKey) {

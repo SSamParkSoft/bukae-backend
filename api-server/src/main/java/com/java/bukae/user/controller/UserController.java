@@ -50,10 +50,6 @@ public class UserController implements UserControllerDocs {
 
         log.info("💾 [API] 쇼핑몰 설정 저장/수정 요청 - ID: {}, Mall: {}", principal.getId(), request.mallType());
 
-        // 🚩 핵심: 컨트롤러에서 Enum 변환이나 필드 추출을 하지 않고 DTO를 통째로 넘기거나,
-        // 최소한의 조립만 수행하여 서비스에 위임합니다.
-        MallConfigResponse response = userMallConfigService.saveOrUpdateConfig(principal.getId(), request);
-
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(userMallConfigService.saveOrUpdateConfig(principal.getId(), request));
     }
 }

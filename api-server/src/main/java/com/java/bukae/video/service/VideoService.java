@@ -18,8 +18,10 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * <h2>[Video Domain Service]</h2>
+ * [Video Domain Service]
+ * <p>
  * 영상 자원(Asset)의 생명주기 및 메타데이터를 관리하는 핵심 비즈니스 로직입니다.
+ * </p>
  * <p>
  * <b>주요 책임:</b>
  * <ul>
@@ -28,6 +30,7 @@ import java.util.stream.Collectors;
  * <li>외부 플랫폼(Youtube, Instagram 등) 업로드 이력 관리</li>
  * <li>영상 시퀀스(번호표) 발급 및 동시성 제어</li>
  * </ul>
+ * </p>
  */
 @Slf4j
 @Service
@@ -45,17 +48,17 @@ public class VideoService {
      * <p>
      * Note: 파라미터가 많아지는 경우 'SaveVideoCommand' 객체로 리팩토링을 고려할 수 있습니다.
      *
-     * @param userId       요청자(소유자) ID
-     * @param studioJobId  비동기 작업 식별자 (Trace ID)
-     * @param fileUrl      CDN 에 업로드된 최종 영상 URL
-     * @param title        영상 제목
-     * @param sequence     사전에 발급받은 시퀀스 번호 (nullable check 필요)
+     * @param userId      요청자(소유자) ID
+     * @param studioJobId 비동기 작업 식별자 (Trace ID)
+     * @param fileUrl     CDN 에 업로드된 최종 영상 URL
+     * @param title       영상 제목
+     * @param sequence    사전에 발급받은 시퀀스 번호 (nullable check 필요)
      */
     @Transactional // Write 모드
     public void saveVideoResult(UUID userId, UUID studioJobId,
-                                String fileUrl, String title, String description,
-                                String partnersLink, PlatformType platformType,
-                                Long sequence) {
+            String fileUrl, String title, String description,
+            String partnersLink, PlatformType platformType,
+            Long sequence) {
 
         // 빌더 패턴을 사용하여 엔티티 생성
         Video video = Video.builder()
@@ -143,7 +146,7 @@ public class VideoService {
      * <b>[시퀀스 발급 (동시성 제어)]</b><br>
      * "비관적 락(Pessimistic Lock)"을 사용하여 중복되지 않는 순차 번호를 발급합니다.
      * *
-     /**
+     * /**
      * <b>[시퀀스 발급 (동시성 제어)]</b><br>
      * "비관적 락(Pessimistic Lock)"을 사용하여 중복되지 않는 순차 번호를 발급합니다.
      *
@@ -157,8 +160,7 @@ public class VideoService {
          */
         videoCounterRepository.findByUserId(userId)
                 .orElseGet(() -> videoCounterRepository.save(
-                        VideoCounter.builder().userId(userId).count(0L).build()
-                ));
+                        VideoCounter.builder().userId(userId).count(0L).build()));
 
         /*
          * 2. [Lock & Update]

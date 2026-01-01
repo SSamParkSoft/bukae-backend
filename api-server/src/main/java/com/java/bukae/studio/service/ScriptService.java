@@ -16,7 +16,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
 /**
- * 대본 생성 도메인 서비스.
+ * [대본 생성 서비스]
  * <p>
  * 사용자 입력과 이미지를 기반으로 AI 모델(Gemini)을 호출하여 쇼츠/릴스용 대본을 생성합니다.
  * 외부 API 호출의 지연 시간을 최소화하기 위해 병렬 처리 패턴이 적용되어 있습니다.
@@ -78,8 +78,7 @@ public class ScriptService {
             List<String> scriptSegments = geminiClient.generateScript(
                     request.getDescription(),
                     analyzedDescriptions,
-                    request.getType()
-            );
+                    request.getType());
             stopWatch.stop();
 
             // -------------------------------------------------------
@@ -148,8 +147,7 @@ public class ScriptService {
         for (int i = 0; i < mappingSize; i++) {
             responses.add(new ScriptResponse(
                     imageUrls.get(i),
-                    scriptSegments.get(i)
-            ));
+                    scriptSegments.get(i)));
         }
         return responses;
     }

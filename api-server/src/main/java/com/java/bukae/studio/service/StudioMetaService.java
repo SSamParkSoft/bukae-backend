@@ -13,8 +13,10 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
- * [Studio Meta Service]
- * AI 모델(Gemini)을 연동하여 각 목적에 맞는 메타데이터를 생성 및 가공합니다.
+ * [스튜디오 메타 서비스]
+ * <p>
+ * AI 모델(Gemini)을 연동하여 제목, 설명, 해시태그 등 각 목적에 맞는 메타데이터를 생성 및 가공합니다.
+ * </p>
  */
 @Slf4j
 @Service
@@ -57,8 +59,9 @@ public class StudioMetaService {
     /**
      * [AI 호출 공통 템플릿]
      * 반복되는 로깅, 성능 측정, 예외 처리를 한 곳에서 관리합니다.
-     * @param userId 사용자 식별자
-     * @param taskName 작업 이름 (로그용)
+     * 
+     * @param userId     사용자 식별자
+     * @param taskName   작업 이름 (로그용)
      * @param aiSupplier AI 호출 함수
      * @return 생성된 텍스트 결과
      */
@@ -89,7 +92,8 @@ public class StudioMetaService {
         log.error("❌ [StudioMeta] AI {} 실패 - User: {}, 소요시간: {}ms, Error: {}",
                 taskName, userId, duration, e.getMessage());
 
-        if (e instanceof BusinessException) throw (BusinessException) e;
+        if (e instanceof BusinessException)
+            throw (BusinessException) e;
 
         // 타임아웃이나 네트워크 오류 처리
         if (e.getCause() instanceof SocketTimeoutException || e.getMessage().toLowerCase().contains("timeout")) {

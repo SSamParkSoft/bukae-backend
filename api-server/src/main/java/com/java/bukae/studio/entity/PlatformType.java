@@ -8,7 +8,10 @@ import lombok.RequiredArgsConstructor;
 import java.util.stream.Stream;
 
 /**
- * 영상 콘텐츠의 출처/판매 플랫폼 타입
+ * [플랫폼 타입]
+ * <p>
+ * 영상 콘텐츠의 출처/판매 플랫폼(쿠팡, 알리 등)을 정의합니다.
+ * </p>
  */
 @Getter
 @RequiredArgsConstructor
@@ -17,7 +20,7 @@ public enum PlatformType {
     COUPANG("COUPANG", "쿠팡"),
     ETC("ETC", "기타");
 
-    private final String code;  // API 통신용 (시스템 식별자)
+    private final String code; // API 통신용 (시스템 식별자)
     private final String title; // 화면 표시 및 AI 프롬프트용 (한글 명칭)
 
     /**

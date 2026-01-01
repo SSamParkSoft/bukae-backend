@@ -14,8 +14,11 @@ import java.util.Optional;
 public class JpaConfig {
 
     /**
-     * 엔티티 생성/수정 시 '누가(Who)' 했는지 자동으로 값을 채워주는 설정.
+     * [JPA Auditing 설정]
+     * <p>
+     * 엔티티 생성/수정 시 '누가(Who)' 했는지 자동으로 값을 채워주는 설정입니다.
      * (@CreatedBy, @LastModifiedBy 어노테이션이 붙은 필드에 적용됨)
+     * </p>
      */
     @Bean
     public AuditorAware<String> auditorProvider() {

@@ -19,7 +19,9 @@ import java.util.UUID;
 
 /**
  * [스튜디오 작업 도메인 서비스]
- * 핵심 역할: 영상 생성 작업의 생명주기(Lifecycle) 관리 및 상태 전이 제어
+ * <p>
+ * 영상 생성 작업의 생명주기(Lifecycle) 관리 및 상태 전이 제어를 담당합니다.
+ * </p>
  */
 @Slf4j
 @Service
@@ -33,6 +35,7 @@ public class StudioService {
      * [1. 작업 생성]
      * 사용자의 요청을 기반으로 새로운 영상 제작 작업을 시스템에 등록합니다.
      * * @param userId 요청자 식별자
+     * 
      * @param request 다형성이 적용된 작업 요청 DTO
      * @return 생성 및 저장된 StudioJob 엔티티
      */
@@ -70,6 +73,7 @@ public class StudioService {
      * [3. 상태 업데이트 및 비즈니스 검증]
      * Worker 로부터 전달받은 상태 정보를 검증하고 엔티티에 반영합니다.
      * * @param jobId 업데이트할 대상 작업 식별자
+     * 
      * @param request 변경될 상태 정보 및 결과 데이터
      */
     @Transactional
@@ -116,7 +120,7 @@ public class StudioService {
         if (request.getStatus() == StudioJobStatus.COMPLETED && request.getResultVideoUrl() == null) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
-        
+
         // [수정] 실패 상태일 때는 검증을 하지 않거나, 에러가 없으면 기본 메시지를 채워줍니다.
         if (request.getStatus() == StudioJobStatus.FAILED) {
             if (!request.hasError()) {

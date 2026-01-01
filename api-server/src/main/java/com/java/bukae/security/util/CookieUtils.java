@@ -4,8 +4,11 @@ import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.ResponseCookie;
-import org.springframework.util.SerializationUtils;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 import java.util.Base64;
 import java.util.Optional;
 
@@ -15,7 +18,8 @@ import java.util.Optional;
  * 주로 OAuth2 인증 흐름에서 인증 요청 정보(Authorization Request)와 리다이렉트 URI를
  * Stateless 하게 유지하기 위해 쿠키를 저장/조회/삭제하는 기능을 제공합니다.
  * </p>
- * * <ul>
+ * *
+ * <ul>
  * <li>보안을 위해 HttpOnly, Secure 속성을 기본적으로 적용합니다.</li>
  * <li>최신 브라우저의 보안 정책(SameSite)에 대응하기 위해 ResponseCookie를 사용합니다.</li>
  * <li>객체 직렬화/역직렬화를 통해 복잡한 객체를 쿠키 값으로 변환합니다.</li>
@@ -106,18 +110,24 @@ public class CookieUtils {
     /**
      * 객체를 직렬화(Serialization)하여 쿠키 값으로 사용할 수 있는 Base64 문자열로 변환합니다.
      * <p>
-     * <b>주의:</b> Spring Security의 OAuth2AuthorizationRequest 객체는 JSON 변환이 까다롭기 때문에
-     * Java Native Serialization을 사용합니다. 생성된 문자열은 URL Safe한 Base64로 인코딩됩니다.
+     * <b>[Refactoring]</b><br>
+     * Spring의 SerializationUtils(Deprecated) 대신 표준 Java IO를 사용합니다.
      * </p>
      *
      * @param object 직렬화할 객체
      * @return URL Safe Base64로 인코딩된 직렬화 문자열
      */
     public static String serialize(Object object) {
-        // SerializationUtils.serialize는 Spring 6.0부터 Deprecated 되었으나(Java 직렬화 보안 이슈),
-        // OAuth2 Context 등 복잡한 객체의 임시 저장 용도로는 여전히 표준적인 대안으로 사용됩니다.
-        return Base64.getUrlEncoder()
-                .encodeToString(SerializationUtils.serialize(object));
+        if (object == null) {
+            return null;
+        }
+        try (ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                ObjectOutputStream oos = new ObjectOutputStream(bos)) {
+            oos.writeObject(object);
+            return Base64.getUrlEncoder().encodeToString(bos.toByteArray());
+        } catch (Exception e) {
+            throw new IllegalArgumentException("객체 직렬화 중 오류 발생: " + e.getMessage(), e);
+        }
     }
 
     /**
@@ -129,7 +139,15 @@ public class CookieUtils {
      * @return 역직렬화된 객체
      */
     public static <T> T deserialize(Cookie cookie, Class<T> cls) {
-        return cls.cast(SerializationUtils.deserialize(
-                Base64.getUrlDecoder().decode(cookie.getValue())));
+        if (cookie == null || cookie.getValue() == null) {
+            return null;
+        }
+        try (ByteArrayInputStream bis = new ByteArrayInputStream(
+                Base64.getUrlDecoder().decode(cookie.getValue()));
+                ObjectInputStream ois = new ObjectInputStream(bis)) {
+            return cls.cast(ois.readObject());
+        } catch (Exception e) {
+            throw new IllegalArgumentException("객체 역직렬화 중 오류 발생: " + e.getMessage(), e);
+        }
     }
 }
