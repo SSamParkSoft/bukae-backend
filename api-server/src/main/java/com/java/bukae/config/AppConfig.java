@@ -84,7 +84,8 @@ public class AppConfig {
 
         return builder
                 .requestFactory(() -> createJdkRequestFactory(readTimeout))
-                .additionalMessageConverters(new StringHttpMessageConverter(StandardCharsets.UTF_8))
+                .additionalMessageConverters(
+                        new StringHttpMessageConverter(java.util.Objects.requireNonNull(StandardCharsets.UTF_8)))
                 .build();
     }
 
@@ -95,8 +96,9 @@ public class AppConfig {
                 .followRedirects(HttpClient.Redirect.NORMAL)
                 .build();
 
-        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
-        factory.setReadTimeout(readTimeout);
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
+                java.util.Objects.requireNonNull(httpClient));
+        factory.setReadTimeout(java.util.Objects.requireNonNull(readTimeout));
         return factory;
     }
 }
