@@ -1,18 +1,21 @@
 package com.java.bukae.product.adapter;
 
 import com.java.bukae.external.coupang.CoupangClient;
+import com.java.bukae.product.dto.CoupangProductResponse;
 import com.java.bukae.product.dto.CoupangSearchRawResponse;
 import com.java.bukae.product.dto.ProductResponse;
 import com.java.bukae.product.dto.SearchIntent;
 import com.java.bukae.product.entity.MallType;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.util.Collections;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -20,79 +23,122 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 
+/**
+ * <h2>CoupangAdapter 단위 테스트</h2>
+ * <p>
+ * 쿠팡 파트너스 어댑터의 비즈니스 로직(키워드 우선순위, 매핑, 장애 격리)을 검증합니다.<br>
+ * 외부 연동({@link CoupangClient})은 Mocking 되어 있습니다.
+ * </p>
+ */
 @ExtendWith(MockitoExtension.class)
 class CoupangAdapterTest {
 
-    @Mock
-    private CoupangClient client;
+        @Mock
+        private CoupangClient client;
 
-    @InjectMocks
-    private CoupangAdapter adapter;
+        @InjectMocks
+        private CoupangAdapter adapter;
 
-    @Test
-    @DisplayName("한국어 키워드로 정상 검색된다")
-    void search_shouldUseKoreanKeyword() {
-        // given
-        SearchIntent intent = createIntent("노트북");
-        CoupangSearchRawResponse mockResponse = createMockResponse();
+        @Nested
+        @DisplayName("Search Logic")
+        class SearchLogicTest {
 
-        given(client.search(anyString(), any(), any())).willReturn(mockResponse);
+                @ParameterizedTest(name = "Keyword: {0}")
+                @ValueSource(strings = {
+                                "노트북",
+                                "게이밍 노트북",
+                                "맥북",
+                                "사무용 노트북"
+                })
+                @DisplayName("search_shouldPrioritizeKoreanKeyword: 한국어 키워드로 정상 검색 및 매핑된다")
+                void search_shouldPrioritizeKoreanKeyword(String krKeyword) {
+                        // given
+                        SearchIntent intent = createIntent(krKeyword);
+                        CoupangSearchRawResponse mockResponse = createMockResponse();
 
-        // when
-        List<ProductResponse> results = adapter.search(intent, "tracking-id");
+                        given(client.search(anyString(), any(), any())).willReturn(mockResponse);
 
-        // then
-        assertThat(results).hasSize(1);
-        assertThat(results.get(0).title()).isEqualTo("Coupang Item");
-        assertThat(results.get(0).getMallType()).isEqualTo(MallType.COUPANG.name());
-    }
+                        // when
+                        List<ProductResponse> results = adapter.search(intent, "tracking-id");
 
-    @Test
-    @DisplayName("검색어가 없으면 빈 결과를 반환한다")
-    void search_shouldReturnEmpty_whenNoKeyword() {
-        // given
-        SearchIntent intent = new SearchIntent(List.of(), null, null, null, null, null, null, 10);
+                        // then
+                        assertThat(results).hasSize(1);
 
-        // when
-        List<ProductResponse> results = adapter.search(intent, null);
+                        ProductResponse product = results.get(0);
+                        assertThat(product.title()).isEqualTo("Coupang Item");
+                        assertThat(product.getMallType()).isEqualTo(MallType.COUPANG.name());
+                        assertThat(product).isInstanceOf(CoupangProductResponse.class);
+                }
 
-        // then
-        assertThat(results).isEmpty();
-    }
+                @Test
+                @DisplayName("search_shouldReturnEmpty_whenNoKeyword: 검색 키워드가 없으면 API 호출 없이 빈 리스트를 반환한다")
+                void search_shouldReturnEmpty_whenNoKeyword() {
+                        // given
+                        SearchIntent intent = new SearchIntent(
+                                        List.of(),
+                                        null,
+                                        null,
+                                        null,
+                                        null,
+                                        null,
+                                        null,
+                                        10);
 
-    @Test
-    @DisplayName("API 오류 시 안전하게 빈 리스트를 반환한다")
-    void search_shouldReturnEmpty_whenApiFails() {
-        // given
-        SearchIntent intent = createIntent("노트북");
-        given(client.search(anyString(), any(), any())).willThrow(new RuntimeException("API Error"));
+                        // when
+                        List<ProductResponse> results = adapter.search(intent, null);
 
-        // when
-        List<ProductResponse> results = adapter.search(intent, null);
+                        // then
+                        assertThat(results).isEmpty();
+                }
 
-        // then
-        assertThat(results).isEmpty();
-    }
+                @Test
+                @DisplayName("search_shouldReturnEmpty_whenApiFails: 외부 API 예외 발생 시 빈 리스트를 반환하여 장애를 격리한다")
+                void search_shouldReturnEmpty_whenApiFails() {
+                        // given
+                        SearchIntent intent = createIntent("노트북");
 
-    // --- Helpers ---
-    private SearchIntent createIntent(String kr) {
-        return new SearchIntent(List.of(kr), kr, "Laptop", null, "VOLUME", null, null, 10);
-    }
+                        given(client.search(anyString(), any(), any()))
+                                        .willThrow(new RuntimeException("API Error"));
 
-    private CoupangSearchRawResponse createMockResponse() {
-        CoupangSearchRawResponse.ProductItem item = new CoupangSearchRawResponse.ProductItem();
-        item.setProductId(12345L);
-        item.setProductName("Coupang Item");
-        item.setProductPrice(10000L);
-        item.setProductImage("http://img.coupang.com");
-        item.setProductUrl("http://url");
+                        // when
+                        List<ProductResponse> results = adapter.search(intent, null);
 
-        CoupangSearchRawResponse.CoupangData data = new CoupangSearchRawResponse.CoupangData();
-        data.setProductData(List.of(item));
+                        // then
+                        assertThat(results).isEmpty();
+                }
+        }
 
-        CoupangSearchRawResponse response = new CoupangSearchRawResponse();
-        response.setData(data);
-        response.setRCode("0");
-        return response;
-    }
+        // =========================
+        // Helper Methods
+        // =========================
+
+        private SearchIntent createIntent(String krKeyword) {
+                return new SearchIntent(
+                                List.of(krKeyword),
+                                krKeyword,
+                                "Laptop",
+                                null,
+                                "VOLUME",
+                                null,
+                                null,
+                                10);
+        }
+
+        private CoupangSearchRawResponse createMockResponse() {
+                CoupangSearchRawResponse.ProductItem item = new CoupangSearchRawResponse.ProductItem();
+                item.setProductId(12345L);
+                item.setProductName("Coupang Item");
+                item.setProductPrice(10000L);
+                item.setProductImage("https://img.coupang.com");
+                item.setProductUrl("http://url");
+
+                CoupangSearchRawResponse.CoupangData data = new CoupangSearchRawResponse.CoupangData();
+                data.setProductData(List.of(item));
+
+                CoupangSearchRawResponse response = new CoupangSearchRawResponse();
+                response.setRCode("0");
+                response.setData(data);
+
+                return response;
+        }
 }

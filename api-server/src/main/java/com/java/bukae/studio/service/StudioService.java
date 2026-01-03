@@ -15,6 +15,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -45,7 +46,7 @@ public class StudioService {
 
         // [OCP 준수] DTO가 스스로 엔티티 변환 책임을 가짐으로써 신규 작업 타입 추가 시 서비스 수정 불필요
         StudioJob job = request.toEntity(userId);
-        StudioJob savedJob = studioJobRepository.save(job);
+        StudioJob savedJob = studioJobRepository.save(Objects.requireNonNull(job));
 
         // [이벤트 발행] 트랜잭션 커밋 후(After Commit) 외부 시스템 연동을 위해 이벤트 발행
         eventPublisher.publishEvent(new StudioJobCreatedEvent(savedJob, request));
@@ -109,7 +110,7 @@ public class StudioService {
      * 작업 엔티티 조회 (공통 예외 처리)
      */
     private StudioJob findByIdOrThrow(UUID jobId) {
-        return studioJobRepository.findById(jobId)
+        return studioJobRepository.findById(Objects.requireNonNull(jobId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.JOB_NOT_FOUND));
     }
 

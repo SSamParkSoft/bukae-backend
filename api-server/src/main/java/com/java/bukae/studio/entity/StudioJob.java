@@ -10,13 +10,6 @@ import java.util.Map;
 import java.util.UUID;
 
 @Entity
-/**
- * [스튜디오 작업 엔티티]
- * <p>
- * 영상 생성 작업(Job)의 생명주기와 상태, 결과 데이터를 관리합니다.
- * PostgreSQL의 JSONB 타입을 활용하여 동적인 요청 페이로드와 진행 정보를 저장합니다.
- * </p>
- */
 @Table(name = "studio_jobs", indexes = {
         @Index(name = "idx_studio_jobs_user_id", columnList = "userId")
 })

@@ -22,6 +22,7 @@ import javax.crypto.spec.SecretKeySpec;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.TreeMap;
 
 /**
@@ -112,7 +113,7 @@ public class AliExpressClient {
 
         try {
             log.info("📡 [Ali API] 호출 시작 | 키워드: {} | Params: {}", params.get("keywords"), params);
-            String rawJsonResponse = restTemplate.getForObject(requestUri, String.class);
+            String rawJsonResponse = restTemplate.getForObject(Objects.requireNonNull(requestUri), String.class);
             stopWatch.stop();
 
             if (!StringUtils.hasText(rawJsonResponse)) {

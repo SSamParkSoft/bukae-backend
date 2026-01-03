@@ -25,6 +25,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import java.io.IOException;
 import java.net.URI;
+import java.util.Objects;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -37,9 +38,12 @@ import static com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRe
  * <p>
  * <b>주요 역할:</b>
  * <ol>
- * <li><b>보안 검증 (Security):</b> Open Redirect 취약점을 막기 위해 허용된 URI 로만 리다이렉트 되는지 검사합니다.</li>
- * <li><b>토큰 발급 (Issuance):</b> Access Token(Query Param)과 Refresh Token(HttpOnly Cookie)을 생성합니다.</li>
- * <li><b>예외 처리 (Error Handling):</b> 필터 레벨에서 발생하는 예외를 잡아 표준 API 응답 포맷(ErrorResponse)으로 반환합니다.</li>
+ * <li><b>보안 검증 (Security):</b> Open Redirect 취약점을 막기 위해 허용된 URI 로만 리다이렉트 되는지
+ * 검사합니다.</li>
+ * <li><b>토큰 발급 (Issuance):</b> Access Token(Query Param)과 Refresh
+ * Token(HttpOnly Cookie)을 생성합니다.</li>
+ * <li><b>예외 처리 (Error Handling):</b> 필터 레벨에서 발생하는 예외를 잡아 표준 API 응답
+ * 포맷(ErrorResponse)으로 반환합니다.</li>
  * </ol>
  */
 @Slf4j
@@ -68,7 +72,8 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
      * 따라서 try-catch 블록을 통해 예외를 포착하고 직접 에러 응답(JSON)을 작성해야 합니다.
      */
     @Override
-    public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response, Authentication authentication) throws IOException {
+    public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response,
+            Authentication authentication) throws IOException {
         try {
             String targetUrl = determineTargetUrl(request, response, authentication);
 
@@ -94,7 +99,8 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
     }
 
     @Override
-    protected String determineTargetUrl(HttpServletRequest request, HttpServletResponse response, Authentication authentication) {
+    protected String determineTargetUrl(HttpServletRequest request, HttpServletResponse response,
+            Authentication authentication) {
         Optional<String> redirectUri = CookieUtils.getCookie(request, REDIRECT_URI_PARAM_COOKIE_NAME)
                 .map(Cookie::getValue);
 
@@ -117,7 +123,7 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
 
         log.info("✅ [OAuth2-SUCCESS] 로그인 성공 및 DB 토큰 저장 완료 - User: {}", principal.getEmail());
 
-        return UriComponentsBuilder.fromUriString(targetUrl)
+        return UriComponentsBuilder.fromUriString(Objects.requireNonNull(targetUrl))
                 .queryParam("accessToken", accessToken)
                 .build().toUriString();
     }
@@ -166,7 +172,9 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
 
     /**
      * 기본 리다이렉트 URI 조회 (설정 파일)
-     * <p>부모 클래스의 메서드와 이름 충돌 방지를 위해 별도 명명</p>
+     * <p>
+     * 부모 클래스의 메서드와 이름 충돌 방지를 위해 별도 명명
+     * </p>
      */
     private String fetchDefaultRedirectUri() {
         if (authorizedRedirectUris.isEmpty()) {

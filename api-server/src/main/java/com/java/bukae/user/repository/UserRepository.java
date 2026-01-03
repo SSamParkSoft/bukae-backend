@@ -4,6 +4,8 @@ import com.java.bukae.user.entity.User;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import org.springframework.stereotype.Repository;
+
 import java.util.Optional;
 import java.util.UUID;
 
@@ -13,6 +15,7 @@ import java.util.UUID;
  * 회원(User) 엔티티의 CRUD 및 조회를 담당합니다.
  * </p>
  */
+@Repository
 public interface UserRepository extends JpaRepository<User, UUID> {
 
     /**

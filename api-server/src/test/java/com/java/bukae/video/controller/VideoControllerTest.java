@@ -1,6 +1,5 @@
 package com.java.bukae.video.controller;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.config.SecurityConfig;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
 import com.java.bukae.security.handler.OAuth2SuccessHandler;
@@ -13,12 +12,14 @@ import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
 import com.java.bukae.video.dto.VideoResponse;
 import com.java.bukae.video.service.VideoService;
+import io.github.bucket4j.Bucket;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
 import org.springframework.test.context.TestPropertySource;
@@ -27,6 +28,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 import static org.mockito.BDDMockito.given;
@@ -56,8 +58,6 @@ class VideoControllerTest {
 
         @Autowired
         private MockMvc mockMvc;
-        @Autowired
-        private ObjectMapper objectMapper;
 
         @MockitoBean
         private VideoService videoService;
@@ -77,6 +77,16 @@ class VideoControllerTest {
         private HttpCookieOAuth2AuthorizationRequestRepository httpCookieOAuth2AuthorizationRequestRepository;
         @MockitoBean
         private JwtTokenProvider jwtTokenProvider;
+        @MockitoBean
+        private com.java.bukae.config.RateLimitConfig rateLimitConfig;
+
+        @BeforeEach
+        void setUp() {
+                // RateLimitFilter가 정상 동작하도록 Bucket Mocking
+                Bucket mockBucket = Mockito.mock(Bucket.class);
+                given(mockBucket.tryConsume(1)).willReturn(true);
+                given(rateLimitConfig.resolveBucket()).willReturn(mockBucket);
+        }
 
         @Test
         @DisplayName("비디오 상세 조회: 본인의 비디오라면 200 OK와 상세 정보를 반환한다")
@@ -93,7 +103,7 @@ class VideoControllerTest {
                                 "Test Video",
                                 "Description",
                                 "http://file.url",
-                                "http://partner.link",
+                                "https://partner.link",
                                 null,
                                 Collections.emptyList(),
                                 1L,
@@ -103,9 +113,9 @@ class VideoControllerTest {
 
                 // when & then
                 mockMvc.perform(get("/api/v1/videos/{videoId}", videoId)
-                                .with(SecurityMockMvcRequestPostProcessors.authentication(
+                                .with(Objects.requireNonNull(SecurityMockMvcRequestPostProcessors.authentication(
                                                 new UsernamePasswordAuthenticationToken(principal, null,
-                                                                principal.getAuthorities()))))
+                                                                principal.getAuthorities())))))
                                 .andDo(print())
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$.id").value(videoId.toString()))
@@ -126,9 +136,9 @@ class VideoControllerTest {
 
                 // when & then
                 mockMvc.perform(get("/api/v1/videos/{videoId}", videoId)
-                                .with(SecurityMockMvcRequestPostProcessors.authentication(
+                                .with(Objects.requireNonNull(SecurityMockMvcRequestPostProcessors.authentication(
                                                 new UsernamePasswordAuthenticationToken(principal, null,
-                                                                principal.getAuthorities()))))
+                                                                principal.getAuthorities())))))
                                 .andDo(print())
                                 .andExpect(status().isInternalServerError()); // Default unhandled exception
         }
@@ -145,9 +155,9 @@ class VideoControllerTest {
 
                 // when & then
                 mockMvc.perform(get("/api/v1/videos")
-                                .with(SecurityMockMvcRequestPostProcessors.authentication(
+                                .with(Objects.requireNonNull(SecurityMockMvcRequestPostProcessors.authentication(
                                                 new UsernamePasswordAuthenticationToken(principal, null,
-                                                                principal.getAuthorities()))))
+                                                                principal.getAuthorities())))))
                                 .andDo(print())
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$").isArray());
@@ -164,10 +174,10 @@ class VideoControllerTest {
 
                 // when & then
                 mockMvc.perform(delete("/api/v1/videos/{videoId}", videoId)
-                                .with(SecurityMockMvcRequestPostProcessors.authentication(
+                                .with(Objects.requireNonNull(SecurityMockMvcRequestPostProcessors.authentication(
                                                 new UsernamePasswordAuthenticationToken(principal, null,
-                                                                principal.getAuthorities())))
-                                .with(csrf()))
+                                                                principal.getAuthorities()))))
+                                .with(Objects.requireNonNull(csrf())))
                                 .andDo(print())
                                 .andExpect(status().isNoContent());
 
@@ -186,10 +196,10 @@ class VideoControllerTest {
 
                 // when & then
                 mockMvc.perform(post("/api/v1/videos/sequence")
-                                .with(SecurityMockMvcRequestPostProcessors.authentication(
+                                .with(Objects.requireNonNull(SecurityMockMvcRequestPostProcessors.authentication(
                                                 new UsernamePasswordAuthenticationToken(principal, null,
-                                                                principal.getAuthorities())))
-                                .with(csrf()))
+                                                                principal.getAuthorities()))))
+                                .with(Objects.requireNonNull(csrf())))
                                 .andDo(print())
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$.sequence").value(100));

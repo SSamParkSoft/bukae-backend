@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 
+import java.util.Objects;
 import java.util.Optional;
 
 @Configuration
@@ -22,18 +23,22 @@ public class JpaConfig {
      */
     @Bean
     public AuditorAware<String> auditorProvider() {
-        return () -> {
-            Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        return new AuditorAware<>() {
+            @Override
+            @org.springframework.lang.NonNull
+            public Optional<String> getCurrentAuditor() {
+                Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
 
-            // 인증 정보가 없거나, 익명 사용자(로그인 안 함)인 경우 null 처리
-            if (authentication == null ||
-                    !authentication.isAuthenticated() ||
-                    authentication.getPrincipal().equals("anonymousUser")) {
-                return Optional.empty();
+                // 인증 정보가 없거나, 익명 사용자(로그인 안 함)인 경우 null 처리
+                if (authentication == null ||
+                        !authentication.isAuthenticated() ||
+                        "anonymousUser".equals(authentication.getPrincipal())) {
+                    return Objects.requireNonNull(Optional.empty());
+                }
+
+                // 인증된 사용자의 Name(ID or Email) 반환
+                return Objects.requireNonNull(Optional.ofNullable(authentication.getName()));
             }
-
-            // 인증된 사용자의 Name(ID or Email) 반환
-            return Optional.ofNullable(authentication.getName());
         };
     }
 }

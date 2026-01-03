@@ -1,6 +1,7 @@
 package com.java.bukae.config;
 
 import com.java.bukae.external.gemini.dto.GeminiRequest;
+import com.java.bukae.external.gemini.dto.GeminiResponse;
 import com.java.bukae.external.gemini.service.GeminiProcessor;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
@@ -9,24 +10,24 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import com.java.bukae.external.gemini.dto.GeminiResponse; // Added import
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpMethod;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.web.client.RestTemplate;
 
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.doThrow;
 
 /**
- * <h2>Resilience4j 통합 테스트 (Mock-Only)</h2>
+ * <h2> Resilience 통합 테스트 (Mock-Only Integration)</h2>
  * <p>
- * 실제 외부 API 연동 없이 MockBean을 사용하여 서킷 브레이커 동작을 검증합니다.
- * 환경 변수 없이 안전하게 실행 가능합니다.
+ * 서킷 브레이커(CircuitBreaker) 설정이 올바르게 적용되어 있는지 검증합니다.<br>
+ * 실제 외부 API 호출 없이 {@link RestTemplate}을 Mocking 하여 장애 상황을 시뮬레이션합니다.
  * </p>
  */
 @ActiveProfiles("test")
@@ -34,55 +35,49 @@ import static org.mockito.Mockito.doThrow;
 public class ResilienceIntegrationTest {
 
     @Autowired
-    private GeminiProcessor geminiProcessor; // AOP가 적용된 실제 빈 (내부에서 RestTemplate만 Mocking됨을 기대하거나, 아래처럼 통째로 Mocking)
-
-    // 주의: GeminiProcessor 자체에 @CircuitBreaker가 붙어있으므로,
-    // Spring AOP 프록시가 동작하려면 @MockBean을 'GeminiProcessor'가 아닌 'RestTemplate'에 걸거나,
-    // 혹은 AOP 동작 확인을 위해 SpyBean을 써야 할 수도 있습니다.
-    // 하지만 여기서는 "GeminiProcessor의 메소드 호출 시" 서킷이 열리는지 확인해야 하므로,
-    // GeminiProcessor 로직 내부에서 예외가 발생하도록 유도해야 합니다.
-    //
-    // 가장 확실한 방법:
-    // 실제 Bean을 띄우되, 내부의 'geminiRestTemplate'을 Mocking하여 예외를 던지게 함.
-    // 하지만 GeminiProcessor가 @Component로 등록되어 있고 생성자 주입을 받으므로,
-    // @MockBean으로 의존성인 RestTemplate을 교체합니다.
-
-    @MockitoBean(name = "geminiRestTemplate")
-    private org.springframework.web.client.RestTemplate restTemplate;
+    private GeminiProcessor geminiProcessor;
 
     @Autowired
     private CircuitBreakerRegistry circuitBreakerRegistry;
 
+    @MockitoBean(name = "geminiRestTemplate")
+    private RestTemplate restTemplate;
+
     @Test
-    @DisplayName("외부 API 연속 실패 시 서킷 브레이커가 OPEN 상태로 전환된다")
+    @DisplayName("circuitBreakerOpensOnFailures: 외부 API 연속 실패 시 서킷 브레이커가 OPEN 상태로 전환되고 추가 요청을 차단한다")
     void circuitBreakerOpensOnFailures() {
         // Given
         CircuitBreaker circuitBreaker = circuitBreakerRegistry.circuitBreaker("gemini");
-        circuitBreaker.transitionToClosedState(); // 초기화
+        circuitBreaker.transitionToClosedState(); // 상태 초기화 (CLOSED)
 
-        // Mock: 무조건 예외 발생시킴
-        // Type Safety: 구체적인 Class 타입을 지정하여 제네릭 경고 해결 (GeminiProcessor 실사용 코드와 일치시킴)
+        String targetUrl = "https://api.gemini.com/v1/generate";
+        String apiKey = "dummy-api-key";
+        GeminiRequest requestBody = GeminiRequest.builder().build();
+
+        // Mock: 모든 RestTemplate 요청에 대해 예외 발생 (장애 시뮬레이션)
         doThrow(new RuntimeException("Simulated External API Error"))
-                .when(restTemplate).exchange(anyString(), any(), any(), eq(GeminiResponse.class));
+                .when(restTemplate)
+                .exchange(anyString(), any(HttpMethod.class), any(HttpEntity.class), eq(GeminiResponse.class));
 
         // When
-        // 설정상: min calls=5, fail rate=50%
-        // 10번 호출 시도 (모두 실패)
+        // 서킷 브레이커 설정: slidingWindowSize=10, failureRateThreshold=50% 가정
+        // (application.yml 설정에 따름)
+        // 충분한 횟수(10회)만큼 실패 요청을 발생시킴
         IntStream.range(0, 10).forEach(i -> {
             try {
-                geminiProcessor.sendRequest(GeminiRequest.builder().build(), "key", "url", "test");
+                geminiProcessor.sendRequest(requestBody, apiKey, targetUrl, "test-prompt");
             } catch (Exception ignored) {
-                // 예외 무시
+                // 서킷 브레이커가 감지하도록 예외를 발생시키되, 테스트 루프는 계속 진행
             }
         });
 
         // Then
-        // 서킷 브레이커 상태 확인: OPEN
+        // 1. 서킷 브레이커 상태가 OPEN 으로 변경되었는지 검증
         assertThat(circuitBreaker.getState()).isEqualTo(CircuitBreaker.State.OPEN);
 
-        // OPEN 상태에서의 추가 호출 시 차단 예외 발생 확인
+        // 2. OPEN 상태에서 추가 요청 시 CallNotPermittedException 발생 검증 (Fail Fast)
         Throwable thrown = catchThrowable(
-                () -> geminiProcessor.sendRequest(GeminiRequest.builder().build(), "key", "url", "test"));
+                () -> geminiProcessor.sendRequest(requestBody, apiKey, targetUrl, "test-prompt"));
 
         assertThat(thrown).isInstanceOf(CallNotPermittedException.class);
     }

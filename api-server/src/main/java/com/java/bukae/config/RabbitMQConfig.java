@@ -13,6 +13,7 @@ import org.springframework.context.annotation.Configuration;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * [RabbitMQ 인프라 설정]
@@ -51,9 +52,9 @@ public class RabbitMQConfig {
     @Bean
     public ConnectionFactory connectionFactory() {
         CachingConnectionFactory factory = new CachingConnectionFactory(host, port);
-        factory.setUsername(username);
-        factory.setPassword(password);
-        factory.setVirtualHost(vhost);
+        factory.setUsername(Objects.requireNonNull(username));
+        factory.setPassword(Objects.requireNonNull(password));
+        factory.setVirtualHost(Objects.requireNonNull(vhost));
         factory.setCacheMode(CachingConnectionFactory.CacheMode.CHANNEL);
         factory.setChannelCacheSize(10);
         return factory;
@@ -61,8 +62,8 @@ public class RabbitMQConfig {
 
     @Bean
     public RabbitTemplate rabbitTemplate(ConnectionFactory cf) {
-        RabbitTemplate template = new RabbitTemplate(cf);
-        template.setMessageConverter(jackson2JsonMessageConverter());
+        RabbitTemplate template = new RabbitTemplate(Objects.requireNonNull(cf));
+        template.setMessageConverter(Objects.requireNonNull(jackson2JsonMessageConverter()));
         return template;
     }
 

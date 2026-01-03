@@ -4,11 +4,13 @@ import com.java.bukae.video.entity.SocialChannel; // [수정] Import 변경
 import com.java.bukae.video.entity.Video;
 import com.java.bukae.video.entity.VideoPost;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+@Repository
 public interface VideoPostRepository extends JpaRepository<VideoPost, Long> {
 
     /**

@@ -12,6 +12,7 @@ import org.springframework.web.client.RestTemplate;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Objects;
 
 /**
  * <h2>애플리케이션 인프라 설정 (AppConfig)</h2>
@@ -85,7 +86,7 @@ public class AppConfig {
         return builder
                 .requestFactory(() -> createJdkRequestFactory(readTimeout))
                 .additionalMessageConverters(
-                        new StringHttpMessageConverter(java.util.Objects.requireNonNull(StandardCharsets.UTF_8)))
+                        new StringHttpMessageConverter(Objects.requireNonNull(StandardCharsets.UTF_8)))
                 .build();
     }
 
@@ -97,8 +98,8 @@ public class AppConfig {
                 .build();
 
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
-                java.util.Objects.requireNonNull(httpClient));
-        factory.setReadTimeout(java.util.Objects.requireNonNull(readTimeout));
+                Objects.requireNonNull(httpClient));
+        factory.setReadTimeout(Objects.requireNonNull(readTimeout));
         return factory;
     }
 }

@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -47,12 +48,16 @@ public class VideoService {
      * 스튜디오(Studio)에서 생성이 완료된 영상의 최종 결과를 DB에 적재합니다.
      * <p>
      * Note: 파라미터가 많아지는 경우 'SaveVideoCommand' 객체로 리팩토링을 고려할 수 있습니다.
+     * </p>
      *
-     * @param userId      요청자(소유자) ID
-     * @param studioJobId 비동기 작업 식별자 (Trace ID)
-     * @param fileUrl     CDN 에 업로드된 최종 영상 URL
-     * @param title       영상 제목
-     * @param sequence    사전에 발급받은 시퀀스 번호 (nullable check 필요)
+     * @param userId       요청자(소유자) ID
+     * @param studioJobId  비동기 작업 식별자 (Trace ID)
+     * @param fileUrl      CDN 에 업로드된 최종 영상 URL
+     * @param title        영상 제목
+     * @param description  영상 설명
+     * @param partnersLink 파트너스 링크
+     * @param platformType 타겟 플랫폼 타입
+     * @param sequence     사전에 발급받은 시퀀스 번호 (nullable check 필요)
      */
     @Transactional // Write 모드
     public void saveVideoResult(UUID userId, UUID studioJobId,
@@ -72,7 +77,7 @@ public class VideoService {
                 .sequence(sequence != null ? sequence : 0L) // Null Safety
                 .build();
 
-        videoRepository.save(video);
+        videoRepository.save(Objects.requireNonNull(video));
 
         log.info("✅ 영상 데이터 저장 완료 - User: {}, JobID: {}, Seq: {}", userId, studioJobId, sequence);
     }
@@ -83,7 +88,7 @@ public class VideoService {
      */
     @Transactional
     public void addPostRecord(UUID videoId, SocialChannel channel, String postUrl) {
-        Video video = videoRepository.findById(videoId)
+        Video video = videoRepository.findById(Objects.requireNonNull(videoId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.VIDEO_NOT_FOUND));
 
         if (videoPostRepository.existsByVideoAndChannel(video, channel)) {
@@ -109,7 +114,7 @@ public class VideoService {
      * @throws BusinessException 소유권이 없거나 영상이 존재하지 않을 때
      */
     public VideoResponse getVideo(UUID userId, UUID videoId) {
-        Video video = videoRepository.findById(videoId)
+        Video video = videoRepository.findById(Objects.requireNonNull(videoId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.VIDEO_NOT_FOUND));
 
         validateOwnership(video, userId); // 소유권 검증 로직 분리 (Clean Code)
@@ -122,7 +127,7 @@ public class VideoService {
      * 유저의 모든 영상을 최신순으로 조회합니다.
      */
     public List<VideoResponse> getMyVideos(UUID userId) {
-        return videoRepository.findAllByUserIdOrderByCreatedAtDesc(userId).stream()
+        return videoRepository.findAllByUserIdOrderByCreatedAtDesc(Objects.requireNonNull(userId)).stream()
                 .map(VideoResponse::from) // Java 17+ Record의 static method 활용
                 .collect(Collectors.toList());
     }
@@ -133,20 +138,16 @@ public class VideoService {
      */
     @Transactional
     public void deleteVideo(UUID userId, UUID videoId) {
-        Video video = videoRepository.findById(videoId)
+        Video video = videoRepository.findById(Objects.requireNonNull(videoId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.VIDEO_NOT_FOUND));
 
         validateOwnership(video, userId);
 
-        videoRepository.delete(video);
+        videoRepository.delete(Objects.requireNonNull(video));
         log.info("🗑️ 영상 삭제 완료 - User: {}, VideoID: {}", userId, videoId);
     }
 
     /**
-     * <b>[시퀀스 발급 (동시성 제어)]</b><br>
-     * "비관적 락(Pessimistic Lock)"을 사용하여 중복되지 않는 순차 번호를 발급합니다.
-     * *
-     * /**
      * <b>[시퀀스 발급 (동시성 제어)]</b><br>
      * "비관적 락(Pessimistic Lock)"을 사용하여 중복되지 않는 순차 번호를 발급합니다.
      *
@@ -154,13 +155,15 @@ public class VideoService {
      */
     @Transactional
     public Long reserveNextSequence(UUID userId) {
+        Objects.requireNonNull(userId);
         /*
          * 1. [Create-If-Not-Exists]
          * 락을 걸기 전에 데이터가 있는지 확인하고, 없으면 생성합니다.
          */
-        videoCounterRepository.findByUserId(userId)
-                .orElseGet(() -> videoCounterRepository.save(
-                        VideoCounter.builder().userId(userId).count(0L).build()));
+        if (videoCounterRepository.findByUserId(userId).isEmpty()) {
+            videoCounterRepository.save(
+                    Objects.requireNonNull(VideoCounter.builder().userId(userId).count(0L).build()));
+        }
 
         /*
          * 2. [Lock & Update]

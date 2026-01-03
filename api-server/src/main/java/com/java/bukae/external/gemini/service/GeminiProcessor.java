@@ -19,6 +19,7 @@ import org.springframework.web.client.RestTemplate;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -80,15 +81,17 @@ public class GeminiProcessor {
         long startTime = System.currentTimeMillis();
         try {
             ResponseEntity<GeminiResponse> response = restTemplate.exchange(
-                    url, HttpMethod.POST, new HttpEntity<>(requestBody, headers), GeminiResponse.class);
+                    Objects.requireNonNull(url), Objects.requireNonNull(HttpMethod.POST),
+                    new HttpEntity<>(requestBody, headers), GeminiResponse.class);
 
-            if (response.getBody() == null || response.getBody().getCandidates().isEmpty()) {
+            GeminiResponse body = response.getBody();
+            if (body == null || body.getCandidates().isEmpty()) {
                 log.error("❌ [AI {}] 응답 결과 없음", taskName);
                 throw new BusinessException(ErrorCode.AI_RESPONSE_EMPTY);
             }
 
             log.info("✅ [AI {}] 성공 ({}ms)", taskName, System.currentTimeMillis() - startTime);
-            return response.getBody();
+            return body;
 
         } catch (HttpStatusCodeException e) {
             log.error("❌ [AI {}] HTTP 오류 - 상태코드: {}, 응답: {}", taskName, e.getStatusCode(), e.getResponseBodyAsString());
@@ -103,12 +106,12 @@ public class GeminiProcessor {
      * 이미지 URL로부터 데이터를 다운로드하고 Base64로 인코딩합니다.
      *
      * @param imageUrl 다운로드할 이미지의 URL
-     * @return MIME 타입과 Base64 데이터를 포함한 페이로드 (Google Vision API 요구사항 준수)
+     * @return MIME 타입과 Base64 데이터를 포함한 페이로드 (Google Gemini API 요구사항 준수)
      * @throws BusinessException 다운로드 실패 시
      */
     public ImagePayload downloadImage(String imageUrl) {
         try {
-            ResponseEntity<byte[]> res = restTemplate.getForEntity(imageUrl, byte[].class);
+            ResponseEntity<byte[]> res = restTemplate.getForEntity(Objects.requireNonNull(imageUrl), byte[].class);
             byte[] bytes = res.getBody();
 
             if (bytes == null || bytes.length == 0)

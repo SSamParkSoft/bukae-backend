@@ -29,6 +29,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HexFormat;
+import java.util.Objects;
 
 /**
  * <h2>쿠팡 파트너스 API 인프라 클라이언트</h2>
@@ -70,7 +71,7 @@ public class CoupangClient {
         if (StringUtils.hasText(subId))
             builder.queryParam("subId", subId);
 
-        return execute(builder.build().encode(StandardCharsets.UTF_8).toUri(),
+        return execute(builder.build().encode(Objects.requireNonNull(StandardCharsets.UTF_8)).toUri(),
                 new ParameterizedTypeReference<>() {
                 });
     }
@@ -89,7 +90,7 @@ public class CoupangClient {
         if (StringUtils.hasText(request.getSubId()))
             builder.queryParam("subId", request.getSubId());
 
-        return execute(builder.build().encode(StandardCharsets.UTF_8).toUri(), typeRef);
+        return execute(builder.build().encode(Objects.requireNonNull(StandardCharsets.UTF_8)).toUri(), typeRef);
     }
 
     /**
@@ -107,7 +108,8 @@ public class CoupangClient {
             log.info("📡 [쿠팡 API 요청] 경로: {} | 쿼리: {}", uri.getPath(), uri.getQuery());
 
             ResponseEntity<T> response = restTemplate.exchange(
-                    uri, HttpMethod.GET, new HttpEntity<>(headers), typeRef);
+                    Objects.requireNonNull(uri), Objects.requireNonNull(HttpMethod.GET), new HttpEntity<>(headers),
+                    Objects.requireNonNull(typeRef));
 
             T body = response.getBody();
             validateCoupangResponse(body);

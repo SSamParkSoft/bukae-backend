@@ -1,6 +1,5 @@
 package com.java.bukae.user.controller;
 
-import com.java.bukae.product.entity.MallType;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.user.controller.docs.UserControllerDocs;
 import com.java.bukae.user.dto.MallConfigRequest;

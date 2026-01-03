@@ -18,6 +18,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -73,7 +74,7 @@ public class AuthService {
         }
 
         // 4. [Identity] 사용자 정보 및 상태 확인
-        User user = userRepository.findById(savedToken.getUserId())
+        User user = userRepository.findById(Objects.requireNonNull(savedToken.getUserId()))
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
         validateUserAccount(user);
 

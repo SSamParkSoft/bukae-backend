@@ -19,7 +19,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -223,9 +226,9 @@ public class ProductSearchFacade {
      * 스트림의 요소 중 특정 키를 기준으로 중복을 제거하기 위한 Predicate를 생성합니다.
      * ConcurrentHashMap을 사용하여 스레드 안전성을 보장합니다.
      */
-    private static <T> java.util.function.Predicate<T> distinctByKey(
-            java.util.function.Function<? super T, ?> keyExtractor) {
-        java.util.Map<Object, Boolean> seen = new java.util.concurrent.ConcurrentHashMap<>();
+    private static <T> Predicate<T> distinctByKey(
+            Function<? super T, ?> keyExtractor) {
+        Map<Object, Boolean> seen = new ConcurrentHashMap<>();
         return t -> seen.putIfAbsent(keyExtractor.apply(t), Boolean.TRUE) == null;
     }
 

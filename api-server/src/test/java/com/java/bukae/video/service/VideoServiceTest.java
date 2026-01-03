@@ -11,12 +11,14 @@ import com.java.bukae.video.repository.VideoCounterRepository;
 import com.java.bukae.video.repository.VideoPostRepository;
 import com.java.bukae.video.repository.VideoRepository;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -25,8 +27,21 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
+/**
+ * <h2>VideoService 단위 테스트</h2>
+ * <p>
+ * 영상(Video) 도메인의 핵심 로직을 검증합니다.
+ * 주요 검증 항목:
+ * <ul>
+ * <li><b>보안(Security)</b>: 영상 조회 및 삭제 시 소유권(Ownership) 검증</li>
+ * <li><b>데이터 무결성</b>: 영상 정보 저장 매핑 및 중복 업로드 방지</li>
+ * <li><b>동시성 제어</b>: 비관적 락을 이용한 시퀀스 번호 발급 로직</li>
+ * </ul>
+ * </p>
+ */
 @ExtendWith(MockitoExtension.class)
 class VideoServiceTest {
 
@@ -40,152 +55,200 @@ class VideoServiceTest {
     @InjectMocks
     private VideoService videoService;
 
-    // ========================================================================================
-    // [CRITICAL] 보안 검증 (Security & IDOR)
-    // 리소스 소유권 검증은 서비스의 신뢰도와 직결되는 가장 중요한 테스트입니다.
-    // ========================================================================================
+    @Nested
+    @DisplayName("Video Access Control Tests")
+    class AccessControlTest {
 
-    @Test
-    @DisplayName("영상 조회 시 소유자가 일치하면 정상적으로 데이터를 반환한다")
-    void getVideo_shouldReturn_whenOwnerMatches() {
-        // given
-        UUID userId = UUID.randomUUID();
-        UUID videoId = UUID.randomUUID();
-        Video video = Video.builder().userId(userId).title("My Video").build(); // Owner == requester
+        @Test
+        @DisplayName("getVideo_shouldReturn_whenOwnerMatches: 소유자가 일치하면 정상적으로 데이터를 반환한다")
+        void getVideo_shouldReturn_whenOwnerMatches() {
+            // given
+            UUID userId = UUID.randomUUID();
+            UUID videoId = UUID.randomUUID();
+            Video video = Video.builder().userId(userId).title("My Video").build();
 
-        given(videoRepository.findById(videoId)).willReturn(Optional.of(video));
+            given(videoRepository.findById(videoId)).willReturn(Optional.of(video));
 
-        // when
-        VideoResponse response = videoService.getVideo(userId, videoId);
+            // when
+            VideoResponse response = videoService.getVideo(userId, videoId);
 
-        // then
-        assertThat(response.title()).isEqualTo("My Video");
+            // then
+            assertThat(response.title()).isEqualTo("My Video");
+        }
+
+        @Test
+        @DisplayName("getVideo_shouldThrow_whenOwnerMismatch: 타인의 영상을 조회를 시도하면 예외(ACCESS_DENIED)를 던진다")
+        void getVideo_shouldThrow_whenOwnerMismatch() {
+            // given
+            UUID ownerId = UUID.randomUUID();
+            UUID attackerId = UUID.randomUUID();
+            UUID videoId = UUID.randomUUID();
+            Video video = Video.builder().userId(ownerId).build();
+
+            given(videoRepository.findById(videoId)).willReturn(Optional.of(video));
+
+            // when & then
+            assertThatThrownBy(() -> videoService.getVideo(attackerId, videoId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("errorCode")
+                    .isEqualTo(ErrorCode.ACCESS_DENIED);
+        }
+
+        @Test
+        @DisplayName("deleteVideo_shouldThrow_whenOwnerMismatch: 타인의 영상 삭제 시도 시 예외를 던지고 삭제 로직이 실행되지 않는다")
+        void deleteVideo_shouldThrow_whenOwnerMismatch() {
+            // given
+            UUID ownerId = UUID.randomUUID();
+            UUID attackerId = UUID.randomUUID();
+            UUID videoId = UUID.randomUUID();
+            Video video = Video.builder().userId(ownerId).build();
+
+            given(videoRepository.findById(videoId)).willReturn(Optional.of(video));
+
+            // when & then
+            assertThatThrownBy(() -> videoService.deleteVideo(attackerId, videoId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("errorCode")
+                    .isEqualTo(ErrorCode.ACCESS_DENIED);
+
+            verify(videoRepository, never()).delete(any(Video.class));
+        }
+
+        @Test
+        @DisplayName("getVideo_shouldThrow_whenNotFound: 존재하지 않는 영상 조회 시 예외(VIDEO_NOT_FOUND)를 던진다")
+        void getVideo_shouldThrow_whenNotFound() {
+            // given
+            UUID userId = UUID.randomUUID();
+            UUID videoId = UUID.randomUUID();
+
+            given(videoRepository.findById(videoId)).willReturn(Optional.empty());
+
+            // when & then
+            assertThatThrownBy(() -> videoService.getVideo(userId, videoId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("errorCode")
+                    .isEqualTo(ErrorCode.VIDEO_NOT_FOUND);
+        }
     }
 
-    @Test
-    @DisplayName("[보안] 타인의 영상을 조회를 시도하면 예외(ACCESS_DENIED)를 던져 방어한다")
-    void getVideo_shouldThrow_whenOwnerMismatch() {
-        // given
-        UUID ownerId = UUID.randomUUID();
-        UUID attackerId = UUID.randomUUID(); // 공격자
-        UUID videoId = UUID.randomUUID();
-        Video video = Video.builder().userId(ownerId).build();
+    @Nested
+    @DisplayName("Logic & Integrity Tests")
+    class LogicIntegrityTest {
 
-        given(videoRepository.findById(videoId)).willReturn(Optional.of(video));
+        @Test
+        @DisplayName("addPostRecord_shouldSkip_whenAlreadyExists: 외부 플랫폼 업로드 이력이 이미 존재하면 저장을 건너뛴다")
+        void addPostRecord_shouldSkip_whenAlreadyExists() {
+            // given
+            UUID videoId = UUID.randomUUID();
+            Video video = Video.builder().build();
+            SocialChannel channel = SocialChannel.YOUTUBE;
 
-        // when & then
-        assertThatThrownBy(() -> videoService.getVideo(attackerId, videoId))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.ACCESS_DENIED);
-    }
+            given(videoRepository.findById(videoId)).willReturn(Optional.of(video));
+            given(videoPostRepository.existsByVideoAndChannel(video, channel)).willReturn(true);
 
-    @Test
-    @DisplayName("[보안] 타인의 영상을 삭제 시도 시 예외를 던지고, 절대 삭제 로직이 실행되지 않아야 한다")
-    void deleteVideo_shouldBlock_whenOwnerMismatch() {
-        // given
-        UUID ownerId = UUID.randomUUID();
-        UUID attackerId = UUID.randomUUID();
-        UUID videoId = UUID.randomUUID();
-        Video video = Video.builder().userId(ownerId).build();
+            // when
+            videoService.addPostRecord(videoId, channel, "https://new-url.com");
 
-        given(videoRepository.findById(videoId)).willReturn(Optional.of(video));
+            // then
+            assertThat(video.getPosts()).isEmpty();
+        }
 
-        // when & then
-        assertThatThrownBy(() -> videoService.deleteVideo(attackerId, videoId))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.ACCESS_DENIED);
+        @Test
+        @DisplayName("addPostRecord_shouldSave_whenNew: 새로운 업로드 이력이면 저장한다")
+        void addPostRecord_shouldSave_whenNew() {
+            // given
+            UUID videoId = UUID.randomUUID();
+            Video video = Video.builder().build();
+            SocialChannel channel = SocialChannel.INSTAGRAM;
+            String postUrl = "https://insta.com/p/123";
 
-        // CRITICAL: 실제 delete 메서드가 호출되지 않았는지 검증 (중요)
-        verify(videoRepository, never()).delete(any());
-    }
+            given(videoRepository.findById(videoId)).willReturn(Optional.of(video));
+            given(videoPostRepository.existsByVideoAndChannel(video, channel)).willReturn(false);
 
-    // ========================================================================================
-    // [LOGIC] 비즈니스 로직 및 정합성 검증 (Business Logic & Integrity)
-    // 데이터 중복 방지, 시퀀스 생성 등 핵심 로직을 검증합니다.
-    // ========================================================================================
+            // when
+            videoService.addPostRecord(videoId, channel, postUrl);
 
-    @Test
-    @DisplayName("외부 플랫폼 업로드 이력 저장 시 중복된 채널이면 저장을 건너뛴다 (멱등성 보장)")
-    void addPostRecord_shouldSkip_whenAlreadyExists() {
-        // given
-        UUID videoId = UUID.randomUUID();
-        Video video = Video.builder().build();
-        SocialChannel channel = SocialChannel.YOUTUBE;
+            // then
+            assertThat(video.getPosts()).hasSize(1);
+            assertThat(video.getPosts().get(0).getPostUrl()).isEqualTo(postUrl);
+        }
 
-        given(videoRepository.findById(videoId)).willReturn(Optional.of(video));
-        // 이미 업로드된 이력이 존재한다고 가정
-        given(videoPostRepository.existsByVideoAndChannel(video, channel)).willReturn(true);
+        @Test
+        @DisplayName("reserveNextSequence_shouldIncrease_whenExists: 기존 카운터가 존재하면 1 증가시킨 값을 반환한다")
+        void reserveNextSequence_shouldIncrease_whenExists() {
+            // given
+            UUID userId = UUID.randomUUID();
+            VideoCounter counter = VideoCounter.builder().userId(userId).count(10L).build();
 
-        // when
-        videoService.addPostRecord(videoId, channel, "http://new-url.com");
+            given(videoCounterRepository.findByUserId(userId)).willReturn(Optional.of(counter));
+            given(videoCounterRepository.findByUserIdWithLock(userId)).willReturn(Optional.of(counter));
 
-        // then
-        // 중복 시에는 save 동작이 일어나지 않아야 함
-        assertThat(video.getPosts()).isEmpty(); // addPost()가 호출되지 않음
-    }
+            // when
+            Long seq = videoService.reserveNextSequence(userId);
 
-    @Test
-    @DisplayName("영상 시퀀스 발급: 기존 카운터가 존재하면 1 증가시킨 값을 반환한다")
-    void reserveNextSequence_shouldIncrease() {
-        // given
-        UUID userId = UUID.randomUUID();
-        // 기존 10번까지 발급된 상태
-        VideoCounter counter = VideoCounter.builder().userId(userId).count(10L).build();
+            // then
+            assertThat(seq).isEqualTo(11L);
+            assertThat(counter.getCount()).isEqualTo(11L);
+        }
 
-        // Service 내부 로직: find -> (없으면 save) -> findWithLock
-        given(videoCounterRepository.findByUserId(userId)).willReturn(Optional.of(counter));
-        given(videoCounterRepository.findByUserIdWithLock(userId)).willReturn(Optional.of(counter));
+        @Test
+        @DisplayName("reserveNextSequence_shouldCreate_whenNotExists: 카운터가 없으면 새로 생성하여 1을 반환한다")
+        void reserveNextSequence_shouldCreate_whenNotExists() {
+            // given
+            UUID userId = UUID.randomUUID();
 
-        // when
-        Long seq = videoService.reserveNextSequence(userId);
+            given(videoCounterRepository.findByUserId(userId)).willReturn(Optional.empty());
+            given(videoCounterRepository.save(any(VideoCounter.class))).willAnswer(inv -> inv.getArgument(0));
 
-        // then
-        assertThat(seq).isEqualTo(11L); // 10 -> 11
-        assertThat(counter.getCount()).isEqualTo(11L); // 객체 상태 변경 확인
-    }
+            VideoCounter newCounter = VideoCounter.builder().userId(userId).count(0L).build();
+            given(videoCounterRepository.findByUserIdWithLock(userId)).willReturn(Optional.of(newCounter));
 
-    @Test
-    @DisplayName("영상 시퀀스 발급: 첫 요청(카운터 없음) 시 0부터 시작하여 1을 반환한다")
-    void reserveNextSequence_shouldInit_whenFirstTime() {
-        // given
-        UUID userId = UUID.randomUUID();
+            // when
+            Long seq = videoService.reserveNextSequence(userId);
 
-        // 1. 처음 조회 시 없음
-        given(videoCounterRepository.findByUserId(userId)).willReturn(Optional.empty());
+            // then
+            assertThat(seq).isEqualTo(1L);
+        }
 
-        // 2. 없어서 새로 생성 저장 (Mocking save behavior)
-        given(videoCounterRepository.save(any(VideoCounter.class))).willAnswer(inv -> inv.getArgument(0));
+        @Test
+        @DisplayName("saveVideoResult_shouldMapFieldsCorrectly: 영상 결과 저장 시 모든 필드가 올바르게 매핑된다")
+        void saveVideoResult_shouldMapFieldsCorrectly() {
+            // given
+            UUID userId = UUID.randomUUID();
+            UUID jobId = UUID.randomUUID();
+            String url = "https://cdn.com/video.mp4";
 
-        // 3. 락 조회 시 (위에서 저장된) 새 객체 반환 가정
-        VideoCounter newCounter = VideoCounter.builder().userId(userId).count(0L).build();
-        given(videoCounterRepository.findByUserIdWithLock(userId)).willReturn(Optional.of(newCounter));
+            // when
+            videoService.saveVideoResult(
+                    userId, jobId, url, "Title",
+                    "Desc", "Link", PlatformType.COUPANG, 1L);
 
-        // when
-        Long seq = videoService.reserveNextSequence(userId);
+            // then
+            verify(videoRepository).save(argThat(video -> video.getUserId().equals(userId) &&
+                    video.getStudioJobId().equals(jobId) &&
+                    video.getFileUrl().equals(url) &&
+                    video.getTitle().equals("Title") &&
+                    video.getSequence() == 1L));
+        }
 
-        // then
-        assertThat(seq).isEqualTo(1L); // 0 -> 1
-    }
+        @Test
+        @DisplayName("getMyVideos_shouldReturnList: 유저의 영상 목록을 조회한다")
+        void getMyVideos_shouldReturnList() {
+            // given
+            UUID userId = UUID.randomUUID();
+            Video v1 = Video.builder().userId(userId).title("V1").build();
+            Video v2 = Video.builder().userId(userId).title("V2").build();
 
-    @Test
-    @DisplayName("영상 결과 저장: 모든 필드가 엔티티에 올바르게 매핑되어 저장된다")
-    void saveVideoResult_shouldMapFieldsCorrectly() {
-        // given
-        UUID userId = UUID.randomUUID();
-        UUID jobId = UUID.randomUUID();
-        String url = "http://cdn.com/video.mp4";
+            given(videoRepository.findAllByUserIdOrderByCreatedAtDesc(userId))
+                    .willReturn(List.of(v1, v2));
 
-        // when
-        videoService.saveVideoResult(
-                userId, jobId, url, "Title", "Desc", "Link", PlatformType.COUPANG, 1L);
+            // when
+            List<VideoResponse> results = videoService.getMyVideos(userId);
 
-        // then
-        verify(videoRepository).save(argThat(video -> video.getUserId().equals(userId) &&
-                video.getStudioJobId().equals(jobId) &&
-                video.getFileUrl().equals(url) &&
-                video.getTitle().equals("Title") &&
-                video.getSequence() == 1L));
+            // then
+            assertThat(results).hasSize(2)
+                    .extracting(VideoResponse::title)
+                    .containsExactly("V1", "V2");
+        }
     }
 }

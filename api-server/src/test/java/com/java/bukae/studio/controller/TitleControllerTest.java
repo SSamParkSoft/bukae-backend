@@ -13,8 +13,11 @@ import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
 import com.java.bukae.studio.dto.CreateTitleRequest;
 import com.java.bukae.studio.service.TitleService;
+import io.github.bucket4j.Bucket;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -26,8 +29,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Collections;
+import java.util.Objects;
 import java.util.UUID;
 
+import static org.mockito.BDDMockito.given;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
@@ -72,6 +77,16 @@ class TitleControllerTest {
         private HttpCookieOAuth2AuthorizationRequestRepository httpCookieOAuth2AuthorizationRequestRepository;
         @MockitoBean
         private JwtTokenProvider jwtTokenProvider;
+        @MockitoBean
+        private com.java.bukae.config.RateLimitConfig rateLimitConfig;
+
+        @BeforeEach
+        void setUp() {
+                // RateLimitFilter가 정상 동작하도록 Bucket Mocking
+                Bucket mockBucket = Mockito.mock(Bucket.class);
+                given(mockBucket.tryConsume(1)).willReturn(true);
+                given(rateLimitConfig.resolveBucket()).willReturn(mockBucket);
+        }
 
         @Test
         @DisplayName("제목 생성(POST): 유효한 데이터면 200 OK와 제목 후보를 반환한다")
@@ -84,12 +99,12 @@ class TitleControllerTest {
 
                 // when & then
                 mockMvc.perform(post("/api/v1/studio/titles")
-                                .with(SecurityMockMvcRequestPostProcessors.authentication(
+                                .with(Objects.requireNonNull(SecurityMockMvcRequestPostProcessors.authentication(
                                                 new UsernamePasswordAuthenticationToken(principal, null,
-                                                                principal.getAuthorities())))
-                                .with(csrf())
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(request)))
+                                                                principal.getAuthorities()))))
+                                .with(Objects.requireNonNull(csrf()))
+                                .contentType(Objects.requireNonNull(MediaType.APPLICATION_JSON))
+                                .content(Objects.requireNonNull(objectMapper.writeValueAsString(request))))
                                 .andDo(print())
                                 .andExpect(status().isOk());
         }
@@ -106,12 +121,12 @@ class TitleControllerTest {
 
                 // when & then
                 mockMvc.perform(post("/api/v1/studio/titles")
-                                .with(SecurityMockMvcRequestPostProcessors.authentication(
+                                .with(Objects.requireNonNull(SecurityMockMvcRequestPostProcessors.authentication(
                                                 new UsernamePasswordAuthenticationToken(principal, null,
-                                                                principal.getAuthorities())))
-                                .with(csrf())
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(request)))
+                                                                principal.getAuthorities()))))
+                                .with(Objects.requireNonNull(csrf()))
+                                .contentType(Objects.requireNonNull(MediaType.APPLICATION_JSON))
+                                .content(Objects.requireNonNull(objectMapper.writeValueAsString(request))))
                                 .andDo(print())
                                 .andExpect(status().isBadRequest());
         }
@@ -128,12 +143,12 @@ class TitleControllerTest {
 
                 // when & then
                 mockMvc.perform(post("/api/v1/studio/titles")
-                                .with(SecurityMockMvcRequestPostProcessors.authentication(
+                                .with(Objects.requireNonNull(SecurityMockMvcRequestPostProcessors.authentication(
                                                 new UsernamePasswordAuthenticationToken(principal, null,
-                                                                principal.getAuthorities())))
-                                .with(csrf())
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(request)))
+                                                                principal.getAuthorities()))))
+                                .with(Objects.requireNonNull(csrf()))
+                                .contentType(Objects.requireNonNull(MediaType.APPLICATION_JSON))
+                                .content(Objects.requireNonNull(objectMapper.writeValueAsString(request))))
                                 .andDo(print())
                                 .andExpect(status().isBadRequest());
         }
