@@ -5,12 +5,16 @@ import com.java.bukae.affiliate.entity.CoupangReportType;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.product.dto.CoupangSearchRawResponse;
-import lombok.RequiredArgsConstructor;
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.codec.binary.Hex;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
-import org.springframework.http.*;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestTemplate;
@@ -24,23 +28,25 @@ import java.security.GeneralSecurityException;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.HexFormat;
 
 /**
  * <h2>쿠팡 파트너스 API 인프라 클라이언트</h2>
  * <p>
  * 외부 연동 시 가장 큰 리스크는 '타임아웃'과 '상대 측 응답 지연'입니다.
- * 이 클라이언트는 모든 외부 통신 예외를 BusinessException 으로 래핑하여 상위 트랜잭션으로 장애가 전파되는 것을 차단합니다.
+ * 이 클라이언트는 "apiRestTemplate" (3초 타임아웃)을 사용하여 빠른 실패(Fail-Fast)를 보장합니다.
  * </p>
  */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class CoupangClient {
 
     private final RestTemplate restTemplate;
 
-    @Value("${coupang.api.access-key}") private String accessKey;
-    @Value("${coupang.api.secret-key}") private String secretKey;
+    @Value("${coupang.api.access-key}")
+    private String accessKey;
+    @Value("${coupang.api.secret-key}")
+    private String secretKey;
 
     private static final String DOMAIN = "https://api-gateway.coupang.com";
     private static final String SEARCH_PATH = "/v2/providers/affiliate_open_api/apis/openapi/v1/products/search";
@@ -50,18 +56,26 @@ public class CoupangClient {
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyMMdd'T'HHmmss'Z'")
             .withZone(ZoneId.of("UTC"));
 
+    // 생성자 주입 (Qualifier 명시)
+    public CoupangClient(@Qualifier("apiRestTemplate") RestTemplate restTemplate) {
+        this.restTemplate = restTemplate;
+    }
+
+    @CircuitBreaker(name = "coupang")
     public CoupangSearchRawResponse search(String keyword, Integer limit, String subId) {
         UriComponentsBuilder builder = UriComponentsBuilder.fromUriString(DOMAIN + SEARCH_PATH)
                 .queryParam("keyword", keyword)
                 .queryParam("limit", limit != null ? Math.min(limit, 10) : 10);
 
-        if (StringUtils.hasText(subId)) builder.queryParam("subId", subId);
+        if (StringUtils.hasText(subId))
+            builder.queryParam("subId", subId);
 
         return execute(builder.build().encode(StandardCharsets.UTF_8).toUri(),
                 new ParameterizedTypeReference<>() {
                 });
     }
 
+    @CircuitBreaker(name = "coupang")
     public <T> CoupangReportDto.ResponseWrapper<T> fetchReport(
             CoupangReportType type,
             CoupangReportDto.Request request,
@@ -72,7 +86,8 @@ public class CoupangClient {
                 .queryParam("endDate", request.getEndDate())
                 .queryParam("page", request.getPage());
 
-        if (StringUtils.hasText(request.getSubId())) builder.queryParam("subId", request.getSubId());
+        if (StringUtils.hasText(request.getSubId()))
+            builder.queryParam("subId", request.getSubId());
 
         return execute(builder.build().encode(StandardCharsets.UTF_8).toUri(), typeRef);
     }
@@ -148,7 +163,7 @@ public class CoupangClient {
             Mac mac = Mac.getInstance(HMAC_ALGORITHM);
             mac.init(signingKey);
 
-            String signature = Hex.encodeHexString(mac.doFinal(message.getBytes(StandardCharsets.UTF_8)));
+            String signature = HexFormat.of().formatHex(mac.doFinal(message.getBytes(StandardCharsets.UTF_8)));
 
             return String.format("CEA algorithm=%s, access-key=%s, signed-date=%s, signature=%s",
                     HMAC_ALGORITHM, accessKey, datetime, signature);

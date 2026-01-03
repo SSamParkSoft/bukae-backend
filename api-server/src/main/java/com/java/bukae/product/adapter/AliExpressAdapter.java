@@ -13,8 +13,18 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 /**
- * <h2>AliExpress Adapter</h2>
- * 도메인 계층의 검색 의도(SearchIntent)를 외부 인프라 서비스로 중계합니다.
+ * <h2>알리익스프레스 어댑터 (AliExpress Adapter)</h2>
+ * <p>
+ * 도메인 계층의 검색 의도(SearchIntent)를 알리익스프레스 외부 인프라 서비스 요청으로 변환하고,
+ * 응답을 표준 {@link ProductResponse} 포맷으로 정규화하는 역할을 수행합니다.
+ * </p>
+ *
+ * <h3>주요 특징</h3>
+ * <ul>
+ * <li><b>언어 처리:</b> 알리익스프레스 검색 품질을 위해 영어 키워드를 우선 사용합니다.</li>
+ * <li><b>격리:</b> 외부 서비스 호출 실패 시 빈 리스트를 반환하여 전체 검색 장애를 방지합니다.</li>
+ * <li><b>데이터 정제:</b> 평점, 가격, 이미지 URL 등의 원시 데이터를 서비스 규격에 맞게 파싱합니다.</li>
+ * </ul>
  */
 @Slf4j
 @Component
@@ -25,6 +35,13 @@ public class AliExpressAdapter implements ShoppingAdapter {
     private static final String MALL_NAME = "AliExpress";
     private static final double RATING_FACTOR = 20.0;
 
+    /**
+     * 알리익스프레스 상품 검색을 수행합니다.
+     *
+     * @param intent         검색 의도 객체 (키워드, 정렬 등 포함)
+     * @param userTrackingId 사용자별 제휴 트래킹 ID (필수 아님)
+     * @return 표준화된 상품 목록 (오류 발생 시 빈 리스트)
+     */
     @Override
     public List<ProductResponse> search(SearchIntent intent, String userTrackingId) {
         // 1. 검색 키워드 유효성 검사 (다중 키워드 전략 지원)
@@ -57,6 +74,12 @@ public class AliExpressAdapter implements ShoppingAdapter {
         }
     }
 
+    /**
+     * 알리익스프레스 원시 응답 객체를 도메인 표준 ProductResponse로 매핑합니다.
+     *
+     * @param item 알리익스프레스 상품 원시 데이터
+     * @return 서비스 표준 상품 응답 객체
+     */
     private ProductResponse mapToProductResponse(AliSearchRawItem item) {
         List<String> images = item.getSmallImageUrls();
         if (images.isEmpty())
@@ -87,6 +110,10 @@ public class AliExpressAdapter implements ShoppingAdapter {
                 .build();
     }
 
+    /**
+     * 문자열 가격 정보를 Long 타입으로 안전하게 변환합니다.
+     * 실패 시 0L을 반환합니다.
+     */
     private Long parsePrice(String p) {
         try {
             return Double.valueOf(p).longValue();
@@ -95,6 +122,10 @@ public class AliExpressAdapter implements ShoppingAdapter {
         }
     }
 
+    /**
+     * 백분율 형식의 평점 문자열을 5.0 만점 기준으로 변환합니다.
+     * 예: "80%" -> 4.0
+     */
     private Double parseRating(String r) {
         try {
             double percent = Double.parseDouble(r.replace("%", ""));
@@ -104,6 +135,9 @@ public class AliExpressAdapter implements ShoppingAdapter {
         }
     }
 
+    /**
+     * 판매량 문자열에서 숫자만 추출하여 파싱합니다.
+     */
     private Integer parseInteger(String s) {
         try {
             return Integer.parseInt(s.replaceAll("[^0-9]", ""));

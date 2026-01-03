@@ -81,15 +81,6 @@ dependencies {
 
 
     // ======================================================
-    // 4. External API (Google / YouTube)
-    // ======================================================
-
-    // ✔ Google API 공통 클라이언트
-    // - OAuth 인증 결과로 받은 토큰을 사용해 API 호출
-    implementation 'com.google.api-client:google-api-client:2.4.0'
-
-
-    // ======================================================
     // 5. Docs & Developer Experience
     // ======================================================
 
@@ -120,27 +111,47 @@ dependencies {
 
     // ✔ 테스트 전용 인메모리 DB
     testRuntimeOnly 'com.h2database:h2'
-}
 
+    // ======================================================
+    // 7. Resilience & Reliability
+    // ======================================================
+
+    // ✔ AOP (Resilience4j 어노테이션 동작 필수)
+    implementation 'org.springframework.boot:spring-boot-starter-aop'
+
+    // ✔ Circuit Breaker & Retry
+    implementation 'io.github.resilience4j:resilience4j-spring-boot3:2.2.0'
+
+    // ✔ Rate Limiting (Token Bucket)
+    implementation 'com.bucket4j:bucket4j-core:8.10.1'
+
+    // ✔ High Performance Caching (Rate Limit Bucket 메모리 관리)
+    // - t3.small 등 저사양 환경에서 OOM 방지 (Eviction Policy)
+    implementation 'com.github.ben-manes.caffeine:caffeine'
+
+    // ======================================================
+    // 8. Logging
+    // ======================================================
+
+    // ✔ Logback (Spring Boot 기본 로깅)
+    // - 운영 로깅 포맷 구성
+    implementation 'org.springframework.boot:spring-boot-starter-logging'
+
+
+
+
+}
 tasks.named('test') {
     useJUnitPlatform()
 
-    // ======================================================
-    // 로컬 테스트 환경 변수(.env) 자동 로드
-    // - CI/CD 및 로컬 실행 환경 분리 목적
-    // ======================================================
-    def envFile = file('../.env')
-    if (envFile.exists()) {
-        envFile.eachLine { line ->
-            def parts = line.split('=', 2)
-            if (parts.length == 2) {
-                def key = parts[0].trim()
-                def rawValue = parts[1].trim()
-                def value = rawValue.split('#', 2)[0].trim()
-                if (!key.startsWith('#') && !key.isEmpty()) {
-                    systemProperty key, value
-                }
-            }
-        }
+    testLogging {
+        // ✔ 테스트 실행 시 "통과/실패/스킵" 이벤트 출력
+        events "passed", "skipped", "failed"
+
+        // ✔ 실패 시 예외 스택 트레이스 전체 출력
+        exceptionFormat "full"
+
+        // ✔ 표준 출력(System.out)과 에러(System.err)도 함께 표시
+        showStandardStreams = true
     }
 }

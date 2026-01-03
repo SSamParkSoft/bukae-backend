@@ -7,8 +7,10 @@ import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.external.gemini.dto.GeminiRequest;
 import com.java.bukae.external.gemini.dto.GeminiResponse;
-import lombok.RequiredArgsConstructor;
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+import io.github.resilience4j.retry.annotation.Retry;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.*;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpStatusCodeException;
@@ -22,14 +24,19 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * <h2>Gemini API 실행 엔진</h2>
+ * <h2>Gemini API 실행 엔진 (Processor)</h2>
  * <p>
- * 비즈니스 로직을 제외한 저수준의 통신, 이미지 다운로드, JSON 파싱을 전담합니다.
+ * 비즈니스 로직(Client)과 저수준 통신 로직(Processor)을 분리(Separation of Concerns)하기 위한
+ * 컴포넌트입니다.
+ * HTTP 통신, 이미지 다운로드, JSON 파싱 등 인프라 레벨의 작업을 전담합니다.
+ * </p>
+ * <p>
+ * <b>타임아웃 전략:</b><br>
+ * "geminiRestTemplate" (15초)을 주입받아 AI 모델의 긴 응답 시간을 안전하게 처리합니다.
  * </p>
  */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class GeminiProcessor {
 
     private final RestTemplate restTemplate;
@@ -39,8 +46,32 @@ public class GeminiProcessor {
     private static final Pattern JSON_OBJECT_PATTERN = Pattern.compile("\\{.*}", Pattern.DOTALL);
 
     /**
-     * 공통 API 송신 로직
+     * GeminiProcessor 생성자.
+     *
+     * @param restTemplate "geminiRestTemplate" 빈이 주입되어야 합니다.
+     * @param objectMapper JSON 처리기
      */
+    public GeminiProcessor(@Qualifier("geminiRestTemplate") RestTemplate restTemplate, ObjectMapper objectMapper) {
+        this.restTemplate = restTemplate;
+        this.objectMapper = objectMapper;
+    }
+
+    /**
+     * Gemini 모델에 요청을 전송하고 응답을 수신합니다.
+     * <p>
+     * HTTP 상태 코드 오류나 응답 본문 누락 등 다양한 실패 케이스를 처리하여,
+     * 상위 레이어에서 일관된 {@link BusinessException}으로 다룰 수 있게 합니다.
+     * </p>
+     *
+     * @param requestBody Google API 요청 페이로드
+     * @param apiKey      Google API 인증 키
+     * @param url         API 엔드포인트 URL
+     * @param taskName    로깅용 작업 명칭 (예: "이미지 분석")
+     * @return GeminiResponse 성공적인 응답 객체
+     * @throws BusinessException AI 응답이 없거나 통신에 실패한 경우
+     */
+    @CircuitBreaker(name = "gemini")
+    @Retry(name = "gemini")
     public GeminiResponse sendRequest(GeminiRequest requestBody, String apiKey, String url, String taskName) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
@@ -69,14 +100,19 @@ public class GeminiProcessor {
     }
 
     /**
-     * 이미지 다운로드 및 Base64 변환
+     * 이미지 URL로부터 데이터를 다운로드하고 Base64로 인코딩합니다.
+     *
+     * @param imageUrl 다운로드할 이미지의 URL
+     * @return MIME 타입과 Base64 데이터를 포함한 페이로드 (Google Vision API 요구사항 준수)
+     * @throws BusinessException 다운로드 실패 시
      */
     public ImagePayload downloadImage(String imageUrl) {
         try {
             ResponseEntity<byte[]> res = restTemplate.getForEntity(imageUrl, byte[].class);
             byte[] bytes = res.getBody();
 
-            if (bytes == null || bytes.length == 0) throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
+            if (bytes == null || bytes.length == 0)
+                throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
 
             String mimeType = Optional.ofNullable(res.getHeaders().getContentType())
                     .map(MediaType::toString)
@@ -91,20 +127,37 @@ public class GeminiProcessor {
 
     private String guessMimeType(String url) {
         String lower = url.toLowerCase();
-        if (lower.endsWith(".png")) return "image/png";
-        if (lower.endsWith(".webp")) return "image/webp";
-        if (lower.endsWith(".gif")) return "image/gif";
+        if (lower.endsWith(".png"))
+            return "image/png";
+        if (lower.endsWith(".webp"))
+            return "image/webp";
+        if (lower.endsWith(".gif"))
+            return "image/gif";
         return "image/jpeg";
     }
 
     /**
-     * JSON 추출 및 대본 파싱 로직 (기존 복잡한 로직 보존)
+     * 텍스트 내에서 JSON 객체({...})를 추출합니다.
+     * <p>
+     * LLM이 서론/결론과 함께 JSON을 출력하는 경우가 많아, 정규식을 이용해 순수 JSON 파트만 발췌합니다.
+     * </p>
      */
     public String extractJsonObject(String text) {
         Matcher matcher = JSON_OBJECT_PATTERN.matcher(text);
         return matcher.find() ? matcher.group() : text.trim();
     }
 
+    /**
+     * LLM 응답 텍스트를 파싱하여 장면별 대본 리스트로 변환합니다.
+     * <p>
+     * JSON Array 파싱을 시도하고, 실패 시 텍스트 자체를 반환하거나 빈 리스트를 제공하는 등
+     * 방어적인 파싱 로직을 수행합니다.
+     * </p>
+     *
+     * @param jsonText     LLM 응답 텍스트 (JSON 포함 가능성)
+     * @param requiredSize 필요한 장면 수 (부족한 경우 빈 문자열로 채움)
+     * @return 정제된 대본 리스트
+     */
     public List<String> parseScriptResponse(String jsonText, int requiredSize) {
         try {
             Matcher matcher = JSON_ARRAY_PATTERN.matcher(jsonText);
@@ -114,15 +167,20 @@ public class GeminiProcessor {
             List<String> result = new ArrayList<>();
             if (node.isArray()) {
                 for (JsonNode n : node) {
-                    if (n.isTextual()) result.add(n.asText());
+                    if (n.isTextual())
+                        result.add(n.asText());
                     else if (n.has("script")) {
                         JsonNode s = n.get("script");
-                        if (s.isTextual()) result.add(s.asText());
-                        else if (s.isArray()) result.add(String.join(" ", objectMapper.convertValue(s, new TypeReference<List<String>>() {})));
+                        if (s.isTextual())
+                            result.add(s.asText());
+                        else if (s.isArray())
+                            result.add(String.join(" ", objectMapper.convertValue(s, new TypeReference<List<String>>() {
+                            })));
                     }
                 }
             }
-            while (result.size() < requiredSize) result.add("");
+            while (result.size() < requiredSize)
+                result.add("");
             return result;
         } catch (Exception e) {
             log.error("❌ [AI 대본 파싱 실패] 원문:\n{}", jsonText);
@@ -130,5 +188,6 @@ public class GeminiProcessor {
         }
     }
 
-    public record ImagePayload(String mimeType, String base64Data) {}
+    public record ImagePayload(String mimeType, String base64Data) {
+    }
 }

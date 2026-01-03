@@ -4,6 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.web.client.RestTemplate;
@@ -13,62 +14,89 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
 /**
- * [애플리케이션 공통 인프라 설정]
+ * <h2>애플리케이션 인프라 설정 (AppConfig)</h2>
  * <p>
- * Java 17 내장 HttpClient를 기반으로 하며, t3.small 등 저사양 인스턴스에서
- * 메모리 효율성을 극대화하고 타임아웃 예외를 방지하도록 설계되었습니다.
+ * HTTP 클라이언트(RestTemplate) 등 전사 공통으로 사용되는 인프라 빈을 정의합니다.<br>
+ * Java 17의 {@link HttpClient} (HTTP/2 지원)를 팩토리로 사용하여 성능을 최적화했습니다.
+ * </p>
+ * <p>
+ * <b>주요 전략: 타임아웃 세분화 (Timeout Segmentation)</b><br>
+ * 목적에 따라 타임아웃을 다르게 설정하여 외부 의존성 장애 시 시스템의 회복 탄력성을 보장합니다.
  * </p>
  */
 @Slf4j
 @Configuration
 public class AppConfig {
 
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
+
     /**
-     * <h3>RestTemplate 빈 등록</h3>
-     * <b>수정 포인트:</b>
-     * <ul>
-     * <li>RestTemplateBuilder의 타임아웃 메서드 대신 Factory 내부 설정을 사용하여 리플렉션
-     * 에러(IllegalStateException) 해결</li>
-     * <li>HTTP/2 프로토콜을 활성화하여 Gemini API 등 최신 API 와의 멀티플렉싱 통신 지원</li>
-     * </ul>
+     * <h3>[기본] 일반용 RestTemplate</h3>
+     * <p>
+     * 별도의 타임아웃 요구사항이 없는 일반적인 HTTP 통신에 사용됩니다.
+     * 안전성을 위해 기본 10초의 읽기 타임아웃을 적용합니다.
+     * </p>
+     *
+     * @param builder Spring Boot가 제공하는 빌더
+     * @return 타임아웃 10초가 설정된 RestTemplate
      */
     @Bean
+    @Primary
     public RestTemplate restTemplate(RestTemplateBuilder builder) {
-        log.info("🌐 [인프라 설정] JdkClientHttpRequestFactory 기반 RestTemplate 초기화");
-
-        return builder
-                // 1. 요청 팩토리 주입: 타임아웃이 이미 구성된 팩토리를 사용하도록 설정
-                .requestFactory(this::createJdkRequestFactory)
-
-                // 2. 메시지 컨버터: 한글 깨짐 방지를 위한 UTF-8 설정
-                .additionalMessageConverters(new StringHttpMessageConverter(StandardCharsets.UTF_8))
-
-                // 3. 인터셉터나 추가 커스텀 설정이 필요할 경우 여기에 추가 가능
-                .build();
+        return createRestTemplate(builder, Duration.ofSeconds(10), "Default");
     }
 
     /**
-     * <h3>JDK 내장 HttpClient 기반 요청 팩토리 생성</h3>
+     * <h3>[고속] 쇼핑몰 검색 API용 RestTemplate</h3>
      * <p>
-     * RestTemplateBuilder가 내부적으로 setConnectTimeout을 호출할 때 발생하는 오류를 방지하기 위해,
-     * 타임아웃 설정을 팩토리 생성 시점에 주입합니다.
+     * <b>전략: Fail-Fast (빠른 실패)</b><br>
+     * 사용자 경험(UX) 최적화를 위해 외부 쇼핑몰의 응답 지연을 허용하지 않습니다.
+     * 3초 이내에 응답이 없으면 즉시 연결을 끊고 예외를 발생시켜, 시스템 자원 고갈을 방지합니다.
      * </p>
-     * * @return 타임아웃 및 HTTP/2가 설정된 JdkClientHttpRequestFactory
+     *
+     * @param builder Spring Boot가 제공하는 빌더
+     * @return 타임아웃 3초(Connect/Read)가 설정된 RestTemplate
      */
-    private JdkClientHttpRequestFactory createJdkRequestFactory() {
-        // 1. HttpClient 수준의 설정 (Connection Timeout 및 Protocol)
+    @Bean("apiRestTemplate")
+    public RestTemplate apiRestTemplate(RestTemplateBuilder builder) {
+        return createRestTemplate(builder, Duration.ofSeconds(3), "FastAPI(Shopping)");
+    }
+
+    /**
+     * <h3>[AI] Gemini 연동용 RestTemplate</h3>
+     * <p>
+     * <b>전략: Sufficient Wait (충분한 대기)</b><br>
+     * LLM(Large Language Model)의 추론 및 텍스트 생성 시간을 고려하여
+     * 일반적인 API보다 긴 대기 시간을 허용합니다. 단, 15초를 임계치로 두어
+     * 무한 대기 상태(Hanging)를 방지합니다.
+     * </p>
+     *
+     * @param builder Spring Boot가 제공하는 빌더
+     * @return 타임아웃 15초가 설정된 RestTemplate
+     */
+    @Bean("geminiRestTemplate")
+    public RestTemplate geminiRestTemplate(RestTemplateBuilder builder) {
+        return createRestTemplate(builder, Duration.ofSeconds(15), "Gemini(AI)");
+    }
+
+    private RestTemplate createRestTemplate(RestTemplateBuilder builder, Duration readTimeout, String name) {
+        log.info("🌐 [인프라] RestTemplate({}) 초기화 | ReadTimeout: {}초", name, readTimeout.getSeconds());
+
+        return builder
+                .requestFactory(() -> createJdkRequestFactory(readTimeout))
+                .additionalMessageConverters(new StringHttpMessageConverter(StandardCharsets.UTF_8))
+                .build();
+    }
+
+    private JdkClientHttpRequestFactory createJdkRequestFactory(Duration readTimeout) {
         HttpClient httpClient = HttpClient.newBuilder()
-                .version(HttpClient.Version.HTTP_2) // 성능 최적화: HTTP/2 우선
-                .connectTimeout(Duration.ofSeconds(5)) // 연결 타임아웃: 5초
+                .version(HttpClient.Version.HTTP_2)
+                .connectTimeout(CONNECT_TIMEOUT)
                 .followRedirects(HttpClient.Redirect.NORMAL)
                 .build();
 
-        // 2. RequestFactory 수준의 설정 (Read Timeout)
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
-
-        // 중요: builder.connectTimeout() 대신 여기서 직접 설정하여 리플렉션 에러를 원천 차단합니다.
-        factory.setReadTimeout(Duration.ofSeconds(60)); // 읽기 타임아웃: 60초 (LLM 응답 대기 시간 고려)
-
+        factory.setReadTimeout(readTimeout);
         return factory;
     }
 }

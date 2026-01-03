@@ -6,8 +6,8 @@ import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.product.dto.AliSearchRawResponse;
 import com.java.bukae.product.dto.SearchIntent;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
@@ -30,7 +30,6 @@ import java.util.TreeMap;
  */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class AliExpressClient {
 
     private final RestTemplate restTemplate;
@@ -46,6 +45,12 @@ public class AliExpressClient {
     private static final String API_BASE_URL = "https://api-sg.aliexpress.com/sync";
     private static final String METHOD_QUERY = "aliexpress.affiliate.product.query";
     private static final String SIGN_ALGORITHM = "HmacSHA256";
+
+    // 생성자 주입 (Qualifier 적용)
+    public AliExpressClient(@Qualifier("apiRestTemplate") RestTemplate restTemplate, ObjectMapper objectMapper) {
+        this.restTemplate = restTemplate;
+        this.objectMapper = objectMapper;
+    }
 
     /**
      * AliExpress 상품 검색 API 호출
@@ -71,7 +76,7 @@ public class AliExpressClient {
 
         // 검색 품질 고도화 파라미터
         // [최적화] 사용자가 명시적으로 최저가를 원한게 아니면, 무조건 '판매량순'으로 정렬하여 저품질 미끼 상품을 제거합니다.
-        params.put("sort", intent.sort() != null ? intent.sort() : "LAST_VOLUME_DESC");
+        params.put("sort", null != intent.sort() ? intent.sort() : "LAST_VOLUME_DESC");
         params.put("ship_to_country", "KR"); // 한국 배송 가능 상품
         params.put("target_currency", "KRW");
         params.put("target_language", "KO"); // 응답은 한국어로 받음

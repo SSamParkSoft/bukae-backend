@@ -49,4 +49,14 @@ public class ErrorResponse {
 
     @Schema(description = "유효성 검사 실패 필드 상세 (Validation Error 시에만 포함)", example = "{\"email\": \"이메일 형식이 아닙니다.\"}")
     private Map<String, String> validationErrors;
+
+    public static ErrorResponse of(ErrorCode errorCode) {
+        return ErrorResponse.builder()
+                .timestamp(LocalDateTime.now())
+                .status(errorCode.getStatus().value())
+                .code(errorCode.getCode())
+                .error(errorCode.getStatus().getReasonPhrase())
+                .message(errorCode.getMessage())
+                .build();
+    }
 }

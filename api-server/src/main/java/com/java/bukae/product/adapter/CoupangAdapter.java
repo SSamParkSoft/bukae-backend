@@ -15,11 +15,19 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * <h2>Coupang Adapter</h2>
+ * <h2>쿠팡 어댑터 (Coupang Adapter)</h2>
  * <p>
- * 쿠팡 파트너스 API 응답을 서비스 표준 ProductResponse로 변환합니다.
- * MallType Enum을 직접 사용하여 응답 데이터의 일관성을 확보합니다.
+ * 쿠팡 파트너스 API를 통해 상품 정보를 조회하고,
+ * 서비스 표준 {@link ProductResponse} 객체로 변환하여 시스템에 통합합니다.
  * </p>
+ *
+ * <h3>주요 특징</h3>
+ * <ul>
+ * <li><b>HMAC 인증:</b> Client 모듈에 위임하여 복잡한 인증 로직을 처리합니다.</li>
+ * <li><b>단일 키워드:</b> 쿠팡 API 특성상 다중 키워드 지원이 제한적이므로 한국어 중심의 최적화된 단일 키워드를
+ * 사용합니다.</li>
+ * <li><b>장애 격리:</b> 외부 연동 실패 시 안전하게 빈 목록을 반환합니다.</li>
+ * </ul>
  */
 @Slf4j
 @Component
@@ -28,6 +36,13 @@ public class CoupangAdapter implements ShoppingAdapter {
 
     private final CoupangClient coupangClient;
 
+    /**
+     * 쿠팡 상품 검색을 수행합니다.
+     *
+     * @param intent         검색 의도 (한국어 키워드 우선 사용)
+     * @param userTrackingId 쿠팡 파트너스 트래킹 ID (사용자별 수익화 태그)
+     * @return 표준화된 상품 목록
+     */
     @Override
     public List<ProductResponse> search(SearchIntent intent, String userTrackingId) {
         // 1. 키워드 검증 (한국어 최적 키워드 우선 사용)
@@ -57,7 +72,10 @@ public class CoupangAdapter implements ShoppingAdapter {
     }
 
     /**
-     * 쿠팡 전용 응답 객체를 통합 DTO로 변환
+     * 쿠팡 전용 원시 응답(ProductItem)을 서비스 표준 응답(ProductResponse)으로 변환합니다.
+     *
+     * @param item 쿠팡 상품 정보
+     * @return 변환된 상품 객체
      */
     private ProductResponse mapToProductResponse(CoupangSearchRawResponse.ProductItem item) {
         /*
