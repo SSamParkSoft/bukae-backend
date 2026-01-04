@@ -155,8 +155,8 @@ class ImageLayer(BaseModel):
 class BgmSettings(BaseModel):
     """배경음악(BGM) 설정"""
     enabled: bool = False
-    # [Robustness] Java 측 필드명(bgmUrl)과 Python 필드명(url) 불일치 대비
-    url: Optional[str] = Field(default=None, alias='bgmUrl') 
+    # [Fix] AliasChoices를 사용하여 'url'과 'bgmUrl' 둘 다 허용하도록 수정
+    url: Optional[str] = Field(default=None, validation_alias=AliasChoices('url', 'bgmUrl')) 
     volume: float = 0.3       # 볼륨 (0.0 ~ 1.0)
     fadeIn: float = 0.0       # 페이드인 시간 (초)
     fadeOut: float = 0.0      # 페이드아웃 시간 (초)
