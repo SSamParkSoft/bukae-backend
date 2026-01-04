@@ -2,6 +2,7 @@ package com.java.bukae.config;
 
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import java.time.Duration;
@@ -29,6 +30,21 @@ public class RateLimitConfig {
         Bandwidth limit = Bandwidth.builder()
                 .capacity(CAPACITY)
                 .refillGreedy(REFILL_TOKENS, REFILL_DURATION)
+                .build();
+        return Bucket.builder()
+                .addLimit(limit)
+                .build();
+    }
+
+    /**
+     * [Outbound] 쿠팡 파트너스 API 전용 Rate Limiter
+     * 정책: 1분당 45회 (API 허용량 50회 - 안전마진 5회)
+     */
+    @Bean
+    public Bucket coupangRateLimiterBucket() {
+        Bandwidth limit = Bandwidth.builder()
+                .capacity(45)
+                .refillGreedy(45, Duration.ofMinutes(1))
                 .build();
         return Bucket.builder()
                 .addLimit(limit)

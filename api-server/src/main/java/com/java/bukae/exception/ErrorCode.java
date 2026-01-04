@@ -39,6 +39,7 @@ public enum ErrorCode {
     // [추가됨] 시스템 논리 오류 (DB 데이터 불일치 등)
     SYSTEM_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "C503", "치명적인 시스템 오류가 발생했습니다."),
     TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "C504", "요청 횟수가 너무 많습니다. 잠시 후 다시 시도해주세요."),
+    EXTERNAL_API_LIMIT_EXCEEDED(HttpStatus.SERVICE_UNAVAILABLE, "C505", "외부 API 요청 한도를 초과했습니다. 잠시 후 다시 시도해주세요."),
 
     // =========================================================================
     // Auth & Security (인증/권한)

@@ -5,6 +5,7 @@ import com.java.bukae.affiliate.entity.CoupangReportType;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.product.dto.CoupangSearchRawResponse;
+import io.github.bucket4j.Bucket;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -43,6 +44,7 @@ import java.util.Objects;
 public class CoupangClient {
 
     private final RestTemplate restTemplate;
+    private final Bucket bucket; // Local Rate Limiter
 
     @Value("${coupang.api.access-key}")
     private String accessKey;
@@ -58,8 +60,10 @@ public class CoupangClient {
             .withZone(ZoneId.of("UTC"));
 
     // 생성자 주입 (Qualifier 명시)
-    public CoupangClient(@Qualifier("apiRestTemplate") RestTemplate restTemplate) {
+    public CoupangClient(@Qualifier("apiRestTemplate") RestTemplate restTemplate,
+            @Qualifier("coupangRateLimiterBucket") Bucket bucket) {
         this.restTemplate = restTemplate;
+        this.bucket = bucket;
     }
 
     @CircuitBreaker(name = "coupang")
@@ -97,6 +101,12 @@ public class CoupangClient {
      * 공통 실행 로직: 인증 헤더 주입 및 통신 결과 검증
      */
     private <T> T execute(URI uri, ParameterizedTypeReference<T> typeRef) {
+        // [Pre-emptive Rate Limit] 요청 전 토큰 검사
+        if (!bucket.tryConsume(1)) {
+            log.error("⛔ [Coupang API Limit] 분당 요청 제한 초과 - Self Protection Activated");
+            throw new BusinessException(ErrorCode.EXTERNAL_API_LIMIT_EXCEEDED);
+        }
+
         String authHeader = generateSignature(HttpMethod.GET.name(), uri);
 
         HttpHeaders headers = new HttpHeaders();
