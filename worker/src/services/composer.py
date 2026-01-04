@@ -50,7 +50,7 @@ class Composer:
             a_streams.append(
                 inp.audio
                 .filter('aresample', 44100)
-                .filter('aformat', channel_layouts='mono')
+                .filter('aformat', channel_layouts='stereo') # [Fix] 모든 입력을 Stereo로 통일
             )
         
         v_stream = v_streams[0]
@@ -77,6 +77,9 @@ class Composer:
 
         # 3. [핵심 수정] 오디오 사이드체인 (Ducking) 로직 ✨
         if bgm_path and os.path.exists(bgm_path):
+            self.logger.info(f"🎵 [Audio-Mix] BGM 파일 감지됨: {os.path.basename(bgm_path)}")
+            self.logger.debug("   🎚️ Sidechain Compression 활성화 (Ratio=12, Threshold=0.1)")
+            
             # [수정 지점] asplit 노드를 변수에 담고 인덱스로 접근하여 ValueError 해결
             a_split_node = a_stream.filter_multi_output('asplit')
             voice_trigger = a_split_node[0]  # 사이드체인 압축 트리거용
@@ -87,7 +90,7 @@ class Composer:
             bgm_node = (
                 ffmpeg.input(bgm_path, stream_loop=-1)
                 .audio.filter('aresample', 44100)
-                .filter('aformat', channel_layouts='mono')
+                .filter('aformat', channel_layouts='stereo') # [Fix] BGM도 Stereo로 통일
                 .filter('volume', 0.15)
             )
             
@@ -98,8 +101,10 @@ class Composer:
             
             # 3. Final Mix: 원본 목소리와 압축된 BGM을 믹싱
             # - duration='first': 영상 길이에 맞춰 오디오 자름
-            final_audio = ffmpeg.filter([voice_main, ducked_bgm], 'amix', inputs=2, duration='first')
+            # - weights='1 1': 두 오디오의 볼륨을 줄이지 않고 그대로 합침 (소리 작아짐 방지)
+            final_audio = ffmpeg.filter([voice_main, ducked_bgm], 'amix', inputs=2, duration='first', weights='1 1')
         else:
+            self.logger.info("🔇 [Audio-Mix] BGM 없음. 원본 오디오(나레이션)만 사용합니다.")
             final_audio = a_stream
 
         # [Mastering] 오디오 음량 평준화 (Loudness Normalization)

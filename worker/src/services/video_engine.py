@@ -139,14 +139,24 @@ class VideoEngine:
         if voice_path and os.path.exists(voice_path):
             probe = ffmpeg.probe(voice_path)
             voice_duration = float(probe['format']['duration'])
+            
+            # [Debug Log] 오디오 상세 정보 출력
+            self.logger.info(f"🎤 [Audio-Probe] 음성 파일 감지: {os.path.basename(voice_path)}")
+            self.logger.info(f"   ℹ️ Duration: {voice_duration:.2f}s | Streams: {len(probe['streams'])}")
+            
             actual_duration = voice_duration + trans_dur
             delay_ms = int(half_trans * 1000)
+            
+            self.logger.debug(f"   🔧 Filter: adelay={delay_ms}|{delay_ms}, apad={actual_duration:.2f}s")
+            
             audio = (
                 ffmpeg.input(voice_path)
+                .filter('aformat', channel_layouts='stereo') # [Fix] Mono 입력 시 adelay 오류 방지 (강제 Stereo 변환)
                 .filter('adelay', f"{delay_ms}|{delay_ms}")
                 .filter('apad', whole_dur=actual_duration)
             )
         else:
+            self.logger.warning(f"🔇 [Audio-Fallback] 음성 파일 없음. 무음(Silence) 처리. (Target: {fallback_dur}s)")
             actual_duration = max(fallback_dur, 3.0)
             audio = ffmpeg.input('anullsrc=r=44100:cl=stereo', f='lavfi', t=actual_duration)
         return actual_duration, audio
