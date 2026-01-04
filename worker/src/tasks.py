@@ -142,8 +142,15 @@ def process_video(self, data: dict):
         
         # 3. 전역 리소스(BGM) 다운로드
         bgm_path = None
-        if request_dto.audio.bgm.enabled and request_dto.audio.bgm.url:
-            bgm_path = asset_mgr.download_audio(request_dto.audio.bgm.url)
+        
+        # [Debug] BGM 설정 확인
+        bgm_conf = request_dto.audio.bgm
+        task_logger.info(f"🔍 [Input-Debug] BGM Config: enabled={bgm_conf.enabled}, url={bgm_conf.url}")
+        
+        if bgm_conf.enabled and bgm_conf.url:
+            bgm_path = asset_mgr.download_audio(bgm_conf.url)
+        else:
+            task_logger.info("ℹ️ [Info] BGM이 비활성화되었거나 URL이 없습니다.")
 
         # ---------------------------------------------------------
         # 4. 개별 씬 렌더링 루프 (멱등성 로직 탑재)
@@ -168,6 +175,14 @@ def process_video(self, data: dict):
 
             # 에셋 다운로드 및 렌더링
             img_path = asset_mgr.download_image(scene.image.url, idx)
+            
+            # [Debug] 씬 보이스 설정 확인
+            voice_conf = scene.voice
+            if voice_conf:
+                 task_logger.info(f"🔍 [Input-Debug] Scene {idx} Voice: enabled={voice_conf.enabled}, url={voice_conf.url}")
+            else:
+                 task_logger.info(f"🔍 [Input-Debug] Scene {idx} Voice: None")
+
             voice_path = asset_mgr.download_voice(scene.voice.url, idx) if scene.voice and scene.voice.url else None
             
             # VideoEngine: 자막 개행 및 좌표 보정이 완료된 엔진 호출
