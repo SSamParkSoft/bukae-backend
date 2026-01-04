@@ -176,10 +176,10 @@ def process_video(self, data: dict):
             # 에셋 다운로드 및 렌더링
             img_path = asset_mgr.download_image(scene.image.url, idx)
             
-            # [Debug] 씬 보이스 설정 확인
+            # [Debug] 씬 보이스 설정 확인 (전체 덤프)
             voice_conf = scene.voice
             if voice_conf:
-                 task_logger.info(f"🔍 [Input-Debug] Scene {idx} Voice: enabled={voice_conf.enabled}, url={voice_conf.url}")
+                 task_logger.info(f"🔍 [Input-Debug] Scene {idx} Voice Dump: {voice_conf.model_dump()}")
             else:
                  task_logger.info(f"🔍 [Input-Debug] Scene {idx} Voice: None")
 

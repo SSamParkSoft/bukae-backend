@@ -1,4 +1,4 @@
-from pydantic import BaseModel, field_validator, ValidationInfo
+from pydantic import BaseModel, field_validator, ValidationInfo, Field, AliasChoices
 from typing import List, Optional, Literal
 
 # ==============================================================================
@@ -155,7 +155,8 @@ class ImageLayer(BaseModel):
 class BgmSettings(BaseModel):
     """배경음악(BGM) 설정"""
     enabled: bool = False
-    url: Optional[str] = None # BGM 파일 URL
+    # [Robustness] Java 측 필드명(bgmUrl)과 Python 필드명(url) 불일치 대비
+    url: Optional[str] = Field(default=None, alias='bgmUrl') 
     volume: float = 0.3       # 볼륨 (0.0 ~ 1.0)
     fadeIn: float = 0.0       # 페이드인 시간 (초)
     fadeOut: float = 0.0      # 페이드아웃 시간 (초)
@@ -174,7 +175,8 @@ class SceneVoice(BaseModel):
     """개별 씬의 나레이션(TTS) 정보"""
     enabled: bool = False
     text: Optional[str] = None # 읽을 텍스트
-    url: Optional[str] = None  # (선택) 미리 생성된 음성 파일 URL
+    # [Robustness] Java 측 필드명(voiceUrl/ttsUrl) 불일치 대비
+    url: Optional[str] = Field(default=None, validation_alias=AliasChoices('url', 'voiceUrl', 'ttsUrl'))
 
 # ==============================================================================
 # 🎬 4. 씬 구조 (Scene Structure)

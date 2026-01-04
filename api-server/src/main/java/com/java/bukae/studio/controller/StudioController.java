@@ -21,15 +21,22 @@ import java.util.UUID;
 public class StudioController implements StudioControllerDocs {
 
     private final StudioService studioService;
+    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
 
     @Override
     @PostMapping("/jobs")
     public ResponseEntity<StudioJobCreateResponse> createStudioJob(
             @AuthenticationPrincipal UserPrincipal userPrincipal,
-            @RequestBody @Valid StudioJobRequest request
-    ) {
+            @RequestBody @Valid StudioJobRequest request) {
         UUID userId = userPrincipal.getId();
-        log.info("🎬 [API] 영상 생성 요청 - User: {}, Type: {}", userId, request.getJobType());
+
+        try {
+            String jsonPayload = objectMapper.writeValueAsString(request);
+            log.info("🎬 [API] 영상 생성 요청 - User: {}, Type: {}\n📜 Payload: {}", userId, request.getJobType(),
+                    jsonPayload);
+        } catch (Exception e) {
+            log.warn("⚠️ [API] 요청 로깅 실패", e);
+        }
 
         StudioJob job = studioService.createStudioJob(userId, request);
 
@@ -41,8 +48,7 @@ public class StudioController implements StudioControllerDocs {
     @GetMapping("/jobs/{jobId}")
     public ResponseEntity<StudioJobDetailResponse> getStudioJob(
             @AuthenticationPrincipal UserPrincipal userPrincipal,
-            @PathVariable UUID jobId
-    ) {
+            @PathVariable UUID jobId) {
         log.info("🔍 [API] 영상 작업 상세 조회 - User: {}, Job: {}", userPrincipal.getId(), jobId);
 
         StudioJob job = studioService.getStudioJob(jobId, userPrincipal.getId());
