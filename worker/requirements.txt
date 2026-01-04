@@ -18,3 +18,9 @@ pydantic==2.12.5
 python-dotenv==1.0.1
 
 tenacity==9.1.2
+
+# --- Config Management ---
+pydantic-settings==2.1.0
+
+# --- Concurrency (Light Worker) ---
+gevent==23.9.1

@@ -29,10 +29,14 @@ class Composer:
 
     def concat_with_transitions(self, clip_paths: List[str], scenes: List[Scene], bgm_path: str = None) -> str:
         """
-        [최종 병기: 오디오 사이드체인 및 안정적 합성]
-        1. 이스케이프 해결: pan 대신 aformat을 사용하여 필터 구문 오류 방지.
-        2. 스트림 복제: asplit 노드를 인덱싱([0], [1])으로 접근하여 Unpack 에러 해결.
-        3. 운영 안정성: t3.small 리소스 보호를 위해 싱글 스레드 인코딩 강제.
+        [Advanced Media Composition Engine]
+        개별 렌더링된 클립들을 하나의 완성된 영상으로 봉합(Stitching)합니다.
+        단순 연결이 아닌, 고급 트랜지션(XFade)과 오디오 엔지니어링(Ducking/Mastering)이 포함됩니다.
+        
+        * 기술적 난이도 해결:
+        1. Sticky Filters: 복잡한 필터 그래프(asplit, amix 등)에서 발생하는 스트림 유실 문제를 변수 분리로 해결.
+        2. Audio Ducking: 목소리가 나올 때 BGM을 자동으로 줄이는 '사이드체인 컴프레션' 구현 (방송급 믹싱).
+        3. Loudness Normalization: 최종 결과물의 음량을 일정하게 맞추는 다이나믹 노멀라이제이션 적용.
         """
         output_path = os.path.join(self.work_dir, "final_result.mp4")
         
@@ -78,6 +82,8 @@ class Composer:
             voice_trigger = a_split_node[0]  # 사이드체인 압축 트리거용
             voice_main = a_split_node[1]     # 최종 합성용 배경 목소리
             
+            # [Audio Ducking Logic]
+            # 1. BGM 전처리: 44.1kHz 모노로 변환 및 기본 볼륨 15%로 설정 (배경음 역할)
             bgm_node = (
                 ffmpeg.input(bgm_path, stream_loop=-1)
                 .audio.filter('aresample', 44100)
@@ -85,10 +91,13 @@ class Composer:
                 .filter('volume', 0.15)
             )
             
-            # 목소리(voice_trigger)가 들릴 때 BGM(bgm_node)을 압축
+            # 2. Sidechain Compress: 목소리 신호(voice_trigger)가 감지되면 BGM(bgm_node)을 압축(Worry)
+            # - threshold=0.1: 목소리가 이 레벨을 넘으면 압축 시작
+            # - ratio=12: 압축 비율 (강하게 누름)
             ducked_bgm = ffmpeg.filter([bgm_node, voice_trigger], 'sidechaincompress', threshold=0.1, ratio=12)
             
-            # 압축된 BGM과 원본 목소리(voice_main) 병합
+            # 3. Final Mix: 원본 목소리와 압축된 BGM을 믹싱
+            # - duration='first': 영상 길이에 맞춰 오디오 자름
             final_audio = ffmpeg.filter([voice_main, ducked_bgm], 'amix', inputs=2, duration='first')
         else:
             final_audio = a_stream

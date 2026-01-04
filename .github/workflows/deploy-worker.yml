@@ -69,20 +69,26 @@ jobs:
             echo "🎬 [배포] Heavy 워커(영상 처리) 실행..."
             sudo docker run -d --name worker-heavy \
               --restart always --memory="1.2g" --memory-swap="2g" \
+              --log-opt max-size=10m --log-opt max-file=3 \
               -v /tmp/bukae_temp:/workspace/temp \
+              --health-cmd="celery -A src.celery_app inspect ping -d heavy@%h" \
+              --health-interval=30s --health-timeout=10s --health-retries=3 \
               $ENV_OPTS -e WORKER_CONCURRENCY=1 \
               ${{ secrets.DOCKER_USERNAME }}/bukae-worker:latest \
               celery -A src.celery_app worker -Q studio.work.queue -c 1 -n heavy@%h --loglevel=info
 
             # 6. [Light Worker] 전용 실행
-            # - -Q 옵션을 내부 위임용 큐(python.internal.status.queue)로 변경 ✨
-            # - Java와의 메시지 경합을 원천 차단
+            # - Gevent Pool 사용: I/O 바운드 작업(HTTP 요청)의 동시성 극대화 (2 -> 10)
+            # - 메모리 효율: 스레드 기반이므로 프로세스 오버헤드 없음 (300MB 방어)
             echo "🔔 [배포] Light 워커(상태 알림) 실행..."
             sudo docker run -d --name worker-light \
               --restart always --memory="300m" \
-              $ENV_OPTS -e WORKER_CONCURRENCY=2 \
+              --log-opt max-size=10m --log-opt max-file=3 \
+              --health-cmd="celery -A src.celery_app inspect ping -d light@%h" \
+              --health-interval=30s --health-timeout=10s --health-retries=3 \
+              $ENV_OPTS -e WORKER_CONCURRENCY=10 \
               ${{ secrets.DOCKER_USERNAME }}/bukae-worker:latest \
-              celery -A src.celery_app worker -Q python.internal.status.queue -c 2 -n light@%h --loglevel=info
+              celery -A src.celery_app worker -Q python.internal.status.queue -P gevent -c 10 -n light@%h --loglevel=info
 
             sudo docker image prune -f
             echo "✅ [완료] t3.small 최적화 및 역할 분리 배포 성공."

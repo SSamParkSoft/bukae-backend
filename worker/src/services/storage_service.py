@@ -14,11 +14,13 @@ from src.exceptions import UploadError, ErrorCode
 
 class StorageService:
     """
-    [현업 실무급 Storage Service]
-    - Resilience: Tenacity를 이용한 지수 백오프 재시도 전략 적용
-    - Robustness: 파일 존재 여부 선검증 및 상세 에러 컨텍스트 제공
-    - Observability: print 대신 표준 logger 사용 (ELK/CloudWatch 연동 대비)
-    - Mode Switching: Production/Development 모드에 따른 유연한 처리
+    [Supabase Storage Integation Service]
+    Cloud Storage(Supabase S3)와의 모든 통신을 담당하며, 업로드 안정성을 보장합니다.
+
+    * 주요 기능:
+    1. Resilience Pattern: `tenacity` 라이브러리를 활용한 지수 백오프(Exponential Backoff) 재시도.
+    2. Fail-Safe Mode: 개발 환경에서 Supabase 연결 불가 시, 더미 URL을 반환하여 파이프라인 중단 방지.
+    3. Content-Type Sniffing: 파일 헤더를 분석하여 정확한 MIME 타입을 설정(브라우저 미리보기 최적화).
     """
     
     def __init__(self, task_id: str = None):

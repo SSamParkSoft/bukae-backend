@@ -8,26 +8,31 @@ from typing import List, Optional, Literal
 
 class Anchor(BaseModel):
     """
-    요소의 기준점 (Anchor Point)
-    - 범위: 0.0 ~ 1.0
-    - 예: (0.5, 0.5)는 정중앙, (0.0, 0.0)은 좌상단
+    [요소 기준점 (Anchor Point)]
+    객체의 회전이나 크기 조절 시 기준이 되는 중심점 좌표입니다.
+    
+    * 값 범위: 0.0 ~ 1.0 (상대 좌표)
+    * 활용: 
+      - (0.5, 0.5): 정중앙 (회전 시 제자리 회전)
+      - (0.0, 0.0): 좌상단 (일반적인 2D 그래픽 좌표계)
     """
     x: float
     y: float
 
 class Transform(BaseModel):
     """
-    객체의 위치, 크기, 회전, 스케일 정보
-    - 프론트엔드(Fabric.js)의 Transform 정보를 그대로 담음
+    [객체 변환 정보 (Transform Matrix)]
+    프론트엔드(Canvas/Fabric.js) 상에서의 객체 상태를 그대로 전달받습니다.
+    FFmpeg 필터 체인을 구성할 때 이 정보를 기반으로 좌표와 크기를 계산합니다.
     """
-    x: float                # 캔버스 상의 X 좌표 (Pixel)
-    y: float                # 캔버스 상의 Y 좌표 (Pixel)
-    width: float            # 원본 너비
-    height: float           # 원본 높이
-    scaleX: float = 1.0     # 가로 확대 배율
-    scaleY: float = 1.0     # 세로 확대 배율
-    rotation: float = 0.0   # 회전 각도 (Radian 단위)
-    anchor: Anchor          # 기준점 객체
+    x: float                # 캔버스 절대 X 좌표 (Pixel)
+    y: float                # 캔버스 절대 Y 좌표 (Pixel)
+    width: float            # 원본 소스의 너비
+    height: float           # 원본 소스의 높이
+    scaleX: float = 1.0     # 가로 스케일링 팩터
+    scaleY: float = 1.0     # 세로 스케일링 팩터
+    rotation: float = 0.0   # 회전 각도 (Radian)
+    anchor: Anchor          # 기준점 정보
 
 # ==============================================================================
 # ⚙️ 2. 렌더링 설정 및 스타일 (Components)
@@ -55,25 +60,27 @@ class RenderSettings(BaseModel):
     
     backgroundColor: str = "#000000" # 기본 배경색: 검정
 
-    # [검증 1] 코덱/비트레이트가 null(None)로 들어오면 기본값 강제 할당
+    # [검증 1] 기본값 보정 (Fallback)
+    # Java 백엔드에서 null을 보내더라도 안전하게 기본값을 할당하여 인코딩 실패를 방지합니다.
     @field_validator('codec', 'bitrate', mode='before')
     @classmethod
     def set_default_if_none(cls, v: Optional[str], info: ValidationInfo) -> str:
         if v is None:
             if info.field_name == 'codec':
-                return "h264"
+                return "h264" # 호환성이 가장 좋은 H.264 강제
             if info.field_name == 'bitrate':
-                return "8M"
+                return "8M"   # FHD 기준 적정 비트레이트
         return v
 
-    # [검증 2] 재생 속도가 0.0이거나 null이면 1.0으로 보정 (FFmpeg 에러 방지)
+    # [검증 2] 재생 속도 유효성 체크
+    # FFmpeg의 setpts 필터는 0.0 이하의 값을 허용하지 않으므로, 잘못된 입력 시 1.0(정배속)으로 보정합니다.
     @field_validator('playbackSpeed', mode='before')
     @classmethod
     def validate_speed(cls, v):
         if v is None:
             return 1.0
         try:
-            # 0.0 이거나 음수면 1.0으로 강제 설정
+            # 실수 연산 오차 등을 고려해 0.001 이하를 0으로 간주
             if float(v) <= 0.001:
                 return 1.0
         except (ValueError, TypeError):

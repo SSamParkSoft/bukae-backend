@@ -17,11 +17,14 @@ from PIL import Image
 
 class AssetManager:
     """
-    [현업 실무급 리소스 관리자]
-    - Connection Pooling: 세션 재사용을 통한 핸드쉐이크 비용 감소
-    - Exponential Backoff Retry: 네트워크 불안정 시 자동 재시도
-    - Atomic Write: 다운로드 중 에러 발생 시 불완전한 파일 방지
-    - 확장성 있는 다운로드 로직: 이미지, BGM, 보이스 통합 처리
+    [Resilient Resource Manager]
+    외부 자원(이미지, 오디오) 다운로드 시 발생할 수 있는 모든 네트워크 장애와 리소스 문제를 방어합니다.
+
+    * 핵심 패턴:
+    1. Connection Pooling: `requests.Session`을 유지하여 TCP 핸드쉐이크 비용 최소화.
+    2. Active Retry: 5xx, 429 에러 발생 시 Exponential Backoff 전략으로 자동 복구.
+    3. Atomic File Write: `.tmp` 파일로 저장 후 완료 시 Atomic Rename하여 파일 손상 원천 차단.
+    4. OOM Guard: 이미지 다운로드 직후 즉시 리사이징하여 FFmpeg 로드 시 메모리 폭발 방지.
     """
     
     
@@ -64,8 +67,13 @@ class AssetManager:
 
     def _download_file(self, url: str, save_path: Path, timeout: int = 20) -> str:
         """
-        내부 통합 다운로드 헬퍼
-        - 원자적 파일 저장: .tmp 확장자로 받고 완료 후 rename
+        [Atomic Download Helper]
+        파일을 안전하게 저장하기 위해 'Write-to-Temp-and-Rename' 패턴을 사용합니다.
+        
+        * 프로세스:
+        1. `filename.tmp`로 스트림 다운로드 (청크 단위 쓰기).
+        2. 다운로드 완료 후 `filename.ext`로 이름 변경 (OS 레벨의 Atomic Operation).
+        * 효과: 다운로드 중 프로세스가 죽거나 끊겨도 손상된(corrupted) 파일이 남지 않음.
         """
         tmp_path = save_path.with_suffix(save_path.suffix + ".tmp")
         

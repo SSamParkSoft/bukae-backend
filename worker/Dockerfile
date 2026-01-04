@@ -15,6 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     fonts-nanum \
     fontconfig \
     curl \
+    tini \
     && fc-cache -fv \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
@@ -52,6 +53,8 @@ USER celery
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
     CMD celery -A src.celery_app status || exit 1
 
-# 9. 최종 실행 명령
-ENTRYPOINT ["./start.sh"]
+# 9. 최종 실행 명령 (Zombie Process 방지)
+# - Tini를 PID 1로 설정하여 좀비 프로세스(defunct)를 자동으로 수거합니다.
+# - FFmpeg 등 자식 프로세스를 많이 생성하는 워커 환경에서 필수적입니다.
+ENTRYPOINT ["/usr/bin/tini", "--", "./start.sh"]
 CMD ["celery", "-A", "src.celery_app", "worker", "--loglevel=info"]

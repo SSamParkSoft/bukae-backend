@@ -13,10 +13,14 @@ from src.exceptions import RenderingError, ErrorCode, WorkerError
 
 class VideoEngine:
     """
-    [t3.small 최적화 및 멀티라인 자막 대응 엔진]
-    - 개행 지원: \n 문자를 인식하여 다중 행 자막 렌더링
-    - 수직 보정: 여러 줄일 때 전체 블록 높이를 계산하여 중앙 정렬 유지
-    - 자원 제어: threads=1, preset=superfast 설정을 통한 OOM 방지
+    [Core Engine: 장면 렌더링 & 이펙트 처리]
+    FFmpeg를 사용하여 개별 Scene을 영상 파일(.mp4)로 변환합니다.
+    AWS EC2 t3.small (2vCPU, 2GB RAM) 환경에 맞춰 극한의 최적화가 적용되어 있습니다.
+
+    * 주요 기술:
+    1. Low-Resource Optimization: `threads=1`, `preset=superfast`로 CPU 스파이크 및 OOM 방지.
+    2. Smart Typography: 긴 텍스트의 자동 개행(\n) 및 폰트 메트릭 계산을 통한 수직 중앙 정렬.
+    3. Kinetic Animation: 수식을 이용한 텍스트 등장 효과(Fade In + Slide Up)를 FFmpeg 필터로 구현.
     """
 
     # 표준 규격 (1080x1920 세로형 영상)
@@ -148,7 +152,16 @@ class VideoEngine:
         return actual_duration, audio
 
     def _execute_ffmpeg(self, v_stream, a_stream, output_path, duration):
-        """t3.small 환경용 저사양 최적화 옵션"""
+        """
+        [FFmpeg 실행 파이프라인]
+        t3.small 인스턴스의 자원을 고려하여 인코딩 옵션을 튜닝했습니다.
+        
+        * 옵션 설명:
+        - threads=1: 멀티 쓰레딩 오버헤드 제거 및 메모리 사용량 예측 가능성 확보.
+        - preset=superfast: 압축 효율을 희생하고 인코딩 속도를 극대화.
+        - crf=23: 시각적으로 손실 없는 수준의 화질 유지.
+        - pix_fmt=yuv420p: 모든 플레이어 및 브라우저 호환성 보장.
+        """
         (
             ffmpeg
             .output(

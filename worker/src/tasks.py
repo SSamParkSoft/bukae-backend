@@ -31,10 +31,16 @@ logger = get_logger(__name__)
 @app.task(name='tasks.update_status', bind=True, max_retries=5)
 def update_status_task(self, payload: dict):
     """
-    [리팩토링 의도: 분산 통신 위임]
-    worker-light가 이 태스크를 가로채서 실행합니다. 
-    Heavy 워커가 인코딩 중일 때 네트워크 I/O 병목이 발생하지 않도록 
-    실제 RabbitMQ 익스체인지 발행(Publish) 로직만 독립적으로 수행합니다.
+    [Task: 상태 알림 발송 위임]
+    
+    이 태스크는 `worker-light` 프로세스(Gevent Pool)에 의해 실행됩니다.
+    Heavy Worker가 영상 처리 중 보내는 상태 업데이트 메시지를 수신하여
+    최종적으로 Java API Server(RabbitMQ)로 전송하는 역할을 수행합니다.
+
+    * 설계 의도:
+      - Heavy Worker는 CPU 바운드 작업(FFmpeg)에만 집중하고, 
+        네트워크 I/O 발생 시 생길 수 있는 컨텍스트 스위칭 비용과 블로킹 위험을 제거합니다.
+      - 실패 시 즉시 재시도(Retry)하여 상태 정보의 유실을 방지합니다.
     """
     try:
         notifier = Notifier()
@@ -57,12 +63,21 @@ def update_status_task(self, payload: dict):
 )
 def process_video(self, data: dict):
     """
-    [영상 제작 마스터 파이프라인]
-    
-    운영 전략:
-    1. 데이터 유연성: Java에서 껍데기(Wrapper) 없이 데이터를 보내도 자동으로 탐지하여 파싱함.
-    2. 내부 위임: 모든 상태 알림은 'python.internal.status.queue'로 던져 Light 워커가 처리하도록 함.
-    3. 멱등성: 재시도 시 이미 로컬 디스크에 존재하는 mp4 클립은 인코딩을 생략하여 CPU 자원 보호.
+    [Task: 영상 생성 메인 파이프라인]
+
+    사용자의 `EncodingRequest`를 받아 실제 영상 합성을 수행하는 메인 작업입니다.
+    `worker-heavy` 프로세스(Prefork Pool, Concurrency=1)에서 실행됩니다.
+
+    * 주요 프로세스:
+      1. 리소스 다운로드 (이미지, 오디오) - 실패 시 Backoff 재시도
+      2. 씬(Scene)별 렌더링 (FFmpeg) - 멱등성 보장 (기존 파일 존재 시 재사용)
+      3. 최종 합성 및 오디오 믹싱 (Composer)
+      4. 결과물 업로드 (Supabase)
+
+    * 운영 전략:
+      - **데이터 유연성**: Java DTO 구조 변경에 대비해 Payload를 유연하게 파싱합니다.
+      - **내부 위임**: 상태 알림은 직접 보내지 않고 `dispatch_status`를 통해 Light Worker에게 위임합니다.
+      - **자원 보호**: `SoftTimeLimitExceeded` 예외를 처리하여 좀비 프로세스 생성을 막습니다.
     """
     start_time = time.perf_counter()
     task_id = "UNKNOWN"

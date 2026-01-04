@@ -14,8 +14,12 @@ class JobStatus(Enum):
 
 class Notifier:
     """
-    [Java Spring Boot 호환성 특화 서비스]
-    Python의 dict 구조를 Java의 WorkerJobStatusUpdate DTO로 변환하여 전송합니다.
+    [Java Spring Boot Compatibility Layer]
+    Python Worker의 내부 상태를 Java Backend가 이해할 수 있는 규격(DTO)으로 변환하여 전송합니다.
+    
+    * 역할:
+    1. Bridge: Python Recrod(Dict) -> Java POJO(JSON) 매핑 담당.
+    2. Naming Convention: snake_case -> camelCase 자동 변환 (수작업 매핑을 통해 명시성 확보).
     """
     def __init__(self):
         self.ex_name = config.EXCHANGE_NAME
@@ -37,10 +41,11 @@ class Notifier:
         }
 
         # 2. 최종 메시지 구성 (CamelCase 필드명 준수)
+        # Java의 WorkerJobStatusUpdate.java 클래스와 필드명이 정확히 일치해야 합니다.
         message = {
             "jobId": str(payload.get("jobId")),
             "status": str(payload.get("status")),
-            "progressDetail": progress_detail,
+            "progressDetail": progress_detail, # 중첩 객체 구조 유지
             "resultVideoUrl": payload.get("videoUrl"),
             "errorMessage": payload.get("error"),
             "timestamp": datetime.utcnow().isoformat()

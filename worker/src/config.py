@@ -1,74 +1,80 @@
 import os
 import logging
-from dataclasses import dataclass, field
+from typing import Optional
+from pydantic import Field, field_validator, ValidationInfo
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
 
-@dataclass(frozen=True)
-class Config:
+class Config(BaseSettings):
     """
     [Enterprise Level Config Manager]
-    - Immutability: frozen=True로 런타임 값 변경 방지
-    - Data Sanitization: 따옴표 및 공백 자동 제거
-    - Validation: 필수 설정 누락 시 즉시 에러 발생 (Fail-Fast)
+    애플리케이션의 모든 설정을 중앙에서 관리하며, 환경변수 유효성을 강제합니다.
+    
+    * 설계 원칙:
+    1. Fail-Fast: 필수 설정(API Key, URL 등)이 누락되면 앱 시작을 즉시 중단합니다.
+    2. Zero-Trust Input: 외부(GitHub Actions, Shell)에서 주입된 값의 공백/따옴표를 2차 검증하여 제거합니다.
+    3. Type Safety: str으로 들어온 "10"과 같은 값을 int(10)으로 자동 변환하여 코드 레벨의 타입 안정성을 보장합니다.
     """
-    # 필드 정의 (기본값은 빈 문자열로 설정하여 __post_init__에서 할당)
-    BROKER_URL: str = field(init=False)
-    EXCHANGE_NAME: str = field(init=False)
-    WORK_QUEUE_NAME: str = field(init=False)
-    WORK_ROUTING_KEY: str = field(init=False)
-    STATUS_QUEUE_NAME: str = field(init=False)
-    STATUS_ROUTING_KEY: str = field(init=False)
     
-    GOOGLE_API_KEY: str = field(init=False)
-    SUPABASE_URL: str = field(init=False)
-    SUPABASE_KEY: str = field(init=False)
-    SUPABASE_BUCKET_NAME: str = field(init=False)
+    # 1. RabbitMQ / Broker
+    # 환경변수 AMQP_URL을 BROKER_URL로 매핑
+    BROKER_URL: str = Field(alias='AMQP_URL')
     
-    WORKER_CONCURRENCY: int = field(init=False)
-    DEFAULT_FONT_PATH: str = field(init=False)
-    TEMP_DIR: str = "/workspace/temp"
+    EXCHANGE_NAME: str = Field(default='studio.exchange', alias='RABBITMQ_EXCHANGE_NAME')
+    WORK_QUEUE_NAME: str = Field(default='studio.work.queue', alias='RABBITMQ_WORK_QUEUE_NAME')
+    WORK_ROUTING_KEY: str = Field(default='studio.work.create', alias='RABBITMQ_WORK_ROUTING_KEY')
+    STATUS_QUEUE_NAME: str = Field(default='studio.status.queue', alias='RABBITMQ_STATUS_QUEUE_NAME')
+    STATUS_ROUTING_KEY: str = Field(default='studio.status.update', alias='RABBITMQ_STATUS_ROUTING_KEY')
 
-    def __post_init__(self):
+    # 2. External Services
+    GOOGLE_API_KEY: str
+    SUPABASE_URL: str
+    SUPABASE_KEY: str
+    SUPABASE_BUCKET_NAME: str = Field(default='bukae-files')
+    
+    # 3. Worker Configuration
+    WORKER_CONCURRENCY: int = Field(default=1)
+    DEFAULT_FONT_PATH: str = Field(default='/usr/share/fonts/truetype/custom')
+    TEMP_DIR: str = Field(default='/workspace/temp')
+
+    # 설정 로딩 규칙: 환경변수 우선, .env 파일 지원
+    # - 운영 환경(Docker)에서는 환경변수가 우선순위를 가집니다.
+    # - 로컬 개발 시에는 .env 파일을 읽어 편의성을 제공합니다.
+    model_config = SettingsConfigDict(
+        env_file='.env',
+        env_file_encoding='utf-8',
+        extra='ignore' # 정의되지 않은 불필요한 환경변수는 메모리 낭비 방지를 위해 무시
+    )
+
+    @field_validator('*', mode='before')
+    @classmethod
+    def sanitize_input(cls, v: any, info: ValidationInfo) -> any:
         """
-        데이터 클래스 초기화 후 실행되는 후처리 메서드.
-        frozen=True일 때 값을 할당하기 위해 object.__setattr__를 사용합니다.
+        [Legacy Compatibility]
+        기존 config.py의 _get_clean_env 로직을 계승합니다.
+        GitHub Actions Secret 주입 시 발생할 수 있는 불필요한 따옴표를 제거합니다.
         """
-        def _get_clean_env(key: str, default: str = "") -> str:
-            val = os.getenv(key, default)
-            if not val:
-                return default
-            # 따옴표(" , ') 및 양끝 공백 제거 (GitHub Actions 이슈 해결)
-            cleaned = str(val).strip().replace('"', '').replace("'", "").strip()
-            # 디버깅용 로그 (운영 초기 확인용)
-            logger.debug(f"🔍 [Config] {key} 로드 완료: {cleaned}")
+        if isinstance(v, str):
+            # 따옴표(" , ') 및 양끝 공백 제거
+            cleaned = v.strip().replace('"', '').replace("'", "").strip()
+            
+            # 값이 달라졌다면 로그 출력 (디버깅용)
+            if v != cleaned and info.field_name not in ['SUPABASE_KEY', 'GOOGLE_API_KEY', 'BROKER_URL']:
+                 logger.debug(f"🧹 [Config] {info.field_name} 값 정리됨: {v} -> {cleaned}")
+            
             return cleaned
+        return v
+    
+    
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        # 초기화 완료 로그
+        logger.info(f"✅ [Config] 구성 로드 완료 (Exchange: {self.EXCHANGE_NAME})")
 
-        # 필수값 검증 및 할당
-        object.__setattr__(self, 'BROKER_URL', _get_clean_env('AMQP_URL'))
-        object.__setattr__(self, 'EXCHANGE_NAME', _get_clean_env('RABBITMQ_EXCHANGE_NAME', 'studio.exchange'))
-        object.__setattr__(self, 'WORK_QUEUE_NAME', _get_clean_env('RABBITMQ_WORK_QUEUE_NAME', 'studio.work.queue'))
-        object.__setattr__(self, 'WORK_ROUTING_KEY', _get_clean_env('RABBITMQ_WORK_ROUTING_KEY', 'studio.work.create'))
-        object.__setattr__(self, 'STATUS_QUEUE_NAME', _get_clean_env('RABBITMQ_STATUS_QUEUE_NAME', 'studio.status.queue'))
-        object.__setattr__(self, 'STATUS_ROUTING_KEY', _get_clean_env('RABBITMQ_STATUS_ROUTING_KEY', 'studio.status.update'))
-
-        object.__setattr__(self, 'GOOGLE_API_KEY', _get_clean_env('GOOGLE_API_KEY'))
-        object.__setattr__(self, 'SUPABASE_URL', _get_clean_env('SUPABASE_URL'))
-        object.__setattr__(self, 'SUPABASE_KEY', _get_clean_env('SUPABASE_KEY'))
-        object.__setattr__(self, 'SUPABASE_BUCKET_NAME', _get_clean_env('SUPABASE_BUCKET_NAME', 'bukae-files'))
-
-        # 정수형 변환 및 할당
-        try:
-            concurrency = int(_get_clean_env('WORKER_CONCURRENCY', '1'))
-        except (ValueError, TypeError):
-            concurrency = 1
-        object.__setattr__(self, 'WORKER_CONCURRENCY', concurrency)
-        
-        object.__setattr__(self, 'DEFAULT_FONT_PATH', _get_clean_env('DEFAULT_FONT_PATH', '/usr/share/fonts/truetype/custom'))
-
-        # 필수 보안 설정 누락 시 경고
-        if not self.GOOGLE_API_KEY or not self.SUPABASE_KEY:
-            logger.error("❌ [Config] 필수 API 키(Google/Supabase)가 누락되었습니다.")
-
-# 싱글톤 인스턴스 생성
-config = Config()
+# 싱글톤 인스턴스
+try:
+    config = Config()
+except Exception as e:
+    logger.critical(f"❌ [Config] 필수 설정 누락 또는 오류: {e}")
+    raise e
