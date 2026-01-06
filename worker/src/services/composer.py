@@ -98,7 +98,8 @@ class Composer:
             (
                 ffmpeg.output(v_stream, final_audio, output_path,
                              vcodec='libx264', acodec='aac', preset='superfast',
-                             crf=23, threads=1, audio_bitrate='128k', ar='44100')
+                             crf=23, threads=1, audio_bitrate='128k', ar='44100',
+                             pix_fmt='yuv420p') # [Fix] 모바일/웹 호환성 및 인코더 안정성 확보 (4:2:0)
                 .overwrite_output()
                 .run(capture_stdout=True, capture_stderr=True)
             )
