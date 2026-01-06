@@ -1,10 +1,12 @@
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import Enum
 from kombu import Exchange, Producer
 from src.config import config
+from src.logger import get_logger
 
-logger = logging.getLogger(__name__)
+# [Production-Grade Logging] 구조화된 로거 사용
+logger = get_logger(__name__)
 
 class JobStatus(Enum):
     PENDING = "PENDING"
@@ -48,7 +50,8 @@ class Notifier:
             "progressDetail": progress_detail, # 중첩 객체 구조 유지
             "resultVideoUrl": payload.get("videoUrl"),
             "errorMessage": payload.get("error"),
-            "timestamp": datetime.utcnow().isoformat()
+            # [Fix] deprecated utcnow -> timezone-aware datetime
+            "timestamp": datetime.now(timezone.utc).isoformat()
         }
         
         # 3. RabbitMQ 전송 (커넥션 풀 활용)
@@ -64,7 +67,7 @@ class Notifier:
                     retry=True,
                     delivery_mode=2  # Persistent (메시지 보존)
                 )
-                logger.info(f"📡 [MQ-PUSH] {payload.get('status')} | Job: {payload.get('jobId')}")
+                logger.debug(f"📡 [MQ-PUSH] {payload.get('status')} | Job: {payload.get('jobId')}")
         except Exception as e:
             logger.error(f"🚨 [MQ-NOTIFY-ERROR] 전송 실패: {e}")
             raise e

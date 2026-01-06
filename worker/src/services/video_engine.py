@@ -85,7 +85,10 @@ class VideoEngine:
         """
         raw_x, raw_y = calculate_bbox_position(text_obj.transform.model_dump())
         
-        content = text_obj.content.replace('\r', '')
+        # [Text-Preprocessing]
+        # 1. 윈도우 개행(\r) 제거
+        # 2. 프론트엔드 커스텀 개행 문자('|||')를 표준 개행(\n)으로 변환
+        content = text_obj.content.replace('\r', '').replace('|||', '\n')
         lines = content.split('\n')
         line_count = len(lines)
         

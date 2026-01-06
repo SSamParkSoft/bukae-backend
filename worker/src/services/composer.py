@@ -55,57 +55,71 @@ class Composer:
         
         v_stream = v_streams[0]
         a_stream = a_streams[0]
-        current_total_duration = scenes[0].duration
-
+        
         # 2. 씬 연결 (XFade 루프)
+        v_stream, a_stream, current_total_duration = self._stitch_video_streams(v_streams, a_streams, scenes)
+
+        # 3. [핵심 수정] 오디오 사이드체인 (Ducking) 로직 ✨
+        final_audio = self._apply_audio_ducking(a_stream, bgm_path)
+
+
+    def _stitch_video_streams(self, v_streams, a_streams, scenes) -> tuple:
+        """[내부 함수] 씬과 씬 사이를 트랜지션으로 봉합(Stitch)합니다."""
+        v_stream = v_streams[0]
+        a_stream = a_streams[0]
+        total_duration = scenes[0].duration
+
         for i in range(1, len(v_streams)):
             next_v, next_a, curr_scene = v_streams[i], a_streams[i], scenes[i]
             trans_obj = getattr(curr_scene, 'transition', None)
             trans_dur = getattr(trans_obj, 'duration', 0.5) if trans_obj and trans_obj.type != 'none' else 0.0
             
             if trans_dur > 0:
-                offset = current_total_duration - trans_dur
+                offset = total_duration - trans_dur
                 trans_name = self._get_ffmpeg_transition(trans_obj.type, trans_obj.direction)
                 
                 v_stream = ffmpeg.filter([v_stream, next_v], 'xfade', transition=trans_name, duration=trans_dur, offset=offset)
                 a_stream = ffmpeg.filter([a_stream, next_a], 'acrossfade', d=trans_dur, c1='tri', c2='tri')
-                current_total_duration = offset + curr_scene.duration
+                total_duration = offset + curr_scene.duration
             else:
                 joined = ffmpeg.concat(v_stream, a_stream, next_v, next_a, v=1, a=1).node
                 v_stream, a_stream = joined[0], joined[1]
-                current_total_duration += curr_scene.duration
+                total_duration += curr_scene.duration
+        
+        return v_stream, a_stream, total_duration
 
-        # 3. [핵심 수정] 오디오 사이드체인 (Ducking) 로직 ✨
-        if bgm_path and os.path.exists(bgm_path):
-            self.logger.info(f"🎵 [Audio-Mix] BGM 파일 감지됨: {os.path.basename(bgm_path)}")
-            self.logger.debug("   🎚️ Sidechain Compression 활성화 (Ratio=12, Threshold=0.1)")
-            
-            # [수정 지점] asplit 노드를 변수에 담고 인덱스로 접근하여 ValueError 해결
-            a_split_node = a_stream.filter_multi_output('asplit')
-            voice_trigger = a_split_node[0]  # 사이드체인 압축 트리거용
-            voice_main = a_split_node[1]     # 최종 합성용 배경 목소리
-            
-            # [Audio Ducking Logic]
-            # 1. BGM 전처리: 44.1kHz 모노로 변환 및 기본 볼륨 15%로 설정 (배경음 역할)
-            bgm_node = (
-                ffmpeg.input(bgm_path, stream_loop=-1)
-                .audio.filter('aresample', 44100)
-                .filter('aformat', channel_layouts='stereo') # [Fix] BGM도 Stereo로 통일
-                .filter('volume', 0.15)
-            )
-            
-            # 2. Sidechain Compress: 목소리 신호(voice_trigger)가 감지되면 BGM(bgm_node)을 압축(Worry)
-            # - threshold=0.1: 목소리가 이 레벨을 넘으면 압축 시작
-            # - ratio=12: 압축 비율 (강하게 누름)
-            ducked_bgm = ffmpeg.filter([bgm_node, voice_trigger], 'sidechaincompress', threshold=0.1, ratio=12)
-            
-            # 3. Final Mix: 원본 목소리와 압축된 BGM을 믹싱
-            # - duration='first': 영상 길이에 맞춰 오디오 자름
-            # - weights='1 1': 두 오디오의 볼륨을 줄이지 않고 그대로 합침 (소리 작아짐 방지)
-            final_audio = ffmpeg.filter([voice_main, ducked_bgm], 'amix', inputs=2, duration='first', weights='1 1')
-        else:
+    def _apply_audio_ducking(self, main_audio, bgm_path: str):
+        """[내부 함수] BGM이 있을 경우 사이드체인(Ducking) 효과를 적용합니다."""
+        if not (bgm_path and os.path.exists(bgm_path)):
             self.logger.info("🔇 [Audio-Mix] BGM 없음. 원본 오디오(나레이션)만 사용합니다.")
-            final_audio = a_stream
+            return main_audio
+
+        self.logger.info(f"🎵 [Audio-Mix] BGM 파일 감지됨: {os.path.basename(bgm_path)}")
+        self.logger.debug("   🎚️ Sidechain Compression 활성화 (Ratio=12, Threshold=0.1)")
+        
+        # [수정 지점] asplit 노드를 변수에 담고 인덱스로 접근하여 ValueError 해결
+        # main_audio(나레이션)를 두 갈래로 복사: 하나는 트리거용, 하나는 믹싱용
+        a_split_node = main_audio.filter_multi_output('asplit')
+        voice_trigger = a_split_node[0]  # 사이드체인 압축 트리거용
+        voice_main = a_split_node[1]     # 최종 합성용 배경 목소리
+        
+        # 1. BGM 전처리: 44.1kHz 모노로 변환 및 기본 볼륨 15%로 설정 (배경음 역할)
+        bgm_node = (
+            ffmpeg.input(bgm_path, stream_loop=-1)
+            .audio.filter('aresample', 44100)
+            .filter('aformat', channel_layouts='stereo') # [Fix] BGM도 Stereo로 통일
+            .filter('volume', 0.15)
+        )
+        
+        # 2. Sidechain Compress: 목소리 신호(voice_trigger)가 감지되면 BGM(bgm_node)을 압축
+        # - threshold=0.1: 목소리가 이 레벨을 넘으면 압축 시작
+        # - ratio=12: 압축 비율 (강하게 누름)
+        ducked_bgm = ffmpeg.filter([bgm_node, voice_trigger], 'sidechaincompress', threshold=0.1, ratio=12)
+        
+        # 3. Final Mix: 원본 목소리와 압축된 BGM을 믹싱
+        # - duration='first': 영상 길이에 맞춰 오디오 자름
+        # - weights='1 1': 두 오디오의 볼륨을 줄이지 않고 그대로 합침 (소리 작아짐 방지)
+        return ffmpeg.filter([voice_main, ducked_bgm], 'amix', inputs=2, duration='first', weights='1 1')
 
         # [Mastering] 오디오 음량 평준화 (Loudness Normalization)
         # dynaudnorm: 싱글 패스 동적 정규화 필터 (CPU 부하 적음)

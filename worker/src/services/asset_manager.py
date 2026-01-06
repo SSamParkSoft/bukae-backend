@@ -156,16 +156,26 @@ class AssetManager:
             with Image.open(path) as img:
                 # 리사이징이 필요한 경우에만 처리 (불필요한 I/O 방지)
                 if img.width > 1920 or img.height > 1920:
-                    self.logger.info(f"📐 [AssetManager] 고해상도 이미지 감지 ({img.width}x{img.height}) -> 최적화 수행")
+                    # [Fix] 투명도(Alpha) 보존 로직
+                    # RGBA, LA 모드이거나 info에 transparency가 있는 경우 PNG 유지
+                    is_transparent = img.mode in ('RGBA', 'LA') or 'transparency' in img.info
                     
-                    # P 모드(팔레트) 등은 JPEG 저장 시 오류 발생 가능 -> RGB 변환
-                    img = img.convert('RGB')
-                    
-                    # 화질 저하를 최소화하며 리사이징 (LANCZOS 필터)
-                    img.thumbnail((1920, 1920), Image.Resampling.LANCZOS)
-                    
-                    new_path = path.with_suffix(".opt.jpg")
-                    img.save(new_path, quality=90, optimize=True)
+                    if is_transparent:
+                         self.logger.info("   🎨 [Alpha-Preserve] 투명 이미지 감지 -> PNG 포맷 유지")
+                         # LANCZOS 리사이징 (RGBA 유지)
+                         img.thumbnail((1920, 1920), Image.Resampling.LANCZOS)
+                         
+                         new_path = path.with_suffix(".opt.png")
+                         img.save(new_path, format='PNG', optimize=True)
+                    else:
+                         self.logger.info("   🖼️ [Standard] 불투명 이미지 -> JPG 변환 및 압축")
+                         # P 모드(팔레트) 등은 JPEG 저장 시 오류 발생 가능 -> RGB 변환
+                         img = img.convert('RGB')
+                         # 화질 저하를 최소화하며 리사이징 (LANCZOS 필터)
+                         img.thumbnail((1920, 1920), Image.Resampling.LANCZOS)
+                         
+                         new_path = path.with_suffix(".opt.jpg")
+                         img.save(new_path, quality=90, optimize=True)
                     
                     # 원본 삭제하여 디스크 공간 확보
                     try:
