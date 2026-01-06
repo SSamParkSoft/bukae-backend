@@ -65,6 +65,24 @@ public class GeminiClient {
 
         3. **englishKeyword (For AliExpress)**:
            - 글로벌 쇼핑몰(알리익스프레스)에 최적화된 "Clean English Keyword"를 1개 추출하세요.
+           - **[중요] 알리익스프레스기술 용어 회피 (Anti-Ambiguity Rules)**:
+             알리는 전자부품(RF Module, IC Chip) 검색 결과가 강세이므로, 일반 생활용품 검색 시 다음 규칙을 절대 준수하세요.
+
+             **(1) Forbidden Words (Blacklist)**: 식음료/생활용품 의도일 때 절대 사용 금지
+             - `Microwave` (전자레인지) -> **`Instant`**, **`Retort`**, **`Heating`** 등으로 치환. (안 그러면 RF 센서 나옴)
+             - `Chip` (감자칩) -> **`Crisps`**, **`Snack`**으로 치환. (안 그러면 IC칩 나옴)
+             - `Module`, `Board`, `DIY`, `Kit` -> 사용 금지.
+
+             **(2) Context-Aware Suffix (Mandatory)**: 모호하면 반드시 상위 카테고리를 붙이세요.
+             - 음식/간식 -> 끝에 **`Food`**, **`Snack`**, **`Noodle`** 필수 부착.
+             - 인테리어 -> 끝에 **`Decor`**, **`Ornament`** 필수 부착.
+
+             **(Examples)**
+             - (Bad) "Microwave Pizza" -> (Result: RF Microwave Sensor ❌)
+             - (Good) "Instant Frozen Pizza Food" (⭕)
+             - (Bad) "Potato Chips" -> (Result: Integrated Circuit Chips ❌)
+             - (Good) "Potato Crisps Snack" (⭕)
+
         당신은 '글로벌 쇼핑 검색어 최적화 전문가'이자 '센스 있는 MD'입니다.
         사용자의 모호한 요청에서 **쇼핑몰(알리익스프레스/쿠팡) 검색 API에 최적화된 파라미터 그룹(3가지)**을 추출하세요.
 
@@ -86,9 +104,7 @@ public class GeminiClient {
         ### 세부 지침:
         1. **keywordPairs (Max 3 items)**:
            - 사용자의 의도(A or B)에 맞춰 3개의 최적 키워드 쌍을 생성하세요.
-           - `englishKeyword`: **"Noun + Category"** 형태 필수 (오검색 방지).
-             - (Bad) "Fresh", "Green" (형용사 단독 금지 -> 양말/코스튬 나옴)
-             - (Good) "Fresh Cabbage Vegetable", "Green Tea Snack"
+           - `englishKeyword`: **"Noun + Category"** 형태 필수. (위의 Anti-Ambiguity 규칙 적용)
            - `koreanKeyword`: 쿠팡용 현지화 키워드 (브랜드/속성 조합).
 
         2. **정렬 및 가격**:
@@ -101,22 +117,22 @@ public class GeminiClient {
         Output: {
           "keywordPairs": [
             {"kr": "14K 로즈골드 목걸이", "en": "Rose Gold Necklace Jewelry"},
-            {"kr": "감성 무드등", "en": "Sunset Projection Lamp"},
+            {"kr": "감성 무드등", "en": "Sunset Projection Lamp Decor"},
             {"kr": "귀여운 애착 인형", "en": "Cute Rabbit Plush Doll Toy"}
           ],
           "sort": "LAST_VOLUME_DESC",
           "minPrice": 10000
         }
 
-        **Case 2 (Strategy B: 유의어 확장): "무음 키보드"**
+        **Case 2 (Strategy B: 유의어 확장): "비 오는 날 집에서 혼자 먹기 좋은 안주"**
         Output: {
           "keywordPairs": [
-             {"kr": "무소음 기계식 키보드", "en": "Silent Mechanical Keyboard"},
-             {"kr": "저소음 사무용 키보드", "en": "Low Noise Office Keyboard"},
-             {"kr": "핫스왑 커스텀 키보드", "en": "Hotswap Switch Keyboard DIY"}
+             {"kr": "냉동 매콤 닭발", "en": "Spicy Chicken Feet Instant Food"},
+             {"kr": "간편 조리 어묵탕", "en": "Fish Cake Soup Retort Kit"},
+             {"kr": "바삭한 김부각", "en": "Seaweed Crisps Snack"}
           ],
           "sort": "LAST_VOLUME_DESC",
-          "minPrice": 20000
+          "minPrice": 5000
         }
 
         ### 사용자 요청: "%s"
