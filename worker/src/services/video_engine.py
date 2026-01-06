@@ -83,50 +83,64 @@ class VideoEngine:
         - align 옵션 제거 (버전 호환성 방지)
         - 개행(\n) 및 수직 좌표 보정 로직 유지
         """
-        raw_x, raw_y = calculate_bbox_position(text_obj.transform.model_dump())
-        
         # [Text-Preprocessing]
         # 1. 윈도우 개행(\r) 제거
         # 2. 프론트엔드 커스텀 개행 문자('|||')를 표준 개행(\n)으로 변환
-        # 3. [Smart Wrapping] 화면 폭에 맞춰 자동 줄바꿈 적용
         raw_content = text_obj.content.replace('\r', '').replace('|||', '\n')
         
-        # 캔버스 여백(Padding)을 고려한 최대 허용 폭 (좌우 10% 여백 가정)
-        max_width = self.CANVAS_W * 0.8 
+        # [Smart Wrapping] 박스 폭 기반 자동 줄바꿈
+        # 프론트에서 넘어온 width가 유효하면 그 값을, 아니면 캔버스 80%를 사용
+        box_w = float(text_obj.transform.width) * float(text_obj.transform.scaleX)
+        box_h = float(text_obj.transform.height) * float(text_obj.transform.scaleY)
+        
+        max_width = box_w if box_w > 0 else (self.CANVAS_W * 0.8)
         content = self._wrap_text(raw_content, text_obj.font.size, max_width)
-        
-        lines = content.split('\n')
-        line_count = len(lines)
-        
-        font_size = text_obj.font.size
-        line_spacing = font_size * 0.2
-        total_block_height = (font_size * line_count) + (line_spacing * (line_count - 1))
-
-        # Y축 좌표 보정 (수직 중앙 정렬)
-        anchor_y = text_obj.transform.anchor.y
-        corrected_y = raw_y - (total_block_height * anchor_y)
 
         font_path = self._get_font_path(getattr(text_obj.font, 'family', 'NanumGothicBold'))
+        font_size = text_obj.font.size
+        line_spacing = font_size * 0.2
 
-        # [Text Animation] 키네틱 타이포그래피 적용 (CPU 부하 최소화)
-        # 1. Fade In (0.5초간 투명도 0 -> 1)
-        alpha_expr = "if(lt(t,0.5),t/0.5,1)"
+        # [Positioning] 박스 기준 정렬 및 좌표 계산
+        # calculate_bbox_position은 박스의 좌상단(Top-Left) 좌표를 반환함
+        raw_x, raw_y = calculate_bbox_position(text_obj.transform.model_dump())
         
-        # 2. Slide Up (1초간 아래에서 위로 30px 이동)
-        # corrected_y는 최종 위치이므로, 초기에는 +30 픽셀 아래에 있다가 0으로 수렴
-        y_expr = f"{corrected_y} + if(lt(t,1),(1-t)*30,0)"
+        # 정렬 매핑 (FFmpeg text_align 지원)
+        align_map = {'center': 'C', 'right': 'R', 'left': 'L'}
+        text_align = align_map.get(text_obj.alignment.lower(), 'L') # 기본값 L (안전) -> 실제로는 C 많이 씀
+        
+        # X 좌표 수식 (박스 내부 정렬)
+        # - Center: Box좌상단 + (박스폭 - 텍스트폭)/2
+        # - Right: Box좌상단 + (박스폭 - 텍스트폭)
+        # - Left: Box좌상단
+        if text_align == 'C':
+            x_expr = f"{raw_x} + ({box_w} - tw) / 2"
+        elif text_align == 'R':
+            x_expr = f"{raw_x} + {box_w} - tw"
+        else:
+            x_expr = f"{raw_x}"
 
-        # drawtext 인자 구성 (문제가 된 align 제거)
+        # Y 좌표 수식 (박스 세로 중앙 정렬 + 애니메이션)
+        # 기본 위치: Box좌상단 + (박스높이 - 텍스트높이)/2
+        base_y_expr = f"{raw_y} + ({box_h} - th) / 2"
+        
+        # [Animation] Slide Up (1초간 +30px -> 0px)
+        # th(텍스트 높이) 변수가 있으므로 즉시 계산 안됨 -> 수식으로 넘김
+        y_expr = f"{base_y_expr} + if(lt(t,1),(1-t)*30,0)"
+
+        # Fade In
+        alpha_expr = "if(lt(t,0.5),t/0.5,1)"
+
         drawtext_args = {
             'text': content,
             'fontfile': font_path,
             'fontsize': font_size,
             'fontcolor': hex_to_ffmpeg_color(text_obj.color),
-            'x': raw_x,
-            'y': y_expr, # 수식 적용
-            'alpha': alpha_expr, # 투명도 수식 적용
+            'x': x_expr,
+            'y': y_expr,
+            'alpha': alpha_expr,
             'line_spacing': line_spacing,
-            'fix_bounds': True
+            'fix_bounds': True,
+            'text_align': text_align 
         }
         
         if hasattr(text_obj, 'stroke') and text_obj.stroke.enabled:
