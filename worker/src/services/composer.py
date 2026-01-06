@@ -62,6 +62,34 @@ class Composer:
         # 3. [핵심 수정] 오디오 사이드체인 (Ducking) 로직 ✨
         final_audio = self._apply_audio_ducking(a_stream, bgm_path)
 
+        # [Mastering] 오디오 음량 평준화 (Loudness Normalization)
+        # dynaudnorm: 싱글 패스 동적 정규화 필터 (CPU 부하 적음)
+        # - f=50: 프레임 길이 (ms)
+        # - g=31: 가우시안 필터 크기 (반응 속도 조절)
+        final_audio = final_audio.filter('dynaudnorm', f=50, g=31)
+
+        # 4. 최종 인코딩 (t3.small 최적화)
+        self.logger.info(f"🚀 [Composer] 최종 인코딩 시작 (예상 길이: {current_total_duration:.2f}s)")
+        
+        try:
+            (
+                ffmpeg.output(v_stream, final_audio, output_path,
+                             vcodec='libx264', acodec='aac', preset='superfast',
+                             crf=23, threads=1, audio_bitrate='128k', ar='44100')
+                .overwrite_output()
+                .run(capture_stdout=True, capture_stderr=True)
+            )
+            return output_path
+        except ffmpeg.Error as e:
+            err_log = e.stderr.decode('utf-8') if e.stderr else str(e)
+            self.logger.error(f"❌ [Composer] 최종 합성 실패. 상세내역:\n{err_log}")
+            # 장애 대응: 운영자가 즉시 알 수 있도록 예외 재발생
+            raise CompositionError(
+                "FFmpeg 최종 영상 합성 프로세스가 실패했습니다.", 
+                details={"stderr": err_log},
+                original_exception=e
+            )
+
 
     def _stitch_video_streams(self, v_streams, a_streams, scenes) -> tuple:
         """[내부 함수] 씬과 씬 사이를 트랜지션으로 봉합(Stitch)합니다."""
@@ -120,31 +148,3 @@ class Composer:
         # - duration='first': 영상 길이에 맞춰 오디오 자름
         # - weights='1 1': 두 오디오의 볼륨을 줄이지 않고 그대로 합침 (소리 작아짐 방지)
         return ffmpeg.filter([voice_main, ducked_bgm], 'amix', inputs=2, duration='first', weights='1 1')
-
-        # [Mastering] 오디오 음량 평준화 (Loudness Normalization)
-        # dynaudnorm: 싱글 패스 동적 정규화 필터 (CPU 부하 적음)
-        # - f=50: 프레임 길이 (ms)
-        # - g=31: 가우시안 필터 크기 (반응 속도 조절)
-        final_audio = final_audio.filter('dynaudnorm', f=50, g=31)
-
-        # 4. 최종 인코딩 (t3.small 최적화)
-        self.logger.info(f"🚀 [Composer] 최종 인코딩 시작 (예상 길이: {current_total_duration:.2f}s)")
-        
-        try:
-            (
-                ffmpeg.output(v_stream, final_audio, output_path,
-                             vcodec='libx264', acodec='aac', preset='superfast',
-                             crf=23, threads=1, audio_bitrate='128k', ar='44100')
-                .overwrite_output()
-                .run(capture_stdout=True, capture_stderr=True)
-            )
-            return output_path
-        except ffmpeg.Error as e:
-            err_log = e.stderr.decode('utf-8') if e.stderr else str(e)
-            self.logger.error(f"❌ [Composer] 최종 합성 실패. 상세내역:\n{err_log}")
-            # 장애 대응: 운영자가 즉시 알 수 있도록 예외 재발생
-            raise CompositionError(
-                "FFmpeg 최종 영상 합성 프로세스가 실패했습니다.", 
-                details={"stderr": err_log},
-                original_exception=e
-            )
