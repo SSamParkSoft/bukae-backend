@@ -62,7 +62,8 @@ jobs:
               -e SUPABASE_URL='${{ secrets.SUPABASE_URL }}' \
               -e SUPABASE_KEY='${{ secrets.SUPABASE_KEY }}' \
               -e SUPABASE_BUCKET_NAME='${{ secrets.SUPABASE_BUCKET_NAME }}' \
-              -e TEMP_DIR='/workspace/temp'"
+              -e TEMP_DIR='/workspace/temp' \
+              -e LOG_LEVEL='DEBUG'"
 
             # 5. [Heavy Worker] 전용 실행
             # - concurrency 1 강제하여 t3.small 메모리 보호

@@ -1,5 +1,5 @@
 from pydantic import BaseModel, field_validator, ValidationInfo, Field, AliasChoices
-from typing import List, Optional, Literal
+from typing import Literal
 
 # ==============================================================================
 # 📌 1. 공통 데이터 모델 (Common)
@@ -55,8 +55,8 @@ class RenderSettings(BaseModel):
     outputFormat: str = "mp4"
     
     # [설정] Java에서 값이 없을 때 null을 보낼 수 있어 Optional로 선언
-    codec: Optional[str] = "h264"
-    bitrate: Optional[str] = "8M"
+    codec: str | None = "h264"
+    bitrate: str | None = "8M"
     
     backgroundColor: str = "#000000" # 기본 배경색: 검정
 
@@ -64,7 +64,7 @@ class RenderSettings(BaseModel):
     # Java 백엔드에서 null을 보내더라도 안전하게 기본값을 할당하여 인코딩 실패를 방지합니다.
     @field_validator('codec', 'bitrate', mode='before')
     @classmethod
-    def set_default_if_none(cls, v: Optional[str], info: ValidationInfo) -> str:
+    def set_default_if_none(cls, v: str | None, info: ValidationInfo) -> str:
         if v is None:
             if info.field_name == 'codec':
                 return "h264" # 호환성이 가장 좋은 H.264 강제
@@ -97,11 +97,11 @@ class Transition(BaseModel):
     duration: float = 0.5
     
     # slide/wipe용 방향 (left, right, up, down)
-    direction: Optional[str] = None
+    direction: str | None = None
     # zoom용 확대 배율
-    scale: Optional[float] = None
+    scale: float | None = None
     # rotate용 각도
-    angle: Optional[int] = None
+    angle: int | None = None
 
 class FontStyle(BaseModel):
     """폰트 스타일 (패밀리, 크기, 굵기)"""
@@ -156,7 +156,7 @@ class BgmSettings(BaseModel):
     """배경음악(BGM) 설정"""
     enabled: bool = False
     # [Fix] AliasChoices를 사용하여 'url'과 'bgmUrl' 둘 다 허용하도록 수정
-    url: Optional[str] = Field(default=None, validation_alias=AliasChoices('url', 'bgmUrl')) 
+    url: str | None = Field(default=None, validation_alias=AliasChoices('url', 'bgmUrl')) 
     volume: float = 0.3       # 볼륨 (0.0 ~ 1.0)
     fadeIn: float = 0.0       # 페이드인 시간 (초)
     fadeOut: float = 0.0      # 페이드아웃 시간 (초)
@@ -174,9 +174,9 @@ class AudioWrapper(BaseModel):
 class SceneVoice(BaseModel):
     """개별 씬의 나레이션(TTS) 정보"""
     enabled: bool = False
-    text: Optional[str] = None # 읽을 텍스트
+    text: str | None = None # 읽을 텍스트
     # [Robustness] Java 측 필드명(voiceUrl/ttsUrl) 불일치 대비
-    url: Optional[str] = Field(default=None, validation_alias=AliasChoices('url', 'voiceUrl', 'ttsUrl'))
+    url: str | None = Field(default=None, validation_alias=AliasChoices('url', 'voiceUrl', 'ttsUrl'))
 
 # ==============================================================================
 # 🎬 4. 씬 구조 (Scene Structure)
@@ -192,9 +192,9 @@ class Scene(BaseModel):
     duration: float         # 씬 지속 시간 (초)
     transition: Transition  # 다음 씬으로 넘어갈 때 효과
     image: ImageLayer       # 메인 이미지
-    text: Optional[TextOverlay] = None # 자막 (없을 수 있음)
-    voice: Optional[SceneVoice] = None # 나레이션 (없을 수 있음)
-    effects: Optional[dict] = None     # 기타 특수효과 (파티클 등)
+    text: TextOverlay | None = None # 자막 (없을 수 있음)
+    voice: SceneVoice | None = None # 나레이션 (없을 수 있음)
+    effects: dict | None = None     # 기타 특수효과 (파티클 등)
 
 # ==============================================================================
 # 📦 5. 최상위 요청 객체 (ROOT Payload)
@@ -207,12 +207,12 @@ class EncodingRequest(BaseModel):
     """
     videoId: str                    
     videoTitle: str                 
-    description: Optional[str] = "" # 설명 필드 추가 (안전하게 Optional)
-    sequence: Optional[int] = 1     # 순서 필드 추가
+    description: str | None = "" # 설명 필드 추가 (안전하게 Optional)
+    sequence: int | None = 1     # 순서 필드 추가
     renderSettings: RenderSettings  
     audio: AudioWrapper             
-    scenes: List[Scene]             
-    metadata: Optional[dict] = None
+    scenes: list[Scene]             
+    metadata: dict | None = None
 
     # ==============================================================================
 # 📦 6. 최상위 작업 페이로드 (VideoJobPayload) - [이게 빠져서 에러 발생]

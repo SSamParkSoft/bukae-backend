@@ -1,10 +1,11 @@
 import os
-import logging
+# [Logger] 표준 logging 대신 구조화된 logger 사용 (JSON 포맷 통일)
+from src.logger import get_logger
 from typing import Optional
 from pydantic import Field, field_validator, ValidationInfo
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 class Config(BaseSettings):
     """
@@ -27,6 +28,11 @@ class Config(BaseSettings):
     STATUS_QUEUE_NAME: str = Field(default='studio.status.queue', alias='RABBITMQ_STATUS_QUEUE_NAME')
     STATUS_ROUTING_KEY: str = Field(default='studio.status.update', alias='RABBITMQ_STATUS_ROUTING_KEY')
 
+    # [Internal Queue] Python 내부 위임용 (Magic String 제거)
+    INTERNAL_EXCHANGE_NAME: str = "python.internal"
+    INTERNAL_STATUS_QUEUE_NAME: str = "python.internal.status.queue"
+    INTERNAL_STATUS_ROUTING_KEY: str = "status.dispatch"
+
     # 2. External Services
     GOOGLE_API_KEY: str
     SUPABASE_URL: str
@@ -37,6 +43,9 @@ class Config(BaseSettings):
     WORKER_CONCURRENCY: int = Field(default=1)
     DEFAULT_FONT_PATH: str = Field(default='/usr/share/fonts/truetype/custom')
     TEMP_DIR: str = Field(default='/workspace/temp')
+    
+    # 4. Logging
+    LOG_LEVEL: str = Field(default='INFO')
 
     # 설정 로딩 규칙: 환경변수 우선, .env 파일 지원
     # - 운영 환경(Docker)에서는 환경변수가 우선순위를 가집니다.

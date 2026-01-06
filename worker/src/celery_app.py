@@ -39,7 +39,7 @@ studio_exchange = Exchange(name=config.EXCHANGE_NAME, type='topic', durable=True
 # - Heavy Worker가 작업 상태(처리중, 완료 등)를 이 곳으로 발행하면,
 #   Light Worker가 이를 수신하여 API Server로 최종 전송(HTTP/AMQP)합니다.
 # - 목적: Heavy Worker의 인코딩 루프가 네트워크 I/O로 인해 블로킹되는 현상을 방지.
-internal_exchange = Exchange(name='python.internal', type='direct', durable=True)
+internal_exchange = Exchange(name=config.INTERNAL_EXCHANGE_NAME, type='direct', durable=True)
 
 DLX_EXCHANGE_NAME = "studio.dlx"
 
@@ -62,9 +62,9 @@ task_queues = [
     # - Heavy Worker -> (내부 Queue) -> Light Worker -> (외부 API Server) 흐름을 담당합니다.
     # - Java 백엔드 큐(status.queue)와 물리적으로 분리하여, 알림 트래픽이 작업 할당을 방해하지 않도록 합니다.
     Queue(
-        name="python.internal.status.queue",
+        name=config.INTERNAL_STATUS_QUEUE_NAME,
         exchange=internal_exchange,
-        routing_key="status.dispatch"
+        routing_key=config.INTERNAL_STATUS_ROUTING_KEY
     ),
     # [C] Java 상태 수신용 큐 (Python은 '선언'만 하고 '구독'하지 않음)
     Queue(
@@ -94,8 +94,8 @@ app.conf.update(
         },
         # 알림 요청: Light 워커만 보는 내부 큐로 전송하여 Java와의 가로채기 방지
         'tasks.send_notification': {
-            'queue': 'python.internal.status.queue',
-            'routing_key': 'status.dispatch',
+            'queue': config.INTERNAL_STATUS_QUEUE_NAME,
+            'routing_key': config.INTERNAL_STATUS_ROUTING_KEY,
         }
     },
 

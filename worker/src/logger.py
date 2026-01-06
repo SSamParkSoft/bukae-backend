@@ -1,4 +1,5 @@
 import logging
+import os
 import json
 import datetime
 import traceback
@@ -62,7 +63,11 @@ def get_logger(name: str, job_id: str = None) -> logging.Logger:
         formatter = JSONFormatter()
         handler.setFormatter(formatter)
         logger.addHandler(handler)
-        logger.setLevel(logging.INFO)
+        
+        # [Log Level] 환경변수 제어 (Default: INFO)
+        # 개발 중(DEBUG)과 운영(INFO) 간 유연한 전환 지원
+        log_level_str = os.getenv("LOG_LEVEL", "INFO").upper()
+        logger.setLevel(getattr(logging, log_level_str, logging.INFO))
     
     # 상위 로거로 전파를 차단하여 중복 로깅 방지
     logger.propagate = False

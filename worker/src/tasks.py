@@ -102,7 +102,7 @@ def process_video(self, data: dict):
         }
         update_status_task.apply_async(
             args=[update_payload],
-            queue='python.internal.status.queue'
+            queue=config.INTERNAL_STATUS_QUEUE_NAME
         )
 
     try:
