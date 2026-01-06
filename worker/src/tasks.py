@@ -193,7 +193,10 @@ def process_video(self, data: dict):
         # 5. 최종 합성 및 오디오 믹싱
         # ---------------------------------------------------------
         dispatch_status(JobStatus.PROCESSING.value, "최종 영상 합성 및 오디오 믹싱 중", 85)
-        final_output_path = composer.concat_with_transitions(clip_paths, scenes, bgm_path)
+        
+        # [배속 기능] renderSettings에서 playbackSpeed 추출 (기본값 1.0)
+        playback_speed = request_dto.renderSettings.playbackSpeed
+        final_output_path = composer.concat_with_transitions(clip_paths, scenes, bgm_path, playback_speed=playback_speed)
 
         # ---------------------------------------------------------
         # 6. 결과물 클라우드 업로드

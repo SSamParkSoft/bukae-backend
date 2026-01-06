@@ -27,7 +27,7 @@ class Composer:
         }
         return transitions.get(type_name, 'fade')
 
-    def concat_with_transitions(self, clip_paths: List[str], scenes: List[Scene], bgm_path: str = None) -> str:
+    def concat_with_transitions(self, clip_paths: List[str], scenes: List[Scene], bgm_path: str = None, playback_speed: float = 1.0) -> str:
         """
         [Advanced Media Composition Engine]
         개별 렌더링된 클립들을 하나의 완성된 영상으로 봉합(Stitching)합니다.
@@ -64,12 +64,34 @@ class Composer:
 
         # [Mastering] 오디오 음량 평준화 (Loudness Normalization)
         # dynaudnorm: 싱글 패스 동적 정규화 필터 (CPU 부하 적음)
-        # - f=50: 프레임 길이 (ms)
-        # - g=31: 가우시안 필터 크기 (반응 속도 조절)
         final_audio = final_audio.filter('dynaudnorm', f=50, g=31)
 
+        # 5. [배속 기능] Playback Speed 적용 ✨
+        if abs(playback_speed - 1.0) > 0.01: # 1.0이 아닐 때만 적용
+             self.logger.info(f"⏩ [Speed] 배속 적용됨: x{playback_speed:.2f}")
+             
+             # Video Speed: setpts = PTS / SPEED
+             v_stream = v_stream.filter('setpts', f"PTS/{playback_speed}")
+             
+             # Audio Speed: atempo (0.5 ~ 2.0 지원, 그 외에는 체이닝 필요)
+             # 예: 4배속 -> atempo=2.0, atempo=2.0
+             speed_temp = playback_speed
+             while speed_temp > 2.0:
+                 final_audio = final_audio.filter('atempo', 2.0)
+                 speed_temp /= 2.0
+             
+             if speed_temp < 0.5: # 0.5배속 미만 (Slow Motion)
+                  while speed_temp < 0.5:
+                      final_audio = final_audio.filter('atempo', 0.5)
+                      speed_temp *= 2.0
+             
+             # 남은 배수 적용 (0.5 <= speed <= 2.0)
+             if abs(speed_temp - 1.0) > 0.01:
+                 final_audio = final_audio.filter('atempo', speed_temp)
+
         # 4. 최종 인코딩 (t3.small 최적화)
-        self.logger.info(f"🚀 [Composer] 최종 인코딩 시작 (예상 길이: {current_total_duration:.2f}s)")
+        # 배속 적용 후 길이는 줄어들었으므로 t 옵션 제거하거나 조정 필요 (여기서는 제거하고 자동 길이에 맡김)
+        self.logger.info(f"🚀 [Composer] 최종 인코딩 시작 (Speed: {playback_speed}x)")
         
         try:
             (

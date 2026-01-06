@@ -88,7 +88,13 @@ class VideoEngine:
         # [Text-Preprocessing]
         # 1. 윈도우 개행(\r) 제거
         # 2. 프론트엔드 커스텀 개행 문자('|||')를 표준 개행(\n)으로 변환
-        content = text_obj.content.replace('\r', '').replace('|||', '\n')
+        # 3. [Smart Wrapping] 화면 폭에 맞춰 자동 줄바꿈 적용
+        raw_content = text_obj.content.replace('\r', '').replace('|||', '\n')
+        
+        # 캔버스 여백(Padding)을 고려한 최대 허용 폭 (좌우 10% 여백 가정)
+        max_width = self.CANVAS_W * 0.8 
+        content = self._wrap_text(raw_content, text_obj.font.size, max_width)
+        
         lines = content.split('\n')
         line_count = len(lines)
         
@@ -128,6 +134,52 @@ class VideoEngine:
             drawtext_args['bordercolor'] = hex_to_ffmpeg_color(text_obj.stroke.color)
             
         return stream.drawtext(**drawtext_args)
+
+    def _wrap_text(self, text: str, font_size: int, max_width: float) -> str:
+        """
+        [Smart Text Wrapping]
+        FFmpeg 렌더링 전에 텍스트 폭을 예측하여 자동 줄바꿈을 수행합니다.
+        - 한글: 1.0em
+        - 영문/숫자: 0.55em
+        - 공백: 0.25em
+        """
+        wrapped_lines = []
+        
+        for line in text.split('\n'):
+            current_line = ""
+            current_width = 0
+            
+            words = line.split(' ') # 공백 기준으로 단어 분리
+            
+            for i, word in enumerate(words):
+                # 단어 폭 예측 계산
+                word_width = 0
+                for char in word:
+                    if ord(char) > 127: # 한글 및 멀티바이트 문자
+                        word_width += font_size * 1.0
+                    else: # ASCII (영문, 숫자)
+                        word_width += font_size * 0.55
+                
+                # 공백 폭 추가 (마지막 단어 제외)
+                space_width = (font_size * 0.25) if i < len(words) - 1 else 0
+                
+                # 줄바꿈 판정
+                if current_width + word_width > max_width:
+                    if current_line: # 기존 라인이 있으면 저장
+                        wrapped_lines.append(current_line)
+                    current_line = word
+                    current_width = word_width + space_width
+                else:
+                    if current_line:
+                        current_line += " " + word
+                    else:
+                        current_line = word
+                    current_width += word_width + space_width
+            
+            if current_line:
+                wrapped_lines.append(current_line)
+                
+        return '\n'.join(wrapped_lines)
 
     def _get_font_path(self, font_family: str) -> str:
         base_path = getattr(config, 'DEFAULT_FONT_PATH', '/usr/share/fonts/truetype/custom')
