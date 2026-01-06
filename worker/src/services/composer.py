@@ -24,7 +24,8 @@ class Composer:
             'wipe': f'wipe{direction}',
             'zoom': 'circleopen',
             'circle': 'circleopen',
-            'pixelize': 'pixelize'
+            'pixelize': 'pixelize',
+            'glitch': 'pixelize' # [Map] Glitch 느낌과 유사한 pixelize 사용
         }
         return transitions.get(type_name, 'fade')
 
