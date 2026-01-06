@@ -91,18 +91,28 @@ class Composer:
                  final_audio = final_audio.filter('atempo', speed_temp)
 
         # 4. 최종 인코딩 (t3.small 최적화)
-        # 배속 적용 후 길이는 줄어들었으므로 t 옵션 제거하거나 조정 필요 (여기서는 제거하고 자동 길이에 맡김)
         self.logger.info(f"🚀 [Composer] 최종 인코딩 시작 (Speed: {playback_speed}x)")
         
+        # [Debug] 입력 파일 상태 확인
+        for i, clip_path in enumerate(clip_paths):
+            if os.path.exists(clip_path):
+                size_mb = os.path.getsize(clip_path) / (1024 * 1024)
+                self.logger.debug(f"   📄 Clip {i}: {os.path.basename(clip_path)} ({size_mb:.2f} MB)")
+            else:
+                self.logger.error(f"   ❌ Clip {i} missing: {clip_path}")
+
         try:
-            (
-                ffmpeg.output(v_stream, final_audio, output_path,
+            stream = ffmpeg.output(v_stream, final_audio, output_path,
                              vcodec='libx264', acodec='aac', preset='superfast',
-                             crf=23, threads=1, audio_bitrate='128k', ar='44100',
-                             pix_fmt='yuv420p') # [Fix] 모바일/웹 호환성 및 인코더 안정성 확보 (4:2:0)
-                .overwrite_output()
-                .run(capture_stdout=True, capture_stderr=True)
-            )
+                             crf=23, threads=2, audio_bitrate='128k', ar='44100',
+                             pix_fmt='yuv420p',
+                             max_muxing_queue_size=1024) # [Fix] 버퍼 오버플로우 방지
+            
+            # [Debug] 실행될 FFmpeg 명령어 로깅
+            cmd_args = ffmpeg.compile(stream, overwrite_output=True)
+            self.logger.info(f"🛠️ [FFmpeg Command]: {' '.join(cmd_args)}")
+
+            ffmpeg.run(stream, capture_stdout=False, capture_stderr=True, overwrite_output=True)
             return output_path
         except ffmpeg.Error as e:
             err_log = e.stderr.decode('utf-8') if e.stderr else str(e)

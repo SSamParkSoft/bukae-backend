@@ -65,7 +65,14 @@ public class GeminiClient {
 
         3. **englishKeyword (For AliExpress)**:
            - 글로벌 쇼핑몰(알리익스프레스)에 최적화된 "Clean English Keyword"를 1개 추출하세요.
-           - **[중요] 알리익스프레스기술 용어 회피 (Anti-Ambiguity Rules)**:
+           - **[중요 Strategy] K-Food 로마자 표기법 (Romanization + Category)**:
+             한국 음식을 검색할 때는 "영어 번역"보다 **"한국어 발음(Romanized) + 영어 카테고리"** 조합이 정확도가 훨씬 높습니다.
+             - `Spicy Rice Cake` (X) -> **`Tteokbokki Rice Cake`** (O)
+             - `Kimchi Pancake` (X) -> **`Kimchi Jeon Pancake`** (O)
+             - `Korean Sausage` (X) -> **`Sundae Sausage`** (O)
+             - `Skewers` (X) -> **`Dak-kkochi Skewer`** (O)
+
+           - **[중요] 알리익스프레스 기술 용어 회피 (Anti-Ambiguity Rules)**:
              알리는 전자부품(RF Module, IC Chip) 검색 결과가 강세이므로, 일반 생활용품 검색 시 다음 규칙을 절대 준수하세요.
 
              **(1) Forbidden Words (Blacklist)**: 식음료/생활용품 의도일 때 절대 사용 금지
@@ -127,9 +134,9 @@ public class GeminiClient {
         **Case 2 (Strategy B: 유의어 확장): "비 오는 날 집에서 혼자 먹기 좋은 안주"**
         Output: {
           "keywordPairs": [
-             {"kr": "냉동 매콤 닭발", "en": "Spicy Chicken Feet Instant Food"},
-             {"kr": "간편 조리 어묵탕", "en": "Fish Cake Soup Retort Kit"},
-             {"kr": "바삭한 김부각", "en": "Seaweed Crisps Snack"}
+             {"kr": "냉동 매콤 닭발", "en": "Dakbal Spicy Chicken Feet Food"},
+             {"kr": "간편 조리 어묵탕", "en": "Eomuk Fish Cake Soup Kit"},
+             {"kr": "바삭한 김부각", "en": "Gimbugak Seaweed Chips Snack"}
           ],
           "sort": "LAST_VOLUME_DESC",
           "minPrice": 5000
