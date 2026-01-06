@@ -64,8 +64,8 @@ class Composer:
         final_audio = self._apply_audio_ducking(a_stream, bgm_path)
 
         # [Mastering] 오디오 음량 평준화 (Loudness Normalization)
-        # dynaudnorm: 싱글 패스 동적 정규화 필터 (CPU 부하 적음)
-        final_audio = final_audio.filter('dynaudnorm', f=50, g=31)
+        # [Removed] t3.small 메모리 부족 이슈로 비활성화 (dynaudnorm은 lookahead 버퍼 많이 씀)
+        # final_audio = final_audio.filter('dynaudnorm', f=50, g=31)
 
         # 5. [배속 기능] Playback Speed 적용 ✨
         if abs(playback_speed - 1.0) > 0.01: # 1.0이 아닐 때만 적용
@@ -104,9 +104,9 @@ class Composer:
         try:
             stream = ffmpeg.output(v_stream, final_audio, output_path,
                              vcodec='libx264', acodec='aac', preset='superfast',
-                             crf=23, threads=2, audio_bitrate='128k', ar='44100',
+                             crf=23, threads=1, audio_bitrate='128k', ar='44100',
                              pix_fmt='yuv420p',
-                             max_muxing_queue_size=1024) # [Fix] 버퍼 오버플로우 방지
+                             max_muxing_queue_size=512) # [Fix] 메모리 타협점 (1024 -> 512)
             
             # [Debug] 실행될 FFmpeg 명령어 로깅
             cmd_args = ffmpeg.compile(stream, overwrite_output=True)
