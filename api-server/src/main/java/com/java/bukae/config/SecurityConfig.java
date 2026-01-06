@@ -26,6 +26,9 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -62,6 +65,17 @@ public class SecurityConfig {
 
         @Value("${app.cors.allowed-origins}")
         private List<String> allowedOrigins;
+
+        /**
+         * 악성 봇 스캔 차단 패턴 목록
+         * <p>
+         * PHP 취약점 공격, 관리자 페이지 스캔 등 불필요한 로그를 유발하는 자동화 공격 패턴
+         * </p>
+         */
+        private static final List<String> MALICIOUS_PATTERNS = Arrays.asList(
+                        "/phpunit", "/php", "/eval-stdin",
+                        "/wp-admin", "/cgi-bin", "/.env",
+                        "/access_log", "/web-inf", "/actuator/gateway");
 
         /**
          * 비밀번호 해싱을 위한 표준 인코더
@@ -158,6 +172,34 @@ public class SecurityConfig {
                                 // ------------------------------------------------------------------
                                 // 6️⃣ JWT 인증 필터 등록
                                 // ------------------------------------------------------------------
+                                .addFilterBefore((request, response, chain) -> {
+                                        HttpServletRequest req = (HttpServletRequest) request;
+                                        HttpServletResponse res = (HttpServletResponse) response;
+                                        String uri = req.getRequestURI();
+
+                                        // 악성 패턴 포함 여부 검사 (대소문자 무시)
+                                        boolean isMalicious = MALICIOUS_PATTERNS.stream()
+                                                        .anyMatch(pattern -> uri.toLowerCase()
+                                                                        .contains(pattern.toLowerCase()));
+
+                                        if (isMalicious) {
+                                                String remoteAddr = req.getHeader("X-Forwarded-For");
+                                                if (remoteAddr == null) {
+                                                        remoteAddr = req.getRemoteAddr();
+                                                }
+                                                // 로그 다이어트: 경고 로그는 남기되, 스택 트레이스는 없음
+                                                log.warn("🚫 [블랙리스트 차단] 악성 봇 스캔 차단 - IP: {}, URI: {}", remoteAddr, uri);
+
+                                                // 봇에게 혼란을 주기 위해 400 Bad Request 또는 404 Not Found 리턴
+                                                res.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+                                                res.setContentType("application/json");
+                                                res.setCharacterEncoding("UTF-8");
+                                                res.getWriter().write(
+                                                                "{\"error\": \"Bad Request\", \"message\": \"Invalid request.\"}");
+                                                return; // 필터 체인 중단
+                                        }
+                                        chain.doFilter(request, response);
+                                }, UsernamePasswordAuthenticationFilter.class)
                                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
                 return http.build();
