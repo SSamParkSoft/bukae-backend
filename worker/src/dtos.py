@@ -93,7 +93,7 @@ class Transition(BaseModel):
     - type: 효과 종류 (fade, slide, zoom 등)
     - Java의 다형성 구조를 처리하기 위해 세부 속성은 Optional 처리
     """
-    type: Literal['fade', 'slide', 'zoom', 'wipe', 'rotate', 'none'] = 'fade'
+    type: Literal['fade', 'slide', 'zoom', 'wipe', 'rotate', 'circle', 'none'] = 'fade'
     duration: float = 0.5
     
     # slide/wipe용 방향 (left, right, up, down)

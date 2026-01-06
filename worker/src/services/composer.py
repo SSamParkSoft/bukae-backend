@@ -23,6 +23,7 @@ class Composer:
             'slide': f'slide{direction}',
             'wipe': f'wipe{direction}',
             'zoom': 'circleopen',
+            'circle': 'circleopen',
             'pixelize': 'pixelize'
         }
         return transitions.get(type_name, 'fade')
