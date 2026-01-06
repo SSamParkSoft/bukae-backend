@@ -46,6 +46,7 @@ class Composer:
         a_streams = []
         
         # 1. 입력 스트림 전처리 및 규격 정규화 (모노 44.1k 통일)
+        for p in clip_paths:
             inp = ffmpeg.input(p)
             v_streams.append(
                 inp.video
