@@ -71,8 +71,8 @@ class Composer:
         if abs(playback_speed - 1.0) > 0.01: # 1.0이 아닐 때만 적용
              self.logger.info(f"⏩ [Speed] 배속 적용됨: x{playback_speed:.2f}")
              
-             # Video Speed: setpts = PTS / SPEED
-             v_stream = v_stream.filter('setpts', f"PTS/{playback_speed}")
+             # Video Speed: setpts = PTS / SPEED, 그리고 FPS 30 강제 고정 (인코더 폭주 방지)
+             v_stream = v_stream.filter('setpts', f"PTS/{playback_speed}").filter('fps', fps=30, round='up')
              
              # Audio Speed: atempo (0.5 ~ 2.0 지원, 그 외에는 체이닝 필요)
              # 예: 4배속 -> atempo=2.0, atempo=2.0
