@@ -29,8 +29,8 @@ public interface StudioControllerDocs {
 
         @Operation(summary = "영상 생성 요청 (비동기)", description = """
                         사용자가 입력한 정보(상품, 대본, 옵션)를 바탕으로 영상 생성을 요청합니다.<br>
-                        이 요청은 **비동기(Async)**로 처리되며, 즉시 `202 Accepted`와 함께 `jobId`를 반환합니다.
-                        이후 진행 상황은 WebSocket 또는 상세 조회 API를 통해 확인하세요.
+                        이 요청은 **비동기(Async)**로 처리되며, 즉시 `202 Accepted`와 함께 `jobId`를 반환합니다.<br>
+                        이후 진행 상황은 `getStudioJob` API를 통해 **Polling 방식(권장 주기: 3~5초)**으로 확인해야 합니다.
                         """)
         @ApiResponses(value = {
                         @ApiResponse(responseCode = "202", description = "요청 접수 성공 (작업 대기 중)", content = @Content(schema = @Schema(implementation = StudioJobCreateResponse.class))),
@@ -41,7 +41,12 @@ public interface StudioControllerDocs {
                         @Parameter(hidden = true) @AuthenticationPrincipal UserPrincipal userPrincipal,
                         @Parameter(description = "영상 생성 요청 옵션", required = true) @RequestBody StudioJobRequest request);
 
-        @Operation(summary = "영상 제작 상태 상세 조회", description = "특정 작업(Job)의 현재 진행 상태, 에러 메시지, 결과 URL 등을 조회합니다.")
+        @Operation(summary = "영상 제작 상태 상세 조회 (Polling)", description = """
+                        특정 작업(Job)의 현재 진행 상태(PENDING, PROCESSING, COMPLETED, FAILED)를 조회합니다.<br>
+                        **[Polling 가이드]**<br>
+                        - 작업이 완료(`COMPLETED`)되거나 실패(`FAILED`)할 때까지 3~5초 간격으로 이 API를 호출하세요.
+                        - 완료 시 `resultVideoUrl` 필드에 최종 영상 URL이 제공됩니다.
+                        """)
         @ApiResponses(value = {
                         @ApiResponse(responseCode = "200", description = "조회 성공", content = @Content(schema = @Schema(implementation = StudioJobDetailResponse.class))),
                         @ApiResponse(responseCode = "403", description = "본인의 작업이 아님", content = @Content(schema = @Schema(hidden = true))),
