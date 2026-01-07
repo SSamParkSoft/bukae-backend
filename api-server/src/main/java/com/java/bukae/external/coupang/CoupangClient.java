@@ -4,6 +4,7 @@ import com.java.bukae.affiliate.dto.CoupangReportDto;
 import com.java.bukae.affiliate.entity.CoupangReportType;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.external.coupang.dto.CoupangDeeplinkDto;
 import com.java.bukae.product.dto.CoupangSearchRawResponse;
 import io.github.bucket4j.Bucket;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
@@ -30,6 +31,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -53,6 +55,7 @@ public class CoupangClient {
 
     private static final String DOMAIN = "https://api-gateway.coupang.com";
     private static final String SEARCH_PATH = "/v2/providers/affiliate_open_api/apis/openapi/v1/products/search";
+    private static final String DEEPLINK_PATH = "/v2/providers/affiliate_open_api/apis/openapi/v1/deeplink";
     private static final String HMAC_ALGORITHM = "HmacSHA256";
 
     // SimpleDateFormat의 스레드 안전성 문제를 해결하기 위해 DateTimeFormatter 사용 (성능 및 안정성)
@@ -75,8 +78,8 @@ public class CoupangClient {
         if (StringUtils.hasText(subId))
             builder.queryParam("subId", subId);
 
-        return execute(builder.build().encode(Objects.requireNonNull(StandardCharsets.UTF_8)).toUri(),
-                new ParameterizedTypeReference<>() {
+        return callApi(builder.build().encode(Objects.requireNonNull(StandardCharsets.UTF_8)).toUri(),
+                HttpMethod.GET, null, new ParameterizedTypeReference<>() {
                 });
     }
 
@@ -94,20 +97,33 @@ public class CoupangClient {
         if (StringUtils.hasText(request.getSubId()))
             builder.queryParam("subId", request.getSubId());
 
-        return execute(builder.build().encode(Objects.requireNonNull(StandardCharsets.UTF_8)).toUri(), typeRef);
+        return callApi(builder.build().encode(Objects.requireNonNull(StandardCharsets.UTF_8)).toUri(),
+                HttpMethod.GET, null, typeRef);
+    }
+
+    @CircuitBreaker(name = "coupang")
+    public CoupangDeeplinkDto.Response generateDeeplink(List<String> coupangUrls, String subId) {
+        CoupangDeeplinkDto.Request requestBody = CoupangDeeplinkDto.Request.builder()
+                .coupangUrls(coupangUrls)
+                .subId(subId)
+                .build();
+
+        URI uri = UriComponentsBuilder.fromUriString(DOMAIN + DEEPLINK_PATH).build().toUri();
+        return callApi(uri, HttpMethod.POST, requestBody, new ParameterizedTypeReference<>() {
+        });
     }
 
     /**
-     * 공통 실행 로직: 인증 헤더 주입 및 통신 결과 검증
+     * 공통 API 실행 로직 (GET/POST 통합)
      */
-    private <T> T execute(URI uri, ParameterizedTypeReference<T> typeRef) {
+    private <T> T callApi(URI uri, HttpMethod method, Object requestBody, ParameterizedTypeReference<T> typeRef) {
         // [Pre-emptive Rate Limit] 요청 전 토큰 검사
         if (!bucket.tryConsume(1)) {
             log.error("⛔ [Coupang API Limit] 분당 요청 제한 초과 - Self Protection Activated");
             throw new BusinessException(ErrorCode.EXTERNAL_API_LIMIT_EXCEEDED);
         }
 
-        String authHeader = generateSignature(HttpMethod.GET.name(), uri);
+        String authHeader = generateSignature(method.name(), uri);
 
         HttpHeaders headers = new HttpHeaders();
         headers.set(HttpHeaders.AUTHORIZATION, authHeader);
@@ -115,10 +131,14 @@ public class CoupangClient {
 
         try {
             // 운영 환경에서 URL 전체가 아닌 Path와 Query 위주로 남겨 민감 정보 노출을 최소화함
-            log.info("📡 [쿠팡 API 요청] 경로: {} | 쿼리: {}", uri.getPath(), uri.getQuery());
+            log.info("📡 [쿠팡 API {} 요청] 경로: {} | 쿼리: {}", method, uri.getPath(), uri.getQuery());
+
+            HttpEntity<Object> entity = new HttpEntity<>(requestBody, headers);
 
             ResponseEntity<T> response = restTemplate.exchange(
-                    Objects.requireNonNull(uri), Objects.requireNonNull(HttpMethod.GET), new HttpEntity<>(headers),
+                    Objects.requireNonNull(uri),
+                    Objects.requireNonNull(method),
+                    entity,
                     Objects.requireNonNull(typeRef));
 
             T body = response.getBody();
@@ -152,6 +172,11 @@ public class CoupangClient {
         if (body instanceof CoupangReportDto.ResponseWrapper<?> wrapper && !"0".equals(wrapper.getRCode())) {
             log.error("⚠️ [쿠팡 API 리포트 에러] 코드: {} | 메시지: {}", wrapper.getRCode(), wrapper.getRMessage());
             throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, wrapper.getRMessage());
+        }
+
+        if (body instanceof CoupangDeeplinkDto.Response deeplink && !deeplink.isSuccess()) {
+            log.error("⚠️ [쿠팡 API 딥링크 에러] 코드: {} | 메시지: {}", deeplink.getRCode(), deeplink.getRMessage());
+            throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, deeplink.getRMessage());
         }
     }
 
