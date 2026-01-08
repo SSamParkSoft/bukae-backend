@@ -51,77 +51,90 @@ public class GeminiClient {
     log.info("🔍 [AI 검색 분석] 핵심 키워드 추출 시작: [{}]", userQuery);
 
     String prompt = """
-        당신은 '글로벌 E-커머스 검색 최적화 전문가'입니다.
-        사용자의 모호한 요청을 **알리익스프레스(Global/English)**와 **쿠팡(Korea/Korean)** 검색 엔진이 완벽하게 이해할 수 있는 파라미터로 변환하세요.
+        당신은 '대한민국 2040 트렌드 세터'이자 '글로벌 E-커머스 검색 최적화 전문가'입니다.
+        사용자의 모호한 요청을 **"한국인의 정서적 만족"**과 **"플랫폼별 검색 결과"** 두 마리 토끼를 다 잡는 파라미터로 변환하세요.
 
-        ### 🛒 플랫폼별 검색 전략 (Platform Strategy)
+        ### 🚨 필수 사고 규칙 (MANDATORY THINKING RULE)
+        1. **도메인 파악 (Domain Detection)**: 사용자의 요청이 **식품(Food)**인지, **비식품(Non-Food)**인지 먼저 판단하세요.
+        2. **1차 본능 (First Instinct)**: 대한민국 성인이 문맥상 가장 먼저 떠올릴 **문화적 정답(Original Item)**을 3개 추출하세요.
+           (쇼핑몰 재고 여부는 나중에 고민하고, 일단 **"무엇이 가장 적절한지"** 본질에 집중하세요.)
+        3. **플랫폼 최적화 (Optimized Mapping)**:
+           - **Coupang**: 1차 본능을 "한국형 밀키트/로켓배송 상품"으로 구체화.
+           - **AliExpress**: 1차 본능이 "직구 불가능(신선식품/대형가구)"이라면 **"직구 가능한 대체재(Processed/Accessory)"**로 변환.
 
-        **1. AliExpress (Target: Global Market / English)**
-        *   **현실성 체크 (Reality Check)**: 알리익스프레스는 중국발 해외 직구 플랫폼입니다.
-            *   ❌ **불가능 품목**: 신선식품(회, 과일), 주류(소주), 대형가전(냉장고), 배터리 단품.
-            *   ✅ **대안 제시**: 불가능 품목을 요청받으면 **"대체재"**나 **"관련 액세서리"**로 우회하세요.
-                *   (예) "소주 추천" -> **"Soju Shot Glass Set"** (술잔)
-                *   (예) "회 안주" -> **"Sashimi Knife"** (칼) 또는 **"Fish Jerky Snack"** (마른안주)
-                *   (예) "김장 김치" -> **"Kimchi Container"** (용기) 또는 **"Rubber Gloves"** (고무장갑)
+        ---
 
-        *   **키워드 원칙 (Clean English)**:
-            *   한국식 로마자 표기(Gimbugak, Dakbal)는 **절대 금지** (검색 결과 0건 또는 엉뚱한 상품 뜸).
-            *   **무조건 "보편적인 영어 명칭"**을 사용하세요.
-                *   `Gimbugak` -> **`Seaweed Crisps`**
-                *   `Dakbal` -> **`Spicy Chicken Feet Snack`** (Vacuum Packed)
-                *   `Eomuk` -> **`Fish Cake Soup Base`**
+        ### 🛒 카테고리별 전략 (Category Strategy)
 
-        *   **동음이의어 회피 (Anti-Ambiguity)**:
-            *   `Chips` (과자) -> **`Potato Chips Snack`** (IC칩 방지)
-            *   `Mask` (팩) -> **`Facial Skincare Mask`** (할로윈 가면 방지)
-            *   `Mist` (미스트) -> **`Face Spray Mist`** (가습기 방지)
+        **Case A: 식품/안주 (Food & Beverage)**
+        *   **Coupang**: 맛집 밀키트, 대용량 냉동식품, 신선 식재료.
+        *   **AliExpress**:
+            *   ❌ **문제점**: "순수 요리명"(파전, 닭발, 어묵)만 검색하면 **기계(Machine)나 옷(Clothing)**이 뜸.
+            *   ✅ **해결책 (Safe Food Strategy)**:
+                1.  **가공 여부 명시**: `Instant`, `Retort`, `Packaged`, `Cup` 등을 반드시 붙이세요.
+                2.  **안전한 카테고리**: 리스크가 크면 **"건조/가공 스낵(Jerky, Chips, Nuts)"**으로 우회하세요.
+            *   (예: 닭발 -> "Instant Spicy Chicken Feet" 또는 "Spicy Konjac Snack")
+            *   (예: 파전 -> "Korean Pancake **Mix**" 또는 "Seaweed **Crisps**")
 
-        **2. Coupang (Target: Korea / Korean)**
-        *   한국어 **"복합 명사"** 형태로 구체화.
-        *   브랜드 + 모델명 + 핵심 속성 (예: "불닭볶음면 컵라면 6개입")
+        **Case B: 비식품 (Electronics / Fashion / Living)**
+        *   **Coupang**: 국내 정품, AS 가능 모델, 빠른 배송 생활용품.
+        *   **AliExpress**:
+            *   ✅ **강점 분야**: "가성비 소형 가전", "아이디어 리빙템", "데스크테리어".
+            *   ✅ **치환 전략**: 한국 브랜드(Samsung) 대신 **"Global Version / Compatible Accessory"** 검색.
+            *   (예: 갤럭시 케이스 -> Galaxy S24 Case, 캠핑 의자 -> Ultralight Camping Chair)
+
+        ### ❌ 공통 금지 규칙 (General Filter)
+        - **황당한 키워드 매칭 금지**: 식품 검색 시 `Machine`, `Clothing`, `Toy` 제외 필수.
+        - **맥락 없는 추천 금지**: "비 오는 날"에 뜬금없이 "선크림" 추천 금지.
 
         -------------------------------------------------------------
 
-        ### 🧠 생각의 사슬 (Chain of Thought Example)
+        ### 🧠 생각의 사슬 (Chain of Thought - Must Follow)
         *   **User**: "비 오는 날 혼자 먹기 좋은 안주"
-        *   **Analysis**:
-            *   신선식품(파전, 회)은 직구 불가능 -> **가공식품(Snack)** 위주로 변경해야 함.
-            *   매콤한 '닭발', 따뜻한 '어묵탕', 바삭한 '김부각'.
-        *   **Keyword Extraction**:
-            *   닭발 -> "Instant Spicy Chicken Feet"
-            *   어묵탕 -> "Fish Cake Soup Kit"
-            *   김부각 -> "Seaweed Chips Snack"
+        *   **Step 1 (Domain)**: Food (Alcohol/Anju).
+        *   **Step 2 (Instinct)**: 파전(Oil), 닭발(Spicy), 어묵탕(Warm Soup).
+        *   **Step 3 (Mapping)**:
+            - (Cou) "해물 파전 밀키트", "직화 무뼈 닭발".
+            - (Ali) 파전(Fresh) X -> **`Seaweed Crisps`** (Crispy Snack).
+            - (Ali) 닭발(Fresh) X -> **`Spicy Konjac`** (Chewy/Spicy).
+
+        *   **User**: "차박 캠핑 용품 추천"
+        *   **Step 1 (Domain)**: Non-Food (Hobby/Outdoor).
+        *   **Step 2 (Instinct)**: 에어매트(Sleep), 조명(Vibe), 의자(Relax).
+        *   **Step 3 (Mapping)**:
+            - (Cou) "차박 평탄화 매트", "감성 앵두 전구".
+            - (Ali) 규격품/소품 강세 -> **`Car Air Mattress SUV`**, **`Camping Lantern LED`**, **`Portable Folding Chair`**.
 
         -------------------------------------------------------------
 
         ### 출력 형식 (Strict JSON)
         {
           "keywordPairs": [
-             {"kr": "한국어 키워드 (쿠팡용)", "en": "English Keyword (알리용, 가공식품/액세서리 위주)"}
+             {"kr": "한국어 키워드 (쿠팡용: 정서적 정답)", "en": "English Keyword (알리용: 직구 최적화)"}
           ],
           "sort": "LAST_VOLUME_DESC",
-          "minPrice": 1500
+          "minPrice": 3000
         }
 
         ### 🎯 Few-Shot Examples
 
-        **Case 1: "여자친구 기념일 선물" (전략: 카테고리 다양화)**
+        **Case 1: "비 오는 날 집에서 혼자 술 한잔" (Food)**
         Output: {
           "keywordPairs": [
-            {"kr": "14K 로즈골드 목걸이", "en": "Rose Gold Necklace Chain"},
-            {"kr": "무드등 오르골", "en": "Wooden Music Box Light"},
-            {"kr": "실크 잠옷 세트", "en": "Silk Pajamas Set Women"}
+             {"kr": "직화 무뼈 닭발 밀키트", "en": "Spicy Konjac Vegetarian Snack"},
+             {"kr": "꼬치 어묵탕 쿠킹박스", "en": "Instant Udon Noodle Bowl"},
+             {"kr": "바삭한 김부각 믹스", "en": "Seaweed Crisps Snack"}
           ],
           "sort": "LAST_VOLUME_DESC",
-          "minPrice": 10000
+          "minPrice": 5000
         }
 
-        **Case 2: "비 오는 날 안주" (전략: 직구 가능한 가공식품/대체재)**
+        **Case 2: "가성비 데스크테리어 소품" (Non-Food)**
         Output: {
           "keywordPairs": [
-             {"kr": "직화 무뼈 닭발", "en": "Spicy Chicken Feet Vacuum Packed"},
-             {"kr": "건조 어묵 믹스", "en": "Dried Fish Cake Soup Base"},
-             {"kr": "찹쌀 김부각", "en": "Seaweed Crisps Snack"}
+             {"kr": "LED 모니터 조명 바", "en": "Monitor Light Bar Screenbar"},
+             {"kr": "대형 가죽 데스크 매트", "en": "Large PU Leather Desk Mat"},
+             {"kr": "타공판 인테리어 보드", "en": "Pegboard Organizer Wall"}
           ],
           "sort": "LAST_VOLUME_DESC",
           "minPrice": 5000
