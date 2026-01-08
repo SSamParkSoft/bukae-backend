@@ -125,13 +125,16 @@ public class AliExpressClient {
             }
 
             logCondensedRawJson(rawJsonResponse);
+            // [DEBUG] 사용자의 요청으로 전체 응답 바디를 상세 로깅합니다.
+            log.info("📥 [Ali API] Raw Response Body: {}", rawJsonResponse);
+
             T response = objectMapper.readValue(rawJsonResponse, responseType);
             validateResponseStatus(response);
 
             log.info("⏱ [Ali API] 호출 완료 | 소요시간: {}ms", stopWatch.getTotalTimeMillis());
             return response;
         } catch (Exception e) {
-            log.error("❌ [Ali API] 통신 또는 파싱 오류 | 사유: {}", e.getMessage());
+            log.error("❌ [Ali API] 통신 또는 파싱 오류 | 사유: {}", e.getMessage(), e); // Stack trace included
             throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR);
         }
     }
