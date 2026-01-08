@@ -188,7 +188,9 @@ public class AliExpressClient {
             }
 
             // Case 2: Category Get Response
-            JsonNode categories = root.path("resp_result").path("result").path("categories");
+            JsonNode categoryResponse = root.path("aliexpress_affiliate_category_get_response");
+            JsonNode categories = categoryResponse.path("resp_result").path("result").path("categories")
+                    .path("category");
             if (categories.isArray() && categories.size() > 0) {
                 log.debug("📥 [Ali API] 샘플 카테고리: {} (ID: {})",
                         categories.get(0).path("category_name").asText(),
@@ -226,8 +228,10 @@ public class AliExpressClient {
         }
 
         AliCategoryResponse response = execute(params, AliCategoryResponse.class);
-        if (response != null && response.getResp_result() != null && response.getResp_result().getResult() != null) {
-            return response.getResp_result().getResult().getCategories();
+        if (response != null && response.getResp_result() != null
+                && response.getResp_result().getResult() != null
+                && response.getResp_result().getResult().getCategories() != null) {
+            return response.getResp_result().getResult().getCategories().getCategory();
         }
         return Collections.emptyList();
     }
