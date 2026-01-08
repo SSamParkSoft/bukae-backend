@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.external.aliexpress.dto.AliCategoryDto;
+import com.java.bukae.external.aliexpress.dto.AliCategoryResponse;
 import com.java.bukae.product.dto.AliSearchRawResponse;
 import com.java.bukae.product.dto.SearchIntent;
 import lombok.extern.slf4j.Slf4j;
@@ -22,6 +24,8 @@ import javax.crypto.spec.SecretKeySpec;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 import java.util.TreeMap;
 
@@ -172,10 +176,22 @@ public class AliExpressClient {
     private void logCondensedRawJson(String rawJson) {
         try {
             JsonNode root = objectMapper.readTree(rawJson);
-            JsonNode product = root.elements().next().path("resp_result").path("result").path("products")
-                    .path("product").get(0);
-            if (product != null)
-                log.debug("📥 [Ali API] 샘플 데이터: {}", product.path("product_title").asText());
+            // Case 1: Product Query Response
+            JsonNode products = root.elements().next().path("resp_result").path("result").path("products")
+                    .path("product");
+            if (products.isArray() && products.size() > 0) {
+                log.debug("📥 [Ali API] 샘플 상품: {}", products.get(0).path("product_title").asText());
+                return;
+            }
+
+            // Case 2: Category Get Response
+            JsonNode categories = root.path("resp_result").path("result").path("categories");
+            if (categories.isArray() && categories.size() > 0) {
+                log.debug("📥 [Ali API] 샘플 카테고리: {} (ID: {})",
+                        categories.get(0).path("category_name").asText(),
+                        categories.get(0).path("category_id").asText());
+                return;
+            }
         } catch (Exception ignored) {
         }
     }
@@ -184,6 +200,32 @@ public class AliExpressClient {
         if (response instanceof AliSearchRawResponse res && res.getRespCode() != null && res.getRespCode() != 200
                 && res.getRespCode() != 0) {
             throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, res.getRespMsg());
+        } else if (response instanceof AliCategoryResponse res) {
+            if (res.getResp_result() != null && res.getResp_result().getResp_code() != null
+                    && res.getResp_result().getResp_code() != 200) {
+                throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, res.getResp_result().getResp_msg());
+            }
         }
+    }
+
+    /**
+     * 알리익스프레스 카테고리 정보 조회 (비동기 동기화용)
+     * 
+     * @param parentId 조회할 상위 카테고리 ID (Root 조회 시 0 또는 null)
+     * @return 하위 카테고리 목록 DTO
+     */
+    public List<AliCategoryDto> fetchCategories(Long parentId) {
+        // [수정] 검색 로직과 동일하게 표준 서명(Sign) 방식을 사용하므로 별도의 app_signature 파라미터는 불필요합니다.
+        TreeMap<String, String> params = createBaseParams("aliexpress.affiliate.category.get");
+
+        if (parentId != null && parentId > 0) {
+            params.put("parent_category_id", String.valueOf(parentId));
+        }
+
+        AliCategoryResponse response = execute(params, AliCategoryResponse.class);
+        if (response != null && response.getResp_result() != null && response.getResp_result().getResult() != null) {
+            return response.getResp_result().getResult().getCategories();
+        }
+        return Collections.emptyList();
     }
 }
