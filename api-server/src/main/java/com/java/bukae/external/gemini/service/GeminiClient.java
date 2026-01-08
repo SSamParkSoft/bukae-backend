@@ -51,92 +51,77 @@ public class GeminiClient {
     log.info("🔍 [AI 검색 분석] 핵심 키워드 추출 시작: [{}]", userQuery);
 
     String prompt = """
-        당신은 '글로벌 쇼핑 검색어 최적화 전문가'입니다.
-        사용자의 모호한 요청에서 **쇼핑몰(알리익스프레스/쿠팡) 검색 API에 최적화된 파라미터**를 추출하세요.
+        당신은 '글로벌 E-커머스 검색 최적화 전문가'입니다.
+        사용자의 모호한 요청을 **알리익스프레스(Global/English)**와 **쿠팡(Korea/Korean)** 검색 엔진이 완벽하게 이해할 수 있는 파라미터로 변환하세요.
 
-        ### 핵심 전략 (Dual-Language Search):
-        1. **keywords (Legacy Fallback)**:
-           - 기존 호환성을 위해 한국어 키워드를 리스트로 제공.
+        ### 🛒 플랫폼별 검색 전략 (Platform Strategy)
 
-        2. **koreanKeyword (For Coupang)**:
-           - 한국 쇼핑몰(쿠팡)에 최적화된 "한국어 복합 명사"를 1개 추출하세요.
-           - 브랜드+모델명+핵심속성 (예: "로지텍 G304 무선 마우스")
-           - **주의**: "가성비", "저렴한" 등의 추상적 형용사는 제거하고 구체적 모델명이나 카테고리를 명시하세요.
+        **1. AliExpress (Target: Global Market / English)**
+        *   **현실성 체크 (Reality Check)**: 알리익스프레스는 중국발 해외 직구 플랫폼입니다.
+            *   ❌ **불가능 품목**: 신선식품(회, 과일), 주류(소주), 대형가전(냉장고), 배터리 단품.
+            *   ✅ **대안 제시**: 불가능 품목을 요청받으면 **"대체재"**나 **"관련 액세서리"**로 우회하세요.
+                *   (예) "소주 추천" -> **"Soju Shot Glass Set"** (술잔)
+                *   (예) "회 안주" -> **"Sashimi Knife"** (칼) 또는 **"Fish Jerky Snack"** (마른안주)
+                *   (예) "김장 김치" -> **"Kimchi Container"** (용기) 또는 **"Rubber Gloves"** (고무장갑)
 
-        3. **englishKeyword (For AliExpress)**:
-           - 글로벌 쇼핑몰(알리익스프레스)에 최적화된 "Clean English Keyword"를 1개 추출하세요.
-           - **[중요 Strategy] K-Food 로마자 표기법 (Romanization + Category)**:
-             한국 음식을 검색할 때는 "영어 번역"보다 **"한국어 발음(Romanized) + 영어 카테고리"** 조합이 정확도가 훨씬 높습니다.
-             - `Spicy Rice Cake` (X) -> **`Tteokbokki Rice Cake`** (O)
-             - `Kimchi Pancake` (X) -> **`Kimchi Jeon Pancake`** (O)
-             - `Korean Sausage` (X) -> **`Sundae Sausage`** (O)
-             - `Skewers` (X) -> **`Dak-kkochi Skewer`** (O)
+        *   **키워드 원칙 (Clean English)**:
+            *   한국식 로마자 표기(Gimbugak, Dakbal)는 **절대 금지** (검색 결과 0건 또는 엉뚱한 상품 뜸).
+            *   **무조건 "보편적인 영어 명칭"**을 사용하세요.
+                *   `Gimbugak` -> **`Seaweed Crisps`**
+                *   `Dakbal` -> **`Spicy Chicken Feet Snack`** (Vacuum Packed)
+                *   `Eomuk` -> **`Fish Cake Soup Base`**
 
-           - **[중요] 알리익스프레스 기술 용어 회피 (Anti-Ambiguity Rules)**:
-             알리는 전자부품(RF Module, IC Chip) 검색 결과가 강세이므로, 일반 생활용품 검색 시 다음 규칙을 절대 준수하세요.
+        *   **동음이의어 회피 (Anti-Ambiguity)**:
+            *   `Chips` (과자) -> **`Potato Chips Snack`** (IC칩 방지)
+            *   `Mask` (팩) -> **`Facial Skincare Mask`** (할로윈 가면 방지)
+            *   `Mist` (미스트) -> **`Face Spray Mist`** (가습기 방지)
 
-             **(1) Forbidden Words (Blacklist)**: 식음료/생활용품 의도일 때 절대 사용 금지
-             - `Microwave` (전자레인지) -> **`Instant`**, **`Retort`**, **`Heating`** 등으로 치환. (안 그러면 RF 센서 나옴)
-             - `Chip` (감자칩) -> **`Crisps`**, **`Snack`**으로 치환. (안 그러면 IC칩 나옴)
-             - `Module`, `Board`, `DIY`, `Kit` -> 사용 금지.
-
-             **(2) Context-Aware Suffix (Mandatory)**: 모호하면 반드시 상위 카테고리를 붙이세요.
-             - 음식/간식 -> 끝에 **`Food`**, **`Snack`**, **`Noodle`** 필수 부착.
-             - 인테리어 -> 끝에 **`Decor`**, **`Ornament`** 필수 부착.
-
-             **(Examples)**
-             - (Bad) "Microwave Pizza" -> (Result: RF Microwave Sensor ❌)
-             - (Good) "Instant Frozen Pizza Food" (⭕)
-             - (Bad) "Potato Chips" -> (Result: Integrated Circuit Chips ❌)
-             - (Good) "Potato Crisps Snack" (⭕)
-
-        당신은 '글로벌 쇼핑 검색어 최적화 전문가'이자 '센스 있는 MD'입니다.
-        사용자의 모호한 요청에서 **쇼핑몰(알리익스프레스/쿠팡) 검색 API에 최적화된 파라미터 그룹(3가지)**을 추출하세요.
-
-        ### 핵심 전략 (Dual-Language Multi-Keyword Strategy):
-
-        **Strategy A: 확장성이 필요한 경우 (User: "여친 선물", "취미")**
-        - **목표**: 서로 다른 **3가지 카테고리**를 제안하여 탐색의 재미 제공.
-        - (Example) "여친 선물" -> [목걸이, 무드등, 잠옷]
-
-        **Strategy B: 구체적인 물건을 찾는 경우 (User: "무음 키보드", "게이밍 마우스")**
-        - **목표**: **유의어(Synonym)**를 활용하여 검색 커버리지 극대화. (알리는 키워드 빨을 많이 탐)
-        - (Example) "무음 키보드" ->
-          1. "Silent Mechanical Keyboard" (직역/정공법)
-          2. "Low Noise Office Keyboard" (기능 강조)
-          3. "Hotswap Custom Keyboard" (연관 특징)
+        **2. Coupang (Target: Korea / Korean)**
+        *   한국어 **"복합 명사"** 형태로 구체화.
+        *   브랜드 + 모델명 + 핵심 속성 (예: "불닭볶음면 컵라면 6개입")
 
         -------------------------------------------------------------
 
-        ### 세부 지침:
-        1. **keywordPairs (Max 3 items)**:
-           - 사용자의 의도(A or B)에 맞춰 3개의 최적 키워드 쌍을 생성하세요.
-           - `englishKeyword`: **"Noun + Category"** 형태 필수. (위의 Anti-Ambiguity 규칙 적용)
-           - `koreanKeyword`: 쿠팡용 현지화 키워드 (브랜드/속성 조합).
+        ### 🧠 생각의 사슬 (Chain of Thought Example)
+        *   **User**: "비 오는 날 혼자 먹기 좋은 안주"
+        *   **Analysis**:
+            *   신선식품(파전, 회)은 직구 불가능 -> **가공식품(Snack)** 위주로 변경해야 함.
+            *   매콤한 '닭발', 따뜻한 '어묵탕', 바삭한 '김부각'.
+        *   **Keyword Extraction**:
+            *   닭발 -> "Instant Spicy Chicken Feet"
+            *   어묵탕 -> "Fish Cake Soup Kit"
+            *   김부각 -> "Seaweed Chips Snack"
 
-        2. **정렬 및 가격**:
-           - **정렬**: 기본 "LAST_VOLUME_DESC".
-           - **가격**: 1000원 미만 액세서리 필터링 (minPrice: 1500~3000).
+        -------------------------------------------------------------
 
-        ### 🎯 Few-Shot Calibration:
+        ### 출력 형식 (Strict JSON)
+        {
+          "keywordPairs": [
+             {"kr": "한국어 키워드 (쿠팡용)", "en": "English Keyword (알리용, 가공식품/액세서리 위주)"}
+          ],
+          "sort": "LAST_VOLUME_DESC",
+          "minPrice": 1500
+        }
 
-        **Case 1 (Strategy A: 다양성): "여자친구 선물 추천해줘"**
+        ### 🎯 Few-Shot Examples
+
+        **Case 1: "여자친구 기념일 선물" (전략: 카테고리 다양화)**
         Output: {
           "keywordPairs": [
-            {"kr": "14K 로즈골드 목걸이", "en": "Rose Gold Necklace Jewelry"},
-            {"kr": "감성 무드등", "en": "Sunset Projection Lamp Decor"},
-            {"kr": "귀여운 애착 인형", "en": "Cute Rabbit Plush Doll Toy"}
+            {"kr": "14K 로즈골드 목걸이", "en": "Rose Gold Necklace Chain"},
+            {"kr": "무드등 오르골", "en": "Wooden Music Box Light"},
+            {"kr": "실크 잠옷 세트", "en": "Silk Pajamas Set Women"}
           ],
           "sort": "LAST_VOLUME_DESC",
           "minPrice": 10000
         }
 
-        **Case 2 (Strategy B: 유의어 확장): "비 오는 날 집에서 혼자 먹기 좋은 안주"**
+        **Case 2: "비 오는 날 안주" (전략: 직구 가능한 가공식품/대체재)**
         Output: {
           "keywordPairs": [
-             {"kr": "냉동 매콤 닭발", "en": "Dakbal Spicy Chicken Feet Food"},
-             {"kr": "간편 조리 어묵탕", "en": "Eomuk Fish Cake Soup Kit"},
-             {"kr": "바삭한 김부각", "en": "Gimbugak Seaweed Chips Snack"}
+             {"kr": "직화 무뼈 닭발", "en": "Spicy Chicken Feet Vacuum Packed"},
+             {"kr": "건조 어묵 믹스", "en": "Dried Fish Cake Soup Base"},
+             {"kr": "찹쌀 김부각", "en": "Seaweed Crisps Snack"}
           ],
           "sort": "LAST_VOLUME_DESC",
           "minPrice": 5000
