@@ -130,9 +130,8 @@ public class AliExpressClient {
                 throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, "Ali API 응답이 비어 있습니다.");
             }
 
-            logCondensedRawJson(rawJsonResponse);
-            // [DEBUG] 사용자의 요청으로 전체 응답 바디를 상세 로깅합니다.
-            log.info("📥 [Ali API] Raw Response Body: {}", rawJsonResponse);
+            // [LOGGING] Head Sampling Strategy: 요청자가 데이터 구조 파악을 위해 '단 하나'의 샘플만 확인하길 원합니다.
+            logResponseHead(rawJsonResponse);
 
             T response = objectMapper.readValue(rawJsonResponse, responseType);
             validateResponseStatus(response);
@@ -182,28 +181,29 @@ public class AliExpressClient {
         return UriComponentsBuilder.fromUriString(API_BASE_URL).queryParams(queryParams).build().encode().toUri();
     }
 
-    private void logCondensedRawJson(String rawJson) {
+    private void logResponseHead(String rawJson) {
         try {
             JsonNode root = objectMapper.readTree(rawJson);
+
             // Case 1: Product Query Response
-            JsonNode products = root.elements().next().path("resp_result").path("result").path("products")
-                    .path("product");
+            JsonNode products = root.path("aliexpress_affiliate_product_query_response")
+                    .path("resp_result").path("result").path("products").path("product");
+
             if (products.isArray() && products.size() > 0) {
-                log.debug("📥 [Ali API] 샘플 상품: {}", products.get(0).path("product_title").asText());
+                log.info("📥 [Ali API] Response Sample (1st Item): {}", products.get(0).toPrettyString());
                 return;
             }
 
             // Case 2: Category Get Response
-            JsonNode categoryResponse = root.path("aliexpress_affiliate_category_get_response");
-            JsonNode categories = categoryResponse.path("resp_result").path("result").path("categories")
-                    .path("category");
+            JsonNode categories = root.path("aliexpress_affiliate_category_get_response")
+                    .path("resp_result").path("result").path("categories").path("category");
+
             if (categories.isArray() && categories.size() > 0) {
-                log.debug("📥 [Ali API] 샘플 카테고리: {} (ID: {})",
-                        categories.get(0).path("category_name").asText(),
-                        categories.get(0).path("category_id").asText());
+                log.info("📥 [Ali API] Response Sample (1st Category): {}", categories.get(0).toPrettyString());
                 return;
             }
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            log.warn("⚠️ [Ali API] 샘플 로깅 실패: {}", e.getMessage());
         }
     }
 

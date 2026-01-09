@@ -167,6 +167,14 @@ public class CoupangClient {
         if (body instanceof CoupangSearchRawResponse raw && !"0".equals(raw.getRCode())) {
             log.error("⚠️ [쿠팡 API 비즈니스 에러] 코드: {} | 메시지: {}", raw.getRCode(), raw.getRMessage());
             throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, raw.getRMessage());
+        } else if (body instanceof CoupangSearchRawResponse raw) {
+            // [LOGGING] Head Sampling Strategy
+            List<CoupangSearchRawResponse.ProductItem> items = raw.getProductList();
+            if (!items.isEmpty()) {
+                CoupangSearchRawResponse.ProductItem first = items.get(0);
+                log.info("📥 [쿠팡 API] Response Sample (1st Item): [ID: {}, Name: {}, Price: {}]",
+                        first.getProductId(), first.getProductName(), first.getProductPrice());
+            }
         }
 
         if (body instanceof CoupangReportDto.ResponseWrapper<?> wrapper && !"0".equals(wrapper.getRCode())) {
