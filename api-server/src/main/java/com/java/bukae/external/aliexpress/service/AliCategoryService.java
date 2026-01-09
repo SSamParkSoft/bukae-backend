@@ -21,66 +21,164 @@ public class AliCategoryService {
     private final AliExpressClient aliExpressClient;
     private final AliCategoryRepository aliCategoryRepository;
 
-    // [성능 최적화] Root 카테고리는 개수가 적고(약 30~50개) 변동이 없으므로, 로컬 메모리에 상주시켜 DB 조회를 제거합니다.
-    private List<AliCategory> cachedRootCategories;
+    // [성능 최적화] 전체 카테고리(Root + Sub)를 로컬 메모리에 상주시켜 검색 속도를 극대화합니다.
+    private List<AliCategory> allCategoryCache;
 
     @PostConstruct
     public void init() {
         // [개발/운영] 서버 시작 시 알리익스프레스 카테고리 최신화 (동기화) 수행
-        log.info("🚀 [AliCategoryService] 초기화 시작: 알리익스프레스 루트(Root) 카테고리 정보 동기화를 진행합니다.");
-        syncRootCategories();
-
-        // [성능 최적화] 동기화 직후 로컬 캐시 메모리에 적재 (Warm-up)
-        refreshLocalCache();
+        // 비동기로 수행하여 애플리케이션 시작 속도를 저하하지 않도록 합니다.
+        new Thread(() -> {
+            log.info("🚀 [AliCategoryService] 초기화 시작: 알리익스프레스 카테고리 심층 동기화(Root + Sub)를 진행합니다.");
+            syncAllCategories();
+            refreshLocalCache();
+        }).start();
     }
 
     /**
      * 루트 카테고리 목록 조회 (Memory In-Memory)
-     * <p>
-     * 최초 로딩 후에는 DB 접속 없이 메모리에서 즉시 반환됩니다 (0ms).
-     * </p>
      */
-    @Transactional(readOnly = true)
     public List<AliCategory> findRootCategories() {
-        if (cachedRootCategories == null || cachedRootCategories.isEmpty()) {
+        if (allCategoryCache == null || allCategoryCache.isEmpty()) {
             refreshLocalCache();
         }
-        return cachedRootCategories;
+        return allCategoryCache.stream()
+                .filter(c -> c.getParentCategoryId() == null || c.getParentCategoryId() == 0L)
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * 프롬프트 입력을 위한 루트 카테고리 명칭 목록을 반환합니다.
+     */
+    public List<String> getRootCategoryNames() {
+        return findRootCategories().stream()
+                .map(AliCategory::getCategoryName)
+                .distinct()
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * 특정 카테고리명(주로 루트)에 해당하는 카테고리와 그 하위 카테고리들의 ID 목록을 모두 반환합니다.
+     * 1. 이름으로 카테고리 찾기 (Fuzzy Match)
+     * 2. 해당 카테고리 ID + ParentID가 이것인 모든 자식 카테고리 ID 수집
+     */
+    public List<Long> getCategoryFamilyIds(String categoryName) {
+        if (categoryName == null || categoryName.isBlank())
+            return List.of();
+
+        if (allCategoryCache == null || allCategoryCache.isEmpty()) {
+            refreshLocalCache();
+        }
+
+        // 1. 이름 매칭 (띄어쓰기/대소문자 무시)
+        String target = categoryName.trim().toLowerCase().replace(" ", "");
+
+        AliCategory textMatch = allCategoryCache.stream()
+                .filter(c -> c.getCategoryName().toLowerCase().replace(" ", "").equals(target))
+                .findFirst()
+                .orElse(null);
+
+        if (textMatch == null) {
+            // 정확한 매칭이 없으면 포함 여부로 재시도
+            textMatch = allCategoryCache.stream()
+                    .filter(c -> c.getCategoryName().toLowerCase().replace(" ", "").contains(target))
+                    .findFirst()
+                    .orElse(null);
+        }
+
+        if (textMatch == null)
+            return List.of();
+
+        Long parentId = textMatch.getCategoryId();
+
+        // 2. 자식찾기 (1 depth only for now based on Ali structure)
+        List<Long> familyIds = new java.util.ArrayList<>();
+        familyIds.add(parentId);
+
+        List<Long> childIds = allCategoryCache.stream()
+                .filter(c -> c.getParentCategoryId() != null && c.getParentCategoryId().equals(parentId))
+                .map(AliCategory::getCategoryId)
+                .collect(Collectors.toList());
+
+        familyIds.addAll(childIds);
+
+        return familyIds;
+    }
+
+    /**
+     * 키워드 기반 카테고리 검색 (Memory Search)
+     * <p>
+     * 사용자 검색어와 연관된 카테고리를 찾습니다. (서버 내부 검색)
+     * </p>
+     * 
+     * @param keyword 사용자 검색 키워드 (예: "노트북", "캠핑")
+     * @return 연관 카테고리 목록 (최대 20개)
+     */
+    public List<AliCategory> searchCategories(String keyword) {
+        if (keyword == null || keyword.isBlank())
+            return List.of();
+
+        if (allCategoryCache == null || allCategoryCache.isEmpty()) {
+            refreshLocalCache();
+        }
+
+        String target = keyword.trim().toLowerCase().replace(" ", "");
+
+        return allCategoryCache.stream()
+                .filter(c -> {
+                    String name = c.getCategoryName().toLowerCase().replace(" ", "");
+                    return name.contains(target) || target.contains(name);
+                })
+                .limit(20)
+                .collect(Collectors.toList());
     }
 
     private synchronized void refreshLocalCache() {
-        this.cachedRootCategories = aliCategoryRepository.findAllByParentCategoryIdIsNull();
-        log.info("💾 [AliCategoryService] 로컬 캐시 갱신 완료: Root 카테고리 {}개가 메모리에 로드되었습니다.", cachedRootCategories.size());
+        this.allCategoryCache = aliCategoryRepository.findAll();
+        log.info("💾 [AliCategoryService] 로컬 캐시 갱신 완료: 총 {}개의 위계 카테고리가 메모리에 로드되었습니다.", allCategoryCache.size());
     }
 
     @Transactional
-    public void syncRootCategories() {
+    public void syncAllCategories() {
         try {
-            // 알리익스프레스 API 규격상 Parent ID가 0이면 최상위 카테고리를 반환합니다.
-            List<AliCategoryDto> categoryDtos = aliExpressClient.fetchCategories(0L);
+            // 1. Root 카테고리 조회
+            List<AliCategoryDto> rootDtos = aliExpressClient.fetchCategories(0L);
 
-            if (categoryDtos.isEmpty()) {
-                log.warn("⚠️ [AliCategoryService] 동기화 경고: 루트 카테고리 조회 결과가 존재하지 않습니다. (API 응답 확인 필요)");
+            if (rootDtos.isEmpty()) {
+                log.warn("⚠️ [AliCategoryService] 동기화 경고: 루트 카테고리 조회 결과가 없습니다.");
                 return;
             }
 
-            List<AliCategory> categories = categoryDtos.stream()
-                    .map(dto -> new AliCategory(
-                            dto.getCategory_id(),
-                            dto.getCategory_name(),
-                            dto.getParent_category_id(),
-                            false // 루트 카테고리는 하위 분류가 존재하므로 Leaf 노드가 아님을 가정
-                    ))
+            // 2. Root 저장
+            List<AliCategory> roots = rootDtos.stream()
+                    .map(dto -> new AliCategory(dto.getCategory_id(), dto.getCategory_name(),
+                            dto.getParent_category_id(), false))
                     .collect(Collectors.toList());
+            aliCategoryRepository.saveAll(roots);
 
-            aliCategoryRepository.saveAll(categories);
-            log.info("✅ [AliCategoryService] 동기화 완료: 총 {}개의 루트 카테고리가 갱신되었습니다.", categories.size());
-            // 상세 디버깅을 위한 카테고리 목록 로깅 (운영 레벨에 따라 조정 가능)
-            categories.forEach(c -> log.info("   - [ID: {}] {}", c.getCategoryId(), c.getCategoryName()));
+            // 3. 각 Root별 Sub 카테고리 상세 조회 (Deep Sync)
+            for (AliCategory root : roots) {
+                try {
+                    List<AliCategoryDto> subDtos = aliExpressClient.fetchCategories(root.getCategoryId());
+                    if (!subDtos.isEmpty()) {
+                        List<AliCategory> subs = subDtos.stream()
+                                .map(dto -> new AliCategory(dto.getCategory_id(), dto.getCategory_name(),
+                                        dto.getParent_category_id(), true))
+                                .collect(Collectors.toList());
+                        aliCategoryRepository.saveAll(subs);
+                        log.debug("   ↳ [Sub Sync] '{}' 하위 카테고리 {}개 동기화 완료", root.getCategoryName(), subs.size());
+                    }
+                    // API Rate Limit 조절을 위한 미세한 대기
+                    Thread.sleep(100);
+                } catch (Exception e) {
+                    log.warn("   ⚠️ [Sub Sync Fail] '{}' 하위 조회 실패: {}", root.getCategoryName(), e.getMessage());
+                }
+            }
+
+            log.info("✅ [AliCategoryService] 심층 동기화 완료!");
 
         } catch (Exception e) {
-            log.error("❌ [AliCategoryService] 동기화 실패: 알리익스프레스 카테고리 정보를 가져오는 중 치명적인 오류가 발생했습니다. (사유: {})",
-                    e.getMessage(), e);
+            log.error("❌ [AliCategoryService] 동기화 실패: {}", e.getMessage(), e);
         }
     }
 }
