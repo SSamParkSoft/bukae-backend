@@ -26,10 +26,17 @@ public class AliCategoryService {
 
     @PostConstruct
     public void init() {
-        // [개발/운영] 서버 시작 시 알리익스프레스 카테고리 최신화 (동기화) 수행
-        // 비동기로 수행하여 애플리케이션 시작 속도를 저하하지 않도록 합니다.
+        // [초기화 최적화] 이미 DB에 카테고리 데이터가 있다면, 무거운 API 동기화를 건너뜁니다.
+        long count = aliCategoryRepository.count();
+        if (count > 0) {
+            log.info("💾 [AliCategoryService] 기존 카테고리 데이터({}건)가 존재하여 API 동기화를 건너뛰고 캐시를 로드합니다.", count);
+            refreshLocalCache();
+            return;
+        }
+
+        // [최초 실행] 데이터가 없으면 백그라운드에서 동기화 수행
         new Thread(() -> {
-            log.info("🚀 [AliCategoryService] 초기화 시작: 알리익스프레스 카테고리 심층 동기화(Root + Sub)를 진행합니다.");
+            log.info("🚀 [AliCategoryService] 초기 데이터 없음: 알리익스프레스 카테고리 심층 동기화(Root + Sub)를 시작합니다.");
             syncAllCategories();
             refreshLocalCache();
         }).start();
