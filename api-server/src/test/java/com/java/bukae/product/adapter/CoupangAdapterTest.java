@@ -82,7 +82,8 @@ class CoupangAdapterTest {
                                         null,
                                         null,
                                         null,
-                                        10);
+                                        10,
+                                        null);
 
                         // when
                         List<ProductResponse> results = adapter.search(intent, null);
@@ -121,7 +122,8 @@ class CoupangAdapterTest {
                                 "VOLUME",
                                 null,
                                 null,
-                                10);
+                                10,
+                                null);
         }
 
         private CoupangSearchRawResponse createMockResponse() {

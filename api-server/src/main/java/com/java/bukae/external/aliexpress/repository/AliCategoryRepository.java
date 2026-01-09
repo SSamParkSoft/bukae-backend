@@ -7,4 +7,7 @@ import java.util.List;
 
 public interface AliCategoryRepository extends JpaRepository<AliCategory, Long> {
     List<AliCategory> findAllByParentCategoryId(Long parentCategoryId);
+
+    // Root 카테고리(Parent가 NULL인 것들) 조회
+    List<AliCategory> findAllByParentCategoryIdIsNull();
 }

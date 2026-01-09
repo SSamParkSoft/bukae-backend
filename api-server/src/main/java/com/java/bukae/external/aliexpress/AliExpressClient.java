@@ -100,6 +100,12 @@ public class AliExpressClient {
         if (intent.maxPrice() != null)
             params.put("max_sale_price", String.valueOf(intent.maxPrice()));
 
+        // [New] Category Filtering
+        if (intent.aliCategoryId() != null) {
+            params.put("category_ids", String.valueOf(intent.aliCategoryId()));
+            log.info("🔎 [Ali Filtering] Category ID Applied: {}", intent.aliCategoryId());
+        }
+
         // 응답 필드 정의
         params.put("fields",
                 "product_id,product_title,product_main_image_url,product_small_image_urls,target_sale_price," +

@@ -21,11 +21,36 @@ public class AliCategoryService {
     private final AliExpressClient aliExpressClient;
     private final AliCategoryRepository aliCategoryRepository;
 
+    // [성능 최적화] Root 카테고리는 개수가 적고(약 30~50개) 변동이 없으므로, 로컬 메모리에 상주시켜 DB 조회를 제거합니다.
+    private List<AliCategory> cachedRootCategories;
+
     @PostConstruct
     public void init() {
         // [개발/운영] 서버 시작 시 알리익스프레스 카테고리 최신화 (동기화) 수행
         log.info("🚀 [AliCategoryService] 초기화 시작: 알리익스프레스 루트(Root) 카테고리 정보 동기화를 진행합니다.");
         syncRootCategories();
+
+        // [성능 최적화] 동기화 직후 로컬 캐시 메모리에 적재 (Warm-up)
+        refreshLocalCache();
+    }
+
+    /**
+     * 루트 카테고리 목록 조회 (Memory In-Memory)
+     * <p>
+     * 최초 로딩 후에는 DB 접속 없이 메모리에서 즉시 반환됩니다 (0ms).
+     * </p>
+     */
+    @Transactional(readOnly = true)
+    public List<AliCategory> findRootCategories() {
+        if (cachedRootCategories == null || cachedRootCategories.isEmpty()) {
+            refreshLocalCache();
+        }
+        return cachedRootCategories;
+    }
+
+    private synchronized void refreshLocalCache() {
+        this.cachedRootCategories = aliCategoryRepository.findAllByParentCategoryIdIsNull();
+        log.info("💾 [AliCategoryService] 로컬 캐시 갱신 완료: Root 카테고리 {}개가 메모리에 로드되었습니다.", cachedRootCategories.size());
     }
 
     @Transactional

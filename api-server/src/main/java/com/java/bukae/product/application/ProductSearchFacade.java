@@ -88,51 +88,56 @@ public class ProductSearchFacade {
                 .stream()
                 .collect(Collectors.toMap(UserMallConfig::getMallType, UserMallConfig::getTrackingId));
 
-        // 2. 검색 의도 확정
-        SearchIntent aiIntent = analyzeIntentWithFallback(request.query());
-        log.info("🛒 [AI 의도 분석 결과] Query='{}' -> Intent={}", request.query(), aiIntent);
-        SearchIntent finalIntent = mergeRequestWithIntent(aiIntent, request);
+        // 2. 검색 의도 병렬 분석 (Platform-Specific Strategy)
+        Map<MallType, SearchIntent> intentMap = resolveIntentsInParallel(request);
 
         // 3. 대상 어댑터 및 키워드별 병렬 실행 (Diversity Strategy)
         List<ShoppingAdapter> targetAdapters = getTargetAdapters(request.targetMall());
 
-        // [다양성 전략] AI가 제안한 모든 KeywordPair에 대해, 모든 Adapter를 병렬로 실행합니다.
-        List<SearchIntent.KeywordPair> pairsToSearch = finalIntent.keywordPairs();
-        if (pairsToSearch == null || pairsToSearch.isEmpty()) {
-            // Fallback: Legacy Single Keyword if pairs missing
-            pairsToSearch = List
-                    .of(new SearchIntent.KeywordPair(finalIntent.koreanKeyword(), finalIntent.englishKeyword()));
-        }
+        List<CompletableFuture<List<ProductResponse>>> futures = targetAdapters.stream()
+                .flatMap(adapter -> {
+                    // 해당 몰에 맞는 의도(Intent) 선택 (없으면 Coupang용 기본 Intent 사용 - 안전장치)
+                    SearchIntent intent = intentMap.getOrDefault(adapter.getMallType(),
+                            intentMap.get(MallType.COUPANG));
+                    if (intent == null)
+                        return java.util.stream.Stream.empty(); // Should not happen
 
-        List<CompletableFuture<List<ProductResponse>>> futures = pairsToSearch.stream()
-                .flatMap(pair -> targetAdapters.stream().map(adapter -> CompletableFuture.supplyAsync(() -> {
                     String trackingId = getEffectiveTrackingId(request, adapter.getMallType(), userConfigMap);
 
-                    // [Context Injection] 단일 키워드 검색을 위한 임시 의도 객체 생성 (Adapter는 단일 Intent를 기대함)
-                    SearchIntent perKeywordIntent = new SearchIntent(
-                            finalIntent.keywords(),
-                            pair.kr(), // 쿠팡용
-                            pair.en(), // 알리용
-                            List.of(pair),
-                            finalIntent.sort(),
-                            finalIntent.minPrice(),
-                            finalIntent.maxPrice(),
-                            finalIntent.pageSize() // 각 키워드당 N개씩
-                    );
+                    // 각 키워드 쌍에 대해 병렬 호출
+                    List<SearchIntent.KeywordPair> pairsToSearch = intent.keywordPairs();
+                    if (pairsToSearch == null || pairsToSearch.isEmpty()) {
+                        pairsToSearch = List
+                                .of(new SearchIntent.KeywordPair(intent.koreanKeyword(), intent.englishKeyword()));
+                    }
 
-                    List<ProductResponse> rawResults = adapter.search(perKeywordIntent, trackingId);
+                    return pairsToSearch.stream().map(pair -> CompletableFuture.supplyAsync(() -> {
+                        // [Context Injection] 단일 키워드 검색을 위한 임시 의도 객체 생성
+                        SearchIntent perKeywordIntent = new SearchIntent(
+                                intent.keywords(),
+                                pair.kr(),
+                                pair.en(),
+                                List.of(pair),
+                                intent.sort(),
+                                intent.minPrice(),
+                                intent.maxPrice(),
+                                intent.pageSize(),
+                                intent.aliCategoryId());
 
-                    // [방어 로직] 가격 검증 및 개수 제한
-                    return rawResults.stream()
-                            .filter(product -> isValidPriceRange(product, finalIntent.minPrice(),
-                                    finalIntent.maxPrice()))
-                            .limit(finalIntent.pageSize() != null ? finalIntent.pageSize() : 10)
-                            .collect(Collectors.toList());
+                        List<ProductResponse> rawResults = adapter.search(perKeywordIntent, trackingId);
 
-                }, apiExecutor).exceptionally(ex -> {
-                    log.error("❌ [검색 실패] Keyword({}/{}): {}", pair.kr(), pair.en(), ex.getMessage());
-                    return List.of();
-                })))
+                        // [방어 로직] 가격 검증 및 개수 제한
+                        return rawResults.stream()
+                                .filter(product -> isValidPriceRange(product, intent.minPrice(), intent.maxPrice()))
+                                .limit(intent.pageSize() != null ? intent.pageSize() : 10)
+                                .collect(Collectors.toList());
+
+                    }, apiExecutor).exceptionally(ex -> {
+                        log.error("❌ [검색 실패] {} - Keyword({}/{}): {}",
+                                adapter.getMallType(), pair.kr(), pair.en(), ex.getMessage());
+                        return List.of();
+                    }));
+                })
                 .toList();
 
         // 4. 결과 합산 및 셔플 (다양성 믹스)
@@ -145,10 +150,10 @@ public class ProductSearchFacade {
         // [UX] 카테고리 쏠림 방지를 위해 랜덤 셔플
         Collections.shuffle(totalResults);
 
-        // [Hard Cap] 최종 결과 개수 제한 (User Request or System Default)
-        // Over-fetching으로 품질을 확보한 뒤, 사용자가 원하는 개수만큼만 잘라서 반환합니다.
+        // [Hard Cap] 최종 결과 개수 제한
+        SearchIntent mainIntent = intentMap.values().iterator().next(); // Any intent for page size
         List<ProductResponse> finalResults = totalResults.stream()
-                .limit(finalIntent.pageSize() != null ? finalIntent.pageSize() : 40)
+                .limit(mainIntent.pageSize() != null ? mainIntent.pageSize() : 40)
                 .collect(Collectors.toList());
 
         log.info("✅ [검색 완료] 총 건수: {} | 소요시간: {}ms", finalResults.size(), System.currentTimeMillis() - startTime);
@@ -185,29 +190,58 @@ public class ProductSearchFacade {
     }
 
     /**
-     * AI 의도 분석을 수행하되, 실패 시 원본 검색어를 그대로 사용하는 폴백 객체를 반환합니다.
-     * 이를 통해 AI 장애가 전체 검색 장애로 이어지는 것을 방지합니다 (Circuit Breaker 역할).
+     * 요청된 몰 타입에 따라 적절한 AI 분석 전략을 병렬로 수행합니다.
      */
-    private SearchIntent analyzeIntentWithFallback(String query) {
-        try {
-            return geminiClient.analyzeShoppingQuery(query);
-        } catch (Exception e) {
-            log.warn("⚠️ [AI 의도분석 실패] 폴백 모드 사용 | query='{}'", query);
-            // Fallback: Use user query for single pair
-            return new SearchIntent(List.of(query), query, query,
-                    List.of(new SearchIntent.KeywordPair(query, query)), "VOLUME_DESC", null, null, null);
+    private Map<MallType, SearchIntent> resolveIntentsInParallel(ProductSearchRequest request) {
+        CompletableFuture<SearchIntent> coupangFuture = CompletableFuture.completedFuture(null);
+        CompletableFuture<SearchIntent> aliFuture = CompletableFuture.completedFuture(null);
+
+        // 1. 전략별 Future 생성
+        if (request.targetMall() == MallType.ALL || request.targetMall() == MallType.COUPANG) {
+            coupangFuture = CompletableFuture.supplyAsync(() -> {
+                try {
+                    return geminiClient.analyzeCoupangStrategy(request.query());
+                } catch (Exception e) {
+                    log.error("⚠️ [Coupang AI 실패] Fallback 사용 in Parallel", e);
+                    return createFallbackIntent(request.query());
+                }
+            }, apiExecutor);
         }
+
+        if (request.targetMall() == MallType.ALL || request.targetMall() == MallType.ALI_EXPRESS) {
+            aliFuture = CompletableFuture.supplyAsync(() -> {
+                try {
+                    return geminiClient.analyzeAliStrategy(request.query());
+                } catch (Exception e) {
+                    log.error("⚠️ [AliExpress AI 실패] Fallback 사용 in Parallel", e);
+                    return createFallbackIntent(request.query());
+                }
+            }, apiExecutor);
+        }
+
+        // 2. 병렬 대기 및 병합
+        CompletableFuture.allOf(coupangFuture, aliFuture).join();
+
+        Map<MallType, SearchIntent> result = new ConcurrentHashMap<>();
+        if (coupangFuture.join() != null) {
+            result.put(MallType.COUPANG, mergeRequestWithIntent(coupangFuture.join(), request));
+        }
+        if (aliFuture.join() != null) {
+            result.put(MallType.ALI_EXPRESS, mergeRequestWithIntent(aliFuture.join(), request));
+        }
+        return result;
+    }
+
+    private SearchIntent createFallbackIntent(String query) {
+        return new SearchIntent(List.of(query), query, query,
+                List.of(new SearchIntent.KeywordPair(query, query)), "VOLUME_DESC", null, null, null, null);
     }
 
     /**
      * AI 분석 결과와 사용자 요청 파라미터를 병합하여 최종 검색 의도를 생성합니다.
-     * 사용자 요청(페이징, 필터 등)이 AI 분석 결과보다 우선순위를 가집니다.
      */
     private SearchIntent mergeRequestWithIntent(SearchIntent aiIntent, ProductSearchRequest request) {
         // [Default PageSize Policy]
-        // 1. Frontend Request (Priority 1)
-        // 2. System Default: 40 (Priority 2) - AI opinion is ignored.
-        // * Over-fetching을 위해 API 호출 시에는 N배수로 요청하더라도, 최종 응답은 이 값으로 제한됩니다.
         int defaultPageSize = 40;
         int finalPageSize = request.pageSize() != null ? request.pageSize() : defaultPageSize;
 
@@ -219,7 +253,8 @@ public class ProductSearchFacade {
                 aiIntent.sort(),
                 aiIntent.minPrice(),
                 aiIntent.maxPrice(),
-                finalPageSize);
+                finalPageSize,
+                aiIntent.aliCategoryId());
     }
 
     /**

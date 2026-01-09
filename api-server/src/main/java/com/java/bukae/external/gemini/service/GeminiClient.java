@@ -25,6 +25,7 @@ public class GeminiClient {
   private final ObjectMapper objectMapper;
   private final String apiKey;
   private final String modelId;
+  private final com.java.bukae.external.aliexpress.service.AliCategoryService aliCategoryService;
 
   private static final List<GeminiRequest.SafetySetting> DEFAULT_SAFETY_SETTINGS = List.of(
       new GeminiRequest.SafetySetting("HARM_CATEGORY_DANGEROUS_CONTENT", "BLOCK_ONLY_HIGH"),
@@ -36,133 +37,93 @@ public class GeminiClient {
       GeminiProcessor processor,
       ObjectMapper objectMapper,
       @Value("${gemini.api.key}") String apiKey,
-      @Value("${gemini.model.id}") String modelId) {
+      @Value("${gemini.model.id}") String modelId,
+      com.java.bukae.external.aliexpress.service.AliCategoryService aliCategoryService) {
     this.processor = processor;
     this.objectMapper = objectMapper;
     this.apiKey = apiKey;
     this.modelId = modelId;
+    this.aliCategoryService = aliCategoryService;
   }
 
   private String getApiUrl() {
     return "https://generativelanguage.googleapis.com/v1beta/models/" + modelId + ":generateContent";
   }
 
-  public SearchIntent analyzeShoppingQuery(String userQuery) {
-    log.info("🔍 [AI 검색 분석] 핵심 키워드 추출 시작: [{}]", userQuery);
+  public SearchIntent analyzeCoupangStrategy(String userQuery) {
+    log.info("🔍 [AI 분석] Coupang 전략 실행: [{}]", userQuery);
 
     String prompt = """
-        당신은 '대한민국 2040 트렌드 세터'이자 '글로벌 E-커머스 검색 최적화 전문가'입니다.
-        사용자의 모호한 요청을 **"한국인의 정서적 만족"**과 **"플랫폼별 검색 결과"** 두 마리 토끼를 다 잡는 파라미터로 변환하세요.
+        당신은 '대한민국 2040 트렌드 세터'입니다.
+        사용자의 요청을 분석하여 **쿠팡(Coupang)**에서 검색할 최적의 **'한국어 키워드'**를 추출하세요.
 
-        ### 🚨 필수 사고 규칙 (MANDATORY THINKING RULE)
-        1. **도메인 파악 (Domain Detection)**: 사용자의 요청이 **식품(Food)**인지, **비식품(Non-Food)**인지 먼저 판단하세요.
-        2. **1차 본능 (First Instinct)**: 대한민국 성인이 문맥상 가장 먼저 떠올릴 **문화적 정답(Original Item)**을 3개 추출하세요.
-           (쇼핑몰 재고 여부는 나중에 고민하고, 일단 **"무엇이 가장 적절한지"** 본질에 집중하세요.)
-        3. **플랫폼 최적화 (Optimized Mapping)**:
-           - **Coupang**: 1차 본능을 "한국형 밀키트/로켓배송 상품"으로 구체화.
-           - **AliExpress**: 1차 본능이 "직구 불가능(신선식품/대형가구)"이라면 **"직구 가능한 대체재(Processed/Accessory)"**로 변환.
-
-        ---
-
-        ### 🛒 카테고리별 전략 (Category Strategy)
-
-        **Case A: 식품/안주 (Food & Beverage)**
-        *   **Coupang**: 맛집 밀키트, 대용량 냉동식품, 신선 식재료.
-        *   **AliExpress**:
-            *   ❌ **문제점**: "순수 요리명"(파전, 닭발, 어묵)만 검색하면 **기계(Machine)나 옷(Clothing)**이 뜸.
-            *   ✅ **해결책 (Safe Food Strategy)**:
-                1.  **가공 여부 명시**: `Instant`, `Retort`, `Packaged`, `Cup` 등을 반드시 붙이세요.
-                2.  **안전한 카테고리**: 리스크가 크면 **"건조/가공 스낵(Jerky, Chips, Nuts)"**으로 우회하세요.
-            *   (예: 닭발 -> "Instant Spicy Chicken Feet" 또는 "Spicy Konjac Snack")
-            *   (예: 파전 -> "Korean Pancake **Mix**" 또는 "Seaweed **Crisps**")
-
-        **Case B: 비식품 (Electronics / Fashion / Living)**
-        *   **Coupang**: 국내 정품, AS 가능 모델, 빠른 배송 생활용품.
-        *   **AliExpress**:
-            *   ✅ **강점 분야**: "가성비 소형 가전", "아이디어 리빙템", "데스크테리어".
-            *   ✅ **치환 전략**: 한국 브랜드(Samsung) 대신 **"Global Version / Compatible Accessory"** 검색.
-            *   (예: 갤럭시 케이스 -> Galaxy S24 Case, 캠핑 의자 -> Ultralight Camping Chair)
-
-        ### ❌ 공통 금지 규칙 (General Filter)
-        - **황당한 키워드 매칭 금지**: 식품 검색 시 `Machine`, `Clothing`, `Toy` 제외 필수.
-        - **맥락 없는 추천 금지**: "비 오는 날"에 뜬금없이 "선크림" 추천 금지.
-
-        -------------------------------------------------------------
-
-        ### 🧠 생각의 사슬 (Chain of Thought - Must Follow)
-        *   **User**: "비 오는 날 혼자 먹기 좋은 안주"
-        *   **Step 1 (Domain)**: Food (Alcohol/Anju).
-        *   **Step 2 (Instinct)**: 파전(Oil), 닭발(Spicy), 어묵탕(Warm Soup).
-        *   **Step 3 (Mapping)**:
-            - (Cou) "해물 파전 밀키트", "직화 무뼈 닭발".
-            - (Ali) 파전(Fresh) X -> **`Seaweed Crisps`** (Crispy Snack).
-            - (Ali) 닭발(Fresh) X -> **`Spicy Konjac`** (Chewy/Spicy).
-
-        *   **User**: "차박 캠핑 용품 추천"
-        *   **Step 1 (Domain)**: Non-Food (Hobby/Outdoor).
-        *   **Step 2 (Instinct)**: 에어매트(Sleep), 조명(Vibe), 의자(Relax).
-        *   **Step 3 (Mapping)**:
-            - (Cou) "차박 평탄화 매트", "감성 앵두 전구".
-            - (Ali) 규격품/소품 강세 -> **`Car Air Mattress SUV`**, **`Camping Lantern LED`**, **`Portable Folding Chair`**.
-
-        -------------------------------------------------------------
+        ### 🚨 사고 규칙 (Rules)
+        1. **한국 정서 집중**: "비 오는 날" -> "파전/막걸리/우산" 등 한국인 관점의 연관 상품을 찾으세요.
+        2. **키워드 단순화**: 검색 정확도를 위해 복잡한 문장보다는 **'명사형 키워드'** 위주로 추출하세요.
+        3. **복합 의도 분리**: 요청에 여러 상품이 포함된 경우, `keywordPairs`에 각각 담으세요.
 
         ### 출력 형식 (Strict JSON)
         {
           "keywordPairs": [
-             {"kr": "한국어 키워드 (쿠팡용: 정서적 정답)", "en": "English Keyword (알리용: 직구 최적화)"}
+             {"kr": "핵심 키워드 1 (한국어)", "en": null},
+             {"kr": "핵심 키워드 2 (한국어)", "en": null}
           ],
           "sort": "LAST_VOLUME_DESC",
-          "minPrice": 3000
-        }
-
-        ### 🎯 Few-Shot Examples
-
-        **Case 1: "비 오는 날 집에서 혼자 술 한잔" (Food)**
-        Output: {
-          "keywordPairs": [
-             {"kr": "직화 무뼈 닭발 밀키트", "en": "Spicy Konjac Vegetarian Snack"},
-             {"kr": "꼬치 어묵탕 쿠킹박스", "en": "Instant Udon Noodle Bowl"},
-             {"kr": "바삭한 김부각 믹스", "en": "Seaweed Crisps Snack"}
-          ],
-          "sort": "LAST_VOLUME_DESC",
-          "minPrice": 5000
-        }
-
-        **Case 2: "가성비 데스크테리어 소품" (Non-Food)**
-        Output: {
-          "keywordPairs": [
-             {"kr": "LED 모니터 조명 바", "en": "Monitor Light Bar Screenbar"},
-             {"kr": "대형 가죽 데스크 매트", "en": "Large PU Leather Desk Mat"},
-             {"kr": "타공판 인테리어 보드", "en": "Pegboard Organizer Wall"}
-          ],
-          "sort": "LAST_VOLUME_DESC",
-          "minPrice": 5000
+          "minPrice": null,
+          "aliCategoryId": null
         }
 
         ### 사용자 요청: "%s"
+        """.formatted(userQuery);
 
-        ### 출력 형식 (Strict JSON):
+    return executeAnalysis(prompt, userQuery, "Coupang 분석");
+  }
+
+  public SearchIntent analyzeAliStrategy(String userQuery) {
+    log.info("🔍 [AI 분석] AliExpress 전략 실행: [{}]", userQuery);
+
+    String categoryContext = aliCategoryService.findRootCategories().stream()
+        .map(c -> String.format("- [%d] %s", c.getCategoryId(), c.getCategoryName()))
+        .reduce((a, b) -> a + "\n" + b)
+        .orElse("No categories available.");
+
+    String prompt = """
+        당신은 '글로벌 E-커머스 검색 최적화 전문가'입니다.
+        사용자의 요청을 분석하여 **알리익스프레스(AliExpress)**에서 검색할 최적의 **'영어 키워드'**와 **'카테고리 ID'**를 추출하세요.
+
+        ### 🚨 사고 규칙 (Rules)
+        1. **직구 적합성 판단**: 신선식품/대형가구 등 직구가 어려운 품목은 **'대체재(Processed/Accessory)'**로 변환하세요.
+        2. **영어 번역 필수**: 알리익스프레스 검색을 위해 키워드를 반드시 **영어(en)**로 번역하세요.
+        3. **카테고리 매핑**: 아래 제공된 [Root Categories] 중 가장 적합한 **ID**를 선택하세요. (없으면 null)
+
+        ### 📂 AliExpress Root Categories Context
+        %s
+
+        ### 출력 형식 (Strict JSON)
         {
           "keywordPairs": [
-            {"kr": "한국어 키워드1", "en": "English Keyword1"},
-            {"kr": "한국어 키워드2", "en": "English Keyword2"}
+             {"kr": "한국어 키워드", "en": "English Keyword (Translated)"}
           ],
           "sort": "LAST_VOLUME_DESC",
-          "minPrice": 1500,
-          "maxPrice": null
+          "minPrice": 1000,
+          "aliCategoryId": 123456
         }
-        """
-        .formatted(userQuery);
 
+        ### 사용자 요청: "%s"
+        """.formatted(categoryContext, userQuery);
+
+    return executeAnalysis(prompt, userQuery, "AliExpress 분석");
+  }
+
+  private SearchIntent executeAnalysis(String prompt, String userQuery, String taskName) {
     try {
-      String jsonText = callGeminiText(prompt, true, 0.1f, "쇼핑 의도 분석");
+      String jsonText = callGeminiText(prompt, true, 0.1f, taskName);
       return objectMapper.readValue(processor.extractJsonObject(jsonText), SearchIntent.class);
     } catch (Exception e) {
-      log.error("❌ [AI 분석 실패] 폴백 처리: {}", userQuery);
+      log.error("❌ [AI 분석 실패] {} 폴백 처리: {}", taskName, userQuery);
       return new SearchIntent(List.of(userQuery), userQuery, userQuery,
           List.of(new SearchIntent.KeywordPair(userQuery, userQuery)),
-          "VOLUME_DESC", null, null, null);
+          "VOLUME_DESC", null, null, null, null);
     }
   }
 

@@ -14,7 +14,8 @@ public record SearchIntent(
         String sort,
         Integer minPrice,
         Integer maxPrice,
-        Integer pageSize) {
+        Integer pageSize,
+        Long aliCategoryId) {
     public record KeywordPair(String kr, String en) {
     }
 

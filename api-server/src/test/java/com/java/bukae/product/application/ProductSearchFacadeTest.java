@@ -35,219 +35,235 @@ import static org.mockito.Mockito.verify;
 @ExtendWith(MockitoExtension.class)
 class ProductSearchFacadeTest {
 
-    @Mock
-    private GeminiClient geminiClient;
+        @Mock
+        private GeminiClient geminiClient;
 
-    @Mock
-    private ShoppingAdapterRegistry adapterRegistry;
+        @Mock
+        private ShoppingAdapterRegistry adapterRegistry;
 
-    @Mock
-    private UserMallConfigRepository userMallConfigRepository;
+        @Mock
+        private UserMallConfigRepository userMallConfigRepository;
 
-    @Mock
-    private Executor apiExecutor;
+        @Mock
+        private Executor apiExecutor;
 
-    @InjectMocks
-    private ProductSearchFacade facade;
+        @InjectMocks
+        private ProductSearchFacade facade;
 
-    @Mock
-    private ShoppingAdapter mockCoupangAdapter;
+        @Mock
+        private ShoppingAdapter mockCoupangAdapter;
 
-    // =========================================================
-    // 정상 흐름 + 다양한 키워드 케이스 (경고 제거 핵심)
-    // =========================================================
-    @ParameterizedTest
-    @CsvSource({
-            "노트북, Laptop",
-            "아이폰, iPhone",
-            "청소기, Vacuum",
-            "에어팟, AirPods"
-    })
-    @DisplayName("정상 흐름: 다양한 검색어에 대해 결과를 병합한다")
-    void search_shouldReturnMergedResults_withVariousKeywords(String kr, String en) {
-        // given
-        UUID userId = UUID.randomUUID();
-        ProductSearchRequest request =
-                new ProductSearchRequest(kr, MallType.ALL, null, null);
+        // =========================================================
+        // 정상 흐름 + 다양한 키워드 케이스 (경고 제거 핵심)
+        // =========================================================
+        // =========================================================
+        // 정상 흐름 + 다양한 키워드 케이스 (경고 제거 핵심)
+        // =========================================================
+        @ParameterizedTest
+        @CsvSource({
+                        "노트북, Laptop",
+                        "아이폰, iPhone",
+                        "청소기, Vacuum",
+                        "에어팟, AirPods"
+        })
+        @DisplayName("정상 흐름: 다양한 검색어에 대해 결과를 병합한다")
+        void search_shouldReturnMergedResults_withVariousKeywords(String kr, String en) {
+                // given
+                UUID userId = UUID.randomUUID();
+                ProductSearchRequest request = new ProductSearchRequest(kr, MallType.ALL, null, null);
 
-        // Executor 즉시 실행
-        doAnswer(invocation -> {
-            Runnable r = invocation.getArgument(0);
-            r.run();
-            return null;
-        }).when(apiExecutor).execute(any());
+                // Executor 즉시 실행
+                doAnswer(invocation -> {
+                        Runnable r = invocation.getArgument(0);
+                        r.run();
+                        return null;
+                }).when(apiExecutor).execute(any());
 
-        given(userMallConfigRepository.findAllByUserId(userId))
-                .willReturn(Collections.emptyList());
-        given(geminiClient.analyzeShoppingQuery(kr))
-                .willReturn(createMockIntent(kr, en));
-        given(adapterRegistry.getAllAdapters())
-                .willReturn(List.of(mockCoupangAdapter));
-        given(mockCoupangAdapter.getMallType())
-                .willReturn(MallType.COUPANG);
-        given(mockCoupangAdapter.search(any(SearchIntent.class), any()))
-                .willReturn(List.of(createMockProduct(kr + " 상품", 100_000L)));
+                given(userMallConfigRepository.findAllByUserId(userId))
+                                .willReturn(Collections.emptyList());
 
-        // when
-        List<ProductResponse> results = facade.search(request, userId);
+                // [Mock] Parallel Strategies
+                given(geminiClient.analyzeCoupangStrategy(kr))
+                                .willReturn(createMockIntent(kr, en));
+                given(geminiClient.analyzeAliStrategy(kr))
+                                .willReturn(createMockIntent(kr, en));
 
-        // then
-        assertThat(results).hasSize(1);
-        assertThat(results.get(0).title()).contains(kr);
+                given(adapterRegistry.getAllAdapters())
+                                .willReturn(List.of(mockCoupangAdapter));
+                given(mockCoupangAdapter.getMallType())
+                                .willReturn(MallType.COUPANG);
+                given(mockCoupangAdapter.search(any(SearchIntent.class), any()))
+                                .willReturn(List.of(createMockProduct(kr + " 상품", 100_000L)));
 
-        verify(mockCoupangAdapter, times(1))
-                .search(any(SearchIntent.class), any());
-    }
+                // when
+                List<ProductResponse> results = facade.search(request, userId);
 
-    // =========================================================
-    // Fallback 테스트
-    // =========================================================
-    @Test
-    @DisplayName("Fallback: AI 실패 시 기본 키워드로 검색한다")
-    void search_shouldUseFallback_whenAiFails() {
-        UUID userId = UUID.randomUUID();
-        ProductSearchRequest request =
-                new ProductSearchRequest("망치", MallType.ALL, null, null);
+                // then
+                assertThat(results).hasSize(1);
+                assertThat(results.get(0).title()).contains(kr);
 
-        doAnswer(invocation -> {
-            Runnable r = invocation.getArgument(0);
-            r.run();
-            return null;
-        }).when(apiExecutor).execute(any());
+                verify(mockCoupangAdapter, times(1))
+                                .search(any(SearchIntent.class), any());
+        }
 
-        given(userMallConfigRepository.findAllByUserId(userId))
-                .willReturn(Collections.emptyList());
-        given(geminiClient.analyzeShoppingQuery(anyString()))
-                .willThrow(new RuntimeException("AI Error"));
-        given(adapterRegistry.getAllAdapters())
-                .willReturn(List.of(mockCoupangAdapter));
-        given(mockCoupangAdapter.getMallType())
-                .willReturn(MallType.COUPANG);
-        given(mockCoupangAdapter.search(any(SearchIntent.class), any()))
-                .willReturn(Collections.emptyList());
+        // =========================================================
+        // Fallback 테스트
+        // =========================================================
+        @Test
+        @DisplayName("Fallback: AI 실패 시 기본 키워드로 검색한다")
+        void search_shouldUseFallback_whenAiFails() {
+                UUID userId = UUID.randomUUID();
+                ProductSearchRequest request = new ProductSearchRequest("망치", MallType.ALL, null, null);
 
-        List<ProductResponse> results = facade.search(request, userId);
+                doAnswer(invocation -> {
+                        Runnable r = invocation.getArgument(0);
+                        r.run();
+                        return null;
+                }).when(apiExecutor).execute(any());
 
-        assertThat(results).isEmpty();
-        verify(mockCoupangAdapter, times(1))
-                .search(any(SearchIntent.class), any());
-    }
+                given(userMallConfigRepository.findAllByUserId(userId))
+                                .willReturn(Collections.emptyList());
 
-    // =========================================================
-    // 가격 필터링
-    // =========================================================
-    @Test
-    @DisplayName("가격 범위를 벗어난 상품은 필터링된다")
-    void search_shouldFilterResultsByPrice() {
-        UUID userId = UUID.randomUUID();
-        ProductSearchRequest request =
-                new ProductSearchRequest("의자", MallType.ALL, null, null);
+                // [Mock] Throw Exception
+                given(geminiClient.analyzeCoupangStrategy(anyString()))
+                                .willThrow(new RuntimeException("AI Error"));
+                given(geminiClient.analyzeAliStrategy(anyString()))
+                                .willThrow(new RuntimeException("AI Error"));
 
-        doAnswer(invocation -> {
-            Runnable r = invocation.getArgument(0);
-            r.run();
-            return null;
-        }).when(apiExecutor).execute(any());
+                given(adapterRegistry.getAllAdapters())
+                                .willReturn(List.of(mockCoupangAdapter));
+                given(mockCoupangAdapter.getMallType())
+                                .willReturn(MallType.COUPANG);
+                given(mockCoupangAdapter.search(any(SearchIntent.class), any()))
+                                .willReturn(Collections.emptyList());
 
-        SearchIntent intent = new SearchIntent(
-                List.of("의자"),
-                "의자",
-                "Chair",
-                List.of(new SearchIntent.KeywordPair("의자", "Chair")),
-                "VOLUME",
-                10_000,
-                50_000,
-                10
-        );
+                List<ProductResponse> results = facade.search(request, userId);
 
-        given(userMallConfigRepository.findAllByUserId(userId))
-                .willReturn(Collections.emptyList());
-        given(geminiClient.analyzeShoppingQuery("의자"))
-                .willReturn(intent);
-        given(adapterRegistry.getAllAdapters())
-                .willReturn(List.of(mockCoupangAdapter));
-        given(mockCoupangAdapter.getMallType())
-                .willReturn(MallType.COUPANG);
+                assertThat(results).isEmpty();
+                verify(mockCoupangAdapter, times(1))
+                                .search(any(SearchIntent.class), any());
+        }
 
-        given(mockCoupangAdapter.search(any(SearchIntent.class), any()))
-                .willReturn(List.of(
-                        createMockProduct("싼 의자", 5_000L),
-                        createMockProduct("적당한 의자", 30_000L),
-                        createMockProduct("비싼 의자", 100_000L)
-                ));
+        // =========================================================
+        // 가격 필터링
+        // =========================================================
+        @Test
+        @DisplayName("가격 범위를 벗어난 상품은 필터링된다")
+        void search_shouldFilterResultsByPrice() {
+                UUID userId = UUID.randomUUID();
+                ProductSearchRequest request = new ProductSearchRequest("의자", MallType.ALL, null, null);
 
-        List<ProductResponse> results = facade.search(request, userId);
+                doAnswer(invocation -> {
+                        Runnable r = invocation.getArgument(0);
+                        r.run();
+                        return null;
+                }).when(apiExecutor).execute(any());
 
-        assertThat(results).hasSize(1);
-        assertThat(results.get(0).title()).isEqualTo("적당한 의자");
-    }
+                SearchIntent intent = new SearchIntent(
+                                List.of("의자"),
+                                "의자",
+                                "Chair",
+                                List.of(new SearchIntent.KeywordPair("의자", "Chair")),
+                                "VOLUME",
+                                10_000,
+                                50_000,
+                                10,
+                                null);
 
-    // =========================================================
-    // Tracking ID 전달
-    // =========================================================
-    @Test
-    @DisplayName("사용자 설정 Tracking ID가 Adapter로 전달된다")
-    void search_shouldUseUserTrackingId() {
-        UUID userId = UUID.randomUUID();
-        String trackingId = "user-tracking-id";
+                given(userMallConfigRepository.findAllByUserId(userId))
+                                .willReturn(Collections.emptyList());
 
-        ProductSearchRequest request =
-                new ProductSearchRequest("노트북", MallType.ALL, null, null);
+                // [Mock]
+                given(geminiClient.analyzeCoupangStrategy("의자")).willReturn(intent);
+                given(geminiClient.analyzeAliStrategy("의자")).willReturn(intent);
 
-        doAnswer(invocation -> {
-            Runnable r = invocation.getArgument(0);
-            r.run();
-            return null;
-        }).when(apiExecutor).execute(any());
+                given(adapterRegistry.getAllAdapters())
+                                .willReturn(List.of(mockCoupangAdapter));
+                given(mockCoupangAdapter.getMallType())
+                                .willReturn(MallType.COUPANG);
 
-        UserMallConfig config = UserMallConfig.builder()
-                .mallType(MallType.COUPANG)
-                .trackingId(trackingId)
-                .build();
+                given(mockCoupangAdapter.search(any(SearchIntent.class), any()))
+                                .willReturn(List.of(
+                                                createMockProduct("싼 의자", 5_000L),
+                                                createMockProduct("적당한 의자", 30_000L),
+                                                createMockProduct("비싼 의자", 100_000L)));
 
-        given(userMallConfigRepository.findAllByUserId(userId))
-                .willReturn(List.of(config));
-        given(geminiClient.analyzeShoppingQuery(anyString()))
-                .willReturn(createMockIntent("노트북", "Laptop"));
-        given(adapterRegistry.getAllAdapters())
-                .willReturn(List.of(mockCoupangAdapter));
-        given(mockCoupangAdapter.getMallType())
-                .willReturn(MallType.COUPANG);
-        given(mockCoupangAdapter.search(any(SearchIntent.class), any()))
-                .willReturn(List.of(createMockProduct("노트북", 100L)));
+                List<ProductResponse> results = facade.search(request, userId);
 
-        facade.search(request, userId);
+                assertThat(results).hasSize(1);
+                assertThat(results.get(0).title()).isEqualTo("적당한 의자");
+        }
 
-        verify(mockCoupangAdapter)
-                .search(any(SearchIntent.class), eq(trackingId));
-    }
+        // =========================================================
+        // Tracking ID 전달
+        // =========================================================
+        @Test
+        @DisplayName("사용자 설정 Tracking ID가 Adapter로 전달된다")
+        void search_shouldUseUserTrackingId() {
+                UUID userId = UUID.randomUUID();
+                String trackingId = "user-tracking-id";
 
-    // =========================================================
-    // Helper
-    // =========================================================
-    private SearchIntent createMockIntent(String kr, String en) {
-        return new SearchIntent(
-                List.of(kr),
-                kr,
-                en,
-                List.of(new SearchIntent.KeywordPair(kr, en)),
-                "VOLUME",
-                null,
-                null,
-                10
-        );
-    }
+                ProductSearchRequest request = new ProductSearchRequest("노트북", MallType.ALL, null, null);
 
-    private ProductResponse createMockProduct(String title, Long price) {
-        return com.java.bukae.product.dto.CoupangProductResponse.builder()
-                .productId("TEST-" + price)
-                .title(title)
-                .salePrice(price)
-                .currency("KRW")
-                .thumbnailUrl("https://test.com/img.jpg")
-                .mallName("COUPANG")
-                .mallType(MallType.COUPANG.name())
-                .productUrl("https://test.com/item")
-                .build();
-    }
+                doAnswer(invocation -> {
+                        Runnable r = invocation.getArgument(0);
+                        r.run();
+                        return null;
+                }).when(apiExecutor).execute(any());
+
+                UserMallConfig config = UserMallConfig.builder()
+                                .mallType(MallType.COUPANG)
+                                .trackingId(trackingId)
+                                .build();
+
+                given(userMallConfigRepository.findAllByUserId(userId))
+                                .willReturn(List.of(config));
+
+                // [Mock]
+                given(geminiClient.analyzeCoupangStrategy(anyString()))
+                                .willReturn(createMockIntent("노트북", "Laptop"));
+                given(geminiClient.analyzeAliStrategy(anyString()))
+                                .willReturn(createMockIntent("노트북", "Laptop"));
+
+                given(adapterRegistry.getAllAdapters())
+                                .willReturn(List.of(mockCoupangAdapter));
+                given(mockCoupangAdapter.getMallType())
+                                .willReturn(MallType.COUPANG);
+                given(mockCoupangAdapter.search(any(SearchIntent.class), any()))
+                                .willReturn(List.of(createMockProduct("노트북", 100L)));
+
+                facade.search(request, userId);
+
+                verify(mockCoupangAdapter)
+                                .search(any(SearchIntent.class), eq(trackingId));
+        }
+
+        // =========================================================
+        // Helper
+        // =========================================================
+        private SearchIntent createMockIntent(String kr, String en) {
+                return new SearchIntent(
+                                List.of(kr),
+                                kr,
+                                en,
+                                List.of(new SearchIntent.KeywordPair(kr, en)),
+                                "VOLUME",
+                                null,
+                                null,
+                                10,
+                                null);
+        }
+
+        private ProductResponse createMockProduct(String title, Long price) {
+                return com.java.bukae.product.dto.CoupangProductResponse.builder()
+                                .productId("TEST-" + price)
+                                .title(title)
+                                .salePrice(price)
+                                .currency("KRW")
+                                .thumbnailUrl("https://test.com/img.jpg")
+                                .mallName("COUPANG")
+                                .mallType(MallType.COUPANG.name())
+                                .productUrl("https://test.com/item")
+                                .build();
+        }
 }

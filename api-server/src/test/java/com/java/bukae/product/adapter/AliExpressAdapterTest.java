@@ -74,7 +74,8 @@ class AliExpressAdapterTest {
                                         null,
                                         null,
                                         null,
-                                        10);
+                                        10,
+                                        null);
 
                         // when
                         List<ProductResponse> results = adapter.search(intent, null);
@@ -155,7 +156,8 @@ class AliExpressAdapterTest {
                                 "VOLUME",
                                 null,
                                 null,
-                                10);
+                                10,
+                                null);
         }
 
         private AliSearchRawResponse wrapItemInResponse(AliSearchRawItem item) {
