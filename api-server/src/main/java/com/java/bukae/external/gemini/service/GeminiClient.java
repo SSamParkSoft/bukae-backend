@@ -70,7 +70,7 @@ public class GeminiClient {
           ],
           "sort": "LAST_VOLUME_DESC",
           "minPrice": null,
-          "aliCategoryId": null
+          "aliCategoryIds": null
         }
 
         ### 사용자 요청: "%s"
@@ -88,14 +88,13 @@ public class GeminiClient {
         .orElse("No categories available.");
 
     String prompt = """
-        당신은 '글로벌 E-커머스 검색 최적화 전문가'입니다.
-        사용자의 요청을 분석하여 **알리익스프레스(AliExpress)**에서 검색할 최적의 **'영어 키워드'**와 **'카테고리 ID'**를 추출하세요.
+        당신은 **'한국인의 쇼핑 패턴과 트렌드를 완벽히 이해하는 알리익스프레스 고인물(Expert)'**입니다.
+        사용자의 요청을 분석하여, 한국인이 알리익스프레스에서 검색할 때 실제로 사용하는 **'최적의 한국어 키워드'**와 **'카테고리 ID'**를 추출하세요.
 
         ### 🚨 사고 규칙 (Rules)
-        1. **직구 적합성 판단**: 신선식품/대형가구 등 직구가 어려운 품목은 **'대체재(Processed/Accessory)'**로 변환하세요.
-        2. **영어 번역 필수**: 키워드는 반드시 **간결한 영어(Simple English)**로 변환하세요. (e.g., "Rainy day snacks" -> "Snacks" or "Chips")
-        3. **키워드 단순화**: 검색 적중률을 위해 **'최대 3단어 이내'**의 명사 위주 키워드를 사용하세요.
-        4. **카테고리 매핑**: 아래 제공된 [Root Categories] 중 가장 적합한 **ID**를 선택하세요. (없으면 null)
+        1. **한국인 페르소나**: 번역투의 어색한 키워드보다, 실제 한국인이 검색창에 입력하는 '구어체' 또는 '줄임말' 키워드를 우선하세요. (예: "Smart Watch" -> "가성비 스마트워치", "Camping Chair" -> "캠핑 의자")
+        2. **키워드 전략**: 알리익스프레스의 한국어 검색 엔진 최적화를 위해, 직관적인 **명사 위주의 한국어 키워드**를 생성하세요. 필요한 경우에만 영문을 병기하세요.
+        3. **카테고리 매핑**: 아래 제공된 [Root Categories] 중 사용자 요청과 가장 연관성 높은 **ID 목록**을 선택하세요. (없으면 empty list [])
 
         ### 📂 AliExpress Root Categories Context
         %s
@@ -103,15 +102,16 @@ public class GeminiClient {
         ### 출력 형식 (Strict JSON)
         {
           "keywordPairs": [
-             {"kr": "한국어 키워드", "en": "English Keyword (Translated)"}
+             {"kr": "한국어 최적 키워드 (필수)", "en": "English Optional"}
           ],
           "sort": "LAST_VOLUME_DESC",
           "minPrice": 1000,
-          "aliCategoryId": 123456
+          "aliCategoryIds": [123456, 789012]
         }
 
         ### 사용자 요청: "%s"
-        """.formatted(categoryContext, userQuery);
+        """
+        .formatted(categoryContext, userQuery);
 
     return executeAnalysis(prompt, userQuery, "AliExpress 분석");
   }

@@ -59,8 +59,8 @@ public class AliExpressAdapter implements ShoppingAdapter {
 
             if (raw == null || raw.getProducts() == null || raw.getProducts().isEmpty()) {
                 // [Fallback Strategy] 카테고리 필터가 너무 강력하여 결과가 없는 경우 -> 카테고리 제거 후 재시도
-                if (intent.aliCategoryId() != null) {
-                    log.warn("⚠️ [AliExpress Adapter] 카테고리 필터링({}) 결과 없음 -> 전체 카테고리로 재시도합니다.", intent.aliCategoryId());
+                if (intent.aliCategoryIds() != null && !intent.aliCategoryIds().isEmpty()) {
+                    log.warn("⚠️ [AliExpress Adapter] 카테고리 필터링({}) 결과 없음 -> 전체 카테고리로 재시도합니다.", intent.aliCategoryIds());
                     SearchIntent fallbackIntent = new SearchIntent(
                             intent.keywords(), intent.koreanKeyword(), intent.englishKeyword(),
                             intent.keywordPairs(), intent.sort(), intent.minPrice(), intent.maxPrice(),
@@ -83,7 +83,7 @@ public class AliExpressAdapter implements ShoppingAdapter {
             // 외부 몰 장애가 다른 몰 검색에 영향을 주지 않도록 예외 격리
             // [Resilience] "The result is empty" 에러 등 API 오류 발생 시에도,
             // 만약 카테고리가 설정된 상태였다면 한 번 더 기회를 주는 것이 좋을 수 있음.
-            if (intent.aliCategoryId() != null) {
+            if (intent.aliCategoryIds() != null && !intent.aliCategoryIds().isEmpty()) {
                 try {
                     log.warn("🔄 [AliExpress Adapter] API 오류 발생 ({}) -> 카테고리 제거 후 재시도 (Last Attempt)", e.getMessage());
                     SearchIntent fallbackIntent = new SearchIntent(

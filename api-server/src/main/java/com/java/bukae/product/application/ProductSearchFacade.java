@@ -122,7 +122,7 @@ public class ProductSearchFacade {
                                 intent.minPrice(),
                                 intent.maxPrice(),
                                 intent.pageSize(),
-                                intent.aliCategoryId());
+                                intent.aliCategoryIds());
 
                         List<ProductResponse> rawResults = adapter.search(perKeywordIntent, trackingId);
 
@@ -254,7 +254,7 @@ public class ProductSearchFacade {
                 aiIntent.minPrice(),
                 aiIntent.maxPrice(),
                 finalPageSize,
-                aiIntent.aliCategoryId());
+                aiIntent.aliCategoryIds());
     }
 
     /**

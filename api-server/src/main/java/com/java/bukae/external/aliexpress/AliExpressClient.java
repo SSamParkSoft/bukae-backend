@@ -69,14 +69,28 @@ public class AliExpressClient {
         // 1. 파라미터 구성 (TreeMap을 사용하여 키 기준 정렬 보장 - 서명 생성 필수 조건)
         TreeMap<String, String> params = createBaseParams(METHOD_QUERY);
 
-        // [최적화] AI가 추출한 '영문 최적 키워드'를 우선 사용 (없으면 기존 결합 키워드)
-        String searchKeyword = StringUtils.hasText(intent.englishKeyword())
-                ? intent.englishKeyword()
-                : intent.getCombinedKeywords();
-        // 영문 키워드가 없으면(null) 기존 방식대로 동작
-        if (!StringUtils.hasText(searchKeyword)) {
-            searchKeyword = String.join(" ", intent.keywords());
+        // [전략 변경] User Request: 한국어 키워드 검색 우선 & Keyword Pairs 활용
+        String searchKeyword = null;
+
+        if (intent.keywordPairs() != null && !intent.keywordPairs().isEmpty()) {
+            searchKeyword = intent.keywordPairs().stream()
+                    .map(SearchIntent.KeywordPair::kr)
+                    .filter(StringUtils::hasText)
+                    .collect(java.util.stream.Collectors.joining(" "));
         }
+
+        if (!StringUtils.hasText(searchKeyword)) {
+            searchKeyword = intent.koreanKeyword();
+        }
+
+        if (!StringUtils.hasText(searchKeyword) && StringUtils.hasText(intent.englishKeyword())) {
+            searchKeyword = intent.englishKeyword(); // Fallback to EN
+        }
+
+        if (!StringUtils.hasText(searchKeyword)) {
+            searchKeyword = intent.getCombinedKeywords(); // Legacy
+        }
+
         params.put("keywords", searchKeyword);
 
         // 검색 품질 고도화 파라미터
@@ -101,9 +115,12 @@ public class AliExpressClient {
             params.put("max_sale_price", String.valueOf(intent.maxPrice()));
 
         // [New] Category Filtering
-        if (intent.aliCategoryId() != null) {
-            params.put("category_ids", String.valueOf(intent.aliCategoryId()));
-            log.info("🔎 [Ali Filtering] Category ID Applied: {}", intent.aliCategoryId());
+        if (intent.aliCategoryIds() != null && !intent.aliCategoryIds().isEmpty()) {
+            String catIds = intent.aliCategoryIds().stream()
+                    .map(String::valueOf)
+                    .collect(java.util.stream.Collectors.joining(","));
+            params.put("category_ids", catIds);
+            log.info("🔎 [Ali Filtering] Category IDs Applied: {}", catIds);
         }
 
         // 응답 필드 정의
