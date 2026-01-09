@@ -56,9 +56,37 @@ public class AliExpressAdapter implements ShoppingAdapter {
         try {
             // 2. 외부 API 호출 (Intent 객체를 통째로 전달하여 호환성 해결)
             AliSearchRawResponse raw = aliExpressClient.fetchFromAliApi(intent, userTrackingId);
+            List<AliSearchRawItem> finalItems = (raw != null) ? raw.getProducts() : Collections.emptyList();
+            boolean originalEmpty = finalItems.isEmpty();
 
-            if (raw == null || raw.getProducts() == null || raw.getProducts().isEmpty()) {
+            // [Client-Side Filtering]
+            // API가 카테고리 필터를 무시하고 관련성 낮은 상품(예: 가방, 차량용품)을 반환하는 경우를 방지하기 위해 2차 검증 수행
+            if (!originalEmpty && intent.aliCategoryIds() != null && !intent.aliCategoryIds().isEmpty()) {
+                List<AliSearchRawItem> filteredItems = finalItems.stream()
+                        .filter(item -> {
+                            if (item.getFirstLevelCategoryId() == null)
+                                return true; // 카테고리 정보 없으면 관대하게 허용
+                            return intent.aliCategoryIds().contains(item.getFirstLevelCategoryId());
+                        })
+                        .collect(Collectors.toList());
+
+                if (filteredItems.size() < finalItems.size()) {
+                    log.info("🧹 [Ali Filter] 카테고리 불일치 상품 {}건 제거 (Target: {})",
+                            finalItems.size() - filteredItems.size(), intent.aliCategoryIds());
+                }
+
+                if (filteredItems.isEmpty()) {
+                    log.warn("⚠️ [AliExpress Adapter] 요청 카테고리({})와 일치하는 상품이 없어 모두 필터링되었습니다. (Bags/Accessories 방지)",
+                            intent.aliCategoryIds());
+                    // 여기서 Fallback(카테고리 제거 재검색)을 하지 않습니다. 재검색하면 아까 제거한 오답들이 다시 나옵니다.
+                }
+
+                finalItems = filteredItems;
+            }
+
+            if (originalEmpty) {
                 // [Fallback Strategy] 카테고리 필터가 너무 강력하여 결과가 없는 경우 -> 카테고리 제거 후 재시도
+                // (단, '원래부터' 비어있던 경우에만 수행. 필터링으로 비워진 경우는 수행하지 않음)
                 if (intent.aliCategoryIds() != null && !intent.aliCategoryIds().isEmpty()) {
                     log.warn("⚠️ [AliExpress Adapter] 카테고리 필터링({}) 결과 없음 -> 전체 카테고리로 재시도합니다.", intent.aliCategoryIds());
                     SearchIntent fallbackIntent = new SearchIntent(
@@ -66,16 +94,16 @@ public class AliExpressAdapter implements ShoppingAdapter {
                             intent.keywordPairs(), intent.sort(), intent.minPrice(), intent.maxPrice(),
                             intent.pageSize(), null);
                     raw = aliExpressClient.fetchFromAliApi(fallbackIntent, userTrackingId);
+                    finalItems = (raw != null) ? raw.getProducts() : Collections.emptyList();
                 }
             }
 
-            if (raw == null || raw.getProducts() == null) {
+            if (finalItems.isEmpty()) {
                 return Collections.emptyList();
             }
 
             // 3. 도메인 공통 응답 객체로 변환
-            return raw.getProducts()
-                    .stream()
+            return finalItems.stream()
                     .map(this::mapToProductResponse)
                     .collect(Collectors.toList());
 
