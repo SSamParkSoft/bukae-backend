@@ -93,8 +93,9 @@ public class GeminiClient {
 
         ### 🚨 사고 규칙 (Rules)
         1. **직구 적합성 판단**: 신선식품/대형가구 등 직구가 어려운 품목은 **'대체재(Processed/Accessory)'**로 변환하세요.
-        2. **영어 번역 필수**: 알리익스프레스 검색을 위해 키워드를 반드시 **영어(en)**로 번역하세요.
-        3. **카테고리 매핑**: 아래 제공된 [Root Categories] 중 가장 적합한 **ID**를 선택하세요. (없으면 null)
+        2. **영어 번역 필수**: 키워드는 반드시 **간결한 영어(Simple English)**로 변환하세요. (e.g., "Rainy day snacks" -> "Snacks" or "Chips")
+        3. **키워드 단순화**: 검색 적중률을 위해 **'최대 3단어 이내'**의 명사 위주 키워드를 사용하세요.
+        4. **카테고리 매핑**: 아래 제공된 [Root Categories] 중 가장 적합한 **ID**를 선택하세요. (없으면 null)
 
         ### 📂 AliExpress Root Categories Context
         %s

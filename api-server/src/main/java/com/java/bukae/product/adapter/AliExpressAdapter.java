@@ -57,6 +57,18 @@ public class AliExpressAdapter implements ShoppingAdapter {
             // 2. 외부 API 호출 (Intent 객체를 통째로 전달하여 호환성 해결)
             AliSearchRawResponse raw = aliExpressClient.fetchFromAliApi(intent, userTrackingId);
 
+            if (raw == null || raw.getProducts() == null || raw.getProducts().isEmpty()) {
+                // [Fallback Strategy] 카테고리 필터가 너무 강력하여 결과가 없는 경우 -> 카테고리 제거 후 재시도
+                if (intent.aliCategoryId() != null) {
+                    log.warn("⚠️ [AliExpress Adapter] 카테고리 필터링({}) 결과 없음 -> 전체 카테고리로 재시도합니다.", intent.aliCategoryId());
+                    SearchIntent fallbackIntent = new SearchIntent(
+                            intent.keywords(), intent.koreanKeyword(), intent.englishKeyword(),
+                            intent.keywordPairs(), intent.sort(), intent.minPrice(), intent.maxPrice(),
+                            intent.pageSize(), null);
+                    raw = aliExpressClient.fetchFromAliApi(fallbackIntent, userTrackingId);
+                }
+            }
+
             if (raw == null || raw.getProducts() == null) {
                 return Collections.emptyList();
             }
@@ -69,6 +81,25 @@ public class AliExpressAdapter implements ShoppingAdapter {
 
         } catch (Exception e) {
             // 외부 몰 장애가 다른 몰 검색에 영향을 주지 않도록 예외 격리
+            // [Resilience] "The result is empty" 에러 등 API 오류 발생 시에도,
+            // 만약 카테고리가 설정된 상태였다면 한 번 더 기회를 주는 것이 좋을 수 있음.
+            if (intent.aliCategoryId() != null) {
+                try {
+                    log.warn("🔄 [AliExpress Adapter] API 오류 발생 ({}) -> 카테고리 제거 후 재시도 (Last Attempt)", e.getMessage());
+                    SearchIntent fallbackIntent = new SearchIntent(
+                            intent.keywords(), intent.koreanKeyword(), intent.englishKeyword(),
+                            intent.keywordPairs(), intent.sort(), intent.minPrice(), intent.maxPrice(),
+                            intent.pageSize(), null);
+                    AliSearchRawResponse retryRaw = aliExpressClient.fetchFromAliApi(fallbackIntent, userTrackingId);
+                    if (retryRaw != null && retryRaw.getProducts() != null) {
+                        return retryRaw.getProducts().stream().map(this::mapToProductResponse)
+                                .collect(Collectors.toList());
+                    }
+                } catch (Exception retryEx) {
+                    log.error("❌ [AliExpress Adapter] 재시도 실패: {}", retryEx.getMessage());
+                }
+            }
+
             log.error("❌ [AliExpress Adapter] 검색 프로세스 장애 | 의도: {} | 사유: {}", intent, e.getMessage());
             return Collections.emptyList();
         }
