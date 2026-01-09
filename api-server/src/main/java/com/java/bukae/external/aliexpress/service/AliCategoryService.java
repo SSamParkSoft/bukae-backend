@@ -98,18 +98,10 @@ public class AliCategoryService {
 
         Long parentId = textMatch.getCategoryId();
 
-        // 2. 자식찾기 (1 depth only for now based on Ali structure)
-        List<Long> familyIds = new java.util.ArrayList<>();
-        familyIds.add(parentId);
-
-        List<Long> childIds = allCategoryCache.stream()
-                .filter(c -> c.getParentCategoryId() != null && c.getParentCategoryId().equals(parentId))
-                .map(AliCategory::getCategoryId)
-                .collect(Collectors.toList());
-
-        familyIds.addAll(childIds);
-
-        return familyIds;
+        // 3. [Noise Reduction] Sub-Category Expansion 제거
+        // 사용자의 요청에 따라, 너무 많은 하위 카테고리가 포함되면 검색 품질(정확도)이 떨어지는 문제가 있어
+        // 루트 카테고리 단 하나만 타겟팅하도록 변경합니다.
+        return List.of(parentId);
     }
 
     /**
