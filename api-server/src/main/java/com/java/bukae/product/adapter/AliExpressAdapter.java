@@ -54,83 +54,110 @@ public class AliExpressAdapter implements ShoppingAdapter {
         }
 
         try {
-            // 2. 외부 API 호출 (Intent 객체를 통째로 전달하여 호환성 해결)
-            AliSearchRawResponse raw = aliExpressClient.fetchFromAliApi(intent, userTrackingId);
-            List<AliSearchRawItem> finalItems = (raw != null) ? raw.getProducts() : Collections.emptyList();
-            boolean originalEmpty = finalItems.isEmpty();
+            // [Diversity Strategy]
+            // 사용자 요청 개수와 상관없이, 다양성 확보를 위해 최대 개수(50)를 조회한 뒤
+            // 세부 카테고리별로 골고루 섞어서(Round-Robin) 상위에 노출시킵니다.
+            int requestedSize = intent.pageSize() != null ? intent.pageSize() : 20;
+            int fetchSize = 50; // API Max Size
 
-            // [Client-Side Filtering]
-            // API가 카테고리 필터를 무시하고 관련성 낮은 상품(예: 가방, 차량용품)을 반환하는 경우를 방지하기 위해 2차 검증 수행
-            if (!originalEmpty && intent.aliCategoryIds() != null && !intent.aliCategoryIds().isEmpty()) {
-                List<AliSearchRawItem> filteredItems = finalItems.stream()
-                        .filter(item -> {
-                            if (item.getFirstLevelCategoryId() == null)
-                                return true; // 카테고리 정보 없으면 관대하게 허용
-                            return intent.aliCategoryIds().contains(item.getFirstLevelCategoryId());
-                        })
-                        .collect(Collectors.toList());
+            SearchIntent expandedIntent = new SearchIntent(
+                    intent.keywords(), intent.koreanKeyword(), intent.englishKeyword(),
+                    intent.keywordPairs(), intent.sort(), intent.minPrice(), intent.maxPrice(),
+                    fetchSize, // Force Max fetch
+                    intent.aliCategoryIds());
 
-                if (filteredItems.size() < finalItems.size()) {
-                    log.info("🧹 [Ali Filter] 카테고리 불일치 상품 {}건 제거 (Target: {})",
-                            finalItems.size() - filteredItems.size(), intent.aliCategoryIds());
-                }
+            // 2. 외부 API 호출 (Single Request Rule 준수)
+            // 3번 호출은 벤 위험이 있으므로, 1번의 호출로 가져올 수 있는 최대(50개)를 확보하여 내부에서 섞습니다.
+            AliSearchRawResponse raw = aliExpressClient.fetchFromAliApi(expandedIntent, userTrackingId, 1);
+            List<AliSearchRawItem> rawItems = (raw != null && raw.getProducts() != null) ? raw.getProducts()
+                    : Collections.emptyList();
 
-                if (filteredItems.isEmpty()) {
-                    log.warn("⚠️ [AliExpress Adapter] 요청 카테고리({})와 일치하는 상품이 없어 모두 필터링되었습니다. (Bags/Accessories 방지)",
-                            intent.aliCategoryIds());
-                    // 여기서 Fallback(카테고리 제거 재검색)을 하지 않습니다. 재검색하면 아까 제거한 오답들이 다시 나옵니다.
-                }
+            log.info("📦 [Ali Fetch] 1회 호출로 {}개 상품 수집 완료", rawItems.size());
 
-                finalItems = filteredItems;
-            }
-
-            if (originalEmpty) {
-                // [Fallback Strategy] 카테고리 필터가 너무 강력하여 결과가 없는 경우 -> 카테고리 제거 후 재시도
-                // (단, '원래부터' 비어있던 경우에만 수행. 필터링으로 비워진 경우는 수행하지 않음)
-                if (intent.aliCategoryIds() != null && !intent.aliCategoryIds().isEmpty()) {
-                    log.warn("⚠️ [AliExpress Adapter] 카테고리 필터링({}) 결과 없음 -> 전체 카테고리로 재시도합니다.", intent.aliCategoryIds());
-                    SearchIntent fallbackIntent = new SearchIntent(
-                            intent.keywords(), intent.koreanKeyword(), intent.englishKeyword(),
-                            intent.keywordPairs(), intent.sort(), intent.minPrice(), intent.maxPrice(),
-                            intent.pageSize(), null);
-                    raw = aliExpressClient.fetchFromAliApi(fallbackIntent, userTrackingId);
-                    finalItems = (raw != null) ? raw.getProducts() : Collections.emptyList();
-                }
-            }
-
-            if (finalItems.isEmpty()) {
+            if (rawItems.isEmpty()) {
+                // Fallback: If category filtering was too strict, retry without local filter
+                // logic (Logic handled in Client/Service mostly, but here we can just return
+                // empty or let global retry handle it if needed.
+                // The prompt says "If category filtering(server-side in this case) returns
+                // empty...".
+                // Currently client handles fallback if intent had categories. But here we trust
+                // the client's result initially.
                 return Collections.emptyList();
             }
 
-            // 3. 도메인 공통 응답 객체로 변환
-            return finalItems.stream()
+            // [Client-Side Filtering] 카테고리 ID 검증 (엉뚱한 상품 제거)
+            List<AliSearchRawItem> validItems = rawItems;
+            if (intent.aliCategoryIds() != null && !intent.aliCategoryIds().isEmpty()) {
+                validItems = rawItems.stream()
+                        .filter(item -> {
+                            if (item.getFirstLevelCategoryId() == null)
+                                return true;
+                            return intent.aliCategoryIds().contains(item.getFirstLevelCategoryId());
+                        })
+                        .collect(Collectors.toList());
+            }
+
+            if (validItems.isEmpty()) {
+                log.warn("⚠️ [Ali Adapter] 카테고리 필터링 후 결과 0건. 재검색을 시도하지 않고 빈 결과를 반환합니다.");
+                return Collections.emptyList();
+            }
+
+            // 3. [Diversification] 세부 카테고리 기준 Round-Robin 셔플
+            List<AliSearchRawItem> diversifiedItems = diversifyBySubCategory(validItems);
+
+            // 4. 요청 개수만큼 자르고 반환
+            return diversifiedItems.stream()
+                    .limit(requestedSize)
                     .map(this::mapToProductResponse)
                     .collect(Collectors.toList());
 
         } catch (Exception e) {
-            // 외부 몰 장애가 다른 몰 검색에 영향을 주지 않도록 예외 격리
-            // [Resilience] "The result is empty" 에러 등 API 오류 발생 시에도,
-            // 만약 카테고리가 설정된 상태였다면 한 번 더 기회를 주는 것이 좋을 수 있음.
-            if (intent.aliCategoryIds() != null && !intent.aliCategoryIds().isEmpty()) {
-                try {
-                    log.warn("🔄 [AliExpress Adapter] API 오류 발생 ({}) -> 카테고리 제거 후 재시도 (Last Attempt)", e.getMessage());
-                    SearchIntent fallbackIntent = new SearchIntent(
-                            intent.keywords(), intent.koreanKeyword(), intent.englishKeyword(),
-                            intent.keywordPairs(), intent.sort(), intent.minPrice(), intent.maxPrice(),
-                            intent.pageSize(), null);
-                    AliSearchRawResponse retryRaw = aliExpressClient.fetchFromAliApi(fallbackIntent, userTrackingId);
-                    if (retryRaw != null && retryRaw.getProducts() != null) {
-                        return retryRaw.getProducts().stream().map(this::mapToProductResponse)
-                                .collect(Collectors.toList());
-                    }
-                } catch (Exception retryEx) {
-                    log.error("❌ [AliExpress Adapter] 재시도 실패: {}", retryEx.getMessage());
-                }
-            }
-
-            log.error("❌ [AliExpress Adapter] 검색 프로세스 장애 | 의도: {} | 사유: {}", intent, e.getMessage());
+            log.error("❌ [AliExpress Adapter] 검색 프로세스 장애: {}", e.getMessage());
             return Collections.emptyList();
         }
+    }
+
+    /**
+     * 상품 리스트를 세부 카테고리(2nd Level) 기준으로 그룹핑한 뒤,
+     * 각 그룹에서 순차적으로 하나씩 꺼내어(Round-Robin) 재정렬합니다.
+     * 목적: 특정 카테고리(예: 건어물)가 상위권을 독식하는 것 방지.
+     */
+    private List<AliSearchRawItem> diversifyBySubCategory(List<AliSearchRawItem> items) {
+        if (items.isEmpty())
+            return items;
+
+        // 1. 세부 카테고리별 그룹핑 (LinkedHashMap으로 삽입 순서=인기도 유지 시도)
+        java.util.Map<Long, java.util.Queue<AliSearchRawItem>> categoryGroups = new java.util.LinkedHashMap<>();
+
+        for (AliSearchRawItem item : items) {
+            Long subCatId = item.getSecondLevelCategoryId();
+            if (subCatId == null)
+                subCatId = -1L; // Unknown Group
+
+            categoryGroups.computeIfAbsent(subCatId, k -> new java.util.LinkedList<>()).add(item);
+        }
+
+        // 2. Round-Robin 추출
+        List<AliSearchRawItem> result = new java.util.ArrayList<>();
+        int totalItems = items.size();
+
+        while (result.size() < totalItems) {
+            boolean pickedAny = false;
+            for (java.util.Queue<AliSearchRawItem> queue : categoryGroups.values()) {
+                if (!queue.isEmpty()) {
+                    result.add(queue.poll());
+                    pickedAny = true;
+                }
+            }
+            if (!pickedAny)
+                break;
+        }
+
+        log.info("🔀 [Ali Diversity] {}건 -> {}개 서브 카테고리 믹스 완료 (Top: {})",
+                items.size(), categoryGroups.size(),
+                result.stream().limit(3).map(AliSearchRawItem::getCategoryName2).collect(Collectors.toList()));
+
+        return result;
     }
 
     /**

@@ -63,7 +63,21 @@ public class AliExpressClient {
      * @param intent         AI가 분석한 검색 의도 객체
      * @param userTrackingId 사용자별 트래킹 ID
      */
+    /**
+     * AliExpress 상품 검색 API 호출 (Default Page 1)
+     */
     public AliSearchRawResponse fetchFromAliApi(SearchIntent intent, String userTrackingId) {
+        return fetchFromAliApi(intent, userTrackingId, 1);
+    }
+
+    /**
+     * AliExpress 상품 검색 API 호출 (Pagination Support)
+     * 
+     * @param intent         AI가 분석한 검색 의도 객체
+     * @param userTrackingId 사용자별 트래킹 ID
+     * @param pageNo         조회할 페이지 번호
+     */
+    public AliSearchRawResponse fetchFromAliApi(SearchIntent intent, String userTrackingId, int pageNo) {
         String finalTrackingId = StringUtils.hasText(userTrackingId) ? userTrackingId : defaultTrackingId;
 
         // 1. 파라미터 구성 (TreeMap을 사용하여 키 기준 정렬 보장 - 서명 생성 필수 조건)
@@ -102,7 +116,7 @@ public class AliExpressClient {
 
         // 페이지네이션 및 식별자
         params.put("page_size", String.valueOf(intent.pageSize() != null ? Math.min(intent.pageSize(), 50) : 20));
-        params.put("page_no", "1");
+        params.put("page_no", String.valueOf(pageNo));
         params.put("tracking_id", finalTrackingId);
 
         // 가격 필터 (AI가 분석한 결과가 있을 때만 적용하여 자유도 보장)
