@@ -76,38 +76,37 @@ public class GeminiClient {
         ### 사용자 요청: "%s"
         """.formatted(userQuery);
 
-    return executeAnalysis(prompt, userQuery, "Coupang 분석");
+    return executeAnalysis(prompt, userQuery, "Coupang 분석", 0.7f);
   }
 
   public SearchIntent analyzeAliStrategy(String userQuery) {
-    log.info("🔍 [AI 분석] AliExpress 전략 실행 (Smart Category Search): [{}]", userQuery);
+    log.info("🔍 [AI 분석] AliExpress 전략 실행 (Dual-Keyword Strategy): [{}]", userQuery);
 
-    // 1. [Root Category List] 프롬프트에 주입할 대분류 카테고리 목록 확보
     List<String> rootCategories = aliCategoryService.getRootCategoryNames();
     String categoryListStr = String.join(", ", rootCategories);
 
-    // 2. [LLM Analysis] 키워드 추출 + 카테고리 선택 동시 수행
     String prompt = """
         당신은 **'대한민국 2030/40대의 감성과 트렌드를 완벽히 파악한 쇼핑 에디터'**입니다.
-        단순한 기계적 번역이 아니라, **"한국인의 시선"**에서 사용자의 숨은 의도를 읽어내어 가장 적절한 **'핵심 키워드'**와 **'카테고리'**를 선택하세요.
+        사용자의 숨은 의도를 읽어내어 알리익스프레스에서 검색할 **'2개의 상호 보완적인 키워드'**와 **'최적 카테고리'**를 선정하세요.
 
-        ### 🚨 사고 규칙 (Rules)
-        1. **상황별 구체적 키워드 (Context First)**:
-           - "비 오는 날 먹을 거" -> 단순히 "간식"이라고 하지 말고, **"파전"** 또는 **"김치전"**, **"우동"** 같이 구체적인 메뉴를 콕 집어내세요.
-           - "자취생 필수템" -> **"라면포트"**, **"미니건조기"** 등 구체적인 품목명을 추출하세요.
+        ### 🚨 사고 규칙 (Dual-Keyword Strategy)
+        1. **키워드 이원화 전략 (2개 필수)**:
+           - **Keyword 1 (구체적)**: "비 오는 날" -> **"해물파전"** (사용자가 진짜 원하는 구체적 상품)
+           - **Keyword 2 (포괄적/연관)**: "비 오는 날" -> **"막걸리 잔"** 또는 **"우비"** (함께 살 법한 연관 상품)
+           - *예시: "차박 용품" -> ["차박 도킹 텐트", "차량용 에어매트"]*
         2. **검색어 최적화**:
-           - 알리익스프레스 검색 엔진은 단순할수록 좋습니다. 하지만 너무 포괄적인 단어("음식", "옷")보다는 **'구체적인 명사'**가 좋습니다. (예: "캠핑" (X) -> "캠핑 의자" (O))
+           - 복잡한 문장보다는 명확한 **'명사형 키워드'**가 검색 품질이 좋습니다.
         3. **카테고리 매칭 (Strict)**:
-           - 아래 제공된 [카테고리 목록] 중, 상품과 가장 연관성이 높은 것을 **'단 하나만'** 그대로 선택하여 적으세요.
-           - (목록에 없는 단어 창조 금지, 정확히 일치해야 함)
+           - 아래 목록 중 상품과 가장 연관성이 높은 것을 **'단 하나만'** 정확히 선택하세요.
+           - (목록에 없는 단어 창조 금지)
 
         ### 📥 카테고리 목록
         [%s]
 
         ### 출력 형식 (Strict JSON)
         {
-          "keyword": "핵심 키워드 (한국어, 구체적 품목명 추천)",
-          "targetCategoryName": "선택한 카테고리 명칭 (위 목록 중 택1)"
+          "keywords": ["키워드1 (구체적)", "키워드2 (연관/포괄적)"],
+          "targetCategoryName": "선택한 카테고리 명칭"
         }
 
         ### 사용자 요청: "%s"
@@ -115,28 +114,37 @@ public class GeminiClient {
         .formatted(categoryListStr, userQuery);
 
     try {
-      String jsonText = callGeminiText(prompt, true, 0.1f, "AliExpress 분석");
+      String jsonText = callGeminiText(prompt, true, 0.7f, "AliExpress 분석");
       com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(processor.extractJsonObject(jsonText));
 
-      String keyword = root.path("keyword").asText(userQuery); // Fallback to userQuery
-      String categoryName = root.path("targetCategoryName").asText("");
+      // [Parsing] Dual Keywords
+      List<String> keywords = new java.util.ArrayList<>();
+      if (root.has("keywords") && root.get("keywords").isArray()) {
+        root.get("keywords").forEach(node -> keywords.add(node.asText()));
+      }
+      if (keywords.isEmpty()) {
+        keywords.add(root.path("keyword").asText(userQuery)); // Fallback
+      }
 
-      // 3. [ID Resolution] 선택된 카테고리명 -> ID 리스트(Parent + Children) 변환
+      String categoryName = root.path("targetCategoryName").asText("");
       List<Long> categoryIds = aliCategoryService.getCategoryFamilyIds(categoryName);
 
       if (categoryIds.isEmpty()) {
-        log.warn("⚠️ [Ali AI] 카테고리 매칭 실패/미선택 ('{}') -> 전체 검색으로 전환", categoryName);
+        log.warn("⚠️ [Ali AI] 카테고리 미매칭 ('{}') -> 전체 검색", categoryName);
       } else {
-        log.info("🎯 [Ali AI] 카테고리 전략 수립: '{}' -> ID {}개 타겟팅", categoryName, categoryIds.size());
+        log.info("🎯 [Ali AI] 전략 수립: '{}' + Keywords {} -> ID {}개 타겟팅", categoryName, keywords, categoryIds.size());
       }
 
-      // 4. 의도 객체 생성
+      // [Mapping] Convert to KeywordPairs for Adapter
+      List<SearchIntent.KeywordPair> pairs = keywords.stream()
+          .map(k -> new SearchIntent.KeywordPair(k, null))
+          .collect(java.util.stream.Collectors.toList());
+
       return new SearchIntent(
-          List.of(keyword), keyword, null,
-          List.of(new SearchIntent.KeywordPair(keyword, null)),
+          keywords, keywords.get(0), null,
+          pairs, // Dual Keywords Passed Here
           "LAST_VOLUME_DESC", null, null, null,
-          categoryIds // 타겟 카테고리 ID들 (없으면 null/empty)
-      );
+          categoryIds);
 
     } catch (Exception e) {
       log.error("❌ [AI 분석 실패] AliExpress 폴백 처리: {}", userQuery, e);
@@ -145,9 +153,9 @@ public class GeminiClient {
   }
 
   // Coupang 분석 등에서 사용하는 공통 메서드 (유지)
-  private SearchIntent executeAnalysis(String prompt, String userQuery, String taskName) {
+  private SearchIntent executeAnalysis(String prompt, String userQuery, String taskName, float temperature) {
     try {
-      String jsonText = callGeminiText(prompt, true, 0.1f, taskName);
+      String jsonText = callGeminiText(prompt, true, temperature, taskName);
       return objectMapper.readValue(processor.extractJsonObject(jsonText), SearchIntent.class);
     } catch (Exception e) {
       log.error("❌ [AI 분석 실패] {} 폴백 처리: {}", taskName, userQuery);

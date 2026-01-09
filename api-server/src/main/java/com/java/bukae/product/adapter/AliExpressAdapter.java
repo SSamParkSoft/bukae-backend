@@ -10,6 +10,11 @@ import org.springframework.util.CollectionUtils;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -66,13 +71,45 @@ public class AliExpressAdapter implements ShoppingAdapter {
                     fetchSize, // Force Max fetch
                     intent.aliCategoryIds());
 
-            // 2. 외부 API 호출 (Single Request Rule 준수)
-            // 3번 호출은 벤 위험이 있으므로, 1번의 호출로 가져올 수 있는 최대(50개)를 확보하여 내부에서 섞습니다.
-            AliSearchRawResponse raw = aliExpressClient.fetchFromAliApi(expandedIntent, userTrackingId, 1);
-            List<AliSearchRawItem> rawItems = (raw != null && raw.getProducts() != null) ? raw.getProducts()
-                    : Collections.emptyList();
+            // 2. [Parallel Execution] 외부 API 병렬 호출 (Max 2 Keywords)
+            // 다양성 확보를 위해 AI가 제안한 2개의 키워드에 대해 동시에 검색을 수행한 후 결과를 합칩니다.
+            List<SearchIntent.KeywordPair> pairs = expandedIntent.keywordPairs() != null ? expandedIntent.keywordPairs()
+                    : List.of(new SearchIntent.KeywordPair(
+                            intent.koreanKeyword() != null ? intent.koreanKeyword() : intent.getCombinedKeywords(),
+                            null));
 
-            log.info("📦 [Ali Fetch] 1회 호출로 {}개 상품 수집 완료", rawItems.size());
+            List<CompletableFuture<List<AliSearchRawItem>>> futures = pairs.stream()
+                    .limit(2) // Max 2 parallel calls for safety
+                    .map(pair -> CompletableFuture.supplyAsync(() -> {
+                        // 키워드별 개별 Intent 생성 (복제)
+                        SearchIntent subIntent = new SearchIntent(
+                                List.of(pair.kr()), pair.kr(), pair.en(),
+                                List.of(pair), expandedIntent.sort(), expandedIntent.minPrice(),
+                                expandedIntent.maxPrice(),
+                                fetchSize, expandedIntent.aliCategoryIds());
+                        try {
+                            AliSearchRawResponse res = aliExpressClient.fetchFromAliApi(subIntent, userTrackingId, 1);
+                            return (res != null && res.getProducts() != null) ? res.getProducts()
+                                    : Collections.<AliSearchRawItem>emptyList();
+                        } catch (Exception e) {
+                            log.warn("⚠️ [Ali Parallel] 키워드 '{}' 검색 실패: {}", pair.kr(), e.getMessage());
+                            return Collections.<AliSearchRawItem>emptyList();
+                        }
+                    }))
+                    .collect(Collectors.toList());
+
+            // 결과 합치기 (Join)
+            List<AliSearchRawItem> allRawItems = futures.stream()
+                    .map(CompletableFuture::join)
+                    .flatMap(List::stream)
+                    .collect(Collectors.toList());
+
+            // 중복 제거 (ProductId 기준)
+            List<AliSearchRawItem> rawItems = allRawItems.stream()
+                    .filter(distinctByKey(AliSearchRawItem::getProductId))
+                    .collect(Collectors.toList());
+
+            log.info("📦 [Ali Fetch] 병렬 호출 완료: {}건 수집 (중복 제거 전: {}건)", rawItems.size(), allRawItems.size());
 
             if (rawItems.isEmpty()) {
                 // Fallback: If category filtering was too strict, retry without local filter
@@ -239,5 +276,13 @@ public class AliExpressAdapter implements ShoppingAdapter {
     @Override
     public MallType getMallType() {
         return MallType.ALI_EXPRESS;
+    }
+
+    /**
+     * 스트림 중복 제거를 위한 유틸리티
+     */
+    public static <T> Predicate<T> distinctByKey(Function<? super T, ?> keyExtractor) {
+        Map<Object, Boolean> seen = new ConcurrentHashMap<>();
+        return t -> seen.putIfAbsent(keyExtractor.apply(t), Boolean.TRUE) == null;
     }
 }
