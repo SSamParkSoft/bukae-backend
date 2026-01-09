@@ -82,11 +82,16 @@ public class AliExpressAdapter implements ShoppingAdapter {
                     .limit(2) // Max 2 parallel calls for safety
                     .map(pair -> CompletableFuture.supplyAsync(() -> {
                         // 키워드별 개별 Intent 생성 (복제)
+                        // [Diversity Strategy] 첫 번째 키워드(Main)만 카테고리 필터를 적용하고,
+                        // 두 번째 키워드(Related)는 카테고리 제약 없이 넓게 검색합니다. (엉뚱한 카테고리 매칭 방지)
+                        boolean isPrimary = pair.kr().equals(pairs.get(0).kr());
+                        List<Long> targetCategoryIds = isPrimary ? expandedIntent.aliCategoryIds() : null;
+
                         SearchIntent subIntent = new SearchIntent(
                                 List.of(pair.kr()), pair.kr(), pair.en(),
                                 List.of(pair), expandedIntent.sort(), expandedIntent.minPrice(),
                                 expandedIntent.maxPrice(),
-                                fetchSize, expandedIntent.aliCategoryIds());
+                                fetchSize, targetCategoryIds);
                         try {
                             AliSearchRawResponse res = aliExpressClient.fetchFromAliApi(subIntent, userTrackingId, 1);
                             return (res != null && res.getProducts() != null) ? res.getProducts()

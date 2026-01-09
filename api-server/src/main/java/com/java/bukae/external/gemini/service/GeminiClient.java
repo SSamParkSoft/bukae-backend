@@ -92,8 +92,8 @@ public class GeminiClient {
         ### 🚨 사고 규칙 (Dual-Keyword Strategy)
         1. **키워드 이원화 전략 (2개 필수)**:
            - **Keyword 1 (구체적)**: "비 오는 날" -> **"해물파전"** (사용자가 진짜 원하는 구체적 상품)
-           - **Keyword 2 (포괄적/연관)**: "비 오는 날" -> **"막걸리 잔"** 또는 **"우비"** (함께 살 법한 연관 상품)
-           - *예시: "차박 용품" -> ["차박 도킹 텐트", "차량용 에어매트"]*
+           - **Keyword 2 (연관 탐색)**: "비 오는 날" -> **"막걸리"** (파전과 함께 먹을 음식)
+           - *주의: 사용자가 '먹을 거'를 요청했다면 컵이나 우비 같은 잡화는 제외하고 **반드시 음식 종류**를 추천하세요.*
         2. **검색어 최적화**:
            - 복잡한 문장보다는 명확한 **'명사형 키워드'**가 검색 품질이 좋습니다.
         3. **카테고리 매칭 (Strict)**:
@@ -105,7 +105,7 @@ public class GeminiClient {
 
         ### 출력 형식 (Strict JSON)
         {
-          "keywords": ["키워드1 (구체적)", "키워드2 (연관/포괄적)"],
+          "keywords": ["키워드1 (구체적)", "키워드2 (연관 탐색)"],
           "targetCategoryName": "선택한 카테고리 명칭"
         }
 
@@ -114,7 +114,7 @@ public class GeminiClient {
         .formatted(categoryListStr, userQuery);
 
     try {
-      String jsonText = callGeminiText(prompt, true, 0.7f, "AliExpress 분석");
+      String jsonText = callGeminiText(prompt, true, 0.4f, "AliExpress 분석");
       com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(processor.extractJsonObject(jsonText));
 
       // [Parsing] Dual Keywords
