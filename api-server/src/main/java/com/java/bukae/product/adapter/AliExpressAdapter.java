@@ -126,10 +126,14 @@ public class AliExpressAdapter implements ShoppingAdapter {
         if (items.isEmpty())
             return items;
 
-        // 1. 세부 카테고리별 그룹핑 (LinkedHashMap으로 삽입 순서=인기도 유지 시도)
+        // [Randomization] 50개 내에서는 순서를 섞어서 매번 새로운 느낌을 줌 (Top 50은 모두 인기상품이므로 순서 무관)
+        List<AliSearchRawItem> shuffledInput = new java.util.ArrayList<>(items);
+        Collections.shuffle(shuffledInput);
+
+        // 1. 세부 카테고리별 그룹핑
         java.util.Map<Long, java.util.Queue<AliSearchRawItem>> categoryGroups = new java.util.LinkedHashMap<>();
 
-        for (AliSearchRawItem item : items) {
+        for (AliSearchRawItem item : shuffledInput) {
             Long subCatId = item.getSecondLevelCategoryId();
             if (subCatId == null)
                 subCatId = -1L; // Unknown Group
