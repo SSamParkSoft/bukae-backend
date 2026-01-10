@@ -3,6 +3,7 @@ package com.java.bukae.product.adapter;
 import com.java.bukae.product.dto.*;
 import com.java.bukae.product.entity.MallType;
 import com.java.bukae.external.aliexpress.AliExpressClient;
+import com.java.bukae.external.gemini.service.GeminiClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -37,6 +38,7 @@ import java.util.stream.Collectors;
 public class AliExpressAdapter implements ShoppingAdapter {
 
     private final AliExpressClient aliExpressClient;
+    private final GeminiClient geminiClient;
     private static final String MALL_NAME = "AliExpress";
     private static final double RATING_FACTOR = 20.0;
 
@@ -127,22 +129,25 @@ public class AliExpressAdapter implements ShoppingAdapter {
                 return Collections.emptyList();
             }
 
-            // [Client-Side Filtering] 카테고리 ID 검증 (엉뚱한 상품 제거)
-            List<AliSearchRawItem> validItems = rawItems;
-            if (intent.aliCategoryIds() != null && !intent.aliCategoryIds().isEmpty()) {
-                validItems = rawItems.stream()
-                        .filter(item -> {
-                            if (item.getFirstLevelCategoryId() == null)
-                                return true;
-                            return intent.aliCategoryIds().contains(item.getFirstLevelCategoryId());
-                        })
-                        .collect(Collectors.toList());
-            }
+            // [AI Semantic Filtering] 의미론적 필터링 (Re-ranking)
+            // 기존의 단순 텍스트/카테고리 필터링을 제거하고, AI에게 최종 판단을 위임합니다.
+            String searchKeyword = (intent.keywords() != null && !intent.keywords().isEmpty())
+                    ? String.join(", ", intent.keywords())
+                    : "Product Scan";
+
+            List<Long> validProductIds = geminiClient.filterRelevantItems(searchKeyword, rawItems);
+
+            List<AliSearchRawItem> validItems = rawItems.stream()
+                    .filter(item -> validProductIds.contains(item.getProductId()))
+                    .collect(Collectors.toList());
 
             if (validItems.isEmpty()) {
-                log.warn("⚠️ [Ali Adapter] 카테고리 필터링 후 결과 0건. 재검색을 시도하지 않고 빈 결과를 반환합니다.");
+                log.warn("⚠️ [Ali Adapter] AI 필터링 후 결과 0건. (원본: {}건) - AI가 모든 상품을 부적절하다고 판단했습니다.", rawItems.size());
                 return Collections.emptyList();
             }
+
+            log.info("💎 [Ali Adapter] AI 필터링 완료: {}건 -> {}건 (생존율: {}%)",
+                    rawItems.size(), validItems.size(), (validItems.size() * 100 / rawItems.size()));
 
             // 3. [Diversification] 세부 카테고리 기준 Round-Robin 셔플
             List<AliSearchRawItem> diversifiedItems = diversifyBySubCategory(validItems);

@@ -10,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -91,9 +92,9 @@ public class GeminiClient {
 
         ### 🚨 사고 규칙 (Dual-Keyword Strategy)
         1. **키워드 이원화 전략 (2개 필수)**:
-           - **Keyword 1 (구체적)**: "비 오는 날" -> **"해물파전"** (사용자가 진짜 원하는 구체적 상품)
-           - **Keyword 2 (연관 탐색)**: "비 오는 날" -> **"막걸리"** (파전과 함께 먹을 음식)
-           - *주의: 사용자가 '먹을 거'를 요청했다면 컵이나 우비 같은 잡화는 제외하고 **반드시 음식 종류**를 추천하세요.*
+           - **Keyword 1 (Main)**: 사용자의 요청에 가장 부합하는 정석적인 상품 (예: "비 오는 날" -> **"해물파전"**)
+           - **Keyword 2 (Alternative)**: Keyword 1과 **같은 카테고리** 내에서 선택할 수 있는 **다른 대안** (예: "비 오는 날" -> **"감자전"** 또는 **"김치전"**)
+           - *절대 금지: 메인 상품과 다른 카테고리의 파생 상품(술, 컵, 우비 등)은 노이즈가 되므로 절대 추천하지 마세요.*
         2. **검색어 최적화**:
            - 복잡한 문장보다는 명확한 **'명사형 키워드'**가 검색 품질이 좋습니다.
         3. **카테고리 매칭 (Strict)**:
@@ -105,7 +106,7 @@ public class GeminiClient {
 
         ### 출력 형식 (Strict JSON)
         {
-          "keywords": ["키워드1 (구체적)", "키워드2 (연관 탐색)"],
+          "keywords": ["키워드1 (Main)", "키워드2 (Alternative)"],
           "targetCategoryName": "선택한 카테고리 명칭"
         }
 
@@ -160,6 +161,72 @@ public class GeminiClient {
     } catch (Exception e) {
       log.error("❌ [AI 분석 실패] {} 폴백 처리: {}", taskName, userQuery);
       return createFallbackIntent(userQuery);
+    }
+  }
+
+  /**
+   * [AI Semantic Filtering] 검색 결과 재순위화/필터링
+   * 단순 키워드 매칭이 아닌, 사용자의 '의도'에 부합하는 상품만 선별합니다.
+   */
+  public List<Long> filterRelevantItems(String userQuery, List<com.java.bukae.product.dto.AliSearchRawItem> items) {
+    if (items == null || items.isEmpty())
+      return Collections.emptyList();
+
+    log.info("🧠 [AI Filter] {}개 항목에 대해 의미론적 필터링(Re-ranking)을 요청합니다...", items.size());
+
+    StringBuilder itemListBuilder = new StringBuilder();
+    items.forEach(item -> {
+      // [Token Optimization] 제목이 너무 길면 자릅니다. (알리는 제목에 스팸성 키워드가 많음)
+      String title = item.getProductTitle();
+      if (title != null && title.length() > 80) {
+        title = title.substring(0, 80) + "...";
+      }
+      itemListBuilder.append(String.format("- [%d] %s\n", item.getProductId(), title));
+    });
+
+    // 너무 길어지면 자름 (Token Limit 방지) - 대략 50개면 충분함
+    String itemListStr = itemListBuilder.length() > 10000 ? itemListBuilder.substring(0, 10000)
+        : itemListBuilder.toString();
+
+    String prompt = """
+        당신은 **'쇼핑 검수관'**입니다.
+        사용자의 검색 의도에 맞지 않는 엉뚱한 상품(Noisy Items)을 제거하고, **유효한 상품의 ID 목록**만 반환하세요.
+
+        ### 🛑 검수 기준
+        1. **사용자 의도**: "%s"
+        2. **필터링 대상**:
+           - 사용자의 검색 의도와 전혀 관계없는 상품
+           - 카테고리가 완전히 다른 상품
+           - 단, **'사용자 의도와의 연관성'이 조금이라도 있다면 유지**
+
+        ### 📥 상품 목록
+        %s
+
+        ### 출력 형식 (Strict JSON Array of IDs)
+        {
+          "validIds": [123456, 789012, ...]
+        }
+        """
+        .formatted(userQuery, itemListStr);
+
+    try {
+      // 필터링은 빠르고 정확해야 하므로 Temperature 낮게 설정
+      String jsonText = callGeminiText(prompt, true, 0.1f, "AI Re-ranking");
+      com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(processor.extractJsonObject(jsonText));
+
+      List<Long> validIds = new java.util.ArrayList<>();
+      if (root.has("validIds") && root.get("validIds").isArray()) {
+        root.get("validIds").forEach(node -> validIds.add(node.asLong()));
+      }
+
+      log.info("✅ [AI Filter] {}개 중 {}개 유효 상품 식별 완료", items.size(), validIds.size());
+      return validIds;
+
+    } catch (Exception e) {
+      log.warn("⚠️ [AI Filter] 필터링 중 오류 발생 (전체 허용 Fallback): {}", e.getMessage());
+      // 오류 시 안전하게 전체 리스트의 ID를 반환 (필터링 실패로 인한 결과 0건 방지)
+      return items.stream().map(com.java.bukae.product.dto.AliSearchRawItem::getProductId)
+          .collect(java.util.stream.Collectors.toList());
     }
   }
 
