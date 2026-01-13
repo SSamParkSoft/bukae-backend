@@ -145,8 +145,11 @@ public class AliExpressAdapter implements ShoppingAdapter {
                             // 카테고리 정보가 없으면 관대하게 허용 (정보 누락 가능성)
                             if (item.getFirstLevelCategoryId() == null)
                                 return true;
-                            // 타겟 카테고리 중 하나라도 일치하면 허용
-                            return targetIds.contains(item.getFirstLevelCategoryId());
+                            // 타겟 카테고리 중 하나라도 일치하면 허용 (Root or Sub)
+                            boolean matchRoot = targetIds.contains(item.getFirstLevelCategoryId());
+                            boolean matchSub = targetIds.contains(item.getSecondLevelCategoryId());
+
+                            return matchRoot || matchSub;
                         })
                         .collect(Collectors.toList());
 
