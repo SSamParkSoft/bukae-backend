@@ -107,17 +107,21 @@ public class GeminiClient {
         각 단어는 반드시 아래의 **문법적/물리적 증거**를 충족해야만 분류할 수 있습니다. 증거가 없으면 폐기하십시오.
 
         1. **Target (주체)**:
-           - 실제로 물건을 "사용"하거나 "영향을 받는" **생명체 또는 집단**
+           - 실제로 물건을 "사용"하거나 "영향을 받는" **생명체 또는 집단** (브랜드 제외)
            - *예*: 학생, 고양이, 사람, 등산객
-           - ⚠️ **[주의]**: 장소/환경(야외, 사무실, 집)은 Target이 될 수 없습니다. (폐기)
+           - *Rule*: 한국어 키워드 생성 시 반드시 **"~용"** 접미사를 붙여야 합니다.
 
-        2. **Item (물건)**:
+        2. **Brand (브랜드)**:
+           - 특정 제조사, 브랜드명, 고유 명사
+           - *예*: 레노버(Lenovo), 삼성, 나이키, 애플
+           - *Rule*: "용" 접미사를 **절대 붙이지 마십시오**. (원형 유지)
+
+        3. **Item (물건)**:
            - 단독으로 쇼핑몰 검색이 가능한 **구체 명사(Concrete Noun)**
-           - *예*: 의자, 장난감, 텐트, 책상 (추상 명사 X)
+           - *예*: 의자, 장난감, 텐트, 노트북
 
-        3. **Attribute (속성)**:
-           - 반드시 **기계적 동작(접이식, 자동), 물리 구조(원형, 대형), 재질(철제, 원목)** 중 하나여야 합니다.
-           - 위 3가지 물리적 특성에 해당하지 않으면 속성으로 분류할 수 없습니다.
+        4. **Attribute (속성)**:
+           - 반드시 **기계적 동작(접이식), 물리 구조(원형), 재질(철제)** 중 하나여야 합니다.
 
         ---
 
@@ -130,31 +134,39 @@ public class GeminiClient {
 
         ---
 
-        ### 🌍 Global Search Translation (Strict Mapping)
-        추출된 단어를 **직역(Dictionary Mapping)** 또는 **업계 표준 명칭(Standard Term)**으로만 변환하십시오.
-        **의미 확장이나 기능 추론은 절대 금지됩니다.**
+        ### 🇰🇷 Korean Keyword Assembly Rule (Grammar Safety)
+        한국어 키워드는 **반드시** 다음 문법 규칙을 따라야 합니다. (예외 없음)
 
-        - [Allowed]: "고양이" -> "Cat", "낚시대" -> "Wand Toy", "자동" -> "Automatic"
-        - [Forbidden]: "고양이 장난감" -> "Interactive Cat Toy" (Interactive 추론 금지), "허리 편한" -> "Ergonomic" (추론 금지)
+        ✅ **Case 1: Target (주체)일 때 -> "~용" 필수**
+        - `[Target] + "용" + [Item]`
+        - *예*: 고양이(Target) + 장난감 -> **"고양이용 장난감"**
+
+        ✅ **Case 2: Brand (브랜드)일 때 -> 원형 유지**
+        - `[Brand] + [Item]`
+        - *예*: 레노버(Brand) + 노트북 -> **"레노버 노트북"** (레노버용 X)
+
+        ### 🌍 Global Search Translation (Strict Mapping)
+        - [Allowed]: "고양이" -> "Cat", "레노버" -> "Lenovo"
+        - [Forbidden]: "레노버" -> "Lenovo Compatible" (비약 금지)
 
         ### 🛡️ Keyword Assembly Rules
         1. **Keyword 1 (Broad)**:
-           - **[Target] + [Item]** (속성 절대 금지)
+           - **[Brand/Target] + [Item]** (위 문법 규칙 적용)
+           - 속성 절대 금지
         2. **Keyword 2, 3 (Specific)**:
-           - **[Target] + [Attribute] + [Item]** (입력에 명시된 속성이 있을 때만)
-           - 속성이 없다면 빈 리스트로 남겨두십시오.
+           - **[Brand/Target] + [Attribute] + [Item]**
+           - 입력에 명시된 속성이 있을 때만 생성
 
         ### ⚖️ Category Decision Rule (Confidence-Gated)
-        - Target이 명시적으로 단일 카테고리에 귀속될 때만 카테고리를 선택하십시오.
-        - **"카테고리를 선택하지 않는 것(null)은 실패가 아니라 정답입니다."** (틀린 카테고리보다 낫습니다)
+        - Target/Brand가 명시적으로 단일 카테고리에 귀속될 때만 카테고리를 선택하십시오.
+        - **"카테고리를 선택하지 않는 것(null)은 실패가 아니라 정답입니다."**
         - *Rule*: **대상(Target)**이 "동물/고양이/강아지"라면 무조건 **'반려동물 용품'**
-        - *Rule*: **대상(Target)**이 "캠핑/등산"이라면 **'스포츠 & 엔터테인먼트'**
-        - 확신이 없거나 복수 해석이 가능하면 **null** (빈 문자열)을 반환하십시오.
+        - 확신이 없으면 **null** (빈 문자열)을 반환하십시오.
 
         ### 🕵️ Final Self-Audit (Silent)
         출력 직전 스스로에게 물어보십시오:
         - "내가 생성한 이 단어가 사용자 입력 텍스트에 물리적으로 존재하는가?"
-        - "속성이 기계적/물리적/재질 중 하나인가?"
+        - "브랜드명에 실수로 '용'을 붙이지 않았는가?"
         -> 하나라도 위반 시 해당 단어를 제거하십시오.
 
         ---
@@ -164,14 +176,16 @@ public class GeminiClient {
 
         ### 출력 형식 (Strict JSON)
         {
-          "keywordsKo": ["(Korean) ..."],
+          "keywordsKo": ["(Korean) Broad Keyword", "(Korean) Specific..."],
           "keywordsEn": ["(English) Broad Keyword", "(English) Specific..."],
           "targetCategoryName": "카테고리명 (Or empty string)",
           "minPrice": 30000,
           "maxPrice": 40000
         }
 
-        ⚠️ **[JSON 규칙]**: `keywordsEn` 배열의 **첫 번째 요소**는 반드시 **Broad Keyword**여야 합니다.
+        ⚠️ **[JSON 규칙]**:
+        1. `keywordsEn`과 `keywordsKo`의 첫 번째 요소는 반드시 **Broad Keyword**여야 합니다.
+        2. `keywordsKo`는 반드시 **Target/Brand 문법 규칙**을 준수해야 합니다.
 
         ### 사용자 요청: "%s"
         """
@@ -181,7 +195,8 @@ public class GeminiClient {
       String jsonText = callGeminiText(prompt, true, 0.4f, "AliExpress 분석");
       com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(processor.extractJsonObject(jsonText));
 
-      // [Parsing] Dual Keywords (English prioritized for Search)
+      // [Parsing] Hybrid Keywords (Interleaved Strategy)
+      // Strategy: [EN_Broad, KO_Broad, EN_Specific, KO_Specific, ...]
       List<String> keywordsEn = new java.util.ArrayList<>();
       List<String> keywordsKo = new java.util.ArrayList<>();
 
@@ -192,12 +207,26 @@ public class GeminiClient {
         root.get("keywordsKo").forEach(node -> keywordsKo.add(node.asText()));
       }
 
-      // Fallback Strategy
+      // Hybrid Interleaving
       List<String> keywords = new java.util.ArrayList<>();
-      if (!keywordsEn.isEmpty()) {
-        keywords.addAll(keywordsEn);
-      } else if (!keywordsKo.isEmpty()) {
-        keywords.addAll(keywordsKo);
+
+      // 1. Broad Keywords (Top Priority)
+      if (!keywordsEn.isEmpty())
+        keywords.add(keywordsEn.get(0));
+      if (!keywordsKo.isEmpty())
+        keywords.add(keywordsKo.get(0));
+
+      // 2. Specific Keywords (Remaining)
+      for (int i = 1; i < Math.max(keywordsEn.size(), keywordsKo.size()); i++) {
+        if (i < keywordsEn.size())
+          keywords.add(keywordsEn.get(i));
+        if (i < keywordsKo.size())
+          keywords.add(keywordsKo.get(i));
+      }
+
+      // Fallback if empty
+      if (keywords.isEmpty()) {
+        keywords.add(root.path("keyword").asText(userQuery));
       } else {
         keywords.add(root.path("keyword").asText(userQuery));
       }

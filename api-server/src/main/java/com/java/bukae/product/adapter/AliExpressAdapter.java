@@ -95,6 +95,8 @@ public class AliExpressAdapter implements ShoppingAdapter {
                             null));
 
             List<CompletableFuture<List<AliSearchRawItem>>> futures = pairs.stream()
+                    .filter(pair -> pair.kr() != null && !pair.kr().trim().isEmpty()
+                            && !"null".equalsIgnoreCase(pair.kr())) // Filter invalid keywords
                     .limit(2) // Max 2 parallel calls for safety
                     .map(pair -> CompletableFuture.supplyAsync(() -> {
                         // 키워드별 개별 Intent 생성 (복제)
