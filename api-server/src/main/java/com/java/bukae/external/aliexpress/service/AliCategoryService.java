@@ -182,10 +182,29 @@ public class AliCategoryService {
             aliCategoryRepository.saveAll(roots);
 
             // 3. 각 Root별 Sub 카테고리 상세 조회 (Deep Sync)
+            // [Optimization] API가 parent_category_id를 무시하고 루트 목록을 반환하는 경우(버그/정책변경),
+            // 무한 반복을 방지하기 위해 첫 번째 Iteration에서 검증합니다.
+            boolean isApiBroken = false;
+
             for (AliCategory root : roots) {
+                if (isApiBroken)
+                    break;
+
                 try {
                     List<AliCategoryDto> subDtos = aliExpressClient.fetchCategories(root.getCategoryId());
                     if (!subDtos.isEmpty()) {
+                        // [Self-Check] 하위 카테고리 목록에 '자기 자신(Root)'이 포함되어 있다면,
+                        // 이는 API가 필터링 없이 전체 목록을 반환했다는 뜻입니다. -> 중단
+                        boolean isSelfIncluded = subDtos.stream()
+                                .anyMatch(d -> d.getCategory_id().equals(root.getCategoryId()));
+
+                        if (isSelfIncluded) {
+                            log.warn(
+                                    "⚠️ [AliCategoryService] API가 하위 카테고리 대신 전체 목록을 반환하고 있습니다. 심층 동기화를 중단합니다. (Speed-Up)");
+                            isApiBroken = true;
+                            continue;
+                        }
+
                         List<AliCategory> subs = subDtos.stream()
                                 .map(dto -> new AliCategory(dto.getCategory_id(), dto.getCategory_name(),
                                         dto.getParent_category_id(), true))
