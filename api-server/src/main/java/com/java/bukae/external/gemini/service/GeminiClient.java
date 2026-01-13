@@ -100,6 +100,8 @@ public class GeminiClient {
            - **Keyword 1 (Broad)**: 카테고리나 상황을 아우르는 단어 (예: "기내 편의용품")
            - **Keyword 2 (Specific A)**: 가장 대표적인 필요 물품 (예: "목베개")
            - **Keyword 3 (Specific B)**: A와 겹치지 않는 또 다른 필수 물품 (예: "발해먹" 또는 "수면안대")
+           - *밀키트 우선*: 음식/안주 검색 시, '원재료(밀가루, 소스)'보다는 **'완제품/밀키트/냉동식품'** 키워드를 우선하세요. (예: '튀김가루'(X) -> '김말이 튀김'(O))
+           - *다양성 필수*: Specific A와 B는 서로 다른 종류의 상품이어야 합니다. (예: '김치전' & '부침가루'(X) -> '김치전' & '어묵탕'(O))
            - *금지어*: "비 오는 날", "집들이", "생일" 같은 **추상적/상황적 단어**는 검색에 실패합니다. 이를 반드시 **'구체적인 상품명'**으로 치환하세요.
              * (예: "비 오는 날 안주" -> '김치전', '오뎅탕', '막걸리 잔' 등으로 변환)
              * (예: "집들이 선물" -> '커피잔 세트', '디퓨저' 등으로 변환)
@@ -228,7 +230,7 @@ public class GeminiClient {
 
     try {
       // 필터링은 빠르고 정확해야 하므로 Temperature 낮게 설정
-      String jsonText = callGeminiText(prompt, true, 0.0f, "AI Re-ranking");
+      String jsonText = callGeminiText(prompt, true, 0.1f, "AI Re-ranking");
       com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(processor.extractJsonObject(jsonText));
 
       List<Long> validIds = new java.util.ArrayList<>();
@@ -247,10 +249,6 @@ public class GeminiClient {
     }
   }
 
-  /**
-   * 장면별 이미지 분석 결과를 기반으로
-   * Shorts/Reels/TikTok용 대본을 생성한다.
-   */
   /**
    * 장면별 이미지 분석 결과를 기반으로
    * Shorts/Reels/TikTok용 대본을 생성한다.
