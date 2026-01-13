@@ -90,9 +90,6 @@ public class GeminiClient {
     // 1. [Vector Search] Retrieve Top-K Candidates from In-Memory Vector Store
     // 사용자의 자연어 쿼리와 가장 유사한 카테고리 10개를 먼저 추려냅니다.
     // (전체 589개를 LLM에 주입하는 대신, 의미적으로 관련된 Top 10만 제공하여 정확도/속도 향상)
-    // 1. [Vector Search] Retrieve Top-K Candidates from In-Memory Vector Store
-    // 사용자의 자연어 쿼리와 가장 유사한 카테고리 10개를 먼저 추려냅니다.
-    // (전체 589개를 LLM에 주입하는 대신, 의미적으로 관련된 Top 10만 제공하여 정확도/속도 향상)
     List<AliCategory> candidates = aliCategoryService.searchSimilarCategories(userQuery, 10);
 
     // 후보군 텍스트 생성
@@ -254,7 +251,7 @@ public class GeminiClient {
     String prompt = """
         당신은 **'전자상거래 상품 검열 AI (Product Censor)'**입니다.
         아래 사용자 요청에 대해, **사용자가 의도한 주체가 실제로 사용하는 물건만** 남기고
-        그 외 모든 '무늬만 관련 있는 상품'은 무조건 제거하세요.
+        그 외 모든 '무늬만 관련 있는 상품'은 제거하세요.
 
         ---
 
@@ -267,16 +264,13 @@ public class GeminiClient {
           - *Valid*: 물기, 쫓기, 누르기, 당기기, 흔들기, 반응 유발
           - *Invalid*: 시각적 감상, 소장, 장식, 단순 착용
 
-        ⚠️ **[경고]**: 위 의미는 재해석 대상이 아닙니다. 새로운 목적이나 숨은 의도를 제멋대로 추론하지 마십시오.
-
         ---
 
-        ## 🛑 즉시 제거해야 할 상품 유형 (Killer Questions)
+        ## 🛑 판단 기준 (Guidelines)
 
         1. **주체 불일치 (Human vs Pet)**
            - [반려동물 장난감 요청 시]:
              - ❌ **사람용** 장난감 (레고, 나노블럭, 피규어, 블라인드 박스) -> 제거
-             - ❌ **장식용** 소품 (스티커, 단순 인형, 인테리어 쿠션) -> 제거
              - ❌ **사람용** 악세사리 (고양이 모양 열쇠고리, 귀걸이) -> 제거
            - *판단 기준*: "이 상품이 고양이의 행동을 유도하거나 반응을 이끌어내는가?" (던지기, 자동 움직임, 소리, 빛, 추적 등) -> No면 제거.
 
@@ -291,19 +285,10 @@ public class GeminiClient {
 
         ---
 
-        ## ✅ 최종 합격 조건 (모두 만족해야 함)
-
-        각 아이템에 대해 다음 체크리스트를 수행하십시오:
-        1. [Check] 이 상품의 **실사용자**가 사용자의 의도와 일치하는가?
-        2. [Check] 이 상품이 **물리적 반응/상호작용**을 유발하는가? (단순 장식 X)
-        3. [Check] 만약 내가 이걸 사서 [주체]에게 주면, 그들이 **즉시 반응**하는가?
-
-        ## 🔍 최종 자기 검열 (출력 금지)
-        - 식별된 ID 목록을 보고 자문하십시오:
-        - "이 상품 하나 때문에 전체 결과의 신뢰도가 떨어질 수 있는가?"
-        - 만약 YES라면, 그 ID는 과감히 제거하십시오.
-
-        → 하나라도 NO면 **즉시 제거**하십시오.
+        ## ✅ 유연성 부여 (Flexibility)
+        - 만약 사용자의 의도가 약간 모호하거나, 상품이 두 가지 용도로 모두 쓰일 수 있다면 **관대하게 포함(Pass)**시키십시오.
+        - **너무 엄격하게 제거하여 결과가 0개가 되지 않도록 주의하십시오.**
+        - 확실히 아닌 것(Garbage, Spam, Irrelevant)만 제거한다는 마인드로 접근하십시오.
 
         ---
 
@@ -318,7 +303,6 @@ public class GeminiClient {
         }
 
         ⚠️ 설명, 코멘트, 이유 절대 출력 금지
-        ⚠️ 애매하면 무조건 제거 (기본값: 제거)
         """
         .formatted(userQuery, itemListStr);
 
@@ -564,6 +548,11 @@ public class GeminiClient {
     if (response == null || response.getCandidates() == null || response.getCandidates().isEmpty()) {
       return "";
     }
-    return response.getCandidates().get(0).getContent().getParts().get(0).getText();
+    GeminiResponse.Candidate candidate = response.getCandidates().get(0);
+    if (candidate.getContent() == null || candidate.getContent().getParts() == null
+        || candidate.getContent().getParts().isEmpty()) {
+      return "";
+    }
+    return candidate.getContent().getParts().get(0).getText();
   }
 }

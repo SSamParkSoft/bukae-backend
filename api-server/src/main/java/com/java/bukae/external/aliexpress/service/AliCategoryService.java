@@ -29,13 +29,13 @@ public class AliCategoryService {
     private final GeminiProcessor geminiProcessor;
     private final org.springframework.core.env.Environment env;
 
-    // [Vector Store] In-Memory Category Embeddings
+    // [Vector Store] In-Memory Category Embeddings (Runtime Optimization)
+    // DB의 JSON을 파싱하여 메모리에 들고 있습니다.
     private List<CategoryEmbedding> categoryVectorStore;
 
     // Config
     private String geminiApiKey;
     private static final String EMBEDDING_MODEL_ID = "text-embedding-004";
-    private static final String CACHE_FILE_PATH = "ali_category_vectors.json";
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -54,7 +54,7 @@ public class AliCategoryService {
         if (count > 0) {
             log.info("💾 [AliCategoryService] 기존 카테고리 데이터({}건)가 존재하여 API 동기화를 건너뛰고 캐시를 로드합니다.", count);
             refreshLocalCache();
-            // [Vector Init] 캐시 로드 후 벡터 스토어 비동기 초기화 (파일 캐시 확인)
+            // [Vector Init] 캐시 로드 후 벡터 스토어 비동기 초기화
             new Thread(this::initializeVectorStore).start();
             return;
         }
@@ -212,84 +212,61 @@ public class AliCategoryService {
 
     /**
      * [Vector Store] 카테고리 임베딩 초기화
-     * - 1. 로컬 캐시 파일 확인 -> 있으면 로드 (0ms)
-     * - 2. 없으면 API 호출 -> 생성 후 파일 저장
+     * - 1. DB(Memory Cache)에 벡터가 있으면 로드
+     * - 2. 없으면 API 호출 -> 생성 후 DB 저장
      */
     private void initializeVectorStore() {
         if (allCategoryCache == null || allCategoryCache.isEmpty()) {
             refreshLocalCache();
         }
 
-        if (categoryVectorStore != null && !categoryVectorStore.isEmpty()) {
-            return;
-        }
+        log.info("🧬 [Vector Init] 벡터 초기화 작업을 시작합니다. (대상: {}건)", allCategoryCache.size());
 
-        // 1. Try Load from File Cache
-        if (loadVectorCache()) {
-            return;
-        }
-
-        // 2. Fallback: Generate from API
-        log.info("🧬 [Vector Init] 카테고리 589개에 대한 임베딩 생성을 시작합니다... (Model: {})", EMBEDDING_MODEL_ID);
         List<CategoryEmbedding> embeddings = new java.util.ArrayList<>();
-        int count = 0;
+        List<AliCategory> updatedCategories = new java.util.ArrayList<>();
+        int generatedCount = 0;
 
         for (AliCategory category : allCategoryCache) {
             try {
-                // 1. Semantic String 생성 (예: "가전제품 > 주방가전 > 에어프라이어")
-                String semanticText = buildSemanticString(category);
+                List<Float> vector;
 
-                // 2. 임베딩 API 호출
-                List<Float> vector = fetchEmbedding(semanticText);
+                // 1. Check DB (Memory)
+                if (category.getVectorJson() != null && !category.getVectorJson().isBlank()) {
+                    vector = objectMapper.readValue(category.getVectorJson(), new TypeReference<List<Float>>() {
+                    });
+                } else {
+                    // 2. Fallback: Generate from API
+                    String semanticText = buildSemanticString(category);
+                    vector = fetchEmbedding(semanticText);
 
-                embeddings.add(new CategoryEmbedding(category.getCategoryId(), semanticText, vector));
-                count++;
+                    // DB Update 준비
+                    category.setVectorJson(objectMapper.writeValueAsString(vector));
+                    updatedCategories.add(category);
+                    generatedCount++;
 
-                if (count % 50 == 0) {
-                    log.info("   ... 진행률: {}/{}", count, allCategoryCache.size());
-                    Thread.sleep(1000); // Rate Limit 방지
+                    if (generatedCount % 20 == 0) {
+                        log.info("   ... 임베딩 생성 진행률: {} (DB 저장 대기)", generatedCount);
+                        Thread.sleep(500); // Rate Limit
+                    }
                 }
+
+                // In-Memory Store에 추가
+                String text = buildSemanticString(category);
+                embeddings.add(new CategoryEmbedding(category.getCategoryId(), text, vector));
+
             } catch (Exception e) {
-                log.warn("   ⚠️ [Vector Fail] ID {} 임베딩 실패: {}", category.getCategoryId(), e.getMessage());
+                log.warn("   ⚠️ [Vector Init Error] ID {} 처리 실패: {}", category.getCategoryId(), e.getMessage());
             }
+        }
+
+        // Batch Update DB
+        if (!updatedCategories.isEmpty()) {
+            log.info("💾 [Vector Init] 새로 생성된 임베딩 {}건을 DB에 일괄 저장합니다...", updatedCategories.size());
+            aliCategoryRepository.saveAll(updatedCategories);
         }
 
         this.categoryVectorStore = embeddings;
-        log.info("✅ [Vector Init] 임베딩 생성 완료: 총 {}개 벡터 로드됨.", categoryVectorStore.size());
-
-        // 3. Save to File Cache
-        saveVectorCache();
-    }
-
-    private boolean loadVectorCache() {
-        try {
-            File cacheFile = new File(CACHE_FILE_PATH);
-            if (!cacheFile.exists())
-                return false;
-
-            List<CategoryEmbedding> loaded = objectMapper.readValue(cacheFile,
-                    new TypeReference<List<CategoryEmbedding>>() {
-                    });
-
-            if (loaded != null && !loaded.isEmpty()) {
-                this.categoryVectorStore = loaded;
-                log.info("🚀 [Vector Cache] 로컬 파일에서 임베딩 {}개를 즉시 로드했습니다.", loaded.size());
-                return true;
-            }
-        } catch (Exception e) {
-            log.warn("⚠️ [Vector Cache] 로드 실패 (재생성 진행): {}", e.getMessage());
-        }
-        return false;
-    }
-
-    private void saveVectorCache() {
-        try {
-            File cacheFile = new File(CACHE_FILE_PATH);
-            objectMapper.writeValue(cacheFile, this.categoryVectorStore);
-            log.info("💾 [Vector Cache] 임베딩 데이터를 로컬 파일에 저장했습니다: {}", CACHE_FILE_PATH);
-        } catch (Exception e) {
-            log.warn("⚠️ [Vector Cache] 저장 실패: {}", e.getMessage());
-        }
+        log.info("✅ [Vector Init] 벡터 스토어 초기화 완료: 총 {}개 로드됨.", categoryVectorStore.size());
     }
 
     private String buildSemanticString(AliCategory category) {

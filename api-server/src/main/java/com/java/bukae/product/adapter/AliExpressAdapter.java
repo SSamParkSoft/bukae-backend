@@ -168,25 +168,13 @@ public class AliExpressAdapter implements ShoppingAdapter {
                 return Collections.emptyList();
             }
 
-            // [AI Semantic Filtering] 의미론적 필터링 (Re-ranking)
-            // 기존의 단순 텍스트/카테고리 필터링을 제거하고, AI에게 최종 판단을 위임합니다.
-            String searchKeyword = (intent.keywords() != null && !intent.keywords().isEmpty())
-                    ? String.join(", ", intent.keywords())
-                    : "Product Scan";
+            // [AI Semantic Filtering] - 성능 최적화를 위해 제거 (RAG 카테고리 정확도 신뢰)
+            // List<Long> validProductIds = geminiClient.filterRelevantItems(searchKeyword,
+            // rawItems); ...
 
-            List<Long> validProductIds = geminiClient.filterRelevantItems(searchKeyword, rawItems);
+            List<AliSearchRawItem> validItems = rawItems;
 
-            List<AliSearchRawItem> validItems = rawItems.stream()
-                    .filter(item -> validProductIds.contains(item.getProductId()))
-                    .collect(Collectors.toList());
-
-            if (validItems.isEmpty()) {
-                log.warn("⚠️ [Ali Adapter] AI 필터링 후 결과 0건. (원본: {}건) - AI가 모든 상품을 부적절하다고 판단했습니다.", rawItems.size());
-                return Collections.emptyList();
-            }
-
-            log.info("💎 [Ali Adapter] AI 필터링 완료: {}건 -> {}건 (생존율: {}%)",
-                    rawItems.size(), validItems.size(), (validItems.size() * 100 / rawItems.size()));
+            log.info("🚀 [Ali Adapter] AI 필터링 건너뜀: {}건 유지 (Speed-Up Mode)", validItems.size());
 
             // 3. [Diversification] 세부 카테고리 기준 Round-Robin 셔플
             List<AliSearchRawItem> diversifiedItems = diversifyBySubCategory(validItems);
