@@ -204,9 +204,9 @@ public class GeminiClient {
         ### 🛑 검수 기준
         1. **사용자 의도**: "%s"
         2. **필터링 대상**:
-           - 사용자의 검색 의도와 전혀 관계없는 상품
-           - 카테고리가 완전히 다른 상품
-           - 단, **'사용자 의도와의 연관성'이 조금이라도 있다면 유지**
+           - 사용자의 검색 의도(Target Object)와 **물리적 카테고리**가 다른 상품 (예: 간식 요청에 의자/매트 등이 나오면 과감히 제거)
+           - 키워드(예: "캠핑")가 같더라도, 본질적으로 다른 물건은 **노이즈**로 취급하여 제거
+           - **원칙**: "이 상품이 사용자 의도에 정확히 부합하는가?"에 대해 예(Yes)인 것만 남기세요.
 
         ### 📥 상품 목록
         %s
@@ -220,7 +220,7 @@ public class GeminiClient {
 
     try {
       // 필터링은 빠르고 정확해야 하므로 Temperature 낮게 설정
-      String jsonText = callGeminiText(prompt, true, 0.1f, "AI Re-ranking");
+      String jsonText = callGeminiText(prompt, true, 0.0f, "AI Re-ranking");
       com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(processor.extractJsonObject(jsonText));
 
       List<Long> validIds = new java.util.ArrayList<>();
