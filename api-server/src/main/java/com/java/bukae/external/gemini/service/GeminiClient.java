@@ -31,7 +31,7 @@ public class GeminiClient {
 
   private static final List<GeminiRequest.SafetySetting> DEFAULT_SAFETY_SETTINGS = List.of(
       new GeminiRequest.SafetySetting("HARM_CATEGORY_DANGEROUS_CONTENT", "BLOCK_ONLY_HIGH"),
-      new GeminiRequest.SafetySetting("HARM_CATEGORY_HATE_SPEECH", "BLOCK_ONLY_HIGH"),
+      new GeminiRequest.SafetySetting("HARM_CATEGOㅋRY_HATE_SPEECH", "BLOCK_ONLY_HIGH"),
       new GeminiRequest.SafetySetting("HARM_CATEGORY_HARASSMENT", "BLOCK_ONLY_HIGH"),
       new GeminiRequest.SafetySetting("HARM_CATEGORY_SEXUALLY_EXPLICIT", "BLOCK_ONLY_HIGH"));
 
@@ -99,10 +99,10 @@ public class GeminiClient {
            - *전략*: "넓게 한번(Broad), 깊게 한번(Specific)" 찔러서 검색 결과를 풍성하게 만드세요.
         2. **검색어 최적화**:
            - 복잡한 문장보다는 명확한 **'명사형 키워드'**가 검색 품질이 좋습니다.
-        3. **카테고리 매칭 (Priority Rule)**:
-           - **핵심 원칙**: '사용 상황(Context)'보다 **'상품의 본질(Object)'**에 맞는 카테고리를 선택하세요.
+        3. **카테고리 매칭 (Strict Rule)**:
+           - 반드시 아래 제공된 **[카테고리 목록]** 중에서 **'단 하나'**를 있는 그대로(문자열 일치) 선택하세요. 없는 카테고리를 창조하지 마세요.
+           - *핵심 원칙*: '사용 상황(Context)'보다 **'상품의 본질(Object)'**에 맞는 카테고리를 선택하세요.
            - *예시: "캠핑 가서 먹을 고기" -> '캠핑용품'(X), '식품'(O)*
-           - *예시: "차박용 이불" -> '자동차용품'(X), '홈 텍스타일'(O)*
         4. **가격대 분석**: 사용자의 예산(예: "3만원대", "5만원 이하")을 분석하여 `minPrice`, `maxPrice`를 추출하세요.
 
         ### 📥 카테고리 목록
@@ -111,7 +111,7 @@ public class GeminiClient {
         ### 출력 형식 (Strict JSON)
         {
           "keywords": ["키워드1 (Main)", "키워드2 (Alternative)"],
-          "targetCategoryName": "선택한 카테고리 명칭",
+          "targetCategoryName": "위 목록 중 하나 (정확히)",
           "minPrice": 30000,
           "maxPrice": 40000
         }
@@ -206,6 +206,7 @@ public class GeminiClient {
         1. **사용자 의도**: "%s"
         2. **필터링 대상**:
            - **핵심**: 사용자의 의도(Intent)가 '식품'이라면, 이름이 비슷해도 '조리도구/장비'는 **전부 제거**하세요.
+           - **상황 적합성**: "비행기"용을 찾는데 "차량용(Car)" 제품이 나오면 제거하세요. (예: Tesla 전용 목베개 X)
            - *예시: "마시멜로" 검색 시 -> '마시멜로 기계', '꼬치' 등은 **제거**. 오직 '마시멜로(식품)'만 남김.*
            - **원칙**: "이 상품이 사용자 의도(Target Object) 그 자체인가?"에 대해 예(Yes)인 것만 남기세요. (관련 용품 X)
 
