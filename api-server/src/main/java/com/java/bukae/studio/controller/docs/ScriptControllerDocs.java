@@ -3,7 +3,6 @@ package com.java.bukae.studio.controller.docs;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.studio.dto.ScriptRequest;
 import com.java.bukae.studio.dto.ScriptResponse;
-import com.java.bukae.studio.entity.ShortsScriptType;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;

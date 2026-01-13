@@ -63,6 +63,7 @@ public class GeminiClient {
         1. **한국 정서 집중**: "비 오는 날" -> "파전/막걸리/우산" 등 한국인 관점의 연관 상품을 찾으세요.
         2. **키워드 단순화**: 검색 정확도를 위해 복잡한 문장보다는 **'명사형 키워드'** 위주로 추출하세요.
         3. **단일 키워드 전략**: API 요청 제한을 고려하여, 검색 의도를 모두 포괄하는 **'가장 대표적인 단 하나의 키워드'**만 추출하세요.
+        4. **가격대 분석**: 사용자의 예산(예: "3만원대", "5만원 이하")을 분석하여 `minPrice`, `maxPrice`를 추출하세요. (없으면 null)
 
         ### 출력 형식 (Strict JSON)
         {
@@ -70,7 +71,8 @@ public class GeminiClient {
              {"kr": "대표 키워드 1개 (한국어)", "en": null}
           ],
           "sort": "LAST_VOLUME_DESC",
-          "minPrice": null,
+          "minPrice": 30000,
+          "maxPrice": 40000,
           "aliCategoryIds": null
         }
 
@@ -100,6 +102,7 @@ public class GeminiClient {
         3. **카테고리 매칭 (Strict)**:
            - 아래 목록 중 상품과 가장 연관성이 높은 것을 **'단 하나만'** 정확히 선택하세요.
            - (목록에 없는 단어 창조 금지)
+        4. **가격대 분석**: 사용자의 예산(예: "3만원대", "5만원 이하")을 분석하여 `minPrice`, `maxPrice`를 추출하세요.
 
         ### 📥 카테고리 목록
         [%s]
@@ -107,7 +110,9 @@ public class GeminiClient {
         ### 출력 형식 (Strict JSON)
         {
           "keywords": ["키워드1 (Main)", "키워드2 (Alternative)"],
-          "targetCategoryName": "선택한 카테고리 명칭"
+          "targetCategoryName": "선택한 카테고리 명칭",
+          "minPrice": 30000,
+          "maxPrice": 40000
         }
 
         ### 사용자 요청: "%s"
@@ -130,10 +135,14 @@ public class GeminiClient {
       String categoryName = root.path("targetCategoryName").asText("");
       List<Long> categoryIds = aliCategoryService.getCategoryFamilyIds(categoryName);
 
+      Integer minPrice = root.has("minPrice") && !root.get("minPrice").isNull() ? root.get("minPrice").asInt() : null;
+      Integer maxPrice = root.has("maxPrice") && !root.get("maxPrice").isNull() ? root.get("maxPrice").asInt() : null;
+
       if (categoryIds.isEmpty()) {
         log.warn("⚠️ [Ali AI] 카테고리 미매칭 ('{}') -> 전체 검색", categoryName);
       } else {
-        log.info("🎯 [Ali AI] 전략 수립: '{}' + Keywords {} -> ID {}개 타겟팅", categoryName, keywords, categoryIds.size());
+        log.info("🎯 [Ali AI] 전략 수립: '{}' + Keywords {} (Price: {}~{}) -> ID {}개 타겟팅",
+            categoryName, keywords, minPrice, maxPrice, categoryIds.size());
       }
 
       // [Mapping] Convert to KeywordPairs for Adapter
@@ -144,7 +153,7 @@ public class GeminiClient {
       return new SearchIntent(
           keywords, keywords.get(0), null,
           pairs, // Dual Keywords Passed Here
-          "LAST_VOLUME_DESC", null, null, null,
+          "LAST_VOLUME_DESC", minPrice, maxPrice, null,
           categoryIds);
 
     } catch (Exception e) {
