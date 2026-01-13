@@ -23,7 +23,6 @@ public class AliCategory {
 
     private Boolean isLeaf;
 
-    @jakarta.persistence.Lob
     @jakarta.persistence.Column(columnDefinition = "TEXT")
     private String vectorJson;
 
