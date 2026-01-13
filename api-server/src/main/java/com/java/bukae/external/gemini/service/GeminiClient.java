@@ -145,10 +145,6 @@ public class GeminiClient {
         - `[Brand] + [Item]`
         - *예*: 레노버(Brand) + 노트북 -> **"레노버 노트북"** (레노버용 X)
 
-        ### 🌍 Global Search Translation (Strict Mapping)
-        - [Allowed]: "고양이" -> "Cat", "레노버" -> "Lenovo"
-        - [Forbidden]: "레노버" -> "Lenovo Compatible" (비약 금지)
-
         ### 🛡️ Keyword Assembly Rules
         1. **Keyword 1 (Broad)**:
            - **[Brand/Target] + [Item]** (위 문법 규칙 적용)
@@ -157,17 +153,33 @@ public class GeminiClient {
            - **[Brand/Target] + [Attribute] + [Item]**
            - 입력에 명시된 속성이 있을 때만 생성
 
-        ### ⚖️ Category Decision Rule (Confidence-Gated)
-        - Target/Brand가 명시적으로 단일 카테고리에 귀속될 때만 카테고리를 선택하십시오.
-        - **"카테고리를 선택하지 않는 것(null)은 실패가 아니라 정답입니다."**
-        - *Rule*: **대상(Target)**이 "동물/고양이/강아지"라면 무조건 **'반려동물 용품'**
-        - 확신이 없으면 **null** (빈 문자열)을 반환하십시오.
+        ### ❗ Keyword Safety Rule
+        - Item(물건)이 식별되지 않으면 keywordsKo 배열은 비워두십시오.
+        - 불확실한 키워드를 억지로 생성하는 것은 오류입니다.
+
+        ### ⚖️ Category Decision Rule (Forced Root Mapping)
+        - 모든 상품은 반드시 아래 제공된 **루트 카테고리 중 정확히 하나**에 귀속되어야 합니다.
+        - **카테고리를 선택하지 않는 것(null)은 실패이며 허용되지 않습니다.**
+
+        [선택 기준]
+        1. **Item(물건)**이 가장 일반적으로 판매되는 카테고리를 선택하십시오.
+        2. Brand는 카테고리 판단에 사용하지 마십시오.
+        3. Target이 명시된 경우, Target 기준 카테고리를 우선합니다.
+           - *Rule*: **대상(Target)**이 "동물/고양이/강아지"라면 무조건 **'반려동물 용품'**
+           - *Rule*: **대상(Target)**이 "캠핑/등산"이라면 **'스포츠 & 엔터테인먼트'**
+
+        ⚠️ **반드시 위 목록 중 정확히 하나의 문자열을 반환하십시오.** (빈 문자열 금지)
+
+        ### 💰 Price Rule (Strict)
+        - 사용자가 명시적으로 가격 또는 숫자를 언급한 경우에만 minPrice / maxPrice를 설정하십시오.
+        - 가격 관련 표현이 없는 경우 반드시 **null**을 반환하십시오.
+        - **임의의 가격 추론, 평균 가격 가정, 시장 가격 추정은 엄격히 금지됩니다.**
 
         ### 🕵️ Final Self-Audit (Silent)
         출력 직전 스스로에게 물어보십시오:
         - "내가 생성한 이 단어가 사용자 입력 텍스트에 물리적으로 존재하는가?"
-        - "브랜드명에 실수로 '용'을 붙이지 않았는가?"
-        -> 하나라도 위반 시 해당 단어를 제거하십시오.
+        - "카테고리를 null로 비워두지 않았는가?"
+        -> 하나라도 위반 시 해당 단어를 제거하거나 카테고리를 다시 선택하십시오.
 
         ---
 
@@ -177,15 +189,12 @@ public class GeminiClient {
         ### 출력 형식 (Strict JSON)
         {
           "keywordsKo": ["(Korean) Broad Keyword", "(Korean) Specific..."],
-          "keywordsEn": ["(English) Broad Keyword", "(English) Specific..."],
-          "targetCategoryName": "카테고리명 (Or empty string)",
-          "minPrice": 30000,
-          "maxPrice": 40000
+          "targetCategoryName": "카테고리명 (Must be one of the list)",
+          "minPrice": null,
+          "maxPrice": null
         }
 
-        ⚠️ **[JSON 규칙]**:
-        1. `keywordsEn`과 `keywordsKo`의 첫 번째 요소는 반드시 **Broad Keyword**여야 합니다.
-        2. `keywordsKo`는 반드시 **Target/Brand 문법 규칙**을 준수해야 합니다.
+        ⚠️ **[JSON 규칙]**: `keywordsKo`의 첫 번째 요소는 반드시 **Broad Keyword**여야 합니다.
 
         ### 사용자 요청: "%s"
         """
@@ -195,43 +204,20 @@ public class GeminiClient {
       String jsonText = callGeminiText(prompt, true, 0.4f, "AliExpress 분석");
       com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(processor.extractJsonObject(jsonText));
 
-      // [Parsing] Hybrid Keywords (Interleaved Strategy)
-      // Strategy: [EN_Broad, KO_Broad, EN_Specific, KO_Specific, ...]
-      List<String> keywordsEn = new java.util.ArrayList<>();
-      List<String> keywordsKo = new java.util.ArrayList<>();
-
-      if (root.has("keywordsEn") && root.get("keywordsEn").isArray()) {
-        root.get("keywordsEn").forEach(node -> keywordsEn.add(node.asText()));
-      }
-      if (root.has("keywordsKo") && root.get("keywordsKo").isArray()) {
-        root.get("keywordsKo").forEach(node -> keywordsKo.add(node.asText()));
-      }
-
-      // Hybrid Interleaving
+      // [Parsing] Korean Keywords Only
       List<String> keywords = new java.util.ArrayList<>();
 
-      // 1. Broad Keywords (Top Priority)
-      if (!keywordsEn.isEmpty())
-        keywords.add(keywordsEn.get(0));
-      if (!keywordsKo.isEmpty())
-        keywords.add(keywordsKo.get(0));
-
-      // 2. Specific Keywords (Remaining)
-      for (int i = 1; i < Math.max(keywordsEn.size(), keywordsKo.size()); i++) {
-        if (i < keywordsEn.size())
-          keywords.add(keywordsEn.get(i));
-        if (i < keywordsKo.size())
-          keywords.add(keywordsKo.get(i));
+      if (root.has("keywordsKo") && root.get("keywordsKo").isArray()) {
+        root.get("keywordsKo").forEach(node -> keywords.add(node.asText()));
       }
 
-      // Fallback if empty
+      // Fallback Strategy
       if (keywords.isEmpty()) {
-        keywords.add(root.path("keyword").asText(userQuery));
-      } else {
-        keywords.add(root.path("keyword").asText(userQuery));
+        log.warn("⚠️ [Ali AI] 키워드 추출 실패 -> 원문 fallback");
+        keywords.add(userQuery);
       }
 
-      log.info("🌐 [AI Translation] KO: {} -> EN: {} (Selected: {})", keywordsKo, keywordsEn, keywords);
+      log.info("🌐 [AI Extraction] KO: {} (Selected: {})", keywords, keywords);
 
       String categoryName = root.path("targetCategoryName").asText("");
       List<Long> categoryIds = aliCategoryService.getCategoryFamilyIds(categoryName);
