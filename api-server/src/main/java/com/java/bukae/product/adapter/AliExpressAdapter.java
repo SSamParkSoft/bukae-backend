@@ -110,7 +110,8 @@ public class AliExpressAdapter implements ShoppingAdapter {
                                 fetchSize, targetCategoryIds);
                         try {
                             AliSearchRawResponse res = aliExpressClient.fetchFromAliApi(subIntent, userTrackingId, 1);
-                            return (res != null && res.getProducts() != null) ? res.getProducts()
+                            return (res != null && res.getProducts() != null)
+                                    ? res.getProducts()
                                     : Collections.<AliSearchRawItem>emptyList();
                         } catch (Exception e) {
                             log.warn("⚠️ [Ali Parallel] 키워드 '{}' 검색 실패: {}", pair.kr(), e.getMessage());
@@ -131,6 +132,29 @@ public class AliExpressAdapter implements ShoppingAdapter {
                     .collect(Collectors.toList());
 
             log.info("📦 [Ali Fetch] 병렬 호출 완료: {}건 수집 (중복 제거 전: {}건)", rawItems.size(), allRawItems.size());
+
+            // [Global Strict Category Filter]
+            // 사용자 의도(AI가 선택한 카테고리)와 다른 카테고리의 상품은 과감히 제거합니다.
+            // (예: '식품'을 원했는데 '가전제품'이 섞여있으면 제거)
+            if (!CollectionUtils.isEmpty(expandedIntent.aliCategoryIds())) {
+                List<Long> targetIds = expandedIntent.aliCategoryIds();
+                long beforeCount = rawItems.size();
+
+                rawItems = rawItems.stream()
+                        .filter(item -> {
+                            // 카테고리 정보가 없으면 관대하게 허용 (정보 누락 가능성)
+                            if (item.getFirstLevelCategoryId() == null)
+                                return true;
+                            // 타겟 카테고리 중 하나라도 일치하면 허용
+                            return targetIds.contains(item.getFirstLevelCategoryId());
+                        })
+                        .collect(Collectors.toList());
+
+                if (beforeCount != rawItems.size()) {
+                    log.info("🛡️ [Ali Global Filter] 이종 카테고리 상품 {}건 제거 (Target: {}) -> {}건 유지",
+                            beforeCount - rawItems.size(), targetIds, rawItems.size());
+                }
+            }
 
             if (rawItems.isEmpty()) {
                 // Fallback: If category filtering was too strict, retry without local filter
