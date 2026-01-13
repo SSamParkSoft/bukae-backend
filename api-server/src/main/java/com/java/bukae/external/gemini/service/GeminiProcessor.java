@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.external.gemini.dto.GeminiEmbeddingRequest;
+import com.java.bukae.external.gemini.dto.GeminiEmbeddingResponse;
 import com.java.bukae.external.gemini.dto.GeminiRequest;
 import com.java.bukae.external.gemini.dto.GeminiResponse;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
@@ -98,6 +100,50 @@ public class GeminiProcessor {
             throw new BusinessException(ErrorCode.AI_GENERATION_FAILED);
         } catch (Exception e) {
             log.error("❌ [AI {}] 통신 오류", taskName, e);
+            throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR);
+        }
+    }
+
+    /**
+     * 텍스트 임베딩을 생성합니다.
+     *
+     * @param requestBody 임베딩 요청 객체
+     * @param apiKey      Google API 키
+     * @param url         임베딩 API URL
+     * @return 임베딩 응답 객체 (벡터 포함)
+     */
+    @CircuitBreaker(name = "gemini")
+    @Retry(name = "gemini")
+    public GeminiEmbeddingResponse generateEmbedding(
+            GeminiEmbeddingRequest requestBody,
+            String apiKey,
+            String url) {
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("x-goog-api-key", apiKey);
+
+        try {
+            ResponseEntity<GeminiEmbeddingResponse> response = restTemplate
+                    .exchange(
+                            Objects.requireNonNull(url),
+                            HttpMethod.POST,
+                            new HttpEntity<>(requestBody, headers),
+                            GeminiEmbeddingResponse.class);
+
+            if (response.getBody() == null || response.getBody().getEmbedding() == null) {
+                log.error("❌ [AI Embedding] 임베딩 응답 본문이 비어있습니다.");
+                throw new BusinessException(ErrorCode.AI_RESPONSE_EMPTY);
+            }
+
+            return response.getBody();
+
+        } catch (HttpStatusCodeException e) {
+            log.error("❌ [AI Embedding] HTTP 오류 발생 - 상태코드: {}, 응답내용: {}", e.getStatusCode(),
+                    e.getResponseBodyAsString());
+            throw new BusinessException(ErrorCode.AI_GENERATION_FAILED);
+        } catch (Exception e) {
+            log.error("❌ [AI Embedding] API 통신 중 알 수 없는 오류 발생", e);
             throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR);
         }
     }

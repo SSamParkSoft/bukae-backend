@@ -1,6 +1,8 @@
 package com.java.bukae.external.gemini.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.java.bukae.external.aliexpress.entity.AliCategory;
+import com.java.bukae.external.aliexpress.service.AliCategoryService;
 import com.java.bukae.external.gemini.dto.GeminiRequest;
 import com.java.bukae.external.gemini.dto.GeminiResponse;
 import com.java.bukae.product.dto.SearchIntent;
@@ -27,7 +29,7 @@ public class GeminiClient {
   private final ObjectMapper objectMapper;
   private final String apiKey;
   private final String modelId;
-  private final com.java.bukae.external.aliexpress.service.AliCategoryService aliCategoryService;
+  private final AliCategoryService aliCategoryService;
 
   private static final List<GeminiRequest.SafetySetting> DEFAULT_SAFETY_SETTINGS = List.of(
       new GeminiRequest.SafetySetting("HARM_CATEGORY_DANGEROUS_CONTENT", "BLOCK_ONLY_HIGH"),
@@ -40,7 +42,7 @@ public class GeminiClient {
       ObjectMapper objectMapper,
       @Value("${gemini.api.key}") String apiKey,
       @Value("${gemini.model.id}") String modelId,
-      com.java.bukae.external.aliexpress.service.AliCategoryService aliCategoryService) {
+      AliCategoryService aliCategoryService) {
     this.processor = processor;
     this.objectMapper = objectMapper;
     this.apiKey = apiKey;
@@ -83,135 +85,92 @@ public class GeminiClient {
   }
 
   public SearchIntent analyzeAliStrategy(String userQuery) {
-    log.info("🔍 [AI 분석] AliExpress 전략 실행 (Dual-Keyword Strategy): [{}]", userQuery);
+    log.info("🔍 [AI 분석] AliExpress 전략 실행 (RAG Vector Search Strategy): [{}]", userQuery);
 
-    List<String> rootCategories = aliCategoryService.getRootCategoryNames();
-    String categoryListStr = String.join(", ", rootCategories);
+    // 1. [Vector Search] Retrieve Top-K Candidates from In-Memory Vector Store
+    // 사용자의 자연어 쿼리와 가장 유사한 카테고리 10개를 먼저 추려냅니다.
+    // (전체 589개를 LLM에 주입하는 대신, 의미적으로 관련된 Top 10만 제공하여 정확도/속도 향상)
+    // 1. [Vector Search] Retrieve Top-K Candidates from In-Memory Vector Store
+    // 사용자의 자연어 쿼리와 가장 유사한 카테고리 10개를 먼저 추려냅니다.
+    // (전체 589개를 LLM에 주입하는 대신, 의미적으로 관련된 Top 10만 제공하여 정확도/속도 향상)
+    List<AliCategory> candidates = aliCategoryService.searchSimilarCategories(userQuery, 10);
+
+    // 후보군 텍스트 생성
+    StringBuilder candidateStr = new StringBuilder();
+    if (candidates.isEmpty()) {
+      candidateStr.append("(No candidates found - Fallback to AI decision)");
+    } else {
+      for (AliCategory c : candidates) {
+        candidateStr.append(String.format("- [ID: %d] %s\n", c.getCategoryId(), c.getCategoryName()));
+      }
+    }
 
     String prompt = """
-        당신은 **'자연어 -> 검색 키워드 변환 컴파일러(Language Compiler)'**입니다.
-        당신의 임무는 사용자의 의도를 "이해"하거나 "해석"하는 것이 아닙니다.
-        오직 **사용자 문장에 실제로 등장한 단어**를 식별하고, 검색에 적합한 형태로 **재조합**하는 것뿐입니다.
+        당신은 **'자연어 -> 검색 키워드 및 카테고리 선택기(Selector)'**입니다.
+        사용자 요청을 분석하여 상품 검색 키워드를 추출하고, 제공된 **후보 목록(Candidates)** 중 가장 적합한 **카테고리 ID 하나**를 선택하십시오.
 
-        ⚠️ **System Constraint (Critical)**:
+        ⚠️ **System Constraint**:
         - 사용자가 말하지 않은 목적, 필요, 상황, 문제를 절대 보완하지 마십시오.
         - "이해"하지 말고 "추출"하십시오.
 
         ### 🚨 Hallucination Zero Policy
         - 출력에 포함되는 모든 단어는 반드시 사용자 입력 문자열에 **공백 또는 형태소 기준**으로 실존해야 합니다.
-        - 영어 키워드는 한국어 키워드의 **1:1 치환 결과**만 허용됩니다. 의미 확장, 기능 추론, 용도 보정이 발생하면 해당 키워드는 즉시 삭제 대상입니다.
+        - 영어 키워드는 한국어 키워드의 **1:1 치환 결과**만 허용됩니다.
 
         ---
 
         ### 🔍 Evidence-Based Classification Rule (증거 기반 분류)
-        각 단어는 반드시 아래의 **문법적/물리적 증거**를 충족해야만 분류할 수 있습니다. 증거가 없으면 폐기하십시오.
-
-        1. **Target (주체)**:
-           - 실제로 물건을 "사용"하거나 "영향을 받는" **생명체 또는 집단** (브랜드 제외)
-           - *예*: 학생, 고양이, 사람, 등산객
-           - *Rule*: 한국어 키워드 생성 시 반드시 **"~용"** 접미사를 붙여야 합니다.
-
-        2. **Brand (브랜드)**:
-           - 특정 제조사, 브랜드명, 고유 명사
-           - *예*: 레노버(Lenovo), 삼성, 나이키, 애플
-           - *Rule*: "용" 접미사를 **절대 붙이지 마십시오**. (원형 유지)
-
-        3. **Item (물건)**:
-           - 단독으로 쇼핑몰 검색이 가능한 **구체 명사(Concrete Noun)**
-           - *예*: 의자, 장난감, 텐트, 노트북
-
-        4. **Attribute (속성)**:
-           - 반드시 **기계적 동작(접이식), 물리 구조(원형), 재질(철제)** 중 하나여야 합니다.
+        1. **Target (주체)**: "~용" 접미사 필수 (예: 고양이 -> 고양이용)
+        2. **Brand (브랜드)**: 원형 유지 (예: 레노버 -> 레노버)
+        3. **Item (물건)**: 쇼핑몰 검색 가능한 구체 명사
+        4. **Attribute (속성)**: 기계적/물리적/재질적 속성만 허용
 
         ---
 
-        ### 🚫 Forbidden Attribute Sources (속성 승격 금지)
-        다음 유형의 단어는 어떤 경우에도 Attribute로 사용할 수 없습니다. **전부 노이즈로 폐기하십시오.**
-        - **감정/상태**: 편한, 좋은, 잘, 심심한, 힘든, 맛있는, 귀여운
-        - **상황/맥락**: 혼자, 집에서, 회사에서, 여행할 때, 공부할 때
-        - **시간/내구성**: 오래 쓰는, 튼튼한, 매일 쓰는, 평생 쓰는
-        - **목적/의도**: 허리 아플 때, 선물용, 효도용
-
-        ---
-
-        ### 🇰🇷 Korean Keyword Assembly Rule (Grammar Safety)
-        한국어 키워드는 **반드시** 다음 문법 규칙을 따라야 합니다. (예외 없음)
-
-        ✅ **Case 1: Target (주체)일 때 -> "~용" 필수**
-        - `[Target] + "용" + [Item]`
-        - *예*: 고양이(Target) + 장난감 -> **"고양이용 장난감"**
-
-        ✅ **Case 2: Brand (브랜드)일 때 -> 원형 유지**
-        - `[Brand] + [Item]`
-        - *예*: 레노버(Brand) + 노트북 -> **"레노버 노트북"** (레노버용 X)
+        ### 🇰🇷 Korean Keyword Assembly Rule
+        - **Target Case**: `[Target] + "용" + [Item]` (예: "고양이용 장난감")
+        - **Brand Case**: `[Brand] + [Item]` (예: "레노버 노트북")
 
         ### 🛡️ Keyword Assembly Rules
-        1. **Keyword 1 (Broad)**:
-           - **[Brand/Target] + [Item]** (위 문법 규칙 적용)
-           - 속성 절대 금지
-        2. **Keyword 2, 3 (Specific)**:
-           - **[Brand/Target] + [Attribute] + [Item]**
-           - 입력에 명시된 속성이 있을 때만 생성
-
-        ### ❗ Keyword Safety Rule
-        - Item(물건)이 식별되지 않으면 keywordsKo 배열은 비워두십시오.
-        - 불확실한 키워드를 억지로 생성하는 것은 오류입니다.
-
-        ### ⚖️ Category Decision Rule (Forced Root Mapping)
-        - 모든 상품은 반드시 아래 제공된 **루트 카테고리 중 정확히 하나**에 귀속되어야 합니다.
-        - **카테고리를 선택하지 않는 것(null)은 실패이며 허용되지 않습니다.**
-
-        [선택 기준]
-        1. **Item(물건)**이 가장 일반적으로 판매되는 카테고리를 선택하십시오.
-        2. Brand는 카테고리 판단에 사용하지 마십시오.
-        3. Target이 명시된 경우, Target 기준 카테고리를 우선합니다.
-           - *Rule*: **대상(Target)**이 "동물/고양이/강아지"라면 무조건 **'반려동물 용품'**
-           - *Rule*: **대상(Target)**이 "캠핑/등산"이라면 **'스포츠 & 엔터테인먼트'**
-
-        ⚠️ **반드시 위 목록 중 정확히 하나의 문자열을 반환하십시오.** (빈 문자열 금지)
-
-        ### 💰 Price Rule (Strict)
-        - 사용자가 명시적으로 가격 또는 숫자를 언급한 경우에만 minPrice / maxPrice를 설정하십시오.
-        - 가격 관련 표현이 없는 경우 반드시 **null**을 반환하십시오.
-        - **임의의 가격 추론, 평균 가격 가정, 시장 가격 추정은 엄격히 금지됩니다.**
-
-        ### 🕵️ Final Self-Audit (Silent)
-        출력 직전 스스로에게 물어보십시오:
-        - "내가 생성한 이 단어가 사용자 입력 텍스트에 물리적으로 존재하는가?"
-        - "카테고리를 null로 비워두지 않았는가?"
-        -> 하나라도 위반 시 해당 단어를 제거하거나 카테고리를 다시 선택하십시오.
+        1. **Broad Keyword**: [Brand/Target] + [Item] (속성 금지)
+        2. **Specific Keyword**: [Brand/Target] + [Attribute] + [Item] (입력에 명시된 경우만)
 
         ---
 
-        ### 📥 카테고리 목록
-        [%s]
+        ### ⚖️ Category Selection Rule (Strict Selection)
+        아래 제공된 **[후보 카테고리 목록]** 중에서, 사용자 요청(`%s`)과 가장 의미적으로 일치하는 **단 하나의 ID**를 선택하십시오.
+        - 후보 중에 적절한 것이 없다면, 가장 상위 개념이나 유사한 것을 선택해야 합니다.
+        - **절대 null을 반환하지 마십시오.** (기계적 매칭이 안되면 문맥상 가장 가까운 것 선택)
+
+        ### 📋 후보 카테고리 목록 (Candidates)
+        %s
+
+        ---
+
+        ### 💰 Price Rule
+        - 사용자가 명시적으로 가격을 언급한 경우에만 설정, 없으면 null.
 
         ### 출력 형식 (Strict JSON)
         {
-          "keywordsKo": ["(Korean) Broad Keyword", "(Korean) Specific..."],
-          "targetCategoryName": "카테고리명 (Must be one of the list)",
+          "keywordsKo": ["Broad Keyword", "Specific..."],
+          "selectedCategoryId": 123456,
           "minPrice": null,
           "maxPrice": null
         }
-
-        ⚠️ **[JSON 규칙]**: `keywordsKo`의 첫 번째 요소는 반드시 **Broad Keyword**여야 합니다.
-
-        ### 사용자 요청: "%s"
         """
-        .formatted(categoryListStr, userQuery);
+        .formatted(userQuery, candidateStr.toString());
 
     try {
-      String jsonText = callGeminiText(prompt, true, 0.4f, "AliExpress 분석");
+      String jsonText = callGeminiText(prompt, true, 0.2f, "AliExpress 분석 (RAG)");
       com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(processor.extractJsonObject(jsonText));
 
-      // [Parsing] Korean Keywords Only
+      // [Parsing] Korean Keywords
       List<String> keywords = new java.util.ArrayList<>();
-
       if (root.has("keywordsKo") && root.get("keywordsKo").isArray()) {
         root.get("keywordsKo").forEach(node -> keywords.add(node.asText()));
       }
 
-      // Fallback Strategy
+      // Fallback
       if (keywords.isEmpty()) {
         log.warn("⚠️ [Ali AI] 키워드 추출 실패 -> 원문 fallback");
         keywords.add(userQuery);
@@ -219,27 +178,35 @@ public class GeminiClient {
 
       log.info("🌐 [AI Extraction] KO: {} (Selected: {})", keywords, keywords);
 
-      String categoryName = root.path("targetCategoryName").asText("");
-      List<Long> categoryIds = aliCategoryService.getCategoryFamilyIds(categoryName);
+      Long selectedId = root.path("selectedCategoryId").asLong(0L);
+      List<Long> categoryIds = new java.util.ArrayList<>();
+
+      if (selectedId > 0) {
+        // 선택된 ID가 있으면 그것을 사용
+        // (Vector Search가 이미 최하위까지 찾았을 수도 있고, Root일 수도 있음.
+        // AliCategoryService가 Root ID만 주는지 Sub도 주는지에 따라 다르지만,
+        // 현재 로직상 Vector Store에는 모든 카테고리가 있으므로 정확한 ID임)
+        categoryIds.add(selectedId);
+      } else {
+        // Fallback: 벡터 검색이 실패했거나 AI가 못 고른 경우 (드문 케이스)
+        // 기존처럼 키워드 기반으로 찾거나 전체 검색
+        log.warn("⚠️ [Ali AI] 카테고리 선택 실패 (ID=0) -> 전체 검색 모드");
+      }
 
       Integer minPrice = root.has("minPrice") && !root.get("minPrice").isNull() ? root.get("minPrice").asInt() : null;
       Integer maxPrice = root.has("maxPrice") && !root.get("maxPrice").isNull() ? root.get("maxPrice").asInt() : null;
 
-      if (categoryIds.isEmpty()) {
-        log.warn("⚠️ [Ali AI] 카테고리 미매칭 ('{}') -> 전체 검색", categoryName);
-      } else {
-        log.info("🎯 [Ali AI] 전략 수립: '{}' + Keywords {} (Price: {}~{}) -> ID {}개 타겟팅",
-            categoryName, keywords, minPrice, maxPrice, categoryIds.size());
-      }
+      log.info("🎯 [Ali AI] RAG 전략: ID[{}] 선택 + Keywords {} (Price: {}~{})",
+          selectedId, keywords, minPrice, maxPrice);
 
-      // [Mapping] Convert to KeywordPairs for Adapter
+      // [Mapping] Convert to KeywordPairs
       List<SearchIntent.KeywordPair> pairs = keywords.stream()
           .map(k -> new SearchIntent.KeywordPair(k, null))
           .collect(java.util.stream.Collectors.toList());
 
       return new SearchIntent(
           keywords, keywords.get(0), null,
-          pairs, // Dual Keywords Passed Here
+          pairs,
           "LAST_VOLUME_DESC", minPrice, maxPrice, null,
           categoryIds);
 
