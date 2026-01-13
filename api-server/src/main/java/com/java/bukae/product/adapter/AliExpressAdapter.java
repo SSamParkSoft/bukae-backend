@@ -9,9 +9,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.util.CollectionUtils;
 
-import java.util.Collections;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
@@ -43,7 +41,23 @@ public class AliExpressAdapter implements ShoppingAdapter {
     private static final double RATING_FACTOR = 20.0;
 
     /**
-     * 알리익스프레스 상품 검색을 수행합니다.
+     * 알리익스프레스 상품 검색을 수행하는 메인 메서드입니다.
+     * <p>
+     * AI가 분석한 검색 의도(Intent)를 바탕으로, 병렬 검색 및 의미론적 필터링을 거쳐
+     * 최적화된 상품 목록을 반환합니다.
+     * </p>
+     *
+     * <h3>실행 흐름</h3>
+     * <ol>
+     * <li><b>검색 의도 확장:</b> AI가 제안한 메인 키워드와 연관 키워드를 추출합니다.</li>
+     * <li><b>병렬 API 호출:</b> 핵심 키워드(Main)와 대체 키워드(Alternative)로 동시에 알리 API를 호출하여 풍부한
+     * 후보군(Pool)을 확보합니다.</li>
+     * <li><b>결과 병합 및 중복 제거:</b> 여러 검색 결과를 하나로 합치고 상품 ID 기준으로 중복을 제거합니다.</li>
+     * <li><b>AI 의미론적 필터링 (Re-ranking):</b> 단순 텍스트 매칭이 아닌, AI에게 최종 검수를 맡겨 사용자의 의도와
+     * 무관한 노이즈(Noise)를 제거합니다.</li>
+     * <li><b>다양성 확보 (Diversification):</b> 세부 카테고리별 Round-Robin 방식을 적용하여 특정 품목이 상단을
+     * 독점하지 않도록 재정렬합니다.</li>
+     * </ol>
      *
      * @param intent         검색 의도 객체 (키워드, 정렬 등 포함)
      * @param userTrackingId 사용자별 제휴 트래킹 ID (필수 아님)
@@ -174,27 +188,27 @@ public class AliExpressAdapter implements ShoppingAdapter {
             return items;
 
         // [Randomization] 50개 내에서는 순서를 섞어서 매번 새로운 느낌을 줌 (Top 50은 모두 인기상품이므로 순서 무관)
-        List<AliSearchRawItem> shuffledInput = new java.util.ArrayList<>(items);
+        List<AliSearchRawItem> shuffledInput = new ArrayList<>(items);
         Collections.shuffle(shuffledInput);
 
         // 1. 세부 카테고리별 그룹핑
-        java.util.Map<Long, java.util.Queue<AliSearchRawItem>> categoryGroups = new java.util.LinkedHashMap<>();
+        Map<Long, Queue<AliSearchRawItem>> categoryGroups = new LinkedHashMap<>();
 
         for (AliSearchRawItem item : shuffledInput) {
             Long subCatId = item.getSecondLevelCategoryId();
             if (subCatId == null)
                 subCatId = -1L; // Unknown Group
 
-            categoryGroups.computeIfAbsent(subCatId, k -> new java.util.LinkedList<>()).add(item);
+            categoryGroups.computeIfAbsent(subCatId, k -> new LinkedList<>()).add(item);
         }
 
         // 2. Round-Robin 추출
-        List<AliSearchRawItem> result = new java.util.ArrayList<>();
+        List<AliSearchRawItem> result = new ArrayList<>();
         int totalItems = items.size();
 
         while (result.size() < totalItems) {
             boolean pickedAny = false;
-            for (java.util.Queue<AliSearchRawItem> queue : categoryGroups.values()) {
+            for (Queue<AliSearchRawItem> queue : categoryGroups.values()) {
                 if (!queue.isEmpty()) {
                     result.add(queue.poll());
                     pickedAny = true;

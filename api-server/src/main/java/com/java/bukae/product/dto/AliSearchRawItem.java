@@ -8,6 +8,14 @@ import lombok.Setter;
 import java.util.Collections;
 import java.util.List;
 
+/**
+ * <h2>알리익스프레스 상품 원시 데이터 (DTO)</h2>
+ * <p>
+ * AliExpress API(Affiliate API)의 응답 JSON을 매핑하는 Data Transfer Object입니다.<br>
+ * 응답 필드명이 snake_case로 되어 있어 {@link JsonProperty}를 통해 매핑합니다.<br>
+ * 일부 필드(예: 이미지 리스트)는 중첩된 JSON 구조를 가지므로 별도 Wrapper 클래스를 사용합니다.
+ * </p>
+ */
 @Getter
 @Setter
 @JsonIgnoreProperties(ignoreUnknown = true)

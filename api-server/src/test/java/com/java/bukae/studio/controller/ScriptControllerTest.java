@@ -117,7 +117,7 @@ class ScriptControllerTest {
                         ScriptRequest request = new ScriptRequest();
                         request.setTopic("Delicious Tteokbokki");
                         request.setDescription("Spicy and Sweet");
-                        request.setType(ShortsScriptType.FOMO_ALERT);
+                        request.setType(ShortsScriptType.UNEXPECTED_TIP);
                         request.setImageUrls(List.of("https://img.com/1.jpg"));
 
                         ScriptResponse mockResponse = ScriptResponse.builder()
@@ -152,7 +152,7 @@ class ScriptControllerTest {
                         ScriptRequest request = new ScriptRequest();
                         request.setTopic("No Image");
                         request.setDescription("Desc");
-                        request.setType(ShortsScriptType.FOMO_ALERT);
+                        request.setType(ShortsScriptType.UNEXPECTED_TIP);
                         request.setImageUrls(null); // @NotEmpty Violation
 
                         // when & then
@@ -175,13 +175,13 @@ class ScriptControllerTest {
                                         Collections.emptyList());
 
                         String invalidJsonBody = """
-                                    {
-                                        "topic": "Test",
-                                        "description": "Desc",
-                                        "type": "INVALID_TYPE",
-                                        "imageUrls": ["https://test.com"]
-                                    }
-                                """;
+                                            {
+                                                "topic": "Test",
+                                                "description": "Desc",
+                                                "type": "INVALID_TYPE",
+                                                "imageUrls": ["https://test.com"]
+                                            }
+                                        """;
 
                         // when & then
                         mockMvc.perform(post("/api/v1/studio/scripts")

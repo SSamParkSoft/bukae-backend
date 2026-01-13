@@ -234,6 +234,10 @@ public class GeminiClient {
    * 장면별 이미지 분석 결과를 기반으로
    * Shorts/Reels/TikTok용 대본을 생성한다.
    */
+  /**
+   * 장면별 이미지 분석 결과를 기반으로
+   * Shorts/Reels/TikTok용 대본을 생성한다.
+   */
   public List<String> generateScript(
       String productDescription,
       List<String> imageAnalyses,
@@ -247,45 +251,39 @@ public class GeminiClient {
           String.format("[장면 %d 화면]: %s%n", i + 1, imageAnalyses.get(i)));
     }
 
+    // ShortsScriptType의 상세 가이드 가져오기
+    ShortsScriptType.ScriptGuide guide = scriptType.getGuide();
+
     String prompt = """
         당신은 '천재적인 숏폼 광고 카피라이터'입니다.
-        단순한 정보 전달자가 아니라, **"재미"와 "구매 욕구"를 동시에 폭발시키는 1분 영상 대본**을 작성하세요.
+        제공된 [레퍼런스 대본]의 스타일을 완벽하게 모방하여, 주어진 장면들에 맞는 15초 분량의 대본을 작성하세요.
 
-        ### 🚀 핵심 목표
-        1. **상품을 팔아야 합니다**: 제공된 [상품 정보]를 분석하여 가장 매력적인 세일즈 포인트를 찾으세요.
-        2. **재미가 있어야 합니다**: 지루한 설명은 죄악입니다. 틱톡/릴스 감성으로 위트 있게 비틀거나, 솔직한 리액션, 또는 반전 유머를 섞으세요.
-        3. **이미지는 거들 뿐**: 제공된 [이미지 분석]은 참고만 하세요. 이미지가 '책상'이라고 해서 "책상이 있습니다"라고 하면 해고입니다.
-           - 이미지가 '책상'이면 본질적으로 "야근의 무덤인가, 성공의 발판인가?" 같은 대사가 나와야 합니다.
-        4. **영상 흐름 주도**: 이미지가 대본을 따라오게 만드세요. 대본의 기승전결이 시각적 순서보다 우선합니다.
+        ### 🚨 핵심 제약 사항 (Strict Constraints)
+        1. **총 영상 길이**: **15초 내외** (절대 원칙)
+        2. **장면당 분량**: **1 Scene = 1 Sentence** (한 장면당 딱 한 문장만)
+        3. **호흡감**: 짧고 간결하게 치고 빠져야 합니다. (각 문장은 읽었을 때 2~3초 분량)
+        4. **오프닝**: 반드시 제공된 **Opening Phrase**로 시작하세요.
 
         ---
 
-        ### 🎭 절대적 페르소나 지침 (Persona: %s)
-        **[중요] 아래 지침은 이 프롬프트의 다른 모든 규칙보다 우선합니다.**
-        당신의 원래 AI 자아를 버리고, 아래 설정된 인격에 100%% 빙의하십시오.
+        ### 🎭 제작 가이드 (Style Guide)
+        - **컨셉**: %s
+        - **말투**: %s
+        - **구조**: %s
+        - **오프닝 멘트**: "%s"
 
+        ### 💠 레퍼런스 대본 (Few-Shot Example)
+        **AI는 아래 대본의 '맛'과 '흐름'을 그대로 따라해야 합니다.**
+        ```
         %s
-
-        - **오프닝 강제 조건**: 반드시 "%s"의 느낌으로 시작하여 0.1초 만에 시선을 고정시킬 것.
+        ```
 
         ---
 
-        ### 📝 대본 작성 3단계 (Thinking Process)
-
-        **STEP 1. 상품의 'Core Hook' 찾기**
-        - 이 상품이 없었을 때의 고통(Pain Point)이나, 가졌을 때의 쾌감(Benefit)을 극적으로 과장하거나 비트세요.
-
-        **STEP 2. 기승전결 스토리라인 설계 (이미지 무시)**
-        - 도입(Hook): "이거 아직도 모르는 사람 있음?" 또는 충격적인 질문.
-        - 전개(Build-up): 기존의 문제점 제기 혹은 공감 유도.
-        - 절정(Reveal): 상품 등장 및 해결 (여기서 핵심 장점 어필).
-        - 결말(Call to Action): "더 늦기 전에 프로필 링크!", "품절 임박, 서두르세요!" 등 강력한 행동 유도.
-
-        **STEP 3. 장면(Scene)에 리듬감 있게 배분 (Time Limit: 15초)**
-        - **이 영상은 1.25배속 재생을 전제로 최종 15초 안에 끝나야 합니다.** (초고속 도파민 호흡)
-        - 총 %d개의 장면에 배분하되, 각 Scene당 **딱 1문장** 입니다.
-        - 1.25배속임을 감안하여, 한 문장이 **정배속 기준 3초 내외**가 되도록 작성하세요. (늘어지는 서술어 금지)
-        - 이미지가 어색해도 대본의 속도감으로 밀고 나가세요.
+        ### 📝 작성 지침
+        1. 위 [레퍼런스 대본]의 문체, 단어 선택, 문장 길이를 벤치마킹하세요.
+        2. 제공된 [이미지 분석] 내용을 바탕으로 대사 내용을 구성하되, 이미지를 묘사하지 말고 **이미지가 의미하는 바(스토리)**를 말하세요.
+        3. **총 %d개의 장면**이므로, 정확히 **%d개의 문장**으로 완성하세요.
 
         ---
 
@@ -299,21 +297,25 @@ public class GeminiClient {
 
         ### 📤 출력 형식 (Strict JSON Array)
         [
-          { "scene": 1, "script": "오프닝 멘트 (강렬하게)" },
-          { "scene": 2, "script": "빌드업 (공감 유도)" },
+          { "scene": 1, "script": "오프닝 멘트 (가이드 준수)" },
+          { "scene": 2, "script": "전개 (간결한 한 문장)" },
           ...
           { "scene": N, "script": "클로징 (구매 유도)" }
         ]
         """.formatted(
-        scriptType.getTitle(),
-        scriptType.getPromptInstruction(),
-        scriptType.getOpeningPhrase(),
+        guide.concept(),
+        guide.tone(),
+        guide.structure(),
+        guide.openingPhrase(),
+        guide.exampleScript(), // Few-shot Example
+        imageAnalyses.size(),
         imageAnalyses.size(),
         productDescription,
         imageAnalyses.size(),
         storyboardBuilder.toString());
 
-    String jsonResponse = callGeminiText(prompt, true, 0.3f, "컨셉별 통합 대본 생성");
+    String jsonResponse = callGeminiText(prompt, true, 0.4f, "컨셉별 통합 대본 생성"); // Temperature slightly increased for
+                                                                              // creativity within constraints
     return processor.parseScriptResponse(jsonResponse, imageAnalyses.size());
   }
 
@@ -375,17 +377,66 @@ public class GeminiClient {
     log.info("🖼️ [AI 이미지 분석] URL: {}", imageUrl);
     GeminiProcessor.ImagePayload payload = processor.downloadImage(imageUrl);
 
-    String prompt = String.format("이 사진은 '%s' 상품의 장면입니다. 시각적 특징을 2문장 내외로 묘사하세요.", productDescription);
+    // [Prompt Enhancement] 단순 묘사가 아닌 쇼츠 제작용 메타데이터 추출 요청
+    String prompt = """
+        당신은 **'쇼핑 쇼츠(Shorts) 전문 비주얼 디렉터'**입니다.
+        제공된 이미지를 분석하여 영상 제작에 필요한 핵심 메타데이터를 추출하세요.
+
+        ### 🎯 분석 목표
+        이미지의 시각적 요소뿐만 아니라, 이 장면이 시청자에게 주는 **'감정'**과 **'마케팅 소구 포인트'**를 찾아야 합니다.
+
+        ### 📋 입력 정보
+        - 상품명/설명: %s
+
+        ### 📤 출력 형식 (Strict JSON)
+        {
+          "description": "이미지의 객관적인 시각적 묘사 (20자 내외)",
+          "mood": "이미지가 주는 분위기나 감정 (예: 따뜻함, 긴박함, 고급스러움)",
+          "marketingHook": "이 장면을 통해 어필할 수 있는 상품의 장점이나 문제 해결 포인트",
+          "overlayText": "이 장면 위에 띄우면 좋을 짧은 자막 추천 (5자 이내)"
+        }
+        """.formatted(productDescription);
 
     GeminiRequest requestBody = GeminiRequest.builder()
         .contents(List.of(GeminiRequest.Content.builder()
             .parts(List.of(GeminiRequest.Part.fromText(prompt),
                 GeminiRequest.Part.fromImage(payload.mimeType(), payload.base64Data())))
             .build()))
+        .generationConfig(GeminiRequest.GenerationConfig.builder()
+            .temperature(0.4f) // 분석은 다소 정확해야 하므로 낮춤
+            .responseMimeType("application/json") // JSON 강제
+            .build())
         .safetySettings(DEFAULT_SAFETY_SETTINGS)
         .build();
 
-    return extractTextFromResponse(processor.sendRequest(requestBody, apiKey, getApiUrl(), "이미지 분석"));
+    try {
+      GeminiResponse response = processor.sendRequest(requestBody, apiKey, getApiUrl(), "이미지 정밀 분석");
+      String jsonText = extractTextFromResponse(response);
+
+      // JSON 파싱 후 기존 문자열 반환 규격("묘사" 형태)에 맞춰 포맷팅
+      // (ScriptService가 String을 기대하므로 내부적으로 정보를 합쳐서 반환)
+      com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(processor.extractJsonObject(jsonText));
+
+      String desc = root.path("description").asText("설명 없음");
+      String mood = root.path("mood").asText("-");
+      String hook = root.path("marketingHook").asText("-");
+      String overlay = root.path("overlayText").asText("");
+
+      // [String Format Strategy]
+      // 대본 생성 프롬프트(generateScript)에 원본 그대로 전달될 것이므로,
+      // AI가 이해하기 쉬운 Key-Value 형태로 재조립하여 반환한다.
+      return String.format("""
+          - 시각적 묘사: %s
+          - 분위기/감정: %s
+          - 마케팅 포인트: %s
+          - 추천 자막: "%s"
+          """, desc, mood, hook, overlay).trim();
+
+    } catch (Exception e) {
+      log.warn("⚠️ [이미지 분석 파싱 실패] Raw Text로 대체합니다.", e);
+      // JSON 파싱 실패 시, 혹시 모를 텍스트 응답이라도 반환 시도
+      return "이미지 분석 데이터 추출 실패 (기본 묘사 모드)";
+    }
   }
 
   private String callGeminiText(String prompt, boolean isJson, float temp, String task) {
@@ -401,6 +452,9 @@ public class GeminiClient {
   }
 
   private String extractTextFromResponse(GeminiResponse response) {
+    if (response == null || response.getCandidates() == null || response.getCandidates().isEmpty()) {
+      return "";
+    }
     return response.getCandidates().get(0).getContent().getParts().get(0).getText();
   }
 }

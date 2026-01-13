@@ -29,7 +29,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Collections;
-import java.util.Objects;
+
 import java.util.UUID;
 
 import static org.mockito.BDDMockito.given;
@@ -116,13 +116,14 @@ class StudioMetaControllerTest {
                 StudioMetaRequest request = new StudioMetaRequest("", ""); // Empty
 
                 // when & then
+                // when & then
                 mockMvc.perform(post("/api/v1/studio/meta/titles")
-                                .with(Objects.requireNonNull(SecurityMockMvcRequestPostProcessors.authentication(
+                                .with(SecurityMockMvcRequestPostProcessors.authentication(
                                                 new UsernamePasswordAuthenticationToken(principal, null,
-                                                                principal.getAuthorities()))))
-                                .with(Objects.requireNonNull(csrf()))
-                                .contentType(Objects.requireNonNull(MediaType.APPLICATION_JSON))
-                                .content(Objects.requireNonNull(objectMapper.writeValueAsString(request))))
+                                                                principal.getAuthorities())))
+                                .with(csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(request)))
                                 .andDo(print())
                                 .andExpect(status().isBadRequest());
         }
@@ -133,13 +134,13 @@ class StudioMetaControllerTest {
                                 Collections.emptyList());
                 StudioMetaRequest request = new StudioMetaRequest("Desc", "Script");
 
-                mockMvc.perform(post(Objects.requireNonNull(url))
-                                .with(Objects.requireNonNull(SecurityMockMvcRequestPostProcessors.authentication(
+                mockMvc.perform(post(url)
+                                .with(SecurityMockMvcRequestPostProcessors.authentication(
                                                 new UsernamePasswordAuthenticationToken(principal, null,
-                                                                principal.getAuthorities()))))
-                                .with(Objects.requireNonNull(csrf()))
-                                .contentType(Objects.requireNonNull(MediaType.APPLICATION_JSON))
-                                .content(Objects.requireNonNull(objectMapper.writeValueAsString(request))))
+                                                                principal.getAuthorities())))
+                                .with(csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(request)))
                                 .andDo(print())
                                 .andExpect(status().isOk());
         }

@@ -2,7 +2,7 @@ package com.java.bukae.product.adapter;
 
 import com.java.bukae.product.dto.CoupangSearchRawResponse;
 import com.java.bukae.product.dto.ProductResponse;
-import com.java.bukae.product.dto.CoupangProductResponse; // Added explicit import though in same package? No, need to be safe.
+import com.java.bukae.product.dto.CoupangProductResponse;
 import com.java.bukae.product.dto.SearchIntent;
 import com.java.bukae.product.entity.MallType;
 import com.java.bukae.external.coupang.CoupangClient;
@@ -46,9 +46,10 @@ public class CoupangAdapter implements ShoppingAdapter {
     @Override
     public List<ProductResponse> search(SearchIntent intent, String userTrackingId) {
         // 1. 키워드 검증 (한국어 최적 키워드 우선 사용)
+        // 쿠팡 검색은 정확한 단일 명사 키워드가 가장 효과적입니다.
         String searchKeyword = StringUtils.hasText(intent.koreanKeyword())
                 ? intent.koreanKeyword()
-                : intent.getCombinedKeywords();
+                : (intent.keywords() != null ? String.join(" ", intent.keywords()) : "");
 
         if (!StringUtils.hasText(searchKeyword)) {
             log.warn("⚠️ [Coupang Adapter] 검색 키워드가 비어 있어 빈 결과를 반환합니다.");

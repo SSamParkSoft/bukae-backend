@@ -24,6 +24,7 @@ import java.util.concurrent.Executor;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * <h2>상품 검색 파사드 (Product Search Facade)</h2>
@@ -100,7 +101,7 @@ public class ProductSearchFacade {
                     SearchIntent intent = intentMap.getOrDefault(adapter.getMallType(),
                             intentMap.get(MallType.COUPANG));
                     if (intent == null)
-                        return java.util.stream.Stream.empty(); // Should not happen
+                        return Stream.empty(); // Should not happen
 
                     String trackingId = getEffectiveTrackingId(request, adapter.getMallType(), userConfigMap);
 
