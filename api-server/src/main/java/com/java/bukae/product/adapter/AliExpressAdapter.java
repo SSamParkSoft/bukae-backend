@@ -140,33 +140,29 @@ public class AliExpressAdapter implements ShoppingAdapter {
                 List<Long> targetIds = expandedIntent.aliCategoryIds();
                 long beforeCount = rawItems.size();
 
-                rawItems = rawItems.stream()
+                List<AliSearchRawItem> filteredItems = rawItems.stream()
                         .filter(item -> {
-                            // 카테고리 정보가 없으면 관대하게 허용 (정보 누락 가능성)
                             if (item.getFirstLevelCategoryId() == null)
                                 return true;
-                            // 타겟 카테고리 중 하나라도 일치하면 허용 (Root or Sub)
                             boolean matchRoot = targetIds.contains(item.getFirstLevelCategoryId());
                             boolean matchSub = targetIds.contains(item.getSecondLevelCategoryId());
-
                             return matchRoot || matchSub;
                         })
                         .collect(Collectors.toList());
 
-                if (beforeCount != rawItems.size()) {
-                    log.info("🛡️ [Ali Global Filter] 이종 카테고리 상품 {}건 제거 (Target: {}) -> {}건 유지",
-                            beforeCount - rawItems.size(), targetIds, rawItems.size());
+                if (filteredItems.isEmpty() && !rawItems.isEmpty()) {
+                    log.warn("🛡️ [Ali Strict] 카테고리 필터가 모든 상품을 제거했습니다. (AI 카테고리 선정 오류 가능성) -> 필터 해제 및 전체 진행");
+                    // Fallback: Keep rawItems as is
+                } else {
+                    if (beforeCount != filteredItems.size()) {
+                        log.info("🛡️ [Ali Global Filter] 이종 카테고리 상품 {}건 제거 (Target: {}) -> {}건 유지",
+                                beforeCount - filteredItems.size(), targetIds, filteredItems.size());
+                    }
+                    rawItems = filteredItems;
                 }
             }
 
             if (rawItems.isEmpty()) {
-                // Fallback: If category filtering was too strict, retry without local filter
-                // logic (Logic handled in Client/Service mostly, but here we can just return
-                // empty or let global retry handle it if needed.
-                // The prompt says "If category filtering(server-side in this case) returns
-                // empty...".
-                // Currently client handles fallback if intent had categories. But here we trust
-                // the client's result initially.
                 return Collections.emptyList();
             }
 
@@ -199,7 +195,9 @@ public class AliExpressAdapter implements ShoppingAdapter {
                     .map(this::mapToProductResponse)
                     .collect(Collectors.toList());
 
-        } catch (Exception e) {
+        } catch (
+
+        Exception e) {
             log.error("❌ [AliExpress Adapter] 검색 프로세스 장애: {}", e.getMessage());
             return Collections.emptyList();
         }
