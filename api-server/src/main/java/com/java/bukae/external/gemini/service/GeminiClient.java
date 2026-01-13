@@ -110,6 +110,14 @@ public class GeminiClient {
         2. **단어 추가 제한**: 단어 추가는 오직 **'검색 안전성(동음이의어 방지)'** 목적일 때만 허용됩니다. (예: "마우스" -> "컴퓨터 마우스")
         3. **과잉 해석 금지**: "여행 갈 때"를 "목베개"로 바꾸지 마십시오. 사용자가 상품을 특정하지 않았다면 "여행 용품"으로 검색하십시오.
 
+        ### 🌍 Global Search Translation (English Conversion)
+        알리익스프레스는 한국어보다 **영어 검색어**의 정확도가 100배 높습니다.
+        추출한 [Target] + [Item] 조합을 **표준적인 영어 이커머스 키워드**로 번역하십시오.
+
+        1. **Target 번역**: "반려묘" -> "Cat", "수험생" -> "Student", "차박" -> "Car Camping"
+        2. **Item 번역**: "낚시대" -> "Wand Toy" (Not Fishing Rod), "마우스" -> "Mouse", "밀키트" -> "Meal Kit"
+        3. **Attribute 번역**: "자동" -> "Automatic/Electric", "무소음" -> "Silent/Quiet"
+
         ### 🛡️ 검색어 구조 (Extraction Scope)
         1. **Keyword 1 (Broad)**:
            - 사용자 입력에 존재하는 단어 중 가장 포괄적인 **'상품군 명사'**를 선택하십시오. (예: "고양이 장난감")
@@ -117,9 +125,11 @@ public class GeminiClient {
            - 입력된 **[명사] + [속성]**의 조합입니다.
            - 만약 속성이 없다면, 가장 안전한(보편적인) 연관 검색어를 하나만 허용합니다.
 
-        3. **카테고리 매칭 (Safe-First)**:
+        3. **카테고리 매칭 (Target-First Rule -> Critical)**:
            - '물건 종류(Item)'보다 **'대상(Target)'**이 속한 카테고리를 최우선으로 선택하세요.
-           - *예시*: "고양이 장난감" -> '반려동물 용품(Pet Products)'(O)
+           - *Rule*: **대상(Target)**이 "동물/고양이/강아지"라면 무조건 **'반려동물 용품'**을 선택하십시오. ('완구/Toys' 선택 시 오답 처리)
+           - *Rule*: **대상(Target)**이 "캠핑/등산"이라면 **'스포츠 & 엔터테인먼트'**를 선택하십시오.
+           - *예시*: "고양이 장난감" -> '반려동물 용품(Pet Products)'(O), '완구(Toys)'(X)
            - **[카테고리 목록]**에 있는 명칭을 정확히 사용하십시오.
 
         4. **가격대 분석**: 사용자의 예산(예: "3만원대", "5만원 이하")을 분석하여 `minPrice`, `maxPrice`를 추출하세요.
@@ -129,7 +139,8 @@ public class GeminiClient {
 
         ### 출력 형식 (Strict JSON)
         {
-          "keywords": ["키워드1 (Broad)", "키워드2 (Specific A)", "키워드3 (Specific B)"],
+          "keywordsKo": ["(Korean) ..."],
+          "keywordsEn": ["(English) Broad Keyword", "(English) Specific A", "(English) Specific B"],
           "targetCategoryName": "위 목록 중 하나 (정확히)",
           "minPrice": 30000,
           "maxPrice": 40000
@@ -143,14 +154,28 @@ public class GeminiClient {
       String jsonText = callGeminiText(prompt, true, 0.4f, "AliExpress 분석");
       com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(processor.extractJsonObject(jsonText));
 
-      // [Parsing] Dual Keywords
+      // [Parsing] Dual Keywords (English prioritized for Search)
+      List<String> keywordsEn = new java.util.ArrayList<>();
+      List<String> keywordsKo = new java.util.ArrayList<>();
+
+      if (root.has("keywordsEn") && root.get("keywordsEn").isArray()) {
+        root.get("keywordsEn").forEach(node -> keywordsEn.add(node.asText()));
+      }
+      if (root.has("keywordsKo") && root.get("keywordsKo").isArray()) {
+        root.get("keywordsKo").forEach(node -> keywordsKo.add(node.asText()));
+      }
+
+      // Fallback Strategy
       List<String> keywords = new java.util.ArrayList<>();
-      if (root.has("keywords") && root.get("keywords").isArray()) {
-        root.get("keywords").forEach(node -> keywords.add(node.asText()));
+      if (!keywordsEn.isEmpty()) {
+        keywords.addAll(keywordsEn);
+      } else if (!keywordsKo.isEmpty()) {
+        keywords.addAll(keywordsKo);
+      } else {
+        keywords.add(root.path("keyword").asText(userQuery));
       }
-      if (keywords.isEmpty()) {
-        keywords.add(root.path("keyword").asText(userQuery)); // Fallback
-      }
+
+      log.info("🌐 [AI Translation] KO: {} -> EN: {} (Selected: {})", keywordsKo, keywordsEn, keywords);
 
       String categoryName = root.path("targetCategoryName").asText("");
       List<Long> categoryIds = aliCategoryService.getCategoryFamilyIds(categoryName);
