@@ -31,7 +31,7 @@ public class AliCategoryService {
 
     // [Vector Store] In-Memory Category Embeddings (Runtime Optimization)
     // DB의 JSON을 파싱하여 메모리에 들고 있습니다.
-    private List<CategoryEmbedding> categoryVectorStore;
+    private volatile List<CategoryEmbedding> categoryVectorStore;
 
     // Config
     private String geminiApiKey;
@@ -45,27 +45,50 @@ public class AliCategoryService {
     }
 
     // [성능 최적화] 전체 카테고리(Root + Sub)를 로컬 메모리에 상주시켜 검색 속도를 극대화합니다.
-    private List<AliCategory> allCategoryCache;
+    private volatile List<AliCategory> allCategoryCache;
+
+    private final java.util.concurrent.atomic.AtomicBoolean vectorInitializing = new java.util.concurrent.atomic.AtomicBoolean(
+            false);
+
+    private final java.util.concurrent.atomic.AtomicBoolean isInitializing = new java.util.concurrent.atomic.AtomicBoolean(
+            false);
+    private Thread initThread;
 
     @PostConstruct
     public void init() {
+        // [중복 실행 방지] 혹시 모를 컨텍스트 리프레시나 다중 호출 방지
+        if (!isInitializing.compareAndSet(false, true)) {
+            log.warn("⚠️ [AliCategoryService] 초기화가 이미 진행 중입니다. 중복 실행을 건너뜁니다.");
+            return;
+        }
+
         // [초기화 최적화] 이미 DB에 카테고리 데이터가 있다면, 무거운 API 동기화를 건너킵니다.
         long count = aliCategoryRepository.count();
         if (count > 0) {
             log.info("💾 [AliCategoryService] 기존 카테고리 데이터({}건)가 존재하여 API 동기화를 건너뛰고 캐시를 로드합니다.", count);
             refreshLocalCache();
             // [Vector Init] 캐시 로드 후 벡터 스토어 비동기 초기화
-            new Thread(this::initializeVectorStore).start();
+            initThread = new Thread(this::initializeVectorStore);
+            initThread.start();
             return;
         }
 
         // [최초 실행] 데이터가 없으면 백그라운드에서 동기화 수행
-        new Thread(() -> {
+        initThread = new Thread(() -> {
             log.info("🚀 [AliCategoryService] 초기 데이터 없음: 알리익스프레스 카테고리 심층 동기화(Root + Sub)를 시작합니다.");
             syncAllCategories();
             refreshLocalCache();
             initializeVectorStore(); // 동기화 후 벡터 생성 시도
-        }).start();
+        });
+        initThread.start();
+    }
+
+    @jakarta.annotation.PreDestroy
+    public void cleanUp() {
+        if (initThread != null && initThread.isAlive()) {
+            log.warn("🛑 [AliCategoryService] 컨텍스트 종료 감지: 실행 중인 초기화 스레드를 중단합니다.");
+            initThread.interrupt();
+        }
     }
 
     /**
@@ -235,57 +258,68 @@ public class AliCategoryService {
      * - 2. 없으면 API 호출 -> 생성 후 DB 저장
      */
     private void initializeVectorStore() {
-        if (allCategoryCache == null || allCategoryCache.isEmpty()) {
-            refreshLocalCache();
+        if (!vectorInitializing.compareAndSet(false, true)) {
+            log.warn("⚠️ [Vector Init] 이미 초기화가 진행 중입니다. 중복 실행을 건너뜁니다.");
+            return;
         }
 
-        log.info("🧬 [Vector Init] 벡터 초기화 작업을 시작합니다. (대상: {}건)", allCategoryCache.size());
-
-        List<CategoryEmbedding> embeddings = new java.util.ArrayList<>();
-        List<AliCategory> updatedCategories = new java.util.ArrayList<>();
-        int generatedCount = 0;
-
-        for (AliCategory category : allCategoryCache) {
-            try {
-                List<Float> vector;
-
-                // 1. Check DB (Memory)
-                if (category.getVectorJson() != null && !category.getVectorJson().isBlank()) {
-                    vector = objectMapper.readValue(category.getVectorJson(), new TypeReference<List<Float>>() {
-                    });
-                } else {
-                    // 2. Fallback: Generate from API
-                    String semanticText = buildSemanticString(category);
-                    vector = fetchEmbedding(semanticText);
-
-                    // DB Update 준비
-                    category.setVectorJson(objectMapper.writeValueAsString(vector));
-                    updatedCategories.add(category);
-                    generatedCount++;
-
-                    if (generatedCount % 20 == 0) {
-                        log.info("   ... 임베딩 생성 진행률: {} (DB 저장 대기)", generatedCount);
-                        Thread.sleep(500); // Rate Limit
-                    }
-                }
-
-                // In-Memory Store에 추가
-                String text = buildSemanticString(category);
-                embeddings.add(new CategoryEmbedding(category.getCategoryId(), text, vector));
-
-            } catch (Exception e) {
-                log.warn("   ⚠️ [Vector Init Error] ID {} 처리 실패: {}", category.getCategoryId(), e.getMessage());
+        try {
+            if (allCategoryCache == null || allCategoryCache.isEmpty()) {
+                refreshLocalCache();
             }
-        }
 
-        // Batch Update DB
-        if (!updatedCategories.isEmpty()) {
-            log.info("💾 [Vector Init] 새로 생성된 임베딩 {}건을 DB에 일괄 저장합니다...", updatedCategories.size());
-            aliCategoryRepository.saveAll(updatedCategories);
-        }
+            // Snapshot for thread safety
+            List<AliCategory> cacheSnapshot = allCategoryCache;
+            log.info("🧬 [Vector Init] 벡터 초기화 작업을 시작합니다. (대상: {}건)", cacheSnapshot.size());
 
-        this.categoryVectorStore = embeddings;
-        log.info("✅ [Vector Init] 벡터 스토어 초기화 완료: 총 {}개 로드됨.", categoryVectorStore.size());
+            List<CategoryEmbedding> embeddings = new java.util.ArrayList<>();
+            List<AliCategory> updatedCategories = new java.util.ArrayList<>();
+            int generatedCount = 0;
+
+            for (AliCategory category : cacheSnapshot) {
+                try {
+                    List<Float> vector;
+
+                    // 1. Check DB (Memory)
+                    if (category.getVectorJson() != null && !category.getVectorJson().isBlank()) {
+                        vector = objectMapper.readValue(category.getVectorJson(), new TypeReference<List<Float>>() {
+                        });
+                    } else {
+                        // 2. Fallback: Generate from API
+                        String semanticText = buildSemanticString(category);
+                        vector = fetchEmbedding(semanticText);
+
+                        // DB Update 준비
+                        category.setVectorJson(objectMapper.writeValueAsString(vector));
+                        updatedCategories.add(category);
+                        generatedCount++;
+
+                        if (generatedCount % 20 == 0) {
+                            log.info("   ... 임베딩 생성 진행률: {} (DB 저장 대기)", generatedCount);
+                            Thread.sleep(500); // Rate Limit
+                        }
+                    }
+
+                    // In-Memory Store에 추가
+                    String text = buildSemanticString(category);
+                    embeddings.add(new CategoryEmbedding(category.getCategoryId(), text, vector));
+
+                } catch (Exception e) {
+                    log.warn("   ⚠️ [Vector Init Error] ID {} 처리 실패: {}", category.getCategoryId(), e.getMessage());
+                }
+            }
+
+            // Batch Update DB
+            if (!updatedCategories.isEmpty()) {
+                log.info("💾 [Vector Init] 새로 생성된 임베딩 {}건을 DB에 일괄 저장합니다...", updatedCategories.size());
+                aliCategoryRepository.saveAll(updatedCategories);
+            }
+
+            this.categoryVectorStore = embeddings;
+            log.info("✅ [Vector Init] 벡터 스토어 초기화 완료: 총 {}개 로드됨.", categoryVectorStore.size());
+        } finally {
+            vectorInitializing.set(false);
+        }
     }
 
     private String buildSemanticString(AliCategory category) {
@@ -326,7 +360,10 @@ public class AliCategoryService {
      * @return 유사도 순으로 정렬된 카테고리 리스트
      */
     public List<AliCategory> searchSimilarCategories(String query, int k) {
-        if (categoryVectorStore == null || categoryVectorStore.isEmpty()) {
+        // Local Snapshot for thread safety
+        List<CategoryEmbedding> storeSnapshot = categoryVectorStore;
+
+        if (storeSnapshot == null || storeSnapshot.isEmpty()) {
             log.warn("⚠️ [Vector Search] 벡터 스토어가 초기화되지 않았습니다. (Keyword 검색으로 대체)");
             return searchCategories(query); // Fallback
         }
@@ -336,7 +373,7 @@ public class AliCategoryService {
             List<Float> queryVector = fetchEmbedding(query);
 
             // 2. Cosine Similarity Calculation & Sort
-            return categoryVectorStore.stream()
+            return storeSnapshot.stream()
                     .sorted((c1, c2) -> Double.compare(cosineSimilarity(queryVector, c2.vector),
                             cosineSimilarity(queryVector, c1.vector))) // Descending
                     .limit(k)
@@ -350,7 +387,10 @@ public class AliCategoryService {
     }
 
     private AliCategory findCategoryById(Long id) {
-        return allCategoryCache.stream().filter(c -> c.getCategoryId().equals(id)).findFirst().orElse(null);
+        List<AliCategory> snapshot = allCategoryCache;
+        if (snapshot == null)
+            return null;
+        return snapshot.stream().filter(c -> c.getCategoryId().equals(id)).findFirst().orElse(null);
     }
 
     /**
