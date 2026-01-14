@@ -37,6 +37,7 @@ public class AliExpressAdapter implements ShoppingAdapter {
 
     private final AliExpressClient aliExpressClient;
     private final GeminiClient geminiClient;
+    private final com.java.bukae.external.aliexpress.service.AliCategoryService aliCategoryService;
     private static final String MALL_NAME = "AliExpress";
     private static final double RATING_FACTOR = 20.0;
 
@@ -136,29 +137,42 @@ public class AliExpressAdapter implements ShoppingAdapter {
             log.info("📦 [Ali Fetch] 병렬 호출 완료: {}건 수집 (중복 제거 전: {}건)", rawItems.size(), allRawItems.size());
 
             // [Global Strict Category Filter]
-            // 사용자 의도(AI가 선택한 카테고리)와 다른 카테고리의 상품은 과감히 제거합니다.
-            // (예: '식품'을 원했는데 '가전제품'이 섞여있으면 제거)
+            // 사용자 의도(AI가 선택한 카테고리)와 다른 Root 카테고리의 상품은 제거합니다.
+            // (예: '식품' Root인 200001620을 찾는데, '자동차' Root인 34번 상품이 오면 제거)
             if (!CollectionUtils.isEmpty(expandedIntent.aliCategoryIds())) {
                 List<Long> targetIds = expandedIntent.aliCategoryIds();
                 long beforeCount = rawItems.size();
 
+                // 1. Target ID들의 Root ID를 미리 계산
+                Set<Long> targetRootIds = targetIds.stream()
+                        .map(aliCategoryService::getRootCategoryId)
+                        .filter(Objects::nonNull)
+                        .collect(Collectors.toSet());
+
+                log.info("🔎 [Ali Strict] Target IDs: {} -> Target Roots: {}", targetIds, targetRootIds);
+
                 List<AliSearchRawItem> filteredItems = rawItems.stream()
                         .filter(item -> {
+                            // 아이템의 Root Category가 Target Root와 일치하는가?
                             if (item.getFirstLevelCategoryId() == null)
-                                return true;
-                            boolean matchRoot = targetIds.contains(item.getFirstLevelCategoryId());
-                            boolean matchSub = targetIds.contains(item.getSecondLevelCategoryId());
-                            return matchRoot || matchSub;
+                                return true; // 정보 없으면 관대하게 Pass
+
+                            // 직접 일치 혹은 Root 일치 확인
+                            boolean isDirectMatch = targetIds.contains(item.getFirstLevelCategoryId()) ||
+                                    targetIds.contains(item.getSecondLevelCategoryId());
+                            boolean isRootMatch = targetRootIds.contains(item.getFirstLevelCategoryId());
+
+                            return isDirectMatch || isRootMatch;
                         })
                         .collect(Collectors.toList());
 
                 if (filteredItems.isEmpty() && !rawItems.isEmpty()) {
-                    log.warn("🛡️ [Ali Strict] 카테고리 필터가 모든 상품을 제거했습니다. (AI 카테고리 선정 오류 가능성) -> 필터 해제 및 전체 진행");
-                    // Fallback: Keep rawItems as is
+                    log.warn("🛡️ [Ali Strict] 필터링 결과가 0건입니다. (API 카테고리 불일치). Fallback으로 원본을 반환하지만, 품질이 낮을 수 있습니다.");
+                    // Fallback: Keep rawItems (어쩔 수 없음)
                 } else {
                     if (beforeCount != filteredItems.size()) {
-                        log.info("🛡️ [Ali Global Filter] 이종 카테고리 상품 {}건 제거 (Target: {}) -> {}건 유지",
-                                beforeCount - filteredItems.size(), targetIds, filteredItems.size());
+                        log.info("🛡️ [Ali Global Filter] 이종 카테고리(Root 불일치) 상품 {}건 제거 (Target Roots: {}) -> {}건 유지",
+                                beforeCount - filteredItems.size(), targetRootIds, filteredItems.size());
                     }
                     rawItems = filteredItems;
                 }

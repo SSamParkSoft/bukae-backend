@@ -100,11 +100,9 @@ public class GeminiClient {
       for (AliCategory c : candidates) {
         candidateStr.append(String.format("- [ID: %d] %s\n", c.getCategoryId(), c.getCategoryName()));
       }
-    }
-
-    String prompt = """
+        String prompt = """
         당신은 **'자연어 -> 검색 키워드 및 카테고리 선택기(Selector)'**입니다.
-        사용자 요청을 분석하여 상품 검색 키워드를 추출하고, 제공된 **후보 목록(Candidates)** 중 가장 적합한 **카테고리 ID 하나**를 선택하십시오.
+        사용자 요청을 분석하여 상품 검색 키워드를 추출하고, 제공된 **후보 목록(Candidates)** 중 가장 적합한 **카테고리 ID를 최대 3개까지** 선택하십시오.
 
         ⚠️ **System Constraint**:
         - 사용자가 말하지 않은 목적, 필요, 상황, 문제를 절대 보완하지 마십시오.
@@ -134,8 +132,9 @@ public class GeminiClient {
 
         ---
 
-        ### ⚖️ Category Selection Rule (Strict Selection)
-        아래 제공된 **[후보 카테고리 목록]** 중에서, 사용자 요청(`%s`)과 가장 의미적으로 일치하는 **단 하나의 ID**를 선택하십시오.
+        ### ⚖️ Category Selection Rule (Multi-Selection)
+        아래 제공된 **[후보 카테고리 목록]** 중에서, 사용자 요청(`%s`)과 가장 의미적으로 일치하는 **상위 1~3개의 ID**를 선택하십시오.
+        - 가장 적합한 순서대로 배열하십시오.
         - 후보 중에 적절한 것이 없다면, 가장 상위 개념이나 유사한 것을 선택해야 합니다.
         - **절대 null을 반환하지 마십시오.** (기계적 매칭이 안되면 문맥상 가장 가까운 것 선택)
 
@@ -150,7 +149,7 @@ public class GeminiClient {
         ### 출력 형식 (Strict JSON)
         {
           "keywordsKo": ["Broad Keyword", "Specific..."],
-          "selectedCategoryId": 123456,
+          "selectedCategoryIds": [123456, 789012],
           "minPrice": null,
           "maxPrice": null
         }
@@ -175,16 +174,15 @@ public class GeminiClient {
 
       log.info("🌐 [AI Extraction] KO: {} (Selected: {})", keywords, keywords);
 
-      Long selectedId = root.path("selectedCategoryId").asLong(0L);
       List<Long> categoryIds = new java.util.ArrayList<>();
+      if (root.has("selectedCategoryIds") && root.get("selectedCategoryIds").isArray()) {
+          root.get("selectedCategoryIds").forEach(node -> categoryIds.add(node.asLong()));
+      } else if (root.has("selectedCategoryId")) { // 하위 호환
+          long id = root.path("selectedCategoryId").asLong(0L);
+          if (id > 0) categoryIds.add(id);
+      }
 
-      if (selectedId > 0) {
-        // 선택된 ID가 있으면 그것을 사용
-        // (Vector Search가 이미 최하위까지 찾았을 수도 있고, Root일 수도 있음.
-        // AliCategoryService가 Root ID만 주는지 Sub도 주는지에 따라 다르지만,
-        // 현재 로직상 Vector Store에는 모든 카테고리가 있으므로 정확한 ID임)
-        categoryIds.add(selectedId);
-      } else {
+      if (categoryIds.isEmpty()) {
         // Fallback: 벡터 검색이 실패했거나 AI가 못 고른 경우 (드문 케이스)
         // 기존처럼 키워드 기반으로 찾거나 전체 검색
         log.warn("⚠️ [Ali AI] 카테고리 선택 실패 (ID=0) -> 전체 검색 모드");
@@ -193,8 +191,8 @@ public class GeminiClient {
       Integer minPrice = root.has("minPrice") && !root.get("minPrice").isNull() ? root.get("minPrice").asInt() : null;
       Integer maxPrice = root.has("maxPrice") && !root.get("maxPrice").isNull() ? root.get("maxPrice").asInt() : null;
 
-      log.info("🎯 [Ali AI] RAG 전략: ID[{}] 선택 + Keywords {} (Price: {}~{})",
-          selectedId, keywords, minPrice, maxPrice);
+      log.info("🎯 [Ali AI] RAG 전략: IDs{} 선택 + Keywords {} (Price: {}~{})",
+          categoryIds, keywords, minPrice, maxPrice);
 
       // [Mapping] Convert to KeywordPairs
       List<SearchIntent.KeywordPair> pairs = keywords.stream()
