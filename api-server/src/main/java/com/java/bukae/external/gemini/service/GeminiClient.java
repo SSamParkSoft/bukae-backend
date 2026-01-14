@@ -100,7 +100,9 @@ public class GeminiClient {
       for (AliCategory c : candidates) {
         candidateStr.append(String.format("- [ID: %d] %s\n", c.getCategoryId(), c.getCategoryName()));
       }
-        String prompt = """
+    }
+
+    String prompt = """
         당신은 **'자연어 -> 검색 키워드 및 카테고리 선택기(Selector)'**입니다.
         사용자 요청을 분석하여 상품 검색 키워드를 추출하고, 제공된 **후보 목록(Candidates)** 중 가장 적합한 **카테고리 ID를 최대 3개까지** 선택하십시오.
 
@@ -176,10 +178,11 @@ public class GeminiClient {
 
       List<Long> categoryIds = new java.util.ArrayList<>();
       if (root.has("selectedCategoryIds") && root.get("selectedCategoryIds").isArray()) {
-          root.get("selectedCategoryIds").forEach(node -> categoryIds.add(node.asLong()));
+        root.get("selectedCategoryIds").forEach(node -> categoryIds.add(node.asLong()));
       } else if (root.has("selectedCategoryId")) { // 하위 호환
-          long id = root.path("selectedCategoryId").asLong(0L);
-          if (id > 0) categoryIds.add(id);
+        long id = root.path("selectedCategoryId").asLong(0L);
+        if (id > 0)
+          categoryIds.add(id);
       }
 
       if (categoryIds.isEmpty()) {

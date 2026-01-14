@@ -394,6 +394,31 @@ public class AliCategoryService {
     }
 
     /**
+     * 카테고리 ID를 입력받아 그 카테고리의 최상위(Root) 카테고리 ID를 반환합니다.
+     */
+    public Long getRootCategoryId(Long categoryId) {
+        List<AliCategory> snapshot = allCategoryCache;
+        if (snapshot == null || categoryId == null)
+            return null;
+
+        Long currentId = categoryId;
+        int safetyLoop = 0;
+
+        while (safetyLoop++ < 10) { // 무한루프 방지
+            AliCategory current = findCategoryById(currentId);
+            if (current == null)
+                return currentId; // 없으면 자기 자신 반환
+
+            // 부모가 없거나 0이면 루트
+            if (current.getParentCategoryId() == null || current.getParentCategoryId() == 0L) {
+                return current.getCategoryId();
+            }
+            currentId = current.getParentCategoryId();
+        }
+        return currentId;
+    }
+
+    /**
      * 두 벡터 간의 코사인 유사도를 계산합니다.
      * 결과값은 -1.0 ~ 1.0 사이이며, 1.0에 가까울수록 유사합니다.
      */
