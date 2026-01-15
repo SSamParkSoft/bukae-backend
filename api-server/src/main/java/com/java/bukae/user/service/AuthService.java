@@ -36,11 +36,11 @@ public class AuthService {
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository; // ✅ 추가
 
-    @Value("${app.auth.token.access-expiration-sec:1800}")
-    private long accessExpirationSec;
+    @Value("${app.jwt.access-token-expiration-ms}")
+    private long accessTokenExpirationMs;
 
-    @Value("${app.auth.token.refresh-expiration-sec:604800}")
-    private long refreshExpirationSec;
+    @Value("${app.jwt.refresh-token-expiration-ms}")
+    private long refreshTokenExpirationMs;
 
     /**
      * [토큰 재발급 (Reissue) - DB 기반 RTR 적용]
@@ -57,6 +57,8 @@ public class AuthService {
             tokenProvider.validateToken(refreshToken);
         } catch (Exception e) {
             // 구체적인 원인 로그는 validateToken 내부에서 이미 출력됨
+            // 보안상 클라이언트에게는 자세한 에러를 숨기지만, 서버 로그를 위해 cause를 남김
+            log.warn("🚨 [AUTH] 토큰 검증 실패 (재발급 거부): {}", e.getMessage());
             throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
 
@@ -86,11 +88,12 @@ public class AuthService {
         String newRefreshToken = tokenProvider.generateRefreshToken(authentication);
 
         // ✅ 기존 토큰 행(Row)의 값을 새 값으로 업데이트 (ID는 유지)
-        savedToken.updateToken(newRefreshToken, refreshExpirationSec * 1000);
+        savedToken.updateToken(newRefreshToken, refreshTokenExpirationMs);
 
         log.info("✅ [AUTH] 토큰 재발급 및 RTR 갱신 완료 - User: {}", user.getEmail());
 
-        return TokenResponse.of(newAccessToken, accessExpirationSec, newRefreshToken, refreshExpirationSec);
+        return TokenResponse.of(newAccessToken, accessTokenExpirationMs / 1000, newRefreshToken,
+                refreshTokenExpirationMs / 1000);
     }
 
     /**
