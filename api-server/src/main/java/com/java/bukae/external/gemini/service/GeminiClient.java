@@ -1,5 +1,6 @@
 package com.java.bukae.external.gemini.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.external.aliexpress.entity.AliCategory;
 import com.java.bukae.external.aliexpress.service.AliCategoryService;
@@ -94,12 +95,12 @@ public class GeminiClient {
   public SearchIntent analyzeAliStrategy(String userQuery) {
     log.info("🔍 [AI 분석] AliExpress 전략 실행 (RAG Vector Search Strategy): [{}]", userQuery);
 
-    // 1. [Vector Search] Retrieve Top-K Candidates from In-Memory Vector Store
+    // 1. [벡터 검색] 인메모리 벡터 저장소에서 상위 K개(Top-K) 후보 카테고리 추출
     // 사용자의 자연어 쿼리와 가장 유사한 카테고리 10개를 먼저 추려냅니다.
     List<AliCategoryService.ScoredCategoryResult> scoredCandidates = aliCategoryService
         .searchSimilarCategories(userQuery, 10);
 
-    // [Score Filtering] 0.6 미만의 신뢰도는 제외 (Noise Reduction) - Optional
+    // [점수 필터링] 신뢰도 점수가 낮은 후보군 제외 (노이즈 제거) - 선택 사항
     List<AliCategory> candidates = scoredCandidates.stream()
         .sorted((s1, s2) -> Double.compare(s2.score(), s1.score()))
         .map(AliCategoryService.ScoredCategoryResult::category)
@@ -108,7 +109,7 @@ public class GeminiClient {
     // 후보군 텍스트 생성
     StringBuilder candidateStr = new StringBuilder();
     if (candidates.isEmpty()) {
-      candidateStr.append("(No candidates found - Fallback to AI decision)");
+      candidateStr.append("(후보군 없음 - AI 자체 판단으로 전환)");
     } else {
       for (int i = 0; i < candidates.size(); i++) {
         AliCategory c = candidates.get(i);
@@ -122,6 +123,7 @@ public class GeminiClient {
         당신의 임무는 아래 **[사용자 입력]**을 분석하여:
         1️⃣ 사용자 입력을 요구사항으로 생각해서 사용자가 필요로 하는 물건을 키워드로 변환하고
         2️⃣ 제공된 카테고리 후보 중 단 하나를 선택하는 것입니다.
+        키워드는 제일 유력한 키워드로 2개만 추출하세요.
 
         ### 🗣️ 사용자 입력 (User Input)
         "%s"
@@ -143,7 +145,7 @@ public class GeminiClient {
         .formatted(userQuery, candidateStr.toString());
 
     try {
-      // [Detailed Logging] AI에게 제공된 후보군 (RAG Context)
+      // [상세 로그] RAG 컨텍스트로 AI에게 제공된 카테고리 후보군
       String candidateLog = candidates.stream()
           .map(c -> String.format("[%d] %s", c.getCategoryId(), c.getCategoryName()))
           .collect(Collectors.joining(", "));
@@ -151,9 +153,9 @@ public class GeminiClient {
           candidateLog);
 
       String jsonText = callGeminiText(prompt, true, 1.0f, "AliExpress 분석 (RAG)");
-      com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(processor.extractJsonObject(jsonText));
+      JsonNode root = objectMapper.readTree(processor.extractJsonObject(jsonText));
 
-      // [Parsing] Korean Keywords
+      // [파싱] 한국어 키워드 추출
       List<String> keywords = new ArrayList<>();
       if (root.has("keywordsKo") && root.get("keywordsKo").isArray()) {
         root.get("keywordsKo").forEach(node -> keywords.add(node.asText()));
@@ -161,16 +163,16 @@ public class GeminiClient {
 
       // Fallback
       if (keywords.isEmpty()) {
-        log.warn("⚠️ [Ali AI] 키워드 추출 실패 -> 원문 fallback");
+        log.warn("⚠️ [Ali AI] 키워드 추출 실패 -> 원문(User Query)으로 대체 처리");
         keywords.add(userQuery);
       }
 
-      // keywordEn removed
+      // 영문 키워드(keywordEn) 제거됨 - 한국어 검색 최적화
 
-      log.info("🌐 [AI Extraction] 추출 키워드: KR={}", keywords);
+      log.info("🌐 [AI 추출] 식별된 키워드 목록: KR={}", keywords);
 
       List<Long> categoryIds = new ArrayList<>();
-      // [Top-1 Strategy] 단 하나의 카테고리만 사용
+      // [단일 선택 전략] 검색 정확도를 위해 최적의 카테고리 1개만 선택
       if (root.has("selectedCategoryId")) {
         long id = root.path("selectedCategoryId").asLong(0L);
         if (id > 0)
@@ -188,11 +190,11 @@ public class GeminiClient {
       Integer minPrice = root.has("minPrice") && !root.get("minPrice").isNull() ? root.get("minPrice").asInt() : null;
       Integer maxPrice = root.has("maxPrice") && !root.get("maxPrice").isNull() ? root.get("maxPrice").asInt() : null;
 
-      // [Simplification] Negative/MustHave removed from Prompt strategy
+      // [단순화] 프롬프트 복잡도 감소를 위해 부정/필수 키워드 전략 제외
       List<String> negativeKeywords = Collections.emptyList();
       List<String> mustHaveKeywords = Collections.emptyList();
 
-      // [Detailed Logging] AI가 선택한 결과 매핑
+      // [상세 로그] AI 분석 결과와 시스템 데이터 매핑
       String selectedNames = categoryIds.stream().map(id -> {
         return candidates.stream()
             .filter(c -> c.getCategoryId().equals(id))
@@ -205,7 +207,7 @@ public class GeminiClient {
           "🎯 [Ali AI] 최종 선택 결과 (Top-1):\n- 키워드(KR): {}\n- 선택 카테고리: {}\n- 가격범위: {} ~ {}",
           keywords, selectedNames, minPrice, maxPrice);
 
-      // [Mapping] Convert to KeywordPairs (KR only)
+      // [매핑] 키워드 구조 변환 (한국어 전용)
       List<SearchIntent.KeywordPair> pairs = keywords.stream()
           .map(k -> new SearchIntent.KeywordPair(k, null)) // No EN keyword
           .collect(Collectors.toList());
@@ -238,7 +240,7 @@ public class GeminiClient {
   }
 
   /**
-   * [AI Semantic Filtering] 검색 결과 재순위화/필터링
+   * [AI 의미론적 필터링] 검색 결과 재순위화 및 필터링
    * 단순 키워드 매칭이 아닌, 사용자의 '의도'에 부합하는 상품만 선별합니다.
    */
   public List<Long> filterRelevantItems(String userQuery, List<AliSearchRawItem> items) {
@@ -247,8 +249,8 @@ public class GeminiClient {
 
     log.info("🧠 [AI Filter] {}개 항목에 대해 의미론적 필터링(Re-ranking)을 요청합니다...", items.size());
 
-    // [Batch Processing] Split items into chunks to avoid Token Limit & Timeouts
-    // Chunk Size 30 ensures prompt size stays within safe limits (~1500 tokens)
+    // [배치 처리] 토큰 제한 및 타임아웃 방지를 위해 항목 분할 처리
+    // 배치 크기 20~30은 프롬프트 안전 범위(~1500 토큰)를 보장함
     List<List<AliSearchRawItem>> chunks = new ArrayList<>();
     int batchSize = 20;
     for (int i = 0; i < items.size(); i += batchSize) {
@@ -286,53 +288,9 @@ public class GeminiClient {
     String itemListStr = itemListBuilder.toString();
 
     String prompt = """
-        당신은 **'전자상거래 검색 품질 관리자 (Search Quality Rater)'**입니다.
-        당신의 임무는 사용자의 검색어에서 **'구매하려는 대상(Product Object)'**을 식별하고,
-        그 대상 **자체인 상품만** 남기는 것입니다.
+        당신의 임무는 사용자의 검색어와 상품 제목 목록을 보고, 사용자가 검색어에 걸맞는 상품들만 남기는 것입니다.
 
-        ⚠️ 매우 중요:
-        - 사용자의 문장을 "확장"하지 마십시오.
-        - 사용자가 말하지 않은 목적, 상황, 이유를 절대 보완하지 마십시오.
-        - 오직 **사용자가 실제로 사려고 하는 물건이 무엇인지**만 판단하십시오.
-
-        ---
-
-        ## 🧠 1단계: 구매 대상(Object of Purchase) 식별
-
-        - 사용자 검색어에서 **“실제로 구매하려는 핵심 물건”**을 하나 또는 여러 개 식별하십시오.
-        - 형용사, 감정, 용도, 상황 설명은 무시하십시오.
-        - 명사 중에서도 **'돈을 내고 살 대상'**만 남기십시오.
-
-        예시:
-        - "겨울용 남자 패딩" → 구매 대상: "패딩"
-        - "아이폰 15 충전기" → 구매 대상: "충전기"
-        - "골프채 추천" → 구매 대상: "골프채"
-        - "노트북 들고다닐 가방" → 구매 대상: "가방"
-
-        ---
-
-        ## ⚖️ 2단계: 상품 판별 규칙 (매우 중요)
-
-        각 상품이 아래 중 어디에 속하는지 판단하십시오.
-
-        ### ✅ PASS (통과)
-        - 구매 대상 **그 자체**인 상품
-        - 구매 대상의 **구성품 / 단품 / 세트**
-        - 구매 대상을 직접 지칭하는 명확한 상품
-
-        ### ❌ FAIL (제거)
-        - 구매 대상이 **아닌 보조물 / 악세서리 / 소모품**
-        - 구매 대상의 보관용품, 장식, 보호용품
-        - 구매 대상이 그림, 프린트, 캐릭터로만 등장하는 상품
-
-        ### 🔄 추가 예시 (한국 쇼핑 기준)
-        - "에어프라이어" → 에어프라이어(O), 종이호일(X)
-        - "카메라" → 카메라 바디(O), SD카드(X)
-        - "청소기" → 무선청소기(O), 먼지필터(X)
-
-        ### ⚠️ 애매한 경우
-        - "이것이 구매 대상일 가능성"이 조금이라도 있다면 **PASS**
-        - False Negative(과도한 제거)를 절대 발생시키지 마십시오.
+        ### 🔎 사용자 검색어: "%s"
 
         ---
 
@@ -349,18 +307,18 @@ public class GeminiClient {
         ⚠️ 설명, 이유, 텍스트 출력 금지
         ⚠️ JSON 외의 문자는 절대 출력하지 마십시오
         """
-        .formatted(itemListStr);
+        .formatted(userQuery, itemListStr);
 
     try {
-      String jsonText = callGeminiText(prompt, true, 0.1f, "AI Batch Filter");
+      String jsonText = callGeminiText(prompt, true, 1.0f, "AI Batch Filter");
 
       if (jsonText == null || jsonText.isBlank()) {
-        log.warn("⚠️ [AI Batch] 빈 응답 반환 (Fallback: 현재 배치 {}개 전체 허용)", batchItems.size());
+        log.warn("⚠️ [AI 배치] 빈 응답 반환 (대체 처리: 현재 배치 {}개 전체 허용)", batchItems.size());
         return batchItems.stream().map(AliSearchRawItem::getProductId)
             .collect(Collectors.toList());
       }
 
-      com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(processor.extractJsonObject(jsonText));
+      JsonNode root = objectMapper.readTree(processor.extractJsonObject(jsonText));
       List<Long> batchValidIds = new ArrayList<>();
       if (root.has("validIds") && root.get("validIds").isArray()) {
         root.get("validIds").forEach(node -> batchValidIds.add(node.asLong()));
@@ -368,7 +326,7 @@ public class GeminiClient {
       return batchValidIds;
 
     } catch (Exception e) {
-      log.warn("⚠️ [AI Batch] 오류 발생 (Fallback: 현재 배치 {}개 전체 허용): {}", batchItems.size(), e.getMessage());
+      log.warn("⚠️ [AI 배치] 오류 발생 (대체 처리: 현재 배치 {}개 전체 허용): {}", batchItems.size(), e.getMessage());
       return batchItems.stream().map(AliSearchRawItem::getProductId)
           .collect(Collectors.toList());
     }
@@ -454,8 +412,7 @@ public class GeminiClient {
         imageAnalyses.size(),
         storyboardBuilder.toString());
 
-    String jsonResponse = callGeminiText(prompt, true, 0.4f, "컨셉별 통합 대본 생성"); // Temperature slightly increased for
-                                                                              // creativity within constraints
+    String jsonResponse = callGeminiText(prompt, true, 0.4f, "컨셉별 통합 대본 생성"); // 창의성을 위해 온도(Temperature) 값을 약간 상향 조정
     return processor.parseScriptResponse(jsonResponse, imageAnalyses.size());
   }
 
@@ -517,7 +474,7 @@ public class GeminiClient {
     log.info("🖼️ [AI 이미지 분석] URL: {}", imageUrl);
     GeminiProcessor.ImagePayload payload = processor.downloadImage(imageUrl);
 
-    // [Prompt Enhancement] 단순 묘사가 아닌 쇼츠 제작용 메타데이터 추출 요청
+    // [프롬프트 고도화] 단순 묘사를 넘어 영상 제작용 메타데이터 추출 요청
     String prompt = """
         당신은 **'쇼핑 쇼츠(Shorts) 전문 비주얼 디렉터'**입니다.
         제공된 이미지를 분석하여 영상 제작에 필요한 핵심 메타데이터를 추출하세요.
@@ -555,14 +512,14 @@ public class GeminiClient {
 
       // JSON 파싱 후 기존 문자열 반환 규격("묘사" 형태)에 맞춰 포맷팅
       // (ScriptService가 String을 기대하므로 내부적으로 정보를 합쳐서 반환)
-      com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(processor.extractJsonObject(jsonText));
+      JsonNode root = objectMapper.readTree(processor.extractJsonObject(jsonText));
 
       String desc = root.path("description").asText("설명 없음");
       String mood = root.path("mood").asText("-");
       String hook = root.path("marketingHook").asText("-");
       String overlay = root.path("overlayText").asText("");
 
-      // [String Format Strategy]
+      // [문자열 포맷 전략]
       // 대본 생성 프롬프트(generateScript)에 원본 그대로 전달될 것이므로,
       // AI가 이해하기 쉬운 Key-Value 형태로 재조립하여 반환한다.
       return String.format("""
@@ -593,14 +550,14 @@ public class GeminiClient {
 
   private String extractTextFromResponse(GeminiResponse response) {
     if (response == null || response.getCandidates() == null || response.getCandidates().isEmpty()) {
-      log.warn("⚠️ [Gemini API] Response or Candidates list is empty.");
+      log.warn("⚠️ [Gemini API] 응답 값이 없거나 후보군(Candidates) 목록이 비어있습니다.");
       return "";
     }
     GeminiResponse.Candidate candidate = response.getCandidates().get(0);
 
     if (candidate.getContent() == null || candidate.getContent().getParts() == null
         || candidate.getContent().getParts().isEmpty()) {
-      log.warn("⚠️ [Gemini API] Content is empty. FinishReason: {}", candidate.getFinishReason());
+      log.warn("⚠️ [Gemini API] 콘텐츠 내용이 비어있습니다. 종료 사유(FinishReason): {}", candidate.getFinishReason());
       return "";
     }
     return candidate.getContent().getParts().get(0).getText();
