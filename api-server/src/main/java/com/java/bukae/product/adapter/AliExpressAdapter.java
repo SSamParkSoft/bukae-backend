@@ -154,20 +154,20 @@ public class AliExpressAdapter implements ShoppingAdapter {
             log.info("📦 [Ali Fetch] 병렬 병합 완료: {}건 (중복/필터 전 원본 합계: {}건)", uniqueItems.size(), allRawItems.size());
 
             // 7. [Category Consistency Check] - 사용자가 요청한 카테고리와 실제 반환된 상품의 카테고리 일치 여부 검증
-            // (API가 키워드 연관성으로 다른 카테고리를 반환하는 경우를 방지)
-            List<AliSearchRawItem> categoryFilteredItems;
-            if (mainCategory != null) {
-                categoryFilteredItems = uniqueItems.stream()
-                        .filter(item -> isRelevantCategory(item, mainCategory))
-                        .collect(Collectors.toList());
+            // [Updated] ID 기반의 엄격한 필터링 제거 (AI 필터에 위임)
+            // API가 반환한 상품은 키워드 연관성이 높으므로, 카테고리 ID가 달라도 AI 필터에게 맡깁니다.
+            List<AliSearchRawItem> categoryFilteredItems = uniqueItems;
 
-                int excludedCount = uniqueItems.size() - categoryFilteredItems.size();
-                if (excludedCount > 0) {
-                    log.info("🧹 [Category Filter] 요청 카테고리({})와 불일치하는 상품 {}건 제거 (남은 상품: {})",
-                            mainCategory, excludedCount, categoryFilteredItems.size());
+            if (mainCategory != null) {
+                long mismatchCount = uniqueItems.stream()
+                        .filter(item -> !isRelevantCategory(item, mainCategory))
+                        .count();
+                if (mismatchCount > 0) {
+                    log.info("ℹ️ [Category Check] 요청 카테고리({})와 다른 상품 {}건 발견 (필터링하지 않고 AI 검수 진행)",
+                            mainCategory, mismatchCount);
                 }
             } else {
-                categoryFilteredItems = uniqueItems;
+                // categoryFilteredItems = uniqueItems; // Already assigned
             }
 
             List<AliSearchRawItem> finalItems = categoryFilteredItems;
