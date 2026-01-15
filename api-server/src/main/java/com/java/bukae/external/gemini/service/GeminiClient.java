@@ -124,7 +124,7 @@ public class GeminiClient {
         1️⃣ 사용자 입력을 요구사항으로 생각해서 사용자가 필요로 하는 물건을 생각해서 키워드에 넣으세요.
         2️⃣ 제공된 카테고리 후보 중 단 하나를 선택하는 것입니다.
         키워드는 제일 유력한 키워드로 2개만 추출하세요.
-        선택한 물건의 보편적인 가격을 생각해서 보수적으로 minPrice, maxPrice를 설정하세요.
+        선택한 키워드의 보편적인 가격을 생각해서 보수적으로 minPrice, maxPrice를 KRW(대한민국 won)단위로 설정하세요.
 
         ### 🗣️ 사용자 입력 (User Input)
         "%s"
@@ -289,7 +289,7 @@ public class GeminiClient {
     String itemListStr = itemListBuilder.toString();
 
     String prompt = """
-        당신의 임무는 사용자의 검색어와 상품 제목 목록을 보고, 사용자가 검색어에 걸맞는 상품들만 남기는 것입니다.
+        당신의 임무는 사용자의 검색어와 상품 제목 목록을 보고, 사용자가 원하는 상품들만 남기는 것입니다.
 
         ### 🔎 사용자 검색어: "%s"
 
