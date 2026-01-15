@@ -1,6 +1,5 @@
 package com.java.bukae.user.controller;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.config.RateLimitConfig;
 import com.java.bukae.config.SecurityConfig;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
@@ -12,7 +11,6 @@ import com.java.bukae.security.jwt.JwtTokenProvider;
 import com.java.bukae.security.oauth.CustomOAuth2UserService;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
-import com.java.bukae.user.dto.RefreshTokenRequest;
 import com.java.bukae.user.dto.TokenResponse;
 import com.java.bukae.user.service.AuthService;
 import io.github.bucket4j.Bucket;
@@ -25,7 +23,6 @@ import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
 import org.springframework.test.context.TestPropertySource;
@@ -61,9 +58,6 @@ class AuthControllerTest {
 
         @Autowired
         private MockMvc mockMvc;
-
-        @Autowired
-        private ObjectMapper objectMapper;
 
         @MockitoBean
         private AuthService authService;
@@ -105,7 +99,6 @@ class AuthControllerTest {
                 void refreshToken_shouldReturn200_whenValid() throws Exception {
                         // given
                         String oldRefreshToken = "old-refresh-token";
-                        RefreshTokenRequest request = new RefreshTokenRequest(oldRefreshToken);
 
                         TokenResponse mockResponse = TokenResponse.of("new-access-token", 1800L, "new-refresh-token",
                                         604800L);
@@ -114,8 +107,7 @@ class AuthControllerTest {
                         // when & then
                         mockMvc.perform(post("/api/v1/auth/refresh")
                                         .with(csrf()) // POST Essential
-                                        .contentType(MediaType.APPLICATION_JSON)
-                                        .content(objectMapper.writeValueAsString(request)))
+                                        .cookie(new Cookie("refresh_token", oldRefreshToken)))
                                         .andDo(print())
                                         .andExpect(status().isOk())
                                         .andExpect(jsonPath("$.accessToken").value("new-access-token"))

@@ -83,26 +83,21 @@ public class AliExpressClient {
         // 1. 파라미터 구성 (TreeMap을 사용하여 키 기준 정렬 보장 - 서명 생성 필수 조건)
         TreeMap<String, String> params = createBaseParams(METHOD_QUERY);
 
-        // [전략 변경] User Request: 한국어 키워드 검색 우선 & Keyword Pairs 활용
+        // [전략 변경] User Request: 한국어 키워드 Only & Formatting Rule 적용
+        // 1. 단어 내부 띄어쓰기 제거 ("손목 시계" -> "손목시계")
+        // 2. 단어 간에는 띄어쓰기 유지 ("손목시계 스마트워치")
         String searchKeyword = null;
 
-        if (intent.keywordPairs() != null && !intent.keywordPairs().isEmpty()) {
-            searchKeyword = intent.keywordPairs().stream()
-                    .map(SearchIntent.KeywordPair::kr)
+        if (intent.keywords() != null && !intent.keywords().isEmpty()) {
+            searchKeyword = intent.keywords().stream()
                     .filter(StringUtils::hasText)
-                    .collect(java.util.stream.Collectors.joining(" "));
+                    .map(k -> k.replace(" ", "")) // 내부 공백 제거
+                    .collect(java.util.stream.Collectors.joining(" ")); // 단어 간 공백 구분
         }
 
         if (!StringUtils.hasText(searchKeyword)) {
+            // Fallback (아주 만약 keywords가 비어있다면)
             searchKeyword = intent.koreanKeyword();
-        }
-
-        if (!StringUtils.hasText(searchKeyword) && StringUtils.hasText(intent.englishKeyword())) {
-            searchKeyword = intent.englishKeyword(); // Fallback to EN
-        }
-
-        if (!StringUtils.hasText(searchKeyword)) {
-            searchKeyword = intent.getCombinedKeywords(); // Legacy
         }
 
         params.put("keywords", searchKeyword);

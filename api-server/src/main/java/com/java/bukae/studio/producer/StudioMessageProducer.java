@@ -30,7 +30,7 @@ public class StudioMessageProducer {
     @Value("${rabbitmq.exchange.name}")
     private String exchangeName;
 
-    @Value("${rabbitmq.routing.key.auto_create_video_from_data}")
+    @Value("${rabbitmq.work.routing.key}")
     private String autoCreateRoutingKey;
 
     public void sendJobRequest(StudioJob job, StudioJobRequest request) {

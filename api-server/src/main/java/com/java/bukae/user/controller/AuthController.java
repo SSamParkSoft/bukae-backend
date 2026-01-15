@@ -1,20 +1,20 @@
 package com.java.bukae.user.controller;
 
+import com.java.bukae.exception.BusinessException;
+import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.security.util.CookieUtils;
 import com.java.bukae.user.controller.docs.AuthControllerDocs;
-import com.java.bukae.user.dto.RefreshTokenRequest;
 import com.java.bukae.user.dto.TokenResponse;
 import com.java.bukae.user.service.AuthService;
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -28,10 +28,14 @@ public class AuthController implements AuthControllerDocs {
 
     @Override
     @PostMapping("/refresh")
-    public ResponseEntity<TokenResponse> refreshToken(@Valid @RequestBody RefreshTokenRequest request) {
+    public ResponseEntity<TokenResponse> refreshToken(HttpServletRequest request) {
         log.info("🔑 [API] 토큰 재발급 요청 시작");
 
-        TokenResponse tokenResponse = authService.reissue(request.refreshToken());
+        String refreshToken = CookieUtils.getCookie(request, "refresh_token")
+                .map(Cookie::getValue)
+                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN));
+
+        TokenResponse tokenResponse = authService.reissue(refreshToken);
 
         return ResponseEntity.ok(tokenResponse);
     }

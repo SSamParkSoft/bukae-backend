@@ -78,12 +78,14 @@ public class GeminiProcessor {
     public GeminiResponse sendRequest(GeminiRequest requestBody, String apiKey, String url, String taskName) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("x-goog-api-key", apiKey);
+        // [Fix] API Key는 헤더("x-goog-api-key")보다 쿼리 파라미터("?key=") 방식이 더 호환성이 높음
+        // "API keys are not supported by this API" 오류 해결을 위해 방식 변경
+        String finalUrl = url + "?key=" + apiKey;
 
         long startTime = System.currentTimeMillis();
         try {
             ResponseEntity<GeminiResponse> response = restTemplate.exchange(
-                    Objects.requireNonNull(url), Objects.requireNonNull(HttpMethod.POST),
+                    Objects.requireNonNull(finalUrl), Objects.requireNonNull(HttpMethod.POST),
                     new HttpEntity<>(requestBody, headers), GeminiResponse.class);
 
             GeminiResponse body = response.getBody();
@@ -121,12 +123,15 @@ public class GeminiProcessor {
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("x-goog-api-key", apiKey);
+        // headers.set("x-goog-api-key", apiKey); // 제거
+
+        // [Fix] Query Parameter 방식 적용
+        String finalUrl = url + "?key=" + apiKey;
 
         try {
             ResponseEntity<GeminiEmbeddingResponse> response = restTemplate
                     .exchange(
-                            Objects.requireNonNull(url),
+                            Objects.requireNonNull(finalUrl),
                             HttpMethod.POST,
                             new HttpEntity<>(requestBody, headers),
                             GeminiEmbeddingResponse.class);

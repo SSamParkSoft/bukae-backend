@@ -29,7 +29,16 @@ public record SearchIntent(
         Integer minPrice,
         Integer maxPrice,
         Integer pageSize,
-        List<Long> aliCategoryIds) {
+        List<Long> aliCategoryIds,
+        List<String> negativeKeywords,
+        List<String> mustHaveKeywords) {
+
+    public SearchIntent(List<String> keywords, String koreanKeyword, String englishKeyword,
+            List<KeywordPair> keywordPairs, String sort, Integer minPrice, Integer maxPrice, Integer pageSize,
+            List<Long> aliCategoryIds, List<String> negativeKeywords) {
+        this(keywords, koreanKeyword, englishKeyword, keywordPairs, sort, minPrice, maxPrice, pageSize, aliCategoryIds,
+                negativeKeywords, null);
+    }
 
     /**
      * 다국어 키워드 쌍 (Korean/English Pair)

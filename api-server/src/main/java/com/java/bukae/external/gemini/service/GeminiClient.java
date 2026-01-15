@@ -65,7 +65,9 @@ public class GeminiClient {
         1. **한국 정서 집중**: "비 오는 날" -> "파전/막걸리/우산" 등 한국인 관점의 연관 상품을 찾으세요.
         2. **키워드 단순화**: 검색 정확도를 위해 복잡한 문장보다는 **'명사형 키워드'** 위주로 추출하세요.
         3. **단일 키워드 전략**: API 요청 제한을 고려하여, 검색 의도를 모두 포괄하는 **'가장 대표적인 단 하나의 키워드'**만 추출하세요.
-        4. **가격대 분석**: 사용자의 예산(예: "3만원대", "5만원 이하")을 분석하여 `minPrice`, `maxPrice`를 추출하세요. (없으면 null)
+        5. **부정 키워드(Negative Keywords)**: 검색 결과에 자주 등판하는 '오답(Noise)'을 예측하여 추출하세요.
+           - 예: "노트북" -> ["파우치", "키스킨", "보호필름"]
+           - 예: "골프채" -> ["커버", "그립", "장갑", "티"]
 
         ### 출력 형식 (Strict JSON)
         {
@@ -75,7 +77,8 @@ public class GeminiClient {
           "sort": "LAST_VOLUME_DESC",
           "minPrice": 30000,
           "maxPrice": 40000,
-          "aliCategoryIds": null
+          "aliCategoryIds": null,
+          "negativeKeywords": ["제외단어1", "제외단어2"]
         }
 
         ### 사용자 요청: "%s"
@@ -89,7 +92,7 @@ public class GeminiClient {
 
     // 1. [Vector Search] Retrieve Top-K Candidates from In-Memory Vector Store
     // 사용자의 자연어 쿼리와 가장 유사한 카테고리 10개를 먼저 추려냅니다.
-    // (전체 589개를 LLM에 주입하는 대신, 의미적으로 관련된 Top 10만 제공하여 정확도/속도 향상)
+    // (Cross-Lingual Recall 향상을 위해 후보군을 넉넉하게 10개로 설정 + Blacklist로 정제됨)
     List<AliCategory> candidates = aliCategoryService.searchSimilarCategories(userQuery, 10);
 
     // 후보군 텍스트 생성
@@ -103,55 +106,86 @@ public class GeminiClient {
     }
 
     String prompt = """
-        당신은 **'자연어 -> 검색 키워드 및 카테고리 선택기(Selector)'**입니다.
-        사용자 요청을 분석하여 상품 검색 키워드를 추출하고, 제공된 **후보 목록(Candidates)** 중 가장 적합한 **카테고리 ID를 최대 3개까지** 선택하십시오.
+        당신은 **'검색 파라미터 컴파일러(Search Parameter Compiler)'**입니다.
+        당신의 임무는 아래 **[사용자 입력]**을 분석하여:
+        1️⃣ 쇼핑 검색에 사용 가능한 명사 키워드로 변환하고
+        2️⃣ 제공된 카테고리 후보 중 단 하나를 선택하는 것입니다.
 
-        ⚠️ **System Constraint**:
-        - 사용자가 말하지 않은 목적, 필요, 상황, 문제를 절대 보완하지 마십시오.
-        - "이해"하지 말고 "추출"하십시오.
+        ### 🗣️ 사용자 입력 (User Input)
+        "%s"
 
-        ### 🚨 Hallucination Zero Policy
-        - 출력에 포함되는 모든 단어는 반드시 사용자 입력 문자열에 **공백 또는 형태소 기준**으로 실존해야 합니다.
-        - 영어 키워드는 한국어 키워드의 **1:1 치환 결과**만 허용됩니다.
-
-        ---
-
-        ### 🔍 Evidence-Based Classification Rule (증거 기반 분류)
-        1. **Target (주체)**: "~용" 접미사 필수 (예: 고양이 -> 고양이용)
-        2. **Brand (브랜드)**: 원형 유지 (예: 레노버 -> 레노버)
-        3. **Item (물건)**: 쇼핑몰 검색 가능한 구체 명사
-        4. **Attribute (속성)**: 기계적/물리적/재질적 속성만 허용
+        ⚠️ **중요**:
+        - 당신은 "이해"하거나 "추천"하지 않습니다.
+        - 당신은 오직 **분해, 분류, 선택**만 수행합니다.
 
         ---
 
-        ### 🇰🇷 Korean Keyword Assembly Rule
-        - **Target Case**: `[Target] + "용" + [Item]` (예: "고양이용 장난감")
-        - **Brand Case**: `[Brand] + [Item]` (예: "레노버 노트북")
+        ### 🔍 Keyword Extraction Rules (STRICT)
 
-        ### 🛡️ Keyword Assembly Rules
-        1. **Broad Keyword**: [Brand/Target] + [Item] (속성 금지)
-        2. **Specific Keyword**: [Brand/Target] + [Attribute] + [Item] (입력에 명시된 경우만)
+        1. **OUTPUT LIMIT**
+           - 반드시 **2~3개**의 키워드를 추출하십시오.
+           - 1개 또는 4개 이상은 INVALID 입니다.
+
+        2. **WORD TYPE**
+           - 반드시 **물리적으로 판매 가능한 상품 명사**여야 합니다.
+           - 형용사, 평가, 목적, 상황, 감정 -> **즉시 제거** (예: "먹을만한", "좋은", "추천", "가성비")
+
+        3. **CONTEXT INFERENCE (LIMITED)**
+           - 사용자가 "상황"만 말했을 경우에만 허용합니다. (예: "비올때 안주")
+           - 추론 결과는 반드시:
+             - 대형 쇼핑몰에서 흔히 판매되는 상품이어야 합니다.
+             - 단일 카테고리에 명확히 속하는 것이어야 합니다.
+           - 애매하면 추론하지 말고 **가장 보수적인 상품**을 선택하십시오.
+
+        4. **NEGATIVE RULE**
+           - 아래 유형은 절대 키워드로 생성하지 마십시오:
+             - 라이프스타일 목적 ("다이어트", "힐링", "캠핑용") -> 상품명으로 변환 ("캠핑의자")
+             - 추천/비교/품질 ("좋은", "추천", "최고")
+             - 행위/의도 ("먹을", "사용할", "선물용")
+
+        5. **SPECIFICITY RULE (NO BROAD CATEGORIES)**
+           - 구체적인 상품(Item)이 식별되면, **광범위한 카테고리명(Category)은 키워드에서 제외**하십시오.
+           - 이유: "골프", "낚시", "캠핑" 같은 단어는 검색 결과를 오염시킵니다.
+           - 예: "골프 퍼터" -> ["퍼터", "퍼팅연습기"] (O) / ["골프", "퍼터"] (X - '골프' 삭제)
+           - 예: "캠핑용 의자" -> ["캠핑의자", "접이식의자"] (O) / ["캠핑", "의자"] (X)
 
         ---
 
-        ### ⚖️ Category Selection Rule (Multi-Selection)
-        아래 제공된 **[후보 카테고리 목록]** 중에서, 사용자 요청(`%s`)과 가장 의미적으로 일치하는 **상위 1~3개의 ID**를 선택하십시오.
-        - 가장 적합한 순서대로 배열하십시오.
-        - 후보 중에 적절한 것이 없다면, 가장 상위 개념이나 유사한 것을 선택해야 합니다.
-        - **절대 null을 반환하지 마십시오.** (기계적 매칭이 안되면 문맥상 가장 가까운 것 선택)
+        ### 📂 Category Selection Rules (HARD CONSTRAINT)
+
+        1. **Single Selection**: 반드시 후보 목록에서 **단 하나**만 선택하십시오.
+        2. **Precision**: 의미적으로 가장 좁고 정확한 카테고리를 우선하십시오.
+        3. **Food vs Alcohol Rule**:
+           - 사용자가 "안주", "요리", "음식"을 찾을 때, 문맥에 술(Beer, Wine 등)이 있어도 **'식품(Food)' 카테고리를 '주류(Alcohol)'보다 우선**하십시오.
+        4. **Fallback**: 확신이 없을 경우 더 넓은 상위 카테고리를 선택하십시오. (절대 null / 0 / random 금지)
+
+        ---
+
+        ### 🚨 Output Validation Layer
+        - **INVALID OUTPUT EXAMPLES**:
+          - 키워드가 1개이거나 4개 이상
+          - "추천", "가성비" 등 추상 명사 포함
+          - "골프", "캠핑" 등 단순 카테고리 명사만 포함 (구체적 상품 없음)
+          - 카테고리 ID가 후보 목록에 없음
+
+        ### ✅ SELF-CHECK
+        출력 전에 다음을 검증하십시오:
+        - 키워드가 모두 쇼핑몰에서 검색 가능한 **명사**인가?
+        - **광범위한 카테고리 명사(예: 골프)가 키워드에 포함되어 있지 않은가?** (구체적 상품인 경우 제외)
+        - 키워드가 실제 **물리적 상품**인가?
+        - 카테고리가 후보 목록에 있는가?
+
+        하나라도 아니면 다시 선택하십시오.
 
         ### 📋 후보 카테고리 목록 (Candidates)
         %s
 
         ---
 
-        ### 💰 Price Rule
-        - 사용자가 명시적으로 가격을 언급한 경우에만 설정, 없으면 null.
-
         ### 출력 형식 (Strict JSON)
         {
-          "keywordsKo": ["Broad Keyword", "Specific..."],
-          "selectedCategoryIds": [123456, 789012],
+          "keywordsKo": ["Keyword1", "Keyword2"],
+          "selectedCategoryId": 123456,
           "minPrice": null,
           "maxPrice": null
         }
@@ -159,6 +193,13 @@ public class GeminiClient {
         .formatted(userQuery, candidateStr.toString());
 
     try {
+      // [Detailed Logging] AI에게 제공된 후보군 (RAG Context)
+      String candidateLog = candidates.stream()
+          .map(c -> String.format("[%d] %s", c.getCategoryId(), c.getCategoryName()))
+          .collect(java.util.stream.Collectors.joining(", "));
+      log.info("🤖 [Gemini RAG] 사용자 검색어: '{}' -> AI에게 제공된 후보 카테고리 ({}개):\n{}", userQuery, candidates.size(),
+          candidateLog);
+
       String jsonText = callGeminiText(prompt, true, 0.2f, "AliExpress 분석 (RAG)");
       com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(processor.extractJsonObject(jsonText));
 
@@ -174,41 +215,62 @@ public class GeminiClient {
         keywords.add(userQuery);
       }
 
-      log.info("🌐 [AI Extraction] KO: {} (Selected: {})", keywords, keywords);
+      // keywordEn removed
+
+      log.info("🌐 [AI Extraction] 추출 키워드: KR={}", keywords);
 
       List<Long> categoryIds = new java.util.ArrayList<>();
-      if (root.has("selectedCategoryIds") && root.get("selectedCategoryIds").isArray()) {
-        root.get("selectedCategoryIds").forEach(node -> categoryIds.add(node.asLong()));
-      } else if (root.has("selectedCategoryId")) { // 하위 호환
+      // [Top-1 Strategy] 단 하나의 카테고리만 사용
+      if (root.has("selectedCategoryId")) {
         long id = root.path("selectedCategoryId").asLong(0L);
         if (id > 0)
           categoryIds.add(id);
+      } else if (root.has("selectedCategoryIds") && root.get("selectedCategoryIds").isArray()) {
+        if (root.get("selectedCategoryIds").size() > 0) {
+          categoryIds.add(root.get("selectedCategoryIds").get(0).asLong());
+        }
       }
 
       if (categoryIds.isEmpty()) {
-        // Fallback: 벡터 검색이 실패했거나 AI가 못 고른 경우 (드문 케이스)
-        // 기존처럼 키워드 기반으로 찾거나 전체 검색
-        log.warn("⚠️ [Ali AI] 카테고리 선택 실패 (ID=0) -> 전체 검색 모드");
+        log.warn("⚠️ [Ali AI] 카테고리 선택 실패 (ID=0) -> 전체 검색 모드 (벡터 검색 실패 가능성)");
       }
 
       Integer minPrice = root.has("minPrice") && !root.get("minPrice").isNull() ? root.get("minPrice").asInt() : null;
       Integer maxPrice = root.has("maxPrice") && !root.get("maxPrice").isNull() ? root.get("maxPrice").asInt() : null;
 
-      log.info("🎯 [Ali AI] RAG 전략: IDs{} 선택 + Keywords {} (Price: {}~{})",
-          categoryIds, keywords, minPrice, maxPrice);
+      // [Simplification] Negative/MustHave removed from Prompt strategy
+      List<String> negativeKeywords = java.util.Collections.emptyList();
+      List<String> mustHaveKeywords = java.util.Collections.emptyList();
 
-      // [Mapping] Convert to KeywordPairs
+      // [Detailed Logging] AI가 선택한 결과 매핑
+      String selectedNames = categoryIds.stream().map(id -> {
+        return candidates.stream()
+            .filter(c -> c.getCategoryId().equals(id))
+            .findFirst()
+            .map(c -> String.format("[%d] %s", c.getCategoryId(), c.getCategoryName()))
+            .orElseGet(() -> String.format("[%d] (후보군 외 ID)", id));
+      }).collect(java.util.stream.Collectors.joining(", "));
+
+      log.info(
+          "🎯 [Ali AI] 최종 선택 결과 (Top-1):\n- 키워드(KR): {}\n- 선택 카테고리: {}\n- 가격범위: {} ~ {}",
+          keywords, selectedNames, minPrice, maxPrice);
+
+      // [Mapping] Convert to KeywordPairs (KR only)
       List<SearchIntent.KeywordPair> pairs = keywords.stream()
-          .map(k -> new SearchIntent.KeywordPair(k, null))
+          .map(k -> new SearchIntent.KeywordPair(k, null)) // No EN keyword
           .collect(java.util.stream.Collectors.toList());
 
       return new SearchIntent(
-          keywords, keywords.get(0), null,
+          keywords,
+          keywords.get(0), // Representative format
+          null, // No EN keyword
           pairs,
           "LAST_VOLUME_DESC", minPrice, maxPrice, null,
-          categoryIds);
+          categoryIds, negativeKeywords, mustHaveKeywords);
 
-    } catch (Exception e) {
+    } catch (
+
+    Exception e) {
       log.error("❌ [AI 분석 실패] AliExpress 폴백 처리: {}", userQuery, e);
       return createFallbackIntent(userQuery);
     }
@@ -250,46 +312,53 @@ public class GeminiClient {
         : itemListBuilder.toString();
 
     String prompt = """
-        당신은 **'전자상거래 상품 검열 AI (Product Censor)'**입니다.
-        아래 사용자 요청에 대해, **사용자가 의도한 주체가 실제로 사용하는 물건만** 남기고
-        그 외 모든 '무늬만 관련 있는 상품'은 제거하세요.
+        당신은 **'전자상거래 검색 품질 관리자 (Search Quality Rater)'**입니다.
+        당신의 임무는 사용자의 검색어에서 **'구매하려는 대상(Product Object)'**을 식별하고,
+        그 대상 **자체인 상품만** 남기는 것입니다.
+
+        ⚠️ 매우 중요:
+        - 사용자의 문장을 "이해"하거나 "확장"하지 마십시오.
+        - 사용자가 말하지 않은 목적, 상황, 이유를 절대 보완하지 마십시오.
+        - 오직 **사용자가 실제로 사려고 하는 물건이 무엇인지**만 판단하십시오.
 
         ---
 
-        ## 🧠 사용자 의도 분석 (절대 기준)
-        사용자 질문: "%s"
+        ## 🧠 1단계: 구매 대상(Object of Purchase) 식별
 
-        이 요청은 다음 의미를 가집니다:
-        - ✅ **사용 주체(Who)**: 사용자가 언급한 대상 (예: 고양이면 '고양이'만, 사람이면 '사람'만)
-        - ✅ **사용 행위(Action)**: 사용자가 언급한 목적 **(반드시 물리적 상호작용 포함)**
-          - *Valid*: 물기, 쫓기, 누르기, 당기기, 흔들기, 반응 유발
-          - *Invalid*: 시각적 감상, 소장, 장식, 단순 착용
+        - 사용자 검색어에서 **“실제로 구매하려는 핵심 물건”**을 하나 또는 여러 개 식별하십시오.
+        - 형용사, 감정, 용도, 상황 설명은 무시하십시오.
+        - 명사 중에서도 **'돈을 내고 살 대상'**만 남기십시오.
 
-        ---
-
-        ## 🛑 판단 기준 (Guidelines)
-
-        1. **주체 불일치 (Human vs Pet)**
-           - [반려동물 장난감 요청 시]:
-             - ❌ **사람용** 장난감 (레고, 나노블럭, 피규어, 블라인드 박스) -> 제거
-             - ❌ **사람용** 악세사리 (고양이 모양 열쇠고리, 귀걸이) -> 제거
-           - *판단 기준*: "이 상품이 고양이의 행동을 유도하거나 반응을 이끌어내는가?" (던지기, 자동 움직임, 소리, 빛, 추적 등) -> No면 제거.
-
-        2. **범주 오류 (False Friends)**
-           - ❌ "고양이 모양"의 무언가 (모양만 고양이인 쿠션, 가방) -> 제거
-           - ❌ "미니어처" (실사용 불가) -> 제거
-           - ❌ "부품/재료" (완제품 아님) -> 제거
-
-        3. **타이틀 스팸 (Title Spam)**
-           - 제목에 키워드가 다 들어있더라도, **썸네일/실체가 엉뚱하면** 제거.
-           - (예: "고양이 장난감 선물"이라고 써있지만 실제로는 '고양이 스티커') -> 제거
+        예시:
+        - "겨울용 남자 패딩" → 구매 대상: "패딩"
+        - "아이폰 15 충전기" → 구매 대상: "충전기"
+        - "골프채 추천" → 구매 대상: "골프채"
+        - "노트북 들고다닐 가방" → 구매 대상: "가방"
 
         ---
 
-        ## ✅ 유연성 부여 (Flexibility)
-        - 만약 사용자의 의도가 약간 모호하거나, 상품이 두 가지 용도로 모두 쓰일 수 있다면 **관대하게 포함(Pass)**시키십시오.
-        - **너무 엄격하게 제거하여 결과가 0개가 되지 않도록 주의하십시오.**
-        - 확실히 아닌 것(Garbage, Spam, Irrelevant)만 제거한다는 마인드로 접근하십시오.
+        ## ⚖️ 2단계: 상품 판별 규칙 (매우 중요)
+
+        각 상품이 아래 중 어디에 속하는지 판단하십시오.
+
+        ### ✅ PASS (통과)
+        - 구매 대상 **그 자체**인 상품
+        - 구매 대상의 **구성품 / 단품 / 세트**
+        - 구매 대상을 직접 지칭하는 명확한 상품
+
+        ### ❌ FAIL (제거)
+        - 구매 대상이 **아닌 보조물 / 악세서리 / 소모품**
+        - 구매 대상의 보관용품, 장식, 보호용품
+        - 구매 대상이 그림, 프린트, 캐릭터로만 등장하는 상품
+
+        ### 🔄 추가 예시 (한국 쇼핑 기준)
+        - "에어프라이어" → 에어프라이어(O), 종이호일(X)
+        - "카메라" → 카메라 바디(O), SD카드(X)
+        - "청소기" → 무선청소기(O), 먼지필터(X)
+
+        ### ⚠️ 애매한 경우
+        - "이것이 구매 대상일 가능성"이 조금이라도 있다면 **PASS**
+        - False Negative(과도한 제거)를 절대 발생시키지 마십시오.
 
         ---
 
@@ -300,21 +369,33 @@ public class GeminiClient {
 
         ## 📤 출력 형식 (JSON ONLY)
         {
-          "validIds": [123456, 789012, ...]
+          "validIds": [123456, 789012]
         }
 
-        ⚠️ 설명, 코멘트, 이유 절대 출력 금지
+        ⚠️ 설명, 이유, 텍스트 출력 금지
+        ⚠️ JSON 외의 문자는 절대 출력하지 마십시오
         """
-        .formatted(userQuery, itemListStr);
+        .formatted(itemListStr);
 
     try {
       // 필터링은 빠르고 정확해야 하므로 Temperature 낮게 설정
       String jsonText = callGeminiText(prompt, true, 0.1f, "AI Re-ranking");
+      // [Debug] AI 응답 원본 로깅
+      log.debug("🤖 [AI Filter Response] {}", jsonText);
+
       com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(processor.extractJsonObject(jsonText));
 
       List<Long> validIds = new java.util.ArrayList<>();
       if (root.has("validIds") && root.get("validIds").isArray()) {
         root.get("validIds").forEach(node -> validIds.add(node.asLong()));
+      }
+
+      // [Safety Fallback] AI가 너무 엄격하거나(False Positive), 검색 결과 품질이 낮아서 0개가 된 경우
+      // 빈 화면을 보여주는 것보다는 원본(순서는 섞여있음)을 보여주는 것이 낫습니다.
+      if (validIds.isEmpty()) {
+        log.warn("⚠️ [AI Filter] 모든 상품이 필터링되었습니다. (False Negative 가능성 or 전체 부적합). Fallback으로 전체 목록을 반환합니다.");
+        return items.stream().map(com.java.bukae.product.dto.AliSearchRawItem::getProductId)
+            .collect(java.util.stream.Collectors.toList());
       }
 
       log.info("✅ [AI Filter] {}개 중 {}개 유효 상품 식별 완료", items.size(), validIds.size());
@@ -464,7 +545,7 @@ public class GeminiClient {
   private SearchIntent createFallbackIntent(String userQuery) {
     return new SearchIntent(List.of(userQuery), userQuery, userQuery,
         List.of(new SearchIntent.KeywordPair(userQuery, userQuery)),
-        "VOLUME_DESC", null, null, null, null);
+        "VOLUME_DESC", null, null, null, null, null);
   }
 
   public String analyzeImage(String imageUrl, String productDescription) {

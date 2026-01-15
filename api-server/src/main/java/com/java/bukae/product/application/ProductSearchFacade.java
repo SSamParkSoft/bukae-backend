@@ -96,36 +96,18 @@ public class ProductSearchFacade {
         List<ShoppingAdapter> targetAdapters = getTargetAdapters(request.targetMall());
 
         List<CompletableFuture<List<ProductResponse>>> futures = targetAdapters.stream()
-                .flatMap(adapter -> {
+                .map(adapter -> CompletableFuture.supplyAsync(() -> {
                     // 해당 몰에 맞는 의도(Intent) 선택 (없으면 Coupang용 기본 Intent 사용 - 안전장치)
                     SearchIntent intent = intentMap.getOrDefault(adapter.getMallType(),
                             intentMap.get(MallType.COUPANG));
                     if (intent == null)
-                        return Stream.empty(); // Should not happen
+                        return List.<ProductResponse>of(); // Should not happen by logic above
 
                     String trackingId = getEffectiveTrackingId(request, adapter.getMallType(), userConfigMap);
 
-                    // 각 키워드 쌍에 대해 병렬 호출
-                    List<SearchIntent.KeywordPair> pairsToSearch = intent.keywordPairs();
-                    if (pairsToSearch == null || pairsToSearch.isEmpty()) {
-                        pairsToSearch = List
-                                .of(new SearchIntent.KeywordPair(intent.koreanKeyword(), intent.englishKeyword()));
-                    }
-
-                    return pairsToSearch.stream().map(pair -> CompletableFuture.supplyAsync(() -> {
-                        // [Context Injection] 단일 키워드 검색을 위한 임시 의도 객체 생성
-                        SearchIntent perKeywordIntent = new SearchIntent(
-                                intent.keywords(),
-                                pair.kr(),
-                                pair.en(),
-                                List.of(pair),
-                                intent.sort(),
-                                intent.minPrice(),
-                                intent.maxPrice(),
-                                intent.pageSize(),
-                                intent.aliCategoryIds());
-
-                        List<ProductResponse> rawResults = adapter.search(perKeywordIntent, trackingId);
+                    try {
+                        // [Optimized] Single Intent Call (키워드 병합은 Adapter/Client 위임)
+                        List<ProductResponse> rawResults = adapter.search(intent, trackingId);
 
                         // [방어 로직] 가격 검증 및 개수 제한
                         return rawResults.stream()
@@ -133,13 +115,13 @@ public class ProductSearchFacade {
                                 .limit(intent.pageSize() != null ? intent.pageSize() : 10)
                                 .collect(Collectors.toList());
 
-                    }, apiExecutor).exceptionally(ex -> {
-                        log.error("❌ [검색 실패] {} - Keyword({}/{}): {}",
-                                adapter.getMallType(), pair.kr(), pair.en(), ex.getMessage());
-                        return List.of();
-                    }));
-                })
-                .toList();
+                    } catch (Exception ex) {
+                        log.error("❌ [검색 실패] {} - Query({}): {}",
+                                adapter.getMallType(), request.query(), ex.getMessage());
+                        return List.<ProductResponse>of();
+                    }
+                }, apiExecutor))
+                .collect(Collectors.toList());
 
         // 4. 결과 합산 및 셔플 (다양성 믹스)
         List<ProductResponse> totalResults = futures.stream()
@@ -235,7 +217,7 @@ public class ProductSearchFacade {
 
     private SearchIntent createFallbackIntent(String query) {
         return new SearchIntent(List.of(query), query, query,
-                List.of(new SearchIntent.KeywordPair(query, query)), "VOLUME_DESC", null, null, null, null);
+                List.of(new SearchIntent.KeywordPair(query, query)), "VOLUME_DESC", null, null, null, null, null, null);
     }
 
     /**
@@ -255,7 +237,9 @@ public class ProductSearchFacade {
                 aiIntent.minPrice(),
                 aiIntent.maxPrice(),
                 finalPageSize,
-                aiIntent.aliCategoryIds());
+                aiIntent.aliCategoryIds(),
+                aiIntent.negativeKeywords(),
+                aiIntent.mustHaveKeywords());
     }
 
     /**

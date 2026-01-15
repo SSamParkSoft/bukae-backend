@@ -12,7 +12,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.io.File;
 import org.springframework.transaction.annotation.Transactional;
 
 import jakarta.annotation.PostConstruct;
@@ -35,13 +34,20 @@ public class AliCategoryService {
 
     // Config
     private String geminiApiKey;
-    private static final String EMBEDDING_MODEL_ID = "text-embedding-004";
+    private static final String EMBEDDING_MODEL_ID = "gemini-embedding-001";
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @org.springframework.beans.factory.annotation.Value("${gemini.api.key}")
     public void setGeminiApiKey(String geminiApiKey) {
         this.geminiApiKey = geminiApiKey;
+    }
+
+    private String geminiModelId;
+
+    @org.springframework.beans.factory.annotation.Value("${gemini.model.id}")
+    public void setGeminiModelId(String geminiModelId) {
+        this.geminiModelId = geminiModelId;
     }
 
     // [성능 최적화] 전체 카테고리(Root + Sub)를 로컬 메모리에 상주시켜 검색 속도를 극대화합니다.
@@ -252,6 +258,16 @@ public class AliCategoryService {
         }
     }
 
+    // [Blacklist] Vector Search 품질을 저하시키는 불량 카테고리 키워드 (Broad Match)
+    private static final List<String> BLACKLIST_KEYWORDS = List.of(
+            "test", "link", "payment", "deposit", "vip", "fee", "sample", "postage", "shipping cost", "difference");
+
+    // [Blacklist] 정확히 일치하거나 구체적인 구문일 때만 제외 (Exact/Phrase Match)
+    // "Special"이나 "Other"는 유효한 카테고리(예: Special Occasion Dresses, Other Furniture)가
+    // 많으므로 조심해야 함.
+    private static final List<String> BLACKLIST_PHRASES = List.of(
+            "special category", "other category", "size chart", "testing only", "do not buy");
+
     /**
      * [Vector Store] 카테고리 임베딩 초기화
      * - 1. DB(Memory Cache)에 벡터가 있으면 로드
@@ -259,7 +275,7 @@ public class AliCategoryService {
      */
     private void initializeVectorStore() {
         if (!vectorInitializing.compareAndSet(false, true)) {
-            log.warn("⚠️ [Vector Init] 이미 초기화가 진행 중입니다. 중복 실행을 건너뜁니다.");
+            log.warn("⚠️ [Vector Init] 이미 초기화가 진행 중입니다. 중복 실행을 건너뛰니다.");
             return;
         }
 
@@ -275,29 +291,74 @@ public class AliCategoryService {
             List<CategoryEmbedding> embeddings = new java.util.ArrayList<>();
             List<AliCategory> updatedCategories = new java.util.ArrayList<>();
             int generatedCount = 0;
+            int skippedCount = 0;
 
             for (AliCategory category : cacheSnapshot) {
+                String lowerName = category.getCategoryName().toLowerCase();
+
+                // [Blacklist Filter 1] Broad Keywords (단어 포함 시 아웃)
+                boolean isBlacklisted = BLACKLIST_KEYWORDS.stream().anyMatch(lowerName::contains);
+
+                // [Blacklist Filter 2] Specific Phrases (구체적 구문 포함 시 아웃)
+                if (!isBlacklisted) {
+                    isBlacklisted = BLACKLIST_PHRASES.stream().anyMatch(lowerName::contains);
+                }
+
+                if (isBlacklisted) {
+                    // log.debug(" 🚫 [Blacklist] ID {} ('{}') 제외됨", category.getCategoryId(),
+                    // category.getCategoryName());
+                    skippedCount++;
+                    continue;
+                }
+
                 try {
                     List<Float> vector;
 
-                    // 1. Check DB (Memory)
-                    if (category.getVectorJson() != null && !category.getVectorJson().isBlank()) {
-                        vector = objectMapper.readValue(category.getVectorJson(), new TypeReference<List<Float>>() {
-                        });
-                    } else {
-                        // 2. Fallback: Generate from API
-                        String semanticText = buildSemanticString(category);
-                        vector = fetchEmbedding(semanticText);
+                    // [Dual-Language Embedding Strategy]
+                    boolean newlyTranslated = false;
+
+                    // [Versioning Check] 모델 변경 감지
+                    boolean isModelChanged = !EMBEDDING_MODEL_ID.equals(category.getEmbeddingModelId());
+
+                    // 1. Check & Perform Translation (One-time)
+                    if (category.getCategoryNameKo() == null || category.getCategoryNameKo().isBlank()) {
+                        String translated = translateCategoryName(category.getCategoryName());
+                        category.setCategoryNameKo(translated);
+                        updatedCategories.add(category); // DB 업데이트 예약
+                        newlyTranslated = true; // [Flag] 번역이 되었으니 벡터도 갱신 필요
+                        log.debug("   🌏 [Trans] '{}' -> '{}'", category.getCategoryName(), translated);
+
+                        // 번역 API 호출 후 잠시 대기 (Rate Limit)
+                        Thread.sleep(200);
+                    }
+
+                    // 2. Generate Vector
+                    // (벡터가 이미 있어도, 방금 번역이 수행되었다면(newlyTranslated) 벡터를 재생성해야 의미가 반영됨)
+                    // (모델이 변경되었다면(isModelChanged) 벡터를 재생성해야 함)
+                    if (category.getVectorJson() == null || category.getVectorJson().isBlank() || newlyTranslated
+                            || isModelChanged) {
+                        // 3. Fallback: Generate from API
+                        String semanticText = buildSemanticString(category); // 이제 한국어 포함됨
+                        // [Optimized] Indexing Task Type 사용
+                        vector = fetchEmbedding(semanticText, "RETRIEVAL_DOCUMENT");
 
                         // DB Update 준비
                         category.setVectorJson(objectMapper.writeValueAsString(vector));
-                        updatedCategories.add(category);
+                        category.setEmbeddingModelId(EMBEDDING_MODEL_ID); // 버전 갱신
+
+                        if (!updatedCategories.contains(category)) {
+                            updatedCategories.add(category);
+                        }
                         generatedCount++;
 
-                        if (generatedCount % 20 == 0) {
-                            log.info("   ... 임베딩 생성 진행률: {} (DB 저장 대기)", generatedCount);
+                        if (generatedCount % 10 == 0) {
+                            log.info("   ... 임베딩(Dual-Lang/Versioning) 생성 진행률: {} (DB 저장 대기)", generatedCount);
                             Thread.sleep(500); // Rate Limit
                         }
+                    } else {
+                        // 이미 벡터가 있다면 파싱
+                        vector = objectMapper.readValue(category.getVectorJson(), new TypeReference<List<Float>>() {
+                        });
                     }
 
                     // In-Memory Store에 추가
@@ -316,7 +377,8 @@ public class AliCategoryService {
             }
 
             this.categoryVectorStore = embeddings;
-            log.info("✅ [Vector Init] 벡터 스토어 초기화 완료: 총 {}개 로드됨.", categoryVectorStore.size());
+            log.info("✅ [Vector Init] 벡터 스토어 초기화 완료: 총 {}개 로드됨. (블랙리스트 제외: {}건)", categoryVectorStore.size(),
+                    skippedCount);
         } finally {
             vectorInitializing.set(false);
         }
@@ -326,23 +388,69 @@ public class AliCategoryService {
         StringBuilder sb = new StringBuilder();
         sb.append(category.getCategoryName());
 
+        // [Dual-Language] 한글 명칭이 있으면 병기 (예: "Golf | 골프")
+        if (category.getCategoryNameKo() != null && !category.getCategoryNameKo().isBlank()) {
+            sb.append(" | ").append(category.getCategoryNameKo());
+        }
+
         // 상위 카테고리 정보가 있다면 추가 (문맥 보강)
-        // 예: "가전 > 주방가전 > 에어프라이어"
+        // 예: "가전 > 주방가전 > 에어프라이어 | Air Fryer"
         if (category.getParentCategoryId() != null && category.getParentCategoryId() > 0) {
             allCategoryCache.stream()
                     .filter(p -> p.getCategoryId().equals(category.getParentCategoryId()))
                     .findFirst()
-                    .ifPresent(parent -> sb.insert(0, parent.getCategoryName() + " > "));
+                    .ifPresent(parent -> {
+                        String parentName = parent.getCategoryName();
+                        if (parent.getCategoryNameKo() != null) {
+                            parentName += " (" + parent.getCategoryNameKo() + ")";
+                        }
+                        sb.insert(0, parentName + " > ");
+                    });
         }
         return sb.toString();
     }
 
-    private List<Float> fetchEmbedding(String text) {
+    /**
+     * Gemini를 사용하여 영어 카테고리명을 한국어로 번역합니다.
+     */
+    private String translateCategoryName(String enName) {
+        try {
+            // [Minimal Prompt] : JSON 오버헤드 없이 Plain Text로 요청
+            String prompt = String.format(
+                    "Translate the following e-commerce category name into Korean naturally. Output ONLY the Korean word.\n\nInput: %s\nOutput:",
+                    enName);
+
+            com.java.bukae.external.gemini.dto.GeminiRequest request = com.java.bukae.external.gemini.dto.GeminiRequest
+                    .builder()
+                    .contents(java.util.List.of(
+                            com.java.bukae.external.gemini.dto.GeminiRequest.Content.builder()
+                                    .parts(java.util.List
+                                            .of(com.java.bukae.external.gemini.dto.GeminiRequest.Part.fromText(prompt)))
+                                    .build()))
+                    .build();
+
+            var response = geminiProcessor.sendRequest(request, geminiApiKey,
+                    "https://generativelanguage.googleapis.com/v1beta/models/" + geminiModelId + ":generateContent",
+                    "Category Translation");
+
+            if (response != null && !response.getCandidates().isEmpty()) {
+                String text = response.getCandidates().get(0).getContent().getParts().get(0).getText().trim();
+                return text.replace("Input:", "").replace("Output:", "").trim(); // 혹시 모를 노이즈 제거
+            }
+        } catch (Exception e) {
+            log.warn("⚠️ [Translation Fail] '{}' 번역 실패: {}", enName, e.getMessage());
+        }
+        return enName; // 실패 시 원문 반환
+    }
+
+    private List<Float> fetchEmbedding(String text, String taskType) {
         String url = "https://generativelanguage.googleapis.com/v1beta/models/" + EMBEDDING_MODEL_ID + ":embedContent";
 
         GeminiEmbeddingRequest request = GeminiEmbeddingRequest.builder()
                 .model("models/" + EMBEDDING_MODEL_ID)
                 .content(GeminiEmbeddingRequest.Content.fromText(text))
+                .taskType(taskType)
+                .outputDimensionality(768) // 차원 명시
                 .build();
 
         var response = geminiProcessor.generateEmbedding(request, geminiApiKey, url);
@@ -370,14 +478,45 @@ public class AliCategoryService {
 
         try {
             // 1. Query Embedding
-            List<Float> queryVector = fetchEmbedding(query);
+            // [Optimized] Query Task Type 사용
+            List<Float> queryVector = fetchEmbedding(query, "RETRIEVAL_QUERY");
 
             // 2. Cosine Similarity Calculation & Sort
-            return storeSnapshot.stream()
-                    .sorted((c1, c2) -> Double.compare(cosineSimilarity(queryVector, c2.vector),
-                            cosineSimilarity(queryVector, c1.vector))) // Descending
+            // [Local Record] 점수 계산용 임시 객체
+            record ScoredCategory(CategoryEmbedding embedding, double score) {
+            }
+
+            List<ScoredCategory> allScores = storeSnapshot.stream()
+                    .map(ce -> new ScoredCategory(ce, cosineSimilarity(queryVector, ce.vector)))
+                    .collect(Collectors.toList());
+
+            // [Debug] Golf specific check
+            allScores.stream()
+                    .filter(sc -> sc.embedding.categoryId() == 100005360L)
+                    .findFirst()
+                    .ifPresent(sc -> log.warn("⛳️ [Target Trace] Golf(100005360) Score: {}",
+                            String.format("%.4f", sc.score)));
+
+            List<ScoredCategory> results = allScores.stream()
+                    .sorted((s1, s2) -> Double.compare(s2.score, s1.score)) // Descending
                     .limit(k)
-                    .map(ce -> findCategoryById(ce.categoryId))
+                    .collect(Collectors.toList());
+
+            // [Debug Log] Top-K Scores
+            if (log.isDebugEnabled()) {
+                log.debug("🔎 [Vector Search Trace] Query: '{}'", query);
+                for (ScoredCategory sc : results) {
+                    AliCategory c = findCategoryById(sc.embedding.categoryId());
+                    if (c != null) {
+                        log.debug("   - [Score: {}] {} ({})", String.format("%.4f", sc.score), c.getCategoryName(),
+                                c.getCategoryId());
+                    }
+                }
+            }
+
+            return results.stream()
+                    .map(sc -> findCategoryById(sc.embedding.categoryId()))
+                    .filter(java.util.Objects::nonNull)
                     .collect(Collectors.toList());
 
         } catch (Exception e) {

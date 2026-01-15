@@ -66,16 +66,8 @@ class AliExpressAdapterTest {
                 @DisplayName("search_shouldReturnEmpty_whenNoKeywords: 검색 키워드가 없으면 API 호출 없이 빈 리스트를 반환한다")
                 void search_shouldReturnEmpty_whenNoKeywords() {
                         // given
-                        SearchIntent intent = new SearchIntent(
-                                        Collections.emptyList(),
-                                        null,
-                                        null,
-                                        null,
-                                        null,
-                                        null,
-                                        null,
-                                        10,
-                                        null);
+                        SearchIntent intent = new SearchIntent(Collections.emptyList(), null, null, null, null, null,
+                                        null, 20, null, null);
 
                         // when
                         List<ProductResponse> results = adapter.search(intent, null);
@@ -153,10 +145,11 @@ class AliExpressAdapterTest {
                                 krKeyword,
                                 enKeyword,
                                 null,
-                                "VOLUME",
+                                "VOLUME_DESC",
                                 null,
                                 null,
-                                10,
+                                20,
+                                null,
                                 null);
         }
 

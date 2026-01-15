@@ -159,16 +159,9 @@ class ProductSearchFacadeTest {
                         return null;
                 }).when(apiExecutor).execute(any());
 
-                SearchIntent intent = new SearchIntent(
-                                List.of("의자"),
-                                "의자",
-                                "Chair",
-                                List.of(new SearchIntent.KeywordPair("의자", "Chair")),
-                                "VOLUME",
-                                10_000,
-                                50_000,
-                                10,
-                                null);
+                SearchIntent intent = new SearchIntent(List.of("의자"), "의자", "Chair",
+                                List.of(new SearchIntent.KeywordPair("의자", "Chair")), "VOLUME_DESC", 30000, 50000, 20,
+                                null, null);
 
                 given(userMallConfigRepository.findAllByUserId(userId))
                                 .willReturn(Collections.emptyList());
@@ -251,6 +244,7 @@ class ProductSearchFacadeTest {
                                 null,
                                 null,
                                 10,
+                                null,
                                 null);
         }
 

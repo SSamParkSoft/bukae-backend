@@ -1,103 +1,163 @@
 # ==============================================================================
-# [1] 공통 설정 (Anchors)
+# [BUKAE] Local Development & Production Sync Environment
 # ==============================================================================
-x-worker-base: &worker-base
+#
+# * Expert Refactoring:
+#   1. RabbitMQ: 로컬 개발 전용 (guest/guest 고정) - AWS/Prod 환경변수 간섭 방지
+#   2. PostgreSQL: .env의 정보를 그대로 투영하여 Supabase 등 외부 DB 접속 보장
+#   3. Environment: application.properties가 요구하는 모든 변수 매핑
+#
+# ==============================================================================
+
+# [1] 공통 설정 (Anchors)
+x-common-env: &common-env
   env_file:
     - ./.env
-  restart: on-failure
 
-x-worker-envs: &worker-envs
-  # Docker 내부 통신: RabbitMQ 호스트를 'localhost'가 아닌 서비스명 'rabbitmq'로 지정
-  AMQP_URL: "amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672"
-  
-  # AI & Fonts
-  GOOGLE_API_KEY: ${GOOGLE_API_KEY}
-  GEMINI_MODEL_NAME: ${GEMINI_MODEL_NAME}
-  DEFAULT_FONT_PATH: ${DEFAULT_FONT_PATH}
-  
-  # Storage (Supabase CDN)
-  SUPABASE_URL: ${SUPABASE_URL}
-  SUPABASE_KEY: ${SUPABASE_KEY}
-  SUPABASE_BUCKET_NAME: ${SUPABASE_BUCKET_NAME}
+x-worker-base: &worker-base
+  build: ./worker
+  restart: on-failure
+  depends_on:
+    rabbitmq:
+      condition: service_healthy
+  volumes:
+    - shared-workspace:/workspace
+  <<: *common-env
 
 services:
   # ============================================================================
-  # 1. 메시지 큐 (RabbitMQ)
+  # 1. 메시지 큐 (RabbitMQ) - Local Only
   # ============================================================================
   rabbitmq:
     image: rabbitmq:4.2.1
     container_name: bukae-rabbitmq
     ports:
-      - "5672:5672"   # AMQP (서버/워커 통신)
-      - "15672:15672" # Management UI (웹 관리자)
-      - "61613:61613" # STOMP (프론트엔드 웹소켓)
+      - "5672:5672" # AMQP
+      - "15672:15672" # Management UI
+      - "61613:61613" # STOMP
     environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
-    # STOMP 플러그인 활성화
+      # [Local Hardcoded] 로컬은 무조건 guest/guest 사용
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
     command: >
       bash -lc "rabbitmq-plugins enable --offline rabbitmq_stomp rabbitmq_management && rabbitmq-server"
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      test: [ "CMD", "rabbitmq-diagnostics", "ping" ]
       interval: 10s
       timeout: 5s
       retries: 5
 
   # ============================================================================
-  # 2. 스프링 부트 API 서버
+  # 2. API Server (Spring Boot)
   # ============================================================================
   api-server:
     build: ./api-server
     container_name: bukae-api-server
+    ports:
+      - "8080:8080"
     depends_on:
       rabbitmq:
         condition: service_healthy
-    ports:
-      - "8080:8080"
-    env_file:
-      - ./.env
+    <<: *common-env
     environment:
-      # [Override] Docker 내부 통신용 RabbitMQ 설정
+      # [Database Configuration] application.properties 매핑
+      POSTGRES_HOST: ${POSTGRES_HOST}
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+      # [RabbitMQ Connection] 내부 통신용 (Local Hardcoded)
+      RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_PORT: 5672
-      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_DEFAULT_USER}
-      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS}
-      
-      # DB 및 기타 설정은 .env 파일에서 자동으로 로드됩니다.
-      # (POSTGRES_..., APP_JWT_..., GOOGLE_...)
-      
+      SPRING_RABBITMQ_USERNAME: guest
+      SPRING_RABBITMQ_PASSWORD: guest
+      SPRING_RABBITMQ_VIRTUAL_HOST: /
+
+      # [RabbitMQ Routing] Production Identical
+      RABBITMQ_EXCHANGE_NAME: studio.exchange
+      RABBITMQ_WORK_QUEUE_NAME: studio.work.queue
+      RABBITMQ_WORK_ROUTING_KEY: studio.work.create
+      RABBITMQ_STATUS_QUEUE_NAME: studio.status.queue
+      RABBITMQ_STATUS_ROUTING_KEY: studio.status.update
+
+      # [Secrets & Keys] .env Pass-through
+      APP_JWT_SECRET: ${APP_JWT_SECRET}
+      APP_JWT_ACCESS_TOKEN_EXPIRATION_MS: ${APP_JWT_ACCESS_TOKEN_EXPIRATION_MS:-3600000}
+      APP_JWT_REFRESH_TOKEN_EXPIRATION_MS: ${APP_JWT_REFRESH_TOKEN_EXPIRATION_MS:-604800000}
+
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY}
+      GEMINI_MODEL_NAME: ${GEMINI_MODEL_NAME}
+
+      ALIEXPRESS_APP_KEY: ${ALIEXPRESS_APP_KEY}
+      ALIEXPRESS_APP_SECRET: ${ALIEXPRESS_APP_SECRET}
+
+      COUPANG_ACCESS_KEY: ${COUPANG_ACCESS_KEY}
+      COUPANG_SECRET_KEY: ${COUPANG_SECRET_KEY}
+
+      GOOGLE_LOGIN_CLIENT_ID: ${GOOGLE_LOGIN_CLIENT_ID}
+      GOOGLE_LOGIN_CLIENT_SECRET: ${GOOGLE_LOGIN_CLIENT_SECRET}
+      OAUTH_REDIRECT_URIS: ${OAUTH_REDIRECT_URIS}
+
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health || exit 1"]
+      test: [ "CMD", "curl", "-f", "http://localhost:8080/actuator/health || exit 1" ]
       interval: 10s
       timeout: 5s
       retries: 10
       start_period: 30s
 
   # ============================================================================
-  # 3. Python Worker (영상 렌더링)
+  # 3. Worker - Heavy (Video Processing)
   # ============================================================================
-  worker-video:
-    build: ./worker
-    container_name: bukae-worker-video
-    # Celery 실행 명령 (큐 이름 주의)
-    command: ["celery", "-A", "src.celery_app", "worker", "--loglevel=info", "-Q", "${RABBITMQ_WORK_QUEUE_NAME}"]
-    depends_on:
-      rabbitmq:
-        condition: service_healthy
-    volumes:
-      # 렌더링 중 임시 파일 저장소 (호스트와 공유)
-      - shared-workspace:/workspace
+  worker-heavy:
+    container_name: bukae-worker-heavy
+    command: [ "celery", "-A", "src.celery_app", "worker", "-Q", "studio.work.queue", "-c", "1", "-n", "heavy@%h", "--loglevel=info" ]
     <<: *worker-base
     environment:
-      <<: *worker-envs
-      # Celery Broker
-      CELERY_BROKER_URL: "amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672"
-      
-      # Queue Names
-      RABBITMQ_EXCHANGE_NAME: ${RABBITMQ_EXCHANGE_NAME}
-      RABBITMQ_WORK_QUEUE_NAME: ${RABBITMQ_WORK_QUEUE_NAME}
-      RABBITMQ_STATUS_QUEUE_NAME: ${RABBITMQ_STATUS_QUEUE_NAME}
-      RABBITMQ_STATUS_ROUTING_KEY: ${RABBITMQ_STATUS_ROUTING_KEY}
+      # [RabbitMQ] guest/guest Hardcoded
+      AMQP_URL: "amqp://guest:guest@rabbitmq:5672"
+
+      WORKER_CONCURRENCY: 1
+      RABBITMQ_EXCHANGE_NAME: studio.exchange
+      RABBITMQ_WORK_QUEUE_NAME: studio.work.queue
+      RABBITMQ_WORK_ROUTING_KEY: studio.work.create
+
+      # [Secrets]
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY}
+      SUPABASE_URL: ${SUPABASE_URL}
+      SUPABASE_KEY: ${SUPABASE_KEY}
+      SUPABASE_BUCKET_NAME: ${SUPABASE_BUCKET_NAME}
+
+    healthcheck:
+      test: [ "CMD", "celery", "-A", "src.celery_app", "inspect", "ping", "-d", "heavy@localhost" ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ============================================================================
+  # 4. Worker - Light (Notification)
+  # ============================================================================
+  worker-light:
+    container_name: bukae-worker-light
+    command: [ "celery", "-A", "src.celery_app", "worker", "-Q", "python.internal.status.queue", "-P", "gevent", "-c", "10", "-n", "light@%h", "--loglevel=info" ]
+    <<: *worker-base
+    environment:
+      # [RabbitMQ] guest/guest Hardcoded
+      AMQP_URL: "amqp://guest:guest@rabbitmq:5672"
+
+      WORKER_CONCURRENCY: 10
+      RABBITMQ_EXCHANGE_NAME: studio.exchange
+
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY}
+      SUPABASE_URL: ${SUPABASE_URL}
+      SUPABASE_KEY: ${SUPABASE_KEY}
+
+    healthcheck:
+      test: [ "CMD", "celery", "-A", "src.celery_app", "inspect", "ping", "-d", "light@localhost" ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
 
 volumes:
   shared-workspace:

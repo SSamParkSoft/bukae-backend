@@ -83,6 +83,7 @@ class CoupangAdapterTest {
                                         null,
                                         null,
                                         10,
+                                        null,
                                         null);
 
                         // when
@@ -119,10 +120,11 @@ class CoupangAdapterTest {
                                 krKeyword,
                                 "Laptop",
                                 null,
-                                "VOLUME",
+                                "VOLUME_DESC",
                                 null,
                                 null,
-                                10,
+                                20,
+                                null,
                                 null);
         }
 

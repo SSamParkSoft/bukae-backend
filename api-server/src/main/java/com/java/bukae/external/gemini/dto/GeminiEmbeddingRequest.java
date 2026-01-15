@@ -29,6 +29,9 @@ public class GeminiEmbeddingRequest {
     @JsonProperty("title")
     private String title; // Optional, for retrieval_document
 
+    @JsonProperty("outputDimensionality")
+    private Integer outputDimensionality; // Optional, default 768
+
     @Data
     @NoArgsConstructor
     @AllArgsConstructor

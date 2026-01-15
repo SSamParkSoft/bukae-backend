@@ -19,12 +19,18 @@ public class AliCategory {
 
     private String categoryName;
 
+    private String categoryNameKo;
+
     private Long parentCategoryId;
 
     private Boolean isLeaf;
 
     @jakarta.persistence.Column(columnDefinition = "TEXT")
     private String vectorJson;
+
+    // [Versioning] 임베딩 생성에 사용된 모델 ID (예: "gemini-embedding-001")
+    // 모델이 변경되면 기존 벡터를 무효화하고 재생성하기 위함입니다.
+    private String embeddingModelId;
 
     public AliCategory(Long categoryId, String categoryName, Long parentCategoryId, Boolean isLeaf) {
         this.categoryId = categoryId;
