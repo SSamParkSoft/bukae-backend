@@ -77,7 +77,7 @@ public class AppConfig {
      */
     @Bean("geminiRestTemplate")
     public RestTemplate geminiRestTemplate(RestTemplateBuilder builder) {
-        return createRestTemplate(builder, Duration.ofSeconds(15), "Gemini(AI)");
+        return createRestTemplate(builder, Duration.ofSeconds(30), "Gemini(AI)");
     }
 
     private RestTemplate createRestTemplate(RestTemplateBuilder builder, Duration readTimeout, String name) {

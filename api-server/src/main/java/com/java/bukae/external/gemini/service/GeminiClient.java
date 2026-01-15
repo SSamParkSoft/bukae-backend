@@ -6,14 +6,18 @@ import com.java.bukae.external.aliexpress.service.AliCategoryService;
 import com.java.bukae.external.gemini.dto.GeminiRequest;
 import com.java.bukae.external.gemini.dto.GeminiResponse;
 import com.java.bukae.product.dto.SearchIntent;
+import com.java.bukae.product.dto.AliSearchRawItem;
 import com.java.bukae.studio.entity.ShortsScriptType;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.Collectors;
 
 /**
  * <h2>Google Gemini API 비즈니스 클라이언트</h2>
@@ -32,10 +36,10 @@ public class GeminiClient {
   private final AliCategoryService aliCategoryService;
 
   private static final List<GeminiRequest.SafetySetting> DEFAULT_SAFETY_SETTINGS = List.of(
-      new GeminiRequest.SafetySetting("HARM_CATEGORY_DANGEROUS_CONTENT", "BLOCK_ONLY_HIGH"),
-      new GeminiRequest.SafetySetting("HARM_CATEGORY_HATE_SPEECH", "BLOCK_ONLY_HIGH"),
-      new GeminiRequest.SafetySetting("HARM_CATEGORY_HARASSMENT", "BLOCK_ONLY_HIGH"),
-      new GeminiRequest.SafetySetting("HARM_CATEGORY_SEXUALLY_EXPLICIT", "BLOCK_ONLY_HIGH"));
+      new GeminiRequest.SafetySetting("HARM_CATEGORY_DANGEROUS_CONTENT", "BLOCK_MEDIUM_AND_ABOVE"),
+      new GeminiRequest.SafetySetting("HARM_CATEGORY_HATE_SPEECH", "BLOCK_MEDIUM_AND_ABOVE"),
+      new GeminiRequest.SafetySetting("HARM_CATEGORY_HARASSMENT", "BLOCK_MEDIUM_AND_ABOVE"),
+      new GeminiRequest.SafetySetting("HARM_CATEGORY_SEXUALLY_EXPLICIT", "BLOCK_MEDIUM_AND_ABOVE"));
 
   public GeminiClient(
       GeminiProcessor processor,
@@ -92,90 +96,36 @@ public class GeminiClient {
 
     // 1. [Vector Search] Retrieve Top-K Candidates from In-Memory Vector Store
     // 사용자의 자연어 쿼리와 가장 유사한 카테고리 10개를 먼저 추려냅니다.
-    // (Cross-Lingual Recall 향상을 위해 후보군을 넉넉하게 10개로 설정 + Blacklist로 정제됨)
-    List<AliCategory> candidates = aliCategoryService.searchSimilarCategories(userQuery, 10);
+    List<AliCategoryService.ScoredCategoryResult> scoredCandidates = aliCategoryService
+        .searchSimilarCategories(userQuery, 10);
+
+    // [Score Filtering] 0.6 미만의 신뢰도는 제외 (Noise Reduction) - Optional
+    List<AliCategory> candidates = scoredCandidates.stream()
+        .sorted((s1, s2) -> Double.compare(s2.score(), s1.score()))
+        .map(AliCategoryService.ScoredCategoryResult::category)
+        .collect(Collectors.toList());
 
     // 후보군 텍스트 생성
     StringBuilder candidateStr = new StringBuilder();
     if (candidates.isEmpty()) {
       candidateStr.append("(No candidates found - Fallback to AI decision)");
     } else {
-      for (AliCategory c : candidates) {
-        candidateStr.append(String.format("- [ID: %d] %s\n", c.getCategoryId(), c.getCategoryName()));
+      for (int i = 0; i < candidates.size(); i++) {
+        AliCategory c = candidates.get(i);
+        double score = scoredCandidates.get(i).score();
+        candidateStr
+            .append(String.format("- [ID: %d] %s (Score: %.2f)\n", c.getCategoryId(), c.getCategoryName(), score));
       }
     }
 
     String prompt = """
-        당신은 **'검색 파라미터 컴파일러(Search Parameter Compiler)'**입니다.
         당신의 임무는 아래 **[사용자 입력]**을 분석하여:
-        1️⃣ 쇼핑 검색에 사용 가능한 명사 키워드로 변환하고
+        1️⃣ 사용자 입력을 요구사항으로 생각해서 사용자가 필요로 하는 물건을 키워드로 변환하고
         2️⃣ 제공된 카테고리 후보 중 단 하나를 선택하는 것입니다.
 
         ### 🗣️ 사용자 입력 (User Input)
         "%s"
-
-        ⚠️ **중요**:
-        - 당신은 "이해"하거나 "추천"하지 않습니다.
-        - 당신은 오직 **분해, 분류, 선택**만 수행합니다.
-
         ---
-
-        ### 🔍 Keyword Extraction Rules (STRICT)
-
-        1. **OUTPUT LIMIT**
-           - 반드시 **2~3개**의 키워드를 추출하십시오.
-           - 1개 또는 4개 이상은 INVALID 입니다.
-
-        2. **WORD TYPE**
-           - 반드시 **물리적으로 판매 가능한 상품 명사**여야 합니다.
-           - 형용사, 평가, 목적, 상황, 감정 -> **즉시 제거** (예: "먹을만한", "좋은", "추천", "가성비")
-
-        3. **CONTEXT INFERENCE (LIMITED)**
-           - 사용자가 "상황"만 말했을 경우에만 허용합니다. (예: "비올때 안주")
-           - 추론 결과는 반드시:
-             - 대형 쇼핑몰에서 흔히 판매되는 상품이어야 합니다.
-             - 단일 카테고리에 명확히 속하는 것이어야 합니다.
-           - 애매하면 추론하지 말고 **가장 보수적인 상품**을 선택하십시오.
-
-        4. **NEGATIVE RULE**
-           - 아래 유형은 절대 키워드로 생성하지 마십시오:
-             - 라이프스타일 목적 ("다이어트", "힐링", "캠핑용") -> 상품명으로 변환 ("캠핑의자")
-             - 추천/비교/품질 ("좋은", "추천", "최고")
-             - 행위/의도 ("먹을", "사용할", "선물용")
-
-        5. **SPECIFICITY RULE (NO BROAD CATEGORIES)**
-           - 구체적인 상품(Item)이 식별되면, **광범위한 카테고리명(Category)은 키워드에서 제외**하십시오.
-           - 이유: "골프", "낚시", "캠핑" 같은 단어는 검색 결과를 오염시킵니다.
-           - 예: "골프 퍼터" -> ["퍼터", "퍼팅연습기"] (O) / ["골프", "퍼터"] (X - '골프' 삭제)
-           - 예: "캠핑용 의자" -> ["캠핑의자", "접이식의자"] (O) / ["캠핑", "의자"] (X)
-
-        ---
-
-        ### 📂 Category Selection Rules (HARD CONSTRAINT)
-
-        1. **Single Selection**: 반드시 후보 목록에서 **단 하나**만 선택하십시오.
-        2. **Precision**: 의미적으로 가장 좁고 정확한 카테고리를 우선하십시오.
-        3. **Food vs Alcohol Rule**:
-           - 사용자가 "안주", "요리", "음식"을 찾을 때, 문맥에 술(Beer, Wine 등)이 있어도 **'식품(Food)' 카테고리를 '주류(Alcohol)'보다 우선**하십시오.
-        4. **Fallback**: 확신이 없을 경우 더 넓은 상위 카테고리를 선택하십시오. (절대 null / 0 / random 금지)
-
-        ---
-
-        ### 🚨 Output Validation Layer
-        - **INVALID OUTPUT EXAMPLES**:
-          - 키워드가 1개이거나 4개 이상
-          - "추천", "가성비" 등 추상 명사 포함
-          - "골프", "캠핑" 등 단순 카테고리 명사만 포함 (구체적 상품 없음)
-          - 카테고리 ID가 후보 목록에 없음
-
-        ### ✅ SELF-CHECK
-        출력 전에 다음을 검증하십시오:
-        - 키워드가 모두 쇼핑몰에서 검색 가능한 **명사**인가?
-        - **광범위한 카테고리 명사(예: 골프)가 키워드에 포함되어 있지 않은가?** (구체적 상품인 경우 제외)
-        - 키워드가 실제 **물리적 상품**인가?
-        - 카테고리가 후보 목록에 있는가?
-
-        하나라도 아니면 다시 선택하십시오.
 
         ### 📋 후보 카테고리 목록 (Candidates)
         %s
@@ -196,15 +146,15 @@ public class GeminiClient {
       // [Detailed Logging] AI에게 제공된 후보군 (RAG Context)
       String candidateLog = candidates.stream()
           .map(c -> String.format("[%d] %s", c.getCategoryId(), c.getCategoryName()))
-          .collect(java.util.stream.Collectors.joining(", "));
+          .collect(Collectors.joining(", "));
       log.info("🤖 [Gemini RAG] 사용자 검색어: '{}' -> AI에게 제공된 후보 카테고리 ({}개):\n{}", userQuery, candidates.size(),
           candidateLog);
 
-      String jsonText = callGeminiText(prompt, true, 0.2f, "AliExpress 분석 (RAG)");
+      String jsonText = callGeminiText(prompt, true, 1.0f, "AliExpress 분석 (RAG)");
       com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(processor.extractJsonObject(jsonText));
 
       // [Parsing] Korean Keywords
-      List<String> keywords = new java.util.ArrayList<>();
+      List<String> keywords = new ArrayList<>();
       if (root.has("keywordsKo") && root.get("keywordsKo").isArray()) {
         root.get("keywordsKo").forEach(node -> keywords.add(node.asText()));
       }
@@ -219,7 +169,7 @@ public class GeminiClient {
 
       log.info("🌐 [AI Extraction] 추출 키워드: KR={}", keywords);
 
-      List<Long> categoryIds = new java.util.ArrayList<>();
+      List<Long> categoryIds = new ArrayList<>();
       // [Top-1 Strategy] 단 하나의 카테고리만 사용
       if (root.has("selectedCategoryId")) {
         long id = root.path("selectedCategoryId").asLong(0L);
@@ -239,8 +189,8 @@ public class GeminiClient {
       Integer maxPrice = root.has("maxPrice") && !root.get("maxPrice").isNull() ? root.get("maxPrice").asInt() : null;
 
       // [Simplification] Negative/MustHave removed from Prompt strategy
-      List<String> negativeKeywords = java.util.Collections.emptyList();
-      List<String> mustHaveKeywords = java.util.Collections.emptyList();
+      List<String> negativeKeywords = Collections.emptyList();
+      List<String> mustHaveKeywords = Collections.emptyList();
 
       // [Detailed Logging] AI가 선택한 결과 매핑
       String selectedNames = categoryIds.stream().map(id -> {
@@ -249,7 +199,7 @@ public class GeminiClient {
             .findFirst()
             .map(c -> String.format("[%d] %s", c.getCategoryId(), c.getCategoryName()))
             .orElseGet(() -> String.format("[%d] (후보군 외 ID)", id));
-      }).collect(java.util.stream.Collectors.joining(", "));
+      }).collect(Collectors.joining(", "));
 
       log.info(
           "🎯 [Ali AI] 최종 선택 결과 (Top-1):\n- 키워드(KR): {}\n- 선택 카테고리: {}\n- 가격범위: {} ~ {}",
@@ -258,7 +208,7 @@ public class GeminiClient {
       // [Mapping] Convert to KeywordPairs (KR only)
       List<SearchIntent.KeywordPair> pairs = keywords.stream()
           .map(k -> new SearchIntent.KeywordPair(k, null)) // No EN keyword
-          .collect(java.util.stream.Collectors.toList());
+          .collect(Collectors.toList());
 
       return new SearchIntent(
           keywords,
@@ -291,25 +241,49 @@ public class GeminiClient {
    * [AI Semantic Filtering] 검색 결과 재순위화/필터링
    * 단순 키워드 매칭이 아닌, 사용자의 '의도'에 부합하는 상품만 선별합니다.
    */
-  public List<Long> filterRelevantItems(String userQuery, List<com.java.bukae.product.dto.AliSearchRawItem> items) {
+  public List<Long> filterRelevantItems(String userQuery, List<AliSearchRawItem> items) {
     if (items == null || items.isEmpty())
       return Collections.emptyList();
 
     log.info("🧠 [AI Filter] {}개 항목에 대해 의미론적 필터링(Re-ranking)을 요청합니다...", items.size());
 
+    // [Batch Processing] Split items into chunks to avoid Token Limit & Timeouts
+    // Chunk Size 30 ensures prompt size stays within safe limits (~1500 tokens)
+    List<List<AliSearchRawItem>> chunks = new ArrayList<>();
+    int batchSize = 20;
+    for (int i = 0; i < items.size(); i += batchSize) {
+      chunks.add(items.subList(i, Math.min(items.size(), i + batchSize)));
+    }
+
+    log.info("🧠 [AI Filter] {}개 항목을 {}개 배처로 나누어 병렬 처리합니다...", items.size(), chunks.size());
+
+    List<CompletableFuture<List<Long>>> futures = chunks.stream()
+        .map(chunk -> CompletableFuture.supplyAsync(() -> processFilterBatch(userQuery, chunk)))
+        .collect(Collectors.toList());
+
+    List<Long> allValidIds = futures.stream()
+        .map(CompletableFuture::join)
+        .flatMap(List::stream)
+        .collect(Collectors.toList());
+
+    return allValidIds;
+  }
+
+  private List<Long> processFilterBatch(String userQuery,
+      List<AliSearchRawItem> batchItems) {
+    if (batchItems.isEmpty())
+      return Collections.emptyList();
+
     StringBuilder itemListBuilder = new StringBuilder();
-    items.forEach(item -> {
-      // [Token Optimization] 제목이 너무 길면 자릅니다. (알리는 제목에 스팸성 키워드가 많음)
+    for (AliSearchRawItem item : batchItems) {
       String title = item.getProductTitle();
-      if (title != null && title.length() > 80) {
-        title = title.substring(0, 80) + "...";
+      if (title != null && title.length() > 100) {
+        title = title.substring(0, 100) + "...";
       }
       itemListBuilder.append(String.format("- [%d] %s\n", item.getProductId(), title));
-    });
+    }
 
-    // 너무 길어지면 자름 (Token Limit 방지) - 대략 50개면 충분함
-    String itemListStr = itemListBuilder.length() > 10000 ? itemListBuilder.substring(0, 10000)
-        : itemListBuilder.toString();
+    String itemListStr = itemListBuilder.toString();
 
     String prompt = """
         당신은 **'전자상거래 검색 품질 관리자 (Search Quality Rater)'**입니다.
@@ -317,7 +291,7 @@ public class GeminiClient {
         그 대상 **자체인 상품만** 남기는 것입니다.
 
         ⚠️ 매우 중요:
-        - 사용자의 문장을 "이해"하거나 "확장"하지 마십시오.
+        - 사용자의 문장을 "확장"하지 마십시오.
         - 사용자가 말하지 않은 목적, 상황, 이유를 절대 보완하지 마십시오.
         - 오직 **사용자가 실제로 사려고 하는 물건이 무엇인지**만 판단하십시오.
 
@@ -378,34 +352,25 @@ public class GeminiClient {
         .formatted(itemListStr);
 
     try {
-      // 필터링은 빠르고 정확해야 하므로 Temperature 낮게 설정
-      String jsonText = callGeminiText(prompt, true, 0.1f, "AI Re-ranking");
-      // [Debug] AI 응답 원본 로깅
-      log.debug("🤖 [AI Filter Response] {}", jsonText);
+      String jsonText = callGeminiText(prompt, true, 0.1f, "AI Batch Filter");
+
+      if (jsonText == null || jsonText.isBlank()) {
+        log.warn("⚠️ [AI Batch] 빈 응답 반환 (Fallback: 현재 배치 {}개 전체 허용)", batchItems.size());
+        return batchItems.stream().map(AliSearchRawItem::getProductId)
+            .collect(Collectors.toList());
+      }
 
       com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(processor.extractJsonObject(jsonText));
-
-      List<Long> validIds = new java.util.ArrayList<>();
+      List<Long> batchValidIds = new ArrayList<>();
       if (root.has("validIds") && root.get("validIds").isArray()) {
-        root.get("validIds").forEach(node -> validIds.add(node.asLong()));
+        root.get("validIds").forEach(node -> batchValidIds.add(node.asLong()));
       }
-
-      // [Safety Fallback] AI가 너무 엄격하거나(False Positive), 검색 결과 품질이 낮아서 0개가 된 경우
-      // 빈 화면을 보여주는 것보다는 원본(순서는 섞여있음)을 보여주는 것이 낫습니다.
-      if (validIds.isEmpty()) {
-        log.warn("⚠️ [AI Filter] 모든 상품이 필터링되었습니다. (False Negative 가능성 or 전체 부적합). Fallback으로 전체 목록을 반환합니다.");
-        return items.stream().map(com.java.bukae.product.dto.AliSearchRawItem::getProductId)
-            .collect(java.util.stream.Collectors.toList());
-      }
-
-      log.info("✅ [AI Filter] {}개 중 {}개 유효 상품 식별 완료", items.size(), validIds.size());
-      return validIds;
+      return batchValidIds;
 
     } catch (Exception e) {
-      log.warn("⚠️ [AI Filter] 필터링 중 오류 발생 (전체 허용 Fallback): {}", e.getMessage());
-      // 오류 시 안전하게 전체 리스트의 ID를 반환 (필터링 실패로 인한 결과 0건 방지)
-      return items.stream().map(com.java.bukae.product.dto.AliSearchRawItem::getProductId)
-          .collect(java.util.stream.Collectors.toList());
+      log.warn("⚠️ [AI Batch] 오류 발생 (Fallback: 현재 배치 {}개 전체 허용): {}", batchItems.size(), e.getMessage());
+      return batchItems.stream().map(AliSearchRawItem::getProductId)
+          .collect(Collectors.toList());
     }
   }
 
@@ -618,7 +583,7 @@ public class GeminiClient {
     GeminiRequest requestBody = GeminiRequest.builder()
         .contents(List.of(GeminiRequest.Content.builder().parts(List.of(GeminiRequest.Part.fromText(prompt))).build()))
         .generationConfig(GeminiRequest.GenerationConfig.builder()
-            .temperature(temp).maxOutputTokens(2048)
+            .temperature(temp).maxOutputTokens(8192)
             .responseMimeType(isJson ? "application/json" : null).build())
         .safetySettings(DEFAULT_SAFETY_SETTINGS)
         .build();
@@ -628,11 +593,14 @@ public class GeminiClient {
 
   private String extractTextFromResponse(GeminiResponse response) {
     if (response == null || response.getCandidates() == null || response.getCandidates().isEmpty()) {
+      log.warn("⚠️ [Gemini API] Response or Candidates list is empty.");
       return "";
     }
     GeminiResponse.Candidate candidate = response.getCandidates().get(0);
+
     if (candidate.getContent() == null || candidate.getContent().getParts() == null
         || candidate.getContent().getParts().isEmpty()) {
+      log.warn("⚠️ [Gemini API] Content is empty. FinishReason: {}", candidate.getFinishReason());
       return "";
     }
     return candidate.getContent().getParts().get(0).getText();

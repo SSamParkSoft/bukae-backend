@@ -26,6 +26,11 @@ public class AliCategory {
     private Boolean isLeaf;
 
     @jakarta.persistence.Column(columnDefinition = "TEXT")
+    private String descriptionKo; // 카테고리 설명 (의미적 범위)
+
+    private String examplesKo; // 대표 예시 키워드
+
+    @jakarta.persistence.Column(columnDefinition = "TEXT")
     private String vectorJson;
 
     // [Versioning] 임베딩 생성에 사용된 모델 ID (예: "gemini-embedding-001")

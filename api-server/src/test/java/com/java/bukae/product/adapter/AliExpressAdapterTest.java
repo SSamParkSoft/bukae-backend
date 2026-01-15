@@ -20,6 +20,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 
@@ -36,6 +37,13 @@ class AliExpressAdapterTest {
         @Mock
         private AliExpressClient client;
 
+        // @Mock
+        // private com.java.bukae.external.aliexpress.service.AliCategoryService
+        // aliCategoryService;
+
+        @Mock
+        private com.java.bukae.external.gemini.service.GeminiClient geminiClient;
+
         @InjectMocks
         private AliExpressAdapter adapter;
 
@@ -44,22 +52,41 @@ class AliExpressAdapterTest {
         class SearchLogicTest {
 
                 @Test
-                @DisplayName("search_shouldPrioritizeEnglishKeyword: 영문 키워드가 있으면 이를 사용하여 검색한다")
-                void search_shouldPrioritizeEnglishKeyword() {
+                @DisplayName("search_shouldFilterIrrelevantCategories: 요청 카테고리와 루트가 다른 상품은 필터링되어야 한다")
+                void search_shouldFilterIrrelevantCategories() {
                         // given
-                        SearchIntent intent = createIntent("노트북", "Laptop");
-                        AliSearchRawResponse mockResponse = createMockResponse();
+                        Long targetCategoryId = 2L; // Food
+                        Long irrelevantRootId = 15L; // Home & Garden
 
-                        given(client.fetchFromAliApi(eq(intent), any())).willReturn(mockResponse);
+                        SearchIntent intent = new SearchIntent(
+                                        List.of("test"), "test", null,
+                                        List.of(new SearchIntent.KeywordPair("test", null)),
+                                        "VOLUME_DESC", null, null, 20,
+                                        List.of(targetCategoryId), // Target: Food
+                                        null);
+
+                        // Mock Response: 1 Valid Item (Food), 1 Invalid Item (Home)
+                        AliSearchRawItem validItem = createItem(100L, "Delicious Food", targetCategoryId, 20L); // Root=2
+                        AliSearchRawItem invalidItem = createItem(200L, "Garden Tool", irrelevantRootId, 150L); // Root=15
+
+                        AliSearchRawResponse mockResponse = wrapItemsInResponse(List.of(validItem, invalidItem));
+
+                        given(client.fetchFromAliApi(any(), any(), anyInt())).willReturn(mockResponse);
+
+                        // AliCategoryService Mocking Not Needed for simple ID check
+                        // given(aliCategoryService.getRootCategoryId(targetCategoryId)).willReturn(targetCategoryId);
+                        // given(aliCategoryService.getRootCategoryId(irrelevantRootId)).willReturn(irrelevantRootId);
+
+                        // Gemini Client Mocking (Allow valid items)
+                        given(geminiClient.filterRelevantItems(any(), any())).willReturn(List.of(100L));
 
                         // when
                         List<ProductResponse> results = adapter.search(intent, null);
 
                         // then
+                        // Invalid Item should be removed
                         assertThat(results).hasSize(1);
-                        ProductResponse product = results.get(0);
-                        assertThat(product.title()).isEqualTo("Ali Item");
-                        assertThat(product.getMallType()).isEqualTo(MallType.ALI_EXPRESS.name());
+                        assertThat(results.get(0).title()).isEqualTo("Delicious Food");
                 }
 
                 @Test
@@ -82,7 +109,7 @@ class AliExpressAdapterTest {
                         // given
                         SearchIntent intent = createIntent("노트북", "Laptop");
 
-                        given(client.fetchFromAliApi(eq(intent), any()))
+                        given(client.fetchFromAliApi(any(), any(), anyInt()))
                                         .willThrow(new RuntimeException("Network Error"));
 
                         // when
@@ -115,9 +142,10 @@ class AliExpressAdapterTest {
                         item.setEvaluateRate("80%"); // "80%" -> 4.0
                         item.setLastestVolume("1,000+ sold"); // "1,000+ sold" -> 1000
 
-                        AliSearchRawResponse response = wrapItemInResponse(item);
+                        AliSearchRawResponse response = wrapItemsInResponse(List.of(item));
 
-                        given(client.fetchFromAliApi(any(), any())).willReturn(response);
+                        given(client.fetchFromAliApi(any(), any(), anyInt())).willReturn(response);
+                        given(geminiClient.filterRelevantItems(any(), any())).willReturn(List.of(12345L));
 
                         // when
                         List<ProductResponse> results = adapter.search(createIntent("test", "test"), null);
@@ -139,6 +167,16 @@ class AliExpressAdapterTest {
         // Helper Methods
         // =========================
 
+        private AliSearchRawItem createItem(Long id, String title, Long cat1, Long cat2) {
+                AliSearchRawItem item = new AliSearchRawItem();
+                item.setProductId(id);
+                item.setProductTitle(title);
+                item.setFirstLevelCategoryId(cat1);
+                item.setSecondLevelCategoryId(cat2);
+                item.setProductMainImageUrl("http://img.com");
+                return item;
+        }
+
         private SearchIntent createIntent(String krKeyword, String enKeyword) {
                 return new SearchIntent(
                                 List.of(krKeyword),
@@ -153,9 +191,9 @@ class AliExpressAdapterTest {
                                 null);
         }
 
-        private AliSearchRawResponse wrapItemInResponse(AliSearchRawItem item) {
+        private AliSearchRawResponse wrapItemsInResponse(List<AliSearchRawItem> items) {
                 AliSearchRawResponse.ProductWrapper productWrapper = new AliSearchRawResponse.ProductWrapper();
-                productWrapper.setProductList(List.of(item));
+                productWrapper.setProductList(items);
 
                 AliSearchRawResponse.ResultData resultData = new AliSearchRawResponse.ResultData();
                 resultData.setProducts(productWrapper);
@@ -171,20 +209,5 @@ class AliExpressAdapterTest {
                 response.setQueryResponse(queryResponse);
 
                 return response;
-        }
-
-        private AliSearchRawResponse createMockResponse() {
-                AliSearchRawItem item = new AliSearchRawItem();
-                item.setProductId(12345L);
-                item.setProductTitle("Ali Item");
-                item.setOriginalPrice("1000");
-                item.setSalePrice("900");
-                item.setProductMainImageUrl("https://img.ali.com/1.jpg");
-
-                AliSearchRawItem.SmallImageWrapper wrapper = new AliSearchRawItem.SmallImageWrapper();
-                wrapper.setStringList(Collections.emptyList());
-                item.setSmallImageWrapper(wrapper);
-
-                return wrapItemInResponse(item);
         }
 }

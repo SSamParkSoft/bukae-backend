@@ -23,6 +23,7 @@ public class GeminiResponse {
     @AllArgsConstructor
     public static class Candidate {
         private Content content;
+        private String finishReason;
     }
 
     @Data

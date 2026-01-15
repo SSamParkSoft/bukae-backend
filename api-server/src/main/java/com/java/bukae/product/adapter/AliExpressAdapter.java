@@ -37,7 +37,8 @@ public class AliExpressAdapter implements ShoppingAdapter {
 
     private final AliExpressClient aliExpressClient;
     private final GeminiClient geminiClient;
-    private final com.java.bukae.external.aliexpress.service.AliCategoryService aliCategoryService;
+    // private final com.java.bukae.external.aliexpress.service.AliCategoryService
+    // aliCategoryService; // Unused
     private static final String MALL_NAME = "AliExpress";
     private static final double RATING_FACTOR = 20.0;
 
@@ -77,48 +78,43 @@ public class AliExpressAdapter implements ShoppingAdapter {
         try {
             int requestedSize = intent.pageSize() != null ? intent.pageSize() : 20;
             // [Parallel Split] 카테고리별로 쪼개서 요청하므로, 단건 요청 사이즈는 줄여도 됨 (하지만 다양성을 위해 넉넉히)
-            int fetchSizePerCall = 20;
+            // User Feedback: 3 pages * 20 items = 9 calls (Too many)
+            // Optimization: 1 page * 50 items = 3 calls (Faster)
+            int fetchSizePerCall = 50;
 
-            // 2. [Task Generation] 실행할 검색 작업 정의 (Merged Keyword x Category)
-            // User Change: 모든 키워드를 공백으로 연결하여 하나의 쿼리로 요청 ("골프 골프채")
-            // Adapter는 이미 전달받은 Intent의 keywords를 사용하여 병합 로직을 수행할 준비가 되어 있음 (Client 단에서 수행됨)
-            // 여기서는 '대표 키워드'를 선정하여 Task를 만들어야 하는데,
-            // Client가 intent.keywords() 전체를 보고 병합하므로, Task에는 Dummy Pair만 넘겨도 되거나,
-            // 의미상 전체가 합쳐진 것을 명시적으로 넘기는 것이 좋음.
+            // 2. [Task Generation] Parallel Split Strategy
+            // 키워드를 하나로 뭉치지 않고, 상위 3개 키워드를 각각 병렬로 요청하여 Recall을 극대화합니다.
+
+            // Client 로직에 위임하지 않고 Adapter 레벨에서 직접 키워드 분리
+            List<String> targetKeywords;
+            if (intent.keywords() != null && !intent.keywords().isEmpty()) {
+                targetKeywords = intent.keywords().stream()
+                        .filter(org.springframework.util.StringUtils::hasText)
+                        .distinct()
+                        .limit(3) // Top 3 keywords only
+                        .collect(Collectors.toList());
+            } else {
+                targetKeywords = List.of(intent.koreanKeyword());
+            }
 
             List<Long> categoryIds = intent.aliCategoryIds();
             Long mainCategory = !CollectionUtils.isEmpty(categoryIds) ? categoryIds.get(0) : null;
 
-            // [Important] Client의 fetchFromAliApi가 `intent.keywords()`를 보고 "골프 골프채"를 만듦.
-            // executeSearchTask 메서드는 `task.pair().kr()`을 `subIntent`의 Keyword list로 주입함.
-            // 따라서 여기서 `concatKeywords`를 만들어 태워야 함.
-
-            String concatKeywords;
-            if (intent.keywords() != null) {
-                // 내부 공백 제거 후 결합 (Client 로직과 일관성 유지 or Client 로직에 위임)
-                // Client가 intent.keywords()를 다시 parsing 하므로, 여기서는 원본 리스트를 그대로 가져가는게 맞음.
-                // 하지만 executeSearchTask가 `SearchIntent`를 *새로* 만들기 때문에,
-                // 거기 생성자에 들어갈 keywords 리스트가 중요함.
-                concatKeywords = intent.keywords().stream()
-                        .filter(org.springframework.util.StringUtils::hasText)
-                        .map(k -> k.replace(" ", ""))
-                        .collect(Collectors.joining(" "));
-            } else {
-                concatKeywords = intent.koreanKeyword();
-            }
-
-            // Task 생성을 위한 가상 Pair (EN은 사용 안함)
-            SearchIntent.KeywordPair combinedPair = new SearchIntent.KeywordPair(concatKeywords, null);
-
-            // [Deep Dive] 가장 확률 높은 카테고리에서 1~3페이지 깊게 탐색
+            // [Deep Dive] 각 키워드별로 1페이지 탐색 (Traffic 고려: 키워드당 1페이지 50개로 조정)
+            // Keywords(3) x Pages(1) = 3 Requests (Optimized)
             List<SearchTask> tasks = new ArrayList<>();
-            int maxPages = 3;
-            for (int page = 1; page <= maxPages; page++) {
-                tasks.add(new SearchTask(combinedPair, mainCategory, page));
+            int maxPages = 1;
+
+            for (String kw : targetKeywords) {
+                // 각 키워드별로 독립적인 Pair 생성
+                SearchIntent.KeywordPair pair = new SearchIntent.KeywordPair(kw, null);
+                for (int page = 1; page <= maxPages; page++) {
+                    tasks.add(new SearchTask(pair, mainCategory, page));
+                }
             }
 
-            log.info("🚀 [Ali Parallel] Deep Pagination Strategy 시작: Pages 1~{} (Category: {})", maxPages,
-                    mainCategory);
+            log.info("🚀 [Ali Parallel] Multi-Keyword Strategy 시작: Keywords={} (Total Tasks: {})", targetKeywords,
+                    tasks.size());
 
             // 3. [Parallel Execution]
             List<CompletableFuture<List<AliSearchRawItem>>> futures = tasks.stream()
@@ -128,13 +124,13 @@ public class AliExpressAdapter implements ShoppingAdapter {
 
             // 4. [Result Aggregation]
             List<AliSearchRawItem> allRawItems = new ArrayList<>();
-            Map<Long, List<AliSearchRawItem>> itemsBySourceCategory = new LinkedHashMap<>(); // 카테고리별 결과 분리 저장
+            Map<Long, List<AliSearchRawItem>> itemsBySourceCategory = new LinkedHashMap<>();
 
             List<List<AliSearchRawItem>> results = futures.stream()
                     .map(CompletableFuture::join)
                     .collect(Collectors.toList());
 
-            // 결과 분류 (Merge Strategy를 위해)
+            // 결과 분류
             for (int i = 0; i < tasks.size(); i++) {
                 SearchTask task = tasks.get(i);
                 List<AliSearchRawItem> taskResult = results.get(i);
@@ -151,69 +147,41 @@ public class AliExpressAdapter implements ShoppingAdapter {
             List<AliSearchRawItem> mergedItems = mergeResultsFairly(itemsBySourceCategory);
 
             // 6. 중복 제거 (ProductId)
-            List<AliSearchRawItem> finalItems = mergedItems.stream()
+            List<AliSearchRawItem> uniqueItems = mergedItems.stream()
                     .filter(distinctByKey(AliSearchRawItem::getProductId))
                     .collect(Collectors.toList());
 
-            log.info("📦 [Ali Fetch] 병렬 병합 완료: {}건 (중복/필터 전 원본 합계: {}건)", finalItems.size(), allRawItems.size());
+            log.info("📦 [Ali Fetch] 병렬 병합 완료: {}건 (중복/필터 전 원본 합계: {}건)", uniqueItems.size(), allRawItems.size());
+
+            // 7. [Category Consistency Check] - 사용자가 요청한 카테고리와 실제 반환된 상품의 카테고리 일치 여부 검증
+            // (API가 키워드 연관성으로 다른 카테고리를 반환하는 경우를 방지)
+            List<AliSearchRawItem> categoryFilteredItems;
+            if (mainCategory != null) {
+                categoryFilteredItems = uniqueItems.stream()
+                        .filter(item -> isRelevantCategory(item, mainCategory))
+                        .collect(Collectors.toList());
+
+                int excludedCount = uniqueItems.size() - categoryFilteredItems.size();
+                if (excludedCount > 0) {
+                    log.info("🧹 [Category Filter] 요청 카테고리({})와 불일치하는 상품 {}건 제거 (남은 상품: {})",
+                            mainCategory, excludedCount, categoryFilteredItems.size());
+                }
+            } else {
+                categoryFilteredItems = uniqueItems;
+            }
+
+            List<AliSearchRawItem> finalItems = categoryFilteredItems;
 
             // [Optimization] Fast-Fail with Negative Keywords (Text Filter)
             // AI가 예측한 'Noise' 키워드가 포함된 상품을 즉시 제거하여 AI 비용/시간 절약
             List<AliSearchRawItem> textFilteredItems;
 
-            // [Optimization 1] Must-Have Keywords (Intersection Filter)
-            // AI가 지정한 필수 키워드가 하나라도 없으면 제거 (AND 조건) - 'Loose OR' 보완
-            List<String> mustHaveKeywords = intent.mustHaveKeywords();
-            List<AliSearchRawItem> mustHavePassedItems;
-
-            if (!CollectionUtils.isEmpty(mustHaveKeywords)) {
-                mustHavePassedItems = finalItems.stream()
-                        .filter(item -> {
-                            String title = item.getProductTitle().toLowerCase();
-                            // 모든 필수 키워드가 포함되어야 함 (AND)
-                            for (String required : mustHaveKeywords) {
-                                if (!title.contains(required.toLowerCase())) {
-                                    return false;
-                                }
-                            }
-                            return true;
-                        })
-                        .collect(Collectors.toList());
-
-                int removedCount = finalItems.size() - mustHavePassedItems.size();
-                if (removedCount > 0) {
-                    log.info("🛡️ [Must-Have Filter] 필수 키워드{} 미포함 상품 {}개 제거 (남은 상품: {})",
-                            mustHaveKeywords, removedCount, mustHavePassedItems.size());
-                }
-            } else {
-                mustHavePassedItems = finalItems;
-            }
-
-            // [Optimization 2] Fast-Fail with Negative Keywords (Text Filter)
-            List<String> negativeKeywords = intent.negativeKeywords();
-
-            if (!CollectionUtils.isEmpty(negativeKeywords)) {
-                textFilteredItems = mustHavePassedItems.stream()
-                        .filter(item -> {
-                            String title = item.getProductTitle().toLowerCase();
-                            // 하나라도 포함되면 제거 (Fail)
-                            for (String noise : negativeKeywords) {
-                                if (title.contains(noise.toLowerCase())) {
-                                    return false;
-                                }
-                            }
-                            return true;
-                        })
-                        .collect(Collectors.toList());
-
-                int removedCount = mustHavePassedItems.size() - textFilteredItems.size();
-                if (removedCount > 0) {
-                    log.info("⚡ [Text Filter] 부정 키워드{}로 {}개 상품 즉시 제거 (남은 상품: {})",
-                            negativeKeywords, removedCount, textFilteredItems.size());
-                }
-            } else {
-                textFilteredItems = mustHavePassedItems;
-            }
+            // [Optimization 1 & 2] Text Filter (Must-Have / Negative) -> Removed as
+            // GeminiClient returns empty lists
+            // GeminiClient.analyzeAliStrategy sets negativeKeywords/mustHaveKeywords to
+            // emptyList.
+            // Dead code removal.
+            textFilteredItems = finalItems;
 
             // [AI Semantic Filtering]
             // 사용자 검색 의도(Query)와 상품명(Title)을 AI가 비교하여 의미적으로 관련 없는 상품을 제거합니다.
@@ -232,18 +200,41 @@ public class AliExpressAdapter implements ShoppingAdapter {
 
                 if (textFilteredItems.size() != validItems.size()) {
                     log.info("🧹 [AI Filter] {}건 중 {}건이 의미적 불일치로 제거되었습니다.",
-                            textFilteredItems.size() - validItems.size(),
-                            textFilteredItems.size() - validItems.size()); // Typo fix: Log logic correct
+                            textFilteredItems.size(),
+                            textFilteredItems.size() - validItems.size());
                 }
             } else {
                 validItems = textFilteredItems;
             }
 
-            // 7. [Diversity] 세부 카테고리(2nd Level) 믹스 (마지막 터치)
-            // 이미 상위 레벨에서 섞였지만, 같은 카테고리 내에서 특정 품목 쏠림 방지
-            List<AliSearchRawItem> diversifiedItems = diversifyBySubCategory(validItems);
+            // 7. [Re-ranking] Keyword Relevance > Sales Volume
+            // Diversity Logic(diversifyBySubCategory)을 건너뛰고, 키워드 연관성 및 판매량 순으로 강력하게 정렬합니다.
+            // (액세서리가 상단을 점령하는 문제 해결)
 
-            return diversifiedItems.stream()
+            // final 키워드 리스트 (Lambda용)
+            List<String> finalTargetKeywords = targetKeywords;
+
+            List<AliSearchRawItem> sortedItems = validItems.stream()
+                    .sorted(Comparator.comparing((AliSearchRawItem item) -> {
+                        // Priority 1: Title contains any target keyword (Lower is better/First)
+                        boolean matches = false;
+                        String title = item.getProductTitle().toLowerCase();
+                        if (finalTargetKeywords != null) {
+                            for (String kw : finalTargetKeywords) {
+                                if (title.contains(kw.toLowerCase())) {
+                                    matches = true;
+                                    break;
+                                }
+                            }
+                        }
+                        return matches ? 0 : 1;
+                    }).thenComparing(AliSearchRawItem::getLastestVolume, Comparator.reverseOrder()))
+                    .collect(Collectors.toList());
+
+            // 기존 diversifyBySubCategory는 Relevance 정렬을 깨뜨리므로 생략합니다.
+            // List<AliSearchRawItem> diversifiedItems = diversifyBySubCategory(validItems);
+
+            return sortedItems.stream()
                     .limit(requestedSize)
                     .map(this::mapToProductResponse)
                     .collect(Collectors.toList());
@@ -264,10 +255,10 @@ public class AliExpressAdapter implements ShoppingAdapter {
             // Client에 전달할 키워드 리스트를 결정합니다.
             // "골프", "골프채" 리스트를 그대로 전달해야 Client가 "골프 골프채"로 잘 합칩니다.
             // 만약 여기서 "골프 골프채" 문자열 하나로 줘버리면 Client가 공백을 제거해버립니다.
-            List<String> keywordsForClient = baseIntent.keywords();
-            if (keywordsForClient == null || keywordsForClient.isEmpty()) {
-                keywordsForClient = List.of(task.pair().kr());
-            }
+            // [Updated] Split Strategy Enforcement
+            // 각 병렬 Task는 자신에게 할당된 키워드 하나만 검색해야 합니다.
+            // baseIntent의 전체 키워드 리스트를 넘기면 Client가 다시 "A B C"로 결합할 위험이 있습니다.
+            List<String> keywordsForClient = List.of(task.pair().kr());
 
             SearchIntent subIntent = new SearchIntent(
                     keywordsForClient, // Pass original list to preserve structure
@@ -315,56 +306,6 @@ public class AliExpressAdapter implements ShoppingAdapter {
     }
 
     private record SearchTask(SearchIntent.KeywordPair pair, Long categoryId, int pageNo) {
-    }
-
-    /**
-     * 상품 리스트를 세부 카테고리(2nd Level) 기준으로 그룹핑한 뒤,
-     * 각 그룹에서 순차적으로 하나씩 꺼내어(Round-Robin) 재정렬합니다.
-     * 목적: 특정 카테고리(예: 건어물)가 상위권을 독점하는 것 방지.
-     */
-    private List<AliSearchRawItem> diversifyBySubCategory(List<AliSearchRawItem> items) {
-        if (items.isEmpty())
-            return items;
-
-        // [Randomization] 상위권 내에서는 순서를 섞어서 매번 새로운 느낌을 줌
-        // 단, Fair Merge된 순서(카테고리 비율)를 너무 해치지 않게 주의해야 함.
-        // 여기서는 같은 그룹(세부 카테고리) 내에서만 섞이도록 하는게 좋겠지만,
-        // 전체 Shuffle 후 재배치 전략을 유지합니다 (어차피 Round-Robin으로 다시 정렬됨)
-        List<AliSearchRawItem> shuffledInput = new ArrayList<>(items);
-        // Collections.shuffle(shuffledInput); // [Disable] 상위 레벨의 Fair Merge 순서를 존중하기
-        // 위해 셔플 제거
-
-        // 1. 세부 카테고리별 그룹핑
-        Map<Long, Queue<AliSearchRawItem>> categoryGroups = new LinkedHashMap<>();
-
-        for (AliSearchRawItem item : shuffledInput) {
-            Long subCatId = item.getSecondLevelCategoryId();
-            if (subCatId == null)
-                subCatId = -1L; // Unknown Group
-
-            categoryGroups.computeIfAbsent(subCatId, k -> new LinkedList<>()).add(item);
-        }
-
-        // 2. Round-Robin 추출
-        List<AliSearchRawItem> result = new ArrayList<>();
-        int totalItems = items.size();
-
-        while (result.size() < totalItems) {
-            boolean pickedAny = false;
-            for (Queue<AliSearchRawItem> queue : categoryGroups.values()) {
-                if (!queue.isEmpty()) {
-                    result.add(queue.poll());
-                    pickedAny = true;
-                }
-            }
-            if (!pickedAny)
-                break;
-        }
-
-        log.info("🔀 [Ali Diversity] {}건 -> {}개 서브 카테고리 믹스 완료",
-                items.size(), categoryGroups.size());
-
-        return result;
     }
 
     /**
@@ -442,6 +383,18 @@ public class AliExpressAdapter implements ShoppingAdapter {
     @Override
     public MallType getMallType() {
         return MallType.ALI_EXPRESS;
+    }
+
+    /**
+     * 상품의 카테고리가 요청된 타겟 카테고리와 관련이 있는지 검증합니다.
+     */
+    private boolean isRelevantCategory(AliSearchRawItem item, Long targetCategoryId) {
+        if (targetCategoryId == null)
+            return true;
+
+        // User Rule: 응답의 1차 또는 2차 카테고리 ID 중 하나라도 타겟 ID와 일치해야 함.
+        return targetCategoryId.equals(item.getFirstLevelCategoryId()) ||
+                targetCategoryId.equals(item.getSecondLevelCategoryId());
     }
 
     /**
