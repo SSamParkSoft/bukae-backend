@@ -59,7 +59,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             String token = resolveToken(request);
 
             // 3. 토큰 유효성 검증
-            if (StringUtils.hasText(token)) {
+            // [Fix] Refresh Token 요청(/api/v1/auth/refresh)일 경우, Access Token 만료 여부와 상관없이
+            // 통과시켜야 함
+            // (클라이언트가 만료된 Access Token을 헤더에 달고 요청하는 경우가 많음)
+            if (StringUtils.hasText(token) && !requestURI.equals("/api/v1/auth/refresh")) {
                 // validateToken이 실패하면 예외(JwtException 계열)를 던짐
                 tokenProvider.validateToken(token);
 
