@@ -145,7 +145,7 @@ def process_video(self, data: dict):
         
         # [Debug] BGM 설정 확인
         bgm_conf = request_dto.audio.bgm
-        task_logger.info(f"🔍 [Input-Debug] BGM Config: enabled={bgm_conf.enabled}, url={bgm_conf.url}")
+        task_logger.info(f"🔍 [Input-Debug] BGM 설정: 사용={bgm_conf.enabled}, URL={bgm_conf.url}")
         
         if bgm_conf.enabled and bgm_conf.url:
             bgm_path = asset_mgr.download_audio(bgm_conf.url)
@@ -179,14 +179,20 @@ def process_video(self, data: dict):
             # [Debug] 씬 보이스 설정 확인 (전체 덤프)
             voice_conf = scene.voice
             if voice_conf:
-                 task_logger.info(f"🔍 [Input-Debug] Scene {idx} Voice Dump: {voice_conf.model_dump()}")
+                 task_logger.info(f"🔍 [Input-Debug] 씬 {idx} 음성 상세 설정: {voice_conf.model_dump()}")
             else:
-                 task_logger.info(f"🔍 [Input-Debug] Scene {idx} Voice: None")
+                 task_logger.info(f"🔍 [Input-Debug] 씬 {idx} 음성(Voice): 없음")
 
             voice_path = asset_mgr.download_voice(scene.voice.url, idx) if scene.voice and scene.voice.url else None
+
+            # [New] 효과음(SFX) 다운로드
+            sfx_path = None
+            if scene.soundEffect and scene.soundEffect.enabled and scene.soundEffect.url:
+                 sfx_path = asset_mgr.download_sound_effect(scene.soundEffect.url, idx)
             
             # VideoEngine: 자막 개행 및 좌표 보정이 완료된 엔진 호출
-            clip_path = video_engine.render_scene(scene, img_path, voice_path)
+            # [Update] sfx_path 추가 전달
+            clip_path = video_engine.render_scene(scene, img_path, voice_path, sfx_path)
             clip_paths.append(clip_path)
 
         # ---------------------------------------------------------
@@ -196,7 +202,15 @@ def process_video(self, data: dict):
         
         # [배속 기능] renderSettings에서 playbackSpeed 추출 (기본값 1.0)
         playback_speed = request_dto.renderSettings.playbackSpeed
-        final_output_path = composer.concat_with_transitions(clip_paths, scenes, bgm_path, playback_speed=playback_speed)
+        bgm_vol = request_dto.audio.bgm.volume if request_dto.audio.bgm else 0.3
+        
+        final_output_path = composer.concat_with_transitions(
+            clip_paths, 
+            scenes, 
+            bgm_path, 
+            bgm_volume=bgm_vol,
+            playback_speed=playback_speed
+        )
 
         # ---------------------------------------------------------
         # 6. 결과물 클라우드 업로드

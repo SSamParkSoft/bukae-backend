@@ -43,6 +43,7 @@ class Config(BaseSettings):
     WORKER_CONCURRENCY: int = Field(default=1)
     DEFAULT_FONT_PATH: str = Field(default='/usr/share/fonts/truetype/custom')
     TEMP_DIR: str = Field(default='/workspace/temp')
+    CACHE_DIR: str = Field(default='/workspace/cache', alias='ASSET_CACHE_DIR')
     
     # 4. Logging
     LOG_LEVEL: str = Field(default='INFO')

@@ -29,7 +29,7 @@ class Composer:
         }
         return transitions.get(type_name, 'fade')
 
-    def concat_with_transitions(self, clip_paths: List[str], scenes: List[Scene], bgm_path: str = None, playback_speed: float = 1.0) -> str:
+    def concat_with_transitions(self, clip_paths: List[str], scenes: List[Scene], bgm_path: str = None, bgm_volume: float = 0.3, playback_speed: float = 1.0) -> str:
         """
         [Advanced Media Composition Engine]
         개별 렌더링된 클립들을 하나의 완성된 영상으로 봉합(Stitching)합니다.
@@ -66,7 +66,7 @@ class Composer:
         v_stream, a_stream, current_total_duration = self._stitch_video_streams(v_streams, a_streams, scenes)
 
         # 3. [핵심 수정] 오디오 사이드체인 (Ducking) 로직 ✨
-        final_audio = self._apply_audio_ducking(a_stream, bgm_path)
+        final_audio = self._apply_audio_ducking(a_stream, bgm_path, bgm_volume)
 
         # [Mastering] 오디오 음량 평준화 (Loudness Normalization)
         # [Removed] t3.small 메모리 부족 이슈로 비활성화 (dynaudnorm은 lookahead 버퍼 많이 씀)
@@ -102,9 +102,9 @@ class Composer:
         for i, clip_path in enumerate(clip_paths):
             if os.path.exists(clip_path):
                 size_mb = os.path.getsize(clip_path) / (1024 * 1024)
-                self.logger.debug(f"   📄 Clip {i}: {os.path.basename(clip_path)} ({size_mb:.2f} MB)")
+                self.logger.debug(f"   📄 클립 {i}: {os.path.basename(clip_path)} ({size_mb:.2f} MB)")
             else:
-                self.logger.error(f"   ❌ Clip {i} missing: {clip_path}")
+                self.logger.error(f"   ❌ 클립 {i} 누락됨: {clip_path}")
 
         try:
             stream = ffmpeg.output(v_stream, final_audio, output_path,
@@ -155,13 +155,13 @@ class Composer:
         
         return v_stream, a_stream, total_duration
 
-    def _apply_audio_ducking(self, main_audio, bgm_path: str):
+    def _apply_audio_ducking(self, main_audio, bgm_path: str, bgm_volume: float = 0.3):
         """[내부 함수] BGM이 있을 경우 사이드체인(Ducking) 효과를 적용합니다."""
         if not (bgm_path and os.path.exists(bgm_path)):
             self.logger.info("🔇 [Audio-Mix] BGM 없음. 원본 오디오(나레이션)만 사용합니다.")
             return main_audio
 
-        self.logger.info(f"🎵 [Audio-Mix] BGM 파일 감지됨: {os.path.basename(bgm_path)}")
+        self.logger.info(f"🎵 [Audio-Mix] BGM 파일 감지됨: {os.path.basename(bgm_path)} (Volume: {bgm_volume})")
         self.logger.debug("   🎚️ Sidechain Compression 활성화 (Ratio=12, Threshold=0.1)")
         
         # [수정 지점] asplit 노드를 변수에 담고 인덱스로 접근하여 ValueError 해결
@@ -170,12 +170,12 @@ class Composer:
         voice_trigger = a_split_node[0]  # 사이드체인 압축 트리거용
         voice_main = a_split_node[1]     # 최종 합성용 배경 목소리
         
-        # 1. BGM 전처리: 44.1kHz 모노로 변환 및 기본 볼륨 15%로 설정 (배경음 역할)
+        # 1. BGM 전처리: 44.1kHz 모노로 변환 및 사용자 설정 볼륨 적용 (배경음 역할)
         bgm_node = (
             ffmpeg.input(bgm_path, stream_loop=-1)
             .audio.filter('aresample', 44100)
             .filter('aformat', channel_layouts='stereo') # [Fix] BGM도 Stereo로 통일
-            .filter('volume', 0.15)
+            .filter('volume', bgm_volume)
         )
         
         # 2. Sidechain Compress: 목소리 신호(voice_trigger)가 감지되면 BGM(bgm_node)을 압축

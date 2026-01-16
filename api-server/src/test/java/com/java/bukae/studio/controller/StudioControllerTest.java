@@ -55,16 +55,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * [운영 관점의 테스트 설계 의도]
- * 1. API Contract 검증: 영상 처리 워커(Python/Celery)로 데이터를 넘기기 전, 데이터 규격의 무결성을 최전선에서 보장함.
- * 2. 보안 컨텍스트 격리: JWT 필터 및 OAuth2 설정을 Mocking 하여 인증 절차의 오동작이 비즈니스 로직 테스트를 방해하지 않도록 설계함.
+ * 1. API Contract 검증: 영상 처리 워커(Python/Celery)로 데이터를 넘기기 전, 데이터 규격의 무결성을 최전선에서
+ * 보장함.
+ * 2. 보안 컨텍스트 격리: JWT 필터 및 OAuth2 설정을 Mocking 하여 인증 절차의 오동작이 비즈니스 로직 테스트를 방해하지
+ * 않도록 설계함.
  * 3. Rate Limit 방어: 트래픽 폭주 시나리오를 대비한 Bucket4j 설정을 테스트 환경에서도 명시적으로 제어함.
  */
 @WebMvcTest(StudioController.class)
 @Import({ SecurityConfig.class, JwtAuthenticationFilter.class })
 @TestPropertySource(properties = {
-        "spring.security.oauth2.client.registration.google.client-id=dummy",
-        "spring.security.oauth2.client.registration.google.client-secret=dummy",
-        "app.cors.allowed-origins=http://localhost:3000"
+                "spring.security.oauth2.client.registration.google.client-id=dummy",
+                "spring.security.oauth2.client.registration.google.client-secret=dummy",
+                "app.cors.allowed-origins=http://localhost:3000"
 })
 class StudioControllerTest {
 
@@ -78,15 +80,24 @@ class StudioControllerTest {
 
         // --- Security Infrastructure Mocks ---
         // 운영 환경의 복잡한 보안 필터 체인을 Mocking 하여 presentation 레이어 검증에만 집중함
-        @MockitoBean private JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
-        @MockitoBean private JwtAccessDeniedHandler jwtAccessDeniedHandler;
-        @MockitoBean private CustomOAuth2UserService customOAuth2UserService;
-        @MockitoBean private OAuth2SuccessHandler oAuth2SuccessHandler;
-        @MockitoBean private OAuth2AuthenticationFailureHandler oAuth2FailureHandler;
-        @MockitoBean private HttpCookieOAuth2AuthorizationRequestRepository httpCookieOAuth2AuthorizationRequestRepository;
-        @MockitoBean private JwtTokenProvider jwtTokenProvider;
-        @MockitoBean private org.springframework.security.oauth2.client.registration.ClientRegistrationRepository clientRegistrationRepository;
-        @MockitoBean private RateLimitConfig rateLimitConfig;
+        @MockitoBean
+        private JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
+        @MockitoBean
+        private JwtAccessDeniedHandler jwtAccessDeniedHandler;
+        @MockitoBean
+        private CustomOAuth2UserService customOAuth2UserService;
+        @MockitoBean
+        private OAuth2SuccessHandler oAuth2SuccessHandler;
+        @MockitoBean
+        private OAuth2AuthenticationFailureHandler oAuth2FailureHandler;
+        @MockitoBean
+        private HttpCookieOAuth2AuthorizationRequestRepository httpCookieOAuth2AuthorizationRequestRepository;
+        @MockitoBean
+        private JwtTokenProvider jwtTokenProvider;
+        @MockitoBean
+        private org.springframework.security.oauth2.client.registration.ClientRegistrationRepository clientRegistrationRepository;
+        @MockitoBean
+        private RateLimitConfig rateLimitConfig;
 
         @BeforeEach
         void setUp() {
@@ -109,27 +120,27 @@ class StudioControllerTest {
                         AutoCreateJobRequest request = createAutoCreateJobRequest(JobType.AUTO_CREATE_VIDEO_FROM_DATA);
 
                         StudioJob mockJob = StudioJob.builder()
-                                .userId(userId)
-                                .status(StudioJobStatus.PENDING)
-                                .id(UUID.randomUUID())
-                                .build();
+                                        .userId(userId)
+                                        .status(StudioJobStatus.PENDING)
+                                        .id(UUID.randomUUID())
+                                        .build();
 
                         given(studioService.createStudioJob(eq(userId), any(StudioJobRequest.class)))
-                                .willReturn(mockJob);
+                                        .willReturn(mockJob);
 
                         // when & then
                         // [운영 지침] 영상 처리는 긴 시간이 소요되므로 200(OK) 대신 202(Accepted)를 반환하여 클라이언트의 타임아웃을 방지함
                         mockMvc.perform(post("/api/v1/studio/jobs")
                                         .with(SecurityMockMvcRequestPostProcessors.authentication(
-                                                new UsernamePasswordAuthenticationToken(principal, null,
-                                                        principal.getAuthorities())))
+                                                        new UsernamePasswordAuthenticationToken(principal, null,
+                                                                        principal.getAuthorities())))
                                         .with(csrf())
                                         .contentType(MediaType.APPLICATION_JSON)
                                         .content(objectMapper.writeValueAsString(request)))
-                                .andDo(print())
-                                .andExpect(status().isAccepted())
-                                .andExpect(jsonPath("$.jobId").exists())
-                                .andExpect(jsonPath("$.status").value("PENDING"));
+                                        .andDo(print())
+                                        .andExpect(status().isAccepted())
+                                        .andExpect(jsonPath("$.jobId").exists())
+                                        .andExpect(jsonPath("$.status").value("PENDING"));
                 }
 
                 @Test
@@ -146,13 +157,13 @@ class StudioControllerTest {
                         // when & then
                         mockMvc.perform(post("/api/v1/studio/jobs")
                                         .with(SecurityMockMvcRequestPostProcessors.authentication(
-                                                new UsernamePasswordAuthenticationToken(principal, null,
-                                                        principal.getAuthorities())))
+                                                        new UsernamePasswordAuthenticationToken(principal, null,
+                                                                        principal.getAuthorities())))
                                         .with(csrf())
                                         .contentType(MediaType.APPLICATION_JSON)
                                         .content(objectMapper.writeValueAsString(request)))
-                                .andDo(print())
-                                .andExpect(status().isBadRequest());
+                                        .andDo(print())
+                                        .andExpect(status().isBadRequest());
                 }
         }
 
@@ -179,19 +190,19 @@ class StudioControllerTest {
          */
         private VideoEncodingRequestDto createValidEncodingRequest() {
                 return VideoEncodingRequestDto.builder()
-                        .videoId(UUID.randomUUID())
-                        .videoTitle("운영 표준 테스트 영상")
-                        .description("비동기 처리 정합성 검증용 데이터")
-                        .sequence(1L)
-                        .renderSettings(new RenderSettingsDto(
-                                new ResolutionDto(1080, 1920),
-                                30, 1.0, "mp4", "libx264", "2M", "#000000"))
-                        .audio(new AudioSettingsDto(null, null))
-                        .scenes(List.of(new SceneDto(1, 0, 5.0, null, null, null, null, null)))
-                        .metadata(MetadataDto.builder()
-                                .originalUrl("https://bukae-studio.com/assets/1")
-                                .mallType("COUPANG")
-                                .build())
-                        .build();
+                                .videoId(UUID.randomUUID())
+                                .videoTitle("운영 표준 테스트 영상")
+                                .description("비동기 처리 정합성 검증용 데이터")
+                                .sequence(1L)
+                                .renderSettings(new RenderSettingsDto(
+                                                new ResolutionDto(1080, 1920),
+                                                30, 1.0, "mp4", "libx264", "2M", "#000000"))
+                                .audio(new AudioSettingsDto(null, null))
+                                .scenes(List.of(new SceneDto(1, 0, 5.0, null, null, null, null, null, null)))
+                                .metadata(MetadataDto.builder()
+                                                .originalUrl("https://bukae-studio.com/assets/1")
+                                                .mallType("COUPANG")
+                                                .build())
+                                .build();
         }
 }

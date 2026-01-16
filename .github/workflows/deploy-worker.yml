@@ -39,7 +39,9 @@ jobs:
             # 1. 호스트 볼륨 권한 사전 확보 (Permission Denied 방지)
             echo "📂 [준비] 호스트 임시 폴더 권한 설정 중..."
             sudo mkdir -p /tmp/bukae_temp
+            sudo mkdir -p /tmp/bukae_cache
             sudo chmod -R 777 /tmp/bukae_temp
+            sudo chmod -R 777 /tmp/bukae_cache
 
             # 2. 최신 이미지 가져오기
             sudo docker pull ${{ secrets.DOCKER_USERNAME }}/bukae-worker:latest
@@ -72,6 +74,7 @@ jobs:
               --restart always --memory="1.2g" --memory-swap="2g" \
               --log-opt max-size=10m --log-opt max-file=3 \
               -v /tmp/bukae_temp:/workspace/temp \
+              -v /tmp/bukae_cache:/workspace/cache \
               --health-cmd="celery -A src.celery_app inspect ping -d heavy@%h" \
               --health-interval=30s --health-timeout=10s --health-retries=3 \
               $ENV_OPTS -e WORKER_CONCURRENCY=1 \

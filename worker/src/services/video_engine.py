@@ -37,7 +37,7 @@ class VideoEngine:
         if not os.path.exists(work_dir):
             os.makedirs(work_dir, exist_ok=True)
 
-    def render_scene(self, scene: Scene, image_path: str, voice_path: Optional[str] = None) -> str:
+    def render_scene(self, scene: Scene, image_path: str, voice_path: Optional[str] = None, sfx_path: Optional[str] = None) -> str:
         """개별 씬을 고정된 파일명(scene_{id}.mp4)으로 렌더링합니다."""
         output_filename = f"scene_{scene.sceneId}.mp4"
         output_path = os.path.join(self.work_dir, output_filename)
@@ -51,7 +51,7 @@ class VideoEngine:
             trans_dur = 0.0 if is_none else (scene.transition.duration or 0.5)
             half_trans = trans_dur / 2
 
-            actual_duration, audio_stream = self._prepare_audio(voice_path, trans_dur, half_trans, scene.duration)
+            actual_duration, audio_stream = self._prepare_audio(voice_path, sfx_path, scene, trans_dur, half_trans, scene.duration)
 
             # 2. 비디오 스트림 기본 구성
             video_stream = ffmpeg.input(image_path, loop=1, t=actual_duration)
@@ -204,30 +204,94 @@ class VideoEngine:
             return font_files[0].replace(':', '\\:').replace('\\', '/')
         return "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf"
 
-    def _prepare_audio(self, voice_path, trans_dur, half_trans, fallback_dur):
+    def _prepare_audio(self, voice_path: Optional[str], sfx_path: Optional[str], 
+                      scene: Scene, trans_dur: float, half_trans: float, fallback_dur: float):
+        """
+        [Audio Mixing Engine]
+        씬 내에서 나레이션(Voice)과 효과음(SFX)을 합성하고, 트랜지션 타이밍을 보정합니다.
+        
+        * 전략: Delay & Mix
+        1. 각 오디오 소스(Voice, SFX)에 대해 `adelay` 필터를 적용하여 시작 시간을 제어합니다.
+        2. `amix` 필터로 두 오디오를 합성합니다.
+        3. 최종 오디오 길이를 씬 지속 시간 + 트랜지션 시간만큼 `apad`로 늘립니다.
+        """
+        
+        # 1. 오디오 스트림 수집
+        inputs = []
+        max_duration = 0.0
+        
+        # [A] 나레이션 (Voice) 처리
+        voice_duration = 0.0
         if voice_path and os.path.exists(voice_path):
             probe = ffmpeg.probe(voice_path)
             voice_duration = float(probe['format']['duration'])
             
-            # [Debug Log] 오디오 상세 정보 출력
-            self.logger.info(f"🎤 [Audio-Probe] 음성 파일 감지: {os.path.basename(voice_path)}")
-            self.logger.info(f"   ℹ️ Duration: {voice_duration:.2f}s | Streams: {len(probe['streams'])}")
+            # Voice StartTime 적용 (기본 0초 + 트랜지션 오프셋)
+            # 트랜지션 중간부터 시작해야 자연스러운 오버랩이 됨 (half_trans)
+            voice_start = (scene.voice.startTime if scene.voice else 0.0) + half_trans
+            delay_ms = int(voice_start * 1000)
             
-            actual_duration = voice_duration + trans_dur
-            delay_ms = int(half_trans * 1000)
+            self.logger.info(f"🎤 [Audio] 음성(Voice): {os.path.basename(voice_path)} (시작: {voice_start:.2f}초, 길이: {voice_duration:.2f}초)")
             
-            self.logger.debug(f"   🔧 Filter: adelay={delay_ms}|{delay_ms}, apad={actual_duration:.2f}s")
-            
-            audio = (
+            stream = (
                 ffmpeg.input(voice_path)
-                .filter('aformat', channel_layouts='stereo') # [Fix] Mono 입력 시 adelay 오류 방지 (강제 Stereo 변환)
+                .filter('aformat', channel_layouts='stereo')
                 .filter('adelay', f"{delay_ms}|{delay_ms}")
-                .filter('apad', whole_dur=actual_duration)
+                .filter('volume', volume=1.0) # 나레이션은 항상 100%
             )
-        else:
-            self.logger.warning(f"🔇 [Audio-Fallback] 음성 파일 없음. 무음(Silence) 처리. (Target: {fallback_dur}s)")
+            inputs.append(stream)
+            max_duration = max(max_duration, voice_start + voice_duration)
+            
+        # [B] 효과음 (SFX) 처리
+        if sfx_path and os.path.exists(sfx_path) and scene.soundEffect and scene.soundEffect.enabled:
+            probe = ffmpeg.probe(sfx_path)
+            sfx_duration = float(probe['format']['duration'])
+            
+            # SFX StartTime 적용
+            sfx_start = scene.soundEffect.startTime + half_trans
+            delay_ms = int(sfx_start * 1000)
+            vol = scene.soundEffect.volume
+            
+            self.logger.info(f"🔔 [Audio] 효과음(SFX): {os.path.basename(sfx_path)} (시작: {sfx_start:.2f}초, 볼륨: {vol})")
+            
+            stream = (
+                ffmpeg.input(sfx_path)
+                .filter('aformat', channel_layouts='stereo')
+                .filter('adelay', f"{delay_ms}|{delay_ms}")
+                .filter('volume', volume=vol)
+            )
+            inputs.append(stream)
+            max_duration = max(max_duration, sfx_start + sfx_duration)
+            
+        # [C] 최종 합성 (Mixin)
+        if not inputs:
+            # 오디오가 없는 경우 무음 처리
+            self.logger.warning(f"🔇 [Audio] 소스 없음. 무음 처리 (Target: {fallback_dur}s)")
             actual_duration = max(fallback_dur, 3.0)
             audio = ffmpeg.input('anullsrc=r=44100:cl=stereo', f='lavfi', t=actual_duration)
+        else:
+            # 입력이 하나면 그대로 사용, 여러 개면 믹싱
+            if len(inputs) == 1:
+                mixed = inputs[0]
+            else:
+                # duration='longest' -> 가장 긴 오디오 끝까지 유지
+                # weights -> 각 오디오 채널의 볼륨 가중치 (여기선 이미 volume 필터 썼으므로 1:1)
+                bs_args = '1 ' * len(inputs)
+                mixed = ffmpeg.filter(inputs, 'amix', inputs=len(inputs), duration='longest', weights=bs_args.strip())
+            
+            # 타임라인 패딩 (트랜지션 꼬리 부분까지 확보)
+            # 실제 씬 지속 시간과 오디오 길이 중 긴 것을 선택하되 최소한의 안전 길이 보장
+            req_dur = scene.duration + trans_dur
+             # 만약 오디오가 씬보다 길면? -> 오디오 길이에 맞춰 씬을 늘려야 함 (Caller에서 처리)
+             # 여기서는 오디오 스트림 자체를 패딩하는 역할만 수행
+             
+            # [Logic] 실제 오디오의 끝나는 지점 vs 요청된 씬 길이
+            # 오디오가 씬보다 길면 짤리지 않게 오디오 길이를 사용하도록 리턴값 조정
+            actual_duration = max(req_dur, max_duration)
+            
+            # apad로 끝부분 무음 채우기 (전체 길이 맞춤)
+            audio = mixed.filter('apad', whole_dur=actual_duration)
+
         return actual_duration, audio
 
     def _execute_ffmpeg(self, v_stream, a_stream, output_path, duration):

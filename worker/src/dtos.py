@@ -178,6 +178,17 @@ class SceneVoice(BaseModel):
     # [Robustness] Java 측 필드명(voiceUrl/ttsUrl) 불일치 대비
     url: str | None = Field(default=None, validation_alias=AliasChoices('url', 'voiceUrl', 'ttsUrl'))
 
+class SoundEffect(BaseModel):
+    """
+    [효과음 설정]
+    - 특정 씬에서 재생될 짧은 오디오 (팝, 휘파람 등)
+    """
+    enabled: bool = False
+    filename: str | None = None
+    url: str | None = None
+    startTime: float = 0.0
+    volume: float = 1.0
+
 # ==============================================================================
 # 🎬 4. 씬 구조 (Scene Structure)
 # ==============================================================================
@@ -194,6 +205,7 @@ class Scene(BaseModel):
     image: ImageLayer       # 메인 이미지
     text: TextOverlay | None = None # 자막 (없을 수 있음)
     voice: SceneVoice | None = None # 나레이션 (없을 수 있음)
+    soundEffect: SoundEffect | None = None # 효과음 (없을 수 있음)
     effects: dict | None = None     # 기타 특수효과 (파티클 등)
 
 # ==============================================================================

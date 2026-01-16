@@ -3,6 +3,7 @@ import shutil
 import os
 import mimetypes
 import logging
+import hashlib
 from pathlib import Path
 from typing import Optional
 from requests.adapters import HTTPAdapter
@@ -32,12 +33,69 @@ class AssetManager:
         self.task_id = task_id
         self.logger = get_logger(__name__, job_id=task_id)
         self.work_dir = Path(config.TEMP_DIR) / task_id
+        self.cache_dir = Path(config.CACHE_DIR)
         self.images_dir = self.work_dir / "images"
         self.audio_dir = self.work_dir / "audio"
         
         # HTTP 세션 초기화 및 재시도 전략 설정
         self.session = self._setup_session()
         self._setup_directories()
+
+    def _get_cache_key(self, url: str) -> str:
+        """URL 기반 MD5 해시 키 생성"""
+        return hashlib.md5(url.encode('utf-8')).hexdigest()
+
+    def get_cached_asset(self, url: str, suffix_hint: str = ".mp3") -> Optional[str]:
+        """
+        [Cache Strategy]
+        1. Check: CACHE_DIR/{hash} 존재 확인
+        2. Hit: 캐시 파일 경로 반환
+        3. Miss: 다운로드 -> CACHE_DIR/{hash} 저장 -> 반환
+        """
+        if not url: return None
+        
+        cache_key = self._get_cache_key(url)
+        # 캐시 디렉토리 내에 해당 키로 시작하는 파일 검색 (확장자 무관)
+        cached_files = list(self.cache_dir.glob(f"{cache_key}*"))
+        
+        # [HIT] 캐시 발견
+        if cached_files:
+            cached_path = cached_files[0]
+            self.logger.info(f"📦 [Cache-Hit] 자산 캐시 사용: {cached_path.name}")
+            return str(cached_path)
+            
+        # [MISS] 다운로드 및 캐싱
+        self.logger.info(f"📥 [Cache-Miss] 자산 다운로드 시작: {url}")
+        try:
+            # 임시 다운로드 경로 (.tmp)
+            temp_name = f"{cache_key}{suffix_hint}.tmp"
+            temp_path = self.cache_dir / "temp" / temp_name
+            temp_path.parent.mkdir(parents=True, exist_ok=True)
+            
+            # Atomic Download (다운로드 중 깨짐 방지)
+            with self.session.get(url, stream=True, timeout=30) as r:
+                r.raise_for_status()
+                with open(temp_path, 'wb') as f:
+                     for chunk in r.iter_content(chunk_size=8192):
+                         if chunk: f.write(chunk)
+            
+            # 최종 캐시 경로 (확장자 유지)
+            # URL이나 Content-Type에서 확장자를 추론하면 좋으나, 
+            # 일단 suffix_hint를 신뢰하거나 .bin으로 저장
+            final_path = self.cache_dir / f"{cache_key}{suffix_hint}"
+            
+            # Atomic Move (temp -> final)
+            temp_path.replace(final_path)
+            self.logger.info(f"💾 [Cache-Save] 캐시 저장 완료: {final_path}")
+            
+            return str(final_path)
+            
+        except Exception as e:
+            self.logger.warning(f"⚠️ [Cache-Fail] 캐싱 실패 (임시 파일 사용 안함): {e}")
+            # 캐싱 실패 시 cleanup
+            if 'temp_path' in locals() and temp_path.exists():
+                temp_path.unlink()
+            return None
 
     def _setup_session(self) -> requests.Session:
         """네트워크 복원력을 위한 세션 및 재시도 어댑터 설정"""
@@ -58,8 +116,7 @@ class AssetManager:
         try:
             self.images_dir.mkdir(parents=True, exist_ok=True)
             self.audio_dir.mkdir(parents=True, exist_ok=True)
-            self.images_dir.mkdir(parents=True, exist_ok=True)
-            self.audio_dir.mkdir(parents=True, exist_ok=True)
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
             self.logger.debug(f"📂 [AssetManager] 작업 디렉토리 준비 완료: {self.work_dir}")
         except Exception as e:
             self.logger.error(f"❌ [AssetManager] 디렉토리 생성 실패: {e}")
@@ -192,9 +249,14 @@ class AssetManager:
         return path
 
     def download_audio(self, url: str, prefix: str = "bgm") -> Optional[str]:
-        """BGM 리소스 다운로드 (실패 시 None 반환 및 경고 로그)"""
+        """BGM 리소스 다운로드 (캐시 적용)"""
+        # 1. 캐시 시도
+        cached = self.get_cached_asset(url, ".mp3")
+        if cached: return cached
+        
+        # 2. 캐시 실패 시(예: 권한 문제 등) 기존 로직으로 폴백
+        self.logger.warning("⚠️ [Cache-Fallback] 캐시 실패로 일반 다운로드 전환")
         if not url: return None
-        self.logger.info(f"🎵 [AssetManager] BGM 다운로드: {url}")
         save_path = self.audio_dir / f"{prefix}.mp3"
         try:
             return self._download_file(url, save_path, timeout=30)
@@ -203,10 +265,26 @@ class AssetManager:
             return None
 
     def download_voice(self, url: str, index: int) -> Optional[str]:
-        """각 씬별 TTS 음성 다운로드"""
+        """
+        각 씬별 TTS 음성 다운로드
+        - TTS는 매번 내용이 바뀌므로 캐싱 효율이 낮아 기존 방식 유지 (또는 캐싱 적용 가능)
+        - 일단은 기존 방식 유지 (Unique하다고 가정)
+        """
         if not url: return None
         self.logger.info(f"🎤 [AssetManager] 씬 {index} 음성 다운로드: {url}")
         save_path = self.audio_dir / f"voice_{index:03d}.mp3"
+        return self._download_file(url, save_path, timeout=20)
+
+    def download_sound_effect(self, url: str, index: int) -> Optional[str]:
+        """효과음(SFX) 다운로드 (캐시 적용)"""
+        # 1. 캐시 시도
+        cached = self.get_cached_asset(url, ".mp3")
+        if cached: return cached
+        
+        # 2. 폴백
+        if not url: return None
+        self.logger.info(f"🔔 [AssetManager] 씬 {index} 효과음 다운로드 (No Cache): {url}")
+        save_path = self.audio_dir / f"sfx_{index:03d}.mp3"
         return self._download_file(url, save_path, timeout=20)
 
     def cleanup(self):
