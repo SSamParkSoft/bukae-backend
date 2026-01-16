@@ -99,9 +99,12 @@ class Transition(BaseModel):
     # slide/wipe용 방향 (left, right, up, down)
     direction: str | None = None
     # zoom용 확대 배율
+    # zoom용 확대 배율
     scale: float | None = None
     # rotate용 각도
     angle: int | None = None
+    # [New] Easing Function (linear, easeIn, easeOut ...)
+    easing: str | None = None
 
 class FontStyle(BaseModel):
     """폰트 스타일 (패밀리, 크기, 굵기)"""
@@ -124,6 +127,11 @@ class Shadow(BaseModel):
     offsetX: int = 0
     offsetY: int = 0
 
+class TextDecoration(BaseModel):
+    """텍스트 장식 (밑줄, 기울임)"""
+    underline: bool = False
+    italic: bool = False
+
 class TextOverlay(BaseModel):
     """
     자막(텍스트) 레이어 정보
@@ -135,6 +143,7 @@ class TextOverlay(BaseModel):
     color: str = "#ffffff"
     stroke: Stroke
     shadow: Shadow
+    decoration: TextDecoration | None = None # [New]
     alignment: str = "center"
     transform: Transform
 
@@ -157,6 +166,7 @@ class BgmSettings(BaseModel):
     enabled: bool = False
     # [Fix] AliasChoices를 사용하여 'url'과 'bgmUrl' 둘 다 허용하도록 수정
     url: str | None = Field(default=None, validation_alias=AliasChoices('url', 'bgmUrl')) 
+    templateId: int | None = None # [New]
     volume: float = 0.3       # 볼륨 (0.0 ~ 1.0)
     fadeIn: float = 0.0       # 페이드인 시간 (초)
     fadeOut: float = 0.0      # 페이드아웃 시간 (초)
@@ -164,6 +174,7 @@ class BgmSettings(BaseModel):
 class VoiceSettings(BaseModel):
     """전역 음성(TTS) 설정"""
     enabled: bool = False
+    templateId: str | None = None # [New] JSON String or ID
     volume: float = 1.0
 
 class AudioWrapper(BaseModel):
@@ -177,6 +188,7 @@ class SceneVoice(BaseModel):
     text: str | None = None # 읽을 텍스트
     # [Robustness] Java 측 필드명(voiceUrl/ttsUrl) 불일치 대비
     url: str | None = Field(default=None, validation_alias=AliasChoices('url', 'voiceUrl', 'ttsUrl'))
+    startTime: float = 0.0
 
 class SoundEffect(BaseModel):
     """

@@ -49,6 +49,11 @@ class VideoEngine:
             # 1. 트랜지션 및 오디오 타임라인 준비
             is_none = scene.transition.type == 'none' if scene.transition else True
             trans_dur = 0.0 if is_none else (scene.transition.duration or 0.5)
+            
+            # [Observability] 미구현 기능 경고
+            if scene.transition and scene.transition.easing:
+                 self.logger.warning(f"⚠️ [VideoEngine] Transition Easing '{scene.transition.easing}'은 아직 지원되지 않습니다. (Default Linear 적용)")
+            
             half_trans = trans_dur / 2
 
             actual_duration, audio_stream = self._prepare_audio(voice_path, sfx_path, scene, trans_dur, half_trans, scene.duration)
@@ -147,6 +152,11 @@ class VideoEngine:
             drawtext_args['borderw'] = text_obj.stroke.width
             drawtext_args['bordercolor'] = hex_to_ffmpeg_color(text_obj.stroke.color)
             
+        # [Observability] 텍스트 장식 미구현 경고
+        if text_obj.decoration:
+            if text_obj.decoration.underline or text_obj.decoration.italic:
+                 self.logger.warning(f"⚠️ [VideoEngine] 텍스트 장식(Underline/Italic)은 현재 지원되지 않습니다: {text_obj.decoration}")
+
         return stream.drawtext(**drawtext_args)
 
     def _wrap_text(self, text: str, font_size: int, max_width: float) -> str:
