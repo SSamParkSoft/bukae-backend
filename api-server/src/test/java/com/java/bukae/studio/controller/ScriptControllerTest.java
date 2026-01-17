@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.config.RateLimitConfig;
 import com.java.bukae.config.SecurityConfig;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
-import com.java.bukae.security.handler.OAuth2SuccessHandler;
+import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
 import com.java.bukae.security.jwt.JwtAccessDeniedHandler;
 import com.java.bukae.security.jwt.JwtAuthenticationEntryPoint;
 import com.java.bukae.security.jwt.JwtAuthenticationFilter;
@@ -12,8 +12,8 @@ import com.java.bukae.security.jwt.JwtTokenProvider;
 import com.java.bukae.security.oauth.CustomOAuth2UserService;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
-import com.java.bukae.studio.dto.ScriptRequest;
-import com.java.bukae.studio.dto.ScriptResponse;
+import com.java.bukae.studio.dto.script.ScriptRequest;
+import com.java.bukae.studio.dto.script.ScriptResponse;
 import com.java.bukae.studio.entity.ShortsScriptType;
 import com.java.bukae.studio.service.ScriptService;
 import io.github.bucket4j.Bucket;
@@ -82,7 +82,7 @@ class ScriptControllerTest {
         @MockitoBean
         private CustomOAuth2UserService customOAuth2UserService;
         @MockitoBean
-        private OAuth2SuccessHandler oAuth2SuccessHandler;
+        private OAuth2AuthenticationSuccessHandler oAuth2SuccessHandler;
         @MockitoBean
         private OAuth2AuthenticationFailureHandler oAuth2FailureHandler;
         @MockitoBean

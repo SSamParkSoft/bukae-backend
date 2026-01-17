@@ -2,8 +2,10 @@ package com.java.bukae.studio.controller;
 
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.studio.controller.docs.ScriptControllerDocs;
-import com.java.bukae.studio.dto.ScriptRequest;
-import com.java.bukae.studio.dto.ScriptResponse;
+import com.java.bukae.studio.dto.script.FilmingScriptRequest;
+import com.java.bukae.studio.dto.script.FilmingScriptResponse;
+import com.java.bukae.studio.dto.script.ScriptRequest;
+import com.java.bukae.studio.dto.script.ScriptResponse;
 import com.java.bukae.studio.service.ScriptService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -29,11 +31,21 @@ public class ScriptController implements ScriptControllerDocs {
     @PostMapping
     public ResponseEntity<List<ScriptResponse>> generateScript(
             @AuthenticationPrincipal UserPrincipal userPrincipal,
-            @Valid @RequestBody ScriptRequest request
-    ) {
+            @Valid @RequestBody ScriptRequest request) {
         log.info("[API] 대본 생성 요청 - User: {}, Topic: {}", userPrincipal.getId(), request.getTopic());
 
         List<ScriptResponse> response = scriptService.generateScript(userPrincipal.getId(), request);
+
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/filming")
+    public ResponseEntity<List<FilmingScriptResponse>> generateFilmingScript(
+            @AuthenticationPrincipal UserPrincipal userPrincipal,
+            @Valid @RequestBody FilmingScriptRequest request) {
+        log.info("[API] 촬영 가이드 대본 생성 요청 - User: {}, Topic: {}", userPrincipal.getId(), request.getTopic());
+
+        List<FilmingScriptResponse> response = scriptService.generateFilmingScript(userPrincipal.getId(), request);
 
         return ResponseEntity.ok(response);
     }

@@ -6,12 +6,12 @@ import com.java.bukae.config.SecurityConfig;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.product.application.ProductSearchFacade;
-import com.java.bukae.product.dto.CoupangProductResponse;
+import com.java.bukae.product.dto.coupang.CoupangProductResponse;
 import com.java.bukae.product.dto.ProductResponse;
 import com.java.bukae.product.dto.ProductSearchRequest;
 import com.java.bukae.product.entity.MallType;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
-import com.java.bukae.security.handler.OAuth2SuccessHandler;
+import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
 import com.java.bukae.security.jwt.JwtAccessDeniedHandler;
 import com.java.bukae.security.jwt.JwtAuthenticationEntryPoint;
 import com.java.bukae.security.jwt.JwtAuthenticationFilter;
@@ -81,7 +81,7 @@ class ProductSearchControllerTest {
         @MockitoBean
         private CustomOAuth2UserService customOAuth2UserService;
         @MockitoBean
-        private OAuth2SuccessHandler oAuth2SuccessHandler;
+        private OAuth2AuthenticationSuccessHandler oAuth2SuccessHandler;
         @MockitoBean
         private OAuth2AuthenticationFailureHandler oAuth2FailureHandler;
         @MockitoBean

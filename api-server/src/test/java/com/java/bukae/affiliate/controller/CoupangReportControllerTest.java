@@ -4,7 +4,7 @@ import com.java.bukae.affiliate.entity.CoupangReportType;
 import com.java.bukae.affiliate.service.CoupangReportService;
 import com.java.bukae.config.SecurityConfig;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
-import com.java.bukae.security.handler.OAuth2SuccessHandler;
+import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
 import com.java.bukae.security.jwt.JwtAccessDeniedHandler;
 import com.java.bukae.security.jwt.JwtAuthenticationEntryPoint;
 import com.java.bukae.security.jwt.JwtAuthenticationFilter;
@@ -48,9 +48,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(CoupangReportController.class)
 @Import({ SecurityConfig.class, JwtAuthenticationFilter.class })
 @TestPropertySource(properties = {
-        "spring.security.oauth2.client.registration.google.client-id=dummy",
-        "spring.security.oauth2.client.registration.google.client-secret=dummy",
-        "app.cors.allowed-origins=http://localhost:3000"
+                "spring.security.oauth2.client.registration.google.client-id=dummy",
+                "spring.security.oauth2.client.registration.google.client-secret=dummy",
+                "app.cors.allowed-origins=http://localhost:3000"
 })
 class CoupangReportControllerTest {
 
@@ -64,39 +64,43 @@ class CoupangReportControllerTest {
         private com.java.bukae.config.RateLimitFilter rateLimitFilter;
 
         // --- Security Mocks ---
-        @MockitoBean private JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
-        @MockitoBean private JwtAccessDeniedHandler jwtAccessDeniedHandler;
-        @MockitoBean private CustomOAuth2UserService customOAuth2UserService;
-        @MockitoBean private OAuth2SuccessHandler oAuth2SuccessHandler;
-        @MockitoBean private OAuth2AuthenticationFailureHandler oAuth2FailureHandler;
-        @MockitoBean private HttpCookieOAuth2AuthorizationRequestRepository httpCookieOAuth2AuthorizationRequestRepository;
-        @MockitoBean private JwtTokenProvider jwtTokenProvider;
+        @MockitoBean
+        private JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
+        @MockitoBean
+        private JwtAccessDeniedHandler jwtAccessDeniedHandler;
+        @MockitoBean
+        private CustomOAuth2UserService customOAuth2UserService;
+        @MockitoBean
+        private OAuth2AuthenticationSuccessHandler oAuth2SuccessHandler;
+        @MockitoBean
+        private OAuth2AuthenticationFailureHandler oAuth2FailureHandler;
+        @MockitoBean
+        private HttpCookieOAuth2AuthorizationRequestRepository httpCookieOAuth2AuthorizationRequestRepository;
+        @MockitoBean
+        private JwtTokenProvider jwtTokenProvider;
 
         @Test
         @DisplayName("클릭 리포트 조회: 정상 요청 시 200 OK + CLICKS 타입 전달")
         void getClicks_shouldReturn200() throws Exception {
                 performTest(
-                        CoupangReportType.CLICKS,
-                        "/api/v1/affiliate/coupang/reports/clicks"
-                );
+                                CoupangReportType.CLICKS,
+                                "/api/v1/affiliate/coupang/reports/clicks");
         }
 
         @Test
         @DisplayName("주문 리포트 조회: 정상 요청 시 200 OK + ORDERS 타입 전달")
         void getOrders_shouldReturn200() throws Exception {
                 performTest(
-                        CoupangReportType.ORDERS,
-                        "/api/v1/affiliate/coupang/reports/orders"
-                );
+                                CoupangReportType.ORDERS,
+                                "/api/v1/affiliate/coupang/reports/orders");
         }
 
         @Test
         @DisplayName("광고 실적 조회: 정상 요청 시 200 OK + ADS_COMMISSION 타입 전달")
         void getAdsCommission_shouldReturn200() throws Exception {
                 performTest(
-                        CoupangReportType.ADS_COMMISSION,
-                        "/api/v1/affiliate/coupang/reports/ads/commission"
-                );
+                                CoupangReportType.ADS_COMMISSION,
+                                "/api/v1/affiliate/coupang/reports/ads/commission");
         }
 
         private void performTest(CoupangReportType type, String url) throws Exception {
@@ -108,32 +112,30 @@ class CoupangReportControllerTest {
                 }).when(rateLimitFilter).doFilter(any(), any(), any());
 
                 UserPrincipal principal = UserPrincipal.createFromToken(
-                        UUID.randomUUID(),
-                        "a@b.c",
-                        Collections.emptyList()
-                );
+                                UUID.randomUUID(),
+                                "a@b.c",
+                                Collections.emptyList());
 
                 // 2️⃣ 서비스 계층 모킹
                 doReturn(List.of())
-                        .when(reportService)
-                        .fetch(eq(type), any(), any());
+                                .when(reportService)
+                                .fetch(eq(type), any(), any());
 
                 // 3️⃣ 요청 수행
                 mockMvc.perform(get(Objects.requireNonNull(url))
                                 .param("startDate", "20250101")
                                 .param("endDate", "20250102")
                                 .with(SecurityMockMvcRequestPostProcessors.authentication(
-                                        new UsernamePasswordAuthenticationToken(
-                                                principal,
-                                                null,
-                                                principal.getAuthorities()
-                                        ))))
-                        .andDo(print())
-                        .andExpect(status().isOk())
-                        .andExpect(jsonPath("$").isArray());
+                                                new UsernamePasswordAuthenticationToken(
+                                                                principal,
+                                                                null,
+                                                                principal.getAuthorities()))))
+                                .andDo(print())
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$").isArray());
 
                 // 4️⃣ 서비스 호출 검증 (🔥 핵심)
                 verify(reportService)
-                        .fetch(eq(type), any(), any());
+                                .fetch(eq(type), any(), any());
         }
 }

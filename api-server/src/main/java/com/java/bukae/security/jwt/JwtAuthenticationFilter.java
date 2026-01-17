@@ -17,6 +17,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.util.UUID;
 
+import com.java.bukae.common.constant.MdcConstants;
+
 /**
  * JWT 인증을 처리하는 필터.
  * <p>
@@ -35,7 +37,6 @@ import java.util.UUID;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenProvider tokenProvider;
-    private static final String TRACE_ID_KEY = "traceId";
     private static final String HEADER_X_REQUEST_ID = "X-Request-ID"; // LB나 FE 에서 넘겨주는 추적 ID 헤더
 
     @Override
@@ -50,7 +51,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (!StringUtils.hasText(traceId)) {
             traceId = UUID.randomUUID().toString().substring(0, 8);
         }
-        MDC.put(TRACE_ID_KEY, traceId);
+        MDC.put(MdcConstants.TRACE_ID, traceId);
 
         String requestURI = request.getRequestURI();
 
@@ -71,7 +72,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 SecurityContextHolder.getContext().setAuthentication(authentication);
 
                 // 로그 추적을 위해 사용자 정보 MDC 에 추가
-                MDC.put("userEmail", authentication.getName());
+                MDC.put(MdcConstants.USER_EMAIL, authentication.getName());
                 log.debug("[Auth] 인증 성공 - URI: {}, User: {}", requestURI, authentication.getName());
             }
 

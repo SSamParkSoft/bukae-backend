@@ -2,8 +2,8 @@ package com.java.bukae.studio.service;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
-import com.java.bukae.studio.dto.StudioJobRequest;
-import com.java.bukae.studio.dto.StudioJobStatusUpdateRequest;
+import com.java.bukae.studio.dto.job.StudioJobRequest;
+import com.java.bukae.studio.dto.job.StudioJobStatusUpdateRequest;
 import com.java.bukae.studio.entity.StudioJob;
 import com.java.bukae.studio.entity.StudioJobStatus;
 import com.java.bukae.studio.event.StudioJobCreatedEvent;

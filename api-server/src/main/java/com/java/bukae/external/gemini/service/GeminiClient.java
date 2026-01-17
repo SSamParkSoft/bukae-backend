@@ -7,7 +7,7 @@ import com.java.bukae.external.aliexpress.service.AliCategoryService;
 import com.java.bukae.external.gemini.dto.GeminiRequest;
 import com.java.bukae.external.gemini.dto.GeminiResponse;
 import com.java.bukae.product.dto.SearchIntent;
-import com.java.bukae.product.dto.AliSearchRawItem;
+import com.java.bukae.product.dto.aliexpress.AliSearchRawItem;
 import com.java.bukae.studio.entity.ShortsScriptType;
 
 import lombok.extern.slf4j.Slf4j;
@@ -415,6 +415,70 @@ public class GeminiClient {
 
     String jsonResponse = callGeminiText(prompt, true, 0.4f, "컨셉별 통합 대본 생성"); // 창의성을 위해 온도(Temperature) 값을 약간 상향 조정
     return processor.parseScriptResponse(jsonResponse, imageAnalyses.size());
+  }
+
+  /**
+   * [User Video Workflow]
+   * 사용자 촬영 가이드가 포함된 대본을 생성합니다.
+   */
+  public List<GeminiResponse.ScriptSegment> generateUserVideoScript(
+      String productDescription,
+      int sceneCount,
+      ShortsScriptType scriptType) {
+
+    ShortsScriptType.ScriptGuide guide = scriptType.getGuide();
+
+    String prompt = """
+        당신은 '숏폼 영상 연출 감독'입니다.
+        상품 정보를 바탕으로 사용자가 직접 촬영할 수 있는 **[촬영 가이드(Shot List)]**와 **[나레이션]**을 기획하세요.
+
+        ### 🚨 핵심 제약 사항
+        1. **총 영상 길이**: 15초 내외.
+        2. **장면 수**: 정확히 **%d개** 장면.
+        3. **촬영 가이드**: 일반인이 스마트폰으로 쉽게 찍을 수 있는 구체적인 행동 지침을 주세요.
+        4. **시간 배분**: 나레이션 길이에 맞춰 각 장면의 적절한 지속 시간(초)을 할당하세요.
+
+        ---
+
+        ### 🎭 연출 가이드
+        - **컨셉**: %s
+        - **톤앤매너**: %s
+        - **오프닝**: "%s"
+
+        ### 📦 입력 데이터
+        - 상품 정보: %s
+
+        ### 📤 출력 형식 (Strict JSON Array)
+        [
+          {
+            "scene": 1,
+            "script": "나레이션 (오프닝 멘트)",
+            "actionGuide": "제품을 들고 흔드는 모습 (바스트 샷)",
+            "duration": 3.0
+          },
+          ...
+        ]
+        """.formatted(
+        sceneCount,
+        guide.concept(),
+        guide.tone(),
+        guide.openingPhrase(),
+        productDescription);
+
+    String jsonResponse = callGeminiText(prompt, true, 0.7f, "사용자 비디오 대본 생성");
+
+    // Processor의 기존 parse 로직을 재사용하거나, 새로운 파싱 로직 필요.
+    // 여기서는 Processor에 위임하지 않고 직접 파싱하거나, Processor를 확장해야 함.
+    // 일단 반환 타입을 맞추기 위해 GeminiProcessor의 내부 클래스나 DTO를 활용해야 하는데,
+    // ScriptSegment가 현재 내부 클래스인지 확인 필요. 일단 로직 흐름상 여기 둠.
+    // 만약 ScriptSegment가 public static이 아니면 직접 파싱해야 함.
+    // Processor.parseScriptResponse는 List<String>만 반환하므로 부적합.
+    // 따라서 여기서 직접 파싱해서 반환하거나, Processor에 새 메소드 추가 필요.
+
+    // 편의상 이 메소드는 Controller/Service에서 호출 시 raw List<ScriptSegment>를 리턴한다고 가정하고,
+    // 실제 구현은 Processor에 위임하는게 깔끔함.
+
+    return processor.parseUserVideoScriptResponse(jsonResponse);
   }
 
   public String generateVideoTitle(String desc, String script) {

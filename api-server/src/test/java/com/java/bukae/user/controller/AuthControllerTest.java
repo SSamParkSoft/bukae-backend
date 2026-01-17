@@ -3,7 +3,7 @@ package com.java.bukae.user.controller;
 import com.java.bukae.config.RateLimitConfig;
 import com.java.bukae.config.SecurityConfig;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
-import com.java.bukae.security.handler.OAuth2SuccessHandler;
+import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
 import com.java.bukae.security.jwt.JwtAccessDeniedHandler;
 import com.java.bukae.security.jwt.JwtAuthenticationEntryPoint;
 import com.java.bukae.security.jwt.JwtAuthenticationFilter;
@@ -70,7 +70,7 @@ class AuthControllerTest {
         @MockitoBean
         private CustomOAuth2UserService customOAuth2UserService;
         @MockitoBean
-        private OAuth2SuccessHandler oAuth2SuccessHandler;
+        private OAuth2AuthenticationSuccessHandler oAuth2SuccessHandler;
         @MockitoBean
         private OAuth2AuthenticationFailureHandler oAuth2FailureHandler;
         @MockitoBean

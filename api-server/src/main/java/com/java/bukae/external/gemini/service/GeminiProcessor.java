@@ -242,6 +242,23 @@ public class GeminiProcessor {
         }
     }
 
+    /**
+     * [User Video Workflow]
+     * JSON Array를 파싱하여 ScriptSegment 리스트로 변환합니다.
+     */
+    public List<GeminiResponse.ScriptSegment> parseUserVideoScriptResponse(String jsonText) {
+        try {
+            Matcher matcher = JSON_ARRAY_PATTERN.matcher(jsonText);
+            String json = matcher.find() ? matcher.group() : jsonText.trim();
+
+            return objectMapper.readValue(json, new TypeReference<List<GeminiResponse.ScriptSegment>>() {
+            });
+        } catch (Exception e) {
+            log.error("❌ [AI 사용자 대본 파싱 실패] 원문:\n{}", jsonText);
+            throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR);
+        }
+    }
+
     public record ImagePayload(String mimeType, String base64Data) {
     }
 }

@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.config.RateLimitConfig;
 import com.java.bukae.config.SecurityConfig;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
-import com.java.bukae.security.handler.OAuth2SuccessHandler;
+import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
 import com.java.bukae.security.jwt.JwtAccessDeniedHandler;
 import com.java.bukae.security.jwt.JwtAuthenticationEntryPoint;
 import com.java.bukae.security.jwt.JwtAuthenticationFilter;
@@ -12,8 +12,8 @@ import com.java.bukae.security.jwt.JwtTokenProvider;
 import com.java.bukae.security.oauth.CustomOAuth2UserService;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
-import com.java.bukae.studio.dto.AutoCreateJobRequest;
-import com.java.bukae.studio.dto.StudioJobRequest;
+import com.java.bukae.studio.dto.job.AutoCreateJobRequest;
+import com.java.bukae.studio.dto.job.StudioJobRequest;
 import com.java.bukae.studio.dto.encoding.audio.AudioSettingsDto;
 import com.java.bukae.studio.dto.encoding.config.MetadataDto;
 import com.java.bukae.studio.dto.encoding.config.RenderSettingsDto;
@@ -87,7 +87,7 @@ class StudioControllerTest {
         @MockitoBean
         private CustomOAuth2UserService customOAuth2UserService;
         @MockitoBean
-        private OAuth2SuccessHandler oAuth2SuccessHandler;
+        private OAuth2AuthenticationSuccessHandler oAuth2SuccessHandler;
         @MockitoBean
         private OAuth2AuthenticationFailureHandler oAuth2FailureHandler;
         @MockitoBean
@@ -198,7 +198,7 @@ class StudioControllerTest {
                                                 new ResolutionDto(1080, 1920),
                                                 30, 1.0, "mp4", "libx264", "2M", "#000000"))
                                 .audio(new AudioSettingsDto(null, null))
-                                .scenes(List.of(new SceneDto(1, 0, 5.0, null, null, null, null, null, null)))
+                                .scenes(List.of(new SceneDto(1, 0, 5.0, null, null, null, null, null, null, null)))
                                 .metadata(MetadataDto.builder()
                                                 .originalUrl("https://bukae-studio.com/assets/1")
                                                 .mallType("COUPANG")

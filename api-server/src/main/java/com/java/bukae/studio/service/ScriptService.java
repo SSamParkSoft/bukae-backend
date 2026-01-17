@@ -1,8 +1,11 @@
 package com.java.bukae.studio.service;
 
+import com.java.bukae.external.gemini.dto.GeminiResponse;
 import com.java.bukae.external.gemini.service.GeminiClient;
-import com.java.bukae.studio.dto.ScriptRequest;
-import com.java.bukae.studio.dto.ScriptResponse;
+import com.java.bukae.studio.dto.script.FilmingScriptRequest;
+import com.java.bukae.studio.dto.script.FilmingScriptResponse;
+import com.java.bukae.studio.dto.script.ScriptRequest;
+import com.java.bukae.studio.dto.script.ScriptResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
@@ -127,6 +130,29 @@ public class ScriptService {
     }
 
     /**
+     * [User Video Workflow]
+     * 사용자 촬영 비디오용(Filming) 대본 생성
+     */
+    public List<FilmingScriptResponse> generateFilmingScript(UUID userId, FilmingScriptRequest request) {
+        log.info("[Script-Filming] Start User: {}", userId);
+
+        List<GeminiResponse.ScriptSegment> segments = geminiClient.generateUserVideoScript(
+                request.getDescription(),
+                request.getSceneCount(),
+                request.getType());
+
+        // 2. Response 매핑 (FilmingScriptResponse)
+        return segments.stream()
+                .map(s -> FilmingScriptResponse.builder()
+                        .scene(s.getScene())
+                        .script(s.getScript())
+                        .actionGuide(s.getActionGuide())
+                        .duration(s.getDuration())
+                        .build())
+                .toList();
+    }
+
+    /**
      * 이미지 URL 리스트와 생성된 대본 세그먼트를 1:1 매핑합니다.
      * <p>
      * Note: AI 모델 특성상 요청한 개수와 응답 개수가 일치하지 않을 수 있으므로,
@@ -145,9 +171,10 @@ public class ScriptService {
         }
 
         for (int i = 0; i < mappingSize; i++) {
-            responses.add(new ScriptResponse(
-                    imageUrls.get(i),
-                    scriptSegments.get(i)));
+            responses.add(ScriptResponse.builder()
+                    .imageUrl(imageUrls.get(i))
+                    .script(scriptSegments.get(i))
+                    .build());
         }
         return responses;
     }

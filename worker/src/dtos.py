@@ -157,6 +157,21 @@ class ImageLayer(BaseModel):
     fit: Literal['cover', 'contain', 'fill'] = 'contain'
     transform: Transform
 
+class VideoLayer(BaseModel):
+    """
+    [New] 비디오 레이어 정보 (User Upload)
+    """
+    url: str
+    fit: Literal['cover', 'contain', 'fill'] = 'cover'
+    loop: bool = True
+    mute: bool = True # 기본 Mute (TTS 집중)
+    
+    # [Trimming]
+    trimStart: float = 0.0
+    trimEnd: float | None = None
+
+    transform: Transform
+
 # ==============================================================================
 # 🔊 3. 오디오 및 효과 (Audio & Effects)
 # ==============================================================================
@@ -214,7 +229,8 @@ class Scene(BaseModel):
     order: int              # 재생 순서 (0부터 시작)
     duration: float         # 씬 지속 시간 (초)
     transition: Transition  # 다음 씬으로 넘어갈 때 효과
-    image: ImageLayer       # 메인 이미지
+    image: ImageLayer | None = None       # 메인 이미지 (Optional)
+    video: VideoLayer | None = None       # 메인 비디오 (Optional)
     text: TextOverlay | None = None # 자막 (없을 수 있음)
     voice: SceneVoice | None = None # 나레이션 (없을 수 있음)
     soundEffect: SoundEffect | None = None # 효과음 (없을 수 있음)

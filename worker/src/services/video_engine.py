@@ -37,13 +37,14 @@ class VideoEngine:
         if not os.path.exists(work_dir):
             os.makedirs(work_dir, exist_ok=True)
 
-    def render_scene(self, scene: Scene, image_path: str, voice_path: Optional[str] = None, sfx_path: Optional[str] = None) -> str:
+    def render_scene(self, scene: Scene, image_path: Optional[str], video_path: Optional[str] = None, voice_path: Optional[str] = None, sfx_path: Optional[str] = None) -> str:
         """개별 씬을 고정된 파일명(scene_{id}.mp4)으로 렌더링합니다."""
         output_filename = f"scene_{scene.sceneId}.mp4"
         output_path = os.path.join(self.work_dir, output_filename)
         
-        if not os.path.exists(image_path):
-            raise FileNotFoundError(f"이미지 리소스 누락: {image_path}")
+        # [Validation] Image or Video 필수
+        if not image_path and not video_path:
+             raise FileNotFoundError(f"씬 {scene.sceneId}: 이미지 또는 비디오 리소스가 없습니다.")
 
         try:
             # 1. 트랜지션 및 오디오 타임라인 준비
@@ -56,11 +57,15 @@ class VideoEngine:
             
             half_trans = trans_dur / 2
 
-            actual_duration, audio_stream = self._prepare_audio(voice_path, sfx_path, scene, trans_dur, half_trans, scene.duration)
+            actual_duration, audio_stream = self._prepare_audio(voice_path, sfx_path, video_path, scene, trans_dur, half_trans, scene.duration)
 
-            # 2. 비디오 스트림 기본 구성
-            video_stream = ffmpeg.input(image_path, loop=1, t=actual_duration)
-            video_stream = self._apply_image_fit(video_stream, scene.image, actual_duration)
+            # 2. 비디오 스트림 구성 (Video or Image)
+            if video_path and scene.video:
+                video_stream = self._prepare_video_layer(video_path, scene.video, actual_duration)
+            else:
+                # Image Fallback
+                video_stream = ffmpeg.input(image_path, loop=1, t=actual_duration)
+                video_stream = self._apply_image_fit(video_stream, scene.image, actual_duration)
             
             # 3. [핵심] 개행 지원 자막 오버레이 적용
             if scene.text and scene.text.visible:
@@ -214,23 +219,97 @@ class VideoEngine:
             return font_files[0].replace(':', '\\:').replace('\\', '/')
         return "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf"
 
-    def _prepare_audio(self, voice_path: Optional[str], sfx_path: Optional[str], 
+    def _prepare_video_layer(self, video_path: str, video_layer, duration: float):
+        """
+        [Video Processing Pipeline]
+        Trim -> Loop -> Scale/Crop -> Format
+        """
+        # 1. Input & Trim
+        trim_start = video_layer.trimStart
+        trim_end = video_layer.trimEnd
+        
+        input_args = {}
+        if trim_end is not None:
+             # duration으로 자르는게 더 확실함
+             input_args['t'] = trim_end - trim_start
+        
+        stream = ffmpeg.input(video_path, ss=trim_start, **input_args)
+        
+        # [Filter Graph]
+        # Trim이 input option(ss, t)으로 들어갔으므로 PTS 리셋 필요할 수 있음
+        # 하지만 ss는 keyframe seeking이라 정확하지 않을 수 있음. filter trim이 정확.
+        # 정확도를 위해 Input은 통으로 받고 Filter로 처리 (조금 느려도 정확)
+        stream = ffmpeg.input(video_path)
+        stream = stream.trim(start=trim_start, end=trim_end if trim_end else 9999)
+        stream = stream.setpts('PTS-STARTPTS')
+        
+        # 2. Loop (if needed)
+        # 씬 길이보다 비디오가 짧고 loop=True인 경우
+        # 하지만 Stream Loop는 concat이 아니면 어려움. 
+        # ffmpeg-python에서 loop 필터 사용: loop=loop_count:size=max_frames:start=0
+        if video_layer.loop:
+            # -1 means infinite loop. size는 버퍼 크기인데 비디오가 길면 문제될 수 있음.
+            # 하지만 숏폼(15초) 내외이므로 큰 문제 없음.
+            stream = stream.filter('loop', loop=-1, size=32767, start=0)
+            
+        # 3. Scale & Crop (Fit)
+        w = self.CANVAS_W
+        h = self.CANVAS_H
+        fit = video_layer.fit
+        
+        if fit == 'cover':
+            # force_original_aspect_ratio=increase -> 더 긴 쪽을 맞춤
+            stream = stream.filter('scale', w=w, h=h, force_original_aspect_ratio='increase')
+            stream = stream.filter('crop', w=w, h=h) # 중앙 크롭
+        else: # contain
+            stream = stream.filter('scale', w=w, h=h, force_original_aspect_ratio='decrease')
+            stream = stream.filter('pad', w, h, '(ow-iw)/2', '(oh-ih)/2', color='black')
+
+        # 4. Final Cut (씬 길이만큼)
+        stream = stream.trim(duration=duration)
+        
+        return stream.filter('setsar', 1).filter('format', self.DEFAULT_PIX_FMT)
+
+    def _prepare_audio(self, voice_path: Optional[str], sfx_path: Optional[str], video_path: Optional[str],
                       scene: Scene, trans_dur: float, half_trans: float, fallback_dur: float):
         """
         [Audio Mixing Engine]
-        씬 내에서 나레이션(Voice)과 효과음(SFX)을 합성하고, 트랜지션 타이밍을 보정합니다.
-        
-        * 전략: Delay & Mix
-        1. 각 오디오 소스(Voice, SFX)에 대해 `adelay` 필터를 적용하여 시작 시간을 제어합니다.
-        2. `amix` 필터로 두 오디오를 합성합니다.
-        3. 최종 오디오 길이를 씬 지속 시간 + 트랜지션 시간만큼 `apad`로 늘립니다.
+        Video Audio + Voice + SFX
         """
         
         # 1. 오디오 스트림 수집
         inputs = []
         max_duration = 0.0
         
-        # [A] 나레이션 (Voice) 처리
+        # [A] 비디오 원본 오디오 (Video Audio)
+        if video_path and scene.video and not scene.video.mute:
+             # 비디오 processing과 동일하게 trim/loop 적용 필요
+             # 하지만 audio loop는 복잡하므로, 일단 loop=False 가정하거나
+             # 'aloop' 필터 적용. (비디오랑 싱크 맞추기 위해 동일한 로직 적용)
+             
+             try:
+                 stream = ffmpeg.input(video_path)
+                 # Trim
+                 trim_start = scene.video.trimStart
+                 trim_end = scene.video.trimEnd
+                 stream = stream.audio.filter('atrim', start=trim_start, end=trim_end if trim_end else 9999)
+                 stream = stream.filter('asetpts', 'PTS-STARTPTS')
+                 
+                 # Loop
+                 if scene.video.loop:
+                      stream = stream.filter('aloop', loop=-1, size=2e9, start=0) # size limit 주의
+                 
+                 # Volume? (DTO에 없지만 원본 100% 가정)
+                 
+                 self.logger.info(f"📹 [Audio] 비디오 오디오 포함: {os.path.basename(video_path)}")
+                 inputs.append(stream)
+                 # 비디오 오디오 길이는 scene.duration을 따라간다고 가정 (Loop때문에)
+                 max_duration = max(max_duration, scene.duration)
+                 
+             except Exception as e:
+                 self.logger.warning(f"⚠️ [Audio] 비디오 오디오 추출 실패: {e}")
+
+        # [B] 나레이션 (Voice) 처리
         voice_duration = 0.0
         if voice_path and os.path.exists(voice_path):
             probe = ffmpeg.probe(voice_path)
@@ -252,7 +331,7 @@ class VideoEngine:
             inputs.append(stream)
             max_duration = max(max_duration, voice_start + voice_duration)
             
-        # [B] 효과음 (SFX) 처리
+        # [C] 효과음 (SFX) 처리
         if sfx_path and os.path.exists(sfx_path) and scene.soundEffect and scene.soundEffect.enabled:
             probe = ffmpeg.probe(sfx_path)
             sfx_duration = float(probe['format']['duration'])
@@ -273,7 +352,7 @@ class VideoEngine:
             inputs.append(stream)
             max_duration = max(max_duration, sfx_start + sfx_duration)
             
-        # [C] 최종 합성 (Mixin)
+        # [D] 최종 합성 (Mixin)
         if not inputs:
             # 오디오가 없는 경우 무음 처리
             self.logger.warning(f"🔇 [Audio] 소스 없음. 무음 처리 (Target: {fallback_dur}s)")

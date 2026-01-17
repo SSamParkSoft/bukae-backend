@@ -1,7 +1,7 @@
 package com.java.bukae.config;
 
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
-import com.java.bukae.security.handler.OAuth2SuccessHandler;
+import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
 import com.java.bukae.security.jwt.JwtAccessDeniedHandler;
 import com.java.bukae.security.jwt.JwtAuthenticationEntryPoint;
 import com.java.bukae.security.jwt.JwtAuthenticationFilter;
@@ -59,7 +59,7 @@ public class SecurityConfig {
         private final JwtAuthenticationFilter jwtAuthenticationFilter;
 
         private final CustomOAuth2UserService customOAuth2UserService;
-        private final OAuth2SuccessHandler oAuth2SuccessHandler;
+        private final OAuth2AuthenticationSuccessHandler oAuth2SuccessHandler;
         private final OAuth2AuthenticationFailureHandler oAuth2FailureHandler;
         private final HttpCookieOAuth2AuthorizationRequestRepository authorizationRequestRepository;
 

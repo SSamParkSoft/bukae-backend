@@ -40,4 +40,14 @@ public class GeminiResponse {
     public static class Part {
         private String text;
     }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class ScriptSegment {
+        private int scene;
+        private String script;
+        private String actionGuide;
+        private Double duration;
+    }
 }

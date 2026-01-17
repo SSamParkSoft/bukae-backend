@@ -2,8 +2,8 @@ package com.java.bukae.studio.service;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
-import com.java.bukae.studio.dto.AutoCreateJobRequest;
-import com.java.bukae.studio.dto.StudioJobStatusUpdateRequest;
+import com.java.bukae.studio.dto.job.AutoCreateJobRequest;
+import com.java.bukae.studio.dto.job.StudioJobStatusUpdateRequest;
 import com.java.bukae.studio.entity.JobType;
 import com.java.bukae.studio.entity.StudioJob;
 import com.java.bukae.studio.entity.StudioJobStatus;
@@ -73,6 +73,27 @@ class StudioServiceTest {
                         StudioJob result = studioService.createStudioJob(userId, request);
 
                         // then
+                        assertThat(result.getStatus()).isEqualTo(StudioJobStatus.PENDING);
+                        verify(eventPublisher).publishEvent(any(StudioJobCreatedEvent.class));
+                }
+
+                @Test
+                @DisplayName("createStudioJob_shouldSuccess_whenUserEditRequest: 사용자 편집 요청 시에도 작업이 생성된다")
+                void createStudioJob_shouldSuccess_whenUserEditRequest() {
+                        // given
+                        UUID userId = UUID.randomUUID();
+                        // UserEditJobRequest 사용 (import 필요할 수 있음)
+                        com.java.bukae.studio.dto.job.UserEditJobRequest request = new com.java.bukae.studio.dto.job.UserEditJobRequest();
+                        request.setJobType(JobType.USER_EDIT_VIDEO);
+
+                        given(studioJobRepository.save(any(StudioJob.class)))
+                                        .willAnswer(invocation -> invocation.getArgument(0, StudioJob.class));
+
+                        // when
+                        StudioJob result = studioService.createStudioJob(userId, request);
+
+                        // then
+                        assertThat(result.getJobType()).isEqualTo(JobType.USER_EDIT_VIDEO);
                         assertThat(result.getStatus()).isEqualTo(StudioJobStatus.PENDING);
                         verify(eventPublisher).publishEvent(any(StudioJobCreatedEvent.class));
                 }

@@ -2,7 +2,7 @@ package com.java.bukae.studio.controller;
 
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.studio.controller.docs.StudioControllerDocs;
-import com.java.bukae.studio.dto.*;
+import com.java.bukae.studio.dto.job.*;
 import com.java.bukae.studio.entity.StudioJob;
 import com.java.bukae.studio.service.StudioService;
 import jakarta.validation.Valid;

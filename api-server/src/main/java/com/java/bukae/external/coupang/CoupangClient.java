@@ -5,7 +5,7 @@ import com.java.bukae.affiliate.entity.CoupangReportType;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.external.coupang.dto.CoupangDeeplinkDto;
-import com.java.bukae.product.dto.CoupangSearchRawResponse;
+import com.java.bukae.product.dto.coupang.CoupangSearchRawResponse;
 import io.github.bucket4j.Bucket;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import lombok.extern.slf4j.Slf4j;

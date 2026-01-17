@@ -6,7 +6,7 @@ import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.external.aliexpress.dto.AliCategoryDto;
 import com.java.bukae.external.aliexpress.dto.AliCategoryResponse;
-import com.java.bukae.product.dto.AliSearchRawResponse;
+import com.java.bukae.product.dto.aliexpress.AliSearchRawResponse;
 import com.java.bukae.product.dto.SearchIntent;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;

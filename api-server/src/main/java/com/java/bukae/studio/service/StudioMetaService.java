@@ -3,7 +3,7 @@ package com.java.bukae.studio.service;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.external.gemini.service.GeminiClient;
-import com.java.bukae.studio.dto.*;
+import com.java.bukae.studio.dto.metadata.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;

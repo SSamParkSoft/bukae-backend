@@ -25,6 +25,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
+import com.java.bukae.common.constant.MdcConstants;
+
 /**
  * [전역 예외 처리 핸들러]
  * <p>
@@ -45,8 +47,6 @@ import java.util.UUID;
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
-
-        private static final String TRACE_ID_NAME = "traceId";
 
         /**
          * [Custom Business Exception]
@@ -227,7 +227,7 @@ public class GlobalExceptionHandler {
          * (없을 경우 임시 ID 생성하여 추적 끊김 방지)
          */
         private String getTraceId() {
-                String traceId = MDC.get(TRACE_ID_NAME);
+                String traceId = MDC.get(MdcConstants.TRACE_ID);
                 if (traceId == null) {
                         traceId = "GEN-" + UUID.randomUUID().toString().substring(0, 8);
                         log.debug("MDC 에 TraceId가 없어 임시 ID를 생성했습니다: {}", traceId);

@@ -18,6 +18,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -34,7 +36,7 @@ public class AuthService {
 
     private final JwtTokenProvider tokenProvider;
     private final UserRepository userRepository;
-    private final RefreshTokenRepository refreshTokenRepository; // ✅ 추가
+    private final RefreshTokenRepository refreshTokenRepository;
 
     @Value("${app.jwt.access-token-expiration-ms}")
     private long accessTokenExpirationMs;
@@ -43,73 +45,29 @@ public class AuthService {
     private long refreshTokenExpirationMs;
 
     /**
-     * [토큰 재발급 (Reissue) - DB 기반 RTR 적용]
+     * [토큰 재발급 (Reissue) - RTR 정책 적용]
+     * <p>
+     * 리프레시 토큰을 검증하고 새로운 Access/Refresh 토큰 쌍을 발급합니다.
+     * RTR(Refresh Token Rotation) 정책에 따라 사용된 리프레시 토큰은 즉시 폐기 및 교체됩니다.
+     * </p>
+     * 
+     * @param refreshToken 클라이언트로부터 전달받은 리프레시 토큰 (Raw String)
+     * @return TokenResponse (신규 AccessToken, RefreshToken 포함)
+     * @throws BusinessException 유효하지 않거나 만료된 토큰인 경우
      */
-    @Transactional // ✅ DB 상태 변경이 일어나므로 readOnly 제거
+    @Transactional
     public TokenResponse reissue(String refreshToken) {
+        // 1. [Stateless] 토큰 자체의 서명 및 구조 유효성 검증
+        validateTokenStateless(refreshToken);
 
-        // 1. [Stateless 검증] 토큰 서명 및 기본 유효성 체크
-        if (refreshToken == null) {
-            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
-        }
+        // 2. [Stateful] DB 조회 및 검증 (존재 여부, 만료 여부)
+        RefreshToken savedToken = findAndValidateSavedToken(refreshToken);
 
-        try {
-            tokenProvider.validateToken(refreshToken);
-        } catch (Exception e) {
-            // 구체적인 원인 로그는 validateToken 내부에서 이미 출력됨
-            // 보안상 클라이언트에게는 자세한 에러를 숨기지만, 서버 로그를 위해 cause를 남김
-            log.warn("🚨 [AUTH] 토큰 검증 실패 (재발급 거부): {}", e.getMessage());
-            log.error("💥 [AUTH-Trace] 검증 실패 스택트레이스:", e); // [Detailed Debug] 스택트레이스 전체 출력
-            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
-        }
+        // 3. [Identity] 사용자 조회 및 계정 상태 검증
+        User user = findUserAndValidateState(savedToken.getUserId());
 
-        // 2. [Stateful 검증] DB에 저장된 토큰인지 확인 (탈취 및 무효화 체크)
-        RefreshToken savedToken = refreshTokenRepository.findByTokenValue(refreshToken)
-                .orElseThrow(() -> {
-                    log.warn("🚨 [AUTH] DB 조회 실패: 요청된 리프레시 토큰이 DB에 없습니다. (RTR 위반 또는 로그아웃됨)");
-                    // [DEV-ONLY] 디버깅을 위해 토큰 전문 출력
-                    log.info("🕵️ [Debug] 요청 토큰 값 (Client): {}", refreshToken);
-                    return new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
-                });
-
-        // [DEV-ONLY] 정상 조회 시에도 비교를 위해 로그 출력
-        log.info("✅ [Debug] DB 조회 성공 - 저장된 토큰: {}", savedToken.getTokenValue());
-        log.info("   ㄴ 소유자 ID: {} / 만료일: {}", savedToken.getUserId(), savedToken.getExpiryDate());
-
-        // 3. [만료 검증] DB 레벨에서의 만료 여부 확인
-        if (savedToken.isExpired()) {
-            java.time.LocalDateTime now = java.time.LocalDateTime.now();
-            log.warn("🚨 [AUTH] DB 만료 확인: 토큰이 만료되었습니다.");
-            log.warn("   ㄴ 현재 시간: {} vs 만료 시간: {} (차이: {}초)",
-                    now, savedToken.getExpiryDate(),
-                    java.time.Duration.between(now, savedToken.getExpiryDate()).getSeconds());
-
-            refreshTokenRepository.delete(savedToken);
-            throw new BusinessException(ErrorCode.TOKEN_EXPIRED);
-        }
-
-        // 4. [Identity] 사용자 정보 및 상태 확인
-        User user = userRepository.findById(Objects.requireNonNull(savedToken.getUserId()))
-                .orElseThrow(() -> {
-                    log.error("🚨 [AUTH-Integrity] 토큰은 있으나 매핑된 사용자를 찾을 수 없음 (UserID: {})", savedToken.getUserId());
-                    return new BusinessException(ErrorCode.USER_NOT_FOUND);
-                });
-        validateUserAccount(user);
-
-        // 5. [Authentication] 신규 인증 객체 생성
-        Authentication authentication = createAuthentication(user);
-
-        // 6. [Rotation] 신규 토큰 생성 및 DB 갱신
-        String newAccessToken = tokenProvider.generateAccessToken(authentication);
-        String newRefreshToken = tokenProvider.generateRefreshToken(authentication);
-
-        // ✅ 기존 토큰 행(Row)의 값을 새 값으로 업데이트 (ID는 유지)
-        savedToken.updateToken(newRefreshToken, refreshTokenExpirationMs);
-
-        log.info("✅ [AUTH] 토큰 재발급 및 RTR 갱신 완료 - User: {} ({})", user.getEmail(), user.getId());
-
-        return TokenResponse.of(newAccessToken, accessTokenExpirationMs / 1000, newRefreshToken,
-                refreshTokenExpirationMs / 1000);
+        // 4. [Rotation] 신규 토큰 발급 및 교체 (RTR)
+        return rotateTokens(user, savedToken);
     }
 
     /**
@@ -123,14 +81,96 @@ public class AuthService {
         log.info("🗑️ [AUTH] DB 리프레시 토큰 삭제 완료 - UserID: {}", userId);
     }
 
-    private void validateUserAccount(User user) {
-        if (user.getStatus() != UserStatus.ACTIVE) {
-            throw new BusinessException(ErrorCode.ACCESS_DENIED);
-        }
-    }
-
     private Authentication createAuthentication(User user) {
         UserPrincipal principal = UserPrincipal.create(user, null);
         return new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities());
+    }
+
+    // =========================================================================
+    // Private Helper Methods (Reissue & Validation)
+    // =========================================================================
+
+    /**
+     * [토큰 서명 검증]
+     * JWT 자체의 위변조 여부 및 만료 여부를 1차적으로 확인합니다.
+     */
+    private void validateTokenStateless(String refreshToken) {
+        if (refreshToken == null) {
+            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
+        }
+        try {
+            tokenProvider.validateToken(refreshToken);
+        } catch (Exception e) {
+            log.warn("🚨 [AUTH] 토큰 서명 검증 실패: {}", e.getMessage());
+            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
+        }
+    }
+
+    /**
+     * [DB 토큰 조회 및 검증]
+     * DB에 저장된 토큰인지(RTR) 확인하고, 만료 여부를 검사합니다.
+     */
+    private RefreshToken findAndValidateSavedToken(String refreshToken) {
+        // 1. DB 존재 확인
+        RefreshToken savedToken = refreshTokenRepository.findByTokenValue(refreshToken)
+                .orElseThrow(() -> {
+                    log.warn("🚨 [AUTH] 리프레시 토큰 불일치 (RTR 위반 의심) - 요청 토큰이 DB에 없음");
+                    return new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
+                });
+
+        // 2. 만료 시간 확인
+        if (savedToken.isExpired()) {
+            LocalDateTime now = LocalDateTime.now();
+            long diff = Duration.between(now, savedToken.getExpiryDate()).getSeconds();
+            log.info("ℹ️ [AUTH] 토큰 만료됨 (만료일: {}, 경과: {}초) - 삭제 처리", savedToken.getExpiryDate(), diff);
+
+            refreshTokenRepository.delete(savedToken);
+            throw new BusinessException(ErrorCode.TOKEN_EXPIRED);
+        }
+
+        return savedToken;
+    }
+
+    /**
+     * [사용자 조회 및 상태 검증]
+     * 토큰 소유자를 조회하고, 휴면/정지 상태인지 확인합니다.
+     */
+    private User findUserAndValidateState(UUID userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> {
+                    log.error("🚨 [AUTH] 데이터 무결성 오류: 토큰 소유자(ID: {})가 존재하지 않음", userId);
+                    return new BusinessException(ErrorCode.USER_NOT_FOUND);
+                });
+
+        if (user.getStatus() != UserStatus.ACTIVE) {
+            log.warn("🚫 [AUTH] 비활성 사용자 접근 시도: {} (Status: {})", user.getEmail(), user.getStatus());
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
+
+        return user;
+    }
+
+    /**
+     * [토큰 교체 (Rotation)]
+     * RTR 정책에 따라 기존 토큰을 무효화(값 교체)하고 새 토큰을 발급합니다.
+     */
+    private TokenResponse rotateTokens(User user, RefreshToken existingToken) {
+        // 1. 인증 객체 생성
+        Authentication authentication = createAuthentication(user);
+
+        // 2. 새 토큰 생성
+        String newAccessToken = tokenProvider.generateAccessToken(authentication);
+        String newRefreshToken = tokenProvider.generateRefreshToken(authentication);
+
+        // 3. DB 업데이트 (Rotation) - 기존 레코드 재활용
+        existingToken.updateToken(newRefreshToken, refreshTokenExpirationMs);
+
+        log.info("✅ [AUTH] 토큰 재발급 완료 - User: {}", user.getEmail());
+
+        return TokenResponse.of(
+                newAccessToken,
+                accessTokenExpirationMs / 1000,
+                newRefreshToken,
+                refreshTokenExpirationMs / 1000);
     }
 }

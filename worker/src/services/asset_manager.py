@@ -287,6 +287,22 @@ class AssetManager:
         save_path = self.audio_dir / f"sfx_{index:03d}.mp3"
         return self._download_file(url, save_path, timeout=20)
 
+    def download_video(self, url: str, index: int) -> Optional[str]:
+        """
+        [Video Asset] 사용자 업로드 비디오 다운로드
+        - 용량이 클 수 있으므로 캐싱 필수
+        """
+        if not url: return None
+        
+        # 1. 캐시 시도 (동영상은 보통 mp4/mov)
+        cached = self.get_cached_asset(url, ".mp4")
+        if cached: return cached
+        
+        # 2. 폴백
+        self.logger.info(f"🎥 [AssetManager] 씬 {index} 비디오 다운로드 (No Cache): {url}")
+        save_path = self.work_dir / f"video_{index:03d}.mp4"
+        return self._download_file(url, save_path, timeout=60) # 비디오는 시간 더 줌
+
     def cleanup(self):
         """세션 종료 및 임시 디렉토리 완전 삭제"""
         self.session.close() # 세션 명시적 종료

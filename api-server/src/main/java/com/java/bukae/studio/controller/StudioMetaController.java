@@ -2,7 +2,7 @@ package com.java.bukae.studio.controller;
 
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.studio.controller.docs.StudioMetaControllerDocs;
-import com.java.bukae.studio.dto.*;
+import com.java.bukae.studio.dto.metadata.*;
 import com.java.bukae.studio.service.StudioMetaService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -23,8 +23,7 @@ public class StudioMetaController implements StudioMetaControllerDocs {
     @PostMapping("/titles")
     public ResponseEntity<CreateTitleResponse> createTitle(
             @AuthenticationPrincipal UserPrincipal userPrincipal,
-            @Valid @RequestBody StudioMetaRequest request
-    ) {
+            @Valid @RequestBody StudioMetaRequest request) {
         log.info("🎯 [API] 제목 생성 - User: {}, ScriptLen: {}", userPrincipal.getId(), request.script().length());
         return ResponseEntity.ok(studioMetaService.createVideoTitle(userPrincipal.getId(), request));
     }
@@ -33,8 +32,7 @@ public class StudioMetaController implements StudioMetaControllerDocs {
     @PostMapping("/descriptions")
     public ResponseEntity<CreateDescriptionResponse> createDescription(
             @AuthenticationPrincipal UserPrincipal userPrincipal,
-            @Valid @RequestBody StudioMetaRequest request
-    ) {
+            @Valid @RequestBody StudioMetaRequest request) {
         log.info("📝 [API] 상세설명 생성 - User: {}", userPrincipal.getId());
         return ResponseEntity.ok(studioMetaService.createVideoDescription(userPrincipal.getId(), request));
     }
@@ -43,8 +41,7 @@ public class StudioMetaController implements StudioMetaControllerDocs {
     @PostMapping("/hashtags")
     public ResponseEntity<CreateHashtagsResponse> createHashtags(
             @AuthenticationPrincipal UserPrincipal userPrincipal,
-            @Valid @RequestBody StudioMetaRequest request
-    ) {
+            @Valid @RequestBody StudioMetaRequest request) {
         log.info("🏷️ [API] 해시태그 생성 - User: {}", userPrincipal.getId());
         return ResponseEntity.ok(studioMetaService.createVideoHashtags(userPrincipal.getId(), request));
     }

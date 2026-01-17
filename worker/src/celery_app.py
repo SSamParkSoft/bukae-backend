@@ -88,12 +88,16 @@ app.conf.update(
     # [라우팅 전략]
     task_routes={
         # 영상 처리: Heavy 큐로 전송
-        'tasks.process_video': {
+        'tasks.process_auto_video': {
+            'queue': config.WORK_QUEUE_NAME,
+            'routing_key': config.WORK_ROUTING_KEY,
+        },
+        'tasks.process_user_video': {
             'queue': config.WORK_QUEUE_NAME,
             'routing_key': config.WORK_ROUTING_KEY,
         },
         # 알림 요청: Light 워커만 보는 내부 큐로 전송하여 Java와의 가로채기 방지
-        'tasks.send_notification': {
+        'tasks.update_status': {
             'queue': config.INTERNAL_STATUS_QUEUE_NAME,
             'routing_key': config.INTERNAL_STATUS_ROUTING_KEY,
         }

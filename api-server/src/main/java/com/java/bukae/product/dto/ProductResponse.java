@@ -2,6 +2,8 @@ package com.java.bukae.product.dto;
 
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.java.bukae.product.dto.aliexpress.AliExpressProductResponse;
+import com.java.bukae.product.dto.coupang.CoupangProductResponse;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Getter;
 
