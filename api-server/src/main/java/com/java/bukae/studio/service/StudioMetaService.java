@@ -2,7 +2,7 @@ package com.java.bukae.studio.service;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
-import com.java.bukae.external.gemini.service.GeminiClient;
+import com.java.bukae.external.gemini.service.GeminiContentClient;
 import com.java.bukae.studio.dto.metadata.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -23,14 +23,14 @@ import java.util.function.Supplier;
 @RequiredArgsConstructor
 public class StudioMetaService {
 
-    private final GeminiClient geminiClient;
+    private final GeminiContentClient geminiContentClient;
 
     /**
      * AI 기반 영상 제목 생성
      */
     public CreateTitleResponse createVideoTitle(UUID userId, StudioMetaRequest request) {
         String result = executeAiTask(userId, "제목",
-                () -> geminiClient.generateVideoTitle(request.productDescription(), request.script()));
+                () -> geminiContentClient.generateVideoTitle(request.productDescription(), request.script()));
 
         return new CreateTitleResponse(result);
     }
@@ -40,7 +40,7 @@ public class StudioMetaService {
      */
     public CreateDescriptionResponse createVideoDescription(UUID userId, StudioMetaRequest request) {
         String result = executeAiTask(userId, "상세설명",
-                () -> geminiClient.generateVideoDescription(request.productDescription(), request.script()));
+                () -> geminiContentClient.generateVideoDescription(request.productDescription(), request.script()));
 
         return new CreateDescriptionResponse(result);
     }
@@ -50,7 +50,7 @@ public class StudioMetaService {
      */
     public CreateHashtagsResponse createVideoHashtags(UUID userId, StudioMetaRequest request) {
         String rawTags = executeAiTask(userId, "해시태그",
-                () -> geminiClient.generateVideoHashtags(request.productDescription(), request.script()));
+                () -> geminiContentClient.generateVideoHashtags(request.productDescription(), request.script()));
 
         // DTO 내부의 정적 팩토리 메서드를 통해 List로 변환
         return CreateHashtagsResponse.fromRawString(rawTags);

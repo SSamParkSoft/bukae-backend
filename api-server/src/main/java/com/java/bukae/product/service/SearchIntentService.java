@@ -1,10 +1,10 @@
 package com.java.bukae.product.service;
 
-import com.java.bukae.external.gemini.service.GeminiClient;
+import com.java.bukae.external.aliexpress.service.AliCategoryService;
+import com.java.bukae.external.gemini.service.GeminiShoppingClient;
 import com.java.bukae.product.dto.ProductSearchRequest;
 import com.java.bukae.product.dto.SearchIntent;
 import com.java.bukae.product.entity.MallType;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
@@ -26,11 +26,16 @@ import java.util.concurrent.Executor;
 @Service
 public class SearchIntentService {
 
-    private final GeminiClient geminiClient;
+    private final GeminiShoppingClient geminiShoppingClient;
+    private final AliCategoryService aliCategoryService;
     private final Executor apiExecutor;
 
-    public SearchIntentService(GeminiClient geminiClient, @Qualifier("apiExecutor") Executor apiExecutor) {
-        this.geminiClient = geminiClient;
+    public SearchIntentService(
+            GeminiShoppingClient geminiShoppingClient,
+            AliCategoryService aliCategoryService,
+            @Qualifier("apiExecutor") Executor apiExecutor) {
+        this.geminiShoppingClient = geminiShoppingClient;
+        this.aliCategoryService = aliCategoryService;
         this.apiExecutor = apiExecutor;
     }
 
@@ -45,7 +50,7 @@ public class SearchIntentService {
         if (request.targetMall() == MallType.ALL || request.targetMall() == MallType.COUPANG) {
             coupangFuture = CompletableFuture.supplyAsync(() -> {
                 try {
-                    return geminiClient.analyzeCoupangStrategy(request.query());
+                    return geminiShoppingClient.analyzeCoupangStrategy(request.query());
                 } catch (Exception e) {
                     log.error("⚠️ [Coupang AI 실패] Fallback 사용 in Parallel", e);
                     return createFallbackIntent(request.query());
@@ -56,7 +61,9 @@ public class SearchIntentService {
         if (request.targetMall() == MallType.ALL || request.targetMall() == MallType.ALI_EXPRESS) {
             aliFuture = CompletableFuture.supplyAsync(() -> {
                 try {
-                    return geminiClient.analyzeAliStrategy(request.query());
+                    // [DIP 적용] 카테고리 검색 결과(Data)를 먼저 준비하여 GeminiClient(Logic)에 주입
+                    var scoredCandidates = aliCategoryService.searchSimilarCategories(request.query(), 10);
+                    return geminiShoppingClient.analyzeAliStrategy(request.query(), scoredCandidates);
                 } catch (Exception e) {
                     log.error("⚠️ [AliExpress AI 실패] Fallback 사용 in Parallel", e);
                     return createFallbackIntent(request.query());

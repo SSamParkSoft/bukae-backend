@@ -1,6 +1,6 @@
 package com.java.bukae.product.adapter.aliexpress;
 
-import com.java.bukae.external.gemini.service.GeminiClient;
+import com.java.bukae.external.gemini.service.GeminiShoppingClient;
 import com.java.bukae.product.dto.aliexpress.AliSearchRawItem;
 import com.java.bukae.product.dto.SearchIntent;
 import org.junit.jupiter.api.DisplayName;
@@ -20,7 +20,7 @@ import static org.mockito.BDDMockito.given;
 class AliExpressResultProcessorTest {
 
     @Mock
-    private GeminiClient geminiClient;
+    private GeminiShoppingClient geminiShoppingClient;
 
     @InjectMocks
     private AliExpressResultProcessor processor;
@@ -46,7 +46,7 @@ class AliExpressResultProcessorTest {
         // strict,
         // but current implementation only Logs mismatch. So both should be returned
         // unless AI filters them)
-        given(geminiClient.filterRelevantItems(any(), any())).willReturn(List.of(100L, 200L));
+        given(geminiShoppingClient.filterRelevantItems(any(), any())).willReturn(List.of(validItem, invalidItem));
 
         // when
         List<AliSearchRawItem> results = processor.process(List.of(validItem, invalidItem), intent);
@@ -67,8 +67,8 @@ class AliExpressResultProcessorTest {
         AliSearchRawItem item1 = createItem(1L, "Valid", 1L, 1L);
         AliSearchRawItem item2 = createItem(2L, "Invalid", 1L, 1L);
 
-        // Mock Gemini: Only 1L is valid
-        given(geminiClient.filterRelevantItems(any(), any())).willReturn(List.of(1L));
+        // Mock Gemini: Only item1 is valid
+        given(geminiShoppingClient.filterRelevantItems(any(), any())).willReturn(List.of(item1));
 
         // when
         List<AliSearchRawItem> results = processor.process(List.of(item1, item2), intent);
@@ -87,7 +87,10 @@ class AliExpressResultProcessorTest {
         AliSearchRawItem item1 = createItem(1L, "Item 1", 1L, 1L);
         AliSearchRawItem item1Duplicate = createItem(1L, "Item 1 Dup", 1L, 1L);
 
-        given(geminiClient.filterRelevantItems(any(), any())).willReturn(List.of(1L));
+        // Expectation: Deduplication happens BEFORE AI filter.
+        // So filterRelevantItems will be called with only ONE item (item1).
+        // We expect it to return valid item.
+        given(geminiShoppingClient.filterRelevantItems(any(), any())).willReturn(List.of(item1));
 
         // when
         List<AliSearchRawItem> results = processor.process(List.of(item1, item1Duplicate), intent);

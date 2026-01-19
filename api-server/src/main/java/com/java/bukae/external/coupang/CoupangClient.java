@@ -4,7 +4,8 @@ import com.java.bukae.affiliate.dto.CoupangReportDto;
 import com.java.bukae.affiliate.entity.CoupangReportType;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
-import com.java.bukae.external.coupang.dto.CoupangDeeplinkDto;
+import com.java.bukae.external.coupang.dto.CoupangDeeplinkRequest;
+import com.java.bukae.external.coupang.dto.CoupangDeeplinkResponse;
 import com.java.bukae.product.dto.coupang.CoupangSearchRawResponse;
 import io.github.bucket4j.Bucket;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
@@ -69,8 +70,20 @@ public class CoupangClient {
         this.bucket = bucket;
     }
 
+    /**
+     * <b>[상품 검색 API]</b><br>
+     * 쿠팡 파트너스 검색 API를 호출하여 상품 데이터를 조회합니다.
+     *
+     * @param keyword 검색할 키워드 (필수)
+     * @param limit   조회할 상품 개수 (기본값 10, 최대 10 제한)
+     * @param subId   트래킹을 위한 서브 ID (선택)
+     * @return CoupangSearchRawResponse 원본 응답 객체
+     * @throws BusinessException 외부 API 장애 또는 제한 초과 시
+     */
     @CircuitBreaker(name = "coupang")
     public CoupangSearchRawResponse search(String keyword, Integer limit, String subId) {
+        // [Revert] 표준 UriComponentsBuilder 사용 (공백 -> %20)
+        // SubId 제거 등 요청 단순화하여 원인 격리
         UriComponentsBuilder builder = UriComponentsBuilder.fromUriString(DOMAIN + SEARCH_PATH)
                 .queryParam("keyword", keyword)
                 .queryParam("limit", limit != null ? Math.min(limit, 10) : 10);
@@ -83,6 +96,18 @@ public class CoupangClient {
                 });
     }
 
+    /**
+     * <b>[리포트 조회 API]</b><br>
+     * 날짜별 클릭수, 구매수, 수익 등의 실적 리포트를 조회합니다.
+     * <p>
+     * Note: 쿠팡 리포트 데이터는 실시간이 아니며, 보통 익일 업데이트됩니다.
+     * </p>
+     *
+     * @param type    리포트 종류 (클릭, 주문, 취소 등)
+     * @param request 조회 기간 및 페이징 정보
+     * @param typeRef 제네릭 응답 타입 참조
+     * @return ResponseWrapper&lt;T&gt; 표준 응답 래퍼
+     */
     @CircuitBreaker(name = "coupang")
     public <T> CoupangReportDto.ResponseWrapper<T> fetchReport(
             CoupangReportType type,
@@ -101,9 +126,17 @@ public class CoupangClient {
                 HttpMethod.GET, null, typeRef);
     }
 
+    /**
+     * <b>[딥링크 생성 API]</b><br>
+     * 일반 쿠팡 상품 URL을 파트너스 수익화가 가능한 트래킹 URL로 변환합니다.
+     *
+     * @param coupangUrls 변환할 원본 쿠팡 URL 리스트 (최대 20개 권장)
+     * @param subId       트래킹 서브 ID
+     * @return CoupangDeeplinkResponse 변환된 숏링크 및 랜딩 URL 정보
+     */
     @CircuitBreaker(name = "coupang")
-    public CoupangDeeplinkDto.Response generateDeeplink(List<String> coupangUrls, String subId) {
-        CoupangDeeplinkDto.Request requestBody = CoupangDeeplinkDto.Request.builder()
+    public CoupangDeeplinkResponse generateDeeplink(List<String> coupangUrls, String subId) {
+        CoupangDeeplinkRequest requestBody = CoupangDeeplinkRequest.builder()
                 .coupangUrls(coupangUrls)
                 .subId(subId)
                 .build();
@@ -167,14 +200,6 @@ public class CoupangClient {
         if (body instanceof CoupangSearchRawResponse raw && !"0".equals(raw.getRCode())) {
             log.error("⚠️ [쿠팡 API 비즈니스 에러] 코드: {} | 메시지: {}", raw.getRCode(), raw.getRMessage());
             throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, raw.getRMessage());
-        } else if (body instanceof CoupangSearchRawResponse raw) {
-            // [LOGGING] Head Sampling Strategy
-            List<CoupangSearchRawResponse.ProductItem> items = raw.getProductList();
-            if (!items.isEmpty()) {
-                CoupangSearchRawResponse.ProductItem first = items.get(0);
-                log.info("📥 [쿠팡 API] Response Sample (1st Item): [ID: {}, Name: {}, Price: {}]",
-                        first.getProductId(), first.getProductName(), first.getProductPrice());
-            }
         }
 
         if (body instanceof CoupangReportDto.ResponseWrapper<?> wrapper && !"0".equals(wrapper.getRCode())) {
@@ -182,14 +207,14 @@ public class CoupangClient {
             throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, wrapper.getRMessage());
         }
 
-        if (body instanceof CoupangDeeplinkDto.Response deeplink && !deeplink.isSuccess()) {
+        if (body instanceof CoupangDeeplinkResponse deeplink && !deeplink.isSuccess()) {
             log.error("⚠️ [쿠팡 API 딥링크 에러] 코드: {} | 메시지: {}", deeplink.getRCode(), deeplink.getRMessage());
             throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, deeplink.getRMessage());
         }
     }
 
     /**
-     * <h2>HMAC Signature 생성기 수정 버전</h2>
+     * <h2>HMAC Signature 생성기</h2>
      * <p>
      * 쿠팡 가이드라인 준수: {datetime}{method}{path}{query} (물음표 제외)
      * </p>
@@ -204,14 +229,15 @@ public class CoupangClient {
         String message = datetime + method + path + (query != null ? query : "");
 
         try {
-            SecretKeySpec signingKey = new SecretKeySpec(secretKey.getBytes(StandardCharsets.UTF_8), HMAC_ALGORITHM);
+            SecretKeySpec signingKey = new SecretKeySpec(secretKey.trim().getBytes(StandardCharsets.UTF_8),
+                    HMAC_ALGORITHM);
             Mac mac = Mac.getInstance(HMAC_ALGORITHM);
             mac.init(signingKey);
 
             String signature = HexFormat.of().formatHex(mac.doFinal(message.getBytes(StandardCharsets.UTF_8)));
 
             return String.format("CEA algorithm=%s, access-key=%s, signed-date=%s, signature=%s",
-                    HMAC_ALGORITHM, accessKey, datetime, signature);
+                    HMAC_ALGORITHM, accessKey.trim(), datetime, signature);
 
         } catch (GeneralSecurityException e) {
             log.error("🚨 [쿠팡 인증 서명 생성 실패] {}", e.getMessage());

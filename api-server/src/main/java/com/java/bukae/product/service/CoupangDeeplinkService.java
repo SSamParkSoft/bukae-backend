@@ -1,7 +1,7 @@
 package com.java.bukae.product.service;
 
 import com.java.bukae.external.coupang.CoupangClient;
-import com.java.bukae.external.coupang.dto.CoupangDeeplinkDto;
+import com.java.bukae.external.coupang.dto.CoupangDeeplinkResponse;
 import com.java.bukae.product.dto.coupang.DeeplinkDto;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -32,7 +32,7 @@ public class CoupangDeeplinkService {
         log.info("🔗 [DeepLink] 링크 변환 요청 - 개수: {}, SubId: {}", request.getCoupangUrls().size(), request.getSubId());
 
         // 쿠팡 API 호출
-        CoupangDeeplinkDto.Response response = coupangClient.generateDeeplink(request.getCoupangUrls(),
+        CoupangDeeplinkResponse response = coupangClient.generateDeeplink(request.getCoupangUrls(),
                 request.getSubId());
 
         // 응답 변환

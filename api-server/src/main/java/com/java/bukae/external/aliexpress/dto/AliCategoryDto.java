@@ -10,7 +10,12 @@ import lombok.ToString;
 @NoArgsConstructor
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class AliCategoryDto {
-    private Long category_id;
-    private String category_name;
-    private Long parent_category_id;
+    @com.fasterxml.jackson.annotation.JsonProperty("category_id")
+    private Long categoryId;
+
+    @com.fasterxml.jackson.annotation.JsonProperty("category_name")
+    private String categoryName;
+
+    @com.fasterxml.jackson.annotation.JsonProperty("parent_category_id")
+    private Long parentCategoryId;
 }

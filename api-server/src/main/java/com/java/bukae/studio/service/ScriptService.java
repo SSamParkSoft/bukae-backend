@@ -1,7 +1,7 @@
 package com.java.bukae.studio.service;
 
 import com.java.bukae.external.gemini.dto.GeminiResponse;
-import com.java.bukae.external.gemini.service.GeminiClient;
+import com.java.bukae.external.gemini.service.GeminiContentClient;
 import com.java.bukae.studio.dto.script.FilmingScriptRequest;
 import com.java.bukae.studio.dto.script.FilmingScriptResponse;
 import com.java.bukae.studio.dto.script.ScriptRequest;
@@ -31,15 +31,15 @@ public class ScriptService {
 
     private static final String ANALYSIS_FALLBACK_TEXT = "(이미지 분석 불가 - 시스템 오류)";
 
-    private final GeminiClient geminiClient;
+    private final GeminiContentClient geminiContentClient;
     private final Executor apiExecutor;
 
     /**
-     * @param geminiClient Gemini API 연동 클라이언트
-     * @param apiExecutor  비동기 작업을 위한 전용 스레드 풀 (General Pool 오염 방지)
+     * @param geminiContentClient Gemini API 연동 클라이언트
+     * @param apiExecutor         비동기 작업을 위한 전용 스레드 풀 (General Pool 오염 방지)
      */
-    public ScriptService(GeminiClient geminiClient, @Qualifier("apiExecutor") Executor apiExecutor) {
-        this.geminiClient = geminiClient;
+    public ScriptService(GeminiContentClient geminiContentClient, @Qualifier("apiExecutor") Executor apiExecutor) {
+        this.geminiContentClient = geminiContentClient;
         this.apiExecutor = apiExecutor;
     }
 
@@ -78,7 +78,7 @@ public class ScriptService {
             // -------------------------------------------------------
             stopWatch.start("ScriptGeneration");
 
-            List<String> scriptSegments = geminiClient.generateScript(
+            List<String> scriptSegments = geminiContentClient.generateScript(
                     request.getDescription(),
                     analyzedDescriptions,
                     request.getType());
@@ -116,7 +116,7 @@ public class ScriptService {
                 try {
                     // 단순 상품 정보가 아니라 "몇 번째 장면인지" 힌트를 주어 분석력을 높임
                     String promptContext = String.format("[%d/%d 장면] 상품명: %s", seq, totalCount, productInfo);
-                    return geminiClient.analyzeImage(url, promptContext);
+                    return geminiContentClient.analyzeImage(url, promptContext);
                 } catch (Exception e) {
                     log.warn("⚠️ [장면 {} 분석 실패] URL: {}", seq, url);
                     return ANALYSIS_FALLBACK_TEXT;
@@ -136,7 +136,7 @@ public class ScriptService {
     public List<FilmingScriptResponse> generateFilmingScript(UUID userId, FilmingScriptRequest request) {
         log.info("[Script-Filming] Start User: {}", userId);
 
-        List<GeminiResponse.ScriptSegment> segments = geminiClient.generateUserVideoScript(
+        List<GeminiResponse.ScriptSegment> segments = geminiContentClient.generateUserVideoScript(
                 request.getDescription(),
                 request.getSceneCount(),
                 request.getType());

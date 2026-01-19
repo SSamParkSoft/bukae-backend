@@ -2,7 +2,7 @@ package com.java.bukae.product.adapter.aliexpress;
 
 import com.java.bukae.product.dto.aliexpress.AliSearchRawItem;
 import com.java.bukae.product.dto.SearchIntent;
-import com.java.bukae.external.gemini.service.GeminiClient;
+import com.java.bukae.external.gemini.service.GeminiShoppingClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -32,7 +32,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AliExpressResultProcessor {
 
-    private final GeminiClient geminiClient;
+    private final GeminiShoppingClient geminiShoppingClient;
 
     /**
      * 원시 상품 목록을 비즈니스 규칙에 따라 가공합니다.
@@ -80,15 +80,9 @@ public class AliExpressResultProcessor {
             return items;
 
         try {
-            // 1. AI에게 유효성 검사 요청 (Product ID 리스트 반환)
-            // items가 많을 경우 배치가 필요할 수 있으나, GeminiClient 내부 구현에 맡김 (현재는 Adapter 레벨 책임)
-            List<Long> validProductIds = geminiClient.filterRelevantItems(query, items);
-            Set<Long> validIdSet = new HashSet<>(validProductIds);
-
-            // 2. 유효한 상품만 필터링
-            List<AliSearchRawItem> filtered = items.stream()
-                    .filter(item -> validIdSet.contains(item.getProductId()))
-                    .collect(Collectors.toList());
+            // 1. AI에게 유효성 검사 요청 (필터링된 Item 리스트 반환)
+            // items가 많을 경우 배치가 필요할 수 있으나, GeminiShoppingClient 내부 구현에 맡김
+            List<AliSearchRawItem> filtered = geminiShoppingClient.filterRelevantItems(query, items);
 
             if (items.size() != filtered.size()) {
                 log.info("🧹 [AI Filter] {}건 중 {}건이 의미적 불일치로 제거되었습니다.",

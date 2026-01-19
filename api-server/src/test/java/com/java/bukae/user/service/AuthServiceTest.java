@@ -18,6 +18,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.core.Authentication;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -31,16 +32,21 @@ import static org.mockito.Mockito.verify;
 
 /**
  * [운영 관점의 테스트 설계 의도]
- * 1. RTR(Refresh Token Rotation) 무결성: 토큰 재발급 시 기존 세션을 무효화하고 새 세션을 생성하는 과정에서 데이터 레이스 컨디션이 없는지 간접 검증.
- * 2. 좀비 세션 방지: 만료된 토큰을 단순히 거부하는 것이 아니라 DB 에서 즉시 제거하여 스토리지 비대화를 막는 'Self-Cleaning' 로직을 검증함.
+ * 1. RTR(Refresh Token Rotation) 무결성: 토큰 재발급 시 기존 세션을 무효화하고 새 세션을 생성하는 과정에서 데이터
+ * 레이스 컨디션이 없는지 간접 검증.
+ * 2. 좀비 세션 방지: 만료된 토큰을 단순히 거부하는 것이 아니라 DB 에서 즉시 제거하여 스토리지 비대화를 막는
+ * 'Self-Cleaning' 로직을 검증함.
  * 3. 계정 정지 시나리오: 토큰의 유효성과 관계없이 비즈니스 정책(유저 상태)에 따른 차단이 정상 작동하는지 확인.
  */
 @ExtendWith(MockitoExtension.class)
 class AuthServiceTest {
 
-    @Mock private JwtTokenProvider tokenProvider;
-    @Mock private UserRepository userRepository;
-    @Mock private RefreshTokenRepository refreshTokenRepository;
+    @Mock
+    private JwtTokenProvider tokenProvider;
+    @Mock
+    private UserRepository userRepository;
+    @Mock
+    private RefreshTokenRepository refreshTokenRepository;
 
     @InjectMocks
     private AuthService authService;
@@ -110,6 +116,7 @@ class AuthServiceTest {
 
             RefreshToken storedToken = mock(RefreshToken.class);
             given(storedToken.isExpired()).willReturn(true);
+            given(storedToken.getExpiryDate()).willReturn(LocalDateTime.now().minusDays(1)); // for logging
             given(refreshTokenRepository.findByTokenValue(expiredTokenStr)).willReturn(Optional.of(storedToken));
 
             // when & then

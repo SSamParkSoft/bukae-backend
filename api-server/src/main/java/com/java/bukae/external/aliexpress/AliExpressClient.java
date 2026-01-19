@@ -8,6 +8,7 @@ import com.java.bukae.external.aliexpress.dto.AliCategoryDto;
 import com.java.bukae.external.aliexpress.dto.AliCategoryResponse;
 import com.java.bukae.product.dto.aliexpress.AliSearchRawResponse;
 import com.java.bukae.product.dto.SearchIntent;
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -31,7 +32,10 @@ import java.util.TreeMap;
 
 /**
  * <h2>AliExpress Affiliate API Client</h2>
- * SearchIntent의 검색 의도를 AliExpress 공식 파라미터로 변환하여 API 통신을 수행합니다.
+ * <p>
+ * 알리익스프레스 제휴 마케팅 API 연동을 담당하는 인프라 컴포넌트입니다.
+ * 서명(Signature) 생성, 파라미터 정렬, 응답 검증 등의 공통 로직을 캡슐화합니다.
+ * </p>
  */
 @Slf4j
 @Component
@@ -51,88 +55,84 @@ public class AliExpressClient {
     private static final String METHOD_QUERY = "aliexpress.affiliate.product.query";
     private static final String SIGN_ALGORITHM = "HmacSHA256";
 
-    // 생성자 주입 (Qualifier 적용)
     public AliExpressClient(@Qualifier("apiRestTemplate") RestTemplate restTemplate, ObjectMapper objectMapper) {
         this.restTemplate = restTemplate;
         this.objectMapper = objectMapper;
     }
 
     /**
-     * AliExpress 상품 검색 API 호출
-     * 
-     * @param intent         AI가 분석한 검색 의도 객체
-     * @param userTrackingId 사용자별 트래킹 ID
+     * <b>[상품 검색 API] (기본 페이지)</b><br>
+     * AI가 분석한 검색 의도(Intent)를 기반으로 알리익스프레스 상품을 검색합니다.
+     *
+     * @param intent         검색 의도 객체 (키워드, 필터, 정렬 조건 포함)
+     * @param userTrackingId 사용자 트래킹 ID (수익 배분용)
+     * @return AliSearchRawResponse 상품 목록 원본 응답
      */
-    /**
-     * AliExpress 상품 검색 API 호출 (Default Page 1)
-     */
+    @CircuitBreaker(name = "aliexpress")
     public AliSearchRawResponse fetchFromAliApi(SearchIntent intent, String userTrackingId) {
         return fetchFromAliApi(intent, userTrackingId, 1);
     }
 
     /**
-     * AliExpress 상품 검색 API 호출 (Pagination Support)
-     * 
-     * @param intent         AI가 분석한 검색 의도 객체
-     * @param userTrackingId 사용자별 트래킹 ID
-     * @param pageNo         조회할 페이지 번호
+     * <b>[상품 검색 API] (페이지네이션)</b><br>
+     *
+     * @param intent         검색 의도 객체
+     * @param userTrackingId 사용자 트래킹 ID
+     * @param pageNo         페이지 번호
+     * @return AliSearchRawResponse 상품 목록 원본 응답
      */
+    @CircuitBreaker(name = "aliexpress")
     public AliSearchRawResponse fetchFromAliApi(SearchIntent intent, String userTrackingId, int pageNo) {
         String finalTrackingId = StringUtils.hasText(userTrackingId) ? userTrackingId : defaultTrackingId;
 
-        // 1. 파라미터 구성 (TreeMap을 사용하여 키 기준 정렬 보장 - 서명 생성 필수 조건)
+        /*
+         * [서명 생성 규칙 준수]
+         * 알리익스프레스 API는 파라미터 key의 알파벳 순서대로 정렬하여 서명을 검증하므로,
+         * 반드시 TreeMap을 사용하여 순서를 보장해야 합니다.
+         */
         TreeMap<String, String> params = createBaseParams(METHOD_QUERY);
 
-        // [전략 변경] User Request: 한국어 키워드 Only & Formatting Rule 적용
-        // 1. 단어 내부 띄어쓰기 제거 ("손목 시계" -> "손목시계")
-        // 2. 단어 간에는 띄어쓰기 유지 ("손목시계 스마트워치")
+        // 1. 키워드 전처리 (내부 공백 제거, 단어 간 공백 유지)
         String searchKeyword = null;
-
         if (intent.keywords() != null && !intent.keywords().isEmpty()) {
             searchKeyword = intent.keywords().stream()
                     .filter(StringUtils::hasText)
-                    .map(k -> k.replace(" ", "")) // 내부 공백 제거
-                    .collect(java.util.stream.Collectors.joining(" ")); // 단어 간 공백 구분
+                    .map(k -> k.replace(" ", ""))
+                    .collect(java.util.stream.Collectors.joining(" "));
         }
 
         if (!StringUtils.hasText(searchKeyword)) {
-            // Fallback (아주 만약 keywords가 비어있다면)
-            searchKeyword = intent.koreanKeyword();
+            searchKeyword = intent.koreanKeyword(); // Fallback
         }
-
         params.put("keywords", searchKeyword);
 
-        // 검색 품질 고도화 파라미터
-        // [최적화] 사용자가 명시적으로 최저가를 원한게 아니면, 무조건 '판매량순'으로 정렬하여 저품질 미끼 상품을 제거합니다.
+        // 2. 검색 품질 최적화 (기본값: 판매량순 정렬)
         params.put("sort", null != intent.sort() ? intent.sort() : "LAST_VOLUME_DESC");
-        params.put("ship_to_country", "KR"); // 한국 배송 가능 상품
+        params.put("ship_to_country", "KR");
         params.put("target_currency", "KRW");
-        params.put("target_language", "KO"); // 응답은 한국어로 받음
+        params.put("target_language", "KO");
 
-        // 페이지네이션 및 식별자
+        // 3. 페이지네이션 (Max 50)
         params.put("page_size", String.valueOf(intent.pageSize() != null ? Math.min(intent.pageSize(), 50) : 20));
         params.put("page_no", String.valueOf(pageNo));
         params.put("tracking_id", finalTrackingId);
 
-        // 가격 필터 (AI가 분석한 결과가 있을 때만 적용하여 자유도 보장)
-        // [재수정] Client-Side Filtering 전략 도입으로 인해 Raw Value 전송으로 복귀.
-        // API가 필터를 무시하고 Fallback 결과를 줄 경우, Java 단에서 걸러냅니다.
-        // (단, maxPrice는 Fallback 유발 가능성이 높아 제외하고 minPrice만 전송하거나, 있는 그대로 전송)
+        // 4. 가격 필터 (Optional)
         if (intent.minPrice() != null)
             params.put("min_sale_price", String.valueOf(intent.minPrice()));
         if (intent.maxPrice() != null)
             params.put("max_sale_price", String.valueOf(intent.maxPrice()));
 
-        // [New] Category Filtering
+        // 5. 카테고리 필터 (RAG 분석 결과 적용)
         if (intent.aliCategoryIds() != null && !intent.aliCategoryIds().isEmpty()) {
             String catIds = intent.aliCategoryIds().stream()
                     .map(String::valueOf)
                     .collect(java.util.stream.Collectors.joining(","));
             params.put("category_ids", catIds);
-            log.info("🔎 [Ali Filtering] Category IDs Applied: {}", catIds);
+            log.debug("🔎 [Ali Filtering] Category IDs Applied: {}", catIds);
         }
 
-        // 응답 필드 정의
+        // 6. 응답 필드 지정 (최소화하여 성능 확보)
         params.put("fields",
                 "product_id,product_title,product_main_image_url,product_small_image_urls,target_sale_price," +
                         "target_original_price,target_sale_price_currency,discount,promotion_link,evaluate_rate," +
@@ -141,36 +141,62 @@ public class AliExpressClient {
         return execute(params, AliSearchRawResponse.class);
     }
 
+    /**
+     * <b>[카테고리 조회 API]</b><br>
+     * 카테고리 트리 구조 동기화를 위해 사용됩니다.
+     *
+     * @return 전체 카테고리 목록
+     */
+    @CircuitBreaker(name = "aliexpress")
+    public List<AliCategoryDto> fetchCategories() {
+        TreeMap<String, String> params = createBaseParams("aliexpress.affiliate.category.get");
+
+        AliCategoryResponse response = execute(params, AliCategoryResponse.class);
+        if (response != null && response.getResp_result() != null
+                && response.getResp_result().getResult() != null
+                && response.getResp_result().getResult().getCategories() != null) {
+            return response.getResp_result().getResult().getCategories().getCategory();
+        }
+        return Collections.emptyList();
+    }
+
+    // =========================================================================================
+    // Internal Methods
+    // =========================================================================================
+
     private <T> T execute(TreeMap<String, String> params, Class<T> responseType) {
+        // 서명 생성 (마지막 단계)
         params.put("sign", generateSignature(params));
         URI requestUri = buildRequestUri(params);
+
         StopWatch stopWatch = new StopWatch();
         stopWatch.start();
 
         try {
-            log.info("📡 [Ali API] 호출 시작 | 키워드: {} | Params: {}", params.get("keywords"), params);
+            log.debug("📡 [Ali API] Request: {}", requestUri); // Debug 레벨로 조정하여 운영 로그 노이즈 감소
+
             String rawJsonResponse = restTemplate.getForObject(Objects.requireNonNull(requestUri), String.class);
             stopWatch.stop();
 
             if (!StringUtils.hasText(rawJsonResponse)) {
-                throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, "Ali API 응답이 비어 있습니다.");
+                throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, "알리 API 응답이 비어있습니다.");
             }
 
-            // [LOGGING] Head Sampling Strategy: 요청자가 데이터 구조 파악을 위해 '단 하나'의 샘플만 확인하길 원합니다.
+            // [Head Sampling] 응답 구조 파악용 샘플 로깅 (운영 트러블슈팅용)
             logResponseHead(rawJsonResponse);
 
             T response = objectMapper.readValue(rawJsonResponse, responseType);
             validateResponseStatus(response);
 
-            log.info("⏱ [Ali API] 호출 완료 | 소요시간: {}ms", stopWatch.getTotalTimeMillis());
+            log.info("✅ [알리 API] 요청 성공 (소요시간: {}ms)", stopWatch.getTotalTimeMillis());
             return response;
+
         } catch (Exception e) {
-            log.error("❌ [Ali API] 통신 또는 파싱 오류 | 사유: {}", e.getMessage(), e); // Stack trace included
+            log.error("❌ [알리 API] 요청 실패 - 메시지: {}", e.getMessage(), e);
             throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR);
         }
     }
 
-    // --- 도움 메서드 (서명 생성, URI 빌드 등) ---
     private TreeMap<String, String> createBaseParams(String method) {
         TreeMap<String, String> params = new TreeMap<>();
         params.put("app_key", appKey);
@@ -183,6 +209,7 @@ public class AliExpressClient {
     }
 
     private String generateSignature(TreeMap<String, String> params) {
+        // key+value 형태로 이어붙임 (구분자 없음) - 알리익스프레스 공식 스펙
         StringBuilder query = new StringBuilder();
         params.forEach((k, v) -> {
             if (StringUtils.hasText(v))
@@ -192,12 +219,15 @@ public class AliExpressClient {
             Mac mac = Mac.getInstance(SIGN_ALGORITHM);
             mac.init(new SecretKeySpec(appSecret.getBytes(StandardCharsets.UTF_8), SIGN_ALGORITHM));
             byte[] bytes = mac.doFinal(query.toString().getBytes(StandardCharsets.UTF_8));
+
+            // Hex encoding
             StringBuilder sb = new StringBuilder();
             for (byte b : bytes)
                 sb.append(String.format("%02X", b));
             return sb.toString();
+
         } catch (Exception e) {
-            throw new BusinessException(ErrorCode.SERVER_CONFIG_ERROR);
+            throw new BusinessException(ErrorCode.SERVER_CONFIG_ERROR, "서명 생성 중 오류 발생");
         }
     }
 
@@ -207,64 +237,52 @@ public class AliExpressClient {
         return UriComponentsBuilder.fromUriString(API_BASE_URL).queryParams(queryParams).build().encode().toUri();
     }
 
+    /**
+     * 응답 데이터의 첫 번째 아이템만 샘플링하여 로깅합니다.
+     * 전체 바디를 로깅하면 로그 용량이 과다해지므로 운영 효율을 위해 적용되었습니다.
+     */
     private void logResponseHead(String rawJson) {
         try {
+            if (!log.isDebugEnabled())
+                return; // Debug 모드에서만 상세 로깅
+
             JsonNode root = objectMapper.readTree(rawJson);
+            JsonNode targetNode = null;
 
-            // Case 1: Product Query Response
-            JsonNode products = root.path("aliexpress_affiliate_product_query_response")
-                    .path("resp_result").path("result").path("products").path("product");
-
-            if (products.isArray() && products.size() > 0) {
-                log.info("📥 [Ali API] Response Sample (1st Item): {}", products.get(0).toPrettyString());
-                return;
+            if (root.has("aliexpress_affiliate_product_query_response")) {
+                targetNode = root.path("aliexpress_affiliate_product_query_response")
+                        .path("resp_result").path("result").path("products").path("product");
+            } else if (root.has("aliexpress_affiliate_category_get_response")) {
+                targetNode = root.path("aliexpress_affiliate_category_get_response")
+                        .path("resp_result").path("result").path("categories").path("category");
             }
 
-            // Case 2: Category Get Response
-            JsonNode categories = root.path("aliexpress_affiliate_category_get_response")
-                    .path("resp_result").path("result").path("categories").path("category");
-
-            if (categories.isArray() && categories.size() > 0) {
-                log.info("📥 [Ali API] Response Sample (1st Category): {}", categories.get(0).toPrettyString());
-                return;
+            if (targetNode != null && targetNode.isArray() && targetNode.size() > 0) {
+                log.debug("📥 [알리 API] 응답 샘플(헤드): {}", targetNode.get(0).toString());
             }
         } catch (Exception e) {
-            log.warn("⚠️ [Ali API] 샘플 로깅 실패: {}", e.getMessage());
+            // 로깅 에러는 비즈니스 로직에 영향을 주지 않아야 함
         }
     }
 
     private void validateResponseStatus(Object response) {
-        if (response instanceof AliSearchRawResponse res && res.getRespCode() != null && res.getRespCode() != 200
-                && res.getRespCode() != 0) {
-            throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, res.getRespMsg());
+        Integer respCode = null;
+        String respMsg = "Unknown Error";
+
+        if (response instanceof AliSearchRawResponse res) {
+            respCode = res.getRespCode();
+            respMsg = res.getRespMsg();
         } else if (response instanceof AliCategoryResponse res) {
-            if (res.getResp_result() != null && res.getResp_result().getResp_code() != null
-                    && res.getResp_result().getResp_code() != 200) {
-                throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, res.getResp_result().getResp_msg());
+            if (res.getResp_result() != null) {
+                respCode = res.getResp_result().getResp_code();
+                respMsg = res.getResp_result().getResp_msg();
             }
         }
-    }
 
-    /**
-     * 알리익스프레스 카테고리 정보 조회 (비동기 동기화용)
-     * 
-     * @param parentId 조회할 상위 카테고리 ID (Root 조회 시 0 또는 null)
-     * @return 하위 카테고리 목록 DTO
-     */
-    public List<AliCategoryDto> fetchCategories(Long parentId) {
-        // [수정] 검색 로직과 동일하게 표준 서명(Sign) 방식을 사용하므로 별도의 app_signature 파라미터는 불필요합니다.
-        TreeMap<String, String> params = createBaseParams("aliexpress.affiliate.category.get");
-
-        if (parentId != null && parentId > 0) {
-            params.put("parent_category_id", String.valueOf(parentId));
+        // 성공 코드: 200
+        if (respCode != null && respCode != 200) {
+            log.error("⛔ [알리 API 오류] 코드: {}, 메시지: {}", respCode, respMsg);
+            throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, respMsg);
         }
-
-        AliCategoryResponse response = execute(params, AliCategoryResponse.class);
-        if (response != null && response.getResp_result() != null
-                && response.getResp_result().getResult() != null
-                && response.getResp_result().getResult().getCategories() != null) {
-            return response.getResp_result().getResult().getCategories().getCategory();
-        }
-        return Collections.emptyList();
     }
 }
