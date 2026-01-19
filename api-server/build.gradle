@@ -126,8 +126,9 @@ dependencies {
     // ✔ Rate Limiting (Token Bucket)
     implementation 'com.bucket4j:bucket4j-core:8.10.1'
 
-    // ✔ High Performance Caching (Rate Limit Bucket 메모리 관리)
+    // ✔ High Performance Caching (Spring Cache + Caffeine)
     // - t3.small 등 저사양 환경에서 OOM 방지 (Eviction Policy)
+    implementation 'org.springframework.boot:spring-boot-starter-cache'
     implementation 'com.github.ben-manes.caffeine:caffeine'
 
     // ======================================================

@@ -15,7 +15,7 @@ public class AnalysisContext {
     public <T> Optional<T> get(String key, Class<T> type) {
         Object value = attributes.get(key);
         if (value != null && type.isInstance(value)) {
-            return Optional.of((T) value);
+            return Optional.of(type.cast(value));
         }
         return Optional.empty();
     }
