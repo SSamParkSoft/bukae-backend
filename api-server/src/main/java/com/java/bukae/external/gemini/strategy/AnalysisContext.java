@@ -12,7 +12,6 @@ public class AnalysisContext {
         return this;
     }
 
-    @SuppressWarnings("unchecked")
     public <T> Optional<T> get(String key, Class<T> type) {
         Object value = attributes.get(key);
         if (value != null && type.isInstance(value)) {

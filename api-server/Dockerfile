@@ -1,7 +1,7 @@
 # ---------------------------------------------------------
 # 1. 빌드 단계 (Build Stage)
 # ---------------------------------------------------------
-FROM gradle:8.5-jdk17 AS build
+FROM gradle:8.5-jdk21 AS build
 WORKDIR /home/gradle/project
 
 # Gradle 설정 파일만 복사하여 의존성 레이어 캐싱
@@ -16,7 +16,7 @@ RUN gradle clean bootJar --no-daemon -x test
 # ---------------------------------------------------------
 # 2. 실행 단계 (Run Stage)
 # ---------------------------------------------------------
-FROM amazoncorretto:17-alpine
+FROM amazoncorretto:21-alpine
 WORKDIR /app
 
 # 컨테이너 타임존 및 인코딩 설정

@@ -10,8 +10,8 @@ description = 'api-server'
 
 java {
     toolchain {
-        // ✔ 운영 안정성과 라이브러리 호환성을 고려한 LTS
-        languageVersion = JavaLanguageVersion.of(17)
+        // ✔ 운영 안정성과 가상 스레드(Virtual Threads) 도입을 위한 Java 21 LTS
+        languageVersion = JavaLanguageVersion.of(21)
     }
 }
 

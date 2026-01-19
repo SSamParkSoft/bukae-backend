@@ -35,7 +35,6 @@ public class AliExpressStrategy extends AbstractShoppingStrategy {
     }
 
     @Override
-    @SuppressWarnings("unchecked")
     public SearchIntent analyze(String userQuery, AnalysisContext context) {
         log.info("🔍 [Strategy] AliExpress 전략 실행 (RAG): [{}]", userQuery);
 

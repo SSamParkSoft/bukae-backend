@@ -77,9 +77,25 @@ public class AliCategoryService {
     /**
      * 캐시 데이터를 최신화합니다.
      */
-    public synchronized void refreshLocalCache() {
-        this.allCategoryCache = aliCategoryRepository.findAll();
-        log.info("💾 [AliCategoryService] 로컬 캐시 갱신 완료: 총 {}개의 카테고리가 메모리에 로드되었습니다.", allCategoryCache.size());
+    // 가상 스레드 Pinning 방지를 위한 Lock (synchronized 대체)
+    private final java.util.concurrent.locks.ReentrantLock lock = new java.util.concurrent.locks.ReentrantLock();
+
+    /**
+     * 캐시 데이터를 최신화합니다.
+     * <p>
+     * <b>[Virtual Thread Pinning 방지]</b><br>
+     * synchronized는 가상 스레드를 Carrier 스레드에 고정(Pinning)시키므로,
+     * I/O나 긴 작업을 포함할 수 있는 구간에는 ReentrantLock을 사용해야 합니다.
+     * </p>
+     */
+    public void refreshLocalCache() {
+        lock.lock();
+        try {
+            this.allCategoryCache = aliCategoryRepository.findAll();
+            log.info("💾 [AliCategoryService] 로컬 캐시 갱신 완료: 총 {}개의 카테고리가 메모리에 로드되었습니다.", allCategoryCache.size());
+        } finally {
+            lock.unlock();
+        }
     }
 
     /**

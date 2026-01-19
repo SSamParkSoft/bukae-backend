@@ -6,11 +6,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.task.TaskDecorator;
 import org.springframework.lang.NonNull;
 import org.springframework.scheduling.annotation.EnableAsync;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
-
 import java.util.Map;
 import java.util.concurrent.Executor;
-import java.util.concurrent.ThreadPoolExecutor;
 
 /**
  * [비동기 작업 실행기 설정 (Async Infrastructure)]
@@ -36,26 +33,31 @@ public class AsyncConfig {
      * CallerRunsPolicy로 처리.</li>
      * </ul>
      */
+    /**
+     * 외부 API(Gemini, 쇼핑몰 API) 연동 전용 실행기 (가상 스레드 기반)
+     * <p>
+     * <b>설계 원칙 (Java 21 Virtual Threads):</b>
+     * <ul>
+     * <li><b>No Pooling:</b> 가상 스레드는 생성 비용이 매우 저렴하므로 풀링하지 않고 요청마다 생성합니다.</li>
+     * <li><b>Throughput:</b> I/O Blocking 시 캐리어 스레드를 점유하지 않아 수천 개의 동시 요청 처리가
+     * 가능합니다.</li>
+     * <li><b>Simple:</b> 복잡한 Core/Max/Queue 튜닝이 제거되어 유지보수가 용이합니다.</li>
+     * </ul>
+     */
     @Bean(name = "apiExecutor")
     public Executor apiExecutor() {
-        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        // ✔ Spring Boot 3.5+ (Spring Framework 6.1+)
+        // SimpleAsyncTaskExecutor에 가상 스레드 활성화 옵션 사용
+        org.springframework.core.task.SimpleAsyncTaskExecutor executor = new org.springframework.core.task.SimpleAsyncTaskExecutor(
+                "ApiAsync-");
 
-        executor.setCorePoolSize(4);
-        executor.setMaxPoolSize(8);
-        executor.setQueueCapacity(30);
-        executor.setThreadNamePrefix("ApiAsync-");
+        // [핵심] 가상 스레드 사용 설정 (true)
+        executor.setVirtualThreads(true);
 
-        // [핵심] 분산 추적을 위한 로그 컨텍스트 전파
+        // [핵심] 분산 추적을 위한 로그 컨텍스트 전파 (MDC)
+        // 가상 스레드도 ThreadLocal을 지원하므로 동일하게 동작함
         executor.setTaskDecorator(new MdcTaskDecorator());
 
-        // [안전] 자원 고갈 시 호출 스레드에서 직접 실행하여 자연스러운 유입 속도 제한(Backpressure) 구현
-        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
-
-        // [운영] 배포 시 진행 중인 비동기 작업의 완료를 보장 (최대 60초)
-        executor.setWaitForTasksToCompleteOnShutdown(true);
-        executor.setAwaitTerminationSeconds(60);
-
-        executor.initialize();
         return executor;
     }
 
