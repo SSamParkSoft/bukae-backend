@@ -92,7 +92,7 @@ public class CoupangClient {
             builder.queryParam("subId", subId);
 
         return callApi(builder.build().encode(Objects.requireNonNull(StandardCharsets.UTF_8)).toUri(),
-                HttpMethod.GET, null, new ParameterizedTypeReference<>() {
+                HttpMethod.GET, null, new ParameterizedTypeReference<CoupangSearchRawResponse>() {
                 });
     }
 
