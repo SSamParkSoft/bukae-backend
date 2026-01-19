@@ -36,6 +36,9 @@ public class CoupangStrategy extends AbstractShoppingStrategy {
                 1. **한국 정서 집중**: "비 오는 날" -> "파전/막걸리/우산" 등 한국인 관점의 연관 상품을 찾으세요.
                 2. **키워드 단순화**: 검색 정확도를 위해 복잡한 문장보다는 **'명사형 키워드'** 위주로 추출하세요.
                 3. **단일 키워드 전략**: API 요청 제한을 고려하여, 검색 의도를 모두 포괄하는 **'가장 대표적인 단 하나의 키워드'**만 추출하세요.
+                4. **가격 및 정렬 제한 (중요)**:
+                   - **사용자가 '가격(10만원 이하)'이나 '정렬(최저가)'을 직접 언급하지 않으면 무조건 `null`로 설정하세요.**
+                   - AI가 임의로 판단하여 필터링하지 마세요. 쿠팡의 자체 랭킹을 신뢰합니다.
                 5. **부정 키워드(Negative Keywords)**: 검색 결과에 자주 등판하는 '오답(Noise)'을 예측하여 추출하세요.
                    - 예: "노트북" -> ["파우치", "키스킨", "보호필름"]
                    - 예: "골프채" -> ["커버", "그립", "장갑", "티"]
@@ -45,9 +48,9 @@ public class CoupangStrategy extends AbstractShoppingStrategy {
                   "keywordPairs": [
                      {"kr": "대표 키워드 1개 (한국어)", "en": null}
                   ],
-                  "sort": "LAST_VOLUME_DESC",
-                  "minPrice": 30000,
-                  "maxPrice": 40000,
+                  "sort": null,
+                  "minPrice": null,
+                  "maxPrice": null,
                   "aliCategoryIds": null,
                   "negativeKeywords": ["제외단어1", "제외단어2"]
                 }
