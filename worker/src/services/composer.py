@@ -142,12 +142,34 @@ class Composer:
             trans_dur = getattr(trans_obj, 'duration', 0.5) if trans_obj and trans_obj.type != 'none' else 0.0
             
             if trans_dur > 0:
-                offset = total_duration - trans_dur
-                trans_name = self._get_ffmpeg_transition(trans_obj.type, trans_obj.direction)
+                # [SafeGuard] 트랜지션 길이가 앞 영상이나 뒷 영상보다 길면 오류 발생 (음수 오프셋 등)
+                # 앞 영상 합산 길이(total_duration)와 현재 씬 길이(curr_scene.duration) 중 작은 값보다 작아야 함
+                # 안전 마진 0.1초 확보
+                max_allowed = min(total_duration, curr_scene.duration) - 0.1
+                if max_allowed < 0: max_allowed = 0
                 
-                v_stream = ffmpeg.filter([v_stream, next_v], 'xfade', transition=trans_name, duration=trans_dur, offset=offset)
-                a_stream = ffmpeg.filter([a_stream, next_a], 'acrossfade', d=trans_dur, c1='tri', c2='tri')
-                total_duration = offset + curr_scene.duration
+                if trans_dur > max_allowed:
+                    self.logger.warning(f"⚠️ [Composer] 트랜지션 길이 자동 조정: {trans_dur:.2f}s -> {max_allowed:.2f}s (영상 길이 초과 방지)")
+                    trans_dur = max_allowed
+                
+                # 조정 후에도 너무 짧으면 트랜지션 취소 (최소 0.1초)
+                if trans_dur < 0.1:
+                    offset = total_duration # 단순 연결
+                    trans_dur = 0
+                else:
+                    offset = total_duration - trans_dur
+                
+                if trans_dur > 0:
+                    trans_name = self._get_ffmpeg_transition(trans_obj.type, trans_obj.direction)
+                    
+                    v_stream = ffmpeg.filter([v_stream, next_v], 'xfade', transition=trans_name, duration=trans_dur, offset=offset)
+                    a_stream = ffmpeg.filter([a_stream, next_a], 'acrossfade', d=trans_dur, c1='tri', c2='tri')
+                    total_duration = offset + curr_scene.duration
+                else:
+                     # Fallback to simple concat
+                    joined = ffmpeg.concat(v_stream, a_stream, next_v, next_a, v=1, a=1).node
+                    v_stream, a_stream = joined[0], joined[1]
+                    total_duration += curr_scene.duration
             else:
                 joined = ffmpeg.concat(v_stream, a_stream, next_v, next_a, v=1, a=1).node
                 v_stream, a_stream = joined[0], joined[1]
