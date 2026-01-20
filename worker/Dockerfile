@@ -58,3 +58,5 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
 # - FFmpeg 등 자식 프로세스를 많이 생성하는 워커 환경에서 필수적입니다.
 ENTRYPOINT ["/usr/bin/tini", "--", "./start.sh"]
 CMD ["celery", "-A", "src.celery_app", "worker", "--loglevel=info"]
+
+#test
