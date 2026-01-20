@@ -4,8 +4,9 @@ import com.java.bukae.external.aliexpress.AliExpressClient;
 import com.java.bukae.product.dto.aliexpress.AliSearchRawItem;
 import com.java.bukae.product.dto.aliexpress.AliSearchRawResponse;
 import com.java.bukae.product.dto.SearchIntent;
-import lombok.RequiredArgsConstructor;
+
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
@@ -14,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 
 /**
@@ -31,10 +33,16 @@ import java.util.stream.Collectors;
  */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class AliExpressSearchExecutor {
 
     private final AliExpressClient aliExpressClient;
+    private final Executor apiExecutor;
+
+    public AliExpressSearchExecutor(AliExpressClient aliExpressClient,
+            @Qualifier("apiExecutor") Executor apiExecutor) {
+        this.aliExpressClient = aliExpressClient;
+        this.apiExecutor = apiExecutor;
+    }
 
     /**
      * 검색 의도를 바탕으로 병렬 API 호출을 수행하여 원시 결과를 반환합니다.
@@ -62,7 +70,8 @@ public class AliExpressSearchExecutor {
         // 병렬 실행
         List<CompletableFuture<List<AliSearchRawItem>>> futures = tasks.stream()
                 .map(task -> CompletableFuture
-                        .supplyAsync(() -> executeSearchTask(task, intent, fetchSizePerCall, userTrackingId)))
+                        .supplyAsync(() -> executeSearchTask(task, intent, fetchSizePerCall, userTrackingId),
+                                apiExecutor))
                 .collect(Collectors.toList());
 
         // 결과 취합 (Aggregation)

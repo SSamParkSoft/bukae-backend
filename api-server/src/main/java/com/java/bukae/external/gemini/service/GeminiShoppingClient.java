@@ -1,6 +1,5 @@
 package com.java.bukae.external.gemini.service;
 
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.external.aliexpress.service.AliCategoryVectorService.ScoredCategoryResult;
@@ -15,6 +14,7 @@ import com.java.bukae.external.gemini.strategy.ShoppingStrategy;
 import com.java.bukae.product.dto.SearchIntent;
 import com.java.bukae.product.dto.aliexpress.AliSearchRawItem;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -23,6 +23,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -41,6 +42,7 @@ public class GeminiShoppingClient {
     private final ObjectMapper objectMapper;
     private final String apiKey;
     private final String modelId;
+    private final Executor apiExecutor;
 
     // [Refactor] 임베딩 모델 ID 상수화 (사용자 요청 반영: gemini-embedding-001)
     // [Refactor] 임베딩 모델 ID 상수화 (사용자 요청 반영: gemini-embedding-001)
@@ -61,11 +63,13 @@ public class GeminiShoppingClient {
             ObjectMapper objectMapper,
             List<ShoppingStrategy> strategies,
             @Value("${gemini.api.key}") String apiKey,
-            @Value("${gemini.model.id}") String modelId) {
+            @Value("${gemini.model.id}") String modelId,
+            @Qualifier("apiExecutor") Executor apiExecutor) {
         this.processor = processor;
         this.objectMapper = objectMapper;
         this.apiKey = apiKey;
         this.modelId = modelId;
+        this.apiExecutor = apiExecutor;
 
         // 전략 리스트를 Map으로 변환하여 빠른 조회 지원
         this.strategies = strategies.stream()
@@ -130,7 +134,7 @@ public class GeminiShoppingClient {
         log.info("🧠 [AI Filter] {}개 항목을 {}개 배처로 나누어 병렬 처리합니다...", items.size(), chunks.size());
 
         List<CompletableFuture<List<Long>>> futures = chunks.stream()
-                .map(chunk -> CompletableFuture.supplyAsync(() -> processFilterBatch(userQuery, chunk)))
+                .map(chunk -> CompletableFuture.supplyAsync(() -> processFilterBatch(userQuery, chunk), apiExecutor))
                 .collect(Collectors.toList());
 
         List<Long> allValidIds = futures.stream()
