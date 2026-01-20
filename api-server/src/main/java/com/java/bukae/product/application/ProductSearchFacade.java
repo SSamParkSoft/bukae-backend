@@ -77,25 +77,33 @@ public class ProductSearchFacade {
 
         List<CompletableFuture<List<ProductResponse>>> futures = targetAdapters.stream()
                 .map(adapter -> CompletableFuture.supplyAsync(() -> {
-                    SearchIntent intent = intentMap.getOrDefault(adapter.getMallType(),
-                            intentMap.get(MallType.COUPANG));
-
-                    if (intent == null)
-                        return List.<ProductResponse>of();
-
-                    String trackingId = getEffectiveTrackingId(request, adapter.getMallType(), userConfigMap);
-
                     try {
-                        List<ProductResponse> rawResults = adapter.search(intent, trackingId);
+                        log.info("🧵 [상품검색] 실행 스레드 확인: {}", Thread.currentThread());
 
-                        // 어댑터 결과 1차 필터링 (가격 등) - Delegated to Filter Service
-                        return rawResults.stream()
-                                .filter(p -> searchFilter.isValidPriceRange(p, intent.minPrice(), intent.maxPrice()))
-                                .collect(Collectors.toList());
+                        SearchIntent intent = intentMap.getOrDefault(adapter.getMallType(),
+                                intentMap.get(MallType.COUPANG));
 
-                    } catch (Exception ex) {
-                        log.error("❌ [검색 실패] {} - Query({}): {}",
-                                adapter.getMallType(), request.query(), ex.getMessage());
+                        if (intent == null)
+                            return List.<ProductResponse>of();
+
+                        String trackingId = getEffectiveTrackingId(request, adapter.getMallType(), userConfigMap);
+
+                        try {
+                            List<ProductResponse> rawResults = adapter.search(intent, trackingId);
+
+                            // 어댑터 결과 1차 필터링 (가격 등) - Delegated to Filter Service
+                            return rawResults.stream()
+                                    .filter(p -> searchFilter.isValidPriceRange(p, intent.minPrice(),
+                                            intent.maxPrice()))
+                                    .collect(Collectors.toList());
+
+                        } catch (Exception ex) {
+                            log.error("❌ [검색 실패] {} - Query({}): {}",
+                                    adapter.getMallType(), request.query(), ex.getMessage());
+                            return List.<ProductResponse>of();
+                        }
+                    } catch (Exception e) {
+                        log.error("❌ [Async Error]", e);
                         return List.<ProductResponse>of();
                     }
                 }, apiExecutor))
