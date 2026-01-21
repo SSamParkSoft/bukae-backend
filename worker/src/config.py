@@ -44,7 +44,8 @@ class Config(BaseSettings):
     # [GPU Acceleration]
     USE_GPU_ACCELERATION: bool = Field(default=False)
     GPU_DEVICE_COUNT: int = Field(default=8) # 8x RTX 2080 Ti
-    GPU_PRESET: str = Field(default='p4') # NVENC Preset (p1=fastest, p7=slowest)
+    GPU_PRESET: str = Field(default='p5') # NVENC Preset (p1=fastest, p7=slowest)
+    NVENC_CQ_TARGET: int = Field(default=24) # Constant Quality Target (Lower is better)
 
     DEFAULT_FONT_PATH: str = Field(default='/usr/share/fonts/truetype/custom')
     # [Non-Sudo Fix] Docker 환경이 아닐 경우를 대비해 상대 경로(./temp)를 기본값으로 사용

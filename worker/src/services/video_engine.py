@@ -434,12 +434,13 @@ class VideoEngine:
             enc_args = [
                 '-c:v', 'h264_nvenc',
 
-                # Preset: p1(최고속도) ~ p7(최고품질), t3.small급 환경 + 숏폼 → p4~p5가 최적 균형
-                '-preset', 'p5',               # p4나 p6으로 테스트 가능 (p7은 너무 느려 OOM 위험)
+                # Preset: Configurable (Default p5)
+                '-preset', config.GPU_PRESET,
 
-                # Constant Quality 중심 (libx264 CRF 22~24相当)
-                '-cq', '24',                   # 23~25 추천. 낮을수록 품질↑ 파일크기↑ (숏폼 SNS용 24 무난)
-                '-qmin', '20', '-qmax', '28',  # 범위 좁히면 CQ가 더 일관됨. (동일값으로 고정하는 극단 CQ도 OK)
+                # Constant Quality: Configurable (Default 24)
+                '-cq', str(config.NVENC_CQ_TARGET),
+                '-qmin', str(config.NVENC_CQ_TARGET - 4), 
+                '-qmax', str(config.NVENC_CQ_TARGET + 4),
 
                 # bitrate 제한 해제 → CQ가 자유롭게 동작 (필수!)
                 '-b:v', '0',
@@ -483,6 +484,14 @@ class VideoEngine:
         self.logger.info("=====================================================")
 
         try:
+            # Stats Logging (GPU Usage)
+            if config.USE_GPU_ACCELERATION:
+                try:
+                    gpu_stat = subprocess.check_output(['nvidia-smi', '--query-gpu=utilization.gpu,memory.used', '--format=csv,noheader,nounits', '-i', str(gpu_id)])
+                    self.logger.info(f"📊 [GPU #{gpu_id} Stat] {gpu_stat.decode().strip()}")
+                except Exception:
+                    pass
+
             # Start Encoder (Waiting for input on stdin)
             self.logger.debug(f"⚙️ [Encoder Process] 시작 (PID 대기중...)")
             encoder_process = subprocess.Popen(
@@ -511,8 +520,8 @@ class VideoEngine:
             # Python이 중간 브로커 역할을 수행 (Buffer Copy)
             try:
                 self.logger.debug("🔄 [Pipeline] 스트림 중계 시작 (Source -> Encoder)")
-                # 64KB chunk size for responsiveness
-                shutil.copyfileobj(source_process.stdout, encoder_process.stdin, length=64*1024)
+                # 1MB chunk size for higher throughput (optimized)
+                shutil.copyfileobj(source_process.stdout, encoder_process.stdin, length=1024*1024)
                 self.logger.debug("✅ [Pipeline] 스트림 중계 완료 (EOF 도달)")
             except (BrokenPipeError, OSError) as e:
                 self.logger.warning(f"🔌 [Pipeline] Pipe 조기 종료: {e} (Encoder가 입력을 중단했거나 완료함)")
@@ -525,11 +534,14 @@ class VideoEngine:
             
             # Wait for completion & Capture Logs
             # Encoder가 스스로 stdin을 닫고 종료할 때까지 대기
-            self.logger.debug("⏳ [Encoder] 종료 대기 중...")
+            # Dynamic Timeout: max(duration * 2, 60s)
+            timeout_val = max(duration * 2, 60)
+            self.logger.debug(f"⏳ [Encoder] 종료 대기 중 (Timeout: {timeout_val}s)...")
+            
             try:
-                _, enc_stderr = encoder_process.communicate(timeout=duration + 30)
+                _, enc_stderr = encoder_process.communicate(timeout=timeout_val)
             except subprocess.TimeoutExpired:
-                 self.logger.error(f"❌ [Encoder] 타임아웃 발생 ({duration + 30}s) - 프로세스 강제 종료")
+                 self.logger.error(f"❌ [Encoder] 타임아웃 발생 ({timeout_val}s) - 프로세스 강제 종료")
                  encoder_process.kill()
                  _, enc_stderr = encoder_process.communicate()
 
