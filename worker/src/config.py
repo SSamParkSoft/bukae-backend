@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 # [Logger] 표준 logging 대신 구조화된 logger 사용 (JSON 포맷 통일)
 from src.logger import get_logger
 from typing import Optional
@@ -40,14 +41,20 @@ class Config(BaseSettings):
     
     # 3. Worker Configuration
     WORKER_CONCURRENCY: int = Field(default=1)
+
+    # [Parallel Processing] 씬 생성 병렬 처리 개수 (GPU VRAM 고려)
+    # RTX 2080 Ti(11GB) 기준 3~4 권장
+    SCENE_CONCURRENCY: int = Field(default=4)
     
     # [GPU Acceleration]
     USE_GPU_ACCELERATION: bool = Field(default=False)
     GPU_DEVICE_COUNT: int = Field(default=8) # 8x RTX 2080 Ti
-    GPU_PRESET: str = Field(default='p5') # NVENC Preset (p1=fastest, p7=slowest)
-    NVENC_CQ_TARGET: int = Field(default=24) # Constant Quality Target (Lower is better)
+    GPU_PRESET: str = Field(default='p4') # NVENC Preset (p4=faster/balanced, p5=slow/quality)
+    NVENC_CQ_TARGET: int = Field(default=25) # Constant Quality Target (Higher=Lower Quality/Faster)
 
-    DEFAULT_FONT_PATH: str = Field(default='/usr/share/fonts/truetype/custom')
+    # [Font] 폰트 경로 동적 계산 (Local/Docker/GPU 공통 호환)
+    # src/config.py -> parent(src) -> parent(worker) -> assets/fonts
+    DEFAULT_FONT_PATH: str = Field(default_factory=lambda: str(Path(__file__).resolve().parent.parent / "assets" / "fonts"))
     # [Non-Sudo Fix] Docker 환경이 아닐 경우를 대비해 상대 경로(./temp)를 기본값으로 사용
     TEMP_DIR: str = Field(default='temp')
     CACHE_DIR: str = Field(default='cache', alias='ASSET_CACHE_DIR')

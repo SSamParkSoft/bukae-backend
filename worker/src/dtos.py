@@ -255,7 +255,7 @@ class EncodingRequest(BaseModel):
     metadata: dict | None = None
 
     # ==============================================================================
-# 📦 6. 최상위 작업 페이로드 (VideoJobPayload) - [이게 빠져서 에러 발생]
+# 📦 6. 최상위 작업 페이로드 (VideoJobPayload)
 # ==============================================================================
 
 class VideoJobPayload(BaseModel):

@@ -1,5 +1,6 @@
 import os
 import time
+import concurrent.futures
 from celery.exceptions import SoftTimeLimitExceeded
 
 from src.config import config
@@ -46,23 +47,18 @@ def execute_video_pipeline(task_instance, task_id: str, request_dto: EncodingReq
              task_logger.info(f"🎵 [Resource] BGM 다운로드: {bgm_conf.url}")
              bgm_path = asset_mgr.download_audio(bgm_conf.url)
 
-        # 3. 개별 씬 렌더링 루프
-        clip_paths = []
-        scenes = request_dto.scenes
-        total_scenes = len(scenes)
-
-        for idx, scene in enumerate(scenes):
-            progress = 10 + int((idx / total_scenes) * 75)
-            status_updater(task_id, JobStatus.PROCESSING.value, f"장면 생성 중 ({idx + 1}/{total_scenes})", progress)
-
+        # 3. 개별 씬 렌더링 루프 (Parallel vs Sequential)
+        clip_paths = [None] * total_scenes
+        
+        # [Helper] 단일 씬 처리 함수 (다운로드 -> 렌더링)
+        def process_one_scene(idx, scene):
             # [멱등성 체크]
             expected_clip_name = f"scene_{scene.sceneId}.mp4" 
             potential_path = os.path.join(asset_mgr.work_dir, expected_clip_name)
             
             if os.path.exists(potential_path):
                 task_logger.info(f"⏭️ [Skip] 기존 클립 재사용: {expected_clip_name}")
-                clip_paths.append(potential_path)
-                continue
+                return potential_path
 
             # 리소스 다운로드 (Null Safety)
             img_path = asset_mgr.download_image(scene.image.url, idx) if scene.image and scene.image.url else None
@@ -82,10 +78,40 @@ def execute_video_pipeline(task_instance, task_id: str, request_dto: EncodingReq
             if scene.soundEffect and scene.soundEffect.enabled and scene.soundEffect.url:
                  sfx_path = asset_mgr.download_sound_effect(scene.soundEffect.url, idx)
 
-            # 렌더링
-            # Validation: VideoEngine 내부에서 Image/Video 둘 다 없으면 에러 발생시킴
-            clip_path = video_engine.render_scene(scene, img_path, video_path, voice_path, sfx_path)
-            clip_paths.append(clip_path)
+            # 렌더링 (scene_index 전달 -> GPU 분산)
+            return video_engine.render_scene(scene, img_path, video_path, voice_path, sfx_path, scene_index=idx)
+
+        # [Execution Strategy]
+        if config.USE_GPU_ACCELERATION:
+            # Parallel Execution (GPU Mode)
+            concurrency = config.SCENE_CONCURRENCY
+            task_logger.info(f"🏎️ [Parallel] GPU 가속 모드 시작 (Concurrency: {concurrency})")
+            
+            with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as executor:
+                # Future -> Index 매핑
+                future_to_idx = {executor.submit(process_one_scene, i, s): i for i, s in enumerate(scenes)}
+                
+                completed_cnt = 0
+                for future in concurrent.futures.as_completed(future_to_idx):
+                    idx = future_to_idx[future]
+                    try:
+                        result_path = future.result()
+                        clip_paths[idx] = result_path
+                        
+                        completed_cnt += 1
+                        progress = 10 + int((completed_cnt / total_scenes) * 75)
+                        status_updater(task_id, JobStatus.PROCESSING.value, f"장면 병렬 생성 중 ({completed_cnt}/{total_scenes})", progress)
+                    except Exception as exc:
+                        task_logger.error(f"❌ [Scene {idx}] 렌더링 실패: {exc}")
+                        raise exc
+        else:
+            # Sequential Execution (CPU Mode - Stable)
+            task_logger.info("🐢 [Sequential] CPU 안정 모드 시작")
+            for idx, scene in enumerate(scenes):
+                progress = 10 + int((idx / total_scenes) * 75)
+                status_updater(task_id, JobStatus.PROCESSING.value, f"장면 순차 생성 중 ({idx + 1}/{total_scenes})", progress)
+                
+                clip_paths[idx] = process_one_scene(idx, scene)
 
         # 4. 최종 합성
         status_updater(task_id, JobStatus.PROCESSING.value, "최종 영상 합성 및 오디오 믹싱 중", 85)

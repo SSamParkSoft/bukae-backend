@@ -1,8 +1,8 @@
 import math
-import logging
+from src.logger import get_logger
 
-# 로거 설정
-logger = logging.getLogger(__name__)
+# 로거 설정 (JSON 포맷터 적용을 위해 get_logger 사용)
+logger = get_logger(__name__)
 
 def hex_to_ffmpeg_color(hex_color: str) -> str:
     """

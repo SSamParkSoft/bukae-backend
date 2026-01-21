@@ -40,7 +40,7 @@ class VideoEngine:
         if not os.path.exists(work_dir):
             os.makedirs(work_dir, exist_ok=True)
 
-    def render_scene(self, scene: Scene, image_path: Optional[str], video_path: Optional[str] = None, voice_path: Optional[str] = None, sfx_path: Optional[str] = None) -> str:
+    def render_scene(self, scene: Scene, image_path: Optional[str], video_path: Optional[str] = None, voice_path: Optional[str] = None, sfx_path: Optional[str] = None, scene_index: int = 0) -> str:
         """개별 씬을 고정된 파일명(scene_{id}.mp4)으로 렌더링합니다."""
         output_filename = f"scene_{scene.sceneId}.mp4"
         output_path = os.path.join(self.work_dir, output_filename)
@@ -76,7 +76,7 @@ class VideoEngine:
 
             # 4. 최종 인코딩 실행
             self.logger.info(f"🎬 [VideoEngine] 씬 {scene.sceneId} 렌더링 시작 ({actual_duration:.3f}s)")
-            self._execute_ffmpeg(video_stream, audio_stream, output_path, actual_duration)
+            self._execute_ffmpeg(video_stream, audio_stream, output_path, actual_duration, scene_index=scene_index)
 
             scene.duration = actual_duration
             return output_path
@@ -386,7 +386,7 @@ class VideoEngine:
 
         return actual_duration, audio
 
-    def _execute_ffmpeg(self, v_stream, a_stream, output_path, duration):
+    def _execute_ffmpeg(self, v_stream, a_stream, output_path, duration, scene_index: int = 0):
         """
         [FFmpeg Execution Pipeline - 2026 Refactor]
         기존의 argument splicing 방식이 불안정하여(ffmpeg-python 내부 동작과 충돌),
@@ -423,16 +423,19 @@ class VideoEngine:
         input_args = ['-f', 'nut', '-i', 'pipe:0'] 
 
         if config.USE_GPU_ACCELERATION:
-            gpu_id = self._get_gpu_id(self.task_id)
-            self.logger.info(f"🚀 [GPU] NVENC 가속 활성화 (GPU #{gpu_id}, Preset: medium)")
+            gpu_id = self._get_gpu_id(self.task_id, scene_index=scene_index)
+            self.logger.info(f"🚀 [GPU] NVENC 가속 활성화 (GPU #{gpu_id}, Scene: {scene_index})")
             
             custom_env = os.environ.copy()
             custom_env["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
             
             # NVENC Specific Options (Safe Fallback + High Quality)
             # [Fix 2026-01-21] Stream Specifier Bindings (:v) applied to prevent global option errors
+            # [Optimization] 폰트 깨짐 해결을 위해 hevc_nvenc(H.265) 사용
             enc_args = [
-                '-c:v', 'h264_nvenc',
+                '-c:v', 'hevc_nvenc',
+                '-tag:v', 'hvc1',       # Apple/QuickTime 호환성 태그
+                '-profile:v', 'main',   # HEVC Main Profile
 
                 # Preset: Configurable (Default p5)
                 '-preset', config.GPU_PRESET,
@@ -572,17 +575,18 @@ class VideoEngine:
             self.logger.error(f"❌ [System Error] 프로세스 실행 불가: {e}", exc_info=True)
             raise WorkerError("FFmpeg 프로세스 실행 실패")
 
-    def _get_gpu_id(self, task_id: str) -> int:
+    def _get_gpu_id(self, task_id: str, scene_index: int = 0) -> int:
         """
         [Multi-GPU Load Balancing]
-        Task ID(UUID)의 해시값을 이용하여 0 ~ (N-1) 번 GPU를 균등하게 선택합니다.
-        순차적 Round-Robin보다 Stateless한 이 방식이 분산 환경에서 더 안정적입니다.
+        Task ID와 Scene Index를 조합한 해시값을 이용하여
+        모든 GPU에 씬 생성 작업을 고르게 분산합니다.
         """
         if not task_id:
              return 0
              
-        # MD5 Hash -> Int
-        hash_val = int(hashlib.md5(task_id.encode()).hexdigest(), 16)
+        # MD5 Hash (TaskID + SceneIdx) -> Int
+        seed = f"{task_id}_scene_{scene_index}"
+        hash_val = int(hashlib.md5(seed.encode()).hexdigest(), 16)
         gpu_count = config.GPU_DEVICE_COUNT if config.GPU_DEVICE_COUNT > 0 else 1
         
         selected_gpu = hash_val % gpu_count
