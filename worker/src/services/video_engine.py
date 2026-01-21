@@ -430,18 +430,17 @@ class VideoEngine:
             custom_env["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
             
             # NVENC Specific Options (Safe Fallback + High Quality)
-            # -preset p4 대신 호환성 좋은 'medium' 사용
-            # -spatial_aq 등은 버전 타므로 일단 제외 (안전 우선)
+            # [Fix] '-preset' 옵션 제거 (Default p4 사용) - 일부 GPU/Driver에서 'Unrecognized option' 발생
             enc_args = [
                 '-c:v', 'h264_nvenc',
-                '-preset', 'medium',
-                '-profile:v', 'high',
+                '-rc', 'vbr',             # Rate Control 우선
+                '-cq', '23',              # Constant Quality
+                '-profile:v', 'high',    
                 '-level:v', '5.1',
-                '-rc', 'vbr',
-                '-cq', '23',
                 '-b:v', '8M',
                 '-maxrate', '10M',
                 '-bufsize', '20M',
+                '-spatial-aq', '1',       # Enable Spatial Adaptive Quantization
                 '-c:a', 'aac',
                 '-b:a', '128k'
             ]
