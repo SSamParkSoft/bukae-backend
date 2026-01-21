@@ -25,9 +25,10 @@ fi
 if conda info --envs | grep -q "$CONDA_ENV_NAME"; then
     echo "✅ 기존 가상환경($CONDA_ENV_NAME)을 감지했습니다."
 else
-    echo "📦 새 가상환경($CONDA_ENV_NAME)을 생성합니다... (Python 3.11 & FFmpeg)"
-    # conda-forge 채널에서 python 3.11과 ffmpeg를 함께 설치 (Sudo 없이 FFmpeg 설치 가능)
-    conda create -n $CONDA_ENV_NAME python=3.11 ffmpeg -c conda-forge -y
+    echo "📦 새 가상환경($CONDA_ENV_NAME)을 생성합니다... (Python 3.11 & FFmpeg 6.1)"
+    # [Fix] 최신 FFmpeg(7.x)는 최신 드라이버(570+)를 요구하므로, 
+    #       현재 서버 드라이버(12.2/535+)와 호환되는 6.1 버전을 고정 설치합니다.
+    conda create -n $CONDA_ENV_NAME python=3.11 "ffmpeg=6.1.1" -c conda-forge -y
 fi
 
 # 2. 가상환경 활성화
