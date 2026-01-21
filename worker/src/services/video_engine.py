@@ -436,9 +436,24 @@ class VideoEngine:
                 # -c:v h264_nvenc 위치를 찾아서 그 뒤에 옵션 삽입
                 cv_index = cmd_args.index('h264_nvenc')
                 
+                # [Fix] Preset Compatibility
+                # 일부 드라이버/FFmpeg 버전에서 'p4' 같은 신규 프리셋 명칭을 인식하지 못하고
+                # "Unrecognized option 'preset'" 에러를 뱉는 경우가 있습니다.
+                # 따라서 가장 호환성이 높은 레거시 명칭('medium', 'fast')으로 매핑하여 전달합니다.
+                safe_preset = preset
+                if preset in ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7']:
+                    # p1(fastest) ~ p7(slowest)
+                    # p4 ~= medium
+                    preset_map = {
+                        'p1': 'fast', 'p2': 'fast', 'p3': 'fast',
+                        'p4': 'medium',
+                        'p5': 'slow', 'p6': 'slow', 'p7': 'slow'
+                    }
+                    safe_preset = preset_map.get(preset, 'medium')
+
                 # 삽입할 옵션들 (순서 중요: 코덱 설정 직후)
                 nvenc_opts = [
-                    '-preset', preset,
+                    '-preset', safe_preset,
                     '-b:v', '8M',
                     '-maxrate', '10M',
                     'bufsize', '20M'
