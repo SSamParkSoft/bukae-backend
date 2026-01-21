@@ -406,13 +406,16 @@ class VideoEngine:
             
             self.logger.info(f"🚀 [GPU] NVENC 가속 활성화 (GPU #{gpu_id}, Preset: {preset})")
             
+            # [GPU 모드] NVENC (Bitrate 기반 제어)
+            # 'cq' 옵션은 FFmpeg 빌드 버전에 따라 지원되지 않을 수 있으므로(오류 발생함),
+            # 가장 호환성이 높은 '비트레이트(b:v)' 제어 방식으로 변경합니다.
             output_args.update({
                 'vcodec': 'h264_nvenc',
                 'preset': preset,
                 'gpu': str(gpu_id),
-                # NVENC 전용 옵션 (Bitrate 제어 등 필요시 추가)
-                'rc': 'vbr',
-                'cq': 23, # Constant Quality (CRF 대체)
+                'b:v': '8M',      # 목표 비트레이트 (FHD 화질 보장)
+                'maxrate': '10M', # 최대 비트레이트 제한
+                'bufsize': '20M'  # 버퍼 사이즈
             })
         else:
             # [CPU 모드]
