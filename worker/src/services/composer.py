@@ -74,26 +74,29 @@ class Composer:
 
         # 5. [배속 기능] Playback Speed 적용 ✨
         if abs(playback_speed - 1.0) > 0.01: # 1.0이 아닐 때만 적용
-             self.logger.info(f"⏩ [Speed] 배속 적용됨: x{playback_speed:.2f}")
-             
-             # Video Speed: setpts = PTS / SPEED, 그리고 FPS 30 강제 고정 (인코더 폭주 방지)
-             v_stream = v_stream.filter('setpts', f"PTS/{playback_speed}").filter('fps', fps=30, round='up')
-             
-             # Audio Speed: atempo (0.5 ~ 2.0 지원, 그 외에는 체이닝 필요)
-             # 예: 4배속 -> atempo=2.0, atempo=2.0
-             speed_temp = playback_speed
-             while speed_temp > 2.0:
-                 final_audio = final_audio.filter('atempo', 2.0)
-                 speed_temp /= 2.0
-             
-             if speed_temp < 0.5: # 0.5배속 미만 (Slow Motion)
-                  while speed_temp < 0.5:
-                      final_audio = final_audio.filter('atempo', 0.5)
-                      speed_temp *= 2.0
-             
-             # 남은 배수 적용 (0.5 <= speed <= 2.0)
-             if abs(speed_temp - 1.0) > 0.01:
-                 final_audio = final_audio.filter('atempo', speed_temp)
+            if playback_speed < 0.5 or playback_speed > 4.0:
+                self.logger.warning(f"⚠️ [Composer] 극단적 배속 ({playback_speed:.2f}x) 감지: 음질 저하나 처리 시간이 증가할 수 있습니다.")
+            else:
+                self.logger.info(f"⏩ [Speed] 배속 적용됨: x{playback_speed:.2f}")
+            
+            # Video Speed: setpts = PTS / SPEED, 그리고 FPS 30 강제 고정 (인코더 폭주 방지)
+            v_stream = v_stream.filter('setpts', f"PTS/{playback_speed}").filter('fps', fps=30, round='up')
+            
+            # Audio Speed: atempo (0.5 ~ 2.0 지원, 그 외에는 체이닝 필요)
+            # 예: 4배속 -> atempo=2.0, atempo=2.0
+            speed_temp = playback_speed
+            while speed_temp > 2.0:
+                final_audio = final_audio.filter('atempo', 2.0)
+                speed_temp /= 2.0
+            
+            if speed_temp < 0.5: # 0.5배속 미만 (Slow Motion)
+                while speed_temp < 0.5:
+                    final_audio = final_audio.filter('atempo', 0.5)
+                    speed_temp *= 2.0
+            
+            # 남은 배수 적용 (0.5 <= speed <= 2.0)
+            if abs(speed_temp - 1.0) > 0.01:
+                final_audio = final_audio.filter('atempo', speed_temp)
 
                             
         # 4. 최종 인코딩 (환경 변수에 따른 CPU/GPU 스위칭)
@@ -101,16 +104,30 @@ class Composer:
         
         if use_gpu:
             self.logger.info(f"🚀 [Composer] 최종 인코딩 시작 (GPU Mode: h264_nvenc, Speed: {playback_speed}x)")
-            # GPU 옵션: h264_nvenc, p4(medium preset), rc=vbr
+            # GPU 옵션: h264_nvenc, p5, CQ mode (VideoEngine과 동일 품질)
             output_args = {
                 'vcodec': 'h264_nvenc',
                 'acodec': 'aac',
                 'audio_bitrate': '128k',
                 'ar': '44100',
                 'pix_fmt': 'yuv420p',
-                'preset': 'p4', # p1(fastest) ~ p7(slowest)
-                'rc': 'vbr',
-                'mqs': '512' # max_muxing_queue_size aliases
+                
+                # [NVENC Optimized Setting]
+                'preset': 'p5',           # Balanced Performance
+                'cq': 24,                 # Constant Quality
+                'qmin': 20, 'qmax': 28,   # Quality Range
+                'b:v': '0',               # Disable CBR for CQ
+                'maxrate:v': '12M',       # Peak Cap
+                'bufsize:v': '24M',       # Buffer
+                'profile:v': 'high',
+                'level:v': '5.1',
+                'rc-lookahead': 16,
+                'spatial-aq': 1,
+                'temporal-aq': 1,
+                'bf': 3,
+                
+                # Stability
+                'max_muxing_queue_size': '1024'
             }
         else:
             self.logger.info(f"🚀 [Composer] 최종 인코딩 시작 (CPU Mode: libx264, Speed: {playback_speed}x)")
@@ -140,7 +157,9 @@ class Composer:
             
             # [Debug] 실행될 FFmpeg 명령어 로깅
             cmd_args = ffmpeg.compile(stream, overwrite_output=True)
-            self.logger.info(f"🛠️ [FFmpeg Command]: {' '.join(cmd_args)}")
+            # cmd_args는 리스트이므로 문자열로 변환하여 출력
+            self.logger.info(f"🛠️ [FFmpeg Command Info]:")
+            self.logger.info(f"   {' '.join(cmd_args)}")
 
             ffmpeg.run(stream, capture_stdout=False, capture_stderr=True, overwrite_output=True)
             return output_path
