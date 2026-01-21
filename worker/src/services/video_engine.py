@@ -402,6 +402,19 @@ class VideoEngine:
         import shutil
 
         # ---------------------------------------------------------
+        # Step 0. Environment Diagnostics (Debug)
+        # ---------------------------------------------------------
+        try:
+            version_out = subprocess.check_output(['ffmpeg', '-version'], stderr=subprocess.STDOUT).decode()
+            self.logger.info(f"🧪 [FFmpeg Version] {version_out.splitlines()[0]}")
+            
+            # Check NVENC Help
+            # help_out = subprocess.check_output(['ffmpeg', '-h', 'encoder=h264_nvenc'], stderr=subprocess.STDOUT).decode()
+            # self.logger.debug(f"📜 [NVENC Help] {help_out}")
+        except Exception:
+            self.logger.warning("⚠️ FFmpeg 버전 확인 실패 (무시됨)")
+
+        # ---------------------------------------------------------
         # Step 2. Encoder Process (Consumer)
         # ---------------------------------------------------------
         base_args = ['ffmpeg', '-y', '-hide_banner', '-loglevel', 'warning']
@@ -411,19 +424,26 @@ class VideoEngine:
 
         if config.USE_GPU_ACCELERATION:
             gpu_id = self._get_gpu_id(self.task_id)
-            self.logger.info(f"🚀 [GPU] NVENC 가속 활성화 (GPU #{gpu_id}, Preset: p4)")
+            self.logger.info(f"🚀 [GPU] NVENC 가속 활성화 (GPU #{gpu_id}, Preset: medium)")
             
             custom_env = os.environ.copy()
             custom_env["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
             
-            # NVENC Specific Options (Manual Construction)
+            # NVENC Specific Options (Safe Fallback + High Quality)
+            # -preset p4 대신 호환성 좋은 'medium' 사용
+            # -spatial_aq 등은 버전 타므로 일단 제외 (안전 우선)
             enc_args = [
                 '-c:v', 'h264_nvenc',
-                '-preset', 'p4',       # 명시적 지정
+                '-preset', 'medium',
+                '-profile:v', 'high',
+                '-level:v', '5.1',
+                '-rc', 'vbr',
+                '-cq', '23',
                 '-b:v', '8M',
                 '-maxrate', '10M',
                 '-bufsize', '20M',
-                '-c:a', 'aac'
+                '-c:a', 'aac',
+                '-b:a', '128k'
             ]
         else:
             self.logger.info("💻 [CPU] libx264 모드 실행")
@@ -439,10 +459,15 @@ class VideoEngine:
         # Final Command Construction
         cmd_args = base_args + input_args + enc_args + [output_path]
         
-        self.logger.info(f"🛠️ [Encoder Cmd] {' '.join(cmd_args)}")
+        # [Debug Logger] 실행 명령어 및 환경 변수 상세 출력
+        self.logger.info("============== [FFmpeg Execution Info] ==============")
+        self.logger.info(f"👉 Command:\n{' '.join(cmd_args)}")
+        self.logger.info(f"👉 Environment (CUDA): {custom_env.get('CUDA_VISIBLE_DEVICES', 'Not Set')}")
+        self.logger.info("=====================================================")
 
         try:
             # Start Encoder (Waiting for input on stdin)
+            self.logger.debug(f"⚙️ [Encoder Process] 시작 (PID 대기중...)")
             encoder_process = subprocess.Popen(
                 cmd_args,
                 stdin=subprocess.PIPE,
@@ -450,6 +475,7 @@ class VideoEngine:
                 stderr=subprocess.PIPE,
                 env=custom_env
             )
+            self.logger.info(f"⚙️ [Encoder Process] Running... (PID: {encoder_process.pid})")
             
             # ---------------------------------------------------------
             # Step 1. Filter Graph Generator (Producer)
@@ -458,18 +484,21 @@ class VideoEngine:
             source_stream = ffmpeg.output(v_stream, a_stream, 'pipe:', format='nut')
             
             # ffmpeg-python의 run_async를 사용하여 생성기 실행
-            self.logger.debug("🌊 [Pipeline] 그래프 렌더링 스트림 시작...")
+            self.logger.debug("🌊 [Pipeline] Filter Graph 생성기 시작...")
             source_process = source_stream.run_async(pipe_stdout=True, pipe_stderr=True)
+            self.logger.debug(f"🌊 [Pipeline] Generator Running... (PID: {source_process.pid})")
             
             # ---------------------------------------------------------
             # Pipe Forwarding (Source stdout -> Encoder stdin)
             # ---------------------------------------------------------
             # Python이 중간 브로커 역할을 수행 (Buffer Copy)
             try:
+                self.logger.debug("🔄 [Pipeline] 스트림 중계 시작 (Source -> Encoder)")
                 # 64KB chunk size for responsiveness
                 shutil.copyfileobj(source_process.stdout, encoder_process.stdin, length=64*1024)
-            except (BrokenPipeError, OSError):
-                self.logger.debug("🔌 [Pipeline] Pipe closed early (Encoder stopped reading)")
+                self.logger.debug("✅ [Pipeline] 스트림 중계 완료 (EOF 도달)")
+            except (BrokenPipeError, OSError) as e:
+                self.logger.warning(f"🔌 [Pipeline] Pipe 조기 종료: {e} (Encoder가 입력을 중단했거나 완료함)")
             
             # CRITICAL FIX: Do NOT close encoder_process.stdin manually.
             # communicate() handles closing safely. Early close causes 'flush of closed file' error.
@@ -479,29 +508,39 @@ class VideoEngine:
             
             # Wait for completion & Capture Logs
             # Encoder가 스스로 stdin을 닫고 종료할 때까지 대기
+            self.logger.debug("⏳ [Encoder] 종료 대기 중...")
             try:
                 _, enc_stderr = encoder_process.communicate(timeout=duration + 30)
             except subprocess.TimeoutExpired:
-                 self.logger.error("❌ [Encoder] Timeout - Killing process")
+                 self.logger.error(f"❌ [Encoder] 타임아웃 발생 ({duration + 30}s) - 프로세스 강제 종료")
                  encoder_process.kill()
                  _, enc_stderr = encoder_process.communicate()
 
+            self.logger.debug("⏳ [Generator] 종료 대기 중...")
             _, src_stderr = source_process.communicate()
             
             if encoder_process.returncode != 0:
                 error_log = enc_stderr.decode('utf-8') if enc_stderr else "No Stderr"
                 self.logger.error(f"❌ [Encoder Failed] Return Code: {encoder_process.returncode}")
-                self.logger.error(f"Error Log:\n{error_log}")
+                self.logger.error("🛑 [Encoder Stderr Log] -----------------------")
+                for line in error_log.splitlines()[-20:]: # 마지막 20줄만
+                    self.logger.error(f"   {line}")
+                self.logger.error("-----------------------------------------------")
                 raise RenderingError("인코딩 프로세스 실패", details={"stderr": error_log})
                 
             if source_process.returncode != 0:
                 error_log = src_stderr.decode('utf-8') if src_stderr else "No Stderr"
                 self.logger.error(f"❌ [Generator Failed] Return Code: {source_process.returncode}")
-                # Generator 실패는 보통 리소스 누락 등
+                self.logger.error("🛑 [Generator Stderr Log] ---------------------")
+                for line in error_log.splitlines()[-20:]:
+                    self.logger.error(f"   {line}")
+                self.logger.error("-----------------------------------------------")
                 raise RenderingError("영상 생성(필터) 프로세스 실패", details={"stderr": error_log})
 
+            self.logger.info(f"✨ [Success] FFmpeg 파이프라인 완료 (PID: {encoder_process.pid})")
+
         except OSError as e:
-            self.logger.error(f"❌ [System Error] 프로세스 실행 불가: {e}")
+            self.logger.error(f"❌ [System Error] 프로세스 실행 불가: {e}", exc_info=True)
             raise WorkerError("FFmpeg 프로세스 실행 실패")
 
     def _get_gpu_id(self, task_id: str) -> int:
