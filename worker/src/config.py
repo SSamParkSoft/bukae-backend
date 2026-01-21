@@ -41,6 +41,12 @@ class Config(BaseSettings):
     
     # 3. Worker Configuration
     WORKER_CONCURRENCY: int = Field(default=1)
+    
+    # [GPU Acceleration]
+    USE_GPU_ACCELERATION: bool = Field(default=False)
+    GPU_DEVICE_COUNT: int = Field(default=8) # 8x RTX 2080 Ti
+    GPU_PRESET: str = Field(default='p4') # NVENC Preset (p1=fastest, p7=slowest)
+
     DEFAULT_FONT_PATH: str = Field(default='/usr/share/fonts/truetype/custom')
     TEMP_DIR: str = Field(default='/workspace/temp')
     CACHE_DIR: str = Field(default='/workspace/cache', alias='ASSET_CACHE_DIR')

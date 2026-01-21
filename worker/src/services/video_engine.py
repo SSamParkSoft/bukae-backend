@@ -1,5 +1,6 @@
 import ffmpeg
 import os
+import hashlib
 import logging
 import glob
 from typing import Optional, Tuple
@@ -33,6 +34,7 @@ class VideoEngine:
 
     def __init__(self, work_dir: str, task_id: str):
         self.work_dir = work_dir
+        self.task_id = task_id
         self.logger = get_logger(__name__, job_id=task_id)
         if not os.path.exists(work_dir):
             os.makedirs(work_dir, exist_ok=True)
@@ -386,26 +388,62 @@ class VideoEngine:
     def _execute_ffmpeg(self, v_stream, a_stream, output_path, duration):
         """
         [FFmpeg 실행 파이프라인]
-        t3.small 인스턴스의 자원을 고려하여 인코딩 옵션을 튜닝했습니다.
-        
-        * 옵션 설명:
-        - threads=1: 멀티 쓰레딩 오버헤드 제거 및 메모리 사용량 예측 가능성 확보.
-        - preset=superfast: 압축 효율을 희생하고 인코딩 속도를 극대화.
-        - crf=23: 시각적으로 손실 없는 수준의 화질 유지.
-        - pix_fmt=yuv420p: 모든 플레이어 및 브라우저 호환성 보장.
+        Hybrid Acceleration: CPU Composition -> GPU Encoding
         """
+        output_args = {
+            'vcodec': 'libx264',
+            'acodec': 'aac',
+            'pix_fmt': self.DEFAULT_PIX_FMT,
+            'r': self.DEFAULT_FPS,
+            't': f"{duration:.3f}",
+            'loglevel': 'warning'
+        }
+
+        # [GPU 가속 분기]
+        if config.USE_GPU_ACCELERATION:
+            gpu_id = self._get_gpu_id(self.task_id)
+            preset = config.GPU_PRESET  # e.g., 'p4'
+            
+            self.logger.info(f"🚀 [GPU] NVENC 가속 활성화 (GPU #{gpu_id}, Preset: {preset})")
+            
+            output_args.update({
+                'vcodec': 'h264_nvenc',
+                'preset': preset,
+                'gpu': str(gpu_id),
+                # NVENC 전용 옵션 (Bitrate 제어 등 필요시 추가)
+                'rc': 'vbr',
+                'cq': 23, # Constant Quality (CRF 대체)
+            })
+        else:
+            # [CPU 모드]
+            output_args.update({
+                'preset': 'superfast',
+                'crf': 23,
+                'threads': 1
+            })
+
         (
             ffmpeg
-            .output(
-                v_stream, a_stream, output_path,
-                vcodec='libx264', acodec='aac',
-                pix_fmt=self.DEFAULT_PIX_FMT, r=self.DEFAULT_FPS,
-                crf=23, preset='superfast',
-                t=f"{duration:.3f}", threads=1, loglevel='warning'
-            )
+            .output(v_stream, a_stream, output_path, **output_args)
             .overwrite_output()
             .run(capture_stdout=True, capture_stderr=True)
         )
+
+    def _get_gpu_id(self, task_id: str) -> int:
+        """
+        [Multi-GPU Load Balancing]
+        Task ID(UUID)의 해시값을 이용하여 0 ~ (N-1) 번 GPU를 균등하게 선택합니다.
+        순차적 Round-Robin보다 Stateless한 이 방식이 분산 환경에서 더 안정적입니다.
+        """
+        if not task_id:
+             return 0
+             
+        # MD5 Hash -> Int
+        hash_val = int(hashlib.md5(task_id.encode()).hexdigest(), 16)
+        gpu_count = config.GPU_DEVICE_COUNT if config.GPU_DEVICE_COUNT > 0 else 1
+        
+        selected_gpu = hash_val % gpu_count
+        return selected_gpu
 
     def _apply_image_fit(self, stream, image_layer, duration):
         fit = getattr(image_layer, 'fit', 'cover')

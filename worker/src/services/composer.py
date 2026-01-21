@@ -95,9 +95,38 @@ class Composer:
              if abs(speed_temp - 1.0) > 0.01:
                  final_audio = final_audio.filter('atempo', speed_temp)
 
-        # 4. 최종 인코딩 (t3.small 최적화)
-        self.logger.info(f"🚀 [Composer] 최종 인코딩 시작 (Speed: {playback_speed}x)")
+                            
+        # 4. 최종 인코딩 (환경 변수에 따른 CPU/GPU 스위칭)
+        use_gpu = os.getenv('USE_GPU_ACCELERATION', 'false').lower() == 'true'
         
+        if use_gpu:
+            self.logger.info(f"🚀 [Composer] 최종 인코딩 시작 (GPU Mode: h264_nvenc, Speed: {playback_speed}x)")
+            # GPU 옵션: h264_nvenc, p4(medium preset), rc=vbr
+            output_args = {
+                'vcodec': 'h264_nvenc',
+                'acodec': 'aac',
+                'audio_bitrate': '128k',
+                'ar': '44100',
+                'pix_fmt': 'yuv420p',
+                'preset': 'p4', # p1(fastest) ~ p7(slowest)
+                'rc': 'vbr',
+                'mqs': '512' # max_muxing_queue_size aliases
+            }
+        else:
+            self.logger.info(f"🚀 [Composer] 최종 인코딩 시작 (CPU Mode: libx264, Speed: {playback_speed}x)")
+            # CPU 옵션: libx264, superfast
+            output_args = {
+                'vcodec': 'libx264',
+                'acodec': 'aac',
+                'audio_bitrate': '128k',
+                'ar': '44100',
+                'pix_fmt': 'yuv420p',
+                'preset': 'superfast',
+                'crf': 23,
+                'threads': 1,
+                'max_muxing_queue_size': 512
+            }
+
         # [Debug] 입력 파일 상태 확인
         for i, clip_path in enumerate(clip_paths):
             if os.path.exists(clip_path):
@@ -107,11 +136,7 @@ class Composer:
                 self.logger.error(f"   ❌ 클립 {i} 누락됨: {clip_path}")
 
         try:
-            stream = ffmpeg.output(v_stream, final_audio, output_path,
-                             vcodec='libx264', acodec='aac', preset='superfast',
-                             crf=23, threads=1, audio_bitrate='128k', ar='44100',
-                             pix_fmt='yuv420p',
-                             max_muxing_queue_size=512) # [Fix] 메모리 타협점 (1024 -> 512)
+            stream = ffmpeg.output(v_stream, final_audio, output_path, **output_args)
             
             # [Debug] 실행될 FFmpeg 명령어 로깅
             cmd_args = ffmpeg.compile(stream, overwrite_output=True)
