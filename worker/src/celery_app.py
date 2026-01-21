@@ -56,6 +56,12 @@ task_queues = [
             "x-queue-mode": "lazy",
             "x-dead-letter-exchange": DLX_EXCHANGE_NAME,
             "x-dead-letter-routing-key": f"{config.WORK_QUEUE_NAME}.dlq"
+        },
+        # [Priority] GPU 워커에게 우선순위를 부여 (Active-Standby 패턴 구현)
+        # GPU Enabled Worker: Priority 10 (High)
+        # CPU Only Worker: Priority 1 (Low) - GPU 워커가 없거나 바쁠 때만 처리
+        consumer_arguments={
+            "x-priority": 10 if config.USE_GPU_ACCELERATION else 1
         }
     ),
     # [B] Python 내부 알림 위임 큐 (Light 워커 전용) ✨
