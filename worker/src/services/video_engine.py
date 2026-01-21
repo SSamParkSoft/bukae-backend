@@ -392,8 +392,8 @@ class VideoEngine:
         Hybrid Acceleration: CPU Composition -> GPU Encoding
         """
         output_args = {
-            'vcodec': 'libx264',
-            'acodec': 'aac',
+            'c:v': 'libx264', # 'vcodec' -> 'c:v' (알파벳 순서상 preset보다 먼저 오게 하기 위함)
+            'c:a': 'aac',     # 'acodec' -> 'c:a'
             'pix_fmt': self.DEFAULT_PIX_FMT,
             'r': self.DEFAULT_FPS,
             't': f"{duration:.3f}",
@@ -409,14 +409,12 @@ class VideoEngine:
             
             self.logger.info(f"🚀 [GPU] NVENC 가속 활성화 (GPU #{gpu_id}, Preset: {preset})")
             
-            # [Fix] ffmpeg -gpu 옵션 호환성 이슈 해결
-            # 대신 CUDA_VISIBLE_DEVICES 환경변수를 사용하여 프로세스 레벨에서 GPU를 격리합니다.
+            # [Fix] ffmpeg -gpu 옵션 호환성 이슈 해결 -> CUDA_VISIBLE_DEVICES 사용
             custom_env["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
             
             output_args.update({
-                'vcodec': 'h264_nvenc',
+                'c:v': 'h264_nvenc',
                 'preset': preset,
-                # 'gpu': str(gpu_id), # [Removed] 환경변수로 대체
                 'b:v': '8M',      
                 'maxrate': '10M', 
                 'bufsize': '20M'  
