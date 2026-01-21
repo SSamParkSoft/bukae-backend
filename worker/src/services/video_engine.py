@@ -388,76 +388,110 @@ class VideoEngine:
 
     def _execute_ffmpeg(self, v_stream, a_stream, output_path, duration):
         """
-        [FFmpeg 실행 파이프라인]
-        Hybrid Acceleration: CPU Composition -> GPU Encoding
+        [FFmpeg Execution Pipeline - 2026 Refactor]
+        기존의 argument splicing 방식이 불안정하여(ffmpeg-python 내부 동작과 충돌),
+        명시적인 2-Step Pipe 방식으로 변경했습니다.
+        
+        Step 1: Filter Graph Generator (CPU) -> NUT Container (Stream)
+        Step 2: Encoder (GPU/CPU) -> Final Output
+        
+        * NUT 포맷 사용 이유:
+          - Video/Audio 스트림을 단일 파이프로 안전하게 전송 가능
+          - 오버헤드가 적고 Seeking 불필요한 스트리밍에 최적화
         """
-        output_args = {
-            'c:a': 'aac',
-            'pix_fmt': self.DEFAULT_PIX_FMT,
-            'r': self.DEFAULT_FPS,
-            't': f"{duration:.3f}",
-            'loglevel': 'warning'
-        }
+        import shutil
 
-        custom_env = os.environ.copy()
+        # ---------------------------------------------------------
+        # Step 2. Encoder Process (Consumer)
+        # ---------------------------------------------------------
+        base_args = ['ffmpeg', '-y', '-hide_banner', '-loglevel', 'warning']
+        
+        # Input from Pipe (NUT format)
+        input_args = ['-f', 'nut', '-i', 'pipe:0'] 
 
-        # [GPU 가속 분기] - preset 완전 제거 (컴파일 시 포함 안되게)
         if config.USE_GPU_ACCELERATION:
             gpu_id = self._get_gpu_id(self.task_id)
-            preset = config.GPU_PRESET
+            self.logger.info(f"🚀 [GPU] NVENC 가속 활성화 (GPU #{gpu_id}, Preset: p4)")
             
-            self.logger.info(f"🚀 [GPU] NVENC 가속 활성화 (GPU #{gpu_id}, Preset: {preset})")
+            custom_env = os.environ.copy()
             custom_env["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
             
-            # NVENC 전용 args (여기서 preset 넣지 않음 -> 순서 제어 위해 나중에 주입)
-            output_args['c:v'] = 'h264_nvenc'
-            
+            # NVENC Specific Options (Manual Construction)
+            enc_args = [
+                '-c:v', 'h264_nvenc',
+                '-preset', 'p4',       # 명시적 지정
+                '-b:v', '8M',
+                '-maxrate', '10M',
+                '-bufsize', '20M',
+                '-c:a', 'aac'
+            ]
         else:
-            # [CPU 모드]
-            output_args.update({
-                'c:v': 'libx264',
-                'preset': 'superfast',
-                'crf': 23,
-                'threads': 1
-            })
+            self.logger.info("💻 [CPU] libx264 모드 실행")
+            custom_env = os.environ.copy()
+            enc_args = [
+                '-c:v', 'libx264',
+                '-preset', 'superfast',
+                '-crf', '23',
+                '-threads', '1',
+                '-c:a', 'aac'
+            ]
 
-        # 1. 기본 stream 컴파일 (GPU 모드일 경우 preset 등 NVENC 옵션 없음)
-        stream = ffmpeg.output(v_stream, a_stream, output_path, **output_args).overwrite_output()
-        cmd_args = ffmpeg.compile(stream)
+        # Final Command Construction
+        cmd_args = base_args + input_args + enc_args + [output_path]
+        
+        self.logger.info(f"🛠️ [Encoder Cmd] {' '.join(cmd_args)}")
 
-        # 2. NVENC 옵션 사후 주입 (순서 보장을 위해 필수)
-        if config.USE_GPU_ACCELERATION:
-            try:
-                # -c:v h264_nvenc 위치를 찾아서 그 뒤에 옵션 삽입
-                cv_index = cmd_args.index('-c:v') 
-                # cmd_args[cv_index] == '-c:v'
-                # cmd_args[cv_index+1] == 'h264_nvenc'
-                
-                nvenc_opts = [
-                    '-preset', 'medium',  # 직접 하드코딩 (가장 안전, p4 대응)
-                    '-b:v', '8M',
-                    '-maxrate', '10M',
-                    '-bufsize', '20M'
-                ]
-                # 'h264_nvenc' 다음에 삽입 (index + 2)
-                cmd_args[cv_index+2:cv_index+2] = nvenc_opts
-                
-            except (ValueError, IndexError):
-                self.logger.warning("⚠️ [NVENC] 옵션 주입 실패. 기본 NVENC 설정으로 진행.")
-
-        self.logger.debug(f"🛠️ [FFmpeg Cmd] {' '.join(cmd_args)}")
-
-        # 3. subprocess로 실행
         try:
-            process = subprocess.run(
-                cmd_args, 
-                env=custom_env, 
-                check=True, 
-                capture_output=True
+            # Start Encoder (Waiting for input on stdin)
+            encoder_process = subprocess.Popen(
+                cmd_args,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=custom_env
             )
-        except subprocess.CalledProcessError as e:
-            # ffmpeg-python의 Error와 유사하게 처리
-            raise ffmpeg.Error(cmd=cmd_args, stdout=e.stdout, stderr=e.stderr)
+            
+            # ---------------------------------------------------------
+            # Step 1. Filter Graph Generator (Producer)
+            # ---------------------------------------------------------
+            # Complex Filter Graph를 NUT 포맷으로 렌더링하여 Pipe로 방출
+            source_stream = ffmpeg.output(v_stream, a_stream, 'pipe:', format='nut')
+            
+            # ffmpeg-python의 run_async를 사용하여 생성기 실행
+            self.logger.debug("🌊 [Pipeline] 그래프 렌더링 스트림 시작...")
+            source_process = source_stream.run_async(pipe_stdout=True, pipe_stderr=True)
+            
+            # ---------------------------------------------------------
+            # Pipe Forwarding (Source stdout -> Encoder stdin)
+            # ---------------------------------------------------------
+            # Python이 중간 브로커 역할을 수행 (Buffer Copy)
+            try:
+                shutil.copyfileobj(source_process.stdout, encoder_process.stdin)
+            except BrokenPipeError:
+                self.logger.warning("⚠️ [Pipeline] 파이프 조기 종료 (Encoder가 닫힘)")
+            
+            # Close Inputs to Signal EOF
+            encoder_process.stdin.close()
+            
+            # Wait for completion
+            _, enc_stderr = encoder_process.communicate()
+            _, src_stderr = source_process.communicate()
+            
+            if encoder_process.returncode != 0:
+                error_log = enc_stderr.decode('utf-8') if enc_stderr else "No Stderr"
+                self.logger.error(f"❌ [Encoder Failed] Return Code: {encoder_process.returncode}")
+                self.logger.error(f"Error Log:\n{error_log}")
+                raise RenderingError("인코딩 프로세스 실패", details={"stderr": error_log})
+                
+            if source_process.returncode != 0:
+                error_log = src_stderr.decode('utf-8') if src_stderr else "No Stderr"
+                self.logger.error(f"❌ [Generator Failed] Return Code: {source_process.returncode}")
+                # Generator 실패는 보통 리소스 누락 등
+                raise RenderingError("영상 생성(필터) 프로세스 실패", details={"stderr": error_log})
+
+        except OSError as e:
+            self.logger.error(f"❌ [System Error] 프로세스 실행 불가: {e}")
+            raise WorkerError("FFmpeg 프로세스 실행 실패")
 
     def _get_gpu_id(self, task_id: str) -> int:
         """
