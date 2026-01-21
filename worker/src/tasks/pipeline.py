@@ -48,6 +48,8 @@ def execute_video_pipeline(task_instance, task_id: str, request_dto: EncodingReq
              bgm_path = asset_mgr.download_audio(bgm_conf.url)
 
         # 3. 개별 씬 렌더링 루프 (Parallel vs Sequential)
+        scenes = request_dto.scenes
+        total_scenes = len(scenes)
         clip_paths = [None] * total_scenes
         
         # [Helper] 단일 씬 처리 함수 (다운로드 -> 렌더링)
