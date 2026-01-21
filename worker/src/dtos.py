@@ -181,7 +181,7 @@ class BgmSettings(BaseModel):
     enabled: bool = False
     # [Fix] AliasChoices를 사용하여 'url'과 'bgmUrl' 둘 다 허용하도록 수정
     url: str | None = Field(default=None, validation_alias=AliasChoices('url', 'bgmUrl')) 
-    templateId: int | None = None # [New]
+    templateId: str | int | None = None # [Fix] Backend sends "bgm-1", so allow str
     volume: float = 0.3       # 볼륨 (0.0 ~ 1.0)
     fadeIn: float = 0.0       # 페이드인 시간 (초)
     fadeOut: float = 0.0      # 페이드아웃 시간 (초)
