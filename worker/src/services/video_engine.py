@@ -430,16 +430,16 @@ class VideoEngine:
             custom_env["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
             
             # NVENC Specific Options (Safe Fallback + High Quality)
-            # [Fix] '-preset' 옵션 제거 (Default p4 사용) - 일부 GPU/Driver에서 'Unrecognized option' 발생
+            # [Fix 2026-01-21] Stream Specifier Bindings (:v) applied to prevent global option errors
             enc_args = [
                 '-c:v', 'h264_nvenc',
-                '-rc', 'vbr',             # Rate Control 우선
-                '-cq', '23',              # Constant Quality
+                '-rc:v', 'vbr',           # [Fix] Stream binding
+                '-cq:v', '23',            # [Fix] Stream binding
                 '-profile:v', 'high',    
                 '-level:v', '5.1',
                 '-b:v', '8M',
-                '-maxrate', '10M',
-                '-bufsize', '20M',
+                '-maxrate:v', '10M',      # [Fix] Stream binding
+                '-bufsize:v', '20M',      # [Fix] Stream binding
                 '-spatial-aq', '1',       # Enable Spatial Adaptive Quantization
                 '-c:a', 'aac',
                 '-b:a', '128k'
