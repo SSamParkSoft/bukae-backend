@@ -106,20 +106,20 @@ class Composer:
             self.logger.info(f"🚀 [Composer] 최종 인코딩 시작 (GPU Mode: h264_nvenc, Speed: {playback_speed}x)")
             # GPU 옵션: h264_nvenc, p5, CQ mode (VideoEngine과 동일 품질)
             output_args = {
-                'vcodec': 'h264_nvenc',
+                'vcodec': 'hevc_nvenc',
                 'acodec': 'aac',
                 'audio_bitrate': '128k',
                 'ar': '44100',
                 'pix_fmt': 'yuv420p',
                 
                 # [NVENC Optimized Setting]
-                'preset': 'p5',           # Balanced Performance
-                'cq': 24,                 # Constant Quality
-                'qmin': 20, 'qmax': 28,   # Quality Range
+                'preset': 'p4',           # Balanced Performance
+                'cq': 25,                 # Constant Quality
+                'qmin': 21, 'qmax': 29,   # Quality Range
                 'b:v': '0',               # Disable CBR for CQ
                 'maxrate:v': '12M',       # Peak Cap
                 'bufsize:v': '24M',       # Buffer
-                'profile:v': 'high',
+                'profile:v': 'main',
                 'level:v': '5.1',
                 'rc-lookahead': 16,
                 'spatial-aq': 1,
@@ -127,7 +127,8 @@ class Composer:
                 'bf': 3,
                 
                 # Stability
-                'max_muxing_queue_size': '1024'
+                'max_muxing_queue_size': '1024',
+                'tag:v': 'hvc1'
             }
         else:
             self.logger.info(f"🚀 [Composer] 최종 인코딩 시작 (CPU Mode: libx264, Speed: {playback_speed}x)")

@@ -435,7 +435,8 @@ class VideoEngine:
             enc_args = [
                 '-c:v', 'hevc_nvenc',
                 '-tag:v', 'hvc1',       # Apple/QuickTime 호환성 태그
-                '-profile:v', 'main',   # HEVC Main Profile
+                '-profile:v', 'main',
+                '-level:v', '5.1',
 
                 # Preset: Configurable (Default p5)
                 '-preset', config.GPU_PRESET,
