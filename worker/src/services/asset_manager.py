@@ -13,7 +13,7 @@ from src.logger import get_logger
 from src.exceptions import AssetDownloadError, ErrorCode, WorkerError
 from PIL import Image
 
-# Removed global logger to use instance-specific logger with job_id
+# [Refactor] 전역 로거 대신 job_id가 포함된 인스턴스별 로거를 사용합니다.
 
 
 class AssetManager:

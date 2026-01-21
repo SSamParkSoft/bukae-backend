@@ -57,6 +57,11 @@ echo "🛠️ FFmpeg 경로 확인: $(which ffmpeg)"
 # 5. 실행
 echo "🚀 Celery Worker 시작 (GPU Mode - 8x Multi-Process)..."
 
+# [Safe Path] 임시 디렉토리 생성 (Non-Sudo 대응)
+mkdir -p temp
+mkdir -p cache
+echo "📂 작업 디렉토리 준비: $(pwd)/temp"
+
 # [Concurrency Strategy]
 # -c 8: 워커 프로세스 8개 생성 (GPU 0~7 대응)
 # -P gevent: I/O 바운드 작업(상태 업데이트)이 섞여있어도 효율적이나, 

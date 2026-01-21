@@ -402,7 +402,7 @@ class VideoEngine:
         # [GPU 가속 분기]
         if config.USE_GPU_ACCELERATION:
             gpu_id = self._get_gpu_id(self.task_id)
-            preset = config.GPU_PRESET  # e.g., 'p4'
+            preset = config.GPU_PRESET  # 예: 'p4'
             
             self.logger.info(f"🚀 [GPU] NVENC 가속 활성화 (GPU #{gpu_id}, Preset: {preset})")
             

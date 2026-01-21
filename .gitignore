@@ -59,3 +59,7 @@ out/
 worker/firebase-key.json
 
 .antigravityrules
+
+# Worker Temp Dirs
+worker/temp/
+worker/cache/

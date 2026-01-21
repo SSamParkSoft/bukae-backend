@@ -12,12 +12,10 @@ from src.services.notification import JobStatus
 from src.logger import get_logger
 from src.exceptions import WorkerError
 
-# 순환 참조 방지를 위해 update_status_task는 임포트하지 않고, 
-# 각 워크플로우에서 주입받거나, pipeline 내부에서 task name string으로 호출(send_task)하는 방식 고려.
-# 하지만 여기서는 단순하게 common helper로 status update 함수 자체를 인자로 받거나
-# pipeline이 celery app에 의존하지 않도록 설계하는 것이 좋음.
-# 일단 pipeline 안에서 status update를 하려면 app이 필요하므로, 
-# status update 로직을 분리하거나 task instance를 넘겨받아야 함.
+# [Architecture Note]
+# 순환 참조(Circular Import) 방지를 위해 update_status_task를 직접 임포트하지 않고
+# 의존성 주입(Dependency Injection) 방식으로 status_updater 콜백을 전달받아 사용합니다.
+# 이를 통해 Pipeline 모듈의 결합도를 낮추고 테스트 용이성을 확보합니다.
 
 def execute_video_pipeline(task_instance, task_id: str, request_dto: EncodingRequest, task_logger, status_updater):
     """

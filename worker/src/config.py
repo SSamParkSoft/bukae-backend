@@ -34,7 +34,6 @@ class Config(BaseSettings):
     INTERNAL_STATUS_ROUTING_KEY: str = "status.dispatch"
 
     # 2. External Services
-    GOOGLE_API_KEY: str
     SUPABASE_URL: str
     SUPABASE_KEY: str
     SUPABASE_BUCKET_NAME: str = Field(default='bukae-files')
@@ -48,8 +47,9 @@ class Config(BaseSettings):
     GPU_PRESET: str = Field(default='p4') # NVENC Preset (p1=fastest, p7=slowest)
 
     DEFAULT_FONT_PATH: str = Field(default='/usr/share/fonts/truetype/custom')
-    TEMP_DIR: str = Field(default='/workspace/temp')
-    CACHE_DIR: str = Field(default='/workspace/cache', alias='ASSET_CACHE_DIR')
+    # [Non-Sudo Fix] Docker 환경이 아닐 경우를 대비해 상대 경로(./temp)를 기본값으로 사용
+    TEMP_DIR: str = Field(default='temp')
+    CACHE_DIR: str = Field(default='cache', alias='ASSET_CACHE_DIR')
     
     # 4. Logging
     LOG_LEVEL: str = Field(default='INFO')
@@ -76,7 +76,7 @@ class Config(BaseSettings):
             cleaned = v.strip().replace('"', '').replace("'", "").strip()
             
             # 값이 달라졌다면 로그 출력 (디버깅용)
-            if v != cleaned and info.field_name not in ['SUPABASE_KEY', 'GOOGLE_API_KEY', 'BROKER_URL']:
+            if v != cleaned and info.field_name not in ['SUPABASE_KEY', 'BROKER_URL']:
                  logger.debug(f"🧹 [Config] {info.field_name} 값 정리됨: {v} -> {cleaned}")
             
             return cleaned
