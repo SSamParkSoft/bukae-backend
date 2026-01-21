@@ -466,15 +466,26 @@ class VideoEngine:
             # ---------------------------------------------------------
             # Python이 중간 브로커 역할을 수행 (Buffer Copy)
             try:
-                shutil.copyfileobj(source_process.stdout, encoder_process.stdin)
-            except BrokenPipeError:
-                self.logger.warning("⚠️ [Pipeline] 파이프 조기 종료 (Encoder가 닫힘)")
+                # 64KB chunk size for responsiveness
+                shutil.copyfileobj(source_process.stdout, encoder_process.stdin, length=64*1024)
+            except (BrokenPipeError, OSError):
+                self.logger.debug("🔌 [Pipeline] Pipe closed early (Encoder stopped reading)")
             
-            # Close Inputs to Signal EOF
-            encoder_process.stdin.close()
+            # CRITICAL FIX: Do NOT close encoder_process.stdin manually.
+            # communicate() handles closing safely. Early close causes 'flush of closed file' error.
             
-            # Wait for completion
-            _, enc_stderr = encoder_process.communicate()
+            # Close Source Output (We are done reading)
+            source_process.stdout.close()
+            
+            # Wait for completion & Capture Logs
+            # Encoder가 스스로 stdin을 닫고 종료할 때까지 대기
+            try:
+                _, enc_stderr = encoder_process.communicate(timeout=duration + 30)
+            except subprocess.TimeoutExpired:
+                 self.logger.error("❌ [Encoder] Timeout - Killing process")
+                 encoder_process.kill()
+                 _, enc_stderr = encoder_process.communicate()
+
             _, src_stderr = source_process.communicate()
             
             if encoder_process.returncode != 0:
