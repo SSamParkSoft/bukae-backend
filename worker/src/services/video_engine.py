@@ -433,17 +433,26 @@ class VideoEngine:
             # [Fix 2026-01-21] Stream Specifier Bindings (:v) applied to prevent global option errors
             enc_args = [
                 '-c:v', 'h264_nvenc',
-                '-rc:v', 'vbr',           # [Fix] Stream binding
-                '-cq:v', '23',            # [Fix] Stream binding
-                '-profile:v', 'high',    
+
+                # 🔥 NVENC 전용 옵션 (NO :v)
+                '-rc', 'vbr',
+                '-cq', '23',
+
+                # ✅ 스트림 옵션 (OK)
+                '-profile:v', 'high',
                 '-level:v', '5.1',
                 '-b:v', '8M',
-                '-maxrate:v', '10M',      # [Fix] Stream binding
-                '-bufsize:v', '20M',      # [Fix] Stream binding
-                '-spatial-aq', '1',       # Enable Spatial Adaptive Quantization
+                '-maxrate:v', '10M',
+                '-bufsize:v', '20M',
+
+                # NVENC 전용 옵션
+                '-spatial-aq', '1',
+
+                # Audio
                 '-c:a', 'aac',
                 '-b:a', '128k'
             ]
+
         else:
             self.logger.info("💻 [CPU] libx264 모드 실행")
             custom_env = os.environ.copy()
