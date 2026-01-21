@@ -442,8 +442,8 @@ class VideoEngine:
                 cmd_args, 
                 env=custom_env, 
                 check=True,
-                capture_output=True,
-                text=True # decode output automatically
+                capture_output=True
+                # text=True remove to return bytes for compatibility
             )
         except subprocess.CalledProcessError as e:
             # ffmpeg-python의 Error와 유사하게 처리
