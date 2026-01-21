@@ -454,8 +454,6 @@ class VideoEngine:
                 '-bufsize:v', '24M',
 
                 # 품질 향상 필수 옵션들 (6.1.1에서 대부분 지원됨)
-                '-profile:v', 'high',
-                '-level:v', '5.1',             # 1080p에 적합
                 '-rc-lookahead', '16',         # 20 대신 16으로 낮춰 안정성 ↑ (GPU 부하 ↓)
                 '-spatial-aq', '1',
                 '-temporal-aq', '1',           # fade-in/slide-up 텍스트에 특히 효과적 (지원 안 되면 warning만)
