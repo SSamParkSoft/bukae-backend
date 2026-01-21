@@ -434,21 +434,30 @@ class VideoEngine:
             enc_args = [
                 '-c:v', 'h264_nvenc',
 
-                # 🔥 NVENC 전용 옵션 (NO :v)
-                '-rc', 'vbr',
-                '-cq', '23',
+                # Preset: p1(최고속도) ~ p7(최고품질), t3.small급 환경 + 숏폼 → p4~p5가 최적 균형
+                '-preset', 'p5',               # p4나 p6으로 테스트 가능 (p7은 너무 느려 OOM 위험)
 
-                # ✅ 스트림 옵션 (OK)
+                # Constant Quality 중심 (libx264 CRF 22~24相当)
+                '-cq', '24',                   # 23~25 추천. 낮을수록 품질↑ 파일크기↑ (숏폼 SNS용 24 무난)
+                '-qmin', '20', '-qmax', '28',  # 범위 좁히면 CQ가 더 일관됨. (동일값으로 고정하는 극단 CQ도 OK)
+
+                # bitrate 제한 해제 → CQ가 자유롭게 동작 (필수!)
+                '-b:v', '0',
+
+                # 피크 제어 (파일 폭발 방지, 대부분 10~15M 정도면 1080p 숏폼 충분)
+                '-maxrate:v', '12M',
+                '-bufsize:v', '24M',
+
+                # 품질 향상 필수 옵션들 (6.1.1에서 대부분 지원됨)
                 '-profile:v', 'high',
-                '-level:v', '5.1',
-                '-b:v', '8M',
-                '-maxrate:v', '10M',
-                '-bufsize:v', '20M',
-
-                # NVENC 전용 옵션
+                '-level:v', '5.1',             # 1080p에 적합
+                '-rc-lookahead', '16',         # 20 대신 16으로 낮춰 안정성 ↑ (GPU 부하 ↓)
                 '-spatial-aq', '1',
+                '-temporal-aq', '1',           # fade-in/slide-up 텍스트에 특히 효과적 (지원 안 되면 warning만)
+                '-b_ref_mode', 'middle',       # 또는 1 (middle이 보통 더 좋음)
+                '-bf', '3',                    # B-frames 3개
 
-                # Audio
+                # Audio 그대로
                 '-c:a', 'aac',
                 '-b:a', '128k'
             ]
