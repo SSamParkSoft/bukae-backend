@@ -392,8 +392,7 @@ class VideoEngine:
         Hybrid Acceleration: CPU Composition -> GPU Encoding
         """
         output_args = {
-            'c:v': 'libx264', # 'vcodec' -> 'c:v' (알파벳 순서상 preset보다 먼저 오게 하기 위함)
-            'c:a': 'aac',     # 'acodec' -> 'c:a'
+            'c:a': 'aac',
             'pix_fmt': self.DEFAULT_PIX_FMT,
             'r': self.DEFAULT_FPS,
             't': f"{duration:.3f}",
@@ -402,80 +401,59 @@ class VideoEngine:
 
         custom_env = os.environ.copy()
 
-        # [GPU 가속 분기]
+        # [GPU 가속 분기] - preset 완전 제거 (컴파일 시 포함 안되게)
         if config.USE_GPU_ACCELERATION:
             gpu_id = self._get_gpu_id(self.task_id)
-            preset = config.GPU_PRESET  # 예: 'p4'
+            preset = config.GPU_PRESET
             
             self.logger.info(f"🚀 [GPU] NVENC 가속 활성화 (GPU #{gpu_id}, Preset: {preset})")
-            
-            # [Fix] ffmpeg -gpu 옵션 호환성 이슈 해결 -> CUDA_VISIBLE_DEVICES 사용
             custom_env["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
             
-            output_args.update({
-                'c:v': 'h264_nvenc',
-                # [Crucial Fix] 'preset' 등 NVENC 전용 옵션은 반드시 '-c:v' 뒤에 와야 함.
-                # ffmpeg-python의 자동 정렬(알파벳순)로 인해 순서가 꼬일 수 있으므로
-                # 여기서 넣지 않고 아래에서 cmd_args에 수동으로 주입합니다.
-            })
+            # NVENC 전용 args (여기서 preset 넣지 않음 -> 순서 제어 위해 나중에 주입)
+            output_args['c:v'] = 'h264_nvenc'
+            
         else:
             # [CPU 모드]
             output_args.update({
+                'c:v': 'libx264',
                 'preset': 'superfast',
                 'crf': 23,
                 'threads': 1
             })
 
-        # 1. FFmpeg 명령어 컴파일 (실행 X)
+        # 1. 기본 stream 컴파일 (GPU 모드일 경우 preset 등 NVENC 옵션 없음)
         stream = ffmpeg.output(v_stream, a_stream, output_path, **output_args).overwrite_output()
         cmd_args = ffmpeg.compile(stream)
 
-        # [Injection] NVENC 옵션 강제 주입 (순서 보장)
+        # 2. NVENC 옵션 사후 주입 (순서 보장을 위해 필수)
         if config.USE_GPU_ACCELERATION:
             try:
                 # -c:v h264_nvenc 위치를 찾아서 그 뒤에 옵션 삽입
-                cv_index = cmd_args.index('h264_nvenc')
+                cv_index = cmd_args.index('-c:v') 
+                # cmd_args[cv_index] == '-c:v'
+                # cmd_args[cv_index+1] == 'h264_nvenc'
                 
-                # [Fix] Preset Compatibility
-                # 일부 드라이버/FFmpeg 버전에서 'p4' 같은 신규 프리셋 명칭을 인식하지 못하고
-                # "Unrecognized option 'preset'" 에러를 뱉는 경우가 있습니다.
-                # 따라서 가장 호환성이 높은 레거시 명칭('medium', 'fast')으로 매핑하여 전달합니다.
-                safe_preset = preset
-                if preset in ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7']:
-                    # p1(fastest) ~ p7(slowest)
-                    # p4 ~= medium
-                    preset_map = {
-                        'p1': 'fast', 'p2': 'fast', 'p3': 'fast',
-                        'p4': 'medium',
-                        'p5': 'slow', 'p6': 'slow', 'p7': 'slow'
-                    }
-                    safe_preset = preset_map.get(preset, 'medium')
-
-                # 삽입할 옵션들 (순서 중요: 코덱 설정 직후)
                 nvenc_opts = [
-                    '-preset', safe_preset,
+                    '-preset', 'medium',  # 직접 하드코딩 (가장 안전, p4 대응)
                     '-b:v', '8M',
                     '-maxrate', '10M',
-                    'bufsize', '20M'
+                    '-bufsize', '20M'
                 ]
+                # 'h264_nvenc' 다음에 삽입 (index + 2)
+                cmd_args[cv_index+2:cv_index+2] = nvenc_opts
                 
-                # 리스트 슬라이싱으로 중간에 삽입
-                cmd_args[cv_index+1:cv_index+1] = nvenc_opts
-                
-            except ValueError:
-                self.logger.warning("⚠️ [VideoEngine] h264_nvenc 인자를 찾을 수 없어 옵션 주입에 실패했습니다.")
+            except (ValueError, IndexError):
+                self.logger.warning("⚠️ [NVENC] 옵션 주입 실패. 기본 NVENC 설정으로 진행.")
 
         self.logger.debug(f"🛠️ [FFmpeg Cmd] {' '.join(cmd_args)}")
 
-        # 2. subprocess로 실행 (환경변수 주입)
+        # 3. subprocess로 실행
         try:
-            # capture_output=True는 stdout/stderr를 파이프로 캡처함
             process = subprocess.run(
                 cmd_args, 
                 env=custom_env, 
-                check=True,
+                check=True, 
                 capture_output=True
-                # text=True remove to return bytes for compatibility
             )
         except subprocess.CalledProcessError as e:
             # ffmpeg-python의 Error와 유사하게 처리
