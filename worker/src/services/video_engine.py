@@ -2,6 +2,7 @@ import ffmpeg
 import os
 import hashlib
 import logging
+import subprocess
 import glob
 from typing import Optional, Tuple
 from src.dtos import Scene
@@ -399,6 +400,8 @@ class VideoEngine:
             'loglevel': 'warning'
         }
 
+        custom_env = os.environ.copy()
+
         # [GPU 가속 분기]
         if config.USE_GPU_ACCELERATION:
             gpu_id = self._get_gpu_id(self.task_id)
@@ -406,16 +409,17 @@ class VideoEngine:
             
             self.logger.info(f"🚀 [GPU] NVENC 가속 활성화 (GPU #{gpu_id}, Preset: {preset})")
             
-            # [GPU 모드] NVENC (Bitrate 기반 제어)
-            # 'cq' 옵션은 FFmpeg 빌드 버전에 따라 지원되지 않을 수 있으므로(오류 발생함),
-            # 가장 호환성이 높은 '비트레이트(b:v)' 제어 방식으로 변경합니다.
+            # [Fix] ffmpeg -gpu 옵션 호환성 이슈 해결
+            # 대신 CUDA_VISIBLE_DEVICES 환경변수를 사용하여 프로세스 레벨에서 GPU를 격리합니다.
+            custom_env["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
+            
             output_args.update({
                 'vcodec': 'h264_nvenc',
                 'preset': preset,
-                'gpu': str(gpu_id),
-                'b:v': '8M',      # 목표 비트레이트 (FHD 화질 보장)
-                'maxrate': '10M', # 최대 비트레이트 제한
-                'bufsize': '20M'  # 버퍼 사이즈
+                # 'gpu': str(gpu_id), # [Removed] 환경변수로 대체
+                'b:v': '8M',      
+                'maxrate': '10M', 
+                'bufsize': '20M'  
             })
         else:
             # [CPU 모드]
@@ -425,12 +429,25 @@ class VideoEngine:
                 'threads': 1
             })
 
-        (
-            ffmpeg
-            .output(v_stream, a_stream, output_path, **output_args)
-            .overwrite_output()
-            .run(capture_stdout=True, capture_stderr=True)
-        )
+        # 1. FFmpeg 명령어 컴파일 (실행 X)
+        stream = ffmpeg.output(v_stream, a_stream, output_path, **output_args).overwrite_output()
+        cmd_args = ffmpeg.compile(stream)
+
+        self.logger.debug(f"🛠️ [FFmpeg Cmd] {' '.join(cmd_args)}")
+
+        # 2. subprocess로 실행 (환경변수 주입)
+        try:
+            # capture_output=True는 stdout/stderr를 파이프로 캡처함
+            process = subprocess.run(
+                cmd_args, 
+                env=custom_env, 
+                check=True,
+                capture_output=True,
+                text=True # decode output automatically
+            )
+        except subprocess.CalledProcessError as e:
+            # ffmpeg-python의 Error와 유사하게 처리
+            raise ffmpeg.Error(cmd=cmd_args, stdout=e.stdout, stderr=e.stderr)
 
     def _get_gpu_id(self, task_id: str) -> int:
         """
