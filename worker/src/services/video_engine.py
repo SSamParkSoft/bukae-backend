@@ -414,10 +414,9 @@ class VideoEngine:
             
             output_args.update({
                 'c:v': 'h264_nvenc',
-                'preset': preset,
-                'b:v': '8M',      
-                'maxrate': '10M', 
-                'bufsize': '20M'  
+                # [Crucial Fix] 'preset' 등 NVENC 전용 옵션은 반드시 '-c:v' 뒤에 와야 함.
+                # ffmpeg-python의 자동 정렬(알파벳순)로 인해 순서가 꼬일 수 있으므로
+                # 여기서 넣지 않고 아래에서 cmd_args에 수동으로 주입합니다.
             })
         else:
             # [CPU 모드]
@@ -430,6 +429,26 @@ class VideoEngine:
         # 1. FFmpeg 명령어 컴파일 (실행 X)
         stream = ffmpeg.output(v_stream, a_stream, output_path, **output_args).overwrite_output()
         cmd_args = ffmpeg.compile(stream)
+
+        # [Injection] NVENC 옵션 강제 주입 (순서 보장)
+        if config.USE_GPU_ACCELERATION:
+            try:
+                # -c:v h264_nvenc 위치를 찾아서 그 뒤에 옵션 삽입
+                cv_index = cmd_args.index('h264_nvenc')
+                
+                # 삽입할 옵션들 (순서 중요: 코덱 설정 직후)
+                nvenc_opts = [
+                    '-preset', preset,
+                    '-b:v', '8M',
+                    '-maxrate', '10M',
+                    'bufsize', '20M'
+                ]
+                
+                # 리스트 슬라이싱으로 중간에 삽입
+                cmd_args[cv_index+1:cv_index+1] = nvenc_opts
+                
+            except ValueError:
+                self.logger.warning("⚠️ [VideoEngine] h264_nvenc 인자를 찾을 수 없어 옵션 주입에 실패했습니다.")
 
         self.logger.debug(f"🛠️ [FFmpeg Cmd] {' '.join(cmd_args)}")
 
