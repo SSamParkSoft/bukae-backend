@@ -11,6 +11,15 @@ echo "=========================================="
 echo "🎬 Bukae GPU Worker Manager (Conda + Custom FFmpeg)"
 echo "=========================================="
 
+# Conda 초기화 (사용자 환경에 따라 경로 다를 수 있음)
+if [ -f "$HOME/anaconda3/etc/profile.d/conda.sh" ]; then
+    . "$HOME/anaconda3/etc/profile.d/conda.sh"
+elif [ -f "$HOME/miniconda3/etc/profile.d/conda.sh" ]; then
+    . "$HOME/miniconda3/etc/profile.d/conda.sh"
+elif [ -f "/opt/conda/etc/profile.d/conda.sh" ]; then
+    . "/opt/conda/etc/profile.d/conda.sh"
+fi
+
 eval "$(conda shell.bash hook)"
 
 if ! command -v conda &> /dev/null; then
