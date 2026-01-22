@@ -14,13 +14,8 @@ from src.exceptions import UploadError, ErrorCode
 
 class StorageService:
     """
-    [Supabase Storage Integation Service]
-    Cloud Storage(Supabase S3)와의 모든 통신을 담당하며, 업로드 안정성을 보장합니다.
-
-    * 주요 기능:
-    1. Resilience Pattern: `tenacity` 라이브러리를 활용한 지수 백오프(Exponential Backoff) 재시도.
-    2. Fail-Safe Mode: 개발 환경에서 Supabase 연결 불가 시, 더미 URL을 반환하여 파이프라인 중단 방지.
-    3. Content-Type Sniffing: 파일 헤더를 분석하여 정확한 MIME 타입을 설정(브라우저 미리보기 최적화).
+    Supabase 스토리지 서비스
+    Cloud Storage와의 통신 및 업로드 안정성을 보장합니다.
     """
     
     def __init__(self, task_id: str = None):
@@ -77,7 +72,7 @@ class StorageService:
         object_name = object_name or os.path.basename(file_path)
         content_type = self._get_mime_type(file_path)
 
-        # 3. [Dev/Safety Mode] Supabase가 연결되지 않은 경우
+        # 3. [Dev] 연결 불가 시 더미 URL 반환
         if self.supabase is None:
             self.logger.warning(f"⚠️ [DevMode] Supabase 미연결로 업로드를 시뮬레이션합니다: {object_name}")
             return f"https://dev-dummy-storage.com/{self.bucket_name}/{object_name}"

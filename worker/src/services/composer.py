@@ -31,14 +31,9 @@ class Composer:
 
     def concat_with_transitions(self, clip_paths: List[str], scenes: List[Scene], bgm_path: str = None, bgm_volume: float = 0.3, playback_speed: float = 1.0) -> str:
         """
-        [Advanced Media Composition Engine]
-        개별 렌더링된 클립들을 하나의 완성된 영상으로 봉합(Stitching)합니다.
-        단순 연결이 아닌, 고급 트랜지션(XFade)과 오디오 엔지니어링(Ducking/Mastering)이 포함됩니다.
-        
-        * 기술적 난이도 해결:
-        1. Sticky Filters: 복잡한 필터 그래프(asplit, amix 등)에서 발생하는 스트림 유실 문제를 변수 분리로 해결.
-        2. Audio Ducking: 목소리가 나올 때 BGM을 자동으로 줄이는 '사이드체인 컴프레션' 구현 (방송급 믹싱).
-        3. Loudness Normalization: 최종 결과물의 음량을 일정하게 맞추는 다이나믹 노멀라이제이션 적용.
+        영상 합성 엔진
+        개별 렌더링된 클립들을 하나의 완성된 영상으로 연결합니다.
+        지원 기능: 트랜지션(XFade), 오디오 덕킹(Ducking), 배속 처리 등.
         """
         output_path = os.path.join(self.work_dir, "final_result.mp4")
         
@@ -65,14 +60,14 @@ class Composer:
         # 2. 씬 연결 (XFade 루프)
         v_stream, a_stream, current_total_duration = self._stitch_video_streams(v_streams, a_streams, scenes)
 
-        # 3. [핵심 수정] 오디오 사이드체인 (Ducking) 로직 ✨
+        # 3. 오디오 사이드체인 (Ducking) 로직
         final_audio = self._apply_audio_ducking(a_stream, bgm_path, bgm_volume)
 
         # [Mastering] 오디오 음량 평준화 (Loudness Normalization)
         # [Removed] t3.small 메모리 부족 이슈로 비활성화 (dynaudnorm은 lookahead 버퍼 많이 씀)
         # final_audio = final_audio.filter('dynaudnorm', f=50, g=31)
 
-        # 5. [배속 기능] Playback Speed 적용 ✨
+        # 5. 배속(Playback Speed) 적용
         if abs(playback_speed - 1.0) > 0.01: # 1.0이 아닐 때만 적용
             if playback_speed < 0.5 or playback_speed > 4.0:
                 self.logger.warning(f"⚠️ [Composer] 극단적 배속 ({playback_speed:.2f}x) 감지: 음질 저하나 처리 시간이 증가할 수 있습니다.")
@@ -176,7 +171,7 @@ class Composer:
 
 
     def _stitch_video_streams(self, v_streams, a_streams, scenes) -> tuple:
-        """[내부 함수] 씬과 씬 사이를 트랜지션으로 봉합(Stitch)합니다."""
+        """씬과 씬 사이를 트랜지션으로 연결합니다."""
         v_stream = v_streams[0]
         a_stream = a_streams[0]
         total_duration = scenes[0].duration
@@ -223,7 +218,7 @@ class Composer:
         return v_stream, a_stream, total_duration
 
     def _apply_audio_ducking(self, main_audio, bgm_path: str, bgm_volume: float = 0.3):
-        """[내부 함수] BGM이 있을 경우 사이드체인(Ducking) 효과를 적용합니다."""
+        """BGM이 있을 경우 사이드체인(Ducking) 효과를 적용합니다."""
         if not (bgm_path and os.path.exists(bgm_path)):
             self.logger.info("🔇 [Audio-Mix] BGM 없음. 원본 오디오(나레이션)만 사용합니다.")
             return main_audio
@@ -231,7 +226,7 @@ class Composer:
         self.logger.info(f"🎵 [Audio-Mix] BGM 파일 감지됨: {os.path.basename(bgm_path)} (Volume: {bgm_volume})")
         self.logger.debug("   🎚️ Sidechain Compression 활성화 (Ratio=12, Threshold=0.1)")
         
-        # [수정 지점] asplit 노드를 변수에 담고 인덱스로 접근하여 ValueError 해결
+        # asplit 노드를 변수에 담고 인덱스로 접근하여 ValueError 해결
         # main_audio(나레이션)를 두 갈래로 복사: 하나는 트리거용, 하나는 믹싱용
         a_split_node = main_audio.filter_multi_output('asplit')
         voice_trigger = a_split_node[0]  # 사이드체인 압축 트리거용

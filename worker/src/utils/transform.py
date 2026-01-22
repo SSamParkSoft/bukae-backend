@@ -28,10 +28,8 @@ def rad_to_deg(radian: float) -> float:
 
 def calculate_bbox_position(transform: dict) -> tuple:
     """
-    [좌표 변환 핵심 로직]
-    프론트엔드(Fabric.js)의 Center-Based 좌표계를 
-    FFmpeg(drawtext/overlay)의 Top-Left 좌표계로 변환합니다.
-    
+    좌표 변환 로직
+    프론트엔드(Fabric.js)의 Center-Based 좌표계를 FFmpeg(drawtext/overlay)의 Top-Left 좌표계로 변환합니다.
     공식: TargetX = CenterX - (Width * ScaleX * AnchorX)
     """
     try:
@@ -62,7 +60,7 @@ def calculate_bbox_position(transform: dict) -> tuple:
         final_x = x - (w * sx * ax)
         final_y = y - (h * sy * ay)
         
-        # [DEBUG] 좌표 변환 로그 (필요시 활성화)
+        # [Debug] 좌표 변환 로그 (필요시 활성화)
         # logger.debug(f"📐 Coord Trans: ({x},{y}) -> ({final_x},{final_y}) | Anchor:({ax},{ay})")
         
         # 소수점 버림 (FFmpeg 픽셀 좌표는 정수)

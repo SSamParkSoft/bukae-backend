@@ -13,19 +13,13 @@ from src.logger import get_logger
 from src.exceptions import AssetDownloadError, ErrorCode, WorkerError
 from PIL import Image
 
-# [Refactor] 전역 로거 대신 job_id가 포함된 인스턴스별 로거를 사용합니다.
+# 전역 로거 대신 job_id가 포함된 인스턴스별 로거를 사용합니다.
 
 
 class AssetManager:
     """
-    [Resilient Resource Manager]
-    외부 자원(이미지, 오디오) 다운로드 시 발생할 수 있는 모든 네트워크 장애와 리소스 문제를 방어합니다.
-
-    * 핵심 패턴:
-    1. Connection Pooling: `requests.Session`을 유지하여 TCP 핸드쉐이크 비용 최소화.
-    2. Active Retry: 5xx, 429 에러 발생 시 Exponential Backoff 전략으로 자동 복구.
-    3. Atomic File Write: `.tmp` 파일로 저장 후 완료 시 Atomic Rename하여 파일 손상 원천 차단.
-    4. OOM Guard: 이미지 다운로드 직후 즉시 리사이징하여 FFmpeg 로드 시 메모리 폭발 방지.
+    리소스 관리자
+    외부 자원(이미지, 오디오)의 안정적 다운로드와 캐싱을 담당합니다.
     """
     
     
@@ -47,10 +41,10 @@ class AssetManager:
 
     def get_cached_asset(self, url: str, suffix_hint: str = ".mp3") -> Optional[str]:
         """
-        [Cache Strategy]
-        1. Check: CACHE_DIR/{hash} 존재 확인
-        2. Hit: 캐시 파일 경로 반환
-        3. Miss: 다운로드 -> CACHE_DIR/{hash} 저장 -> 반환
+        캐시 전략
+        1. Check: 캐시 파일 존재 확인
+        2. Hit: 캐시 경로 반환
+        3. Miss: 다운로드 -> 캐시 저장 -> 반환
         """
         if not url: return None
         
@@ -124,13 +118,8 @@ class AssetManager:
 
     def _download_file(self, url: str, save_path: Path, timeout: int = 20) -> str:
         """
-        [Atomic Download Helper]
-        파일을 안전하게 저장하기 위해 'Write-to-Temp-and-Rename' 패턴을 사용합니다.
-        
-        * 프로세스:
-        1. `filename.tmp`로 스트림 다운로드 (청크 단위 쓰기).
-        2. 다운로드 완료 후 `filename.ext`로 이름 변경 (OS 레벨의 Atomic Operation).
-        * 효과: 다운로드 중 프로세스가 죽거나 끊겨도 손상된(corrupted) 파일이 남지 않음.
+        원자적(Atomic) 다운로드
+        임시 파일(.tmp)로 저장 후 완료 시 원본 이름으로 변경하여 파일 손상을 방지합니다.
         """
         tmp_path = save_path.with_suffix(save_path.suffix + ".tmp")
         
@@ -199,15 +188,13 @@ class AssetManager:
         # 1. 원본 다운로드
         downloaded_path = self._download_file(url, save_path, timeout=15)
         
-        # 2. [안전 모드] 메모리 최적화를 위한 리사이징 (Fail-Safe 적용)
+        # 2. 메모리 최적화를 위한 이미지 리사이징 (Fail-Safe)
         return str(self._optimize_image(Path(downloaded_path)))
 
     def _optimize_image(self, path: Path) -> Path:
         """
-        [메모리 안전 장치]
-        - 목적: FFmpeg가 4K/8K 이미지를 로드하다가 OOM(Out Of Memory)으로 죽는 것을 방지
-        - 전략: 1920x1920 초과 시 리사이징 수행
-        - 안정성: Pillow 처리 실패 시 원본 경로를 그대로 반환하여 파이프라인 중단 방지
+        이미지 메모리 최적화
+        FFmpeg OOM 방지를 위해 1920px 초과 이미지를 리사이징합니다.
         """
         try:
             with Image.open(path) as img:
@@ -289,8 +276,8 @@ class AssetManager:
 
     def download_video(self, url: str, index: int) -> Optional[str]:
         """
-        [Video Asset] 사용자 업로드 비디오 다운로드
-        - 용량이 클 수 있으므로 캐싱 필수
+        비디오 리소스 다운로드
+        고용량일 수 있으므로 캐싱을 필수적으로 적용합니다.
         """
         if not url: return None
         

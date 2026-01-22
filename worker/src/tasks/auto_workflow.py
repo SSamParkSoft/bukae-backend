@@ -20,8 +20,8 @@ from src.tasks.status_workflow import update_status_task
 )
 def process_auto_video(self, data: dict):
     """
-    [Task] 자동 생성 영상 처리
-    - JobType: AUTO_CREATE_VIDEO_FROM_DATA
+    자동 생성 영상 처리 태스크
+    JobType: AUTO_CREATE_VIDEO_FROM_DATA
     """
     # 0. 로거 초기화
     task_logger = get_logger(__name__, job_id="AUTO_INIT")

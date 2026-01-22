@@ -13,21 +13,14 @@ from src.services.notification import JobStatus
 from src.logger import get_logger
 from src.exceptions import WorkerError
 
-# [Architecture Note]
+# 아키텍처 메모
 # 순환 참조(Circular Import) 방지를 위해 update_status_task를 직접 임포트하지 않고
 # 의존성 주입(Dependency Injection) 방식으로 status_updater 콜백을 전달받아 사용합니다.
-# 이를 통해 Pipeline 모듈의 결합도를 낮추고 테스트 용이성을 확보합니다.
 
 def execute_video_pipeline(task_instance, task_id: str, request_dto: EncodingRequest, task_logger, status_updater):
     """
-    [Core Pipeline] 공통 영상 렌더링 로직
-    다운로드 -> 렌더링 -> 합성 -> 업로드
-    
-    :param task_instance: Celery Task 인스턴스 (self)
-    :param task_id: 영상 ID (Job ID)
-    :param request_dto: 인코딩 요청 데이터
-    :param task_logger: 로거
-    :param status_updater: 상태 업데이트 콜백 함수 (func(task_id, status, msg, progress, url, error))
+    영상 렌더링 파이프라인
+    다운로드 -> 렌더링 -> 합성 -> 업로드 과정을 순차적으로 수행합니다.
     """
     start_time = time.perf_counter()
     asset_mgr = None
@@ -52,9 +45,9 @@ def execute_video_pipeline(task_instance, task_id: str, request_dto: EncodingReq
         total_scenes = len(scenes)
         clip_paths = [None] * total_scenes
         
-        # [Helper] 단일 씬 처리 함수 (다운로드 -> 렌더링)
+        # 단일 씬 처리 헬퍼 함수 (다운로드 -> 렌더링)
         def process_one_scene(idx, scene):
-            # [멱등성 체크]
+            # 멱등성 체크: 이미 생성된 클립이 있으면 재사용
             expected_clip_name = f"scene_{scene.sceneId}.mp4" 
             potential_path = os.path.join(asset_mgr.work_dir, expected_clip_name)
             
@@ -83,7 +76,7 @@ def execute_video_pipeline(task_instance, task_id: str, request_dto: EncodingReq
             # 렌더링 (scene_index 전달 -> GPU 분산)
             return video_engine.render_scene(scene, img_path, video_path, voice_path, sfx_path, scene_index=idx)
 
-        # [Execution Strategy]
+        # 실행 전략 (병렬 vs 순차)
         if config.USE_GPU_ACCELERATION:
             # Parallel Execution (GPU Mode)
             concurrency = config.SCENE_CONCURRENCY

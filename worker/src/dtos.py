@@ -8,22 +8,16 @@ from typing import Literal
 
 class Anchor(BaseModel):
     """
-    [요소 기준점 (Anchor Point)]
-    객체의 회전이나 크기 조절 시 기준이 되는 중심점 좌표입니다.
-    
-    * 값 범위: 0.0 ~ 1.0 (상대 좌표)
-    * 활용: 
-      - (0.5, 0.5): 정중앙 (회전 시 제자리 회전)
-      - (0.0, 0.0): 좌상단 (일반적인 2D 그래픽 좌표계)
+    요소 기준점 (Anchor Point)
+    객체의 회전이나 크기 조절 시 기준이 되는 중심점 좌표 (0.0 ~ 1.0 상대 좌표)
     """
     x: float
     y: float
 
 class Transform(BaseModel):
     """
-    [객체 변환 정보 (Transform Matrix)]
-    프론트엔드(Canvas/Fabric.js) 상에서의 객체 상태를 그대로 전달받습니다.
-    FFmpeg 필터 체인을 구성할 때 이 정보를 기반으로 좌표와 크기를 계산합니다.
+    객체 변환 정보 (Transform Matrix)
+    프론트엔드(Canvas)의 객체 상태를 전달받아 FFmpeg 필터 좌표 계산에 사용합니다.
     """
     x: float                # 캔버스 절대 X 좌표 (Pixel)
     y: float                # 캔버스 절대 Y 좌표 (Pixel)
@@ -46,22 +40,22 @@ class Resolution(BaseModel):
 
 class RenderSettings(BaseModel):
     """
-    전체 영상 렌더링 옵션 (Global Settings)
-    - 해상도, FPS, 코덱, 배경색 등 기술적 설정
+    렌더링 설정
+    해상도, FPS, 코덱 등 영상의 기술적 속성을 정의합니다.
     """
     resolution: Resolution
     fps: int = 30
     playbackSpeed: float = 1.0
     outputFormat: str = "mp4"
     
-    # [설정] Java에서 값이 없을 때 null을 보낼 수 있어 Optional로 선언
+    # Java에서 null 수신 가능하므로 Optional 선언
     codec: str | None = "h264"
     bitrate: str | None = "8M"
     
     backgroundColor: str = "#000000" # 기본 배경색: 검정
 
-    # [검증 1] 기본값 보정 (Fallback)
-    # Java 백엔드에서 null을 보내더라도 안전하게 기본값을 할당하여 인코딩 실패를 방지합니다.
+    # 기본값 보정 (Fallback)
+    # 백엔드에서 null이 오더라도 안전한 기본값 할당
     @field_validator('codec', 'bitrate', mode='before')
     @classmethod
     def set_default_if_none(cls, v: str | None, info: ValidationInfo) -> str:
@@ -72,8 +66,8 @@ class RenderSettings(BaseModel):
                 return "8M"   # FHD 기준 적정 비트레이트
         return v
 
-    # [검증 2] 재생 속도 유효성 체크
-    # FFmpeg의 setpts 필터는 0.0 이하의 값을 허용하지 않으므로, 잘못된 입력 시 1.0(정배속)으로 보정합니다.
+    # 재생 속도 유효성 체크
+    # FFmpeg setpts 필터 오류 방지를 위해 0.001 이하는 1.0으로 보정
     @field_validator('playbackSpeed', mode='before')
     @classmethod
     def validate_speed(cls, v):
@@ -89,11 +83,9 @@ class RenderSettings(BaseModel):
 
 class Transition(BaseModel):
     """
-    씬(Scene) 전환 효과 설정
-    - type: 효과 종류 (fade, slide, zoom 등)
-    - Java의 다형성 구조를 처리하기 위해 세부 속성은 Optional 처리
+    씬 전환 효과 설정
     """
-    type: Literal['fade', 'slide', 'zoom', 'wipe', 'rotate', 'circle', 'none'] = 'fade'
+    type: Literal['fade', 'slide', 'zoom', 'wipe', 'rotate', 'circle', 'glitch', 'pixelize', 'none'] = 'fade'
     duration: float = 0.5
     
     # slide/wipe용 방향 (left, right, up, down)
@@ -159,7 +151,7 @@ class ImageLayer(BaseModel):
 
 class VideoLayer(BaseModel):
     """
-    [New] 비디오 레이어 정보 (User Upload)
+    비디오 레이어 정보 (User Upload)
     """
     url: str
     fit: Literal['cover', 'contain', 'fill'] = 'cover'
@@ -179,7 +171,7 @@ class VideoLayer(BaseModel):
 class BgmSettings(BaseModel):
     """배경음악(BGM) 설정"""
     enabled: bool = False
-    # [Fix] AliasChoices를 사용하여 'url'과 'bgmUrl' 둘 다 허용하도록 수정
+    # 'url'과 'bgmUrl' 별칭 허용
     url: str | None = Field(default=None, validation_alias=AliasChoices('url', 'bgmUrl')) 
     templateId: str | int | None = None # [Fix] Backend sends "bgm-1", so allow str
     volume: float = 0.3       # 볼륨 (0.0 ~ 1.0)
@@ -201,7 +193,7 @@ class SceneVoice(BaseModel):
     """개별 씬의 나레이션(TTS) 정보"""
     enabled: bool = False
     text: str | None = None # 읽을 텍스트
-    # [Robustness] Java 측 필드명(voiceUrl/ttsUrl) 불일치 대비
+    # 필드명 불일치 호환성 보장 (voiceUrl/ttsUrl)
     url: str | None = Field(default=None, validation_alias=AliasChoices('url', 'voiceUrl', 'ttsUrl'))
     startTime: float = 0.0
 
@@ -242,8 +234,7 @@ class Scene(BaseModel):
 
 class EncodingRequest(BaseModel):
     """
-    실제 영상 생성에 필요한 상세 데이터
-    (JSON의 "encodingRequest" 내부 필드들과 매핑)
+    영상 생성 요청 데이터 (JSON 'encodingRequest' 하위)
     """
     videoId: str                    
     videoTitle: str                 
@@ -260,8 +251,7 @@ class EncodingRequest(BaseModel):
 
 class VideoJobPayload(BaseModel):
     """
-    [Root DTO] RabbitMQ에서 수신한 메시지 전체 구조
-    Java가 보낸 JSON의 최상위 루트입니다.
+    RabbitMQ 수신 메시지 최상위 구조 (Root DTO)
     """
     jobType: str
     encodingRequest: EncodingRequest

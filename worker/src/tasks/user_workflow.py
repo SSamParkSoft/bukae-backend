@@ -8,7 +8,7 @@ from src.tasks.pipeline import execute_video_pipeline
 from src.tasks.status_workflow import update_status_task
 
 # ---------------------------------------------------------------------------
-# [Task] 사용자 편집 비디오 워크플로우
+# 사용자 편집 비디오 워크플로우
 # ---------------------------------------------------------------------------
 @app.task(
     name='tasks.process_user_video', 
@@ -20,8 +20,8 @@ from src.tasks.status_workflow import update_status_task
 )
 def process_user_video(self, data: dict):
     """
-    [Task] 사용자 편집 영상 처리
-    - JobType: USER_EDIT_VIDEO
+    사용자 편집 영상 처리 태스크
+    JobType: USER_EDIT_VIDEO
     """
     task_logger = get_logger(__name__, job_id="USER_INIT")
 

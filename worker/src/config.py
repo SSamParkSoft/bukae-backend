@@ -1,6 +1,5 @@
 import os
 from pathlib import Path
-# [Logger] 표준 logging 대신 구조화된 logger 사용 (JSON 포맷 통일)
 from src.logger import get_logger
 from typing import Optional
 from pydantic import Field, field_validator, ValidationInfo
@@ -10,14 +9,15 @@ logger = get_logger(__name__)
 
 class Config(BaseSettings):
     """
-    [Enterprise Level Config Manager]
-    애플리케이션의 모든 설정을 중앙에서 관리하며, 환경변수 유효성을 강제합니다.
+    애플리케이션 설정 관리자
     
-    * 설계 원칙:
-    1. Fail-Fast: 필수 설정(API Key, URL 등)이 누락되면 앱 시작을 즉시 중단합니다.
-    2. Zero-Trust Input: 외부(GitHub Actions, Shell)에서 주입된 값의 공백/따옴표를 2차 검증하여 제거합니다.
-    3. Type Safety: str으로 들어온 "10"과 같은 값을 int(10)으로 자동 변환하여 코드 레벨의 타입 안정성을 보장합니다.
+    환경변수 기반으로 설정을 로드하며 Pydantic을 통해 유효성을 검증합니다.
+    주요 원칙:
+    1. 필수 설정 누락 시 즉시 실행 중단 (Fail-Fast)
+    2. 외부 입력값의 불필요한 공백 및 따옴표 자동 제거
+    3. 타입 자동 변환 및 검증 (Type Safety)
     """
+
     
     # 1. RabbitMQ / Broker
     # 환경변수 AMQP_URL을 BROKER_URL로 매핑
@@ -29,7 +29,7 @@ class Config(BaseSettings):
     STATUS_QUEUE_NAME: str = Field(default='studio.status.queue', alias='RABBITMQ_STATUS_QUEUE_NAME')
     STATUS_ROUTING_KEY: str = Field(default='studio.status.update', alias='RABBITMQ_STATUS_ROUTING_KEY')
 
-    # [Internal Queue] Python 내부 위임용 (Magic String 제거)
+    # Python 내부 위임용 (Magic String 제거)
     INTERNAL_EXCHANGE_NAME: str = "python.internal"
     INTERNAL_STATUS_QUEUE_NAME: str = "python.internal.status.queue"
     INTERNAL_STATUS_ROUTING_KEY: str = "status.dispatch"
@@ -42,29 +42,26 @@ class Config(BaseSettings):
     # 3. Worker Configuration
     WORKER_CONCURRENCY: int = Field(default=1)
 
-    # [Parallel Processing] 씬 생성 병렬 처리 개수 (GPU VRAM 고려)
-    # RTX 2080 Ti(11GB) 기준 3~4 권장
+    # 병렬 처리 설정 (GPU VRAM 고려 RTX 2080 Ti 기준 4개 권장)
     SCENE_CONCURRENCY: int = Field(default=4)
     
-    # [GPU Acceleration]
+    # GPU 가속 설정
     USE_GPU_ACCELERATION: bool = Field(default=False)
-    GPU_DEVICE_COUNT: int = Field(default=8) # 8x RTX 2080 Ti
+    GPU_DEVICE_COUNT: int = Field(default=4) # LLM 파인튜닝을 위해 0~3번만 사용 (총 4개)
     GPU_PRESET: str = Field(default='p4') # NVENC Preset (p4=faster/balanced, p5=slow/quality)
     NVENC_CQ_TARGET: int = Field(default=25) # Constant Quality Target (Higher=Lower Quality/Faster)
 
-    # [Font] 폰트 경로 동적 계산 (Local/Docker/GPU 공통 호환)
-    # src/config.py -> parent(src) -> parent(worker) -> assets/fonts
+    # 폰트 경로 (Local/Docker/GPU 호환)
     DEFAULT_FONT_PATH: str = Field(default_factory=lambda: str(Path(__file__).resolve().parent.parent / "assets" / "fonts"))
-    # [Non-Sudo Fix] Docker 환경이 아닐 경우를 대비해 상대 경로(./temp)를 기본값으로 사용
+    # 임시 및 캐시 디렉토리
     TEMP_DIR: str = Field(default='temp')
     CACHE_DIR: str = Field(default='cache', alias='ASSET_CACHE_DIR')
     
     # 4. Logging
     LOG_LEVEL: str = Field(default='INFO')
 
-    # 설정 로딩 규칙: 환경변수 우선, .env 파일 지원
-    # - 운영 환경(Docker)에서는 환경변수가 우선순위를 가집니다.
-    # - 로컬 개발 시에는 .env 파일을 읽어 편의성을 제공합니다.
+    # 설정 로딩: 환경변수 우선, .env 파일 지원
+    # 운영 환경(Docker)에서는 환경변수가, 로컬 개발 시에는 .env 파일이 사용됩니다.
     model_config = SettingsConfigDict(
         env_file='.env',
         env_file_encoding='utf-8',
@@ -75,10 +72,10 @@ class Config(BaseSettings):
     @classmethod
     def sanitize_input(cls, v: any, info: ValidationInfo) -> any:
         """
-        [Legacy Compatibility]
-        기존 config.py의 _get_clean_env 로직을 계승합니다.
-        GitHub Actions Secret 주입 시 발생할 수 있는 불필요한 따옴표를 제거합니다.
+        환경변수 입력값 정제
+        GitHub Actions 등 외부 주입 시 발생할 수 있는 따옴표나 불필요한 공백을 제거합니다.
         """
+
         if isinstance(v, str):
             # 따옴표(" , ') 및 양끝 공백 제거
             cleaned = v.strip().replace('"', '').replace("'", "").strip()

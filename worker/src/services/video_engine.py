@@ -15,14 +15,9 @@ from src.exceptions import RenderingError, ErrorCode, WorkerError
 
 class VideoEngine:
     """
-    [Core Engine: 장면 렌더링 & 이펙트 처리]
+    영상 렌더링 엔진
     FFmpeg를 사용하여 개별 Scene을 영상 파일(.mp4)로 변환합니다.
-    AWS EC2 t3.small (2vCPU, 2GB RAM) 환경에 맞춰 극한의 최적화가 적용되어 있습니다.
-
-    * 주요 기술:
-    1. Low-Resource Optimization: `threads=1`, `preset=superfast`로 CPU 스파이크 및 OOM 방지.
-    2. Smart Typography: 긴 텍스트의 자동 개행(\n) 및 폰트 메트릭 계산을 통한 수직 중앙 정렬.
-    3. Kinetic Animation: 수식을 이용한 텍스트 등장 효과(Fade In + Slide Up)를 FFmpeg 필터로 구현.
+    EC2 t3.small 환경에 맞춰 리소스 사용을 최적화했습니다.
     """
 
     # 표준 규격 (1080x1920 세로형 영상)
@@ -45,7 +40,7 @@ class VideoEngine:
         output_filename = f"scene_{scene.sceneId}.mp4"
         output_path = os.path.join(self.work_dir, output_filename)
         
-        # [Validation] Image or Video 필수
+        # 이미지 또는 비디오 리소스 필수 확인
         if not image_path and not video_path:
              raise FileNotFoundError(f"씬 {scene.sceneId}: 이미지 또는 비디오 리소스가 없습니다.")
 
@@ -54,7 +49,7 @@ class VideoEngine:
             is_none = scene.transition.type == 'none' if scene.transition else True
             trans_dur = 0.0 if is_none else (scene.transition.duration or 0.5)
             
-            # [Observability] 미구현 기능 경고
+            # 미구현 기능 경고
             if scene.transition and scene.transition.easing:
                  self.logger.warning(f"⚠️ [VideoEngine] Transition Easing '{scene.transition.easing}'은 아직 지원되지 않습니다. (Default Linear 적용)")
             
@@ -70,7 +65,7 @@ class VideoEngine:
                 video_stream = ffmpeg.input(image_path, loop=1, t=actual_duration)
                 video_stream = self._apply_image_fit(video_stream, scene.image, actual_duration)
             
-            # 3. [핵심] 개행 지원 자막 오버레이 적용
+            # 3. 개행 지원 자막 오버레이 적용
             if scene.text and scene.text.visible:
                 video_stream = self._apply_text_overlay(video_stream, scene.text)
 
@@ -92,16 +87,14 @@ class VideoEngine:
 
     def _apply_text_overlay(self, stream, text_obj):
         """
-        [리팩토링] FFmpeg 호환성 문제를 해결한 자막 렌더링
-        - align 옵션 제거 (버전 호환성 방지)
-        - 개행(\n) 및 수직 좌표 보정 로직 유지
+        자막 렌더링 (개행 및 정렬 지원)
         """
-        # [Text-Preprocessing]
+        # 텍스트 전처리 (윈도우 개행 및 커스텀 마커 처리)
         # 1. 윈도우 개행(\r) 제거
         # 2. 프론트엔드 커스텀 개행 문자('|||')를 표준 개행(\n)으로 변환
         raw_content = text_obj.content.replace('\r', '').replace('|||', '\n')
         
-        # [Smart Wrapping] 박스 폭 기반 자동 줄바꿈
+        # 박스 폭 기반 자동 줄바꿈
         # 프론트에서 넘어온 width가 유효하면 그 값을, 아니면 캔버스 80%를 사용
         box_w = float(text_obj.transform.width) * float(text_obj.transform.scaleX)
         box_h = float(text_obj.transform.height) * float(text_obj.transform.scaleY)
@@ -113,8 +106,7 @@ class VideoEngine:
         font_size = text_obj.font.size
         line_spacing = font_size * 0.2
 
-        # [Positioning] 박스 기준 정렬 및 좌표 계산
-        # calculate_bbox_position은 박스의 좌상단(Top-Left) 좌표를 반환함
+        # 박스 기준 정렬 및 좌표 계산
         raw_x, raw_y = calculate_bbox_position(text_obj.transform.model_dump())
         
         # 정렬 매핑 (FFmpeg text_align 지원)
@@ -137,7 +129,6 @@ class VideoEngine:
         base_y_expr = f"{raw_y} + ({box_h} - th) / 2"
         
         # [Animation] Slide Up (1초간 +30px -> 0px)
-        # th(텍스트 높이) 변수가 있으므로 즉시 계산 안됨 -> 수식으로 넘김
         y_expr = f"{base_y_expr} + if(lt(t,1),(1-t)*30,0)"
 
         # Fade In
@@ -160,7 +151,7 @@ class VideoEngine:
             drawtext_args['borderw'] = text_obj.stroke.width
             drawtext_args['bordercolor'] = hex_to_ffmpeg_color(text_obj.stroke.color)
             
-        # [Observability] 텍스트 장식 미구현 경고
+        # 텍스트 장식 미구현 경고
         if text_obj.decoration:
             if text_obj.decoration.underline or text_obj.decoration.italic:
                  self.logger.warning(f"⚠️ [VideoEngine] 텍스트 장식(Underline/Italic)은 현재 지원되지 않습니다: {text_obj.decoration}")
@@ -169,11 +160,8 @@ class VideoEngine:
 
     def _wrap_text(self, text: str, font_size: int, max_width: float) -> str:
         """
-        [Smart Text Wrapping]
-        FFmpeg 렌더링 전에 텍스트 폭을 예측하여 자동 줄바꿈을 수행합니다.
-        - 한글: 1.0em
-        - 영문/숫자: 0.55em
-        - 공백: 0.25em
+        자동 줄바꿈 (Smart Text Wrapping)
+        렌더링 전 텍스트 폭을 예측하여 줄바꿈 문자를 삽입합니다.
         """
         wrapped_lines = []
         
@@ -224,7 +212,7 @@ class VideoEngine:
 
     def _prepare_video_layer(self, video_path: str, video_layer, duration: float):
         """
-        [Video Processing Pipeline]
+        비디오 처리 파이프라인
         Trim -> Loop -> Scale/Crop -> Format
         """
         # 1. Input & Trim
@@ -276,7 +264,7 @@ class VideoEngine:
     def _prepare_audio(self, voice_path: Optional[str], sfx_path: Optional[str], video_path: Optional[str],
                       scene: Scene, trans_dur: float, half_trans: float, fallback_dur: float):
         """
-        [Audio Mixing Engine]
+        오디오 믹싱
         Video Audio + Voice + SFX
         """
         
@@ -388,21 +376,13 @@ class VideoEngine:
 
     def _execute_ffmpeg(self, v_stream, a_stream, output_path, duration, scene_index: int = 0):
         """
-        [FFmpeg Execution Pipeline - 2026 Refactor]
-        기존의 argument splicing 방식이 불안정하여(ffmpeg-python 내부 동작과 충돌),
-        명시적인 2-Step Pipe 방식으로 변경했습니다.
-        
-        Step 1: Filter Graph Generator (CPU) -> NUT Container (Stream)
-        Step 2: Encoder (GPU/CPU) -> Final Output
-        
-        * NUT 포맷 사용 이유:
-          - Video/Audio 스트림을 단일 파이프로 안전하게 전송 가능
-          - 오버헤드가 적고 Seeking 불필요한 스트리밍에 최적화
+        FFmpeg 실행 파이프라인
+        Python(Generator) -> Pipe(NUT) -> FFmpeg(Encoder) 구조로 안정적인 스트리밍을 보장합니다.
         """
         import shutil
 
         # ---------------------------------------------------------
-        # Step 0. Environment Diagnostics (Debug)
+        # Step 0. 환경 진단 (Debug)
         # ---------------------------------------------------------
         try:
             version_out = subprocess.check_output(['ffmpeg', '-version'], stderr=subprocess.STDOUT).decode()
@@ -415,7 +395,7 @@ class VideoEngine:
             self.logger.warning("⚠️ FFmpeg 버전 확인 실패 (무시됨)")
 
         # ---------------------------------------------------------
-        # Step 2. Encoder Process (Consumer)
+        # Step 2. 인코더 프로세스 (Consumer)
         # ---------------------------------------------------------
         base_args = ['ffmpeg', '-y', '-hide_banner', '-loglevel', 'warning']
         
@@ -430,8 +410,8 @@ class VideoEngine:
             custom_env["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
             
             # NVENC Specific Options (Safe Fallback + High Quality)
-            # [Fix 2026-01-21] Stream Specifier Bindings (:v) applied to prevent global option errors
-            # [Optimization] 폰트 깨짐 해결을 위해 hevc_nvenc(H.265) 사용
+            # [Fix] 스트림 지정자 바인딩 (:v) 적용으로 글로벌 옵션 오류 방지
+            # 폰트 깨짐 해결을 위해 hevc_nvenc(H.265) 사용
             enc_args = [
                 '-c:v', 'hevc_nvenc',
                 '-tag:v', 'hvc1',       # Apple/QuickTime 호환성 태그
@@ -506,7 +486,7 @@ class VideoEngine:
             self.logger.info(f"⚙️ [Encoder Process] Running... (PID: {encoder_process.pid})")
             
             # ---------------------------------------------------------
-            # Step 1. Filter Graph Generator (Producer)
+            # Step 1. 필터 그래프 생성 (Producer)
             # ---------------------------------------------------------
             # Complex Filter Graph를 NUT 포맷으로 렌더링하여 Pipe로 방출
             source_stream = ffmpeg.output(v_stream, a_stream, 'pipe:', format='nut')
@@ -576,9 +556,8 @@ class VideoEngine:
 
     def _get_gpu_id(self, task_id: str, scene_index: int = 0) -> int:
         """
-        [Multi-GPU Load Balancing]
-        Task ID와 Scene Index를 조합한 해시값을 이용하여
-        모든 GPU에 씬 생성 작업을 고르게 분산합니다.
+        멀티 GPU 로드 밸런싱
+        Task ID와 Scene Index 해시를 통해 작업을 분산합니다.
         """
         if not task_id:
              return 0
@@ -594,7 +573,7 @@ class VideoEngine:
     def _apply_image_fit(self, stream, image_layer, duration):
         fit = getattr(image_layer, 'fit', 'cover')
         
-        # [Ken Burns] 메모리 효율적인 Scale + Crop 애니메이션 효과
+        # Scale + Crop 애니메이션 효과 (Ken Burns)
         if fit == 'cover' and duration > 0:
              w = self.CANVAS_W
              h = self.CANVAS_H
