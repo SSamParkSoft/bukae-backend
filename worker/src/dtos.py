@@ -85,12 +85,14 @@ class Transition(BaseModel):
     """
     씬 전환 효과 설정
     """
-    type: Literal['fade', 'slide', 'zoom', 'wipe', 'rotate', 'circle', 'glitch', 'pixelize', 'none'] = 'fade'
+    type: Literal[
+        'fade', 'slide', 'zoom', 'wipe', 'rotate', 'circle', 'glitch', 'pixelize', 'none',
+        'dissolve', 'cover', 'reveal', 'blur', 'hblur', 'zoomin', 'rectcrop', 'circlecrop', 'diag' 
+    ] = 'fade'
     duration: float = 0.5
     
     # slide/wipe용 방향 (left, right, up, down)
     direction: str | None = None
-    # zoom용 확대 배율
     # zoom용 확대 배율
     scale: float | None = None
     # rotate용 각도

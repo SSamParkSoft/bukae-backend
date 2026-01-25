@@ -22,10 +22,20 @@ class Composer:
             'fade': 'fade',
             'slide': f'slide{direction}',
             'wipe': f'wipe{direction}',
-            'zoom': 'circleopen',
+            'zoom': 'circleopen',   # Legacy support
+            'zoomin': 'zoomin',     # Real Zoom In
             'circle': 'circleopen',
             'pixelize': 'pixelize',
-            'glitch': 'pixelize' # [Map] Glitch 느낌과 유사한 pixelize 사용
+            'glitch': 'pixelize',   # Fallback
+            'dissolve': 'dissolve',
+            'blur': 'hblur',        # Alias
+            'hblur': 'hblur',
+            'rectcrop': 'rectcrop',
+            'circlecrop': 'circlecrop',
+            # Directional Transitions
+            'cover': f'cover{direction}',
+            'reveal': f'reveal{direction}',
+            'diag': f'diag{direction[:2]}' if direction in ['tl', 'tr', 'bl', 'br'] else 'diagtl'
         }
         return transitions.get(type_name, 'fade')
 
