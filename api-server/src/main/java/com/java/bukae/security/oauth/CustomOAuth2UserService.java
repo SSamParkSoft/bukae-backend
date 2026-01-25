@@ -2,7 +2,7 @@ package com.java.bukae.security.oauth;
 
 import com.java.bukae.security.oauth.dto.OAuthAttributes;
 import com.java.bukae.security.principal.UserPrincipal;
-import com.java.bukae.user.entity.User;
+import com.java.bukae.user.entity.account.User;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.oauth2.client.userinfo.DefaultOAuth2UserService;

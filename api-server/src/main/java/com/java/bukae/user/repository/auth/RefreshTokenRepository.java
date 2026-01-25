@@ -1,6 +1,6 @@
-package com.java.bukae.user.repository;
+package com.java.bukae.user.repository.auth;
 
-import com.java.bukae.user.entity.RefreshToken;
+import com.java.bukae.user.entity.auth.RefreshToken;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -33,7 +33,7 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
 
     /**
      * [벌크 삭제] 만료된 토큰을 한 번에 정리 (스케줄러에서 사용)
-     * &#064;Modifying(clearAutomatically  = true)는 벌크 연산 후 영속성 컨텍스트를 비워 정합성을 유지합니다.
+     * &#064;Modifying(clearAutomatically = true)는 벌크 연산 후 영속성 컨텍스트를 비워 정합성을 유지합니다.
      */
     @Modifying(clearAutomatically = true)
     @Query("DELETE FROM RefreshToken rt WHERE rt.expiryDate < :now")

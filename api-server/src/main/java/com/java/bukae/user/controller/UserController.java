@@ -2,12 +2,12 @@ package com.java.bukae.user.controller;
 
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.user.controller.docs.UserControllerDocs;
-import com.java.bukae.user.dto.MallConfigRequest;
-import com.java.bukae.user.dto.MallConfigResponse;
-import com.java.bukae.user.dto.UserResponse;
-import com.java.bukae.user.entity.User;
-import com.java.bukae.user.service.UserMallConfigService;
-import com.java.bukae.user.service.UserService;
+import com.java.bukae.user.dto.mall.MallConfigRequest;
+import com.java.bukae.user.dto.mall.MallConfigResponse;
+import com.java.bukae.user.dto.account.UserResponse;
+import com.java.bukae.user.entity.account.User;
+import com.java.bukae.user.service.mall.UserMallConfigService;
+import com.java.bukae.user.service.account.UserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

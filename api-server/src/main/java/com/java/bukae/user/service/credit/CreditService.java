@@ -1,0 +1,197 @@
+package com.java.bukae.user.service.credit;
+
+import com.java.bukae.exception.BusinessException;
+import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.user.dto.credit.CreditHistoryResponse;
+import com.java.bukae.user.entity.credit.CreditHistory;
+import com.java.bukae.user.entity.credit.CreditStatus;
+import com.java.bukae.user.entity.credit.CreditType;
+import com.java.bukae.user.entity.credit.UserCredit;
+import com.java.bukae.user.repository.credit.CreditHistoryRepository;
+import com.java.bukae.user.repository.credit.UserCreditRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+/**
+ * <h2>[크레딧 도메인 서비스]</h2>
+ * <p>
+ * 자금의 흐름을 제어하는 핵심 서비스입니다.<br>
+ * <b>동시성 제어 정책:</b> 모든 잔액 변경 로직은 `PESSIMISTIC_WRITE` 락을 통해 직렬화됩니다.
+ * </p>
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class CreditService {
+
+        private final UserCreditRepository userCreditRepository;
+        private final CreditHistoryRepository creditHistoryRepository;
+
+        // [Safety] 단일 트랜잭션 최대 허용 금액 (실수 방지용, 100만)
+        private static final long MAX_TRANSACTION_LIMIT = 1_000_000L;
+
+        /**
+         * [크레딧 차감]
+         * 영상 생성 등 서비스 사용 시 호출됩니다.
+         *
+         * @param userId      사용자 ID (NotNull)
+         * @param amount      차감할 금액 (Positive, <= MAX_LIMIT)
+         * @param description 사용 사유 (NotNull)
+         * @param referenceId 관련 Job ID (Nullable)
+         * @return 잔액 차감 후 생성된 히스토리 ID
+         */
+        @Transactional
+        public Long deductCredit(UUID userId, Long amount, String description, UUID referenceId) {
+                validateTransactionInput(userId, amount, description);
+
+                // 1. [Lock] 지갑 조회 및 잠금 (없으면 예외 처리 대신 초기화 수행)
+                UserCredit wallet = userCreditRepository.findByUserIdWithLock(userId)
+                                .orElseGet(() -> createInitialWallet(userId));
+
+                // 2. [Snapshot] 변경 전 잔액 (디버깅 및 검증용)
+                long beforeBalance = wallet.getBalance();
+
+                // 3. [Audit] 히스토리 기록 (선 기록 -> 후 반영 원칙)
+                CreditHistory history = creditHistoryRepository.save(CreditHistory.builder()
+                                .userId(userId)
+                                .type(CreditType.USE)
+                                .status(CreditStatus.SUCCESS)
+                                .amount(-amount) // 차감은 음수로 기록
+                                .balanceSnapshot(beforeBalance - amount) // 예상되는 최종 잔액
+                                .description(description)
+                                .referenceId(referenceId)
+                                .build());
+
+                // 4. [Update] 잔액 반영 (도메인 엔티티 내에서 잔액 부족 체크 수행)
+                try {
+                        wallet.removeBalance(amount, history.getId());
+                } catch (BusinessException e) {
+                        log.error("❌ [Credit] 잔액 부족으로 차감 실패 - User: {}, Req: {}, Cur: {}",
+                                        userId, amount, beforeBalance);
+                        throw e; // 트랜잭션 롤백 (히스토리도 함께 롤백됨 = 정합성 유지)
+                }
+
+                log.info("💸 [Credit] 차감 완료 - User: {}, Amt: -{}, Bal: {} (Ref: {})",
+                                userId, amount, wallet.getBalance(), referenceId);
+
+                return history.getId();
+        }
+
+        /**
+         * [크레딧 충전/지급]
+         * 결제 완료 또는 이벤트 보상 지급 시 호출됩니다.
+         *
+         * @param userId      사용자 ID (NotNull)
+         * @param amount      충전할 금액 (Positive)
+         * @param type        충전 유형 (CHARGE, EVENT, ADMIN 등)
+         * @param description 상세 내용
+         * @param referenceId 관련 결제 ID 등
+         */
+        @Transactional
+        public Long addCredit(UUID userId, Long amount, CreditType type, String description, UUID referenceId) {
+                validateTransactionInput(userId, amount, description);
+
+                if (type == null) {
+                        throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+                }
+
+                // 1. [Lock] 지갑 조회 및 잠금
+                UserCredit wallet = userCreditRepository.findByUserIdWithLock(userId)
+                                .orElseGet(() -> createInitialWallet(userId));
+
+                long beforeBalance = wallet.getBalance();
+                long newBalance = beforeBalance + amount;
+
+                // 2. [Audit] 히스토리 기록
+                CreditHistory history = creditHistoryRepository.save(CreditHistory.builder()
+                                .userId(userId)
+                                .type(type)
+                                .status(CreditStatus.SUCCESS)
+                                .amount(amount)
+                                .balanceSnapshot(newBalance)
+                                .description(description)
+                                .referenceId(referenceId)
+                                .build());
+
+                // 3. [Update] 잔액 반영
+                wallet.addBalance(amount, history.getId());
+
+                log.info("💰 [Credit] 충전 완료 ({}) - User: {}, Amt: +{}, Bal: {} (Ref: {})",
+                                type, userId, amount, newBalance, referenceId);
+
+                return history.getId();
+        }
+
+        /**
+         * [현업 실무급 검증 로직]
+         * - 필수값 체크 (Spring Assert 대신 BusinessException 활용)
+         * - 비즈니스 리밋 체크 (이상 거래 방지)
+         */
+        private void validateTransactionInput(UUID userId, Long amount, String description) {
+                if (userId == null)
+                        throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+                if (description == null || description.isEmpty())
+                        throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+                if (amount == null)
+                        throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+
+                if (amount <= 0) {
+                        throw new BusinessException(ErrorCode.INVALID_CREDIT_AMOUNT);
+                }
+
+                if (amount > MAX_TRANSACTION_LIMIT) {
+                        log.warn("🚨 [Credit] 이상 거래 의심 (한도 초과 시도) - User: {}, Amt: {}", userId, amount);
+                        throw new BusinessException(ErrorCode.CREDIT_LIMIT_EXCEEDED);
+                }
+        }
+
+        /**
+         * 유저 최초 지갑 생성 (방어 코드)
+         */
+        private UserCredit createInitialWallet(UUID userId) {
+                log.warn("⚠️ [Credit] 지갑 없음 - 신규 생성 (User: {})", userId);
+                return userCreditRepository.save(UserCredit.builder()
+                                .userId(userId)
+                                .balance(0L)
+                                .build());
+        }
+
+        /**
+         * [조회] 현재 보유 크레딧 조회
+         * - 단순 조회의 경우 Pessimistic Lock을 걸지 않고 스냅샷을 읽습니다.
+         */
+        @Transactional(readOnly = true)
+        public Long getBalance(UUID userId) {
+                if (userId == null)
+                        throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+
+                return userCreditRepository.findById(userId)
+                                .map(UserCredit::getBalance)
+                                .orElse(0L);
+        }
+
+        /**
+         * [조회] 크레딧 변동 내역 조회
+         * - 대용량 데이터 최적화를 위해 기간(startDate) 조건을 필수로 사용하여 COUNT 쿼리 범위를 제한합니다.
+         * - Index: (user_id, created_at DESC) 활용
+         */
+        @Transactional(readOnly = true)
+        public Page<CreditHistory> getHistory(UUID userId, Pageable pageable, LocalDateTime from) {
+                if (userId == null)
+                        throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+
+                // 기본 조회 기간: 요청이 없으면 최근 3개월 (대용량 Count 방지)
+                if (from == null) {
+                        from = LocalDateTime.now().minusMonths(3);
+                }
+
+                return creditHistoryRepository.findByUserIdAndCreatedAtAfter(userId, from, pageable);
+        }
+}

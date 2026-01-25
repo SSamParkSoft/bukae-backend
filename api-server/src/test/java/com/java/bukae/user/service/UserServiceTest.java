@@ -2,8 +2,9 @@ package com.java.bukae.user.service;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
-import com.java.bukae.user.entity.User;
-import com.java.bukae.user.repository.UserRepository;
+import com.java.bukae.user.entity.account.User;
+import com.java.bukae.user.repository.account.UserRepository;
+import com.java.bukae.user.service.account.UserService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;

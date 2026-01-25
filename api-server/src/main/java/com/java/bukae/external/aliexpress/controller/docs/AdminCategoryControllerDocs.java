@@ -6,7 +6,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
 
-@Tag(name = "Admin Category", description = "알리익스프레스 카테고리 관리/보정 (Admin)")
+@Tag(name = "Admin - AliExpress", description = "알리익스프레스 카테고리 관리/보정 (Admin)")
 public interface AdminCategoryControllerDocs {
 
     @Operation(summary = "카테고리 데이터 종합 강화 (Batch)", description = """

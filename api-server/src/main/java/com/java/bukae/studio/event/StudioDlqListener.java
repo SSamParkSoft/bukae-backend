@@ -31,6 +31,7 @@ public class StudioDlqListener {
 
     private final StudioJobRepository studioJobRepository;
     private final ObjectMapper objectMapper;
+    private final com.java.bukae.common.notification.SlackWebhookService slackWebhookService;
 
     /**
      * [Work Queue DLQ 핸들러]
@@ -58,8 +59,11 @@ public class StudioDlqListener {
                     studioJobRepository.save(job);
                 }, () -> log.error("❌ [DLQ-WORK] DB 에서 해당 Job을 찾을 수 없음 - JobID: {}", jobId));
 
-                // 4. 관리자 알림 발송 (Slack API 등 호출 권장)
-                publishCriticalAlert("WorkQueue", jobId, reason);
+                // 4. 관리자 알림 발송 (Slack)
+                Map<String, String> context = Map.of(
+                        "Job ID", jobId.toString(),
+                        "Queue", "WorkQueue (Python Worker)");
+                slackWebhookService.sendWarningAlert("영상 생성 작업 최종 실패", reason, context);
             }
 
             // 5. DLQ 메시지 소비 확정 (Ack 를 보내야 큐에서 제거됨)
@@ -87,7 +91,10 @@ public class StudioDlqListener {
 
             // 상태 업데이트 실패는 비즈니스 자산(Video URL 등)이 유실될 수 있으므로
             // 일반 에러보다 높은 등급의 알림을 발송해야 합니다.
-            publishCriticalAlert("StatusUpdateQueue", null, "결과 데이터 유실 위기: " + payload);
+            Map<String, String> context = Map.of(
+                    "Payload Snippet", payload.substring(0, Math.min(payload.length(), 200)),
+                    "Queue", "StatusQueue (Result Update)");
+            slackWebhookService.sendCriticalAlert("영상 결과 데이터 유실 위험", "상태 업데이트 메시지 처리 실패", context);
 
             channel.basicAck(message.getMessageProperties().getDeliveryTag(), false);
         } catch (Exception e) {
@@ -124,21 +131,14 @@ public class StudioDlqListener {
         try {
             JsonNode node = objectMapper.readTree(body);
             // DTO 구조에 따라 "jobId" 또는 "id" 필드를 확인
-            if (node.has("jobId")) return UUID.fromString(node.get("jobId").asText());
-            if (node.has("id")) return UUID.fromString(node.get("id").asText());
+            if (node.has("jobId"))
+                return UUID.fromString(node.get("jobId").asText());
+            if (node.has("id"))
+                return UUID.fromString(node.get("id").asText());
             return null;
         } catch (Exception e) {
             log.error("❌ 페이로드 파싱 실패: {}", new String(body));
             return null;
         }
-    }
-
-    /**
-     * 관리자 알림(Slack 등) 전송을 위한 공통 인터페이스
-     */
-    private void publishCriticalAlert(String queueName, UUID jobId, String reason) {
-        // 실제 현업에서는 여기서 SlackWebhookService 등을 호출
-        log.error("📢 [Admin Alert] 시스템 결함 발생\n- 위치: {}\n- 작업 ID: {}\n- 사유: {}",
-                queueName, jobId != null ? jobId : "N/A", reason);
     }
 }

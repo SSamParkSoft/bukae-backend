@@ -1,6 +1,6 @@
-package com.java.bukae.user.repository;
+package com.java.bukae.user.repository.account;
 
-import com.java.bukae.user.entity.User;
+import com.java.bukae.user.entity.account.User;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 

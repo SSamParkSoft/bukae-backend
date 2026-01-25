@@ -1,9 +1,9 @@
-package com.java.bukae.user.service;
+package com.java.bukae.user.service.account;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
-import com.java.bukae.user.entity.User;
-import com.java.bukae.user.repository.UserRepository;
+import com.java.bukae.user.entity.account.User;
+import com.java.bukae.user.repository.account.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;

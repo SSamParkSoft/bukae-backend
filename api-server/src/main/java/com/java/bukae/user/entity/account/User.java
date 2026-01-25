@@ -1,4 +1,4 @@
-package com.java.bukae.user.entity;
+package com.java.bukae.user.entity.account;
 
 import com.java.bukae.common.BaseTimeEntity;
 import jakarta.persistence.*;

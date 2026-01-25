@@ -1,7 +1,7 @@
 package com.java.bukae.security.principal;
 
-import com.java.bukae.user.entity.User;
-import com.java.bukae.user.entity.UserStatus;
+import com.java.bukae.user.entity.account.User;
+import com.java.bukae.user.entity.account.UserStatus;
 import lombok.Getter;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;

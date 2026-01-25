@@ -1,6 +1,6 @@
 package com.java.bukae.security.oauth.dto;
 
-import com.java.bukae.user.entity.User;
+import com.java.bukae.user.entity.account.User;
 import lombok.Builder;
 
 import java.util.Map;
@@ -18,24 +18,25 @@ import java.util.Map;
 @Builder
 public record OAuthAttributes(
         Map<String, Object> attributes, // OAuth2User가 반환하는 원본 Map 데이터
-        String nameAttributeKey,        // OAuth2 로그인 진행 시 키가 되는 필드값 (PK와 유사)
-        String providerId,              // 소셜 플랫폼 내부 식별자 (Google sub, Naver id, Kakao id)
-        String name,                    // 유저 실명 (또는 닉네임)
-        String email,                   // 유저 이메일
-        String picture,                 // 프로필 사진 URL
-        String provider                 // 플랫폼 이름 (google, naver, kakao)
+        String nameAttributeKey, // OAuth2 로그인 진행 시 키가 되는 필드값 (PK와 유사)
+        String providerId, // 소셜 플랫폼 내부 식별자 (Google sub, Naver id, Kakao id)
+        String name, // 유저 실명 (또는 닉네임)
+        String email, // 유저 이메일
+        String picture, // 프로필 사진 URL
+        String provider // 플랫폼 이름 (google, naver, kakao)
 ) {
 
     /**
      * 외부에서 호출되는 진입점 (Entry Point).
      * registrationId(플랫폼 이름)를 기반으로 적절한 빌더 메서드를 호출합니다.
      *
-     * @param registrationId 소셜 서비스 ID (google, naver, kakao)
+     * @param registrationId        소셜 서비스 ID (google, naver, kakao)
      * @param userNameAttributeName 로그인 시 PK가 되는 필드 (구글: sub, 네이버/카카오: id 등)
-     * @param attributes 소셜 서비스로부터 받은 원본 유저 정보 JSON
+     * @param attributes            소셜 서비스로부터 받은 원본 유저 정보 JSON
      * @return 표준화된 OAuthAttributes 객체
      */
-    public static OAuthAttributes of(String registrationId, String userNameAttributeName, Map<String, Object> attributes) {
+    public static OAuthAttributes of(String registrationId, String userNameAttributeName,
+            Map<String, Object> attributes) {
         if ("naver".equals(registrationId)) {
             return ofNaver(registrationId, attributes);
         }
@@ -49,6 +50,7 @@ public record OAuthAttributes(
      * Google 응답 데이터 매핑.
      * <p>
      * <b>구조 예시:</b>
+     * 
      * <pre>
      * {
      * "sub": "103...",
@@ -80,6 +82,7 @@ public record OAuthAttributes(
      * 추후 UserPrincipal 등에서 접근하기 용이합니다.
      * <p>
      * <b>구조 예시:</b>
+     * 
      * <pre>
      * {
      * "result code": "00",
@@ -100,7 +103,7 @@ public record OAuthAttributes(
 
         return OAuthAttributes.builder()
                 .provider(provider)
-                .attributes(response)       // [중요] 원본 전체가 아닌 response 내부 데이터만 보관
+                .attributes(response) // [중요] 원본 전체가 아닌 response 내부 데이터만 보관
                 .nameAttributeKey("id")
                 .providerId((String) response.get("id"))
                 .name((String) response.get("name"))
@@ -119,6 +122,7 @@ public record OAuthAttributes(
      * 3. `kakao_account.profile` 내부에 닉네임, 프로필 사진 존재
      * <p>
      * <b>구조 예시:</b>
+     * 
      * <pre>
      * {
      * "id": 123456789,
@@ -140,7 +144,7 @@ public record OAuthAttributes(
 
         return OAuthAttributes.builder()
                 .provider(provider)
-                .attributes(attributes)     // 카카오는 id가 최상위에 있으므로 전체 Map 보관
+                .attributes(attributes) // 카카오는 id가 최상위에 있으므로 전체 Map 보관
                 .nameAttributeKey("id")
                 // [주의] 카카오 id는 Long 타입으로 오지만, DB 호환성을 위해 String 으로 변환 저장
                 .providerId(String.valueOf(attributes.get("id")))

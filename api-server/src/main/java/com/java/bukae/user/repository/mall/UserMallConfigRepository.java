@@ -1,7 +1,7 @@
-package com.java.bukae.user.repository;
+package com.java.bukae.user.repository.mall;
 
 import com.java.bukae.product.entity.MallType;
-import com.java.bukae.user.entity.UserMallConfig;
+import com.java.bukae.user.entity.mall.UserMallConfig;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 

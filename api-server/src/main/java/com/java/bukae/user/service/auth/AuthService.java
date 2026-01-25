@@ -1,15 +1,15 @@
-package com.java.bukae.user.service;
+package com.java.bukae.user.service.auth;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.security.jwt.JwtTokenProvider;
 import com.java.bukae.security.principal.UserPrincipal;
-import com.java.bukae.user.dto.TokenResponse;
-import com.java.bukae.user.entity.RefreshToken;
-import com.java.bukae.user.entity.User;
-import com.java.bukae.user.entity.UserStatus;
-import com.java.bukae.user.repository.RefreshTokenRepository;
-import com.java.bukae.user.repository.UserRepository;
+import com.java.bukae.user.dto.auth.TokenResponse;
+import com.java.bukae.user.entity.auth.RefreshToken;
+import com.java.bukae.user.entity.account.User;
+import com.java.bukae.user.entity.account.UserStatus;
+import com.java.bukae.user.repository.auth.RefreshTokenRepository;
+import com.java.bukae.user.repository.account.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;

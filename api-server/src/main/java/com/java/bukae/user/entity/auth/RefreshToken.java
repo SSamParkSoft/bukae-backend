@@ -1,4 +1,4 @@
-package com.java.bukae.user.entity;
+package com.java.bukae.user.entity.auth;
 
 import com.java.bukae.common.BaseTimeEntity;
 import jakarta.persistence.*;
@@ -14,7 +14,7 @@ import java.util.UUID;
 @Entity
 @Table(name = "refresh_tokens", indexes = {
         @Index(name = "idx_rt_token_value", columnList = "tokenValue"), // 토큰 검증 시 고속 조회
-        @Index(name = "idx_rt_user_id", columnList = "userId")          // 특정 유저의 세션 제어용
+        @Index(name = "idx_rt_user_id", columnList = "userId") // 특정 유저의 세션 제어용
 })
 @Getter
 @Builder

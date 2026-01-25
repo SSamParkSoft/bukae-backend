@@ -1,14 +1,14 @@
-package com.java.bukae.user.service;
+package com.java.bukae.user.service.mall;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.product.entity.MallType;
-import com.java.bukae.user.dto.MallConfigRequest;
-import com.java.bukae.user.entity.UserMallConfig;
-import com.java.bukae.user.repository.UserMallConfigRepository;
-import com.java.bukae.user.dto.MallConfigResponse;
-import com.java.bukae.user.entity.User;
-import com.java.bukae.user.repository.UserRepository;
+import com.java.bukae.user.dto.mall.MallConfigRequest;
+import com.java.bukae.user.entity.mall.UserMallConfig;
+import com.java.bukae.user.repository.mall.UserMallConfigRepository;
+import com.java.bukae.user.dto.mall.MallConfigResponse;
+import com.java.bukae.user.entity.account.User;
+import com.java.bukae.user.repository.account.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;

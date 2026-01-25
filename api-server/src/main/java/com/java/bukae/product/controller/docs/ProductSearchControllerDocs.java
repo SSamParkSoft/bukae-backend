@@ -25,7 +25,7 @@ import java.util.List;
  * AI(Gemini) 분석과 쇼핑몰 데이터 수집을 결합한 통합 검색 인터페이스입니다.
  * </p>
  */
-@Tag(name = "Product Search", description = "AI 기반 고밀도 상품 통합 검색 (실시간 동기 응답)")
+@Tag(name = "Product - Search", description = "AI 기반 고밀도 상품 통합 검색 (실시간 동기 응답)")
 public interface ProductSearchControllerDocs {
 
   @Operation(summary = "AI 상품 통합 검색 (Hybrid Search)", description = """

@@ -23,7 +23,7 @@ fi
 eval "$(conda shell.bash hook)"
 
 if ! command -v conda &> /dev/null; then
-    echo "❌ Error: 'conda' 명령어를 찾을 수 없습니다."
+    echo "❌ Error: 'conda'git checkout .명령어를 찾을 수 없습니다."
     exit 1
 fi
 

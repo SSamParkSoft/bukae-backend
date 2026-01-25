@@ -1,6 +1,6 @@
 package com.java.bukae.user.scheduler;
 
-import com.java.bukae.user.repository.RefreshTokenRepository;
+import com.java.bukae.user.repository.auth.RefreshTokenRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;

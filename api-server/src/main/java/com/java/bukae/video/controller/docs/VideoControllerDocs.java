@@ -24,7 +24,7 @@ import java.util.UUID;
  * 영상 조회, 삭제 및 시퀀스 생성과 관련된 API 스펙을 정의합니다.
  * </p>
  */
-@Tag(name = "Video - Asset Management", description = "영상 자원(Asset) 조회, 삭제 및 생성 시퀀스 관리 API")
+@Tag(name = "Video - Asset", description = "영상 자원(Asset) 조회, 삭제 및 생성 시퀀스 관리 API")
 public interface VideoControllerDocs {
 
         @Operation(summary = "영상 상세 정보 조회", description = """

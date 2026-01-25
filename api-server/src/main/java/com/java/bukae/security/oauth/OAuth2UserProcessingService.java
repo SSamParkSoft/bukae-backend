@@ -1,10 +1,10 @@
 package com.java.bukae.security.oauth;
 
 import com.java.bukae.security.oauth.dto.OAuthAttributes;
-import com.java.bukae.user.entity.Role;
-import com.java.bukae.user.entity.User;
-import com.java.bukae.user.entity.UserStatus;
-import com.java.bukae.user.repository.UserRepository;
+import com.java.bukae.user.entity.account.Role;
+import com.java.bukae.user.entity.account.User;
+import com.java.bukae.user.entity.account.UserStatus;
+import com.java.bukae.user.repository.account.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
@@ -17,7 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>
  * <b>분리 목적:</b>
  * <ol>
- * <li>Spring AOP 의 Self-Invocation(자기 호출) 문제 해결 (같은 클래스 내 메서드 호출 시 @Transactional 미적용)</li>
+ * <li>Spring AOP 의 Self-Invocation(자기 호출) 문제 해결 (같은 클래스 내 메서드 호출
+ * 시 @Transactional 미적용)</li>
  * <li>Network I/O(소셜 통신)와 DB I/O(트랜잭션)의 명확한 책임 분리</li>
  * </ol>
  */
@@ -54,8 +55,7 @@ public class OAuth2UserProcessingService {
                     user.getEmail(), user.getProvider(), attributes.provider());
             throw new OAuth2AuthenticationException(
                     new OAuth2Error("invalid_provider"),
-                    "이미 " + user.getProvider() + " 계정으로 가입되어 있는 이메일입니다."
-            );
+                    "이미 " + user.getProvider() + " 계정으로 가입되어 있는 이메일입니다.");
         }
 
         // [보안] 계정 상태 검증 (정지된 유저)

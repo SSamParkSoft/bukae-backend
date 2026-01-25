@@ -55,6 +55,13 @@ public enum ErrorCode {
     // =========================================================================
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "U001", "존재하지 않는 사용자입니다."),
     EMAIL_DUPLICATION(HttpStatus.CONFLICT, "U002", "이미 사용 중인 이메일입니다."),
+    INSUFFICIENT_CREDIT(HttpStatus.PAYMENT_REQUIRED, "U003", "보유 크레딧이 부족합니다."),
+
+    // =========================================================================
+    // Payment & Credit (결제/크레딧)
+    // =========================================================================
+    INVALID_CREDIT_AMOUNT(HttpStatus.BAD_REQUEST, "P001", "유효하지 않은 크레딧 금액입니다."),
+    CREDIT_LIMIT_EXCEEDED(HttpStatus.BAD_REQUEST, "P002", "1회 최대 거래 가능액을 초과했습니다."),
 
     // =========================================================================
     // Domain: Video & Job (도메인 비즈니스)

@@ -1,4 +1,4 @@
-package com.java.bukae.user.entity;
+package com.java.bukae.user.entity.account;
 
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
