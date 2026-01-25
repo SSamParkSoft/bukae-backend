@@ -102,13 +102,13 @@ class AssetDownloadError(WorkerError):
 
 class RenderingError(WorkerError):
     """[렌더링 에러] FFmpeg 씬 생성 실패"""
-    def __init__(self, message: str, details: Dict = None, original_exception: Exception = None):
+    def __init__(self, message: str, details: Dict = None, retryable: bool = False, original_exception: Exception = None):
         super().__init__(
             code=ErrorCode.RND_FFMPEG_ERROR,
             message=message,
             details=details,
             original_exception=original_exception,
-            retryable=False # 렌더링 에러는 대부분 데이터/환경 문제이므로 기본적으로 재시도 안함 (필요시 True로 오버라이드)
+            retryable=retryable # 기본값 False, 하지만 OOM 등 시스템 이슈일 경우 True로 오버라이드 가능
         )
 
 class CompositionError(WorkerError):

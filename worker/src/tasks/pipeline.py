@@ -149,7 +149,10 @@ def execute_video_pipeline(task_instance, task_id: str, request_dto: EncodingReq
         if current_retry >= task_instance.max_retries:
             status_updater(task_id, JobStatus.FAILED.value, "최종 작업 실패 (재시도 초과)", error_msg=we.message)
             
-        raise task_instance.retry(exc=we, countdown=2 ** current_retry)
+        # [Retry Policy] 지수 백오프 시간 대폭 상향 (30s, 60s, 120s...)
+        # 외부 리소스 다운로드 실패나 일시적 서버 부하는 단 몇 초만에 해결되지 않음
+        backoff = 30 * (2 ** current_retry)
+        raise task_instance.retry(exc=we, countdown=backoff)
 
     except Exception as e:
         task_logger.error(f"❌ [Unknown Error] {str(e)}", exc_info=True)

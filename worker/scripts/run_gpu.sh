@@ -54,7 +54,8 @@ echo "✅ NVENC (h264_nvenc) 지원 확인 완료!"
 # 나머지 설정
 export TZ="Asia/Seoul"
 export USE_GPU_ACCELERATION="true"
-export CUDA_VISIBLE_DEVICES="0,1,2,3" # 0~3번만 노출 (나머지는 LLM용)
+export CUDA_VISIBLE_DEVICES="0,1,2,3,4,5,6,7" # 0~7번 모두 사용 (LLM 미사용)
+export GPU_DEVICE_COUNT="8"
 
 # .env 체크
 if [ ! -f "$PROJECT_ROOT/.env" ]; then

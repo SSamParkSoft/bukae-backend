@@ -47,7 +47,7 @@ class Config(BaseSettings):
     
     # GPU 가속 설정
     USE_GPU_ACCELERATION: bool = Field(default=False)
-    GPU_DEVICE_COUNT: int = Field(default=4) # LLM 파인튜닝을 위해 0~3번만 사용 (총 4개)
+    GPU_DEVICE_COUNT: int = Field(default=8) # 0~7번 전체 사용 (LLM 미사용)
     GPU_PRESET: str = Field(default='p4') # NVENC Preset (p4=faster/balanced, p5=slow/quality)
     NVENC_CQ_TARGET: int = Field(default=25) # Constant Quality Target (Higher=Lower Quality/Faster)
 

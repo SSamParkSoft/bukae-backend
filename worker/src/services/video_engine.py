@@ -532,12 +532,21 @@ class VideoEngine:
             
             if encoder_process.returncode != 0:
                 error_log = enc_stderr.decode('utf-8') if enc_stderr else "No Stderr"
+                
+                # [Smart Retry] OOM(137) 또는 강제 종료(-9) 감지
+                # 137 = 128 + 9 (SIGKILL)
+                is_oom = encoder_process.returncode in [-9, 137]
+                
+                if is_oom:
+                     self.logger.warning(f"⚠️ [Encoder] OOM(Out Of Memory) 또는 강제 종료 감지 (Code: {encoder_process.returncode}) -> 재시도 예약")
+
                 self.logger.error(f"❌ [Encoder Failed] Return Code: {encoder_process.returncode}")
                 self.logger.error("🛑 [Encoder Stderr Log] -----------------------")
                 for line in error_log.splitlines()[-20:]: # 마지막 20줄만
                     self.logger.error(f"   {line}")
                 self.logger.error("-----------------------------------------------")
-                raise RenderingError("인코딩 프로세스 실패", details={"stderr": error_log})
+                
+                raise RenderingError("인코딩 프로세스 실패", details={"stderr": error_log}, retryable=is_oom)
                 
             if source_process.returncode != 0:
                 error_log = src_stderr.decode('utf-8') if src_stderr else "No Stderr"
