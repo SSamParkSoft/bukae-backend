@@ -16,7 +16,7 @@ class Composer:
 
     def _get_ffmpeg_transition(self, type_name: str, direction: str = None) -> str:
         """씬 전환 효과 매핑"""
-        type_name = (type_name or 'fade').lower()
+        type_name = (type_name or 'none').lower()
         direction = (direction or 'left').lower()
         transitions = {
             'fade': 'fade',
@@ -37,7 +37,7 @@ class Composer:
             'reveal': f'reveal{direction}',
             'diag': f'diag{direction[:2]}' if direction in ['tl', 'tr', 'bl', 'br'] else 'diagtl'
         }
-        return transitions.get(type_name, 'fade')
+        return transitions.get(type_name, 'none')
 
     def concat_with_transitions(self, clip_paths: List[str], scenes: List[Scene], bgm_path: str = None, bgm_volume: float = 0.3, playback_speed: float = 1.0) -> str:
         """
@@ -70,14 +70,10 @@ class Composer:
         # 2. 씬 연결 (XFade 루프)
         v_stream, a_stream, current_total_duration = self._stitch_video_streams(v_streams, a_streams, scenes)
 
-        # 3. 오디오 사이드체인 (Ducking) 로직
-        final_audio = self._apply_audio_ducking(a_stream, bgm_path, bgm_volume)
+        # 3. 배속(Playback Speed) 적용
+        # 영상과 나레이션(Voice)에만 배속을 적용하고, BGM은 원본 속도를 유지하기 위해 순서를 앞당김
+        final_audio = a_stream 
 
-        # [Mastering] 오디오 음량 평준화 (Loudness Normalization)
-        # [Removed] t3.small 메모리 부족 이슈로 비활성화 (dynaudnorm은 lookahead 버퍼 많이 씀)
-        # final_audio = final_audio.filter('dynaudnorm', f=50, g=31)
-
-        # 5. 배속(Playback Speed) 적용
         if abs(playback_speed - 1.0) > 0.01: # 1.0이 아닐 때만 적용
             if playback_speed < 0.5 or playback_speed > 4.0:
                 self.logger.warning(f"⚠️ [Composer] 극단적 배속 ({playback_speed:.2f}x) 감지: 음질 저하나 처리 시간이 증가할 수 있습니다.")
@@ -103,8 +99,15 @@ class Composer:
             if abs(speed_temp - 1.0) > 0.01:
                 final_audio = final_audio.filter('atempo', speed_temp)
 
-                            
-        # 4. 최종 인코딩 (환경 변수에 따른 CPU/GPU 스위칭)
+        # 4. 오디오 사이드체인 (Ducking) 로직
+        # 배속 처리된 오디오(나레이션)에 BGM을 믹싱 (BGM은 정속 유지됨)
+        final_audio = self._apply_audio_ducking(final_audio, bgm_path, bgm_volume)
+
+        # [Mastering] 오디오 음량 평준화 (Loudness Normalization)
+        # [Removed] t3.small 메모리 부족 이슈로 비활성화 (dynaudnorm은 lookahead 버퍼 많이 씀)
+        # final_audio = final_audio.filter('dynaudnorm', f=50, g=31)
+
+        # 5. 최종 인코딩 (환경 변수에 따른 CPU/GPU 스위칭)
         use_gpu = os.getenv('USE_GPU_ACCELERATION', 'false').lower() == 'true'
         
         if use_gpu:

@@ -88,7 +88,7 @@ class Transition(BaseModel):
     type: Literal[
         'fade', 'slide', 'zoom', 'wipe', 'rotate', 'circle', 'glitch', 'pixelize', 'none',
         'dissolve', 'cover', 'reveal', 'blur', 'hblur', 'zoomin', 'rectcrop', 'circlecrop', 'diag' 
-    ] = 'fade'
+    ] = 'none'
     duration: float = 0.5
     
     # slide/wipe용 방향 (left, right, up, down)
