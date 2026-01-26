@@ -35,7 +35,7 @@ class VideoEngine:
         if not os.path.exists(work_dir):
             os.makedirs(work_dir, exist_ok=True)
 
-    def render_scene(self, scene: Scene, image_path: Optional[str], video_path: Optional[str] = None, voice_path: Optional[str] = None, sfx_path: Optional[str] = None, scene_index: int = 0) -> str:
+    def render_scene(self, scene: Scene, image_path: Optional[str], video_path: Optional[str] = None, voice_path: Optional[str] = None, sfx_path: Optional[str] = None, scene_index: int = 0, voice_volume: float = 1.0) -> str:
         """개별 씬을 고정된 파일명(scene_{id}.mp4)으로 렌더링합니다."""
         output_filename = f"scene_{scene.sceneId}.mp4"
         output_path = os.path.join(self.work_dir, output_filename)
@@ -55,7 +55,7 @@ class VideoEngine:
             
             half_trans = trans_dur / 2
 
-            actual_duration, audio_stream = self._prepare_audio(voice_path, sfx_path, video_path, scene, trans_dur, half_trans, scene.duration)
+            actual_duration, audio_stream = self._prepare_audio(voice_path, sfx_path, video_path, scene, trans_dur, half_trans, scene.duration, voice_volume)
 
             # 2. 비디오 스트림 구성 (Video or Image)
             if video_path and scene.video:
@@ -262,7 +262,7 @@ class VideoEngine:
         return stream.filter('setsar', 1).filter('format', self.DEFAULT_PIX_FMT)
 
     def _prepare_audio(self, voice_path: Optional[str], sfx_path: Optional[str], video_path: Optional[str],
-                      scene: Scene, trans_dur: float, half_trans: float, fallback_dur: float):
+                      scene: Scene, trans_dur: float, half_trans: float, fallback_dur: float, voice_volume: float = 1.0):
         """
         오디오 믹싱
         Video Audio + Voice + SFX
@@ -317,7 +317,7 @@ class VideoEngine:
                 ffmpeg.input(voice_path)
                 .filter('aformat', channel_layouts='stereo')
                 .filter('adelay', f"{delay_ms}|{delay_ms}")
-                .filter('volume', volume=1.0) # 나레이션은 항상 100%
+                .filter('volume', volume=voice_volume)
             )
             inputs.append(stream)
             max_duration = max(max_duration, voice_start + voice_duration)

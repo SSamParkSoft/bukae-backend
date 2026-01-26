@@ -45,6 +45,9 @@ def execute_video_pipeline(task_instance, task_id: str, request_dto: EncodingReq
         total_scenes = len(scenes)
         clip_paths = [None] * total_scenes
         
+        # 전역 나레이션 볼륨 추출 (기본값 1.0)
+        global_voice_vol = request_dto.audio.voice.volume if request_dto.audio.voice else 1.0
+        
         # 단일 씬 처리 헬퍼 함수 (다운로드 -> 렌더링)
         def process_one_scene(idx, scene):
             # 멱등성 체크: 이미 생성된 클립이 있으면 재사용
@@ -74,7 +77,7 @@ def execute_video_pipeline(task_instance, task_id: str, request_dto: EncodingReq
                  sfx_path = asset_mgr.download_sound_effect(scene.soundEffect.url, idx)
 
             # 렌더링 (scene_index 전달 -> GPU 분산)
-            return video_engine.render_scene(scene, img_path, video_path, voice_path, sfx_path, scene_index=idx)
+            return video_engine.render_scene(scene, img_path, video_path, voice_path, sfx_path, scene_index=idx, voice_volume=global_voice_vol)
 
         # 실행 전략 (병렬 vs 순차)
         if config.USE_GPU_ACCELERATION:
