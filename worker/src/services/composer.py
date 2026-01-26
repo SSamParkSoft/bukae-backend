@@ -14,6 +14,25 @@ class Composer:
         self.work_dir = work_dir
         self.logger = get_logger(__name__, job_id=task_id)
 
+    def _apply_watermark(self, v_stream):
+        """워터마크 오버레이 적용 (우측 하단)"""
+        from src.config import config # 순환 참조 방지
+        
+        wm_path = config.WATERMARK_PATH
+        if not config.ENABLE_WATERMARK or not os.path.exists(wm_path):
+            return v_stream
+            
+        try:
+            # 워터마크 오버레이 (우측 하단 20px 여백)
+            # x = main_w - overlay_w - 20
+            # y = main_h - overlay_h - 20
+            wm_input = ffmpeg.input(wm_path)
+            self.logger.info(f"💧 [Watermark] 워터마크 적용됨: {os.path.basename(wm_path)}")
+            return ffmpeg.overlay(v_stream, wm_input, x='main_w-overlay_w-20', y='main_h-overlay_h-20')
+        except Exception as e:
+            self.logger.warning(f"⚠️ [Watermark] 워터마크 적용 실패 (무시됨): {e}")
+            return v_stream
+
     def _get_ffmpeg_transition(self, type_name: str, direction: str = None) -> str:
         """씬 전환 효과 매핑"""
         type_name = (type_name or 'none').lower()
@@ -98,6 +117,9 @@ class Composer:
             # 남은 배수 적용 (0.5 <= speed <= 2.0)
             if abs(speed_temp - 1.0) > 0.01:
                 final_audio = final_audio.filter('atempo', speed_temp)
+
+        # 6. 워터마크 적용 (가장 마지막 단계에서 최상단 오버레이)
+        v_stream = self._apply_watermark(v_stream)
 
         # 4. 오디오 사이드체인 (Ducking) 로직
         # 배속 처리된 오디오(나레이션)에 BGM을 믹싱 (BGM은 정속 유지됨)

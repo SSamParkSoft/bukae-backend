@@ -57,6 +57,10 @@ class Config(BaseSettings):
     TEMP_DIR: str = Field(default='temp')
     CACHE_DIR: str = Field(default='cache', alias='ASSET_CACHE_DIR')
     
+    # Watermark Settings
+    ENABLE_WATERMARK: bool = Field(default=True)
+    WATERMARK_PATH: str = Field(default_factory=lambda: str(Path(__file__).resolve().parent.parent / "assets" / "watermark.png"))
+
     # 4. Logging
     LOG_LEVEL: str = Field(default='INFO')
 
