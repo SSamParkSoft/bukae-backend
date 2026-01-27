@@ -23,12 +23,12 @@ class Composer:
             return v_stream
             
         try:
-            # 워터마크 오버레이 (우측 하단 20px 여백)
-            # x = main_w - overlay_w - 20
-            # y = main_h - overlay_h - 20
+            # 워터마크 오버레이 (우측 하단 40px 여백)
+            # x = main_w - overlay_w - 40
+            # y = main_h - overlay_h - 40
             wm_input = ffmpeg.input(wm_path)
             self.logger.info(f"💧 [Watermark] 워터마크 적용됨: {os.path.basename(wm_path)}")
-            return ffmpeg.overlay(v_stream, wm_input, x='main_w-overlay_w-20', y='main_h-overlay_h-20')
+            return ffmpeg.overlay(v_stream, wm_input, x='main_w-overlay_w-40', y='main_h-overlay_h-40')
         except Exception as e:
             self.logger.warning(f"⚠️ [Watermark] 워터마크 적용 실패 (무시됨): {e}")
             return v_stream
