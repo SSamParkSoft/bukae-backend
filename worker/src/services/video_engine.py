@@ -109,9 +109,17 @@ class VideoEngine:
         # 박스 기준 정렬 및 좌표 계산
         raw_x, raw_y = calculate_bbox_position(text_obj.transform.model_dump())
         
-        # 정렬 매핑 (FFmpeg text_align 지원)
-        align_map = {'center': 'C', 'right': 'R', 'left': 'L'}
-        text_align = align_map.get(text_obj.alignment.lower(), 'L') # 기본값 L (안전) -> 실제로는 C 많이 씀
+        # 정렬 매핑 (FFmpeg text_align 지원 - Horizontal)
+        # alignment 문자열에 방향 키워드가 포함되어 있는지 확인
+        # "bottom", "top"만 있어도 기본적으로 가로 중앙 정렬(C)을 적용해야 함
+        val_lower = text_obj.alignment.lower()
+        
+        if 'left' in val_lower:
+            text_align = 'L'
+        elif 'right' in val_lower:
+            text_align = 'R'
+        else:
+            text_align = 'C' # Default Center (가장 안전한 기본값)
         
         # X 좌표 수식 (박스 내부 정렬)
         # - Center: Box좌상단 + (박스폭 - 텍스트폭)/2
@@ -124,9 +132,18 @@ class VideoEngine:
         else:
             x_expr = f"{raw_x}"
 
-        # Y 좌표 수식 (박스 세로 중앙 정렬 + 애니메이션)
+        # Y 좌표 수식 (박스 내부 수직 정렬 + 애니메이션)
         # 기본 위치: Box좌상단 + (박스높이 - 텍스트높이)/2
-        base_y_expr = f"{raw_y} + ({box_h} - th) / 2"
+        
+        if 'bottom' in val_lower:
+             # Bottom Align: Box좌상단 + 박스높이 - 텍스트높이
+             base_y_expr = f"{raw_y} + {box_h} - th"
+        elif 'top' in val_lower:
+             # Top Align: Box좌상단
+             base_y_expr = f"{raw_y}"
+        else:
+             # Center Align (Default)
+             base_y_expr = f"{raw_y} + ({box_h} - th) / 2"
         
         # [Animation] Slide Up (1초간 +30px -> 0px)
         y_expr = f"{base_y_expr} + if(lt(t,1),(1-t)*30,0)"
