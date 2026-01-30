@@ -124,9 +124,10 @@ class VideoEngine:
         
         val_lower = text_obj.alignment.lower()
 
-        # X 좌표 수식 (무조건 중앙 정렬)
-        # Center: Box좌상단 + (박스폭 - 텍스트폭)/2
-        x_expr = f"{raw_x} + ({box_w} - tw) / 2"
+        # X 좌표 수식 (무조건 중앙 정렬 - Paragraph Center)
+        # text_align='C' 사용 시 x좌표는 텍스트 중심점(Center Anchor)이어야 함
+        # Center X = Box좌상단 + 박스폭 / 2
+        x_expr = f"{raw_x} + {box_w} / 2"
 
         # Y 좌표 수식 (박스 내부 수직 정렬 + 애니메이션)
         # 기본 위치: Box좌상단 + (박스높이 - 텍스트높이)/2
@@ -164,8 +165,8 @@ class VideoEngine:
             'y': y_expr,
             'alpha': '1', # 투명도 없음 (항상 보임)
             'line_spacing': line_spacing,
-            'fix_bounds': True
-            # 'text_align': text_align (제거됨: Python 직접 계산 방식 적용)
+            'fix_bounds': True,
+            'text_align': 'C' # [Restored] 멀티라인 중앙 정렬(Paragraph Align)을 위해 필수
         }
         
         if hasattr(text_obj, 'stroke') and text_obj.stroke.enabled:
