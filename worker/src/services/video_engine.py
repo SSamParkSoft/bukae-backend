@@ -10,6 +10,7 @@ from src.config import config
 from src.utils.transform import calculate_bbox_position, hex_to_ffmpeg_color
 from src.logger import get_logger
 from src.exceptions import RenderingError, ErrorCode, WorkerError
+from PIL import ImageFont
 
 
 
@@ -102,12 +103,16 @@ class VideoEngine:
         
         box_h = float(text_obj.transform.height) * float(text_obj.transform.scaleY)
         
-        # max_width는 줄바꿈 기준
-        max_width = box_w if box_w > 0 else (self.CANVAS_W * 0.8)
-        content = self._wrap_text(raw_content, text_obj.font.size, max_width)
-
+        # Font Path 미리 계산 (Wrap에 필요)
         font_path = self._get_font_path(getattr(text_obj.font, 'family', 'NanumGothicBold'))
         font_size = text_obj.font.size
+        
+        # max_width는 줄바꿈 기준
+        max_width = box_w if box_w > 0 else (self.CANVAS_W * 0.8)
+        
+        # [WYSIWYG Fix 4.0] Pillow 기반 정밀 줄바꿈 (Heuristic 제거)
+        content = self._wrap_text(raw_content, font_path, font_size, max_width)
+
         line_spacing = font_size * 0.2
 
         # 박스 기준 정렬 및 좌표 계산
@@ -186,49 +191,63 @@ class VideoEngine:
 
         return stream.drawtext(**drawtext_args)
 
-    def _wrap_text(self, text: str, font_size: int, max_width: float) -> str:
+    def _wrap_text(self, text: str, font_path: str, font_size: int, max_width: float) -> str:
         """
-        자동 줄바꿈 (Smart Text Wrapping)
-        렌더링 전 텍스트 폭을 예측하여 줄바꿈 문자를 삽입합니다.
+        [WYSIWYG Fix 4.0] Exact Text Wrapping (Pillow)
+        실제 폰트 파일을 로드하여 텍스트 폭을 픽셀 단위로 정밀 측정합니다.
+        브라우저(Canvas)와 거의 동일한 줄바꿈 결과를 보장합니다.
         """
+        try:
+            # Load Font from actual file
+            font = ImageFont.truetype(font_path, font_size)
+        except Exception as e:
+            self.logger.warning(f"⚠️ [TextWrap] 폰트 로드 실패 ({font_path}), 기본 폰트로 대체: {e}")
+            # Fallback to default font if load fails
+            try:
+                font = ImageFont.truetype("/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf", font_size)
+            except:
+                font = ImageFont.load_default() # Absolute fallback
+
         wrapped_lines = []
         
         for line in text.split('\n'):
-            current_line = ""
+            words = line.split(' ')
+            current_line = []
             current_width = 0
             
-            words = line.split(' ') # 공백 기준으로 단어 분리
+            # 첫 번째 단어 처리
+            if words:
+                first_word = words[0]
+                if first_word: # 빈 문자열 체크
+                    current_line.append(first_word)
+                    current_width = font.getlength(first_word)
             
-            for i, word in enumerate(words):
-                # 단어 폭 예측 계산
-                word_width = 0
-                for char in word:
-                    if ord(char) > 127: # 한글 및 멀티바이트 문자
-                        # [Optimized] 0.8 -> 0.95로 상향 (줄바꿈이 너무 늦게 되는 문제 수정)
-                        # NanumGothicBold 등의 폰트는 생각보다 Wide함. 1.0에 가깝게 설정.
-                        word_width += font_size * 0.95
-                    else: # ASCII (영문, 숫자)
-                         # 0.5 -> 0.55로 상향
-                        word_width += font_size * 0.55
+            for word in words[1:]:
+                if not word: continue # 연속된 공백 무시
                 
-                # 공백 폭 추가 (마지막 단어 제외)
-                space_width = (font_size * 0.4) if i < len(words) - 1 else 0
+                # 예상 라인: 기존라인 + 공백 + 새단어
+                # getlength는 Kerning을 포함하므로 정확함
+                word_width = font.getlength(word)
+                space_width = font.getlength(" ")
                 
-                # 줄바꿈 판정
-                if current_width + word_width > max_width:
-                    if current_line: # 기존 라인이 있으면 저장
-                        wrapped_lines.append(current_line)
-                    current_line = word
-                    current_width = word_width + space_width
+                # 다음 단어를 추가했을 때의 예상 길이
+                new_width_with_word = current_width + space_width + word_width
+                
+                if new_width_with_word <= max_width:
+                    # 현재 줄에 포함 가능
+                    current_line.append(word)
+                    current_width = new_width_with_word
                 else:
-                    if current_line:
-                        current_line += " " + word
-                    else:
-                        current_line = word
-                    current_width += word_width + space_width
+                    # 줄바꿈 발생
+                    wrapped_lines.append(" ".join(current_line))
+                    current_line = [word] # 새 줄 시작
+                    current_width = word_width
             
+            # 마지막 줄 추가 (내용이 있거나, 원래 빈 줄이었던 경우)
             if current_line:
-                wrapped_lines.append(current_line)
+                wrapped_lines.append(" ".join(current_line))
+            elif not line: # 원래 빈 줄 (엔터)
+                wrapped_lines.append("")
                 
         return '\n'.join(wrapped_lines)
 
