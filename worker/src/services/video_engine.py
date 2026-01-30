@@ -204,8 +204,8 @@ class VideoEngine:
                         word_width += font_size * 0.55
                 
                 # 공백 폭 추가 (마지막 단어 제외)
-                # [Optimized] 0.25 -> 0.3으로 현실화 (한글 완화와 밸런스 조정)
-                space_width = (font_size * 0.3) if i < len(words) - 1 else 0
+                # [Optimized] 0.3 -> 0.4로 증가 (공백이 많은 문장의 줄바꿈 유도)
+                space_width = (font_size * 0.4) if i < len(words) - 1 else 0
                 
                 # 줄바꿈 판정
                 if current_width + word_width > max_width:
