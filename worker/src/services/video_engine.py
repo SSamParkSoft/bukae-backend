@@ -143,8 +143,24 @@ class VideoEngine:
             text_align_flag = 'C'
             x_expr = f"{raw_x} + ({box_w} - text_w) / 2"
 
+        # [WYSIWYG Fix 3.0]
         # 2. Vertical Position & Y Code
-        y_expr = f"{raw_y}"
+        # 이슈: 프론트엔드 버그로 인해 Scene 2부터 height가 0으로 들어오는 경우 발생.
+        # 현상: transform.py에서 h=0이면 raw_y가 Center(1632)가 됨. 
+        #      이를 Top-Left로 그대로 쓰면 텍스트가 화면 중앙부터 시작해 아래로 그려짐 (의도보다 내려감).
+        # 해결: height가 0이면 raw_y를 Center Anchor로 간주하고, 
+        #      "텍스트 전체 높이의 절반"만큼 위로 올려서 수직 중앙 정렬을 맞춤.
+        
+        line_count = len(content.split('\n'))
+        # 줄간격 1.2 (line_spacing = 0.2 * font_size) 반영
+        total_text_height = line_count * font_size * 1.2 
+        
+        if box_h <= 1.0: # Height가 0에 가까우면 (Frontend Data 누락)
+             # Center Anchor Logic: Y = CenterY - HalfHeight
+             y_expr = f"{raw_y} - {total_text_height} / 2"
+        else:
+             # Normal Logic: Y = TopLeftY (Frontend data is correct)
+             y_expr = f"{raw_y}"
 
         drawtext_args = {
             'text': content,
@@ -188,12 +204,12 @@ class VideoEngine:
                 word_width = 0
                 for char in word:
                     if ord(char) > 127: # 한글 및 멀티바이트 문자
-                        # [Optimized] 0.9 -> 0.8로 완화 (NanumGothicBold 실제 렌더링 폭 반영)
-                        # 프론트엔드(PixiJS)와 줄바꿈 싱크를 맞추기 위함
-                        word_width += font_size * 0.8
+                        # [Optimized] 0.8 -> 0.95로 상향 (줄바꿈이 너무 늦게 되는 문제 수정)
+                        # NanumGothicBold 등의 폰트는 생각보다 Wide함. 1.0에 가깝게 설정.
+                        word_width += font_size * 0.95
                     else: # ASCII (영문, 숫자)
-                         # 0.55 -> 0.5로 완화
-                        word_width += font_size * 0.5
+                         # 0.5 -> 0.55로 상향
+                        word_width += font_size * 0.55
                 
                 # 공백 폭 추가 (마지막 단어 제외)
                 space_width = (font_size * 0.4) if i < len(words) - 1 else 0
