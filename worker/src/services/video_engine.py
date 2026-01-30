@@ -118,31 +118,32 @@ class VideoEngine:
         # 우리가 계산한 x좌표(Box Left)와 충돌할 수 있으므로 제거합니다.
         # 대신 Python 레벨에서 "텍스트 시작점(Left X)"을 직접 계산하여 주입합니다.
         
-        # [WYSIWYG Fix] 프론트엔드 좌표 및 정렬 그대로 수용
-        # calculate_bbox_position은 Box의 Top-Left 좌표(raw_x, raw_y)를 반환합니다.
+        # [WYSIWYG Fix 2.0]
+        # 1. 좌표 기준 정밀화: FFmpeg 버전/설정에 따라 text_align='C'가 X좌표를 Center Anchor로 쓰지 않고
+        #    Left Anchor로 쓰는 경우가 있어 "오른쪽 쏠림(Stuck to Right)" 현상 발생.
+        #    -> 안전하게 'Left Edge'를 기준으로 X좌표를 직접 계산합니다. (text_w 활용)
+        
+        # 2. 줄바꿈 이슈: NanumGothicBold 기준 0.9 배율은 너무 보수적이라 2줄이 3줄로 됨.
+        #    -> _wrap_text 함수에서 배율 완화 예정.
 
         val_lower = text_obj.alignment.lower()
         
-        # 1. Horizontal Alignment & X Code
+        # 1. Horizontal Alignment & X Code (Using text_w for robust block positioning)
         if 'right' in val_lower:
-            # Right Align: X는 박스의 우측 끝
+            # Right Align: Box Right - Text Width
             text_align_flag = 'R'
-            x_expr = f"{raw_x} + {box_w}" 
+            x_expr = f"{raw_x} + {box_w} - text_w" 
         elif 'left' in val_lower:
-            # Left Align: X는 박스의 좌측 끝 (Default)
+            # Left Align: Box Left
             text_align_flag = 'L'
             x_expr = f"{raw_x}"
         else:
-            # Center Align: X는 박스의 정중앙
+            # Center Align (Default): Box Left + (Box Width - Text Width) / 2
+            # 이 수식은 text_align 지원 여부와 무관하게 텍스트 블록을 중앙에 배치합니다.
             text_align_flag = 'C'
-            x_expr = f"{raw_x} + {box_w} / 2"
+            x_expr = f"{raw_x} + ({box_w} - text_w) / 2"
 
         # 2. Vertical Position & Y Code
-        # 프론트엔드에서 이미 수직 위치를 포함하여 Box 좌표를 계산해 주므로,
-        # Top-Left 기준인 raw_y를 그대로 사용하면 됩니다.
-        # 기존의 복잡한 수직 정렬 로직(bottom/center 계산)은 
-        # 프론트엔드 뷰와 백엔드 렌더링 간의 불일치만 유발하므로 제거합니다.
-        
         y_expr = f"{raw_y}"
 
         drawtext_args = {
@@ -152,7 +153,7 @@ class VideoEngine:
             'fontcolor': hex_to_ffmpeg_color(text_obj.color),
             'x': x_expr,
             'y': y_expr,
-            'alpha': '1', # 투명도 없음 (항상 보임)
+            'alpha': '1',
             'line_spacing': line_spacing,
             'fix_bounds': True,
             'text_align': text_align_flag
@@ -187,13 +188,14 @@ class VideoEngine:
                 word_width = 0
                 for char in word:
                     if ord(char) > 127: # 한글 및 멀티바이트 문자
-                        # [Optimized] 1.0은 너무 보수적임 -> 0.9로 완화하여 꽉 찬 레이아웃(1080px) 허용
-                        word_width += font_size * 0.9
+                        # [Optimized] 0.9 -> 0.8로 완화 (NanumGothicBold 실제 렌더링 폭 반영)
+                        # 프론트엔드(PixiJS)와 줄바꿈 싱크를 맞추기 위함
+                        word_width += font_size * 0.8
                     else: # ASCII (영문, 숫자)
-                        word_width += font_size * 0.55
+                         # 0.55 -> 0.5로 완화
+                        word_width += font_size * 0.5
                 
                 # 공백 폭 추가 (마지막 단어 제외)
-                # [Optimized] 0.3 -> 0.4로 증가 (공백이 많은 문장의 줄바꿈 유도)
                 space_width = (font_size * 0.4) if i < len(words) - 1 else 0
                 
                 # 줄바꿈 판정
