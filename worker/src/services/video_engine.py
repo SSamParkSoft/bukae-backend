@@ -121,6 +121,8 @@ class VideoEngine:
         # 정렬 기준 판단 (기본값: Center)
         # payload의 alignment: "left", "right", "center", "bottom", "top" 등 혼합 가능
         text_align_mode = 'center' 
+        val_lower = text_obj.alignment.lower()
+        
         if 'left' in val_lower:
             text_align_mode = 'left'
         elif 'right' in val_lower:
@@ -260,19 +262,35 @@ class VideoEngine:
         trim_start = video_layer.trimStart
         trim_end = video_layer.trimEnd
         
-        input_args = {}
-        if trim_end is not None:
-             # duration으로 자르는게 더 확실함
-             input_args['t'] = trim_end - trim_start
+        # [Hybrid Seeking 최적화]
+        # 1. Fast Seek (Input Option): 키프레임 단위로 빠르게 근처까지 이동 (속도 최적화)
+        # 2. Filter Trim: 디코딩 후 프레임 단위로 정확하게 자름 (정확도 보장)
         
-        stream = ffmpeg.input(video_path, ss=trim_start, **input_args)
+        # 안전 마진(Buffer): 3초 (Keyframe 간격이 넓은 영상 대비)
+        seek_buffer = 3.0
         
-        # [Filter Graph]
-        # Trim이 input option(ss, t)으로 들어갔으므로 PTS 리셋 필요할 수 있음
-        # 하지만 ss는 keyframe seeking이라 정확하지 않을 수 있음. filter trim이 정확.
-        # 정확도를 위해 Input은 통으로 받고 Filter로 처리 (조금 느려도 정확)
-        stream = ffmpeg.input(video_path)
-        stream = stream.trim(start=trim_start, end=trim_end if trim_end else 9999)
+        if trim_start > seek_buffer:
+            input_seek = trim_start - seek_buffer
+            filter_start = seek_buffer # 이미 input_seek만큼 왔으므로, 필터에선 buffer만큼만 더 가면 됨
+        else:
+            input_seek = 0.0
+            filter_start = trim_start
+
+        # [1] Input Seek 적용 (빠른 이동)
+        stream = ffmpeg.input(video_path, ss=input_seek)
+        
+        # [2] Filter Trim 적용 (정밀 컷)
+        # setpts=PTS-STARTPTS 필수: 잘린 시점을 0초로 리셋하여 싱크 맞춤
+        # duration이 있으면 end 대신 duration으로 자르는게 더 명확함 (Input에서 ss로 이동했으므로 전체 시간축이 변함)
+        
+        if trim_end:
+            # 잘라낼 길이(Duration) = (끝 - 시작)
+            clip_duration = trim_end - trim_start
+            stream = stream.trim(start=filter_start, duration=clip_duration)
+        else:
+            # 끝지점 없으면 시작부터 끝까지
+            stream = stream.trim(start=filter_start)
+            
         stream = stream.setpts('PTS-STARTPTS')
         
         # 2. Loop (if needed)
