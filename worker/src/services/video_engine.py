@@ -170,12 +170,9 @@ class VideoEngine:
              # Center Align (Default)
              base_y_expr = f"{raw_y} + ({safe_box_h} - th) / 2"
         
-        # [Animation] Slide Up (1초간 +30px -> 0px)
-        # t < 1 동안: 30px 아래에서 시작하여 원래 위치(0)로 올라옴
-        y_expr = f"{base_y_expr} + if(lt(t,1),(1-t)*30,0)"
-
-        # Fade In
-        alpha_expr = "if(lt(t,0.5),t/0.5,1)"
+        # [Animation Removed] 사용자 요청으로 애니메이션(Slide Up/Fade In) 제거
+        # 정적인 자막으로 고정 출력
+        y_expr = f"{base_y_expr}"
 
         drawtext_args = {
             'text': content,
@@ -184,7 +181,7 @@ class VideoEngine:
             'fontcolor': hex_to_ffmpeg_color(text_obj.color),
             'x': x_expr,
             'y': y_expr,
-            'alpha': alpha_expr,
+            'alpha': '1', # 투명도 없음 (항상 보임)
             'line_spacing': line_spacing,
             'fix_bounds': True
             # 'text_align': text_align (제거됨: Python 직접 계산 방식 적용)
@@ -219,12 +216,14 @@ class VideoEngine:
                 word_width = 0
                 for char in word:
                     if ord(char) > 127: # 한글 및 멀티바이트 문자
-                        word_width += font_size * 1.0
+                        # [Optimized] 1.0은 너무 보수적임 -> 0.9로 완화하여 꽉 찬 레이아웃(1080px) 허용
+                        word_width += font_size * 0.9
                     else: # ASCII (영문, 숫자)
                         word_width += font_size * 0.55
                 
                 # 공백 폭 추가 (마지막 단어 제외)
-                space_width = (font_size * 0.25) if i < len(words) - 1 else 0
+                # [Optimized] 0.25 -> 0.3으로 현실화 (한글 완화와 밸런스 조정)
+                space_width = (font_size * 0.3) if i < len(words) - 1 else 0
                 
                 # 줄바꿈 판정
                 if current_width + word_width > max_width:
