@@ -118,34 +118,15 @@ class VideoEngine:
         # 우리가 계산한 x좌표(Box Left)와 충돌할 수 있으므로 제거합니다.
         # 대신 Python 레벨에서 "텍스트 시작점(Left X)"을 직접 계산하여 주입합니다.
         
-        # 정렬 기준 판단 (기본값: Center)
-        # payload의 alignment: "left", "right", "center", "bottom", "top" 등 혼합 가능
-        text_align_mode = 'center' 
-        val_lower = text_obj.alignment.lower()
+        # [Force Center Alignment]
+        # 사용자 요청: 모든 자막은 무조건 중앙 정렬
+        # Payload의 "left", "right" 등은 무시하고 가로 중앙 정렬 수식만 적용합니다.
         
-        if 'left' in val_lower:
-            text_align_mode = 'left'
-        elif 'right' in val_lower:
-            text_align_mode = 'right'
+        val_lower = text_obj.alignment.lower()
 
-        # X 좌표 수식 (텍스트 시작점 계산)
-        # drawtext 필터는 주어진 x,y 좌표부터 글자를 그리기 시작합니다. (Left-Align 기준)
-        # 따라서 정렬 모드에 따라 "시작점" 위치를 직접 밀어주어야 합니다.
-        # tw (Text Width), th (Text Height)변수는 FFmpeg 내부 변수입니다.
-
-        if text_align_mode == 'center':
-            # Center: Box좌상단 + (박스폭 - 텍스트폭)/2
-            # 텍스트가 박스 정중앙에 오도록 시작점을 이동
-            x_expr = f"{raw_x} + ({box_w} - tw) / 2"
-            
-        elif text_align_mode == 'right':
-            # Right: Box좌상단 + 박스폭 - 텍스트폭
-            # 텍스트 끝이 박스 오른쪽 끝에 닿도록 시작점을 이동 (우측 정렬)
-            x_expr = f"{raw_x} + {box_w} - tw"
-            
-        else: # left
-            # Left: Box좌상단 그대로 사용 (기본값)
-            x_expr = f"{raw_x}"
+        # X 좌표 수식 (무조건 중앙 정렬)
+        # Center: Box좌상단 + (박스폭 - 텍스트폭)/2
+        x_expr = f"{raw_x} + ({box_w} - tw) / 2"
 
         # Y 좌표 수식 (박스 내부 수직 정렬 + 애니메이션)
         # 기본 위치: Box좌상단 + (박스높이 - 텍스트높이)/2
