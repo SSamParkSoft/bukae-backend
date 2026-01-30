@@ -1,5 +1,6 @@
 package com.java.bukae.config;
 
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import io.github.resilience4j.core.registry.EntryAddedEvent;
@@ -13,6 +14,13 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import java.time.Duration;
+
+import jakarta.persistence.OptimisticLockException;
+import org.hibernate.StaleObjectStateException;
+import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.web.client.ResourceAccessException;
+import java.io.IOException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 /**
  * <h2>Resilience4j 설정</h2>
@@ -51,18 +59,39 @@ public class ResilienceConfig {
         }
 
         /**
-         * 기본 재시도(Retry) 레지스트리 설정.
+         * 재시도(Retry) 레지스트리 설정.
+         * - default: 외부 API 통신용 (IOException 등)
+         * - creditTransaction: DB 낙관적 락 충돌용 (OptimisticLockingFailureException)
          */
         @Bean
         public RetryRegistry retryRegistry() {
+                // 1. 기본 설정 (External API)
                 RetryConfig defaultConfig = RetryConfig.custom()
                                 .maxAttempts(3) // 최대 3회 재시도
                                 .waitDuration(Duration.ofMillis(500)) // 0.5초 대기
-                                .retryExceptions(org.springframework.web.client.ResourceAccessException.class,
-                                                java.io.IOException.class) // 네트워크 오류 시 재시도
+                                .retryExceptions(ResourceAccessException.class, IOException.class) // 네트워크 오류 시 재시도
                                 .build();
 
-                return RetryRegistry.of(defaultConfig);
+                // 2. 크레딧 트랜잭션 전용 설정 (DB Concurrency)
+                // - 낙관적 락 충돌 및 일시적 DB 락 획득 실패 시 재시도
+                RetryConfig creditConfig = RetryConfig.custom()
+                                .maxAttempts(3)
+                                .waitDuration(Duration.ofMillis(100)) // 빠른 회복
+                                .retryExceptions(
+                                                ObjectOptimisticLockingFailureException.class, // Spring Data Optimistic
+                                                                                               // Lock
+                                                OptimisticLockException.class, // JPA Standard Optimistic Lock (Jakarta)
+                                                StaleObjectStateException.class, // Hibernate Optimistic Lock
+                                                PessimisticLockingFailureException.class // DB Deadlock / Lock Timeout
+                                                                                         // (Covers
+                                                                                         // CannotAcquireLockException)
+                                )
+                                .build();
+
+                RetryRegistry registry = RetryRegistry.of(defaultConfig);
+                registry.addConfiguration("creditTransaction", creditConfig);
+
+                return registry;
         }
 
         /**
@@ -70,11 +99,11 @@ public class ResilienceConfig {
          * 상태 변경(CLOSED <-> OPEN) 시 로그를 남겨 모니터링을 돕습니다.
          */
         @Bean
-        public RegistryEventConsumer<io.github.resilience4j.circuitbreaker.CircuitBreaker> circuitBreakerEventConsumer() {
+        public RegistryEventConsumer<CircuitBreaker> circuitBreakerEventConsumer() {
                 return new RegistryEventConsumer<>() {
                         @Override
                         public void onEntryAddedEvent(
-                                        EntryAddedEvent<io.github.resilience4j.circuitbreaker.CircuitBreaker> entryAddedEvent) {
+                                        EntryAddedEvent<CircuitBreaker> entryAddedEvent) {
                                 entryAddedEvent.getAddedEntry().getEventPublisher()
                                                 .onStateTransition(event -> log.warn(
                                                                 "⚡ [CircuitBreaker] 상태 변경: {} ({} -> {})",
@@ -85,12 +114,12 @@ public class ResilienceConfig {
 
                         @Override
                         public void onEntryRemovedEvent(
-                                        EntryRemovedEvent<io.github.resilience4j.circuitbreaker.CircuitBreaker> entryRemovedEvent) {
+                                        EntryRemovedEvent<CircuitBreaker> entryRemovedEvent) {
                         }
 
                         @Override
                         public void onEntryReplacedEvent(
-                                        EntryReplacedEvent<io.github.resilience4j.circuitbreaker.CircuitBreaker> entryReplacedEvent) {
+                                        EntryReplacedEvent<CircuitBreaker> entryReplacedEvent) {
                         }
                 };
         }

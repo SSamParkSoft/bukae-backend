@@ -2,7 +2,6 @@ package com.java.bukae.user.service.credit;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
-import com.java.bukae.user.dto.credit.CreditHistoryResponse;
 import com.java.bukae.user.entity.credit.CreditHistory;
 import com.java.bukae.user.entity.credit.CreditStatus;
 import com.java.bukae.user.entity.credit.CreditType;
@@ -18,12 +17,19 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
+import java.util.Objects;
+import java.util.Optional;
+
+import io.github.resilience4j.retry.annotation.Retry;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 /**
  * <h2>[크레딧 도메인 서비스]</h2>
  * <p>
  * 자금의 흐름을 제어하는 핵심 서비스입니다.<br>
- * <b>동시성 제어 정책:</b> 모든 잔액 변경 로직은 `PESSIMISTIC_WRITE` 락을 통해 직렬화됩니다.
+ * <b>동시성 제어 정책:</b> 낙관적 락(Optimistic Lock) + 자동 재시도(Retry) 패턴을 사용합니다.<br>
+ * - 충돌 확률이 낮은 환경에서 성능 최적화를 위해 DB Lock 대신 버전 관리를 사용합니다.<br>
+ * - 충돌 발생 시 {@code @Retry} 어노테이션에 의해 자동으로 트랜잭션을 재시도합니다.
  * </p>
  */
 @Slf4j
@@ -41,6 +47,10 @@ public class CreditService {
          * [크레딧 차감]
          * 영상 생성 등 서비스 사용 시 호출됩니다.
          *
+         * <p>
+         * <b>동시성 처리:</b> 낙관적 락 충돌 시 'creditTransaction' 정책에 따라 최대 3회 재시도합니다.
+         * </p>
+         *
          * @param userId      사용자 ID (NotNull)
          * @param amount      차감할 금액 (Positive, <= MAX_LIMIT)
          * @param description 사용 사유 (NotNull)
@@ -48,11 +58,13 @@ public class CreditService {
          * @return 잔액 차감 후 생성된 히스토리 ID
          */
         @Transactional
+        @Retry(name = "creditTransaction")
         public Long deductCredit(UUID userId, Long amount, String description, UUID referenceId) {
                 validateTransactionInput(userId, amount, description);
 
-                // 1. [Lock] 지갑 조회 및 잠금 (없으면 예외 처리 대신 초기화 수행)
-                UserCredit wallet = userCreditRepository.findByUserIdWithLock(userId)
+                // 1. [Optimistic Lock] 지갑 조회 (DB Lock 없음)
+                // - 지갑이 없으면 초기화 (주의: 초기화 시점에도 충돌 가능성 있으나 Retry로 커버됨)
+                UserCredit wallet = userCreditRepository.findById(userId)
                                 .orElseGet(() -> createInitialWallet(userId));
 
                 // 2. [Snapshot] 변경 전 잔액 (디버깅 및 검증용)
@@ -69,13 +81,15 @@ public class CreditService {
                                 .referenceId(referenceId)
                                 .build());
 
-                // 4. [Update] 잔액 반영 (도메인 엔티티 내에서 잔액 부족 체크 수행)
+                // 4. [Update] 잔액 반영 (JPA Dirty Checking)
+                // - 트랜잭션 커밋 시점에 Version 체크 수행
+                // - 다른 트랜잭션이 먼저 커밋했다면 ObjectOptimisticLockingFailureException 발생 -> Retry
                 try {
                         wallet.removeBalance(amount, history.getId());
                 } catch (BusinessException e) {
                         log.error("❌ [Credit] 잔액 부족으로 차감 실패 - User: {}, Req: {}, Cur: {}",
                                         userId, amount, beforeBalance);
-                        throw e; // 트랜잭션 롤백 (히스토리도 함께 롤백됨 = 정합성 유지)
+                        throw e; // 잔액 부족은 재시도 대상이 아님 (즉시 실패)
                 }
 
                 log.info("💸 [Credit] 차감 완료 - User: {}, Amt: -{}, Bal: {} (Ref: {})",
@@ -88,6 +102,10 @@ public class CreditService {
          * [크레딧 충전/지급]
          * 결제 완료 또는 이벤트 보상 지급 시 호출됩니다.
          *
+         * <p>
+         * <b>동시성 처리:</b> 낙관적 락 충돌 시 'creditTransaction' 정책에 따라 최대 3회 재시도합니다.
+         * </p>
+         *
          * @param userId      사용자 ID (NotNull)
          * @param amount      충전할 금액 (Positive)
          * @param type        충전 유형 (CHARGE, EVENT, ADMIN 등)
@@ -95,6 +113,7 @@ public class CreditService {
          * @param referenceId 관련 결제 ID 등
          */
         @Transactional
+        @Retry(name = "creditTransaction")
         public Long addCredit(UUID userId, Long amount, CreditType type, String description, UUID referenceId) {
                 validateTransactionInput(userId, amount, description);
 
@@ -102,8 +121,8 @@ public class CreditService {
                         throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
                 }
 
-                // 1. [Lock] 지갑 조회 및 잠금
-                UserCredit wallet = userCreditRepository.findByUserIdWithLock(userId)
+                // 1. [Optimistic Lock] 지갑 조회
+                UserCredit wallet = userCreditRepository.findById(userId)
                                 .orElseGet(() -> createInitialWallet(userId));
 
                 long beforeBalance = wallet.getBalance();
@@ -127,6 +146,67 @@ public class CreditService {
                                 type, userId, amount, newBalance, referenceId);
 
                 return history.getId();
+        }
+
+        /**
+         * [크레딧 환불]
+         * 작업 실패 등으로 인해 차감했던 크레딧을 원복합니다.
+         *
+         * <p>
+         * <b>동시성 처리:</b> 낙관적 락 충돌 시 재시도합니다.
+         * </p>
+         * <p>
+         * <b>멱등성 보장:</b> 이미 환불된 건(동일 referenceId로 REFUND 내역 존재)은 무시합니다.
+         * </p>
+         *
+         * @param jobId 환불할 대상 작업(Job) ID
+         * @return 환불 내역 ID (환불할 내역이 없거나 이미 처리된 경우 null 반환)
+         */
+        @Transactional
+        @Retry(name = "creditTransaction")
+        public Long refundCredit(UUID jobId) {
+                if (jobId == null)
+                        throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+
+                try {
+                        // 1. [Idempotency] 이미 환불된 건인지 중복 체크
+                        // - RabbitMQ 재전송 등으로 인한 중복 호출 방어
+                        boolean alreadyRefunded = creditHistoryRepository.existsByReferenceIdAndType(jobId,
+                                        CreditType.REFUND);
+                        if (alreadyRefunded) {
+                                log.warn("♻️ [Credit-Refund] 이미 환불 처리된 건입니다. (Job: {})", jobId);
+                                return null;
+                        }
+
+                        // 2. 원본 사용 내역 조회
+                        CreditHistory useHistory = creditHistoryRepository
+                                        .findByReferenceIdAndType(jobId, CreditType.USE)
+                                        .orElse(null);
+
+                        if (useHistory == null) {
+                                log.warn("⚠️ [Credit-Refund] 환불 대상(차감 이력)을 찾을 수 없습니다. (Job: {})", jobId);
+                                return null;
+                        }
+
+                        long refundAmount = Math.abs(useHistory.getAmount()); // 사용액의 절대값
+
+                        log.info("🔄 [Credit-Refund] 환불 진행 - Job: {}, Amount: {}, User: {}",
+                                        jobId, refundAmount, useHistory.getUserId());
+
+                        // 3. 환불 처리 (addCredit 호출)
+                        // - 내부적으로 낙관적 락을 통해 잔액 갱신의 정합성을 보장합니다.
+                        return addCredit(
+                                        useHistory.getUserId(),
+                                        refundAmount,
+                                        CreditType.REFUND,
+                                        "작업 실패로 인한 환불 (" + jobId + ")",
+                                        jobId);
+
+                } catch (Exception e) {
+                        log.error("🚨 [Credit-Refund] 환불 처리 중 예기치 않은 오류 발생 - Job: {}", jobId, e);
+                        // 비즈니스 예외는 던져서 트랜잭션 롤백 유도 (단, 멱등성 체크 통과 후의 에러는 심각한 상황)
+                        throw new BusinessException(ErrorCode.INTERNAL_SERVER_ERROR);
+                }
         }
 
         /**

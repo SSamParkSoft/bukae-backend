@@ -16,7 +16,7 @@ public enum CreditType {
     CHARGE("유료 충전", true), // +
     USE("서비스 사용", false), // -
     EVENT("이벤트 지급", true), // +
-    REFUND("환불", false), // - (실제론 +가 될수도 있지만 비즈니스적으론 '취소' 개념)
+    REFUND("환불", true), // + (취소로 인한 반환이므로 입금 성격)
     ADMIN("관리자 조정", true); // +/-
 
     private final String description;

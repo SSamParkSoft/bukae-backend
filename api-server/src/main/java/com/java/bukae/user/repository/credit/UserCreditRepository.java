@@ -13,14 +13,11 @@ import java.util.UUID;
 public interface UserCreditRepository extends JpaRepository<UserCredit, UUID> {
 
     /**
-     * [비관적 락 조회]
-     * 잔액 변경 시 반드시 이 메서드를 사용하여 Lock을 획득해야 합니다.
-     * Select ... For Update 쿼리가 실행됩니다.
+     * [낙관적 락 적용을 위한 일반 조회]
+     * 별도의 DB Lock을 걸지 않고, JPA의 @Version을 활용하여 동시성을 제어합니다.
+     * 충돌 발생 시 ObjectOptimisticLockingFailureException이 발생하며,
+     * Service 계층의 @Retry를 통해 자동 재시도됩니다.
      */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select c from UserCredit c where c.userId = :userId")
-    Optional<UserCredit> findByUserIdWithLock(@Param("userId") UUID userId);
-
     @Override
     Optional<UserCredit> findById(UUID userId);
 }

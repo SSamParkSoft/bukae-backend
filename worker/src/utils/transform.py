@@ -54,11 +54,17 @@ def calculate_bbox_position(transform: dict) -> tuple:
         else:
             ax, ay = 0.0, 0.0
         
+        # [BugFix] width/height가 0으로 들어오는 경우 (프론트엔드 버그 등) 방어
+        # 0이면 Anchor 계산이 무화되어 정가운데(x,y)가 좌상단이 되어버림 -> 우하단으로 치우침
+        # 따라서 0일 경우 Canvas Width(1080) 기준으로 Fallback하여 좌표를 보정함
+        calc_w = w if w > 0 else 1080.0
+        calc_h = h if h > 0 else 0.0 # 높이가 0인건 보통 텍스트 높이에 맞춘다는 뜻이므로 0 유지 가능하나, 여기선 X좌표가 중요
+
         # 2. 좌표 변환 계산
         # FFmpeg는 좌상단(Top-Left)이 (0,0) 기준이므로,
         # 요소의 중심점(x, y)에서 너비/높이의 Anchor 비율만큼 빼줘야 좌상단 좌표가 나옴
-        final_x = x - (w * sx * ax)
-        final_y = y - (h * sy * ay)
+        final_x = x - (calc_w * sx * ax)
+        final_y = y - (calc_h * sy * ay)
         
         # [Debug] 좌표 변환 로그 (필요시 활성화)
         # logger.debug(f"📐 Coord Trans: ({x},{y}) -> ({final_x},{final_y}) | Anchor:({ax},{ay})")
