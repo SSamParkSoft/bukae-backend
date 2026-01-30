@@ -113,43 +113,63 @@ class VideoEngine:
         # 박스 기준 정렬 및 좌표 계산
         raw_x, raw_y = calculate_bbox_position(text_obj.transform.model_dump())
         
-        # 정렬 매핑 (FFmpeg text_align 지원 - Horizontal)
-        # alignment 문자열에 방향 키워드가 포함되어 있는지 확인
-        # "bottom", "top"만 있어도 기본적으로 가로 중앙 정렬(C)을 적용해야 함
-        val_lower = text_obj.alignment.lower()
+        # [좌표 계산 정밀화]
+        # FFmpeg의 'text_align' 옵션은 폰트/버전마다 동작이 미묘하게 다르고,
+        # 우리가 계산한 x좌표(Box Left)와 충돌할 수 있으므로 제거합니다.
+        # 대신 Python 레벨에서 "텍스트 시작점(Left X)"을 직접 계산하여 주입합니다.
         
+        # 정렬 기준 판단 (기본값: Center)
+        # payload의 alignment: "left", "right", "center", "bottom", "top" 등 혼합 가능
+        text_align_mode = 'center' 
         if 'left' in val_lower:
-            text_align = 'L'
+            text_align_mode = 'left'
         elif 'right' in val_lower:
-            text_align = 'R'
-        else:
-            text_align = 'C' # Default Center (가장 안전한 기본값)
-        
-        # X 좌표 수식 (박스 내부 정렬)
-        # - Center: Box좌상단 + (박스폭 - 텍스트폭)/2
-        # - Right: Box좌상단 + (박스폭 - 텍스트폭)
-        # - Left: Box좌상단
-        if text_align == 'C':
+            text_align_mode = 'right'
+
+        # X 좌표 수식 (텍스트 시작점 계산)
+        # drawtext 필터는 주어진 x,y 좌표부터 글자를 그리기 시작합니다. (Left-Align 기준)
+        # 따라서 정렬 모드에 따라 "시작점" 위치를 직접 밀어주어야 합니다.
+        # tw (Text Width), th (Text Height)변수는 FFmpeg 내부 변수입니다.
+
+        if text_align_mode == 'center':
+            # Center: Box좌상단 + (박스폭 - 텍스트폭)/2
+            # 텍스트가 박스 정중앙에 오도록 시작점을 이동
             x_expr = f"{raw_x} + ({box_w} - tw) / 2"
-        elif text_align == 'R':
+            
+        elif text_align_mode == 'right':
+            # Right: Box좌상단 + 박스폭 - 텍스트폭
+            # 텍스트 끝이 박스 오른쪽 끝에 닿도록 시작점을 이동 (우측 정렬)
             x_expr = f"{raw_x} + {box_w} - tw"
-        else:
+            
+        else: # left
+            # Left: Box좌상단 그대로 사용 (기본값)
             x_expr = f"{raw_x}"
 
         # Y 좌표 수식 (박스 내부 수직 정렬 + 애니메이션)
         # 기본 위치: Box좌상단 + (박스높이 - 텍스트높이)/2
         
-        if 'bottom' in val_lower:
+        # [BugFix] 박스 높이(box_h)가 0인 경우 (Payload 누락 등)
+        # 기존 로직: raw_y + 0 - th -> 중심점보다 텍스트 높이만큼 위로 올라가버림
+        # 수정 로직: 높이가 0이면 수직 정렬 계산을 포기하고 raw_y(Top)를 그대로 사용하여 
+        #           최소한 "위로 튀지는 않게" 방어합니다.
+        
+        safe_box_h = box_h if box_h > 0 else 0
+        
+        if safe_box_h == 0:
+             # 높이 정보가 없으면 정렬 불가 -> 그냥 Y좌표(Top) 사용
+             base_y_expr = f"{raw_y}"
+        elif 'bottom' in val_lower:
              # Bottom Align: Box좌상단 + 박스높이 - 텍스트높이
-             base_y_expr = f"{raw_y} + {box_h} - th"
+             base_y_expr = f"{raw_y} + {safe_box_h} - th"
         elif 'top' in val_lower:
              # Top Align: Box좌상단
              base_y_expr = f"{raw_y}"
         else:
              # Center Align (Default)
-             base_y_expr = f"{raw_y} + ({box_h} - th) / 2"
+             base_y_expr = f"{raw_y} + ({safe_box_h} - th) / 2"
         
         # [Animation] Slide Up (1초간 +30px -> 0px)
+        # t < 1 동안: 30px 아래에서 시작하여 원래 위치(0)로 올라옴
         y_expr = f"{base_y_expr} + if(lt(t,1),(1-t)*30,0)"
 
         # Fade In
@@ -164,8 +184,8 @@ class VideoEngine:
             'y': y_expr,
             'alpha': alpha_expr,
             'line_spacing': line_spacing,
-            'fix_bounds': True,
-            'text_align': text_align 
+            'fix_bounds': True
+            # 'text_align': text_align (제거됨: Python 직접 계산 방식 적용)
         }
         
         if hasattr(text_obj, 'stroke') and text_obj.stroke.enabled:
