@@ -95,10 +95,14 @@ class VideoEngine:
         raw_content = text_obj.content.replace('\r', '').replace('|||', '\n')
         
         # 박스 폭 기반 자동 줄바꿈
-        # 프론트에서 넘어온 width가 유효하면 그 값을, 아니면 캔버스 80%를 사용
-        box_w = float(text_obj.transform.width) * float(text_obj.transform.scaleX)
+        # 프론트에서 넘어온 width가 유효하면 그 값을, 아니면 캔버스(1080) 전체를 사용
+        # [BugFix] width가 0이면 좌표계산(transform.py)과 동일하게 1080을 기준으로 잡아야 중앙 정렬 수식이 맞음
+        width_val = float(text_obj.transform.width) * float(text_obj.transform.scaleX)
+        box_w = width_val if width_val > 0 else self.CANVAS_W
+        
         box_h = float(text_obj.transform.height) * float(text_obj.transform.scaleY)
         
+        # max_width는 줄바꿈 기준
         max_width = box_w if box_w > 0 else (self.CANVAS_W * 0.8)
         content = self._wrap_text(raw_content, text_obj.font.size, max_width)
 
