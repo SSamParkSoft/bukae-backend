@@ -118,43 +118,32 @@ class VideoEngine:
         # 우리가 계산한 x좌표(Box Left)와 충돌할 수 있으므로 제거합니다.
         # 대신 Python 레벨에서 "텍스트 시작점(Left X)"을 직접 계산하여 주입합니다.
         
-        # [Force Center Alignment]
-        # 사용자 요청: 모든 자막은 무조건 중앙 정렬
-        # Payload의 "left", "right" 등은 무시하고 가로 중앙 정렬 수식만 적용합니다.
-        
+        # [WYSIWYG Fix] 프론트엔드 좌표 및 정렬 그대로 수용
+        # calculate_bbox_position은 Box의 Top-Left 좌표(raw_x, raw_y)를 반환합니다.
+
         val_lower = text_obj.alignment.lower()
-
-        # X 좌표 수식 (무조건 중앙 정렬 - Paragraph Center)
-        # text_align='C' 사용 시 x좌표는 텍스트 중심점(Center Anchor)이어야 함
-        # Center X = Box좌상단 + 박스폭 / 2
-        x_expr = f"{raw_x} + {box_w} / 2"
-
-        # Y 좌표 수식 (박스 내부 수직 정렬 + 애니메이션)
-        # 기본 위치: Box좌상단 + (박스높이 - 텍스트높이)/2
         
-        # [BugFix] 박스 높이(box_h)가 0인 경우 (Payload 누락 등)
-        # 기존 로직: raw_y + 0 - th -> 중심점보다 텍스트 높이만큼 위로 올라가버림
-        # 수정 로직: 높이가 0이면 수직 정렬 계산을 포기하고 raw_y(Top)를 그대로 사용하여 
-        #           최소한 "위로 튀지는 않게" 방어합니다.
-        
-        safe_box_h = box_h if box_h > 0 else 0
-        
-        if safe_box_h == 0:
-             # 높이 정보가 없으면 정렬 불가 -> 그냥 Y좌표(Top) 사용
-             base_y_expr = f"{raw_y}"
-        elif 'bottom' in val_lower:
-             # Bottom Align: Box좌상단 + 박스높이 - 텍스트높이
-             base_y_expr = f"{raw_y} + {safe_box_h} - th"
-        elif 'top' in val_lower:
-             # Top Align: Box좌상단
-             base_y_expr = f"{raw_y}"
+        # 1. Horizontal Alignment & X Code
+        if 'right' in val_lower:
+            # Right Align: X는 박스의 우측 끝
+            text_align_flag = 'R'
+            x_expr = f"{raw_x} + {box_w}" 
+        elif 'left' in val_lower:
+            # Left Align: X는 박스의 좌측 끝 (Default)
+            text_align_flag = 'L'
+            x_expr = f"{raw_x}"
         else:
-             # Center Align (Default)
-             base_y_expr = f"{raw_y} + ({safe_box_h} - th) / 2"
+            # Center Align: X는 박스의 정중앙
+            text_align_flag = 'C'
+            x_expr = f"{raw_x} + {box_w} / 2"
+
+        # 2. Vertical Position & Y Code
+        # 프론트엔드에서 이미 수직 위치를 포함하여 Box 좌표를 계산해 주므로,
+        # Top-Left 기준인 raw_y를 그대로 사용하면 됩니다.
+        # 기존의 복잡한 수직 정렬 로직(bottom/center 계산)은 
+        # 프론트엔드 뷰와 백엔드 렌더링 간의 불일치만 유발하므로 제거합니다.
         
-        # [Animation Removed] 사용자 요청으로 애니메이션(Slide Up/Fade In) 제거
-        # 정적인 자막으로 고정 출력
-        y_expr = f"{base_y_expr}"
+        y_expr = f"{raw_y}"
 
         drawtext_args = {
             'text': content,
@@ -166,7 +155,7 @@ class VideoEngine:
             'alpha': '1', # 투명도 없음 (항상 보임)
             'line_spacing': line_spacing,
             'fix_bounds': True,
-            'text_align': 'C' # [Restored] 멀티라인 중앙 정렬(Paragraph Align)을 위해 필수
+            'text_align': text_align_flag
         }
         
         if hasattr(text_obj, 'stroke') and text_obj.stroke.enabled:
