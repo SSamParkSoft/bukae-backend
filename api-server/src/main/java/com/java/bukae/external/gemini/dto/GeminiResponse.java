@@ -24,6 +24,15 @@ public class GeminiResponse {
     public static class Candidate {
         private Content content;
         private String finishReason;
+        private List<SafetyRating> safetyRatings;
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class SafetyRating {
+        private String category;
+        private String probability;
     }
 
     @Data

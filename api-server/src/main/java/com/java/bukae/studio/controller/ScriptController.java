@@ -32,7 +32,7 @@ public class ScriptController implements ScriptControllerDocs {
     public ResponseEntity<List<ScriptResponse>> generateScript(
             @AuthenticationPrincipal UserPrincipal userPrincipal,
             @Valid @RequestBody ScriptRequest request) {
-        log.info("[API] 대본 생성 요청 - User: {}, Topic: {}", userPrincipal.getId(), request.getTopic());
+        log.info("[API] 대본 생성 요청 - User: {}, Topic: {}", userPrincipal.getId(), request.getProduct().title());
 
         List<ScriptResponse> response = scriptService.generateScript(userPrincipal.getId(), request);
 
@@ -43,7 +43,7 @@ public class ScriptController implements ScriptControllerDocs {
     public ResponseEntity<List<FilmingScriptResponse>> generateFilmingScript(
             @AuthenticationPrincipal UserPrincipal userPrincipal,
             @Valid @RequestBody FilmingScriptRequest request) {
-        log.info("[API] 촬영 가이드 대본 생성 요청 - User: {}, Topic: {}", userPrincipal.getId(), request.getTopic());
+        log.info("[API] 촬영 가이드 대본 생성 요청 - User: {}, Topic: {}", userPrincipal.getId(), request.getProduct().title());
 
         List<FilmingScriptResponse> response = scriptService.generateFilmingScript(userPrincipal.getId(), request);
 

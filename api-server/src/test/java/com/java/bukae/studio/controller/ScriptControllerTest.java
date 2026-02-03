@@ -12,6 +12,8 @@ import com.java.bukae.security.jwt.JwtTokenProvider;
 import com.java.bukae.security.oauth.CustomOAuth2UserService;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
+import com.java.bukae.product.dto.ProductResponse;
+import com.java.bukae.product.dto.coupang.CoupangProductResponse;
 import com.java.bukae.studio.dto.script.ScriptRequest;
 import com.java.bukae.studio.dto.script.ScriptResponse;
 import com.java.bukae.studio.entity.ShortsScriptType;
@@ -115,8 +117,15 @@ class ScriptControllerTest {
                                         Collections.emptyList());
 
                         ScriptRequest request = new ScriptRequest();
-                        request.setTopic("Delicious Tteokbokki");
-                        request.setDescription("Spicy and Sweet");
+                        ProductResponse mockProduct = CoupangProductResponse.builder()
+                                        .productId("12345")
+                                        .title("Delicious Tteokbokki")
+                                        .salePrice(15000L).currency("KRW")
+                                        .productUrl("https://coupang.com/item/123")
+                                        .mallType("COUPANG").mallName("COUPANG")
+                                        .build();
+
+                        request.setProduct(mockProduct);
                         request.setType(ShortsScriptType.UNEXPECTED_TIP);
                         request.setImageUrls(List.of("https://img.com/1.jpg"));
 
@@ -150,8 +159,8 @@ class ScriptControllerTest {
                                         Collections.emptyList());
 
                         ScriptRequest request = new ScriptRequest();
-                        request.setTopic("No Image");
-                        request.setDescription("Desc");
+                        ProductResponse mockProduct = CoupangProductResponse.builder().title("No Image").build();
+                        request.setProduct(mockProduct);
                         request.setType(ShortsScriptType.UNEXPECTED_TIP);
                         request.setImageUrls(null); // @NotEmpty Violation
 
@@ -176,8 +185,10 @@ class ScriptControllerTest {
 
                         String invalidJsonBody = """
                                             {
-                                                "topic": "Test",
-                                                "description": "Desc",
+                                                "product": {
+                                                    "mallType": "COUPANG",
+                                                    "title": "Test Product"
+                                                },
                                                 "type": "INVALID_TYPE",
                                                 "imageUrls": ["https://test.com"]
                                             }

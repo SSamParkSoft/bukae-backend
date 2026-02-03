@@ -72,7 +72,11 @@ public enum ErrorCode {
     AI_GENERATION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "V100", "AI 제목 생성 중 오류가 발생했습니다."),
     AI_RESPONSE_EMPTY(HttpStatus.INTERNAL_SERVER_ERROR, "V101", "AI가 유효한 제목을 생성하지 못했습니다."),
     AI_TIMEOUT(HttpStatus.GATEWAY_TIMEOUT, "V102", "AI 응답 시간이 초과되었습니다."),
-    AI_INAPPROPRIATE_CONTENT(HttpStatus.BAD_REQUEST, "V103", "입력 내용에 부적절한 표현이 포함되어 제목을 생성할 수 없습니다.");
+    AI_INAPPROPRIATE_CONTENT(HttpStatus.BAD_REQUEST, "V103", "입력 내용에 부적절한 표현이 포함되어 제목을 생성할 수 없습니다."),
+
+    // [Gemini]
+    GEMINI_SAFETY_BLOCK(HttpStatus.BAD_REQUEST, "V104", "안전 설정에 의해 콘텐츠 생성이 차단되었습니다."),
+    GEMINI_PARSING_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "V105", "AI 응답 데이터 파싱에 실패했습니다.");
 
     private final HttpStatus status;
     private final String code; // 프론트엔드 식별용 고유 코드

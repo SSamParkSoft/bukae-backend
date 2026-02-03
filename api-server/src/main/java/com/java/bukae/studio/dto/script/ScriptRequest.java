@@ -1,8 +1,8 @@
 package com.java.bukae.studio.dto.script;
 
+import com.java.bukae.product.dto.ProductResponse;
 import com.java.bukae.studio.entity.ShortsScriptType;
 import io.swagger.v3.oas.annotations.media.Schema;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
@@ -13,13 +13,9 @@ import java.util.List;
 @Schema(description = "AI 대본 생성 요청 DTO (Stateless)")
 public class ScriptRequest {
 
-    @NotBlank(message = "영상 주제는 필수입니다.")
-    @Schema(description = "상품명 또는 영상 주제", example = "매콤달콤 떡볶이 밀키트", requiredMode = Schema.RequiredMode.REQUIRED)
-    private String topic;
-
-    @NotBlank(message = "상세 설명은 필수입니다.")
-    @Schema(description = "영상에 들어갈 핵심 키워드 및 설명", example = "조리가 간편하고 아이들도 좋아하는 달콤한 맛, 5분 완성", requiredMode = Schema.RequiredMode.REQUIRED)
-    private String description;
+    @NotNull(message = "상품 정보는 필수입니다.")
+    @Schema(description = "선택된 상품 객체 (검색 결과에서 받은 객체 그대로 전달)", requiredMode = Schema.RequiredMode.REQUIRED)
+    private ProductResponse product;
 
     @NotNull(message = "대본 타입은 필수입니다.")
     @Schema(description = "대본 분위기 설정 (INFORMATION: 정보성, ENTERTAINMENT: 예능형, VIRAL: 바이럴)", example = "VIRAL", requiredMode = Schema.RequiredMode.REQUIRED)

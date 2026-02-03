@@ -55,7 +55,7 @@ public class ScriptService {
         StopWatch stopWatch = new StopWatch("ScriptGeneration");
 
         log.info("[Script-Start] User: {}, Topic: {}, ImgCount: {}",
-                userId, request.getTopic(), request.getImageUrls().size());
+                userId, request.getProduct().title(), request.getImageUrls().size());
 
         try {
             // -------------------------------------------------------
@@ -70,7 +70,7 @@ public class ScriptService {
                 return Collections.emptyList();
             }
 
-            List<String> analyzedDescriptions = analyzeImagesParallel(imageUrls, request.getDescription());
+            List<String> analyzedDescriptions = analyzeImagesParallel(imageUrls, request.getProduct().title());
             stopWatch.stop();
 
             // -------------------------------------------------------
@@ -79,7 +79,7 @@ public class ScriptService {
             stopWatch.start("ScriptGeneration");
 
             List<String> scriptSegments = geminiContentClient.generateScript(
-                    request.getDescription(),
+                    request.getProduct(),
                     analyzedDescriptions,
                     request.getType());
             stopWatch.stop();
@@ -137,7 +137,7 @@ public class ScriptService {
         log.info("[Script-Filming] Start User: {}", userId);
 
         List<GeminiResponse.ScriptSegment> segments = geminiContentClient.generateUserVideoScript(
-                request.getDescription(),
+                request.getProduct(),
                 request.getSceneCount(),
                 request.getType());
 
