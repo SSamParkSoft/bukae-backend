@@ -5,6 +5,10 @@ import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
+import com.java.bukae.external.gemini.dto.GeminiRequest;
+
+import java.util.List;
+
 /**
  * <h2>Gemini API 설정 (GeminiConfig)</h2>
  * <p>
@@ -18,28 +22,51 @@ import org.springframework.context.annotation.Configuration;
 @ConfigurationProperties(prefix = "gemini")
 public class GeminiConfig {
 
-    /**
-     * Gemini API 인증 키
-     */
-    private ApiKey api;
-
-    /**
-     * 모델 설정
-     */
-    private Model model;
-
-    @Getter
-    @Setter
-    public static class ApiKey {
-        private String key;
-    }
-
-    @Getter
-    @Setter
-    public static class Model {
         /**
-         * 기본 모델 ID (예: gemini-1.5-flash)
+         * Gemini API 인증 키
          */
-        private String id;
-    }
+        private ApiKey api;
+
+        /**
+         * 모델 설정
+         */
+        private Model model;
+
+        @Getter
+        @Setter
+        public static class ApiKey {
+                private String key;
+        }
+
+        @Getter
+        @Setter
+        public static class Model {
+                /**
+                 * 기본 모델 ID (예: gemini-1.5-flash)
+                 */
+                private String id;
+        }
+
+        public static final List<GeminiRequest.SafetySetting> DEFAULT_SAFETY_SETTINGS = List.of(
+                        new GeminiRequest.SafetySetting("HARM_CATEGORY_DANGEROUS_CONTENT", "BLOCK_LOW_AND_ABOVE"),
+                        new GeminiRequest.SafetySetting("HARM_CATEGORY_HATE_SPEECH", "BLOCK_LOW_AND_ABOVE"),
+                        new GeminiRequest.SafetySetting("HARM_CATEGORY_HARASSMENT", "BLOCK_LOW_AND_ABOVE"),
+                        new GeminiRequest.SafetySetting("HARM_CATEGORY_SEXUALLY_EXPLICIT", "BLOCK_LOW_AND_ABOVE"));
+
+        public static final String EMBEDDING_MODEL_ID = "gemini-embedding-001";
+
+        /**
+         * 텍스트 생성 API URL을 반환합니다.
+         */
+        public String getGenerateContentUrl() {
+                return "https://generativelanguage.googleapis.com/v1beta/models/" + model.getId() + ":generateContent";
+        }
+
+        /**
+         * 임베딩 API URL을 반환합니다.
+         */
+        public String getEmbeddingApiUrl() {
+                return "https://generativelanguage.googleapis.com/v1beta/models/" + EMBEDDING_MODEL_ID
+                                + ":embedContent";
+        }
 }

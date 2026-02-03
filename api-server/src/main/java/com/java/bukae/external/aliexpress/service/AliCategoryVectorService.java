@@ -2,6 +2,7 @@ package com.java.bukae.external.aliexpress.service;
 
 import com.java.bukae.external.aliexpress.entity.AliCategory;
 import com.java.bukae.external.aliexpress.repository.AliCategoryRepository;
+import com.java.bukae.config.GeminiConfig;
 import com.java.bukae.external.gemini.service.GeminiProcessor;
 import com.java.bukae.external.gemini.service.GeminiShoppingClient;
 import lombok.extern.slf4j.Slf4j;
@@ -68,7 +69,7 @@ public class AliCategoryVectorService {
             try {
                 // 임베딩이 없거나, 다른 모델(예: 구형)로 생성된 경우 갱신
                 // [Refactor] 상수로 비교하여 하드코딩 제거
-                boolean wrongModel = !GeminiShoppingClient.EMBEDDING_MODEL_ID.equals(c.getEmbeddingModelId());
+                boolean wrongModel = !GeminiConfig.EMBEDDING_MODEL_ID.equals(c.getEmbeddingModelId());
 
                 if (c.getVectorJson() == null || c.getVectorJson().isEmpty() || wrongModel) {
                     // Generate new embedding
@@ -78,7 +79,7 @@ public class AliCategoryVectorService {
                     // Save to DB
                     List<Float> values = response.getEmbedding().getValues();
                     c.setVectorJson(objectMapper.writeValueAsString(values));
-                    c.setEmbeddingModelId(GeminiShoppingClient.EMBEDDING_MODEL_ID);
+                    c.setEmbeddingModelId(GeminiConfig.EMBEDDING_MODEL_ID);
                     aliCategoryRepository.save(c);
 
                     // Load to Memory

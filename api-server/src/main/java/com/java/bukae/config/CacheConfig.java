@@ -3,17 +3,19 @@ package com.java.bukae.config;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.EnableCaching;
-import org.springframework.cache.caffeine.CaffeineCacheManager;
+import org.springframework.cache.caffeine.CaffeineCache;
+import org.springframework.cache.support.SimpleCacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
- * [로컬 캐시 설정 (Caffeine Cache)]
+ * <h2>[로컬 캐시 설정]</h2>
  * <p>
- * 반복적이고 변경 빈도가 낮은 데이터 조회(예: 사용자 프로필, 카테고리) 성능을 높이기 위해
- * In-Memory Caching을 적용합니다.
+ * Caffeine 라이브러리를 사용한 In-Memory Caching 설정입니다.<br>
+ * 데이터 변경 빈도가 낮고 조회 빈도가 높은 데이터(사용자 정보, 검색 결과 등)의 응답 속도를 개선합니다.
  * </p>
  */
 @Configuration
@@ -21,22 +23,41 @@ import java.util.concurrent.TimeUnit;
 public class CacheConfig {
 
     /**
-     * 캐시 매니저 (Caffeine 기반)
+     * <h3>캐시 매니저 (Caffeine + Logging)</h3>
+     * <p>
+     * 각 캐시 영역별로 서로 다른 TTL(Time-To-Live)을 적용하기 위해 {@link SimpleCacheManager}를 사용합니다.
+     * 모든 캐시는 {@link CacheLoggingWrapper}로 래핑되어 Hit/Miss 로그를 남깁니다.
+     * </p>
      * <ul>
-     * <li><b>TTL:</b> 10분 (사용자 정보가 자주 바뀌지 않음)</li>
-     * <li><b>Max Size:</b> 10,000 (OOM 방지)</li>
+     * <li><b>users:</b> TTL 10분 (사용자 정보)</li>
+     * <li><b>groundingSearch:</b> TTL 20분 (Grounding 검색 결과)</li>
      * </ul>
      */
     @Bean
     public CacheManager cacheManager() {
-        CaffeineCacheManager cacheManager = new CaffeineCacheManager();
+        SimpleCacheManager cacheManager = new SimpleCacheManager();
 
-        // 기본 캐시 설정
-        cacheManager.setCaffeine(Caffeine.newBuilder()
-                .expireAfterWrite(10, TimeUnit.MINUTES)
-                .maximumSize(10000)
-                .recordStats()); // 모니터링을 위해 통계 활성화
+        cacheManager.setCaches(List.of(
+                buildCache("users", 10),
+                buildCache("groundingSearch", 20)));
 
         return cacheManager;
+    }
+
+    /**
+     * Caffeine Cache 생성 및 로깅 래퍼 적용
+     *
+     * @param name    캐시 이름
+     * @param minutes 만료 시간 (분 단위)
+     * @return 로깅 기능이 추가된 Cache 객체
+     */
+    private CacheLoggingWrapper buildCache(String name, int minutes) {
+        com.github.benmanes.caffeine.cache.Cache<Object, Object> caffeine = Caffeine.newBuilder()
+                .expireAfterWrite(minutes, TimeUnit.MINUTES)
+                .maximumSize(10000)
+                .recordStats()
+                .build();
+
+        return new CacheLoggingWrapper(new CaffeineCache(name, caffeine));
     }
 }

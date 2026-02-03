@@ -9,9 +9,11 @@ import com.java.bukae.external.gemini.dto.GeminiEmbeddingRequest;
 import com.java.bukae.external.gemini.dto.GeminiEmbeddingResponse;
 import com.java.bukae.external.gemini.dto.GeminiRequest;
 import com.java.bukae.external.gemini.dto.GeminiResponse;
+import com.java.bukae.common.constant.MdcConstants;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.*;
 import org.springframework.stereotype.Component;
@@ -78,6 +80,13 @@ public class GeminiProcessor {
     public GeminiResponse sendRequest(GeminiRequest requestBody, String apiKey, String url, String taskName) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
+
+        // [Observability] 분산 추적을 위한 TraceID 주입 (사용자 요청 -> API 서버 -> Gemini)
+        String traceId = MDC.get(MdcConstants.TRACE_ID);
+        if (traceId != null) {
+            headers.add("X-Request-ID", traceId);
+        }
+
         // [Fix] API Key는 헤더("x-goog-api-key")보다 쿼리 파라미터("?key=") 방식이 더 호환성이 높음
         // "API keys are not supported by this API" 오류 해결을 위해 방식 변경
         String finalUrl = url + "?key=" + apiKey;
@@ -123,7 +132,12 @@ public class GeminiProcessor {
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        // headers.set("x-goog-api-key", apiKey); // 제거
+
+        // [Observability] 분산 추적을 위한 TraceID 주입
+        String traceId = MDC.get(MdcConstants.TRACE_ID);
+        if (traceId != null) {
+            headers.add("X-Request-ID", traceId);
+        }
 
         // [Fix] Query Parameter 방식 적용
         String finalUrl = url + "?key=" + apiKey;
@@ -284,5 +298,36 @@ public class GeminiProcessor {
         if (normA == 0 || normB == 0)
             return 0.0;
         return dotProduct / (Math.sqrt(normA) * Math.sqrt(normB));
+    }
+
+    /**
+     * 응답 객체에서 텍스트를 추출하고 안전성 검사를 수행합니다.
+     * <p>
+     * 모든 Gemini 호출에 공통적으로 적용되는 Safety Block 체크 및 파싱 로직을 여기서 중앙 관리합니다.
+     * </p>
+     *
+     * @param response Gemini API 응답 객체
+     * @return 추출된 텍스트
+     * @throws BusinessException 응답이 비어있거나, 안전 정책에 의해 차단되었거나, 파싱 실패 시
+     */
+    public String extractTextFromResponse(GeminiResponse response) {
+        if (response == null || response.getCandidates() == null || response.getCandidates().isEmpty()) {
+            throw new BusinessException(ErrorCode.AI_RESPONSE_EMPTY);
+        }
+
+        GeminiResponse.Candidate candidate = response.getCandidates().get(0);
+
+        if ("SAFETY".equalsIgnoreCase(candidate.getFinishReason())) {
+            log.warn("⛔ [Safety Block] 콘텐츠 생성이 안전 설정에 의해 차단되었습니다. SafetyRatings: {}",
+                    candidate.getSafetyRatings());
+            throw new BusinessException(ErrorCode.GEMINI_SAFETY_BLOCK);
+        }
+
+        try {
+            return candidate.getContent().getParts().get(0).getText();
+        } catch (Exception e) {
+            log.error("❌ 응답 텍스트 추출 실패: {}", e.getMessage());
+            throw new BusinessException(ErrorCode.GEMINI_PARSING_ERROR);
+        }
     }
 }

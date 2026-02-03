@@ -2,6 +2,7 @@ package com.java.bukae.external.gemini.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.java.bukae.config.GeminiConfig;
 import com.java.bukae.external.aliexpress.service.AliCategoryVectorService.ScoredCategoryResult;
 import com.java.bukae.external.gemini.dto.GeminiEmbeddingRequest;
 import com.java.bukae.external.gemini.dto.GeminiEmbeddingResponse;
@@ -15,7 +16,6 @@ import com.java.bukae.product.dto.SearchIntent;
 import com.java.bukae.product.dto.aliexpress.AliSearchRawItem;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -40,52 +40,29 @@ public class GeminiShoppingClient {
 
     private final GeminiProcessor processor;
     private final ObjectMapper objectMapper;
-    private final String apiKey;
-    private final String modelId;
+    private final GeminiConfig geminiConfig;
     private final Executor apiExecutor;
 
     // [Refactor] 임베딩 모델 ID 상수화 (사용자 요청 반영: gemini-embedding-001)
-    // [Refactor] 임베딩 모델 ID 상수화 (사용자 요청 반영: gemini-embedding-001)
     // DB에 저장된 "버전 식별자"입니다. 실제 API 호출 시에는 다를 수 있습니다.
-    public static final String EMBEDDING_MODEL_ID = "gemini-embedding-001";
 
     // [OCP] 전략 패턴 적용
     private final Map<ShoppingPlatform, ShoppingStrategy> strategies;
-
-    private static final List<GeminiRequest.SafetySetting> DEFAULT_SAFETY_SETTINGS = List.of(
-            new GeminiRequest.SafetySetting("HARM_CATEGORY_DANGEROUS_CONTENT", "BLOCK_MEDIUM_AND_ABOVE"),
-            new GeminiRequest.SafetySetting("HARM_CATEGORY_HATE_SPEECH", "BLOCK_MEDIUM_AND_ABOVE"),
-            new GeminiRequest.SafetySetting("HARM_CATEGORY_HARASSMENT", "BLOCK_MEDIUM_AND_ABOVE"),
-            new GeminiRequest.SafetySetting("HARM_CATEGORY_SEXUALLY_EXPLICIT", "BLOCK_MEDIUM_AND_ABOVE"));
 
     public GeminiShoppingClient(
             GeminiProcessor processor,
             ObjectMapper objectMapper,
             List<ShoppingStrategy> strategies,
-            @Value("${gemini.api.key}") String apiKey,
-            @Value("${gemini.model.id}") String modelId,
+            GeminiConfig geminiConfig,
             @Qualifier("apiExecutor") Executor apiExecutor) {
         this.processor = processor;
         this.objectMapper = objectMapper;
-        this.apiKey = apiKey;
-        this.modelId = modelId;
+        this.geminiConfig = geminiConfig;
         this.apiExecutor = apiExecutor;
 
         // 전략 리스트를 Map으로 변환하여 빠른 조회 지원
         this.strategies = strategies.stream()
                 .collect(Collectors.toMap(ShoppingStrategy::getPlatform, Function.identity()));
-    }
-
-    private String getApiUrl() {
-        return "https://generativelanguage.googleapis.com/v1beta/models/" + modelId + ":generateContent";
-    }
-
-    private String getEmbeddingApiUrl() {
-        return "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent";
-    }
-
-    public String getEmbeddingModelId() {
-        return EMBEDDING_MODEL_ID;
     }
 
     // =================================================================================
@@ -216,12 +193,12 @@ public class GeminiShoppingClient {
     public GeminiEmbeddingResponse generateEmbedding(String text) {
         // [Refactor] 사용자 요청에 따라 gemini-embedding-001 모델 사용 및 차원 수 명시 (768)
         GeminiEmbeddingRequest request = GeminiEmbeddingRequest.builder()
-                .model("models/gemini-embedding-001")
+                .model("models/" + GeminiConfig.EMBEDDING_MODEL_ID)
                 .content(GeminiEmbeddingRequest.Content.fromText(text))
                 .outputDimensionality(768) // 차원 수 고정
                 .build();
 
-        return processor.generateEmbedding(request, apiKey, getEmbeddingApiUrl());
+        return processor.generateEmbedding(request, geminiConfig.getApi().getKey(), geminiConfig.getEmbeddingApiUrl());
     }
 
     // =================================================================================
@@ -239,10 +216,11 @@ public class GeminiShoppingClient {
                         .parts(List.of(GeminiRequest.Part.fromText(prompt)))
                         .build()))
                 .generationConfig(config)
-                .safetySettings(DEFAULT_SAFETY_SETTINGS)
+                .safetySettings(GeminiConfig.DEFAULT_SAFETY_SETTINGS)
                 .build();
 
-        GeminiResponse response = processor.sendRequest(request, apiKey, getApiUrl(), "텍스트 생성 (Shopping)");
+        GeminiResponse response = processor.sendRequest(request, geminiConfig.getApi().getKey(),
+                geminiConfig.getGenerateContentUrl(), "텍스트 생성 (Shopping)");
 
         try {
             if (response.getCandidates() == null || response.getCandidates().isEmpty())

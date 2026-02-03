@@ -7,7 +7,6 @@ import com.java.bukae.external.gemini.service.GeminiProcessor;
 import com.java.bukae.product.dto.SearchIntent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 
 import java.util.List;
 
