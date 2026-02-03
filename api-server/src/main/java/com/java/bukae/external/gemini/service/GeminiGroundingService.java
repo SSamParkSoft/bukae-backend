@@ -104,7 +104,8 @@ public class GeminiGroundingService {
                                         .generationConfig(GeminiRequest.GenerationConfig.builder()
                                                         .temperature(TEMP_BALANCED)
                                                         .build())
-                                        .safetySettings(GeminiConfig.DEFAULT_SAFETY_SETTINGS)
+                                        // Grounding은 검색 결과에 민감한 키워드가 포함될 수 있으므로 완화된 정책 사용
+                                        .safetySettings(GeminiConfig.RELAXED_SAFETY_SETTINGS)
                                         .build();
 
                         String result = processor.extractTextFromResponse(
