@@ -410,7 +410,7 @@ public class GeminiContentClient {
                 try {
                         // Grounding Tool 설정
                         GeminiRequest.Tool googleSearchTool = GeminiRequest.Tool.builder()
-                                        .googleSearch(new GeminiRequest.GoogleSearch())
+                                        .googleSearch(java.util.Collections.emptyMap())
                                         .build();
 
                         String prompt = """

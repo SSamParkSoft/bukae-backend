@@ -102,13 +102,6 @@ public class GeminiRequest {
     @AllArgsConstructor
     public static class Tool {
         @JsonProperty("google_search")
-        private GoogleSearch googleSearch;
-    }
-
-    @Data
-    @Builder
-    @NoArgsConstructor
-    public static class GoogleSearch {
-        // Empty object acts as a flag for Google Search Grounding
+        private Object googleSearch;
     }
 }
