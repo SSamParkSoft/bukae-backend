@@ -62,7 +62,7 @@ public class GeminiScriptGenerator {
                 // [Security] Prompt Injection 방지: 입력 데이터를 JSON으로 직렬화
                 String inputJson = safeSerialize(Map.of(
                                 "productName", product.title(),
-                                "mallName", product.getMallName(),
+                                "mallName", resolveFriendlyMallName(product.getMallName()),
                                 "searchInfo", searchInfo,
                                 "sceneCount", imageAnalyses.size(),
                                 "visualReferences", storyboardBuilder.toString()));
@@ -152,7 +152,7 @@ public class GeminiScriptGenerator {
                 // [Security] 입력 데이터 직렬화
                 String inputJson = safeSerialize(Map.of(
                                 "productInfo", product.title(),
-                                "mallName", product.getMallName(),
+                                "mallName", resolveFriendlyMallName(product.getMallName()),
                                 "searchInfo", searchInfo));
 
                 String prompt = """
@@ -224,5 +224,17 @@ public class GeminiScriptGenerator {
                         log.warn("⚠️ JSON 직렬화 실패: {}", e.getMessage());
                         return String.valueOf(object);
                 }
+        }
+
+        private String resolveFriendlyMallName(String mallName) {
+                if (mallName == null)
+                        return "쇼핑몰";
+                // 대소문자 무시하고 비교
+                String upperName = mallName.toUpperCase();
+                if (upperName.contains("ALI"))
+                        return "알리익스프레스";
+                if (upperName.contains("COUPANG"))
+                        return "쿠팡";
+                return mallName;
         }
 }
