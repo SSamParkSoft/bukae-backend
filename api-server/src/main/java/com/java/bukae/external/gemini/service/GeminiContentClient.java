@@ -77,6 +77,7 @@ public class GeminiContentClient {
          *
          * <h3>Logic Flow</h3>
          * <ol>
+         * <li><b>[New] Google Search Grounding:</b> 상품 정보를 검색하여 최신 정보 보강</li>
          * <li>이미지 분석 결과를 텍스트 스토리보드로 변환</li>
          * <li>{@link ShortsScriptType}에서 프롬프트 가이드(컨셉, 말투, 구조, Few-Shot 예시) 로드</li>
          * <li>"천재적인 카피라이터" 페르소나를 부여하여 프롬프트 구성</li>
@@ -94,6 +95,9 @@ public class GeminiContentClient {
                         ShortsScriptType scriptType) {
                 log.info("📝 [AI 통합 대본 생성] 컨셉: {}, 장면 수: {}건",
                                 scriptType.getTitle(), imageAnalyses.size());
+
+                // 1. Google Search Grounding으로 정보 보강
+                String searchInfo = searchProductInfo(productDescription);
 
                 StringBuilder storyboardBuilder = new StringBuilder();
                 for (int i = 0; i < imageAnalyses.size(); i++) {
@@ -132,12 +136,14 @@ public class GeminiContentClient {
                                 ### 📝 작성 지침
                                 1. 위 [레퍼런스 대본]의 문체, 단어 선택, 문장 길이를 벤치마킹하세요.
                                 2. 제공된 [이미지 분석] 내용을 바탕으로 대사 내용을 구성하되, 이미지를 묘사하지 말고 **이미지가 의미하는 바(스토리)**를 말하세요.
-                                3. **총 %d개의 장면**이므로, 정확히 **%d개의 문장**으로 완성하세요.
+                                3. [추가 정보]에 있는 실제 상품 정보를 적극 활용하여 전문성과 신뢰도를 높이세요.
+                                4. **총 %d개의 장면**이므로, 정확히 **%d개의 문장**으로 완성하세요.
 
                                 ---
 
                                 ### 📦 입력 데이터
-                                - 상품 정보: %s
+                                - 상품 제목/설명: %s
+                                - [추가 정보(Google Search)]: %s
                                 - 장면 수: %d개
                                 - 시각적 참고 자료:
                                 %s
@@ -160,6 +166,7 @@ public class GeminiContentClient {
                                 imageAnalyses.size(),
                                 imageAnalyses.size(),
                                 productDescription,
+                                searchInfo,
                                 imageAnalyses.size(),
                                 storyboardBuilder.toString());
 
@@ -186,6 +193,9 @@ public class GeminiContentClient {
 
                 ShortsScriptType.ScriptGuide guide = scriptType.getGuide();
 
+                // 1. Google Search Grounding으로 정보 보강
+                String searchInfo = searchProductInfo(productDescription);
+
                 String prompt = """
                                 당신은 '숏폼 영상 연출 감독'입니다.
                                 상품 정보를 바탕으로 사용자가 직접 촬영할 수 있는 **[촬영 가이드(Shot List)]**와 **[나레이션]**을 기획하세요.
@@ -205,6 +215,7 @@ public class GeminiContentClient {
 
                                 ### 📦 입력 데이터
                                 - 상품 정보: %s
+                                - [추가 정보(Google Search)]: %s
 
                                 ### 📤 출력 형식 (Strict JSON Array)
                                 [
@@ -221,7 +232,8 @@ public class GeminiContentClient {
                                 guide.concept(),
                                 guide.tone(),
                                 guide.openingPhrase(),
-                                productDescription);
+                                productDescription,
+                                searchInfo);
 
                 String jsonResponse = callGeminiText(prompt, true, 0.7f, "사용자 비디오 대본 생성");
 
@@ -378,6 +390,59 @@ public class GeminiContentClient {
                         log.warn("⚠️ [이미지 분석 파싱 실패] Raw Text로 대체합니다.", e);
                         // JSON 파싱 실패 시, 혹시 모를 텍스트 응답이라도 반환 시도
                         return "이미지 분석 데이터 추출 실패 (기본 묘사 모드)";
+                }
+        }
+
+        // =================================================================================
+        // 4. 상품 정보 검색 (Google Search Grounding)
+        // =================================================================================
+
+        /**
+         * <b>[상품 정보 보강]</b>
+         * <p>
+         * 사용자 입력이 부족할 경우, Google Search Grounding을 통해 최신/상세 상품 정보를 검색하여 요약합니다.
+         * </p>
+         */
+        public String searchProductInfo(String query) {
+                String taskName = "상품 정보 검색 (Grounding)";
+                log.info("🔍 [Grounding] 검색 시작: {}", query);
+
+                try {
+                        // Grounding Tool 설정
+                        GeminiRequest.Tool googleSearchTool = GeminiRequest.Tool.builder()
+                                        .googleSearch(new GeminiRequest.GoogleSearch())
+                                        .build();
+
+                        String prompt = """
+                                        당신은 **'전문 상품 리뷰어'**입니다. 다음 상품에 대해 Google 검색을 수행하고,
+                                        대본 작성에 도움이 될 만한 **핵심 특징, 장점(Pros), 단점(Cons), 가격대, 사용자 반응**을 요약하세요.
+
+                                        - 검색어: %s
+                                        - 출력 형식: 글머리 기호(Bullet points)로 핵심만 간결하게 요약.
+                                        """.formatted(query);
+
+                        GeminiRequest requestBody = GeminiRequest.builder()
+                                        .contents(List.of(
+                                                        GeminiRequest.Content.builder()
+                                                                        .parts(List.of(GeminiRequest.Part
+                                                                                        .fromText(prompt)))
+                                                                        .build()))
+                                        .tools(List.of(googleSearchTool)) // Google Search 활성화
+                                        .generationConfig(GeminiRequest.GenerationConfig.builder()
+                                                        .temperature(0.5f)
+                                                        .build())
+                                        .safetySettings(DEFAULT_SAFETY_SETTINGS)
+                                        .build();
+
+                        String result = extractTextFromResponse(
+                                        processor.sendRequest(requestBody, apiKey, getApiUrl(), taskName));
+
+                        log.info("🔍 [Grounding] 검색 결과 요약:\n{}", result);
+                        return result;
+
+                } catch (Exception e) {
+                        log.warn("⚠️ [Grounding] 검색 실패: {}", e.getMessage());
+                        return "(검색 결과 없음 - 기본 정보로 진행)";
                 }
         }
 

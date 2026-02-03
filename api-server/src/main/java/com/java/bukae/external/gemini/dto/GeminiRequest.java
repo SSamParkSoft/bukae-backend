@@ -29,6 +29,9 @@ public class GeminiRequest {
     @JsonProperty("safety_settings")
     private List<SafetySetting> safetySettings;
 
+    // [Google Search Grounding]
+    private List<Tool> tools;
+
     // --- Inner Classes ---
 
     @Data
@@ -76,13 +79,13 @@ public class GeminiRequest {
         @JsonProperty("response_mime_type")
         private String responseMimeType; // "application/json"
 
-        private Float temperature;        // 0.0 ~ 2.0 (창의성 조절)
+        private Float temperature; // 0.0 ~ 2.0 (창의성 조절)
 
         @JsonProperty("top_p")
         private Float topP;
 
         @JsonProperty("max_output_tokens")
-        private Integer maxOutputTokens;  // 응답 텍스트 최대 길이
+        private Integer maxOutputTokens; // 응답 텍스트 최대 길이
     }
 
     @Data
@@ -91,5 +94,21 @@ public class GeminiRequest {
     public static class SafetySetting {
         private String category;
         private String threshold;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class Tool {
+        @JsonProperty("google_search")
+        private GoogleSearch googleSearch;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    public static class GoogleSearch {
+        // Empty object acts as a flag for Google Search Grounding
     }
 }

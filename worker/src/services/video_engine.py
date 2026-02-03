@@ -97,80 +97,83 @@ class VideoEngine:
         
         # 박스 폭 기반 자동 줄바꿈
         # 프론트에서 넘어온 width가 유효하면 그 값을, 아니면 캔버스(1080) 전체를 사용
-        # [BugFix] width가 0이면 좌표계산(transform.py)과 동일하게 1080을 기준으로 잡아야 중앙 정렬 수식이 맞음
-        width_val = float(text_obj.transform.width) * float(text_obj.transform.scaleX)
-        box_w = width_val if width_val > 0 else self.CANVAS_W
+        # [WYSIWYG Fix 6.0] Scale-Corrected Logic
+        # Frontend: wordWrapWidth = width / scaleX, fontSize = raw. (Local Space)
+        # Backend: box_w = width, fontSize = raw * scaleX. (Global Space)
+        # Capacity Match: (W/S)/F == W/(F*S)
         
-        box_h = float(text_obj.transform.height) * float(text_obj.transform.scaleY)
+        scale_x = float(text_obj.transform.scaleX) if text_obj.transform.scaleX > 0 else 1.0
+        scale_y = float(text_obj.transform.scaleY) if text_obj.transform.scaleY > 0 else 1.0
         
-        # Font Path 미리 계산 (Wrap에 필요)
+        # 1. Global Box Dimensions
+        box_w_raw = float(text_obj.transform.width)
+        box_w = box_w_raw if box_w_raw > 1.0 else self.CANVAS_W
+        
+        box_h_raw = float(text_obj.transform.height)
+        box_h = box_h_raw if box_h_raw > 1.0 else 0.0 # Height serves as anchor check
+
+        # 2. Global Font Size (Effective Size on Screen)
+        # FFmpeg draws pixels, so we must scale the font itself
+        original_font_size = text_obj.font.size
+        effective_font_size = int(original_font_size * scale_x)
+        
+        # Font File Check
         font_path = self._get_font_path(getattr(text_obj.font, 'family', 'NanumGothicBold'))
-        font_size = text_obj.font.size
         
-        # max_width는 줄바꿈 기준
-        max_width = box_w if box_w > 0 else (self.CANVAS_W * 0.8)
+        # 3. Wrapping
+        # 5% Tolerance kept for engine differences
+        max_width = (box_w * 1.05) if box_w_raw > 1.0 else (self.CANVAS_W * 0.9)
         
-        # [WYSIWYG Fix 4.0] Pillow 기반 정밀 줄바꿈 (Heuristic 제거)
-        content = self._wrap_text(raw_content, font_path, font_size, max_width)
-
-        line_spacing = font_size * 0.2
-
-        # 박스 기준 정렬 및 좌표 계산
+        content = self._wrap_text(raw_content, font_path, effective_font_size, max_width)
+        
+        # 4. Spacing & Positioning
+        line_spacing = effective_font_size * 0.2
+        
         raw_x, raw_y = calculate_bbox_position(text_obj.transform.model_dump())
-        
-        # [좌표 계산 정밀화]
-        # FFmpeg의 'text_align' 옵션은 폰트/버전마다 동작이 미묘하게 다르고,
-        # 우리가 계산한 x좌표(Box Left)와 충돌할 수 있으므로 제거합니다.
-        # 대신 Python 레벨에서 "텍스트 시작점(Left X)"을 직접 계산하여 주입합니다.
-        
-        # [WYSIWYG Fix 2.0]
-        # 1. 좌표 기준 정밀화: FFmpeg 버전/설정에 따라 text_align='C'가 X좌표를 Center Anchor로 쓰지 않고
-        #    Left Anchor로 쓰는 경우가 있어 "오른쪽 쏠림(Stuck to Right)" 현상 발생.
-        #    -> 안전하게 'Left Edge'를 기준으로 X좌표를 직접 계산합니다. (text_w 활용)
-        
-        # 2. 줄바꿈 이슈: NanumGothicBold 기준 0.9 배율은 너무 보수적이라 2줄이 3줄로 됨.
-        #    -> _wrap_text 함수에서 배율 완화 예정.
-
         val_lower = text_obj.alignment.lower()
         
-        # 1. Horizontal Alignment & X Code (Using text_w for robust block positioning)
+        # --- X Coordinate Logic ---
+        # Note: raw_x includes Text-Scale logic from transform.py? 
+        # transform.py calculate_bbox_position usually handles position scaling.
+        # But for 'text_w' adjustment, we use the Measured Wrapped Width.
+        
+        # Problem: 'text_w' is calculated by FFmpeg using 'effective_font_size'.
+        # This matches our global space logic.
+        
         if 'right' in val_lower:
-            # Right Align: Box Right - Text Width
             text_align_flag = 'R'
-            x_expr = f"{raw_x} + {box_w} - text_w" 
+            if box_w_raw <= 1.0: 
+                x_expr = f"{raw_x} + {self.CANVAS_W/2} - text_w"
+            else:
+                 x_expr = f"{raw_x} + {box_w} - text_w"
+                 
         elif 'left' in val_lower:
-            # Left Align: Box Left
             text_align_flag = 'L'
-            x_expr = f"{raw_x}"
+            if box_w_raw <= 1.0:
+                 x_expr = f"{raw_x} - {self.CANVAS_W/2}"
+            else:
+                 x_expr = f"{raw_x}"
         else:
-            # Center Align (Default): Box Left + (Box Width - Text Width) / 2
-            # 이 수식은 text_align 지원 여부와 무관하게 텍스트 블록을 중앙에 배치합니다.
+            # Center Align
             text_align_flag = 'C'
-            x_expr = f"{raw_x} + ({box_w} - text_w) / 2"
+            if box_w_raw <= 1.0:
+                x_expr = f"{raw_x} - text_w / 2"
+            else:
+                x_expr = f"{raw_x} + ({box_w} - text_w) / 2"
 
-        # [WYSIWYG Fix 3.0]
-        # 2. Vertical Position & Y Code
-        # 이슈: 프론트엔드 버그로 인해 Scene 2부터 height가 0으로 들어오는 경우 발생.
-        # 현상: transform.py에서 h=0이면 raw_y가 Center(1632)가 됨. 
-        #      이를 Top-Left로 그대로 쓰면 텍스트가 화면 중앙부터 시작해 아래로 그려짐 (의도보다 내려감).
-        # 해결: height가 0이면 raw_y를 Center Anchor로 간주하고, 
-        #      "텍스트 전체 높이의 절반"만큼 위로 올려서 수직 중앙 정렬을 맞춤.
-        
+        # --- Y Coordinate Logic ---
         line_count = len(content.split('\n'))
-        # 줄간격 1.2 (line_spacing = 0.2 * font_size) 반영
-        total_text_height = line_count * font_size * 1.2 
+        total_text_height = line_count * effective_font_size * 1.25 
         
-        if box_h <= 1.0: # Height가 0에 가까우면 (Frontend Data 누락)
-             # Center Anchor Logic: Y = CenterY - HalfHeight
+        if box_h <= 1.0: 
              y_expr = f"{raw_y} - {total_text_height} / 2"
         else:
-             # Normal Logic: Y = TopLeftY (Frontend data is correct)
              y_expr = f"{raw_y}"
 
         drawtext_args = {
             'text': content,
             'fontfile': font_path,
-            'fontsize': font_size,
+            'fontsize': effective_font_size,
             'fontcolor': hex_to_ffmpeg_color(text_obj.color),
             'x': x_expr,
             'y': y_expr,
