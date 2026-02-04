@@ -1,235 +1,154 @@
 import ffmpeg
 import os
 import logging
-import subprocess
-from typing import List
-from src.dtos import Scene
-from src.logger import get_logger
-from src.exceptions import CompositionError, ErrorCode
+from typing import List, Tuple, Optional
 
+from src.dtos import Scene
+from src.config import config
+from src.logger import get_logger
+from src.exceptions import CompositionError
+
+# [Strategy Pattern]
+from src.services.strategies.cpu import CpuStrategy
+from src.services.strategies.gpu import GpuStrategy
 
 
 class Composer:
+    """
+    [영상 합성 서비스]
+    
+    개별 렌더링된 씬(Scene) 클립들을 결합하여 최종 영상을 생성합니다.
+    단순 연결(Concat)뿐만 아니라 트랜지션, 오디오 덕킹, 배속, 워터마크 등
+    후처리(Post-Processing) 로직을 담당합니다.
+    """
+
     def __init__(self, work_dir: str, task_id: str):
         self.work_dir = work_dir
         self.logger = get_logger(__name__, job_id=task_id)
 
-    def _apply_watermark(self, v_stream):
-        """워터마크 오버레이 적용 (우측 하단)"""
-        from src.config import config # 순환 참조 방지
-        
-        wm_path = config.WATERMARK_PATH
-        if not config.ENABLE_WATERMARK or not os.path.exists(wm_path):
-            return v_stream
-            
-        try:
-            # 워터마크 오버레이 (우측 하단 40px 여백)
-            # x = main_w - overlay_w - 40
-            # y = main_h - overlay_h - 40
-            wm_input = ffmpeg.input(wm_path)
-            self.logger.info(f"💧 [Watermark] 워터마크 적용됨: {os.path.basename(wm_path)}")
-            return ffmpeg.overlay(v_stream, wm_input, x='main_w-overlay_w-40', y='main_h-overlay_h-40')
-        except Exception as e:
-            self.logger.warning(f"⚠️ [Watermark] 워터마크 적용 실패 (무시됨): {e}")
-            return v_stream
-
-    def _get_ffmpeg_transition(self, type_name: str, direction: str = None) -> str:
-        """씬 전환 효과 매핑"""
-        type_name = (type_name or 'none').lower()
-        direction = (direction or 'left').lower()
-        transitions = {
-            'fade': 'fade',
-            'slide': f'slide{direction}',
-            'wipe': f'wipe{direction}',
-            'zoom': 'circleopen',   # Legacy support
-            'zoomin': 'zoomin',     # Real Zoom In
-            'circle': 'circleopen',
-            'pixelize': 'pixelize',
-            'glitch': 'pixelize',   # Fallback
-            'dissolve': 'dissolve',
-            'blur': 'hblur',        # Alias
-            'hblur': 'hblur',
-            'rectcrop': 'rectcrop',
-            'circlecrop': 'circlecrop',
-            # Directional Transitions
-            'cover': f'cover{direction}',
-            'reveal': f'reveal{direction}',
-            'diag': f'diag{direction[:2]}' if direction in ['tl', 'tr', 'bl', 'br'] else 'diagtl'
-        }
-        return transitions.get(type_name, 'none')
-
-    def concat_with_transitions(self, clip_paths: List[str], scenes: List[Scene], bgm_path: str = None, bgm_volume: float = 0.3, playback_speed: float = 1.0) -> str:
+    def concat_with_transitions(self, clip_paths: List[str], scenes: List[Scene], bgm_path: Optional[str] = None, bgm_volume: float = 0.3, playback_speed: float = 1.0) -> str:
         """
-        영상 합성 엔진
-        개별 렌더링된 클립들을 하나의 완성된 영상으로 연결합니다.
-        지원 기능: 트랜지션(XFade), 오디오 덕킹(Ducking), 배속 처리 등.
+        [메인 파이프라인] 영상 합성 및 후처리 실행
+        
+        Args:
+            clip_paths: 개별 렌더링된 mp4 파일 경로 리스트
+            scenes: 씬 메타데이터 리스트 (트랜지션 정보 포함)
+            bgm_path: 배경음악 파일 경로 (Nullable)
+            bgm_volume: 배경음악 볼륨 (0.0 ~ 1.0)
+            playback_speed: 전체 영상 배속 (0.5 ~ 4.0 권장)
+
+        Returns:
+            str: 최종 생성된 영상 파일의 절대 경로
         """
         output_path = os.path.join(self.work_dir, "final_result.mp4")
         
         v_streams = []
         a_streams = []
         
-        # 1. 입력 스트림 전처리 및 규격 정규화 (모노 44.1k 통일)
+        # 1. 입력 스트림 전처리 (Normalization)
+        # 모든 입력 클립을 동일한 타임베이스와 오디오 포맷으로 통일해야 xfade 등에서 오류가 발생하지 않음
         for p in clip_paths:
             inp = ffmpeg.input(p)
             v_streams.append(
                 inp.video
-                .filter('setsar', 1)
-                .filter('settb', 'AVTB') # [Fix] Timebase 불일치로 인한 xfade 오류 해결 (1/1000000 vs 1/15360)
+                .filter('setsar', 1)      # Pixel Aspect Ratio 1:1 강제
+                .filter('settb', 'AVTB')  # Timebase 정규화 (중요)
             )
             a_streams.append(
                 inp.audio
                 .filter('aresample', 44100)
-                .filter('aformat', channel_layouts='stereo') # [Fix] 모든 입력을 Stereo로 통일
+                .filter('aformat', channel_layouts='stereo') # Mono -> Stereo 변환
             )
         
-        v_stream = v_streams[0]
-        a_stream = a_streams[0]
-        
-        # 2. 씬 연결 (XFade 루프)
-        v_stream, a_stream, current_total_duration = self._stitch_video_streams(v_streams, a_streams, scenes)
+        if not v_streams:
+            raise CompositionError("합성할 입력 클립이 없습니다.")
+
+        # 2. 씬 연결 (Stitching with Transitions)
+        # 리스트의 첫 번째 클립을 시작으로 루프를 돌며 트랜지션을 적용
+        v_stream, a_stream, _ = self._stitch_video_streams(v_streams, a_streams, scenes)
 
         # 3. 배속(Playback Speed) 적용
-        # 영상과 나레이션(Voice)에만 배속을 적용하고, BGM은 원본 속도를 유지하기 위해 순서를 앞당김
+        # 영상(Video)과 나레이션(Voice)에만 배속을 적용하고, BGM은 원본 속도를 유지하기 위해 여기서 처리
         final_audio = a_stream 
+        
+        if abs(playback_speed - 1.0) > 0.01:
+            v_stream, final_audio = self._apply_playback_speed(v_stream, final_audio, playback_speed)
 
-        if abs(playback_speed - 1.0) > 0.01: # 1.0이 아닐 때만 적용
-            if playback_speed < 0.5 or playback_speed > 4.0:
-                self.logger.warning(f"⚠️ [Composer] 극단적 배속 ({playback_speed:.2f}x) 감지: 음질 저하나 처리 시간이 증가할 수 있습니다.")
-            else:
-                self.logger.info(f"⏩ [Speed] 배속 적용됨: x{playback_speed:.2f}")
-            
-            # Video Speed: setpts = PTS / SPEED, 그리고 FPS 30 강제 고정 (인코더 폭주 방지)
-            v_stream = v_stream.filter('setpts', f"PTS/{playback_speed}").filter('fps', fps=30, round='up')
-            
-            # Audio Speed: atempo (0.5 ~ 2.0 지원, 그 외에는 체이닝 필요)
-            # 예: 4배속 -> atempo=2.0, atempo=2.0
-            speed_temp = playback_speed
-            while speed_temp > 2.0:
-                final_audio = final_audio.filter('atempo', 2.0)
-                speed_temp /= 2.0
-            
-            if speed_temp < 0.5: # 0.5배속 미만 (Slow Motion)
-                while speed_temp < 0.5:
-                    final_audio = final_audio.filter('atempo', 0.5)
-                    speed_temp *= 2.0
-            
-            # 남은 배수 적용 (0.5 <= speed <= 2.0)
-            if abs(speed_temp - 1.0) > 0.01:
-                final_audio = final_audio.filter('atempo', speed_temp)
-
-        # 6. 워터마크 적용 (가장 마지막 단계에서 최상단 오버레이)
+        # 4. 워터마크 오버레이 (Post-Effect)
+        # 트랜지션이나 배속에 영향을 받지 않도록 가장 나중에 덮어씌움
         v_stream = self._apply_watermark(v_stream)
 
-        # 4. 오디오 사이드체인 (Ducking) 로직
-        # 배속 처리된 오디오(나레이션)에 BGM을 믹싱 (BGM은 정속 유지됨)
+        # 5. 오디오 믹싱 (Ducking)
+        # 배속 처리된 나레이션 트랙에 BGM을 사이드체인 컴프레션으로 믹싱
         final_audio = self._apply_audio_ducking(final_audio, bgm_path, bgm_volume)
 
-        # [Mastering] 오디오 음량 평준화 (Loudness Normalization)
-        # [Removed] t3.small 메모리 부족 이슈로 비활성화 (dynaudnorm은 lookahead 버퍼 많이 씀)
-        # final_audio = final_audio.filter('dynaudnorm', f=50, g=31)
-
-        # 5. 최종 인코딩 (환경 변수에 따른 CPU/GPU 스위칭)
-        use_gpu = os.getenv('USE_GPU_ACCELERATION', 'false').lower() == 'true'
-        
-        if use_gpu:
-            self.logger.info(f"🚀 [Composer] 최종 인코딩 시작 (GPU Mode: h264_nvenc, Speed: {playback_speed}x)")
-            # GPU 옵션: h264_nvenc, p5, CQ mode (VideoEngine과 동일 품질)
-            output_args = {
-                'vcodec': 'hevc_nvenc',
-                'acodec': 'aac',
-                'audio_bitrate': '128k',
-                'ar': '44100',
-                'pix_fmt': 'yuv420p',
-                
-                # [NVENC Optimized Setting]
-                'preset': 'p4',           # Balanced Performance
-                'cq': 25,                 # Constant Quality
-                'qmin': 21, 'qmax': 29,   # Quality Range
-                'b:v': '0',               # Disable CBR for CQ
-                'maxrate:v': '12M',       # Peak Cap
-                'bufsize:v': '24M',       # Buffer
-                'profile:v': 'main',
-                'level:v': '5.1',
-                'rc-lookahead': 16,
-                'spatial-aq': 1,
-                'temporal-aq': 1,
-                'bf': 3,
-                
-                # Stability
-                'max_muxing_queue_size': '1024',
-                'tag:v': 'hvc1'
-            }
+        # 6. 최종 인코딩 (Encoding)
+        # Strategy 패턴을 사용하여 환경(GPU/CPU)에 맞는 코덱과 파라미터 로드
+        if config.USE_GPU_ACCELERATION:
+             # Composer는 단일 프로세스이므로 단순하게 GPU 0번 할당 (필요 시 Round Robin 가능)
+             strategy = GpuStrategy(0)
+             os.environ["CUDA_VISIBLE_DEVICES"] = "0"
+             mode_str = "GPU (h264_nvenc)"
         else:
-            self.logger.info(f"🚀 [Composer] 최종 인코딩 시작 (CPU Mode: libx264, Speed: {playback_speed}x)")
-            # CPU 옵션: libx264, superfast
-            output_args = {
-                'vcodec': 'libx264',
-                'acodec': 'aac',
-                'audio_bitrate': '128k',
-                'ar': '44100',
-                'pix_fmt': 'yuv420p',
-                'preset': 'superfast',
-                'crf': 23,
-                'threads': 1,
-                'max_muxing_queue_size': 512
-            }
+             strategy = CpuStrategy()
+             mode_str = "CPU (libx264)"
 
-        # [Debug] 입력 파일 상태 확인
-        for i, clip_path in enumerate(clip_paths):
-            if os.path.exists(clip_path):
-                size_mb = os.path.getsize(clip_path) / (1024 * 1024)
-                self.logger.debug(f"   📄 클립 {i}: {os.path.basename(clip_path)} ({size_mb:.2f} MB)")
-            else:
-                self.logger.error(f"   ❌ 클립 {i} 누락됨: {clip_path}")
+        self.logger.info(f"🚀 [Composer] 최종 인코딩 시작 ({mode_str}, Speed: {playback_speed}x)")
+        output_args = strategy.get_final_output_args()
+
+        # [Debug] 입력 파일 상태 로깅
+        self._log_clip_stats(clip_paths)
 
         try:
+            # FFmpeg 실행
             stream = ffmpeg.output(v_stream, final_audio, output_path, **output_args)
             
-            # [Debug] 실행될 FFmpeg 명령어 로깅
+            # 명령어 로깅 (디버깅용)
             cmd_args = ffmpeg.compile(stream, overwrite_output=True)
-            # cmd_args는 리스트이므로 문자열로 변환하여 출력
-            self.logger.info(f"🛠️ [FFmpeg Command Info]:")
-            self.logger.info(f"   {' '.join(cmd_args)}")
+            self.logger.info(f"🛠️ [FFmpeg Command]: {' '.join(cmd_args)}")
 
             ffmpeg.run(stream, capture_stdout=False, capture_stderr=True, overwrite_output=True)
             return output_path
+
         except ffmpeg.Error as e:
             err_log = e.stderr.decode('utf-8') if e.stderr else str(e)
-            self.logger.error(f"❌ [Composer] 최종 합성 실패. 상세내역:\n{err_log}")
-            # 장애 대응: 운영자가 즉시 알 수 있도록 예외 재발생
+            self.logger.error(f"❌ [Composer] 최종 합성 실패:\n{err_log}")
             raise CompositionError(
                 "FFmpeg 최종 영상 합성 프로세스가 실패했습니다.", 
                 details={"stderr": err_log},
                 original_exception=e
             )
 
-
-    def _stitch_video_streams(self, v_streams, a_streams, scenes) -> tuple:
-        """씬과 씬 사이를 트랜지션으로 연결합니다."""
+    def _stitch_video_streams(self, v_streams, a_streams, scenes) -> Tuple[object, object, float]:
+        """
+        [내부 로직] 클립 이어붙이기 (Concat vs XFade)
+        
+        트랜지션이 있는 경우 'xfade' 필터를 사용하고, 없는 경우 단순 'concat' 필터를 사용하여
+        모든 씬을 하나의 스트림으로 연결합니다.
+        """
         v_stream = v_streams[0]
         a_stream = a_streams[0]
         total_duration = scenes[0].duration
 
         for i in range(1, len(v_streams)):
             next_v, next_a, curr_scene = v_streams[i], a_streams[i], scenes[i]
+            
             trans_obj = getattr(curr_scene, 'transition', None)
             trans_dur = getattr(trans_obj, 'duration', 0.5) if trans_obj and trans_obj.type != 'none' else 0.0
             
             if trans_dur > 0:
-                # [SafeGuard] 트랜지션 길이가 앞 영상이나 뒷 영상보다 길면 오류 발생 (음수 오프셋 등)
-                # 앞 영상 합산 길이(total_duration)와 현재 씬 길이(curr_scene.duration) 중 작은 값보다 작아야 함
-                # 안전 마진 0.1초 확보
+                # [SafeGuard] 트랜지션 길이 자동 보정
+                # 트랜지션 시간은 (누적 영상 길이)와 (현재 씬 길이) 중 짧은 쪽보다 작아야 함 (0.1초 마진)
                 max_allowed = min(total_duration, curr_scene.duration) - 0.1
                 if max_allowed < 0: max_allowed = 0
                 
                 if trans_dur > max_allowed:
-                    self.logger.warning(f"⚠️ [Composer] 트랜지션 길이 자동 조정: {trans_dur:.2f}s -> {max_allowed:.2f}s (영상 길이 초과 방지)")
+                    self.logger.warning(f"⚠️ [Composer] 트랜지션 길이 조정: {trans_dur:.2f}s -> {max_allowed:.2f}s (오류 방지)")
                     trans_dur = max_allowed
                 
-                # 조정 후에도 너무 짧으면 트랜지션 취소 (최소 0.1초)
                 if trans_dur < 0.1:
-                    offset = total_duration # 단순 연결
+                    # 트랜지션 하기에 너무 짧으면 단순 연결로 전환
+                    offset = total_duration
                     trans_dur = 0
                 else:
                     offset = total_duration - trans_dur
@@ -237,50 +156,150 @@ class Composer:
                 if trans_dur > 0:
                     trans_name = self._get_ffmpeg_transition(trans_obj.type, trans_obj.direction)
                     
+                    # Video: XFade (교차 페이드)
                     v_stream = ffmpeg.filter([v_stream, next_v], 'xfade', transition=trans_name, duration=trans_dur, offset=offset)
+                    # Audio: Acrossfade (오디오 교차 페이드)
                     a_stream = ffmpeg.filter([a_stream, next_a], 'acrossfade', d=trans_dur, c1='tri', c2='tri')
+                    
                     total_duration = offset + curr_scene.duration
                 else:
-                     # Fallback to simple concat
+                    # Fallback Concat (No Transition)
                     joined = ffmpeg.concat(v_stream, a_stream, next_v, next_a, v=1, a=1).node
                     v_stream, a_stream = joined[0], joined[1]
                     total_duration += curr_scene.duration
             else:
+                # 트랜지션 없음: 단순 Concat이 훨씬 빠르고 안정적
                 joined = ffmpeg.concat(v_stream, a_stream, next_v, next_a, v=1, a=1).node
                 v_stream, a_stream = joined[0], joined[1]
                 total_duration += curr_scene.duration
         
         return v_stream, a_stream, total_duration
 
+    def _apply_playback_speed(self, v_stream, a_stream, speed: float):
+        """
+        [배속 처리]
+        Video: setpts 필터 (Timestamp 조정하여 재생 속도 변경)
+        Audio: atempo 필터 (Pitch 유지하며 속도 변경)
+        """
+        if speed < 0.5 or speed > 4.0:
+            self.logger.warning(f"⚠️ [Speed] {speed:.2f}x 배속은 권장 범위를 벗어납니다. (Audio Artifact 가능성 있음)")
+        
+        self.logger.info(f"⏩ [Speed] 배속 적용: x{speed:.2f}")
+        
+        # 1. Video Speed Control
+        # setpts=PTS/SPEED
+        # fps=30: 배속 시 프레임이 비거나 넘치는 것을 방지하기 위해 FPS 재조정 (필수)
+        v_stream = v_stream.filter('setpts', f"PTS/{speed}").filter('fps', fps=30, round='up')
+        
+        # 2. Audio Speed Control
+        # atempo 필터는 0.5 ~ 2.0 사이만 지원하므로, 범위를 벗어나면 체이닝(Chaining) 필요
+        speed_temp = speed
+        final_audio = a_stream
+        
+        # 2.0배속 초과 시 (예: 4.0x -> 2.0 * 2.0)
+        while speed_temp > 2.0:
+            final_audio = final_audio.filter('atempo', 2.0)
+            speed_temp /= 2.0
+        
+        # 0.5배속 미만 시 (예: 0.25x -> 0.5 * 0.5)
+        while speed_temp < 0.5:
+            final_audio = final_audio.filter('atempo', 0.5)
+            speed_temp *= 2.0
+        
+        # 나머지 잔여 배속 적용
+        if abs(speed_temp - 1.0) > 0.01:
+            final_audio = final_audio.filter('atempo', speed_temp)
+            
+        return v_stream, final_audio
+
     def _apply_audio_ducking(self, main_audio, bgm_path: str, bgm_volume: float = 0.3):
-        """BGM이 있을 경우 사이드체인(Ducking) 효과를 적용합니다."""
+        """
+        [오디오 덕킹 (Sidechain Compression)]
+        나레이션(Main)이 나올 때 배경음악(BGM) 볼륨을 자동으로 줄입니다.
+        """
         if not (bgm_path and os.path.exists(bgm_path)):
-            self.logger.info("🔇 [Audio-Mix] BGM 없음. 원본 오디오(나레이션)만 사용합니다.")
+            # BGM 없으면 원본 오디오 반환
             return main_audio
 
-        self.logger.info(f"🎵 [Audio-Mix] BGM 파일 감지됨: {os.path.basename(bgm_path)} (Volume: {bgm_volume})")
-        self.logger.debug("   🎚️ Sidechain Compression 활성화 (Ratio=12, Threshold=0.1)")
+        self.logger.info(f"🎵 [Audio] BGM 믹싱 (Volume: {bgm_volume}) - Sidechain 적용")
         
-        # asplit 노드를 변수에 담고 인덱스로 접근하여 ValueError 해결
-        # main_audio(나레이션)를 두 갈래로 복사: 하나는 트리거용, 하나는 믹싱용
+        # [Step 1] 트리거 신호 분리 (asplit)
+        # main_audio를 두 개로 복사: [0] 트리거용, [1] 실제 믹싱용
         a_split_node = main_audio.filter_multi_output('asplit')
-        voice_trigger = a_split_node[0]  # 사이드체인 압축 트리거용
-        voice_main = a_split_node[1]     # 최종 합성용 배경 목소리
+        voice_trigger = a_split_node[0]
+        voice_main = a_split_node[1]
         
-        # 1. BGM 전처리: 44.1kHz 모노로 변환 및 사용자 설정 볼륨 적용 (배경음 역할)
+        # [Step 2] BGM 전처리
+        # Loop 적용 & 포맷 통일 & 기본 볼륨 적용
         bgm_node = (
             ffmpeg.input(bgm_path, stream_loop=-1)
-            .audio.filter('aresample', 44100)
-            .filter('aformat', channel_layouts='stereo') # [Fix] BGM도 Stereo로 통일
+            .audio
+            .filter('aresample', 44100)
+            .filter('aformat', channel_layouts='stereo')
             .filter('volume', bgm_volume)
         )
         
-        # 2. Sidechain Compress: 목소리 신호(voice_trigger)가 감지되면 BGM(bgm_node)을 압축
-        # - threshold=0.1: 목소리가 이 레벨을 넘으면 압축 시작
-        # - ratio=12: 압축 비율 (강하게 누름)
+        # [Step 3] Sidechain Compress
+        # voice_trigger 신호가 threshold(0.1)를 넘으면 bgm_node를 ratio(12)만큼 압축
         ducked_bgm = ffmpeg.filter([bgm_node, voice_trigger], 'sidechaincompress', threshold=0.1, ratio=12)
         
-        # 3. Final Mix: 원본 목소리와 압축된 BGM을 믹싱
-        # - duration='first': 영상 길이에 맞춰 오디오 자름
-        # - weights='1 1': 두 오디오의 볼륨을 줄이지 않고 그대로 합침 (소리 작아짐 방지)
+        # [Step 4] Final Mix
+        # duration='first': 영상 길이에 맞춰 BGM 자동 컷팅
         return ffmpeg.filter([voice_main, ducked_bgm], 'amix', inputs=2, duration='first', weights='1 1')
+
+    def _apply_watermark(self, v_stream):
+        """
+        [워터마크 적용] 
+        설정된 이미지 파일을 영상 우측 하단에 오버레이합니다. (여백 40px)
+        """
+        wm_path = config.WATERMARK_PATH
+        if not config.ENABLE_WATERMARK or not os.path.exists(wm_path):
+            return v_stream
+            
+        try:
+            wm_input = ffmpeg.input(wm_path)
+            self.logger.info(f"💧 [Watermark] 적용: {os.path.basename(wm_path)}")
+            # overlay 필터: x, y 좌표 표현식 사용
+            return ffmpeg.overlay(v_stream, wm_input, x='main_w-overlay_w-40', y='main_h-overlay_h-40')
+        except Exception as e:
+            self.logger.warning(f"⚠️ [Watermark] 적용 실패 (Skip): {e}")
+            return v_stream
+
+    def _get_ffmpeg_transition(self, type_name: str, direction: str = None) -> str:
+        """
+        [트랜지션 맵핑]
+        프론트엔드 트랜지션 이름을 FFmpeg xfade 필터 이름으로 변환합니다.
+        """
+        type_name = (type_name or 'none').lower()
+        direction = (direction or 'left').lower()
+        
+        # FFmpeg XFade Transitions Map
+        transitions = {
+            'fade': 'fade',
+            'slide': f'slide{direction}',
+            'wipe': f'wipe{direction}',
+            'zoomin': 'zoomin',
+            'circle': 'circleopen',
+            'pixelize': 'pixelize',
+            'dissolve': 'dissolve',
+            'blur': 'hblur',
+            'rectcrop': 'rectcrop',
+            'circlecrop': 'circlecrop',
+            'cover': f'cover{direction}',
+            'reveal': f'reveal{direction}',
+        }
+        
+        # Fallback for complex names
+        if type_name == 'zoom': return 'circleopen' # Legacy
+        if type_name == 'glitch': return 'pixelize' # Fallback
+        
+        return transitions.get(type_name, 'none')
+
+    def _log_clip_stats(self, clip_paths: List[str]):
+        """입력 파일 크기 등 통계 로깅"""
+        for i, p in enumerate(clip_paths):
+            if os.path.exists(p):
+                size_mb = os.path.getsize(p) / (1024 * 1024)
+                self.logger.debug(f"   📄 Input[{i}]: {os.path.basename(p)} ({size_mb:.2f} MB)")
+            else:
+                self.logger.error(f"   ❌ Input[{i}] Missing: {p}")
