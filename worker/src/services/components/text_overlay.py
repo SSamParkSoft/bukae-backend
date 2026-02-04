@@ -57,26 +57,21 @@ class TextOverlayService:
         val_lower = text_obj.alignment.lower()
         
         # X 좌표 계산 (정렬 기준)
+        # transform.py에서 width=0일 경우 1080으로 보정하여 raw_x(=0)를 반환하므로,
+        # 일반적인 박스 내부 정렬 수식을 그대로 사용하면 됩니다.
+        
         if 'right' in val_lower:
             text_align_flag = 'R'
-            if box_w_raw <= 1.0: 
-                x_expr = f"{raw_x} + {self.canvas_w/2} - text_w"
-            else:
-                 x_expr = f"{raw_x} + {box_w} - text_w"
+            x_expr = f"{raw_x} + {box_w} - text_w"
                  
         elif 'left' in val_lower:
             text_align_flag = 'L'
-            if box_w_raw <= 1.0:
-                 x_expr = f"{raw_x} - {self.canvas_w/2}"
-            else:
-                 x_expr = f"{raw_x}"
+            x_expr = f"{raw_x}"
+            
         else:
-            # 중앙 정렬
+            # 중앙 정렬 (Default)
             text_align_flag = 'C'
-            if box_w_raw <= 1.0:
-                x_expr = f"{raw_x} - text_w / 2"
-            else:
-                x_expr = f"{raw_x} + ({box_w} - text_w) / 2"
+            x_expr = f"{raw_x} + ({box_w} - text_w) / 2"
 
         # Y 좌표 계산
         line_count = len(content.split('\n'))
