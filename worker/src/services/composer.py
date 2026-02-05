@@ -280,6 +280,7 @@ class Composer:
             'wipe': f'wipe{direction}',
             'zoomin': 'zoomin',
             'circle': 'circleopen',
+            'rotate': 'radial',      # [Fix] rotate -> radial (Clock Wipe)
             'pixelize': 'pixelize',
             'dissolve': 'dissolve',
             'blur': 'hblur',
