@@ -76,17 +76,24 @@ public class AliExpressResultProcessor {
     }
 
     private List<AliSearchRawItem> applyAiFilter(List<AliSearchRawItem> items, String query) {
-        if (items.isEmpty())
+        if (items == null || items.isEmpty())
             return items;
 
         try {
             // 1. AI에게 유효성 검사 요청 (필터링된 Item 리스트 반환)
-            // items가 많을 경우 배치가 필요할 수 있으나, GeminiShoppingClient 내부 구현에 맡김
+            long startTime = System.currentTimeMillis();
             List<AliSearchRawItem> filtered = geminiShoppingClient.filterRelevantItems(query, items);
 
+            // [Safety Net] AI가 모든 상품을 지워버렸다면? -> 과도한 필터링으로 간주하고 원본 복구
+            if (filtered.isEmpty() && !items.isEmpty()) {
+                log.warn("🚨 [AI Filter] 모든 상품이 필터링되었습니다. (기준: '{}') -> 과도한 필터링으로 판단되어 원본 {}건을 복구합니다.",
+                        query, items.size());
+                return items;
+            }
+
             if (items.size() != filtered.size()) {
-                log.info("🧹 [AI Filter] {}건 중 {}건이 의미적 불일치로 제거되었습니다.",
-                        items.size(), items.size() - filtered.size());
+                log.info("🧹 [AI Filter] {}건 중 {}건이 의미적 불일치로 제거되었습니다. (소요: {}ms)",
+                        items.size(), items.size() - filtered.size(), System.currentTimeMillis() - startTime);
             }
             return filtered;
         } catch (Exception e) {
