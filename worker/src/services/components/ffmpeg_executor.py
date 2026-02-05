@@ -66,7 +66,9 @@ class FFmpegExecutor:
             )
             
             # 3. 필터 그래프 생성 프로세스 시작 (Generator)
-            source_stream = ffmpeg.output(v_stream, a_stream, 'pipe:', format='nut')
+            # [Fix] Intermediate Stream Codec
+            # Vorbis/MPEG4 등 Lossy 코덱 사용 시 DTS 오류 및 화질 저하 발생 -> Raw/PCM 강제
+            source_stream = ffmpeg.output(v_stream, a_stream, 'pipe:', format='nut', acodec='pcm_s16le', vcodec='rawvideo')
             source_process = source_stream.run_async(pipe_stdout=True, pipe_stderr=True)
             
             # 4. 파이프 스트리밍 (Generator -> Encoder)
