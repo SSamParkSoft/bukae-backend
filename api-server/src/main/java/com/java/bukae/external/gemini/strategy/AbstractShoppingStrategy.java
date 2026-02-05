@@ -29,6 +29,33 @@ public abstract class AbstractShoppingStrategy implements ShoppingStrategy {
         return "https://generativelanguage.googleapis.com/v1beta/models/" + modelId + ":generateContent";
     }
 
+    protected String callGeminiWithGrounding(String prompt, float temp) {
+        GeminiRequest.Tool googleSearchTool = GeminiRequest.Tool.builder()
+                .googleSearch(java.util.Collections.emptyMap())
+                .build();
+
+        GeminiRequest.GenerationConfig config = GeminiRequest.GenerationConfig.builder()
+                .temperature(temp)
+                .build();
+
+        GeminiRequest request = GeminiRequest.builder()
+                .contents(List.of(GeminiRequest.Content.builder()
+                        .parts(List.of(GeminiRequest.Part.fromText(prompt)))
+                        .build()))
+                .tools(List.of(googleSearchTool))
+                .generationConfig(config)
+                .safetySettings(com.java.bukae.config.GeminiConfig.RELAXED_SAFETY_SETTINGS)
+                .build();
+
+        GeminiResponse response = processor.sendRequest(request, apiKey, getApiUrl(), "Grounding Search");
+
+        if (response == null || response.getCandidates() == null || response.getCandidates().isEmpty()) {
+            log.warn("⚠️ [Gemini Grounding] 응답 값이 없습니다.");
+            return "";
+        }
+        return response.getCandidates().get(0).getContent().getParts().get(0).getText();
+    }
+
     protected String callGeminiText(String prompt, boolean isJson, float temp, String taskName) {
         GeminiRequest.GenerationConfig config = GeminiRequest.GenerationConfig.builder()
                 .temperature(temp)

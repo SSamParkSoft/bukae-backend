@@ -61,6 +61,23 @@ public class AliExpressStrategy extends AbstractShoppingStrategy {
             }
         }
 
+        // 2. [Grounding] 외부 정보 검색 (Hybrid RAG)
+        // 알리익스프레스에서 검색이 잘되는 '한국어 명칭'을 보강합니다.
+        String groundingPrompt = """
+                당신은 글로벌 쇼핑몰(AliExpress) 검색 전문가입니다.
+                사용자 검색어: "%s"
+
+                다음 정보를 구글 검색을 통해 파악하세요:
+                1. 이 상품이 알리익스프레스에서 가장 잘 검색되는 **'한국어 명칭(Korean Keyword)'**은 무엇인가?
+                2. 알리익스프레스에서 이 상품은 보통 어떤 **'카테고리'**로 분류되는가?
+
+                결과만 간결하게 요약하세요.
+                """.formatted(userQuery);
+
+        String groundingResult = callGeminiWithGrounding(groundingPrompt, 0.4f);
+        log.info("🌍 [Grounding] 알리 정보 확보: {}",
+                groundingResult.replace("\n", " ").substring(0, Math.min(groundingResult.length(), 100)) + "...");
+
         String prompt = """
                 당신의 임무는 아래 **[사용자 입력]**을 분석하여:
                 1️⃣ 사용자 입력을 요구사항으로 생각해서 사용자가 필요로 하는 물건을 생각해서 키워드에 넣으세요.
@@ -72,8 +89,15 @@ public class AliExpressStrategy extends AbstractShoppingStrategy {
                 "%s"
                 ---
 
-                ### 📋 후보 카테고리 목록 (Candidates)
+                ### 📋 후보 카테고리 목록 (Vector Search Results)
                 %s
+
+                ### 🌍 웹 검색 정보 (Grounding Context)
+                %s
+
+                **[판단 가이드]**
+                - [후보 카테고리]에 정확한 매칭이 있다면 우선적으로 선택하세요.
+                - 없다면 [웹 검색 정보]를 참고하여 가장 유사한 ID를 찾거나 경고를 남기세요.
 
                 ---
 
@@ -85,7 +109,7 @@ public class AliExpressStrategy extends AbstractShoppingStrategy {
                   "maxPrice": null
                 }
                 """
-                .formatted(userQuery, candidateStr.toString());
+                .formatted(userQuery, candidateStr.toString(), groundingResult);
 
         try {
             // [상세 로그] RAG 컨텍스트로 AI에게 제공된 카테고리 후보군

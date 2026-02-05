@@ -141,9 +141,9 @@ public class GeminiShoppingClient {
         String itemListStr = itemListBuilder.toString();
 
         String prompt = """
-                당신의 임무는 사용자의 검색어와 상품 제목 목록을 보고, 사용자가 원하는 상품들만 남기는 것입니다.
+                당신의 임무는 **[타겟 키워드]**와 **[상품 목록]**을 비교하여, 의미적으로 관련 없는 상품(노이즈, 미끼 상품, 엉뚱한 매칭)을 제거하는 것입니다.
 
-                ### 🔎 사용자 검색어: "%s"
+                ### 🎯 타겟 키워드 (Target Keyword): "%s"
 
                 ---
 
@@ -157,8 +157,10 @@ public class GeminiShoppingClient {
                   "validIds": [123456, 789012]
                 }
 
-                ⚠️ 설명, 이유, 텍스트 출력 금지
-                ⚠️ JSON 외의 문자는 절대 출력하지 마십시오
+                ⚠️ 판단 기준:
+                1. 키워드와 상품명이 **의미적으로 일치**해야 합니다. (예: '노트북' 검색 시 '노트북 파우치'는 제외)
+                2. 모호한 경우 관대하게 허용(Keep)하세요.
+                3. **설명이나 추가 텍스트 없이 오직 JSON만 출력하세요.**
                 """
                 .formatted(userQuery, itemListStr);
 
