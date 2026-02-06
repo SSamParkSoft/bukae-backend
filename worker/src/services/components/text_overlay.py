@@ -48,12 +48,25 @@ class TextOverlayService:
         font_path = self._get_font_path(getattr(text_obj.font, 'family', 'NanumGothicBold'))
         
         # 3. 텍스트 줄바꿈 (Pillow 사용)
-        max_width = (box_w * 1.05) if box_w_raw > 1.0 else (self.canvas_w * 0.9)
+        # [Frontend Sync] 프론트엔드는 overflow: break-word를 사용하며 박스 너비를 엄격하게 지킴
+        # 따라서 1.05배 여유를 두지 않고 box_w를 그대로 사용해야 함
+        max_width = box_w if box_w_raw > 1.0 else (self.canvas_w * 0.9)
         content = self._wrap_text(raw_content, font_path, effective_font_size, max_width)
         
         # 4. 좌표 계산식 생성
         line_spacing = effective_font_size * 0.2
-        raw_x, raw_y = calculate_bbox_position(text_obj.transform.model_dump())
+        
+        # [Frontend Compat] Transform dump
+        transform_data = text_obj.transform.model_dump()
+        
+        # [Frontend Compat] Anchor Override
+        # 프론트엔드가 좌표를 Top-Left(0,0) 기준으로 계산해서 보내지만, 
+        # 메타데이터에는 Anchor를 Center(0.5,0.5)로 잘못 표기해서 보내는 버그가 있음.
+        # 백엔드에서 이를 보정하기 위해 Anchor를 강제로 (0,0)으로 설정하여 
+        # "받은 좌표가 곧 Top-Left 좌표다"라고 인식하게 함.
+        transform_data['anchor'] = {'x': 0.0, 'y': 0.0}
+        
+        raw_x, raw_y = calculate_bbox_position(transform_data)
         val_lower = text_obj.alignment.lower()
         
         # X 좌표 계산 (정렬 기준)
@@ -77,17 +90,16 @@ class TextOverlayService:
         line_count = len(content.split('\n'))
         total_text_height = line_count * effective_font_size * 1.25 
         
-        if 'bottom' in val_lower:
-             # [Universal Bottom Alignment]
-             # Height나 하드코딩된 값(1720)에 의존하지 않고, 
-             # 주어진 박스의 "하단(Bottom)"을 기준으로 텍스트를 쌓아올립니다.
-             # Box Bottom = Center Y + (Height / 2)
-             target_bottom = raw_y + (box_h_raw / 2)
-             y_expr = f"{target_bottom} - {total_text_height}"
-        elif box_h <= 1.0: 
-             y_expr = f"{raw_y} - {total_text_height} / 2"
+        # [Frontend Sync] 프론트엔드(useSubtitleRenderer.ts)는 항상 Middle(Center) 정렬을 사용함
+        # 공식: textY = boxY + (boxH - textHeight) / 2
+        # 따라서 기존의 조건부 로직(Top/Center 혼용)을 제거하고 단일 로직으로 통일
+        
+        if box_h > 1.0:
+            # 박스 높이가 있는 경우: 박스 내부 수직 중앙 정렬
+            y_expr = f"{raw_y} + ({box_h} - {total_text_height}) / 2"
         else:
-             y_expr = f"{raw_y}"
+            # 박스 높이가 없는 경우(0 or 1): 기준점(raw_y)을 중심으로 텍스트 배치
+            y_expr = f"{raw_y} - ({total_text_height} / 2)"
 
         # 5. Drawtext 필터 파라미터 구성
         drawtext_args = {
