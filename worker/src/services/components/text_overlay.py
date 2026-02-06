@@ -78,9 +78,16 @@ class TextOverlayService:
         total_text_height = line_count * effective_font_size * 1.25 
         
         if 'bottom' in val_lower:
-             # 하단 정렬 강제 (Scene 1 기준 1720px)
-             # 여유 공간(Padding) 고려: 1920 - 200 = 1720
-             target_bottom = 1720 
+             # [Smart Alignment]
+             # 프론트엔드 버그(1줄일 때 Y가 바닥 좌표로 옴)와 정상 케이스(2줄일 때 Y가 중앙 좌표로 옴)를 구분
+             # Scene 2 (Height 134) -> 1줄로 인식 -> Y(1720)를 바닥으로 사용
+             # Scene 1,4,5 (Height 176) -> 2줄로 인식 -> Y + H/2를 바닥으로 사용
+             
+             if box_h_raw < 155:
+                 target_bottom = raw_y
+             else:
+                 target_bottom = raw_y + (box_h_raw / 2)
+                 
              y_expr = f"{target_bottom} - {total_text_height}"
         elif box_h <= 1.0: 
              y_expr = f"{raw_y} - {total_text_height} / 2"
