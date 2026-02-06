@@ -55,18 +55,22 @@ class TextOverlayService:
         
         # 4. 좌표 계산식 생성
         line_spacing = effective_font_size * 0.2
+        raw_x, raw_y = calculate_bbox_position(text_obj.transform.model_dump())
         
-        # [Frontend Compat] Transform dump
-        transform_data = text_obj.transform.model_dump()
-        
-        # [Frontend Compat] Anchor Override
-        # 프론트엔드가 좌표를 Top-Left(0,0) 기준으로 계산해서 보내지만, 
-        # 메타데이터에는 Anchor를 Center(0.5,0.5)로 잘못 표기해서 보내는 버그가 있음.
-        # 백엔드에서 이를 보정하기 위해 Anchor를 강제로 (0,0)으로 설정하여 
-        # "받은 좌표가 곧 Top-Left 좌표다"라고 인식하게 함.
-        transform_data['anchor'] = {'x': 0.0, 'y': 0.0}
-        
-        raw_x, raw_y = calculate_bbox_position(transform_data)
+        # [Defensive] transform.py의 fallback이 동작하지 않을 경우를 대비해 수동 보정
+        # box_w_raw가 0이면(Canvas Mode) box_w는 1080임.
+        # 이때 raw_x는 반드시 x - (1080 * anchor) 여야 함.
+        if box_w_raw <= 1.0:
+             # transform 정보 직접 사용
+             tx = float(text_obj.transform.x)
+             tsx = float(text_obj.transform.scaleX) if text_obj.transform.scaleX > 0 else 1.0
+             tax = 0.5
+             if text_obj.transform.anchor:
+                 tax = float(text_obj.transform.anchor.x)
+             
+             # box_w(1080)를 기준으로 재계산
+             raw_x = tx - (box_w * tsx * tax)
+
         val_lower = text_obj.alignment.lower()
         
         # X 좌표 계산 (정렬 기준)
@@ -111,8 +115,7 @@ class TextOverlayService:
             'y': y_expr,
             'alpha': '1',
             'line_spacing': line_spacing,
-            'fix_bounds': True,
-            'text_align': text_align_flag
+            'fix_bounds': True
         }
         
         if hasattr(text_obj, 'stroke') and text_obj.stroke.enabled:
