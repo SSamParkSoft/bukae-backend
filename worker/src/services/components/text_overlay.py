@@ -115,7 +115,8 @@ class TextOverlayService:
             'y': y_expr,
             'alpha': '1',
             'line_spacing': line_spacing,
-            'fix_bounds': True
+            'fix_bounds': True,
+            'text_align': text_align_flag
         }
         
         if hasattr(text_obj, 'stroke') and text_obj.stroke.enabled:
