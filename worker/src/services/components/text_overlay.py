@@ -50,7 +50,7 @@ class TextOverlayService:
         # 3. 텍스트 줄바꿈 (Pillow 사용)
         # [Frontend Sync] 프론트엔드는 overflow: break-word를 사용하며 박스 너비를 엄격하게 지킴
         # 따라서 1.05배 여유를 두지 않고 box_w를 그대로 사용해야 함
-        max_width = box_w if box_w_raw > 1.0 else (self.canvas_w * 0.9)
+        max_width = box_w if box_w_raw > 1.0 else self.canvas_w
         content = self._wrap_text(raw_content, font_path, effective_font_size, max_width)
         
         # 4. 좌표 계산식 생성
