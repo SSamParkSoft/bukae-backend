@@ -98,8 +98,8 @@ public class GeminiProcessor {
                     new HttpEntity<>(requestBody, headers), GeminiResponse.class);
 
             GeminiResponse body = response.getBody();
-            if (body == null || body.getCandidates().isEmpty()) {
-                log.error("❌ [AI {}] 응답 결과 없음", taskName);
+            if (body == null || body.getCandidates() == null || body.getCandidates().isEmpty()) {
+                log.error("❌ [AI {}] 응답 결과 없음 (Body or Candidates is null)", taskName);
                 throw new BusinessException(ErrorCode.AI_RESPONSE_EMPTY);
             }
 

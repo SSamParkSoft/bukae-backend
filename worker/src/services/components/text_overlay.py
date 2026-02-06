@@ -77,7 +77,12 @@ class TextOverlayService:
         line_count = len(content.split('\n'))
         total_text_height = line_count * effective_font_size * 1.25 
         
-        if box_h <= 1.0: 
+        if 'bottom' in val_lower:
+             # 하단 정렬 강제 (Scene 1 기준 1720px)
+             # 여유 공간(Padding) 고려: 1920 - 200 = 1720
+             target_bottom = 1720 
+             y_expr = f"{target_bottom} - {total_text_height}"
+        elif box_h <= 1.0: 
              y_expr = f"{raw_y} - {total_text_height} / 2"
         else:
              y_expr = f"{raw_y}"
