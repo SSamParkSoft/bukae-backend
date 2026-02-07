@@ -224,7 +224,7 @@ public class GeminiShoppingClient {
                 .build();
 
         GeminiResponse response = processor.sendRequest(request, geminiConfig.getApi().getKey(),
-                geminiConfig.getGenerateContentUrl(), "텍스트 생성 (Shopping)");
+                geminiConfig.getSearchGenerateContentUrl(), "텍스트 생성 (Shopping)");
 
         try {
             if (response.getCandidates() == null || response.getCandidates().isEmpty())

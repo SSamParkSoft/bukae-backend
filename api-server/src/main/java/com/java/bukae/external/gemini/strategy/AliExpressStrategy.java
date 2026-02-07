@@ -25,7 +25,7 @@ public class AliExpressStrategy extends AbstractShoppingStrategy {
                         GeminiProcessor processor,
                         ObjectMapper objectMapper,
                         @Value("${gemini.api.key}") String apiKey,
-                        @Value("${gemini.model.id}") String modelId) {
+                        @Value("${gemini.model.search}") String modelId) {
                 super(processor, objectMapper, apiKey, modelId);
         }
 

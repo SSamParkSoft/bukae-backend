@@ -45,6 +45,10 @@ public class GeminiConfig {
                  * 기본 모델 ID (예: gemini-1.5-flash)
                  */
                 private String id;
+                /**
+                 * 검색 전용 모델 ID (예: gemini-2.5-flash-lite)
+                 */
+                private String search;
         }
 
         public static final List<GeminiRequest.SafetySetting> DEFAULT_SAFETY_SETTINGS = List.of(
@@ -66,6 +70,14 @@ public class GeminiConfig {
          */
         public String getGenerateContentUrl() {
                 return "https://generativelanguage.googleapis.com/v1beta/models/" + model.getId() + ":generateContent";
+        }
+
+        /**
+         * 검색용 텍스트 생성 API URL을 반환합니다.
+         */
+        public String getSearchGenerateContentUrl() {
+                return "https://generativelanguage.googleapis.com/v1beta/models/" + model.getSearch()
+                                + ":generateContent";
         }
 
         /**
