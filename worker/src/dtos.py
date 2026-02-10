@@ -141,6 +141,16 @@ class TextOverlay(BaseModel):
     alignment: str = "center"
     transform: Transform
 
+class Motion(BaseModel):
+    """
+    이미지/비디오 모션 효과 설정 (Pan, Zoom, Rotate 등)
+    """
+    type: Literal['pan', 'zoom', 'rotate', 'static'] = 'static'
+    duration: float = 5.0
+    start: float = 0.0
+    params: dict = {} # 상세 파라미터 (direction, scaleFrom, etc.)
+    easing: Literal['linear', 'easeIn', 'easeOut', 'easeInOut'] = 'easeInOut'
+
 class ImageLayer(BaseModel):
     """
     이미지 레이어 정보
@@ -150,6 +160,7 @@ class ImageLayer(BaseModel):
     url: str
     fit: Literal['cover', 'contain', 'fill'] = 'contain'
     transform: Transform
+    motion: Motion | None = None # [New] 모션 효과
 
 class VideoLayer(BaseModel):
     """
@@ -165,6 +176,7 @@ class VideoLayer(BaseModel):
     trimEnd: float | None = None
 
     transform: Transform
+    motion: Motion | None = None # [New] 모션 효과
 
 # ==============================================================================
 # 🔊 3. 오디오 및 효과 (Audio & Effects)
