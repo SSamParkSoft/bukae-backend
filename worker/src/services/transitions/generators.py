@@ -71,7 +71,9 @@ class TransitionGenerators:
         This simulates "Blur -> Clear" without needing dynamic sigma expressions (which gblur doesn't support well).
         """
         # Split stream_b into two branches because we use it twice
-        stream_b_blur, stream_b_clean = stream_b.split()
+        split_node = stream_b.split()
+        stream_b_blur = split_node[0]
+        stream_b_clean = split_node[1]
         
         # 1. Background: Static Blurred B
         # sigma=30 (Strong Blur)
