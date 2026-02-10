@@ -270,8 +270,8 @@ class Composer:
             return v_stream
             
         try:
-            wm_input = ffmpeg.input(wm_path).filter('scale', 'iw/4', 'ih/4')
-            self.logger.info(f"💧 [Watermark] 적용: {os.path.basename(wm_path)} (1/4 Scale)")
+            wm_input = ffmpeg.input(wm_path)
+            self.logger.info(f"💧 [Watermark] 적용: {os.path.basename(wm_path)} (Original Size)")
             # overlay 필터: x, y 좌표 표현식 사용
             return ffmpeg.overlay(v_stream, wm_input, x=24, y=24)
         except Exception as e:
