@@ -70,10 +70,13 @@ class TransitionGenerators:
         - The result fades in over Stream A
         This simulates "Blur -> Clear" without needing dynamic sigma expressions (which gblur doesn't support well).
         """
+        # Split stream_b into two branches because we use it twice
+        stream_b_blur, stream_b_clean = stream_b.split()
+        
         # 1. Background: Static Blurred B
         # sigma=30 (Strong Blur)
         blurred_b = (
-            stream_b
+            stream_b_blur
             .filter('format', 'rgba')
             .filter('gblur', sigma=30, steps=2)
         )
@@ -82,7 +85,7 @@ class TransitionGenerators:
         # 0s -> 100% Transparent
         # duration -> 100% Opaque
         clean_b_fading = (
-            stream_b
+            stream_b_clean
             .filter('format', 'rgba')
             .filter('fade', t='in', st=offset, d=duration, alpha=1)
         )
