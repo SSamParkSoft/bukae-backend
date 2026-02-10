@@ -65,25 +65,48 @@ class TransitionGenerators:
     @staticmethod
     def apply_blur(stream_a, stream_b, duration, offset):
         """
-        블러 (Gaussian Blur) 효과
-        Frontend: Blur 30 -> 0 (Blur In)
-        Logic: Stream B에 gblur 적용 (sigma 애니메이션) 후 페이드 인.
+        Blur Transition:
+        - Stream B (Clean) fades in over Stream B (Blurred)
+        - The result fades in over Stream A
+        This simulates "Blur -> Clear" without needing dynamic sigma expressions (which gblur doesn't support well).
         """
-        p = f"(t-{offset})/{duration}"
-        sigma_expr = f"30*(1-({p}))"
-        
-        # Stream B: gblur -> Fade In
-        # gblur의 enable도 설정하여 트랜지션 구간 외 불필요한 연산 방지
+        # 1. Background: Static Blurred B
+        # sigma=30 (Strong Blur)
         blurred_b = (
             stream_b
             .filter('format', 'rgba')
-            .filter('gblur', sigma=sigma_expr, steps=2, enable=f'between(t,{offset},{offset+duration})')
+            .filter('gblur', sigma=30, steps=2)
+        )
+
+        # 2. Foreground: Clean B (Fading In)
+        # 0s -> 100% Transparent
+        # duration -> 100% Opaque
+        clean_b_fading = (
+            stream_b
+            .filter('format', 'rgba')
             .filter('fade', t='in', st=offset, d=duration, alpha=1)
         )
-        
+
+        # 3. Composite: Clean B over Blurred B
+        # Result: Starts Blurry, Ends Clear
+        composite_b = ffmpeg.overlay(
+            blurred_b, 
+            clean_b_fading, 
+            x=0, 
+            y=0, 
+            enable=f'between(t,{offset},{offset+duration})'
+        )
+
+        # 4. Final: Composite B fades in over Stream A
+        # Result: Stream A -> Composite B (Blur->Clear)
+        final_b = (
+            composite_b
+            .filter('fade', t='in', st=offset, d=duration, alpha=1)
+        )
+
         return ffmpeg.overlay(
             stream_a, 
-            blurred_b, 
+            final_b, 
             x=0, 
             y=0, 
             enable=f'between(t,{offset},{offset+duration})'
