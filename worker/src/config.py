@@ -59,7 +59,7 @@ class Config(BaseSettings):
     
     # Watermark Settings
     ENABLE_WATERMARK: bool = Field(default=True)
-    WATERMARK_PATH: str = Field(default_factory=lambda: str(Path(__file__).resolve().parent.parent / "assets" / "watermark.png"))
+    WATERMARK_PATH: str = Field(default_factory=lambda: str(Path(__file__).resolve().parent.parent / "assets" / "watermark-white.png"))
 
     # 4. Logging
     LOG_LEVEL: str = Field(default='INFO')

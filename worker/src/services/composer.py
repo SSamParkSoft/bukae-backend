@@ -273,7 +273,7 @@ class Composer:
             wm_input = ffmpeg.input(wm_path)
             self.logger.info(f"💧 [Watermark] 적용: {os.path.basename(wm_path)}")
             # overlay 필터: x, y 좌표 표현식 사용
-            return ffmpeg.overlay(v_stream, wm_input, x='main_w-overlay_w-40', y='main_h-overlay_h-40')
+            return ffmpeg.overlay(v_stream, wm_input, x=24, y=24)
         except Exception as e:
             self.logger.warning(f"⚠️ [Watermark] 적용 실패 (Skip): {e}")
             return v_stream
