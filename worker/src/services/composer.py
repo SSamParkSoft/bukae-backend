@@ -25,6 +25,10 @@ class Composer:
     def __init__(self, work_dir: str, task_id: str):
         self.work_dir = work_dir
         self.logger = get_logger(__name__, job_id=task_id)
+        
+        # [New] Transition Manager (Manual Implementation)
+        from src.services.transitions import TransitionManager
+        self.transition_manager = TransitionManager()
 
     def concat_with_transitions(self, clip_paths: List[str], scenes: List[Scene], bgm_path: Optional[str] = None, bgm_volume: float = 0.3, playback_speed: float = 1.0) -> str:
         """
@@ -154,11 +158,20 @@ class Composer:
                     offset = total_duration - trans_dur
                 
                 if trans_dur > 0:
-                    trans_name = self._get_ffmpeg_transition(trans_obj.type, trans_obj.direction)
+                    # [Modified] Manual Transition Check
+                    # 고품질(Manual) 트랜지션이 필요한지 먼저 확인하고, 없으면 기존 XFade 사용
+                    manual_stream = self.transition_manager.apply_custom_transition(
+                        v_stream, next_v, trans_obj, trans_dur, offset
+                    )
                     
-                    # Video: XFade (교차 페이드)
-                    v_stream = ffmpeg.filter([v_stream, next_v], 'xfade', transition=trans_name, duration=trans_dur, offset=offset)
-                    # Audio: Acrossfade (오디오 교차 페이드)
+                    if manual_stream:
+                        v_stream = manual_stream
+                    else:
+                        # Standard XFade
+                        trans_name = self._get_ffmpeg_transition(trans_obj)
+                        v_stream = ffmpeg.filter([v_stream, next_v], 'xfade', transition=trans_name, duration=trans_dur, offset=offset)
+
+                    # Audio: Acrossfade (오디오는 기존 유지)
                     a_stream = ffmpeg.filter([a_stream, next_a], 'acrossfade', d=trans_dur, c1='tri', c2='tri')
                     
                     total_duration = offset + curr_scene.duration
@@ -265,36 +278,61 @@ class Composer:
             self.logger.warning(f"⚠️ [Watermark] 적용 실패 (Skip): {e}")
             return v_stream
 
-    def _get_ffmpeg_transition(self, type_name: str, direction: str = None) -> str:
+    def _get_ffmpeg_transition(self, trans_obj) -> str:
         """
         [트랜지션 맵핑]
-        프론트엔드 트랜지션 이름을 FFmpeg xfade 필터 이름으로 변환합니다.
+        프론트엔드 트랜지션 설정을 분석하여 가장 적절한 FFmpeg xfade 필터 이름을 반환합니다.
+        FFmpeg 6.1 기준 지원 필터로 매핑합니다.
         """
-        type_name = (type_name or 'none').lower()
-        direction = (direction or 'left').lower()
+        if not trans_obj:
+            return 'fade'
+
+        type_name = (trans_obj.type or 'none').lower()
+        direction = (trans_obj.direction or 'left').lower()
         
-        # FFmpeg XFade Transitions Map
+        # 1. Zoom (확대/축소) 처리
+        # FFmpeg는 zoomin만 있고 zoomout이 없음 -> Zoom Out은 dissolve로 대체
+        if type_name == 'zoom':
+            scale = getattr(trans_obj, 'scale', 1.2)
+            if scale is not None and float(scale) < 1.0:
+                return 'dissolve' # Zoom Out -> Fade로 대체
+            return 'zoomin'       # Zoom In
+
+        # 2. Glitch (글리치) 처리 -> Pixelize
+        if type_name == 'glitch':
+            return 'pixelize'
+
+        # 3. Ripple (물결) 처리 -> Horizontal Blur (왜곡 느낌)
+        if type_name == 'ripple':
+            return 'hblur'
+
+        # 4. Rotate (회전) -> Radial (Clock Wipe)
+        # 이미 Radial로 매핑되어 있으나 명시적으로 처리
+        if type_name == 'rotate':
+            return 'radial'
+
+        # 5. Blur (블러) -> HBlur
+        if type_name == 'blur':
+            return 'hblur'
+
+        # 6. Wipe & Slide & Cover & Reveal (방향성 트랜지션)
+        # 프론트엔드에서 wipe-left 등이 넘어오면 direction이 포함된 상태일 수 있음
+        # 하지만 현재 video-export.ts 에서는 wipe가 누락되어 있음 (Backend는 준비해둠)
+        if type_name in ['wipe', 'slide', 'cover', 'reveal']:
+            return f"{type_name}{direction}"
+
+        # 7. 기타 단순 매핑
         transitions = {
             'fade': 'fade',
-            'slide': f'slide{direction}',
-            'wipe': f'wipe{direction}',
             'zoomin': 'zoomin',
             'circle': 'circleopen',
-            'rotate': 'radial',      # [Fix] rotate -> radial (Clock Wipe)
             'pixelize': 'pixelize',
             'dissolve': 'dissolve',
-            'blur': 'hblur',
             'rectcrop': 'rectcrop',
             'circlecrop': 'circlecrop',
-            'cover': f'cover{direction}',
-            'reveal': f'reveal{direction}',
         }
         
-        # Fallback for complex names
-        if type_name == 'zoom': return 'circleopen' # Legacy
-        if type_name == 'glitch': return 'pixelize' # Fallback
-        
-        return transitions.get(type_name, 'none')
+        return transitions.get(type_name, 'fade')
 
     def _log_clip_stats(self, clip_paths: List[str]):
         """입력 파일 크기 등 통계 로깅"""
