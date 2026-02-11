@@ -71,4 +71,14 @@ public interface StudioControllerDocs {
     ResponseEntity<StudioJobDetailResponse> getStudioJob(
             @Parameter(hidden = true) @AuthenticationPrincipal UserPrincipal userPrincipal,
             @Parameter(description = "조회할 작업 ID (UUID)", required = true) @PathVariable UUID jobId);
+
+    @Operation(summary = "영상 제작 취소", description = "진행 중인 영상 생성을 취소합니다. (Passive Cancellation: 결과 무시)")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "취소 요청 접수 완료 (상태: CANCELLED)"),
+            @ApiResponse(responseCode = "403", description = "본인의 작업이 아님", content = @Content(schema = @Schema(hidden = true))),
+            @ApiResponse(responseCode = "404", description = "존재하지 않는 작업 ID", content = @Content(schema = @Schema(hidden = true)))
+    })
+    ResponseEntity<Void> cancelStudioJob(
+            @Parameter(hidden = true) @AuthenticationPrincipal UserPrincipal userPrincipal,
+            @Parameter(description = "취소할 작업 ID (UUID)", required = true) @PathVariable UUID jobId);
 }

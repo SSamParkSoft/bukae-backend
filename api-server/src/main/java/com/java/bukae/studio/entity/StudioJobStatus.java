@@ -16,17 +16,18 @@ public enum StudioJobStatus {
     PENDING("작업 대기 중"),
     PROCESSING("작업 처리 중"),
     COMPLETED("작업 완료"),
-    FAILED("작업 실패");
+    FAILED("작업 실패"),
+    CANCELLED("작업 취소");
 
     private final String description;
 
     /**
      * 작업의 '최종 종료 상태' 여부를 판단합니다.
-     * 완료(COMPLETED) 또는 실패(FAILED) 상태인 경우 true를 반환하여
+     * 완료(COMPLETED), 실패(FAILED), 또는 취소(CANCELLED) 상태인 경우 true를 반환하여
      * 이후 불필요한 상태 변경(중복 업데이트 등)을 방지하는 가드로 사용됩니다.
      */
     public boolean isTerminalState() {
-        return this == COMPLETED || this == FAILED;
+        return this == COMPLETED || this == FAILED || this == CANCELLED;
     }
 
     /**

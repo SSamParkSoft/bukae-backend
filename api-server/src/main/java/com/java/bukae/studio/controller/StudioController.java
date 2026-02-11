@@ -1,8 +1,10 @@
 package com.java.bukae.studio.controller;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.studio.controller.docs.StudioControllerDocs;
 import com.java.bukae.studio.dto.job.*;
+
 import com.java.bukae.studio.entity.StudioJob;
 import com.java.bukae.studio.service.StudioService;
 import jakarta.validation.Valid;
@@ -21,7 +23,7 @@ import java.util.UUID;
 public class StudioController implements StudioControllerDocs {
 
     private final StudioService studioService;
-    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+    private final ObjectMapper objectMapper;
 
     @Override
     @PostMapping("/jobs")
@@ -54,5 +56,14 @@ public class StudioController implements StudioControllerDocs {
         StudioJob job = studioService.getStudioJob(jobId, userPrincipal.getId());
 
         return ResponseEntity.ok(StudioJobDetailResponse.from(job));
+    }
+
+    @Override
+    @PostMapping("/jobs/{jobId}/cancel")
+    public ResponseEntity<Void> cancelStudioJob(
+            @AuthenticationPrincipal UserPrincipal userPrincipal,
+            @PathVariable UUID jobId) {
+        studioService.cancelStudioJob(jobId, userPrincipal.getId());
+        return ResponseEntity.ok().build();
     }
 }

@@ -1,9 +1,10 @@
 package com.java.bukae.studio.dto.encoding.scene;
 
-import com.java.bukae.studio.dto.encoding.audio.VoiceLayerDto;
-import com.java.bukae.studio.dto.encoding.effect.EffectLayerDto;
+import com.java.bukae.studio.dto.encoding.audio.SoundEffectDto;
 import com.java.bukae.studio.dto.encoding.layer.ImageLayerDto;
-import com.java.bukae.studio.dto.encoding.layer.TextOverlayDto;
+import com.java.bukae.studio.dto.encoding.layer.TextLayerDto;
+import com.java.bukae.studio.dto.encoding.layer.VideoLayerDto;
+import com.java.bukae.studio.dto.encoding.layer.VoiceLayerDto;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
@@ -23,11 +24,9 @@ public record SceneDto(
 
         @Valid @Schema(description = "배경 비디오 설정 (User Upload)") VideoLayerDto video,
 
-        @Valid @Schema(description = "자막 텍스트 설정") TextOverlayDto text,
+        @Valid @Schema(description = "자막 텍스트 설정") TextLayerDto text,
 
         @Valid @Schema(description = "씬 전용 음성(TTS) 설정") VoiceLayerDto voice,
-
-        @Valid @Schema(description = "특수 효과 (파티클, 발광)") EffectLayerDto effects,
 
         @Valid @Schema(description = "효과음 설정") SoundEffectDto soundEffect) {
 }

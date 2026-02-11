@@ -2,6 +2,7 @@ package com.java.bukae.exception;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
@@ -25,6 +26,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
+import com.java.bukae.common.notification.SlackWebhookService;
 import com.java.bukae.common.constant.MdcConstants;
 
 /**
@@ -46,7 +48,10 @@ import com.java.bukae.common.constant.MdcConstants;
  */
 @Slf4j
 @RestControllerAdvice
+@RequiredArgsConstructor
 public class GlobalExceptionHandler {
+
+        private final SlackWebhookService slackWebhookService;
 
         /**
          * [Custom Business Exception]
@@ -174,6 +179,20 @@ public class GlobalExceptionHandler {
                 log.error("[서버 내부 오류] TraceId: {}, URL: {}, 원인: {}", getTraceId(), request.getRequestURI(),
                                 ex.getMessage(),
                                 ex);
+
+                // [Critical Alert] 500 에러 발생 시 Slack 알림 발송
+                try {
+                        Map<String, String> context = Map.of(
+                                        "TraceId", getTraceId(),
+                                        "Request URI", request.getRequestURI(),
+                                        "Method", request.getMethod(),
+                                        "Client IP", request.getRemoteAddr());
+
+                        slackWebhookService.sendCriticalAlert("서버 내부 치명적 오류 (500)", ex.getMessage(), context);
+                } catch (Exception slackEx) {
+                        log.error("Failed to send Slack alert", slackEx);
+                }
+
                 return createErrorResponseEntity(HttpStatus.INTERNAL_SERVER_ERROR,
                                 ErrorCode.INTERNAL_SERVER_ERROR.getCode(),
                                 "서버 내부 오류가 발생했습니다. 관리자에게 문의하세요.", request);

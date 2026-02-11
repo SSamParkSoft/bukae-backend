@@ -99,6 +99,9 @@ class StudioControllerTest {
         @MockitoBean
         private RateLimitConfig rateLimitConfig;
 
+        @MockitoBean
+        private com.java.bukae.common.notification.SlackWebhookService slackWebhookService;
+
         @BeforeEach
         void setUp() {
                 // [장애 대응] Rate Limiter에 의해 테스트가 차단되는 현상을 방지하기 위해 항상 가용 상태의 Bucket을 반환하도록 설정
@@ -167,6 +170,33 @@ class StudioControllerTest {
                 }
         }
 
+        @Nested
+        @DisplayName("영상 작업 취소 API (POST /api/v1/studio/jobs/{jobId}/cancel)")
+        class CancelJobTest {
+
+                @Test
+                @DisplayName("정상적인 작업 취소 요청 시 200 OK를 반환해야 한다")
+                void cancelStudioJob_shouldReturn200_whenValidRequest() throws Exception {
+                        // given
+                        UUID userId = UUID.randomUUID();
+                        UUID jobId = UUID.randomUUID();
+                        UserPrincipal principal = createUserPrincipal(userId);
+
+                        // when & then
+                        mockMvc.perform(post("/api/v1/studio/jobs/{jobId}/cancel", jobId)
+                                        .with(SecurityMockMvcRequestPostProcessors.authentication(
+                                                        new UsernamePasswordAuthenticationToken(principal, null,
+                                                                        principal.getAuthorities())))
+                                        .with(csrf())
+                                        .contentType(MediaType.APPLICATION_JSON))
+                                        .andDo(print())
+                                        .andExpect(status().isOk());
+
+                        // Verify service method called
+                        Mockito.verify(studioService).cancelStudioJob(jobId, userId);
+                }
+        }
+
         // --- Factory Methods for Maintainability ---
 
         /**
@@ -198,7 +228,7 @@ class StudioControllerTest {
                                                 new ResolutionDto(1080, 1920),
                                                 30, 1.0, "mp4", "libx264", "2M", "#000000"))
                                 .audio(new AudioSettingsDto(null, null))
-                                .scenes(List.of(new SceneDto(1, 0, 5.0, null, null, null, null, null, null, null)))
+                                .scenes(List.of(new SceneDto(1, 0, 5.0, null, null, null, null, null, null)))
                                 .metadata(MetadataDto.builder()
                                                 .originalUrl("https://bukae-studio.com/assets/1")
                                                 .mallType("COUPANG")

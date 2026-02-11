@@ -71,6 +71,34 @@ public class StudioService {
     }
 
     /**
+     * [4. 작업 취소 (Passive Cancellation)]
+     * 사용자의 요청으로 작업을 취소 상태로 변경합니다.
+     * 워커는 계속 동작할 수 있으나, 해당 작업의 결과는 서버에서 무시됩니다.
+     */
+    @Transactional
+    public void cancelStudioJob(UUID jobId, UUID userId) {
+        StudioJob job = findByIdOrThrow(jobId);
+
+        // 1. 권한 검증
+        if (!job.getUserId().equals(userId)) {
+            log.warn("🚨 [STUDIO-SECURITY] 권한 없는 작업 취소 시도 - User: {}, Job: {}", userId, jobId);
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
+
+        // 2. 이미 종료된 작업인지 확인
+        if (job.getStatus().isTerminalState()) {
+            log.info("ℹ️ [STUDIO-SERVICE] 이미 종료된 작업입니다. 취소 요청을 무시합니다. - Job: {}, Status: {}", jobId, job.getStatus());
+            return;
+        }
+
+        // 3. 상태 변경 (CANCELLED)
+        job.setStatus(StudioJobStatus.CANCELLED);
+        log.info("🚫 [STUDIO-SERVICE] 작업 취소 처리 완료 - JobID: {}", jobId);
+
+        // (Optional) 추후 RabbitMQ 브로드캐스트 로직 추가 가능 위치
+    }
+
+    /**
      * [3. 상태 업데이트 및 비즈니스 검증]
      * Worker 로부터 전달받은 상태 정보를 검증하고 엔티티에 반영합니다.
      * * @param jobId 업데이트할 대상 작업 식별자
@@ -86,8 +114,9 @@ public class StudioService {
 
         // [QC] 상태 전이 가드: 이미 최종 상태(완료/실패)인 경우 업데이트를 차단 (멱등성 확보)
         if (job.getStatus().isTerminalState()) {
-            log.warn("⚠️ [STUDIO-SERVICE] 이미 종료된 작업입니다. 업데이트를 무시합니다. - Job: {}, CurrentStatus: {}",
-                    jobId, job.getStatus());
+            log.warn(
+                    "⚠️ [STUDIO-SERVICE] 이미 종료(또는 취소)된 작업입니다. 결과 업데이트를 무시합니다. - Job: {}, CurrentStatus: {}, IncomingStatus: {}",
+                    jobId, job.getStatus(), request.getStatus());
             return;
         }
 
