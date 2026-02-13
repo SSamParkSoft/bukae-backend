@@ -240,7 +240,6 @@ class Scene(BaseModel):
     text: TextOverlay | None = None # 자막 (없을 수 있음)
     voice: SceneVoice | None = None # 나레이션 (없을 수 있음)
     soundEffect: SoundEffect | None = None # 효과음 (없을 수 있음)
-    effects: dict | None = None     # 기타 특수효과 (파티클 등)
 
 # ==============================================================================
 # 📦 5. 최상위 요청 객체 (ROOT Payload)
