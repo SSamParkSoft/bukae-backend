@@ -60,7 +60,26 @@ class VideoEngine:
              raise FileNotFoundError(f"씬 {scene.sceneId}: 렌더링할 시각 리소스(이미지/비디오)가 없습니다.")
 
         try:
-            # 2. 오디오 믹싱 (위임)
+            # 2. 메타데이터 추출 및 씬 길이(Duration) 동적 보정 [New]
+            # 사용자가 올린 비디오가 요구된 씬 길이보다 짧으면(Loop=False 시), XFade 등의 뒤이은 필터에서 충돌이 납니다.
+            actual_scene_duration = scene.duration
+            if video_path and scene.video and not scene.video.loop:
+                 try:
+                     probe = ffmpeg.probe(video_path)
+                     vid_dur = float(probe['format']['duration'])
+                     trim_s = scene.video.trimStart or 0.0
+                     real_vid_dur = vid_dur - trim_s
+                     
+                     if real_vid_dur < scene.duration:
+                         self.logger.warning(f"⚠️ [Scene {scene.sceneId}] 비디오 실 길이({real_vid_dur:.2f}s)가 요구 씬 길이({scene.duration:.2f}s)보다 짧습니다. 씬 길이를 능동적으로 축소합니다.")
+                         actual_scene_duration = real_vid_dur
+                 except Exception as e:
+                     self.logger.warning(f"⚠️ [Scene {scene.sceneId}] 비디오 프로브 실패. 원본 길이를 모릅니다. ({e})")
+            
+            # 씬 길이를 변경 (Composer가 XFade 계산 시 안전한 값을 쓰도록 만듭니다)
+            scene.duration = actual_scene_duration
+
+            # 3. 오디오 믹싱 (위임)
             is_none = scene.transition.type == 'none' if scene.transition else True
             trans_dur = 0.0 if is_none else (scene.transition.duration or 0.5)
             
@@ -73,10 +92,10 @@ class VideoEngine:
             # [AudioMixer Call]
             actual_duration, audio_stream = self.audio_mixer.mix(
                 scene, voice_path, sfx_path, video_path, 
-                trans_dur, half_trans, scene.duration, voice_volume
+                trans_dur, half_trans, actual_scene_duration, voice_volume
             )
 
-            # 3. 전략 선택 (Strategy Selection)
+            # 4. 전략 선택 (Strategy Selection)
             if config.USE_GPU_ACCELERATION:
                 gpu_id = self._get_gpu_id(self.task_id, scene_index)
                 strategy = GpuStrategy(gpu_id)

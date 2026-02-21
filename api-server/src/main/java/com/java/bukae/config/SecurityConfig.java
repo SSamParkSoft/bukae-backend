@@ -137,7 +137,8 @@ public class SecurityConfig {
                                                 // 정적 리소스
                                                 .requestMatchers(PathRequest.toStaticResources().atCommonLocations())
                                                 .permitAll()
-                                                .requestMatchers("/favicon.ico", "/error").permitAll()
+                                                .requestMatchers("/favicon.ico", "/error", "/test-studio.html")
+                                                .permitAll()
 
                                                 // API 문서
                                                 .requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()

@@ -104,7 +104,6 @@ class GeminiScriptGeneratorTest {
         void shouldPropagateException_WhenSafetyBlocked() {
                 // given
                 ProductResponse product = CoupangProductResponse.builder().title("Product").build();
-                int sceneCount = 1;
                 GeminiResponse mockResponse = new GeminiResponse();
 
                 given(processor.sendRequest(any(GeminiRequest.class), anyString(), anyString(), anyString()))
@@ -119,7 +118,7 @@ class GeminiScriptGeneratorTest {
 
                 // when & then
                 assertThatThrownBy(
-                                () -> generator.generateUserVideoScript(product, sceneCount,
+                                () -> generator.generateUserVideoScript(product,
                                                 ShortsScriptType.UNEXPECTED_TIP))
                                 .isInstanceOf(BusinessException.class)
                                 .extracting("errorCode")

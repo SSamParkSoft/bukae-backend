@@ -41,20 +41,27 @@ class AudioMixer:
         # [A] 비디오 오디오
         if video_path and scene.video and not scene.video.mute:
              try:
-                 stream = ffmpeg.input(video_path)
-                 # 비디오와 동일한 Trim 로직 적용
-                 t_start = scene.video.trimStart
-                 t_end = scene.video.trimEnd
-                 stream = stream.audio.filter('atrim', start=t_start, end=t_end if t_end else 9999)
-                 stream = stream.filter('asetpts', 'PTS-STARTPTS')
+                 # 1. 오디오 스트림 유무 사전 검사 [New]
+                 probe = ffmpeg.probe(video_path)
+                 has_audio = any(stream.get('codec_type') == 'audio' for stream in probe.get('streams', []))
                  
-                 if scene.video.loop:
-                      stream = stream.filter('aloop', loop=-1, size=2e9, start=0)
-                 
-                 self.logger.info(f"📹 [오디오] 내장 오디오 사용: {os.path.basename(video_path)}")
-                 inputs.append(stream)
-                 # 비디오 오디오 길이는 scene.duration을 따라간다고 가정 (Loop때문에)
-                 max_duration = max(max_duration, scene.duration)
+                 if has_audio:
+                     stream = ffmpeg.input(video_path)
+                     # 비디오와 동일한 Trim 로직 적용
+                     t_start = scene.video.trimStart
+                     t_end = scene.video.trimEnd
+                     stream = stream.audio.filter('atrim', start=t_start, end=t_end if t_end else 9999)
+                     stream = stream.filter('asetpts', 'PTS-STARTPTS')
+                     
+                     if scene.video.loop:
+                          stream = stream.filter('aloop', loop=-1, size=2e9, start=0)
+                     
+                     self.logger.info(f"📹 [오디오] 내장 오디오 사용: {os.path.basename(video_path)}")
+                     inputs.append(stream)
+                     # 비디오 오디오 길이는 scene.duration을 따라간다고 가정 (Loop때문에)
+                     max_duration = max(max_duration, scene.duration)
+                 else:
+                     self.logger.info(f"🔇 [오디오] 해당 비디오에 오디오 트랙이 존재하지 않습니다 (무음 처리): {os.path.basename(video_path)}")
              except Exception as e:
                  self.logger.warning(f"⚠️ [오디오] 비디오 오디오 추출 실패: {e}")
 

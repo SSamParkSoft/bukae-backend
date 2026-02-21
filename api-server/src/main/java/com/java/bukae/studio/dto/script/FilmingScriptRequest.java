@@ -18,6 +18,4 @@ public class FilmingScriptRequest {
     @Schema(description = "대본 분위기 설정", example = "VIRAL", requiredMode = Schema.RequiredMode.REQUIRED)
     private ShortsScriptType type;
 
-    @Schema(description = "생성할 장면 수 (기본 5개)", example = "5", defaultValue = "5")
-    private int sceneCount = 5;
 }

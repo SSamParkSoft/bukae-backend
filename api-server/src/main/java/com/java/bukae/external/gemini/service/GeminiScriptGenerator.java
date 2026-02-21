@@ -30,8 +30,6 @@ public class GeminiScriptGenerator {
         private final ObjectMapper objectMapper;
         private final GeminiConfig geminiConfig;
 
-        private static final float TEMP_CREATIVE = 0.8f;
-
         /**
          * <b>[AI 통합 대본 생성]</b>
          * <p>
@@ -139,7 +137,6 @@ public class GeminiScriptGenerator {
          */
         public List<GeminiResponse.ScriptSegment> generateUserVideoScript(
                         ProductResponse product,
-                        int sceneCount,
                         ShortsScriptType scriptType) {
 
                 ShortsScriptType.ScriptGuide guide = scriptType.getGuide();
@@ -155,23 +152,39 @@ public class GeminiScriptGenerator {
                                 "searchInfo", searchInfo));
 
                 String prompt = """
-                                당신은 '숏폼 영상 연출 감독'입니다.
-                                상품 정보를 바탕으로 사용자가 직접 촬영할 수 있는 **[촬영 가이드(Shot List)]**와 **[나레이션]**을 기획하세요.
+                                당신은 현업 최고의 '숏폼 영상 연출 감독' 이자 '광고 카피라이터'입니다.
+                                상품 정보를 분석하여 일반인이 스마트폰으로 직접 촬영할 수 있는 **[촬영 연출 지시(Action Guide)]**와
+                                그 위로 합성될 **[TTS 음성 대본(Script)]**을 기획하세요.
 
-                                ### 🚨 핵심 제약 사항
-                                1. **총 영상 길이**: 15초 내외.
-                                2. **장면 수**: 정확히 **%d개** 장면.
-                                3. **촬영 가이드**: 일반인이 스마트폰으로 쉽게 찍을 수 있는 구체적인 행동 지침을 주세요.
-                                4. **시간 배분**: 나레이션 길이에 맞춰 각 장면의 적절한 지속 시간(초)을 할당하세요.
+                                ### 🚨 트랙 0: [영상 구조 및 분할]
+                                1. 제약: 총 영상 길이는 반드시 15초 내외로 설정하세요.
+                                2. 컷 분할: 이 제품의 매력을 가장 잘 보여주고 지루하지 않을 템포로, 알아서 **3개 ~ 7개 사이의 컷(Scene)으로 분할**하여 기획하세요.
+
+                                ### 🎙️ 트랙 1: [음성 나레이션(Script) 작성 가이드]
+                                1. 타겟 스타일: 아래 제공된 [레퍼런스 대본]의 작법, 문체, 속도감을 완벽하게 벤치마킹하세요.
+                                2. 전개 구조: [%s] 의 기승전결 구조를 따르세요.
+                                3. 오프닝 멘트: 반드시 첫 번째 Scene의 대사는 "%s" 으로 시작해야 합니다.
+                                4. 특징 결합: [검색된 상품 컨텍스트]를 분석하여 핵심 팩트와 장점을 자연스럽게 녹이세요. (분량: 각 장면당 1~3초 내외의 매우 짧고 간결한 호흡)
+
+                                ### 🎬 트랙 2: [촬영 연출 지시(Action Guide) 가이드]
+                                1. 시각적 증명(Visual Proof): 나레이션에서 강조하는 특장점(예: 방수, 발색력, 탄력성, 소음 등)을 유저가 화면에서 직접 입증할 수 있는 구체적인 행동(Action)을 지시하세요.
+                                  - (예: "머그컵에 물을 붓고 거꾸로 흔들어 물이 새지 않는 모습을 보여주는 바스트 샷")
+                                  - (예: "손등에 펴발라 광택과 끈적임 없음을 클로즈업으로 보여주세요")
+                                2. 아마추어 친화성: 일반인이 스마트폰 한 대로 혼자 셀카 모드나 거치대에 두고 찍을 수 있는 현실적인 액션만 요구하세요.
 
                                 ---
 
-                                ### 🎭 연출 가이드
-                                - **컨셉**: %s
-                                - **톤앤매너**: %s
-                                - **오프닝**: "%s"
+                                ### 🎭 기획 메인 컨셉 및 톤앤매너
+                                - 컨셉: %s
+                                - 말투: %s
 
-                                ### 📦 입력 데이터 (Secure JSON Context)
+                                ### 📚 레퍼런스 대본 (Few-Shot Example) - 이 템플릿의 문체(맛)를 완벽히 살리세요!
+                                ```text
+                                %s
+                                ```
+
+                                ### 📦 상품 데이터 컨텍스트 (JSON)
+                                - 이 정보를 집중적으로 분석하여 제품만의 강력한 장점을 뽑아내고 연출과 대본에 반영하세요.
                                 ```json
                                 %s
                                 ```
@@ -180,20 +193,23 @@ public class GeminiScriptGenerator {
                                 [
                                   {
                                     "scene": 1,
-                                    "script": "나레이션 (오프닝 멘트)",
-                                    "actionGuide": "제품을 들고 흔드는 모습 (바스트 샷)",
+                                    "script": "오프닝 멘트 (필수 포함어 준수)",
+                                    "actionGuide": "스마트폰을 손에 들고 제품의 앞면을 흔드는 구체적 연출 지시",
                                     "duration": 3.0
-                                  },
-                                  ...
+                                  }
                                 ]
-                                """.formatted(
-                                sceneCount,
-                                guide.concept(),
-                                guide.tone(),
-                                guide.openingPhrase(),
-                                inputJson);
+                                """
+                                .formatted(
+                                                guide.structure(),
+                                                guide.openingPhrase(),
+                                                guide.concept(),
+                                                guide.tone(),
+                                                guide.exampleScript(),
+                                                inputJson);
 
-                String jsonResponse = callGeminiText(prompt, true, TEMP_CREATIVE, "사용자 비디오 대본 생성");
+                // 레퍼런스 모방 및 논리적 연출 구성을 위해 온도 값을 0.65 수준으로 하향 조정
+                float TEMP_FILMING_DIRECTING = 0.65f;
+                String jsonResponse = callGeminiText(prompt, true, TEMP_FILMING_DIRECTING, "사용자 촬영 빌드업 기획");
 
                 return processor.parseUserVideoScriptResponse(jsonResponse);
         }

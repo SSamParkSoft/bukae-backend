@@ -46,7 +46,10 @@ class TaskAdapter(logging.LoggerAdapter):
         super().__init__(logger, {"job_id": job_id})
 
     def process(self, msg: str, kwargs: Any) -> tuple:
-        # 'extra' 인자는 JSONFormatter가 처리하도록 유지
+        # kwargs 내에 'extra' 딕셔너리가 없다면 생성합니다.
+        kwargs.setdefault("extra", {})
+        # JSONFormatter가 record.job_id를 꺼내볼 수 있도록 주입해줍니다.
+        kwargs["extra"].update(self.extra)
         return msg, kwargs
 
 def get_logger(name: str, job_id: str = None) -> logging.Logger:

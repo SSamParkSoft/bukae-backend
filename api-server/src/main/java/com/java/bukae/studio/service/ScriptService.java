@@ -138,7 +138,6 @@ public class ScriptService {
 
         List<GeminiResponse.ScriptSegment> segments = geminiContentClient.generateUserVideoScript(
                 request.getProduct(),
-                request.getSceneCount(),
                 request.getType());
 
         // 2. Response 매핑 (FilmingScriptResponse)

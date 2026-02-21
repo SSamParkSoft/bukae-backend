@@ -18,8 +18,12 @@ class CpuStrategy(FFmpegStrategy):
         if mode == 'cover':
             # 1. Scale with 'increase' (꽉 채우기)
             stream = stream.filter('scale', w=width, h=height, force_original_aspect_ratio='increase')
-            # 2. Crop Center
-            stream = stream.filter('crop', w=width, h=height)
+            # 2. Crop Center (Sub-pixel 오차 방지를 위한 식)
+            crop_w = f"min(iw,{width})"
+            crop_h = f"min(ih,{height})"
+            crop_x = f"(iw-{crop_w})/2"
+            crop_y = f"(ih-{crop_h})/2"
+            stream = stream.filter('crop', w=crop_w, h=crop_h, x=crop_x, y=crop_y)
         
         elif mode == 'contain':
             # 1. Scale with 'decrease' (안에 맞추기)

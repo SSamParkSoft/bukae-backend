@@ -54,7 +54,7 @@ class VisualRenderer:
         # 5. 최종 길이 컷팅
         stream = stream.trim(duration=duration)
         
-        return stream.filter('setsar', 1).filter('format', self.pix_fmt)
+        return stream.filter('setsar', 1).filter('fps', fps=30, round='up').filter('format', self.pix_fmt)
 
     def prepare_image(self, image_path: str, image_layer, duration: float, strategy):
         """

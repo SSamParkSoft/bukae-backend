@@ -54,9 +54,8 @@ public class GeminiContentClient {
 
         public List<GeminiResponse.ScriptSegment> generateUserVideoScript(
                         ProductResponse product,
-                        int sceneCount,
                         ShortsScriptType scriptType) {
-                return scriptGenerator.generateUserVideoScript(product, sceneCount, scriptType);
+                return scriptGenerator.generateUserVideoScript(product, scriptType);
         }
 
         // =================================================================================
