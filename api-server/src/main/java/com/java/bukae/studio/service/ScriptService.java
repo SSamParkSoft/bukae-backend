@@ -2,10 +2,12 @@ package com.java.bukae.studio.service;
 
 import com.java.bukae.external.gemini.dto.GeminiResponse;
 import com.java.bukae.external.gemini.service.GeminiContentClient;
-import com.java.bukae.studio.dto.script.FilmingScriptRequest;
-import com.java.bukae.studio.dto.script.FilmingScriptResponse;
-import com.java.bukae.studio.dto.script.ScriptRequest;
-import com.java.bukae.studio.dto.script.ScriptResponse;
+import com.java.bukae.studio.dto.script.AutoCreateScriptRequest;
+import com.java.bukae.studio.dto.script.AutoCreateScriptResponse;
+import com.java.bukae.studio.dto.script.UserEditGuideRequest;
+import com.java.bukae.studio.dto.script.UserEditGuideResponse;
+import com.java.bukae.studio.dto.script.UserEditScriptRequest;
+import com.java.bukae.studio.dto.script.UserEditScriptResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
@@ -50,7 +52,7 @@ public class ScriptService {
      * @param request 대본 생성 요청 DTO (이미지 URL 리스트, 설명, 톤앤매너 등 포함)
      * @return 이미지와 매핑된 대본 세그먼트 리스트
      */
-    public List<ScriptResponse> generateScript(UUID userId, ScriptRequest request) {
+    public List<AutoCreateScriptResponse> generateAutoCreateScript(UUID userId, AutoCreateScriptRequest request) {
         // 성능 모니터링을 위한 StopWatch
         StopWatch stopWatch = new StopWatch("ScriptGeneration");
 
@@ -87,7 +89,7 @@ public class ScriptService {
             // -------------------------------------------------------
             // Step 3. 결과 매핑 및 응답 구성 (Gather & Map)
             // -------------------------------------------------------
-            List<ScriptResponse> responses = mapScriptsToImages(imageUrls, scriptSegments);
+            List<AutoCreateScriptResponse> responses = mapScriptsToImages(imageUrls, scriptSegments);
 
             log.info("[Script-End] 생성 완료. TotalTime: {}ms, User: {}",
                     stopWatch.getTotalTimeMillis(), userId);
@@ -130,19 +132,41 @@ public class ScriptService {
     }
 
     /**
-     * [User Video Workflow]
+     * [User Video Workflow - Step 1]
      * 사용자 촬영 비디오용(Filming) 대본 생성
      */
-    public List<FilmingScriptResponse> generateFilmingScript(UUID userId, FilmingScriptRequest request) {
-        log.info("[Script-Filming] Start User: {}", userId);
+    public List<UserEditScriptResponse> generateUserEditScriptOnly(UUID userId, UserEditScriptRequest request) {
+        log.info("[Script-UserEdit-ScriptOnly] Start User: {}", userId);
 
-        List<GeminiResponse.ScriptSegment> segments = geminiContentClient.generateUserVideoScript(
+        List<GeminiResponse.ScriptOnlySegment> segments = geminiContentClient.generateUserEditScriptOnly(
                 request.getProduct(),
                 request.getType());
 
-        // 2. Response 매핑 (FilmingScriptResponse)
+        // 2. Response 매핑
         return segments.stream()
-                .map(s -> FilmingScriptResponse.builder()
+                .map(s -> UserEditScriptResponse.builder()
+                        .scene(s.getScene())
+                        .script(s.getScript())
+                        .duration(s.getDuration())
+                        .build())
+                .toList();
+    }
+
+    /**
+     * [User Video Workflow - Step 2]
+     * 사용자 촬영 비디오용(Filming) 촬영 가이드 생성
+     */
+    public List<UserEditGuideResponse> generateUserEditGuide(UUID userId, UserEditGuideRequest request) {
+        log.info("[Script-UserEdit-Guide] Start User: {}", userId);
+
+        List<GeminiResponse.ScriptSegment> segments = geminiContentClient.generateUserEditGuide(
+                request.getProduct(),
+                request.getType(),
+                request.getPreviousScripts());
+
+        // 2. Response 매핑
+        return segments.stream()
+                .map(s -> UserEditGuideResponse.builder()
                         .scene(s.getScene())
                         .script(s.getScript())
                         .actionGuide(s.getActionGuide())
@@ -158,8 +182,8 @@ public class ScriptService {
      * 더 적은 쪽을 기준으로 리스트를 생성하여 IndexOutOfBoundsException을 방지합니다.
      * </p>
      */
-    private List<ScriptResponse> mapScriptsToImages(List<String> imageUrls, List<String> scriptSegments) {
-        List<ScriptResponse> responses = new ArrayList<>();
+    private List<AutoCreateScriptResponse> mapScriptsToImages(List<String> imageUrls, List<String> scriptSegments) {
+        List<AutoCreateScriptResponse> responses = new ArrayList<>();
         int imageSize = imageUrls.size();
         int scriptSize = scriptSegments.size();
         int mappingSize = Math.min(imageSize, scriptSize);
@@ -170,7 +194,7 @@ public class ScriptService {
         }
 
         for (int i = 0; i < mappingSize; i++) {
-            responses.add(ScriptResponse.builder()
+            responses.add(AutoCreateScriptResponse.builder()
                     .imageUrl(imageUrls.get(i))
                     .script(scriptSegments.get(i))
                     .build());

@@ -59,4 +59,13 @@ public class GeminiResponse {
         private String actionGuide;
         private Double duration;
     }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class ScriptOnlySegment {
+        private int scene;
+        private String script;
+        private Double duration;
+    }
 }

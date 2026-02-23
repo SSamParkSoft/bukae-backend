@@ -10,8 +10,8 @@ import lombok.NoArgsConstructor;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@Schema(description = "촬영 가이드 대본 생성 결과 DTO")
-public class FilmingScriptResponse {
+@Schema(description = "사용자 직접 촬영 2단계 가이드 생성 결과 DTO")
+public class UserEditGuideResponse {
 
     @Schema(description = "장면 번호", example = "1")
     private int scene;

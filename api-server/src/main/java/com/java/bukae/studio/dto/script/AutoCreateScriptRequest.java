@@ -11,7 +11,7 @@ import java.util.List;
 
 @Data
 @Schema(description = "AI 대본 생성 요청 DTO (Stateless)")
-public class ScriptRequest {
+public class AutoCreateScriptRequest {
 
     @NotNull(message = "상품 정보는 필수입니다.")
     @Schema(description = "선택된 상품 객체 (검색 결과에서 받은 객체 그대로 전달)", requiredMode = Schema.RequiredMode.REQUIRED)

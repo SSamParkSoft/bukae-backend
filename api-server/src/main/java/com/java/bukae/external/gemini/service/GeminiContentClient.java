@@ -52,10 +52,17 @@ public class GeminiContentClient {
                 return scriptGenerator.generateScript(product, imageAnalyses, scriptType);
         }
 
-        public List<GeminiResponse.ScriptSegment> generateUserVideoScript(
+        public List<GeminiResponse.ScriptOnlySegment> generateUserEditScriptOnly(
                         ProductResponse product,
                         ShortsScriptType scriptType) {
-                return scriptGenerator.generateUserVideoScript(product, scriptType);
+                return scriptGenerator.generateUserEditScriptOnly(product, scriptType);
+        }
+
+        public List<GeminiResponse.ScriptSegment> generateUserEditGuide(
+                        ProductResponse product,
+                        ShortsScriptType scriptType,
+                        List<com.java.bukae.studio.dto.script.UserEditScriptResponse> previousScripts) {
+                return scriptGenerator.generateUserEditGuide(product, scriptType, previousScripts);
         }
 
         // =================================================================================

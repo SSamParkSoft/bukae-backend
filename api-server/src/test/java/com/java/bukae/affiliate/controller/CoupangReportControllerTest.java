@@ -79,6 +79,9 @@ class CoupangReportControllerTest {
         @MockitoBean
         private JwtTokenProvider jwtTokenProvider;
 
+        @MockitoBean
+        private com.java.bukae.common.notification.SlackWebhookService slackWebhookService;
+
         @Test
         @DisplayName("클릭 리포트 조회: 정상 요청 시 200 OK + CLICKS 타입 전달")
         void getClicks_shouldReturn200() throws Exception {

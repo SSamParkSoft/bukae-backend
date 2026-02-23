@@ -11,7 +11,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 @Schema(description = "AI 대본 생성 결과 DTO")
-public class ScriptResponse {
+public class AutoCreateScriptResponse {
 
     @Schema(description = "매칭된 이미지 URL", example = "https://cdn.mysite.com/img1.jpg")
     private String imageUrl;

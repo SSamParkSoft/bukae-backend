@@ -14,8 +14,8 @@ import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
 import com.java.bukae.product.dto.ProductResponse;
 import com.java.bukae.product.dto.coupang.CoupangProductResponse;
-import com.java.bukae.studio.dto.script.ScriptRequest;
-import com.java.bukae.studio.dto.script.ScriptResponse;
+import com.java.bukae.studio.dto.script.AutoCreateScriptRequest;
+import com.java.bukae.studio.dto.script.AutoCreateScriptResponse;
 import com.java.bukae.studio.entity.ShortsScriptType;
 import com.java.bukae.studio.service.ScriptService;
 import io.github.bucket4j.Bucket;
@@ -36,6 +36,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -91,6 +92,9 @@ class ScriptControllerTest {
         private HttpCookieOAuth2AuthorizationRequestRepository httpCookieOAuth2AuthorizationRequestRepository;
         @MockitoBean
         private JwtTokenProvider jwtTokenProvider;
+
+        @MockitoBean
+        private com.java.bukae.common.notification.SlackWebhookService slackWebhookService;
         @MockitoBean
         private org.springframework.security.oauth2.client.registration.ClientRegistrationRepository clientRegistrationRepository;
         @MockitoBean
@@ -116,7 +120,7 @@ class ScriptControllerTest {
                         UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com",
                                         Collections.emptyList());
 
-                        ScriptRequest request = new ScriptRequest();
+                        AutoCreateScriptRequest request = new AutoCreateScriptRequest();
                         ProductResponse mockProduct = CoupangProductResponse.builder()
                                         .productId("12345")
                                         .title("Delicious Tteokbokki")
@@ -129,22 +133,24 @@ class ScriptControllerTest {
                         request.setType(ShortsScriptType.UNEXPECTED_TIP);
                         request.setImageUrls(List.of("https://img.com/1.jpg"));
 
-                        ScriptResponse mockResponse = ScriptResponse.builder()
+                        AutoCreateScriptResponse mockResponse = AutoCreateScriptResponse.builder()
                                         .imageUrl("https://img.com/1.jpg")
                                         .script("Hello World")
                                         .build();
 
-                        given(scriptService.generateScript(eq(userId), any(ScriptRequest.class)))
+                        given(scriptService.generateAutoCreateScript(eq(userId), any(AutoCreateScriptRequest.class)))
                                         .willReturn(List.of(mockResponse));
 
                         // when & then
-                        mockMvc.perform(post("/api/v1/studio/scripts")
-                                        .with(SecurityMockMvcRequestPostProcessors.authentication(
-                                                        new UsernamePasswordAuthenticationToken(principal, null,
-                                                                        principal.getAuthorities())))
-                                        .with(csrf())
-                                        .contentType(MediaType.APPLICATION_JSON)
-                                        .content(objectMapper.writeValueAsString(request)))
+                        mockMvc.perform(post("/api/v1/studio/scripts/auto-create")
+                                        .with(Objects.requireNonNull(
+                                                        SecurityMockMvcRequestPostProcessors.authentication(
+                                                                        new UsernamePasswordAuthenticationToken(
+                                                                                        principal, null,
+                                                                                        principal.getAuthorities()))))
+                                        .with(Objects.requireNonNull(csrf()))
+                                        .contentType(Objects.requireNonNull(MediaType.APPLICATION_JSON))
+                                        .content(Objects.requireNonNull(objectMapper.writeValueAsString(request))))
                                         .andDo(print())
                                         .andExpect(status().isOk())
                                         .andExpect(jsonPath("$").isArray())
@@ -158,20 +164,22 @@ class ScriptControllerTest {
                         UserPrincipal principal = UserPrincipal.createFromToken(UUID.randomUUID(), "user@test.com",
                                         Collections.emptyList());
 
-                        ScriptRequest request = new ScriptRequest();
+                        AutoCreateScriptRequest request = new AutoCreateScriptRequest();
                         ProductResponse mockProduct = CoupangProductResponse.builder().title("No Image").build();
                         request.setProduct(mockProduct);
                         request.setType(ShortsScriptType.UNEXPECTED_TIP);
                         request.setImageUrls(null); // @NotEmpty Violation
 
                         // when & then
-                        mockMvc.perform(post("/api/v1/studio/scripts")
-                                        .with(SecurityMockMvcRequestPostProcessors.authentication(
-                                                        new UsernamePasswordAuthenticationToken(principal, null,
-                                                                        principal.getAuthorities())))
-                                        .with(csrf())
-                                        .contentType(MediaType.APPLICATION_JSON)
-                                        .content(objectMapper.writeValueAsString(request)))
+                        mockMvc.perform(post("/api/v1/studio/scripts/auto-create")
+                                        .with(Objects.requireNonNull(
+                                                        SecurityMockMvcRequestPostProcessors.authentication(
+                                                                        new UsernamePasswordAuthenticationToken(
+                                                                                        principal, null,
+                                                                                        principal.getAuthorities()))))
+                                        .with(Objects.requireNonNull(csrf()))
+                                        .contentType(Objects.requireNonNull(MediaType.APPLICATION_JSON))
+                                        .content(Objects.requireNonNull(objectMapper.writeValueAsString(request))))
                                         .andDo(print())
                                         .andExpect(status().isBadRequest());
                 }
@@ -195,13 +203,15 @@ class ScriptControllerTest {
                                         """;
 
                         // when & then
-                        mockMvc.perform(post("/api/v1/studio/scripts")
-                                        .with(SecurityMockMvcRequestPostProcessors.authentication(
-                                                        new UsernamePasswordAuthenticationToken(principal, null,
-                                                                        principal.getAuthorities())))
-                                        .with(csrf())
-                                        .contentType(MediaType.APPLICATION_JSON)
-                                        .content(invalidJsonBody))
+                        mockMvc.perform(post("/api/v1/studio/scripts/auto-create")
+                                        .with(Objects.requireNonNull(
+                                                        SecurityMockMvcRequestPostProcessors.authentication(
+                                                                        new UsernamePasswordAuthenticationToken(
+                                                                                        principal, null,
+                                                                                        principal.getAuthorities()))))
+                                        .with(Objects.requireNonNull(csrf()))
+                                        .contentType(Objects.requireNonNull(MediaType.APPLICATION_JSON))
+                                        .content(Objects.requireNonNull(invalidJsonBody)))
                                         .andDo(print())
                                         .andExpect(status().isBadRequest());
                 }

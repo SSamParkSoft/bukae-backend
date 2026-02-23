@@ -118,7 +118,7 @@ class GeminiScriptGeneratorTest {
 
                 // when & then
                 assertThatThrownBy(
-                                () -> generator.generateUserVideoScript(product,
+                                () -> generator.generateUserEditScriptOnly(product,
                                                 ShortsScriptType.UNEXPECTED_TIP))
                                 .isInstanceOf(BusinessException.class)
                                 .extracting("errorCode")

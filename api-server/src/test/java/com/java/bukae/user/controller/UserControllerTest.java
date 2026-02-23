@@ -89,6 +89,9 @@ class UserControllerTest {
         private HttpCookieOAuth2AuthorizationRequestRepository httpCookieOAuth2AuthorizationRequestRepository;
         @MockitoBean
         private JwtTokenProvider jwtTokenProvider;
+
+        @MockitoBean
+        private com.java.bukae.common.notification.SlackWebhookService slackWebhookService;
         @MockitoBean
         private org.springframework.security.oauth2.client.registration.ClientRegistrationRepository clientRegistrationRepository;
         @MockitoBean

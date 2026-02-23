@@ -2,10 +2,12 @@ package com.java.bukae.studio.controller;
 
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.studio.controller.docs.ScriptControllerDocs;
-import com.java.bukae.studio.dto.script.FilmingScriptRequest;
-import com.java.bukae.studio.dto.script.FilmingScriptResponse;
-import com.java.bukae.studio.dto.script.ScriptRequest;
-import com.java.bukae.studio.dto.script.ScriptResponse;
+import com.java.bukae.studio.dto.script.AutoCreateScriptRequest;
+import com.java.bukae.studio.dto.script.AutoCreateScriptResponse;
+import com.java.bukae.studio.dto.script.UserEditGuideRequest;
+import com.java.bukae.studio.dto.script.UserEditGuideResponse;
+import com.java.bukae.studio.dto.script.UserEditScriptRequest;
+import com.java.bukae.studio.dto.script.UserEditScriptResponse;
 import com.java.bukae.studio.service.ScriptService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -28,24 +30,37 @@ public class ScriptController implements ScriptControllerDocs {
     private final ScriptService scriptService;
 
     @Override
-    @PostMapping
-    public ResponseEntity<List<ScriptResponse>> generateScript(
+    @PostMapping("/auto-create")
+    public ResponseEntity<List<AutoCreateScriptResponse>> generateAutoCreateScript(
             @AuthenticationPrincipal UserPrincipal userPrincipal,
-            @Valid @RequestBody ScriptRequest request) {
-        log.info("[API] 대본 생성 요청 - User: {}, Topic: {}", userPrincipal.getId(), request.getProduct().title());
+            @Valid @RequestBody AutoCreateScriptRequest request) {
+        log.info("[API] AI 자동 대본 생성 요청 - User: {}, Topic: {}", userPrincipal.getId(), request.getProduct().title());
 
-        List<ScriptResponse> response = scriptService.generateScript(userPrincipal.getId(), request);
+        List<AutoCreateScriptResponse> response = scriptService.generateAutoCreateScript(userPrincipal.getId(),
+                request);
 
         return ResponseEntity.ok(response);
     }
 
-    @PostMapping("/filming")
-    public ResponseEntity<List<FilmingScriptResponse>> generateFilmingScript(
+    @PostMapping("/user-edit/script")
+    public ResponseEntity<List<UserEditScriptResponse>> generateUserEditScriptOnly(
             @AuthenticationPrincipal UserPrincipal userPrincipal,
-            @Valid @RequestBody FilmingScriptRequest request) {
-        log.info("[API] 촬영 가이드 대본 생성 요청 - User: {}, Topic: {}", userPrincipal.getId(), request.getProduct().title());
+            @Valid @RequestBody UserEditScriptRequest request) {
+        log.info("[API] 사용자 촬영 대본(1단계) 요청 - User: {}, Topic: {}", userPrincipal.getId(), request.getProduct().title());
 
-        List<FilmingScriptResponse> response = scriptService.generateFilmingScript(userPrincipal.getId(), request);
+        List<UserEditScriptResponse> response = scriptService.generateUserEditScriptOnly(userPrincipal.getId(),
+                request);
+
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/user-edit/guide")
+    public ResponseEntity<List<UserEditGuideResponse>> generateUserEditGuide(
+            @AuthenticationPrincipal UserPrincipal userPrincipal,
+            @Valid @RequestBody UserEditGuideRequest request) {
+        log.info("[API] 사용자 촬영 가이드(2단계) 요청 - User: {}, Topic: {}", userPrincipal.getId(), request.getProduct().title());
+
+        List<UserEditGuideResponse> response = scriptService.generateUserEditGuide(userPrincipal.getId(), request);
 
         return ResponseEntity.ok(response);
     }

@@ -57,10 +57,11 @@ public class GeminiScriptGenerator {
 
                 ShortsScriptType.ScriptGuide guide = scriptType.getGuide();
 
-                // [Security] Prompt Injection 방지: 입력 데이터를 JSON으로 직렬화
+                // [Security] 입력 데이터 직렬화
                 String inputJson = safeSerialize(Map.of(
-                                "productName", product.title(),
-                                "mallName", resolveFriendlyMallName(product.getMallName()),
+                                "productName", topic,
+                                "mallName",
+                                product != null ? resolveFriendlyMallName(product.getMallName()) : "Unknown",
                                 "searchInfo", searchInfo,
                                 "sceneCount", imageAnalyses.size(),
                                 "visualReferences", storyboardBuilder.toString()));
@@ -130,12 +131,12 @@ public class GeminiScriptGenerator {
         }
 
         /**
-         * <b>[사용자 촬영 비디오 대본 생성]</b>
+         * <b>[사용자 촬영 비디오 대본 생성 - 1단계]</b>
          * <p>
-         * 사용자가 직접 촬영할 수 있도록 <b>촬영 가이드(Action Guide)</b>와 <b>나레이션</b>을 함께 생성합니다.
+         * 사용자가 직접 촬영할 수 있도록 <b>나레이션과 지속 시간</b>만 먼저 생성합니다.
          * </p>
          */
-        public List<GeminiResponse.ScriptSegment> generateUserVideoScript(
+        public List<GeminiResponse.ScriptOnlySegment> generateUserEditScriptOnly(
                         ProductResponse product,
                         ShortsScriptType scriptType) {
 
@@ -147,14 +148,14 @@ public class GeminiScriptGenerator {
 
                 // [Security] 입력 데이터 직렬화
                 String inputJson = safeSerialize(Map.of(
-                                "productInfo", product.title(),
-                                "mallName", resolveFriendlyMallName(product.getMallName()),
+                                "productInfo", topic,
+                                "mallName",
+                                product != null ? resolveFriendlyMallName(product.getMallName()) : "Unknown",
                                 "searchInfo", searchInfo));
 
                 String prompt = """
-                                당신은 현업 최고의 '숏폼 영상 연출 감독' 이자 '광고 카피라이터'입니다.
-                                상품 정보를 분석하여 일반인이 스마트폰으로 직접 촬영할 수 있는 **[촬영 연출 지시(Action Guide)]**와
-                                그 위로 합성될 **[TTS 음성 대본(Script)]**을 기획하세요.
+                                당신은 현업 최고의 '광고 카피라이터'입니다.
+                                상품 정보를 분석하여 숏폼 영상에 들어갈 **[TTS 음성 대본(Script)]**을 기획하세요.
 
                                 ### 🚨 트랙 0: [영상 구조 및 분할]
                                 1. 제약: 총 영상 길이는 반드시 15초 내외로 설정하세요.
@@ -165,12 +166,6 @@ public class GeminiScriptGenerator {
                                 2. 전개 구조: [%s] 의 기승전결 구조를 따르세요.
                                 3. 오프닝 멘트: 반드시 첫 번째 Scene의 대사는 "%s" 으로 시작해야 합니다.
                                 4. 특징 결합: [검색된 상품 컨텍스트]를 분석하여 핵심 팩트와 장점을 자연스럽게 녹이세요. (분량: 각 장면당 1~3초 내외의 매우 짧고 간결한 호흡)
-
-                                ### 🎬 트랙 2: [촬영 연출 지시(Action Guide) 가이드]
-                                1. 시각적 증명(Visual Proof): 나레이션에서 강조하는 특장점(예: 방수, 발색력, 탄력성, 소음 등)을 유저가 화면에서 직접 입증할 수 있는 구체적인 행동(Action)을 지시하세요.
-                                  - (예: "머그컵에 물을 붓고 거꾸로 흔들어 물이 새지 않는 모습을 보여주는 바스트 샷")
-                                  - (예: "손등에 펴발라 광택과 끈적임 없음을 클로즈업으로 보여주세요")
-                                2. 아마추어 친화성: 일반인이 스마트폰 한 대로 혼자 셀카 모드나 거치대에 두고 찍을 수 있는 현실적인 액션만 요구하세요.
 
                                 ---
 
@@ -184,7 +179,7 @@ public class GeminiScriptGenerator {
                                 ```
 
                                 ### 📦 상품 데이터 컨텍스트 (JSON)
-                                - 이 정보를 집중적으로 분석하여 제품만의 강력한 장점을 뽑아내고 연출과 대본에 반영하세요.
+                                - 이 정보를 집중적으로 분석하여 제품만의 강력한 장점을 뽑아내고 대본에 반영하세요.
                                 ```json
                                 %s
                                 ```
@@ -194,7 +189,6 @@ public class GeminiScriptGenerator {
                                   {
                                     "scene": 1,
                                     "script": "오프닝 멘트 (필수 포함어 준수)",
-                                    "actionGuide": "스마트폰을 손에 들고 제품의 앞면을 흔드는 구체적 연출 지시",
                                     "duration": 3.0
                                   }
                                 ]
@@ -209,9 +203,69 @@ public class GeminiScriptGenerator {
 
                 // 레퍼런스 모방 및 논리적 연출 구성을 위해 온도 값을 0.65 수준으로 하향 조정
                 float TEMP_FILMING_DIRECTING = 0.65f;
-                String jsonResponse = callGeminiText(prompt, true, TEMP_FILMING_DIRECTING, "사용자 촬영 빌드업 기획");
+                String jsonResponse = callGeminiText(prompt, true, TEMP_FILMING_DIRECTING, "사용자 촬영 대본 기획 (1단계)");
 
-                return processor.parseUserVideoScriptResponse(jsonResponse);
+                return processor.parseUserEditScriptOnlyResponse(jsonResponse);
+        }
+
+        /**
+         * <b>[사용자 촬영 비디오 액션 가이드 생성 - 2단계]</b>
+         * <p>
+         * 이전에 생성된 나레이션 대본을 바탕으로 구체적인 <b>촬영 가이드(Action Guide)</b>를 덧붙입니다.
+         * </p>
+         */
+        public List<GeminiResponse.ScriptSegment> generateUserEditGuide(
+                        ProductResponse product,
+                        ShortsScriptType scriptType,
+                        List<com.java.bukae.studio.dto.script.UserEditScriptResponse> previousScripts) {
+
+                ShortsScriptType.ScriptGuide guide = scriptType.getGuide();
+
+                // [Security] 입력 데이터 직렬화
+                String scriptsJson = safeSerialize(previousScripts);
+
+                String prompt = """
+                                당신은 현업 최고의 '숏폼 영상 연출 감독'입니다.
+                                이미 작성된 음성 나레이션 대본을 바탕으로, 일반인이 스마트폰으로 직접 촬영할 수 있는 **[촬영 연출 지시(Action Guide)]**를 추가하세요.
+
+                                ### 🎬 트랙: [촬영 연출 지시(Action Guide) 가이드]
+                                1. 시각적 증명(Visual Proof): 나레이션에서 강조하는 특장점(예: 방수, 발색력, 탄력성, 소음 등)을 유저가 화면에서 직접 입증할 수 있는 구체적인 행동(Action)을 지시하세요.
+                                  - (예: "머그컵에 물을 붓고 거꾸로 흔들어 물이 새지 않는 모습을 보여주는 바스트 샷")
+                                  - (예: "손등에 펴발라 광택과 끈적임 없음을 클로즈업으로 보여주세요")
+                                2. 아마추어 친화성: 일반인이 스마트폰 한 대로 혼자 셀카 모드나 거치대에 두고 찍을 수 있는 현실적인 액션만 요구하세요.
+                                3. 대본 유지: 제공받은 기존 대본(script, duration)을 절대 변경하지 말고, 그대로 유지하면서 actionGuide 필드만 덧붙여서 응답하세요.
+
+                                ---
+
+                                ### 🎭 기획 메인 컨셉 및 톤앤매너
+                                - 컨셉: %s
+                                - 말투: %s
+
+                                ### 📦 [필수 입력 데이터] 기존에 생성된 1단계 대본 리스트 (JSON)
+                                - 이 대본의 흐름에 맞춰 연출 가이드를 작성해야 합니다. 절대 대본을 임의로 변경하지 마세요.
+                                ```json
+                                %s
+                                ```
+
+                                ### 📤 출력 형식 (Strict JSON Array) - 기존 scene, script, duration을 그대로 반환하며 actionGuide를 추가할 것.
+                                [
+                                  {
+                                    "scene": 1,
+                                    "script": "가이드 준수한 기존 멘트 (절대 변경 금지)",
+                                    "actionGuide": "스마트폰을 손에 들고 제품의 앞면을 흔드는 구체적 연출 지시",
+                                    "duration": 3.0
+                                  }
+                                ]
+                                """
+                                .formatted(
+                                                guide.concept(),
+                                                guide.tone(),
+                                                scriptsJson);
+
+                float TEMP_ACTION_GUIDE = 0.5f;
+                String jsonResponse = callGeminiText(prompt, true, TEMP_ACTION_GUIDE, "사용자 촬영 액션 가이드 기획 (2단계)");
+
+                return processor.parseUserEditGuideResponse(jsonResponse);
         }
 
         private String callGeminiText(String prompt, boolean isJson, float temp, String task) {

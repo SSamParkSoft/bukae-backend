@@ -257,10 +257,27 @@ public class GeminiProcessor {
     }
 
     /**
-     * [User Video Workflow]
+     * [User Video Workflow - Step 1]
+     * JSON Array를 파싱하여 ScriptOnlySegment 리스트로 변환합니다.
+     */
+    public List<GeminiResponse.ScriptOnlySegment> parseUserEditScriptOnlyResponse(String jsonText) {
+        try {
+            Matcher matcher = JSON_ARRAY_PATTERN.matcher(jsonText);
+            String json = matcher.find() ? matcher.group() : jsonText.trim();
+
+            return objectMapper.readValue(json, new TypeReference<List<GeminiResponse.ScriptOnlySegment>>() {
+            });
+        } catch (Exception e) {
+            log.error("❌ [AI 사용자 대본(ScriptOnly) 파싱 실패] 원문:\n{}", jsonText);
+            throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR);
+        }
+    }
+
+    /**
+     * [User Video Workflow - Step 2]
      * JSON Array를 파싱하여 ScriptSegment 리스트로 변환합니다.
      */
-    public List<GeminiResponse.ScriptSegment> parseUserVideoScriptResponse(String jsonText) {
+    public List<GeminiResponse.ScriptSegment> parseUserEditGuideResponse(String jsonText) {
         try {
             Matcher matcher = JSON_ARRAY_PATTERN.matcher(jsonText);
             String json = matcher.find() ? matcher.group() : jsonText.trim();
@@ -268,7 +285,7 @@ public class GeminiProcessor {
             return objectMapper.readValue(json, new TypeReference<List<GeminiResponse.ScriptSegment>>() {
             });
         } catch (Exception e) {
-            log.error("❌ [AI 사용자 대본 파싱 실패] 원문:\n{}", jsonText);
+            log.error("❌ [AI 사용자 액션 가이드 파싱 실패] 원문:\n{}", jsonText);
             throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR);
         }
     }
