@@ -67,8 +67,13 @@ class VideoEngine:
                  try:
                      probe = ffmpeg.probe(video_path)
                      vid_dur = float(probe['format']['duration'])
-                     trim_s = scene.video.trimStart or 0.0
-                     real_vid_dur = vid_dur - trim_s
+                     trim_s = float(scene.video.trimStart or 0.0)
+                     
+                     if scene.video.trimEnd is not None:
+                         trim_e = float(scene.video.trimEnd)
+                         real_vid_dur = trim_e - trim_s
+                     else:
+                         real_vid_dur = vid_dur - trim_s
                      
                      if real_vid_dur < scene.duration:
                          self.logger.warning(f"⚠️ [Scene {scene.sceneId}] 비디오 실 길이({real_vid_dur:.2f}s)가 요구 씬 길이({scene.duration:.2f}s)보다 짧습니다. 씬 길이를 능동적으로 축소합니다.")
