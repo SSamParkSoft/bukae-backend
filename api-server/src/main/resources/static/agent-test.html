@@ -382,6 +382,9 @@
 
         <!-- 1. 영상 소스 입력 폼 -->
         <div class="panel">
+            <div class="form-group" style="margin-bottom: 12px;">
+                <input type="text" id="jwtToken" placeholder="[필수] 접근을 위한 JWT 토큰을 입력하세요 (Bearer 제외)" autocomplete="off">
+            </div>
             <div class="form-group">
                 <input type="text" id="videoUrl" placeholder="Youtube, Instagram Reels, TikTok 링크를 입력하세요..."
                     autocomplete="off">
@@ -491,6 +494,12 @@
         // 1. 영상 제출
         btnSubmit.addEventListener('click', async () => {
             const url = inputVideoUrl.value.trim();
+            const token = document.getElementById('jwtToken').value.trim();
+
+            if (!token) {
+                alert('요청을 위해 JWT 토큰을 먼저 입력해주세요.');
+                return;
+            }
             if (!url) {
                 alert('영상 URL을 입력해주세요.');
                 return;
@@ -511,7 +520,10 @@
             try {
                 const response = await fetch('/api/v1/agent/jobs', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`
+                    },
                     body: JSON.stringify({ videoUrl: url })
                 });
 
@@ -612,9 +624,13 @@
             btnAnswerSubmit.innerText = '전송 중...';
 
             try {
+                const token = document.getElementById('jwtToken').value.trim();
                 const response = await fetch(`/api/v1/agent/jobs/${currentJobId}/answers`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`
+                    },
                     body: JSON.stringify({ answer: answer })
                 });
 
