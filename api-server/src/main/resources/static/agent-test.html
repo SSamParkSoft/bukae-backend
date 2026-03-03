@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BUKAE Agent E2E Tester</title>
+    <!-- 폰트 적용 (Pretendard) -->
+    <link rel="stylesheet" as="style" crossorigin
+        href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            /* 슬레이트 다크 */
+            --panel-bg: #1e293b;
+            --text-primary: #f8fafc;
+            --text-secondary: #94a3b8;
+            --accent-color: #3b82f6;
+            /* 블루 */
+            --accent-hover: #2563eb;
+            --success: #10b981;
+            --warning: #f59e0b;
+            --danger: #ef4444;
+            --border: #334155;
+            --radius: 8px;
+        }
+
+        body {
+            font-family: 'Pretendard', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-primary);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+            height: 100vh;
+            box-sizing: border-box;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 1000px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .header {
+            text-align: center;
+            padding-bottom: 10px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .header h1 {
+            margin: 0;
+            font-weight: 700;
+            font-size: 24px;
+            letter-spacing: -0.5px;
+        }
+
+        .header p {
+            margin: 5px 0 0 0;
+            color: var(--text-secondary);
+            font-size: 14px;
+        }
+
+        .panel {
+            background-color: var(--panel-bg);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 20px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+
+        /* Input Section */
+        .form-group {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 5px;
+        }
+
+        input[type="text"] {
+            flex: 1;
+            padding: 12px 16px;
+            background-color: #0f172a;
+            border: 1px solid var(--border);
+            color: var(--text-primary);
+            border-radius: var(--radius);
+            font-size: 14px;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        input[type="text"]:focus {
+            border-color: var(--accent-color);
+        }
+
+        button {
+            padding: 12px 24px;
+            background-color: var(--accent-color);
+            color: white;
+            border: none;
+            border-radius: var(--radius);
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background-color 0.2s, transform 0.1s;
+        }
+
+        button:hover {
+            background-color: var(--accent-hover);
+        }
+
+        button:active {
+            transform: scale(0.98);
+        }
+
+        button:disabled {
+            background-color: var(--border);
+            color: var(--text-secondary);
+            cursor: not-allowed;
+        }
+
+        .hint {
+            font-size: 12px;
+            color: var(--text-secondary);
+            margin-top: 8px;
+        }
+
+        /* Terminal (Log) Section */
+        .terminal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+
+        .status-badge {
+            font-size: 12px;
+            padding: 4px 8px;
+            border-radius: 4px;
+            background-color: var(--border);
+            color: var(--text-primary);
+            font-weight: 600;
+        }
+
+        .status.creating {
+            background-color: var(--text-secondary);
+            color: #fff;
+        }
+
+        .status.sourcing {
+            background-color: var(--accent-color);
+            color: #fff;
+        }
+
+        .status.analyzing {
+            background-color: #8b5cf6;
+            color: #fff;
+        }
+
+        .status.interview {
+            background-color: var(--warning);
+            color: #000;
+        }
+
+        .status.completed {
+            background-color: var(--success);
+            color: #fff;
+        }
+
+        .status.failed {
+            background-color: var(--danger);
+            color: #fff;
+        }
+
+        .terminal {
+            background-color: #000;
+            border-radius: var(--radius);
+            padding: 15px;
+            height: 350px;
+            overflow-y: auto;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 13px;
+            line-height: 1.5;
+            color: #d1d5db;
+        }
+
+        .log-line {
+            margin-bottom: 4px;
+            border-bottom: 1px solid #1f2937;
+            padding-bottom: 4px;
+        }
+
+        .log-time {
+            color: #6b7280;
+            font-size: 11px;
+            margin-right: 8px;
+        }
+
+        .log-stage {
+            font-weight: bold;
+            margin-right: 8px;
+        }
+
+        .log-msg {
+            word-break: break-all;
+        }
+
+        .stage-SOURCING {
+            color: var(--accent-color);
+        }
+
+        .stage-ANALYZING {
+            color: #c084fc;
+        }
+
+        .stage-INTERVIEW_PENDING {
+            color: var(--warning);
+        }
+
+        .stage-COMPLETED {
+            color: var(--success);
+        }
+
+        .stage-FAILED {
+            color: var(--danger);
+        }
+
+        /* Modal Section (Interview) */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.7);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            backdrop-filter: blur(3px);
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+
+        .modal-overlay.active {
+            display: flex;
+            opacity: 1;
+        }
+
+        .modal {
+            background-color: var(--panel-bg);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 24px;
+            width: 90%;
+            max-width: 500px;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
+            animation: slideUp 0.3s ease-out;
+        }
+
+        @keyframes slideUp {
+            from {
+                transform: translateY(20px);
+            }
+
+            to {
+                transform: translateY(0);
+            }
+        }
+
+        .modal h2 {
+            margin: 0 0 10px 0;
+            font-size: 18px;
+            color: var(--warning);
+        }
+
+        .q-box {
+            background-color: rgba(245, 158, 11, 0.1);
+            border-left: 3px solid var(--warning);
+            padding: 12px;
+            margin-bottom: 15px;
+            font-size: 14px;
+            line-height: 1.5;
+        }
+
+        textarea {
+            width: 100%;
+            height: 100px;
+            background-color: #0f172a;
+            border: 1px solid var(--border);
+            color: var(--text-primary);
+            border-radius: var(--radius);
+            padding: 12px;
+            font-size: 14px;
+            resize: none;
+            box-sizing: border-box;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        textarea:focus {
+            border-color: var(--warning);
+        }
+
+        .modal-actions {
+            display: flex;
+            justify-content: flex-end;
+            margin-top: 15px;
+        }
+
+        .modal-actions button {
+            background-color: var(--warning);
+            color: #000;
+        }
+
+        .modal-actions button:hover {
+            background-color: #d97706;
+        }
+
+        /* Result Section */
+        .result-panel {
+            display: none;
+            background-color: rgba(16, 185, 129, 0.1);
+            border: 1px solid var(--success);
+        }
+
+        .result-panel.active {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            animation: fadeIn 0.5s;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+            }
+
+            to {
+                opacity: 1;
+            }
+        }
+
+        .result-links {
+            display: flex;
+            gap: 15px;
+        }
+
+        .result-link {
+            flex: 1;
+            display: inline-flex;
+            justify-content: center;
+            align-items: center;
+            padding: 10px;
+            background-color: #0f172a;
+            border: 1px solid var(--success);
+            color: var(--success);
+            text-decoration: none;
+            border-radius: var(--radius);
+            font-size: 13px;
+            font-weight: bold;
+            transition: all 0.2s;
+        }
+
+        .result-link:hover {
+            background-color: var(--success);
+            color: white;
+            /* fix color bug */
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="container">
+        <div class="header">
+            <h1>🎙️ BUKAE: AI Creative Director</h1>
+            <p>E2E 파이프라인 테스트 대시보드 (소싱 ➔ 분석 ➔ Q&A ➔ 가이드 추출)</p>
+        </div>
+
+        <!-- 1. 영상 소스 입력 폼 -->
+        <div class="panel">
+            <div class="form-group">
+                <input type="text" id="videoUrl" placeholder="Youtube, Instagram Reels, TikTok 링크를 입력하세요..."
+                    autocomplete="off">
+                <button id="btnSubmit">분석 의뢰하기</button>
+            </div>
+            <div class="hint">ex) https://www.youtube.com/shorts/xxxx, https://www.instagram.com/reel/xxxx</div>
+        </div>
+
+        <!-- 2. 실시간 로그 터미널 -->
+        <div class="panel">
+            <div class="terminal-header">
+                <strong style="font-size: 14px;">🖥️ Pipeline Event Stream (>_<)< /strong>
+                        <span id="jobStatusBadge" class="status-badge">대기 중</span>
+            </div>
+            <div class="terminal" id="terminal">
+                <div style="color: #6b7280; text-align: center; margin-top: 150px;" id="emptyMsg">
+                    영상을 제출하면 이곳에 실시간 SSE 로그가 출력됩니다.
+                </div>
+            </div>
+        </div>
+
+        <!-- 3. 결과 산출물 -->
+        <div class="panel result-panel" id="resultPanel">
+            <h3 style="margin: 0; color: var(--success); font-size: 16px;">🎉 프로젝트 기획물 생성 완료</h3>
+            <p style="margin: 0; font-size: 13px; color: var(--text-secondary);">AI 메인 PD가 13대 지표 분석과 인터뷰를 토대로 최종 산출물을
+                작성했습니다.</p>
+            <div class="result-links">
+                <a href="#" target="_blank" class="result-link" id="linkSkeleton" style="display:none;">🦴 13대 지표
+                    (Skeleton.json)</a>
+                <a href="#" target="_blank" class="result-link" id="linkGuide" style="display:none;">📋 촬영 기획안
+                    (Guide.json)</a>
+                <a href="#" target="_blank" class="result-link" id="linkScript" style="display:none;">📜 숏폼 대본
+                    (Script.md)</a>
+            </div>
+        </div>
+    </div>
+
+    <!-- 4. 인터뷰 인터럽트 모달 -->
+    <div class="modal-overlay" id="interviewModal">
+        <div class="modal">
+            <h2>⚠️ AI PD의 기획 의도 질문 (인터뷰 대기 상태)</h2>
+            <div class="q-box" id="questionText">영상의 기획 의도가 무엇입니까?</div>
+            <textarea id="answerText" placeholder="여기에 크리에이터(사용자)로서 답변을 입력하세요. 이 답변은 문맥 교정에 반영됩니다..."></textarea>
+            <div class="modal-actions">
+                <button id="btnAnswerSubmit">답변 전송 및 렌더링 재개</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 상태 관리
+        let currentJobId = null;
+        let eventSource = null;
+
+        // DOM 요소
+        const btnSubmit = document.getElementById('btnSubmit');
+        const inputVideoUrl = document.getElementById('videoUrl');
+        const terminal = document.getElementById('terminal');
+        const emptyMsg = document.getElementById('emptyMsg');
+        const jobStatusBadge = document.getElementById('jobStatusBadge');
+
+        const interviewModal = document.getElementById('interviewModal');
+        const questionText = document.getElementById('questionText');
+        const answerText = document.getElementById('answerText');
+        const btnAnswerSubmit = document.getElementById('btnAnswerSubmit');
+
+        const resultPanel = document.getElementById('resultPanel');
+        const linkSkeleton = document.getElementById('linkSkeleton');
+        const linkGuide = document.getElementById('linkGuide');
+        const linkScript = document.getElementById('linkScript');
+
+        // 시간 포맷팅 헬퍼
+        function getNowTime() {
+            const now = new Date();
+            return `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}`;
+        }
+
+        // 터미널에 로그 추가 함수
+        function appendLog(stage, message) {
+            if (emptyMsg) emptyMsg.style.display = 'none';
+
+            const line = document.createElement('div');
+            line.className = 'log-line';
+
+            const timeSpan = `<span class="log-time">[${getNowTime()}]</span>`;
+            const stageSpan = `<span class="log-stage stage-${stage}">[${stage}]</span>`;
+            const msgSpan = `<span class="log-msg">${message}</span>`;
+
+            line.innerHTML = `${timeSpan} ${stageSpan} ${msgSpan}`;
+            terminal.appendChild(line);
+            terminal.scrollTop = terminal.scrollHeight; // 가장 아래로 스크롤
+        }
+
+        // 상태 뱃지 업데이트
+        function updateBadge(stage) {
+            jobStatusBadge.innerText = stage;
+            jobStatusBadge.className = 'status-badge'; // 기본화
+
+            if (stage === 'SOURCING') jobStatusBadge.classList.add('status', 'sourcing');
+            else if (stage === 'ANALYZING') jobStatusBadge.classList.add('status', 'analyzing');
+            else if (stage === 'INTERVIEW_PENDING') jobStatusBadge.classList.add('status', 'interview');
+            else if (stage === 'COMPLETED') jobStatusBadge.classList.add('status', 'completed');
+            else if (stage === 'FAILED') jobStatusBadge.classList.add('status', 'failed');
+            else jobStatusBadge.classList.add('status', 'creating');
+        }
+
+        // 1. 영상 제출
+        btnSubmit.addEventListener('click', async () => {
+            const url = inputVideoUrl.value.trim();
+            if (!url) {
+                alert('영상 URL을 입력해주세요.');
+                return;
+            }
+
+            // 초기화
+            btnSubmit.disabled = true;
+            terminal.innerHTML = '';
+            emptyMsg.style.display = 'none';
+            resultPanel.classList.remove('active');
+            linkSkeleton.style.display = 'none';
+            linkGuide.style.display = 'none';
+            linkScript.style.display = 'none';
+
+            appendLog('SYSTEM', '서버로 작업 큐를 전송합니다...');
+            updateBadge('CREATING');
+
+            try {
+                const response = await fetch('/api/v1/agent/jobs', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ videoUrl: url })
+                });
+
+                if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+
+                const data = await response.json();
+                currentJobId = data.jobId;
+
+                appendLog('SYSTEM', `작업 생성 완료. Job ID: ${currentJobId}`);
+
+                // SSE 구독 시작
+                connectSSE(currentJobId);
+
+            } catch (error) {
+                appendLog('FAILED', `API 호출 실패: ${error.message}`);
+                updateBadge('FAILED');
+                btnSubmit.disabled = false;
+            }
+        });
+
+        // 2. SSE 연동
+        function connectSSE(jobId) {
+            if (eventSource) {
+                eventSource.close();
+            }
+
+            appendLog('SYSTEM', '실시간 SSE 이벤트 스트림에 소켓을 연결중입니다...');
+            eventSource = new EventSource(`/api/v1/agent/jobs/${jobId}/events`);
+
+            eventSource.onopen = () => {
+                appendLog('SYSTEM', 'RabbitMQ <-> Spring Boot SSE 스트림이 열렸습니다. 워커 이벤트를 대기합니다.');
+            };
+
+            // 로그 메세지 이벤트 핸들러 ('log' 이벤트 명시)
+            eventSource.addEventListener('log', (event) => {
+                try {
+                    const rawJsonStr = event.data;
+                    const logData = JSON.parse(rawJsonStr);
+
+                    // 구조: { stage: '...', message: '...', guideUrl: '...', skeletonUrl: '...' }
+                    const stage = logData.stage || 'INFO';
+                    const msg = logData.message || '';
+
+                    appendLog(stage, msg);
+                    updateBadge(stage);
+
+                    // ANALYZING 단계 중 13대 지표 완료본이 온 경우 세팅
+                    if (stage === 'ANALYZING' && logData.skeletonUrl) {
+                        linkSkeleton.href = logData.skeletonUrl;
+                        linkSkeleton.style.display = 'inline-flex';
+                        appendLog('SYSTEM', `🔗 13대 지표 JSON 파일링크 확보 됨: ${logData.skeletonUrl}`);
+                    }
+
+                    // 모달 트리거 검사 (INTERVIEW_PENDING)
+                    if (stage === 'INTERVIEW_PENDING') {
+                        // 에이전트 질문이 메세지로 넘어왔으므로
+                        questionText.innerText = msg;
+                        interviewModal.classList.add('active'); // 모달 띄우기
+                        appendLog('SYSTEM', '🔴 파이프라인 정지 -> 유저 인터럽트 (인터뷰 응답) 대기 중...');
+                    }
+
+                    // 종료 검사 (COMPLETED / FAILED)
+                    if (stage === 'COMPLETED' || stage === 'FAILED') {
+                        eventSource.close();
+                        btnSubmit.disabled = false;
+
+                        if (stage === 'COMPLETED') {
+                            // 최종 파일 세팅
+                            if (logData.guideUrl) { linkGuide.href = logData.guideUrl; linkGuide.style.display = 'inline-flex'; }
+                            if (logData.scriptUrl) { linkScript.href = logData.scriptUrl; linkScript.style.display = 'inline-flex'; }
+
+                            // 결과창 활성화
+                            resultPanel.classList.add('active');
+                            appendLog('SYSTEM', '🎉 파이프라인 E2E 정상 종결되었습니다.');
+                        }
+                    }
+
+                } catch (e) {
+                    appendLog('ERROR', `SSE 파싱 에러: ${e.message}`);
+                }
+            });
+
+            eventSource.onerror = (e) => {
+                appendLog('SYSTEM', 'SSE 연결 끊김 (Timeout 또는 서버 종료)');
+                eventSource.close();
+            };
+        }
+
+        // 3. 유저 응답 제출
+        btnAnswerSubmit.addEventListener('click', async () => {
+            const answer = answerText.value.trim();
+            if (!answer) {
+                alert('답변을 한 글자 이상 입력해주세요 (ex. "모름").');
+                return;
+            }
+
+            btnAnswerSubmit.disabled = true;
+            btnAnswerSubmit.innerText = '전송 중...';
+
+            try {
+                const response = await fetch(`/api/v1/agent/jobs/${currentJobId}/answers`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ answer: answer })
+                });
+
+                if (!response.ok) throw new Error('답변 API 전송 실패');
+
+                // 닫기 및 초기화
+                interviewModal.classList.remove('active');
+                btnAnswerSubmit.disabled = false;
+                btnAnswerSubmit.innerText = '답변 전송 및 렌더링 재개';
+                answerText.value = '';
+
+                appendLog('SYSTEM', `🚀 [유저 응답 전송 완료] -> "${answer}"`);
+                appendLog('SYSTEM', 'Agent Node(Interview) 로 RabbitMQ 메시지를 재발행했습니다. 파이프라인이 재개됩니다!');
+
+            } catch (error) {
+                alert(error.message);
+                btnAnswerSubmit.disabled = false;
+                btnAnswerSubmit.innerText = '답변 전송 및 렌더링 재개';
+            }
+        });
+
+    </script>
+</body>
+
+</html>
