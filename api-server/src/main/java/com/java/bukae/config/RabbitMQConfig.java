@@ -47,6 +47,21 @@ public class RabbitMQConfig {
     @Value("${rabbitmq.status.routing.key}")
     private String statusRoutingKey;
 
+    @Value("${rabbitmq.agent.source.queue.name}")
+    private String agentSourceQueueName;
+    @Value("${rabbitmq.agent.source.routing.key}")
+    private String agentSourceRoutingKey;
+
+    @Value("${rabbitmq.agent.analysis.queue.name}")
+    private String agentAnalysisQueueName;
+    @Value("${rabbitmq.agent.analysis.routing.key}")
+    private String agentAnalysisRoutingKey;
+
+    @Value("${rabbitmq.agent.status.queue.name}")
+    private String agentStatusQueueName;
+    @Value("${rabbitmq.agent.status.routing.key}")
+    private String agentStatusRoutingKey;
+
     public static final String DLX_EXCHANGE = "studio.dlx";
 
     @Bean
@@ -133,6 +148,36 @@ public class RabbitMQConfig {
         return new Queue(statusQueueName + ".dlq", true);
     }
 
+    @Bean
+    public Queue agentSourceQueue() {
+        return createLazyQueue(agentSourceQueueName, agentSourceQueueName + ".dlq");
+    }
+
+    @Bean
+    public Queue agentSourceDlq() {
+        return new Queue(agentSourceQueueName + ".dlq", true);
+    }
+
+    @Bean
+    public Queue agentAnalysisQueue() {
+        return createLazyQueue(agentAnalysisQueueName, agentAnalysisQueueName + ".dlq");
+    }
+
+    @Bean
+    public Queue agentAnalysisDlq() {
+        return new Queue(agentAnalysisQueueName + ".dlq", true);
+    }
+
+    @Bean
+    public Queue agentStatusQueue() {
+        return createLazyQueue(agentStatusQueueName, agentStatusQueueName + ".dlq");
+    }
+
+    @Bean
+    public Queue agentStatusDlq() {
+        return new Queue(agentStatusQueueName + ".dlq", true);
+    }
+
     // ======================================================
     // Bindings (DLQ 바인딩 세분화)
     // ======================================================
@@ -161,6 +206,38 @@ public class RabbitMQConfig {
     @Bean
     public Binding bindStatusDlq() {
         return BindingBuilder.bind(statusDlq()).to(dlxExchange()).with(statusQueueName + ".dlq");
+    }
+
+    // [에이전트 파이프라인] App Exchange 바인딩
+    @Bean
+    public Binding bindAgentSourceQueue() {
+        return BindingBuilder.bind(agentSourceQueue()).to(appExchange()).with(agentSourceRoutingKey);
+    }
+
+    @Bean
+    public Binding bindAgentAnalysisQueue() {
+        return BindingBuilder.bind(agentAnalysisQueue()).to(appExchange()).with(agentAnalysisRoutingKey);
+    }
+
+    // [에이전트 파이프라인] DLQ 바인딩
+    @Bean
+    public Binding bindAgentSourceDlq() {
+        return BindingBuilder.bind(agentSourceDlq()).to(dlxExchange()).with(agentSourceQueueName + ".dlq");
+    }
+
+    @Bean
+    public Binding bindAgentAnalysisDlq() {
+        return BindingBuilder.bind(agentAnalysisDlq()).to(dlxExchange()).with(agentAnalysisQueueName + ".dlq");
+    }
+
+    @Bean
+    public Binding bindAgentStatusQueue() {
+        return BindingBuilder.bind(agentStatusQueue()).to(appExchange()).with(agentStatusRoutingKey);
+    }
+
+    @Bean
+    public Binding bindAgentStatusDlq() {
+        return BindingBuilder.bind(agentStatusDlq()).to(dlxExchange()).with(agentStatusQueueName + ".dlq");
     }
 
     // ======================================================

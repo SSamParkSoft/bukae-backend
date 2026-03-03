@@ -1,0 +1,37 @@
+package com.java.bukae.agent.dto;
+
+import com.java.bukae.agent.entity.JobStatus;
+import com.java.bukae.agent.entity.AgentJob;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+import java.time.LocalDateTime;
+import java.util.UUID;
+import io.swagger.v3.oas.annotations.media.Schema;
+
+@Getter
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+@Schema(description = "에이전트 파이프라인 생성 결과 응답 DTO")
+public class AgentJobResponse {
+
+    @Schema(description = "부여된 고유 작업 ID (UUID 형식, SSE 구독 시 사용)", example = "123e4567-e89b-12d3-a456-426614174000")
+    private UUID jobId;
+
+    @Schema(description = "현재 작업 상태 (초기 생성 시 항상 PENDING)", example = "PENDING")
+    private JobStatus status;
+
+    @Schema(description = "작업 생성 시각")
+    private LocalDateTime createdAt;
+
+    public static AgentJobResponse from(AgentJob job) {
+        return AgentJobResponse.builder()
+                .jobId(job.getId())
+                .status(job.getStatus())
+                .createdAt(job.getCreatedAt())
+                .build();
+    }
+}
