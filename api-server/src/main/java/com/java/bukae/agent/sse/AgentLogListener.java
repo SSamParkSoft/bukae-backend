@@ -1,12 +1,11 @@
 package com.java.bukae.agent.sse;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Component;
 
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -23,41 +22,38 @@ public class AgentLogListener {
 
     private final AgentSseEmitterManager sseEmitterManager;
     private final com.java.bukae.agent.service.AgentService agentService;
-    private final ObjectMapper objectMapper;
 
     /**
      * 진행 상황 관련 메시지를 소비할 Listener 입니다.
      * (RabbitMQConfig에 정의된 agentStatusQueueName을 바라봅니다.)
      */
     @RabbitListener(queues = "${rabbitmq.agent.status.queue.name}")
-    public void consumeStatusLog(String messageJson) {
-        log.debug("[AgentLogListener] 상태 메시지 수신: {}", messageJson);
+    public void consumeStatusLog(Map<String, Object> payload) {
+        log.debug("[AgentLogListener] 상태 메시지 수신: {}", payload);
 
         try {
-            JsonNode root = objectMapper.readTree(messageJson);
-
             // 필수 필드 파싱 (job_id 누락 시 무시)
-            if (!root.has("job_id")) {
+            if (!payload.containsKey("job_id")) {
                 log.warn("[AgentLogListener] 수신된 메시지에 job_id가 없습니다. 무시됨.");
                 return;
             }
 
-            UUID jobId = UUID.fromString(root.get("job_id").asText());
-            String stage = root.has("stage") ? root.get("stage").asText() : "INFO";
-            String logMessage = root.has("message") ? root.get("message").asText() : "처리 중입니다...";
+            UUID jobId = UUID.fromString(payload.get("job_id").toString());
+            String stage = payload.containsKey("stage") ? payload.get("stage").toString() : "INFO";
+            String logMessage = payload.containsKey("message") ? payload.get("message").toString() : "처리 중입니다...";
 
             // 단계(Stage)가 COMPLETED 또는 FAILED 인 경우 DB 상태 확정
             // ANALYZING 단계에서도 Skeleton 파일 업로드 시 결과 맵에 merge 하도록 처리
             if ("COMPLETED".equalsIgnoreCase(stage)) {
-                String guideUrl = root.has("guideUrl") ? root.get("guideUrl").asText() : null;
-                String scriptUrl = root.has("scriptUrl") ? root.get("scriptUrl").asText() : null;
+                String guideUrl = payload.containsKey("guideUrl") ? payload.get("guideUrl").toString() : null;
+                String scriptUrl = payload.containsKey("scriptUrl") ? payload.get("scriptUrl").toString() : null;
                 agentService.updateJobResult(jobId, com.java.bukae.agent.entity.JobStatus.COMPLETED, null, null,
                         guideUrl, scriptUrl);
             } else if ("FAILED".equalsIgnoreCase(stage)) {
                 agentService.updateJobResult(jobId, com.java.bukae.agent.entity.JobStatus.FAILED, logMessage, null,
                         null, null);
-            } else if ("ANALYZING".equalsIgnoreCase(stage) && root.has("skeletonUrl")) {
-                String skeletonUrl = root.get("skeletonUrl").asText();
+            } else if ("ANALYZING".equalsIgnoreCase(stage) && payload.containsKey("skeletonUrl")) {
+                String skeletonUrl = payload.get("skeletonUrl").toString();
                 agentService.updateJobResult(jobId, null, null, skeletonUrl, null, null);
             }
 
@@ -65,7 +61,7 @@ public class AgentLogListener {
             sseEmitterManager.broadcastLog(jobId, stage, logMessage);
 
         } catch (Exception e) {
-            log.error("[AgentLogListener] RabbitMQ 상태 메시지 파싱 및 처리 중 에러 발생: {}", messageJson, e);
+            log.error("[AgentLogListener] RabbitMQ 상태 메시지 파싱 및 처리 중 에러 발생: {}", payload, e);
         }
     }
 }

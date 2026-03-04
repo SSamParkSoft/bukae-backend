@@ -590,15 +590,38 @@
                         eventSource.close();
                         btnSubmit.disabled = false;
 
-                        if (stage === 'COMPLETED') {
-                            // 최종 파일 세팅
-                            if (logData.guideUrl) { linkGuide.href = logData.guideUrl; linkGuide.style.display = 'inline-flex'; }
-                            if (logData.scriptUrl) { linkScript.href = logData.scriptUrl; linkScript.style.display = 'inline-flex'; }
+                        // [Fix] Race Condition 방지: SSE 페이로드에 URL이 없을 수 있으므로 
+                        // 확실하게 백엔드 DB에서 최종 상태를 다 긁어오도록 Fetch 재귀 호출
+                        (async () => {
+                            try {
+                                const token = document.getElementById('jwtToken').value.trim();
+                                const getUrl = `/api/v1/agent/jobs/${currentJobId}`;
+                                const resp = await fetch(getUrl, {
+                                    method: 'GET',
+                                    headers: {
+                                        'Authorization': `Bearer ${token}`
+                                    }
+                                });
 
-                            // 결과창 활성화
-                            resultPanel.classList.add('active');
-                            appendLog('SYSTEM', '🎉 파이프라인 E2E 정상 종결되었습니다.');
-                        }
+                                if (resp.ok) {
+                                    const finalJobData = await resp.json();
+                                    const resultData = finalJobData.resultData || {};
+
+                                    if (stage === 'COMPLETED') {
+                                        if (resultData.skeletonUrl) { linkSkeleton.href = resultData.skeletonUrl; linkSkeleton.style.display = 'inline-flex'; }
+                                        if (resultData.guideUrl) { linkGuide.href = resultData.guideUrl; linkGuide.style.display = 'inline-flex'; }
+                                        if (resultData.scriptUrl) { linkScript.href = resultData.scriptUrl; linkScript.style.display = 'inline-flex'; }
+
+                                        resultPanel.classList.add('active');
+                                        appendLog('SYSTEM', '🎉 파이프라인 E2E 정상 종결 및 데이터 Fetch 동기화 완료.');
+                                    } else {
+                                        appendLog('SYSTEM', '❌ 파이프라인이 FAILED 상태로 종료되었습니다.');
+                                    }
+                                }
+                            } catch (err) {
+                                appendLog('ERROR', `최종 산출물 정보 조회 실패: ${err.message}`);
+                            }
+                        })();
                     }
 
                 } catch (e) {

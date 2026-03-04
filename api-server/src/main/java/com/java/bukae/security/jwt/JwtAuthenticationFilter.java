@@ -97,14 +97,19 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
     }
 
-    /**
-     * Request Header 에서 Authorization Bearer 토큰 추출
-     */
     private String resolveToken(HttpServletRequest request) {
+        // 1. Authorization 헤더 검사
         String bearerToken = request.getHeader("Authorization");
         if (StringUtils.hasText(bearerToken) && bearerToken.startsWith("Bearer ")) {
             return bearerToken.substring(7);
         }
+
+        // 2. SSE 연동 등 헤더를 사용할 수 없는 경우를 대비해 쿼리 스트링 검사
+        String queryToken = request.getParameter("token");
+        if (StringUtils.hasText(queryToken)) {
+            return queryToken;
+        }
+
         return null;
     }
 }

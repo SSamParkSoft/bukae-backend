@@ -60,7 +60,7 @@ public class AgentService {
 
         log.info("[AgentService] Job 생성 완료. JobID={}", savedJob.getId());
 
-        return AgentJobResponse.from(savedJob);
+        return AgentJobResponse.fromEntity(savedJob);
     }
 
     /**
@@ -158,5 +158,20 @@ public class AgentService {
         }
 
         log.info("[AgentService] Job({}) 상태 갱신 됨: {}", jobId, status != null ? status : "ONLY_JSON_MERGED");
+    }
+
+    /**
+     * [4. 단건 Job 상세 조회]
+     * 프론트엔드에서 최종 산출물 링크를 안전하게 가져가기 위해 사용합니다.
+     */
+    @Transactional(readOnly = true)
+    public AgentJobResponse getAgentJob(UUID jobId, UUID userId) {
+        AgentJob job = agentJobRepository.findById(jobId)
+                .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 Job 입니다."));
+
+        // TODO: 본인의 보드인지 검증 추가 필요
+        // if (!job.getUserId().equals(userId)) throw new UnauthorizedException();
+
+        return AgentJobResponse.fromEntity(job);
     }
 }

@@ -69,4 +69,17 @@ public class AgentController implements AgentControllerDocs {
 
         return ResponseEntity.ok().build();
     }
+
+    /**
+     * [단건 Job 조회]
+     * 최종 산출물 링크 등 전체 정보를 안전하게 가져오기 위함
+     */
+    @GetMapping("/{jobId}")
+    public ResponseEntity<AgentJobResponse> getAgentJob(
+            @PathVariable("jobId") UUID jobId,
+            @AuthenticationPrincipal UserPrincipal principal) {
+
+        AgentJobResponse response = agentService.getAgentJob(jobId, principal.getId());
+        return ResponseEntity.ok(response);
+    }
 }

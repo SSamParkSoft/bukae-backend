@@ -27,11 +27,15 @@ public class AgentJobResponse {
     @Schema(description = "작업 생성 시각")
     private LocalDateTime createdAt;
 
-    public static AgentJobResponse from(AgentJob job) {
+    @Schema(description = "작업 내 통합 결과물 데이터 맵 (가이드, 스크립트 등 URL 모음)")
+    private java.util.Map<String, Object> resultData;
+
+    public static AgentJobResponse fromEntity(AgentJob job) {
         return AgentJobResponse.builder()
                 .jobId(job.getId())
                 .status(job.getStatus())
                 .createdAt(job.getCreatedAt())
+                .resultData(job.getResultData())
                 .build();
     }
 }
