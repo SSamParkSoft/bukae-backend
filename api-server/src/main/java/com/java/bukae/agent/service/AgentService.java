@@ -1,6 +1,5 @@
 package com.java.bukae.agent.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.agent.dto.AgentJobResponse;
 import com.java.bukae.agent.dto.message.AgentInterviewMessage;
 import com.java.bukae.agent.dto.AgentJobCreateRequest;
@@ -26,7 +25,6 @@ public class AgentService {
 
     private final AgentJobRepository agentJobRepository;
     private final RabbitTemplate rabbitTemplate;
-    private final ObjectMapper objectMapper;
 
     @Value("${rabbitmq.exchange.name}")
     private String exchangeName;
@@ -111,8 +109,7 @@ public class AgentService {
             payload.put("product_info_text", job.getProductInfoText());
             payload.put("product_image_urls", job.getProductImageUrls());
 
-            String jsonPayload = objectMapper.writeValueAsString(payload);
-            rabbitTemplate.convertAndSend(exchangeName, sourceRoutingKey, jsonPayload);
+            rabbitTemplate.convertAndSend(exchangeName, sourceRoutingKey, payload);
 
             log.info("[AgentService] 소싱 메시지 RabbitMQ 발행 완료 (RoutingKey: {})", sourceRoutingKey);
         } catch (Exception e) {
