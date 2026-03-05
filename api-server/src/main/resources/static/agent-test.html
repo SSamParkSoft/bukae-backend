@@ -385,10 +385,18 @@
             <div class="form-group" style="margin-bottom: 12px;">
                 <input type="text" id="jwtToken" placeholder="[필수] 접근을 위한 JWT 토큰을 입력하세요 (Bearer 제외)" autocomplete="off">
             </div>
-            <div class="form-group">
-                <input type="text" id="videoUrl" placeholder="Youtube, Instagram Reels, TikTok 링크를 입력하세요..."
+            <div class="form-group" style="margin-bottom: 8px;">
+                <input type="text" id="videoUrl" placeholder="[필수] Youtube, Instagram Reels, TikTok 벤치마킹 링크를 입력하세요..."
                     autocomplete="off">
                 <button id="btnSubmit">분석 의뢰하기</button>
+            </div>
+            <div class="form-group" style="margin-bottom: 8px;">
+                <input type="text" id="productInfoText" placeholder="[선택] 홍보할 상품/서비스 설명, 시나리오 컨텍스트 등 입력"
+                    autocomplete="off">
+            </div>
+            <div class="form-group">
+                <input type="text" id="productInfoUrl" placeholder="[선택] 정보 추출용 상품 상세 페이지 (Aliexpress, 쇼핑몰 등)"
+                    autocomplete="off">
             </div>
             <div class="hint">ex) https://www.youtube.com/shorts/xxxx, https://www.instagram.com/reel/xxxx</div>
         </div>
@@ -495,13 +503,15 @@
         btnSubmit.addEventListener('click', async () => {
             const url = inputVideoUrl.value.trim();
             const token = document.getElementById('jwtToken').value.trim();
+            const productInfoText = document.getElementById('productInfoText').value.trim() || null;
+            const productInfoUrl = document.getElementById('productInfoUrl').value.trim() || null;
 
             if (!token) {
                 alert('요청을 위해 JWT 토큰을 먼저 입력해주세요.');
                 return;
             }
             if (!url) {
-                alert('영상 URL을 입력해주세요.');
+                alert('벤치마킹할 영상 URL을 입력해주세요.');
                 return;
             }
 
@@ -524,7 +534,11 @@
                         'Content-Type': 'application/json',
                         'Authorization': `Bearer ${token}`
                     },
-                    body: JSON.stringify({ videoUrl: url })
+                    body: JSON.stringify({
+                        videoUrl: url,
+                        productInfoText: productInfoText,
+                        productInfoUrl: productInfoUrl
+                    })
                 });
 
                 if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
