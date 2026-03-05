@@ -38,7 +38,12 @@ public class AgentController implements AgentControllerDocs {
         // Emitter 생성 및 매니저에 등록
         SseEmitter emitter = sseEmitterManager.connect(jobId);
 
-        return ResponseEntity.ok(emitter);
+        // Nginx 등 리버스 프록시 환경에서 SSE 스트림이 버퍼링되어 지연되거나
+        // 타임아웃으로 끊기는 현상을 방지하기 위해 버퍼링 강제 우회 헤더 삽입
+        return ResponseEntity.ok()
+                .header("X-Accel-Buffering", "no")
+                .header("Cache-Control", "no-cache")
+                .body(emitter);
     }
 
     /**

@@ -550,8 +550,11 @@
                 eventSource.close();
             }
 
+            const token = document.getElementById('jwtToken').value.trim();
             appendLog('SYSTEM', '실시간 SSE 이벤트 스트림에 소켓을 연결중입니다...');
-            eventSource = new EventSource(`/api/v1/agent/jobs/${jobId}/events`);
+
+            // [Fix] EventSource는 커스텀 Authorization 헤더를 보낼 수 없으므로, 쿼리 스트링으로 JWT 토큰을 전달합니다.
+            eventSource = new EventSource(`/api/v1/agent/jobs/${jobId}/events?token=${token}`);
 
             eventSource.onopen = () => {
                 appendLog('SYSTEM', 'RabbitMQ <-> Spring Boot SSE 스트림이 열렸습니다. 워커 이벤트를 대기합니다.');
