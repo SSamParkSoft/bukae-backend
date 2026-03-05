@@ -55,6 +55,9 @@ public class AgentLogListener {
             } else if ("ANALYZING".equalsIgnoreCase(stage) && payload.containsKey("skeletonUrl")) {
                 String skeletonUrl = payload.get("skeletonUrl").toString();
                 agentService.updateJobResult(jobId, null, null, skeletonUrl, null, null);
+            } else if ("INTERVIEW".equalsIgnoreCase(stage)) {
+                agentService.updateJobResult(jobId, com.java.bukae.agent.entity.JobStatus.WAITING_USER_INTERVIEW, null,
+                        null, null, null);
             }
 
             // 프론트 웹소켓/SSE 채널로 Push
