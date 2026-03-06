@@ -10,330 +10,448 @@
         href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
     <style>
         :root {
-            --bg-color: #0f172a;
-            /* 슬레이트 다크 */
-            --panel-bg: #1e293b;
+            --bg-deep: #020617;
+            --bg-panel: rgba(15, 23, 42, 0.85);
+            --border-glow: #00f0ff;
             --text-primary: #f8fafc;
-            --text-secondary: #94a3b8;
-            --accent-color: #3b82f6;
-            /* 블루 */
-            --accent-hover: #2563eb;
-            --success: #10b981;
-            --warning: #f59e0b;
-            --danger: #ef4444;
-            --border: #334155;
-            --radius: 8px;
+            --text-neon: #00f0ff;
+            --text-muted: #475569;
+            --accent-color: #00f0ff;
+            --accent-hover: #00e0ee;
+            --warning-glow: #ffb700;
+            --danger-glow: #ff003c;
+            --success-glow: #00ff9d;
+            --matrix-green: #22c55e;
+            --radius-sharp: 0px;
+            /* 사이버펑크 스타일 플랫 엣지 */
+            --font-main: 'Pretendard', sans-serif;
+            --font-mono: 'Fira Code', 'Courier New', Courier, monospace;
         }
 
         body {
-            font-family: 'Pretendard', sans-serif;
-            background-color: var(--bg-color);
+            font-family: var(--font-main);
+            background-color: var(--bg-deep);
+            background-image:
+                linear-gradient(rgba(0, 240, 255, 0.05) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0, 240, 255, 0.05) 1px, transparent 1px);
+            background-size: 40px 40px;
             color: var(--text-primary);
             margin: 0;
-            padding: 20px;
+            padding: 10px;
             display: flex;
             justify-content: center;
-            height: 100vh;
+            min-height: 100vh;
             box-sizing: border-box;
+            overflow-x: hidden;
         }
 
+        /* Scanline Overlay Effect */
+        body::before {
+            content: "";
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            background-size: 100% 4px, 6px 100%;
+            pointer-events: none;
+            z-index: 9999;
+            opacity: 0.35;
+        }
+
+        /* Grid Layout for HUD */
         .container {
             width: 100%;
-            max-width: 1000px;
-            display: flex;
-            flex-direction: column;
-            gap: 20px;
+            max-width: 1600px;
+            display: grid;
+            grid-template-columns: 350px 1fr 1fr;
+            grid-auto-rows: minmax(min-content, max-content);
+            gap: 15px;
+            z-index: 10;
         }
 
+        /* Glitch Header (Spans all columns) */
         .header {
-            text-align: center;
-            padding-bottom: 10px;
-            border-bottom: 1px solid var(--border);
+            grid-column: 1 / -1;
+            text-align: left;
+            padding: 15px 20px;
+            border-bottom: 2px solid var(--accent-color);
+            position: relative;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: linear-gradient(90deg, rgba(0, 240, 255, 0.1), transparent);
+            box-shadow: 0 4px 20px rgba(0, 240, 255, 0.1);
         }
 
         .header h1 {
             margin: 0;
-            font-weight: 700;
-            font-size: 24px;
-            letter-spacing: -0.5px;
+            font-weight: 900;
+            font-size: 28px;
+            letter-spacing: 5px;
+            color: #fff;
+            text-shadow: 2px 2px 0 var(--danger-glow), -2px -2px 0 var(--accent-color), 0 0 15px var(--accent-color);
+            text-transform: uppercase;
+            animation: textGlitch 4s infinite linear alternate-reverse;
         }
 
-        .header p {
-            margin: 5px 0 0 0;
-            color: var(--text-secondary);
-            font-size: 14px;
+        @keyframes textGlitch {
+            0% {
+                text-shadow: 2px 2px 0 var(--danger-glow), -2px -2px 0 var(--accent-color);
+            }
+
+            10% {
+                text-shadow: -2px 2px 0 var(--danger-glow), 2px -2px 0 var(--accent-color);
+            }
+
+            20% {
+                text-shadow: 2px -2px 0 var(--danger-glow), -2px 2px 0 var(--accent-color);
+            }
+
+            100% {
+                text-shadow: 2px 2px 0 var(--danger-glow), -2px -2px 0 var(--accent-color);
+            }
         }
 
-        .panel {
-            background-color: var(--panel-bg);
-            border: 1px solid var(--border);
-            border-radius: var(--radius);
-            padding: 20px;
-            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        .header h1 span {
+            color: var(--warning-glow);
         }
 
-        /* Input Section */
-        .form-group {
+        .system-vitals {
             display: flex;
-            gap: 10px;
-            margin-bottom: 5px;
-        }
-
-        input[type="text"] {
-            flex: 1;
-            padding: 12px 16px;
-            background-color: #0f172a;
-            border: 1px solid var(--border);
-            color: var(--text-primary);
-            border-radius: var(--radius);
-            font-size: 14px;
-            outline: none;
-            transition: border-color 0.2s;
-        }
-
-        input[type="text"]:focus {
-            border-color: var(--accent-color);
-        }
-
-        button {
-            padding: 12px 24px;
-            background-color: var(--accent-color);
-            color: white;
-            border: none;
-            border-radius: var(--radius);
-            font-size: 14px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: background-color 0.2s, transform 0.1s;
-        }
-
-        button:hover {
-            background-color: var(--accent-hover);
-        }
-
-        button:active {
-            transform: scale(0.98);
-        }
-
-        button:disabled {
-            background-color: var(--border);
-            color: var(--text-secondary);
-            cursor: not-allowed;
-        }
-
-        .hint {
+            gap: 20px;
+            font-family: var(--font-mono);
             font-size: 12px;
-            color: var(--text-secondary);
-            margin-top: 8px;
+            font-weight: 600;
         }
 
-        /* Terminal (Log) Section */
-        .terminal-header {
+        .vital-box {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 5px 12px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            background: rgba(0, 0, 0, 0.5);
+            letter-spacing: 1px;
+            color: var(--text-muted);
+        }
+
+        .ping {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: var(--text-muted);
+            box-shadow: 0 0 10px var(--text-muted);
+        }
+
+        .ping.active {
+            background: var(--success-glow);
+            box-shadow: 0 0 15px var(--success-glow);
+            animation: pingAnim 1s infinite;
+        }
+
+        .ping.error {
+            background: var(--danger-glow);
+            box-shadow: 0 0 15px var(--danger-glow);
+            animation: errorPulse 0.5s infinite;
+        }
+
+        @keyframes pingAnim {
+            0% {
+                transform: scale(0.8);
+                opacity: 0.8;
+            }
+
+            50% {
+                transform: scale(1.2);
+                opacity: 1;
+            }
+
+            100% {
+                transform: scale(0.8);
+                opacity: 0.8;
+            }
+        }
+
+        @keyframes errorPulse {
+            0% {
+                background: var(--danger-glow);
+            }
+
+            50% {
+                background: #fff;
+            }
+
+            100% {
+                background: var(--danger-glow);
+            }
+        }
+
+        /* Panels */
+        .panel {
+            background-color: var(--bg-panel);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(0, 240, 255, 0.2);
+            border-top: 3px solid var(--text-muted);
+            padding: 20px;
+            box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.8);
+            position: relative;
+            transition: all 0.3s ease;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .panel::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 10px;
+            height: 3px;
+            background: var(--accent-color);
+        }
+
+        .panel::after {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            right: 0;
+            width: 10px;
+            height: 10px;
+            border-bottom: 2px solid var(--accent-color);
+            border-right: 2px solid var(--accent-color);
+        }
+
+        .panel-title {
+            font-family: var(--font-mono);
+            font-size: 14px;
+            color: #fff;
+            margin: 0 0 15px 0;
+            padding-bottom: 8px;
+            border-bottom: 1px dashed rgba(255, 255, 255, 0.1);
+            letter-spacing: 2px;
             display: flex;
             justify-content: space-between;
             align-items: center;
-            margin-bottom: 10px;
         }
 
-        .status-badge {
-            font-size: 12px;
-            padding: 4px 8px;
-            border-radius: 4px;
-            background-color: var(--border);
-            color: var(--text-primary);
-            font-weight: 600;
+        /* Column 1: Control Center (Form) */
+        .col-control {
+            grid-column: 1 / 2;
+            grid-row: 2 / 4;
         }
 
-        .status.creating {
-            background-color: var(--text-secondary);
-            color: #fff;
+        /* Column 2: Event Stream (Formatted Logs) */
+        .col-events {
+            grid-column: 2 / 3;
+            grid-row: 2 / 3;
         }
 
-        .status.sourcing {
-            background-color: var(--accent-color);
-            color: #fff;
+        /* Column 3: Raw Telemetry (JSON Dump) */
+        .col-raw {
+            grid-column: 3 / 4;
+            grid-row: 2 / 4;
         }
 
-        .status.analyzing {
-            background-color: #8b5cf6;
-            color: #fff;
+        /* Column 2 Bottom: Result Cargo */
+        .col-result {
+            grid-column: 2 / 3;
+            grid-row: 3 / 4;
         }
 
-        .status.interview {
-            background-color: var(--warning);
-            color: #000;
+        .form-group {
+            margin-bottom: 15px;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
         }
 
-        .status.completed {
-            background-color: var(--success);
-            color: #fff;
+        .form-group label {
+            font-family: var(--font-mono);
+            font-size: 11px;
+            color: var(--accent-color);
+            letter-spacing: 1px;
         }
 
-        .status.failed {
-            background-color: var(--danger);
-            color: #fff;
-        }
-
-        .terminal {
-            background-color: #000;
-            border-radius: var(--radius);
-            padding: 15px;
-            height: 350px;
-            overflow-y: auto;
-            font-family: 'Courier New', Courier, monospace;
+        input[type="text"],
+        input[type="password"] {
+            width: 100%;
+            padding: 12px;
+            background: rgba(0, 0, 0, 0.8);
+            border: 1px solid #334155;
+            color: var(--text-neon);
+            font-family: var(--font-mono);
             font-size: 13px;
+            outline: none;
+            box-sizing: border-box;
+            transition: 0.2s;
+        }
+
+        input:focus {
+            border-color: var(--accent-color);
+            box-shadow: inset 0 0 10px rgba(0, 240, 255, 0.2);
+            background: #000;
+        }
+
+        button {
+            width: 100%;
+            padding: 15px;
+            margin-top: 10px;
+            background: transparent;
+            color: var(--accent-color);
+            border: 1px solid var(--accent-color);
+            font-family: var(--font-mono);
+            font-size: 16px;
+            font-weight: 900;
+            letter-spacing: 3px;
+            cursor: pointer;
+            position: relative;
+            overflow: hidden;
+            transition: 0.2s;
+        }
+
+        button::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(0, 240, 255, 0.4), transparent);
+            transition: 0.4s;
+        }
+
+        button:hover {
+            background: rgba(0, 240, 255, 0.1);
+            box-shadow: 0 0 20px rgba(0, 240, 255, 0.3);
+            text-shadow: 0 0 8px var(--accent-color);
+        }
+
+        button:hover::before {
+            left: 100%;
+        }
+
+        button:disabled {
+            border-color: #334155;
+            color: var(--text-muted);
+            cursor: not-allowed;
+            background: rgba(0, 0, 0, 0.5);
+            box-shadow: none;
+        }
+
+        /* Terminals */
+        .terminal-box {
+            background: #000;
+            border: 1px solid #1e293b;
+            flex-grow: 1;
+            overflow-y: auto;
+            padding: 15px;
+            font-family: var(--font-mono);
+            font-size: 12px;
             line-height: 1.5;
-            color: #d1d5db;
+            position: relative;
+        }
+
+        .terminal-box::-webkit-scrollbar {
+            width: 5px;
+        }
+
+        .terminal-box::-webkit-scrollbar-track {
+            background: #000;
+        }
+
+        .terminal-box::-webkit-scrollbar-thumb {
+            background: #334155;
+        }
+
+        .terminal-box:hover::-webkit-scrollbar-thumb {
+            background: var(--accent-color);
+        }
+
+        /* Formatted Events */
+        #eventTerminal {
+            color: #e2e8f0;
+            height: 350px;
         }
 
         .log-line {
-            margin-bottom: 4px;
-            border-bottom: 1px solid #1f2937;
+            margin-bottom: 6px;
             padding-bottom: 4px;
+            border-bottom: 1px dashed rgba(255, 255, 255, 0.1);
+            animation: fadeInLog 0.2s;
+            display: flex;
         }
 
         .log-time {
-            color: #6b7280;
+            color: #64748b;
+            margin-right: 10px;
+            min-width: 85px;
             font-size: 11px;
-            margin-right: 8px;
         }
 
         .log-stage {
+            margin-right: 10px;
+            min-width: 145px;
             font-weight: bold;
-            margin-right: 8px;
         }
 
         .log-msg {
+            flex: 1;
             word-break: break-all;
         }
 
-        .stage-SOURCING {
-            color: var(--accent-color);
+        /* Colors for stages */
+        .st-SOURCING {
+            color: #3b82f6;
         }
 
-        .stage-ANALYZING {
-            color: #c084fc;
+        .st-ANALYZING {
+            color: #a855f7;
         }
 
-        .stage-INTERVIEW_PENDING {
-            color: var(--warning);
+        .st-INTERVIEW_PENDING {
+            color: var(--warning-glow);
+            text-shadow: 0 0 8px var(--warning-glow);
         }
 
-        .stage-COMPLETED {
-            color: var(--success);
+        .st-COMPLETED {
+            color: var(--success-glow);
         }
 
-        .stage-FAILED {
-            color: var(--danger);
+        .st-FAILED {
+            color: var(--danger-glow);
+            text-shadow: 0 0 8px var(--danger-glow);
         }
 
-        /* Modal Section (Interview) */
-        .modal-overlay {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: rgba(0, 0, 0, 0.7);
-            display: none;
-            justify-content: center;
-            align-items: center;
-            z-index: 100;
-            backdrop-filter: blur(3px);
-            opacity: 0;
-            transition: opacity 0.3s;
+        .st-SYS {
+            color: var(--text-muted);
         }
 
-        .modal-overlay.active {
-            display: flex;
-            opacity: 1;
+        /* Raw Telemetry JSON Dump */
+        #rawTerminal {
+            color: var(--matrix-green);
+            height: 750px;
         }
 
-        .modal {
-            background-color: var(--panel-bg);
-            border: 1px solid var(--border);
-            border-radius: var(--radius);
-            padding: 24px;
-            width: 90%;
-            max-width: 500px;
-            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
-            animation: slideUp 0.3s ease-out;
+        .raw-chunk {
+            margin-bottom: 10px;
+            padding: 8px;
+            background: rgba(34, 197, 94, 0.05);
+            border-left: 2px solid rgba(34, 197, 94, 0.3);
+            white-space: pre-wrap;
+            word-break: break-all;
+            animation: hackerType 0.1s;
         }
 
-        @keyframes slideUp {
-            from {
-                transform: translateY(20px);
-            }
-
-            to {
-                transform: translateY(0);
-            }
+        .raw-meta {
+            color: #fbbf24;
+            font-size: 10px;
+            margin-bottom: 4px;
+            display: block;
         }
 
-        .modal h2 {
-            margin: 0 0 10px 0;
-            font-size: 18px;
-            color: var(--warning);
-        }
-
-        .q-box {
-            background-color: rgba(245, 158, 11, 0.1);
-            border-left: 3px solid var(--warning);
-            padding: 12px;
-            margin-bottom: 15px;
-            font-size: 14px;
-            line-height: 1.5;
-        }
-
-        textarea {
-            width: 100%;
-            height: 100px;
-            background-color: #0f172a;
-            border: 1px solid var(--border);
-            color: var(--text-primary);
-            border-radius: var(--radius);
-            padding: 12px;
-            font-size: 14px;
-            resize: none;
-            box-sizing: border-box;
-            outline: none;
-            transition: border-color 0.2s;
-        }
-
-        textarea:focus {
-            border-color: var(--warning);
-        }
-
-        .modal-actions {
-            display: flex;
-            justify-content: flex-end;
-            margin-top: 15px;
-        }
-
-        .modal-actions button {
-            background-color: var(--warning);
-            color: #000;
-        }
-
-        .modal-actions button:hover {
-            background-color: #d97706;
-        }
-
-        /* Result Section */
-        .result-panel {
-            display: none;
-            background-color: rgba(16, 185, 129, 0.1);
-            border: 1px solid var(--success);
-        }
-
-        .result-panel.active {
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-            animation: fadeIn 0.5s;
-        }
-
-        @keyframes fadeIn {
+        @keyframes fadeInLog {
             from {
                 opacity: 0;
             }
@@ -343,355 +461,633 @@
             }
         }
 
-        .result-links {
-            display: flex;
-            gap: 15px;
+        @keyframes hackerType {
+            from {
+                filter: invert(1);
+            }
+
+            to {
+                filter: invert(0);
+            }
         }
 
-        .result-link {
-            flex: 1;
-            display: inline-flex;
+        /* Decryption Animation Class */
+        .decrypt-text {
+            font-family: var(--font-mono);
+            display: inline-block;
+        }
+
+        /* Advanced Modal (Holo-Comm) */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.9);
+            display: none;
             justify-content: center;
             align-items: center;
-            padding: 10px;
-            background-color: #0f172a;
-            border: 1px solid var(--success);
-            color: var(--success);
-            text-decoration: none;
-            border-radius: var(--radius);
-            font-size: 13px;
-            font-weight: bold;
-            transition: all 0.2s;
+            z-index: 9999;
+            backdrop-filter: blur(5px);
+            opacity: 0;
+            transition: opacity 0.3s;
         }
 
-        .result-link:hover {
-            background-color: var(--success);
-            color: white;
-            /* fix color bug */
+        .modal-overlay.active {
+            display: flex;
+            opacity: 1;
+        }
+
+        .modal-overlay.active::after {
+            content: '';
+            position: absolute;
+            width: 100%;
+            height: 2px;
+            background: rgba(255, 0, 0, 0.5);
+            top: 50%;
+            animation: scanline 4s infinite linear;
+            pointer-events: none;
+        }
+
+        @keyframes scanline {
+            0% {
+                top: -10%;
+            }
+
+            100% {
+                top: 110%;
+            }
+        }
+
+        .modal {
+            background: #000;
+            border: 1px solid var(--warning-glow);
+            box-shadow: 0 0 50px rgba(255, 183, 0, 0.3), inset 0 0 20px rgba(255, 183, 0, 0.1);
+            padding: 30px;
+            width: 90%;
+            max-width: 600px;
+            position: relative;
+            animation: modalGlitch 0.2s;
+        }
+
+        @keyframes modalGlitch {
+            0% {
+                transform: scale(1.1) skewX(5deg);
+                filter: hue-rotate(90deg);
+            }
+
+            100% {
+                transform: scale(1) skewX(0);
+                filter: hue-rotate(0);
+            }
+        }
+
+        .modal h2 {
+            margin: 0 0 15px 0;
+            font-size: 20px;
+            color: var(--warning-glow);
+            font-family: var(--font-mono);
+            letter-spacing: 2px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            animation: blink 1s infinite;
+        }
+
+        .q-box {
+            background: rgba(255, 183, 0, 0.1);
+            border-left: 4px solid var(--warning-glow);
+            padding: 20px;
+            margin-bottom: 20px;
+            font-size: 16px;
+            color: #fff;
+            min-height: 80px;
+            display: flex;
+            align-items: center;
+        }
+
+        textarea {
+            width: 100%;
+            height: 120px;
+            background: #050505;
+            border: 1px solid #333;
+            color: var(--success-glow);
+            padding: 15px;
+            font-size: 14px;
+            font-family: var(--font-mono);
+            outline: none;
+            resize: none;
+        }
+
+        textarea:focus {
+            border-color: var(--warning-glow);
+        }
+
+        .modal-actions {
+            display: flex;
+            justify-content: flex-end;
+            margin-top: 20px;
+        }
+
+        .modal-actions button {
+            width: auto;
+            padding: 12px 30px;
+            border-color: var(--warning-glow);
+            color: var(--warning-glow);
+        }
+
+        .modal-actions button:hover {
+            background: rgba(255, 183, 0, 0.2);
+            box-shadow: 0 0 20px rgba(255, 183, 0, 0.5);
+            text-shadow: 0 0 5px var(--warning-glow);
+        }
+
+        /* Results / Render Box */
+        .result-panel {
+            display: none;
+        }
+
+        .result-panel.active {
+            display: flex;
+            animation: fadeInLog 0.5s;
+            border-top-color: var(--success-glow);
+        }
+
+        .result-links {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+            flex-wrap: wrap;
+        }
+
+        .result-links a {
+            padding: 8px 15px;
+            background: #000;
+            border: 1px solid var(--success-glow);
+            color: var(--success-glow);
+            text-decoration: none;
+            font-size: 12px;
+            font-family: var(--font-mono);
+            transition: 0.2s;
+        }
+
+        .result-links a:hover {
+            background: var(--success-glow);
+            color: #000;
+            box-shadow: 0 0 15px var(--success-glow);
+        }
+
+        #resultContent {
+            display: none;
         }
     </style>
 </head>
 
 <body>
-
     <div class="container">
+
+        <!-- HEADER -->
         <div class="header">
-            <h1>🎙️ BUKAE: AI Creative Director</h1>
-            <p>E2E 파이프라인 테스트 대시보드 (소싱 ➔ 분석 ➔ Q&A ➔ 가이드 추출)</p>
-        </div>
-
-        <!-- 1. 영상 소스 입력 폼 -->
-        <div class="panel">
-            <div class="form-group" style="margin-bottom: 12px;">
-                <input type="text" id="jwtToken" placeholder="[필수] 접근을 위한 JWT 토큰을 입력하세요 (Bearer 제외)" autocomplete="off">
-            </div>
-            <div class="form-group" style="margin-bottom: 8px;">
-                <input type="text" id="videoUrl" placeholder="[필수] Youtube, Instagram Reels, TikTok 벤치마킹 링크를 입력하세요..."
-                    autocomplete="off">
-                <button id="btnSubmit">분석 의뢰하기</button>
-            </div>
-            <div class="form-group" style="margin-bottom: 8px;">
-                <input type="text" id="productInfoText" placeholder="[선택] 홍보할 상품/서비스 설명, 시나리오 컨텍스트 등 입력"
-                    autocomplete="off">
-            </div>
-            <div class="form-group">
-                <input type="text" id="productInfoUrl" placeholder="[선택] 정보 추출용 상품 상세 페이지 (Aliexpress, 쇼핑몰 등)"
-                    autocomplete="off">
-            </div>
-            <div class="hint">ex) https://www.youtube.com/shorts/xxxx, https://www.instagram.com/reel/xxxx</div>
-        </div>
-
-        <!-- 2. 실시간 로그 터미널 -->
-        <div class="panel">
-            <div class="terminal-header">
-                <strong style="font-size: 14px;">🖥️ Pipeline Event Stream (>_<)< /strong>
-                        <span id="jobStatusBadge" class="status-badge">대기 중</span>
-            </div>
-            <div class="terminal" id="terminal">
-                <div style="color: #6b7280; text-align: center; margin-top: 150px;" id="emptyMsg">
-                    영상을 제출하면 이곳에 실시간 SSE 로그가 출력됩니다.
+            <h1>CONTENTRUCK <span>// DEBUG CORE MODULE</span></h1>
+            <div class="system-vitals">
+                <div class="vital-box">
+                    <div class="ping" id="pingSSE"></div>
+                    <span id="txtSSE">SSE: STANDBY</span>
+                </div>
+                <div class="vital-box" style="color:var(--accent-color);">
+                    <span id="txtJobId">JOB_ID: NULL</span>
+                </div>
+                <div class="vital-box" style="color:#a855f7;">
+                    <span id="txtLatency">LATENCY: --ms</span>
                 </div>
             </div>
         </div>
 
-        <!-- 3. 결과 산출물 -->
-        <div class="panel result-panel" id="resultPanel">
-            <h3 style="margin: 0; color: var(--success); font-size: 16px;">🎉 프로젝트 기획물 생성 완료</h3>
-            <p style="margin: 0; font-size: 13px; color: var(--text-secondary);">AI 메인 PD가 13대 지표 분석과 인터뷰를 토대로 최종 산출물을
-                작성했습니다.</p>
-            <div class="result-links">
-                <a href="#" target="_blank" class="result-link" id="linkSkeleton" style="display:none;">🦴 13대 지표
-                    (Skeleton.json)</a>
-                <a href="#" target="_blank" class="result-link" id="linkGuide" style="display:none;">📋 촬영 기획안
-                    (Guide.json)</a>
-                <a href="#" target="_blank" class="result-link" id="linkScript" style="display:none;">📜 숏폼 대본
-                    (Script.md)</a>
+        <!-- COL 1: CONTROL CONSOLE -->
+        <div class="panel col-control">
+            <h3 class="panel-title">MISSION PARAMETERS <span style="color:var(--accent-color);">[INPUT]</span></h3>
+
+            <div class="form-group">
+                <label>> AUTHENTICATION (JWT)</label>
+                <input type="password" id="jwtToken" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." autocomplete="off">
+            </div>
+
+            <div class="form-group">
+                <label>> TARGET ASSET (URL)</label>
+                <input type="text" id="videoUrl" placeholder="https://youtube.com/shorts/..." autocomplete="off">
+            </div>
+
+            <div class="form-group">
+                <label>> CAMPAIGN CONTEXT</label>
+                <input type="text" id="productInfoText" placeholder="Extracting key selling points..."
+                    autocomplete="off">
+            </div>
+
+            <div class="form-group">
+                <label>> PRODUCT SOURCE (OPTIONAL)</label>
+                <input type="text" id="productInfoUrl" placeholder="https://store.example.com/item" autocomplete="off">
+            </div>
+
+            <button id="btnSubmit">EXECUTE_PIPELINE()</button>
+            <div
+                style="margin-top:20px; font-size:11px; color:#64748b; font-family:var(--font-mono); text-align:center;">
+                *WARNING: THIS IS A DEVELOPER DEBUG CONSOLE.<br>ALL RAW TELEMETRY WILL BE DUMPED.*
             </div>
         </div>
+
+        <!-- COL 2: EVENTS (FORMATTED) -->
+        <div class="panel col-events">
+            <h3 class="panel-title">EVENT STREAM <span style="color:var(--warning-glow);">[PARSED]</span></h3>
+            <div class="terminal-box" id="eventTerminal">
+                <div style="color:#334155; text-align:center; padding-top:40%;">> WAITING FOR MAIN THREAD...</div>
+            </div>
+        </div>
+
+        <!-- COL 3: RAW JSON DUMP -->
+        <div class="panel col-raw">
+            <h3 class="panel-title">DEEP TELEMETRY <span style="color:var(--matrix-green);">[RAW_JSON]</span></h3>
+            <div class="terminal-box" id="rawTerminal">
+                <div style="color:rgba(34,197,94,0.3); text-align:center; padding-top:20%;">> LISTENING TO RABBITMQ /
+                    SSE...</div>
+            </div>
+        </div>
+
+        <!-- COL 2 (BOTTOM): CARGO MANIFEST -->
+        <div class="panel col-result result-panel" id="resultPanel">
+            <h3 class="panel-title" style="color:var(--success-glow); border-color:var(--success-glow);">COMPILED
+                ARTIFACTS <span style="color:#fff;">[OUTPUT]</span></h3>
+            <div class="result-links">
+                <a href="#" target="_blank" id="linkSkeleton" style="display:none;">[DL] SKELETON.JSON</a>
+                <a href="#" target="_blank" id="linkGuide" style="display:none;">[DL] GUIDE.JSON</a>
+                <a href="#" target="_blank" id="linkScript" style="display:none;">[DL] SCRIPT.MD</a>
+            </div>
+            <div class="terminal-box" id="resultContent" style="height: 500px;"></div>
+        </div>
+
     </div>
 
-    <!-- 4. 인터뷰 인터럽트 모달 -->
+    <!-- HOLO-COMM MODAL -->
     <div class="modal-overlay" id="interviewModal">
         <div class="modal">
-            <h2>⚠️ AI PD의 기획 의도 질문 (인터뷰 대기 상태)</h2>
-            <div class="q-box" id="questionText">영상의 기획 의도가 무엇입니까?</div>
-            <textarea id="answerText" placeholder="여기에 크리에이터(사용자)로서 답변을 입력하세요. 이 답변은 문맥 교정에 반영됩니다..."></textarea>
+            <h2>!! MANUAL OVERRIDE REQUIRED !!</h2>
+            <div class="q-box">
+                <span id="questionText" class="decrypt-text"></span>
+            </div>
+            <textarea id="answerText" placeholder="> Input command context..."></textarea>
             <div class="modal-actions">
-                <button id="btnAnswerSubmit">답변 전송 및 렌더링 재개</button>
+                <button id="btnAnswerSubmit">TRANSMIT_RESPONSE</button>
             </div>
         </div>
     </div>
 
     <script>
-        // 상태 관리
-        let currentJobId = null;
-        let eventSource = null;
-
-        // DOM 요소
+        // DOM Elements
         const btnSubmit = document.getElementById('btnSubmit');
         const inputVideoUrl = document.getElementById('videoUrl');
-        const terminal = document.getElementById('terminal');
-        const emptyMsg = document.getElementById('emptyMsg');
-        const jobStatusBadge = document.getElementById('jobStatusBadge');
-
+        const eventTerminal = document.getElementById('eventTerminal');
+        const rawTerminal = document.getElementById('rawTerminal');
+        const resultContent = document.getElementById('resultContent');
+        const resultPanel = document.getElementById('resultPanel');
         const interviewModal = document.getElementById('interviewModal');
         const questionText = document.getElementById('questionText');
         const answerText = document.getElementById('answerText');
         const btnAnswerSubmit = document.getElementById('btnAnswerSubmit');
 
-        const resultPanel = document.getElementById('resultPanel');
-        const linkSkeleton = document.getElementById('linkSkeleton');
-        const linkGuide = document.getElementById('linkGuide');
-        const linkScript = document.getElementById('linkScript');
+        // Vitals
+        const pingSSE = document.getElementById('pingSSE');
+        const txtSSE = document.getElementById('txtSSE');
+        const txtJobId = document.getElementById('txtJobId');
+        const txtLatency = document.getElementById('txtLatency');
 
-        // 시간 포맷팅 헬퍼
+        let currentJobId = null;
+        let eventSource = null;
+        let requestStartTime = 0;
+
+        // --- Utility Functions ---
         function getNowTime() {
             const now = new Date();
-            return `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}`;
+            return `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}.${now.getMilliseconds().toString().padStart(3, '0')}`;
         }
 
-        // 터미널에 로그 추가 함수
-        function appendLog(stage, message) {
-            if (emptyMsg) emptyMsg.style.display = 'none';
+        // Glitch/Decryption Text Effect
+        function decryptText(element, finalString, duration = 800) {
+            const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@#$%^&*()_+{}[]|!<>/?~';
+            let iterations = 0;
+            const maxIterations = duration / 30; // 30ms per frame
 
+            const interval = setInterval(() => {
+                element.innerText = finalString.split('').map((char, index) => {
+                    if (index < (iterations / maxIterations) * finalString.length) {
+                        return char;
+                    }
+                    return chars[Math.floor(Math.random() * chars.length)];
+                }).join('');
+
+                iterations++;
+                if (iterations >= maxIterations) {
+                    clearInterval(interval);
+                    element.innerText = finalString;
+                }
+            }, 30);
+        }
+
+        // Setup Terminal Initial State
+        function initTerminals() {
+            eventTerminal.innerHTML = '';
+            rawTerminal.innerHTML = '';
+            resultContent.style.display = 'none';
+            resultPanel.classList.remove('active');
+            ['linkSkeleton', 'linkGuide', 'linkScript'].forEach(id => document.getElementById(id).style.display = 'none');
+        }
+
+        // Parsed Event Log Appender
+        function appendParsedLog(stage, message) {
             const line = document.createElement('div');
             line.className = 'log-line';
-
-            const timeSpan = `<span class="log-time">[${getNowTime()}]</span>`;
-            const stageSpan = `<span class="log-stage stage-${stage}">[${stage}]</span>`;
-            const msgSpan = `<span class="log-msg">${message}</span>`;
-
-            line.innerHTML = `${timeSpan} ${stageSpan} ${msgSpan}`;
-            terminal.appendChild(line);
-            terminal.scrollTop = terminal.scrollHeight; // 가장 아래로 스크롤
+            line.innerHTML = `<span class="log-time">[${getNowTime()}]</span> <span class="log-stage st-${stage}">[${stage}]</span> <span class="log-msg">${message}</span>`;
+            eventTerminal.appendChild(line);
+            eventTerminal.scrollTop = eventTerminal.scrollHeight;
         }
 
-        // 상태 뱃지 업데이트
-        function updateBadge(stage) {
-            jobStatusBadge.innerText = stage;
-            jobStatusBadge.className = 'status-badge'; // 기본화
+        // Raw Telemetry JSON Appender
+        function appendRawLog(eventType, rawData) {
+            const chunk = document.createElement('div');
+            chunk.className = 'raw-chunk';
 
-            if (stage === 'SOURCING') jobStatusBadge.classList.add('status', 'sourcing');
-            else if (stage === 'ANALYZING') jobStatusBadge.classList.add('status', 'analyzing');
-            else if (stage === 'INTERVIEW_PENDING') jobStatusBadge.classList.add('status', 'interview');
-            else if (stage === 'COMPLETED') jobStatusBadge.classList.add('status', 'completed');
-            else if (stage === 'FAILED') jobStatusBadge.classList.add('status', 'failed');
-            else jobStatusBadge.classList.add('status', 'creating');
+            const meta = document.createElement('span');
+            meta.className = 'raw-meta';
+            meta.innerText = `// TYPE: [${eventType}] | TIME: [${getNowTime()}]`;
+
+            const pre = document.createElement('div');
+            // Check if object or string
+            if (typeof rawData === 'object') {
+                pre.innerText = JSON.stringify(rawData, null, 2);
+            } else {
+                try { pre.innerText = JSON.stringify(JSON.parse(rawData), null, 2); }
+                catch (e) { pre.innerText = String(rawData); }
+            }
+
+            chunk.appendChild(meta);
+            chunk.appendChild(pre);
+            rawTerminal.appendChild(chunk);
+            rawTerminal.scrollTop = rawTerminal.scrollHeight;
         }
 
-        // 1. 영상 제출
+        function setSSEStatus(status, isError = false) {
+            txtSSE.innerText = `SSE: ${status}`;
+            pingSSE.className = 'ping ' + (isError ? 'error' : (status !== 'CLOSED' && status !== 'STANDBY' ? 'active' : ''));
+        }
+
+        // --- Core Execution ---
         btnSubmit.addEventListener('click', async () => {
             const url = inputVideoUrl.value.trim();
             const token = document.getElementById('jwtToken').value.trim();
             const productInfoText = document.getElementById('productInfoText').value.trim() || null;
             const productInfoUrl = document.getElementById('productInfoUrl').value.trim() || null;
 
-            if (!token) {
-                alert('요청을 위해 JWT 토큰을 먼저 입력해주세요.');
-                return;
-            }
-            if (!url) {
-                alert('벤치마킹할 영상 URL을 입력해주세요.');
-                return;
-            }
+            if (!token || !url) { alert('AUTH TOKEN 및 TARGET VIDEO URL은 필수입니다.'); return; }
 
-            // 초기화
             btnSubmit.disabled = true;
-            terminal.innerHTML = '';
-            emptyMsg.style.display = 'none';
-            resultPanel.classList.remove('active');
-            linkSkeleton.style.display = 'none';
-            linkGuide.style.display = 'none';
-            linkScript.style.display = 'none';
+            btnSubmit.innerText = 'PROCESSING...';
+            initTerminals();
 
-            appendLog('SYSTEM', '서버로 작업 큐를 전송합니다...');
-            updateBadge('CREATING');
+            requestStartTime = performance.now();
+            appendParsedLog('SYS', '>> SYSTEM INITIALIZATION REQUESTED...');
+            appendRawLog('HTTP_REQ', { method: 'POST', endpoint: '/api/v1/agent/jobs', payload: { videoUrl: url, productInfoText, productInfoUrl } });
 
             try {
                 const response = await fetch('/api/v1/agent/jobs', {
                     method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': `Bearer ${token}`
-                    },
-                    body: JSON.stringify({
-                        videoUrl: url,
-                        productInfoText: productInfoText,
-                        productInfoUrl: productInfoUrl
-                    })
+                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                    body: JSON.stringify({ videoUrl: url, productInfoText, productInfoUrl })
                 });
 
-                if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                const latency = Math.round(performance.now() - requestStartTime);
+                txtLatency.innerText = `LATENCY: ${latency}ms`;
+
+                if (!response.ok) throw new Error(`HTTP ${response.status} - ${response.statusText}`);
 
                 const data = await response.json();
                 currentJobId = data.jobId;
 
-                appendLog('SYSTEM', `작업 생성 완료. Job ID: ${currentJobId}`);
+                txtJobId.innerText = `JOB_ID: ${currentJobId}`;
+                decryptText(txtJobId, `JOB_ID: ${currentJobId.split('-')[0]}...`); // SF feel
 
-                // SSE 구독 시작
-                connectSSE(currentJobId);
+                appendParsedLog('SYS', `>> JOB REGISTERED. ID: ${currentJobId}`);
+                appendRawLog('HTTP_RES', data);
+
+                connectSSE(currentJobId, token);
 
             } catch (error) {
-                appendLog('FAILED', `API 호출 실패: ${error.message}`);
-                updateBadge('FAILED');
+                appendParsedLog('FAILED', `API ERROR: ${error.message}`);
+                appendRawLog('SYS_ERR', { error: error.message });
                 btnSubmit.disabled = false;
+                btnSubmit.innerText = 'EXECUTE_PIPELINE()';
             }
         });
 
-        // 2. SSE 연동
-        function connectSSE(jobId) {
-            if (eventSource) {
-                eventSource.close();
-            }
+        function connectSSE(jobId, token) {
+            if (eventSource) eventSource.close();
 
-            const token = document.getElementById('jwtToken').value.trim();
-            appendLog('SYSTEM', '실시간 SSE 이벤트 스트림에 소켓을 연결중입니다...');
+            setSSEStatus('CONNECTING...');
+            appendParsedLog('SYS', '>> OPENING SECURE SSE CHANNEL...');
 
-            // [Fix] EventSource는 커스텀 Authorization 헤더를 보낼 수 없으므로, 쿼리 스트링으로 JWT 토큰을 전달합니다.
             eventSource = new EventSource(`/api/v1/agent/jobs/${jobId}/events?token=${token}`);
 
-            eventSource.onopen = () => {
-                appendLog('SYSTEM', 'RabbitMQ <-> Spring Boot SSE 스트림이 열렸습니다. 워커 이벤트를 대기합니다.');
+            // 1. Connection Opened
+            eventSource.onopen = (e) => {
+                setSSEStatus('STREAMING_DATA');
+                appendParsedLog('SYS', '>> SSE CHANNEL ESTABLISHED. AWAITING TELEMETRY...');
+                appendRawLog('SSE_OPEN', { status: 'connected', time: getNowTime(), url: eventSource.url });
             };
 
-            // 로그 메세지 이벤트 핸들러 ('log' 이벤트 명시)
+            // 2. Incoming Messages
             eventSource.addEventListener('log', (event) => {
-                try {
-                    const rawJsonStr = event.data;
-                    const logData = JSON.parse(rawJsonStr);
+                setSSEStatus('DATA_RECV');
+                setTimeout(() => setSSEStatus('STREAMING_DATA'), 500); // 핑거링 효과
 
-                    // 구조: { stage: '...', message: '...', guideUrl: '...', skeletonUrl: '...' }
+                const rawJsonStr = event.data;
+                appendRawLog('SSE_MESSAGE', rawJsonStr);
+
+                try {
+                    const logData = JSON.parse(rawJsonStr);
                     const stage = logData.stage || 'INFO';
                     const msg = logData.message || '';
 
-                    appendLog(stage, msg);
-                    updateBadge(stage);
+                    appendParsedLog(stage, msg);
 
-                    // ANALYZING 단계 중 13대 지표 완료본이 온 경우 세팅
-                    if (stage === 'ANALYZING' && logData.skeletonUrl) {
-                        linkSkeleton.href = logData.skeletonUrl;
-                        linkSkeleton.style.display = 'inline-flex';
-                        appendLog('SYSTEM', `🔗 13대 지표 JSON 파일링크 확보 됨: ${logData.skeletonUrl}`);
-                    }
-
-                    // 모달 트리거 검사 (INTERVIEW_PENDING)
+                    // Interview Interrupt
                     if (stage === 'INTERVIEW_PENDING') {
-                        // 에이전트 질문이 메세지로 넘어왔으므로
-                        questionText.innerText = msg;
-                        interviewModal.classList.add('active'); // 모달 띄우기
-                        appendLog('SYSTEM', '🔴 파이프라인 정지 -> 유저 인터럽트 (인터뷰 응답) 대기 중...');
+                        triggerInterviewHoloComm(msg);
                     }
 
-                    // 종료 검사 (COMPLETED / FAILED)
+                    // Completion Pipeline
                     if (stage === 'COMPLETED' || stage === 'FAILED') {
                         eventSource.close();
+                        setSSEStatus('CLOSED', stage === 'FAILED');
                         btnSubmit.disabled = false;
+                        btnSubmit.innerText = 'EXECUTE_PIPELINE()';
 
-                        // [Fix] Race Condition 방지: SSE 페이로드에 URL이 없을 수 있으므로 
-                        // 확실하게 백엔드 DB에서 최종 상태를 다 긁어오도록 Fetch 재귀 호출
-                        (async () => {
-                            try {
-                                const token = document.getElementById('jwtToken').value.trim();
-                                const getUrl = `/api/v1/agent/jobs/${currentJobId}`;
-                                const resp = await fetch(getUrl, {
-                                    method: 'GET',
-                                    headers: {
-                                        'Authorization': `Bearer ${token}`
-                                    }
-                                });
-
-                                if (resp.ok) {
-                                    const finalJobData = await resp.json();
-                                    const resultData = finalJobData.resultData || {};
-
-                                    if (stage === 'COMPLETED') {
-                                        if (resultData.skeletonUrl) { linkSkeleton.href = resultData.skeletonUrl; linkSkeleton.style.display = 'inline-flex'; }
-                                        if (resultData.guideUrl) { linkGuide.href = resultData.guideUrl; linkGuide.style.display = 'inline-flex'; }
-                                        if (resultData.scriptUrl) { linkScript.href = resultData.scriptUrl; linkScript.style.display = 'inline-flex'; }
-
-                                        resultPanel.classList.add('active');
-                                        appendLog('SYSTEM', '🎉 파이프라인 E2E 정상 종결 및 데이터 Fetch 동기화 완료.');
-                                    } else {
-                                        appendLog('SYSTEM', '❌ 파이프라인이 FAILED 상태로 종료되었습니다.');
-                                    }
-                                }
-                            } catch (err) {
-                                appendLog('ERROR', `최종 산출물 정보 조회 실패: ${err.message}`);
-                            }
-                        })();
+                        if (stage === 'COMPLETED') fetchFinalCargo(token);
                     }
 
                 } catch (e) {
-                    appendLog('ERROR', `SSE 파싱 에러: ${e.message}`);
+                    appendParsedLog('SYS', `JSON PARSE ERR: ${e.message}`);
                 }
             });
 
+            // 3. Connection Error
             eventSource.onerror = (e) => {
-                appendLog('SYSTEM', 'SSE 연결 끊김 (Timeout 또는 서버 종료)');
+                setSSEStatus('DISCONNECTED', true);
+                appendParsedLog('SYS', '>> SSE CONNECTION TERMINATED/TIMEOUT.');
+                appendRawLog('SSE_ERR', { info: 'Connection lost or closed by server.' });
                 eventSource.close();
             };
         }
 
-        // 3. 유저 응답 제출
+        // --- Interview HoloComm Actions ---
+        function triggerInterviewHoloComm(questionMsg) {
+            appendParsedLog('SYS', '>> INCOMING TRANSMISSION: MANUAL OVERRIDE REQUIRED.');
+
+            // SF Beep sound simulation (optional, can just use visuals)
+            interviewModal.classList.add('active');
+            answerText.value = '';
+            answerText.focus();
+
+            decryptText(questionText, questionMsg, 1500);
+        }
+
         btnAnswerSubmit.addEventListener('click', async () => {
             const answer = answerText.value.trim();
-            if (!answer) {
-                alert('답변을 한 글자 이상 입력해주세요 (ex. "모름").');
-                return;
-            }
+            if (!answer) { alert('EMPTY COMMAND IS NOT ALLOWED.'); return; }
 
             btnAnswerSubmit.disabled = true;
-            btnAnswerSubmit.innerText = '전송 중...';
+            btnAnswerSubmit.innerText = 'TRANSMITTING...';
+
+            appendParsedLog('SYS', `>> TRANSMITTING OVERRIDE COMMAND: "${answer}"`);
+            appendRawLog('USER_INPUT', { jobId: currentJobId, answer: answer });
 
             try {
                 const token = document.getElementById('jwtToken').value.trim();
+                const t0 = performance.now();
                 const response = await fetch(`/api/v1/agent/jobs/${currentJobId}/answers`, {
                     method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': `Bearer ${token}`
-                    },
+                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
                     body: JSON.stringify({ answer: answer })
                 });
+                const t1 = Math.round(performance.now() - t0);
+                txtLatency.innerText = `LATENCY: ${t1}ms`;
 
-                if (!response.ok) throw new Error('답변 API 전송 실패');
+                if (!response.ok) throw new Error('TRANSMISSION FAILED');
 
-                // 닫기 및 초기화
                 interviewModal.classList.remove('active');
                 btnAnswerSubmit.disabled = false;
-                btnAnswerSubmit.innerText = '답변 전송 및 렌더링 재개';
-                answerText.value = '';
+                btnAnswerSubmit.innerText = 'TRANSMIT_RESPONSE';
 
-                appendLog('SYSTEM', `🚀 [유저 응답 전송 완료] -> "${answer}"`);
-                appendLog('SYSTEM', 'Agent Node(Interview) 로 RabbitMQ 메시지를 재발행했습니다. 파이프라인이 재개됩니다!');
+                appendParsedLog('SYS', '>> TRANSMISSION SUCCESS. RESUMING PIPELINE...');
+                appendRawLog('HTTP_RES', { status: 200, message: 'Answer accepted.' });
 
             } catch (error) {
                 alert(error.message);
                 btnAnswerSubmit.disabled = false;
-                btnAnswerSubmit.innerText = '답변 전송 및 렌더링 재개';
+                btnAnswerSubmit.innerText = 'TRANSMIT_RESPONSE';
             }
         });
 
+        // --- Render Final Cargo ---
+        async function fetchFinalCargo(token) {
+            appendParsedLog('SYS', '>> FETCHING COMPILED ARTIFACTS...');
+            const t0 = performance.now();
+
+            try {
+                const url = `/api/v1/agent/jobs/${currentJobId}`;
+                appendRawLog('HTTP_REQ', { method: 'GET', endpoint: url });
+
+                const resp = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } });
+                const finalJobData = await resp.json();
+
+                txtLatency.innerText = `LATENCY: ${Math.round(performance.now() - t0)}ms`;
+                appendRawLog('HTTP_RES', finalJobData);
+
+                const resultData = finalJobData.resultData || {};
+
+                // Show links
+                if (resultData.skeletonUrl) { document.getElementById('linkSkeleton').href = resultData.skeletonUrl; document.getElementById('linkSkeleton').style.display = 'inline-flex'; }
+                if (resultData.guideUrl) { document.getElementById('linkGuide').href = resultData.guideUrl; document.getElementById('linkGuide').style.display = 'inline-flex'; }
+                if (resultData.scriptUrl) { document.getElementById('linkScript').href = resultData.scriptUrl; document.getElementById('linkScript').style.display = 'inline-flex'; }
+
+                resultPanel.classList.add('active');
+
+                // Inline Render Fetch
+                renderInlineCargo(resultData.guideUrl, resultData.scriptUrl, resultData.skeletonUrl);
+
+            } catch (e) {
+                appendParsedLog('FAILED', '>> FATAL: FAILED TO FETCH FINAL ARTIFACTS.');
+                appendRawLog('SYS_ERR', e.message);
+            }
+        }
+
+        function colorizeJson(jsonObj) {
+            return JSON.stringify(jsonObj, null, 2)
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g, function (match) {
+                    let cls = 'json-number';
+                    if (/^"/.test(match)) {
+                        if (/:$/.test(match)) { cls = 'json-key'; }
+                        else { cls = 'json-string'; }
+                    } else if (/true|false/.test(match)) { cls = 'json-boolean'; }
+                    else if (/null/.test(match)) { cls = 'json-boolean'; }
+                    return '<span class="' + cls + '">' + match + '</span>';
+                });
+        }
+
+        async function renderInlineCargo(guideUrl, scriptUrl, skeletonUrl) {
+            resultContent.style.display = 'block';
+            resultContent.innerHTML = '<div style="color:var(--text-muted); padding:20px; font-style:italic;">> MOUNTING CDN STORAGE VOLUMES...</div>';
+
+            let html = '';
+            try {
+                if (skeletonUrl) {
+                    const res = await fetch(skeletonUrl);
+                    if (res.ok) {
+                        const json = await res.json();
+                        html += `
+                            <div class="render-title" style="color:#a855f7;">SKELETON.JSON [ANALYSIS_DATA]</div>
+                            <div style="background:rgba(0,0,0,0.8); padding:15px; border:1px solid rgba(168,85,247,0.3); white-space:pre-wrap; font-family:var(--font-mono); font-size:13px; margin-bottom:20px; max-height:400px; overflow-y:auto;">${colorizeJson(json)}</div>
+                        `;
+                    }
+                }
+
+                if (scriptUrl) {
+                    const res = await fetch(scriptUrl);
+                    if (res.ok) {
+                        const txt = await res.text();
+                        html += `
+                            <div class="render-title">SCRIPT.MD [DECRYPTED]</div>
+                            <div style="background:rgba(0,0,0,0.8); padding:15px; border:1px solid rgba(0,240,255,0.3); color:#fff; white-space:pre-wrap; font-family:var(--font-main); font-size:14px; margin-bottom:20px; max-height:400px; overflow-y:auto; box-shadow:inset 0 0 20px rgba(0,240,255,0.05);">${txt.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
+                        `;
+                    }
+                }
+
+                if (guideUrl) {
+                    const res = await fetch(guideUrl);
+                    if (res.ok) {
+                        const json = await res.json();
+                        html += `
+                            <div class="render-title" style="color:var(--warning-glow);">GUIDE.JSON [PARSED]</div>
+                            <div style="background:rgba(0,0,0,0.8); padding:15px; border:1px solid rgba(255,183,0,0.3); white-space:pre-wrap; font-family:var(--font-mono); font-size:13px; max-height:400px; overflow-y:auto;">${colorizeJson(json)}</div>
+                        `;
+                    }
+                }
+
+                resultContent.innerHTML = html;
+                appendParsedLog('SYS', '>> CDN STORAGE DATA RENDERED TO UI.');
+            } catch (e) {
+                resultContent.innerHTML = `<span style="color:var(--danger-glow)">>> DECRYPTION FAILED: ${e.message}</span>`;
+            }
+        }
     </script>
 </body>
 
