@@ -22,7 +22,7 @@
             --danger-glow: #ff003c;
             --success-glow: #00ff9d;
             --matrix-green: #22c55e;
-            --radius-sharp: 0px; 
+            --radius-sharp: 0px;
             --font-main: 'Pretendard', sans-serif;
             --font-mono: 'Fira Code', 'Courier New', Courier, monospace;
         }
@@ -30,7 +30,7 @@
         body {
             font-family: var(--font-main);
             background-color: var(--bg-deep);
-            background-image: 
+            background-image:
                 linear-gradient(rgba(0, 240, 255, 0.05) 1px, transparent 1px),
                 linear-gradient(90deg, rgba(0, 240, 255, 0.05) 1px, transparent 1px);
             background-size: 40px 40px;
@@ -39,16 +39,21 @@
             padding: 15px;
             display: flex;
             justify-content: center;
-            height: 100vh; /* 화면에 꽉 차게 변경 */
+            height: 100vh;
+            /* 화면에 꽉 차게 변경 */
             box-sizing: border-box;
-            overflow: hidden; /* 페이지 전체 스크롤 방지 */
+            overflow: hidden;
+            /* 페이지 전체 스크롤 방지 */
         }
 
         /* Scanline Overlay Effect */
         body::before {
             content: "";
             position: fixed;
-            top: 0; left: 0; width: 100vw; height: 100vh;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
             background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
             background-size: 100% 4px, 6px 100%;
             pointer-events: none;
@@ -79,10 +84,10 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
-            background: linear-gradient(90deg, rgba(0,240,255,0.1), transparent);
+            background: linear-gradient(90deg, rgba(0, 240, 255, 0.1), transparent);
             box-shadow: 0 4px 20px rgba(0, 240, 255, 0.1);
         }
-        
+
         .header h1 {
             margin: 0;
             font-weight: 900;
@@ -92,15 +97,31 @@
             text-shadow: 2px 2px 0 var(--danger-glow), -2px -2px 0 var(--accent-color), 0 0 15px var(--accent-color);
             animation: textGlitch 4s infinite linear alternate-reverse;
         }
-        
+
         @keyframes textGlitch {
-            0% { text-shadow: 2px 2px 0 var(--danger-glow), -2px -2px 0 var(--accent-color); }
-            10% { text-shadow: -2px 2px 0 var(--danger-glow), 2px -2px 0 var(--accent-color); }
-            20% { text-shadow: 2px -2px 0 var(--danger-glow), -2px 2px 0 var(--accent-color); }
-            100% { text-shadow: 2px 2px 0 var(--danger-glow), -2px -2px 0 var(--accent-color); }
+            0% {
+                text-shadow: 2px 2px 0 var(--danger-glow), -2px -2px 0 var(--accent-color);
+            }
+
+            10% {
+                text-shadow: -2px 2px 0 var(--danger-glow), 2px -2px 0 var(--accent-color);
+            }
+
+            20% {
+                text-shadow: 2px -2px 0 var(--danger-glow), -2px 2px 0 var(--accent-color);
+            }
+
+            100% {
+                text-shadow: 2px 2px 0 var(--danger-glow), -2px -2px 0 var(--accent-color);
+            }
         }
 
-        .header h1 span { color: var(--warning-glow); font-size: 16px; letter-spacing: 5px; font-weight: bold;}
+        .header h1 span {
+            color: var(--warning-glow);
+            font-size: 16px;
+            letter-spacing: 5px;
+            font-weight: bold;
+        }
 
         .system-vitals {
             display: flex;
@@ -109,29 +130,68 @@
             font-size: 12px;
             font-weight: 600;
         }
-        
+
         .vital-box {
             display: flex;
             align-items: center;
             gap: 8px;
             padding: 5px 12px;
-            border: 1px solid rgba(255,255,255,0.2);
-            background: rgba(0,0,0,0.5);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            background: rgba(0, 0, 0, 0.5);
             letter-spacing: 1px;
             color: var(--text-muted);
         }
 
         .ping {
-            width: 10px; height: 10px;
+            width: 10px;
+            height: 10px;
             border-radius: 50%;
             background: var(--text-muted);
             box-shadow: 0 0 10px var(--text-muted);
         }
-        .ping.active { background: var(--success-glow); box-shadow: 0 0 15px var(--success-glow); animation: pingAnim 1s infinite; }
-        .ping.error { background: var(--danger-glow); box-shadow: 0 0 15px var(--danger-glow); animation: errorPulse 0.5s infinite; }
 
-        @keyframes pingAnim { 0% { transform: scale(0.8); opacity: 0.8;} 50% { transform: scale(1.2); opacity: 1;} 100% { transform: scale(0.8); opacity: 0.8;} }
-        @keyframes errorPulse { 0% { background: var(--danger-glow); } 50% { background: #fff; } 100% { background: var(--danger-glow); } }
+        .ping.active {
+            background: var(--success-glow);
+            box-shadow: 0 0 15px var(--success-glow);
+            animation: pingAnim 1s infinite;
+        }
+
+        .ping.error {
+            background: var(--danger-glow);
+            box-shadow: 0 0 15px var(--danger-glow);
+            animation: errorPulse 0.5s infinite;
+        }
+
+        @keyframes pingAnim {
+            0% {
+                transform: scale(0.8);
+                opacity: 0.8;
+            }
+
+            50% {
+                transform: scale(1.2);
+                opacity: 1;
+            }
+
+            100% {
+                transform: scale(0.8);
+                opacity: 0.8;
+            }
+        }
+
+        @keyframes errorPulse {
+            0% {
+                background: var(--danger-glow);
+            }
+
+            50% {
+                background: #fff;
+            }
+
+            100% {
+                background: var(--danger-glow);
+            }
+        }
 
         /* Panels */
         .panel {
@@ -144,14 +204,29 @@
             position: relative;
             display: flex;
             flex-direction: column;
-            overflow: hidden; /* 영역 밖 콘텐츠 숨김 */
+            overflow: hidden;
+            /* 영역 밖 콘텐츠 숨김 */
         }
-        
+
         .panel::before {
-            content: ''; position: absolute; top:0; left:0; width:10px; height:3px; background:var(--accent-color);
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 10px;
+            height: 3px;
+            background: var(--accent-color);
         }
+
         .panel::after {
-            content: ''; position: absolute; bottom:0; right:0; width:10px; height:10px; border-bottom: 2px solid var(--accent-color); border-right: 2px solid var(--accent-color);
+            content: '';
+            position: absolute;
+            bottom: 0;
+            right: 0;
+            width: 10px;
+            height: 10px;
+            border-bottom: 2px solid var(--accent-color);
+            border-right: 2px solid var(--accent-color);
         }
 
         .panel-title {
@@ -160,7 +235,7 @@
             color: #fff;
             margin: 0 0 15px 0;
             padding-bottom: 8px;
-            border-bottom: 1px dashed rgba(255,255,255,0.1);
+            border-bottom: 1px dashed rgba(255, 255, 255, 0.1);
             letter-spacing: 1px;
             display: flex;
             justify-content: space-between;
@@ -168,27 +243,67 @@
             flex-shrink: 0;
         }
 
-        .panel-title .eng-sub { font-family: var(--font-mono); font-size: 11px; color: var(--accent-color); letter-spacing: 2px;}
+        .panel-title .eng-sub {
+            font-family: var(--font-mono);
+            font-size: 11px;
+            color: var(--accent-color);
+            letter-spacing: 2px;
+        }
 
         /* Column 1: Control Center (Form) */
-        .col-control { grid-column: 1 / 2; grid-row: 2 / 4;}
-        
-        /* Column 2: Event Stream (Formatted Logs & Chat) */
-        .col-events { grid-column: 2 / 3; grid-row: 2 / 3; border-top-color: var(--warning-glow); }
-        .col-events::before { background: var(--warning-glow); }
-        
-        /* Column 3: Raw Telemetry (JSON Dump) */
-        .col-raw { grid-column: 3 / 4; grid-row: 2 / 4; border-top-color: var(--matrix-green); }
-        .col-raw::before { background: var(--matrix-green); }
-        
-        /* Column 2 Bottom: Result Cargo */
-        .col-result { grid-column: 2 / 3; grid-row: 3 / 4; border-top-color: var(--success-glow); }
-        .col-result::before { background: var(--success-glow); }
+        .col-control {
+            grid-column: 1 / 2;
+            grid-row: 2 / 4;
+        }
 
-        .form-group { margin-bottom: 15px; display: flex; flex-direction: column; gap: 5px;}
-        .form-group label { font-size: 12px; font-weight: 600; color: var(--accent-color); }
-        
-        input[type="text"], input[type="password"] {
+        /* Column 2: Event Stream (Formatted Logs & Chat) */
+        .col-events {
+            grid-column: 2 / 3;
+            grid-row: 2 / 3;
+            border-top-color: var(--warning-glow);
+        }
+
+        .col-events::before {
+            background: var(--warning-glow);
+        }
+
+        /* Column 2 Bottom: Raw Telemetry (JSON Dump) */
+        .col-raw {
+            grid-column: 2 / 3;
+            grid-row: 3 / 4;
+            border-top-color: var(--matrix-green);
+        }
+
+        .col-raw::before {
+            background: var(--matrix-green);
+        }
+
+        /* Column 3: Result Cargo (Always visible, full height) */
+        .col-result {
+            grid-column: 3 / 4;
+            grid-row: 2 / 4;
+            border-top-color: var(--success-glow);
+        }
+
+        .col-result::before {
+            background: var(--success-glow);
+        }
+
+        .form-group {
+            margin-bottom: 15px;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .form-group label {
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--accent-color);
+        }
+
+        input[type="text"],
+        input[type="password"] {
             width: 100%;
             padding: 12px;
             background: rgba(0, 0, 0, 0.8);
@@ -224,8 +339,13 @@
         }
 
         button.btn-primary::before {
-            content: ''; position: absolute; top:0; left:-100%; width:100%; height:100%;
-            background: linear-gradient(90deg, transparent, rgba(0,240,255,0.4), transparent);
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(0, 240, 255, 0.4), transparent);
             transition: 0.4s;
         }
 
@@ -234,14 +354,16 @@
             box-shadow: 0 0 20px rgba(0, 240, 255, 0.3);
             text-shadow: 0 0 8px var(--accent-color);
         }
-        
-        button.btn-primary:hover::before { left: 100%; }
+
+        button.btn-primary:hover::before {
+            left: 100%;
+        }
 
         button:disabled {
             border-color: #334155 !important;
             color: var(--text-muted) !important;
             cursor: not-allowed !important;
-            background: rgba(0,0,0,0.5) !important;
+            background: rgba(0, 0, 0, 0.5) !important;
             box-shadow: none !important;
         }
 
@@ -249,8 +371,10 @@
         .terminal-box {
             background: #000;
             border: 1px solid #1e293b;
-            flex-grow: 1; /* 남은 공간 모두 차지하게 함 */
-            overflow-y: auto; /* 내부 콘텐츠만 스크롤 설정 */
+            flex-grow: 1;
+            /* 남은 공간 모두 차지하게 함 */
+            overflow-y: auto;
+            /* 내부 콘텐츠만 스크롤 설정 */
             padding: 15px;
             font-family: var(--font-mono);
             font-size: 12px;
@@ -258,28 +382,94 @@
             position: relative;
         }
 
-        .terminal-box::-webkit-scrollbar { width: 5px; }
-        .terminal-box::-webkit-scrollbar-track { background: #000; }
-        .terminal-box::-webkit-scrollbar-thumb { background: #334155; }
-        .terminal-box:hover::-webkit-scrollbar-thumb { background: var(--accent-color); }
+        .terminal-box::-webkit-scrollbar {
+            width: 5px;
+        }
+
+        .terminal-box::-webkit-scrollbar-track {
+            background: #000;
+        }
+
+        .terminal-box::-webkit-scrollbar-thumb {
+            background: #334155;
+        }
+
+        .terminal-box:hover::-webkit-scrollbar-thumb {
+            background: var(--accent-color);
+        }
 
         /* Formatted Events & Chat Container */
-        #eventTerminal { color: #e2e8f0; display: flex; flex-direction: column; padding-bottom: 20px;}
-        .log-line { margin-bottom: 6px; padding-bottom: 4px; border-bottom: 1px dashed rgba(255,255,255,0.1); animation: fadeInLog 0.2s; display: flex; flex-wrap: wrap;}
-        .log-time { color: #64748b; margin-right: 10px; min-width: 85px; font-size: 11px;}
-        .log-stage { margin-right: 10px; min-width: 145px; font-weight: bold; }
-        .log-msg { flex: 1; word-break: break-all; min-width: 100%; margin-top: 4px; font-family: var(--font-main); font-size: 13px;}
-        @media (min-width: 1400px) {
-            .log-msg { min-width: 0; margin-top: 0; }
+        #eventTerminal {
+            color: #e2e8f0;
+            display: flex;
+            flex-direction: column;
+            padding-bottom: 20px;
         }
-        
+
+        .log-line {
+            margin-bottom: 6px;
+            padding-bottom: 4px;
+            border-bottom: 1px dashed rgba(255, 255, 255, 0.1);
+            animation: fadeInLog 0.2s;
+            display: flex;
+            flex-wrap: wrap;
+        }
+
+        .log-time {
+            color: #64748b;
+            margin-right: 10px;
+            min-width: 85px;
+            font-size: 11px;
+        }
+
+        .log-stage {
+            margin-right: 10px;
+            min-width: 145px;
+            font-weight: bold;
+        }
+
+        .log-msg {
+            flex: 1;
+            word-break: break-all;
+            min-width: 100%;
+            margin-top: 4px;
+            font-family: var(--font-main);
+            font-size: 13px;
+        }
+
+        @media (min-width: 1400px) {
+            .log-msg {
+                min-width: 0;
+                margin-top: 0;
+            }
+        }
+
         /* Colors for stages */
-        .st-SOURCING { color: #3b82f6; }
-        .st-ANALYZING { color: #a855f7; }
-        .st-INTERVIEW_PENDING { color: var(--warning-glow); text-shadow: 0 0 8px var(--warning-glow);}
-        .st-COMPLETED { color: var(--success-glow); }
-        .st-FAILED { color: var(--danger-glow); text-shadow: 0 0 8px var(--danger-glow);}
-        .st-SYS { color: var(--text-muted); }
+        .st-SOURCING {
+            color: #3b82f6;
+        }
+
+        .st-ANALYZING {
+            color: #a855f7;
+        }
+
+        .st-INTERVIEW_PENDING {
+            color: var(--warning-glow);
+            text-shadow: 0 0 8px var(--warning-glow);
+        }
+
+        .st-COMPLETED {
+            color: var(--success-glow);
+        }
+
+        .st-FAILED {
+            color: var(--danger-glow);
+            text-shadow: 0 0 8px var(--danger-glow);
+        }
+
+        .st-SYS {
+            color: var(--text-muted);
+        }
 
         /* Chat Bubbles in Log */
         .chat-bot {
@@ -294,7 +484,12 @@
             align-self: flex-start;
             max-width: 85%;
         }
-        
+
+        .chat-bot.success {
+            background: rgba(0, 255, 157, 0.1);
+            border-left: 3px solid var(--success-glow);
+        }
+
         .chat-user {
             background: rgba(0, 240, 255, 0.1);
             border-right: 3px solid var(--accent-color);
@@ -316,10 +511,11 @@
             gap: 10px;
             margin-top: 15px;
             padding-top: 15px;
-            border-top: 1px dashed rgba(255,255,255,0.2);
-            flex-shrink: 0; /* 채팅창 크기 고정 */
+            border-top: 1px dashed rgba(255, 255, 255, 0.2);
+            flex-shrink: 0;
+            /* 채팅창 크기 고정 */
         }
-        
+
         #answerText {
             flex: 1;
             background: #000;
@@ -331,12 +527,12 @@
             outline: none;
             transition: 0.2s;
         }
-        
+
         #answerText:focus {
             box-shadow: 0 0 10px rgba(255, 183, 0, 0.3);
             background: #050505;
         }
-        
+
         #answerText:disabled {
             border-color: #333;
             background: #111;
@@ -353,14 +549,17 @@
             cursor: pointer;
             transition: 0.2s;
         }
-        
+
         #btnAnswerSubmit:hover:not(:disabled) {
             background: var(--warning-glow);
             color: #000;
         }
 
         /* Raw Telemetry JSON Dump */
-        #rawTerminal { color: var(--matrix-green); }
+        #rawTerminal {
+            color: var(--matrix-green);
+        }
+
         .raw-chunk {
             margin-bottom: 15px;
             padding: 10px;
@@ -370,28 +569,57 @@
             word-break: break-all;
             animation: hackerType 0.1s;
         }
-        .raw-meta { color: #fbbf24; font-size: 10px; margin-bottom: 6px; display: block; border-bottom: 1px dashed rgba(251, 191, 36, 0.3); padding-bottom: 4px;}
 
-        @keyframes fadeInLog { from{opacity:0;} to{opacity:1;} }
-        @keyframes hackerType { from{filter: invert(1);} to{filter: invert(0);} }
+        .raw-meta {
+            color: #fbbf24;
+            font-size: 10px;
+            margin-bottom: 6px;
+            display: block;
+            border-bottom: 1px dashed rgba(251, 191, 36, 0.3);
+            padding-bottom: 4px;
+        }
+
+        @keyframes fadeInLog {
+            from {
+                opacity: 0;
+            }
+
+            to {
+                opacity: 1;
+            }
+        }
+
+        @keyframes hackerType {
+            from {
+                filter: invert(1);
+            }
+
+            to {
+                filter: invert(0);
+            }
+        }
 
         /* Decryption Animation Class */
-        .decrypt-text { display: inline-block; }
+        .decrypt-text {
+            display: inline-block;
+        }
 
         /* Results / Render Box */
-        .result-panel { display: none; }
-        .result-panel.active { display: flex; animation: fadeInLog 0.5s; }
-        
-        .result-links { display: flex; gap: 10px; margin-bottom: 15px; flex-wrap: wrap; flex-shrink: 0;}
-        .result-links a {
-            padding: 8px 15px; background: #000; border: 1px solid var(--success-glow);
-            color: var(--success-glow); text-decoration: none; font-size: 12px; font-family: var(--font-mono);
-            transition: 0.2s;
+        .result-panel {
+            display: flex;
+            flex-direction: column;
         }
-        .result-links a:hover { background: var(--success-glow); color: #000; box-shadow: 0 0 15px var(--success-glow); }
 
-        #resultContent { display:none; flex-grow: 1; padding: 0; background: transparent; border: none;}
-        
+        #resultContent {
+            display: flex;
+            flex-direction: column;
+            flex-grow: 1;
+            padding: 0;
+            background: transparent;
+            border: none;
+            overflow-y: auto;
+        }
+
         .render-title {
             color: var(--text-neon);
             font-family: var(--font-mono);
@@ -401,24 +629,45 @@
             align-items: center;
             gap: 8px;
         }
-        .render-title::before { content: '>'; color: var(--text-muted); }
-        
-        /* Render Data Box inner style */
-        .render-box { background:rgba(0,0,0,0.8); padding:15px; white-space:pre-wrap; font-family:var(--font-mono); font-size:13px; margin-bottom:25px; border-radius:4px; max-height:450px; overflow-y:auto; }
-        .render-box::-webkit-scrollbar { width: 6px; }
-        .render-box::-webkit-scrollbar-track { background: #000; }
-        .render-box::-webkit-scrollbar-thumb { background: #334155; }
 
-        .json-key { color: #f472b6; }
-        .json-string { color: #a3e635; }
-        .json-number { color: #fbbf24; }
-        .json-boolean { color: #60a5fa; }
+        .render-title::before {
+            content: '>';
+            color: var(--text-muted);
+        }
+
+        /* Render Data Box inner style */
+        .render-box {
+            background: rgba(0, 0, 0, 0.8);
+            padding: 15px;
+            white-space: pre-wrap;
+            font-family: var(--font-mono);
+            font-size: 13px;
+            margin-bottom: 25px;
+            border-radius: 4px;
+            max-height: 100%;
+        }
+
+        .json-key {
+            color: #f472b6;
+        }
+
+        .json-string {
+            color: #a3e635;
+        }
+
+        .json-number {
+            color: #fbbf24;
+        }
+
+        .json-boolean {
+            color: #60a5fa;
+        }
     </style>
 </head>
 
 <body>
     <div class="container">
-        
+
         <!-- HEADER -->
         <div class="header">
             <h1>BUKAE agent <span>BETA v0.1</span></h1>
@@ -439,66 +688,70 @@
         <!-- COL 1: CONTROL CONSOLE -->
         <div class="panel col-control">
             <h3 class="panel-title">[임무 지시] 분석 파라미터 <span class="eng-sub">[INPUT_PARAMS]</span></h3>
-            
+
             <div class="form-group" style="margin-top:10px;">
                 <label>> JWT 인증 토큰 (필수)</label>
                 <input type="password" id="jwtToken" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." autocomplete="off">
             </div>
-            
+
             <div class="form-group" style="margin-top:-5px;">
                 <label>> 벤치마킹 타겟 영상 URL (필수)</label>
                 <input type="text" id="videoUrl" placeholder="https://youtube.com/shorts/..." autocomplete="off">
             </div>
-            
+
             <div class="form-group" style="margin-top: 15px;">
                 <label>> 제품 및 캠페인 설명 (선택적 가이드)</label>
                 <input type="text" id="productInfoText" placeholder="예: 무선 청소기, 흡입력 강조, 30대 타겟" autocomplete="off">
             </div>
-            
+
             <div class="form-group" style="margin-top:-5px;">
                 <label>> 제품 상세 페이지 URL (선택)</label>
                 <input type="text" id="productInfoUrl" placeholder="https://store.example.com/item" autocomplete="off">
             </div>
-            
+
             <div style="flex-grow: 1;"></div> <!-- 공간 띄우기 -->
 
             <button id="btnSubmit" class="btn-primary" style="margin-top: auto;">🚀 파이프라인 가동 (START)</button>
-            <div style="margin-top:20px; font-size:11px; color:#64748b; font-family:var(--font-mono); text-align:center;">
-                *경고: 본 대시보드는 개발팀 디버깅 전용 인터페이스입니다.<br>우측 콘솔에 백엔드의 모든 Raw Payload가 직접 노출됩니다.*
+            <div
+                style="margin-top:20px; font-size:11px; color:#64748b; font-family:var(--font-mono); text-align:center;">
+                *경고: 본 대시보드는 개발팀 디버깅 전용 인터페이스입니다.<br>하단 콘솔에 백엔드의 모든 Raw Payload가 직접 노출됩니다.*
             </div>
         </div>
 
-        <!-- COL 2: EVENTS (FORMATTED) & INLINE CHAT -->
+        <!-- COL 2 TOP: EVENTS (FORMATTED) & INLINE CHAT -->
         <div class="panel col-events">
-            <h3 class="panel-title">[시스템 이벤트] 실시간 처리 단계 <span class="eng-sub" style="color:var(--warning-glow);">[LIVE_STREAM]</span></h3>
+            <h3 class="panel-title">[시스템 이벤트] 실시간 처리 단계 <span class="eng-sub"
+                    style="color:var(--warning-glow);">[LIVE_STREAM]</span></h3>
             <div class="terminal-box" id="eventTerminal">
                 <div style="color:#334155; text-align:center; padding-top:20%;">> 시스템 유휴 (IDLE) 상태입니다...</div>
             </div>
-            
+
             <!-- Chat Input Area (Built-in) -->
             <div class="chat-input-wrapper">
-                <input type="text" id="answerText" placeholder="대기 중... (인터뷰 질문이 도착하면 입력이 열립니다)" disabled autocomplete="off">
+                <input type="text" id="answerText" placeholder="대기 중... (인터뷰 질문이 도착하면 입력이 열립니다)" disabled
+                    autocomplete="off">
                 <button id="btnAnswerSubmit" disabled>전송</button>
             </div>
         </div>
 
-        <!-- COL 3: RAW JSON DUMP -->
+        <!-- COL 2 BOTTOM: RAW JSON DUMP -->
         <div class="panel col-raw">
-            <h3 class="panel-title">[Raw 텔레메트리] 데이터 덤프 <span class="eng-sub" style="color:var(--matrix-green);">[JSON_DUMP]</span></h3>
+            <h3 class="panel-title">[Raw 텔레메트리] 데이터 덤프 <span class="eng-sub"
+                    style="color:var(--matrix-green);">[JSON_DUMP]</span></h3>
             <div class="terminal-box" id="rawTerminal">
-                <div style="color:rgba(34,197,94,0.3); text-align:center; padding-top:20%;">> RabbitMQ / SSE 메세지를 수신 대기합니다...</div>
+                <div style="color:rgba(34,197,94,0.3); text-align:center; padding-top:20%;">> RabbitMQ / SSE 메세지를 수신
+                    대기합니다...</div>
             </div>
         </div>
 
-        <!-- COL 2 Bottom: CARGO MANIFEST -->
+        <!-- COL 3: CARGO MANIFEST (ALWAYS VISIBLE FULL HEIGHT) -->
         <div class="panel col-result result-panel" id="resultPanel">
-            <h3 class="panel-title" style="color:var(--success-glow); border-color:var(--success-glow);">[최종 산출물] <span class="eng-sub" style="color:#fff;">[COMPILED_ARTIFACTS]</span></h3>
-            <div class="result-links">
-                <a href="#" target="_blank" id="linkSkeleton" style="display:none;">[⬇️ 열기] 13대 지표 (JSON)</a>
-                <a href="#" target="_blank" id="linkGuide" style="display:none;">[⬇️ 열기] 기획안 (JSON)</a>
-                <a href="#" target="_blank" id="linkScript" style="display:none;">[⬇️ 열기] 스크립트 (MD)</a>
+            <h3 class="panel-title" style="color:var(--success-glow); border-color:var(--success-glow);">[최종 산출물] <span
+                    class="eng-sub" style="color:#fff;">[COMPILED_ARTIFACTS]</span></h3>
+            <div class="terminal-box" id="resultContent">
+                <div style="color:#334155; text-align:center; padding-top:20%;" id="resultPlaceholder">> 데이터 렌더링 스탠바이.
+                    분석 파이프라인의 종료를 대기 중입니다...</div>
             </div>
-            <div class="terminal-box" id="resultContent"></div>
         </div>
 
     </div>
@@ -511,17 +764,17 @@
         const rawTerminal = document.getElementById('rawTerminal');
         const resultContent = document.getElementById('resultContent');
         const resultPanel = document.getElementById('resultPanel');
-        
+
         // Chat Elements
         const answerText = document.getElementById('answerText');
         const btnAnswerSubmit = document.getElementById('btnAnswerSubmit');
-        
+
         // Vitals
         const pingSSE = document.getElementById('pingSSE');
         const txtSSE = document.getElementById('txtSSE');
         const txtJobId = document.getElementById('txtJobId');
         const txtLatency = document.getElementById('txtLatency');
-        
+
         let currentJobId = null;
         let eventSource = null;
         let requestStartTime = 0;
@@ -535,25 +788,23 @@
         function decryptText(element, finalString, duration = 800) {
             const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@#$%^&*()_+{}[]|!<>/?~';
             let iterations = 0;
-            const maxIterations = duration / 30; 
-            
+            const maxIterations = duration / 30;
+
             const interval = setInterval(() => {
                 element.innerText = finalString.split('').map((char, index) => {
-                    if(index < (iterations / maxIterations) * finalString.length) return char;
+                    if (index < (iterations / maxIterations) * finalString.length) return char;
                     return chars[Math.floor(Math.random() * chars.length)];
                 }).join('');
-                
+
                 iterations++;
-                if(iterations >= maxIterations) { clearInterval(interval); element.innerText = finalString; }
+                if (iterations >= maxIterations) { clearInterval(interval); element.innerText = finalString; }
             }, 30);
         }
 
         function initTerminals() {
             eventTerminal.innerHTML = '';
             rawTerminal.innerHTML = '';
-            resultContent.style.display = 'none';
-            resultPanel.classList.remove('active');
-            ['linkSkeleton', 'linkGuide', 'linkScript'].forEach(id => document.getElementById(id).style.display = 'none');
+            resultContent.innerHTML = '<div style="color:#334155; text-align:center; padding-top:20%;" id="resultPlaceholder">> 분석 파이프라인이 가동되었습니다. 최종 산출물을 대기 중입니다...</div>';
             disableChat();
         }
 
@@ -565,21 +816,22 @@
             eventTerminal.appendChild(line);
             eventTerminal.scrollTop = eventTerminal.scrollHeight;
         }
-        
+
         // Chat Bubble Appender (Inside Terminal)
-        function appendTerminalChat(sender, message) {
+        function appendTerminalChat(sender, message, isSuccess = false) {
             const bubble = document.createElement('div');
-            bubble.className = sender === 'BOT' ? 'chat-bot' : 'chat-user';
-            
+            bubble.className = sender === 'BOT' ? (isSuccess ? 'chat-bot success' : 'chat-bot') : 'chat-user';
+
             if (sender === 'BOT') {
-                bubble.innerHTML = `<strong style="color:var(--warning-glow);">🤖 AI 에이전트 질문:</strong><br><span class="decrypt-text" style="margin-top:5px;display:block;">${message}</span>`;
+                const color = isSuccess ? 'var(--success-glow)' : 'var(--warning-glow)';
+                bubble.innerHTML = `<strong style="color:${color};">🤖 BUKAE agent:</strong><br><span class="decrypt-text" style="margin-top:5px;display:block;">${message}</span>`;
                 eventTerminal.appendChild(bubble);
                 decryptText(bubble.querySelector('.decrypt-text'), message, 1000);
             } else {
-                bubble.innerHTML = `<strong>👤 답변:</strong><br><span style="margin-top:5px;display:block;">${message}</span>`;
+                bubble.innerHTML = `<strong>👤 사용자:</strong><br><span style="margin-top:5px;display:block;">${message}</span>`;
                 eventTerminal.appendChild(bubble);
             }
-            
+
             eventTerminal.scrollTop = eventTerminal.scrollHeight;
         }
 
@@ -587,19 +839,19 @@
         function appendRawLog(eventType, rawData) {
             const chunk = document.createElement('div');
             chunk.className = 'raw-chunk';
-            
+
             const meta = document.createElement('span');
             meta.className = 'raw-meta';
             meta.innerText = `[${eventType}] | ${getNowTime()}`;
-            
+
             const pre = document.createElement('div');
             if (typeof rawData === 'object') {
                 pre.innerText = JSON.stringify(rawData, null, 2);
             } else {
-                try { pre.innerText = JSON.stringify(JSON.parse(rawData), null, 2); } 
-                catch(e) { pre.innerText = String(rawData); }
+                try { pre.innerText = JSON.stringify(JSON.parse(rawData), null, 2); }
+                catch (e) { pre.innerText = String(rawData); }
             }
-            
+
             chunk.appendChild(meta);
             chunk.appendChild(pre);
             rawTerminal.appendChild(chunk);
@@ -610,14 +862,14 @@
             txtSSE.innerText = `SSE: ${status}`;
             pingSSE.className = 'ping ' + (isError ? 'error' : (status !== 'CLOSED' && status !== 'STANDBY' ? 'active' : ''));
         }
-        
+
         function enableChat() {
             answerText.disabled = false;
             btnAnswerSubmit.disabled = false;
             answerText.placeholder = '답변을 작성하고 엔터(전송)를 누르세요.';
             answerText.focus();
         }
-        
+
         function disableChat(isTransmitting = false) {
             answerText.disabled = true;
             btnAnswerSubmit.disabled = true;
@@ -636,10 +888,10 @@
             btnSubmit.disabled = true;
             btnSubmit.innerText = '처리 중 (PROCESSING)...';
             initTerminals();
-            
+
             requestStartTime = performance.now();
             appendParsedLog('SYS', '>> 분석 파이프라인 초기 구동 요청');
-            appendRawLog('HTTP_REQ', { method: 'POST', endpoint: '/api/v1/agent/jobs', payload: {videoUrl: url, productInfoText, productInfoUrl} });
+            appendRawLog('HTTP_REQ', { method: 'POST', endpoint: '/api/v1/agent/jobs', payload: { videoUrl: url, productInfoText, productInfoUrl } });
 
             try {
                 const response = await fetch('/api/v1/agent/jobs', {
@@ -655,8 +907,8 @@
 
                 const data = await response.json();
                 currentJobId = data.jobId;
-                
-                decryptText(txtJobId, `JOB_ID: ${currentJobId.split('-')[0]}...`); 
+
+                decryptText(txtJobId, `JOB_ID: ${currentJobId.split('-')[0]}...`);
                 appendParsedLog('SYS', `>> 작업 큐 등록 완료. [ID: ${currentJobId}]`);
                 appendRawLog('HTTP_RES', data);
 
@@ -675,7 +927,7 @@
 
             setSSEStatus('CONNECTING...');
             appendParsedLog('SYS', '>> SSE(Server-Sent Events) 소켓 연결 시도 중...');
-            
+
             eventSource = new EventSource(`/api/v1/agent/jobs/${jobId}/events?token=${token}`);
 
             // 1. Connection Opened
@@ -689,7 +941,7 @@
             eventSource.addEventListener('log', (event) => {
                 setSSEStatus('DATA_RECV');
                 setTimeout(() => setSSEStatus('STREAMING_DATA'), 500);
-                
+
                 const rawJsonStr = event.data;
                 appendRawLog('SSE_MESSAGE', rawJsonStr);
 
@@ -703,9 +955,8 @@
 
                     // 화면 내 채팅 (인터뷰 트리거)
                     if (stage === 'INTERVIEW_PENDING') {
-                        appendParsedLog('SYS', ">> AI 엔진이 치명적인 결락 정보를 발견하여 사용자에게 질의를 생성했습니다.");
-                        appendTerminalChat('BOT', msg); // 챗 버블 출력
-                        enableChat();                   // 입력 폼 활성화
+                        appendTerminalChat('BOT', msg, false); // 챗 버블 출력
+                        enableChat();                          // 입력 폼 활성화
                     }
 
                     // Completion Pipeline
@@ -715,7 +966,7 @@
                         btnSubmit.disabled = false;
                         btnSubmit.innerText = '🚀 파이프라인 가동 (START)';
 
-                        if(stage === 'COMPLETED') fetchFinalCargo(token);
+                        if (stage === 'COMPLETED') fetchFinalCargo(token);
                     }
 
                 } catch (e) {
@@ -739,8 +990,6 @@
 
             disableChat(true); // 입력 폼 막기
             appendTerminalChat('USER', answer); // 유저 버블 출력
-            
-            appendParsedLog('SYS', `>> 답변을 백엔드로 주입 시도 중... (Message: "${answer}")`);
             appendRawLog('USER_INPUT', { jobId: currentJobId, answer: answer });
 
             try {
@@ -756,14 +1005,14 @@
 
                 if (!response.ok) throw new Error('백엔드 전송 실패');
 
-                appendParsedLog('SYS', '✅ 업로드 완료! AI 분석 엔진 대기열로 이동 처리합니다. (파이프라인 재개)');
+                appendTerminalChat('BOT', "✅ 유저 답변이 성공적으로 전달되었습니다. 컨텍스트를 엔진에 로드하여 렌더링 파이프라인을 재개합니다...", true);
                 appendRawLog('HTTP_RES', { status: 200, message: 'Answer accepted.' });
-                
+
                 answerText.value = ''; // 텍스트 지우기
                 disableChat(false); // 다시 대기 상태 문구로 복구
 
             } catch (error) {
-                alert(error.message);
+                appendTerminalChat('BOT', `❌ 전송 실패: ${error.message} 다시 시도해주세요.`);
                 enableChat(); // 실패하면 다시 입력 시도 가능하게 함
             }
         }
@@ -791,38 +1040,33 @@
         }
 
         async function fetchFinalCargo(token) {
-            appendParsedLog('SYS', '>> 최종 디버깅 산출물 메타데이터 조회 중...');
+            const placeholder = document.getElementById('resultPlaceholder');
+            if (placeholder) placeholder.innerText = '> 팩토리얼 데이터 로드 중... CDN 스토리지를 장착합니다.';
+
             const t0 = performance.now();
-            
+
             try {
                 const url = `/api/v1/agent/jobs/${currentJobId}`;
                 appendRawLog('HTTP_REQ', { method: 'GET', endpoint: url });
-                
-                const resp = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` }});
+
+                const resp = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } });
                 const finalJobData = await resp.json();
-                
+
                 txtLatency.innerText = `지연시간: ${Math.round(performance.now() - t0)}ms`;
                 appendRawLog('HTTP_RES', finalJobData);
-                
+
                 const resultData = finalJobData.resultData || {};
-                
-                if (resultData.skeletonUrl) { document.getElementById('linkSkeleton').href = resultData.skeletonUrl; document.getElementById('linkSkeleton').style.display = 'inline-flex'; }
-                if (resultData.guideUrl) { document.getElementById('linkGuide').href = resultData.guideUrl; document.getElementById('linkGuide').style.display = 'inline-flex'; }
-                if (resultData.scriptUrl) { document.getElementById('linkScript').href = resultData.scriptUrl; document.getElementById('linkScript').style.display = 'inline-flex'; }
-                
-                resultPanel.classList.add('active');
+
                 renderInlineCargo(resultData.guideUrl, resultData.scriptUrl, resultData.skeletonUrl);
 
-            } catch(e) {
+            } catch (e) {
                 appendParsedLog('FAILED', '>> 치명적 오류: 최종 결과물 CDN 링크 조회에 실패했습니다.');
                 appendRawLog('SYS_ERR', e.message);
+                if (placeholder) placeholder.innerHTML = `<span style="color:red;">>> 데이터 취득 실패: ${e.message}</span>`;
             }
         }
 
         async function renderInlineCargo(guideUrl, scriptUrl, skeletonUrl) {
-            resultContent.style.display = 'block';
-            resultContent.innerHTML = '<div style="color:var(--text-muted); padding:20px; font-style:italic;">> S3 버킷에서 데이터 블록을 다운로드합니다...</div>';
-            
             let html = '';
             try {
                 if (skeletonUrl) {
@@ -846,7 +1090,7 @@
                         `;
                     }
                 }
-                
+
                 if (scriptUrl) {
                     const res = await fetch(scriptUrl);
                     if (res.ok) {
@@ -857,21 +1101,14 @@
                         `;
                     }
                 }
-                
-                // Style for inner render boxes (Flex grow 제거하고 블록단위 스크롤링)
-                html = `<style>
-                    .render-box { background:rgba(0,0,0,0.8); padding:15px; white-space:pre-wrap; font-family:var(--font-mono); font-size:13px; margin-bottom:25px; border-radius:4px; max-height:400px; overflow-y:auto; }
-                    .render-box::-webkit-scrollbar { width: 6px; }
-                    .render-box::-webkit-scrollbar-track { background: #000; }
-                    .render-box::-webkit-scrollbar-thumb { background: #334155; }
-                </style>` + html;
-                
+
                 resultContent.innerHTML = html;
                 appendParsedLog('SYS', '>> 분석 결과 렌더링 세션 마운트 완료.');
-            } catch(e) {
+            } catch (e) {
                 resultContent.innerHTML = `<span style="color:var(--danger-glow)">>> CDN FETCH 실패: ${e.message}</span>`;
             }
         }
     </script>
 </body>
+
 </html>
