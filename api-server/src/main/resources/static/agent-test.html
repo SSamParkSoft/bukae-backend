@@ -61,16 +61,18 @@
             opacity: 0.35;
         }
 
-        /* Grid Layout for HUD */
+        /* Grid Layout for HUD - 2열로 단순화, 오른쪽 전체를 탭 컨테이너로 통합 */
         .container {
             width: 100%;
-            max-width: 1800px;
+            max-width: 1900px;
             height: 100%;
             display: grid;
-            grid-template-columns: 350px 1fr 1fr;
-            grid-template-rows: auto 1fr 1fr;
+            grid-template-columns: 320px 1fr;
+            grid-template-rows: auto minmax(0, 1fr);
             gap: 15px;
             z-index: 10;
+            min-height: 0;
+            box-sizing: border-box;
         }
 
         /* Glitch Header (Spans all columns) */
@@ -78,41 +80,148 @@
             grid-column: 1 / -1;
             grid-row: 1 / 2;
             text-align: left;
-            padding: 15px 20px;
-            border-bottom: 2px solid var(--accent-color);
+            padding: 12px 20px;
+            border-bottom: 1px solid rgba(0, 240, 255, 0.3);
             position: relative;
             display: flex;
             justify-content: space-between;
             align-items: center;
-            background: linear-gradient(90deg, rgba(0, 240, 255, 0.1), transparent);
-            box-shadow: 0 4px 20px rgba(0, 240, 255, 0.1);
+            background:
+                linear-gradient(90deg, rgba(0, 240, 255, 0.08) 0%, rgba(0, 0, 0, 0) 60%),
+                linear-gradient(180deg, rgba(0, 240, 255, 0.04) 0%, transparent 100%);
+            overflow: hidden;
+            flex-shrink: 0;
+            min-height: 50px;
+        }
+
+        /* 헤더 하단 스캐닝 라인 애니메이션 */
+        .header::after {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: -100%;
+            width: 100%;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, var(--accent-color), transparent);
+            animation: scanLine 3s linear infinite;
+        }
+
+        @keyframes scanLine {
+            0% {
+                left: -100%;
+                opacity: 0.8;
+            }
+
+            100% {
+                left: 200%;
+                opacity: 0.2;
+            }
+        }
+
+        /* 헤더 왼쪽 성식 요소 */
+        .header-left {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .header-sub {
+            font-family: var(--font-mono);
+            font-size: 10px;
+            color: rgba(0, 240, 255, 0.5);
+            letter-spacing: 3px;
+            text-transform: uppercase;
+        }
+
+        .header-sub span {
+            color: var(--warning-glow);
+        }
+
+        /* 헤더 코너 브래켓 실외과 안쪽 */
+        .header-corner {
+            position: absolute;
+            width: 12px;
+            height: 12px;
+        }
+
+        .header-corner.tl {
+            top: 5px;
+            left: 5px;
+            border-top: 1px solid var(--accent-color);
+            border-left: 1px solid var(--accent-color);
+        }
+
+        .header-corner.tr {
+            top: 5px;
+            right: 5px;
+            border-top: 1px solid var(--accent-color);
+            border-right: 1px solid var(--accent-color);
+        }
+
+        .header-corner.bl {
+            bottom: 6px;
+            left: 5px;
+            border-bottom: 1px solid var(--accent-color);
+            border-left: 1px solid var(--accent-color);
+        }
+
+        .header-corner.br {
+            bottom: 6px;
+            right: 5px;
+            border-bottom: 1px solid var(--accent-color);
+            border-right: 1px solid var(--accent-color);
         }
 
         .header h1 {
             margin: 0;
             font-weight: 900;
-            font-size: 28px;
-            letter-spacing: 2px;
+            font-size: 26px;
+            letter-spacing: 3px;
             color: #fff;
-            text-shadow: 2px 2px 0 var(--danger-glow), -2px -2px 0 var(--accent-color), 0 0 15px var(--accent-color);
+            text-shadow: 0 0 8px var(--accent-color), 0 0 20px rgba(0, 240, 255, 0.4);
             animation: textGlitch 4s infinite linear alternate-reverse;
         }
 
         @keyframes textGlitch {
             0% {
-                text-shadow: 2px 2px 0 var(--danger-glow), -2px -2px 0 var(--accent-color);
+                text-shadow: 2px 2px 0 var(--danger-glow), -2px -2px 0 var(--accent-color), 0 0 20px var(--accent-color);
             }
 
             10% {
-                text-shadow: -2px 2px 0 var(--danger-glow), 2px -2px 0 var(--accent-color);
+                text-shadow: -2px 2px 0 var(--danger-glow), 2px -2px 0 var(--accent-color), 0 0 25px var(--accent-color);
             }
 
             20% {
                 text-shadow: 2px -2px 0 var(--danger-glow), -2px 2px 0 var(--accent-color);
             }
 
-            100% {
+            88% {
                 text-shadow: 2px 2px 0 var(--danger-glow), -2px -2px 0 var(--accent-color);
+                clip-path: none;
+            }
+
+            90% {
+                text-shadow: -2px 2px 0 var(--danger-glow), 2px -2px 0 var(--accent-color);
+                clip-path: inset(60% 0 0 0);
+                /* 하단 아래쪽 슬라이스만 짧게 보임 */
+            }
+
+            92% {
+                clip-path: none;
+            }
+
+            94% {
+                text-shadow: 2px -2px 0 var(--danger-glow), -2px 2px 0 var(--accent-color);
+                clip-path: inset(55% 0 0 0);
+                /* 두번째 하단 깜빡임 */
+            }
+
+            96% {
+                clip-path: none;
+            }
+
+            100% {
+                text-shadow: 2px 2px 0 var(--danger-glow), -2px -2px 0 var(--accent-color), 0 0 20px var(--accent-color);
             }
         }
 
@@ -205,7 +314,8 @@
             display: flex;
             flex-direction: column;
             overflow: hidden;
-            /* 영역 밖 콘텐츠 숨김 */
+            /* 영역 밖 콘텐츠 숨김 및 박스 사이즈 유지 */
+            box-sizing: border-box;
         }
 
         .panel::before {
@@ -250,43 +360,169 @@
             letter-spacing: 2px;
         }
 
-        /* Column 1: Control Center (Form) */
-        .col-control {
-            grid-column: 1 / 2;
-            grid-row: 2 / 4;
-        }
-
-        /* Column 2: Event Stream (Formatted Logs & Chat) */
-        .col-events {
-            grid-column: 2 / 3;
+        /* HUD 프레임: 패널 카드 3개를 감싸는 네온 사각형 컨테이너 */
+        .hud-frame {
+            grid-column: 1 / -1;
             grid-row: 2 / 3;
-            border-top-color: var(--warning-glow);
+            display: grid;
+            grid-template-columns: 320px 1fr;
+            grid-template-rows: minmax(0, 1fr);
+            gap: 12px;
+            position: relative;
+            padding: 12px;
+            /* 네온 테두리 */
+            border: 1px solid rgba(0, 240, 255, 0.35);
+            box-shadow:
+                0 0 0 1px rgba(0, 240, 255, 0.08),
+                inset 0 0 30px rgba(0, 240, 255, 0.03),
+                0 0 40px rgba(0, 240, 255, 0.06);
+            /* 크리티컬 수정: 내부 내용물 길어짐으로 인한 그리드 레이아웃 붕괴 방지 */
+            min-height: 0;
+            height: 100%;
+            box-sizing: border-box;
         }
 
-        .col-events::before {
-            background: var(--warning-glow);
+        /* 코너 브래켓 장식 (4모서리) */
+        .hud-frame::before {
+            content: '';
+            position: absolute;
+            top: -1px;
+            left: -1px;
+            width: 24px;
+            height: 24px;
+            border-top: 2px solid var(--accent-color);
+            border-left: 2px solid var(--accent-color);
+            box-shadow: -4px -4px 12px rgba(0, 240, 255, 0.3);
         }
 
-        /* Column 2 Bottom: Raw Telemetry (JSON Dump) */
-        .col-raw {
+        .hud-frame::after {
+            content: '';
+            position: absolute;
+            bottom: -1px;
+            right: -1px;
+            width: 24px;
+            height: 24px;
+            border-bottom: 2px solid var(--accent-color);
+            border-right: 2px solid var(--accent-color);
+            box-shadow: 4px 4px 12px rgba(0, 240, 255, 0.3);
+        }
+
+        /* JS로 추가할 수 없어 조각 용 pseudo 대신 별돃 div 사용 */
+        .hud-corner-tr {
+            position: absolute;
+            top: -1px;
+            right: -1px;
+            width: 24px;
+            height: 24px;
+            border-top: 2px solid var(--accent-color);
+            border-right: 2px solid var(--accent-color);
+            box-shadow: 4px -4px 12px rgba(0, 240, 255, 0.3);
+        }
+
+        .hud-corner-bl {
+            position: absolute;
+            bottom: -1px;
+            left: -1px;
+            width: 24px;
+            height: 24px;
+            border-bottom: 2px solid var(--accent-color);
+            border-left: 2px solid var(--accent-color);
+            box-shadow: -4px 4px 12px rgba(0, 240, 255, 0.3);
+        }
+
+        /* hud-frame 내부에서 col-control은 그리드 셀 오버플로우 방지 */
+        .col-control {
+            min-width: 0;
+            min-height: 0;
+            height: 100%;
+            overflow-y: auto;
+        }
+
+        /* Tab Container (오른쪽 전체를 담는 탭 패널) */
+        .tab-container {
             grid-column: 2 / 3;
-            grid-row: 3 / 4;
-            border-top-color: var(--matrix-green);
+            grid-row: 1 / 2;
+            /* hud-frame 내부의 1 / 2 행 */
+            display: flex;
+            flex-direction: column;
+            background: var(--bg-panel);
+            border: 1px solid rgba(0, 240, 255, 0.2);
+            border-radius: 4px;
+            overflow: hidden;
+            min-height: 0;
+            height: 100%;
         }
 
-        .col-raw::before {
-            background: var(--matrix-green);
+        /* 탭 헤더 버튼 바 */
+        .tab-header {
+            display: flex;
+            align-items: center;
+            border-bottom: 1px solid rgba(0, 240, 255, 0.15);
+            flex-shrink: 0;
+            padding: 0 10px;
+            background: rgba(0, 240, 255, 0.03);
         }
 
-        /* Column 3: Result Cargo (Always visible, full height) */
-        .col-result {
-            grid-column: 3 / 4;
-            grid-row: 2 / 4;
-            border-top-color: var(--success-glow);
+        .tab-btn {
+            padding: 10px 18px;
+            background: transparent;
+            border: none;
+            border-bottom: 2px solid transparent;
+            color: var(--text-muted);
+            font-family: var(--font-mono);
+            font-size: 12px;
+            cursor: pointer;
+            transition: all 0.2s;
+            position: relative;
+            top: 1px;
         }
 
-        .col-result::before {
+        .tab-btn:hover {
+            color: var(--text-primary);
+        }
+
+        .tab-btn.active {
+            color: var(--accent-color);
+            border-bottom-color: var(--accent-color);
+            background: rgba(0, 240, 255, 0.05);
+        }
+
+        /* 탭 배지 (새 메시지 NEW 알림) */
+        .tab-badge {
+            display: inline-block;
+            margin-left: 4px;
+            font-size: 9px;
+            padding: 1px 4px;
+            border-radius: 2px;
             background: var(--success-glow);
+            color: #000;
+            font-weight: 700;
+            animation: pulse-badge 1.5s ease-in-out infinite;
+        }
+
+        @keyframes pulse-badge {
+
+            0%,
+            100% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: 0.4;
+            }
+        }
+
+        /* 탭 패널: 활성 1개만 표시 */
+        .tab-panel {
+            display: none;
+            flex: 1;
+            flex-direction: column;
+            overflow: hidden;
+            min-height: 0;
+        }
+
+        .tab-panel.active {
+            display: flex;
         }
 
         .form-group {
@@ -380,6 +616,7 @@
             font-size: 12px;
             line-height: 1.5;
             position: relative;
+            min-height: 0;
         }
 
         .terminal-box::-webkit-scrollbar {
@@ -406,103 +643,79 @@
             padding-bottom: 20px;
         }
 
-        .log-line {
-            margin-bottom: 6px;
-            padding-bottom: 4px;
-            border-bottom: 1px dashed rgba(255, 255, 255, 0.1);
-            animation: fadeInLog 0.2s;
-            display: flex;
-            flex-wrap: wrap;
-        }
-
-        .log-time {
-            color: #64748b;
-            margin-right: 10px;
-            min-width: 85px;
-            font-size: 11px;
-        }
-
-        .log-stage {
-            margin-right: 10px;
-            min-width: 145px;
-            font-weight: bold;
-        }
-
-        .log-msg {
-            flex: 1;
-            word-break: break-all;
-            min-width: 100%;
-            margin-top: 4px;
-            font-family: var(--font-main);
-            font-size: 13px;
-        }
-
-        @media (min-width: 1400px) {
-            .log-msg {
-                min-width: 0;
-                margin-top: 0;
-            }
-        }
-
-        /* Colors for stages */
-        .st-SOURCING {
-            color: #3b82f6;
-        }
-
-        .st-ANALYZING {
-            color: #a855f7;
-        }
-
-        .st-INTERVIEW_PENDING {
-            color: var(--warning-glow);
-            text-shadow: 0 0 8px var(--warning-glow);
-        }
-
-        .st-COMPLETED {
-            color: var(--success-glow);
-        }
-
-        .st-FAILED {
-            color: var(--danger-glow);
-            text-shadow: 0 0 8px var(--danger-glow);
-        }
-
-        .st-SYS {
-            color: var(--text-muted);
-        }
-
         /* Chat Bubbles in Log */
         .chat-bot {
-            background: rgba(255, 183, 0, 0.1);
-            border-left: 3px solid var(--warning-glow);
-            padding: 10px 15px;
+            background: rgba(0, 240, 255, 0.05);
+            /* 기본 은은한 파란색 (일반 로그) */
+            border-left: 3px solid var(--accent-color);
+            padding: 12px 18px;
             margin: 10px 0;
             color: #fff;
             font-family: var(--font-main);
-            font-size: 13px;
-            border-radius: 4px 4px 4px 0;
+            font-size: 14px;
+            /* 조금 더 크게 */
+            border-radius: 4px 12px 12px 4px;
             align-self: flex-start;
-            max-width: 85%;
+            max-width: 90%;
+            /* 폭 확대 */
+            animation: fadeInLog 0.3s ease-out;
+        }
+
+        /* Color variants for bot messages */
+        .chat-bot.alert {
+            background: rgba(255, 183, 0, 0.1);
+            border-left-color: var(--warning-glow);
         }
 
         .chat-bot.success {
             background: rgba(0, 255, 157, 0.1);
-            border-left: 3px solid var(--success-glow);
+            border-left-color: var(--success-glow);
+        }
+
+        .chat-bot.error {
+            background: rgba(255, 0, 60, 0.1);
+            border-left-color: var(--danger-glow);
+        }
+
+        .chat-bot.sys {
+            background: rgba(71, 85, 105, 0.1);
+            border-left-color: var(--text-muted);
+            color: #cbd5e1;
+        }
+
+        /* 벤치마킹 영상 분석 요약 카드  전용 스타일 */
+        .chat-bot.video-analyzed {
+            background: rgba(0, 240, 255, 0.07);
+            border-left-color: var(--accent-color);
+            border-left-width: 3px;
+        }
+
+        .chat-meta {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-family: var(--font-mono);
+            font-size: 11px;
+            margin-bottom: 6px;
+            opacity: 0.8;
+            border-bottom: 1px dashed rgba(255, 255, 255, 0.2);
+            padding-bottom: 4px;
         }
 
         .chat-user {
             background: rgba(0, 240, 255, 0.1);
             border-right: 3px solid var(--accent-color);
-            padding: 10px 15px;
+            padding: 12px 18px;
             margin: 10px 0 10px auto;
             color: var(--accent-color);
             font-family: var(--font-main);
-            font-size: 13px;
-            border-radius: 4px 4px 0 4px;
+            font-size: 14px;
+            border-radius: 12px 4px 4px 12px;
             text-align: right;
             align-self: flex-end;
             max-width: 85%;
             font-weight: bold;
+            animation: fadeInLog 0.3s ease-out;
         }
 
         /* Inline Chat Input Form */
@@ -521,15 +734,15 @@
             background: #000;
             border: 1px solid var(--warning-glow);
             color: #fff;
-            padding: 12px;
+            padding: 14px;
             font-family: var(--font-main);
-            font-size: 14px;
+            font-size: 15px;
             outline: none;
             transition: 0.2s;
         }
 
         #answerText:focus {
-            box-shadow: 0 0 10px rgba(255, 183, 0, 0.3);
+            box-shadow: 0 0 15px rgba(255, 183, 0, 0.3);
             background: #050505;
         }
 
@@ -538,14 +751,16 @@
             background: #111;
             color: #555;
             cursor: not-allowed;
+            font-style: italic;
         }
 
         #btnAnswerSubmit {
-            padding: 0 20px;
+            padding: 0 25px;
             background: rgba(255, 183, 0, 0.1);
             border: 1px solid var(--warning-glow);
             color: var(--warning-glow);
             font-weight: bold;
+            font-size: 15px;
             cursor: pointer;
             transition: 0.2s;
         }
@@ -582,10 +797,12 @@
         @keyframes fadeInLog {
             from {
                 opacity: 0;
+                transform: translateY(10px);
             }
 
             to {
                 opacity: 1;
+                transform: translateY(0);
             }
         }
 
@@ -608,6 +825,7 @@
         .result-panel {
             display: flex;
             flex-direction: column;
+            overflow: hidden;
         }
 
         #resultContent {
@@ -628,6 +846,7 @@
             display: flex;
             align-items: center;
             gap: 8px;
+            flex-shrink: 0;
         }
 
         .render-title::before {
@@ -644,7 +863,9 @@
             font-size: 13px;
             margin-bottom: 25px;
             border-radius: 4px;
-            max-height: 100%;
+            flex-shrink: 0;
+            overflow-x: hidden;
+            word-break: break-all;
         }
 
         .json-key {
@@ -670,7 +891,21 @@
 
         <!-- HEADER -->
         <div class="header">
-            <h1>BUKAE agent <span>BETA v0.1</span></h1>
+            <!-- 코너 브래켓 장식 4개 -->
+            <div class="header-corner tl"></div>
+            <div class="header-corner tr"></div>
+            <div class="header-corner bl"></div>
+            <div class="header-corner br"></div>
+
+            <!-- 왼쪽: 타이틀 + 서브텍스트 -->
+            <div class="header-left">
+                <h1>BUKAE agent <span>BETA v0.1</span></h1>
+                <div class="header-sub">
+                    CREATIVE DIRECTOR AI ▸ <span>SYSTEM ONLINE</span> ▸ NODE: aigpu66 ▸ 파이프라인 대기 중
+                </div>
+            </div>
+
+            <!-- 오른쪽: Vitals -->
             <div class="system-vitals">
                 <div class="vital-box">
                     <div class="ping" id="pingSSE"></div>
@@ -685,72 +920,88 @@
             </div>
         </div>
 
-        <!-- COL 1: CONTROL CONSOLE -->
-        <div class="panel col-control">
-            <h3 class="panel-title">[임무 지시] 분석 파라미터 <span class="eng-sub">[INPUT_PARAMS]</span></h3>
+        <!-- HUD FRAME: col-control + tab-container를 하나의 네온 사각형으로 감싸는 래퍼 -->
+        <div class="hud-frame">
+            <div class="hud-corner-tr"></div>
+            <div class="hud-corner-bl"></div>
 
-            <div class="form-group" style="margin-top:10px;">
-                <label>> JWT 인증 토큰 (필수)</label>
-                <input type="password" id="jwtToken" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." autocomplete="off">
+            <!-- COL 1: 콘솔 패널 -->
+            <div class="panel col-control">
+                <h3 class="panel-title">[임무 지시] 분석 파라미터 <span class="eng-sub">[INPUT_PARAMS]</span></h3>
+
+                <div class="form-group" style="margin-top:10px;">
+                    <label>> JWT 인증 토큰 (필수)</label>
+                    <input type="password" id="jwtToken" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..."
+                        autocomplete="off">
+                </div>
+
+                <div class="form-group" style="margin-top:-5px;">
+                    <label>> 벤치마킹 타겟 영상 URL (필수)</label>
+                    <input type="text" id="videoUrl" placeholder="https://youtube.com/shorts/..." autocomplete="off">
+                </div>
+
+                <div class="form-group" style="margin-top: 15px;">
+                    <label>> 제품 및 제품설명 (선택)</label>
+                    <input type="text" id="productInfoText" placeholder="예: 무선 청소기, 흡입력 강조, 30대 타겟" autocomplete="off">
+                </div>
+
+                <div class="form-group" style="margin-top:-5px;">
+                    <label>> 제품 페이지 URL (선택)</label>
+                    <input type="text" id="productInfoUrl" placeholder="https://store.example.com/item"
+                        autocomplete="off">
+                </div>
+
+                <div style="flex-grow:1;"></div>
+
+                <button id="btnSubmit" class="btn-primary" style="margin-top:auto;">🚀 파이프라인 가동 (START)</button>
+                <div
+                    style="margin-top:20px;font-size:11px;color:#64748b;font-family:var(--font-mono);text-align:center;line-height:1.5;">
+                    *경고: 본 대시보드는 개발팀 디버깅 전용 인터페이스입니다.<br>봇과의 실시간 채팅 및 Raw Payload가 직결됩니다.*
+                </div>
             </div>
 
-            <div class="form-group" style="margin-top:-5px;">
-                <label>> 벤치마킹 타겟 영상 URL (필수)</label>
-                <input type="text" id="videoUrl" placeholder="https://youtube.com/shorts/..." autocomplete="off">
-            </div>
+            <!-- TAB CONTAINER -->
+            <div class="tab-container">
+                <div class="tab-header">
+                    <button class="tab-btn active" id="tabBtnChat" onclick="switchTab('chat')">💬 실시간 채팅</button>
+                    <button class="tab-btn" id="tabBtnRaw" onclick="switchTab('raw')">
+                        📡 Raw 텔레메트리
+                        <span class="tab-badge" id="rawBadge" style="display:none;">●</span>
+                    </button>
+                    <button class="tab-btn" id="tabBtnResult" onclick="switchTab('result')">
+                        📦 최종 산출물
+                        <span class="tab-badge" id="resultBadge" style="display:none;">NEW</span>
+                    </button>
+                </div>
 
-            <div class="form-group" style="margin-top: 15px;">
-                <label>> 제품 및 캠페인 설명 (선택적 가이드)</label>
-                <input type="text" id="productInfoText" placeholder="예: 무선 청소기, 흡입력 강조, 30대 타겟" autocomplete="off">
-            </div>
+                <div class="tab-panel active" id="panelChat">
+                    <div class="terminal-box" id="eventTerminal" style="flex:1;">
+                        <div style="color:#334155;text-align:center;padding-top:20%;" id="idleChatText">
+                            > 시스템 유휴 (IDLE) 상태. 명령을 대기중입니다...
+                        </div>
+                    </div>
+                    <div class="chat-input-wrapper">
+                        <input type="text" id="answerText" placeholder="> 봇의 질의문이 생성될 때까지 입력을 대기합니다..." disabled
+                            autocomplete="off">
+                        <button id="btnAnswerSubmit" disabled>전송 ↵</button>
+                    </div>
+                </div>
 
-            <div class="form-group" style="margin-top:-5px;">
-                <label>> 제품 상세 페이지 URL (선택)</label>
-                <input type="text" id="productInfoUrl" placeholder="https://store.example.com/item" autocomplete="off">
-            </div>
+                <div class="tab-panel" id="panelRaw">
+                    <div class="terminal-box" id="rawTerminal">
+                        <div style="color:rgba(34,197,94,0.3);text-align:center;padding-top:10%;">
+                            > RabbitMQ / SSE 메세지를 수신 대기합니다...
+                        </div>
+                    </div>
+                </div>
 
-            <div style="flex-grow: 1;"></div> <!-- 공간 띄우기 -->
-
-            <button id="btnSubmit" class="btn-primary" style="margin-top: auto;">🚀 파이프라인 가동 (START)</button>
-            <div
-                style="margin-top:20px; font-size:11px; color:#64748b; font-family:var(--font-mono); text-align:center;">
-                *경고: 본 대시보드는 개발팀 디버깅 전용 인터페이스입니다.<br>하단 콘솔에 백엔드의 모든 Raw Payload가 직접 노출됩니다.*
-            </div>
-        </div>
-
-        <!-- COL 2 TOP: EVENTS (FORMATTED) & INLINE CHAT -->
-        <div class="panel col-events">
-            <h3 class="panel-title">[시스템 이벤트] 실시간 처리 단계 <span class="eng-sub"
-                    style="color:var(--warning-glow);">[LIVE_STREAM]</span></h3>
-            <div class="terminal-box" id="eventTerminal">
-                <div style="color:#334155; text-align:center; padding-top:20%;">> 시스템 유휴 (IDLE) 상태입니다...</div>
-            </div>
-
-            <!-- Chat Input Area (Built-in) -->
-            <div class="chat-input-wrapper">
-                <input type="text" id="answerText" placeholder="대기 중... (인터뷰 질문이 도착하면 입력이 열립니다)" disabled
-                    autocomplete="off">
-                <button id="btnAnswerSubmit" disabled>전송</button>
-            </div>
-        </div>
-
-        <!-- COL 2 BOTTOM: RAW JSON DUMP -->
-        <div class="panel col-raw">
-            <h3 class="panel-title">[Raw 텔레메트리] 데이터 덤프 <span class="eng-sub"
-                    style="color:var(--matrix-green);">[JSON_DUMP]</span></h3>
-            <div class="terminal-box" id="rawTerminal">
-                <div style="color:rgba(34,197,94,0.3); text-align:center; padding-top:20%;">> RabbitMQ / SSE 메세지를 수신
-                    대기합니다...</div>
-            </div>
-        </div>
-
-        <!-- COL 3: CARGO MANIFEST (ALWAYS VISIBLE FULL HEIGHT) -->
-        <div class="panel col-result result-panel" id="resultPanel">
-            <h3 class="panel-title" style="color:var(--success-glow); border-color:var(--success-glow);">[최종 산출물] <span
-                    class="eng-sub" style="color:#fff;">[COMPILED_ARTIFACTS]</span></h3>
-            <div class="terminal-box" id="resultContent">
-                <div style="color:#334155; text-align:center; padding-top:20%;" id="resultPlaceholder">> 데이터 렌더링 스탠바이.
-                    분석 파이프라인의 종료를 대기 중입니다...</div>
+                <div class="tab-panel" id="panelResult">
+                    <div class="terminal-box" id="resultContent">
+                        <div style="color:#334155;text-align:center;padding-top:20%;" id="resultPlaceholder">
+                            > 데이터 렌더링 스탠바이. 조립을 대기 중입니다...
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -779,7 +1030,25 @@
         let eventSource = null;
         let requestStartTime = 0;
 
+        // SSE 자동 재구독 관련 전역 변수
+        let sseRetryCount = 0;
+        const SSE_MAX_RETRIES = 10;
+        let sseRetryTimer = null;
+        let isJobFinished = false; // COMPLETED/FAILED 정상 종료 플래그
+
         // --- Utility Functions ---
+
+        // JWT Token Persistence
+        document.addEventListener("DOMContentLoaded", () => {
+            const savedToken = localStorage.getItem("bukaeJwtToken");
+            if (savedToken) {
+                document.getElementById('jwtToken').value = savedToken;
+            }
+        });
+
+        document.getElementById('jwtToken').addEventListener('change', (e) => {
+            localStorage.setItem("bukaeJwtToken", e.target.value.trim());
+        });
         function getNowTime() {
             const now = new Date();
             return `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}.${now.getMilliseconds().toString().padStart(3, '0')}`;
@@ -804,35 +1073,102 @@
         function initTerminals() {
             eventTerminal.innerHTML = '';
             rawTerminal.innerHTML = '';
-            resultContent.innerHTML = '<div style="color:#334155; text-align:center; padding-top:20%;" id="resultPlaceholder">> 분석 파이프라인이 가동되었습니다. 최종 산출물을 대기 중입니다...</div>';
+            resultContent.innerHTML = '<div style="color:#334155; text-align:center; padding-top:20%;" id="resultPlaceholder">> 🔄 분석 파이프라인이 가동되었습니다. 컴포넌트 마운트를 대기 중입니다...</div>';
             disableChat();
+            // 탭 실시간 채팅으로 리셋 + 븰지 초기화
+            switchTab('chat');
+            const rawBadge = document.getElementById('rawBadge');
+            const resultBadge = document.getElementById('resultBadge');
+            if (rawBadge) rawBadge.style.display = 'none';
+            if (resultBadge) resultBadge.style.display = 'none';
+            isJobFinished = false; // 쟬 시작 시 종료 플래그 초기화
         }
 
-        // Parsed Event Log Appender
-        function appendParsedLog(stage, message) {
-            const line = document.createElement('div');
-            line.className = 'log-line';
-            line.innerHTML = `<span class="log-time">[${getNowTime()}]</span> <span class="log-stage st-${stage}">[${stage}]</span> <span class="log-msg">${message}</span>`;
-            eventTerminal.appendChild(line);
-            eventTerminal.scrollTop = eventTerminal.scrollHeight;
+        // --- Tab Control ---
+        /**
+         * 탭을 전환합니다.
+         * @param {'chat'|'raw'|'result'} name - 전환할 탭 이름
+         */
+        function switchTab(name) {
+            const cap = name.charAt(0).toUpperCase() + name.slice(1);
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+            document.getElementById('tabBtn' + cap).classList.add('active');
+            document.getElementById('panel' + cap).classList.add('active');
+            // 해당 탭으로 이동 시 배지 숨기기
+            const badge = document.getElementById(name + 'Badge');
+            if (badge) badge.style.display = 'none';
         }
 
-        // Chat Bubble Appender (Inside Terminal)
-        function appendTerminalChat(sender, message, isSuccess = false) {
-            const bubble = document.createElement('div');
-            bubble.className = sender === 'BOT' ? (isSuccess ? 'chat-bot success' : 'chat-bot') : 'chat-user';
+        /**
+         * Raw 탭에 새 메시지가 쌍이면 배지를 표시합니다.
+         * Raw 탭가 현재 보이지 않는 상태에서만 동작합니다.
+         */
+        function notifyRawTab() {
+            if (!document.getElementById('tabBtnRaw').classList.contains('active')) {
+                const badge = document.getElementById('rawBadge');
+                if (badge) badge.style.display = 'inline';
+            }
+        }
 
-            if (sender === 'BOT') {
-                const color = isSuccess ? 'var(--success-glow)' : 'var(--warning-glow)';
-                bubble.innerHTML = `<strong style="color:${color};">🤖 BUKAE agent:</strong><br><span class="decrypt-text" style="margin-top:5px;display:block;">${message}</span>`;
+        /**
+         * 산출물 렌더링 완료 시 탭 배지를 표시하고 자동으로 거기로 이동합니다.
+         */
+        function notifyResultTab() {
+            // 배지 표시
+            const badge = document.getElementById('resultBadge');
+            if (badge) badge.style.display = 'inline';
+            // 산출물 탭으로 자동 전환
+            switchTab('result');
+        }
+
+        // Universal Chat Bubble Appender
+        // STAGE_META 테이블로 모든 스테이지를 BUKAE agent 말풍선으로 일원화합니다.
+        function showBotMessage(stage, message) {
+            // 스테이지 배수 테이블: 각 스테이지의 표시 레이블, 색상, CSS 클래스를 정의합니다.
+            const STAGE_META = {
+                'SYS': { label: 'SYSTEM', color: 'var(--text-muted)', cls: 'sys' },
+                'SOURCING': { label: '🎯 SOURCING', color: '#a855f7', cls: '' },
+                'SOURCING_DONE': { label: '✅ SOURCING', color: 'var(--success-glow)', cls: 'success' },
+                'ANALYZING': { label: '🧠 ANALYZING', color: '#60a5fa', cls: '' },
+                'VIDEO_ANALYZED': { label: '🎬 VIDEO', color: 'var(--accent-color)', cls: 'video-analyzed' },
+                'INTERVIEW_PENDING': { label: '💬 INTERVIEW', color: 'var(--warning-glow)', cls: 'alert' },
+                'COMPLETED': { label: '🎊 COMPLETE', color: 'var(--success-glow)', cls: 'success' },
+                'FAILED': { label: '💀 FAILED', color: 'var(--danger-glow)', cls: 'error' },
+                'SYS_ERR': { label: '❌ ERROR', color: 'var(--danger-glow)', cls: 'error' },
+            };
+
+            const meta = STAGE_META[stage] || { label: stage, color: 'var(--text-neon)', cls: '' };
+
+            // 유저 입력 버블은 별도로 처리
+            if (stage === 'USER') {
+                const bubble = document.createElement('div');
+                bubble.className = 'chat-user';
+                bubble.innerHTML = `<strong>👤 사용자:</strong><br>
+                    <span style="margin-top:5px;display:block;">${message}</span>`;
                 eventTerminal.appendChild(bubble);
-                decryptText(bubble.querySelector('.decrypt-text'), message, 1000);
-            } else {
-                bubble.innerHTML = `<strong>👤 사용자:</strong><br><span style="margin-top:5px;display:block;">${message}</span>`;
-                eventTerminal.appendChild(bubble);
+                eventTerminal.scrollTop = eventTerminal.scrollHeight;
+                return;
             }
 
+            // BUKAE agent 말풍선 렌더링
+            const bubble = document.createElement('div');
+            bubble.className = `chat-bot ${meta.cls}`.trim();
+            bubble.innerHTML = `
+                <div class="chat-meta">
+                    <span style="color:#64748b;">[${getNowTime()}]</span>
+                    <strong style="color:${meta.color};">[${meta.label}]</strong>
+                </div>
+                <strong>🤖 BUKAE agent:</strong><br>
+                <span class="decrypt-text" style="margin-top:5px;display:block;">${message}</span>
+            `;
+            eventTerminal.appendChild(bubble);
             eventTerminal.scrollTop = eventTerminal.scrollHeight;
+
+            // 인터븷/비디오 분석 카드에 디코딩 애니메이션 적용
+            if (stage === 'INTERVIEW_PENDING' || stage === 'VIDEO_ANALYZED') {
+                decryptText(bubble.querySelector('.decrypt-text'), message, 1200);
+            }
         }
 
         // Raw Telemetry JSON Appender
@@ -856,6 +1192,8 @@
             chunk.appendChild(pre);
             rawTerminal.appendChild(chunk);
             rawTerminal.scrollTop = rawTerminal.scrollHeight;
+            // Raw 탭에 채널이 있음을 알리는 배지 표시
+            notifyRawTab();
         }
 
         function setSSEStatus(status, isError = false) {
@@ -873,7 +1211,7 @@
         function disableChat(isTransmitting = false) {
             answerText.disabled = true;
             btnAnswerSubmit.disabled = true;
-            answerText.placeholder = isTransmitting ? '전송 처리 중입니다...' : '대기 중... (인터뷰 질문이 도착하면 입력이 열립니다)';
+            answerText.placeholder = isTransmitting ? '> 전송 처리 중입니다...' : '> 봇의 질의문이 생성될 때까지 입력을 대기합니다...';
         }
 
         // --- Core Execution ---
@@ -890,7 +1228,7 @@
             initTerminals();
 
             requestStartTime = performance.now();
-            appendParsedLog('SYS', '>> 분석 파이프라인 초기 구동 요청');
+            showBotMessage('SYS', '>> 분석 파이프라인 초기 구동 요청 (HTTP Request).');
             appendRawLog('HTTP_REQ', { method: 'POST', endpoint: '/api/v1/agent/jobs', payload: { videoUrl: url, productInfoText, productInfoUrl } });
 
             try {
@@ -909,13 +1247,13 @@
                 currentJobId = data.jobId;
 
                 decryptText(txtJobId, `JOB_ID: ${currentJobId.split('-')[0]}...`);
-                appendParsedLog('SYS', `>> 작업 큐 등록 완료. [ID: ${currentJobId}]`);
+                showBotMessage('SYS', `✅ 작업 큐 등록 완료. 백그라운드 서버에 작업을 요청했습니다. [Job ID: ${currentJobId}]`);
                 appendRawLog('HTTP_RES', data);
 
                 connectSSE(currentJobId, token);
 
             } catch (error) {
-                appendParsedLog('FAILED', `초기화 오류: ${error.message}`);
+                showBotMessage('SYS_ERR', `❌ 초기화 오류 트리거됨: ${error.message} 연결을 재점검하십시오.`);
                 appendRawLog('SYS_ERR', { error: error.message });
                 btnSubmit.disabled = false;
                 btnSubmit.innerText = '🚀 파이프라인 가동 (START)';
@@ -924,16 +1262,29 @@
 
         function connectSSE(jobId, token) {
             if (eventSource) eventSource.close();
+            if (sseRetryTimer) clearTimeout(sseRetryTimer);
 
             setSSEStatus('CONNECTING...');
-            appendParsedLog('SYS', '>> SSE(Server-Sent Events) 소켓 연결 시도 중...');
+            if (sseRetryCount === 0) {
+                // 최초 연결
+                showBotMessage('SYS', '>> SSE(Server-Sent Events) 소켓 연결 시도 중. Event Stream Handshake...');
+            } else {
+                // 재구독 시도 중
+                showBotMessage('SYS', `>> SSE 재연결 시도 중... (${sseRetryCount}/${SSE_MAX_RETRIES})`);
+            }
 
             eventSource = new EventSource(`/api/v1/agent/jobs/${jobId}/events?token=${token}`);
 
             // 1. Connection Opened
             eventSource.onopen = (e) => {
+                // 재연결 성공 시 카운터 초기화
+                if (sseRetryCount > 0) {
+                    showBotMessage('SYS', `>> ✅ SSE 재연결 성공! 다시 실시간 로그 수신 중...`);
+                } else {
+                    showBotMessage('SYS', '>> SSE 소켓 연결이 완료되었습니다. 브로커 메시지(RabbitMQ) 로그 수신 대기로 전환합니다.');
+                }
+                sseRetryCount = 0; // 성공시 반드시 리셋
                 setSSEStatus('STREAMING_DATA');
-                appendParsedLog('SYS', '>> SSE 소켓 연결 완료. 브로커 메시지 수신 대기 전환.');
                 appendRawLog('SSE_OPEN', { status: 'connected', time: getNowTime(), url: eventSource.url });
             };
 
@@ -950,17 +1301,26 @@
                     const stage = logData.stage || 'INFO';
                     const msg = logData.message || '';
 
-                    // 일반 로그 라인 출력
-                    appendParsedLog(stage, msg);
-
-                    // 화면 내 채팅 (인터뷰 트리거)
-                    if (stage === 'INTERVIEW_PENDING') {
-                        appendTerminalChat('BOT', msg, false); // 챗 버블 출력
-                        enableChat();                          // 입력 폼 활성화
+                    // 스테이지별 분기 처리
+                    if (stage === 'VIDEO_ANALYZED') {
+                        // 벤치마킹 영상 분석 요약 카드 표시
+                        showBotMessage(stage, msg);
+                    } else if (stage === 'INTERVIEW_PENDING') {
+                        // 스테이지 메시지를 그대로 표시 (interviewer_node에서 이미 잘 포맷된 메시지)
+                        showBotMessage(stage, msg);
+                        enableChat(); // 답변 입력란 활성화
+                    } else if (stage === 'COMPLETED') {
+                        showBotMessage(stage, '✅ AI 엔진의 모든 파이프라인이 정상적으로 가동 완료되었습니다. 산출물 출력을 시작합니다.');
+                    } else if (stage === 'FAILED') {
+                        showBotMessage(stage, `❌ 장애 발생. 시스템 작동을 중단합니다. 원인: ${msg}`);
+                    } else {
+                        // 디폴트: SOURCING, ANALYZING 등 일반 스트림 정보
+                        showBotMessage(stage, msg);
                     }
 
-                    // Completion Pipeline
+                    // 정상 종료 시 재구독 차단 플래그 설정 후 소켓 닫기
                     if (stage === 'COMPLETED' || stage === 'FAILED') {
+                        isJobFinished = true;
                         eventSource.close();
                         setSSEStatus('CLOSED', stage === 'FAILED');
                         btnSubmit.disabled = false;
@@ -970,16 +1330,33 @@
                     }
 
                 } catch (e) {
-                    appendParsedLog('SYS', `JSON PARSE ERR: ${e.message}`);
+                    showBotMessage('SYS_ERR', `(JSON PARSE ERR: ${e.message})`);
                 }
             });
 
-            // 3. Connection Error
-            eventSource.onerror = (e) => {
-                setSSEStatus('DISCONNECTED', true);
-                appendParsedLog('SYS', '>> SSE 소켓 연결이 강제로 끊어지거나 타임아웃 되었습니다.');
-                appendRawLog('SSE_ERR', { info: 'Connection lost or closed by server.' });
+            // 3. Connection Error - 지수 백오프 자동 재구독
+            eventSource.onerror = () => {
                 eventSource.close();
+                setSSEStatus('DISCONNECTED', true);
+
+                // COMPLETED/FAILED 정상 종료 후 에러는 재시도 안 함
+                if (isJobFinished) return;
+
+                if (sseRetryCount >= SSE_MAX_RETRIES) {
+                    showBotMessage('SYS_ERR', `❌ SSE 연결 복구 실패. 최대 재시도 횟수(${SSE_MAX_RETRIES}회)를 초과했습니다. 페이지를 새로고침하실용 주세요.`);
+                    appendRawLog('SSE_ERR', { info: 'Max retries reached. Stop reconnecting.' });
+                    return;
+                }
+
+                // 지수 백오프: 1s → 2s → 4s → ... 최대 30s
+                const delay = Math.min(1000 * Math.pow(2, sseRetryCount), 30000);
+                sseRetryCount++;
+                showBotMessage('SYS', `⚠️ SSE 연결 끊걠8. ${delay / 1000}초 후 재연결 시도 (${sseRetryCount}/${SSE_MAX_RETRIES})...`);
+                appendRawLog('SSE_ERR', { info: `Connection lost. Retry #${sseRetryCount} in ${delay}ms` });
+
+                sseRetryTimer = setTimeout(() => {
+                    connectSSE(jobId, token);
+                }, delay);
             };
         }
 
@@ -989,8 +1366,10 @@
             if (!answer) return;
 
             disableChat(true); // 입력 폼 막기
-            appendTerminalChat('USER', answer); // 유저 버블 출력
+            showBotMessage('USER', answer); // 유저 버블 생성
             appendRawLog('USER_INPUT', { jobId: currentJobId, answer: answer });
+
+            showBotMessage('SYS', '>> 데이터 암호화 통신. 답변을 백엔드 파이프라인으로 전송합니다...');
 
             try {
                 const token = document.getElementById('jwtToken').value.trim();
@@ -1005,14 +1384,29 @@
 
                 if (!response.ok) throw new Error('백엔드 전송 실패');
 
-                appendTerminalChat('BOT', "✅ 유저 답변이 성공적으로 전달되었습니다. 컨텍스트를 엔진에 로드하여 렌더링 파이프라인을 재개합니다...", true);
+                // User successfully answered -> Agent acknowledges
+                // Since there is no actual enum for "USER_FEEDBACK_OK", we just style it like an alert or sys passing
+                const bubble = document.createElement('div');
+                bubble.className = 'chat-bot success'; // Green bot bubble
+                bubble.innerHTML = `
+                    <div class="chat-meta">
+                        <span style="color:#64748b;">[${getNowTime()}]</span>
+                        <strong style="color:var(--success-glow);">[SYSTEM_FEEDBACK]</strong>
+                    </div>
+                    <strong style="color:var(--success-glow);">🤖 BUKAE agent:</strong><br>
+                    <span class="decrypt-text" style="margin-top:5px;display:block;">전송해주신 컨텍스트가 성공적으로 AI 엔진에 로드되었습니다. 렌더링 파이프라인을 재가동합니다...</span>
+                `;
+                eventTerminal.appendChild(bubble);
+                eventTerminal.scrollTop = eventTerminal.scrollHeight;
+                decryptText(bubble.querySelector('.decrypt-text'), "✅ 유저 답변이 AI 엔진에 성공적으로 주입되었습니다! 중지된 파이프라인을 재개합니다...", 1000);
+
                 appendRawLog('HTTP_RES', { status: 200, message: 'Answer accepted.' });
 
                 answerText.value = ''; // 텍스트 지우기
                 disableChat(false); // 다시 대기 상태 문구로 복구
 
             } catch (error) {
-                appendTerminalChat('BOT', `❌ 전송 실패: ${error.message} 다시 시도해주세요.`);
+                showBotMessage('SYS_ERR', `❌ 전송 실패: ${error.message} 연결을 재점검해주세요.`);
                 enableChat(); // 실패하면 다시 입력 시도 가능하게 함
             }
         }
@@ -1045,6 +1439,8 @@
 
             const t0 = performance.now();
 
+            showBotMessage('SYS', '>> 최종결과 컴파일 산출물 조회 API 통신 시작...');
+
             try {
                 const url = `/api/v1/agent/jobs/${currentJobId}`;
                 appendRawLog('HTTP_REQ', { method: 'GET', endpoint: url });
@@ -1060,7 +1456,7 @@
                 renderInlineCargo(resultData.guideUrl, resultData.scriptUrl, resultData.skeletonUrl);
 
             } catch (e) {
-                appendParsedLog('FAILED', '>> 치명적 오류: 최종 결과물 CDN 링크 조회에 실패했습니다.');
+                showBotMessage('SYS_ERR', `❌ 치명적 오류: 최종 결과물 CDN 링크 조회에 실패했습니다. (${e.message})`);
                 appendRawLog('SYS_ERR', e.message);
                 if (placeholder) placeholder.innerHTML = `<span style="color:red;">>> 데이터 취득 실패: ${e.message}</span>`;
             }
@@ -1074,7 +1470,7 @@
                     if (res.ok) {
                         const json = await res.json();
                         html += `
-                            <div class="render-title" style="color:#a855f7;">[1] 영상 분석 (세부 13대 지표)</div>
+                            <div class="render-title" style="color:#a855f7;">[1] 영상 분석.JSON (세부 13대 지표)</div>
                             <div class="render-box" style="border:1px solid rgba(168,85,247,0.3);">${colorizeJson(json)}</div>
                         `;
                     }
@@ -1085,7 +1481,7 @@
                     if (res.ok) {
                         const json = await res.json();
                         html += `
-                            <div class="render-title" style="color:var(--warning-glow);">[2] 촬영 기획안 (촬영 지시서)</div>
+                            <div class="render-title" style="color:var(--warning-glow);">[2] 촬영 기획안.JSON (초안)</div>
                             <div class="render-box" style="border:1px solid rgba(255,183,0,0.3);">${colorizeJson(json)}</div>
                         `;
                     }
@@ -1096,16 +1492,18 @@
                     if (res.ok) {
                         const txt = await res.text();
                         html += `
-                            <div class="render-title" style="color:var(--text-neon);">[3] 최종 대본 (내레이션 및 액션)</div>
+                            <div class="render-title" style="color:var(--text-neon);">[3] 최종 대본.MD (최종 승인본)</div>
                             <div class="render-box" style="border:1px solid rgba(0,240,255,0.3); color:#fff; font-family:var(--font-main); font-size:14px; box-shadow:inset 0 0 20px rgba(0,240,255,0.05);">${txt.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
                         `;
                     }
                 }
 
                 resultContent.innerHTML = html;
-                appendParsedLog('SYS', '>> 분석 결과 렌더링 세션 마운트 완료.');
+                // 산출물 렌더링 완료: 산출물 탭으로 자동 전환 + 배지 표시
+                notifyResultTab();
+                showBotMessage('SYS', '✅ BUKAE Agent의 산출물 렌더링이 완료되었습니다. [📦 최종 산출물] 탭에서 확인하세요.');
             } catch (e) {
-                resultContent.innerHTML = `<span style="color:var(--danger-glow)">>> CDN FETCH 실패: ${e.message}</span>`;
+                resultContent.innerHTML = `<span style="color:var(--danger-glow)">>> CDN FETCH 오류 발생: ${e.message}</span>`;
             }
         }
     </script>
