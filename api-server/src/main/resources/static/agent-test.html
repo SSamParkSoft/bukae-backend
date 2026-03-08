@@ -883,6 +883,80 @@
         .json-boolean {
             color: #60a5fa;
         }
+
+        /* 벤치마킹 영상 분석 탭 깜빡임 애니메이션 */
+        @keyframes blink-neon-tab {
+
+            0%,
+            100% {
+                border-bottom-color: transparent;
+                color: var(--text-muted);
+                background: transparent;
+            }
+
+            50% {
+                border-bottom-color: var(--accent-color);
+                color: var(--text-primary);
+                background: rgba(0, 240, 255, 0.2);
+                box-shadow: 0 0 15px rgba(0, 240, 255, 0.4);
+            }
+        }
+
+        .tab-btn.blinking {
+            animation: blink-neon-tab 1s infinite ease-in-out;
+        }
+
+        /* 영상 분석 카드 UI 스타일 */
+        .analysis-grid {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            padding: 5px;
+        }
+
+        .analysis-card {
+            background: rgba(15, 23, 42, 0.6);
+            border: 1px solid rgba(0, 240, 255, 0.2);
+            border-radius: 4px;
+            padding: 16px;
+            box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.5);
+            position: relative;
+            overflow: hidden;
+            animation: fadeInLog 0.3s ease-out;
+            font-family: var(--font-main);
+            flex-shrink: 0;
+            word-break: break-all;
+        }
+
+        .analysis-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 4px;
+            height: 100%;
+            background: var(--accent-color);
+            box-shadow: 0 0 10px var(--accent-color);
+        }
+
+        .analysis-card-title {
+            font-size: 16px;
+            font-weight: 800;
+            color: var(--text-neon);
+            margin-bottom: 12px;
+            padding-bottom: 10px;
+            border-bottom: 1px dashed rgba(0, 240, 255, 0.3);
+            display: flex;
+            align-items: center;
+            letter-spacing: 0.5px;
+            text-shadow: 0 0 5px rgba(0, 240, 255, 0.3);
+        }
+
+        .analysis-card-body {
+            font-size: 14px;
+            color: #cbd5e1;
+            line-height: 1.6;
+        }
     </style>
 </head>
 
@@ -964,6 +1038,10 @@
             <div class="tab-container">
                 <div class="tab-header">
                     <button class="tab-btn active" id="tabBtnChat" onclick="switchTab('chat')">💬 실시간 채팅</button>
+                    <button class="tab-btn" id="tabBtnAnalysis" onclick="switchTab('analysis')">
+                        📊 영상 분석결과
+                        <span class="tab-badge" id="analysisBadge" style="display:none;">NEW</span>
+                    </button>
                     <button class="tab-btn" id="tabBtnRaw" onclick="switchTab('raw')">
                         📡 Raw 텔레메트리
                         <span class="tab-badge" id="rawBadge" style="display:none;">●</span>
@@ -984,6 +1062,14 @@
                         <input type="text" id="answerText" placeholder="> 봇의 질의문이 생성될 때까지 입력을 대기합니다..." disabled
                             autocomplete="off">
                         <button id="btnAnswerSubmit" disabled>전송 ↵</button>
+                    </div>
+                </div>
+
+                <div class="tab-panel" id="panelAnalysis">
+                    <div class="terminal-box" id="analysisContent">
+                        <div style="color:#334155;text-align:center;padding-top:20%;" id="analysisPlaceholder">
+                            > 타겟 영상을 분석 중입니다. 대기하십시오...
+                        </div>
                     </div>
                 </div>
 
@@ -1073,14 +1159,19 @@
         function initTerminals() {
             eventTerminal.innerHTML = '';
             rawTerminal.innerHTML = '';
+            document.getElementById('analysisContent').innerHTML = '<div style="color:#334155; text-align:center; padding-top:20%;" id="analysisPlaceholder">> 타겟 영상을 분석 중입니다. 대기하십시오...</div>';
             resultContent.innerHTML = '<div style="color:#334155; text-align:center; padding-top:20%;" id="resultPlaceholder">> 🔄 분석 파이프라인이 가동되었습니다. 컴포넌트 마운트를 대기 중입니다...</div>';
             disableChat();
             // 탭 실시간 채팅으로 리셋 + 븰지 초기화
             switchTab('chat');
             const rawBadge = document.getElementById('rawBadge');
             const resultBadge = document.getElementById('resultBadge');
+            const analysisBadge = document.getElementById('analysisBadge');
+            const btnAnalysis = document.getElementById('tabBtnAnalysis');
             if (rawBadge) rawBadge.style.display = 'none';
             if (resultBadge) resultBadge.style.display = 'none';
+            if (analysisBadge) analysisBadge.style.display = 'none';
+            if (btnAnalysis) btnAnalysis.classList.remove('blinking');
             isJobFinished = false; // 쟬 시작 시 종료 플래그 초기화
         }
 
@@ -1098,6 +1189,12 @@
             // 해당 탭으로 이동 시 배지 숨기기
             const badge = document.getElementById(name + 'Badge');
             if (badge) badge.style.display = 'none';
+
+            // 깜빡임 애니메이션 제거 (분석 탭 전용)
+            if (name === 'analysis') {
+                const btnAnalysis = document.getElementById('tabBtnAnalysis');
+                if (btnAnalysis) btnAnalysis.classList.remove('blinking');
+            }
         }
 
         /**
@@ -1120,6 +1217,56 @@
             if (badge) badge.style.display = 'inline';
             // 산출물 탭으로 자동 전환
             switchTab('result');
+        }
+
+        function notifyAnalysisTab() {
+            if (!document.getElementById('tabBtnAnalysis').classList.contains('active')) {
+                const btn = document.getElementById('tabBtnAnalysis');
+                if (btn) btn.classList.add('blinking');
+                const badge = document.getElementById('analysisBadge');
+                if (badge) badge.style.display = 'inline';
+            }
+        }
+
+        function renderAnalysisCard(markdownText) {
+            const contentDiv = document.getElementById('analysisContent');
+            const placeholder = document.getElementById('analysisPlaceholder');
+            if (placeholder) placeholder.style.display = 'none';
+            contentDiv.innerHTML = '';
+
+            // 마크다운 헤딩 '### '을 기준으로 분할
+            const sections = markdownText.split('### ').filter(s => s.trim().length > 0);
+
+            if (sections.length === 0) {
+                // 파싱 불가능한 일반 텍스트 포맷일 경우 처리
+                contentDiv.innerHTML = `<div class="analysis-card"><div class="analysis-card-body">${markdownText.replace(/\n/g, '<br>')}</div></div>`;
+                notifyAnalysisTab();
+                return;
+            }
+
+            let html = '<div class="analysis-grid">';
+            sections.forEach(sec => {
+                const lines = sec.trim().split('\n');
+                const title = lines.shift().trim(); // 첫 줄은 제목
+                let body = lines.join('\n').trim(); // 나머지는 내용
+
+                // 마크다운 문법을 HTML로 간단하게 파싱
+                body = body.replace(/\*\*(.*?)\*\*/g, '<strong><span style="color:white;">$1</span></strong>'); // 굵은 글씨 (예방)
+                body = body.replace(/\n- /g, '<br><span style="color:var(--accent-color);">•</span> '); // 리스트
+                body = body.replace(/\n\* /g, '<br><span style="color:var(--accent-color);">•</span> '); // 리스트
+                body = body.replace(/\n/g, '<br>'); // 줄바꿈 적용
+
+                html += `
+                    <div class="analysis-card">
+                        <div class="analysis-card-title">${title}</div>
+                        <div class="analysis-card-body">${body}</div>
+                    </div>
+                `;
+            });
+            html += '</div>';
+
+            contentDiv.innerHTML = html;
+            notifyAnalysisTab();
         }
 
         // Universal Chat Bubble Appender
@@ -1303,8 +1450,9 @@
 
                     // 스테이지별 분기 처리
                     if (stage === 'VIDEO_ANALYZED') {
-                        // 벤치마킹 영상 분석 요약 카드 표시
-                        showBotMessage(stage, msg);
+                        // 벤치마킹 영상 분석 요약 카드 탭으로 분리
+                        showBotMessage(stage, "벤치마킹 영상에 대한 심층 분석이 완료되었습니다. ➔ 옆의 <strong style='color:var(--accent-color);'>[📊 영상 분석결과]</strong> 탭이 깜빡이고 있습니다. 탭을 클릭하여 딥다이브 리포트를 확인해주세요!");
+                        renderAnalysisCard(msg);
                     } else if (stage === 'INTERVIEW_PENDING') {
                         // 스테이지 메시지를 그대로 표시 (interviewer_node에서 이미 잘 포맷된 메시지)
                         showBotMessage(stage, msg);
