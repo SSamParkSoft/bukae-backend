@@ -957,6 +957,127 @@
             color: #cbd5e1;
             line-height: 1.6;
         }
+
+        /* Sci-Fi Accordion & Card UI */
+        .sci-fi-accordion {
+            background: rgba(0, 0, 0, 0.4);
+            border: 1px solid rgba(0, 240, 255, 0.15);
+            margin-bottom: 15px;
+            overflow: hidden;
+            border-radius: 4px;
+        }
+
+        .sci-fi-accordion[open] {
+            border-color: rgba(0, 240, 255, 0.4);
+            box-shadow: 0 0 15px rgba(0, 240, 255, 0.1);
+        }
+
+        .sci-fi-accordion[open] .accordion-summary .toggle-icon {
+            transform: rotate(90deg);
+        }
+
+        .accordion-summary {
+            padding: 12px 15px;
+            cursor: pointer;
+            background: rgba(0, 240, 255, 0.05);
+            color: var(--text-neon);
+            font-family: var(--font-mono);
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            list-style: none;
+            /* Hide default arrow */
+            user-select: none;
+            transition: all 0.2s ease;
+        }
+
+        .accordion-summary::-webkit-details-marker {
+            display: none;
+        }
+
+        .accordion-summary:hover {
+            background: rgba(0, 240, 255, 0.1);
+        }
+
+        .toggle-icon {
+            display: inline-block;
+            transition: transform 0.2s ease;
+            font-size: 12px;
+            color: var(--accent-color);
+        }
+
+        .accordion-content {
+            padding: 15px;
+            border-top: 1px dashed rgba(0, 240, 255, 0.2);
+            background: rgba(0, 0, 0, 0.6);
+        }
+
+        /* Script Timeline Card UI */
+        .script-card {
+            background: linear-gradient(135deg, rgba(15, 23, 42, 0.8), rgba(0, 0, 0, 0.9));
+            border-left: 3px solid var(--accent-color);
+            padding: 15px;
+            margin-bottom: 10px;
+            border-radius: 2px;
+            box-shadow: inset 0 0 20px rgba(0, 240, 255, 0.05);
+            font-family: var(--font-main);
+        }
+
+        .script-card-header {
+            color: var(--accent-color);
+            font-size: 13px;
+            font-weight: 800;
+            margin-bottom: 8px;
+            font-family: var(--font-mono);
+        }
+
+        .script-card-content {
+            font-size: 14px;
+            color: #e2e8f0;
+            line-height: 1.6;
+        }
+
+        /* Guide Grid Card UI */
+        .guide-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 15px;
+        }
+
+        .guide-card {
+            background: rgba(15, 23, 42, 0.6);
+            border: 1px solid rgba(255, 183, 0, 0.2);
+            padding: 15px;
+            border-radius: 4px;
+            position: relative;
+        }
+
+        .guide-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 3px;
+            height: 100%;
+            background: var(--warning-glow);
+        }
+
+        .guide-card-title {
+            color: var(--warning-glow);
+            font-weight: 800;
+            font-size: 14px;
+            margin-bottom: 10px;
+            padding-bottom: 8px;
+            border-bottom: 1px dashed rgba(255, 183, 0, 0.3);
+            text-shadow: 0 0 5px rgba(255, 183, 0, 0.2);
+        }
+
+        .guide-card-text {
+            color: #cbd5e1;
+            font-size: 13px;
+            line-height: 1.5;
+        }
     </style>
 </head>
 
@@ -1312,8 +1433,8 @@
             eventTerminal.appendChild(bubble);
             eventTerminal.scrollTop = eventTerminal.scrollHeight;
 
-            // 인터븷/비디오 분석 카드에 디코딩 애니메이션 적용
-            if (stage === 'INTERVIEW_PENDING' || stage === 'VIDEO_ANALYZED') {
+            // 인터뷰 질문 등에만 디코딩 애니메이션 적용 (VIDEO_ANALYZED 메세지는 HTML 태그를 포함하므로 생략)
+            if (stage === 'INTERVIEW_PENDING') {
                 decryptText(bubble.querySelector('.decrypt-text'), message, 1200);
             }
         }
@@ -1618,8 +1739,16 @@
                     if (res.ok) {
                         const json = await res.json();
                         html += `
-                            <div class="render-title" style="color:#a855f7;">[1] 영상 분석.JSON (세부 13대 지표)</div>
-                            <div class="render-box" style="border:1px solid rgba(168,85,247,0.3);">${colorizeJson(json)}</div>
+                            <details class="sci-fi-accordion">
+                                <summary class="accordion-summary" style="color:#a855f7;">
+                                    <span class="toggle-icon">▶</span> [1] 영상 분석 RAW 지표 (13대 지표)
+                                </summary>
+                                <div class="accordion-content">
+                                    <div class="render-box" style="border:1px solid rgba(168,85,247,0.3); margin-bottom:0;">
+                                        ${colorizeJson(json)}
+                                    </div>
+                                </div>
+                            </details>
                         `;
                     }
                 }
@@ -1628,9 +1757,40 @@
                     const res = await fetch(guideUrl);
                     if (res.ok) {
                         const json = await res.json();
+
+                        // JSON 구조를 기반으로 Card UI로 분해 및 재구성
+                        let guideHtml = '<div class="guide-grid">';
+
+                        const parseGuideNested = (obj, pKey) => {
+                            for (const [k, v] of Object.entries(obj)) {
+                                if (typeof v === 'object' && v !== null && !Array.isArray(v)) {
+                                    parseGuideNested(v, k);
+                                } else {
+                                    let valStr = Array.isArray(v) ? v.join('<br>• ') : String(v);
+                                    if (Array.isArray(v) && v.length > 0) valStr = '• ' + valStr;
+                                    valStr = valStr.replace(/\n- /g, '<br>• ').replace(/\n\* /g, '<br>• ').replace(/\n/g, '<br>');
+
+                                    guideHtml += `
+                                        <div class="guide-card">
+                                            <div class="guide-card-title">${pKey ? `${pKey} > ` : ''}${k.replace(/_/g, ' ')}</div>
+                                            <div class="guide-card-text">${valStr}</div>
+                                        </div>
+                                    `;
+                                }
+                            }
+                        };
+                        parseGuideNested(json, '');
+                        guideHtml += '</div>';
+
                         html += `
-                            <div class="render-title" style="color:var(--warning-glow);">[2] 촬영 기획안.JSON (초안)</div>
-                            <div class="render-box" style="border:1px solid rgba(255,183,0,0.3);">${colorizeJson(json)}</div>
+                            <details class="sci-fi-accordion" open>
+                                <summary class="accordion-summary" style="color:var(--warning-glow);">
+                                    <span class="toggle-icon">▶</span> [2] 숏츠 촬영 기획안 (Guide 문서)
+                                </summary>
+                                <div class="accordion-content">
+                                    ${guideHtml}
+                                </div>
+                            </details>
                         `;
                     }
                 }
@@ -1639,9 +1799,42 @@
                     const res = await fetch(scriptUrl);
                     if (res.ok) {
                         const txt = await res.text();
+
+                        // 마크다운 형태의 대본을 씬 단위로 잘라 카드 UI로 변환. '##' 또는 '###' 기준.
+                        let scriptHtml = '';
+                        const sections = txt.split(/#{2,3}\s+/).filter(s => s.trim() !== '');
+
+                        if (sections.length <= 1) { // 단순 텍스트일 때
+                            let textBody = txt.replace(/\*\*(.*?)\*\*/g, '<strong><span style="color:white;">$1</span></strong>');
+                            textBody = textBody.replace(/\n- /g, '<br>• ').replace(/\n\* /g, '<br>• ').replace(/\n/g, '<br>');
+                            scriptHtml = `<div class="script-card"><div class="script-card-content">${textBody}</div></div>`;
+                        } else {
+                            sections.forEach(sec => {
+                                const splitIdx = sec.indexOf('\n');
+                                const secTitle = splitIdx > -1 ? sec.substring(0, splitIdx).trim() : 'Scene';
+                                let secBody = splitIdx > -1 ? sec.substring(splitIdx).trim() : sec;
+
+                                secBody = secBody.replace(/\*\*(.*?)\*\*/g, '<strong><span style="color:white;">$1</span></strong>');
+                                secBody = secBody.replace(/\n- /g, '<br>• ').replace(/\n\* /g, '<br>• ').replace(/\n/g, '<br>');
+
+                                scriptHtml += `
+                                    <div class="script-card">
+                                        <div class="script-card-header">&lt; ${secTitle} &gt;</div>
+                                        <div class="script-card-content">${secBody}</div>
+                                    </div>
+                                `;
+                            });
+                        }
+
                         html += `
-                            <div class="render-title" style="color:var(--text-neon);">[3] 최종 대본.MD (최종 승인본)</div>
-                            <div class="render-box" style="border:1px solid rgba(0,240,255,0.3); color:#fff; font-family:var(--font-main); font-size:14px; box-shadow:inset 0 0 20px rgba(0,240,255,0.05);">${txt.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
+                            <details class="sci-fi-accordion" open>
+                                <summary class="accordion-summary" style="color:var(--accent-color);">
+                                    <span class="toggle-icon">▶</span> [3] 최종 대본 (Script) [마지막 확인용]
+                                </summary>
+                                <div class="accordion-content">
+                                    ${scriptHtml}
+                                </div>
+                            </details>
                         `;
                     }
                 }
