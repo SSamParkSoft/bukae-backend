@@ -6,6 +6,8 @@ import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
+
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -76,6 +78,16 @@ public class StudioJob extends BaseTimeEntity {
         if (this.videoCreated)
             return;
         this.videoCreated = true;
+    }
+
+    public void markVideoCreationFailed(String errorMessage) {
+        Map<String, Object> updatedProgress = this.progressDetail == null
+                ? new HashMap<>()
+                : new HashMap<>(this.progressDetail);
+
+        updatedProgress.put("videoAssetCreationFailed", true);
+        updatedProgress.put("videoAssetErrorMessage", errorMessage);
+        this.progressDetail = updatedProgress;
     }
 
     /**

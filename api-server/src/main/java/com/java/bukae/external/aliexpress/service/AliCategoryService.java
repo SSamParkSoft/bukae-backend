@@ -35,6 +35,7 @@ public class AliCategoryService {
     private final AliCategorySyncService syncService;
     private final AliCategoryMetadataService metadataService;
     private final AliCategoryVectorService vectorService;
+    private final AliCategoryVectorAsyncLoader aliCategoryVectorAsyncLoader;
 
     // Repository
     private final AliCategoryRepository aliCategoryRepository;
@@ -71,7 +72,7 @@ public class AliCategoryService {
         refreshLocalCache();
 
         // 3. 벡터 스토어 비동기 로드 (VectorService 위임 - @Async로 동작)
-        vectorService.loadVectors(allCategoryCache);
+        aliCategoryVectorAsyncLoader.loadVectorsAsync(allCategoryCache);
     }
 
     /**

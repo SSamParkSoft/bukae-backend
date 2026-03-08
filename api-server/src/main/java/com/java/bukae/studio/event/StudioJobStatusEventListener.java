@@ -6,6 +6,7 @@ import com.java.bukae.studio.entity.PlatformType;
 import com.java.bukae.studio.entity.StudioJob;
 import com.java.bukae.studio.entity.StudioJobStatus;
 import com.java.bukae.studio.repository.StudioJobRepository;
+import com.java.bukae.common.notification.SlackWebhookService;
 import com.java.bukae.video.service.VideoService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -32,6 +33,7 @@ public class StudioJobStatusEventListener {
 
     private final StudioJobRepository studioJobRepository;
     private final VideoService videoService;
+    private final SlackWebhookService slackWebhookService;
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -74,7 +76,24 @@ public class StudioJobStatusEventListener {
             log.info("✅ [STUDIO][VIDEO] 영상 자산 생성 완료 - JobID: {}", job.getId());
 
         } catch (Exception e) {
-            log.error("❌ [STUDIO][VIDEO] 자산 생성 실패 (수동 복구 필요) - JobID: {}", job.getId(), e);
+            String errorMessage = e.getMessage() == null || e.getMessage().isBlank()
+                    ? e.getClass().getSimpleName()
+                    : e.getClass().getSimpleName() + ": " + e.getMessage();
+
+            job.markVideoCreationFailed(errorMessage);
+            studioJobRepository.save(job);
+
+            slackWebhookService.sendCriticalAlert(
+                    "Studio 영상 자산 생성 실패",
+                    errorMessage,
+                    java.util.Map.of(
+                            "Job ID", job.getId().toString(),
+                            "User ID", job.getUserId().toString(),
+                            "Result URL", job.getResultVideoUrl()
+                    )
+            );
+
+            log.error("❌ [STUDIO][VIDEO] 자산 생성 실패 - JobID: {} (복구 정보 저장 완료)", job.getId(), e);
         }
     }
 

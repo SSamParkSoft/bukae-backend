@@ -8,7 +8,6 @@ import com.java.bukae.external.gemini.service.GeminiShoppingClient;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -47,7 +46,6 @@ public class AliCategoryVectorService {
      * 서버 시작 시 모든 카테고리에 대해 임베딩 벡터 적재
      * (임베딩이 없는 경우 생성 후 저장)
      */
-    @Async("apiExecutor")
     @Transactional
     public void loadVectors() {
         log.info("🚀 [Vector Service] 카테고리 벡터 로딩 시작 (DB Full Scan)...");

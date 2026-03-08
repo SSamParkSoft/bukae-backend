@@ -43,6 +43,7 @@ public class RabbitOutboxPublisher {
     private long retryDelayMs;
 
     @Scheduled(fixedDelayString = "${app.outbox.publisher.fixed-delay-ms:5000}")
+    @Transactional
     public void publishPendingEvents() {
         publishNextBatch();
     }
