@@ -1,7 +1,7 @@
 package com.java.bukae.studio.event;
 
-import com.java.bukae.studio.dto.job.StudioJobStatusUpdateRequest;
-import com.java.bukae.studio.dto.job.WorkerJobStatusUpdate;
+import com.java.bukae.studio.dto.message.WorkerJobStatusUpdate;
+import com.java.bukae.studio.dto.request.StudioJobStatusUpdateRequest;
 import com.java.bukae.studio.service.StudioService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

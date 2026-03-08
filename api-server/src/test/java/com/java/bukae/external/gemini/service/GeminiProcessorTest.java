@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.external.gemini.dto.GeminiResponse;
-import com.java.bukae.common.constant.MdcConstants;
+import com.java.bukae.common.constants.MdcConstants;
 import com.java.bukae.external.gemini.dto.GeminiRequest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

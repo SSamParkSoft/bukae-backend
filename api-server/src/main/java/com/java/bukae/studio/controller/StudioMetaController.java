@@ -2,7 +2,10 @@ package com.java.bukae.studio.controller;
 
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.studio.controller.docs.StudioMetaControllerDocs;
-import com.java.bukae.studio.dto.metadata.*;
+import com.java.bukae.studio.dto.request.StudioMetaRequest;
+import com.java.bukae.studio.dto.response.CreateDescriptionResponse;
+import com.java.bukae.studio.dto.response.CreateHashtagsResponse;
+import com.java.bukae.studio.dto.response.CreateTitleResponse;
 import com.java.bukae.studio.service.StudioMetaService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;

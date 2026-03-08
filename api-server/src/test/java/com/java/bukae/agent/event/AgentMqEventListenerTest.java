@@ -1,0 +1,89 @@
+package com.java.bukae.agent.event;
+
+import com.java.bukae.agent.entity.AgentJob;
+import com.java.bukae.agent.entity.JobStatus;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verify;
+
+@ExtendWith(MockitoExtension.class)
+class AgentMqEventListenerTest {
+
+    @Mock
+    private RabbitTemplate rabbitTemplate;
+
+    @InjectMocks
+    private AgentMqEventListener agentMqEventListener;
+
+    @BeforeEach
+    void setUp() {
+        ReflectionTestUtils.setField(agentMqEventListener, "exchangeName", "studio.exchange");
+        ReflectionTestUtils.setField(agentMqEventListener, "sourceRoutingKey", "agent.source.create");
+        ReflectionTestUtils.setField(agentMqEventListener, "agentInterviewRoutingKey", "agent.interview.create");
+    }
+
+    @Test
+    @DisplayName("AgentJobCreatedEvent는 source queue payload로 변환되어 발행된다")
+    void handleAgentJobCreated_shouldPublishSourcePayload() {
+        UUID jobId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        AgentJob job = AgentJob.builder()
+                .id(jobId)
+                .userId(userId)
+                .status(JobStatus.PENDING)
+                .videoUrl("https://www.youtube.com/shorts/example")
+                .productInfoUrl("https://example.com/product")
+                .productInfoText("상품 설명")
+                .productImageUrls(List.of("https://cdn/image.png"))
+                .build();
+
+        agentMqEventListener.handleAgentJobCreated(new AgentJobCreatedEvent(job));
+
+        ArgumentCaptor<Map<String, Object>> payloadCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(rabbitTemplate).convertAndSend(
+                org.mockito.ArgumentMatchers.eq("studio.exchange"),
+                org.mockito.ArgumentMatchers.eq("agent.source.create"),
+                payloadCaptor.capture()
+        );
+
+        Map<String, Object> payload = payloadCaptor.getValue();
+        assertThat(payload.get("job_id")).isEqualTo(jobId.toString());
+        assertThat(payload.get("user_id")).isEqualTo(userId.toString());
+        assertThat(payload.get("video_url")).isEqualTo("https://www.youtube.com/shorts/example");
+    }
+
+    @Test
+    @DisplayName("AgentInterviewAnswerSubmittedEvent는 interview queue 메시지로 발행된다")
+    void handleInterviewAnswerSubmitted_shouldPublishInterviewMessage() {
+        UUID jobId = UUID.randomUUID();
+
+        agentMqEventListener.handleInterviewAnswerSubmitted(
+                new AgentInterviewAnswerSubmittedEvent(jobId, "사용자 답변")
+        );
+
+        ArgumentCaptor<Object> messageCaptor = ArgumentCaptor.forClass(Object.class);
+        verify(rabbitTemplate).convertAndSend(
+                org.mockito.ArgumentMatchers.eq("studio.exchange"),
+                org.mockito.ArgumentMatchers.eq("agent.interview.create"),
+                messageCaptor.capture()
+        );
+
+        Object message = messageCaptor.getValue();
+        assertThat(message).hasFieldOrPropertyWithValue("job_id", jobId);
+        assertThat(message).hasFieldOrPropertyWithValue("answer", "사용자 답변");
+    }
+}

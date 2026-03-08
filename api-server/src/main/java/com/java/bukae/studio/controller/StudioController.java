@@ -3,8 +3,9 @@ package com.java.bukae.studio.controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.studio.controller.docs.StudioControllerDocs;
-import com.java.bukae.studio.dto.job.*;
-
+import com.java.bukae.studio.dto.request.StudioJobRequest;
+import com.java.bukae.studio.dto.response.StudioJobCreateResponse;
+import com.java.bukae.studio.dto.response.StudioJobDetailResponse;
 import com.java.bukae.studio.entity.StudioJob;
 import com.java.bukae.studio.service.StudioService;
 import jakarta.validation.Valid;

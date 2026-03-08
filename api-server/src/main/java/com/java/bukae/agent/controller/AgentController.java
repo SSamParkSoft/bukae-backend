@@ -1,9 +1,10 @@
 package com.java.bukae.agent.controller;
 
-import com.java.bukae.agent.dto.AgentJobCreateRequest;
 import com.java.bukae.agent.dto.request.AgentInterviewAnswerRequest;
-import com.java.bukae.agent.dto.AgentJobResponse;
+import com.java.bukae.agent.dto.request.AgentJobCreateRequest;
+import com.java.bukae.agent.dto.response.AgentJobResponse;
 import com.java.bukae.agent.service.AgentService;
+import com.java.bukae.agent.sse.AgentSseSessionRegistry;
 import com.java.bukae.security.principal.UserPrincipal;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -12,7 +13,6 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import com.java.bukae.agent.controller.docs.AgentControllerDocs;
-import com.java.bukae.agent.sse.AgentSseEmitterManager;
 import org.springframework.http.MediaType;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.util.UUID;
@@ -23,7 +23,7 @@ import java.util.UUID;
 public class AgentController implements AgentControllerDocs {
 
     private final AgentService agentService;
-    private final AgentSseEmitterManager sseEmitterManager;
+    private final AgentSseSessionRegistry sseSessionRegistry;
 
     /**
      * [단방향 스트림 구독 (SSE) - 실시간 로그 수신]
@@ -32,11 +32,10 @@ public class AgentController implements AgentControllerDocs {
     public ResponseEntity<SseEmitter> subscribeAgentLogEvents(
             @PathVariable("jobId") UUID jobId,
             @AuthenticationPrincipal UserPrincipal principal) {
-
-        // TODO: 본인의 Job인지 검증하는 로직 추가 필요 (보안)
+        agentService.validateJobOwnership(jobId, principal.getId());
 
         // Emitter 생성 및 매니저에 등록
-        SseEmitter emitter = sseEmitterManager.connect(jobId);
+        SseEmitter emitter = sseSessionRegistry.connect(jobId);
 
         // Nginx 등 리버스 프록시 환경에서 SSE 스트림이 버퍼링되어 지연되거나
         // 타임아웃으로 끊기는 현상을 방지하기 위해 버퍼링 강제 우회 헤더 삽입
@@ -68,9 +67,7 @@ public class AgentController implements AgentControllerDocs {
             @PathVariable("jobId") UUID jobId,
             @AuthenticationPrincipal UserPrincipal principal,
             @Valid @RequestBody AgentInterviewAnswerRequest request) {
-
-        // TODO: 본인의 Job인지 검증하는 로직 추가 필요
-        agentService.submitInterviewAnswer(jobId, request);
+        agentService.submitInterviewAnswer(jobId, principal.getId(), request);
 
         return ResponseEntity.ok().build();
     }

@@ -218,7 +218,7 @@ public class GeminiScriptGenerator {
         public List<GeminiResponse.ScriptSegment> generateUserEditGuide(
                         ProductResponse product,
                         ShortsScriptType scriptType,
-                        List<com.java.bukae.studio.dto.script.UserEditScriptResponse> previousScripts) {
+                        List<com.java.bukae.studio.dto.response.UserEditScriptResponse> previousScripts) {
 
                 ShortsScriptType.ScriptGuide guide = scriptType.getGuide();
 

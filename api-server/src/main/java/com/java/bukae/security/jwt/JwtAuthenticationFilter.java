@@ -17,7 +17,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.util.UUID;
 
-import com.java.bukae.common.constant.MdcConstants;
+import com.java.bukae.common.constants.MdcConstants;
 
 /**
  * JWT 인증을 처리하는 필터.

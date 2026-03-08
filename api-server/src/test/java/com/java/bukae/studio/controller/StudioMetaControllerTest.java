@@ -11,7 +11,7 @@ import com.java.bukae.security.jwt.JwtTokenProvider;
 import com.java.bukae.security.oauth.CustomOAuth2UserService;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
-import com.java.bukae.studio.dto.metadata.StudioMetaRequest;
+import com.java.bukae.studio.dto.request.StudioMetaRequest;
 import com.java.bukae.studio.service.StudioMetaService;
 import io.github.bucket4j.Bucket;
 import org.junit.jupiter.api.BeforeEach;

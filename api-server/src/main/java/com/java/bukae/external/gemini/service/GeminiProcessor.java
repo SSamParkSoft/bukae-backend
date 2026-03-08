@@ -9,7 +9,7 @@ import com.java.bukae.external.gemini.dto.GeminiEmbeddingRequest;
 import com.java.bukae.external.gemini.dto.GeminiEmbeddingResponse;
 import com.java.bukae.external.gemini.dto.GeminiRequest;
 import com.java.bukae.external.gemini.dto.GeminiResponse;
-import com.java.bukae.common.constant.MdcConstants;
+import com.java.bukae.common.constants.MdcConstants;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
 import lombok.extern.slf4j.Slf4j;

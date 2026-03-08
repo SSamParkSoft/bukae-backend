@@ -1,7 +1,10 @@
 package com.java.bukae.studio.controller.docs;
 
 import com.java.bukae.security.principal.UserPrincipal;
-import com.java.bukae.studio.dto.metadata.*;
+import com.java.bukae.studio.dto.request.StudioMetaRequest;
+import com.java.bukae.studio.dto.response.CreateDescriptionResponse;
+import com.java.bukae.studio.dto.response.CreateHashtagsResponse;
+import com.java.bukae.studio.dto.response.CreateTitleResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;

@@ -1,16 +1,18 @@
 package com.java.bukae.agent.service;
 
-import com.java.bukae.agent.dto.AgentJobResponse;
-import com.java.bukae.agent.dto.message.AgentInterviewMessage;
-import com.java.bukae.agent.dto.AgentJobCreateRequest;
 import com.java.bukae.agent.dto.request.AgentInterviewAnswerRequest;
+import com.java.bukae.agent.dto.request.AgentJobCreateRequest;
+import com.java.bukae.agent.dto.response.AgentJobResponse;
 import com.java.bukae.agent.entity.AgentJob;
 import com.java.bukae.agent.entity.JobStatus;
+import com.java.bukae.agent.event.AgentInterviewAnswerSubmittedEvent;
+import com.java.bukae.agent.event.AgentJobCreatedEvent;
 import com.java.bukae.agent.repository.AgentJobRepository;
+import com.java.bukae.exception.BusinessException;
+import com.java.bukae.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,16 +26,7 @@ import java.util.UUID;
 public class AgentService {
 
     private final AgentJobRepository agentJobRepository;
-    private final RabbitTemplate rabbitTemplate;
-
-    @Value("${rabbitmq.exchange.name}")
-    private String exchangeName;
-
-    @Value("${rabbitmq.agent.source.routing.key}")
-    private String sourceRoutingKey;
-
-    @Value("${rabbitmq.agent.interview.routing.key}")
-    private String agentInterviewRoutingKey;
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * [1. 소싱 작업 생성 (Task 1.3)]
@@ -55,8 +48,8 @@ public class AgentService {
         // 2. DB 영속성 보장 (이 시점에 UUID 채번 및 CreatedAt 생성됨)
         AgentJob savedJob = agentJobRepository.save(newJob);
 
-        // 3. Worker가 소비할 Payload 구성 및 전송
-        publishToSourceQueue(savedJob);
+        // 3. DB 커밋 이후에만 MQ 발행하도록 도메인 이벤트 발행
+        eventPublisher.publishEvent(new AgentJobCreatedEvent(savedJob));
 
         log.info("[AgentService] Job 생성 완료. JobID={}", savedJob.getId());
 
@@ -68,10 +61,9 @@ public class AgentService {
      * 유저의 응답을 받아 상태를 다시 ANALYZING(런타임)으로 되돌리고, RabbitMQ로 발송합니다.
      */
     @Transactional
-    public void submitInterviewAnswer(UUID jobId, AgentInterviewAnswerRequest request) {
+    public void submitInterviewAnswer(UUID jobId, UUID userId, AgentInterviewAnswerRequest request) {
 
-        AgentJob job = agentJobRepository.findById(jobId)
-                .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 Job ID 입니다."));
+        AgentJob job = findOwnedJobOrThrow(jobId, userId);
 
         // 유저 답변이 허용된 상태(WAITING_USER_INTERVIEW)인지 검증
         if (job.getStatus() != JobStatus.WAITING_USER_INTERVIEW) {
@@ -83,39 +75,11 @@ public class AgentService {
         // 일단 프론트엔드가 '분석중' 으로 표시하도록 상태 롤백
         job.updateStatus(JobStatus.ANALYZING);
 
-        // RabbitMQ (agent.interview.queue)로 전송할 메시지 생성
-        AgentInterviewMessage message = AgentInterviewMessage.builder()
-                .job_id(job.getId()) // Assuming getId() returns UUID, and job_id in message is UUID
-                .answer(request.getAnswer())
-                .build();
-
-        // 파이썬 워커(interview_consumer.py)가 리스닝 중인 큐로 퍼블리싱
-        rabbitTemplate.convertAndSend(
-                exchangeName, // Using existing exchangeName
-                agentInterviewRoutingKey, // Using new routing key
-                message);
+        // 커밋 이후에만 인터뷰 메시지가 발행되도록 이벤트 발행
+        eventPublisher.publishEvent(new AgentInterviewAnswerSubmittedEvent(job.getId(), request.getAnswer()));
 
         log.info("[AgentService] 💬 유저 인터뷰 응답 RabbitMQ 발행 완료 - Job: {}, Answer(length): {}",
                 jobId, request.getAnswer().length());
-    }
-
-    private void publishToSourceQueue(AgentJob job) {
-        try {
-            Map<String, Object> payload = new HashMap<>();
-            payload.put("job_id", job.getId().toString());
-            payload.put("user_id", job.getUserId().toString());
-            payload.put("video_url", job.getVideoUrl());
-            payload.put("product_info_url", job.getProductInfoUrl());
-            payload.put("product_info_text", job.getProductInfoText());
-            payload.put("product_image_urls", job.getProductImageUrls());
-
-            rabbitTemplate.convertAndSend(exchangeName, sourceRoutingKey, payload);
-
-            log.info("[AgentService] 소싱 메시지 RabbitMQ 발행 완료 (RoutingKey: {})", sourceRoutingKey);
-        } catch (Exception e) {
-            log.error("[AgentService] RabbitMQ 메시지 발행 실패! JobID={}", job.getId(), e);
-            throw new RuntimeException("RabbitMQ 발송 대기 중 오류 발생", e);
-        }
     }
 
     /**
@@ -129,6 +93,12 @@ public class AgentService {
 
         if (job == null) {
             log.warn("[AgentService] DB 갱신 시도 중 알 수 없는 Job ID 발견: {}", jobId);
+            return;
+        }
+
+        if (isTerminalStatus(job.getStatus())) {
+            log.warn("[AgentService] 이미 종료된 Job 업데이트를 무시합니다. jobId={}, currentStatus={}, incomingStatus={}",
+                    jobId, job.getStatus(), status);
             return;
         }
 
@@ -166,12 +136,68 @@ public class AgentService {
      */
     @Transactional(readOnly = true)
     public AgentJobResponse getAgentJob(UUID jobId, UUID userId) {
+        return AgentJobResponse.fromEntity(findOwnedJobOrThrow(jobId, userId));
+    }
+
+    @Transactional(readOnly = true)
+    public void validateJobOwnership(UUID jobId, UUID userId) {
+        findOwnedJobOrThrow(jobId, userId);
+    }
+
+    @Transactional(readOnly = true)
+    public boolean shouldProcessStatusMessage(UUID jobId, String stage) {
         AgentJob job = agentJobRepository.findById(jobId)
-                .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 Job 입니다."));
+                .orElse(null);
 
-        // TODO: 본인의 보드인지 검증 추가 필요
-        // if (!job.getUserId().equals(userId)) throw new UnauthorizedException();
+        if (job == null) {
+            log.warn("[AgentService] 상태 메시지를 무시합니다. 알 수 없는 Job ID: {}, stage={}", jobId, stage);
+            return false;
+        }
 
-        return AgentJobResponse.fromEntity(job);
+        if (isTerminalStatus(job.getStatus())) {
+            log.warn("[AgentService] 종료된 Job의 지연 상태 메시지를 무시합니다. jobId={}, currentStatus={}, stage={}",
+                    jobId, job.getStatus(), stage);
+            return false;
+        }
+
+        return true;
+    }
+
+    @Transactional
+    public boolean markJobFailedFromDlq(UUID jobId, String errorMessage) {
+        AgentJob job = agentJobRepository.findById(jobId)
+                .orElse(null);
+
+        if (job == null) {
+            log.warn("[AgentService] DLQ 실패 마감 불가 - 알 수 없는 Job ID: {}", jobId);
+            return false;
+        }
+
+        if (isTerminalStatus(job.getStatus())) {
+            log.warn("[AgentService] DLQ 실패 마감 생략 - 이미 종료된 Job: jobId={}, currentStatus={}",
+                    jobId, job.getStatus());
+            return false;
+        }
+
+        job.fail(errorMessage);
+        log.error("[AgentService] DLQ 유입으로 Job을 FAILED 처리합니다. jobId={}, reason={}", jobId, errorMessage);
+        return true;
+    }
+
+    private AgentJob findOwnedJobOrThrow(UUID jobId, UUID userId) {
+        AgentJob job = agentJobRepository.findById(jobId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.JOB_NOT_FOUND));
+
+        if (!job.getUserId().equals(userId)) {
+            log.warn("[AgentService] 권한 없는 Job 접근 시도. jobId={}, requester={}, owner={}",
+                    jobId, userId, job.getUserId());
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
+
+        return job;
+    }
+
+    private boolean isTerminalStatus(JobStatus status) {
+        return status == JobStatus.COMPLETED || status == JobStatus.FAILED;
     }
 }

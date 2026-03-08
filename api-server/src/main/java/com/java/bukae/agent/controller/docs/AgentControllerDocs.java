@@ -1,7 +1,7 @@
 package com.java.bukae.agent.controller.docs;
 
-import com.java.bukae.agent.dto.AgentJobCreateRequest;
-import com.java.bukae.agent.dto.AgentJobResponse;
+import com.java.bukae.agent.dto.request.AgentJobCreateRequest;
+import com.java.bukae.agent.dto.response.AgentJobResponse;
 import com.java.bukae.security.principal.UserPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;

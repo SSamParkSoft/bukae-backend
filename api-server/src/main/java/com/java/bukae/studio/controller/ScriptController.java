@@ -2,12 +2,12 @@ package com.java.bukae.studio.controller;
 
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.studio.controller.docs.ScriptControllerDocs;
-import com.java.bukae.studio.dto.script.AutoCreateScriptRequest;
-import com.java.bukae.studio.dto.script.AutoCreateScriptResponse;
-import com.java.bukae.studio.dto.script.UserEditGuideRequest;
-import com.java.bukae.studio.dto.script.UserEditGuideResponse;
-import com.java.bukae.studio.dto.script.UserEditScriptRequest;
-import com.java.bukae.studio.dto.script.UserEditScriptResponse;
+import com.java.bukae.studio.dto.request.AutoCreateScriptRequest;
+import com.java.bukae.studio.dto.request.UserEditGuideRequest;
+import com.java.bukae.studio.dto.request.UserEditScriptRequest;
+import com.java.bukae.studio.dto.response.AutoCreateScriptResponse;
+import com.java.bukae.studio.dto.response.UserEditGuideResponse;
+import com.java.bukae.studio.dto.response.UserEditScriptResponse;
 import com.java.bukae.studio.service.ScriptService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;

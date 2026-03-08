@@ -1,12 +1,12 @@
 package com.java.bukae.studio.controller.docs;
 
 import com.java.bukae.security.principal.UserPrincipal;
-import com.java.bukae.studio.dto.script.AutoCreateScriptRequest;
-import com.java.bukae.studio.dto.script.AutoCreateScriptResponse;
-import com.java.bukae.studio.dto.script.UserEditGuideRequest;
-import com.java.bukae.studio.dto.script.UserEditGuideResponse;
-import com.java.bukae.studio.dto.script.UserEditScriptRequest;
-import com.java.bukae.studio.dto.script.UserEditScriptResponse;
+import com.java.bukae.studio.dto.request.AutoCreateScriptRequest;
+import com.java.bukae.studio.dto.request.UserEditGuideRequest;
+import com.java.bukae.studio.dto.request.UserEditScriptRequest;
+import com.java.bukae.studio.dto.response.AutoCreateScriptResponse;
+import com.java.bukae.studio.dto.response.UserEditGuideResponse;
+import com.java.bukae.studio.dto.response.UserEditScriptResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;

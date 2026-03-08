@@ -1,9 +1,9 @@
 package com.java.bukae.studio.controller.docs;
 
 import com.java.bukae.security.principal.UserPrincipal;
-import com.java.bukae.studio.dto.job.StudioJobCreateResponse;
-import com.java.bukae.studio.dto.job.StudioJobDetailResponse;
-import com.java.bukae.studio.dto.job.StudioJobRequest;
+import com.java.bukae.studio.dto.request.StudioJobRequest;
+import com.java.bukae.studio.dto.response.StudioJobCreateResponse;
+import com.java.bukae.studio.dto.response.StudioJobDetailResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;

@@ -27,7 +27,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 import com.java.bukae.common.notification.SlackWebhookService;
-import com.java.bukae.common.constant.MdcConstants;
+import com.java.bukae.common.constants.MdcConstants;
 
 /**
  * [전역 예외 처리 핸들러]

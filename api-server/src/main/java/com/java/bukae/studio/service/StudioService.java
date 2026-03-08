@@ -2,12 +2,12 @@ package com.java.bukae.studio.service;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
-import com.java.bukae.studio.dto.job.StudioJobRequest;
-import com.java.bukae.studio.dto.job.StudioJobStatusUpdateRequest;
+import com.java.bukae.studio.dto.request.StudioJobRequest;
+import com.java.bukae.studio.dto.request.StudioJobStatusUpdateRequest;
 import com.java.bukae.studio.entity.StudioJob;
 import com.java.bukae.studio.entity.StudioJobStatus;
-import com.java.bukae.studio.event.StudioJobCreatedEvent;
 import com.java.bukae.studio.event.StudioJobStatusChangedEvent;
+import com.java.bukae.studio.outbox.StudioOutboxService;
 import com.java.bukae.studio.repository.StudioJobRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -31,6 +31,7 @@ public class StudioService {
 
     private final StudioJobRepository studioJobRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final StudioOutboxService studioOutboxService;
 
     /**
      * [1. 작업 생성]
@@ -48,8 +49,8 @@ public class StudioService {
         StudioJob job = request.toEntity(userId);
         StudioJob savedJob = studioJobRepository.save(Objects.requireNonNull(job));
 
-        // [이벤트 발행] 트랜잭션 커밋 후(After Commit) 외부 시스템 연동을 위해 이벤트 발행
-        eventPublisher.publishEvent(new StudioJobCreatedEvent(savedJob, request));
+        // [Outbox 적재] 작업 저장과 동일 트랜잭션으로 워커 발행 의도를 영속화
+        studioOutboxService.enqueueStudioJob(savedJob);
 
         log.info("✅ [STUDIO-SERVICE] 작업 생성 완료 - JobID: {}", savedJob.getId());
         return savedJob;

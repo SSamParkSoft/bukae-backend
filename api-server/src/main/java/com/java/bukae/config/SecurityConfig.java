@@ -141,9 +141,6 @@ public class SecurityConfig {
                                                                 "/agent-test.html")
                                                 .permitAll()
 
-                                                // 에이전트 프론트엔드 테스트용 API (모두 허용)
-                                                .requestMatchers("/api/v1/agent/**").permitAll()
-
                                                 // API 문서
                                                 .requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()
 

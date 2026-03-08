@@ -2,13 +2,13 @@ package com.java.bukae.studio.service;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
-import com.java.bukae.studio.dto.job.AutoCreateJobRequest;
-import com.java.bukae.studio.dto.job.StudioJobStatusUpdateRequest;
+import com.java.bukae.studio.dto.request.AutoCreateJobRequest;
+import com.java.bukae.studio.dto.request.StudioJobStatusUpdateRequest;
 import com.java.bukae.studio.entity.JobType;
 import com.java.bukae.studio.entity.StudioJob;
 import com.java.bukae.studio.entity.StudioJobStatus;
-import com.java.bukae.studio.event.StudioJobCreatedEvent;
 import com.java.bukae.studio.event.StudioJobStatusChangedEvent;
+import com.java.bukae.studio.outbox.StudioOutboxService;
 import com.java.bukae.studio.repository.StudioJobRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -51,6 +51,9 @@ class StudioServiceTest {
         @Mock
         private ApplicationEventPublisher eventPublisher;
 
+        @Mock
+        private StudioOutboxService studioOutboxService;
+
         @InjectMocks
         private StudioService studioService;
 
@@ -59,7 +62,7 @@ class StudioServiceTest {
         class CreateMethodTest {
 
                 @Test
-                @DisplayName("createStudioJob_shouldSuccess_whenValidRequest: 정상 요청 시 작업이 생성되고 이벤트가 발행된다")
+                @DisplayName("createStudioJob_shouldSuccess_whenValidRequest: 정상 요청 시 작업이 생성되고 outbox에 적재된다")
                 void createStudioJob_shouldSuccess_whenValidRequest() {
                         // given
                         UUID userId = UUID.randomUUID();
@@ -74,7 +77,8 @@ class StudioServiceTest {
 
                         // then
                         assertThat(result.getStatus()).isEqualTo(StudioJobStatus.PENDING);
-                        verify(eventPublisher).publishEvent(any(StudioJobCreatedEvent.class));
+                        verify(studioOutboxService).enqueueStudioJob(result);
+                        verifyNoInteractions(eventPublisher);
                 }
 
                 @Test
@@ -83,7 +87,7 @@ class StudioServiceTest {
                         // given
                         UUID userId = UUID.randomUUID();
                         // UserEditJobRequest 사용 (import 필요할 수 있음)
-                        com.java.bukae.studio.dto.job.UserEditJobRequest request = new com.java.bukae.studio.dto.job.UserEditJobRequest();
+                        com.java.bukae.studio.dto.request.UserEditJobRequest request = new com.java.bukae.studio.dto.request.UserEditJobRequest();
                         request.setJobType(JobType.USER_EDIT_VIDEO);
 
                         given(studioJobRepository.save(any(StudioJob.class)))
@@ -95,12 +99,13 @@ class StudioServiceTest {
                         // then
                         assertThat(result.getJobType()).isEqualTo(JobType.USER_EDIT_VIDEO);
                         assertThat(result.getStatus()).isEqualTo(StudioJobStatus.PENDING);
-                        verify(eventPublisher).publishEvent(any(StudioJobCreatedEvent.class));
+                        verify(studioOutboxService).enqueueStudioJob(result);
+                        verifyNoInteractions(eventPublisher);
                 }
 
                 @Test
-                @DisplayName("createStudioJob_shouldRollback_whenEventPublishFails: 이벤트 발행 실패 시 예외가 전파되어 트랜잭션 롤백을 유발한다")
-                void createStudioJob_shouldRollback_whenEventPublishFails() {
+                @DisplayName("createStudioJob_shouldRollback_whenOutboxEnqueueFails: outbox 적재 실패 시 예외가 전파된다")
+                void createStudioJob_shouldRollback_whenOutboxEnqueueFails() {
                         // given
                         UUID userId = UUID.randomUUID();
                         AutoCreateJobRequest request = new AutoCreateJobRequest();
@@ -109,14 +114,14 @@ class StudioServiceTest {
                         given(studioJobRepository.save(any(StudioJob.class)))
                                         .willAnswer(invocation -> invocation.getArgument(0, StudioJob.class));
 
-                        doThrow(new RuntimeException("Message Broker Error"))
-                                        .when(eventPublisher)
-                                        .publishEvent(any(StudioJobCreatedEvent.class));
+                        doThrow(new RuntimeException("Outbox Error"))
+                                        .when(studioOutboxService)
+                                        .enqueueStudioJob(any(StudioJob.class));
 
                         // when & then
                         assertThatThrownBy(() -> studioService.createStudioJob(userId, request))
                                         .isInstanceOf(RuntimeException.class)
-                                        .hasMessage("Message Broker Error");
+                                        .hasMessage("Outbox Error");
                 }
         }
 

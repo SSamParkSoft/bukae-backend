@@ -1,0 +1,68 @@
+package com.java.bukae.agent.event;
+
+import com.java.bukae.agent.dto.message.AgentInterviewMessage;
+import com.java.bukae.agent.entity.AgentJob;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
+
+import java.util.HashMap;
+import java.util.Map;
+
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class AgentMqEventListener {
+
+    private final RabbitTemplate rabbitTemplate;
+
+    @Value("${rabbitmq.exchange.name}")
+    private String exchangeName;
+
+    @Value("${rabbitmq.agent.source.routing.key}")
+    private String sourceRoutingKey;
+
+    @Value("${rabbitmq.agent.interview.routing.key}")
+    private String agentInterviewRoutingKey;
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void handleAgentJobCreated(AgentJobCreatedEvent event) {
+        AgentJob job = event.job();
+
+        try {
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("job_id", job.getId().toString());
+            payload.put("user_id", job.getUserId().toString());
+            payload.put("video_url", job.getVideoUrl());
+            payload.put("product_info_url", job.getProductInfoUrl());
+            payload.put("product_info_text", job.getProductInfoText());
+            payload.put("product_image_urls", job.getProductImageUrls());
+
+            rabbitTemplate.convertAndSend(exchangeName, sourceRoutingKey, payload);
+            log.info("[AgentMqEventListener] 소싱 메시지 RabbitMQ 발행 완료 (RoutingKey: {})", sourceRoutingKey);
+        } catch (Exception e) {
+            log.error("[AgentMqEventListener] 소싱 메시지 발행 실패. jobId={}", job.getId(), e);
+            throw e;
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void handleInterviewAnswerSubmitted(AgentInterviewAnswerSubmittedEvent event) {
+        try {
+            AgentInterviewMessage message = AgentInterviewMessage.builder()
+                    .job_id(event.jobId())
+                    .answer(event.answer())
+                    .build();
+
+            rabbitTemplate.convertAndSend(exchangeName, agentInterviewRoutingKey, message);
+            log.info("[AgentMqEventListener] 인터뷰 메시지 RabbitMQ 발행 완료. jobId={}", event.jobId());
+        } catch (Exception e) {
+            log.error("[AgentMqEventListener] 인터뷰 메시지 발행 실패. jobId={}", event.jobId(), e);
+            throw e;
+        }
+    }
+}

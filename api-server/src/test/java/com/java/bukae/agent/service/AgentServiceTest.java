@@ -1,0 +1,158 @@
+package com.java.bukae.agent.service;
+
+import com.java.bukae.agent.dto.request.AgentInterviewAnswerRequest;
+import com.java.bukae.agent.dto.request.AgentJobCreateRequest;
+import com.java.bukae.agent.entity.AgentJob;
+import com.java.bukae.agent.entity.JobStatus;
+import com.java.bukae.agent.event.AgentInterviewAnswerSubmittedEvent;
+import com.java.bukae.agent.event.AgentJobCreatedEvent;
+import com.java.bukae.agent.repository.AgentJobRepository;
+import com.java.bukae.exception.BusinessException;
+import com.java.bukae.exception.ErrorCode;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
+
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
+
+@ExtendWith(MockitoExtension.class)
+class AgentServiceTest {
+
+    @Mock
+    private AgentJobRepository agentJobRepository;
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
+    @InjectMocks
+    private AgentService agentService;
+
+    @Test
+    @DisplayName("agent job 생성은 DB 저장 후 AgentJobCreatedEvent를 발행해야 한다")
+    void createAgentJob_shouldPublishCreatedEvent() {
+        UUID userId = UUID.randomUUID();
+        AgentJobCreateRequest request = new AgentJobCreateRequest(
+                "https://www.youtube.com/shorts/example",
+                "https://example.com/product",
+                "상품 설명",
+                null
+        );
+
+        given(agentJobRepository.save(any(AgentJob.class)))
+                .willAnswer(invocation -> {
+                    AgentJob job = invocation.getArgument(0, AgentJob.class);
+                    return AgentJob.builder()
+                            .id(UUID.randomUUID())
+                            .userId(job.getUserId())
+                            .status(job.getStatus())
+                            .videoUrl(job.getVideoUrl())
+                            .productInfoUrl(job.getProductInfoUrl())
+                            .productInfoText(job.getProductInfoText())
+                            .productImageUrls(job.getProductImageUrls())
+                            .build();
+                });
+
+        agentService.createAgentJob(userId, request);
+
+        ArgumentCaptor<AgentJobCreatedEvent> captor = ArgumentCaptor.forClass(AgentJobCreatedEvent.class);
+        verify(eventPublisher).publishEvent(captor.capture());
+        assertThat(captor.getValue().job().getUserId()).isEqualTo(userId);
+        assertThat(captor.getValue().job().getVideoUrl()).isEqualTo(request.getVideoUrl());
+    }
+
+    @Test
+    @DisplayName("인터뷰 답변 제출은 소유권과 상태를 확인한 뒤 AFTER_COMMIT 이벤트를 발행해야 한다")
+    void submitInterviewAnswer_shouldPublishAfterCommitEvent() {
+        UUID userId = UUID.randomUUID();
+        UUID jobId = UUID.randomUUID();
+        AgentJob job = AgentJob.builder()
+                .id(jobId)
+                .userId(userId)
+                .status(JobStatus.WAITING_USER_INTERVIEW)
+                .videoUrl("https://www.youtube.com/shorts/example")
+                .build();
+
+        given(agentJobRepository.findById(jobId)).willReturn(Optional.of(job));
+
+        agentService.submitInterviewAnswer(jobId, userId, new AgentInterviewAnswerRequest("답변 내용"));
+
+        assertThat(job.getStatus()).isEqualTo(JobStatus.ANALYZING);
+
+        ArgumentCaptor<AgentInterviewAnswerSubmittedEvent> captor =
+                ArgumentCaptor.forClass(AgentInterviewAnswerSubmittedEvent.class);
+        verify(eventPublisher).publishEvent(captor.capture());
+        assertThat(captor.getValue().jobId()).isEqualTo(jobId);
+        assertThat(captor.getValue().answer()).isEqualTo("답변 내용");
+    }
+
+    @Test
+    @DisplayName("인터뷰 답변 제출은 타인 Job이면 ACCESS_DENIED를 던진다")
+    void submitInterviewAnswer_shouldThrowAccessDenied_whenOwnerMismatch() {
+        UUID ownerId = UUID.randomUUID();
+        UUID requesterId = UUID.randomUUID();
+        UUID jobId = UUID.randomUUID();
+        AgentJob job = AgentJob.builder()
+                .id(jobId)
+                .userId(ownerId)
+                .status(JobStatus.WAITING_USER_INTERVIEW)
+                .videoUrl("https://www.youtube.com/shorts/example")
+                .build();
+
+        given(agentJobRepository.findById(jobId)).willReturn(Optional.of(job));
+
+        assertThatThrownBy(() -> agentService.submitInterviewAnswer(
+                jobId, requesterId, new AgentInterviewAnswerRequest("답변")))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.ACCESS_DENIED);
+    }
+
+    @Test
+    @DisplayName("종료된 Job의 지연 상태 메시지는 처리하지 않는다")
+    void shouldProcessStatusMessage_shouldReturnFalse_whenJobAlreadyCompleted() {
+        UUID jobId = UUID.randomUUID();
+        AgentJob job = AgentJob.builder()
+                .id(jobId)
+                .userId(UUID.randomUUID())
+                .status(JobStatus.COMPLETED)
+                .videoUrl("https://www.youtube.com/shorts/example")
+                .build();
+
+        given(agentJobRepository.findById(jobId)).willReturn(Optional.of(job));
+
+        boolean shouldProcess = agentService.shouldProcessStatusMessage(jobId, "ANALYZING");
+
+        assertThat(shouldProcess).isFalse();
+    }
+
+    @Test
+    @DisplayName("이미 종료된 Job에는 결과 데이터 병합이 들어와도 상태와 결과를 유지한다")
+    void updateJobResult_shouldIgnoreLateUpdate_whenJobAlreadyTerminal() {
+        UUID jobId = UUID.randomUUID();
+        AgentJob job = AgentJob.builder()
+                .id(jobId)
+                .userId(UUID.randomUUID())
+                .status(JobStatus.COMPLETED)
+                .videoUrl("https://www.youtube.com/shorts/example")
+                .build();
+
+        given(agentJobRepository.findById(jobId)).willReturn(Optional.of(job));
+
+        agentService.updateJobResult(jobId, null, null, "https://cdn/skeleton.json", null, null);
+
+        assertThat(job.getStatus()).isEqualTo(JobStatus.COMPLETED);
+        assertThat(job.getResultData()).isNull();
+    }
+}
