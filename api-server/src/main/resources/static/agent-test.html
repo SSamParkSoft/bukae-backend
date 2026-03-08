@@ -1011,17 +1011,44 @@
             padding: 15px;
             border-top: 1px dashed rgba(0, 240, 255, 0.2);
             background: rgba(0, 0, 0, 0.6);
+            max-height: 55vh;
+            overflow-y: auto;
         }
 
-        /* Script Timeline Card UI */
+        .accordion-content::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .accordion-content::-webkit-scrollbar-track {
+            background: rgba(0, 0, 0, 0.3);
+        }
+
+        .accordion-content::-webkit-scrollbar-thumb {
+            background: rgba(0, 240, 255, 0.3);
+            border-radius: 3px;
+        }
+
+        .accordion-content::-webkit-scrollbar-thumb:hover {
+            background: var(--accent-color);
+        }
+
+        /* Script Timeline Grid Card UI */
+        .script-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            gap: 15px;
+        }
+
         .script-card {
             background: linear-gradient(135deg, rgba(15, 23, 42, 0.8), rgba(0, 0, 0, 0.9));
-            border-left: 3px solid var(--accent-color);
+            border-top: 3px solid var(--accent-color);
             padding: 15px;
-            margin-bottom: 10px;
-            border-radius: 2px;
-            box-shadow: inset 0 0 20px rgba(0, 240, 255, 0.05);
+            border-radius: 4px;
+            box-shadow: inset 0 0 20px rgba(0, 240, 255, 0.05), 0 5px 15px rgba(0, 0, 0, 0.5);
             font-family: var(--font-main);
+            display: flex;
+            /* 내부 컨텐츠 유연성 */
+            flex-direction: column;
         }
 
         .script-card-header {
@@ -1759,20 +1786,43 @@
                         const json = await res.json();
 
                         // JSON 구조를 기반으로 Card UI로 분해 및 재구성
+
+                        // 기획안 영문 Key를 한글 친화적 단어로 변환하기 위한 맵
+                        const guideKeyMap = {
+                            "title": "🎬 숏츠 기획안 타이틀",
+                            "concept": "✨ 핵심 콘셉트 (Concept)",
+                            "target_audience": "🎯 타겟 시청자",
+                            "hook_strategy": "⏱️ 초반 3초 훅(Hook)",
+                            "core_message": "핵심 전닱 메시지",
+                            "visual_style": "🎨 시각적 연출 스타일",
+                            "bgm_sound": "🎵 BGM 및 사운드 이펙트",
+                            "editing_points": "✂️ 편집 중요 포인트",
+                            "call_to_action": "🔔 콜 투 액션 (CTA)",
+                            "description": "상세 설명",
+                            "duration": "예상 영상 길이 (초)",
+                            "platform": "타겟 플랫폼(플랫폼)",
+                            "tone_and_manner": "톤 앤 매너(분위기)",
+                            "sections": "상세 섹션 구분"
+                        };
+                        const translateKey = (k) => guideKeyMap[k.toLowerCase()] || k.replace(/_/g, ' ');
+
                         let guideHtml = '<div class="guide-grid">';
 
                         const parseGuideNested = (obj, pKey) => {
                             for (const [k, v] of Object.entries(obj)) {
                                 if (typeof v === 'object' && v !== null && !Array.isArray(v)) {
-                                    parseGuideNested(v, k);
+                                    // 뎔럳 객체이면 재귀 호출 (현재 키를 뱤모 키로)
+                                    parseGuideNested(v, translateKey(k));
                                 } else {
                                     let valStr = Array.isArray(v) ? v.join('<br>• ') : String(v);
                                     if (Array.isArray(v) && v.length > 0) valStr = '• ' + valStr;
                                     valStr = valStr.replace(/\n- /g, '<br>• ').replace(/\n\* /g, '<br>• ').replace(/\n/g, '<br>');
 
+                                    const combinedTitle = pKey ? `${pKey} ➜ ${translateKey(k)}` : translateKey(k);
+
                                     guideHtml += `
                                         <div class="guide-card">
-                                            <div class="guide-card-title">${pKey ? `${pKey} > ` : ''}${k.replace(/_/g, ' ')}</div>
+                                            <div class="guide-card-title">${combinedTitle}</div>
                                             <div class="guide-card-text">${valStr}</div>
                                         </div>
                                     `;
@@ -1801,13 +1851,13 @@
                         const txt = await res.text();
 
                         // 마크다운 형태의 대본을 씬 단위로 잘라 카드 UI로 변환. '##' 또는 '###' 기준.
-                        let scriptHtml = '';
+                        let scriptHtml = '<div class="script-grid">';
                         const sections = txt.split(/#{2,3}\s+/).filter(s => s.trim() !== '');
 
                         if (sections.length <= 1) { // 단순 텍스트일 때
                             let textBody = txt.replace(/\*\*(.*?)\*\*/g, '<strong><span style="color:white;">$1</span></strong>');
                             textBody = textBody.replace(/\n- /g, '<br>• ').replace(/\n\* /g, '<br>• ').replace(/\n/g, '<br>');
-                            scriptHtml = `<div class="script-card"><div class="script-card-content">${textBody}</div></div>`;
+                            scriptHtml += `<div class="script-card"><div class="script-card-content">${textBody}</div></div>`;
                         } else {
                             sections.forEach(sec => {
                                 const splitIdx = sec.indexOf('\n');
@@ -1825,6 +1875,7 @@
                                 `;
                             });
                         }
+                        scriptHtml += '</div>';
 
                         html += `
                             <details class="sci-fi-accordion" open>
