@@ -1,7 +1,10 @@
 package com.java.bukae.agent.event;
 
+import com.java.bukae.agent.dto.message.AgentSourceCommandMessage;
 import com.java.bukae.agent.entity.AgentJob;
+import com.java.bukae.agent.entity.AgentWorkflowState;
 import com.java.bukae.agent.entity.JobStatus;
+import com.java.bukae.agent.service.AgentWorkflowStateService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -14,10 +17,10 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -25,6 +28,9 @@ class AgentMqEventListenerTest {
 
     @Mock
     private RabbitTemplate rabbitTemplate;
+
+    @Mock
+    private AgentWorkflowStateService agentWorkflowStateService;
 
     @InjectMocks
     private AgentMqEventListener agentMqEventListener;
@@ -50,20 +56,34 @@ class AgentMqEventListenerTest {
                 .productInfoText("상품 설명")
                 .productImageUrls(List.of("https://cdn/image.png"))
                 .build();
+        given(agentWorkflowStateService.getByJobId(jobId)).willReturn(AgentWorkflowState.builder()
+                .jobId(jobId)
+                .stateVersion(0L)
+                .workflowVersion("v1")
+                .jobStatus(JobStatus.PENDING)
+                .currentStage("PENDING")
+                .snapshotData(new java.util.HashMap<>(java.util.Map.of(
+                        "videoUrl", "https://www.youtube.com/shorts/example",
+                        "productInfoUrl", "https://example.com/product",
+                        "productInfoText", "상품 설명"
+                )))
+                .build());
 
         agentMqEventListener.handleAgentJobCreated(new AgentJobCreatedEvent(job));
 
-        ArgumentCaptor<Map<String, Object>> payloadCaptor = ArgumentCaptor.forClass(Map.class);
+        ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
         verify(rabbitTemplate).convertAndSend(
                 org.mockito.ArgumentMatchers.eq("studio.exchange"),
                 org.mockito.ArgumentMatchers.eq("agent.source.create"),
                 payloadCaptor.capture()
         );
 
-        Map<String, Object> payload = payloadCaptor.getValue();
-        assertThat(payload.get("job_id")).isEqualTo(jobId.toString());
-        assertThat(payload.get("user_id")).isEqualTo(userId.toString());
-        assertThat(payload.get("video_url")).isEqualTo("https://www.youtube.com/shorts/example");
+        assertThat(payloadCaptor.getValue()).isInstanceOf(AgentSourceCommandMessage.class);
+        AgentSourceCommandMessage payload = (AgentSourceCommandMessage) payloadCaptor.getValue();
+        assertThat(payload.getJob_id()).isEqualTo(jobId);
+        assertThat(payload.getUser_id()).isEqualTo(userId);
+        assertThat(payload.getVideo_url()).isEqualTo("https://www.youtube.com/shorts/example");
+        assertThat(payload.getState_version()).isEqualTo(0L);
     }
 
     @Test
@@ -72,7 +92,13 @@ class AgentMqEventListenerTest {
         UUID jobId = UUID.randomUUID();
 
         agentMqEventListener.handleInterviewAnswerSubmitted(
-                new AgentInterviewAnswerSubmittedEvent(jobId, "사용자 답변")
+                new AgentInterviewAnswerSubmittedEvent(
+                        jobId,
+                        "사용자 답변",
+                        4L,
+                        "v1",
+                        java.util.Map.of("latestInterviewAnswer", "사용자 답변")
+                )
         );
 
         ArgumentCaptor<Object> messageCaptor = ArgumentCaptor.forClass(Object.class);
@@ -83,7 +109,11 @@ class AgentMqEventListenerTest {
         );
 
         Object message = messageCaptor.getValue();
+        assertThat(message).hasFieldOrProperty("message_id");
         assertThat(message).hasFieldOrPropertyWithValue("job_id", jobId);
+        assertThat(message).hasFieldOrPropertyWithValue("state_version", 4L);
+        assertThat(message).hasFieldOrPropertyWithValue("workflow_version", "v1");
         assertThat(message).hasFieldOrPropertyWithValue("answer", "사용자 답변");
+        assertThat(message).hasFieldOrPropertyWithValue("state_snapshot", java.util.Map.of("latestInterviewAnswer", "사용자 답변"));
     }
 }

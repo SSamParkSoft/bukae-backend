@@ -1,5 +1,7 @@
 # 🚀 Bukae GPU Worker 수동 배포 가이드
 
+> 공유 GPU 서버에서 `bukae-ai` 와 같이 돌릴 때는 `GPU_ALLOWED_IDS` 를 반드시 지정하세요.
+
 이 문서는 **CI/CD 없이** GPU 서버(Ubuntu/Conda)에 워커를 수동으로 배포하고 실행하는 절차를 설명합니다.
 
 ---
@@ -40,10 +42,10 @@ cp .env.example .env
 vim .env
 ```
 
-> **[중요] GPU 설정 확인 (.env)**
+> **[중요] GPU 설정 확인 (.env / shell)**
 > ```ini
 > USE_GPU_ACCELERATION="true"
-> GPU_DEVICE_COUNT=8
+> GPU_ALLOWED_IDS=4,5,6,7
 > ```
 
 ---
@@ -53,7 +55,9 @@ vim .env
 `scripts/run_gpu.sh` 스크립트가 Conda 환경 생성부터 실행까지 자동으로 처리합니다.
 
 ```bash
-# 백그라운드 실행 (로그는 nohup.out에 저장)
+# 공유 GPU 서버 기본 예시: render lane = 4,5,6,7
+export GPU_ALLOWED_IDS=4,5,6,7
+export WORKER_CONCURRENCY=4
 nohup ./scripts/run_gpu.sh > worker.log 2>&1 &
 
 # 로그 확인 (실시간)

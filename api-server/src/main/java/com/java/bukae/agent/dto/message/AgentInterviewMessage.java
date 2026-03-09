@@ -18,7 +18,11 @@ import java.util.UUID;
 @AllArgsConstructor
 public class AgentInterviewMessage implements Serializable {
 
+    private String message_id;
     private UUID job_id; // 파이썬 측과 맞추기 위해 snake_case 연동 (또는 Jackson 속성 지정)
+    private long state_version;
+    private String workflow_version;
     private String answer;
+    private Object state_snapshot;
 
 }

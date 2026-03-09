@@ -47,7 +47,8 @@ class Config(BaseSettings):
     
     # GPU 가속 설정
     USE_GPU_ACCELERATION: bool = Field(default=False)
-    GPU_DEVICE_COUNT: int = Field(default=8) # 0~7번 전체 사용 (LLM 미사용)
+    GPU_DEVICE_COUNT: int = Field(default=8)
+    GPU_ALLOWED_IDS: list[int] = Field(default_factory=list)
     GPU_PRESET: str = Field(default='p4') # NVENC Preset (p4=faster/balanced, p5=slow/quality)
     NVENC_CQ_TARGET: int = Field(default=25) # Constant Quality Target (Higher=Lower Quality/Faster)
 
@@ -90,12 +91,39 @@ class Config(BaseSettings):
             
             return cleaned
         return v
+
+    @field_validator('GPU_ALLOWED_IDS', mode='before')
+    @classmethod
+    def parse_gpu_allowed_ids(cls, v: any) -> list[int]:
+        """
+        공유 GPU 서버에서 사용할 "물리 GPU ID" 목록을 파싱합니다.
+        우선순위:
+        1. GPU_ALLOWED_IDS
+        2. CUDA_VISIBLE_DEVICES
+        3. GPU_DEVICE_COUNT 기반 0..N-1
+        """
+        if isinstance(v, list):
+            return [int(item) for item in v]
+
+        if isinstance(v, str) and v.strip():
+            return [int(item.strip()) for item in v.split(",") if item.strip()]
+
+        visible_devices = os.getenv("CUDA_VISIBLE_DEVICES", "").strip()
+        if visible_devices:
+            return [int(item.strip()) for item in visible_devices.split(",") if item.strip()]
+
+        gpu_count = int(os.getenv("GPU_DEVICE_COUNT", "8") or "8")
+        return list(range(max(gpu_count, 1)))
     
     
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        self.GPU_DEVICE_COUNT = len(self.GPU_ALLOWED_IDS) if self.GPU_ALLOWED_IDS else self.GPU_DEVICE_COUNT
         # 초기화 완료 로그
-        logger.info(f"✅ [Config] 구성 로드 완료 (Exchange: {self.EXCHANGE_NAME})")
+        logger.info(
+            f"✅ [Config] 구성 로드 완료 (Exchange: {self.EXCHANGE_NAME}, "
+            f"Allowed GPUs: {self.GPU_ALLOWED_IDS})"
+        )
 
 # 싱글톤 인스턴스
 try:

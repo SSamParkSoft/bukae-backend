@@ -17,7 +17,7 @@ class FFmpegExecutor:
     def __init__(self, task_id: str):
         self.logger = get_logger(__name__, job_id=task_id)
 
-    def run(self, v_stream, a_stream, output_path, duration, strategy):
+    def run(self, v_stream, a_stream, output_path, duration, strategy, env_overrides=None):
         """
         FFmpeg 파이프라인(Generator -> Pipe -> Encoder) 실행
         """
@@ -33,6 +33,8 @@ class FFmpegExecutor:
 
         # 환경변수(CUDA 등) 적용
         custom_env = os.environ.copy()
+        if env_overrides:
+            custom_env.update(env_overrides)
         
         if config.USE_GPU_ACCELERATION:
              self.logger.info(f"🚀 [인코딩] GPU Strategy 적용 (Preset: {config.GPU_PRESET})")
@@ -49,7 +51,7 @@ class FFmpegExecutor:
             # GPU 상태 로깅 (Optional)
             if config.USE_GPU_ACCELERATION:
                 try:
-                    gpu_id = custom_env.get("CUDA_VISIBLE_DEVICES", "0")
+                    gpu_id = custom_env.get("BUKAE_GPU_ID", custom_env.get("CUDA_VISIBLE_DEVICES", "0"))
                     gpu_stat = subprocess.check_output(['nvidia-smi', '--query-gpu=utilization.gpu,memory.used', '--format=csv,noheader,nounits', '-i', str(gpu_id)])
                     self.logger.info(f"📊 [GPU 상태] ID:{gpu_id} | {gpu_stat.decode().strip()}")
                 except:

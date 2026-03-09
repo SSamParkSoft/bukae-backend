@@ -1,6 +1,7 @@
 import ffmpeg
 import os
 import logging
+import hashlib
 from typing import List, Tuple, Optional
 
 from src.dtos import Scene
@@ -89,9 +90,10 @@ class Composer:
         # 6. 최종 인코딩 (Encoding)
         # Strategy 패턴을 사용하여 환경(GPU/CPU)에 맞는 코덱과 파라미터 로드
         if config.USE_GPU_ACCELERATION:
-             # Composer는 단일 프로세스이므로 단순하게 GPU 0번 할당 (필요 시 Round Robin 가능)
-             strategy = GpuStrategy(0)
-             os.environ["CUDA_VISIBLE_DEVICES"] = "0"
+             gpu_id = self._get_composition_gpu_id()
+             strategy = GpuStrategy(gpu_id)
+             os.environ["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
+             os.environ["BUKAE_GPU_ID"] = str(gpu_id)
              mode_str = "GPU (h264_nvenc)"
         else:
              strategy = CpuStrategy()
@@ -122,6 +124,11 @@ class Composer:
                 details={"stderr": err_log},
                 original_exception=e
             )
+
+    def _get_composition_gpu_id(self) -> int:
+        allowed_gpu_ids = config.GPU_ALLOWED_IDS or [0]
+        task_hash = int(hashlib.md5(self.work_dir.encode()).hexdigest(), 16)
+        return allowed_gpu_ids[task_hash % len(allowed_gpu_ids)]
 
     def _stitch_video_streams(self, v_streams, a_streams, scenes) -> Tuple[object, object, float]:
         """

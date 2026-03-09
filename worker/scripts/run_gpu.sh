@@ -53,9 +53,18 @@ echo "✅ NVENC (h264_nvenc) 지원 확인 완료!"
 
 # 나머지 설정
 export TZ="Asia/Seoul"
-export USE_GPU_ACCELERATION="true"
-export CUDA_VISIBLE_DEVICES="0,1,2,3,4,5,6,7" # 0~7번 모두 사용 (LLM 미사용)
-export GPU_DEVICE_COUNT="8"
+export USE_GPU_ACCELERATION="${USE_GPU_ACCELERATION:-true}"
+
+# 공유 GPU 서버 기본값: balanced profile
+# - bukae-ai: 0,1,2,3
+# - render worker: 4,5,6,7
+export GPU_ALLOWED_IDS="${GPU_ALLOWED_IDS:-4,5,6,7}"
+export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-$GPU_ALLOWED_IDS}"
+
+IFS=',' read -r -a GPU_ID_ARRAY <<< "$GPU_ALLOWED_IDS"
+export GPU_DEVICE_COUNT="${GPU_DEVICE_COUNT:-${#GPU_ID_ARRAY[@]}}"
+
+WORKER_CONCURRENCY="${WORKER_CONCURRENCY:-$GPU_DEVICE_COUNT}"
 
 # .env 체크
 if [ ! -f "$PROJECT_ROOT/.env" ]; then
@@ -69,9 +78,11 @@ mkdir -p temp cache
 echo "📂 작업 디렉토리 준비: $(pwd)/temp"
 
 # Celery 워커 실행
-echo "🚀 Celery Worker 시작 (GPU Mode - 8 workers)"
+echo "🚀 Celery Worker 시작 (GPU Mode)"
+echo "   허용 GPU: $GPU_ALLOWED_IDS"
+echo "   워커 동시성: $WORKER_CONCURRENCY"
 exec celery -A src.celery_app worker \
     --loglevel=info \
     -Q studio.work.queue \
-    -c 8 \
+    -c "$WORKER_CONCURRENCY" \
     -n gpu-worker@%h

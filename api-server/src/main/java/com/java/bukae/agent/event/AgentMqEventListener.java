@@ -1,7 +1,10 @@
 package com.java.bukae.agent.event;
 
 import com.java.bukae.agent.dto.message.AgentInterviewMessage;
+import com.java.bukae.agent.dto.message.AgentSourceCommandMessage;
 import com.java.bukae.agent.entity.AgentJob;
+import com.java.bukae.agent.entity.AgentWorkflowState;
+import com.java.bukae.agent.service.AgentWorkflowStateService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -12,6 +15,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 
 @Slf4j
 @Component
@@ -19,6 +23,7 @@ import java.util.Map;
 public class AgentMqEventListener {
 
     private final RabbitTemplate rabbitTemplate;
+    private final AgentWorkflowStateService agentWorkflowStateService;
 
     @Value("${rabbitmq.exchange.name}")
     private String exchangeName;
@@ -34,13 +39,21 @@ public class AgentMqEventListener {
         AgentJob job = event.job();
 
         try {
-            Map<String, Object> payload = new HashMap<>();
-            payload.put("job_id", job.getId().toString());
-            payload.put("user_id", job.getUserId().toString());
-            payload.put("video_url", job.getVideoUrl());
-            payload.put("product_info_url", job.getProductInfoUrl());
-            payload.put("product_info_text", job.getProductInfoText());
-            payload.put("product_image_urls", job.getProductImageUrls());
+            AgentWorkflowState workflowState = agentWorkflowStateService.getByJobId(job.getId());
+            Map<String, Object> stateSnapshot = new HashMap<>(workflowState.getSnapshotData());
+
+            AgentSourceCommandMessage payload = AgentSourceCommandMessage.builder()
+                    .message_id(UUID.randomUUID().toString())
+                    .job_id(job.getId())
+                    .user_id(job.getUserId())
+                    .state_version(workflowState.getStateVersion())
+                    .workflow_version(workflowState.getWorkflowVersion())
+                    .video_url(job.getVideoUrl())
+                    .product_info_url(job.getProductInfoUrl())
+                    .product_info_text(job.getProductInfoText())
+                    .product_image_urls(job.getProductImageUrls())
+                    .state_snapshot(stateSnapshot)
+                    .build();
 
             rabbitTemplate.convertAndSend(exchangeName, sourceRoutingKey, payload);
             log.info("[AgentMqEventListener] 소싱 메시지 RabbitMQ 발행 완료 (RoutingKey: {})", sourceRoutingKey);
@@ -54,8 +67,12 @@ public class AgentMqEventListener {
     public void handleInterviewAnswerSubmitted(AgentInterviewAnswerSubmittedEvent event) {
         try {
             AgentInterviewMessage message = AgentInterviewMessage.builder()
+                    .message_id(UUID.randomUUID().toString())
                     .job_id(event.jobId())
+                    .state_version(event.stateVersion())
+                    .workflow_version(event.workflowVersion())
                     .answer(event.answer())
+                    .state_snapshot(event.stateSnapshot())
                     .build();
 
             rabbitTemplate.convertAndSend(exchangeName, agentInterviewRoutingKey, message);

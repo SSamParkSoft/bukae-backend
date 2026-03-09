@@ -26,6 +26,7 @@ import java.util.UUID;
 public class AgentService {
 
     private final AgentJobRepository agentJobRepository;
+    private final AgentWorkflowStateService agentWorkflowStateService;
     private final ApplicationEventPublisher eventPublisher;
 
     /**
@@ -47,6 +48,7 @@ public class AgentService {
 
         // 2. DB 영속성 보장 (이 시점에 UUID 채번 및 CreatedAt 생성됨)
         AgentJob savedJob = agentJobRepository.save(newJob);
+        agentWorkflowStateService.initializeForJob(savedJob);
 
         // 3. DB 커밋 이후에만 MQ 발행하도록 도메인 이벤트 발행
         eventPublisher.publishEvent(new AgentJobCreatedEvent(savedJob));
@@ -74,9 +76,17 @@ public class AgentService {
         // DB에 답변 누적 (원한다면 Append 로직을 짤 수 있으나, 현재 모델은 LangGraph가 State로 직접 추적함)
         // 일단 프론트엔드가 '분석중' 으로 표시하도록 상태 롤백
         job.updateStatus(JobStatus.ANALYZING);
+        agentWorkflowStateService.recordInterviewAnswer(jobId, request.getAnswer());
+        var workflowState = agentWorkflowStateService.getByJobId(jobId);
 
         // 커밋 이후에만 인터뷰 메시지가 발행되도록 이벤트 발행
-        eventPublisher.publishEvent(new AgentInterviewAnswerSubmittedEvent(job.getId(), request.getAnswer()));
+        eventPublisher.publishEvent(new AgentInterviewAnswerSubmittedEvent(
+                job.getId(),
+                request.getAnswer(),
+                workflowState.getStateVersion(),
+                workflowState.getWorkflowVersion(),
+                workflowState.getSnapshotData() == null ? Map.of() : new HashMap<>(workflowState.getSnapshotData())
+        ));
 
         log.info("[AgentService] 💬 유저 인터뷰 응답 RabbitMQ 발행 완료 - Job: {}, Answer(length): {}",
                 jobId, request.getAnswer().length());
@@ -180,6 +190,7 @@ public class AgentService {
         }
 
         job.fail(errorMessage);
+        agentWorkflowStateService.recordFailure(jobId, "DLQ_FAILED", errorMessage);
         log.error("[AgentService] DLQ 유입으로 Job을 FAILED 처리합니다. jobId={}, reason={}", jobId, errorMessage);
         return true;
     }

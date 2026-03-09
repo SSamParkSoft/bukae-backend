@@ -104,9 +104,13 @@ class VideoEngine:
             if config.USE_GPU_ACCELERATION:
                 gpu_id = self._get_gpu_id(self.task_id, scene_index)
                 strategy = GpuStrategy(gpu_id)
-                os.environ["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
+                env_overrides = {
+                    "CUDA_VISIBLE_DEVICES": str(gpu_id),
+                    "BUKAE_GPU_ID": str(gpu_id),
+                }
             else:
                 strategy = CpuStrategy()
+                env_overrides = None
 
             # 4. 비디오/이미지 스트림 생성 (VisualRenderer Call)
             if video_path and scene.video:
@@ -121,7 +125,14 @@ class VideoEngine:
             # 6. 최종 실행 (Executor Call)
             self.logger.info(f"🎬 [렌더링 시작] 씬 {scene.sceneId} (길이: {actual_duration:.3f}초)")
             
-            self.executor.run(video_stream, audio_stream, output_path, actual_duration, strategy)
+            self.executor.run(
+                video_stream,
+                audio_stream,
+                output_path,
+                actual_duration,
+                strategy,
+                env_overrides=env_overrides,
+            )
 
             scene.duration = actual_duration
             return output_path
@@ -153,11 +164,12 @@ class VideoEngine:
         # 씬 인덱스를 섞지 않고, Task 단위로만 랜덤성을 부여
         task_hash = int(hashlib.md5(task_id.encode()).hexdigest(), 16)
         
-        gpu_count = config.GPU_DEVICE_COUNT if config.GPU_DEVICE_COUNT > 0 else 1
+        allowed_gpu_ids = config.GPU_ALLOWED_IDS or [0]
+        gpu_count = len(allowed_gpu_ids)
         start_offset = task_hash % gpu_count
         
         # 2. 씬 인덱스만큼 순차 이동 (Round Robin)
         # 예: 시작점 2번, 씬 0->2, 씬 1->3, 씬 2->4 ...
-        selected_gpu = (start_offset + scene_index) % gpu_count
+        selected_gpu_index = (start_offset + scene_index) % gpu_count
         
-        return selected_gpu
+        return allowed_gpu_ids[selected_gpu_index]

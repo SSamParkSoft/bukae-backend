@@ -3,6 +3,7 @@ package com.java.bukae.agent.service;
 import com.java.bukae.agent.dto.request.AgentInterviewAnswerRequest;
 import com.java.bukae.agent.dto.request.AgentJobCreateRequest;
 import com.java.bukae.agent.entity.AgentJob;
+import com.java.bukae.agent.entity.AgentWorkflowState;
 import com.java.bukae.agent.entity.JobStatus;
 import com.java.bukae.agent.event.AgentInterviewAnswerSubmittedEvent;
 import com.java.bukae.agent.event.AgentJobCreatedEvent;
@@ -32,6 +33,9 @@ class AgentServiceTest {
 
     @Mock
     private AgentJobRepository agentJobRepository;
+
+    @Mock
+    private AgentWorkflowStateService agentWorkflowStateService;
 
     @Mock
     private ApplicationEventPublisher eventPublisher;
@@ -66,6 +70,8 @@ class AgentServiceTest {
 
         agentService.createAgentJob(userId, request);
 
+        verify(agentWorkflowStateService).initializeForJob(any(AgentJob.class));
+
         ArgumentCaptor<AgentJobCreatedEvent> captor = ArgumentCaptor.forClass(AgentJobCreatedEvent.class);
         verify(eventPublisher).publishEvent(captor.capture());
         assertThat(captor.getValue().job().getUserId()).isEqualTo(userId);
@@ -85,16 +91,26 @@ class AgentServiceTest {
                 .build();
 
         given(agentJobRepository.findById(jobId)).willReturn(Optional.of(job));
+        given(agentWorkflowStateService.getByJobId(jobId)).willReturn(AgentWorkflowState.builder()
+                .jobId(jobId)
+                .stateVersion(3L)
+                .workflowVersion("v1")
+                .jobStatus(JobStatus.ANALYZING)
+                .currentStage("ANALYZING")
+                .build());
 
         agentService.submitInterviewAnswer(jobId, userId, new AgentInterviewAnswerRequest("답변 내용"));
 
         assertThat(job.getStatus()).isEqualTo(JobStatus.ANALYZING);
+        verify(agentWorkflowStateService).recordInterviewAnswer(jobId, "답변 내용");
 
         ArgumentCaptor<AgentInterviewAnswerSubmittedEvent> captor =
                 ArgumentCaptor.forClass(AgentInterviewAnswerSubmittedEvent.class);
         verify(eventPublisher).publishEvent(captor.capture());
         assertThat(captor.getValue().jobId()).isEqualTo(jobId);
         assertThat(captor.getValue().answer()).isEqualTo("답변 내용");
+        assertThat(captor.getValue().stateVersion()).isEqualTo(3L);
+        assertThat(captor.getValue().workflowVersion()).isEqualTo("v1");
     }
 
     @Test
@@ -154,5 +170,24 @@ class AgentServiceTest {
 
         assertThat(job.getStatus()).isEqualTo(JobStatus.COMPLETED);
         assertThat(job.getResultData()).isNull();
+    }
+
+    @Test
+    @DisplayName("DLQ 실패 마감은 workflow state에도 FAILED를 기록해야 한다")
+    void markJobFailedFromDlq_shouldRecordWorkflowFailure() {
+        UUID jobId = UUID.randomUUID();
+        AgentJob job = AgentJob.builder()
+                .id(jobId)
+                .userId(UUID.randomUUID())
+                .status(JobStatus.ANALYZING)
+                .videoUrl("https://www.youtube.com/shorts/example")
+                .build();
+
+        given(agentJobRepository.findById(jobId)).willReturn(Optional.of(job));
+
+        boolean marked = agentService.markJobFailedFromDlq(jobId, "dlq error");
+
+        assertThat(marked).isTrue();
+        verify(agentWorkflowStateService).recordFailure(jobId, "DLQ_FAILED", "dlq error");
     }
 }
