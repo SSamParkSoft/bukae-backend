@@ -23,7 +23,7 @@ fi
 eval "$(conda shell.bash hook)"
 
 if ! command -v conda &> /dev/null; then
-    echo "❌ Error: 'conda'git checkout .명령어를 찾을 수 없습니다."
+    echo "❌ Error: 'conda' 명령어를 찾을 수 없습니다."
     exit 1
 fi
 
@@ -58,10 +58,10 @@ export USE_GPU_ACCELERATION="${USE_GPU_ACCELERATION:-true}"
 # 공유 GPU 서버 기본값: balanced profile
 # - bukae-ai: 0,1,2,3
 # - render worker: 4,5,6,7
-export GPU_ALLOWED_IDS="${GPU_ALLOWED_IDS:-4,5,6,7}"
-export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-$GPU_ALLOWED_IDS}"
+export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-4,5,6,7}"
+export GPU_ALLOWED_IDS="${GPU_ALLOWED_IDS:-$CUDA_VISIBLE_DEVICES}"
 
-IFS=',' read -r -a GPU_ID_ARRAY <<< "$GPU_ALLOWED_IDS"
+IFS=',' read -r -a GPU_ID_ARRAY <<< "$CUDA_VISIBLE_DEVICES"
 export GPU_DEVICE_COUNT="${GPU_DEVICE_COUNT:-${#GPU_ID_ARRAY[@]}}"
 
 WORKER_CONCURRENCY="${WORKER_CONCURRENCY:-$GPU_DEVICE_COUNT}"

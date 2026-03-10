@@ -81,6 +81,32 @@ class AgentServiceTest {
     }
 
     @Test
+    @DisplayName("agent job 생성은 상품 URL/텍스트/이미지 URL을 정규화해서 저장해야 한다")
+    void createAgentJob_shouldNormalizeOptionalInputs() {
+        UUID userId = UUID.randomUUID();
+        AgentJobCreateRequest request = new AgentJobCreateRequest(
+                "  https://www.youtube.com/shorts/example  ",
+                "  www.example.com/product  ",
+                "   핵심 상품 설명   ",
+                List.of(" https://img.example.com/a.jpg ", " ", "www.example.com/img-b.jpg")
+        );
+
+        given(agentJobRepository.save(any(AgentJob.class)))
+                .willAnswer(invocation -> invocation.getArgument(0, AgentJob.class));
+
+        agentService.createAgentJob(userId, request);
+
+        ArgumentCaptor<AgentJobCreatedEvent> captor = ArgumentCaptor.forClass(AgentJobCreatedEvent.class);
+        verify(eventPublisher).publishEvent(captor.capture());
+        AgentJob savedJob = captor.getValue().job();
+        assertThat(savedJob.getVideoUrl()).isEqualTo("https://www.youtube.com/shorts/example");
+        assertThat(savedJob.getProductInfoUrl()).isEqualTo("https://www.example.com/product");
+        assertThat(savedJob.getProductInfoText()).isEqualTo("핵심 상품 설명");
+        assertThat(savedJob.getProductImageUrls())
+                .containsExactly("https://img.example.com/a.jpg", "https://www.example.com/img-b.jpg");
+    }
+
+    @Test
     @DisplayName("인터뷰 답변 제출은 소유권과 상태를 확인한 뒤 AFTER_COMMIT 이벤트를 발행해야 한다")
     void submitInterviewAnswer_shouldPublishAfterCommitEvent() {
         UUID userId = UUID.randomUUID();

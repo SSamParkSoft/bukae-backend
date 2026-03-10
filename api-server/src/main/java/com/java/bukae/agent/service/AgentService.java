@@ -17,10 +17,13 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -39,13 +42,18 @@ public class AgentService {
     public AgentJobResponse createAgentJob(UUID userId, AgentJobCreateRequest request) {
         log.info("[AgentService] 소싱 및 분석 Job 생성 요청 수신. UserID={}", userId);
 
+        String normalizedVideoUrl = normalizeRequiredText(request.getVideoUrl());
+        String normalizedProductInfoUrl = normalizeOptionalUrl(request.getProductInfoUrl());
+        String normalizedProductInfoText = normalizeOptionalText(request.getProductInfoText());
+        List<String> normalizedProductImageUrls = normalizeOptionalUrls(request.getProductImageUrls());
+
         // 1. 엔티티 생성 및 초기 상태 설정
         AgentJob newJob = AgentJob.builder()
                 .userId(userId)
-                .videoUrl(request.getVideoUrl())
-                .productInfoUrl(request.getProductInfoUrl())
-                .productInfoText(request.getProductInfoText())
-                .productImageUrls(request.getProductImageUrls())
+                .videoUrl(normalizedVideoUrl)
+                .productInfoUrl(normalizedProductInfoUrl)
+                .productInfoText(normalizedProductInfoText)
+                .productImageUrls(normalizedProductImageUrls)
                 .build();
 
         // 2. DB 영속성 보장 (이 시점에 UUID 채번 및 CreatedAt 생성됨)
@@ -254,5 +262,52 @@ public class AgentService {
         if (source.containsKey(key) && source.get(key) != null) {
             target.put(key, source.get(key));
         }
+    }
+
+    private String normalizeRequiredText(String value) {
+        return value == null ? null : value.trim();
+    }
+
+    private String normalizeOptionalText(String value) {
+        if (value == null) {
+            return null;
+        }
+        String normalized = value.trim();
+        return normalized.isBlank() ? null : normalized;
+    }
+
+    private String normalizeOptionalUrl(String value) {
+        String normalized = normalizeOptionalText(value);
+        if (normalized == null) {
+            return null;
+        }
+        if (normalized.startsWith("www.")) {
+            normalized = "https://" + normalized;
+        }
+        try {
+            URI uri = new URI(normalized);
+            if (uri.getScheme() == null || uri.getHost() == null) {
+                return normalized;
+            }
+            String scheme = uri.getScheme().toLowerCase();
+            if (!scheme.equals("http") && !scheme.equals("https")) {
+                return normalized;
+            }
+            return uri.toString();
+        } catch (URISyntaxException e) {
+            return normalized;
+        }
+    }
+
+    private List<String> normalizeOptionalUrls(List<String> urls) {
+        if (urls == null || urls.isEmpty()) {
+            return null;
+        }
+        List<String> normalized = urls.stream()
+                .map(this::normalizeOptionalUrl)
+                .filter(value -> value != null && !value.isBlank())
+                .distinct()
+                .collect(Collectors.toList());
+        return normalized.isEmpty() ? null : normalized;
     }
 }

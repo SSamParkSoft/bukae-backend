@@ -1,9 +1,10 @@
 import os
+import json
 from pathlib import Path
 from src.logger import get_logger
-from typing import Optional
+from typing import Optional, Annotated
 from pydantic import Field, field_validator, ValidationInfo
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, SettingsConfigDict, NoDecode
 
 logger = get_logger(__name__)
 
@@ -48,7 +49,7 @@ class Config(BaseSettings):
     # GPU 가속 설정
     USE_GPU_ACCELERATION: bool = Field(default=False)
     GPU_DEVICE_COUNT: int = Field(default=8)
-    GPU_ALLOWED_IDS: list[int] = Field(default_factory=list)
+    GPU_ALLOWED_IDS: Annotated[list[int], NoDecode] = Field(default_factory=list)
     GPU_PRESET: str = Field(default='p4') # NVENC Preset (p4=faster/balanced, p5=slow/quality)
     NVENC_CQ_TARGET: int = Field(default=25) # Constant Quality Target (Higher=Lower Quality/Faster)
 
@@ -106,7 +107,16 @@ class Config(BaseSettings):
             return [int(item) for item in v]
 
         if isinstance(v, str) and v.strip():
-            return [int(item.strip()) for item in v.split(",") if item.strip()]
+            raw = v.strip()
+            if raw.startswith("[") and raw.endswith("]"):
+                try:
+                    decoded = json.loads(raw)
+                    if isinstance(decoded, list):
+                        return [int(item) for item in decoded]
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    pass
+
+            return [int(item.strip()) for item in raw.split(",") if item.strip()]
 
         visible_devices = os.getenv("CUDA_VISIBLE_DEVICES", "").strip()
         if visible_devices:
