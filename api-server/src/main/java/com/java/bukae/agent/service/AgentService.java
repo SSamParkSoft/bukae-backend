@@ -4,6 +4,7 @@ import com.java.bukae.agent.dto.request.AgentInterviewAnswerRequest;
 import com.java.bukae.agent.dto.request.AgentJobCreateRequest;
 import com.java.bukae.agent.dto.response.AgentJobResponse;
 import com.java.bukae.agent.entity.AgentJob;
+import com.java.bukae.agent.entity.AgentWorkflowState;
 import com.java.bukae.agent.entity.JobStatus;
 import com.java.bukae.agent.event.AgentInterviewAnswerSubmittedEvent;
 import com.java.bukae.agent.event.AgentJobCreatedEvent;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -73,11 +75,18 @@ public class AgentService {
             throw new IllegalStateException("현재 유저의 답변을 기다리는 상태가 아닙니다.");
         }
 
+        AgentWorkflowState workflowStateBeforeAnswer = agentWorkflowStateService.getByJobId(jobId);
+        Map<String, Object> resumeContextSnapshot = copyInterviewResumeContext(workflowStateBeforeAnswer.getSnapshotData());
+
         // DB에 답변 누적 (원한다면 Append 로직을 짤 수 있으나, 현재 모델은 LangGraph가 State로 직접 추적함)
         // 일단 프론트엔드가 '분석중' 으로 표시하도록 상태 롤백
         job.updateStatus(JobStatus.ANALYZING);
         agentWorkflowStateService.recordInterviewAnswer(jobId, request.getAnswer());
         var workflowState = agentWorkflowStateService.getByJobId(jobId);
+        Map<String, Object> eventSnapshot = workflowState.getSnapshotData() == null
+                ? new HashMap<>()
+                : new HashMap<>(workflowState.getSnapshotData());
+        mergeInterviewResumeContext(eventSnapshot, resumeContextSnapshot);
 
         // 커밋 이후에만 인터뷰 메시지가 발행되도록 이벤트 발행
         eventPublisher.publishEvent(new AgentInterviewAnswerSubmittedEvent(
@@ -85,7 +94,7 @@ public class AgentService {
                 request.getAnswer(),
                 workflowState.getStateVersion(),
                 workflowState.getWorkflowVersion(),
-                workflowState.getSnapshotData() == null ? Map.of() : new HashMap<>(workflowState.getSnapshotData())
+                eventSnapshot
         ));
 
         log.info("[AgentService] 💬 유저 인터뷰 응답 RabbitMQ 발행 완료 - Job: {}, Answer(length): {}",
@@ -210,5 +219,40 @@ public class AgentService {
 
     private boolean isTerminalStatus(JobStatus status) {
         return status == JobStatus.COMPLETED || status == JobStatus.FAILED;
+    }
+
+    private Map<String, Object> copyInterviewResumeContext(Map<String, Object> snapshotData) {
+        if (snapshotData == null || snapshotData.isEmpty()) {
+            return Map.of();
+        }
+
+        Map<String, Object> resumeContext = new HashMap<>();
+        copyIfPresent(snapshotData, resumeContext, "currentQuestion");
+        copyIfPresent(snapshotData, resumeContext, "currentQuestionId");
+        copyIfPresent(snapshotData, resumeContext, "currentTargetSlots");
+        copyIfPresent(snapshotData, resumeContext, "interviewStrategyContext");
+        return resumeContext;
+    }
+
+    private void mergeInterviewResumeContext(Map<String, Object> baseSnapshot, Map<String, Object> resumeContextSnapshot) {
+        if (resumeContextSnapshot == null || resumeContextSnapshot.isEmpty()) {
+            return;
+        }
+
+        copyIfPresent(resumeContextSnapshot, baseSnapshot, "currentQuestion");
+        copyIfPresent(resumeContextSnapshot, baseSnapshot, "currentQuestionId");
+
+        Object rawTargetSlots = resumeContextSnapshot.get("currentTargetSlots");
+        if (rawTargetSlots instanceof List<?> targetSlots && !targetSlots.isEmpty()) {
+            baseSnapshot.put("currentTargetSlots", targetSlots);
+        }
+
+        copyIfPresent(resumeContextSnapshot, baseSnapshot, "interviewStrategyContext");
+    }
+
+    private void copyIfPresent(Map<String, Object> source, Map<String, Object> target, String key) {
+        if (source.containsKey(key) && source.get(key) != null) {
+            target.put(key, source.get(key));
+        }
     }
 }

@@ -19,6 +19,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -91,13 +93,33 @@ class AgentServiceTest {
                 .build();
 
         given(agentJobRepository.findById(jobId)).willReturn(Optional.of(job));
-        given(agentWorkflowStateService.getByJobId(jobId)).willReturn(AgentWorkflowState.builder()
+        AgentWorkflowState beforeAnswer = AgentWorkflowState.builder()
+                .jobId(jobId)
+                .stateVersion(2L)
+                .workflowVersion("v1")
+                .jobStatus(JobStatus.WAITING_USER_INTERVIEW)
+                .currentStage("INTERVIEW_PENDING")
+                .snapshotData(Map.of(
+                        "currentQuestion", "질문",
+                        "currentQuestionId", "question-1",
+                        "currentTargetSlots", List.of("face_plan", "narration_type", "target_duration_sec", "target_audience"),
+                        "filledSlots", Map.of("core_message", "핵심 메시지")
+                ))
+                .build();
+        AgentWorkflowState afterAnswer = AgentWorkflowState.builder()
                 .jobId(jobId)
                 .stateVersion(3L)
                 .workflowVersion("v1")
                 .jobStatus(JobStatus.ANALYZING)
                 .currentStage("ANALYZING")
-                .build());
+                .snapshotData(Map.of(
+                        "stateVersion", 3L,
+                        "currentStage", "ANALYZING",
+                        "filledSlots", Map.of("core_message", "핵심 메시지"),
+                        "latestInterviewAnswer", "답변 내용"
+                ))
+                .build();
+        given(agentWorkflowStateService.getByJobId(jobId)).willReturn(beforeAnswer, afterAnswer);
 
         agentService.submitInterviewAnswer(jobId, userId, new AgentInterviewAnswerRequest("답변 내용"));
 
@@ -111,6 +133,11 @@ class AgentServiceTest {
         assertThat(captor.getValue().answer()).isEqualTo("답변 내용");
         assertThat(captor.getValue().stateVersion()).isEqualTo(3L);
         assertThat(captor.getValue().workflowVersion()).isEqualTo("v1");
+        assertThat(captor.getValue().stateSnapshot())
+                .containsEntry("currentQuestion", "질문")
+                .containsEntry("currentQuestionId", "question-1")
+                .containsEntry("currentTargetSlots", List.of("face_plan", "narration_type", "target_duration_sec", "target_audience"))
+                .containsEntry("latestInterviewAnswer", "답변 내용");
     }
 
     @Test
