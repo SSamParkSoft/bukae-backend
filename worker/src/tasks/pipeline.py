@@ -29,9 +29,10 @@ def execute_video_pipeline(task_instance, task_id: str, request_dto: EncodingReq
         # 1. 초기 알림
         status_updater(task_id, JobStatus.PROCESSING.value, "리소스 확보 및 작업 환경 구축 중", 5)
 
+        target_fps = request_dto.renderSettings.fps
         asset_mgr = AssetManager(task_id)
-        video_engine = VideoEngine(asset_mgr.work_dir, task_id=task_id)
-        composer = Composer(asset_mgr.work_dir, task_id=task_id)
+        video_engine = VideoEngine(asset_mgr.work_dir, task_id=task_id, target_fps=target_fps)
+        composer = Composer(asset_mgr.work_dir, task_id=task_id, target_fps=target_fps)
 
         # 2. 전역 리소스(BGM) 다운로드
         bgm_path = None

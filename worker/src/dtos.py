@@ -81,6 +81,19 @@ class RenderSettings(BaseModel):
             return 1.0
         return v
 
+    @field_validator('fps', mode='before')
+    @classmethod
+    def validate_fps(cls, v):
+        if v is None:
+            return 30
+        try:
+            fps = int(v)
+            if fps <= 0:
+                return 30
+            return fps
+        except (ValueError, TypeError):
+            return 30
+
 class Transition(BaseModel):
     """
     씬 전환 효과 설정

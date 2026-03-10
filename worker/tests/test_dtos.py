@@ -45,6 +45,22 @@ class TestRenderSettings:
         settings_zero = RenderSettings(**payload_zero)
         assert settings_zero.playbackSpeed == 1.0
 
+    def test_fps_validation(self):
+        """fps가 0 이하이거나 비정상이면 기본값 30으로 보정되는지 테스트"""
+        payload_zero = {
+            "resolution": {"width": 1280, "height": 720},
+            "fps": 0
+        }
+        settings_zero = RenderSettings(**payload_zero)
+        assert settings_zero.fps == 30
+
+        payload_invalid = {
+            "resolution": {"width": 1280, "height": 720},
+            "fps": "bad"
+        }
+        settings_invalid = RenderSettings(**payload_invalid)
+        assert settings_invalid.fps == 30
+
 class TestVideoJobPayload:
     def test_full_payload_parsing(self):
         """전체 JSON 구조가 정상적으로 파싱되는지 통합 테스트"""
@@ -97,4 +113,3 @@ class TestVideoJobPayload:
         }
         job = VideoJobPayload(**data)
         assert job.encodingRequest.audio.bgm.url == "http://alias.com/bgm"
-

@@ -10,11 +10,12 @@ class VisualRenderer:
     - 이미지: Ken Burns 효과, Fit/Contain Scaling
     """
 
-    def __init__(self, canvas_w: int = 1080, canvas_h: int = 1920, pix_fmt: str = 'yuv420p'):
+    def __init__(self, canvas_w: int = 1080, canvas_h: int = 1920, pix_fmt: str = 'yuv420p', target_fps: int = 30):
         self.logger = get_logger(__name__)
         self.canvas_w = canvas_w
         self.canvas_h = canvas_h
         self.pix_fmt = pix_fmt
+        self.target_fps = target_fps
 
     def prepare_video(self, video_path: str, video_layer, duration: float, strategy):
         """
@@ -54,7 +55,12 @@ class VisualRenderer:
         # 5. 최종 길이 컷팅
         stream = stream.trim(duration=duration)
         
-        return stream.filter('setsar', 1).filter('fps', fps=30, round='up').filter('format', self.pix_fmt)
+        return (
+            stream
+            .filter('setsar', 1)
+            .filter('fps', fps=self.target_fps, round='up')
+            .filter('format', self.pix_fmt)
+        )
 
     def prepare_image(self, image_path: str, image_layer, duration: float, strategy):
         """
@@ -79,4 +85,9 @@ class VisualRenderer:
             # Contain/Cover 정적 리사이징 (Strategy 사용)
             stream = strategy.apply_scale(stream, self.canvas_w, self.canvas_h, mode='contain')
         
-        return stream.filter('setsar', 1).filter('format', strategy.get_pixel_format())
+        return (
+            stream
+            .filter('setsar', 1)
+            .filter('fps', fps=self.target_fps, round='up')
+            .filter('format', strategy.get_pixel_format())
+        )

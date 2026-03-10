@@ -23,8 +23,9 @@ class Composer:
     후처리(Post-Processing) 로직을 담당합니다.
     """
 
-    def __init__(self, work_dir: str, task_id: str):
+    def __init__(self, work_dir: str, task_id: str, target_fps: int = 30):
         self.work_dir = work_dir
+        self.target_fps = target_fps
         self.logger = get_logger(__name__, job_id=task_id)
         
         # [New] Transition Manager (Manual Implementation)
@@ -47,23 +48,9 @@ class Composer:
         """
         output_path = os.path.join(self.work_dir, "final_result.mp4")
         
-        v_streams = []
-        a_streams = []
-        
         # 1. 입력 스트림 전처리 (Normalization)
         # 모든 입력 클립을 동일한 타임베이스와 오디오 포맷으로 통일해야 xfade 등에서 오류가 발생하지 않음
-        for p in clip_paths:
-            inp = ffmpeg.input(p)
-            v_streams.append(
-                inp.video
-                .filter('setsar', 1)      # Pixel Aspect Ratio 1:1 강제
-                .filter('settb', 'AVTB')  # Timebase 정규화 (중요)
-            )
-            a_streams.append(
-                inp.audio
-                .filter('aresample', 44100)
-                .filter('aformat', channel_layouts='stereo') # Mono -> Stereo 변환
-            )
+        v_streams, a_streams = self._normalize_input_streams(clip_paths)
         
         if not v_streams:
             raise CompositionError("합성할 입력 클립이 없습니다.")
@@ -129,6 +116,26 @@ class Composer:
         allowed_gpu_ids = config.GPU_ALLOWED_IDS or [0]
         task_hash = int(hashlib.md5(self.work_dir.encode()).hexdigest(), 16)
         return allowed_gpu_ids[task_hash % len(allowed_gpu_ids)]
+
+    def _normalize_input_streams(self, clip_paths: List[str]) -> Tuple[List[object], List[object]]:
+        v_streams = []
+        a_streams = []
+
+        for p in clip_paths:
+            inp = ffmpeg.input(p)
+            v_streams.append(
+                inp.video
+                .filter('setsar', 1)
+                .filter('settb', 'AVTB')
+                .filter('fps', fps=self.target_fps, round='up')
+            )
+            a_streams.append(
+                inp.audio
+                .filter('aresample', 44100)
+                .filter('aformat', channel_layouts='stereo')
+            )
+
+        return v_streams, a_streams
 
     def _stitch_video_streams(self, v_streams, a_streams, scenes) -> Tuple[object, object, float]:
         """
@@ -208,8 +215,8 @@ class Composer:
         
         # 1. Video Speed Control
         # setpts=PTS/SPEED
-        # fps=30: 배속 시 프레임이 비거나 넘치는 것을 방지하기 위해 FPS 재조정 (필수)
-        v_stream = v_stream.filter('setpts', f"PTS/{speed}").filter('fps', fps=30, round='up')
+        # target_fps: 배속 시 프레임이 비거나 넘치는 것을 방지하기 위해 FPS 재조정 (필수)
+        v_stream = v_stream.filter('setpts', f"PTS/{speed}").filter('fps', fps=self.target_fps, round='up')
         
         # 2. Audio Speed Control
         # atempo 필터는 0.5 ~ 2.0 사이만 지원하므로, 범위를 벗어나면 체이닝(Chaining) 필요

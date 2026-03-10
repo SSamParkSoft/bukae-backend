@@ -28,9 +28,10 @@ class VideoEngine:
     CANVAS_W = 1080
     CANVAS_H = 1920
 
-    def __init__(self, work_dir: str, task_id: str):
+    def __init__(self, work_dir: str, task_id: str, target_fps: int = 30):
         self.work_dir = work_dir
         self.task_id = task_id
+        self.target_fps = target_fps
         self.logger = get_logger(__name__, job_id=task_id)
         
         if not os.path.exists(work_dir):
@@ -38,7 +39,7 @@ class VideoEngine:
 
         # [Component Initialization]
         self.audio_mixer = AudioMixer()
-        self.visual_renderer = VisualRenderer(self.CANVAS_W, self.CANVAS_H)
+        self.visual_renderer = VisualRenderer(self.CANVAS_W, self.CANVAS_H, target_fps=target_fps)
         self.text_service = TextOverlayService(self.CANVAS_W, self.CANVAS_H)
         # Executor는 Task ID 로깅을 위해 매번 생성하거나 여기서 생성
         self.executor = FFmpegExecutor(task_id)
