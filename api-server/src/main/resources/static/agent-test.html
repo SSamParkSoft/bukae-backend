@@ -123,6 +123,7 @@
             display: flex;
             flex-direction: column;
             gap: 4px;
+            min-width: 0;
         }
 
         .header-sub {
@@ -131,6 +132,9 @@
             color: rgba(0, 240, 255, 0.5);
             letter-spacing: 3px;
             text-transform: uppercase;
+            line-height: 1.6;
+            max-width: min(100%, 920px);
+            overflow-wrap: anywhere;
         }
 
         .header-sub span {
@@ -238,6 +242,7 @@
             font-family: var(--font-mono);
             font-size: 12px;
             font-weight: 600;
+            min-width: 0;
         }
 
         .vital-box {
@@ -249,6 +254,14 @@
             background: rgba(0, 0, 0, 0.5);
             letter-spacing: 1px;
             color: var(--text-muted);
+            min-width: 0;
+            max-width: 100%;
+        }
+
+        .vital-box span {
+            min-width: 0;
+            overflow-wrap: anywhere;
+            word-break: break-word;
         }
 
         .ping {
@@ -316,6 +329,7 @@
             overflow: hidden;
             /* 영역 밖 콘텐츠 숨김 및 박스 사이즈 유지 */
             box-sizing: border-box;
+            min-width: 0;
         }
 
         .panel::before {
@@ -617,6 +631,7 @@
             line-height: 1.5;
             position: relative;
             min-height: 0;
+            min-width: 0;
         }
 
         .terminal-box::-webkit-scrollbar {
@@ -659,6 +674,8 @@
             max-width: 90%;
             /* 폭 확대 */
             animation: fadeInLog 0.3s ease-out;
+            overflow-wrap: anywhere;
+            word-break: break-word;
         }
 
         /* Color variants for bot messages */
@@ -700,6 +717,7 @@
             opacity: 0.8;
             border-bottom: 1px dashed rgba(255, 255, 255, 0.2);
             padding-bottom: 4px;
+            overflow-wrap: anywhere;
         }
 
         .chat-user {
@@ -716,6 +734,8 @@
             max-width: 85%;
             font-weight: bold;
             animation: fadeInLog 0.3s ease-out;
+            overflow-wrap: anywhere;
+            word-break: break-word;
         }
 
         /* Inline Chat Input Form */
@@ -956,6 +976,8 @@
             font-size: 14px;
             color: #cbd5e1;
             line-height: 1.6;
+            overflow-wrap: anywhere;
+            word-break: break-word;
         }
 
         /* Sci-Fi Accordion & Card UI */
@@ -1104,6 +1126,8 @@
             color: #cbd5e1;
             font-size: 13px;
             line-height: 1.5;
+            overflow-wrap: anywhere;
+            word-break: break-word;
         }
 
         .artifact-section-title {
@@ -1140,6 +1164,8 @@
             font-size: 13px;
             line-height: 1.5;
             color: #cbd5e1;
+            overflow-wrap: anywhere;
+            word-break: break-word;
         }
 
         .scene-field strong {
@@ -1165,6 +1191,8 @@
             padding: 10px 12px;
             vertical-align: top;
             line-height: 1.55;
+            overflow-wrap: anywhere;
+            word-break: break-word;
         }
 
         .script-table th {
@@ -1339,6 +1367,7 @@
             color: #f8fafc;
             margin-bottom: 10px;
             max-width: 26ch;
+            overflow-wrap: anywhere;
         }
 
         .hero-copy {
@@ -1346,6 +1375,7 @@
             color: #94a3b8;
             line-height: 1.6;
             max-width: 34ch;
+            overflow-wrap: anywhere;
         }
 
         .side-section {
@@ -1450,6 +1480,7 @@
             border: 1px solid rgba(255, 255, 255, 0.08);
             background: rgba(255, 255, 255, 0.02);
             transition: 0.2s ease;
+            min-width: 0;
         }
 
         .pipeline-node-label {
@@ -1464,6 +1495,16 @@
             font-size: 13px;
             font-weight: 700;
             color: #cbd5e1;
+            overflow-wrap: anywhere;
+            word-break: break-word;
+        }
+
+        #analysisContent,
+        #resultContent,
+        #eventTerminal,
+        .tab-container,
+        .tab-panel {
+            min-width: 0;
         }
 
         .pipeline-node.active {
@@ -1568,7 +1609,7 @@
             <div class="header-left">
                 <h1>BUKAE agent <span>BETA v0.2</span></h1>
                 <div class="header-sub">
-                    CREATIVE DIRECTOR AI ▸ <span id="headerRuntimeText">SYSTEM ONLINE</span> ▸ NODE: aigpu66 ▸ <span id="headerMissionText">파이프라인 대기 중</span>
+                    CREATIVE DIRECTOR AI ▸ <span id="headerRuntimeText">SYSTEM ONLINE</span> ▸ <span id="headerMissionText">파이프라인 대기 중</span>
                 </div>
             </div>
 
@@ -1632,43 +1673,12 @@
                     </div>
                 </div>
 
-                <div class="side-section">
-                    <div class="side-label">Quick Presets</div>
-                    <div class="preset-grid">
-                        <button type="button" class="preset-btn" data-product-info-text="무선 청소기 홍보 숏츠. 가성비와 먼지 비움 편의성을 강조하고 싶어요.">
-                            <strong>상품 홍보</strong>
-                            장점과 CTA 중심
-                        </button>
-                        <button type="button" class="preset-btn" data-product-info-text="정보형 숏츠. 핵심 팁 3개를 짧고 명확하게 전달하고 싶어요.">
-                            <strong>정보형</strong>
-                            훅과 전달 순서 중심
-                        </button>
-                        <button type="button" class="preset-btn" data-product-info-text="개인 브랜딩 숏츠. 내가 잘하는 분야와 말투가 자연스럽게 보였으면 해요.">
-                            <strong>브랜딩</strong>
-                            캐릭터와 전문성 중심
-                        </button>
-                        <button type="button" class="preset-btn" data-product-info-text="리뷰 숏츠. 직접 써보고 느낀 장단점이 선명하게 보였으면 좋겠어요.">
-                            <strong>리뷰</strong>
-                            신뢰감과 비교 중심
-                        </button>
-                    </div>
-                </div>
-
-                <div class="side-section">
-                    <div class="side-label">Session Readout</div>
-                    <div class="status-board">
-                        <div class="status-row"><span>현재 단계</span><strong id="currentStageText">STANDBY</strong></div>
-                        <div class="status-row"><span>오케스트레이션</span><strong id="currentModeText">READY</strong></div>
-                        <div class="status-row"><span>마지막 신호</span><strong id="lastSignalText">명령 대기 중</strong></div>
-                    </div>
-                </div>
-
                 <div style="flex-grow:1;"></div>
 
                 <button id="btnSubmit" class="btn-primary" style="margin-top:auto;">🚀 파이프라인 가동 (START)</button>
                 <div
                     style="margin-top:18px;font-size:11px;color:#64748b;font-family:var(--font-mono);text-align:center;line-height:1.6;">
-                    DEVELOPMENT HUD ONLY<br>실시간 채팅, SSE 스트림, 결과물 렌더링이 한 화면에서 동작합니다.
+                    DEVELOPMENT HUD ONLY<br>실시간 대화와 분석 로그, 최종 결과물을 한 화면에서 확인합니다.
                 </div>
             </div>
 
@@ -1774,9 +1784,6 @@
         const txtLatency = document.getElementById('txtLatency');
         const headerRuntimeText = document.getElementById('headerRuntimeText');
         const headerMissionText = document.getElementById('headerMissionText');
-        const currentStageText = document.getElementById('currentStageText');
-        const currentModeText = document.getElementById('currentModeText');
-        const lastSignalText = document.getElementById('lastSignalText');
 
         let currentJobId = null;
         let eventSource = null;
@@ -1796,18 +1803,6 @@
             if (savedToken) {
                 document.getElementById('jwtToken').value = savedToken;
             }
-
-            document.querySelectorAll('.preset-btn').forEach(btn => {
-                btn.addEventListener('click', () => {
-                    const nextText = btn.dataset.productInfoText || '';
-                    document.getElementById('productInfoText').value = nextText;
-                    if (!inputVideoUrl.value.trim()) {
-                        inputVideoUrl.focus();
-                    } else {
-                        document.getElementById('productInfoText').focus();
-                    }
-                });
-            });
 
             resetMissionReadout();
         });
@@ -1857,9 +1852,6 @@
         }
 
         function resetMissionReadout() {
-            if (currentStageText) currentStageText.innerText = 'STANDBY';
-            if (currentModeText) currentModeText.innerText = 'READY';
-            if (lastSignalText) lastSignalText.innerText = '명령 대기 중';
             if (headerRuntimeText) headerRuntimeText.innerText = 'SYSTEM ONLINE';
             if (headerMissionText) headerMissionText.innerText = '파이프라인 대기 중';
             setPipelineStage('INIT');
@@ -1908,9 +1900,6 @@
                 'FAILED': 'INTERRUPTED'
             };
 
-            if (currentStageText) currentStageText.innerText = stageLabelMap[stage] || stage;
-            if (currentModeText) currentModeText.innerText = modeMap[stage] || (stage === 'SYS' ? 'BOOTING' : 'RUNNING');
-            if (lastSignalText) lastSignalText.innerText = String(message || '').replace(/\s+/g, ' ').slice(0, 72) || '신호 없음';
             if (headerRuntimeText) headerRuntimeText.innerText = stage === 'FAILED' || stage === 'SYS_ERR' ? 'SIGNAL DEGRADED' : 'SYSTEM ONLINE';
             if (headerMissionText) headerMissionText.innerText = stage === 'INTERVIEW_PENDING'
                 ? '사용자 입력 대기 중'
@@ -1920,7 +1909,7 @@
                         ? '전략 분석 리포트 준비 완료'
                         : stage === 'FAILED'
                             ? '파이프라인 중단'
-                            : '파이프라인 실행 중';
+                            : `${modeMap[stage] || (stage === 'SYS' ? 'BOOTING' : stageLabelMap[stage] || 'RUNNING')} · 파이프라인 실행 중`;
 
             setPipelineStage(stage);
         }
