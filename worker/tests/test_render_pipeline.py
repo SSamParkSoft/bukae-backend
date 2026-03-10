@@ -1,3 +1,4 @@
+from pathlib import Path
 from types import SimpleNamespace
 
 import ffmpeg
@@ -47,3 +48,10 @@ class TestComposerFpsNormalization:
         compiled = _compile_video_stream(v_streams[0])
 
         assert "fps=fps=24:round=up" in compiled
+
+    def test_get_composition_gpu_id_should_accept_path_work_dir(self):
+        composer = Composer(work_dir=Path("temp/test-job"), task_id="test-job", target_fps=24)
+
+        gpu_id = composer._get_composition_gpu_id()
+
+        assert isinstance(gpu_id, int)

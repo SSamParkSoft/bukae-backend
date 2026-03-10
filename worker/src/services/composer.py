@@ -24,7 +24,7 @@ class Composer:
     """
 
     def __init__(self, work_dir: str, task_id: str, target_fps: int = 30):
-        self.work_dir = work_dir
+        self.work_dir = os.fspath(work_dir)
         self.target_fps = target_fps
         self.logger = get_logger(__name__, job_id=task_id)
         
@@ -114,7 +114,7 @@ class Composer:
 
     def _get_composition_gpu_id(self) -> int:
         allowed_gpu_ids = config.GPU_ALLOWED_IDS or [0]
-        task_hash = int(hashlib.md5(self.work_dir.encode()).hexdigest(), 16)
+        task_hash = int(hashlib.md5(self.work_dir.encode('utf-8')).hexdigest(), 16)
         return allowed_gpu_ids[task_hash % len(allowed_gpu_ids)]
 
     def _normalize_input_streams(self, clip_paths: List[str]) -> Tuple[List[object], List[object]]:
