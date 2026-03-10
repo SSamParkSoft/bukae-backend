@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>BUKAE agent BETA v0.1</title>
+    <title>BUKAE agent BETA v0.2</title>
     <!-- Sci-Fi / Cyberpunk Fonts -->
     <link rel="stylesheet"
         href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
@@ -1105,6 +1105,451 @@
             font-size: 13px;
             line-height: 1.5;
         }
+
+        .artifact-section-title {
+            color: var(--warning-glow);
+            font-family: var(--font-mono);
+            font-size: 13px;
+            margin: 18px 0 10px;
+            letter-spacing: 0.06em;
+        }
+
+        .scene-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 14px;
+        }
+
+        .scene-card {
+            background: rgba(15, 23, 42, 0.72);
+            border: 1px solid rgba(0, 240, 255, 0.18);
+            border-radius: 4px;
+            padding: 14px;
+        }
+
+        .scene-card-title {
+            color: var(--accent-color);
+            font-weight: 800;
+            font-size: 13px;
+            margin-bottom: 10px;
+            font-family: var(--font-mono);
+        }
+
+        .scene-field {
+            margin-bottom: 8px;
+            font-size: 13px;
+            line-height: 1.5;
+            color: #cbd5e1;
+        }
+
+        .scene-field strong {
+            color: #f8fafc;
+        }
+
+        .script-table-wrap {
+            overflow-x: auto;
+            border: 1px solid rgba(0, 240, 255, 0.15);
+            background: rgba(2, 6, 23, 0.75);
+        }
+
+        .script-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+            color: #e2e8f0;
+        }
+
+        .script-table th,
+        .script-table td {
+            border: 1px solid rgba(0, 240, 255, 0.12);
+            padding: 10px 12px;
+            vertical-align: top;
+            line-height: 1.55;
+        }
+
+        .script-table th {
+            background: rgba(0, 240, 255, 0.08);
+            color: var(--accent-color);
+            font-family: var(--font-mono);
+            font-size: 12px;
+            white-space: nowrap;
+        }
+
+        /* -----------------------------------------------------------
+           V0.2 UI Lift
+        ----------------------------------------------------------- */
+        body {
+            background:
+                radial-gradient(circle at top left, rgba(0, 240, 255, 0.12), transparent 28%),
+                radial-gradient(circle at top right, rgba(255, 183, 0, 0.10), transparent 24%),
+                radial-gradient(circle at bottom center, rgba(0, 255, 157, 0.06), transparent 34%),
+                linear-gradient(180deg, #020617 0%, #030712 100%);
+        }
+
+        body::after {
+            content: '';
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            background:
+                radial-gradient(circle at 20% 18%, rgba(255, 255, 255, 0.05) 0 1px, transparent 1px),
+                radial-gradient(circle at 72% 24%, rgba(255, 255, 255, 0.04) 0 1px, transparent 1px),
+                radial-gradient(circle at 58% 72%, rgba(255, 255, 255, 0.03) 0 1px, transparent 1px);
+            background-size: 240px 240px, 320px 320px, 280px 280px;
+            opacity: 0.5;
+            z-index: 1;
+        }
+
+        .container {
+            gap: 18px;
+        }
+
+        .header {
+            min-height: 72px;
+            padding: 16px 24px;
+            border: 1px solid rgba(0, 240, 255, 0.18);
+            border-bottom: 1px solid rgba(0, 240, 255, 0.32);
+            box-shadow:
+                inset 0 0 18px rgba(0, 240, 255, 0.06),
+                0 10px 40px rgba(0, 0, 0, 0.28);
+        }
+
+        .header h1 {
+            font-size: 28px;
+            letter-spacing: 3.6px;
+        }
+
+        .system-vitals {
+            gap: 12px;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+        }
+
+        .vital-box {
+            min-height: 36px;
+            border-radius: 999px;
+            padding: 6px 12px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            background: linear-gradient(180deg, rgba(255, 255, 255, 0.03), rgba(0, 0, 0, 0.45));
+            box-shadow: inset 0 0 14px rgba(255, 255, 255, 0.02);
+        }
+
+        .panel,
+        .tab-container {
+            border-radius: 10px;
+            background:
+                linear-gradient(180deg, rgba(15, 23, 42, 0.88), rgba(2, 6, 23, 0.92));
+            box-shadow:
+                inset 0 1px 0 rgba(255, 255, 255, 0.05),
+                0 12px 40px rgba(0, 0, 0, 0.35);
+        }
+
+        .panel {
+            padding: 22px;
+        }
+
+        .panel-title {
+            margin-bottom: 18px;
+        }
+
+        .hud-frame {
+            gap: 16px;
+            padding: 16px;
+            border-radius: 14px;
+            background:
+                linear-gradient(180deg, rgba(6, 12, 25, 0.82), rgba(2, 6, 23, 0.78));
+        }
+
+        .tab-header {
+            padding: 10px 14px 0;
+            gap: 6px;
+            background: linear-gradient(180deg, rgba(0, 240, 255, 0.04), transparent);
+        }
+
+        .tab-btn {
+            border-radius: 999px;
+            border: 1px solid transparent;
+            padding: 11px 16px;
+            font-size: 11px;
+            letter-spacing: 0.08em;
+        }
+
+        .tab-btn.active {
+            border-bottom-color: transparent;
+            border-color: rgba(0, 240, 255, 0.20);
+            box-shadow: inset 0 0 12px rgba(0, 240, 255, 0.06);
+        }
+
+        .terminal-box {
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            background:
+                radial-gradient(circle at top, rgba(0, 240, 255, 0.04), transparent 28%),
+                rgba(1, 4, 10, 0.92);
+        }
+
+        .chat-bot,
+        .chat-user {
+            backdrop-filter: blur(10px);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+        }
+
+        .chat-bot {
+            border-left-width: 4px;
+        }
+
+        .chat-user {
+            border-right-width: 4px;
+        }
+
+        .hero-card {
+            position: relative;
+            padding: 18px;
+            border-radius: 14px;
+            border: 1px solid rgba(0, 240, 255, 0.18);
+            background:
+                linear-gradient(135deg, rgba(0, 240, 255, 0.10), rgba(0, 0, 0, 0.0) 42%),
+                linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(0, 0, 0, 0.30));
+            overflow: hidden;
+            margin-bottom: 18px;
+        }
+
+        .hero-card::after {
+            content: '';
+            position: absolute;
+            inset: auto -20% -60% auto;
+            width: 240px;
+            height: 240px;
+            background: radial-gradient(circle, rgba(255, 183, 0, 0.15), transparent 60%);
+            pointer-events: none;
+        }
+
+        .hero-kicker {
+            font-family: var(--font-mono);
+            font-size: 10px;
+            color: rgba(0, 240, 255, 0.72);
+            letter-spacing: 0.22em;
+            margin-bottom: 10px;
+        }
+
+        .hero-title {
+            font-size: 18px;
+            font-weight: 800;
+            line-height: 1.35;
+            color: #f8fafc;
+            margin-bottom: 10px;
+            max-width: 26ch;
+        }
+
+        .hero-copy {
+            font-size: 13px;
+            color: #94a3b8;
+            line-height: 1.6;
+            max-width: 34ch;
+        }
+
+        .side-section {
+            margin-bottom: 18px;
+        }
+
+        .side-label {
+            font-family: var(--font-mono);
+            font-size: 11px;
+            letter-spacing: 0.18em;
+            color: rgba(255, 255, 255, 0.62);
+            margin-bottom: 10px;
+            text-transform: uppercase;
+        }
+
+        .input-shell {
+            padding: 14px;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.07);
+            background: rgba(2, 6, 23, 0.68);
+        }
+
+        .field-hint {
+            margin-top: 7px;
+            color: #64748b;
+            font-size: 11px;
+            line-height: 1.5;
+        }
+
+        .preset-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 8px;
+        }
+
+        .preset-btn {
+            border: 1px solid rgba(0, 240, 255, 0.18);
+            background: rgba(0, 240, 255, 0.05);
+            color: #dbeafe;
+            padding: 10px 12px;
+            border-radius: 10px;
+            font-family: var(--font-main);
+            font-size: 12px;
+            cursor: pointer;
+            text-align: left;
+            transition: 0.2s ease;
+        }
+
+        .preset-btn:hover {
+            transform: translateY(-1px);
+            border-color: rgba(0, 240, 255, 0.34);
+            background: rgba(0, 240, 255, 0.10);
+        }
+
+        .preset-btn strong {
+            display: block;
+            color: #f8fafc;
+            margin-bottom: 4px;
+        }
+
+        .status-board {
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.07);
+            background: rgba(2, 6, 23, 0.72);
+            padding: 14px;
+            display: grid;
+            gap: 10px;
+        }
+
+        .status-row {
+            display: flex;
+            justify-content: space-between;
+            gap: 12px;
+            font-size: 12px;
+            color: #94a3b8;
+            align-items: center;
+        }
+
+        .status-row strong {
+            color: #f8fafc;
+            font-family: var(--font-mono);
+            font-size: 11px;
+            letter-spacing: 0.08em;
+            text-align: right;
+        }
+
+        .pipeline-strip {
+            display: grid;
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            gap: 10px;
+            padding: 12px 16px 14px;
+            border-bottom: 1px solid rgba(0, 240, 255, 0.10);
+            background:
+                linear-gradient(180deg, rgba(0, 240, 255, 0.04), rgba(0, 0, 0, 0));
+        }
+
+        .pipeline-node {
+            position: relative;
+            min-height: 62px;
+            border-radius: 12px;
+            padding: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            background: rgba(255, 255, 255, 0.02);
+            transition: 0.2s ease;
+        }
+
+        .pipeline-node-label {
+            font-family: var(--font-mono);
+            font-size: 10px;
+            color: rgba(255, 255, 255, 0.56);
+            letter-spacing: 0.18em;
+            margin-bottom: 8px;
+        }
+
+        .pipeline-node-title {
+            font-size: 13px;
+            font-weight: 700;
+            color: #cbd5e1;
+        }
+
+        .pipeline-node.active {
+            border-color: rgba(0, 240, 255, 0.42);
+            background: rgba(0, 240, 255, 0.08);
+            box-shadow: inset 0 0 18px rgba(0, 240, 255, 0.06), 0 0 22px rgba(0, 240, 255, 0.08);
+        }
+
+        .pipeline-node.active .pipeline-node-title,
+        .pipeline-node.active .pipeline-node-label {
+            color: #f8fafc;
+        }
+
+        .pipeline-node.done {
+            border-color: rgba(0, 255, 157, 0.24);
+            background: rgba(0, 255, 157, 0.07);
+        }
+
+        .pipeline-node.done .pipeline-node-title {
+            color: #d1fae5;
+        }
+
+        .pipeline-node.fail {
+            border-color: rgba(255, 0, 60, 0.32);
+            background: rgba(255, 0, 60, 0.08);
+        }
+
+        .pipeline-node.fail .pipeline-node-title {
+            color: #fecdd3;
+        }
+
+        @media (max-width: 1180px) {
+            body {
+                height: auto;
+                min-height: 100vh;
+                overflow: auto;
+            }
+
+            .container,
+            .hud-frame {
+                display: flex;
+                flex-direction: column;
+                height: auto;
+            }
+
+            .header {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 12px;
+            }
+
+            .system-vitals {
+                width: 100%;
+                justify-content: flex-start;
+            }
+
+            .pipeline-strip {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
+
+        @media (max-width: 720px) {
+            body {
+                padding: 10px;
+            }
+
+            .header h1 {
+                font-size: 22px;
+            }
+
+            .panel,
+            .tab-container {
+                border-radius: 12px;
+            }
+
+            .preset-grid,
+            .guide-grid,
+            .scene-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .tab-header {
+                flex-wrap: wrap;
+                padding-bottom: 10px;
+            }
+        }
     </style>
 </head>
 
@@ -1121,9 +1566,9 @@
 
             <!-- 왼쪽: 타이틀 + 서브텍스트 -->
             <div class="header-left">
-                <h1>BUKAE agent <span>BETA v0.1</span></h1>
+                <h1>BUKAE agent <span>BETA v0.2</span></h1>
                 <div class="header-sub">
-                    CREATIVE DIRECTOR AI ▸ <span>SYSTEM ONLINE</span> ▸ NODE: aigpu66 ▸ 파이프라인 대기 중
+                    CREATIVE DIRECTOR AI ▸ <span id="headerRuntimeText">SYSTEM ONLINE</span> ▸ NODE: aigpu66 ▸ <span id="headerMissionText">파이프라인 대기 중</span>
                 </div>
             </div>
 
@@ -1149,36 +1594,81 @@
 
             <!-- COL 1: 콘솔 패널 -->
             <div class="panel col-control">
-                <h3 class="panel-title">[임무 지시] 분석 파라미터 <span class="eng-sub">[INPUT_PARAMS]</span></h3>
+                <h3 class="panel-title">MISSION CONTROL <span class="eng-sub">[LIVE_ORCHESTRATION]</span></h3>
 
-                <div class="form-group" style="margin-top:10px;">
-                    <label>> JWT 인증 토큰 (필수)</label>
-                    <input type="password" id="jwtToken" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..."
-                        autocomplete="off">
+                <div class="hero-card">
+                    <div class="hero-kicker">REFERENCE-DRIVEN SHORTS AGENT</div>
+                    <div class="hero-title">벤치마킹 영상의 문법을 읽고, 질문으로 기획을 완성한 뒤, 바로 촬영 가능한 결과물까지 만듭니다.</div>
+                    <div class="hero-copy">입력은 짧아도 됩니다. 정보가 부족하면 필요한 것만 다시 묻고, 나머지는 레퍼런스와 맥락을 바탕으로 정리합니다.</div>
                 </div>
 
-                <div class="form-group" style="margin-top:-5px;">
-                    <label>> 벤치마킹 타겟 영상 URL (필수)</label>
-                    <input type="text" id="videoUrl" placeholder="https://youtube.com/shorts/..." autocomplete="off">
+                <div class="side-section">
+                    <div class="side-label">Launch Inputs</div>
+                    <div class="input-shell">
+                        <div class="form-group" style="margin-top:0;">
+                            <label>> JWT 인증 토큰 (필수)</label>
+                            <input type="password" id="jwtToken" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..."
+                                autocomplete="off">
+                            <div class="field-hint">현재 로그인 세션의 access token을 넣으면 됩니다.</div>
+                        </div>
+
+                        <div class="form-group" style="margin-top:0;">
+                            <label>> 벤치마킹 타겟 영상 URL (필수)</label>
+                            <input type="text" id="videoUrl" placeholder="https://youtube.com/shorts/..." autocomplete="off">
+                            <div class="field-hint">숏츠/릴스/틱톡 reference URL을 넣으세요.</div>
+                        </div>
+
+                        <div class="form-group" style="margin-top: 0;">
+                            <label>> 제품 및 제품설명 (선택)</label>
+                            <input type="text" id="productInfoText" placeholder="예: 무선 청소기, 가성비 강조, 1인 가구 타겟" autocomplete="off">
+                            <div class="field-hint">짧게 적어도 됩니다. 핵심 장점이나 만들고 싶은 방향만 적으세요.</div>
+                        </div>
+
+                        <div class="form-group" style="margin-top:0; margin-bottom:0;">
+                            <label>> 제품 페이지 URL (선택)</label>
+                            <input type="text" id="productInfoUrl" placeholder="https://store.example.com/item"
+                                autocomplete="off">
+                        </div>
+                    </div>
                 </div>
 
-                <div class="form-group" style="margin-top: 15px;">
-                    <label>> 제품 및 제품설명 (선택)</label>
-                    <input type="text" id="productInfoText" placeholder="예: 무선 청소기, 흡입력 강조, 30대 타겟" autocomplete="off">
+                <div class="side-section">
+                    <div class="side-label">Quick Presets</div>
+                    <div class="preset-grid">
+                        <button type="button" class="preset-btn" data-product-info-text="무선 청소기 홍보 숏츠. 가성비와 먼지 비움 편의성을 강조하고 싶어요.">
+                            <strong>상품 홍보</strong>
+                            장점과 CTA 중심
+                        </button>
+                        <button type="button" class="preset-btn" data-product-info-text="정보형 숏츠. 핵심 팁 3개를 짧고 명확하게 전달하고 싶어요.">
+                            <strong>정보형</strong>
+                            훅과 전달 순서 중심
+                        </button>
+                        <button type="button" class="preset-btn" data-product-info-text="개인 브랜딩 숏츠. 내가 잘하는 분야와 말투가 자연스럽게 보였으면 해요.">
+                            <strong>브랜딩</strong>
+                            캐릭터와 전문성 중심
+                        </button>
+                        <button type="button" class="preset-btn" data-product-info-text="리뷰 숏츠. 직접 써보고 느낀 장단점이 선명하게 보였으면 좋겠어요.">
+                            <strong>리뷰</strong>
+                            신뢰감과 비교 중심
+                        </button>
+                    </div>
                 </div>
 
-                <div class="form-group" style="margin-top:-5px;">
-                    <label>> 제품 페이지 URL (선택)</label>
-                    <input type="text" id="productInfoUrl" placeholder="https://store.example.com/item"
-                        autocomplete="off">
+                <div class="side-section">
+                    <div class="side-label">Session Readout</div>
+                    <div class="status-board">
+                        <div class="status-row"><span>현재 단계</span><strong id="currentStageText">STANDBY</strong></div>
+                        <div class="status-row"><span>오케스트레이션</span><strong id="currentModeText">READY</strong></div>
+                        <div class="status-row"><span>마지막 신호</span><strong id="lastSignalText">명령 대기 중</strong></div>
+                    </div>
                 </div>
 
                 <div style="flex-grow:1;"></div>
 
                 <button id="btnSubmit" class="btn-primary" style="margin-top:auto;">🚀 파이프라인 가동 (START)</button>
                 <div
-                    style="margin-top:20px;font-size:11px;color:#64748b;font-family:var(--font-mono);text-align:center;line-height:1.5;">
-                    *경고: 본 대시보드는 개발팀 디버깅 전용 인터페이스입니다.<br>봇과의 실시간 채팅 및 Raw Payload가 직결됩니다.*
+                    style="margin-top:18px;font-size:11px;color:#64748b;font-family:var(--font-mono);text-align:center;line-height:1.6;">
+                    DEVELOPMENT HUD ONLY<br>실시간 채팅, SSE 스트림, 결과물 렌더링이 한 화면에서 동작합니다.
                 </div>
             </div>
 
@@ -1198,6 +1688,29 @@
                         📦 최종 산출물
                         <span class="tab-badge" id="resultBadge" style="display:none;">NEW</span>
                     </button>
+                </div>
+
+                <div class="pipeline-strip" id="pipelineStrip">
+                    <div class="pipeline-node" data-pipeline="INIT">
+                        <div class="pipeline-node-label">ARM</div>
+                        <div class="pipeline-node-title">세션 준비</div>
+                    </div>
+                    <div class="pipeline-node" data-pipeline="SOURCING">
+                        <div class="pipeline-node-label">SOURCE</div>
+                        <div class="pipeline-node-title">레퍼런스 확보</div>
+                    </div>
+                    <div class="pipeline-node" data-pipeline="ANALYZING">
+                        <div class="pipeline-node-label">ANALYZE</div>
+                        <div class="pipeline-node-title">문법 추출</div>
+                    </div>
+                    <div class="pipeline-node" data-pipeline="INTERVIEW_PENDING">
+                        <div class="pipeline-node-label">INTERVIEW</div>
+                        <div class="pipeline-node-title">기획 보완</div>
+                    </div>
+                    <div class="pipeline-node" data-pipeline="COMPLETED">
+                        <div class="pipeline-node-label">OUTPUT</div>
+                        <div class="pipeline-node-title">결과물 조립</div>
+                    </div>
                 </div>
 
                 <div class="tab-panel active" id="panelChat">
@@ -1259,6 +1772,11 @@
         const txtSSE = document.getElementById('txtSSE');
         const txtJobId = document.getElementById('txtJobId');
         const txtLatency = document.getElementById('txtLatency');
+        const headerRuntimeText = document.getElementById('headerRuntimeText');
+        const headerMissionText = document.getElementById('headerMissionText');
+        const currentStageText = document.getElementById('currentStageText');
+        const currentModeText = document.getElementById('currentModeText');
+        const lastSignalText = document.getElementById('lastSignalText');
 
         let currentJobId = null;
         let eventSource = null;
@@ -1278,6 +1796,20 @@
             if (savedToken) {
                 document.getElementById('jwtToken').value = savedToken;
             }
+
+            document.querySelectorAll('.preset-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const nextText = btn.dataset.productInfoText || '';
+                    document.getElementById('productInfoText').value = nextText;
+                    if (!inputVideoUrl.value.trim()) {
+                        inputVideoUrl.focus();
+                    } else {
+                        document.getElementById('productInfoText').focus();
+                    }
+                });
+            });
+
+            resetMissionReadout();
         });
 
         document.getElementById('jwtToken').addEventListener('change', (e) => {
@@ -1321,6 +1853,76 @@
             if (analysisBadge) analysisBadge.style.display = 'none';
             if (btnAnalysis) btnAnalysis.classList.remove('blinking');
             isJobFinished = false; // 쟬 시작 시 종료 플래그 초기화
+            resetMissionReadout();
+        }
+
+        function resetMissionReadout() {
+            if (currentStageText) currentStageText.innerText = 'STANDBY';
+            if (currentModeText) currentModeText.innerText = 'READY';
+            if (lastSignalText) lastSignalText.innerText = '명령 대기 중';
+            if (headerRuntimeText) headerRuntimeText.innerText = 'SYSTEM ONLINE';
+            if (headerMissionText) headerMissionText.innerText = '파이프라인 대기 중';
+            setPipelineStage('INIT');
+        }
+
+        function setPipelineStage(stage) {
+            const stageOrder = ['INIT', 'SOURCING', 'ANALYZING', 'INTERVIEW_PENDING', 'COMPLETED'];
+            const stageAlias = {
+                'INIT': 'INIT',
+                'SYS': 'INIT',
+                'SOURCING': 'SOURCING',
+                'SOURCING_DONE': 'SOURCING',
+                'ANALYZING': 'ANALYZING',
+                'VIDEO_ANALYZED': 'ANALYZING',
+                'INTERVIEW_PENDING': 'INTERVIEW_PENDING',
+                'COMPLETED': 'COMPLETED',
+                'FAILED': 'COMPLETED'
+            };
+            const normalized = stageAlias[stage] || 'INIT';
+            const activeIndex = stageOrder.indexOf(normalized);
+
+            document.querySelectorAll('.pipeline-node').forEach((node, index) => {
+                node.classList.remove('active', 'done', 'fail');
+                if (index < activeIndex) node.classList.add('done');
+                if (index === activeIndex) node.classList.add(stage === 'FAILED' ? 'fail' : 'active');
+            });
+        }
+
+        function updateMissionReadout(stage, message) {
+            const stageLabelMap = {
+                'SYS': 'SYSTEM',
+                'INIT': 'INIT',
+                'SOURCING': 'SOURCING',
+                'SOURCING_DONE': 'SOURCE OK',
+                'ANALYZING': 'ANALYZING',
+                'VIDEO_ANALYZED': 'STRATEGY READY',
+                'INTERVIEW_PENDING': 'INTERVIEW',
+                'COMPLETED': 'OUTPUT READY',
+                'FAILED': 'FAILED',
+                'SYS_ERR': 'ERROR'
+            };
+            const modeMap = {
+                'INTERVIEW_PENDING': 'WAITING_USER',
+                'VIDEO_ANALYZED': 'BRIEFING',
+                'COMPLETED': 'DELIVERED',
+                'FAILED': 'INTERRUPTED'
+            };
+
+            if (currentStageText) currentStageText.innerText = stageLabelMap[stage] || stage;
+            if (currentModeText) currentModeText.innerText = modeMap[stage] || (stage === 'SYS' ? 'BOOTING' : 'RUNNING');
+            if (lastSignalText) lastSignalText.innerText = String(message || '').replace(/\s+/g, ' ').slice(0, 72) || '신호 없음';
+            if (headerRuntimeText) headerRuntimeText.innerText = stage === 'FAILED' || stage === 'SYS_ERR' ? 'SIGNAL DEGRADED' : 'SYSTEM ONLINE';
+            if (headerMissionText) headerMissionText.innerText = stage === 'INTERVIEW_PENDING'
+                ? '사용자 입력 대기 중'
+                : stage === 'COMPLETED'
+                    ? '최종 결과물 출력 완료'
+                    : stage === 'VIDEO_ANALYZED'
+                        ? '전략 분석 리포트 준비 완료'
+                        : stage === 'FAILED'
+                            ? '파이프라인 중단'
+                            : '파이프라인 실행 중';
+
+            setPipelineStage(stage);
         }
 
         // --- Tab Control ---
@@ -1446,6 +2048,8 @@
                 return;
             }
 
+            updateMissionReadout(stage, message);
+
             // BUKAE agent 말풍선 렌더링
             const bubble = document.createElement('div');
             bubble.className = `chat-bot ${meta.cls}`.trim();
@@ -1524,6 +2128,7 @@
 
             requestStartTime = performance.now();
             showBotMessage('SYS', '>> 분석 파이프라인 초기 구동 요청 (HTTP Request).');
+            if (headerMissionText) headerMissionText.innerText = '작업을 큐에 등록하는 중';
             appendRawLog('HTTP_REQ', { method: 'POST', endpoint: '/api/v1/agent/jobs', payload: { videoUrl: url, productInfoText, productInfoUrl } });
 
             try {
@@ -1560,6 +2165,7 @@
             if (sseRetryTimer) clearTimeout(sseRetryTimer);
 
             setSSEStatus('CONNECTING...');
+            if (headerMissionText) headerMissionText.innerText = '실시간 스트림 연결 중';
             if (sseRetryCount === 0) {
                 // 최초 연결
                 showBotMessage('SYS', '>> SSE(Server-Sent Events) 소켓 연결 시도 중. Event Stream Handshake...');
@@ -1729,6 +2335,153 @@
                 });
         }
 
+        function escapeHtml(value) {
+            return String(value ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function formatGuideValue(value) {
+            if (value === null || value === undefined || value === '') {
+                return '<span style="color:#64748b;">없음</span>';
+            }
+            if (Array.isArray(value)) {
+                if (!value.length) return '<span style="color:#64748b;">없음</span>';
+                return value.map(item => `• ${escapeHtml(item)}`).join('<br>');
+            }
+            if (typeof value === 'object') {
+                return Object.entries(value)
+                    .map(([key, val]) => `<strong>${escapeHtml(key)}</strong>: ${escapeHtml(val)}`)
+                    .join('<br>');
+            }
+            return escapeHtml(String(value)).replace(/\n/g, '<br>');
+        }
+
+        function renderGuideSection(title, data, keyMap = {}) {
+            if (!data || typeof data !== 'object' || Array.isArray(data)) return '';
+            const cards = Object.entries(data).map(([key, value]) => `
+                <div class="guide-card">
+                    <div class="guide-card-title">${escapeHtml(keyMap[key] || key.replace(/_/g, ' '))}</div>
+                    <div class="guide-card-text">${formatGuideValue(value)}</div>
+                </div>
+            `).join('');
+
+            if (!cards) return '';
+            return `
+                <div class="artifact-section-title">${escapeHtml(title)}</div>
+                <div class="guide-grid">${cards}</div>
+            `;
+        }
+
+        function renderGuideScenes(scenes) {
+            if (!Array.isArray(scenes) || scenes.length === 0) return '';
+            const sceneCards = scenes.map((scene, index) => `
+                <div class="scene-card">
+                    <div class="scene-card-title">SCENE ${escapeHtml(scene.scene_number ?? index + 1)} · ${escapeHtml(scene.time_range || '')}</div>
+                    <div class="scene-field"><strong>샷 타입</strong><br>${escapeHtml(scene.shot_type || '-')}</div>
+                    <div class="scene-field"><strong>피사체</strong><br>${escapeHtml(scene.subject || '-')}</div>
+                    <div class="scene-field"><strong>카메라</strong><br>${escapeHtml(scene.camera_action || '-')}</div>
+                    <div class="scene-field"><strong>나레이션</strong><br>${escapeHtml(scene.narration || '(무음)')}</div>
+                    <div class="scene-field"><strong>자막</strong><br>${escapeHtml(scene.subtitle_text || '-')}</div>
+                    <div class="scene-field"><strong>전환</strong><br>${escapeHtml(scene.transition || '-')}</div>
+                    <div class="scene-field"><strong>감독 지시</strong><br>${escapeHtml(scene.director_note || '-')}</div>
+                </div>
+            `).join('');
+
+            return `
+                <div class="artifact-section-title">컷별 촬영 지시</div>
+                <div class="scene-grid">${sceneCards}</div>
+            `;
+        }
+
+        function renderGuideDocument(guide) {
+            const rootMap = {
+                hook_strategy: '초반 훅 전략',
+                viral_point: '바이럴 포인트',
+                benchmark_rationale: '벤치마크 반영 근거'
+            };
+            const metaMap = {
+                target_duration_sec: '목표 길이(초)',
+                aspect_ratio: '화면 비율',
+                narration_type: '나레이션 방식'
+            };
+            const productionMap = {
+                target_cps: '목표 CPS',
+                target_silence_ratio: '무음 비율',
+                recommended_cut_count: '권장 컷 수',
+                person_appears: '인물 노출 여부'
+            };
+            const cameraMap = {
+                primary_angle: '메인 앵글',
+                movement: '카메라 무빙',
+                face_instruction: '얼굴 노출 지시'
+            };
+            const layoutMap = {
+                subtitle_zone: '자막 위치',
+                text_density: '텍스트 밀도'
+            };
+            const diffMap = {
+                inspired_from_reference: '레퍼런스에서 가져온 점',
+                unique_to_creator: '이번 영상만의 차별점',
+                target_audience: '타겟 시청자',
+                core_message: '핵심 메시지',
+                cta: 'CTA'
+            };
+
+            return `
+                ${renderGuideSection('핵심 기획 요약', {
+                    hook_strategy: guide.hook_strategy,
+                    viral_point: guide.viral_point,
+                    benchmark_rationale: guide.benchmark_rationale
+                }, rootMap)}
+                ${renderGuideSection('메타 정보', guide.meta, metaMap)}
+                ${renderGuideSection('제작 스펙', guide.production_specs, productionMap)}
+                ${renderGuideSection('카메라 가이드', guide.camera_guide, cameraMap)}
+                ${renderGuideSection('레이아웃 가이드', guide.layout_guide, layoutMap)}
+                ${renderGuideSection('차별화 전략', guide.differentiation, diffMap)}
+                ${renderGuideScenes(guide.scenes)}
+            `;
+        }
+
+        function parseMarkdownTable(markdown) {
+            const lines = String(markdown || '')
+                .split('\n')
+                .map(line => line.trim())
+                .filter(line => line.startsWith('|'));
+
+            if (lines.length < 3) return null;
+            const splitRow = (line) => line.split('|').slice(1, -1).map(cell => cell.trim());
+            const headers = splitRow(lines[0]);
+            const rows = lines.slice(2).map(splitRow).filter(row => row.length);
+            if (!headers.length || !rows.length) return null;
+            return { headers, rows };
+        }
+
+        function renderScriptMarkdown(txt) {
+            const parsed = parseMarkdownTable(txt);
+            if (!parsed) {
+                const textBody = escapeHtml(txt).replace(/\n/g, '<br>');
+                return `<div class="script-card"><div class="script-card-content">${textBody}</div></div>`;
+            }
+
+            const head = parsed.headers.map(header => `<th>${escapeHtml(header)}</th>`).join('');
+            const body = parsed.rows.map(row => `
+                <tr>${row.map(cell => `<td>${escapeHtml(cell || '-')}</td>`).join('')}</tr>
+            `).join('');
+
+            return `
+                <div class="script-table-wrap">
+                    <table class="script-table">
+                        <thead><tr>${head}</tr></thead>
+                        <tbody>${body}</tbody>
+                    </table>
+                </div>
+            `;
+        }
+
         async function fetchFinalCargo(token) {
             const placeholder = document.getElementById('resultPlaceholder');
             if (placeholder) placeholder.innerText = '> 팩토리얼 데이터 로드 중... CDN 스토리지를 장착합니다.';
@@ -1784,53 +2537,7 @@
                     const res = await fetch(guideUrl);
                     if (res.ok) {
                         const json = await res.json();
-
-                        // JSON 구조를 기반으로 Card UI로 분해 및 재구성
-
-                        // 기획안 영문 Key를 한글 친화적 단어로 변환하기 위한 맵
-                        const guideKeyMap = {
-                            "title": "🎬 숏츠 기획안 타이틀",
-                            "concept": "✨ 핵심 콘셉트 (Concept)",
-                            "target_audience": "🎯 타겟 시청자",
-                            "hook_strategy": "⏱️ 초반 3초 훅(Hook)",
-                            "core_message": "핵심 전닱 메시지",
-                            "visual_style": "🎨 시각적 연출 스타일",
-                            "bgm_sound": "🎵 BGM 및 사운드 이펙트",
-                            "editing_points": "✂️ 편집 중요 포인트",
-                            "call_to_action": "🔔 콜 투 액션 (CTA)",
-                            "description": "상세 설명",
-                            "duration": "예상 영상 길이 (초)",
-                            "platform": "타겟 플랫폼(플랫폼)",
-                            "tone_and_manner": "톤 앤 매너(분위기)",
-                            "sections": "상세 섹션 구분"
-                        };
-                        const translateKey = (k) => guideKeyMap[k.toLowerCase()] || k.replace(/_/g, ' ');
-
-                        let guideHtml = '<div class="guide-grid">';
-
-                        const parseGuideNested = (obj, pKey) => {
-                            for (const [k, v] of Object.entries(obj)) {
-                                if (typeof v === 'object' && v !== null && !Array.isArray(v)) {
-                                    // 뎔럳 객체이면 재귀 호출 (현재 키를 뱤모 키로)
-                                    parseGuideNested(v, translateKey(k));
-                                } else {
-                                    let valStr = Array.isArray(v) ? v.join('<br>• ') : String(v);
-                                    if (Array.isArray(v) && v.length > 0) valStr = '• ' + valStr;
-                                    valStr = valStr.replace(/\n- /g, '<br>• ').replace(/\n\* /g, '<br>• ').replace(/\n/g, '<br>');
-
-                                    const combinedTitle = pKey ? `${pKey} ➜ ${translateKey(k)}` : translateKey(k);
-
-                                    guideHtml += `
-                                        <div class="guide-card">
-                                            <div class="guide-card-title">${combinedTitle}</div>
-                                            <div class="guide-card-text">${valStr}</div>
-                                        </div>
-                                    `;
-                                }
-                            }
-                        };
-                        parseGuideNested(json, '');
-                        guideHtml += '</div>';
+                        const guideHtml = renderGuideDocument(json);
 
                         html += `
                             <details class="sci-fi-accordion" open>
@@ -1849,33 +2556,7 @@
                     const res = await fetch(scriptUrl);
                     if (res.ok) {
                         const txt = await res.text();
-
-                        // 마크다운 형태의 대본을 씬 단위로 잘라 카드 UI로 변환. '##' 또는 '###' 기준.
-                        let scriptHtml = '<div class="script-grid">';
-                        const sections = txt.split(/#{2,3}\s+/).filter(s => s.trim() !== '');
-
-                        if (sections.length <= 1) { // 단순 텍스트일 때
-                            let textBody = txt.replace(/\*\*(.*?)\*\*/g, '<strong><span style="color:white;">$1</span></strong>');
-                            textBody = textBody.replace(/\n- /g, '<br>• ').replace(/\n\* /g, '<br>• ').replace(/\n/g, '<br>');
-                            scriptHtml += `<div class="script-card"><div class="script-card-content">${textBody}</div></div>`;
-                        } else {
-                            sections.forEach(sec => {
-                                const splitIdx = sec.indexOf('\n');
-                                const secTitle = splitIdx > -1 ? sec.substring(0, splitIdx).trim() : 'Scene';
-                                let secBody = splitIdx > -1 ? sec.substring(splitIdx).trim() : sec;
-
-                                secBody = secBody.replace(/\*\*(.*?)\*\*/g, '<strong><span style="color:white;">$1</span></strong>');
-                                secBody = secBody.replace(/\n- /g, '<br>• ').replace(/\n\* /g, '<br>• ').replace(/\n/g, '<br>');
-
-                                scriptHtml += `
-                                    <div class="script-card">
-                                        <div class="script-card-header">&lt; ${secTitle} &gt;</div>
-                                        <div class="script-card-content">${secBody}</div>
-                                    </div>
-                                `;
-                            });
-                        }
-                        scriptHtml += '</div>';
+                        const scriptHtml = renderScriptMarkdown(txt);
 
                         html += `
                             <details class="sci-fi-accordion" open>
