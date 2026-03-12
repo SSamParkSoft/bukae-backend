@@ -67,6 +67,11 @@ public class RabbitMQConfig {
     @Value("${rabbitmq.agent.interview.routing.key}")
     private String agentInterviewRoutingKey;
 
+    @Value("${rabbitmq.agent.control.queue.name}")
+    private String agentControlQueueName;
+    @Value("${rabbitmq.agent.control.routing.key}")
+    private String agentControlRoutingKey;
+
     public static final String DLX_EXCHANGE = "studio.dlx";
 
     @Bean
@@ -193,6 +198,16 @@ public class RabbitMQConfig {
         return new Queue(agentInterviewQueueName + ".dlq", true);
     }
 
+    @Bean
+    public Queue agentControlQueue() {
+        return createLazyQueue(agentControlQueueName, agentControlQueueName + ".dlq");
+    }
+
+    @Bean
+    public Queue agentControlDlq() {
+        return new Queue(agentControlQueueName + ".dlq", true);
+    }
+
     // ======================================================
     // Bindings (DLQ 바인딩 세분화)
     // ======================================================
@@ -263,6 +278,16 @@ public class RabbitMQConfig {
     @Bean
     public Binding bindAgentInterviewDlq() {
         return BindingBuilder.bind(agentInterviewDlq()).to(dlxExchange()).with(agentInterviewQueueName + ".dlq");
+    }
+
+    @Bean
+    public Binding bindAgentControlQueue() {
+        return BindingBuilder.bind(agentControlQueue()).to(appExchange()).with(agentControlRoutingKey);
+    }
+
+    @Bean
+    public Binding bindAgentControlDlq() {
+        return BindingBuilder.bind(agentControlDlq()).to(dlxExchange()).with(agentControlQueueName + ".dlq");
     }
 
     // ======================================================
