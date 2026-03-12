@@ -472,28 +472,39 @@
             min-width: 0;
             min-height: 0;
             height: 100%;
-            overflow-x: hidden;
-            overflow-y: auto;
+            overflow: hidden;
             display: flex;
             flex-direction: column;
             gap: 10px;
             padding: 16px;
         }
 
-        .col-control::-webkit-scrollbar {
+        .control-scroll {
+            flex: 1 1 auto;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            overflow-x: hidden;
+            overflow-y: auto;
+            padding-right: 6px;
+            margin-right: -6px;
+        }
+
+        .control-scroll::-webkit-scrollbar {
             width: 6px;
         }
 
-        .col-control::-webkit-scrollbar-track {
+        .control-scroll::-webkit-scrollbar-track {
             background: rgba(2, 6, 23, 0.3);
         }
 
-        .col-control::-webkit-scrollbar-thumb {
+        .control-scroll::-webkit-scrollbar-thumb {
             background: rgba(0, 240, 255, 0.22);
             border-radius: 999px;
         }
 
-        .col-control::-webkit-scrollbar-thumb:hover {
+        .control-scroll::-webkit-scrollbar-thumb:hover {
             background: rgba(0, 240, 255, 0.4);
         }
 
@@ -639,6 +650,9 @@
             position: relative;
             overflow: hidden;
             transition: 0.2s;
+            flex-shrink: 0;
+            white-space: normal;
+            line-height: 1.35;
         }
 
         button.btn-primary::before {
@@ -1579,8 +1593,10 @@
             color: #64748b;
             font-family: var(--font-mono);
             text-align: center;
-            line-height: 1.5;
+            line-height: 1.4;
             flex-shrink: 0;
+            overflow-wrap: anywhere;
+            word-break: break-word;
         }
 
         .ops-section {
@@ -1666,7 +1682,7 @@
 
         .ops-grid {
             display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
+            grid-template-columns: 1fr;
             gap: 10px;
         }
 
@@ -1783,8 +1799,8 @@
         }
 
         .ops-detail-actions {
-            display: flex;
-            flex-wrap: wrap;
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
             gap: 8px;
         }
 
@@ -1799,6 +1815,8 @@
             letter-spacing: 0.1em;
             cursor: pointer;
             transition: 0.18s ease;
+            width: 100%;
+            text-align: center;
         }
 
         .ops-action-btn:hover {
@@ -1812,6 +1830,15 @@
                 padding: 14px;
             }
 
+            .input-shell {
+                padding: 9px;
+            }
+
+            input[type="text"],
+            input[type="password"] {
+                padding: 10px;
+            }
+
             .hero-title {
                 font-size: 15px;
             }
@@ -1822,6 +1849,14 @@
 
             .field-hint {
                 font-size: 9px;
+            }
+
+            .ops-card {
+                padding: 9px 10px;
+            }
+
+            .ops-card-value {
+                font-size: 18px;
             }
         }
 
@@ -2019,6 +2054,10 @@
                 grid-template-columns: 1fr;
             }
 
+            .ops-detail-actions {
+                grid-template-columns: 1fr;
+            }
+
             #btnAnswerSubmit {
                 width: 100%;
             }
@@ -2075,74 +2114,76 @@
             <div class="panel col-control">
                 <h3 class="panel-title">MISSION CONTROL <span class="eng-sub">[LIVE_ORCHESTRATION]</span></h3>
 
-                <div class="side-section">
-                    <div class="side-label">Launch Inputs</div>
-                    <div class="input-shell">
-                        <div class="form-group" style="margin-top:0;">
-                            <label>> JWT 인증 토큰 (필수)</label>
-                            <input type="password" id="jwtToken" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..."
-                                autocomplete="off">
-                            <div class="field-hint">현재 로그인 세션의 access token을 넣으면 됩니다.</div>
-                        </div>
+                <div class="control-scroll">
+                    <div class="side-section">
+                        <div class="side-label">Launch Inputs</div>
+                        <div class="input-shell">
+                            <div class="form-group" style="margin-top:0;">
+                                <label>> JWT 인증 토큰 (필수)</label>
+                                <input type="password" id="jwtToken" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..."
+                                    autocomplete="off">
+                                <div class="field-hint">현재 로그인 세션의 access token을 넣으면 됩니다.</div>
+                            </div>
 
-                        <div class="form-group" style="margin-top:0;">
-                            <label>> 벤치마킹 타겟 영상 URL (필수)</label>
-                            <input type="text" id="videoUrl" placeholder="https://youtube.com/shorts/..." autocomplete="off">
-                            <div class="field-hint">숏츠/릴스/틱톡 reference URL을 넣으세요.</div>
-                        </div>
+                            <div class="form-group" style="margin-top:0;">
+                                <label>> 벤치마킹 타겟 영상 URL (필수)</label>
+                                <input type="text" id="videoUrl" placeholder="https://youtube.com/shorts/..." autocomplete="off">
+                                <div class="field-hint">숏츠/릴스/틱톡 reference URL을 넣으세요.</div>
+                            </div>
 
-                        <div class="form-group" style="margin-top: 0;">
-                            <label>> 제품 및 제품설명 (선택)</label>
-                            <input type="text" id="productInfoText" placeholder="예: 무선 청소기, 가성비 강조, 1인 가구 타겟" autocomplete="off">
-                            <div class="field-hint">짧게 적어도 됩니다. 핵심 장점이나 만들고 싶은 방향만 적으세요.</div>
-                        </div>
+                            <div class="form-group" style="margin-top: 0;">
+                                <label>> 제품 및 제품설명 (선택)</label>
+                                <input type="text" id="productInfoText" placeholder="예: 무선 청소기, 가성비 강조, 1인 가구 타겟" autocomplete="off">
+                                <div class="field-hint">짧게 적어도 됩니다. 핵심 장점이나 만들고 싶은 방향만 적으세요.</div>
+                            </div>
 
-                        <div class="form-group" style="margin-top:0; margin-bottom:0;">
-                            <label>> 제품 페이지 URL (선택)</label>
-                            <input type="text" id="productInfoUrl" placeholder="https://store.example.com/item"
-                                autocomplete="off">
-                        </div>
-                    </div>
-                </div>
-
-                <div class="side-section ops-section">
-                    <div class="ops-header">
-                        <div>
-                            <div class="side-label" style="margin-bottom:0;">OPS HEALTH</div>
-                            <div class="ops-status-line">
-                                <span class="ops-status-pill neutral" id="opsStatusPill">TOKEN REQUIRED</span>
-                                <span class="ops-updated" id="opsUpdatedText">UPDATED -</span>
+                            <div class="form-group" style="margin-top:0; margin-bottom:0;">
+                                <label>> 제품 페이지 URL (선택)</label>
+                                <input type="text" id="productInfoUrl" placeholder="https://store.example.com/item"
+                                    autocomplete="off">
                             </div>
                         </div>
-                        <button id="btnOpsRefresh" class="ops-refresh" type="button">REFRESH</button>
                     </div>
-                    <div class="ops-grid" id="acceptanceGrid">
-                        <div class="ops-card neutral">
-                            <div class="ops-card-head">
-                                <div class="ops-card-label">Terminal</div>
-                                <div class="ops-card-chip">WAIT</div>
+
+                    <div class="side-section ops-section">
+                        <div class="ops-header">
+                            <div>
+                                <div class="side-label" style="margin-bottom:0;">OPS HEALTH</div>
+                                <div class="ops-status-line">
+                                    <span class="ops-status-pill neutral" id="opsStatusPill">TOKEN REQUIRED</span>
+                                    <span class="ops-updated" id="opsUpdatedText">UPDATED -</span>
+                                </div>
                             </div>
-                            <div class="ops-card-value">--</div>
-                            <div class="ops-card-meta">acceptance summary 대기 중</div>
+                            <button id="btnOpsRefresh" class="ops-refresh" type="button">REFRESH</button>
                         </div>
-                        <div class="ops-card neutral">
-                            <div class="ops-card-head">
-                                <div class="ops-card-label">Repeat</div>
-                                <div class="ops-card-chip">WAIT</div>
+                        <div class="ops-grid" id="acceptanceGrid">
+                            <div class="ops-card neutral">
+                                <div class="ops-card-head">
+                                    <div class="ops-card-label">Terminal</div>
+                                    <div class="ops-card-chip">WAIT</div>
+                                </div>
+                                <div class="ops-card-value">--</div>
+                                <div class="ops-card-meta">acceptance summary 대기 중</div>
                             </div>
-                            <div class="ops-card-value">--</div>
-                            <div class="ops-card-meta">token 인증 후 상태를 불러옵니다</div>
+                            <div class="ops-card neutral">
+                                <div class="ops-card-head">
+                                    <div class="ops-card-label">Repeat</div>
+                                    <div class="ops-card-chip">WAIT</div>
+                                </div>
+                                <div class="ops-card-value">--</div>
+                                <div class="ops-card-meta">token 인증 후 상태를 불러옵니다</div>
+                            </div>
                         </div>
-                    </div>
-                    <div class="ops-detail" id="opsDetailPanel">
-                        <div class="ops-detail-title">Metric Focus</div>
-                        <div class="ops-detail-copy">카드를 선택하면 해당 acceptance 지표의 근거와 연결된 탭으로 이동합니다.</div>
-                        <div class="ops-detail-actions">
-                            <button class="ops-action-btn" type="button" data-ops-open="raw">OPEN RAW</button>
-                            <button class="ops-action-btn" type="button" data-ops-open="result">OPEN RESULT</button>
+                        <div class="ops-detail" id="opsDetailPanel">
+                            <div class="ops-detail-title">Metric Focus</div>
+                            <div class="ops-detail-copy">카드를 선택하면 해당 acceptance 지표의 근거와 연결된 탭으로 이동합니다.</div>
+                            <div class="ops-detail-actions">
+                                <button class="ops-action-btn" type="button" data-ops-open="raw">OPEN RAW</button>
+                                <button class="ops-action-btn" type="button" data-ops-open="result">OPEN RESULT</button>
+                            </div>
                         </div>
+                        <div class="ops-footnote">run journal · approvals · workflow snapshot 기반</div>
                     </div>
-                    <div class="ops-footnote">run journal · approvals · workflow snapshot 기반</div>
                 </div>
 
                 <button id="btnSubmit" class="btn-primary" style="margin-top:auto;">🚀 파이프라인 가동 (START)</button>
