@@ -214,6 +214,12 @@ class AgentServiceTest {
                         "currentQuestion", "질문",
                         "currentQuestionId", "question-1",
                         "currentTargetSlots", List.of("face_plan", "narration_type", "target_duration_sec", "target_audience"),
+                        "currentInterviewMode", "phase1_batch",
+                        "pendingConfirmation", Map.of(
+                                "slots", Map.of("face_plan", "얼굴 노출"),
+                                "slot_preferences", Map.of()
+                        ),
+                        "isFinalConfirmDone", false,
                         "filledSlots", Map.of("core_message", "핵심 메시지")
                 ))
                 .build();
@@ -252,6 +258,9 @@ class AgentServiceTest {
                 .containsEntry("currentQuestion", "질문")
                 .containsEntry("currentQuestionId", "question-1")
                 .containsEntry("currentTargetSlots", List.of("face_plan", "narration_type", "target_duration_sec", "target_audience"))
+                .containsEntry("currentInterviewMode", "phase1_batch")
+                .containsKey("pendingConfirmation")
+                .containsEntry("isFinalConfirmDone", false)
                 .containsEntry("latestInterviewAnswer", "답변 내용");
     }
 

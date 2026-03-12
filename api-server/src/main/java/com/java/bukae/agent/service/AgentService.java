@@ -298,6 +298,9 @@ public class AgentService {
         copyIfPresent(snapshotData, resumeContext, "currentQuestion");
         copyIfPresent(snapshotData, resumeContext, "currentQuestionId");
         copyIfPresent(snapshotData, resumeContext, "currentTargetSlots");
+        copyIfPresent(snapshotData, resumeContext, "currentInterviewMode");
+        copyIfPresent(snapshotData, resumeContext, "pendingConfirmation");
+        copyIfPresent(snapshotData, resumeContext, "isFinalConfirmDone");
         copyIfPresent(snapshotData, resumeContext, "interviewStrategyContext");
         return resumeContext;
     }
@@ -315,6 +318,9 @@ public class AgentService {
             baseSnapshot.put("currentTargetSlots", targetSlots);
         }
 
+        copyIfPresent(resumeContextSnapshot, baseSnapshot, "currentInterviewMode");
+        copyIfPresent(resumeContextSnapshot, baseSnapshot, "pendingConfirmation");
+        copyIfPresent(resumeContextSnapshot, baseSnapshot, "isFinalConfirmDone");
         copyIfPresent(resumeContextSnapshot, baseSnapshot, "interviewStrategyContext");
     }
 
