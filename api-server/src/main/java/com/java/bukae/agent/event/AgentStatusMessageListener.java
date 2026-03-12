@@ -119,6 +119,8 @@ public class AgentStatusMessageListener {
         String nodeStatus = readStringValue(payload, "node_status", "nodeStatus");
         String payloadRef = readStringValue(payload, "payload_ref", "payloadRef");
         String summary = readStringValue(payload, "summary");
+        String skeletonUrl = readStringValue(payload, "skeletonUrl", "skeleton_url");
+        Map<String, Object> stateSnapshot = extractStateSnapshot(payload);
 
         return AgentJobLogEvent.builder()
                 .stage(stage)
@@ -130,6 +132,8 @@ public class AgentStatusMessageListener {
                 .status(nodeStatus != null ? nodeStatus : normalizeSseStatus(stage))
                 .payloadRef(payloadRef != null ? payloadRef : inferPayloadRef(payload))
                 .summary(summary != null ? summary : logMessage)
+                .stateSnapshot(stateSnapshot.isEmpty() ? null : stateSnapshot)
+                .skeletonUrl(skeletonUrl)
                 .build();
     }
 

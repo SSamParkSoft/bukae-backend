@@ -229,6 +229,8 @@ class AgentStatusMessageListenerTest {
                         && "waiting_user_input".equals(logEvent.getStatus())
                         && "state_snapshot".equals(logEvent.getPayloadRef())
                         && "질문".equals(logEvent.getSummary())
+                        && logEvent.getStateSnapshot() != null
+                        && "질문".equals(logEvent.getStateSnapshot().get("currentQuestion"))
         ));
     }
 
@@ -279,6 +281,9 @@ class AgentStatusMessageListenerTest {
                         && "analyzer".equals(logEvent.getNode())
                         && "STATE_UPDATED".equals(logEvent.getEventType())
                         && "analysis merged".equals(logEvent.getSummary())
+                        && "https://cdn/skeleton.json".equals(logEvent.getSkeletonUrl())
+                        && logEvent.getStateSnapshot() != null
+                        && "ANALYZING".equals(logEvent.getStateSnapshot().get("currentStage"))
         ));
     }
 

@@ -7,6 +7,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
+import java.util.Map;
 
 /**
  * [프론트엔드 전송용 에이전트 로그 DTO]
@@ -47,6 +48,12 @@ public class AgentJobLogEvent {
 
     @Schema(description = "짧은 구조화 요약", example = "workflow completed")
     private String summary;
+
+    @Schema(description = "실시간 상태 snapshot payload")
+    private Map<String, Object> stateSnapshot;
+
+    @Schema(description = "분석 skeleton 아티팩트 URL", example = "https://cdn.example.com/skeleton.json")
+    private String skeletonUrl;
 
     @Schema(description = "해당 로그 이벤트가 발생/발송된 시각")
     @Builder.Default

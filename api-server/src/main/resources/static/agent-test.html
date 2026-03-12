@@ -2666,8 +2666,10 @@
                     updateSseMeta(logData);
                     const stage = logData.stage || 'INFO';
                     const msg = logData.message || '';
-                    if (logData.skeletonUrl || (logData.state_snapshot && logData.state_snapshot.skeletonData)) {
-                        hydrateBenchmarkFromSkeleton(logData.skeletonUrl, logData.state_snapshot);
+                    const stateSnapshot = logData.stateSnapshot || logData.state_snapshot || null;
+                    const skeletonUrl = logData.skeletonUrl || logData.skeleton_url || stateSnapshot?.skeletonUrl || null;
+                    if (skeletonUrl || (stateSnapshot && stateSnapshot.skeletonData)) {
+                        hydrateBenchmarkFromSkeleton(skeletonUrl, stateSnapshot);
                     }
 
                     // 스테이지별 분기 처리
