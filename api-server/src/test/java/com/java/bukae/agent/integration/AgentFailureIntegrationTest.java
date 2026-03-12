@@ -8,7 +8,9 @@ import com.java.bukae.agent.entity.AgentWorkflowState;
 import com.java.bukae.agent.entity.JobStatus;
 import com.java.bukae.agent.repository.AgentJobRepository;
 import com.java.bukae.agent.repository.AgentWorkflowStateRepository;
+import com.java.bukae.agent.service.AgentRunJournalService;
 import com.java.bukae.agent.service.AgentService;
+import com.java.bukae.agent.service.AgentHumanApprovalService;
 import com.java.bukae.agent.service.AgentWorkflowStateService;
 import com.java.bukae.agent.event.AgentStatusMessageListener;
 import com.java.bukae.agent.sse.AgentSseSessionRegistry;
@@ -31,7 +33,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 @ActiveProfiles("test")
 @DataJpaTest
-@Import({AgentService.class, AgentWorkflowStateService.class, AgentStatusMessageListener.class})
+@Import({AgentService.class, AgentWorkflowStateService.class, AgentRunJournalService.class, AgentHumanApprovalService.class, AgentStatusMessageListener.class})
 @TestPropertySource(properties = "spring.datasource.url=jdbc:h2:mem:agentfailure;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE")
 class AgentFailureIntegrationTest {
 

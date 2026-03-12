@@ -7,7 +7,9 @@ public record AgentInterviewAnswerSubmittedEvent(
         UUID jobId,
         String answer,
         long stateVersion,
+        long commandVersion,
         String workflowVersion,
+        String triggerType,
         Map<String, Object> stateSnapshot
 ) {
 }

@@ -20,6 +20,7 @@ public class AgentSourceCommandMessage implements Serializable {
     private UUID job_id;
     private UUID user_id;
     private long state_version;
+    private long command_version;
     private String workflow_version;
     private String video_url;
     private String product_info_url;

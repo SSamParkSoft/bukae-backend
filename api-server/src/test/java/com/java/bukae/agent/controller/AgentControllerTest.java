@@ -2,8 +2,10 @@ package com.java.bukae.agent.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.agent.dto.request.AgentJobCreateRequest;
+import com.java.bukae.agent.dto.response.AgentAcceptanceSummaryResponse;
 import com.java.bukae.agent.dto.response.AgentJobResponse;
 import com.java.bukae.agent.entity.JobStatus;
+import com.java.bukae.agent.service.AgentAcceptanceMetricsService;
 import com.java.bukae.agent.service.AgentService;
 import com.java.bukae.agent.sse.AgentSseSessionRegistry;
 import com.java.bukae.config.RateLimitConfig;
@@ -37,6 +39,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.time.LocalDateTime;
 import java.util.Collections;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -69,6 +72,9 @@ class AgentControllerTest {
 
     @MockitoBean
     private AgentService agentService;
+
+    @MockitoBean
+    private AgentAcceptanceMetricsService agentAcceptanceMetricsService;
 
     @MockitoBean
     private AgentSseSessionRegistry sseSessionRegistry;
@@ -224,6 +230,64 @@ class AgentControllerTest {
                         .header("Authorization", "Bearer " + token))
                 .andDo(print())
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("agent job 조회는 run summary와 latest review를 함께 반환해야 한다")
+    void getAgentJob_shouldIncludeRuntimeSummary() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID jobId = UUID.randomUUID();
+        String token = "valid-access-token";
+        Authentication authentication = createAuthentication(userId);
+
+        givenValidToken(token, authentication);
+        given(agentService.getAgentJob(jobId, userId))
+                .willReturn(AgentJobResponse.builder()
+                        .jobId(jobId)
+                        .status(JobStatus.ANALYZING)
+                        .createdAt(LocalDateTime.now())
+                        .benchmarkBreakdownUrl("https://cdn.example.com/skeleton.json")
+                        .runSummary(java.util.Map.of("run_id", "run-123"))
+                        .latestReview(java.util.Map.of("review_type", "output"))
+                        .factGraphSummary(java.util.Map.of("product", java.util.Map.of("product_name", "CleanBot")))
+                        .build());
+
+        mockMvc.perform(get("/api/v1/agent/jobs/{jobId}", jobId)
+                        .header("Authorization", "Bearer " + token))
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.runSummary.run_id").value("run-123"))
+                .andExpect(jsonPath("$.latestReview.review_type").value("output"))
+                .andExpect(jsonPath("$.benchmarkBreakdownUrl").value("https://cdn.example.com/skeleton.json"));
+    }
+
+    @Test
+    @DisplayName("acceptance summary 조회는 인증된 사용자에게 운영 지표를 반환해야 한다")
+    void getAcceptanceSummary_shouldReturnMetrics() throws Exception {
+        UUID userId = UUID.randomUUID();
+        String token = "valid-access-token";
+        Authentication authentication = createAuthentication(userId);
+
+        givenValidToken(token, authentication);
+        given(agentAcceptanceMetricsService.getCurrentSummary()).willReturn(
+                AgentAcceptanceSummaryResponse.builder()
+                        .totalRuns(10)
+                        .terminalRuns(10)
+                        .terminalConvergenceRate(100.0)
+                        .repeatQuestionRate(2.5)
+                        .medianTurns(4.0)
+                        .criticalClaimSafetyFailCount(0)
+                        .checks(Map.of("terminal_convergence", Map.of("passed", true)))
+                        .build()
+        );
+
+        mockMvc.perform(get("/api/v1/agent/jobs/metrics/acceptance")
+                        .header("Authorization", "Bearer " + token))
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalRuns").value(10))
+                .andExpect(jsonPath("$.terminalConvergenceRate").value(100.0))
+                .andExpect(jsonPath("$.checks.terminal_convergence.passed").value(true));
     }
 
     @Test

@@ -5,6 +5,7 @@ import com.java.bukae.agent.dto.request.AgentJobCreateRequest;
 import com.java.bukae.agent.dto.response.AgentJobResponse;
 import com.java.bukae.agent.entity.AgentJob;
 import com.java.bukae.agent.entity.AgentWorkflowState;
+import com.java.bukae.agent.entity.AgentHumanApproval;
 import com.java.bukae.agent.entity.JobStatus;
 import com.java.bukae.agent.event.AgentInterviewAnswerSubmittedEvent;
 import com.java.bukae.agent.event.AgentJobCreatedEvent;
@@ -32,6 +33,8 @@ public class AgentService {
 
     private final AgentJobRepository agentJobRepository;
     private final AgentWorkflowStateService agentWorkflowStateService;
+    private final AgentRunJournalService agentRunJournalService;
+    private final AgentHumanApprovalService agentHumanApprovalService;
     private final ApplicationEventPublisher eventPublisher;
 
     /**
@@ -65,7 +68,13 @@ public class AgentService {
 
         log.info("[AgentService] Job 생성 완료. JobID={}", savedJob.getId());
 
-        return AgentJobResponse.fromEntity(savedJob);
+        var workflowStateOptional = agentWorkflowStateService.findByJobId(savedJob.getId());
+        AgentWorkflowState workflowState = workflowStateOptional != null ? workflowStateOptional.orElse(null) : null;
+        return AgentJobResponse.fromEntity(
+                savedJob,
+                workflowState,
+                agentRunJournalService.findLatestByJobId(savedJob.getId()).orElse(null)
+        );
     }
 
     /**
@@ -101,7 +110,9 @@ public class AgentService {
                 job.getId(),
                 request.getAnswer(),
                 workflowState.getStateVersion(),
+                workflowState.getActiveCommandVersion(),
                 workflowState.getWorkflowVersion(),
+                "user_answer",
                 eventSnapshot
         ));
 
@@ -163,7 +174,45 @@ public class AgentService {
      */
     @Transactional(readOnly = true)
     public AgentJobResponse getAgentJob(UUID jobId, UUID userId) {
-        return AgentJobResponse.fromEntity(findOwnedJobOrThrow(jobId, userId));
+        AgentJob job = findOwnedJobOrThrow(jobId, userId);
+        var workflowStateOptional = agentWorkflowStateService.findByJobId(jobId);
+        AgentWorkflowState workflowState = workflowStateOptional != null ? workflowStateOptional.orElse(null) : null;
+        AgentJobResponse response = AgentJobResponse.fromEntity(
+                job,
+                workflowState,
+                agentRunJournalService.findLatestByJobId(jobId).orElse(null)
+        );
+
+        if (response.getRunSummary() == null) {
+            return response;
+        }
+
+        Map<String, Object> runSummary = new HashMap<>(response.getRunSummary());
+        Object rawRunId = runSummary.get("run_id");
+        if (rawRunId != null) {
+            runSummary.putAll(agentRunJournalService.buildNodeSummary(UUID.fromString(rawRunId.toString())));
+        }
+
+        AgentHumanApproval latestPendingApproval = agentHumanApprovalService.findLatestPendingByJobId(jobId).orElse(null);
+        if (latestPendingApproval != null) {
+            runSummary.put("pending_approval", Map.of(
+                    "approval_type", latestPendingApproval.getApprovalType(),
+                    "required", latestPendingApproval.isRequired(),
+                    "status", latestPendingApproval.getStatus(),
+                    "reason", latestPendingApproval.getReason()
+            ));
+        }
+
+        return AgentJobResponse.builder()
+                .jobId(response.getJobId())
+                .status(response.getStatus())
+                .createdAt(response.getCreatedAt())
+                .resultData(response.getResultData())
+                .runSummary(runSummary)
+                .latestReview(response.getLatestReview())
+                .factGraphSummary(response.getFactGraphSummary())
+                .benchmarkBreakdownUrl(response.getBenchmarkBreakdownUrl())
+                .build();
     }
 
     @Transactional(readOnly = true)

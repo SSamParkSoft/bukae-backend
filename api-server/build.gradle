@@ -54,6 +54,7 @@ dependencies {
 
     // ✔ 운영 DB (PostgreSQL)
     runtimeOnly 'org.postgresql:postgresql'
+    implementation 'org.flywaydb:flyway-core'
 
     // ✔ 비동기 워커 연동 (영상 생성, 외부 API 처리 등)
     // - API 서버 부하 분산 목적

@@ -26,6 +26,9 @@ class AgentWorkflowStateServiceTest {
     @Mock
     private AgentWorkflowStateRepository agentWorkflowStateRepository;
 
+    @Mock
+    private AgentRunJournalService agentRunJournalService;
+
     @InjectMocks
     private AgentWorkflowStateService agentWorkflowStateService;
 
@@ -156,5 +159,76 @@ class AgentWorkflowStateServiceTest {
         boolean outOfOrder = agentWorkflowStateService.isOutOfOrderStatusEvent(jobId, 0L, "ANALYZING");
 
         assertThat(outOfOrder).isTrue();
+    }
+
+    @Test
+    @DisplayName("control event는 active command version과 run metadata를 갱신해야 한다")
+    void recordControlEvent_shouldMergeControlMetadata() {
+        UUID jobId = UUID.randomUUID();
+        AgentWorkflowState state = AgentWorkflowState.builder()
+                .jobId(jobId)
+                .jobStatus(JobStatus.ANALYZING)
+                .currentStage("ANALYZING")
+                .snapshotData(Map.of("videoUrl", "https://video"))
+                .build();
+
+        given(agentWorkflowStateRepository.findById(jobId)).willReturn(Optional.of(state));
+
+        agentWorkflowStateService.recordControlEvent(
+                jobId,
+                "CHECKPOINT",
+                "control-1",
+                4L,
+                7L,
+                "v2",
+                "shot_strategist",
+                Map.of("lastCheckpointStage", "shot_strategist"),
+                Map.of("run_id", "run-123", "last_checkpoint_stage", "shot_strategist")
+        );
+
+        assertThat(state.getActiveCommandVersion()).isEqualTo(4L);
+        assertThat(state.getWorkflowVersion()).isEqualTo("v2");
+        assertThat(state.getCurrentStage()).isEqualTo("shot_strategist");
+        assertThat(state.getSnapshotData()).containsEntry("lastCheckpointStage", "shot_strategist");
+        assertThat((Map<String, Object>) state.getSnapshotData().get("runMetadata"))
+                .containsEntry("run_id", "run-123")
+                .containsEntry("last_checkpoint_stage", "shot_strategist");
+        verify(agentRunJournalService).recordControlEvent(
+                jobId,
+                "CHECKPOINT",
+                4L,
+                7L,
+                Map.of("run_id", "run-123", "last_checkpoint_stage", "shot_strategist")
+        );
+    }
+
+    @Test
+    @DisplayName("recovery resume 준비는 command version을 증가시키고 snapshot에 recovery metadata를 남겨야 한다")
+    void prepareRecoveryResume_shouldIncreaseCommandVersion() {
+        UUID jobId = UUID.randomUUID();
+        AgentWorkflowState state = AgentWorkflowState.builder()
+                .jobId(jobId)
+                .jobStatus(JobStatus.ANALYZING)
+                .currentStage("generator")
+                .stateVersion(5L)
+                .activeCommandVersion(3L)
+                .workflowVersion("v2")
+                .snapshotData(Map.of("runMetadata", Map.of("run_id", UUID.randomUUID().toString())))
+                .build();
+
+        given(agentWorkflowStateRepository.findById(jobId)).willReturn(Optional.of(state));
+
+        AgentWorkflowStateService.RecoveryResumeCommand command =
+                agentWorkflowStateService.prepareRecoveryResume(jobId, 2);
+
+        assertThat(command.commandVersion()).isEqualTo(4L);
+        assertThat(command.stateVersion()).isEqualTo(5L);
+        assertThat(command.workflowVersion()).isEqualTo("v2");
+        assertThat(command.stateSnapshot())
+                .containsEntry("activeCommandVersion", 4L)
+                .containsEntry("recoveryAttempts", 2);
+        assertThat((Map<String, Object>) command.stateSnapshot().get("runMetadata"))
+                .containsEntry("command_version", 4L)
+                .containsEntry("recovery_attempts", 2);
     }
 }

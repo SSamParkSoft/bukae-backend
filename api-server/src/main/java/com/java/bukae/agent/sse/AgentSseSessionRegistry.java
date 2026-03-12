@@ -52,6 +52,9 @@ public class AgentSseSessionRegistry {
         AgentJobLogEvent initEvent = AgentJobLogEvent.builder()
                 .stage("INIT")
                 .message("Agent 시스템과 실시간 통신이 연결되었습니다.")
+                .eventType("SSE_CONNECTED")
+                .status("connected")
+                .summary("sse connected")
                 .build();
 
         sendToEmitter(jobId, emitter, "connect", initEvent);
@@ -65,9 +68,13 @@ public class AgentSseSessionRegistry {
                 .message(message)
                 .build();
 
+        broadcastLog(jobId, logEvent);
+    }
+
+    public void broadcastLog(UUID jobId, AgentJobLogEvent logEvent) {
         sendToClients(jobId, "log", logEvent);
 
-        if (isTerminalStage(stage)) {
+        if (isTerminalStage(logEvent.getStage())) {
             completeSubscribers(jobId);
         }
     }

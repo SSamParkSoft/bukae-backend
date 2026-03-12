@@ -84,6 +84,7 @@ class AgentMqEventListenerTest {
         assertThat(payload.getUser_id()).isEqualTo(userId);
         assertThat(payload.getVideo_url()).isEqualTo("https://www.youtube.com/shorts/example");
         assertThat(payload.getState_version()).isEqualTo(0L);
+        assertThat(payload.getCommand_version()).isEqualTo(0L);
     }
 
     @Test
@@ -96,7 +97,9 @@ class AgentMqEventListenerTest {
                         jobId,
                         "사용자 답변",
                         4L,
+                        2L,
                         "v1",
+                        "user_answer",
                         java.util.Map.of("latestInterviewAnswer", "사용자 답변")
                 )
         );
@@ -112,7 +115,9 @@ class AgentMqEventListenerTest {
         assertThat(message).hasFieldOrProperty("message_id");
         assertThat(message).hasFieldOrPropertyWithValue("job_id", jobId);
         assertThat(message).hasFieldOrPropertyWithValue("state_version", 4L);
+        assertThat(message).hasFieldOrPropertyWithValue("command_version", 2L);
         assertThat(message).hasFieldOrPropertyWithValue("workflow_version", "v1");
+        assertThat(message).hasFieldOrPropertyWithValue("trigger_type", "user_answer");
         assertThat(message).hasFieldOrPropertyWithValue("answer", "사용자 답변");
         assertThat(message).hasFieldOrPropertyWithValue("state_snapshot", java.util.Map.of("latestInterviewAnswer", "사용자 답변"));
     }

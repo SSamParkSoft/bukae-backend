@@ -1176,6 +1176,111 @@
             color: #f8fafc;
         }
 
+        .benchmark-overview {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 14px;
+            margin-bottom: 18px;
+        }
+
+        .benchmark-overview-card {
+            background: rgba(15, 23, 42, 0.72);
+            border: 1px solid rgba(168, 85, 247, 0.22);
+            border-radius: 4px;
+            padding: 14px;
+            position: relative;
+        }
+
+        .benchmark-overview-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 3px;
+            height: 100%;
+            background: #a855f7;
+            box-shadow: 0 0 10px rgba(168, 85, 247, 0.4);
+        }
+
+        .benchmark-overview-title {
+            color: #d8b4fe;
+            font-weight: 800;
+            font-size: 13px;
+            margin-bottom: 10px;
+            font-family: var(--font-mono);
+        }
+
+        .benchmark-overview-body {
+            color: #dbe4f0;
+            font-size: 13px;
+            line-height: 1.6;
+            overflow-wrap: anywhere;
+            word-break: break-word;
+        }
+
+        .benchmark-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 16px;
+        }
+
+        .benchmark-filter {
+            border: 1px solid rgba(0, 240, 255, 0.2);
+            background: rgba(15, 23, 42, 0.65);
+            color: #cbd5e1;
+            font-family: var(--font-mono);
+            font-size: 11px;
+            padding: 8px 10px;
+            cursor: pointer;
+        }
+
+        .benchmark-filter.active {
+            color: var(--accent-color);
+            border-color: var(--accent-color);
+            box-shadow: 0 0 14px rgba(0, 240, 255, 0.18);
+        }
+
+        .benchmark-scene-meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+
+        .benchmark-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 4px 8px;
+            border-radius: 999px;
+            font-family: var(--font-mono);
+            font-size: 11px;
+            background: rgba(15, 23, 42, 0.85);
+            border: 1px solid rgba(0, 240, 255, 0.18);
+            color: #dbe4f0;
+        }
+
+        .benchmark-pill.role-hook { border-color: rgba(0, 240, 255, 0.5); color: var(--accent-color); }
+        .benchmark-pill.role-problem_setup { border-color: rgba(251, 191, 36, 0.45); color: #fbbf24; }
+        .benchmark-pill.role-proof_or_demo { border-color: rgba(34, 197, 94, 0.45); color: #4ade80; }
+        .benchmark-pill.role-payoff,
+        .benchmark-pill.role-cta { border-color: rgba(168, 85, 247, 0.45); color: #d8b4fe; }
+
+        .benchmark-evidence {
+            margin-top: 10px;
+            padding-top: 10px;
+            border-top: 1px dashed rgba(0, 240, 255, 0.15);
+        }
+
+        .benchmark-evidence-title {
+            color: #94a3b8;
+            font-size: 11px;
+            font-family: var(--font-mono);
+            margin-bottom: 6px;
+            letter-spacing: 0.05em;
+        }
+
         .script-table-wrap {
             overflow-x: auto;
             border: 1px solid rgba(0, 240, 255, 0.15);
@@ -1426,6 +1531,227 @@
             flex-shrink: 0;
         }
 
+        .ops-section {
+            margin-top: 2px;
+            padding: 14px;
+            border: 1px solid rgba(0, 240, 255, 0.18);
+            background:
+                linear-gradient(180deg, rgba(0, 240, 255, 0.05), rgba(15, 23, 42, 0.72)),
+                rgba(2, 6, 23, 0.88);
+            box-shadow: inset 0 0 22px rgba(0, 240, 255, 0.05);
+            gap: 12px;
+        }
+
+        .ops-header {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .ops-status-line {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            margin-top: 6px;
+        }
+
+        .ops-status-pill {
+            display: inline-flex;
+            align-items: center;
+            padding: 4px 8px;
+            border: 1px solid rgba(148, 163, 184, 0.35);
+            background: rgba(15, 23, 42, 0.72);
+            color: #cbd5e1;
+            font-family: var(--font-mono);
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.12em;
+        }
+
+        .ops-status-pill.pass {
+            border-color: rgba(34, 197, 94, 0.45);
+            color: #86efac;
+        }
+
+        .ops-status-pill.warn {
+            border-color: rgba(251, 191, 36, 0.45);
+            color: #fde68a;
+        }
+
+        .ops-status-pill.error {
+            border-color: rgba(244, 63, 94, 0.45);
+            color: #fda4af;
+        }
+
+        .ops-updated {
+            font-family: var(--font-mono);
+            font-size: 10px;
+            letter-spacing: 0.08em;
+            color: rgba(148, 163, 184, 0.82);
+        }
+
+        .ops-refresh {
+            padding: 8px 10px;
+            border: 1px solid rgba(0, 240, 255, 0.28);
+            background: rgba(15, 23, 42, 0.75);
+            color: var(--accent-color);
+            font-family: var(--font-mono);
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.1em;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        .ops-refresh:hover {
+            background: rgba(0, 240, 255, 0.08);
+            box-shadow: 0 0 14px rgba(0, 240, 255, 0.14);
+        }
+
+        .ops-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
+        }
+
+        .ops-card {
+            min-width: 0;
+            padding: 10px 11px;
+            border: 1px solid rgba(51, 65, 85, 0.9);
+            background: rgba(2, 6, 23, 0.92);
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            cursor: pointer;
+            transition: 0.18s ease;
+        }
+
+        .ops-card:hover {
+            transform: translateY(-1px);
+            border-color: rgba(0, 240, 255, 0.34);
+        }
+
+        .ops-card.selected {
+            border-color: rgba(0, 240, 255, 0.55);
+            box-shadow: inset 0 0 18px rgba(0, 240, 255, 0.08), 0 0 14px rgba(0, 240, 255, 0.08);
+        }
+
+        .ops-card.pass {
+            border-color: rgba(34, 197, 94, 0.28);
+            box-shadow: inset 0 0 16px rgba(34, 197, 94, 0.04);
+        }
+
+        .ops-card.warn {
+            border-color: rgba(251, 191, 36, 0.28);
+            box-shadow: inset 0 0 16px rgba(251, 191, 36, 0.04);
+        }
+
+        .ops-card.error {
+            border-color: rgba(244, 63, 94, 0.28);
+            box-shadow: inset 0 0 16px rgba(244, 63, 94, 0.05);
+        }
+
+        .ops-card.neutral {
+            border-color: rgba(71, 85, 105, 0.9);
+        }
+
+        .ops-card-head {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .ops-card-label {
+            color: #cbd5e1;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+
+        .ops-card-chip {
+            font-family: var(--font-mono);
+            font-size: 9px;
+            font-weight: 700;
+            letter-spacing: 0.1em;
+            color: rgba(148, 163, 184, 0.9);
+        }
+
+        .ops-card-value {
+            color: #f8fafc;
+            font-family: var(--font-mono);
+            font-size: 20px;
+            font-weight: 800;
+            line-height: 1.1;
+        }
+
+        .ops-card-meta {
+            color: rgba(148, 163, 184, 0.9);
+            font-size: 11px;
+            line-height: 1.4;
+        }
+
+        .ops-footnote {
+            color: rgba(100, 116, 139, 0.92);
+            font-size: 10px;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+
+        .ops-detail {
+            padding: 12px;
+            border: 1px solid rgba(71, 85, 105, 0.7);
+            background: rgba(2, 6, 23, 0.85);
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .ops-detail-title {
+            color: #f8fafc;
+            font-size: 12px;
+            font-weight: 800;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+        }
+
+        .ops-detail-copy {
+            color: #cbd5e1;
+            font-size: 12px;
+            line-height: 1.5;
+        }
+
+        .ops-detail-copy strong {
+            color: var(--accent-color);
+        }
+
+        .ops-detail-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .ops-action-btn {
+            padding: 7px 10px;
+            border: 1px solid rgba(71, 85, 105, 0.9);
+            background: rgba(15, 23, 42, 0.8);
+            color: #cbd5e1;
+            font-family: var(--font-mono);
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.1em;
+            cursor: pointer;
+            transition: 0.18s ease;
+        }
+
+        .ops-action-btn:hover {
+            border-color: rgba(0, 240, 255, 0.36);
+            color: var(--accent-color);
+        }
+
         @media (max-height: 900px) {
             .col-control {
                 gap: 8px;
@@ -1630,6 +1956,10 @@
                 flex-wrap: wrap;
                 padding-bottom: 10px;
             }
+
+            .ops-grid {
+                grid-template-columns: 1fr;
+            }
         }
     </style>
 </head>
@@ -1647,7 +1977,7 @@
 
             <!-- 왼쪽: 타이틀 + 서브텍스트 -->
             <div class="header-left">
-                <h1>BUKAE agent <span>BETA v0.2</span></h1>
+                <h1>BUKAE agent <span>BETA v0.3</span></h1>
                 <div class="header-sub">
                     CREATIVE DIRECTOR AI ▸ <span id="headerRuntimeText">SYSTEM ONLINE</span> ▸ <span id="headerMissionText">파이프라인 대기 중</span>
                 </div>
@@ -1664,6 +1994,12 @@
                 </div>
                 <div class="vital-box" style="color:#a855f7;">
                     <span id="txtLatency">지연시간: --ms</span>
+                </div>
+                <div class="vital-box" style="color:#22c55e;">
+                    <span id="txtRunMeta">RUN: - | NODE: -</span>
+                </div>
+                <div class="vital-box" style="color:#fbbf24;">
+                    <span id="txtEventMeta">EVENT: - | STATUS: -</span>
                 </div>
             </div>
         </div>
@@ -1707,6 +2043,46 @@
                     </div>
                 </div>
 
+                <div class="side-section ops-section">
+                    <div class="ops-header">
+                        <div>
+                            <div class="side-label" style="margin-bottom:0;">OPS HEALTH</div>
+                            <div class="ops-status-line">
+                                <span class="ops-status-pill neutral" id="opsStatusPill">TOKEN REQUIRED</span>
+                                <span class="ops-updated" id="opsUpdatedText">UPDATED -</span>
+                            </div>
+                        </div>
+                        <button id="btnOpsRefresh" class="ops-refresh" type="button">REFRESH</button>
+                    </div>
+                    <div class="ops-grid" id="acceptanceGrid">
+                        <div class="ops-card neutral">
+                            <div class="ops-card-head">
+                                <div class="ops-card-label">Terminal</div>
+                                <div class="ops-card-chip">WAIT</div>
+                            </div>
+                            <div class="ops-card-value">--</div>
+                            <div class="ops-card-meta">acceptance summary 대기 중</div>
+                        </div>
+                        <div class="ops-card neutral">
+                            <div class="ops-card-head">
+                                <div class="ops-card-label">Repeat</div>
+                                <div class="ops-card-chip">WAIT</div>
+                            </div>
+                            <div class="ops-card-value">--</div>
+                            <div class="ops-card-meta">token 인증 후 상태를 불러옵니다</div>
+                        </div>
+                    </div>
+                    <div class="ops-detail" id="opsDetailPanel">
+                        <div class="ops-detail-title">Metric Focus</div>
+                        <div class="ops-detail-copy">카드를 선택하면 해당 acceptance 지표의 근거와 연결된 탭으로 이동합니다.</div>
+                        <div class="ops-detail-actions">
+                            <button class="ops-action-btn" type="button" data-ops-open="raw">OPEN RAW</button>
+                            <button class="ops-action-btn" type="button" data-ops-open="result">OPEN RESULT</button>
+                        </div>
+                    </div>
+                    <div class="ops-footnote">run journal · approvals · workflow snapshot 기반</div>
+                </div>
+
                 <button id="btnSubmit" class="btn-primary" style="margin-top:auto;">🚀 파이프라인 가동 (START)</button>
                 <div class="mission-note">
                     DEVELOPMENT HUD ONLY<br>실시간 대화와 분석 로그, 최종 결과물을 한 화면에서 확인합니다.
@@ -1720,6 +2096,10 @@
                     <button class="tab-btn" id="tabBtnAnalysis" onclick="switchTab('analysis')">
                         📊 영상 분석결과
                         <span class="tab-badge" id="analysisBadge" style="display:none;">NEW</span>
+                    </button>
+                    <button class="tab-btn" id="tabBtnBenchmark" onclick="switchTab('benchmark')">
+                        🎞️ 벤치마크 딥다이브
+                        <span class="tab-badge" id="benchmarkBadge" style="display:none;">NEW</span>
                     </button>
                     <button class="tab-btn" id="tabBtnRaw" onclick="switchTab('raw')">
                         📡 Raw 텔레메트리
@@ -1775,6 +2155,14 @@
                     </div>
                 </div>
 
+                <div class="tab-panel" id="panelBenchmark">
+                    <div class="terminal-box" id="benchmarkContent">
+                        <div style="color:#334155;text-align:center;padding-top:20%;" id="benchmarkPlaceholder">
+                            > 벤치마크 씬 분해 리포트를 준비 중입니다...
+                        </div>
+                    </div>
+                </div>
+
                 <div class="tab-panel" id="panelRaw">
                     <div class="terminal-box" id="rawTerminal">
                         <div style="color:rgba(34,197,94,0.3);text-align:center;padding-top:10%;">
@@ -1802,6 +2190,7 @@
         const eventTerminal = document.getElementById('eventTerminal');
         const rawTerminal = document.getElementById('rawTerminal');
         const resultContent = document.getElementById('resultContent');
+        const benchmarkContent = document.getElementById('benchmarkContent');
         const resultPanel = document.getElementById('resultPanel');
 
         // Chat Elements
@@ -1813,8 +2202,21 @@
         const txtSSE = document.getElementById('txtSSE');
         const txtJobId = document.getElementById('txtJobId');
         const txtLatency = document.getElementById('txtLatency');
+        const txtRunMeta = document.getElementById('txtRunMeta');
+        const txtEventMeta = document.getElementById('txtEventMeta');
+        const acceptanceGrid = document.getElementById('acceptanceGrid');
+        const btnOpsRefresh = document.getElementById('btnOpsRefresh');
+        const opsStatusPill = document.getElementById('opsStatusPill');
+        const opsUpdatedText = document.getElementById('opsUpdatedText');
+        const opsDetailPanel = document.getElementById('opsDetailPanel');
+        let latestSkeletonUrl = null;
+        let latestSkeletonData = null;
+        let latestBenchmarkFilter = 'all';
         const headerRuntimeText = document.getElementById('headerRuntimeText');
         const headerMissionText = document.getElementById('headerMissionText');
+        let latestAcceptanceSummary = null;
+        let latestFinalJobData = null;
+        let activeOpsMetric = null;
 
         let currentJobId = null;
         let eventSource = null;
@@ -1836,11 +2238,40 @@
             }
 
             resetMissionReadout();
+            if (savedToken) {
+                loadAcceptanceSummary({ silent: true });
+            } else {
+                resetAcceptanceSummary('TOKEN REQUIRED');
+            }
         });
 
         document.getElementById('jwtToken').addEventListener('change', (e) => {
-            localStorage.setItem("bukaeJwtToken", e.target.value.trim());
+            const token = e.target.value.trim();
+            localStorage.setItem("bukaeJwtToken", token);
+            if (token) {
+                loadAcceptanceSummary({ silent: true });
+            } else {
+                resetAcceptanceSummary('TOKEN REQUIRED');
+            }
         });
+        if (btnOpsRefresh) {
+            btnOpsRefresh.addEventListener('click', () => loadAcceptanceSummary({ silent: false }));
+        }
+        if (acceptanceGrid) {
+            acceptanceGrid.addEventListener('click', (event) => {
+                const card = event.target.closest('.ops-card[data-metric]');
+                if (!card) return;
+                focusOpsMetric(card.dataset.metric, { switchToTab: true, logFocus: true });
+            });
+        }
+        if (opsDetailPanel) {
+            opsDetailPanel.addEventListener('click', (event) => {
+                const action = event.target.closest('[data-ops-open]');
+                if (!action) return;
+                const targetTab = action.dataset.opsOpen;
+                if (targetTab) switchTab(targetTab);
+            });
+        }
         function getNowTime() {
             const now = new Date();
             return `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}.${now.getMilliseconds().toString().padStart(3, '0')}`;
@@ -1885,7 +2316,340 @@
         function resetMissionReadout() {
             if (headerRuntimeText) headerRuntimeText.innerText = 'SYSTEM ONLINE';
             if (headerMissionText) headerMissionText.innerText = '파이프라인 대기 중';
+            if (txtRunMeta) txtRunMeta.innerText = 'RUN: - | NODE: -';
+            if (txtEventMeta) txtEventMeta.innerText = 'EVENT: - | STATUS: -';
             setPipelineStage('INIT');
+        }
+
+        function setOpsStatus(text, tone = 'neutral') {
+            if (!opsStatusPill) return;
+            opsStatusPill.className = `ops-status-pill ${tone}`;
+            opsStatusPill.innerText = text;
+        }
+
+        function formatOpsUpdated(value) {
+            if (!value) return 'UPDATED -';
+            const date = new Date(value);
+            if (Number.isNaN(date.getTime())) return `UPDATED ${value}`;
+            return `UPDATED ${date.toLocaleTimeString('ko-KR', { hour12: false })}`;
+        }
+
+        function formatMetricValue(metric, value) {
+            const numeric = Number(value || 0);
+            if (metric === 'median_turns') return numeric.toFixed(1);
+            if (metric === 'critical_claim_safety_fail_count' || metric === 'recovery_exhausted_count') return `${Math.round(numeric)}`;
+            return `${numeric.toFixed(2)}%`;
+        }
+
+        function buildOpsCard({ label, metric, value, meta, chip, tone }) {
+            return `
+                <div class="ops-card ${tone}" data-metric="${escapeHtml(metric)}" role="button" tabindex="0">
+                    <div class="ops-card-head">
+                        <div class="ops-card-label">${escapeHtml(label)}</div>
+                        <div class="ops-card-chip">${escapeHtml(chip)}</div>
+                    </div>
+                    <div class="ops-card-value">${escapeHtml(formatMetricValue(metric, value))}</div>
+                    <div class="ops-card-meta">${escapeHtml(meta)}</div>
+                </div>
+            `;
+        }
+
+        function renderAcceptancePlaceholder(message = 'acceptance summary 대기 중') {
+            if (!acceptanceGrid) return;
+            latestAcceptanceSummary = null;
+            activeOpsMetric = null;
+            acceptanceGrid.innerHTML = `
+                <div class="ops-card neutral">
+                    <div class="ops-card-head">
+                        <div class="ops-card-label">Terminal</div>
+                        <div class="ops-card-chip">WAIT</div>
+                    </div>
+                    <div class="ops-card-value">--</div>
+                    <div class="ops-card-meta">${escapeHtml(message)}</div>
+                </div>
+                <div class="ops-card neutral">
+                    <div class="ops-card-head">
+                        <div class="ops-card-label">Repeat</div>
+                        <div class="ops-card-chip">WAIT</div>
+                    </div>
+                    <div class="ops-card-value">--</div>
+                    <div class="ops-card-meta">token 인증 후 상태를 불러옵니다</div>
+                </div>
+            `;
+            if (opsDetailPanel) {
+                opsDetailPanel.innerHTML = `
+                    <div class="ops-detail-title">Metric Focus</div>
+                    <div class="ops-detail-copy">${escapeHtml(message)}</div>
+                    <div class="ops-detail-actions">
+                        <button class="ops-action-btn" type="button" data-ops-open="raw">OPEN RAW</button>
+                        <button class="ops-action-btn" type="button" data-ops-open="result">OPEN RESULT</button>
+                    </div>
+                `;
+            }
+        }
+
+        function resetAcceptanceSummary(statusLabel = 'TOKEN REQUIRED') {
+            setOpsStatus(statusLabel, statusLabel === 'TOKEN REQUIRED' ? 'neutral' : 'warn');
+            if (opsUpdatedText) opsUpdatedText.innerText = 'UPDATED -';
+            renderAcceptancePlaceholder();
+        }
+
+        function renderAcceptanceSummary(summary) {
+            if (!acceptanceGrid) return;
+            latestAcceptanceSummary = summary;
+
+            const checks = summary?.checks || {};
+            const allPassed = Object.values(checks).every(check => check && check.passed !== false);
+            setOpsStatus(allPassed ? 'ACCEPTANCE PASS' : 'CHECK REQUIRED', allPassed ? 'pass' : 'warn');
+            if (opsUpdatedText) opsUpdatedText.innerText = formatOpsUpdated(summary?.generatedAt || new Date().toISOString());
+
+            const cards = [
+                {
+                    label: 'Terminal',
+                    metric: 'terminal_convergence',
+                    value: summary?.terminalConvergenceRate,
+                    meta: `target ≥ 99.9 · ${summary?.terminalRuns ?? 0}/${summary?.totalRuns ?? 0} terminal`,
+                    chip: checks.terminal_convergence?.passed ? 'PASS' : 'CHECK',
+                    tone: checks.terminal_convergence?.passed ? 'pass' : 'warn'
+                },
+                {
+                    label: 'Repeat',
+                    metric: 'repeat_question_rate',
+                    value: summary?.repeatQuestionRate,
+                    meta: `repeated ${summary?.repeatedQuestionCount ?? 0} / approvals ${summary?.approvalCount ?? 0}`,
+                    chip: checks.repeat_question_rate?.passed ? 'PASS' : 'CHECK',
+                    tone: checks.repeat_question_rate?.passed ? 'pass' : 'warn'
+                },
+                {
+                    label: 'Median Turns',
+                    metric: 'median_turns',
+                    value: summary?.medianTurns,
+                    meta: 'target ≤ 5.0 turns',
+                    chip: checks.median_turns?.passed ? 'PASS' : 'CHECK',
+                    tone: checks.median_turns?.passed ? 'pass' : 'warn'
+                },
+                {
+                    label: 'Claim Safety',
+                    metric: 'critical_claim_safety_fail_count',
+                    value: summary?.criticalClaimSafetyFailCount,
+                    meta: 'critical fail target = 0',
+                    chip: checks.critical_claim_safety_fail_count?.passed ? 'PASS' : 'CHECK',
+                    tone: checks.critical_claim_safety_fail_count?.passed ? 'pass' : 'error'
+                },
+                {
+                    label: 'Recovery',
+                    metric: 'recovery_success_rate',
+                    value: summary?.recoverySuccessRate,
+                    meta: `${summary?.successfulRecoveryRuns ?? 0}/${summary?.recoveryRunCount ?? 0} recovered runs completed`,
+                    chip: (summary?.recoveryRunCount ?? 0) > 0 ? 'TRACK' : 'IDLE',
+                    tone: (summary?.recoveryRunCount ?? 0) === 0 ? 'neutral' : ((summary?.recoverySuccessRate ?? 0) >= 80 ? 'pass' : 'warn')
+                },
+                {
+                    label: 'Exhausted',
+                    metric: 'recovery_exhausted_count',
+                    value: summary?.recoveryExhaustedCount,
+                    meta: 'worker recovery exhausted count',
+                    chip: (summary?.recoveryExhaustedCount ?? 0) === 0 ? 'STABLE' : 'RISK',
+                    tone: (summary?.recoveryExhaustedCount ?? 0) === 0 ? 'pass' : 'error'
+                }
+            ];
+
+            acceptanceGrid.innerHTML = cards.map(buildOpsCard).join('');
+            focusOpsMetric(activeOpsMetric || 'terminal_convergence', { switchToTab: false, logFocus: false });
+        }
+
+        function getOpsMetricDescriptor(metric) {
+            const summary = latestAcceptanceSummary || {};
+            const runSummary = (latestFinalJobData || {}).runSummary || {};
+            switch (metric) {
+                case 'terminal_convergence':
+                    return {
+                        title: 'Terminal Convergence',
+                        evidence: `현재 ${summary.terminalRuns ?? 0}/${summary.totalRuns ?? 0} run이 terminal 상태에 도달했습니다.`,
+                        action: 'Raw 텔레메트리에서 recovery/stale 이벤트를 같이 확인하는 것이 좋습니다.',
+                        targetTab: 'raw',
+                        payload: {
+                            metric,
+                            actual: summary.terminalConvergenceRate ?? 0,
+                            total_runs: summary.totalRuns ?? 0,
+                            terminal_runs: summary.terminalRuns ?? 0,
+                            run_summary: runSummary
+                        }
+                    };
+                case 'repeat_question_rate':
+                    return {
+                        title: 'Repeat Question Rate',
+                        evidence: `반복 질문 ${summary.repeatedQuestionCount ?? 0}건 / approval ${summary.approvalCount ?? 0}건으로 집계됐습니다.`,
+                        action: 'INTERVIEW_PENDING와 HUMAN_APPROVAL_REQUIRED 로그를 함께 보면 원인을 좁히기 쉽습니다.',
+                        targetTab: 'raw',
+                        payload: {
+                            metric,
+                            actual: summary.repeatQuestionRate ?? 0,
+                            repeated_question_count: summary.repeatedQuestionCount ?? 0,
+                            approval_count: summary.approvalCount ?? 0
+                        }
+                    };
+                case 'median_turns':
+                    return {
+                        title: 'Median Turns',
+                        evidence: `job당 median turn 수는 ${summary.medianTurns ?? 0}입니다.`,
+                        action: '질문 수가 길어질 때는 brief/interviewer 흐름과 approval 타입 분포를 같이 보세요.',
+                        targetTab: 'raw',
+                        payload: {
+                            metric,
+                            actual: summary.medianTurns ?? 0,
+                            approval_count: summary.approvalCount ?? 0
+                        }
+                    };
+                case 'critical_claim_safety_fail_count':
+                    return {
+                        title: 'Critical Claim Safety',
+                        evidence: `critical claim safety fail 수는 ${summary.criticalClaimSafetyFailCount ?? 0}입니다.`,
+                        action: '최종 산출물이 있다면 Result 탭과 runSummary를 함께 보는 편이 유리합니다.',
+                        targetTab: latestFinalJobData ? 'result' : 'raw',
+                        payload: {
+                            metric,
+                            actual: summary.criticalClaimSafetyFailCount ?? 0,
+                            latest_review: (latestFinalJobData || {}).latestReview || null,
+                            run_summary: runSummary
+                        }
+                    };
+                case 'recovery_success_rate':
+                    return {
+                        title: 'Recovery Success',
+                        evidence: `recovery 발생 run ${summary.recoveryRunCount ?? 0}건 중 ${summary.successfulRecoveryRuns ?? 0}건이 완료됐습니다.`,
+                        action: 'stale recovery와 final completion 로그를 Raw에서 같이 확인하세요.',
+                        targetTab: 'raw',
+                        payload: {
+                            metric,
+                            actual: summary.recoverySuccessRate ?? 0,
+                            recovery_run_count: summary.recoveryRunCount ?? 0,
+                            successful_recovery_runs: summary.successfulRecoveryRuns ?? 0,
+                            recovery_exhausted_count: summary.recoveryExhaustedCount ?? 0
+                        }
+                    };
+                case 'recovery_exhausted_count':
+                    return {
+                        title: 'Recovery Exhausted',
+                        evidence: `worker recovery exhausted count는 ${summary.recoveryExhaustedCount ?? 0}입니다.`,
+                        action: 'FAILED / RECOVERY_REQUESTED / DLQ 흐름을 Raw에서 먼저 확인해야 합니다.',
+                        targetTab: 'raw',
+                        payload: {
+                            metric,
+                            actual: summary.recoveryExhaustedCount ?? 0,
+                            run_summary: runSummary
+                        }
+                    };
+                default:
+                    return {
+                        title: 'Metric Focus',
+                        evidence: '선택한 지표의 근거 데이터를 준비 중입니다.',
+                        action: 'Raw 텔레메트리와 Result 탭을 함께 확인하세요.',
+                        targetTab: 'raw',
+                        payload: { metric }
+                    };
+            }
+        }
+
+        function focusOpsMetric(metric, { switchToTab = true, logFocus = true } = {}) {
+            if (!metric || !latestAcceptanceSummary) return;
+            activeOpsMetric = metric;
+            document.querySelectorAll('.ops-card[data-metric]').forEach(card => {
+                card.classList.toggle('selected', card.dataset.metric === metric);
+            });
+
+            const descriptor = getOpsMetricDescriptor(metric);
+            if (opsDetailPanel) {
+                opsDetailPanel.innerHTML = `
+                    <div class="ops-detail-title">${escapeHtml(descriptor.title)}</div>
+                    <div class="ops-detail-copy"><strong>EVIDENCE</strong> ${escapeHtml(descriptor.evidence)}</div>
+                    <div class="ops-detail-copy"><strong>NEXT</strong> ${escapeHtml(descriptor.action)}</div>
+                    <div class="ops-detail-actions">
+                        <button class="ops-action-btn" type="button" data-ops-open="${escapeHtml(descriptor.targetTab || 'raw')}">OPEN ${escapeHtml((descriptor.targetTab || 'raw').toUpperCase())}</button>
+                        <button class="ops-action-btn" type="button" data-ops-open="raw">OPEN RAW</button>
+                        <button class="ops-action-btn" type="button" data-ops-open="result">OPEN RESULT</button>
+                    </div>
+                `;
+            }
+
+            if (switchToTab && descriptor.targetTab) {
+                switchTab(descriptor.targetTab);
+            }
+            if (logFocus) {
+                appendRawLog('OPS_FOCUS', descriptor.payload);
+            }
+        }
+
+        async function loadAcceptanceSummary({ silent = false } = {}) {
+            const token = document.getElementById('jwtToken').value.trim();
+            if (!token) {
+                resetAcceptanceSummary('TOKEN REQUIRED');
+                return;
+            }
+
+            setOpsStatus('SYNCING...', 'neutral');
+            if (btnOpsRefresh) {
+                btnOpsRefresh.disabled = true;
+                btnOpsRefresh.innerText = 'SYNC...';
+            }
+
+            try {
+                const endpoint = '/api/v1/agent/jobs/metrics/acceptance';
+                if (!silent) appendRawLog('HTTP_REQ', { method: 'GET', endpoint });
+                const response = await fetch(endpoint, {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+
+                const summary = await response.json();
+                if (!silent) appendRawLog('HTTP_RES', summary);
+                renderAcceptanceSummary(summary);
+            } catch (error) {
+                setOpsStatus(error.message === 'HTTP 401' ? 'AUTH REQUIRED' : 'OPS DEGRADED', 'error');
+                if (opsUpdatedText) opsUpdatedText.innerText = 'UPDATED -';
+                renderAcceptancePlaceholder(`지표 조회 실패: ${error.message}`);
+                if (!silent) {
+                    showBotMessage('SYS_ERR', `❌ acceptance summary 조회 실패: ${error.message}`);
+                    appendRawLog('OPS_ERR', { error: error.message });
+                }
+            } finally {
+                if (btnOpsRefresh) {
+                    btnOpsRefresh.disabled = false;
+                    btnOpsRefresh.innerText = 'REFRESH';
+                }
+            }
+        }
+
+        function formatCompactMeta(label, value) {
+            const normalized = value === null || value === undefined || value === '' ? '-' : String(value);
+            if (normalized.length <= 20) {
+                return `${label}: ${normalized}`;
+            }
+            return `${label}: ${normalized.slice(0, 8)}...${normalized.slice(-4)}`;
+        }
+
+        function updateSseMeta(logData) {
+            if (!logData || typeof logData !== 'object') return;
+
+            const runId = logData.runId || logData.run_id || '-';
+            const node = logData.node || logData.nodeName || '-';
+            const eventType = logData.eventType || logData.event_type || 'STATUS_UPDATE';
+            const status = logData.status || logData.nodeStatus || 'progress';
+            const summary = logData.summary || logData.message || '-';
+
+            if (txtRunMeta) {
+                txtRunMeta.innerText = `${formatCompactMeta('RUN', runId)} | ${formatCompactMeta('NODE', node)}`;
+            }
+            if (txtEventMeta) {
+                txtEventMeta.innerText = `${formatCompactMeta('EVENT', eventType)} | ${formatCompactMeta('STATUS', status)}`;
+                txtEventMeta.title = summary;
+            }
+            if (headerMissionText && summary && logData.stage !== 'INTERVIEW_PENDING' && logData.stage !== 'COMPLETED' && logData.stage !== 'FAILED') {
+                headerMissionText.innerText = summary;
+            }
         }
 
         function setPipelineStage(stage) {
@@ -1998,6 +2762,13 @@
             }
         }
 
+        function notifyBenchmarkTab() {
+            if (!document.getElementById('tabBtnBenchmark').classList.contains('active')) {
+                const badge = document.getElementById('benchmarkBadge');
+                if (badge) badge.style.display = 'inline';
+            }
+        }
+
         function renderAnalysisCard(markdownText) {
             const contentDiv = document.getElementById('analysisContent');
             const placeholder = document.getElementById('analysisPlaceholder');
@@ -2037,6 +2808,167 @@
 
             contentDiv.innerHTML = html;
             notifyAnalysisTab();
+        }
+
+        function deriveFallbackBenchmarkBreakdown(skeleton) {
+            const cuts = (((skeleton || {}).vision_metrics || {}).scenes) || [];
+            const vision = (skeleton || {}).gemini_vision_analysis || {};
+            return {
+                overview: {
+                    core_summary: vision.core_summary || '',
+                    hook_strategy: vision.hook_strategy || '',
+                    story_structure: vision.story_structure || '',
+                    editing_style: vision.editing_points || '',
+                    visual_style: vision.visual_style || '',
+                    estimated_audience: vision.estimated_audience || '',
+                    audio_style_guess: vision.audio_style_guess || '',
+                    viral_elements: vision.viral_elements || [],
+                    detected_elements: vision.detected_elements || []
+                },
+                scene_evidence: [],
+                scenes: cuts.map((cut, index) => ({
+                    scene_number: index + 1,
+                    time_range: `${Number(cut.start_time_sec || 0).toFixed(2)}s - ${Number(cut.end_time_sec || 0).toFixed(2)}s`,
+                    duration_sec: cut.duration_sec || 0,
+                    scene_role: index === 0 ? 'hook' : index === cuts.length - 1 ? 'cta' : 'scene',
+                    visual_summary: index === 0 ? '도입 훅 장면' : index === cuts.length - 1 ? '마무리 장면' : '전개 장면',
+                    camera_language: '현재 skeleton 기준으로 카메라 문법 추정이 제한적입니다.',
+                    transition_type: 'unknown',
+                    transition_confidence: 0.2,
+                    transition_hint: '컷 기반 전환 추정',
+                    subtitle_summary: '',
+                    narration_summary: '',
+                    scene_point: '현재 skeleton 기준으로 컷 경계만 확보된 장면입니다.',
+                    editing_takeaway: '상세 씬 분석 데이터는 아직 제한적입니다.',
+                    why_it_works: '기본 컷 구조만 확보된 상태입니다.',
+                    transfer_note: '추가 semantic scene analysis가 필요합니다.',
+                    confidence: 0.2
+                }))
+            };
+        }
+
+        function renderBenchmarkOverviewCard(title, body) {
+            if (!body) return '';
+            return `
+                <div class="benchmark-overview-card">
+                    <div class="benchmark-overview-title">${escapeHtml(title)}</div>
+                    <div class="benchmark-overview-body">${formatGuideValue(body)}</div>
+                </div>
+            `;
+        }
+
+        function getBenchmarkRoleLabel(role) {
+            const roleMap = {
+                hook: 'HOOK',
+                problem_setup: 'PROBLEM',
+                proof_or_demo: 'PROOF',
+                payoff: 'PAYOFF',
+                cta: 'CTA',
+                scene: 'SCENE'
+            };
+            return roleMap[role] || String(role || 'SCENE').toUpperCase();
+        }
+
+        function renderBenchmarkToolbar(scenes) {
+            const roles = ['all', ...Array.from(new Set((scenes || []).map(scene => scene.scene_role).filter(Boolean)))];
+            return `
+                <div class="benchmark-toolbar">
+                    ${roles.map(role => `
+                        <button class="benchmark-filter ${latestBenchmarkFilter === role ? 'active' : ''}" onclick="applyBenchmarkFilter('${escapeHtml(role)}')">
+                            ${role === 'all' ? 'ALL' : getBenchmarkRoleLabel(role)}
+                        </button>
+                    `).join('')}
+                </div>
+            `;
+        }
+
+        function applyBenchmarkFilter(filterName) {
+            latestBenchmarkFilter = filterName || 'all';
+            if (latestSkeletonData) {
+                renderBenchmarkBreakdown(latestSkeletonData);
+            }
+        }
+
+        function renderBenchmarkBreakdown(skeleton) {
+            const contentDiv = document.getElementById('benchmarkContent');
+            const placeholder = document.getElementById('benchmarkPlaceholder');
+            if (!contentDiv) return;
+            if (placeholder) placeholder.style.display = 'none';
+
+            const breakdown = skeleton?.benchmark_breakdown || deriveFallbackBenchmarkBreakdown(skeleton || {});
+            const overview = breakdown.overview || {};
+            const sceneEvidence = Array.isArray(breakdown.scene_evidence) ? breakdown.scene_evidence : [];
+            const allScenes = Array.isArray(breakdown.scenes) ? breakdown.scenes : [];
+            const scenes = latestBenchmarkFilter === 'all'
+                ? allScenes
+                : allScenes.filter(scene => scene.scene_role === latestBenchmarkFilter);
+
+            const overviewHtml = `
+                <div class="benchmark-overview">
+                    ${renderBenchmarkOverviewCard('핵심 요약', overview.core_summary)}
+                    ${renderBenchmarkOverviewCard('초반 훅 전략', overview.hook_strategy)}
+                    ${renderBenchmarkOverviewCard('스토리 구조', overview.story_structure)}
+                    ${renderBenchmarkOverviewCard('편집 스타일', overview.editing_style)}
+                    ${renderBenchmarkOverviewCard('비주얼 톤', overview.visual_style)}
+                    ${renderBenchmarkOverviewCard('예상 타겟층', overview.estimated_audience)}
+                    ${renderBenchmarkOverviewCard('바이럴 요소', overview.viral_elements)}
+                    ${renderBenchmarkOverviewCard('반복 요소', overview.detected_elements)}
+                </div>
+            `;
+
+            const scenesHtml = scenes.length
+                ? scenes.map((scene, index) => `
+                    <div class="scene-card">
+                        <div class="scene-card-title">SCENE ${escapeHtml(scene.scene_number ?? index + 1)} · ${escapeHtml(scene.time_range || '')}</div>
+                        <div class="benchmark-scene-meta">
+                            <span class="benchmark-pill role-${escapeHtml(scene.scene_role || 'scene')}">${escapeHtml(getBenchmarkRoleLabel(scene.scene_role))}</span>
+                            <span class="benchmark-pill">CONF ${escapeHtml(Number(scene.confidence || 0).toFixed(2))}</span>
+                            <span class="benchmark-pill">${escapeHtml(scene.transition_type || 'unknown')} · ${escapeHtml(Number(scene.transition_confidence || 0).toFixed(2))}</span>
+                        </div>
+                        <div class="scene-field"><strong>장면 요약</strong><br>${escapeHtml(scene.visual_summary || '-')}</div>
+                        <div class="scene-field"><strong>카메라 문법</strong><br>${escapeHtml(scene.camera_language || '-')}</div>
+                        <div class="scene-field"><strong>전환 추정</strong><br>${escapeHtml(scene.transition_hint || scene.transition_type || '-')}</div>
+                        <div class="scene-field"><strong>자막 힌트</strong><br>${formatGuideValue(scene.subtitle_texts || scene.subtitle_summary || '-')}</div>
+                        <div class="scene-field"><strong>내레이션 / 대사</strong><br>${escapeHtml(scene.narration_excerpt || scene.narration_summary || '(무음/미검출)')}</div>
+                        <div class="scene-field"><strong>이 씬의 포인트</strong><br>${escapeHtml(scene.scene_point || '-')}</div>
+                        <div class="scene-field"><strong>왜 먹히는지</strong><br>${escapeHtml(scene.why_it_works || '-')}</div>
+                        <div class="scene-field"><strong>우리 영상에 가져올 점</strong><br>${escapeHtml(scene.transfer_note || scene.editing_takeaway || '-')}</div>
+                        <div class="benchmark-evidence">
+                            <div class="benchmark-evidence-title">SCENE EVIDENCE</div>
+                            <div class="scene-field"><strong>추출 근거</strong><br>${formatGuideValue((sceneEvidence.find(item => Number(item.scene_number) === Number(scene.scene_number)) || {}).transcript_segments || [])}</div>
+                            <div class="scene-field"><strong>OCR 힌트</strong><br>${formatGuideValue((sceneEvidence.find(item => Number(item.scene_number) === Number(scene.scene_number)) || {}).ocr_events || [])}</div>
+                        </div>
+                    </div>
+                `).join('')
+                : `<div class="analysis-card"><div class="analysis-card-body">씬 단위 breakdown 데이터가 아직 없습니다.</div></div>`;
+
+            contentDiv.innerHTML = `
+                ${overviewHtml}
+                ${renderBenchmarkToolbar(allScenes)}
+                <div class="artifact-section-title">씬 단위 편집 포인트</div>
+                <div class="scene-grid">${scenesHtml}</div>
+            `;
+
+            notifyBenchmarkTab();
+        }
+
+        async function hydrateBenchmarkFromSkeleton(skeletonUrl, stateSnapshot) {
+            try {
+                if (stateSnapshot && typeof stateSnapshot === 'object' && stateSnapshot.skeletonData) {
+                    latestSkeletonData = stateSnapshot.skeletonData;
+                    renderBenchmarkBreakdown(latestSkeletonData);
+                    return;
+                }
+
+                if (!skeletonUrl || skeletonUrl === latestSkeletonUrl) return;
+                latestSkeletonUrl = skeletonUrl;
+                const res = await fetch(skeletonUrl);
+                if (!res.ok) return;
+                latestSkeletonData = await res.json();
+                renderBenchmarkBreakdown(latestSkeletonData);
+            } catch (e) {
+                appendRawLog('BENCHMARK_RENDER_ERR', { message: e.message });
+            }
         }
 
         // Universal Chat Bubble Appender
@@ -2169,6 +3101,7 @@
                 decryptText(txtJobId, `JOB_ID: ${currentJobId.split('-')[0]}...`);
                 showBotMessage('SYS', `✅ 작업 큐 등록 완료. 백그라운드 서버에 작업을 요청했습니다. [Job ID: ${currentJobId}]`);
                 appendRawLog('HTTP_RES', data);
+                loadAcceptanceSummary({ silent: true });
 
                 connectSSE(currentJobId, token);
 
@@ -2209,6 +3142,17 @@
                 appendRawLog('SSE_OPEN', { status: 'connected', time: getNowTime(), url: eventSource.url });
             };
 
+            eventSource.addEventListener('connect', (event) => {
+                appendRawLog('SSE_CONNECT', event.data);
+
+                try {
+                    const connectData = JSON.parse(event.data);
+                    updateSseMeta(connectData);
+                } catch (e) {
+                    appendRawLog('SSE_CONNECT_PARSE_ERR', { message: e.message });
+                }
+            });
+
             // 2. Incoming Messages
             eventSource.addEventListener('log', (event) => {
                 setSSEStatus('DATA_RECV');
@@ -2219,8 +3163,12 @@
 
                 try {
                     const logData = JSON.parse(rawJsonStr);
+                    updateSseMeta(logData);
                     const stage = logData.stage || 'INFO';
                     const msg = logData.message || '';
+                    if (logData.skeletonUrl || (logData.state_snapshot && logData.state_snapshot.skeletonData)) {
+                        hydrateBenchmarkFromSkeleton(logData.skeletonUrl, logData.state_snapshot);
+                    }
 
                     // 스테이지별 분기 처리
                     if (stage === 'VIDEO_ANALYZED') {
@@ -2370,7 +3318,12 @@
             }
             if (Array.isArray(value)) {
                 if (!value.length) return '<span style="color:#64748b;">없음</span>';
-                return value.map(item => `• ${escapeHtml(item)}`).join('<br>');
+                return value.map(item => {
+                    if (item && typeof item === 'object') {
+                        return `• ${Object.entries(item).map(([key, val]) => `<strong>${escapeHtml(key)}</strong>: ${escapeHtml(val)}`).join(' · ')}`;
+                    }
+                    return `• ${escapeHtml(item)}`;
+                }).join('<br>');
             }
             if (typeof value === 'object') {
                 return Object.entries(value)
@@ -2516,6 +3469,7 @@
 
                 const resp = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } });
                 const finalJobData = await resp.json();
+                latestFinalJobData = finalJobData;
 
                 txtLatency.innerText = `지연시간: ${Math.round(performance.now() - t0)}ms`;
                 appendRawLog('HTTP_RES', finalJobData);
@@ -2523,6 +3477,7 @@
                 const resultData = finalJobData.resultData || {};
 
                 renderInlineCargo(resultData.guideUrl, resultData.scriptUrl, resultData.skeletonUrl);
+                loadAcceptanceSummary({ silent: true });
 
             } catch (e) {
                 showBotMessage('SYS_ERR', `❌ 치명적 오류: 최종 결과물 CDN 링크 조회에 실패했습니다. (${e.message})`);
@@ -2538,6 +3493,9 @@
                     const res = await fetch(skeletonUrl);
                     if (res.ok) {
                         const json = await res.json();
+                        latestSkeletonUrl = skeletonUrl;
+                        latestSkeletonData = json;
+                        renderBenchmarkBreakdown(json);
                         html += `
                             <details class="sci-fi-accordion">
                                 <summary class="accordion-summary" style="color:#a855f7;">

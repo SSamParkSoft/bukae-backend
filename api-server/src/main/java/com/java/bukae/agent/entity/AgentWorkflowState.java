@@ -148,6 +148,54 @@ public class AgentWorkflowState extends BaseTimeEntity {
         synchronizeSnapshotMetadata();
     }
 
+    public void prepareRecoveryCommand(int recoveryAttempts) {
+        this.activeCommandVersion += 1L;
+        this.lastEventType = "RECOVERY_REQUESTED";
+
+        Map<String, Object> snapshot = getOrCreateSnapshot();
+        snapshot.put("recoveryRequestedAt", java.time.LocalDateTime.now().toString());
+        snapshot.put("recoveryAttempts", recoveryAttempts);
+
+        mergeRunMetadata(Map.of(
+                "command_version", this.activeCommandVersion,
+                "last_event_type", "RECOVERY_REQUESTED",
+                "recovery_attempts", recoveryAttempts
+        ));
+        synchronizeSnapshotMetadata();
+    }
+
+    public void recordControlEvent(
+            String eventType,
+            String messageId,
+            Long commandVersion,
+            Long aiStateVersion,
+            String workflowVersion,
+            String stageHint,
+            Map<String, Object> snapshotPatch
+    ) {
+        this.lastEventType = eventType;
+        rememberMessageId(messageId);
+
+        if (commandVersion != null && commandVersion > this.activeCommandVersion) {
+            this.activeCommandVersion = commandVersion;
+        }
+        if (workflowVersion != null && !workflowVersion.isBlank()) {
+            this.workflowVersion = workflowVersion;
+        }
+        if (stageHint != null && !stageHint.isBlank()) {
+            this.currentStage = stageHint;
+        }
+
+        Map<String, Object> snapshot = getOrCreateSnapshot();
+        if (snapshotPatch != null && !snapshotPatch.isEmpty()) {
+            snapshot.putAll(snapshotPatch);
+        }
+        if (aiStateVersion != null) {
+            snapshot.put("latestAiStateVersion", aiStateVersion);
+        }
+        synchronizeSnapshotMetadata();
+    }
+
     public boolean hasProcessedMessage(String messageId) {
         return messageId != null
                 && (messageId.equals(this.lastMessageId) || getOrCreateRecentMessageIds().contains(messageId));
@@ -211,6 +259,20 @@ public class AgentWorkflowState extends BaseTimeEntity {
             case "COMPLETED", "FAILED" -> 7;
             default -> null;
         };
+    }
+
+    @SuppressWarnings("unchecked")
+    public void mergeRunMetadata(Map<String, Object> patch) {
+        if (patch == null || patch.isEmpty()) {
+            return;
+        }
+        Map<String, Object> snapshot = getOrCreateSnapshot();
+        Object rawRunMetadata = snapshot.get("runMetadata");
+        Map<String, Object> runMetadata = rawRunMetadata instanceof Map<?, ?> rawMap
+                ? new HashMap<>((Map<String, Object>) rawMap)
+                : new HashMap<>();
+        runMetadata.putAll(patch);
+        snapshot.put("runMetadata", runMetadata);
     }
 
     private AgentWorkflowState synchronizeSnapshotMetadata() {

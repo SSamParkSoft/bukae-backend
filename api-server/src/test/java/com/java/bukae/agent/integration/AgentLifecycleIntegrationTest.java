@@ -1,5 +1,6 @@
 package com.java.bukae.agent.integration;
 
+import com.java.bukae.agent.dto.event.AgentJobLogEvent;
 import com.java.bukae.agent.dto.request.AgentInterviewAnswerRequest;
 import com.java.bukae.agent.dto.request.AgentJobCreateRequest;
 import com.java.bukae.agent.dto.response.AgentJobResponse;
@@ -8,7 +9,9 @@ import com.java.bukae.agent.entity.AgentWorkflowState;
 import com.java.bukae.agent.entity.JobStatus;
 import com.java.bukae.agent.repository.AgentJobRepository;
 import com.java.bukae.agent.repository.AgentWorkflowStateRepository;
+import com.java.bukae.agent.service.AgentRunJournalService;
 import com.java.bukae.agent.service.AgentService;
+import com.java.bukae.agent.service.AgentHumanApprovalService;
 import com.java.bukae.agent.service.AgentWorkflowStateService;
 import com.java.bukae.agent.event.AgentStatusMessageListener;
 import com.java.bukae.agent.sse.AgentSseSessionRegistry;
@@ -25,11 +28,13 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.then;
 
 @ActiveProfiles("test")
 @DataJpaTest
-@Import({AgentService.class, AgentWorkflowStateService.class, AgentStatusMessageListener.class})
+@Import({AgentService.class, AgentWorkflowStateService.class, AgentRunJournalService.class, AgentHumanApprovalService.class, AgentStatusMessageListener.class})
 @TestPropertySource(properties = "spring.datasource.url=jdbc:h2:mem:agentlifecycle;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE")
 class AgentLifecycleIntegrationTest {
 
@@ -100,7 +105,11 @@ class AgentLifecycleIntegrationTest {
         assertThat(waitingJob.getStatus()).isEqualTo(JobStatus.WAITING_USER_INTERVIEW);
         assertThat(waitingState.getJobStatus()).isEqualTo(JobStatus.WAITING_USER_INTERVIEW);
         assertThat(waitingState.isInterviewPending()).isTrue();
-        then(sseSessionRegistry).should().broadcastLog(jobId, "INTERVIEW_PENDING", "어떤 타겟 고객을 원하시나요?");
+        then(sseSessionRegistry).should().broadcastLog(eq(jobId), argThat(event ->
+                event instanceof AgentJobLogEvent logEvent
+                        && "INTERVIEW_PENDING".equals(logEvent.getStage())
+                        && "어떤 타겟 고객을 원하시나요?".equals(logEvent.getMessage())
+        ));
 
         agentService.submitInterviewAnswer(jobId, userId, new AgentInterviewAnswerRequest("20대 직장인"));
 

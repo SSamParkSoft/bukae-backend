@@ -1,5 +1,6 @@
 package com.java.bukae.agent.event;
 
+import com.java.bukae.agent.dto.event.AgentJobLogEvent;
 import com.java.bukae.agent.entity.JobStatus;
 import com.java.bukae.agent.service.AgentService;
 import com.java.bukae.agent.service.AgentWorkflowStateService;
@@ -16,6 +17,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
@@ -63,7 +65,14 @@ class AgentStatusMessageListenerTest {
                         "guideUrl", "https://cdn/guide.json",
                         "scriptUrl", "https://cdn/script.md"
                 ));
-        verify(sseSessionRegistry).broadcastLog(jobId, "COMPLETED", "완료되었습니다");
+        verify(sseSessionRegistry).broadcastLog(eq(jobId), argThat(event ->
+                event instanceof AgentJobLogEvent logEvent
+                        && "COMPLETED".equals(logEvent.getStage())
+                        && "완료되었습니다".equals(logEvent.getMessage())
+                        && "STATUS_UPDATE".equals(logEvent.getEventType())
+                        && "completed".equals(logEvent.getStatus())
+                        && "완료되었습니다".equals(logEvent.getSummary())
+        ));
     }
 
     @Test
@@ -88,7 +97,13 @@ class AgentStatusMessageListenerTest {
         verify(agentWorkflowStateService).recordStatusEvent(
                 jobId, "ANALYZING", null, "분석 중입니다", JobStatus.ANALYZING, null,
                 java.util.Map.of("skeletonUrl", "https://cdn/skeleton.json"));
-        verify(sseSessionRegistry).broadcastLog(jobId, "ANALYZING", "분석 중입니다");
+        verify(sseSessionRegistry).broadcastLog(eq(jobId), argThat(event ->
+                event instanceof AgentJobLogEvent logEvent
+                        && "ANALYZING".equals(logEvent.getStage())
+                        && "분석 중입니다".equals(logEvent.getMessage())
+                        && "progress".equals(logEvent.getStatus())
+                        && "분석 중입니다".equals(logEvent.getSummary())
+        ));
     }
 
     @Test
@@ -208,24 +223,34 @@ class AgentStatusMessageListenerTest {
                         "chatHistory", java.util.List.of(Map.of("role", "assistant", "content", "질문"))
                 )
         );
+        verify(sseSessionRegistry).broadcastLog(eq(jobId), argThat(event ->
+                event instanceof AgentJobLogEvent logEvent
+                        && "STATUS_UPDATE".equals(logEvent.getEventType())
+                        && "waiting_user_input".equals(logEvent.getStatus())
+                        && "state_snapshot".equals(logEvent.getPayloadRef())
+                        && "질문".equals(logEvent.getSummary())
+        ));
     }
 
     @Test
     @DisplayName("camelCase payload 키도 상태 메시지 계약으로 허용한다")
     void consumeStatusMessage_shouldAcceptCamelCasePayloadKeys() {
         UUID jobId = UUID.randomUUID();
-        Map<String, Object> payload = Map.of(
-                "jobId", jobId.toString(),
-                "messageId", "msg-camel",
-                "stateVersion", 2L,
-                "stage", "ANALYZING",
-                "message", "분석 결과 병합",
-                "skeleton_url", "https://cdn/skeleton.json",
-                "stateSnapshot", Map.of(
-                        "currentStage", "ANALYZING",
-                        "stateVersion", 2L
-                )
-        );
+        Map<String, Object> payload = new java.util.HashMap<>();
+        payload.put("jobId", jobId.toString());
+        payload.put("messageId", "msg-camel");
+        payload.put("stateVersion", 2L);
+        payload.put("runId", "run-123");
+        payload.put("nodeName", "analyzer");
+        payload.put("eventType", "STATE_UPDATED");
+        payload.put("summary", "analysis merged");
+        payload.put("stage", "ANALYZING");
+        payload.put("message", "분석 결과 병합");
+        payload.put("skeleton_url", "https://cdn/skeleton.json");
+        payload.put("stateSnapshot", Map.of(
+                "currentStage", "ANALYZING",
+                "stateVersion", 2L
+        ));
 
         given(agentService.shouldProcessStatusMessage(jobId, "ANALYZING")).willReturn(true);
         given(agentWorkflowStateService.isStaleStatusEvent(jobId, 2L)).willReturn(false);
@@ -248,6 +273,13 @@ class AgentStatusMessageListenerTest {
                         "skeletonUrl", "https://cdn/skeleton.json"
                 )
         );
+        verify(sseSessionRegistry).broadcastLog(eq(jobId), argThat(event ->
+                event instanceof AgentJobLogEvent logEvent
+                        && "run-123".equals(logEvent.getRunId())
+                        && "analyzer".equals(logEvent.getNode())
+                        && "STATE_UPDATED".equals(logEvent.getEventType())
+                        && "analysis merged".equals(logEvent.getSummary())
+        ));
     }
 
     @Test

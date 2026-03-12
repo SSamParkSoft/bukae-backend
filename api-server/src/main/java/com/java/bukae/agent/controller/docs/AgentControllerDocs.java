@@ -1,6 +1,7 @@
 package com.java.bukae.agent.controller.docs;
 
 import com.java.bukae.agent.dto.request.AgentJobCreateRequest;
+import com.java.bukae.agent.dto.response.AgentAcceptanceSummaryResponse;
 import com.java.bukae.agent.dto.response.AgentJobResponse;
 import com.java.bukae.security.principal.UserPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
@@ -88,5 +89,18 @@ public interface AgentControllerDocs {
     })
     ResponseEntity<SseEmitter> subscribeAgentLogEvents(
             @Parameter(description = "구독할 에이전트 작업 ID (UUID)", required = true) @PathVariable("jobId") UUID jobId,
+            @Parameter(hidden = true) @AuthenticationPrincipal UserPrincipal principal);
+
+    @Operation(summary = "에이전트 acceptance 지표 요약", description = """
+            현재 운영 중인 에이전트의 acceptance 지표를 반환합니다.
+            <br>
+            terminal convergence, repeat-question rate, median turns, claim safety fail count 등을 확인할 수 있습니다.
+            """)
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "acceptance 지표 조회 성공",
+                    content = @Content(schema = @Schema(implementation = AgentAcceptanceSummaryResponse.class))),
+            @ApiResponse(responseCode = "401", description = "인증 에러", content = @Content(schema = @Schema(hidden = true)))
+    })
+    ResponseEntity<AgentAcceptanceSummaryResponse> getAcceptanceSummary(
             @Parameter(hidden = true) @AuthenticationPrincipal UserPrincipal principal);
 }

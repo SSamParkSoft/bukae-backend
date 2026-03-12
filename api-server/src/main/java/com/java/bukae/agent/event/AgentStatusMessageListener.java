@@ -1,5 +1,6 @@
 package com.java.bukae.agent.event;
 
+import com.java.bukae.agent.dto.event.AgentJobLogEvent;
 import com.java.bukae.agent.entity.JobStatus;
 import com.java.bukae.agent.service.AgentService;
 import com.java.bukae.agent.service.AgentWorkflowStateService;
@@ -43,7 +44,9 @@ public class AgentStatusMessageListener {
                 : "처리 중입니다...";
         Object rawMessageId = readPayloadValue(payload, "message_id", "messageId");
         String messageId = rawMessageId != null ? rawMessageId.toString() : null;
+        Long commandVersion = extractCommandVersion(payload);
         Long stateVersion = extractStateVersion(payload);
+        Long orderingVersion = commandVersion != null ? commandVersion : stateVersion;
         Object rawQuestion = readPayloadValue(payload, "question", "currentQuestion");
         String currentQuestion = rawQuestion != null ? rawQuestion.toString() : null;
         Map<String, Object> stateSnapshot = extractStateSnapshot(payload);
@@ -53,15 +56,15 @@ public class AgentStatusMessageListener {
                 return;
             }
 
-            if (agentWorkflowStateService.isStaleStatusEvent(jobId, stateVersion)) {
-                log.info("[AgentStatusMessageListener] 오래된 상태 메시지를 무시합니다. jobId={}, stateVersion={}, stage={}",
-                        jobId, stateVersion, stage);
+            if (agentWorkflowStateService.isStaleStatusEvent(jobId, orderingVersion)) {
+                log.info("[AgentStatusMessageListener] 오래된 상태 메시지를 무시합니다. jobId={}, version={}, stage={}",
+                        jobId, orderingVersion, stage);
                 return;
             }
 
-            if (agentWorkflowStateService.isOutOfOrderStatusEvent(jobId, stateVersion, stage)) {
-                log.info("[AgentStatusMessageListener] 역순 상태 메시지를 무시합니다. jobId={}, stateVersion={}, stage={}",
-                        jobId, stateVersion, stage);
+            if (agentWorkflowStateService.isOutOfOrderStatusEvent(jobId, orderingVersion, stage)) {
+                log.info("[AgentStatusMessageListener] 역순 상태 메시지를 무시합니다. jobId={}, version={}, stage={}",
+                        jobId, orderingVersion, stage);
                 return;
             }
 
@@ -101,11 +104,46 @@ public class AgentStatusMessageListener {
                     stateSnapshot
             );
 
-            sseSessionRegistry.broadcastLog(jobId, stage, logMessage);
+            sseSessionRegistry.broadcastLog(jobId, buildSseEvent(stage, logMessage, payload));
         } catch (Exception e) {
             log.error("[AgentStatusMessageListener] RabbitMQ 상태 메시지 처리 실패. payload={}", payload, e);
             throw e;
         }
+    }
+
+    private AgentJobLogEvent buildSseEvent(String stage, String logMessage, Map<String, Object> payload) {
+        String eventType = readStringValue(payload, "event_type", "eventType");
+        String runId = readStringValue(payload, "run_id", "runId");
+        String node = readStringValue(payload, "node_name", "nodeName");
+        Integer attempt = readIntegerValue(payload, "attempt");
+        String nodeStatus = readStringValue(payload, "node_status", "nodeStatus");
+        String payloadRef = readStringValue(payload, "payload_ref", "payloadRef");
+        String summary = readStringValue(payload, "summary");
+
+        return AgentJobLogEvent.builder()
+                .stage(stage)
+                .message(logMessage)
+                .eventType(eventType != null ? eventType : "STATUS_UPDATE")
+                .node(node)
+                .runId(runId)
+                .attempt(attempt)
+                .status(nodeStatus != null ? nodeStatus : normalizeSseStatus(stage))
+                .payloadRef(payloadRef != null ? payloadRef : inferPayloadRef(payload))
+                .summary(summary != null ? summary : logMessage)
+                .build();
+    }
+
+    private String normalizeSseStatus(String stage) {
+        return switch (stage.toUpperCase()) {
+            case "COMPLETED" -> "completed";
+            case "FAILED" -> "failed";
+            case "INTERVIEW_PENDING" -> "waiting_user_input";
+            default -> "progress";
+        };
+    }
+
+    private String inferPayloadRef(Map<String, Object> payload) {
+        return readPayloadValue(payload, "state_snapshot", "stateSnapshot") != null ? "state_snapshot" : null;
     }
 
     private JobStatus resolveJobStatus(UUID jobId, String stage) {
@@ -130,6 +168,17 @@ public class AgentStatusMessageListener {
         return Long.parseLong(rawStateVersion.toString());
     }
 
+    private Long extractCommandVersion(Map<String, Object> payload) {
+        Object rawCommandVersion = readPayloadValue(payload, "command_version", "commandVersion");
+        if (rawCommandVersion == null) {
+            return null;
+        }
+        if (rawCommandVersion instanceof Number number) {
+            return number.longValue();
+        }
+        return Long.parseLong(rawCommandVersion.toString());
+    }
+
     @SuppressWarnings("unchecked")
     private Map<String, Object> extractStateSnapshot(Map<String, Object> payload) {
         Object rawSnapshot = readPayloadValue(payload, "state_snapshot", "stateSnapshot");
@@ -151,5 +200,16 @@ public class AgentStatusMessageListener {
     private String readStringValue(Map<String, Object> payload, String... keys) {
         Object rawValue = readPayloadValue(payload, keys);
         return rawValue != null ? rawValue.toString() : null;
+    }
+
+    private Integer readIntegerValue(Map<String, Object> payload, String... keys) {
+        Object rawValue = readPayloadValue(payload, keys);
+        if (rawValue == null) {
+            return null;
+        }
+        if (rawValue instanceof Number number) {
+            return number.intValue();
+        }
+        return Integer.parseInt(rawValue.toString());
     }
 }

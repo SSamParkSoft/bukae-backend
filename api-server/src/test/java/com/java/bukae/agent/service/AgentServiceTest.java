@@ -3,6 +3,8 @@ package com.java.bukae.agent.service;
 import com.java.bukae.agent.dto.request.AgentInterviewAnswerRequest;
 import com.java.bukae.agent.dto.request.AgentJobCreateRequest;
 import com.java.bukae.agent.entity.AgentJob;
+import com.java.bukae.agent.entity.AgentHumanApproval;
+import com.java.bukae.agent.entity.AgentRun;
 import com.java.bukae.agent.entity.AgentWorkflowState;
 import com.java.bukae.agent.entity.JobStatus;
 import com.java.bukae.agent.event.AgentInterviewAnswerSubmittedEvent;
@@ -12,6 +14,7 @@ import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
@@ -28,6 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -40,10 +44,26 @@ class AgentServiceTest {
     private AgentWorkflowStateService agentWorkflowStateService;
 
     @Mock
+    private AgentRunJournalService agentRunJournalService;
+
+    @Mock
+    private AgentHumanApprovalService agentHumanApprovalService;
+
+    @Mock
     private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     private AgentService agentService;
+
+    @BeforeEach
+    void setUp() {
+        lenient().when(agentRunJournalService.findLatestByJobId(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(Optional.empty());
+        lenient().when(agentRunJournalService.buildNodeSummary(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(Map.of());
+        lenient().when(agentHumanApprovalService.findLatestPendingByJobId(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(Optional.empty());
+    }
 
     @Test
     @DisplayName("agent job 생성은 DB 저장 후 AgentJobCreatedEvent를 발행해야 한다")
@@ -78,6 +98,71 @@ class AgentServiceTest {
         verify(eventPublisher).publishEvent(captor.capture());
         assertThat(captor.getValue().job().getUserId()).isEqualTo(userId);
         assertThat(captor.getValue().job().getVideoUrl()).isEqualTo(request.getVideoUrl());
+    }
+
+    @Test
+    @DisplayName("job 조회 응답은 workflow snapshot의 run/review/fact graph 요약을 포함해야 한다")
+    void getAgentJob_shouldIncludeWorkflowRuntimeSummary() {
+        UUID userId = UUID.randomUUID();
+        UUID jobId = UUID.randomUUID();
+        AgentJob job = AgentJob.builder()
+                .id(jobId)
+                .userId(userId)
+                .status(JobStatus.ANALYZING)
+                .videoUrl("https://www.youtube.com/shorts/example")
+                .resultData(Map.of("skeletonUrl", "https://cdn.example.com/skeleton.json"))
+                .build();
+        AgentWorkflowState workflowState = AgentWorkflowState.builder()
+                .jobId(jobId)
+                .stateVersion(3L)
+                .workflowVersion("v2")
+                .jobStatus(JobStatus.ANALYZING)
+                .currentStage("ANALYZING")
+                .snapshotData(Map.of(
+                        "runMetadata", Map.of("run_id", "run-1", "terminal_status", "RUNNING"),
+                        "reviewReports", List.of(
+                                Map.of("review_type", "brief", "status", "completed"),
+                                Map.of("review_type", "output", "status", "completed", "approved", true)
+                        ),
+                        "factGraph", Map.of("product", Map.of("product_name", "CleanBot R7 Pro"))
+                ))
+                .build();
+
+        given(agentJobRepository.findById(jobId)).willReturn(Optional.of(job));
+        given(agentWorkflowStateService.findByJobId(jobId)).willReturn(Optional.of(workflowState));
+        given(agentRunJournalService.findLatestByJobId(jobId)).willReturn(Optional.of(
+                AgentRun.builder()
+                        .runId(UUID.fromString("123e4567-e89b-12d3-a456-426614174000"))
+                        .jobId(jobId)
+                        .workflowVersion("v2")
+                        .status("RUNNING")
+                        .activeCommandVersion(4L)
+                        .stateVersion(7L)
+                        .lastCheckpointStage("shot_strategist")
+                        .recoveryAttempts(1)
+                        .build()
+        ));
+        given(agentRunJournalService.buildNodeSummary(UUID.fromString("123e4567-e89b-12d3-a456-426614174000")))
+                .willReturn(Map.of(
+                        "latest_node", Map.of("node_name", "shot_strategist", "status", "completed"),
+                        "node_counts", Map.of("total", 5, "completed", 4, "failed", 0, "started", 1)
+                ));
+        given(agentHumanApprovalService.findLatestPendingByJobId(jobId)).willReturn(Optional.of(
+                AgentHumanApproval.required(UUID.randomUUID(), jobId, "claim_safety", "approval required")
+        ));
+
+        var response = agentService.getAgentJob(jobId, userId);
+
+        assertThat(response.getRunSummary())
+                .containsEntry("command_version", 4L)
+                .containsEntry("workflow_version", "v2")
+                .containsKey("run_id")
+                .containsKey("pending_approval")
+                .containsKey("latest_node")
+                .containsKey("node_counts");
+        assertThat(response.getLatestReview()).containsEntry("review_type", "output");
+        assertThat(response.getFactGraphSummary()).containsKey("product");
+        assertThat(response.getBenchmarkBreakdownUrl()).isEqualTo("https://cdn.example.com/skeleton.json");
     }
 
     @Test
@@ -135,6 +220,7 @@ class AgentServiceTest {
         AgentWorkflowState afterAnswer = AgentWorkflowState.builder()
                 .jobId(jobId)
                 .stateVersion(3L)
+                .activeCommandVersion(3L)
                 .workflowVersion("v1")
                 .jobStatus(JobStatus.ANALYZING)
                 .currentStage("ANALYZING")
@@ -158,7 +244,9 @@ class AgentServiceTest {
         assertThat(captor.getValue().jobId()).isEqualTo(jobId);
         assertThat(captor.getValue().answer()).isEqualTo("답변 내용");
         assertThat(captor.getValue().stateVersion()).isEqualTo(3L);
+        assertThat(captor.getValue().commandVersion()).isEqualTo(3L);
         assertThat(captor.getValue().workflowVersion()).isEqualTo("v1");
+        assertThat(captor.getValue().triggerType()).isEqualTo("user_answer");
         assertThat(captor.getValue().stateSnapshot())
                 .containsEntry("currentQuestion", "질문")
                 .containsEntry("currentQuestionId", "question-1")

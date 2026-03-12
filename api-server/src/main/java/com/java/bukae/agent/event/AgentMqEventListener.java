@@ -47,6 +47,7 @@ public class AgentMqEventListener {
                     .job_id(job.getId())
                     .user_id(job.getUserId())
                     .state_version(workflowState.getStateVersion())
+                    .command_version(workflowState.getActiveCommandVersion())
                     .workflow_version(workflowState.getWorkflowVersion())
                     .video_url(job.getVideoUrl())
                     .product_info_url(job.getProductInfoUrl())
@@ -70,7 +71,9 @@ public class AgentMqEventListener {
                     .message_id(UUID.randomUUID().toString())
                     .job_id(event.jobId())
                     .state_version(event.stateVersion())
+                    .command_version(event.commandVersion())
                     .workflow_version(event.workflowVersion())
+                    .trigger_type(event.triggerType())
                     .answer(event.answer())
                     .state_snapshot(event.stateSnapshot())
                     .build();

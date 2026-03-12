@@ -20,6 +20,7 @@ import java.util.UUID;
 public class AgentWorkflowStateService {
 
     private final AgentWorkflowStateRepository agentWorkflowStateRepository;
+    private final AgentRunJournalService agentRunJournalService;
 
     @Transactional
     public void initializeForJob(AgentJob job) {
@@ -55,6 +56,40 @@ public class AgentWorkflowStateService {
     public void recordFailure(UUID jobId, String eventType, String errorMessage) {
         AgentWorkflowState state = getRequiredState(jobId);
         state.recordFailure(eventType, errorMessage);
+    }
+
+    @Transactional
+    public void recordControlEvent(
+            UUID jobId,
+            String eventType,
+            String messageId,
+            Long commandVersion,
+            Long stateVersion,
+            String workflowVersion,
+            String currentStage,
+            Map<String, Object> snapshotPatch,
+            Map<String, Object> runMetadataPatch
+    ) {
+        AgentWorkflowState state = getRequiredState(jobId);
+        if (runMetadataPatch != null && !runMetadataPatch.isEmpty()) {
+            state.mergeRunMetadata(runMetadataPatch);
+        }
+        state.recordControlEvent(
+                eventType,
+                messageId,
+                commandVersion,
+                stateVersion,
+                workflowVersion,
+                currentStage,
+                snapshotPatch
+        );
+        agentRunJournalService.recordControlEvent(
+                jobId,
+                eventType,
+                commandVersion,
+                stateVersion,
+                runMetadataPatch
+        );
     }
 
     @Transactional(readOnly = true)
@@ -98,6 +133,44 @@ public class AgentWorkflowStateService {
         return agentWorkflowStateRepository.findById(jobId)
                 .map(state -> state.isOutOfOrderStage(incomingStateVersion, incomingStage))
                 .orElse(false);
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isStaleCommandEvent(UUID jobId, Long incomingCommandVersion) {
+        if (incomingCommandVersion == null) {
+            return false;
+        }
+
+        return agentWorkflowStateRepository.findById(jobId)
+                .map(state -> incomingCommandVersion < state.getActiveCommandVersion())
+                .orElse(false);
+    }
+
+    @Transactional
+    public RecoveryResumeCommand prepareRecoveryResume(UUID jobId, int recoveryAttempts) {
+        AgentWorkflowState state = getRequiredState(jobId);
+        state.prepareRecoveryCommand(recoveryAttempts);
+
+        Map<String, Object> snapshot = state.getSnapshotData() == null
+                ? new HashMap<>()
+                : new HashMap<>(state.getSnapshotData());
+
+        return new RecoveryResumeCommand(
+                state.getJobId(),
+                state.getStateVersion(),
+                state.getActiveCommandVersion(),
+                state.getWorkflowVersion(),
+                snapshot
+        );
+    }
+
+    public record RecoveryResumeCommand(
+            UUID jobId,
+            long stateVersion,
+            long commandVersion,
+            String workflowVersion,
+            Map<String, Object> stateSnapshot
+    ) {
     }
 
     private AgentWorkflowState getRequiredState(UUID jobId) {

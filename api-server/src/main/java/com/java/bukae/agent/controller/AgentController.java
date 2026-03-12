@@ -2,7 +2,9 @@ package com.java.bukae.agent.controller;
 
 import com.java.bukae.agent.dto.request.AgentInterviewAnswerRequest;
 import com.java.bukae.agent.dto.request.AgentJobCreateRequest;
+import com.java.bukae.agent.dto.response.AgentAcceptanceSummaryResponse;
 import com.java.bukae.agent.dto.response.AgentJobResponse;
+import com.java.bukae.agent.service.AgentAcceptanceMetricsService;
 import com.java.bukae.agent.service.AgentService;
 import com.java.bukae.agent.sse.AgentSseSessionRegistry;
 import com.java.bukae.security.principal.UserPrincipal;
@@ -23,6 +25,7 @@ import java.util.UUID;
 public class AgentController implements AgentControllerDocs {
 
     private final AgentService agentService;
+    private final AgentAcceptanceMetricsService agentAcceptanceMetricsService;
     private final AgentSseSessionRegistry sseSessionRegistry;
 
     /**
@@ -70,6 +73,13 @@ public class AgentController implements AgentControllerDocs {
         agentService.submitInterviewAnswer(jobId, principal.getId(), request);
 
         return ResponseEntity.ok().build();
+    }
+
+    @GetMapping("/metrics/acceptance")
+    public ResponseEntity<AgentAcceptanceSummaryResponse> getAcceptanceSummary(
+            @AuthenticationPrincipal UserPrincipal principal) {
+        AgentAcceptanceSummaryResponse response = agentAcceptanceMetricsService.getCurrentSummary();
+        return ResponseEntity.ok(response);
     }
 
     /**
