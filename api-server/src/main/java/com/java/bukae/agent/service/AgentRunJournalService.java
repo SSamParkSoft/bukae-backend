@@ -94,6 +94,14 @@ public class AgentRunJournalService {
     }
 
     @Transactional
+    public void resumeLatestRun(UUID jobId, long commandVersion, long stateVersion, String workflowVersion, int leaseTtlSeconds) {
+        agentRunRepository.findTopByJobIdOrderByCreatedAtDesc(jobId).ifPresent(run -> {
+            run.resumeFromUserAnswer(commandVersion, stateVersion, workflowVersion, leaseTtlSeconds);
+            agentRunRepository.save(run);
+        });
+    }
+
+    @Transactional
     public void markRecoveryExhausted(UUID runId) {
         agentRunRepository.findById(runId).ifPresent(run -> {
             run.markRecoveryExhausted();

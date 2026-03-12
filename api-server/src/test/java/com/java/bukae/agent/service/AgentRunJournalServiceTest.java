@@ -120,4 +120,33 @@ class AgentRunJournalServiceTest {
         assertThat(completedExecution.getLatencyMs()).isEqualTo(210);
         assertThat(completedExecution.getEndedAt()).isNotNull();
     }
+
+    @Test
+    @DisplayName("유저 답변 재개 시 최신 run lease와 상태를 즉시 갱신해야 한다")
+    void resumeLatestRun_shouldRefreshLeaseAndStatus() {
+        UUID jobId = UUID.randomUUID();
+        UUID runId = UUID.randomUUID();
+        AgentRun existingRun = AgentRun.builder()
+                .runId(runId)
+                .jobId(jobId)
+                .status("WAITING_USER_INPUT")
+                .activeCommandVersion(2L)
+                .stateVersion(2L)
+                .workflowVersion("v1")
+                .build();
+        given(agentRunRepository.findTopByJobIdOrderByCreatedAtDesc(jobId)).willReturn(Optional.of(existingRun));
+        given(agentRunRepository.save(any(AgentRun.class))).willAnswer(invocation -> invocation.getArgument(0));
+
+        agentRunJournalService.resumeLatestRun(jobId, 3L, 3L, "v2", 60);
+
+        ArgumentCaptor<AgentRun> captor = ArgumentCaptor.forClass(AgentRun.class);
+        verify(agentRunRepository).save(captor.capture());
+        AgentRun savedRun = captor.getValue();
+        assertThat(savedRun.getStatus()).isEqualTo("RUNNING");
+        assertThat(savedRun.getActiveCommandVersion()).isEqualTo(3L);
+        assertThat(savedRun.getStateVersion()).isEqualTo(3L);
+        assertThat(savedRun.getWorkflowVersion()).isEqualTo("v2");
+        assertThat(savedRun.getLastHeartbeatAt()).isNotNull();
+        assertThat(savedRun.getLeaseUntil()).isNotNull();
+    }
 }

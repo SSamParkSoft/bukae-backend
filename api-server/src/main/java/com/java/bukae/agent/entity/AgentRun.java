@@ -183,6 +183,21 @@ public class AgentRun extends BaseTimeEntity {
         this.leaseUntil = now.plusSeconds(Math.max(1, leaseTtlSeconds));
     }
 
+    public void resumeFromUserAnswer(long commandVersion, long stateVersion, String workflowVersion, int leaseTtlSeconds) {
+        LocalDateTime now = LocalDateTime.now();
+        this.activeCommandVersion = Math.max(this.activeCommandVersion, commandVersion);
+        this.stateVersion = Math.max(this.stateVersion, stateVersion);
+        if (workflowVersion != null && !workflowVersion.isBlank()) {
+            this.workflowVersion = workflowVersion;
+        }
+        if (this.startedAt == null) {
+            this.startedAt = now;
+        }
+        this.status = "RUNNING";
+        this.lastHeartbeatAt = now;
+        this.leaseUntil = now.plusSeconds(Math.max(1, leaseTtlSeconds));
+    }
+
     public void markRecoveryExhausted() {
         this.status = "FAILED";
         this.terminalStatus = "FAILED";

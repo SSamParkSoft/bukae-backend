@@ -15,6 +15,7 @@ import com.java.bukae.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,6 +37,9 @@ public class AgentService {
     private final AgentRunJournalService agentRunJournalService;
     private final AgentHumanApprovalService agentHumanApprovalService;
     private final ApplicationEventPublisher eventPublisher;
+
+    @Value("${agent.recovery.lease-ttl-seconds:60}")
+    private int recoveryLeaseTtlSeconds = 60;
 
     /**
      * [1. 소싱 작업 생성 (Task 1.3)]
@@ -104,6 +108,13 @@ public class AgentService {
                 ? new HashMap<>()
                 : new HashMap<>(workflowState.getSnapshotData());
         mergeInterviewResumeContext(eventSnapshot, resumeContextSnapshot);
+        agentRunJournalService.resumeLatestRun(
+                jobId,
+                workflowState.getActiveCommandVersion(),
+                workflowState.getStateVersion(),
+                workflowState.getWorkflowVersion(),
+                recoveryLeaseTtlSeconds
+        );
 
         // 커밋 이후에만 인터뷰 메시지가 발행되도록 이벤트 발행
         eventPublisher.publishEvent(new AgentInterviewAnswerSubmittedEvent(

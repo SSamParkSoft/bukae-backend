@@ -237,6 +237,7 @@ class AgentServiceTest {
 
         assertThat(job.getStatus()).isEqualTo(JobStatus.ANALYZING);
         verify(agentWorkflowStateService).recordInterviewAnswer(jobId, "답변 내용");
+        verify(agentRunJournalService).resumeLatestRun(jobId, 3L, 3L, "v1", 60);
 
         ArgumentCaptor<AgentInterviewAnswerSubmittedEvent> captor =
                 ArgumentCaptor.forClass(AgentInterviewAnswerSubmittedEvent.class);
