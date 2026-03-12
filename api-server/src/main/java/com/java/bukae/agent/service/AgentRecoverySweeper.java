@@ -31,6 +31,9 @@ public class AgentRecoverySweeper {
     @Value("${agent.recovery.max-attempts:3}")
     private int maxRecoveryAttempts;
 
+    @Value("${agent.recovery.min-state-age-seconds:15}")
+    private int minStateAgeSeconds;
+
     @Scheduled(fixedDelayString = "${agent.recovery.sweeper.fixed-delay-ms:30000}")
     @Transactional
     public void sweepStaleRuns() {
@@ -46,9 +49,18 @@ public class AgentRecoverySweeper {
             return;
         }
 
+        LocalDateTime now = LocalDateTime.now();
+        if (workflowState.getUpdatedAt() != null
+                && workflowState.getUpdatedAt().isAfter(now.minusSeconds(minStateAgeSeconds))) {
+            agentRunJournalService.deferLease(staleRun.getRunId(), leaseTtlSeconds);
+            log.debug("[AgentRecoverySweeper] 최근 상태 변경이 있어 recovery를 보류합니다. jobId={}, runId={}, updatedAt={}",
+                    staleRun.getJobId(), staleRun.getRunId(), workflowState.getUpdatedAt());
+            return;
+        }
+
         if (workflowState.isInterviewPending() || "INTERVIEW_PENDING".equalsIgnoreCase(workflowState.getCurrentStage())) {
             agentRunJournalService.deferLease(staleRun.getRunId(), leaseTtlSeconds);
-            log.info("[AgentRecoverySweeper] 인터뷰 대기 run은 자동 복구하지 않습니다. jobId={}, runId={}",
+            log.debug("[AgentRecoverySweeper] 인터뷰 대기 run은 자동 복구하지 않습니다. jobId={}, runId={}",
                     staleRun.getJobId(), staleRun.getRunId());
             return;
         }

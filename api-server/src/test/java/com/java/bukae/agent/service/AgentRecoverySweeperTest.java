@@ -47,6 +47,7 @@ class AgentRecoverySweeperTest {
     void setUp() {
         ReflectionTestUtils.setField(agentRecoverySweeper, "leaseTtlSeconds", 60);
         ReflectionTestUtils.setField(agentRecoverySweeper, "maxRecoveryAttempts", 3);
+        ReflectionTestUtils.setField(agentRecoverySweeper, "minStateAgeSeconds", 15);
     }
 
     @Test
@@ -62,6 +63,29 @@ class AgentRecoverySweeperTest {
                 .currentStage("INTERVIEW_PENDING")
                 .interviewPending(true)
                 .build();
+
+        given(agentRunJournalService.findStaleRuns(org.mockito.ArgumentMatchers.any(LocalDateTime.class)))
+                .willReturn(List.of(staleRun));
+        given(agentWorkflowStateService.getByJobId(jobId)).willReturn(workflowState);
+
+        agentRecoverySweeper.sweepStaleRuns();
+
+        verify(agentRunJournalService).deferLease(runId, 60);
+        verify(eventPublisher, never()).publishEvent(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    @DisplayName("최근 상태 변경이 있으면 recovery를 보류하고 lease만 연장한다")
+    void sweepStaleRuns_shouldDeferWhenStateWasUpdatedRecently() {
+        UUID jobId = UUID.randomUUID();
+        UUID runId = UUID.randomUUID();
+        AgentRun staleRun = AgentRun.initialize(runId, jobId);
+        AgentWorkflowState workflowState = AgentWorkflowState.builder()
+                .jobId(jobId)
+                .jobStatus(JobStatus.ANALYZING)
+                .currentStage("ANALYZING")
+                .build();
+        ReflectionTestUtils.setField(workflowState, "updatedAt", LocalDateTime.now());
 
         given(agentRunJournalService.findStaleRuns(org.mockito.ArgumentMatchers.any(LocalDateTime.class)))
                 .willReturn(List.of(staleRun));

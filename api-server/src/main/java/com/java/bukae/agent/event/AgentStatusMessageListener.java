@@ -31,7 +31,7 @@ public class AgentStatusMessageListener {
 
     @RabbitListener(queues = "${rabbitmq.agent.status.queue.name}")
     public void consumeStatusMessage(Map<String, Object> payload) {
-        log.debug("[AgentStatusMessageListener] 상태 메시지 수신: {}", payload);
+        log.debug("[AgentStatusMessageListener] 상태 메시지 수신: {}", summarizePayload(payload));
 
         if (readPayloadValue(payload, "job_id", "jobId") == null) {
             throw new IllegalArgumentException("agent status payload missing job_id");
@@ -106,9 +106,51 @@ public class AgentStatusMessageListener {
 
             sseSessionRegistry.broadcastLog(jobId, buildSseEvent(stage, logMessage, payload));
         } catch (Exception e) {
-            log.error("[AgentStatusMessageListener] RabbitMQ 상태 메시지 처리 실패. payload={}", payload, e);
+            log.error("[AgentStatusMessageListener] RabbitMQ 상태 메시지 처리 실패. payload={}", summarizePayload(payload), e);
             throw e;
         }
+    }
+
+    private String summarizePayload(Map<String, Object> payload) {
+        String jobId = readStringValue(payload, "job_id", "jobId");
+        String stage = readStringValue(payload, "stage");
+        String eventType = readStringValue(payload, "event_type", "eventType");
+        String messageId = readStringValue(payload, "message_id", "messageId");
+        String runId = readStringValue(payload, "run_id", "runId");
+        String nodeName = readStringValue(payload, "node_name", "nodeName");
+        String question = readStringValue(payload, "question", "currentQuestion");
+        Map<String, Object> stateSnapshot = extractStateSnapshot(payload);
+        String message = abbreviate(readStringValue(payload, "message"), 120);
+        String summary = abbreviate(readStringValue(payload, "summary"), 120);
+
+        return String.format(
+                "{jobId=%s, stage=%s, eventType=%s, messageId=%s, runId=%s, node=%s, message=%s, summary=%s, question=%s, hasStateSnapshot=%s, stateSnapshotKeys=%d}",
+                nullToDash(jobId),
+                nullToDash(stage),
+                nullToDash(eventType),
+                nullToDash(messageId),
+                nullToDash(runId),
+                nullToDash(nodeName),
+                nullToDash(message),
+                nullToDash(summary),
+                nullToDash(abbreviate(question, 80)),
+                !stateSnapshot.isEmpty(),
+                stateSnapshot.size()
+        );
+    }
+
+    private String abbreviate(String value, int maxLength) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        if (value.length() <= maxLength) {
+            return value;
+        }
+        return value.substring(0, Math.max(0, maxLength - 3)) + "...";
+    }
+
+    private String nullToDash(String value) {
+        return value == null || value.isBlank() ? "-" : value;
     }
 
     private AgentJobLogEvent buildSseEvent(String stage, String logMessage, Map<String, Object> payload) {
