@@ -487,6 +487,7 @@
             gap: 10px;
             overflow-x: hidden;
             overflow-y: auto;
+            overscroll-behavior: contain;
             padding-right: 6px;
             margin-right: -6px;
         }
@@ -1588,15 +1589,28 @@
         }
 
         .mission-note {
-            margin-top: 12px;
             font-size: 10px;
             color: #64748b;
             font-family: var(--font-mono);
             text-align: center;
             line-height: 1.4;
-            flex-shrink: 0;
             overflow-wrap: anywhere;
             word-break: break-word;
+        }
+
+        .mission-footer {
+            flex-shrink: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            padding-top: 12px;
+            border-top: 1px solid rgba(0, 240, 255, 0.12);
+            background: linear-gradient(180deg, rgba(2, 6, 23, 0), rgba(2, 6, 23, 0.92) 36%);
+        }
+
+        .mission-footer .btn-primary {
+            width: 100%;
+            margin-top: 0;
         }
 
         .ops-section {
@@ -2186,9 +2200,11 @@
                     </div>
                 </div>
 
-                <button id="btnSubmit" class="btn-primary" style="margin-top:auto;">🚀 파이프라인 가동 (START)</button>
-                <div class="mission-note">
-                    DEVELOPMENT HUD ONLY<br>실시간 대화와 분석 로그, 최종 결과물을 한 화면에서 확인합니다.
+                <div class="mission-footer">
+                    <button id="btnSubmit" class="btn-primary">🚀 파이프라인 가동 (START)</button>
+                    <div class="mission-note">
+                        DEVELOPMENT HUD ONLY<br>실시간 대화와 분석 로그, 최종 결과물을 한 화면에서 확인합니다.
+                    </div>
                 </div>
             </div>
 

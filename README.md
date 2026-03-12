@@ -1,53 +1,99 @@
 # BUKAE Backend
 
-BUKAE Backend는 AI 기반 숏폼 제작 서비스의 서버 애플리케이션입니다.  
-사용자의 영상 제작 요청을 받아 작업을 생성하고, 비동기 렌더링 워커와 연동해 최종 결과물을 사용자 자산으로 관리합니다.
+BUKAE Backend는 두 가지 비동기 영상 흐름을 관리합니다.
 
-## What It Does
+- `studio`: 실제 영상 생성/편집 Job을 생성하고 Python worker에 위임
+- `agent`: 벤치마크 영상 분석, 인터뷰, 촬영 가이드 생성을 외부 `bukae-ai` GPU 서버와 연동
 
-- 영상 제작 Job 생성 및 상태 관리
-- RabbitMQ 기반 비동기 렌더링 파이프라인 오케스트레이션
-- 완성된 영상 결과물 저장 및 조회
-- AI 기반 대본, 촬영 가이드, 메타데이터 생성 지원
-- 상품 검색, 제휴 링크, 사용자 인증 및 설정 관리
-- 외부 GPU 서버에서 동작하는 agent 파이프라인과 연동
+이 저장소는 API 서버와 렌더링 worker를 함께 포함하지만, `agent` 분석 워커 자체는 별도 GPU 서버에서 운영합니다.
 
-## Architecture
+## 구성
 
-이 저장소는 두 개의 주요 구성요소로 이루어져 있습니다.
+- `api-server`
+  - Spring Boot 3.5 / Java 21
+  - 인증, Job 생성, 상태 조회, SSE, outbox, 운영 지표 담당
+- `worker`
+  - Celery / Python
+  - `AUTO_CREATE_VIDEO_FROM_DATA`, `USER_EDIT_VIDEO` 인코딩 파이프라인 담당
+- `docker-compose.yml`
+  - 로컬 RabbitMQ, API 서버, worker 실행용
 
-- `api-server`: Spring Boot 기반 API 서버
-- `worker`: Python Celery 기반 영상 렌더링 워커
+## 현재 핵심 흐름
 
-`agent` 분석 워커는 별도 GPU 서버에서 운영되며, 이 저장소의 `docker-compose.yml`에는 포함되지 않습니다.
+### 1. Studio 영상 생성/편집
 
-## Tech Stack
+- 클라이언트가 `POST /api/v1/studio/jobs` 호출
+- API 서버가 `StudioJob` 저장 후 outbox 메시지 발행
+- worker가 `tasks.process_auto_video` 또는 `tasks.process_user_video` 실행
+- 상태 메시지가 다시 API 서버로 들어오고 최종 결과 영상 URL이 저장됨
 
-### Backend
+### 2. Agent 분석/가이드 생성
 
-- Java 21
-- Spring Boot 3.5
-- Spring MVC
-- Spring Security
-- Spring Data JPA
-- Spring AMQP
-- OAuth2 / JWT
+- 클라이언트가 `POST /api/v1/agent/jobs` 호출
+- API 서버가 source command를 RabbitMQ로 발행
+- 외부 `bukae-ai`가 소싱, 영상 분석, 인터뷰, 가이드/스크립트 생성 수행
+- API 서버는 상태를 DB에 기록하고 `GET /api/v1/agent/jobs/{jobId}/events` SSE로 전달
+
+## 주요 디렉터리
+
+- `api-server/src/main/java/com/java/bukae/studio`
+  - Studio 도메인, controller/service/outbox, worker 상태 반영
+- `api-server/src/main/java/com/java/bukae/agent`
+  - Agent API, SSE, workflow state, run journal, acceptance metrics
+- `worker/src/tasks`
+  - Celery task entrypoint
+- `worker/src/services`
+  - FFmpeg 조립, 렌더링 전략, asset 처리
+
+## 로컬 실행
+
+### API 서버
+
+작업 디렉터리: `bukae-backend/api-server`
+
+```bash
+./gradlew bootRun
+```
+
+### 전체 로컬 스택
+
+작업 디렉터리: `bukae-backend`
+
+```bash
+docker compose up --build
+```
+
+주의:
+
+- `docker-compose.yml`에는 외부 `bukae-ai` 서버가 포함되지 않습니다.
+- `agent` 흐름까지 실제로 확인하려면 별도 GPU 서버 또는 로컬 `bukae-ai` 실행이 필요합니다.
+
+## 테스트
+
+### API 서버
+
+작업 디렉터리: `bukae-backend/api-server`
+
+```bash
+./gradlew test
+```
 
 ### Worker
 
-- Python
-- Celery
-- ffmpeg-python
-- Pillow
+작업 디렉터리: `bukae-backend/worker`
 
-### Infrastructure
+```bash
+pytest
+```
 
-- PostgreSQL
-- RabbitMQ
-- Supabase Storage
-- Docker Compose
+## 운영 포인트
 
-## Purpose
+- SSE는 `agent` 진행 상황 스트리밍 전용입니다.
+- Worker 인코딩은 `studio.work.queue` 중심으로 동작합니다.
+- 결과 파일은 Supabase Storage URL 기준으로 관리합니다.
+- 인증은 JWT 기반이며, 일부 SSE 클라이언트는 query `token`도 허용됩니다.
 
-BUKAE Backend는 무거운 미디어 처리 작업과 비즈니스 트랜잭션을 분리해,  
-안정적으로 AI 영상 제작 요청을 처리하기 위한 백엔드입니다.
+## 관련 문서
+
+- GPU 수동 배포: `worker/scripts/README_GPU_DEPLOY.md`
+- 코딩/작업 규칙: `AGENTS.md`
