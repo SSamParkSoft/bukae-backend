@@ -4,12 +4,17 @@ import org.springframework.amqp.core.*;
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
 import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
+import org.springframework.amqp.rabbit.core.RabbitAdmin;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.beans.factory.InitializingBean;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -24,6 +29,7 @@ import java.util.Objects;
  */
 @Configuration
 public class RabbitMQConfig {
+    private static final Logger log = LoggerFactory.getLogger(RabbitMQConfig.class);
 
     @Value("${spring.rabbitmq.host}")
     private String host;
@@ -93,6 +99,13 @@ public class RabbitMQConfig {
     }
 
     @Bean
+    public AmqpAdmin amqpAdmin(ConnectionFactory connectionFactory) {
+        RabbitAdmin rabbitAdmin = new RabbitAdmin(connectionFactory);
+        rabbitAdmin.setAutoStartup(true);
+        return rabbitAdmin;
+    }
+
+    @Bean
     public MessageConverter jackson2JsonMessageConverter() {
         return new Jackson2JsonMessageConverter();
     }
@@ -115,6 +128,7 @@ public class RabbitMQConfig {
         // 한 번에 가져올 메시지 수 (기본값: 250 -> 5로 축소)
         // 처리가 느린 작업이 섞여 있을 때 한 컨슈머가 메시지를 독점하거나 메모리를 과다 점유하는 것을 방지
         factory.setPrefetchCount(5);
+        factory.setMissingQueuesFatal(false);
 
         return factory;
     }
@@ -288,6 +302,32 @@ public class RabbitMQConfig {
     @Bean
     public Binding bindAgentControlDlq() {
         return BindingBuilder.bind(agentControlDlq()).to(dlxExchange()).with(agentControlQueueName + ".dlq");
+    }
+
+    @Bean
+    public InitializingBean agentControlTopologyInitializer(
+            AmqpAdmin amqpAdmin,
+            @Qualifier("appExchange") TopicExchange appExchange,
+            @Qualifier("dlxExchange") TopicExchange dlxExchange,
+            @Qualifier("agentControlQueue") Queue agentControlQueue,
+            @Qualifier("agentControlDlq") Queue agentControlDlq,
+            @Qualifier("bindAgentControlQueue") Binding bindAgentControlQueue,
+            @Qualifier("bindAgentControlDlq") Binding bindAgentControlDlq
+    ) {
+        return () -> {
+            log.info("[RabbitMQ] Declaring agent control topology. queue={}, routingKey={}",
+                    agentControlQueue.getName(),
+                    agentControlRoutingKey);
+            amqpAdmin.declareExchange(appExchange);
+            amqpAdmin.declareExchange(dlxExchange);
+            amqpAdmin.declareQueue(agentControlQueue);
+            amqpAdmin.declareQueue(agentControlDlq);
+            amqpAdmin.declareBinding(bindAgentControlQueue);
+            amqpAdmin.declareBinding(bindAgentControlDlq);
+            log.info("[RabbitMQ] Agent control topology declared. queue={}, dlq={}",
+                    agentControlQueue.getName(),
+                    agentControlDlq.getName());
+        };
     }
 
     // ======================================================

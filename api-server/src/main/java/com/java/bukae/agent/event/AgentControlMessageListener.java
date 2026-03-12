@@ -5,6 +5,7 @@ import com.java.bukae.agent.service.AgentHumanApprovalService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.context.annotation.DependsOn;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
@@ -14,6 +15,7 @@ import java.util.UUID;
 
 @Slf4j
 @Component
+@DependsOn("agentControlTopologyInitializer")
 @RequiredArgsConstructor
 public class AgentControlMessageListener {
 
