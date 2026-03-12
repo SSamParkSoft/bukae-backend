@@ -2525,6 +2525,94 @@
         }
 
         // Raw Telemetry JSON Appender
+        const RAW_LOG_OMIT_KEYS = new Set([
+            'stateSnapshot',
+            'state_snapshot',
+            'snapshotData',
+            'snapshot_data',
+            'skeletonData',
+            'skeleton_data',
+            'finalFilmingGuide',
+            'final_filming_guide',
+            'finalScript',
+            'final_script',
+            'rawGuide',
+            'rawScript',
+            'analysisEvidenceSummary',
+            'analysis_evidence_summary',
+            'creativeBrief',
+            'creative_brief',
+            'shotStrategy',
+            'shot_strategy'
+        ]);
+
+        function summarizeValueForRawLog(key, value) {
+            if (value === null || value === undefined) return value;
+
+            if (RAW_LOG_OMIT_KEYS.has(key)) {
+                if (Array.isArray(value)) {
+                    return `[omitted array: ${value.length} items]`;
+                }
+                if (typeof value === 'object') {
+                    return `[omitted object: ${Object.keys(value).length} keys]`;
+                }
+                return '[omitted]';
+            }
+
+            if (typeof value === 'string' && value.length > 600) {
+                return `${value.slice(0, 220)} ... [truncated ${value.length - 220} chars]`;
+            }
+
+            if (Array.isArray(value)) {
+                if (value.length > 20) {
+                    return `[truncated array: ${value.length} items]`;
+                }
+                return value.map((item) => sanitizeRawLogPayload(item));
+            }
+
+            if (typeof value === 'object') {
+                return sanitizeRawLogPayload(value);
+            }
+
+            return value;
+        }
+
+        function sanitizeRawLogPayload(payload) {
+            if (payload === null || payload === undefined) return payload;
+            if (Array.isArray(payload)) {
+                if (payload.length > 20) return `[truncated array: ${payload.length} items]`;
+                return payload.map((item) => sanitizeRawLogPayload(item));
+            }
+            if (typeof payload !== 'object') {
+                if (typeof payload === 'string' && payload.length > 600) {
+                    return `${payload.slice(0, 220)} ... [truncated ${payload.length - 220} chars]`;
+                }
+                return payload;
+            }
+
+            const sanitized = {};
+            Object.entries(payload).forEach(([key, value]) => {
+                sanitized[key] = summarizeValueForRawLog(key, value);
+            });
+            return sanitized;
+        }
+
+        function buildRawLogPreview(eventType, rawData) {
+            if (typeof rawData === 'object') {
+                return sanitizeRawLogPayload(rawData);
+            }
+
+            try {
+                return sanitizeRawLogPayload(JSON.parse(rawData));
+            } catch (e) {
+                const text = String(rawData ?? '');
+                if (text.length > 600) {
+                    return `${text.slice(0, 220)} ... [truncated ${text.length - 220} chars]`;
+                }
+                return text;
+            }
+        }
+
         function appendRawLog(eventType, rawData) {
             const chunk = document.createElement('div');
             chunk.className = 'raw-chunk';
@@ -2534,12 +2622,7 @@
             meta.innerText = `[${eventType}] | ${getNowTime()}`;
 
             const pre = document.createElement('div');
-            if (typeof rawData === 'object') {
-                pre.innerText = JSON.stringify(rawData, null, 2);
-            } else {
-                try { pre.innerText = JSON.stringify(JSON.parse(rawData), null, 2); }
-                catch (e) { pre.innerText = String(rawData); }
-            }
+            pre.innerText = JSON.stringify(buildRawLogPreview(eventType, rawData), null, 2);
 
             chunk.appendChild(meta);
             chunk.appendChild(pre);
