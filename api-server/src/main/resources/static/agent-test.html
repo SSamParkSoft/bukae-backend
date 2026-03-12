@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>BUKAE agent BETA v0.2</title>
+    <title>BUKAE agent BETA v0.3</title>
     <!-- Sci-Fi / Cyberpunk Fonts -->
     <link rel="stylesheet"
         href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
@@ -25,6 +25,18 @@
             --radius-sharp: 0px;
             --font-main: 'Pretendard', sans-serif;
             --font-mono: 'Fira Code', 'Courier New', Courier, monospace;
+            --page-padding: clamp(10px, 1.2vw, 16px);
+        }
+
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+        }
+
+        html {
+            height: 100%;
+            overflow-x: hidden;
         }
 
         body {
@@ -36,14 +48,13 @@
             background-size: 40px 40px;
             color: var(--text-primary);
             margin: 0;
-            padding: 15px;
+            padding: var(--page-padding);
             display: flex;
             justify-content: center;
-            height: 100vh;
-            /* 화면에 꽉 차게 변경 */
-            box-sizing: border-box;
+            min-height: 100vh;
+            min-height: 100svh;
+            height: 100dvh;
             overflow: hidden;
-            /* 페이지 전체 스크롤 방지 */
         }
 
         /* Scanline Overlay Effect */
@@ -66,13 +77,12 @@
             width: 100%;
             max-width: 1900px;
             height: 100%;
+            min-height: 0;
             display: grid;
-            grid-template-columns: 320px 1fr;
+            grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
             grid-template-rows: auto minmax(0, 1fr);
             gap: 15px;
             z-index: 10;
-            min-height: 0;
-            box-sizing: border-box;
         }
 
         /* Glitch Header (Spans all columns) */
@@ -84,6 +94,7 @@
             border-bottom: 1px solid rgba(0, 240, 255, 0.3);
             position: relative;
             display: flex;
+            flex-wrap: wrap;
             justify-content: space-between;
             align-items: center;
             background:
@@ -92,6 +103,7 @@
             overflow: hidden;
             flex-shrink: 0;
             min-height: 50px;
+            gap: 12px 16px;
         }
 
         /* 헤더 하단 스캐닝 라인 애니메이션 */
@@ -124,6 +136,7 @@
             flex-direction: column;
             gap: 4px;
             min-width: 0;
+            flex: 1 1 320px;
         }
 
         .header-sub {
@@ -179,11 +192,13 @@
         .header h1 {
             margin: 0;
             font-weight: 900;
-            font-size: 26px;
-            letter-spacing: 3px;
+            font-size: clamp(22px, 2.2vw, 28px);
+            letter-spacing: clamp(1.5px, 0.25vw, 3.6px);
             color: #fff;
             text-shadow: 0 0 8px var(--accent-color), 0 0 20px rgba(0, 240, 255, 0.4);
             animation: textGlitch 4s infinite linear alternate-reverse;
+            line-height: 1.15;
+            overflow-wrap: anywhere;
         }
 
         @keyframes textGlitch {
@@ -231,8 +246,8 @@
 
         .header h1 span {
             color: var(--warning-glow);
-            font-size: 16px;
-            letter-spacing: 5px;
+            font-size: clamp(12px, 1.2vw, 16px);
+            letter-spacing: clamp(2px, 0.35vw, 5px);
             font-weight: bold;
         }
 
@@ -243,6 +258,8 @@
             font-size: 12px;
             font-weight: 600;
             min-width: 0;
+            flex: 1 1 460px;
+            justify-content: flex-end;
         }
 
         .vital-box {
@@ -256,6 +273,7 @@
             color: var(--text-muted);
             min-width: 0;
             max-width: 100%;
+            flex: 1 1 180px;
         }
 
         .vital-box span {
@@ -363,7 +381,9 @@
             letter-spacing: 1px;
             display: flex;
             justify-content: space-between;
-            align-items: center;
+            align-items: flex-start;
+            gap: 6px 10px;
+            flex-wrap: wrap;
             flex-shrink: 0;
         }
 
@@ -372,6 +392,9 @@
             font-size: 11px;
             color: var(--accent-color);
             letter-spacing: 2px;
+            overflow-wrap: anywhere;
+            word-break: break-word;
+            text-align: right;
         }
 
         /* HUD 프레임: 패널 카드 3개를 감싸는 네온 사각형 컨테이너 */
@@ -379,7 +402,7 @@
             grid-column: 1 / -1;
             grid-row: 2 / 3;
             display: grid;
-            grid-template-columns: 320px 1fr;
+            grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
             grid-template-rows: minmax(0, 1fr);
             gap: 12px;
             position: relative;
@@ -449,11 +472,29 @@
             min-width: 0;
             min-height: 0;
             height: 100%;
-            overflow: hidden;
+            overflow-x: hidden;
+            overflow-y: auto;
             display: flex;
             flex-direction: column;
             gap: 10px;
             padding: 16px;
+        }
+
+        .col-control::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .col-control::-webkit-scrollbar-track {
+            background: rgba(2, 6, 23, 0.3);
+        }
+
+        .col-control::-webkit-scrollbar-thumb {
+            background: rgba(0, 240, 255, 0.22);
+            border-radius: 999px;
+        }
+
+        .col-control::-webkit-scrollbar-thumb:hover {
+            background: rgba(0, 240, 255, 0.4);
         }
 
         /* Tab Container (오른쪽 전체를 담는 탭 패널) */
@@ -475,10 +516,13 @@
         .tab-header {
             display: flex;
             align-items: center;
+            align-content: flex-start;
+            flex-wrap: wrap;
             border-bottom: 1px solid rgba(0, 240, 255, 0.15);
             flex-shrink: 0;
             padding: 0 10px;
             background: rgba(0, 240, 255, 0.03);
+            min-width: 0;
         }
 
         .tab-btn {
@@ -493,6 +537,11 @@
             transition: all 0.2s;
             position: relative;
             top: 1px;
+            flex: 1 1 150px;
+            min-width: 0;
+            text-align: center;
+            white-space: normal;
+            line-height: 1.35;
         }
 
         .tab-btn:hover {
@@ -745,6 +794,7 @@
         /* Inline Chat Input Form */
         .chat-input-wrapper {
             display: flex;
+            flex-wrap: wrap;
             gap: 10px;
             margin-top: 15px;
             padding-top: 15px;
@@ -755,6 +805,7 @@
 
         #answerText {
             flex: 1;
+            min-width: 0;
             background: #000;
             border: 1px solid var(--warning-glow);
             color: #fff;
@@ -780,6 +831,7 @@
 
         #btnAnswerSubmit {
             padding: 0 25px;
+            min-height: 48px;
             background: rgba(255, 183, 0, 0.1);
             border: 1px solid var(--warning-glow);
             color: var(--warning-glow);
@@ -1061,7 +1113,7 @@
         /* Script Timeline Grid Card UI */
         .script-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
             gap: 15px;
         }
 
@@ -1094,7 +1146,7 @@
         /* Guide Grid Card UI */
         .guide-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
             gap: 15px;
         }
 
@@ -1144,7 +1196,7 @@
 
         .scene-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
             gap: 14px;
         }
 
@@ -1178,7 +1230,7 @@
 
         .benchmark-overview {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
             gap: 14px;
             margin-bottom: 18px;
         }
@@ -1546,6 +1598,7 @@
             display: flex;
             align-items: flex-start;
             justify-content: space-between;
+            flex-wrap: wrap;
             gap: 10px;
         }
 
@@ -1603,6 +1656,7 @@
             letter-spacing: 0.1em;
             cursor: pointer;
             transition: 0.2s;
+            flex-shrink: 0;
         }
 
         .ops-refresh:hover {
@@ -1814,10 +1868,11 @@
         .status-row {
             display: flex;
             justify-content: space-between;
+            flex-wrap: wrap;
             gap: 12px;
             font-size: 12px;
             color: #94a3b8;
-            align-items: center;
+            align-items: flex-start;
         }
 
         .status-row strong {
@@ -1825,12 +1880,14 @@
             font-family: var(--font-mono);
             font-size: 11px;
             letter-spacing: 0.08em;
-            text-align: right;
+            text-align: left;
+            overflow-wrap: anywhere;
+            word-break: break-word;
         }
 
         .pipeline-strip {
             display: grid;
-            grid-template-columns: repeat(5, minmax(0, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
             gap: 10px;
             padding: 12px 16px 14px;
             border-bottom: 1px solid rgba(0, 240, 255, 0.10);
@@ -1906,6 +1963,7 @@
             body {
                 height: auto;
                 min-height: 100vh;
+                min-height: 100svh;
                 overflow: auto;
             }
 
@@ -1926,10 +1984,6 @@
                 width: 100%;
                 justify-content: flex-start;
             }
-
-            .pipeline-strip {
-                grid-template-columns: repeat(2, minmax(0, 1fr));
-            }
         }
 
         @media (max-width: 720px) {
@@ -1947,18 +2001,26 @@
             }
 
             .preset-grid,
+            .script-grid,
             .guide-grid,
             .scene-grid {
                 grid-template-columns: 1fr;
             }
 
             .tab-header {
-                flex-wrap: wrap;
                 padding-bottom: 10px;
+            }
+
+            .tab-btn {
+                flex-basis: 100%;
             }
 
             .ops-grid {
                 grid-template-columns: 1fr;
+            }
+
+            #btnAnswerSubmit {
+                width: 100%;
             }
         }
     </style>
