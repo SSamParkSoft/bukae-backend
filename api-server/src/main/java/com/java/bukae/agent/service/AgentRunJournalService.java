@@ -72,7 +72,7 @@ public class AgentRunJournalService {
     @Transactional(readOnly = true)
     public java.util.List<AgentRun> findStaleRuns(LocalDateTime now) {
         return agentRunRepository.findByStatusInAndLeaseUntilBefore(
-                java.util.List.of("RUNNING", "WAITING_USER_INPUT", "REVIEWING", "GENERATING"),
+                java.util.List.of(AgentRun.STATUS_RUNNING, "REVIEWING", "GENERATING"),
                 now
         );
     }

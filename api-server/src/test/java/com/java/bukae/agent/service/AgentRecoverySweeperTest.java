@@ -51,7 +51,7 @@ class AgentRecoverySweeperTest {
     }
 
     @Test
-    @DisplayName("stale run이 인터뷰 대기 상태면 자동 recovery를 발행하지 않는다")
+    @DisplayName("interview pending run은 pause 상태를 유지하고 자동 recovery를 발행하지 않는다")
     void sweepStaleRuns_shouldSkipInterviewPending() {
         UUID jobId = UUID.randomUUID();
         UUID runId = UUID.randomUUID();
@@ -70,6 +70,7 @@ class AgentRecoverySweeperTest {
 
         agentRecoverySweeper.sweepStaleRuns();
 
+        assertThat(staleRun.getStatus()).isEqualTo(AgentRun.STATUS_PAUSED_USER_INPUT);
         verify(agentRunJournalService).deferLease(runId, 60);
         verify(eventPublisher, never()).publishEvent(org.mockito.ArgumentMatchers.any());
     }

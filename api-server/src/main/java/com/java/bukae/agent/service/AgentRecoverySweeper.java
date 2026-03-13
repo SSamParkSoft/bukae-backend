@@ -60,7 +60,7 @@ public class AgentRecoverySweeper {
 
         if (workflowState.isInterviewPending() || "INTERVIEW_PENDING".equalsIgnoreCase(workflowState.getCurrentStage())) {
             agentRunJournalService.deferLease(staleRun.getRunId(), leaseTtlSeconds);
-            log.debug("[AgentRecoverySweeper] 인터뷰 대기 run은 자동 복구하지 않습니다. jobId={}, runId={}",
+            log.debug("[AgentRecoverySweeper] 인터뷰 대기 run은 pause 상태를 유지합니다. jobId={}, runId={}",
                     staleRun.getJobId(), staleRun.getRunId());
             return;
         }

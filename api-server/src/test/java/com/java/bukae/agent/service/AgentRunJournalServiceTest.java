@@ -18,6 +18,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 
@@ -129,7 +130,7 @@ class AgentRunJournalServiceTest {
         AgentRun existingRun = AgentRun.builder()
                 .runId(runId)
                 .jobId(jobId)
-                .status("WAITING_USER_INPUT")
+                .status(AgentRun.STATUS_PAUSED_USER_INPUT)
                 .activeCommandVersion(2L)
                 .stateVersion(2L)
                 .workflowVersion("v1")
@@ -148,5 +149,16 @@ class AgentRunJournalServiceTest {
         assertThat(savedRun.getWorkflowVersion()).isEqualTo("v2");
         assertThat(savedRun.getLastHeartbeatAt()).isNotNull();
         assertThat(savedRun.getLeaseUntil()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("stale run 조회는 pause 상태를 recovery 대상에서 제외해야 한다")
+    void findStaleRuns_shouldExcludePausedUserInput() {
+        agentRunJournalService.findStaleRuns(java.time.LocalDateTime.now());
+
+        verify(agentRunRepository).findByStatusInAndLeaseUntilBefore(
+                eq(java.util.List.of(AgentRun.STATUS_RUNNING, "REVIEWING", "GENERATING")),
+                any(java.time.LocalDateTime.class)
+        );
     }
 }

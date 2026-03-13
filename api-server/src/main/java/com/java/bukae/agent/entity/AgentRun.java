@@ -26,6 +26,12 @@ import java.util.UUID;
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 public class AgentRun extends BaseTimeEntity {
 
+    public static final String STATUS_RUNNING = "RUNNING";
+    public static final String STATUS_PAUSED_USER_INPUT = "PAUSED_USER_INPUT";
+    public static final String STATUS_RECOVERY_REQUESTED = "RECOVERY_REQUESTED";
+    public static final String STATUS_FAILED = "FAILED";
+    public static final String STATUS_COMPLETED = "COMPLETED";
+
     @Id
     @Column(columnDefinition = "uuid")
     private UUID runId;
@@ -81,7 +87,7 @@ public class AgentRun extends BaseTimeEntity {
                 .runId(runId)
                 .jobId(jobId)
                 .startedAt(LocalDateTime.now())
-                .status("RUNNING")
+                .status(STATUS_RUNNING)
                 .build();
     }
 
@@ -140,20 +146,20 @@ public class AgentRun extends BaseTimeEntity {
         }
 
         switch (eventType == null ? "" : eventType.toUpperCase()) {
-            case "RUN_STARTED", "HEARTBEAT", "CHECKPOINT", "NODE_STARTED", "NODE_COMPLETED" -> this.status = "RUNNING";
-            case "HUMAN_APPROVAL_REQUIRED" -> this.status = "WAITING_USER_INPUT";
+            case "RUN_STARTED", "HEARTBEAT", "CHECKPOINT", "NODE_STARTED", "NODE_COMPLETED" -> this.status = STATUS_RUNNING;
+            case "HUMAN_APPROVAL_REQUIRED" -> this.status = STATUS_PAUSED_USER_INPUT;
             case "NODE_FAILED" -> {
-                this.status = "FAILED";
+                this.status = STATUS_FAILED;
                 if (this.terminalStatus == null) {
-                    this.terminalStatus = "FAILED";
+                    this.terminalStatus = STATUS_FAILED;
                 }
                 this.endedAt = now;
             }
             case "RUN_RELEASED" -> {
                 if ("FAILED".equalsIgnoreCase(this.terminalStatus)) {
-                    this.status = "FAILED";
+                    this.status = STATUS_FAILED;
                 } else if ("COMPLETED".equalsIgnoreCase(this.terminalStatus)) {
-                    this.status = "COMPLETED";
+                    this.status = STATUS_COMPLETED;
                 } else {
                     this.status = "RELEASED";
                 }
@@ -166,13 +172,13 @@ public class AgentRun extends BaseTimeEntity {
 
     public void markRecoveryRequested() {
         this.recoveryAttempts += 1;
-        this.status = "RECOVERY_REQUESTED";
+        this.status = STATUS_RECOVERY_REQUESTED;
     }
 
     public void markRecoveryRequested(long commandVersion, int leaseTtlSeconds) {
         this.recoveryAttempts += 1;
         this.activeCommandVersion = Math.max(this.activeCommandVersion, commandVersion);
-        this.status = "RECOVERY_REQUESTED";
+        this.status = STATUS_RECOVERY_REQUESTED;
         this.lastHeartbeatAt = LocalDateTime.now();
         this.leaseUntil = this.lastHeartbeatAt.plusSeconds(Math.max(1, leaseTtlSeconds));
     }
@@ -193,14 +199,14 @@ public class AgentRun extends BaseTimeEntity {
         if (this.startedAt == null) {
             this.startedAt = now;
         }
-        this.status = "RUNNING";
+        this.status = STATUS_RUNNING;
         this.lastHeartbeatAt = now;
         this.leaseUntil = now.plusSeconds(Math.max(1, leaseTtlSeconds));
     }
 
     public void markRecoveryExhausted() {
-        this.status = "FAILED";
-        this.terminalStatus = "FAILED";
+        this.status = STATUS_FAILED;
+        this.terminalStatus = STATUS_FAILED;
         this.endedAt = LocalDateTime.now();
     }
 }
