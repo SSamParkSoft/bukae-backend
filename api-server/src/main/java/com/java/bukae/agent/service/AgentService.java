@@ -32,6 +32,28 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AgentService {
 
+    private static final List<String> INTERVIEW_RESUME_CONTEXT_KEYS = List.of(
+            "currentQuestion",
+            "currentQuestionId",
+            "currentTargetSlots",
+            "targetSlots",
+            "currentInterviewMode",
+            "conversationMode",
+            "questionType",
+            "pendingConfirmation",
+            "isFinalConfirmDone",
+            "interviewStrategyContext",
+            "decisionCards",
+            "openDecisions",
+            "interviewTurnIndex",
+            "approvedBrief",
+            "briefReviewDone",
+            "briefReviewFeedback",
+            "finalConfirmNote",
+            "claimSafetyReport",
+            "traceLog"
+    );
+
     private final AgentJobRepository agentJobRepository;
     private final AgentWorkflowStateService agentWorkflowStateService;
     private final AgentRunJournalService agentRunJournalService;
@@ -295,13 +317,9 @@ public class AgentService {
         }
 
         Map<String, Object> resumeContext = new HashMap<>();
-        copyIfPresent(snapshotData, resumeContext, "currentQuestion");
-        copyIfPresent(snapshotData, resumeContext, "currentQuestionId");
-        copyIfPresent(snapshotData, resumeContext, "currentTargetSlots");
-        copyIfPresent(snapshotData, resumeContext, "currentInterviewMode");
-        copyIfPresent(snapshotData, resumeContext, "pendingConfirmation");
-        copyIfPresent(snapshotData, resumeContext, "isFinalConfirmDone");
-        copyIfPresent(snapshotData, resumeContext, "interviewStrategyContext");
+        for (String key : INTERVIEW_RESUME_CONTEXT_KEYS) {
+            copyIfPresent(snapshotData, resumeContext, key);
+        }
         return resumeContext;
     }
 
@@ -310,18 +328,16 @@ public class AgentService {
             return;
         }
 
-        copyIfPresent(resumeContextSnapshot, baseSnapshot, "currentQuestion");
-        copyIfPresent(resumeContextSnapshot, baseSnapshot, "currentQuestionId");
-
-        Object rawTargetSlots = resumeContextSnapshot.get("currentTargetSlots");
-        if (rawTargetSlots instanceof List<?> targetSlots && !targetSlots.isEmpty()) {
-            baseSnapshot.put("currentTargetSlots", targetSlots);
+        for (String key : INTERVIEW_RESUME_CONTEXT_KEYS) {
+            if ("currentTargetSlots".equals(key) || "targetSlots".equals(key)) {
+                Object rawTargetSlots = resumeContextSnapshot.get(key);
+                if (rawTargetSlots instanceof List<?> targetSlots) {
+                    baseSnapshot.put(key, targetSlots);
+                }
+                continue;
+            }
+            copyIfPresent(resumeContextSnapshot, baseSnapshot, key);
         }
-
-        copyIfPresent(resumeContextSnapshot, baseSnapshot, "currentInterviewMode");
-        copyIfPresent(resumeContextSnapshot, baseSnapshot, "pendingConfirmation");
-        copyIfPresent(resumeContextSnapshot, baseSnapshot, "isFinalConfirmDone");
-        copyIfPresent(resumeContextSnapshot, baseSnapshot, "interviewStrategyContext");
     }
 
     private void copyIfPresent(Map<String, Object> source, Map<String, Object> target, String key) {

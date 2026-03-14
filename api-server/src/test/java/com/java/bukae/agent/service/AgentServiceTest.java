@@ -210,17 +210,25 @@ class AgentServiceTest {
                 .workflowVersion("v1")
                 .jobStatus(JobStatus.WAITING_USER_INTERVIEW)
                 .currentStage("INTERVIEW_PENDING")
-                .snapshotData(Map.of(
-                        "currentQuestion", "질문",
-                        "currentQuestionId", "question-1",
-                        "currentTargetSlots", List.of("face_plan", "narration_type", "target_duration_sec", "target_audience"),
-                        "currentInterviewMode", "phase1_batch",
-                        "pendingConfirmation", Map.of(
+                .snapshotData(Map.ofEntries(
+                        Map.entry("currentQuestion", "질문"),
+                        Map.entry("currentQuestionId", "question-1"),
+                        Map.entry("currentTargetSlots", List.of("face_plan", "narration_type", "target_duration_sec", "target_audience")),
+                        Map.entry("targetSlots", List.of("face_plan", "narration_type", "target_duration_sec", "target_audience")),
+                        Map.entry("currentInterviewMode", "phase1_batch"),
+                        Map.entry("conversationMode", "slot_collection"),
+                        Map.entry("questionType", "phase1_batch"),
+                        Map.entry("pendingConfirmation", Map.of(
                                 "slots", Map.of("face_plan", "얼굴 노출"),
                                 "slot_preferences", Map.of()
-                        ),
-                        "isFinalConfirmDone", false,
-                        "filledSlots", Map.of("core_message", "핵심 메시지")
+                        )),
+                        Map.entry("isFinalConfirmDone", false),
+                        Map.entry("decisionCards", List.of(Map.of("slot", "face_plan", "priority", 10))),
+                        Map.entry("openDecisions", List.of(Map.of("slot", "face_plan"))),
+                        Map.entry("interviewTurnIndex", 3),
+                        Map.entry("approvedBrief", false),
+                        Map.entry("claimSafetyReport", Map.of("status", "ok")),
+                        Map.entry("filledSlots", Map.of("core_message", "핵심 메시지"))
                 ))
                 .build();
         AgentWorkflowState afterAnswer = AgentWorkflowState.builder()
@@ -258,10 +266,80 @@ class AgentServiceTest {
                 .containsEntry("currentQuestion", "질문")
                 .containsEntry("currentQuestionId", "question-1")
                 .containsEntry("currentTargetSlots", List.of("face_plan", "narration_type", "target_duration_sec", "target_audience"))
+                .containsEntry("targetSlots", List.of("face_plan", "narration_type", "target_duration_sec", "target_audience"))
                 .containsEntry("currentInterviewMode", "phase1_batch")
+                .containsEntry("conversationMode", "slot_collection")
+                .containsEntry("questionType", "phase1_batch")
                 .containsKey("pendingConfirmation")
                 .containsEntry("isFinalConfirmDone", false)
+                .containsEntry("decisionCards", List.of(Map.of("slot", "face_plan", "priority", 10)))
+                .containsEntry("openDecisions", List.of(Map.of("slot", "face_plan")))
+                .containsEntry("interviewTurnIndex", 3)
+                .containsEntry("approvedBrief", false)
+                .containsEntry("claimSafetyReport", Map.of("status", "ok"))
                 .containsEntry("latestInterviewAnswer", "답변 내용");
+    }
+
+    @Test
+    @DisplayName("인터뷰 답변 제출은 control turn의 빈 targetSlots도 resume snapshot에 유지해야 한다")
+    void submitInterviewAnswer_shouldPreserveEmptyTargetSlotsForControlTurn() {
+        UUID userId = UUID.randomUUID();
+        UUID jobId = UUID.randomUUID();
+        AgentJob job = AgentJob.builder()
+                .id(jobId)
+                .userId(userId)
+                .status(JobStatus.WAITING_USER_INTERVIEW)
+                .videoUrl("https://www.youtube.com/shorts/example")
+                .build();
+
+        given(agentJobRepository.findById(jobId)).willReturn(Optional.of(job));
+        AgentWorkflowState beforeAnswer = AgentWorkflowState.builder()
+                .jobId(jobId)
+                .stateVersion(7L)
+                .workflowVersion("v2")
+                .jobStatus(JobStatus.WAITING_USER_INTERVIEW)
+                .currentStage("INTERVIEW_PENDING")
+                .snapshotData(Map.ofEntries(
+                        Map.entry("currentQuestion", "지금까지 들은 내용을 이렇게 정리했어요. 맞으면 '이대로 진행'이라고 답해 주세요."),
+                        Map.entry("currentQuestionId", "question-brief"),
+                        Map.entry("currentTargetSlots", List.of()),
+                        Map.entry("targetSlots", List.of()),
+                        Map.entry("currentInterviewMode", "brief_review"),
+                        Map.entry("conversationMode", "brief_review"),
+                        Map.entry("questionType", "brief_review"),
+                        Map.entry("approvedBrief", false),
+                        Map.entry("filledSlots", Map.of("target_audience", "40대 주부"))
+                ))
+                .build();
+        AgentWorkflowState afterAnswer = AgentWorkflowState.builder()
+                .jobId(jobId)
+                .stateVersion(8L)
+                .activeCommandVersion(8L)
+                .workflowVersion("v2")
+                .jobStatus(JobStatus.ANALYZING)
+                .currentStage("ANALYZING")
+                .snapshotData(Map.of(
+                        "stateVersion", 8L,
+                        "currentStage", "ANALYZING",
+                        "filledSlots", Map.of("target_audience", "40대 주부"),
+                        "latestInterviewAnswer", "이대로 진행"
+                ))
+                .build();
+        given(agentWorkflowStateService.getByJobId(jobId)).willReturn(beforeAnswer, afterAnswer);
+
+        agentService.submitInterviewAnswer(jobId, userId, new AgentInterviewAnswerRequest("이대로 진행"));
+
+        ArgumentCaptor<AgentInterviewAnswerSubmittedEvent> captor =
+                ArgumentCaptor.forClass(AgentInterviewAnswerSubmittedEvent.class);
+        verify(eventPublisher).publishEvent(captor.capture());
+        assertThat(captor.getValue().stateSnapshot())
+                .containsEntry("currentInterviewMode", "brief_review")
+                .containsEntry("conversationMode", "brief_review")
+                .containsEntry("questionType", "brief_review")
+                .containsEntry("currentTargetSlots", List.of())
+                .containsEntry("targetSlots", List.of())
+                .containsEntry("approvedBrief", false)
+                .containsEntry("latestInterviewAnswer", "이대로 진행");
     }
 
     @Test

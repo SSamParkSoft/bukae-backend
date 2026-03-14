@@ -289,6 +289,11 @@ public class AgentWorkflowState extends BaseTimeEntity {
             snapshot.remove("currentQuestion");
             snapshot.remove("currentQuestionId");
             snapshot.remove("currentTargetSlots");
+            snapshot.remove("targetSlots");
+            snapshot.remove("currentInterviewMode");
+            snapshot.remove("conversationMode");
+            snapshot.remove("questionType");
+            snapshot.remove("pendingConfirmation");
             snapshot.remove("interviewStrategyContext");
         }
         return this;

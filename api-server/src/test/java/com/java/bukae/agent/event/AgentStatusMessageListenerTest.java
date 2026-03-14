@@ -235,6 +235,65 @@ class AgentStatusMessageListenerTest {
     }
 
     @Test
+    @DisplayName("인터뷰 snapshot 계약 필드는 listener를 거쳐도 그대로 보존된다")
+    void consumeStatusMessage_shouldPreserveInterviewSnapshotContractFields() {
+        UUID jobId = UUID.randomUUID();
+        Map<String, Object> payload = Map.of(
+                "job_id", jobId.toString(),
+                "message_id", "msg-contract",
+                "stage", "INTERVIEW_PENDING",
+                "message", "상품 이름을 알려주세요.",
+                "question", "상품 이름을 알려주세요.",
+                "state_snapshot", Map.of(
+                        "currentQuestion", "상품 이름을 알려주세요.",
+                        "conversationMode", "slot_collection",
+                        "questionType", "phase1_product",
+                        "targetSlots", java.util.List.of("product_name"),
+                        "pendingConfirmation", Map.of("slot", "product_name"),
+                        "decisionCards", java.util.List.of(Map.of("slot", "product_name", "priority", "high")),
+                        "openDecisions", java.util.List.of("product_name", "core_message"),
+                        "interviewTurnIndex", 2,
+                        "approvedBrief", false
+                )
+        );
+
+        given(agentService.shouldProcessStatusMessage(jobId, "INTERVIEW_PENDING")).willReturn(true);
+        given(agentWorkflowStateService.isStaleStatusEvent(jobId, null)).willReturn(false);
+        given(agentWorkflowStateService.isOutOfOrderStatusEvent(jobId, null, "INTERVIEW_PENDING")).willReturn(false);
+        given(agentWorkflowStateService.hasProcessedMessage(jobId, "msg-contract")).willReturn(false);
+
+        agentStatusMessageListener.consumeStatusMessage(payload);
+
+        verify(agentWorkflowStateService).recordStatusEvent(
+                jobId,
+                "INTERVIEW_PENDING",
+                "msg-contract",
+                "상품 이름을 알려주세요.",
+                JobStatus.WAITING_USER_INTERVIEW,
+                "상품 이름을 알려주세요.",
+                Map.of(
+                        "currentQuestion", "상품 이름을 알려주세요.",
+                        "conversationMode", "slot_collection",
+                        "questionType", "phase1_product",
+                        "targetSlots", java.util.List.of("product_name"),
+                        "pendingConfirmation", Map.of("slot", "product_name"),
+                        "decisionCards", java.util.List.of(Map.of("slot", "product_name", "priority", "high")),
+                        "openDecisions", java.util.List.of("product_name", "core_message"),
+                        "interviewTurnIndex", 2,
+                        "approvedBrief", false
+                )
+        );
+        verify(sseSessionRegistry).broadcastLog(eq(jobId), argThat(event ->
+                event instanceof AgentJobLogEvent logEvent
+                        && logEvent.getStateSnapshot() != null
+                        && "slot_collection".equals(logEvent.getStateSnapshot().get("conversationMode"))
+                        && "phase1_product".equals(logEvent.getStateSnapshot().get("questionType"))
+                        && java.util.List.of("product_name").equals(logEvent.getStateSnapshot().get("targetSlots"))
+                        && Boolean.FALSE.equals(logEvent.getStateSnapshot().get("approvedBrief"))
+        ));
+    }
+
+    @Test
     @DisplayName("camelCase payload 키도 상태 메시지 계약으로 허용한다")
     void consumeStatusMessage_shouldAcceptCamelCasePayloadKeys() {
         UUID jobId = UUID.randomUUID();

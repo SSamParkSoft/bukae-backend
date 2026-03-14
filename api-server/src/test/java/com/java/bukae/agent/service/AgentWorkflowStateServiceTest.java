@@ -89,6 +89,107 @@ class AgentWorkflowStateServiceTest {
     }
 
     @Test
+    @DisplayName("인터뷰 snapshot 계약 필드는 workflow state에 보존되어야 한다")
+    void recordStatusEvent_shouldPreserveInterviewSnapshotContractFields() {
+        UUID jobId = UUID.randomUUID();
+        AgentWorkflowState state = AgentWorkflowState.builder()
+                .jobId(jobId)
+                .jobStatus(JobStatus.ANALYZING)
+                .currentStage("ANALYZING")
+                .snapshotData(Map.of("videoUrl", "https://video"))
+                .build();
+
+        given(agentWorkflowStateRepository.findById(jobId)).willReturn(Optional.of(state));
+
+        agentWorkflowStateService.recordStatusEvent(
+                jobId,
+                "INTERVIEW_PENDING",
+                "msg-contract",
+                "상품 이름을 알려주세요.",
+                JobStatus.WAITING_USER_INTERVIEW,
+                "상품 이름을 알려주세요.",
+                Map.of(
+                        "conversationMode", "slot_collection",
+                        "questionType", "phase1_product",
+                        "targetSlots", java.util.List.of("product_name"),
+                        "pendingConfirmation", Map.of("slot", "product_name"),
+                        "decisionCards", java.util.List.of(Map.of("slot", "product_name", "priority", "high")),
+                        "openDecisions", java.util.List.of("product_name", "core_message"),
+                        "interviewTurnIndex", 2,
+                        "approvedBrief", false
+                )
+        );
+
+        assertThat(state.getStateVersion()).isEqualTo(1L);
+        assertThat(state.getJobStatus()).isEqualTo(JobStatus.WAITING_USER_INTERVIEW);
+        assertThat(state.getSnapshotData())
+                .containsEntry("conversationMode", "slot_collection")
+                .containsEntry("questionType", "phase1_product")
+                .containsEntry("targetSlots", java.util.List.of("product_name"))
+                .containsEntry("pendingConfirmation", Map.of("slot", "product_name"))
+                .containsEntry("decisionCards", java.util.List.of(Map.of("slot", "product_name", "priority", "high")))
+                .containsEntry("openDecisions", java.util.List.of("product_name", "core_message"))
+                .containsEntry("interviewTurnIndex", 2)
+                .containsEntry("approvedBrief", false)
+                .containsEntry("currentQuestion", "상품 이름을 알려주세요.")
+                .containsEntry("currentStage", "INTERVIEW_PENDING")
+                .containsEntry("jobStatus", "WAITING_USER_INTERVIEW");
+    }
+
+    @Test
+    @DisplayName("인터뷰 답변 기록 시 prompt-scoped snapshot 필드는 정리되어야 한다")
+    void recordInterviewAnswer_shouldClearPromptScopedSnapshotFields() {
+        UUID jobId = UUID.randomUUID();
+        AgentWorkflowState state = AgentWorkflowState.builder()
+                .jobId(jobId)
+                .stateVersion(2L)
+                .activeCommandVersion(2L)
+                .jobStatus(JobStatus.WAITING_USER_INTERVIEW)
+                .currentStage("INTERVIEW_PENDING")
+                .currentQuestion("질문")
+                .interviewPending(true)
+                .snapshotData(new java.util.HashMap<>(Map.ofEntries(
+                        Map.entry("currentQuestion", "질문"),
+                        Map.entry("currentQuestionId", "q-1"),
+                        Map.entry("currentTargetSlots", java.util.List.of()),
+                        Map.entry("targetSlots", java.util.List.of()),
+                        Map.entry("currentInterviewMode", "brief_review"),
+                        Map.entry("conversationMode", "brief_review"),
+                        Map.entry("questionType", "brief_review"),
+                        Map.entry("pendingConfirmation", Map.of("slot", "face_plan")),
+                        Map.entry("interviewStrategyContext", Map.of("strategy_hint", "요약 확인")),
+                        Map.entry("decisionCards", java.util.List.of(Map.of("slot", "product_name"))),
+                        Map.entry("approvedBrief", false)
+                )))
+                .build();
+
+        given(agentWorkflowStateRepository.findById(jobId)).willReturn(Optional.of(state));
+
+        agentWorkflowStateService.recordInterviewAnswer(jobId, "이대로 진행");
+
+        assertThat(state.getStateVersion()).isEqualTo(3L);
+        assertThat(state.getActiveCommandVersion()).isEqualTo(3L);
+        assertThat(state.getJobStatus()).isEqualTo(JobStatus.ANALYZING);
+        assertThat(state.getCurrentStage()).isEqualTo("ANALYZING");
+        assertThat(state.getSnapshotData())
+                .doesNotContainKeys(
+                        "currentQuestion",
+                        "currentQuestionId",
+                        "currentTargetSlots",
+                        "targetSlots",
+                        "currentInterviewMode",
+                        "conversationMode",
+                        "questionType",
+                        "pendingConfirmation",
+                        "interviewStrategyContext"
+                )
+                .containsEntry("decisionCards", java.util.List.of(Map.of("slot", "product_name")))
+                .containsEntry("approvedBrief", false)
+                .containsEntry("latestInterviewAnswer", "이대로 진행")
+                .containsEntry("jobStatus", "ANALYZING");
+    }
+
+    @Test
     @DisplayName("같은 message_id를 이미 처리한 workflow state는 중복으로 판단해야 한다")
     void hasProcessedMessage_shouldReturnTrue_whenMessageIdMatches() {
         UUID jobId = UUID.randomUUID();
