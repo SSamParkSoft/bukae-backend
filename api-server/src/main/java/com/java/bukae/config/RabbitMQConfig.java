@@ -8,13 +8,9 @@ import org.springframework.amqp.rabbit.core.RabbitAdmin;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.beans.factory.InitializingBean;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -29,8 +25,6 @@ import java.util.Objects;
  */
 @Configuration
 public class RabbitMQConfig {
-    private static final Logger log = LoggerFactory.getLogger(RabbitMQConfig.class);
-
     @Value("${spring.rabbitmq.host}")
     private String host;
     @Value("${spring.rabbitmq.port}")
@@ -52,31 +46,6 @@ public class RabbitMQConfig {
     private String statusQueueName;
     @Value("${rabbitmq.status.routing.key}")
     private String statusRoutingKey;
-
-    @Value("${rabbitmq.agent.source.queue.name}")
-    private String agentSourceQueueName;
-    @Value("${rabbitmq.agent.source.routing.key}")
-    private String agentSourceRoutingKey;
-
-    @Value("${rabbitmq.agent.analysis.queue.name}")
-    private String agentAnalysisQueueName;
-    @Value("${rabbitmq.agent.analysis.routing.key}")
-    private String agentAnalysisRoutingKey;
-
-    @Value("${rabbitmq.agent.status.queue.name}")
-    private String agentStatusQueueName;
-    @Value("${rabbitmq.agent.status.routing.key}")
-    private String agentStatusRoutingKey;
-
-    @Value("${rabbitmq.agent.interview.queue.name}")
-    private String agentInterviewQueueName;
-    @Value("${rabbitmq.agent.interview.routing.key}")
-    private String agentInterviewRoutingKey;
-
-    @Value("${rabbitmq.agent.control.queue.name}")
-    private String agentControlQueueName;
-    @Value("${rabbitmq.agent.control.routing.key}")
-    private String agentControlRoutingKey;
 
     public static final String DLX_EXCHANGE = "studio.dlx";
 
@@ -172,56 +141,6 @@ public class RabbitMQConfig {
         return new Queue(statusQueueName + ".dlq", true);
     }
 
-    @Bean
-    public Queue agentSourceQueue() {
-        return createLazyQueue(agentSourceQueueName, agentSourceQueueName + ".dlq");
-    }
-
-    @Bean
-    public Queue agentSourceDlq() {
-        return new Queue(agentSourceQueueName + ".dlq", true);
-    }
-
-    @Bean
-    public Queue agentAnalysisQueue() {
-        return createLazyQueue(agentAnalysisQueueName, agentAnalysisQueueName + ".dlq");
-    }
-
-    @Bean
-    public Queue agentAnalysisDlq() {
-        return new Queue(agentAnalysisQueueName + ".dlq", true);
-    }
-
-    @Bean
-    public Queue agentStatusQueue() {
-        return createLazyQueue(agentStatusQueueName, agentStatusQueueName + ".dlq");
-    }
-
-    @Bean
-    public Queue agentStatusDlq() {
-        return new Queue(agentStatusQueueName + ".dlq", true);
-    }
-
-    @Bean
-    public Queue agentInterviewQueue() {
-        return createLazyQueue(agentInterviewQueueName, agentInterviewQueueName + ".dlq");
-    }
-
-    @Bean
-    public Queue agentInterviewDlq() {
-        return new Queue(agentInterviewQueueName + ".dlq", true);
-    }
-
-    @Bean
-    public Queue agentControlQueue() {
-        return createLazyQueue(agentControlQueueName, agentControlQueueName + ".dlq");
-    }
-
-    @Bean
-    public Queue agentControlDlq() {
-        return new Queue(agentControlQueueName + ".dlq", true);
-    }
-
     // ======================================================
     // Bindings (DLQ 바인딩 세분화)
     // ======================================================
@@ -250,84 +169,6 @@ public class RabbitMQConfig {
     @Bean
     public Binding bindStatusDlq() {
         return BindingBuilder.bind(statusDlq()).to(dlxExchange()).with(statusQueueName + ".dlq");
-    }
-
-    // [에이전트 파이프라인] App Exchange 바인딩
-    @Bean
-    public Binding bindAgentSourceQueue() {
-        return BindingBuilder.bind(agentSourceQueue()).to(appExchange()).with(agentSourceRoutingKey);
-    }
-
-    @Bean
-    public Binding bindAgentAnalysisQueue() {
-        return BindingBuilder.bind(agentAnalysisQueue()).to(appExchange()).with(agentAnalysisRoutingKey);
-    }
-
-    // [에이전트 파이프라인] DLQ 바인딩
-    @Bean
-    public Binding bindAgentSourceDlq() {
-        return BindingBuilder.bind(agentSourceDlq()).to(dlxExchange()).with(agentSourceQueueName + ".dlq");
-    }
-
-    @Bean
-    public Binding bindAgentAnalysisDlq() {
-        return BindingBuilder.bind(agentAnalysisDlq()).to(dlxExchange()).with(agentAnalysisQueueName + ".dlq");
-    }
-
-    @Bean
-    public Binding bindAgentStatusQueue() {
-        return BindingBuilder.bind(agentStatusQueue()).to(appExchange()).with(agentStatusRoutingKey);
-    }
-
-    @Bean
-    public Binding bindAgentStatusDlq() {
-        return BindingBuilder.bind(agentStatusDlq()).to(dlxExchange()).with(agentStatusQueueName + ".dlq");
-    }
-
-    @Bean
-    public Binding bindAgentInterviewQueue() {
-        return BindingBuilder.bind(agentInterviewQueue()).to(appExchange()).with(agentInterviewRoutingKey);
-    }
-
-    @Bean
-    public Binding bindAgentInterviewDlq() {
-        return BindingBuilder.bind(agentInterviewDlq()).to(dlxExchange()).with(agentInterviewQueueName + ".dlq");
-    }
-
-    @Bean
-    public Binding bindAgentControlQueue() {
-        return BindingBuilder.bind(agentControlQueue()).to(appExchange()).with(agentControlRoutingKey);
-    }
-
-    @Bean
-    public Binding bindAgentControlDlq() {
-        return BindingBuilder.bind(agentControlDlq()).to(dlxExchange()).with(agentControlQueueName + ".dlq");
-    }
-
-    @Bean
-    public InitializingBean agentControlTopologyInitializer(
-            AmqpAdmin amqpAdmin,
-            @Qualifier("appExchange") TopicExchange appExchange,
-            @Qualifier("dlxExchange") TopicExchange dlxExchange,
-            @Qualifier("agentControlQueue") Queue agentControlQueue,
-            @Qualifier("agentControlDlq") Queue agentControlDlq,
-            @Qualifier("bindAgentControlQueue") Binding bindAgentControlQueue,
-            @Qualifier("bindAgentControlDlq") Binding bindAgentControlDlq
-    ) {
-        return () -> {
-            log.info("[RabbitMQ] Declaring agent control topology. queue={}, routingKey={}",
-                    agentControlQueue.getName(),
-                    agentControlRoutingKey);
-            amqpAdmin.declareExchange(appExchange);
-            amqpAdmin.declareExchange(dlxExchange);
-            amqpAdmin.declareQueue(agentControlQueue);
-            amqpAdmin.declareQueue(agentControlDlq);
-            amqpAdmin.declareBinding(bindAgentControlQueue);
-            amqpAdmin.declareBinding(bindAgentControlDlq);
-            log.info("[RabbitMQ] Agent control topology declared. queue={}, dlq={}",
-                    agentControlQueue.getName(),
-                    agentControlDlq.getName());
-        };
     }
 
     // ======================================================

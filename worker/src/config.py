@@ -1,10 +1,21 @@
 import os
 import json
 from pathlib import Path
+from urllib.parse import quote
 from src.logger import get_logger
 from typing import Optional, Annotated
-from pydantic import Field, field_validator, ValidationInfo
-from pydantic_settings import BaseSettings, SettingsConfigDict, NoDecode
+from pydantic import Field, field_validator, ValidationInfo, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+try:
+    from pydantic_settings import NoDecode
+except ImportError:
+    # Older pydantic-settings releases do not export NoDecode.
+    # Keep the annotation shape stable so newer environments still disable
+    # eager JSON decoding, while older environments fall back to the custom
+    # validator below.
+    class NoDecode:
+        pass
 
 logger = get_logger(__name__)
 
@@ -21,8 +32,13 @@ class Config(BaseSettings):
 
     
     # 1. RabbitMQ / Broker
-    # 환경변수 AMQP_URL을 BROKER_URL로 매핑
-    BROKER_URL: str = Field(alias='AMQP_URL')
+    # 운영에서는 개별 접속 정보 또는 완성된 URL 둘 다 허용합니다.
+    BROKER_URL: Optional[str] = Field(default=None, alias='AMQP_URL')
+    RABBITMQ_HOST: Optional[str] = Field(default=None)
+    RABBITMQ_PORT: int = Field(default=5672)
+    RABBITMQ_DEFAULT_USER: Optional[str] = Field(default=None)
+    RABBITMQ_DEFAULT_PASS: Optional[str] = Field(default=None)
+    RABBITMQ_VIRTUAL_HOST: str = Field(default='/', alias='RABBITMQ_VIRTUAL_HOST')
     
     EXCHANGE_NAME: str = Field(default='studio.exchange', alias='RABBITMQ_EXCHANGE_NAME')
     WORK_QUEUE_NAME: str = Field(default='studio.work.queue', alias='RABBITMQ_WORK_QUEUE_NAME')
@@ -124,6 +140,43 @@ class Config(BaseSettings):
 
         gpu_count = int(os.getenv("GPU_DEVICE_COUNT", "8") or "8")
         return list(range(max(gpu_count, 1)))
+
+    @model_validator(mode='after')
+    def finalize_broker_url(self):
+        if self.BROKER_URL:
+            return self
+
+        missing_fields = [
+            field_name for field_name in [
+                'RABBITMQ_HOST',
+                'RABBITMQ_DEFAULT_USER',
+                'RABBITMQ_DEFAULT_PASS',
+            ] if not getattr(self, field_name)
+        ]
+        if missing_fields:
+            missing = ", ".join(missing_fields)
+            raise ValueError(
+                f"RabbitMQ connection settings are incomplete. "
+                f"Provide AMQP_URL or set: {missing}"
+            )
+
+        self.BROKER_URL = self._build_broker_url()
+        return self
+
+    def _build_broker_url(self) -> str:
+        user = quote(str(self.RABBITMQ_DEFAULT_USER), safe='')
+        password = quote(str(self.RABBITMQ_DEFAULT_PASS), safe='')
+        host = str(self.RABBITMQ_HOST)
+        port = int(self.RABBITMQ_PORT)
+        vhost = self._encode_vhost(self.RABBITMQ_VIRTUAL_HOST)
+        return f"amqp://{user}:{password}@{host}:{port}/{vhost}"
+
+    @staticmethod
+    def _encode_vhost(vhost: Optional[str]) -> str:
+        raw = (vhost or '/').strip()
+        if raw in ('', '/'):
+            return '%2F'
+        return quote(raw.lstrip('/'), safe='')
     
     
     def __init__(self, **kwargs):

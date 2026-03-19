@@ -1,0 +1,145 @@
+package com.java.bukae.project.service;
+
+import com.java.bukae.exception.BusinessException;
+import com.java.bukae.project.dto.request.ProjectCreateRequest;
+import com.java.bukae.project.dto.response.ProjectDetailResponse;
+import com.java.bukae.project.dto.response.ProjectTimelineEventResponse;
+import com.java.bukae.project.entity.Project;
+import com.java.bukae.project.entity.ProjectCurrentStep;
+import com.java.bukae.project.entity.ProjectEvent;
+import com.java.bukae.project.entity.ProjectEventType;
+import com.java.bukae.project.entity.ProjectStatus;
+import com.java.bukae.project.entity.ProjectView;
+import com.java.bukae.project.repository.ProjectEventRepository;
+import com.java.bukae.project.repository.ProjectRepository;
+import com.java.bukae.project.repository.ProjectViewRepository;
+import com.java.bukae.project.workflow.ProjectWorkflowStartResult;
+import com.java.bukae.project.workflow.TemporalWorkflowGateway;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
+
+@ExtendWith(MockitoExtension.class)
+class ProjectServiceTest {
+
+    @Mock
+    private ProjectRepository projectRepository;
+
+    @Mock
+    private ProjectViewRepository projectViewRepository;
+
+    @Mock
+    private ProjectEventRepository projectEventRepository;
+
+    @Mock
+    private TemporalWorkflowGateway temporalWorkflowGateway;
+
+    @InjectMocks
+    private ProjectService projectService;
+
+    @Test
+    @DisplayName("프로젝트 생성 시 project, projection, audit event를 함께 기록해야 한다")
+    void createProject_shouldPersistProjectProjectionAndEvent() {
+        UUID userId = UUID.randomUUID();
+        ProjectCreateRequest request = new ProjectCreateRequest(null, "상품홍보 MVP 검증", "qa-e2e-01");
+
+        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> {
+            Project saved = invocation.getArgument(0);
+            setAuditFields(saved);
+            return saved;
+        });
+        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectEventRepository.save(any(ProjectEvent.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(temporalWorkflowGateway.startProjectWorkflow(any()))
+                .willReturn(ProjectWorkflowStartResult.started("project-workflow-id", "run-1"));
+
+        ProjectDetailResponse response = projectService.createProject(userId, request);
+
+        ArgumentCaptor<ProjectEvent> eventCaptor = ArgumentCaptor.forClass(ProjectEvent.class);
+        verify(projectEventRepository).save(eventCaptor.capture());
+
+        assertThat(response.projectId()).isNotNull();
+        assertThat(response.status()).isEqualTo(ProjectStatus.CREATED.name());
+        assertThat(response.currentStep()).isEqualTo(ProjectCurrentStep.PROJECT_CREATED.name());
+        assertThat(response.title()).isEqualTo("qa-e2e-01");
+        assertThat(response.activeWorkflowId()).isEqualTo("project-workflow-id");
+        assertThat(response.activeRunId()).isEqualTo("run-1");
+        assertThat(eventCaptor.getValue().getEventType()).isEqualTo(ProjectEventType.PROJECT_CREATED);
+        assertThat(eventCaptor.getValue().getPayload()).containsEntry("memo", "상품홍보 MVP 검증");
+        assertThat(eventCaptor.getValue().getPayload()).containsEntry("testLabel", "qa-e2e-01");
+        assertThat(eventCaptor.getValue().getPayload()).containsEntry("activeWorkflowId", "project-workflow-id");
+        assertThat(eventCaptor.getValue().getPayload()).containsEntry("activeRunId", "run-1");
+    }
+
+    @Test
+    @DisplayName("타인 프로젝트 조회는 접근 거부 예외를 반환해야 한다")
+    void getProject_shouldThrowWhenUserDoesNotOwnProject() {
+        UUID ownerId = UUID.randomUUID();
+        UUID requesterId = UUID.randomUUID();
+        Project project = Project.create(ownerId, "테스트 프로젝트");
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+
+        assertThatThrownBy(() -> projectService.getProject(project.getProjectId(), requesterId))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("해당 프로젝트에 접근할 권한이 없습니다.");
+    }
+
+    @Test
+    @DisplayName("타임라인 조회는 최신 이벤트 순서대로 반환해야 한다")
+    void getTimeline_shouldReturnMappedEvents() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트 프로젝트");
+
+        ProjectEvent latestEvent = ProjectEvent.create(
+                project.getProjectId(),
+                ProjectEventType.BRIEF_APPROVED,
+                "브리프가 승인되었습니다.",
+                Map.of("briefVersionId", UUID.randomUUID().toString())
+        );
+        ProjectEvent olderEvent = ProjectEvent.create(
+                project.getProjectId(),
+                ProjectEventType.PROJECT_CREATED,
+                "프로젝트가 생성되었습니다.",
+                Map.of("title", "테스트 프로젝트")
+        );
+        setEventFields(latestEvent, 2L, LocalDateTime.now());
+        setEventFields(olderEvent, 1L, LocalDateTime.now().minusMinutes(3));
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(projectEventRepository.findByProjectIdOrderByCreatedAtDesc(project.getProjectId()))
+                .willReturn(List.of(latestEvent, olderEvent));
+
+        List<ProjectTimelineEventResponse> timeline = projectService.getTimeline(project.getProjectId(), userId);
+
+        assertThat(timeline).hasSize(2);
+        assertThat(timeline.get(0).eventType()).isEqualTo(ProjectEventType.BRIEF_APPROVED.name());
+        assertThat(timeline.get(1).eventType()).isEqualTo(ProjectEventType.PROJECT_CREATED.name());
+    }
+
+    private void setAuditFields(Project project) {
+        org.springframework.test.util.ReflectionTestUtils.setField(project, "createdAt", LocalDateTime.now());
+        org.springframework.test.util.ReflectionTestUtils.setField(project, "updatedAt", LocalDateTime.now());
+    }
+
+    private void setEventFields(ProjectEvent event, Long eventId, LocalDateTime createdAt) {
+        org.springframework.test.util.ReflectionTestUtils.setField(event, "projectEventId", eventId);
+        org.springframework.test.util.ReflectionTestUtils.setField(event, "createdAt", createdAt);
+    }
+}

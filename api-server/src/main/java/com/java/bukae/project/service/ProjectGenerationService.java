@@ -1,0 +1,229 @@
+package com.java.bukae.project.service;
+
+import com.java.bukae.exception.BusinessException;
+import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.project.dto.request.CreateGenerationRequest;
+import com.java.bukae.project.dto.response.GeneratedArtifactResponse;
+import com.java.bukae.project.dto.response.GenerationResponse;
+import com.java.bukae.project.entity.BriefStatus;
+import com.java.bukae.project.entity.BriefVersion;
+import com.java.bukae.project.entity.GeneratedArtifact;
+import com.java.bukae.project.entity.GeneratedArtifactType;
+import com.java.bukae.project.entity.GenerationRequest;
+import com.java.bukae.project.entity.GenerationStatus;
+import com.java.bukae.project.entity.GenerationView;
+import com.java.bukae.project.entity.Project;
+import com.java.bukae.project.entity.ProjectCurrentStep;
+import com.java.bukae.project.entity.ProjectEvent;
+import com.java.bukae.project.entity.ProjectEventType;
+import com.java.bukae.project.entity.ProjectStatus;
+import com.java.bukae.project.entity.ProjectView;
+import com.java.bukae.project.repository.BriefVersionRepository;
+import com.java.bukae.project.repository.GeneratedArtifactRepository;
+import com.java.bukae.project.repository.GenerationRequestRepository;
+import com.java.bukae.project.repository.GenerationViewRepository;
+import com.java.bukae.project.repository.ProjectEventRepository;
+import com.java.bukae.project.repository.ProjectRepository;
+import com.java.bukae.project.repository.ProjectViewRepository;
+import com.java.bukae.project.workflow.TemporalWorkflowGateway;
+import com.java.bukae.project.workflow.dto.ProjectWorkflowCreateGenerationSignal;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class ProjectGenerationService {
+
+    private static final String PROMPT_BUNDLE_VERSION = "mvp.prompt.v1";
+    private static final String MODEL_ROUTE_VERSION = "template.route.v1";
+
+    private final ProjectRepository projectRepository;
+    private final ProjectViewRepository projectViewRepository;
+    private final ProjectEventRepository projectEventRepository;
+    private final BriefVersionRepository briefVersionRepository;
+    private final GenerationRequestRepository generationRequestRepository;
+    private final GeneratedArtifactRepository generatedArtifactRepository;
+    private final GenerationViewRepository generationViewRepository;
+    private final TemporalWorkflowGateway temporalWorkflowGateway;
+
+    @Transactional
+    public GenerationResponse createGeneration(UUID projectId, UUID userId, CreateGenerationRequest request) {
+        Project project = findOwnedProjectOrThrow(projectId, userId);
+        if (project.getStatus() == ProjectStatus.GENERATION_IN_PROGRESS) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "이미 생성이 진행 중입니다.");
+        }
+
+        BriefVersion briefVersion = resolveApprovedBrief(projectId, request.briefVersionId(), project.getActiveBriefVersionId());
+
+        int variantCount = request.variantCount() != null ? request.variantCount() : 1;
+        String generationMode = hasText(request.generationMode()) ? request.generationMode().trim() : "single";
+
+        project.updateStatus(ProjectStatus.GENERATION_IN_PROGRESS, ProjectCurrentStep.GENERATION);
+        projectRepository.save(project);
+
+        ProjectView projectView = projectViewRepository.findById(projectId)
+                .orElseGet(() -> ProjectView.from(project));
+        projectView.syncFromProject(project);
+        projectView.updateSummaries(null, GenerationStatus.PREPARING, "승인된 브리프 기준으로 생성을 시작했습니다.");
+        projectViewRepository.save(projectView);
+
+        GenerationRequest generationRequest = GenerationRequest.create(
+                projectId,
+                briefVersion.getBriefVersionId(),
+                generationMode,
+                variantCount,
+                PROMPT_BUNDLE_VERSION,
+                MODEL_ROUTE_VERSION
+        );
+        generationRequest.updateStatus(GenerationStatus.PREPARING);
+        generationRequestRepository.save(generationRequest);
+
+        projectEventRepository.save(ProjectEvent.create(
+                projectId,
+                ProjectEventType.GENERATION_STARTED,
+                "생성이 시작되었습니다.",
+                Map.of(
+                        "generationRequestId", generationRequest.getGenerationRequestId().toString(),
+                        "briefVersionId", briefVersion.getBriefVersionId().toString()
+                )
+        ));
+
+        temporalWorkflowGateway.requestGeneration(new ProjectWorkflowCreateGenerationSignal(
+                projectId,
+                generationRequest.getGenerationRequestId(),
+                briefVersion.getBriefVersionId(),
+                generationMode,
+                variantCount
+        ));
+
+        GenerationView generationView = generationViewRepository.findById(projectId)
+                .orElseGet(() -> GenerationView.create(projectId));
+        generationView.update(
+                generationRequest.getGenerationRequestId(),
+                GenerationStatus.PREPARING,
+                null,
+                null,
+                List.of(),
+                null
+        );
+        generationViewRepository.save(generationView);
+
+        projectView.syncFromProject(project);
+        projectView.updateSummaries(null, GenerationStatus.PREPARING, "승인된 브리프 기준으로 생성을 준비 중입니다.");
+        projectViewRepository.save(projectView);
+
+        return GenerationResponse.from(
+                generationRequest,
+                null,
+                null,
+                Map.of(),
+                "",
+                List.of(),
+                project.getStatus().name(),
+                project.getCurrentStep().name()
+        );
+    }
+
+    public GenerationResponse getGeneration(UUID projectId, UUID generationRequestId, UUID userId) {
+        Project project = findOwnedProjectOrThrow(projectId, userId);
+        GenerationRequest generationRequest = generationRequestRepository.findByGenerationRequestIdAndProjectId(generationRequestId, projectId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "generation request를 찾을 수 없습니다."));
+
+        List<GeneratedArtifact> artifacts = generatedArtifactRepository.findByGenerationRequestIdOrderByCreatedAtAsc(generationRequestId);
+        Map<String, Object> guidePreview = extractGuidePreview(artifacts);
+        String scriptPreview = extractScriptPreview(artifacts);
+
+        return GenerationResponse.from(
+                generationRequest,
+                findArtifactUrl(artifacts, GeneratedArtifactType.GUIDE_JSON),
+                findArtifactUrl(artifacts, GeneratedArtifactType.SCRIPT_MD),
+                guidePreview,
+                scriptPreview,
+                artifacts.stream().map(GeneratedArtifactResponse::from).toList(),
+                project.getStatus().name(),
+                project.getCurrentStep().name()
+        );
+    }
+
+    public GeneratedArtifact getArtifact(UUID projectId, UUID generationRequestId, GeneratedArtifactType artifactType, UUID userId) {
+        findOwnedProjectOrThrow(projectId, userId);
+        return generatedArtifactRepository.findByGenerationRequestIdAndProjectIdAndArtifactType(
+                        generationRequestId,
+                        projectId,
+                        artifactType
+                )
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "산출물 아티팩트를 찾을 수 없습니다."));
+    }
+
+    private BriefVersion resolveApprovedBrief(UUID projectId, UUID requestedBriefVersionId, UUID activeBriefVersionId) {
+        UUID briefVersionId = requestedBriefVersionId != null ? requestedBriefVersionId : activeBriefVersionId;
+        if (briefVersionId == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "승인된 브리프가 없습니다.");
+        }
+        BriefVersion briefVersion = briefVersionRepository.findByBriefVersionIdAndProjectId(briefVersionId, projectId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "브리프 버전을 찾을 수 없습니다."));
+        if (briefVersion.getStatus() != BriefStatus.APPROVED) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "승인된 브리프에서만 생성할 수 있습니다.");
+        }
+        return briefVersion;
+    }
+
+    private Map<String, Object> extractGuidePreview(List<GeneratedArtifact> artifacts) {
+        for (GeneratedArtifact artifact : artifacts) {
+            if (artifact.getArtifactType() == GeneratedArtifactType.GUIDE_JSON
+                    && artifact.getMetadata() != null
+                    && artifact.getMetadata().get("content") instanceof Map<?, ?> content) {
+                Map<String, Object> result = new LinkedHashMap<>();
+                for (Map.Entry<?, ?> entry : content.entrySet()) {
+                    if (entry.getKey() != null) {
+                        result.put(entry.getKey().toString(), entry.getValue());
+                    }
+                }
+                return result;
+            }
+        }
+        return Map.of();
+    }
+
+    private String extractScriptPreview(List<GeneratedArtifact> artifacts) {
+        for (GeneratedArtifact artifact : artifacts) {
+            if (artifact.getArtifactType() == GeneratedArtifactType.SCRIPT_MD
+                    && artifact.getMetadata() != null
+                    && artifact.getMetadata().get("content") != null) {
+                return artifact.getMetadata().get("content").toString();
+            }
+        }
+        return "";
+    }
+
+    private String findArtifactUrl(List<GeneratedArtifact> artifacts, GeneratedArtifactType artifactType) {
+        return artifacts.stream()
+                .filter(artifact -> artifact.getArtifactType() == artifactType)
+                .map(GeneratedArtifact::getPublicUrl)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private boolean hasText(String value) {
+        return value != null && !value.isBlank();
+    }
+
+    private Project findOwnedProjectOrThrow(UUID projectId, UUID userId) {
+        Project project = projectRepository.findById(projectId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "프로젝트를 찾을 수 없습니다."));
+
+        if (!project.getUserId().equals(userId)) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED, "해당 프로젝트에 접근할 권한이 없습니다.");
+        }
+        return project;
+    }
+}

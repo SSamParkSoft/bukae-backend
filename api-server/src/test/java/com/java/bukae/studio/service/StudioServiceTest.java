@@ -183,6 +183,67 @@ class StudioServiceTest {
         }
 
         @Nested
+        @DisplayName("Cancel Method Tests")
+        class CancelMethodTest {
+
+                @Test
+                @DisplayName("cancelStudioJob_shouldUpdateStatus_whenJobIsInProgress: 진행 중 작업은 CANCELLED로 전환된다")
+                void cancelStudioJob_shouldUpdateStatus_whenJobIsInProgress() {
+                        // given
+                        UUID userId = UUID.randomUUID();
+                        UUID jobId = UUID.randomUUID();
+                        StudioJob job = createJob(jobId, userId, StudioJobStatus.PROCESSING);
+
+                        given(studioJobRepository.findById(jobId)).willReturn(Optional.of(job));
+
+                        // when
+                        studioService.cancelStudioJob(jobId, userId);
+
+                        // then
+                        assertThat(job.getStatus()).isEqualTo(StudioJobStatus.CANCELLED);
+                        verifyNoInteractions(eventPublisher);
+                        verifyNoInteractions(studioOutboxService);
+                }
+
+                @Test
+                @DisplayName("cancelStudioJob_shouldIgnore_whenJobAlreadyTerminal: 이미 종료된 작업은 취소 요청을 무시한다")
+                void cancelStudioJob_shouldIgnore_whenJobAlreadyTerminal() {
+                        // given
+                        UUID userId = UUID.randomUUID();
+                        UUID jobId = UUID.randomUUID();
+                        StudioJob job = createJob(jobId, userId, StudioJobStatus.COMPLETED);
+
+                        given(studioJobRepository.findById(jobId)).willReturn(Optional.of(job));
+
+                        // when
+                        studioService.cancelStudioJob(jobId, userId);
+
+                        // then
+                        assertThat(job.getStatus()).isEqualTo(StudioJobStatus.COMPLETED);
+                        verifyNoInteractions(eventPublisher);
+                        verifyNoInteractions(studioOutboxService);
+                }
+
+                @Test
+                @DisplayName("cancelStudioJob_shouldThrowAccessDenied_whenOwnerMismatch: 소유자가 아니면 취소할 수 없다")
+                void cancelStudioJob_shouldThrowAccessDenied_whenOwnerMismatch() {
+                        // given
+                        UUID ownerId = UUID.randomUUID();
+                        UUID strangerId = UUID.randomUUID();
+                        UUID jobId = UUID.randomUUID();
+                        StudioJob job = createJob(jobId, ownerId, StudioJobStatus.PROCESSING);
+
+                        given(studioJobRepository.findById(jobId)).willReturn(Optional.of(job));
+
+                        // when & then
+                        assertThatThrownBy(() -> studioService.cancelStudioJob(jobId, strangerId))
+                                        .isInstanceOf(BusinessException.class)
+                                        .extracting("errorCode")
+                                        .isEqualTo(ErrorCode.ACCESS_DENIED);
+                }
+        }
+
+        @Nested
         @DisplayName("Update Status Method Tests")
         class UpdateStatusTest {
 
@@ -229,6 +290,29 @@ class StudioServiceTest {
 
                         // then
                         assertThat(job.getStatus()).isEqualTo(StudioJobStatus.COMPLETED);
+                        verify(eventPublisher, never()).publishEvent(any(ApplicationEvent.class));
+                }
+
+                @Test
+                @DisplayName("updateStudioJobStatus_shouldIgnore_whenJobCancelled: 취소된 작업에 대한 후속 업데이트는 무시한다")
+                void updateStudioJobStatus_shouldIgnore_whenJobCancelled() {
+                        // given
+                        UUID jobId = UUID.randomUUID();
+                        UUID userId = UUID.randomUUID();
+                        StudioJob job = createJob(jobId, userId, StudioJobStatus.CANCELLED);
+
+                        StudioJobStatusUpdateRequest request = StudioJobStatusUpdateRequest.builder()
+                                        .status(StudioJobStatus.COMPLETED)
+                                        .resultVideoUrl("https://cdn.com/video.mp4")
+                                        .build();
+
+                        given(studioJobRepository.findById(jobId)).willReturn(Optional.of(job));
+
+                        // when
+                        studioService.updateStudioJobStatus(jobId, request);
+
+                        // then
+                        assertThat(job.getStatus()).isEqualTo(StudioJobStatus.CANCELLED);
                         verify(eventPublisher, never()).publishEvent(any(ApplicationEvent.class));
                 }
 

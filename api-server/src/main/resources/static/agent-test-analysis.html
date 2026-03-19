@@ -1,0 +1,996 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BUKAE Video Benchmark Report</title>
+    <style>
+        :root {
+            --bg: #ece9e2;
+            --bg-soft: #f7f4ee;
+            --panel: rgba(255, 255, 255, 0.5);
+            --panel-strong: rgba(255, 255, 255, 0.72);
+            --card: rgba(255, 255, 255, 0.76);
+            --line: rgba(17, 17, 17, 0.08);
+            --line-strong: rgba(17, 17, 17, 0.14);
+            --text: rgba(17, 17, 17, 0.92);
+            --text-muted: rgba(17, 17, 17, 0.64);
+            --text-soft: rgba(17, 17, 17, 0.46);
+            --shadow: 0 24px 80px rgba(17, 17, 17, 0.1);
+            --shadow-soft: 0 16px 36px rgba(17, 17, 17, 0.08);
+            --accent: #111111;
+            --accent-soft: rgba(17, 17, 17, 0.8);
+            --badge-dark: #1f2937;
+            --badge-mid: #4b5563;
+            --badge-light: #9ca3af;
+            --badge-pale: #d1d5db;
+            --sans: "Pretendard Variable", "Pretendard", "SUIT", "Noto Sans KR", sans-serif;
+            --mono: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+            --radius-xl: 32px;
+            --radius-lg: 24px;
+            --radius-md: 18px;
+            --radius-sm: 14px;
+        }
+
+        * {
+            box-sizing: border-box;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        html,
+        body {
+            margin: 0;
+            min-height: 100%;
+            font-family: var(--sans);
+            color: var(--text);
+            background:
+                radial-gradient(circle at 14% 10%, rgba(255, 255, 255, 0.74), transparent 18%),
+                radial-gradient(circle at 86% 8%, rgba(255, 255, 255, 0.45), transparent 16%),
+                radial-gradient(circle at 50% 100%, rgba(17, 17, 17, 0.1), transparent 24%),
+                linear-gradient(180deg, #f4f1eb 0%, #ebe7de 42%, #e4dfd6 100%);
+        }
+
+        body {
+            overflow-x: hidden;
+        }
+
+        a {
+            color: inherit;
+            text-decoration: none;
+        }
+
+        .page {
+            min-height: 100vh;
+            padding: 22px;
+        }
+
+        .shell {
+            max-width: 1680px;
+            margin: 0 auto;
+            display: grid;
+            gap: 20px;
+        }
+
+        .topbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            padding: 16px 20px;
+            border-radius: 24px;
+            border: 1px solid rgba(255, 255, 255, 0.34);
+            background:
+                linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.1));
+            backdrop-filter: blur(28px);
+            box-shadow: var(--shadow-soft);
+        }
+
+        .brand {
+            display: inline-flex;
+            align-items: center;
+            gap: 14px;
+        }
+
+        .brand-mark {
+            width: 46px;
+            height: 46px;
+            border-radius: 16px;
+            display: grid;
+            place-items: center;
+            background: linear-gradient(135deg, rgba(17, 17, 17, 0.94), rgba(17, 17, 17, 0.72));
+            color: #f8f4ec;
+            box-shadow: 0 12px 28px rgba(17, 17, 17, 0.18);
+            font-family: var(--mono);
+            font-size: 12px;
+            letter-spacing: 0.16em;
+            text-transform: uppercase;
+        }
+
+        .brand-copy strong {
+            display: block;
+            font-size: 18px;
+            line-height: 1.2;
+            letter-spacing: -0.04em;
+        }
+
+        .brand-copy span {
+            display: block;
+            margin-top: 4px;
+            font-size: 13px;
+            line-height: 1.45;
+            color: var(--text-muted);
+        }
+
+        .topbar-actions {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .action-link,
+        .action-primary {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 46px;
+            padding: 0 18px;
+            border-radius: 14px;
+            font-size: 15px;
+            font-weight: 600;
+            letter-spacing: -0.02em;
+            border: 1px solid transparent;
+        }
+
+        .action-link {
+            background: rgba(17, 17, 17, 0.08);
+            border-color: rgba(17, 17, 17, 0.08);
+            color: var(--accent-soft);
+        }
+
+        .action-primary {
+            background: linear-gradient(135deg, #111111, #2a2a2a);
+            color: #f8f4ec;
+            box-shadow: 0 14px 30px rgba(17, 17, 17, 0.18);
+        }
+
+        .hero {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 24px;
+            padding: 28px 30px;
+            border-radius: 28px;
+            border: 1px solid rgba(255, 255, 255, 0.34);
+            background:
+                linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.1));
+            backdrop-filter: blur(28px);
+            box-shadow: var(--shadow-soft);
+        }
+
+        .hero-copy {
+            max-width: 860px;
+        }
+
+        .eyebrow {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 14px;
+            padding: 8px 12px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.44);
+            border: 1px solid rgba(17, 17, 17, 0.08);
+            font-family: var(--mono);
+            font-size: 12px;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            color: var(--text-muted);
+        }
+
+        .hero h1 {
+            margin: 0;
+            font-size: clamp(32px, 4vw, 54px);
+            line-height: 1.12;
+            letter-spacing: -0.055em;
+        }
+
+        .hero p {
+            margin: 14px 0 0;
+            font-size: 17px;
+            line-height: 1.7;
+            color: var(--text-muted);
+            letter-spacing: -0.025em;
+        }
+
+        .hero-stats {
+            display: grid;
+            gap: 10px;
+            min-width: 280px;
+        }
+
+        .hero-pill {
+            padding: 14px 16px;
+            border-radius: 16px;
+            border: 1px solid var(--line);
+            background: rgba(255, 255, 255, 0.52);
+            box-shadow: var(--shadow-soft);
+        }
+
+        .hero-pill strong {
+            display: block;
+            font-size: 13px;
+            color: var(--text-soft);
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+
+        .hero-pill span {
+            display: block;
+            margin-top: 8px;
+            font-size: 20px;
+            line-height: 1.25;
+            font-weight: 700;
+            letter-spacing: -0.04em;
+        }
+
+        .layout {
+            display: grid;
+            grid-template-columns: minmax(0, 1.18fr) minmax(340px, 0.82fr);
+            gap: 20px;
+            align-items: start;
+        }
+
+        .column {
+            display: grid;
+            gap: 20px;
+        }
+
+        .panel {
+            border-radius: 28px;
+            border: 1px solid rgba(255, 255, 255, 0.34);
+            background:
+                linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.12));
+            backdrop-filter: blur(28px);
+            box-shadow: var(--shadow);
+            overflow: hidden;
+        }
+
+        .section {
+            padding: 28px;
+        }
+
+        .section + .section {
+            border-top: 1px solid rgba(17, 17, 17, 0.06);
+        }
+
+        .section-title {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 18px;
+        }
+
+        .section-title h2,
+        .section-title h3 {
+            margin: 0;
+            font-size: 20px;
+            line-height: 1.35;
+            letter-spacing: -0.04em;
+        }
+
+        .section-label {
+            display: inline-flex;
+            align-items: center;
+            min-height: 32px;
+            padding: 0 12px;
+            border-radius: 999px;
+            background: rgba(17, 17, 17, 0.06);
+            border: 1px solid rgba(17, 17, 17, 0.08);
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--text-muted);
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+        }
+
+        .summary-grid {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 14px;
+            padding: 20px;
+            border-radius: 20px;
+            background: rgba(17, 17, 17, 0.03);
+            border: 1px solid rgba(17, 17, 17, 0.05);
+        }
+
+        .metric-card {
+            min-height: 104px;
+            padding: 14px;
+            border-radius: 16px;
+            background: rgba(255, 255, 255, 0.7);
+            border: 1px solid rgba(17, 17, 17, 0.06);
+        }
+
+        .metric-card strong {
+            display: block;
+            font-size: 12px;
+            line-height: 1.35;
+            color: var(--text-muted);
+        }
+
+        .metric-value {
+            margin-top: 10px;
+            font-size: 24px;
+            line-height: 1.15;
+            font-weight: 700;
+            letter-spacing: -0.05em;
+        }
+
+        .metric-foot {
+            margin-top: 8px;
+            font-size: 12px;
+            line-height: 1.45;
+            color: var(--text-soft);
+        }
+
+        .scene-list {
+            display: grid;
+            gap: 18px;
+        }
+
+        .scene-card {
+            padding: 20px;
+            border-radius: 20px;
+            background: rgba(248, 247, 243, 0.7);
+            border-left: 4px solid var(--badge-dark);
+            border-top: 1px solid rgba(17, 17, 17, 0.04);
+            border-right: 1px solid rgba(17, 17, 17, 0.04);
+            border-bottom: 1px solid rgba(17, 17, 17, 0.04);
+        }
+
+        .scene-card.context {
+            border-left-color: var(--badge-mid);
+        }
+
+        .scene-card.demo {
+            border-left-color: var(--badge-light);
+        }
+
+        .scene-card.proof {
+            border-left-color: var(--badge-pale);
+        }
+
+        .scene-head {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 14px;
+        }
+
+        .scene-head h3 {
+            margin: 0;
+            font-size: 17px;
+            line-height: 1.4;
+            letter-spacing: -0.035em;
+        }
+
+        .time-chip {
+            display: inline-flex;
+            align-items: center;
+            padding: 5px 9px;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.9);
+            border: 1px solid rgba(17, 17, 17, 0.08);
+            color: var(--text-muted);
+            font-family: var(--mono);
+            font-size: 12px;
+            white-space: nowrap;
+        }
+
+        .scene-copy {
+            display: grid;
+            gap: 10px;
+            margin-bottom: 14px;
+        }
+
+        .scene-copy p {
+            margin: 0;
+            font-size: 14px;
+            line-height: 1.72;
+            color: #1f2937;
+            letter-spacing: -0.02em;
+        }
+
+        .scene-copy strong {
+            color: #111827;
+        }
+
+        .script-box {
+            display: grid;
+            grid-template-columns: auto 1fr;
+            gap: 12px;
+            align-items: start;
+            padding: 13px 14px;
+            border-radius: 14px;
+            background: rgba(255, 255, 255, 0.86);
+            border: 1px solid rgba(17, 17, 17, 0.08);
+        }
+
+        .script-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 48px;
+            min-height: 28px;
+            padding: 0 10px;
+            border-radius: 9px;
+            background: #1f2937;
+            color: #ffffff;
+            font-size: 12px;
+            font-weight: 700;
+        }
+
+        .scene-card.context .script-badge {
+            background: #4b5563;
+        }
+
+        .scene-card.demo .script-badge {
+            background: #9ca3af;
+            color: #ffffff;
+        }
+
+        .scene-card.proof .script-badge {
+            background: #d1d5db;
+            color: #1f2937;
+        }
+
+        .script-box p {
+            margin: 0;
+            font-size: 14px;
+            line-height: 1.6;
+            color: #374151;
+            letter-spacing: -0.02em;
+        }
+
+        .visual-card {
+            padding: 28px;
+        }
+
+        .poster {
+            aspect-ratio: 1;
+            width: min(100%, 340px);
+            margin: 0 auto;
+            border-radius: 24px;
+            position: relative;
+            overflow: hidden;
+            background:
+                radial-gradient(circle at 50% 18%, rgba(255, 255, 255, 0.9), transparent 22%),
+                linear-gradient(180deg, #f1ede4 0%, #d8d1c4 100%);
+            border: 1px solid rgba(17, 17, 17, 0.08);
+            box-shadow: var(--shadow-soft);
+        }
+
+        .poster::before {
+            content: "";
+            position: absolute;
+            inset: 10% 18% 36% 18%;
+            border-radius: 999px;
+            background: radial-gradient(circle at 50% 35%, #fff4d8 0%, #e6d7b7 50%, #d1c1a2 100%);
+            filter: blur(2px);
+        }
+
+        .poster::after {
+            content: "OLIVE YOUNG\A AMPOULE";
+            position: absolute;
+            left: 18px;
+            bottom: 18px;
+            white-space: pre;
+            font-family: var(--mono);
+            font-size: 14px;
+            line-height: 1.6;
+            letter-spacing: 0.14em;
+            color: rgba(17, 17, 17, 0.78);
+        }
+
+        .timeline-card {
+            padding: 24px;
+            display: grid;
+            gap: 16px;
+        }
+
+        .timeline-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+
+        .timeline-head h3 {
+            margin: 0;
+            font-size: 20px;
+            line-height: 1.4;
+            letter-spacing: -0.04em;
+        }
+
+        .score-chip {
+            display: inline-flex;
+            align-items: center;
+            min-height: 32px;
+            padding: 0 12px;
+            border-radius: 999px;
+            background: rgba(17, 17, 17, 0.06);
+            border: 1px solid rgba(17, 17, 17, 0.08);
+            font-size: 12px;
+            font-weight: 700;
+            color: #374151;
+        }
+
+        .timeline {
+            position: relative;
+            display: grid;
+            gap: 14px;
+        }
+
+        .timeline::before {
+            content: "";
+            position: absolute;
+            left: 19px;
+            top: 6px;
+            bottom: 6px;
+            width: 2px;
+            background: linear-gradient(180deg, rgba(209, 213, 219, 0), rgba(209, 213, 219, 1), rgba(209, 213, 219, 0));
+        }
+
+        .timeline-item {
+            position: relative;
+            display: grid;
+            grid-template-columns: 40px 1fr;
+            gap: 16px;
+            align-items: start;
+        }
+
+        .timeline-dot {
+            width: 40px;
+            height: 40px;
+            border-radius: 999px;
+            display: grid;
+            place-items: center;
+            font-size: 12px;
+            font-weight: 700;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+        }
+
+        .timeline-item:nth-child(1) .timeline-dot {
+            background: #ffffff;
+            border: 2px solid #d1d5db;
+            color: #6b7280;
+        }
+
+        .timeline-item:nth-child(2) .timeline-dot {
+            background: #6b7280;
+            color: #ffffff;
+            border: 2px solid #ffffff;
+        }
+
+        .timeline-item:nth-child(3) .timeline-dot {
+            background: #111827;
+            color: #ffffff;
+            border: 2px solid #ffffff;
+        }
+
+        .timeline-body {
+            padding: 16px;
+            border-radius: 16px;
+            background: rgba(17, 17, 17, 0.03);
+            border: 1px solid rgba(17, 17, 17, 0.05);
+        }
+
+        .timeline-body strong {
+            display: block;
+            margin-bottom: 6px;
+            font-size: 15px;
+            line-height: 1.4;
+            letter-spacing: -0.03em;
+        }
+
+        .timeline-body p {
+            margin: 0;
+            font-size: 13px;
+            line-height: 1.65;
+            color: #4b5563;
+        }
+
+        .evaluation {
+            position: relative;
+            padding: 24px;
+            display: grid;
+            gap: 16px;
+            overflow: hidden;
+        }
+
+        .evaluation::after {
+            content: "";
+            position: absolute;
+            top: -38px;
+            right: -28px;
+            width: 120px;
+            height: 120px;
+            border-radius: 999px;
+            background: rgba(249, 250, 251, 0.86);
+            filter: blur(28px);
+            pointer-events: none;
+        }
+
+        .evaluation-head {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .spark {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #111111, rgba(17, 17, 17, 0.56));
+            position: relative;
+            flex: 0 0 auto;
+        }
+
+        .spark::before,
+        .spark::after {
+            content: "";
+            position: absolute;
+            background: #ffffff;
+            border-radius: 999px;
+        }
+
+        .spark::before {
+            width: 2px;
+            height: 12px;
+            top: 4px;
+            left: 9px;
+        }
+
+        .spark::after {
+            width: 12px;
+            height: 2px;
+            top: 9px;
+            left: 4px;
+        }
+
+        .evaluation-head h3 {
+            margin: 0;
+            font-size: 20px;
+            line-height: 1.35;
+            letter-spacing: -0.04em;
+        }
+
+        .eval-box {
+            padding: 18px;
+            border-radius: 18px;
+            background: rgba(17, 17, 17, 0.03);
+            border: 1px solid rgba(17, 17, 17, 0.05);
+        }
+
+        .eval-box strong {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 8px;
+            font-size: 15px;
+            line-height: 1.4;
+        }
+
+        .eval-box strong::before {
+            content: "";
+            width: 8px;
+            height: 8px;
+            border-radius: 999px;
+            background: #1f2937;
+            flex: 0 0 auto;
+        }
+
+        .eval-box.weak strong::before {
+            background: #9ca3af;
+        }
+
+        .eval-box p {
+            margin: 0;
+            font-size: 14px;
+            line-height: 1.72;
+            color: #4b5563;
+            letter-spacing: -0.02em;
+        }
+
+        .highlight {
+            display: inline;
+            padding: 2px 5px;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.8);
+            border: 1px solid rgba(17, 17, 17, 0.08);
+            color: #111827;
+            font-weight: 600;
+        }
+
+        .tag-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .tag {
+            display: inline-flex;
+            align-items: center;
+            min-height: 34px;
+            padding: 0 12px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.78);
+            border: 1px solid rgba(17, 17, 17, 0.08);
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+            font-size: 12px;
+            font-weight: 600;
+            color: #4b5563;
+            letter-spacing: -0.01em;
+        }
+
+        @media (max-width: 1180px) {
+            .layout {
+                grid-template-columns: 1fr;
+            }
+
+            .summary-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
+
+        @media (max-width: 820px) {
+            .page {
+                padding: 14px;
+            }
+
+            .topbar,
+            .hero,
+            .section,
+            .visual-card,
+            .timeline-card,
+            .evaluation {
+                padding-left: 18px;
+                padding-right: 18px;
+            }
+
+            .topbar,
+            .hero {
+                flex-direction: column;
+                align-items: stretch;
+            }
+
+            .summary-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .scene-head {
+                flex-direction: column;
+            }
+
+            .script-box {
+                grid-template-columns: 1fr;
+            }
+
+            .topbar-actions {
+                width: 100%;
+            }
+
+            .action-link,
+            .action-primary {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+<body>
+<div class="page">
+    <div class="shell">
+        <header class="topbar">
+            <a class="brand" href="/agent-test-url.html" aria-label="URL 입력 페이지로 이동">
+                <div class="brand-mark">BK</div>
+                <div class="brand-copy">
+                    <strong>BUKAE Benchmark Lab</strong>
+                    <span>벤치마킹 영상 분석 리포트와 다음 기획 단계 연결</span>
+                </div>
+            </a>
+            <div class="topbar-actions">
+                <a class="action-link" href="/agent-test-url.html">이전 단계</a>
+                <a class="action-primary" href="/agent-test-chat.html">AI 기획으로 넘어가기</a>
+            </div>
+        </header>
+
+        <section class="hero">
+            <div class="hero-copy">
+                <div class="eyebrow">Video Benchmarking Report</div>
+                <h1>올영 알바생이 몰래 쟁여두는 진정 앰플,<br>이 숏폼이 왜 <strong>전환형 구조</strong>로 먹히는지 해체했습니다.</h1>
+                <p>참고해주신 리포트의 결을 따라, 컷 길이와 심리 장치, CTA 병목까지 한 번에 읽히는 정적 분석 화면으로 구성했습니다. 다음 단계에서는 이 구조를 바탕으로 AI 채팅 기획으로 자연스럽게 이어집니다.</p>
+            </div>
+            <div class="hero-stats">
+                <div class="hero-pill">
+                    <strong>Reference Video</strong>
+                    <span>조회수 120만 회 · 커머스 전환형 숏폼</span>
+                </div>
+                <div class="hero-pill">
+                    <strong>Source URL</strong>
+                    <span>youtube.com/shorts/contentruckai</span>
+                </div>
+            </div>
+        </section>
+
+        <div class="layout">
+            <div class="column">
+                <section class="panel">
+                    <div class="section">
+                        <div class="section-title">
+                            <h2>핵심 지표 요약</h2>
+                            <span class="section-label">Benchmark Summary</span>
+                        </div>
+                        <div class="summary-grid">
+                            <article class="metric-card">
+                                <strong>총 길이 / 컷 수</strong>
+                                <div class="metric-value">15.2초</div>
+                                <div class="metric-foot">(6컷) 평균보다 빠른 템포</div>
+                            </article>
+                            <article class="metric-card">
+                                <strong>예상 VTR (시청지속률)</strong>
+                                <div class="metric-value">42.5%</div>
+                                <div class="metric-foot">업계 평균 대비 +18%p</div>
+                            </article>
+                            <article class="metric-card">
+                                <strong>초기 이탈률 (3초 내)</strong>
+                                <div class="metric-value">28.1%</div>
+                                <div class="metric-foot">매우 우수, 후킹 방어력 강함</div>
+                            </article>
+                            <article class="metric-card">
+                                <strong>템포 및 리듬감</strong>
+                                <div class="metric-value">매우 빠름</div>
+                                <div class="metric-foot">평균 컷 전환 2.53초</div>
+                            </article>
+                        </div>
+                    </div>
+
+                    <div class="section">
+                        <div class="section-title">
+                            <h2>씬(Scene) 단위 행동 및 심리 분석 가이드</h2>
+                            <span class="section-label">Deep Dive</span>
+                        </div>
+                        <div class="scene-list">
+                            <article class="scene-card">
+                                <div class="scene-head">
+                                    <h3>Attention (시선 끌기 및 문제 인식)</h3>
+                                    <span class="time-chip">0.0s ~ 1.8s (12%)</span>
+                                </div>
+                                <div class="scene-copy">
+                                    <p><strong>시각적 분석:</strong> 카메라 정면 아이레벨에서 찡그린 하관을 클로즈업하며 0.5초 만에 빠르게 줌인합니다. 스크롤 관성을 강제로 멈추게 만드는 전형적인 숏폼 훅입니다.</p>
+                                    <p><strong>심리적 장치:</strong> 환절기 트러블이라는 페인포인트를 첫 문장에 바로 드러내며, 타겟 시청자가 무의식적으로 “내 얘기다”라고 느끼게 만듭니다.</p>
+                                </div>
+                                <div class="script-box">
+                                    <div class="script-badge">대본</div>
+                                    <p>"환절기 좁쌀 여드름, 아직도 짜고 계세요?" <span style="color: var(--text-soft);">(질문형 오프닝으로 인지 부조화 유발)</span></p>
+                                </div>
+                            </article>
+
+                            <article class="scene-card context">
+                                <div class="scene-head">
+                                    <h3>Context (상황 공감 및 권위 부여)</h3>
+                                    <span class="time-chip">1.8s ~ 4.0s (14%)</span>
+                                </div>
+                                <div class="scene-copy">
+                                    <p><strong>시각적 분석:</strong> 제품 패키지를 카메라 바로 앞까지 밀어 넣어 화면의 대부분을 점유합니다. 얼굴 중심의 주의를 제품 중심의 주의로 전환시키는 패턴 인터럽트가 선명합니다.</p>
+                                    <p><strong>심리적 장치:</strong> “올리브영 알바생”이라는 내부자 포지셔닝과 “몰래 쟁여두는”이라는 희소성 카피가 결합되며 신뢰와 호기심을 동시에 끌어올립니다.</p>
+                                </div>
+                                <div class="script-box">
+                                    <div class="script-badge">대본</div>
+                                    <p>"올리브영 알바생이 몰래 쟁여두는 이 앰플 꼭 보세요."</p>
+                                </div>
+                            </article>
+
+                            <article class="scene-card demo">
+                                <div class="scene-head">
+                                    <h3>Demo (물성 시연 및 해결책 제시)</h3>
+                                    <span class="time-chip">4.0s ~ 9.5s (36%)</span>
+                                </div>
+                                <div class="scene-copy">
+                                    <p><strong>시각적 분석:</strong> 항공샷과 측면 도포 컷을 번갈아 쓰며 제품 제형과 사용감을 집요하게 보여줍니다. 이 구간이 전체 분량의 36%를 차지하면서 핵심 이탈 방어 역할을 합니다.</p>
+                                    <p><strong>심리적 장치:</strong> 성분보다 감각을 먼저 설득합니다. “물처럼 흐른다”, “싹 스며든다”는 표현과 시각 이미지가 정확히 동기화되며 구매 허들을 낮춥니다.</p>
+                                </div>
+                                <div class="script-box">
+                                    <div class="script-badge">대본</div>
+                                    <p>"물처럼 흐르는데 끈적임 1도 없이 싹 스며들어요. 자기 전에 듬뿍 바르고 자면 피부가 쫀쫀해집니다."</p>
+                                </div>
+                            </article>
+
+                            <article class="scene-card proof">
+                                <div class="scene-head">
+                                    <h3>Proof &amp; Identity (결과 증명 및 행동 유도)</h3>
+                                    <span class="time-chip">9.5s ~ 15.2s (38%)</span>
+                                </div>
+                                <div class="scene-copy">
+                                    <p><strong>시각적 분석:</strong> 톤업과 광채를 강조한 애프터 컷으로 시각적 보상을 제공합니다. 다만 CTA는 보이스에 비해 화면 요소가 다소 평면적이라 클릭 유도력이 조금 아쉽습니다.</p>
+                                    <p><strong>심리적 장치:</strong> “세일 끝나기 전에”라는 FOMO 카피가 전형적이지만 여전히 강력합니다. 다만 클릭 화살표나 카운트다운이 추가되면 전환율을 더 끌어올릴 여지가 큽니다.</p>
+                                </div>
+                                <div class="script-box">
+                                    <div class="script-badge">대본</div>
+                                    <p>"세일 끝나기 전에 프로필 링크에서 당장 확인하세요!"</p>
+                                </div>
+                            </article>
+                        </div>
+                    </div>
+                </section>
+            </div>
+
+            <div class="column">
+                <section class="panel visual-card">
+                    <div class="section-title">
+                        <h3>커머스 영상 성과 요인 분석</h3>
+                        <span class="section-label">Visual Snapshot</span>
+                    </div>
+                    <div class="poster" aria-hidden="true"></div>
+                </section>
+
+                <section class="panel timeline-card">
+                    <div class="timeline-head">
+                        <h3>⏱️ 마의 3초, 프레임 단위 후킹 해체</h3>
+                        <span class="score-chip">이탈 방어율 상위 5%</span>
+                    </div>
+                    <div class="timeline">
+                        <div class="timeline-item">
+                            <div class="timeline-dot">0.0s</div>
+                            <div class="timeline-body">
+                                <strong>페인포인트(Pain Point) 타격</strong>
+                                <p>자막 팝업과 표정 연출을 같은 타이밍에 맞춰 인지 부하를 최소화했습니다. 시청자가 문제를 해석하기 전에 감정부터 먼저 반응하게 만드는 구조입니다.</p>
+                            </div>
+                        </div>
+                        <div class="timeline-item">
+                            <div class="timeline-dot">0.5s</div>
+                            <div class="timeline-body">
+                                <strong>동적 줌인 (Dynamic Zoom)</strong>
+                                <p>짧은 시간 안에 피사체와의 거리를 급격히 좁히며 시선 고정을 유도합니다. 틱톡형 숏폼 문법에서 가장 강한 물리적 스톱 모션 중 하나입니다.</p>
+                            </div>
+                        </div>
+                        <div class="timeline-item">
+                            <div class="timeline-dot">1.8s</div>
+                            <div class="timeline-body">
+                                <strong>초근접 제품 난입 (Pattern Interrupt)</strong>
+                                <p>얼굴을 보던 시청자의 시선 경로를 제품 패키지가 갑자기 끊어내며 지루함이 생길 틈을 없앱니다. 컷 전환 타이밍이 특히 계산적으로 설계돼 있습니다.</p>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="panel evaluation">
+                    <div class="evaluation-head">
+                        <div class="spark" aria-hidden="true"></div>
+                        <h3>시장 데이터 기반의 냉정한 종합 평가</h3>
+                    </div>
+
+                    <article class="eval-box">
+                        <strong>긍정적 지표 (Strengths)</strong>
+                        <p>메타와 틱톡의 전환형 숏폼 상위권 구조를 거의 그대로 따르고 있습니다. 일반 시청자의 <span class="highlight">60% 이상이 3초 내 이탈</span>하는 시장에서도 초반 1.8초 안에 공감대 형성, 줌인, 제품 난입을 연속 배치해 체류시간을 지켜냅니다. 제형 시연에 전체 분량의 36%를 배정한 점도 전환 목적에 매우 적합합니다.</p>
+                    </article>
+
+                    <article class="eval-box weak">
+                        <strong>개선 필요 지표 (Weaknesses)</strong>
+                        <p>후반부 CTA는 보이스 멘트 중심이라 시각적 밀도가 떨어집니다. 최근 커머스 A/B 테스트에서는 <span class="highlight">카운트다운이나 화살표 모션 추가 시 CTR이 평균 12~15% 상승</span>하는 흐름이 자주 확인됩니다. 지금 구조는 막판에 모은 관심을 구매창으로 넘기는 구간에서 약간의 병목이 생길 가능성이 있습니다.</p>
+                    </article>
+
+                    <div class="tag-row">
+                        <span class="tag">#초극단_체류시간_방어</span>
+                        <span class="tag">#내부자포지셔닝_성공</span>
+                        <span class="tag">#후반CTA_시각화_부족</span>
+                    </div>
+                </section>
+            </div>
+        </div>
+    </div>
+</div>
+</body>
+</html>

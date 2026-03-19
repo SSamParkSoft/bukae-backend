@@ -1,0 +1,229 @@
+package com.java.bukae.project.service;
+
+import com.java.bukae.exception.BusinessException;
+import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.project.dto.request.RequestPlanningRefreshRequest;
+import com.java.bukae.project.dto.request.SubmitPlanningMessageRequest;
+import com.java.bukae.project.dto.response.PlanningMessageResponse;
+import com.java.bukae.project.dto.response.PlanningResponse;
+import com.java.bukae.project.entity.PlanningMessage;
+import com.java.bukae.project.entity.PlanningSession;
+import com.java.bukae.project.entity.PlanningStatus;
+import com.java.bukae.project.entity.PlanningView;
+import com.java.bukae.project.entity.Project;
+import com.java.bukae.project.entity.ProjectCurrentStep;
+import com.java.bukae.project.entity.ProjectStatus;
+import com.java.bukae.project.entity.ProjectView;
+import com.java.bukae.project.repository.IntakeSubmissionRepository;
+import com.java.bukae.project.repository.PlanningMessageRepository;
+import com.java.bukae.project.repository.PlanningSessionRepository;
+import com.java.bukae.project.repository.PlanningViewRepository;
+import com.java.bukae.project.repository.ProjectRepository;
+import com.java.bukae.project.repository.ProjectViewRepository;
+import com.java.bukae.project.workflow.TemporalWorkflowGateway;
+import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitPlanningMessageSignal;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class ProjectPlanningService {
+
+    private final ProjectRepository projectRepository;
+    private final ProjectViewRepository projectViewRepository;
+    private final IntakeSubmissionRepository intakeSubmissionRepository;
+    private final PlanningSessionRepository planningSessionRepository;
+    private final PlanningMessageRepository planningMessageRepository;
+    private final PlanningViewRepository planningViewRepository;
+    private final TemporalWorkflowGateway temporalWorkflowGateway;
+
+    public PlanningResponse getPlanning(UUID projectId, UUID userId) {
+        Project project = findOwnedProjectOrThrow(projectId, userId);
+        ensurePlanningEligible(projectId, project);
+
+        PlanningSession session = planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
+                .orElse(null);
+        PlanningView planningView = planningViewRepository.findById(projectId).orElse(null);
+
+        if (session == null || planningView == null) {
+            return buildPendingPlanningResponse(project, session, "planning 결과를 준비 중입니다.");
+        }
+
+        return buildPlanningResponse(project, session, planningView);
+    }
+
+    @Transactional
+    public PlanningResponse submitPlanningMessage(
+            UUID projectId,
+            UUID userId,
+            SubmitPlanningMessageRequest request
+    ) {
+        Project project = findOwnedProjectOrThrow(projectId, userId);
+        ensurePlanningEligible(projectId, project);
+
+        PlanningSession session = planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
+                .orElseGet(() -> planningSessionRepository.save(PlanningSession.create(projectId, "revise")));
+
+        planningMessageRepository.save(PlanningMessage.create(
+                session.getPlanningSessionId(),
+                projectId,
+                "user",
+                request.messageType().trim(),
+                request.message().trim(),
+                null
+        ));
+
+        session.incrementTurnCount();
+        session.updatePlanningMode("revise");
+        session.updateSummary("요청한 planning 수정 사항을 반영 중입니다.");
+        session.updateStatus(PlanningStatus.DRAFTING);
+        planningSessionRepository.save(session);
+
+        project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
+        projectRepository.save(project);
+
+        ProjectView projectView = projectViewRepository.findById(projectId)
+                .orElseGet(() -> ProjectView.from(project));
+        projectView.syncFromProject(project);
+        projectView.updateSummaries(null, null, "요청한 planning 수정 사항을 반영 중입니다.");
+        projectViewRepository.save(projectView);
+
+        temporalWorkflowGateway.submitPlanningMessage(new ProjectWorkflowSubmitPlanningMessageSignal(
+                projectId,
+                session.getPlanningSessionId(),
+                request.messageType().trim(),
+                request.message().trim()
+        ));
+
+        return buildPendingPlanningResponse(project, session, "요청한 planning 수정 사항을 반영 중입니다.");
+    }
+
+    @Transactional
+    public PlanningResponse refreshPlanningOptions(
+            UUID projectId,
+            UUID userId,
+            RequestPlanningRefreshRequest request
+    ) {
+        Project project = findOwnedProjectOrThrow(projectId, userId);
+        ensurePlanningEligible(projectId, project);
+
+        PlanningSession session = planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
+                .orElseGet(() -> planningSessionRepository.save(PlanningSession.create(projectId, request.refreshMode().trim())));
+
+        session.updatePlanningMode(request.refreshMode().trim());
+        session.updateStatus(PlanningStatus.DRAFTING);
+        session.updateSummary("새 planning 옵션 세트를 생성 중입니다.");
+        planningSessionRepository.save(session);
+
+        planningMessageRepository.save(PlanningMessage.create(
+                session.getPlanningSessionId(),
+                projectId,
+                "system",
+                "refresh_request",
+                "planning 옵션 새로고침을 요청했습니다.",
+                Map.of("refresh_mode", request.refreshMode().trim())
+        ));
+
+        project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
+        projectRepository.save(project);
+
+        ProjectView projectView = projectViewRepository.findById(projectId)
+                .orElseGet(() -> ProjectView.from(project));
+        projectView.syncFromProject(project);
+        projectView.updateSummaries(null, null, "새 planning 옵션 세트를 생성 중입니다.");
+        projectViewRepository.save(projectView);
+
+        temporalWorkflowGateway.submitPlanningMessage(new ProjectWorkflowSubmitPlanningMessageSignal(
+                projectId,
+                session.getPlanningSessionId(),
+                "refresh_request",
+                "refresh_mode=" + request.refreshMode().trim()
+        ));
+
+        return buildPendingPlanningResponse(project, session, "새 planning 옵션 세트를 생성 중입니다.");
+    }
+
+    private PlanningResponse buildPlanningResponse(Project project, PlanningSession session, PlanningView planningView) {
+        PlanningView resolvedPlanningView = planningView != null
+                ? planningView
+                : planningViewRepository.findById(project.getProjectId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "planning view를 찾을 수 없습니다."));
+
+        List<PlanningMessageResponse> messages = planningMessageRepository
+                .findByPlanningSessionIdOrderByCreatedAtAsc(session.getPlanningSessionId())
+                .stream()
+                .map(PlanningMessageResponse::from)
+                .toList();
+
+        return new PlanningResponse(
+                project.getProjectId(),
+                session.getPlanningSessionId(),
+                resolvedPlanningView.getPlanningStatus().name(),
+                session.getPlanningMode(),
+                resolvedPlanningView.getLatestSummary(),
+                resolvedPlanningView.getCandidateAngles(),
+                resolvedPlanningView.getDecisionCards(),
+                resolvedPlanningView.getClarifyingQuestions(),
+                messages,
+                resolvedPlanningView.getPlanningStatus() == PlanningStatus.READY_FOR_APPROVAL,
+                project.getStatus().name(),
+                project.getCurrentStep().name()
+        );
+    }
+
+    private PlanningResponse buildPendingPlanningResponse(Project project, PlanningSession session, String summary) {
+        List<PlanningMessageResponse> messages = session == null
+                ? List.of()
+                : planningMessageRepository.findByPlanningSessionIdOrderByCreatedAtAsc(session.getPlanningSessionId())
+                .stream()
+                .map(PlanningMessageResponse::from)
+                .toList();
+
+        return new PlanningResponse(
+                project.getProjectId(),
+                session != null ? session.getPlanningSessionId() : null,
+                session != null && session.getStatus() != null ? session.getStatus().name() : PlanningStatus.DRAFTING.name(),
+                session != null && session.getPlanningMode() != null ? session.getPlanningMode() : "initial",
+                summary,
+                List.of(),
+                List.of(),
+                List.of(),
+                messages,
+                false,
+                project.getStatus().name(),
+                project.getCurrentStep().name()
+        );
+    }
+
+    private void ensurePlanningEligible(UUID projectId, Project project) {
+        if (intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(projectId).isEmpty()) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "intake 제출 이후에만 planning을 시작할 수 있습니다.");
+        }
+        if (project.getStatus() != ProjectStatus.PLANNING_READY
+                && project.getStatus() != ProjectStatus.PLANNING_IN_PROGRESS
+                && project.getStatus() != ProjectStatus.BRIEF_REVIEW_READY) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "현재 단계에서는 planning을 진행할 수 없습니다.");
+        }
+    }
+
+    private Project findOwnedProjectOrThrow(UUID projectId, UUID userId) {
+        Project project = projectRepository.findById(projectId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "프로젝트를 찾을 수 없습니다."));
+
+        if (!project.getUserId().equals(userId)) {
+            log.warn("프로젝트 접근 차단: project_id={}, requester={}, owner={}",
+                    projectId, userId, project.getUserId());
+            throw new BusinessException(ErrorCode.ACCESS_DENIED, "해당 프로젝트에 접근할 권한이 없습니다.");
+        }
+        return project;
+    }
+
+}

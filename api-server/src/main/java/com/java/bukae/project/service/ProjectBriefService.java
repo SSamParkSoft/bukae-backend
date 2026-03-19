@@ -1,0 +1,221 @@
+package com.java.bukae.project.service;
+
+import com.java.bukae.exception.BusinessException;
+import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.project.dto.request.RequestBriefRevisionRequest;
+import com.java.bukae.project.dto.response.BriefDetailResponse;
+import com.java.bukae.project.dto.response.BriefSummaryResponse;
+import com.java.bukae.project.entity.BriefStatus;
+import com.java.bukae.project.entity.BriefVersion;
+import com.java.bukae.project.entity.BriefView;
+import com.java.bukae.project.entity.PlanningMessage;
+import com.java.bukae.project.entity.PlanningSession;
+import com.java.bukae.project.entity.PlanningStatus;
+import com.java.bukae.project.entity.Project;
+import com.java.bukae.project.entity.ProjectCurrentStep;
+import com.java.bukae.project.entity.ProjectEvent;
+import com.java.bukae.project.entity.ProjectEventType;
+import com.java.bukae.project.entity.ProjectStatus;
+import com.java.bukae.project.entity.ProjectView;
+import com.java.bukae.project.repository.BriefVersionRepository;
+import com.java.bukae.project.repository.BriefViewRepository;
+import com.java.bukae.project.repository.PlanningMessageRepository;
+import com.java.bukae.project.repository.PlanningSessionRepository;
+import com.java.bukae.project.repository.ProjectEventRepository;
+import com.java.bukae.project.repository.ProjectRepository;
+import com.java.bukae.project.repository.ProjectViewRepository;
+import com.java.bukae.project.workflow.TemporalWorkflowGateway;
+import com.java.bukae.project.workflow.dto.ProjectWorkflowApproveBriefSignal;
+import com.java.bukae.project.workflow.dto.ProjectWorkflowRequestBriefRevisionSignal;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class ProjectBriefService {
+
+    private final ProjectRepository projectRepository;
+    private final ProjectViewRepository projectViewRepository;
+    private final ProjectEventRepository projectEventRepository;
+    private final PlanningSessionRepository planningSessionRepository;
+    private final PlanningMessageRepository planningMessageRepository;
+    private final BriefVersionRepository briefVersionRepository;
+    private final BriefViewRepository briefViewRepository;
+    private final TemporalWorkflowGateway temporalWorkflowGateway;
+
+    public List<BriefSummaryResponse> getBriefs(UUID projectId, UUID userId) {
+        findOwnedProjectOrThrow(projectId, userId);
+        return briefVersionRepository.findByProjectIdOrderByVersionNoDesc(projectId)
+                .stream()
+                .map(BriefSummaryResponse::from)
+                .toList();
+    }
+
+    public BriefDetailResponse getBrief(UUID projectId, UUID briefVersionId, UUID userId) {
+        Project project = findOwnedProjectOrThrow(projectId, userId);
+        BriefVersion briefVersion = findBriefOrThrow(projectId, briefVersionId);
+        return BriefDetailResponse.from(briefVersion, project.getStatus().name(), project.getCurrentStep().name());
+    }
+
+    @Transactional
+    public BriefDetailResponse approveBrief(UUID projectId, UUID briefVersionId, UUID userId) {
+        Project project = findOwnedProjectOrThrow(projectId, userId);
+        BriefVersion briefVersion = findBriefOrThrow(projectId, briefVersionId);
+
+        if (briefVersion.getStatus() != BriefStatus.REVIEW_READY) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "review_ready 상태의 브리프만 승인할 수 있습니다.");
+        }
+
+        List<BriefVersion> allBriefs = briefVersionRepository.findByProjectIdOrderByVersionNoDesc(projectId);
+        for (BriefVersion candidate : allBriefs) {
+            if (candidate.getBriefVersionId().equals(briefVersion.getBriefVersionId())) {
+                continue;
+            }
+            if (candidate.getStatus() == BriefStatus.APPROVED || candidate.getStatus() == BriefStatus.REVIEW_READY) {
+                candidate.markSuperseded(briefVersion.getBriefVersionId());
+                briefVersionRepository.save(candidate);
+            }
+        }
+
+        briefVersion.markApproved(userId);
+        briefVersionRepository.save(briefVersion);
+
+        if (briefVersion.getPlanningSessionId() != null) {
+            planningSessionRepository.findById(briefVersion.getPlanningSessionId()).ifPresent(session -> {
+                session.updateStatus(PlanningStatus.APPROVED);
+                session.updateSummary("브리프가 승인되었습니다. 생성 단계로 이동할 수 있습니다.");
+                planningSessionRepository.save(session);
+            });
+        }
+
+        project.updateActiveBriefVersion(briefVersion.getBriefVersionId());
+        project.updateStatus(ProjectStatus.BRIEF_APPROVED, ProjectCurrentStep.GENERATION);
+        projectRepository.save(project);
+
+        BriefView briefView = briefViewRepository.findById(projectId)
+                .orElseGet(() -> BriefView.create(projectId));
+        briefView.update(briefVersion);
+        briefViewRepository.save(briefView);
+
+        ProjectView projectView = projectViewRepository.findById(projectId)
+                .orElseGet(() -> ProjectView.from(project));
+        projectView.syncFromProject(project);
+        projectView.updateSummaries(BriefStatus.APPROVED, null, briefVersion.getPlanningSummary());
+        projectViewRepository.save(projectView);
+
+        projectEventRepository.save(ProjectEvent.create(
+                projectId,
+                ProjectEventType.BRIEF_APPROVED,
+                "브리프가 승인되었습니다.",
+                Map.of(
+                        "briefVersionId", briefVersionId.toString(),
+                        "approvedBy", userId.toString()
+                )
+        ));
+
+        temporalWorkflowGateway.approveBrief(new ProjectWorkflowApproveBriefSignal(
+                projectId,
+                briefVersionId,
+                userId
+        ));
+
+        log.info("브리프 승인 완료: project_id={}, brief_version_id={}, approved_by={}",
+                projectId, briefVersionId, userId);
+
+        return BriefDetailResponse.from(briefVersion, project.getStatus().name(), project.getCurrentStep().name());
+    }
+
+    @Transactional
+    public BriefDetailResponse requestRevision(
+            UUID projectId,
+            UUID briefVersionId,
+            UUID userId,
+            RequestBriefRevisionRequest request
+    ) {
+        Project project = findOwnedProjectOrThrow(projectId, userId);
+        BriefVersion sourceBrief = findBriefOrThrow(projectId, briefVersionId);
+
+        if (project.getStatus() == ProjectStatus.GENERATION_IN_PROGRESS) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "생성 중에는 브리프 수정을 요청할 수 없습니다.");
+        }
+
+        PlanningSession session = resolvePlanningSession(projectId, sourceBrief.getPlanningSessionId());
+        session.updatePlanningMode("revise");
+        session.incrementTurnCount();
+        session.updateStatus(PlanningStatus.DRAFTING);
+        String assistantSummary = "브리프 수정 요청을 반영 중입니다.";
+        session.updateSummary(assistantSummary);
+        planningSessionRepository.save(session);
+
+        planningMessageRepository.save(PlanningMessage.create(
+                session.getPlanningSessionId(),
+                projectId,
+                "user",
+                "revision_note",
+                request.revisionNote().trim(),
+                null
+        ));
+
+        project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
+        projectRepository.save(project);
+
+        ProjectView projectView = projectViewRepository.findById(projectId)
+                .orElseGet(() -> ProjectView.from(project));
+        projectView.syncFromProject(project);
+        projectView.updateSummaries(null, null, assistantSummary);
+        projectViewRepository.save(projectView);
+
+        projectEventRepository.save(ProjectEvent.create(
+                projectId,
+                ProjectEventType.BRIEF_REVISION_REQUESTED,
+                "브리프 수정 요청이 반영되었습니다.",
+                Map.of(
+                        "sourceBriefVersionId", briefVersionId.toString(),
+                        "revisionNote", request.revisionNote().trim()
+                )
+        ));
+
+        temporalWorkflowGateway.requestBriefRevision(new ProjectWorkflowRequestBriefRevisionSignal(
+                projectId,
+                briefVersionId,
+                request.revisionNote().trim()
+        ));
+
+        log.info("브리프 수정 요청 큐잉 완료: project_id={}, source_brief_version_id={}",
+                projectId, briefVersionId);
+
+        return BriefDetailResponse.from(sourceBrief, project.getStatus().name(), project.getCurrentStep().name());
+    }
+
+    private PlanningSession resolvePlanningSession(UUID projectId, UUID planningSessionId) {
+        if (planningSessionId != null) {
+            return planningSessionRepository.findById(planningSessionId)
+                    .orElseGet(() -> planningSessionRepository.save(PlanningSession.create(projectId, "revise")));
+        }
+        return planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
+                .orElseGet(() -> planningSessionRepository.save(PlanningSession.create(projectId, "revise")));
+    }
+
+    private Project findOwnedProjectOrThrow(UUID projectId, UUID userId) {
+        Project project = projectRepository.findById(projectId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "프로젝트를 찾을 수 없습니다."));
+
+        if (!project.getUserId().equals(userId)) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED, "해당 프로젝트에 접근할 권한이 없습니다.");
+        }
+        return project;
+    }
+
+    private BriefVersion findBriefOrThrow(UUID projectId, UUID briefVersionId) {
+        return briefVersionRepository.findByBriefVersionIdAndProjectId(briefVersionId, projectId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "브리프 버전을 찾을 수 없습니다."));
+    }
+}

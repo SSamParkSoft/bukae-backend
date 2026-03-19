@@ -1,0 +1,241 @@
+package com.java.bukae.project.controller;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.java.bukae.config.RateLimitConfig;
+import com.java.bukae.config.SecurityConfig;
+import com.java.bukae.project.dto.request.SubmitBenchmarkRequest;
+import com.java.bukae.project.dto.request.SubmitReferenceSelectionRequest;
+import com.java.bukae.project.dto.response.BenchmarkAnalysisResponse;
+import com.java.bukae.project.dto.response.BenchmarkSubmissionResponse;
+import com.java.bukae.project.dto.response.ReferenceSelectionResponse;
+import com.java.bukae.project.service.ProjectBenchmarkService;
+import com.java.bukae.project.service.ProjectIntakeService;
+import com.java.bukae.project.service.ProjectPlanningService;
+import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
+import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
+import com.java.bukae.security.jwt.JwtAccessDeniedHandler;
+import com.java.bukae.security.jwt.JwtAuthenticationEntryPoint;
+import com.java.bukae.security.jwt.JwtAuthenticationFilter;
+import com.java.bukae.security.jwt.JwtTokenProvider;
+import com.java.bukae.security.oauth.CustomOAuth2UserService;
+import com.java.bukae.security.principal.UserPrincipal;
+import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
+import io.github.bucket4j.Bucket;
+import jakarta.servlet.http.HttpServletResponse;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.time.LocalDateTime;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willAnswer;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(ProjectWorkflowController.class)
+@Import({ SecurityConfig.class, JwtAuthenticationFilter.class })
+@TestPropertySource(properties = {
+        "spring.security.oauth2.client.registration.google.client-id=dummy",
+        "spring.security.oauth2.client.registration.google.client-secret=dummy",
+        "app.cors.allowed-origins=http://localhost:3000"
+})
+class ProjectWorkflowControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @MockitoBean
+    private ProjectBenchmarkService projectBenchmarkService;
+
+    @MockitoBean
+    private ProjectIntakeService projectIntakeService;
+
+    @MockitoBean
+    private ProjectPlanningService projectPlanningService;
+
+    @MockitoBean
+    private JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
+    @MockitoBean
+    private JwtAccessDeniedHandler jwtAccessDeniedHandler;
+    @MockitoBean
+    private CustomOAuth2UserService customOAuth2UserService;
+    @MockitoBean
+    private OAuth2AuthenticationSuccessHandler oAuth2SuccessHandler;
+    @MockitoBean
+    private OAuth2AuthenticationFailureHandler oAuth2FailureHandler;
+    @MockitoBean
+    private HttpCookieOAuth2AuthorizationRequestRepository httpCookieOAuth2AuthorizationRequestRepository;
+    @MockitoBean
+    private JwtTokenProvider jwtTokenProvider;
+    @MockitoBean
+    private org.springframework.security.oauth2.client.registration.ClientRegistrationRepository clientRegistrationRepository;
+    @MockitoBean
+    private RateLimitConfig rateLimitConfig;
+    @MockitoBean
+    private com.java.bukae.common.notification.SlackWebhookService slackWebhookService;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        Bucket mockBucket = Mockito.mock(Bucket.class);
+        given(mockBucket.tryConsume(1)).willReturn(true);
+        given(rateLimitConfig.resolveBucket()).willReturn(mockBucket);
+
+        willAnswer(invocation -> {
+            HttpServletResponse response = invocation.getArgument(1);
+            response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+            return null;
+        }).given(jwtAuthenticationEntryPoint).commence(any(), any(), any());
+
+        willAnswer(invocation -> {
+            HttpServletResponse response = invocation.getArgument(1);
+            response.sendError(HttpServletResponse.SC_FORBIDDEN);
+            return null;
+        }).given(jwtAccessDeniedHandler).handle(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("벤치마크 제출 API는 정규화 결과와 상태를 반환해야 한다")
+    void submitBenchmark_shouldReturnSubmission() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        UUID submissionId = UUID.randomUUID();
+        UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+
+        given(projectBenchmarkService.submitBenchmark(eq(projectId), eq(userId), any(SubmitBenchmarkRequest.class)))
+                .willReturn(new BenchmarkSubmissionResponse(
+                        projectId,
+                        submissionId,
+                        "https://www.youtube.com/shorts/abcd1234",
+                        "https://www.youtube.com/shorts/abcd1234",
+                        "YOUTUBE",
+                        "ANALYZING",
+                        List.of("hook"),
+                        "BENCHMARK_ANALYZING",
+                        "BENCHMARK_ANALYSIS",
+                        LocalDateTime.now()
+                ));
+
+        mockMvc.perform(post("/api/v1/projects/{projectId}/benchmark", projectId)
+                        .with(Objects.requireNonNull(SecurityMockMvcRequestPostProcessors.authentication(
+                                new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
+                        .with(csrf())
+                        .contentType("application/json")
+                        .content(objectMapper.writeValueAsString(new SubmitBenchmarkRequest(
+                                "https://www.youtube.com/shorts/abcd1234",
+                                List.of("hook")
+                        ))))
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.benchmarkSubmissionId").value(submissionId.toString()))
+                .andExpect(jsonPath("$.platformType").value("YOUTUBE"))
+                .andExpect(jsonPath("$.projectStatus").value("BENCHMARK_ANALYZING"));
+    }
+
+    @Test
+    @DisplayName("벤치마크 분석 조회 API는 pending 상태를 반환할 수 있어야 한다")
+    void getBenchmarkAnalysis_shouldReturnPendingPayload() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        UUID submissionId = UUID.randomUUID();
+        UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+
+        given(projectBenchmarkService.getBenchmarkAnalysis(projectId, userId))
+                .willReturn(new BenchmarkAnalysisResponse(
+                        projectId,
+                        submissionId,
+                        null,
+                        "ANALYZING",
+                        "PENDING",
+                        false,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        List.of("hook"),
+                        "BENCHMARK_ANALYZING",
+                        "BENCHMARK_ANALYSIS",
+                        null
+                ));
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}/benchmark-analysis", projectId)
+                        .with(Objects.requireNonNull(SecurityMockMvcRequestPostProcessors.authentication(
+                                new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities())))))
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.analysisStatus").value("PENDING"))
+                .andExpect(jsonPath("$.readyForReferenceSelection").value(false));
+    }
+
+    @Test
+    @DisplayName("참고 요소 선택 API는 다음 단계 상태를 반환해야 한다")
+    void submitReferenceSelection_shouldReturnNextStep() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        UUID referenceSelectionId = UUID.randomUUID();
+        UUID benchmarkAnalysisId = UUID.randomUUID();
+        UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+
+        given(projectBenchmarkService.submitReferenceSelection(
+                eq(projectId),
+                eq(userId),
+                any(SubmitReferenceSelectionRequest.class)
+        )).willReturn(new ReferenceSelectionResponse(
+                projectId,
+                referenceSelectionId,
+                benchmarkAnalysisId,
+                List.of("structure", "subtitle_style"),
+                "메모",
+                "INTAKE_READY",
+                "CATEGORY_SELECTION",
+                LocalDateTime.now()
+        ));
+
+        mockMvc.perform(post("/api/v1/projects/{projectId}/reference-selection", projectId)
+                        .with(Objects.requireNonNull(SecurityMockMvcRequestPostProcessors.authentication(
+                                new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
+                        .with(csrf())
+                        .contentType("application/json")
+                        .content(objectMapper.writeValueAsString(new SubmitReferenceSelectionRequest(
+                                List.of("structure", "subtitle_style"),
+                                "메모"
+                        ))))
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.referenceSelectionId").value(referenceSelectionId.toString()))
+                .andExpect(jsonPath("$.projectStatus").value("INTAKE_READY"))
+                .andExpect(jsonPath("$.currentStep").value("CATEGORY_SELECTION"));
+    }
+}

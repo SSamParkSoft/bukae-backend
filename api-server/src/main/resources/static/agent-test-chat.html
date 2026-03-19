@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BUKAE AI Planning Chat</title>
+    <style>
+        :root {
+            --bg: #ebe8e1;
+            --bg-soft: #f5f2ec;
+            --glass: rgba(255, 255, 255, 0.34);
+            --glass-strong: rgba(255, 255, 255, 0.52);
+            --text: rgba(17, 17, 17, 0.92);
+            --text-muted: rgba(17, 17, 17, 0.64);
+            --text-soft: rgba(17, 17, 17, 0.42);
+            --line: rgba(17, 17, 17, 0.1);
+            --line-strong: rgba(17, 17, 17, 0.18);
+            --shadow: 0 24px 80px rgba(17, 17, 17, 0.1);
+            --shadow-soft: 0 14px 36px rgba(17, 17, 17, 0.08);
+            --accent: #111111;
+            --accent-soft: rgba(17, 17, 17, 0.78);
+            --step-active: #111111;
+            --step-done: #547580;
+            --step-done-soft: rgba(84, 117, 128, 0.16);
+            --bot-bubble: rgba(255, 255, 255, 0.48);
+            --user-bubble: rgba(17, 17, 17, 0.08);
+            --input-bg: rgba(255, 255, 255, 0.28);
+            --radius-xl: 30px;
+            --radius-lg: 24px;
+            --radius-md: 18px;
+            --radius-sm: 12px;
+            --sans: "Pretendard Variable", "Pretendard", "SUIT", "Noto Sans KR", sans-serif;
+            --mono: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+        }
+
+        * {
+            box-sizing: border-box;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        html,
+        body {
+            margin: 0;
+            min-height: 100%;
+            font-family: var(--sans);
+            color: var(--text);
+            background:
+                radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.74), transparent 18%),
+                radial-gradient(circle at 88% 10%, rgba(255, 255, 255, 0.42), transparent 18%),
+                radial-gradient(circle at 50% 100%, rgba(17, 17, 17, 0.12), transparent 26%),
+                linear-gradient(180deg, #f3f1eb 0%, #ebe7df 44%, #e3dfd8 100%);
+        }
+
+        body {
+            overflow-x: hidden;
+        }
+
+        a {
+            color: inherit;
+            text-decoration: none;
+        }
+
+        button,
+        input {
+            font: inherit;
+        }
+
+        button {
+            border: 0;
+            cursor: pointer;
+        }
+
+        button:focus-visible,
+        input:focus-visible {
+            outline: 2px solid rgba(17, 17, 17, 0.85);
+            outline-offset: 2px;
+        }
+
+        .page {
+            min-height: 100vh;
+            padding: 22px;
+        }
+
+        .shell {
+            max-width: 1680px;
+            margin: 0 auto;
+            display: grid;
+            grid-template-columns: 248px minmax(0, 1fr) 320px;
+            gap: 18px;
+            min-height: calc(100vh - 44px);
+        }
+
+        .panel {
+            border: 1px solid rgba(255, 255, 255, 0.32);
+            background:
+                linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.1));
+            backdrop-filter: blur(28px);
+            box-shadow: var(--shadow-soft);
+        }
+
+        .sidebar {
+            border-radius: 28px;
+            padding: 28px 20px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            gap: 24px;
+        }
+
+        .steps {
+            display: grid;
+            gap: 18px;
+        }
+
+        .step {
+            display: grid;
+            grid-template-columns: 34px 1fr;
+            gap: 12px;
+            align-items: center;
+        }
+
+        .step-badge {
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+            display: grid;
+            place-items: center;
+            font-size: 15px;
+            font-weight: 700;
+            line-height: 1;
+            border: 1px solid transparent;
+            box-shadow: 0 0 16px rgba(0, 0, 0, 0.06);
+        }
+
+        .step.done .step-badge {
+            background: var(--step-done-soft);
+            color: var(--step-done);
+            border-color: rgba(84, 117, 128, 0.14);
+        }
+
+        .step.active .step-badge {
+            background: var(--step-active);
+            color: #ffffff;
+        }
+
+        .step.todo .step-badge {
+            background: rgba(17, 17, 17, 0.36);
+            color: #ffffff;
+        }
+
+        .step-copy strong {
+            display: block;
+            font-size: 16px;
+            line-height: 1.35;
+            letter-spacing: -0.03em;
+        }
+
+        .step.done .step-copy strong {
+            color: var(--step-done);
+            font-weight: 600;
+        }
+
+        .step.active .step-copy strong {
+            color: var(--text);
+            font-weight: 700;
+        }
+
+        .step.todo .step-copy strong {
+            color: rgba(17, 17, 17, 0.72);
+            font-weight: 500;
+        }
+
+        .step-line {
+            width: 1px;
+            height: 44px;
+            margin: -4px 0 -2px 16px;
+            background: rgba(17, 17, 17, 0.24);
+        }
+
+        .sidebar-footer {
+            display: grid;
+            gap: 10px;
+        }
+
+        .ghost-link {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            width: 100%;
+            min-height: 46px;
+            border-radius: 12px;
+            background: rgba(17, 17, 17, 0.34);
+            color: #ffffff;
+            font-size: 15px;
+            font-weight: 600;
+            letter-spacing: -0.02em;
+        }
+
+        .main {
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+            border-radius: 32px;
+            overflow: hidden;
+        }
+
+        .topbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            padding: 22px 24px 12px;
+        }
+
+        .brand {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .brand-mark {
+            width: 108px;
+            height: 22px;
+            border-radius: 999px;
+            background:
+                linear-gradient(90deg, rgba(17, 17, 17, 0.98), rgba(17, 17, 17, 0.68));
+            color: #f5f1ea;
+            display: grid;
+            place-items: center;
+            font-family: var(--mono);
+            font-size: 11px;
+            letter-spacing: 0.22em;
+            text-transform: uppercase;
+        }
+
+        .brand-title {
+            font-size: 26px;
+            line-height: 1;
+            letter-spacing: -0.06em;
+        }
+
+        .profile {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .profile-icon {
+            width: 42px;
+            height: 42px;
+            border-radius: 50%;
+            background:
+                linear-gradient(135deg, rgba(17, 17, 17, 0.18), rgba(17, 17, 17, 0.03)),
+                radial-gradient(circle at 35% 35%, #ffffff, rgba(255, 255, 255, 0.2));
+            border: 1px solid rgba(17, 17, 17, 0.08);
+        }
+
+        .profile-chip {
+            padding: 9px 16px;
+            border-radius: 999px;
+            background: rgba(17, 17, 17, 0.08);
+            font-size: 18px;
+            font-weight: 500;
+            letter-spacing: -0.04em;
+        }
+
+        .headline {
+            padding: 4px 24px 18px;
+        }
+
+        .headline p {
+            margin: 0;
+            font-size: 20px;
+            line-height: 1.5;
+            letter-spacing: -0.04em;
+        }
+
+        .headline strong {
+            font-weight: 700;
+        }
+
+        .headline span {
+            color: var(--text-muted);
+            font-size: 16px;
+            line-height: 1.45;
+        }
+
+        .chat-scroll {
+            flex: 1;
+            min-height: 0;
+            overflow: auto;
+            padding: 0 24px 18px;
+        }
+
+        .chat-stack {
+            display: grid;
+            gap: 18px;
+            padding-bottom: 8px;
+        }
+
+        .message-row {
+            display: flex;
+            gap: 12px;
+            align-items: flex-start;
+        }
+
+        .message-row.user {
+            justify-content: flex-end;
+        }
+
+        .avatar {
+            width: 58px;
+            height: 58px;
+            border-radius: 18px;
+            flex: 0 0 auto;
+            border: 1px solid rgba(17, 17, 17, 0.12);
+            background:
+                linear-gradient(180deg, rgba(255, 255, 255, 0.44), rgba(255, 255, 255, 0.2));
+            display: grid;
+            place-items: center;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.48);
+        }
+
+        .avatar span {
+            font-family: var(--mono);
+            font-size: 12px;
+            letter-spacing: 0.16em;
+        }
+
+        .bubble {
+            max-width: min(920px, 100%);
+            padding: 18px;
+            border-radius: 20px;
+            box-shadow: var(--shadow-soft);
+            border: 1px solid rgba(17, 17, 17, 0.08);
+        }
+
+        .bot .bubble {
+            background: var(--bot-bubble);
+        }
+
+        .user .bubble {
+            background: var(--user-bubble);
+        }
+
+        .bubble-meta {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 10px;
+            font-size: 12px;
+            color: var(--text-soft);
+        }
+
+        .bubble-meta .tag {
+            display: inline-flex;
+            align-items: center;
+            padding: 4px 8px;
+            border-radius: 999px;
+            background: rgba(17, 17, 17, 0.09);
+            color: var(--text);
+            font-size: 11px;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+        }
+
+        .bubble-text {
+            font-size: 17px;
+            line-height: 1.6;
+            letter-spacing: -0.03em;
+        }
+
+        .bubble-text strong {
+            font-weight: 700;
+        }
+
+        .choice-grid {
+            display: grid;
+            gap: 8px;
+            margin-top: 14px;
+        }
+
+        .choice-card {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 14px;
+            border-radius: 14px;
+            background: rgba(17, 17, 17, 0.04);
+            border: 1px solid rgba(17, 17, 17, 0.08);
+        }
+
+        .choice-card.selected {
+            background: rgba(17, 17, 17, 0.08);
+            border-color: rgba(17, 17, 17, 0.16);
+        }
+
+        .choice-icon {
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+            display: grid;
+            place-items: center;
+            background: rgba(255, 255, 255, 0.7);
+            font-size: 17px;
+            flex: 0 0 auto;
+        }
+
+        .choice-copy {
+            min-width: 0;
+        }
+
+        .choice-copy strong {
+            display: block;
+            margin-bottom: 3px;
+            font-size: 16px;
+            line-height: 1.4;
+            letter-spacing: -0.03em;
+        }
+
+        .choice-copy span {
+            color: var(--text-muted);
+            font-size: 14px;
+            line-height: 1.5;
+            letter-spacing: -0.02em;
+        }
+
+        .input-wrap {
+            padding: 16px 24px 22px;
+            border-top: 1px solid rgba(17, 17, 17, 0.06);
+            background: linear-gradient(180deg, rgba(255, 255, 255, 0.02), rgba(255, 255, 255, 0.12));
+        }
+
+        .input-shell {
+            display: grid;
+            grid-template-columns: 1fr 54px;
+            gap: 14px;
+            align-items: center;
+            padding: 10px 12px 10px 18px;
+            border-radius: 18px;
+            border: 1px solid rgba(17, 17, 17, 0.12);
+            background: var(--input-bg);
+            box-shadow: var(--shadow-soft);
+        }
+
+        .chat-input {
+            width: 100%;
+            border: 0;
+            background: transparent;
+            color: var(--text);
+            font-size: 16px;
+            line-height: 1.6;
+            letter-spacing: -0.03em;
+        }
+
+        .chat-input::placeholder {
+            color: var(--text-soft);
+        }
+
+        .send-button {
+            width: 54px;
+            height: 54px;
+            border-radius: 16px;
+            background: linear-gradient(135deg, #111111, #2a2a2a);
+            color: #f8f4ec;
+            display: grid;
+            place-items: center;
+            box-shadow: 0 14px 24px rgba(17, 17, 17, 0.22);
+        }
+
+        .send-button svg {
+            width: 22px;
+            height: 22px;
+        }
+
+        .sidepanel {
+            border-radius: 28px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .side-head,
+        .side-section {
+            padding: 16px;
+            border-bottom: 1px solid rgba(17, 17, 17, 0.08);
+        }
+
+        .side-head {
+            font-size: 15px;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            color: var(--text-soft);
+        }
+
+        .section-title {
+            margin-bottom: 14px;
+            font-size: 14px;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            color: var(--accent-soft);
+        }
+
+        .reference-card,
+        .stats-card,
+        .report-button {
+            border-radius: 14px;
+            border: 1px solid rgba(17, 17, 17, 0.08);
+            background: rgba(17, 17, 17, 0.04);
+        }
+
+        .reference-card {
+            padding: 12px;
+        }
+
+        .reference-card b {
+            display: block;
+            margin-bottom: 6px;
+            font-size: 15px;
+            line-height: 1.4;
+            letter-spacing: -0.03em;
+        }
+
+        .reference-card span {
+            display: block;
+            color: var(--text-muted);
+            font-size: 12px;
+            line-height: 1.45;
+            word-break: break-all;
+        }
+
+        .stats-card {
+            padding: 10px 12px;
+            display: grid;
+            gap: 6px;
+        }
+
+        .stat-row {
+            display: flex;
+            justify-content: space-between;
+            gap: 12px;
+            padding-bottom: 6px;
+            border-bottom: 1px solid rgba(17, 17, 17, 0.05);
+        }
+
+        .stat-row:last-child {
+            border-bottom: 0;
+            padding-bottom: 0;
+        }
+
+        .stat-row b,
+        .stat-row span {
+            font-size: 13px;
+            line-height: 1.4;
+        }
+
+        .stat-row b {
+            color: var(--text-soft);
+            font-weight: 500;
+        }
+
+        .stat-row span {
+            color: var(--text);
+            font-weight: 600;
+        }
+
+        .report-button {
+            width: 100%;
+            padding: 14px 12px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: rgba(17, 17, 17, 0.05);
+            color: var(--text);
+            font-weight: 700;
+            letter-spacing: -0.03em;
+        }
+
+        .report-button svg {
+            width: 20px;
+            height: 20px;
+            flex: 0 0 auto;
+        }
+
+        .side-footer {
+            margin-top: auto;
+            padding: 16px;
+        }
+
+        .next-button {
+            width: 100%;
+            min-height: 48px;
+            border-radius: 14px;
+            background: #111111;
+            color: #ffffff;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            font-size: 15px;
+            font-weight: 600;
+            letter-spacing: -0.02em;
+            box-shadow: 0 14px 24px rgba(17, 17, 17, 0.2);
+        }
+
+        @media (max-width: 1380px) {
+            .shell {
+                grid-template-columns: 220px minmax(0, 1fr) 300px;
+            }
+        }
+
+        @media (max-width: 1180px) {
+            .page {
+                padding: 14px;
+            }
+
+            .shell {
+                grid-template-columns: 1fr;
+                min-height: auto;
+            }
+
+            .sidebar,
+            .sidepanel {
+                order: initial;
+            }
+
+            .steps {
+                grid-template-columns: repeat(4, minmax(0, 1fr));
+                gap: 12px;
+            }
+
+            .step {
+                grid-template-columns: 1fr;
+                justify-items: center;
+                text-align: center;
+            }
+
+            .step-line {
+                display: none;
+            }
+        }
+
+        @media (max-width: 760px) {
+            .steps {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+
+            .topbar,
+            .headline {
+                padding-left: 18px;
+                padding-right: 18px;
+            }
+
+            .chat-scroll {
+                padding-left: 18px;
+                padding-right: 18px;
+            }
+
+            .input-wrap {
+                padding-left: 18px;
+                padding-right: 18px;
+                padding-bottom: 18px;
+            }
+
+            .input-shell {
+                grid-template-columns: 1fr;
+            }
+
+            .send-button {
+                width: 100%;
+            }
+
+            .message-row {
+                gap: 10px;
+            }
+
+            .avatar {
+                width: 48px;
+                height: 48px;
+            }
+        }
+    </style>
+</head>
+<body>
+<main class="page">
+    <div class="shell">
+        <aside class="sidebar panel" aria-label="단계 네비게이션">
+            <div class="steps">
+                <div>
+                    <div class="step done">
+                        <div class="step-badge">✓</div>
+                        <div class="step-copy"><strong>숏폼 URL 입력</strong></div>
+                    </div>
+                    <div class="step-line"></div>
+                </div>
+                <div>
+                    <div class="step active">
+                        <div class="step-badge">2</div>
+                        <div class="step-copy"><strong>AI 분석 &amp; 기획</strong></div>
+                    </div>
+                    <div class="step-line"></div>
+                </div>
+                <div>
+                    <div class="step todo">
+                        <div class="step-badge">3</div>
+                        <div class="step-copy"><strong>촬영가이드 &amp; 스크립트</strong></div>
+                    </div>
+                    <div class="step-line"></div>
+                </div>
+                <div class="step todo">
+                    <div class="step-badge">4</div>
+                    <div class="step-copy"><strong>최종 편집</strong></div>
+                </div>
+            </div>
+
+            <div class="sidebar-footer">
+                <a class="ghost-link" href="/agent-test-analysis.html">이전 단계</a>
+            </div>
+        </aside>
+
+        <section class="main panel" aria-label="AI 채팅 화면">
+            <header class="topbar">
+                <a class="brand" href="/agent-test-url.html" aria-label="첫 페이지로 이동">
+                    <div class="brand-mark">BUKAE</div>
+                    <div class="brand-title">AI CHAT MAKE</div>
+                </a>
+
+                <div class="profile" aria-label="현재 사용자">
+                    <div class="profile-icon" aria-hidden="true"></div>
+                    <div class="profile-chip">My ID</div>
+                </div>
+            </header>
+
+            <section class="headline">
+                <p>
+                    <strong>STEP 2 | AI 분석 &amp; 기획</strong>
+                    <span>벤치마킹 영상을 분석하고, 원하는 영상의 스타일을 AI 채팅으로 기획해드립니다.</span>
+                </p>
+            </section>
+
+            <div class="chat-scroll">
+                <div class="chat-stack">
+                    <div class="message-row bot">
+                        <div class="avatar" aria-hidden="true"><span>BK</span></div>
+                        <div class="bubble">
+                            <div class="bubble-meta">
+                                <span>[17:58:08]</span>
+                                <span class="tag">Interview</span>
+                            </div>
+                            <div class="bubble-text">
+                                <strong>벤치마킹 영상에 대한 분석은 마쳤습니다!</strong><br>
+                                이 매력적인 편집 요소들을 그대로 녹여드릴 텐데요.
+                                이제 어떤 종류의 숏폼 영상을 만들고 싶은지 알려주세요.
+                                아래 예시 중 하나를 고르거나 직접 설명해주셔도 좋아요.
+                            </div>
+
+                            <div class="choice-grid" aria-label="카테고리 선택 예시">
+                                <div class="choice-card">
+                                    <div class="choice-icon">🛍️</div>
+                                    <div class="choice-copy">
+                                        <strong>상품/서비스 홍보</strong>
+                                        <span>제품의 장점을 극대화하여 판매와 전환을 유도하는 영상</span>
+                                    </div>
+                                </div>
+                                <div class="choice-card">
+                                    <div class="choice-icon">💫</div>
+                                    <div class="choice-copy">
+                                        <strong>개인 브랜딩</strong>
+                                        <span>나만의 매력과 전문성을 널리 알리는 영상</span>
+                                    </div>
+                                </div>
+                                <div class="choice-card">
+                                    <div class="choice-icon">📷</div>
+                                    <div class="choice-copy">
+                                        <strong>일상 브이로그</strong>
+                                        <span>자연스러운 일상과 생각, 감정을 공유하고 소통하는 영상</span>
+                                    </div>
+                                </div>
+                                <div class="choice-card">
+                                    <div class="choice-icon">📚</div>
+                                    <div class="choice-copy">
+                                        <strong>정보 전달 / 튜토리얼</strong>
+                                        <span>유용한 지식과 꿀팁, 노하우를 쉽고 빠르게 알려주는 영상</span>
+                                    </div>
+                                </div>
+                                <div class="choice-card">
+                                    <div class="choice-icon">⭐</div>
+                                    <div class="choice-copy">
+                                        <strong>체험 후기 / 리뷰</strong>
+                                        <span>직접 사용해 본 솔직한 경험과 반응을 담은 영상</span>
+                                    </div>
+                                </div>
+                                <div class="choice-card">
+                                    <div class="choice-icon">🎉</div>
+                                    <div class="choice-copy">
+                                        <strong>엔터테인먼트</strong>
+                                        <span>짧고 강렬한 재미와 웃음을 중심으로 한 영상</span>
+                                    </div>
+                                </div>
+                                <div class="choice-card">
+                                    <div class="choice-icon">📍</div>
+                                    <div class="choice-copy">
+                                        <strong>행사 / 장소 홍보</strong>
+                                        <span>팝업스토어, 매장, 축제 같은 현장을 매력적으로 소개하는 영상</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="message-row user">
+                        <div class="bubble">
+                            <div class="choice-card selected">
+                                <div class="choice-icon">🛍️</div>
+                                <div class="choice-copy">
+                                    <strong>상품/서비스 홍보</strong>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="avatar" aria-hidden="true"><span>ME</span></div>
+                    </div>
+
+                    <div class="message-row bot">
+                        <div class="avatar" aria-hidden="true"><span>BK</span></div>
+                        <div class="bubble">
+                            <div class="bubble-meta">
+                                <span>[17:58:12]</span>
+                                <span class="tag">Interview</span>
+                            </div>
+                            <div class="bubble-text">
+                                좋아요. <strong>상품/서비스 홍보</strong> 기준으로 기획해볼게요.<br>
+                                벤치마킹 영상의 빠른 컷 전환과 문제 제기형 훅은 유지하면서,
+                                우리 상품의 핵심 효용이 더 빨리 보이도록 설계하면 좋겠습니다.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <footer class="input-wrap">
+                <div class="input-shell">
+                    <input
+                        class="chat-input"
+                        type="text"
+                        placeholder="직접 입력하거나 위에서 선택해주세요..."
+                        aria-label="채팅 입력"
+                    >
+                    <button class="send-button" type="button" aria-label="메시지 전송">
+                        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <path d="M4 19L20 12L4 5L4.02 10.44L15.46 12L4.02 13.56L4 19Z" fill="currentColor"/>
+                        </svg>
+                    </button>
+                </div>
+            </footer>
+        </section>
+
+        <aside class="sidepanel panel" aria-label="분석 패널">
+            <div class="side-head">Analysis Panel</div>
+
+            <section class="side-section">
+                <div class="section-title">Reference Video</div>
+                <div class="reference-card">
+                    <b>벤치마킹 영상</b>
+                    <span>youtube.com/shorts/contentruckai</span>
+                </div>
+            </section>
+
+            <section class="side-section">
+                <div class="section-title">Video Stats</div>
+                <div class="stats-card">
+                    <div class="stat-row"><b>길이</b><span>0:58</span></div>
+                    <div class="stat-row"><b>조회수</b><span>2.4M</span></div>
+                    <div class="stat-row"><b>좋아요</b><span>148K</span></div>
+                    <div class="stat-row"><b>컷 수</b><span>34</span></div>
+                    <div class="stat-row"><b>평균 컷 길이</b><span>1.7s</span></div>
+                </div>
+            </section>
+
+            <section class="side-section">
+                <div class="section-title">Deep Dive Report</div>
+                <a class="report-button" href="/agent-test-analysis.html" aria-label="영상 분석결과 보기">
+                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path d="M8 4H17L20 7V20H8V4Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                        <path d="M17 4V7H20" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                        <path d="M11 11H17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                        <path d="M11 15H17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                        <path d="M11 19H14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                    </svg>
+                    영상 분석결과 보기
+                </a>
+            </section>
+
+            <div class="side-footer">
+                <a class="next-button" href="/agent-test.html">
+                    다음 단계
+                    <span aria-hidden="true">→</span>
+                </a>
+            </div>
+        </aside>
+    </div>
+</main>
+</body>
+</html>

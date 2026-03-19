@@ -1,0 +1,221 @@
+package com.java.bukae.project.service;
+
+import com.java.bukae.project.dto.request.RequestPlanningRefreshRequest;
+import com.java.bukae.project.dto.request.SubmitPlanningMessageRequest;
+import com.java.bukae.project.dto.response.PlanningResponse;
+import com.java.bukae.project.entity.PlanningMessage;
+import com.java.bukae.project.entity.PlanningSession;
+import com.java.bukae.project.entity.PlanningStatus;
+import com.java.bukae.project.entity.PlanningView;
+import com.java.bukae.project.entity.ContentCategory;
+import com.java.bukae.project.entity.IntakeSubmission;
+import com.java.bukae.project.entity.Project;
+import com.java.bukae.project.entity.ProjectCurrentStep;
+import com.java.bukae.project.entity.ProjectStatus;
+import com.java.bukae.project.entity.ProjectView;
+import com.java.bukae.project.repository.IntakeSubmissionRepository;
+import com.java.bukae.project.repository.PlanningMessageRepository;
+import com.java.bukae.project.repository.PlanningSessionRepository;
+import com.java.bukae.project.repository.PlanningViewRepository;
+import com.java.bukae.project.repository.ProjectRepository;
+import com.java.bukae.project.repository.ProjectViewRepository;
+import com.java.bukae.project.workflow.TemporalWorkflowGateway;
+import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitPlanningMessageSignal;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
+
+@ExtendWith(MockitoExtension.class)
+class ProjectPlanningServiceTest {
+
+    @Mock
+    private ProjectRepository projectRepository;
+    @Mock
+    private ProjectViewRepository projectViewRepository;
+    @Mock
+    private IntakeSubmissionRepository intakeSubmissionRepository;
+    @Mock
+    private PlanningSessionRepository planningSessionRepository;
+    @Mock
+    private PlanningMessageRepository planningMessageRepository;
+    @Mock
+    private PlanningViewRepository planningViewRepository;
+    @Mock
+    private TemporalWorkflowGateway temporalWorkflowGateway;
+
+    @InjectMocks
+    private ProjectPlanningService projectPlanningService;
+
+    @Test
+    @DisplayName("planning 조회는 결과가 아직 없으면 drafting 상태의 pending 응답을 반환해야 한다")
+    void getPlanning_shouldReturnPendingWhenSessionOrViewMissing() {
+        Fixture fixture = Fixture.create();
+
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(fixture.intakeSubmission));
+        given(planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.empty());
+        given(planningViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.empty());
+
+        PlanningResponse response = projectPlanningService.getPlanning(fixture.project.getProjectId(), fixture.userId);
+
+        assertThat(response.planningStatus()).isEqualTo(PlanningStatus.DRAFTING.name());
+        assertThat(response.candidateAngles()).isEmpty();
+        assertThat(response.readyForApproval()).isFalse();
+        assertThat(response.projectStatus()).isEqualTo(ProjectStatus.PLANNING_READY.name());
+    }
+
+    @Test
+    @DisplayName("planning 조회는 저장된 planning view와 메시지를 그대로 반환해야 한다")
+    void getPlanning_shouldReturnPersistedPlanningView() {
+        Fixture fixture = Fixture.create();
+        fixture.project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
+
+        PlanningSession session = PlanningSession.create(fixture.project.getProjectId(), "initial");
+        PlanningView planningView = PlanningView.create(fixture.project.getProjectId(), session.getPlanningSessionId());
+        planningView.update(
+                session.getPlanningSessionId(),
+                PlanningStatus.WAITING_FOR_USER,
+                "planning 요약",
+                List.of(Map.of(
+                        "angle_id", "angle_problem_first",
+                        "title", "문제 제기 후 빠른 제품 노출형",
+                        "summary", "요약",
+                        "recommended", true
+                )),
+                List.of(Map.of("decision_id", "hook_style", "title", "훅 방향", "options", List.of(), "required", true)),
+                List.of()
+        );
+
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(fixture.intakeSubmission));
+        given(planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(session));
+        given(planningViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(planningView));
+        given(planningMessageRepository.findByPlanningSessionIdOrderByCreatedAtAsc(session.getPlanningSessionId()))
+                .willReturn(List.of(PlanningMessage.create(
+                        session.getPlanningSessionId(),
+                        fixture.project.getProjectId(),
+                        "assistant",
+                        "system_summary",
+                        "planning 요약",
+                        null
+                )));
+
+        PlanningResponse response = projectPlanningService.getPlanning(fixture.project.getProjectId(), fixture.userId);
+
+        assertThat(response.planningStatus()).isEqualTo(PlanningStatus.WAITING_FOR_USER.name());
+        assertThat(response.candidateAngles()).hasSize(1);
+        assertThat(response.candidateAngles().get(0)).containsEntry("angle_id", "angle_problem_first");
+        assertThat(response.messages()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("planning 메시지 제출은 상태를 drafting으로 바꾸고 Temporal signal을 큐잉해야 한다")
+    void submitPlanningMessage_shouldQueueTemporalSignalAndReturnPending() {
+        Fixture fixture = Fixture.create();
+        fixture.project.updateStatus(ProjectStatus.PLANNING_READY, ProjectCurrentStep.PLANNING);
+        PlanningSession session = PlanningSession.create(fixture.project.getProjectId(), "initial");
+
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(fixture.intakeSubmission));
+        given(planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(session));
+        given(planningMessageRepository.save(any(PlanningMessage.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(planningSessionRepository.save(any(PlanningSession.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(ProjectView.from(fixture.project)));
+        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(planningMessageRepository.findByPlanningSessionIdOrderByCreatedAtAsc(session.getPlanningSessionId()))
+                .willReturn(List.of());
+
+        PlanningResponse response = projectPlanningService.submitPlanningMessage(
+                fixture.project.getProjectId(),
+                fixture.userId,
+                new SubmitPlanningMessageRequest("CTA를 더 직접적으로 바꿔줘", "free_text")
+        );
+
+        ArgumentCaptor<ProjectWorkflowSubmitPlanningMessageSignal> signalCaptor =
+                ArgumentCaptor.forClass(ProjectWorkflowSubmitPlanningMessageSignal.class);
+        verify(temporalWorkflowGateway).submitPlanningMessage(signalCaptor.capture());
+
+        assertThat(response.planningStatus()).isEqualTo(PlanningStatus.DRAFTING.name());
+        assertThat(response.projectStatus()).isEqualTo(ProjectStatus.PLANNING_IN_PROGRESS.name());
+        assertThat(response.readyForApproval()).isFalse();
+        assertThat(signalCaptor.getValue().messageType()).isEqualTo("free_text");
+        assertThat(signalCaptor.getValue().message()).isEqualTo("CTA를 더 직접적으로 바꿔줘");
+    }
+
+    @Test
+    @DisplayName("planning refresh는 refresh_request signal로 수렴하고 pending 응답을 반환해야 한다")
+    void refreshPlanningOptions_shouldQueueRefreshSignal() {
+        Fixture fixture = Fixture.create();
+        fixture.project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
+        PlanningSession session = PlanningSession.create(fixture.project.getProjectId(), "initial");
+
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(fixture.intakeSubmission));
+        given(planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(session));
+        given(planningMessageRepository.save(any(PlanningMessage.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(planningSessionRepository.save(any(PlanningSession.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(ProjectView.from(fixture.project)));
+        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(planningMessageRepository.findByPlanningSessionIdOrderByCreatedAtAsc(session.getPlanningSessionId()))
+                .willReturn(List.of());
+
+        PlanningResponse response = projectPlanningService.refreshPlanningOptions(
+                fixture.project.getProjectId(),
+                fixture.userId,
+                new RequestPlanningRefreshRequest("more_options")
+        );
+
+        ArgumentCaptor<ProjectWorkflowSubmitPlanningMessageSignal> signalCaptor =
+                ArgumentCaptor.forClass(ProjectWorkflowSubmitPlanningMessageSignal.class);
+        verify(temporalWorkflowGateway).submitPlanningMessage(signalCaptor.capture());
+
+        assertThat(response.planningStatus()).isEqualTo(PlanningStatus.DRAFTING.name());
+        assertThat(response.planningMode()).isEqualTo("more_options");
+        assertThat(signalCaptor.getValue().messageType()).isEqualTo("refresh_request");
+        assertThat(signalCaptor.getValue().message()).isEqualTo("refresh_mode=more_options");
+    }
+
+    private static class Fixture {
+        private UUID userId;
+        private Project project;
+        private IntakeSubmission intakeSubmission;
+
+        private static Fixture create() {
+            Fixture fixture = new Fixture();
+            fixture.userId = UUID.randomUUID();
+            fixture.project = Project.create(fixture.userId, "테스트");
+            fixture.project.updateStatus(ProjectStatus.PLANNING_READY, ProjectCurrentStep.PLANNING);
+            fixture.intakeSubmission = IntakeSubmission.create(
+                    fixture.project.getProjectId(),
+                    ContentCategory.PRODUCT_PROMOTION,
+                    1,
+                    Map.of("product_name", "테스트 상품"),
+                    Map.of("required_fields_completed", true)
+            );
+            return fixture;
+        }
+    }
+}
