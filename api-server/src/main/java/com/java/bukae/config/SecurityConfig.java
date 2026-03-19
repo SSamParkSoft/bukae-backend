@@ -144,7 +144,9 @@ public class SecurityConfig {
                                                                 "/agent-test.html",
                                                                 "/agent-test-url.html",
                                                                 "/agent-test-analysis.html",
-                                                                "/agent-test-chat.html")
+                                                                "/agent-test-chat.html",
+                                                                "/agent-test-mock.css",
+                                                                "/agent-test-mock.js")
                                                 .permitAll()
 
                                                 // API 문서

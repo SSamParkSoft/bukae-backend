@@ -4,109 +4,12 @@
     <meta charset="UTF-8">
     <meta http-equiv="refresh" content="0; url=/agent-test-url.html">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>BUKAE Agent Test</title>
-    <style>
-        :root {
-            --bg: #ece9e2;
-            --text: rgba(17, 17, 17, 0.92);
-            --text-muted: rgba(17, 17, 17, 0.64);
-            --line: rgba(17, 17, 17, 0.1);
-            --shadow: 0 24px 80px rgba(17, 17, 17, 0.1);
-            --sans: "Pretendard Variable", "Pretendard", "SUIT", "Noto Sans KR", sans-serif;
-            --mono: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
-        }
-
-        * {
-            box-sizing: border-box;
-            -webkit-font-smoothing: antialiased;
-        }
-
-        html,
-        body {
-            margin: 0;
-            min-height: 100%;
-            font-family: var(--sans);
-            color: var(--text);
-            background:
-                radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.74), transparent 18%),
-                radial-gradient(circle at 88% 10%, rgba(255, 255, 255, 0.42), transparent 18%),
-                radial-gradient(circle at 50% 100%, rgba(17, 17, 17, 0.12), transparent 26%),
-                linear-gradient(180deg, #f3f1eb 0%, #ebe7df 44%, #e3dfd8 100%);
-        }
-
-        body {
-            display: grid;
-            place-items: center;
-            padding: 24px;
-        }
-
-        .card {
-            width: min(100%, 640px);
-            padding: 32px;
-            border-radius: 32px;
-            border: 1px solid rgba(255, 255, 255, 0.34);
-            background:
-                linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.1));
-            backdrop-filter: blur(28px);
-            box-shadow: var(--shadow);
-            text-align: center;
-        }
-
-        .mark {
-            width: 56px;
-            height: 56px;
-            margin: 0 auto 18px;
-            border-radius: 18px;
-            display: grid;
-            place-items: center;
-            background: linear-gradient(135deg, rgba(17, 17, 17, 0.94), rgba(17, 17, 17, 0.72));
-            color: #f8f4ec;
-            font-family: var(--mono);
-            font-size: 13px;
-            letter-spacing: 0.16em;
-            text-transform: uppercase;
-            box-shadow: 0 14px 30px rgba(17, 17, 17, 0.18);
-        }
-
-        h1 {
-            margin: 0 0 10px;
-            font-size: clamp(28px, 4vw, 42px);
-            line-height: 1.15;
-            letter-spacing: -0.05em;
-        }
-
-        p {
-            margin: 0;
-            color: var(--text-muted);
-            font-size: 16px;
-            line-height: 1.7;
-            letter-spacing: -0.025em;
-        }
-
-        .link {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            min-height: 48px;
-            margin-top: 22px;
-            padding: 0 18px;
-            border-radius: 14px;
-            background: linear-gradient(135deg, #111111, #2a2a2a);
-            color: #f8f4ec;
-            font-size: 15px;
-            font-weight: 600;
-            letter-spacing: -0.02em;
-            text-decoration: none;
-            box-shadow: 0 14px 30px rgba(17, 17, 17, 0.18);
-        }
-    </style>
+    <title>BUKAE Benchmark Intake Redirect</title>
+    <script>
+        window.location.replace("/agent-test-url.html");
+    </script>
 </head>
 <body>
-<main class="card">
-    <div class="mark">BK</div>
-    <h1>기존 하네스 대신 새 Agent Test UI로 이동합니다.</h1>
-    <p>앞으로는 `URL 입력 -> 영상 분석 -> AI 기획` 흐름의 새 정적 UI를 기준으로 작업합니다. 자동으로 이동되지 않으면 아래 버튼을 눌러주세요.</p>
-    <a class="link" href="/agent-test-url.html">새 Agent Test 시작하기</a>
-</main>
+<p>Redirecting to <a href="/agent-test-url.html">/agent-test-url.html</a>...</p>
 </body>
 </html>
