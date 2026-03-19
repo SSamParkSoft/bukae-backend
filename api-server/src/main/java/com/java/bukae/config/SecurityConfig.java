@@ -137,8 +137,14 @@ public class SecurityConfig {
                                                 // 정적 리소스
                                                 .requestMatchers(PathRequest.toStaticResources().atCommonLocations())
                                                 .permitAll()
-                                                .requestMatchers("/favicon.ico", "/error", "/test-studio.html",
-                                                                "/agent-test.html")
+                                                .requestMatchers(
+                                                                "/favicon.ico",
+                                                                "/error",
+                                                                "/test-studio.html",
+                                                                "/agent-test.html",
+                                                                "/agent-test-url.html",
+                                                                "/agent-test-analysis.html",
+                                                                "/agent-test-chat.html")
                                                 .permitAll()
 
                                                 // API 문서

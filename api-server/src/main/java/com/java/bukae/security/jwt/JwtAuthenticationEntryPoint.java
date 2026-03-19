@@ -40,7 +40,15 @@ public class JwtAuthenticationEntryPoint implements AuthenticationEntryPoint {
 
         // 무시할 정적 리소스 패턴 목록 (로그 오염 방지)
         private static final String[] IGNORED_STATIC_RESOURCES = {
-                        "/", "/index.html", "/favicon.ico", "/robots.txt", "/sitemap.xml"
+                        "/",
+                        "/index.html",
+                        "/favicon.ico",
+                        "/robots.txt",
+                        "/sitemap.xml",
+                        "/agent-test.html",
+                        "/agent-test-url.html",
+                        "/agent-test-analysis.html",
+                        "/agent-test-chat.html"
         };
 
         /**
