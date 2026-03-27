@@ -26,7 +26,7 @@ def rad_to_deg(radian: float) -> float:
         logger.warning(f"⚠️ [Transform] Radian 변환 실패 ({radian}): {e}")
         return 0.0
 
-def calculate_bbox_position(transform: dict) -> tuple:
+def calculate_bbox_position(transform: dict, fallback_width: float = 1080.0, fallback_height: float = 0.0) -> tuple:
     """
     좌표 변환 로직
     프론트엔드(Fabric.js)의 Center-Based 좌표계를 FFmpeg(drawtext/overlay)의 Top-Left 좌표계로 변환합니다.
@@ -56,9 +56,9 @@ def calculate_bbox_position(transform: dict) -> tuple:
         
         # [BugFix] width/height가 0으로 들어오는 경우 (프론트엔드 버그 등) 방어
         # 0이면 Anchor 계산이 무화되어 정가운데(x,y)가 좌상단이 되어버림 -> 우하단으로 치우침
-        # 따라서 0일 경우 Canvas Width(1080) 기준으로 Fallback하여 좌표를 보정함
-        calc_w = w if w > 0 else 1080.0
-        calc_h = h if h > 0 else 0.0 # 높이가 0인건 보통 텍스트 높이에 맞춘다는 뜻이므로 0 유지 가능하나, 여기선 X좌표가 중요
+        # 따라서 0일 경우 현재 캔버스 크기 기준으로 Fallback하여 좌표를 보정함
+        calc_w = w if w > 0 else float(fallback_width)
+        calc_h = h if h > 0 else float(fallback_height)
 
         # 2. 좌표 변환 계산
         # FFmpeg는 좌상단(Top-Left)이 (0,0) 기준이므로,

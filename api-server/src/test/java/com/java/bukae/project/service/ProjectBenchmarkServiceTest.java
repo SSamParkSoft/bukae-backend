@@ -102,6 +102,54 @@ class ProjectBenchmarkServiceTest {
     }
 
     @Test
+    @DisplayName("fixture 벤치마크 제출 시 정식 submission으로 저장하고 FIXTURE 플랫폼으로 처리해야 한다")
+    void submitBenchmark_shouldAcceptFixtureSource() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+        SubmitBenchmarkRequest request = new SubmitBenchmarkRequest(
+                "fixture://product-hook-proof-fastcut",
+                List.of("hook_idea", "proof")
+        );
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkSubmissionRepository.save(any(BenchmarkSubmission.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> {
+            Project saved = invocation.getArgument(0);
+            setAuditFields(saved);
+            return saved;
+        });
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(ProjectView.from(project)));
+        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
+
+        BenchmarkSubmissionResponse response = projectBenchmarkService.submitBenchmark(project.getProjectId(), userId, request);
+
+        ArgumentCaptor<ProjectWorkflowSubmitBenchmarkSignal> signalCaptor =
+                ArgumentCaptor.forClass(ProjectWorkflowSubmitBenchmarkSignal.class);
+        verify(temporalWorkflowGateway).submitBenchmark(signalCaptor.capture());
+
+        assertThat(response.platformType()).isEqualTo(BenchmarkPlatformType.FIXTURE.name());
+        assertThat(response.normalizedSourceUrl()).isEqualTo("fixture://product-hook-proof-fastcut");
+        assertThat(signalCaptor.getValue().platformType()).isEqualTo(BenchmarkPlatformType.FIXTURE.name());
+        assertThat(signalCaptor.getValue().normalizedSourceUrl()).isEqualTo("fixture://product-hook-proof-fastcut");
+    }
+
+    @Test
+    @DisplayName("허용되지 않은 fixture id는 제출 단계에서 차단해야 한다")
+    void submitBenchmark_shouldRejectUnknownFixtureSource() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+
+        assertThatThrownBy(() -> projectBenchmarkService.submitBenchmark(
+                project.getProjectId(),
+                userId,
+                new SubmitBenchmarkRequest("fixture://unknown-fixture", List.of("hook_idea"))
+        )).isInstanceOf(BusinessException.class)
+                .hasMessageContaining("알 수 없는 benchmark fixture입니다.");
+    }
+
+    @Test
     @DisplayName("분석 조회는 분석이 없으면 pending 응답을 반환해야 한다")
     void getBenchmarkAnalysis_shouldReturnPendingWhenAnalysisMissing() {
         UUID userId = UUID.randomUUID();

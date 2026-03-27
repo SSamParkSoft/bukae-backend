@@ -129,6 +129,8 @@ class ProjectGenerationControllerTest {
                         null,
                         Map.of(),
                         "",
+                        Map.of(),
+                        Map.of(),
                         List.of(),
                         null,
                         null,
@@ -174,6 +176,8 @@ class ProjectGenerationControllerTest {
                         "/script",
                         Map.of("hook_strategy", "문제 제기형"),
                         "# script",
+                        Map.of("verdict", "품질 양호"),
+                        Map.of("selected_variant_id", "balanced"),
                         List.of(),
                         null,
                         null,
@@ -191,6 +195,8 @@ class ProjectGenerationControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.guideUrl").value("/guide"))
                 .andExpect(jsonPath("$.scriptPreview").value("# script"))
-                .andExpect(jsonPath("$.guidePreview.hook_strategy").value("문제 제기형"));
+                .andExpect(jsonPath("$.guidePreview.hook_strategy").value("문제 제기형"))
+                .andExpect(jsonPath("$.generationQualityReview.verdict").value("품질 양호"))
+                .andExpect(jsonPath("$.variantBundle.selected_variant_id").value("balanced"));
     }
 }

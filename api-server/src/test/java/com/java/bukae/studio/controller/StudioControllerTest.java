@@ -147,6 +147,36 @@ class StudioControllerTest {
                 }
 
                 @Test
+                @DisplayName("상품 정보가 없는 인코딩 요청도 202 Accepted로 접수되어야 한다")
+                void createStudioJob_shouldReturn202_whenMetadataMissing() throws Exception {
+                        UUID userId = UUID.randomUUID();
+                        UserPrincipal principal = createUserPrincipal(userId);
+                        AutoCreateJobRequest request = createAutoCreateJobRequest(JobType.AUTO_CREATE_VIDEO_FROM_DATA);
+                        request.setEncodingRequest(request.getEncodingRequest().toBuilder().metadata(null).build());
+
+                        StudioJob mockJob = StudioJob.builder()
+                                        .userId(userId)
+                                        .status(StudioJobStatus.PENDING)
+                                        .id(UUID.randomUUID())
+                                        .build();
+
+                        given(studioService.createStudioJob(eq(userId), any(StudioJobRequest.class)))
+                                        .willReturn(mockJob);
+
+                        mockMvc.perform(post("/api/v1/studio/jobs")
+                                        .with(SecurityMockMvcRequestPostProcessors.authentication(
+                                                        new UsernamePasswordAuthenticationToken(principal, null,
+                                                                        principal.getAuthorities())))
+                                        .with(csrf())
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(objectMapper.writeValueAsString(request)))
+                                        .andDo(print())
+                                        .andExpect(status().isAccepted())
+                                        .andExpect(jsonPath("$.jobId").exists())
+                                        .andExpect(jsonPath("$.status").value("PENDING"));
+                }
+
+                @Test
                 @DisplayName("필수 인코딩 설정이 누락된 경우 400 Bad Request를 반환하여 잘못된 작업이 워커로 전송되는 것을 차단한다")
                 void createStudioJob_shouldReturn400_whenEncodingRequestMissing() throws Exception {
                         // given

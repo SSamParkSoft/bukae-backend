@@ -265,21 +265,19 @@ public class ProjectIntakeService {
                 .orElse(0) + 1;
 
         Map<String, Object> normalized = new LinkedHashMap<>();
+        List<String> missingFields = determineStrategicMissingFields(payload);
         normalized.put("category", category.name());
         normalized.put("intake_version_no", intakeVersionNo);
-        normalized.put("required_fields_completed", true);
-        normalized.put("missing_fields", List.of());
-        normalized.put("raw_input_summary", String.join(", ",
-                List.of(
-                        payload.productName().trim(),
-                        payload.targetCustomer().trim(),
-                        "CTA는 " + payload.ctaGoal().trim()
-                )));
+        normalized.put("required_fields_completed", missingFields.isEmpty());
+        normalized.put("missing_fields", missingFields);
+        normalized.put("raw_input_summary", buildRawInputSummary(payload));
+        normalized.put("input_quality", buildInputQualityPayload(payload, missingFields));
         return normalized;
     }
 
     private Map<String, Object> buildProductFactSheetPayload(SubmitIntakeRequest.ProductPromotionPayload payload) {
         Map<String, Object> factSheet = new LinkedHashMap<>();
+        List<String> missingFields = determineStrategicMissingFields(payload);
         factSheet.put("product_name", trimToNull(payload.productName()));
         factSheet.put("product_url", trimToNull(payload.productUrl()));
         factSheet.put("one_line_intro", trimToNull(payload.oneLineIntro()));
@@ -294,7 +292,66 @@ public class ProjectIntakeService {
         factSheet.put("target_duration_sec", payload.targetDurationSec() != null ? payload.targetDurationSec() : 25);
         factSheet.put("must_include_phrases", normalizeStringList(payload.mustIncludePhrases()));
         factSheet.put("avoid_phrases", normalizeStringList(payload.avoidPhrases()));
+        factSheet.put("strategic_gaps", missingFields);
+        factSheet.put("input_quality", buildInputQualityPayload(payload, missingFields));
         return factSheet;
+    }
+
+    private List<String> determineStrategicMissingFields(SubmitIntakeRequest.ProductPromotionPayload payload) {
+        List<String> missingFields = new java.util.ArrayList<>();
+        if (trimToNull(payload.oneLineIntro()) == null) {
+            missingFields.add("one_line_intro");
+        }
+        if (normalizeStringList(payload.proofPoints()).isEmpty()) {
+            missingFields.add("proof_points");
+        }
+        if (payload.targetDurationSec() == null) {
+            missingFields.add("target_duration_sec");
+        }
+        return missingFields;
+    }
+
+    private String buildRawInputSummary(SubmitIntakeRequest.ProductPromotionPayload payload) {
+        List<String> parts = new java.util.ArrayList<>();
+        if (trimToNull(payload.productName()) != null) {
+            parts.add(payload.productName().trim());
+        }
+        if (trimToNull(payload.targetCustomer()) != null) {
+            parts.add(payload.targetCustomer().trim());
+        }
+        if (trimToNull(payload.oneLineIntro()) != null) {
+            parts.add(payload.oneLineIntro().trim());
+        }
+        if (trimToNull(payload.ctaGoal()) != null) {
+            parts.add("CTA는 " + payload.ctaGoal().trim());
+        }
+        return String.join(", ", parts);
+    }
+
+    private Map<String, Object> buildInputQualityPayload(
+            SubmitIntakeRequest.ProductPromotionPayload payload,
+            List<String> missingFields
+    ) {
+        int totalStrategicFields = 3;
+        int completedFields = totalStrategicFields - missingFields.size();
+        List<String> defaultsUsed = new java.util.ArrayList<>();
+        if (trimToNull(payload.faceExposurePlan()) == null) {
+            defaultsUsed.add("face_exposure_plan");
+        }
+        if (trimToNull(payload.narrationStyle()) == null) {
+            defaultsUsed.add("narration_style");
+        }
+        if (payload.targetDurationSec() == null) {
+            defaultsUsed.add("target_duration_sec");
+        }
+        Map<String, Object> quality = new LinkedHashMap<>();
+        quality.put("completeness_score", Math.round((completedFields / (double) totalStrategicFields) * 100.0) / 100.0);
+        quality.put("has_proof_points", !normalizeStringList(payload.proofPoints()).isEmpty());
+        quality.put("has_one_line_intro", trimToNull(payload.oneLineIntro()) != null);
+        quality.put("has_target_duration", payload.targetDurationSec() != null);
+        quality.put("defaults_used", defaultsUsed);
+        quality.put("followup_slots", missingFields);
+        return quality;
     }
 
     private List<String> normalizeStringList(List<String> values) {

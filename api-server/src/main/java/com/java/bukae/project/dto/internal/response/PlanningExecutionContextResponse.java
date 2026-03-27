@@ -20,6 +20,7 @@ public record PlanningExecutionContextResponse(
         Map<String, Object> intakeContext,
         Map<String, Object> productFactSheet,
         List<Map<String, Object>> messages,
-        Map<String, Object> latestBrief
+        Map<String, Object> latestBrief,
+        Map<String, Object> latestGenerationFeedback
 ) {
 }

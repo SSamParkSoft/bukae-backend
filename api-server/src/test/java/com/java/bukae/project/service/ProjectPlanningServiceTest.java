@@ -98,7 +98,11 @@ class ProjectPlanningServiceTest {
                         "recommended", true
                 )),
                 List.of(Map.of("decision_id", "hook_style", "title", "훅 방향", "options", List.of(), "required", true)),
-                List.of()
+                List.of(),
+                Map.of(
+                        "winning_angle", Map.of("title", "문제 제기 후 빠른 제품 노출형"),
+                        "quality_scores", Map.of("overall", 0.91)
+                )
         );
 
         given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
@@ -122,6 +126,7 @@ class ProjectPlanningServiceTest {
         assertThat(response.planningStatus()).isEqualTo(PlanningStatus.WAITING_FOR_USER.name());
         assertThat(response.candidateAngles()).hasSize(1);
         assertThat(response.candidateAngles().get(0)).containsEntry("angle_id", "angle_problem_first");
+        assertThat(response.planningArtifacts()).containsKey("winning_angle");
         assertThat(response.messages()).hasSize(1);
     }
 

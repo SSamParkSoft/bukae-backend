@@ -3,6 +3,7 @@ package com.java.bukae.project.dto.response;
 import com.java.bukae.project.entity.GenerationRequest;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -20,6 +21,8 @@ public record GenerationResponse(
         String scriptUrl,
         Map<String, Object> guidePreview,
         String scriptPreview,
+        Map<String, Object> generationQualityReview,
+        Map<String, Object> variantBundle,
         List<GeneratedArtifactResponse> artifacts,
         String lastErrorCode,
         String lastErrorMessage,
@@ -53,6 +56,8 @@ public record GenerationResponse(
                 scriptUrl,
                 guidePreview,
                 scriptPreview,
+                copyObjectMap(guidePreview.get("generation_quality_review")),
+                copyObjectMap(guidePreview.get("variant_bundle")),
                 artifacts,
                 generationRequest.getLastErrorCode(),
                 generationRequest.getLastErrorMessage(),
@@ -62,5 +67,18 @@ public record GenerationResponse(
                 generationRequest.getCompletedAt(),
                 generationRequest.getUpdatedAt()
         );
+    }
+
+    private static Map<String, Object> copyObjectMap(Object rawValue) {
+        if (!(rawValue instanceof Map<?, ?> source)) {
+            return Map.of();
+        }
+        Map<String, Object> normalized = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : source.entrySet()) {
+            if (entry.getKey() != null) {
+                normalized.put(entry.getKey().toString(), entry.getValue());
+            }
+        }
+        return normalized;
     }
 }

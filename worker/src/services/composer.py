@@ -1,13 +1,13 @@
 import ffmpeg
 import os
-import logging
 import hashlib
+import re
 from typing import List, Tuple, Optional
 
 from src.dtos import Scene
 from src.config import config
 from src.logger import get_logger
-from src.exceptions import CompositionError
+from src.exceptions import CompositionError, InvalidPayloadError
 
 # [Strategy Pattern]
 from src.services.strategies.cpu import CpuStrategy
@@ -23,9 +23,12 @@ class Composer:
     후처리(Post-Processing) 로직을 담당합니다.
     """
 
-    def __init__(self, work_dir: str, task_id: str, target_fps: int = 30):
+    def __init__(self, work_dir: str, task_id: str, target_fps: int = 30, output_format: str = "mp4", codec: str | None = None, bitrate: str | None = None):
         self.work_dir = os.fspath(work_dir)
         self.target_fps = target_fps
+        self.output_format = self._normalize_output_format(output_format)
+        self.codec = codec
+        self.bitrate = bitrate
         self.logger = get_logger(__name__, job_id=task_id)
         
         # [New] Transition Manager (Manual Implementation)
@@ -46,7 +49,7 @@ class Composer:
         Returns:
             str: 최종 생성된 영상 파일의 절대 경로
         """
-        output_path = os.path.join(self.work_dir, "final_result.mp4")
+        output_path = os.path.join(self.work_dir, f"final_result.{self.output_format}")
         
         # 1. 입력 스트림 전처리 (Normalization)
         # 모든 입력 클립을 동일한 타임베이스와 오디오 포맷으로 통일해야 xfade 등에서 오류가 발생하지 않음
@@ -87,7 +90,7 @@ class Composer:
              mode_str = "CPU (libx264)"
 
         self.logger.info(f"🚀 [Composer] 최종 인코딩 시작 ({mode_str}, Speed: {playback_speed}x)")
-        output_args = strategy.get_final_output_args()
+        output_args = strategy.get_final_output_args(codec=self.codec, bitrate=self.bitrate)
 
         # [Debug] 입력 파일 상태 로깅
         self._log_clip_stats(clip_paths)
@@ -116,6 +119,15 @@ class Composer:
         allowed_gpu_ids = config.GPU_ALLOWED_IDS or [0]
         task_hash = int(hashlib.md5(self.work_dir.encode('utf-8')).hexdigest(), 16)
         return allowed_gpu_ids[task_hash % len(allowed_gpu_ids)]
+
+    def _normalize_output_format(self, output_format: str | None) -> str:
+        normalized = (output_format or "mp4").strip().lower().lstrip(".")
+        if not normalized or not re.fullmatch(r"[a-z0-9]+", normalized):
+            raise InvalidPayloadError(
+                "지원하지 않는 출력 포맷입니다.",
+                details={"outputFormat": output_format},
+            )
+        return normalized
 
     def _normalize_input_streams(self, clip_paths: List[str]) -> Tuple[List[object], List[object]]:
         v_streams = []

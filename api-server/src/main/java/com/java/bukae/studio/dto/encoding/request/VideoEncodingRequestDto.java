@@ -47,7 +47,6 @@ public record VideoEncodingRequestDto(
         List<SceneDto> scenes,
 
         @Valid
-        @NotNull
-        @Schema(description = "영상 메타데이터 (원본 링크, 플랫폼 정보)")
+        @Schema(description = "영상 메타데이터 (상품 정보가 없으면 생략 가능)")
         MetadataDto metadata
 ) {}

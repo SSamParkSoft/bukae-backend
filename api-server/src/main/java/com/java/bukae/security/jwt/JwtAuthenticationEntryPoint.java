@@ -49,6 +49,7 @@ public class JwtAuthenticationEntryPoint implements AuthenticationEntryPoint {
                         "/agent-test-url.html",
                         "/agent-test-analysis.html",
                         "/agent-test-chat.html",
+                        "/agent-test-guide.html",
                         "/agent-test-mock.css",
                         "/agent-test-mock.js"
         };

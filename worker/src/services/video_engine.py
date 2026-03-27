@@ -1,7 +1,6 @@
 import ffmpeg
 import os
 import hashlib
-import logging
 from typing import Optional
 
 from src.dtos import Scene
@@ -25,13 +24,16 @@ class VideoEngine:
     실제 로직은 각 하위 컴포넌트(Audio, Visual, Text, Executor)로 위임되어 있습니다.
     """
 
-    CANVAS_W = 1080
-    CANVAS_H = 1920
+    DEFAULT_CANVAS_W = 1080
+    DEFAULT_CANVAS_H = 1920
 
-    def __init__(self, work_dir: str, task_id: str, target_fps: int = 30):
+    def __init__(self, work_dir: str, task_id: str, target_fps: int = 30, resolution=None, background_color: str = "#000000"):
         self.work_dir = work_dir
         self.task_id = task_id
         self.target_fps = target_fps
+        self.canvas_w = int(getattr(resolution, 'width', self.DEFAULT_CANVAS_W))
+        self.canvas_h = int(getattr(resolution, 'height', self.DEFAULT_CANVAS_H))
+        self.background_color = background_color or "#000000"
         self.logger = get_logger(__name__, job_id=task_id)
         
         if not os.path.exists(work_dir):
@@ -39,8 +41,13 @@ class VideoEngine:
 
         # [Component Initialization]
         self.audio_mixer = AudioMixer()
-        self.visual_renderer = VisualRenderer(self.CANVAS_W, self.CANVAS_H, target_fps=target_fps)
-        self.text_service = TextOverlayService(self.CANVAS_W, self.CANVAS_H)
+        self.visual_renderer = VisualRenderer(
+            self.canvas_w,
+            self.canvas_h,
+            target_fps=target_fps,
+            background_color=self.background_color,
+        )
+        self.text_service = TextOverlayService(self.canvas_w, self.canvas_h)
         # Executor는 Task ID 로깅을 위해 매번 생성하거나 여기서 생성
         self.executor = FFmpegExecutor(task_id)
 

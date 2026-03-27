@@ -201,6 +201,10 @@ class ProjectPlanningWorkflowControllerTest {
                         "required", true
                 )),
                 List.of(),
+                Map.of(
+                        "winning_angle", Map.of("title", "문제 제기 후 빠른 제품 노출형"),
+                        "quality_scores", Map.of("overall", 0.9)
+                ),
                 List.of(new PlanningMessageResponse(
                         UUID.randomUUID(),
                         "assistant",

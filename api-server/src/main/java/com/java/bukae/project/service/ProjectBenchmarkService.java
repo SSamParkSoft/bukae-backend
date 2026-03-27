@@ -48,6 +48,16 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class ProjectBenchmarkService {
 
+    private static final Set<String> ALLOWED_BENCHMARK_FIXTURES = Set.of(
+            "product-hook-proof-fastcut",
+            "testimonial-demo-cta",
+            "talking-head-problem-solution",
+            "default",
+            "product",
+            "testimonial",
+            "talking-head"
+    );
+
     private static final Set<String> ALLOWED_REFERENCE_DIMENSIONS = Set.of(
             "structure",
             "edit_style",
@@ -264,10 +274,18 @@ public class ProjectBenchmarkService {
         String trimmed = rawUrl == null ? "" : rawUrl.trim();
         try {
             URI uri = new URI(trimmed);
-            if (uri.getScheme() == null || uri.getHost() == null) {
+            String scheme = uri.getScheme() == null ? null : uri.getScheme().toLowerCase(Locale.ROOT);
+            if (scheme == null) {
                 throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "URL 형식이 올바르지 않습니다.");
             }
-            String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
+            if (scheme.equals("fixture")) {
+                String fixtureId = normalizeFixtureId(uri);
+                validateFixtureId(fixtureId);
+                return "fixture://" + fixtureId;
+            }
+            if (uri.getHost() == null) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "URL 형식이 올바르지 않습니다.");
+            }
             if (!scheme.equals("http") && !scheme.equals("https")) {
                 throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "http/https URL만 허용됩니다.");
             }
@@ -282,6 +300,10 @@ public class ProjectBenchmarkService {
 
     private BenchmarkPlatformType detectPlatformType(String normalizedUrl) {
         URI uri = URI.create(normalizedUrl);
+        String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.ROOT) : "";
+        if ("fixture".equals(scheme)) {
+            return BenchmarkPlatformType.FIXTURE;
+        }
         String host = uri.getHost().toLowerCase(Locale.ROOT);
 
         if (host.contains("youtube.com") || host.contains("youtu.be")) {
@@ -294,6 +316,30 @@ public class ProjectBenchmarkService {
             return BenchmarkPlatformType.TIKTOK;
         }
         return BenchmarkPlatformType.OTHER;
+    }
+
+    private String normalizeFixtureId(URI uri) {
+        String candidate = uri.getHost();
+        if (candidate == null || candidate.isBlank()) {
+            candidate = uri.getPath();
+        }
+        if (candidate == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "fixture URL 형식이 올바르지 않습니다.");
+        }
+        String normalized = candidate.replaceFirst("^/+", "").trim().toLowerCase(Locale.ROOT);
+        if (normalized.isBlank()) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "fixture id는 필수입니다.");
+        }
+        return normalized;
+    }
+
+    private void validateFixtureId(String fixtureId) {
+        if (!ALLOWED_BENCHMARK_FIXTURES.contains(fixtureId)) {
+            throw new BusinessException(
+                    ErrorCode.INVALID_INPUT_VALUE,
+                    "알 수 없는 benchmark fixture입니다. 허용값: " + String.join(", ", ALLOWED_BENCHMARK_FIXTURES)
+            );
+        }
     }
 
     private List<String> normalizeStringList(List<String> values) {

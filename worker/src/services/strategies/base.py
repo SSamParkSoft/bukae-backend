@@ -12,7 +12,7 @@ class FFmpegStrategy(ABC):
         pass
 
     @abstractmethod
-    def apply_scale(self, stream, width: int, height: int, mode: str = 'contain'):
+    def apply_scale(self, stream, width: int, height: int, mode: str = 'contain', pad_color: str = 'black'):
         """
         해상도 조정 (Scale)
         mode: 'cover' | 'contain' | 'force'
@@ -30,6 +30,6 @@ class FFmpegStrategy(ABC):
         pass
 
     @abstractmethod
-    def get_final_output_args(self) -> dict:
+    def get_final_output_args(self, codec: str | None = None, bitrate: str | None = None) -> dict:
         """[Composer 용] 최종 병합영상 인코딩 파라미터 반환"""
         pass

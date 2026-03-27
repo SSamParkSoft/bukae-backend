@@ -31,6 +31,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -164,7 +165,58 @@ class ProjectIntakeServiceTest {
         assertThat(response.currentStep()).isEqualTo(ProjectCurrentStep.PLANNING.name());
         assertThat(response.productFactSheet()).containsEntry("product_name", "에어슬림 무선 청소기");
         assertThat(factSheetCaptor.getValue().getFactSheetPayload()).containsEntry("cta_goal", "상세페이지 클릭 유도");
+        assertThat(response.normalizedFormPayload()).containsEntry("required_fields_completed", true);
+        assertThat(((Map<?, ?>) response.normalizedFormPayload().get("input_quality")).get("completeness_score")).isEqualTo(1.0);
         assertThat(signalCaptor.getValue().category()).isEqualTo("PRODUCT_PROMOTION");
+    }
+
+    @Test
+    @DisplayName("intake 제출은 전략적으로 비어 있는 필드를 normalized payload에 missing_fields로 남겨야 한다")
+    void submitIntake_shouldRecordStrategicMissingFields() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+        project.updateCategory(ContentCategory.PRODUCT_PROMOTION);
+        project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.INTAKE_FORM);
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(project.getProjectId()))
+                .willReturn(Optional.empty());
+        given(intakeSubmissionRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        given(productFactSheetRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(ProjectView.from(project)));
+        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
+
+        IntakeResponse response = projectIntakeService.submitIntake(
+                project.getProjectId(),
+                userId,
+                new SubmitIntakeRequest(
+                        "PRODUCT_PROMOTION",
+                        new SubmitIntakeRequest.ProductPromotionPayload(
+                                null,
+                                "에어슬림 무선 청소기",
+                                null,
+                                "무거운 청소기는 자주 꺼내 쓰기 부담스럽다",
+                                List.of("가볍다"),
+                                List.of(),
+                                null,
+                                "20~30대 1인가구",
+                                "상세페이지 클릭 유도",
+                                null,
+                                null,
+                                null,
+                                List.of(),
+                                List.of()
+                        )
+                )
+        );
+
+        assertThat(response.normalizedFormPayload()).containsEntry("required_fields_completed", false);
+        assertThat((List<String>) response.normalizedFormPayload().get("missing_fields"))
+                .contains("one_line_intro", "proof_points", "target_duration_sec");
+        assertThat(((Map<?, ?>) response.productFactSheet().get("input_quality")).get("has_target_duration")).isEqualTo(false);
+        assertThat((List<String>) response.productFactSheet().get("strategic_gaps"))
+                .contains("one_line_intro", "proof_points", "target_duration_sec");
     }
 
     @Test

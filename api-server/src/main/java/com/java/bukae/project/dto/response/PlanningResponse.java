@@ -13,6 +13,7 @@ public record PlanningResponse(
         List<Map<String, Object>> candidateAngles,
         List<Map<String, Object>> decisionCards,
         List<Map<String, Object>> clarifyingQuestions,
+        Map<String, Object> planningArtifacts,
         List<PlanningMessageResponse> messages,
         boolean readyForApproval,
         String projectStatus,

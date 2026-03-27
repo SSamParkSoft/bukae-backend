@@ -55,7 +55,11 @@ class TextOverlayService:
         
         # 4. 좌표 계산식 생성
         line_spacing = effective_font_size * 0.2
-        raw_x, raw_y = calculate_bbox_position(text_obj.transform.model_dump())
+        raw_x, raw_y = calculate_bbox_position(
+            text_obj.transform.model_dump(),
+            fallback_width=self.canvas_w,
+            fallback_height=0.0,
+        )
         
         # [Defensive] transform.py의 fallback이 동작하지 않을 경우를 대비해 수동 보정
         # box_w_raw가 0이면(Canvas Mode) box_w는 1080임.

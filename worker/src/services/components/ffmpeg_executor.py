@@ -1,11 +1,12 @@
 import os
 import shutil
 import subprocess
+import threading
 import ffmpeg
 
 from src.config import config
 from src.logger import get_logger
-from src.exceptions import RenderingError, WorkerError
+from src.exceptions import RenderingError, WorkerError, ErrorCode
 
 class FFmpegExecutor:
     """
@@ -74,17 +75,55 @@ class FFmpegExecutor:
             source_process = source_stream.run_async(pipe_stdout=True, pipe_stderr=True)
             
             # 4. 파이프 스트리밍 (Generator -> Encoder)
-            try:
-                self.logger.debug("🔄 [파이프라인] 스트림 전송 중...")
-                shutil.copyfileobj(source_process.stdout, encoder_process.stdin, length=1024*1024)
-                self.logger.debug("✅ [파이프라인] 전송 완료")
-            except (BrokenPipeError, OSError) as e:
-                self.logger.warning(f"🔌 [파이프라인] 조기 종료됨: {e}")
-            
-            source_process.stdout.close()
-            
             # 5. 종료 대기
             timeout_val = max(duration * 2, 60)
+            copy_state = {"error": None}
+
+            def stream_pipe():
+                try:
+                    self.logger.debug("🔄 [파이프라인] 스트림 전송 중...")
+                    shutil.copyfileobj(source_process.stdout, encoder_process.stdin, length=1024 * 1024)
+                    self.logger.debug("✅ [파이프라인] 전송 완료")
+                except (BrokenPipeError, OSError) as e:
+                    self.logger.warning(f"🔌 [파이프라인] 조기 종료됨: {e}")
+                except Exception as e:
+                    copy_state["error"] = e
+                finally:
+                    if source_process.stdout:
+                        source_process.stdout.close()
+                    if encoder_process.stdin:
+                        try:
+                            encoder_process.stdin.close()
+                        except OSError:
+                            pass
+
+            copy_thread = threading.Thread(target=stream_pipe, name=f"ffmpeg-pipe-{output_path}", daemon=True)
+            copy_thread.start()
+            copy_thread.join(timeout=timeout_val)
+
+            if copy_thread.is_alive():
+                self.logger.error(f"❌ [파이프라인] 소스 스트림 전송 시간 초과 ({timeout_val}초) -> 강제 종료")
+                source_process.kill()
+                encoder_process.kill()
+                copy_thread.join(timeout=5)
+                _, enc_stderr = encoder_process.communicate()
+                _, src_stderr = source_process.communicate()
+                raise RenderingError(
+                    "FFmpeg 소스 스트림 전송 시간 초과",
+                    details={
+                        "encoder_stderr": enc_stderr.decode('utf-8', errors='replace') if enc_stderr else "",
+                        "source_stderr": src_stderr.decode('utf-8', errors='replace') if src_stderr else "",
+                    },
+                    retryable=True
+                )
+
+            if copy_state["error"] is not None:
+                raise RenderingError(
+                    "FFmpeg 파이프라인 스트림 전송 실패",
+                    details={"error": str(copy_state["error"])},
+                    original_exception=copy_state["error"]
+                )
+
             try:
                 _, enc_stderr = encoder_process.communicate(timeout=timeout_val)
             except subprocess.TimeoutExpired:
@@ -119,4 +158,10 @@ class FFmpegExecutor:
 
         except OSError as e:
             self.logger.error(f"❌ [시스템 오류] 프로세스를 실행할 수 없습니다: {e}", exc_info=True)
-            raise WorkerError("FFmpeg 프로세스 실행 불가")
+            raise WorkerError(
+                code=ErrorCode.SYS_INTERNAL_ERROR,
+                message="FFmpeg 프로세스 실행 불가",
+                details={"output_path": output_path, "error": str(e)},
+                retryable=False,
+                original_exception=e,
+            )

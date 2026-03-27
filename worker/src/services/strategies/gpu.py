@@ -2,6 +2,7 @@ import ffmpeg
 from src.config import config
 from .base import FFmpegStrategy
 from .cpu import CpuStrategy
+from src.exceptions import InvalidPayloadError
 
 class GpuStrategy(CpuStrategy):
     """
@@ -55,9 +56,29 @@ class GpuStrategy(CpuStrategy):
     # apply_scale은 CpuStrategy(부모)의 로직을 그대로 사용 (SW Scale)
     # create_input에서 hwaccel='cuda'를 썼으므로 디코딩 부하만 감소.
 
-    def get_final_output_args(self) -> dict:
-        return {
-            'vcodec': 'h264_nvenc',   # [Compatibility] HEVC -> H.264
+    def _resolve_final_codec(self, codec: str | None) -> tuple[str, str]:
+        normalized = (codec or 'h264').strip().lower()
+        codec_map = {
+            'h264': ('h264_nvenc', 'high'),
+            'avc': ('h264_nvenc', 'high'),
+            'libx264': ('h264_nvenc', 'high'),
+            'h265': ('hevc_nvenc', 'main'),
+            'hevc': ('hevc_nvenc', 'main'),
+            'libx265': ('hevc_nvenc', 'main'),
+        }
+
+        if normalized not in codec_map:
+            raise InvalidPayloadError(
+                f"지원하지 않는 비디오 코덱입니다: {codec}",
+                details={"codec": codec},
+            )
+
+        return codec_map[normalized]
+
+    def get_final_output_args(self, codec: str | None = None, bitrate: str | None = None) -> dict:
+        vcodec, profile = self._resolve_final_codec(codec)
+        args = {
+            'vcodec': vcodec,
             'acodec': 'aac',
             'audio_bitrate': '192k',
             'ar': '44100',
@@ -65,13 +86,8 @@ class GpuStrategy(CpuStrategy):
             
             # [NVENC Optimized Setting]
             'preset': 'p4',           # Balanced Performance
-            'cq': '25',               # Constant Quality
-            'qmin': '21', 'qmax': '29',
-            'b:v': '0',               # Disable CBR for CQ
-            'maxrate:v': '12M',       # Peak Cap
-            'bufsize:v': '24M',       # Buffer
-            'profile:v': 'high',      # H.264 High Profile
-            'level:v': '4.1',
+            'profile:v': profile,
+            'level:v': '5.1' if vcodec == 'hevc_nvenc' else '4.1',
             'rc-lookahead': '16',
             'spatial-aq': '1',
             'temporal-aq': '1',
@@ -80,3 +96,20 @@ class GpuStrategy(CpuStrategy):
             # Stability
             'max_muxing_queue_size': '1024'
         }
+
+        if vcodec == 'hevc_nvenc':
+            args['tag:v'] = 'hvc1'
+
+        if bitrate:
+            args['video_bitrate'] = bitrate
+            args['maxrate:v'] = bitrate
+            args['bufsize:v'] = bitrate
+        else:
+            args['cq'] = '25'
+            args['qmin'] = '21'
+            args['qmax'] = '29'
+            args['b:v'] = '0'
+            args['maxrate:v'] = '12M'
+            args['bufsize:v'] = '24M'
+
+        return args

@@ -1,0 +1,1066 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BUKAE Shoot Guide</title>
+    <script src="/agent-test-mock.js" defer></script>
+    <style>
+        * {
+            -webkit-font-smoothing: antialiased;
+            box-sizing: border-box;
+        }
+
+        html,
+        body {
+            margin: 0;
+            height: 100%;
+            min-height: 100%;
+            background: #ffffff;
+            font-family: "Pretendard Variable", "Pretendard", "SUIT", "Noto Sans KR", sans-serif;
+        }
+
+        a {
+            text-decoration: none;
+            color: inherit;
+        }
+
+        button,
+        input,
+        textarea {
+            font: inherit;
+        }
+
+        button {
+            border: 0;
+            background: none;
+            cursor: pointer;
+        }
+
+        .guide-page {
+            position: relative;
+            min-height: 100vh;
+            overflow: hidden;
+            background: #ffffff;
+        }
+
+        .guide-page .image {
+            position: absolute;
+            inset: 0;
+            background:
+                radial-gradient(circle at 18% 10%, rgba(255, 255, 255, 0.94), transparent 18%),
+                radial-gradient(circle at 86% 12%, rgba(255, 255, 255, 0.78), transparent 18%),
+                radial-gradient(circle at 48% 104%, rgba(201, 211, 220, 0.24), transparent 30%),
+                linear-gradient(180deg, #f8f7f4 0%, #f2f0eb 48%, #efede8 100%);
+        }
+
+        .guide-page .ellipse,
+        .guide-page .div,
+        .guide-page .ellipse-2 {
+            position: absolute;
+            width: 741px;
+            height: 591px;
+            background-color: #a9b6c2;
+            border-radius: 370.5px / 295.5px;
+            filter: blur(400px);
+            opacity: 0.06;
+        }
+
+        .guide-page .ellipse {
+            left: -180px;
+            bottom: -120px;
+        }
+
+        .guide-page .div {
+            right: 120px;
+            bottom: -160px;
+        }
+
+        .guide-page .ellipse-2 {
+            left: 50%;
+            bottom: -220px;
+            transform: translateX(-50%);
+        }
+
+        .desktop-shell {
+            position: relative;
+            z-index: 1;
+            width: min(1536px, 100vw);
+            height: 900px;
+            margin: 0 auto;
+            overflow: hidden;
+        }
+
+        .frame {
+            display: flex;
+            flex-direction: column;
+            width: 238px;
+            height: calc(100% - 89px);
+            align-items: flex-start;
+            gap: 0;
+            padding: 52px 20px 18px;
+            position: absolute;
+            top: 89px;
+            left: 0;
+            border-right: 1px solid #9facb266;
+            backdrop-filter: blur(100px) brightness(100%);
+            -webkit-backdrop-filter: blur(100px) brightness(100%);
+        }
+
+        .frame-2 {
+            display: inline-flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 20px;
+            width: 100%;
+        }
+
+        .frame-3 {
+            display: flex;
+            align-items: center;
+            justify-content: flex-start;
+            gap: 14px;
+            width: 100%;
+        }
+
+        .material-symbols-wrapper,
+        .div-wrapper,
+        .frame-4 {
+            display: flex;
+            flex-direction: column;
+            width: 32px;
+            height: 32px;
+            align-items: center;
+            justify-content: center;
+            border-radius: 8px;
+            box-shadow: 0 0 16px rgba(0, 0, 0, 0.1);
+            flex-shrink: 0;
+        }
+
+        .material-symbols-wrapper {
+            background-color: #5e8790;
+        }
+
+        .div-wrapper {
+            background-color: #111111;
+        }
+
+        .frame-4 {
+            background-color: rgba(17, 17, 17, 0.6);
+        }
+
+        .text-wrapper-2 {
+            display: grid;
+            place-items: center;
+            width: 100%;
+            height: 100%;
+            font-weight: 500;
+            color: #ffffff;
+            font-size: 16px;
+            letter-spacing: -0.32px;
+            line-height: 22px;
+        }
+
+        .vector {
+            width: 18px;
+            height: 18px;
+            color: #ffffff;
+        }
+
+        .text-wrapper,
+        .AI,
+        .text-wrapper-3 {
+            width: auto;
+            font-size: 15px;
+            text-align: left;
+            letter-spacing: -0.6px;
+            line-height: 21px;
+            white-space: normal;
+        }
+
+        .text-wrapper {
+            font-weight: 500;
+            color: #5e8790;
+        }
+
+        .AI {
+            font-weight: 700;
+            color: #111111;
+        }
+
+        .text-wrapper-3 {
+            font-weight: 500;
+            color: #454545;
+        }
+
+        .rectangle,
+        .rectangle-2 {
+            position: relative;
+            width: 1px;
+            height: 52px;
+            margin-left: 15px;
+        }
+
+        .rectangle {
+            background-color: #5e8790;
+        }
+
+        .rectangle-2 {
+            background-color: rgba(17, 17, 17, 0.8);
+        }
+
+        .frame-5 {
+            display: flex;
+            width: 188px;
+            height: 36px;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 8px 14px;
+            position: absolute;
+            left: 10px;
+            bottom: 18px;
+            background-color: #aeaeae;
+            border-radius: 8px;
+            box-shadow: 0 0 16px rgba(0, 0, 0, 0.1);
+        }
+
+        .vector-wrapper {
+            position: relative;
+            width: 24px;
+            height: 24px;
+            transform: rotate(180deg);
+        }
+
+        .img {
+            width: 24px;
+            height: 24px;
+            transform: rotate(-180deg);
+            color: #ffffff;
+        }
+
+        .text-wrapper-4 {
+            font-weight: 500;
+            color: #ffffff;
+            font-size: 14px;
+            letter-spacing: -0.5px;
+            line-height: 20px;
+            white-space: nowrap;
+        }
+
+        .frame-6 {
+            display: flex;
+            width: 100%;
+            height: 89px;
+            align-items: center;
+            justify-content: space-between;
+            padding: 24px 28px 22px;
+            position: absolute;
+            top: 0;
+            left: 0;
+            border-bottom: 1px solid #9facb266;
+        }
+
+        .frame-wrapper {
+            display: inline-flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .subtract-wrapper {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .subtract {
+            width: 72px;
+            height: 36px;
+            display: grid;
+            place-items: center;
+            color: #111111b8;
+        }
+
+        .brand-word {
+            color: #6f7479;
+            font-size: 24px;
+            font-weight: 700;
+            letter-spacing: -0.04em;
+            line-height: 1;
+        }
+
+        .frame-7 {
+            display: inline-flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 8px;
+        }
+
+        .qlementine-icons {
+            width: 40px;
+            height: 40px;
+            border-radius: 999px;
+            display: grid;
+            place-items: center;
+            background: rgba(255, 255, 255, 0.92);
+            border: 2px solid #111111;
+        }
+
+        .frame-8 {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 18px;
+            background-color: rgba(17, 17, 17, 0.08);
+            border-radius: 32px;
+        }
+
+        .text-wrapper-5 {
+            font-weight: 400;
+            color: #111111;
+            font-size: 16px;
+            letter-spacing: -0.48px;
+            line-height: 22px;
+            white-space: nowrap;
+        }
+
+        .overlay {
+            display: flex;
+            flex-direction: column;
+            width: 214px;
+            height: calc(100% - 89px);
+            align-items: flex-start;
+            position: absolute;
+            top: 89px;
+            right: 0;
+            border-left: 1px solid #9facb266;
+            backdrop-filter: blur(10px) brightness(100%);
+            -webkit-backdrop-filter: blur(10px) brightness(100%);
+        }
+
+        .horizontal-border,
+        .horizontal-border-2,
+        .horizontal-border-3 {
+            display: flex;
+            align-self: stretch;
+            width: 100%;
+            border-bottom: 1px solid rgba(17, 17, 17, 0.1);
+        }
+
+        .horizontal-border {
+            flex-direction: column;
+            align-items: flex-start;
+            padding: 14px;
+        }
+
+        .horizontal-border-2,
+        .horizontal-border-3 {
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 14px;
+            padding: 14px;
+        }
+
+        .text-wrapper-6 {
+            color: rgba(17, 17, 17, 0.4);
+            font-size: 12px;
+            letter-spacing: 0.16em;
+            white-space: nowrap;
+        }
+
+        .text-wrapper-7 {
+            color: #111111;
+            font-size: 13px;
+            letter-spacing: 0.12em;
+            line-height: normal;
+        }
+
+        .overlay-border,
+        .mini-card {
+            display: grid;
+            gap: 8px;
+            padding: 12px;
+            width: 100%;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.42);
+            border: 1px solid rgba(17, 17, 17, 0.08);
+        }
+
+        .text-wrapper-8 {
+            color: #111111;
+            font-size: 14px;
+            font-weight: 700;
+            letter-spacing: -0.56px;
+        }
+
+        .text-wrapper-9,
+        .mini-card span {
+            color: rgba(17, 17, 17, 0.62);
+            font-size: 12px;
+            line-height: 17px;
+        }
+
+        .mini-card strong {
+            font-size: 12px;
+            letter-spacing: -0.24px;
+        }
+
+        .main-area {
+            position: absolute;
+            top: 89px;
+            left: 238px;
+            width: calc(100% - 452px);
+            height: calc(100% - 89px);
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+            overflow: hidden;
+        }
+
+        .main-area::before,
+        .main-area::after {
+            content: "";
+            position: absolute;
+            pointer-events: none;
+        }
+
+        .main-area::before {
+            right: 44px;
+            bottom: -46px;
+            width: 558px;
+            height: 676px;
+            background:
+                linear-gradient(130deg, rgba(197, 206, 214, 0.22), rgba(197, 206, 214, 0.03) 58%),
+                linear-gradient(164deg, rgba(232, 236, 240, 0.3), rgba(232, 236, 240, 0) 54%);
+            clip-path: polygon(42% 0, 100% 18%, 82% 100%, 18% 100%, 0 54%);
+            opacity: 0.96;
+        }
+
+        .main-area::after {
+            right: 138px;
+            bottom: -22px;
+            width: 356px;
+            height: 480px;
+            background: linear-gradient(180deg, rgba(212, 221, 229, 0.22), rgba(212, 221, 229, 0));
+            clip-path: polygon(38% 0, 100% 14%, 76% 100%, 4% 100%);
+        }
+
+        .main-head {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 20px 20px 4px;
+            z-index: 1;
+        }
+
+        .group {
+            color: #8a8f96;
+            font-size: 18px;
+            font-weight: 700;
+            letter-spacing: -0.04em;
+        }
+
+        .text-wrapper-15 {
+            color: #111111;
+            font-size: 20px;
+            line-height: 28px;
+            letter-spacing: -0.02em;
+            font-family: "Zeroes 2-Regular", "Pretendard Variable", "Pretendard", sans-serif;
+        }
+
+        .step-copy {
+            padding: 10px 20px 8px;
+            z-index: 1;
+        }
+
+        .step-copy p {
+            margin: 0;
+            color: #111111;
+            font-size: 15px;
+            letter-spacing: -0.48px;
+            line-height: 22px;
+        }
+
+        .step-copy strong {
+            font-weight: 700;
+        }
+
+        .step-copy span {
+            font-size: 13px;
+            line-height: 18px;
+            font-weight: 400;
+        }
+
+        .guide-scroll {
+            position: relative;
+            z-index: 1;
+            flex: 1 1 auto;
+            min-height: 0;
+            padding: 18px 20px 120px;
+            overflow-y: auto;
+            overflow-x: hidden;
+            display: grid;
+            gap: 16px;
+            scrollbar-width: thin;
+            scrollbar-color: rgba(17, 17, 17, 0.18) transparent;
+        }
+
+        .guide-scroll::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        .guide-scroll::-webkit-scrollbar-thumb {
+            background: rgba(17, 17, 17, 0.18);
+            border-radius: 999px;
+        }
+
+        .glass-card {
+            display: grid;
+            gap: 16px;
+            padding: 18px;
+            border-radius: 20px;
+            border: 1px solid rgba(17, 17, 17, 0.08);
+            background: rgba(255, 255, 255, 0.66);
+            box-shadow: 0 8px 18px rgba(36, 44, 53, 0.08);
+            backdrop-filter: blur(10px) brightness(100%);
+            -webkit-backdrop-filter: blur(10px) brightness(100%);
+        }
+
+        .section-head {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 12px;
+        }
+
+        .eyebrow {
+            color: rgba(17, 17, 17, 0.46);
+            font-size: 11px;
+            letter-spacing: 0.16em;
+            text-transform: uppercase;
+        }
+
+        .section-head h2,
+        .section-head h3 {
+            margin: 0;
+            color: #111111;
+            font-size: 20px;
+            letter-spacing: -0.04em;
+            line-height: 1.3;
+        }
+
+        .section-head p,
+        .support-copy,
+        .scene-card p,
+        .script-block p,
+        .checklist-item span {
+            margin: 6px 0 0;
+            color: rgba(17, 17, 17, 0.66);
+            font-size: 13px;
+            line-height: 19px;
+        }
+
+        .status-chip {
+            display: inline-flex;
+            align-items: center;
+            min-height: 30px;
+            padding: 0 12px;
+            border-radius: 999px;
+            background: rgba(17, 17, 17, 0.08);
+            color: #111111;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .grid-2,
+        .scene-grid,
+        .script-grid,
+        .summary-grid {
+            display: grid;
+            gap: 12px;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .summary-card,
+        .scene-card,
+        .script-block,
+        .checklist-item {
+            display: grid;
+            gap: 8px;
+            padding: 14px;
+            border-radius: 14px;
+            background: rgba(238, 239, 241, 0.88);
+            border: 1px solid rgba(17, 17, 17, 0.08);
+        }
+
+        .summary-card strong,
+        .scene-card strong,
+        .script-block strong,
+        .checklist-item strong {
+            font-size: 13px;
+            letter-spacing: -0.3px;
+            color: #111111;
+        }
+
+        .scene-card ul,
+        .script-block ul {
+            margin: 0;
+            padding-left: 18px;
+            color: rgba(17, 17, 17, 0.7);
+            font-size: 13px;
+            line-height: 20px;
+        }
+
+        .chip-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .chip-row span {
+            display: inline-flex;
+            align-items: center;
+            min-height: 34px;
+            padding: 0 12px;
+            border-radius: 999px;
+            border: 1px solid rgba(17, 17, 17, 0.08);
+            background: rgba(255, 255, 255, 0.72);
+            font-size: 13px;
+            color: #111111;
+        }
+
+        .action-bar {
+            position: absolute;
+            left: 238px;
+            bottom: 0;
+            width: calc(100% - 452px);
+            padding: 0 20px 18px;
+            z-index: 2;
+        }
+
+        .action-bar-inner {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            min-height: 58px;
+            padding: 10px 12px;
+            border-radius: 18px;
+            border: 1px solid rgba(17, 17, 17, 0.08);
+            background: rgba(255, 255, 255, 0.78);
+            box-shadow: 0 8px 20px rgba(36, 44, 53, 0.08);
+            backdrop-filter: blur(100px) brightness(100%);
+            -webkit-backdrop-filter: blur(100px) brightness(100%);
+        }
+
+        .action-copy {
+            color: rgba(17, 17, 17, 0.66);
+            font-size: 13px;
+            line-height: 18px;
+            padding-left: 8px;
+        }
+
+        .button-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .button-ghost,
+        .button-primary {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 148px;
+            min-height: 40px;
+            padding: 0 16px;
+            border-radius: 10px;
+            font-size: 14px;
+            font-weight: 600;
+            letter-spacing: -0.28px;
+        }
+
+        .button-ghost {
+            background: rgba(17, 17, 17, 0.08);
+            color: #111111;
+        }
+
+        .button-primary {
+            background: #111111;
+            color: #ffffff;
+        }
+
+        .user-icon,
+        .logo-sigil {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        @media (max-width: 1500px) {
+            .desktop-shell {
+                width: 100%;
+                height: auto;
+                min-height: 900px;
+            }
+
+            .main-area,
+            .action-bar {
+                width: calc(100% - 452px);
+            }
+        }
+
+        @media (max-width: 1180px) {
+            .frame,
+            .overlay {
+                display: none;
+            }
+
+            .desktop-shell {
+                min-height: auto;
+                height: auto;
+            }
+
+            .frame-6 {
+                position: relative;
+                padding: 24px 18px;
+            }
+
+            .main-area,
+            .action-bar {
+                position: relative;
+                top: 0;
+                left: 0;
+                width: 100%;
+            }
+
+            .main-area {
+                height: auto;
+            }
+
+            .guide-scroll {
+                padding: 18px 18px 110px;
+            }
+
+            .action-bar {
+                padding: 0 18px 18px;
+            }
+
+            .grid-2,
+            .scene-grid,
+            .script-grid,
+            .summary-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="guide-page">
+        <div class="image" aria-hidden="true"></div>
+        <div class="ellipse" aria-hidden="true"></div>
+        <div class="div" aria-hidden="true"></div>
+        <div class="ellipse-2" aria-hidden="true"></div>
+
+        <div class="desktop-shell">
+            <div class="frame">
+                <div class="frame-2">
+                    <div class="frame-3">
+                        <div class="material-symbols-wrapper">
+                            <svg class="vector" viewBox="0 0 24 24" fill="none">
+                                <path d="M6 12.5L10.2 16.5L18 7.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                            </svg>
+                        </div>
+                        <div class="text-wrapper">숏폼 URL 입력</div>
+                    </div>
+                    <div class="rectangle"></div>
+                    <div class="frame-3">
+                        <div class="material-symbols-wrapper"><div class="text-wrapper-2">2</div></div>
+                        <div class="text-wrapper">분석 결과 확인</div>
+                    </div>
+                    <div class="rectangle"></div>
+                    <div class="frame-3">
+                        <div class="material-symbols-wrapper"><div class="text-wrapper-2">3</div></div>
+                        <div class="text-wrapper">제작 정보 입력</div>
+                    </div>
+                    <div class="rectangle"></div>
+                    <div class="frame-3">
+                        <div class="material-symbols-wrapper"><div class="text-wrapper-2">4</div></div>
+                        <div class="text-wrapper">AI 분석 &amp; 기획</div>
+                    </div>
+                    <div class="rectangle-2"></div>
+                    <div class="frame-3">
+                        <div class="div-wrapper"><div class="text-wrapper-2">5</div></div>
+                        <div class="AI">촬영가이드 &amp; 스크립트</div>
+                    </div>
+                </div>
+                <a class="frame-5" href="/agent-test-chat.html">
+                    <div class="vector-wrapper">
+                        <svg class="img" viewBox="0 0 24 24" fill="none">
+                            <path d="M15 18L9 12L15 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                    </div>
+                    <div class="text-wrapper-4">이전 단계</div>
+                </a>
+            </div>
+
+            <div class="frame-6">
+                <div class="frame-wrapper">
+                    <div class="subtract-wrapper">
+                        <div class="subtract" aria-hidden="true">
+                            <svg class="logo-sigil" viewBox="0 0 120 60" fill="none">
+                                <path d="M24 46C38 53 58 54 75 46C85 41 91 34 92 27C89 31 84 34 76 36C68 38 61 38 53 37C60 34 64 30 65 25C61 28 54 30 47 30C36 30 29 24 31 15C18 22 14 36 24 46Z" fill="currentColor"/>
+                                <path d="M88 13C76 4 54 4 38 13C30 17 25 23 24 29C28 24 34 21 42 19C50 17 57 17 65 18C58 21 54 25 53 30C57 27 64 25 71 25C82 25 89 31 87 40C99 33 101 20 88 13Z" fill="currentColor"/>
+                                <circle cx="58" cy="21" r="3.6" fill="currentColor"/>
+                                <circle cx="62" cy="39" r="3.6" fill="currentColor"/>
+                            </svg>
+                        </div>
+                    </div>
+                    <div class="brand-word">BUKAE</div>
+                </div>
+                <div class="frame-7">
+                    <div class="qlementine-icons">
+                        <svg class="user-icon" viewBox="0 0 24 24" fill="none">
+                            <path d="M12 12C14.4853 12 16.5 9.98528 16.5 7.5C16.5 5.01472 14.4853 3 12 3C9.51472 3 7.5 5.01472 7.5 7.5C7.5 9.98528 9.51472 12 12 12Z" fill="currentColor"/>
+                            <path d="M4 20.25C4.82 17.02 7.76 14.75 12 14.75C16.24 14.75 19.18 17.02 20 20.25" fill="currentColor"/>
+                        </svg>
+                    </div>
+                    <div class="frame-8"><div class="text-wrapper-5">My ID</div></div>
+                </div>
+            </div>
+
+            <aside class="overlay">
+                <div class="horizontal-border"><div class="text-wrapper-6">GUIDE PANEL</div></div>
+                <div class="horizontal-border-2">
+                    <div class="text-wrapper-7">PLANNING BASIS</div>
+                    <div class="mini-card">
+                        <strong>선택된 기획 각도</strong>
+                        <span>출근 전 5초 톤업 훅</span>
+                    </div>
+                    <div class="mini-card">
+                        <strong>브랜드 톤</strong>
+                        <span>깔끔하고 신뢰감 있는 미니멀 뷰티 톤</span>
+                    </div>
+                </div>
+                <div class="horizontal-border-3">
+                    <div class="text-wrapper-7">DELIVERABLES</div>
+                    <div class="mini-card">
+                        <strong>촬영 컷 리스트</strong>
+                        <span>훅 컷, 제형 컷, 사용감 컷, 전후 컷, CTA 컷</span>
+                    </div>
+                    <div class="mini-card">
+                        <strong>스크립트 톤</strong>
+                        <span>과장 없이 빠르게 설득하는 짧은 문장 위주</span>
+                    </div>
+                </div>
+                <div class="horizontal-border-2">
+                    <div class="text-wrapper-7">NEXT</div>
+                    <div class="mini-card">
+                        <strong>다음 작업</strong>
+                        <span>이 가이드를 기준으로 실제 촬영과 편집 화면으로 이어질 수 있습니다.</span>
+                    </div>
+                </div>
+            </aside>
+
+            <div class="main-area">
+                <div class="main-head">
+                    <div class="group">BUKAE</div>
+                    <div class="text-wrapper-15">SHOOT GUIDE &amp; SCRIPT</div>
+                </div>
+                <div class="step-copy">
+                    <p><strong>STEP 5 | 촬영가이드 &amp; 스크립트</strong> <span>planning에서 정한 기획 방향을 실제 촬영 컷과 대사 흐름으로 바로 옮길 수 있게 정리했습니다.</span></p>
+                </div>
+
+                <div class="guide-scroll">
+                    <section class="glass-card">
+                        <div class="section-head">
+                            <div>
+                                <div class="eyebrow">Concept Summary</div>
+                                <h2>이번 영상의 촬영 방향</h2>
+                                <p>바쁜 아침 상황에서 바로 체감되는 톤업 효과를 핵심으로, 빠른 훅과 짧은 시연 중심으로 갑니다.</p>
+                            </div>
+                            <span class="status-chip">guide ready</span>
+                        </div>
+
+                        <div class="summary-grid">
+                            <div class="summary-card">
+                                <strong>메인 훅</strong>
+                                <span>“아침마다 톤업크림 따로 바르기 귀찮지 않나요?”</span>
+                            </div>
+                            <div class="summary-card">
+                                <strong>핵심 설득 포인트</strong>
+                                <span>민감성 피부도 부담 적고, 메이크업 전 단계에 바로 쓸 수 있음</span>
+                            </div>
+                            <div class="summary-card">
+                                <strong>시각 포인트</strong>
+                                <span>제형 클로즈업, 바르기 전후 피부 톤 변화, 출근 준비 루틴 컷</span>
+                            </div>
+                            <div class="summary-card">
+                                <strong>톤앤매너</strong>
+                                <span>깔끔한 뷰티 브랜드 톤, 세일 압박 없이 신뢰 중심</span>
+                            </div>
+                        </div>
+
+                        <div class="chip-row">
+                            <span>질문형 오프닝</span>
+                            <span>짧은 자막</span>
+                            <span>빠른 컷 전환</span>
+                            <span>전후 체감 강조</span>
+                        </div>
+                    </section>
+
+                    <section class="glass-card">
+                        <div class="section-head">
+                            <div>
+                                <div class="eyebrow">Shot Guide</div>
+                                <h2>촬영 컷 리스트</h2>
+                                <p>실제 촬영 순서에 맞게 컷 단위로 필요한 장면과 의도를 나눴습니다.</p>
+                            </div>
+                        </div>
+
+                        <div class="scene-grid">
+                            <article class="scene-card">
+                                <strong>컷 1. 문제 인식 훅</strong>
+                                <p>출근 준비 중 거울 앞에서 급하게 피부 톤을 확인하는 장면으로 시작합니다.</p>
+                                <ul>
+                                    <li>핸드헬드 또는 반고정 구도</li>
+                                    <li>얼굴 상반신 클로즈업</li>
+                                    <li>첫 2초 안에 질문 자막 삽입</li>
+                                </ul>
+                            </article>
+                            <article class="scene-card">
+                                <strong>컷 2. 제품 등장</strong>
+                                <p>선세럼 용기를 꺼내는 컷으로 솔루션 전환을 빠르게 만듭니다.</p>
+                                <ul>
+                                    <li>패키지 로고가 깔끔히 보이게</li>
+                                    <li>손동작과 제품 반사광 정리</li>
+                                    <li>컷 길이 1초 내외</li>
+                                </ul>
+                            </article>
+                            <article class="scene-card">
+                                <strong>컷 3. 제형 클로즈업</strong>
+                                <p>질감과 발림성을 한눈에 보여줘 신뢰를 확보합니다.</p>
+                                <ul>
+                                    <li>손등 또는 볼 위 제형 확대</li>
+                                    <li>끈적임 없는 느낌 강조</li>
+                                    <li>하이라이트 과노출 주의</li>
+                                </ul>
+                            </article>
+                            <article class="scene-card">
+                                <strong>컷 4. 사용 장면</strong>
+                                <p>메이크업 전에 바르는 자연스러운 루틴 컷으로 실사용성을 보여줍니다.</p>
+                                <ul>
+                                    <li>거울 앞 빠른 루틴 연출</li>
+                                    <li>표정은 담백하게</li>
+                                    <li>한 컷 안에서 바르기 완료</li>
+                                </ul>
+                            </article>
+                            <article class="scene-card">
+                                <strong>컷 5. 전후 비교</strong>
+                                <p>피부 톤이 정돈된 결과를 짧게 비교해 체감을 만들어줍니다.</p>
+                                <ul>
+                                    <li>같은 조명, 같은 각도 유지</li>
+                                    <li>좌/우 또는 전/후 빠른 전환</li>
+                                    <li>자막은 핵심 단어만</li>
+                                </ul>
+                            </article>
+                            <article class="scene-card">
+                                <strong>컷 6. CTA 마무리</strong>
+                                <p>자연스럽게 자세히 보기 또는 링크 클릭으로 이어지게 마감합니다.</p>
+                                <ul>
+                                    <li>제품 재노출</li>
+                                    <li>문장 길이는 짧게</li>
+                                    <li>마지막 2초 확보</li>
+                                </ul>
+                            </article>
+                        </div>
+                    </section>
+
+                    <section class="glass-card">
+                        <div class="section-head">
+                            <div>
+                                <div class="eyebrow">Script</div>
+                                <h2>대사 / 자막 가이드</h2>
+                                <p>촬영용 대사와 자막 톤이 한 번에 이어지도록 블록별로 정리했습니다.</p>
+                            </div>
+                        </div>
+
+                        <div class="script-grid">
+                            <article class="script-block">
+                                <strong>오프닝 훅</strong>
+                                <p>“아침마다 톤업크림 따로 바르기 귀찮지 않나요?”</p>
+                                <ul>
+                                    <li>자막: “아침마다 톤업 따로?”</li>
+                                    <li>길이: 1.5초 내</li>
+                                </ul>
+                            </article>
+                            <article class="script-block">
+                                <strong>솔루션 제시</strong>
+                                <p>“이건 선세럼인데, 바르자마자 톤이 자연스럽게 정리돼요.”</p>
+                                <ul>
+                                    <li>자막: “선세럼 + 자연 톤업”</li>
+                                    <li>제품명은 과하게 반복하지 않기</li>
+                                </ul>
+                            </article>
+                            <article class="script-block">
+                                <strong>체감 전달</strong>
+                                <p>“끈적이지 않고 메이크업 전에 바로 써도 밀리지 않아서 아침에 손이 자주 가요.”</p>
+                                <ul>
+                                    <li>자막: “메이크업 전에도 OK”</li>
+                                    <li>실사용 컷과 함께 붙이기</li>
+                                </ul>
+                            </article>
+                            <article class="script-block">
+                                <strong>CTA</strong>
+                                <p>“자세한 사용감은 링크에서 바로 확인해보세요.”</p>
+                                <ul>
+                                    <li>자막: “지금 자세히 보기”</li>
+                                    <li>세일 압박 톤은 제외</li>
+                                </ul>
+                            </article>
+                        </div>
+                    </section>
+
+                    <section class="glass-card">
+                        <div class="section-head">
+                            <div>
+                                <div class="eyebrow">Checklist</div>
+                                <h2>촬영 전 체크리스트</h2>
+                            </div>
+                        </div>
+
+                        <div class="grid-2">
+                            <div class="checklist-item">
+                                <strong>조명</strong>
+                                <span>전후 비교 컷은 동일한 자연광 또는 소프트 조명 유지</span>
+                            </div>
+                            <div class="checklist-item">
+                                <strong>소품</strong>
+                                <span>거울, 화장대, 출근 준비 소품 정도만 최소 사용</span>
+                            </div>
+                            <div class="checklist-item">
+                                <strong>자막 스타일</strong>
+                                <span>강조 단어만 굵게, 전체 문장은 짧게 유지</span>
+                            </div>
+                            <div class="checklist-item">
+                                <strong>편집 리듬</strong>
+                                <span>컷당 1초 전후, 전환은 과장보다 깔끔한 속도감 우선</span>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+            </div>
+
+            <div class="action-bar">
+                <div class="action-bar-inner">
+                    <div class="action-copy">이 화면은 planning 결과를 촬영 가능한 컷과 스크립트로 정리한 목업입니다.</div>
+                    <div class="button-row">
+                        <a class="button-ghost" href="/agent-test-chat.html">기획 화면으로</a>
+                        <a class="button-primary" href="/agent-test-guide.html">가이드 확정</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

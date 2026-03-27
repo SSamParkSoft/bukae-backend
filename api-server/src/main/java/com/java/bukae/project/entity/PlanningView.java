@@ -58,6 +58,10 @@ public class PlanningView {
     @Column(name = "clarifying_questions", columnDefinition = "jsonb")
     private List<Map<String, Object>> clarifyingQuestions;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "planning_artifacts", columnDefinition = "jsonb")
+    private Map<String, Object> planningArtifacts;
+
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
@@ -74,7 +78,8 @@ public class PlanningView {
             String latestSummary,
             List<Map<String, Object>> candidateAngles,
             List<Map<String, Object>> decisionCards,
-            List<Map<String, Object>> clarifyingQuestions
+            List<Map<String, Object>> clarifyingQuestions,
+            Map<String, Object> planningArtifacts
     ) {
         this.planningSessionId = planningSessionId;
         this.planningStatus = planningStatus;
@@ -82,6 +87,7 @@ public class PlanningView {
         this.candidateAngles = candidateAngles;
         this.decisionCards = decisionCards;
         this.clarifyingQuestions = clarifyingQuestions;
+        this.planningArtifacts = planningArtifacts;
     }
 
     @PrePersist

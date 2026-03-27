@@ -122,7 +122,19 @@ class ProjectGenerationServiceTest {
                 "guide.json",
                 "/guide",
                 "checksum-guide",
-                Map.of("content", Map.of("hook_strategy", "문제 제기형"))
+                Map.of(
+                        "content",
+                        Map.of(
+                                "hook_strategy", "문제 제기형",
+                                "script_payload", Map.of("scene_count", 3),
+                                "generation_scorecard", Map.of("variant_id", "balanced"),
+                                "generation_quality_review", Map.of("approved", true, "verdict", "품질 양호"),
+                                "variant_bundle", Map.of(
+                                        "selected_variant_id", "balanced",
+                                        "variants", List.of(Map.of("variant_id", "balanced", "overall_score", 0.91))
+                                )
+                        )
+                )
         );
         GeneratedArtifact scriptArtifact = GeneratedArtifact.create(
                 generationRequest.getGenerationRequestId(),
@@ -155,6 +167,9 @@ class ProjectGenerationServiceTest {
         assertThat(response.scriptPreview()).isEqualTo("# script");
         assertThat(response.guideUrl()).isEqualTo("/guide");
         assertThat(response.scriptUrl()).isEqualTo("/script");
+        assertThat(response.guidePreview()).containsKey("script_payload");
+        assertThat(response.generationQualityReview()).containsEntry("verdict", "품질 양호");
+        assertThat(response.variantBundle()).containsEntry("selected_variant_id", "balanced");
     }
 
     private static class Fixture {

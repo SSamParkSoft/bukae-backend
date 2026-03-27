@@ -10,7 +10,6 @@ from src.services.video_engine import VideoEngine
 from src.services.composer import Composer
 from src.services.storage_service import StorageService
 from src.services.notification import JobStatus
-from src.logger import get_logger
 from src.exceptions import WorkerError
 
 # 아키텍처 메모
@@ -29,10 +28,25 @@ def execute_video_pipeline(task_instance, task_id: str, request_dto: EncodingReq
         # 1. 초기 알림
         status_updater(task_id, JobStatus.PROCESSING.value, "리소스 확보 및 작업 환경 구축 중", 5)
 
-        target_fps = request_dto.renderSettings.fps
+        render_settings = request_dto.renderSettings
+        target_fps = render_settings.fps
+        background_color = render_settings.backgroundColor or "#000000"
         asset_mgr = AssetManager(task_id)
-        video_engine = VideoEngine(asset_mgr.work_dir, task_id=task_id, target_fps=target_fps)
-        composer = Composer(asset_mgr.work_dir, task_id=task_id, target_fps=target_fps)
+        video_engine = VideoEngine(
+            asset_mgr.work_dir,
+            task_id=task_id,
+            target_fps=target_fps,
+            resolution=render_settings.resolution,
+            background_color=background_color,
+        )
+        composer = Composer(
+            asset_mgr.work_dir,
+            task_id=task_id,
+            target_fps=target_fps,
+            output_format=render_settings.outputFormat,
+            codec=render_settings.codec,
+            bitrate=render_settings.bitrate,
+        )
 
         # 2. 전역 리소스(BGM) 다운로드
         bgm_path = None
@@ -125,7 +139,10 @@ def execute_video_pipeline(task_instance, task_id: str, request_dto: EncodingReq
         # 5. 업로드
         status_updater(task_id, JobStatus.PROCESSING.value, "최종 결과물 서버 업로드 중", 95)
         uploader = StorageService(task_id=task_id)
-        public_url = uploader.upload(final_output_path, object_name=f"jobs/{task_id}/result.mp4")
+        public_url = uploader.upload(
+            final_output_path,
+            object_name=f"jobs/{task_id}/result.{composer.output_format}",
+        )
 
         # 6. 완료 처리
         duration = time.perf_counter() - start_time
