@@ -47,8 +47,8 @@ chmod 400 "$MQ_TUNNEL_SSH_IDENTITY_FILE" || true
 
 echo "[1/6] 기존 프로세스 정리"
 pkill -f "ssh .*${MQ_TUNNEL_BIND_ADDRESS}:${MQ_TUNNEL_LOCAL_PORT}:${MQ_TUNNEL_REMOTE_HOST}:${MQ_TUNNEL_REMOTE_PORT}" || true
-pkill -f "celery -A src.celery_app worker -Q studio.work.queue" || true
-pkill -f "celery -A src.celery_app worker -Q python.internal.status.queue" || true
+pkill -f "celery -A src.celery_app worker .*studio.work.queue" || true
+pkill -f "celery -A src.celery_app worker .*python.internal.status.queue" || true
 
 sleep 2
 
