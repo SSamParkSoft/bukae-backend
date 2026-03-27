@@ -4,7 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>BUKAE Benchmark Intake</title>
-    <script src="/agent-test-mock.js" defer></script>
+    <link rel="stylesheet" href="/agent-test-runtime.css">
+    <script src="/agent-test-runtime.js" defer></script>
     <style>
         @import url("https://cdnjs.cloudflare.com/ajax/libs/meyer-reset/2.0/reset.min.css");
 
@@ -602,10 +603,10 @@
                         </svg>
                     </div>
                   </div>
-                  <div class="text-wrapper-5">YouTube, Instagram URL 지원</div>
+                  <div class="text-wrapper-5">YouTube, Instagram, 공개 URL을 지원합니다.</div>
                 </div>
-                <form class="frame-10" data-mock-flow action="/agent-test-analysis.html" method="get">
-                  <input class="text-wrapper-6" type="url" name="sourceUrl" placeholder="레퍼런스 영상 URL를 입력하세요. 구조를 분석해드릴게요!" autocomplete="off" aria-label="레퍼런스 영상 URL">
+                <form class="frame-10" data-agent-flow action="/agent-test-analysis.html" method="get">
+                  <input class="text-wrapper-6" type="text" name="sourceUrl" placeholder="레퍼런스 URL을 입력하세요. 구조 분석과 planning 연결을 바로 시작합니다." autocomplete="off" spellcheck="false" required aria-label="레퍼런스 영상 URL">
                   <button class="mynaui-send-solid" type="submit" aria-label="분석 시작">
                     <svg class="vector-3" viewBox="0 0 24 24" fill="none">
                         <path d="M4 19L20 12L4 5L4.02 10.44L15.46 12L4.02 13.56L4 19Z" fill="currentColor"/>
@@ -617,14 +618,14 @@
           </div>
         </div>
       </div>
-      <a class="frame-11 reveal" style="--delay: 140ms;" href="/index.html" aria-label="설정 및 랜딩페이지">
+      <a class="frame-11 reveal" style="--delay: 140ms;" href="/agent-test.html" aria-label="Agent Test 허브">
         <div class="tdesign-setting" aria-hidden="true">
             <svg class="vector-4" viewBox="0 0 24 24" fill="none">
                 <path d="M10.19 3.5H13.81L14.31 5.87C14.61 5.99 14.9 6.14 15.16 6.31L17.43 5.52L19.98 8.08L19.18 10.33C19.36 10.6 19.5 10.88 19.62 11.19L22 11.69V15.31L19.62 15.81C19.5 16.12 19.36 16.4 19.18 16.67L19.98 18.92L17.43 21.48L15.16 20.69C14.9 20.86 14.61 21.01 14.31 21.13L13.81 23.5H10.19L9.69 21.13C9.39 21.01 9.1 20.86 8.84 20.69L6.57 21.48L4.02 18.92L4.82 16.67C4.64 16.4 4.5 16.12 4.38 15.81L2 15.31V11.69L4.38 11.19C4.5 10.88 4.64 10.6 4.82 10.33L4.02 8.08L6.57 5.52L8.84 6.31C9.1 6.14 9.39 5.99 9.69 5.87L10.19 3.5Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
                 <path d="M12 15.4C13.878 15.4 15.4 13.878 15.4 12C15.4 10.1222 13.878 8.6 12 8.6C10.1222 8.6 8.6 10.1222 8.6 12C8.6 13.878 10.1222 15.4 12 15.4Z" stroke="currentColor" stroke-width="1.2"/>
             </svg>
         </div>
-        <div class="text-wrapper-7">설정 및 랜딩페이지</div>
+        <div class="text-wrapper-7">Agent Test 허브</div>
       </a>
     </div>
 </body>

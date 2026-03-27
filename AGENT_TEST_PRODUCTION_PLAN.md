@@ -1,0 +1,245 @@
+# Agent Test Production Plan
+
+이 문서는 `agent-test` 계열 테스트 페이지를 임시 데모가 아닌, 실제 `project` 백엔드 API와 Temporal 흐름을 검증하는 프로덕션급 QA 콘솔로 전환하기 위한 실행 계획이다.
+
+## 1. 목표
+
+- 브라우저 화면이 실제 `project` API를 호출하고, 응답 DTO와 projection을 그대로 보여주게 만든다.
+- `benchmark -> reference selection -> category -> intake -> planning -> brief -> generation` 흐름을 화면에서 끝까지 재현한다.
+- Temporal은 브라우저가 직접 호출하지 않고, Spring API가 Temporal gateway를 통해 처리한 결과를 화면에 반영한다.
+- 실험용 profile과 session-only 임시 상태는 제거하고, sessionStorage는 현재 project/session 식별자와 last-used form 값만 보관한다.
+- 화면 스타일은 유지하되, 데이터 소스만 실제 backend 응답으로 바꾼다.
+
+## 2. 현재 아키텍처 요약
+
+### API 경계
+
+- `POST /api/v1/projects`
+  - 프로젝트 생성
+- `GET /api/v1/projects/{projectId}`
+  - 프로젝트 상태, currentStep, active brief/generation 정보 확인
+- `GET /api/v1/projects/{projectId}/timeline`
+  - 타임라인 이벤트와 payload 확인
+- `POST /api/v1/projects/{projectId}/benchmark`
+  - 벤치마크 제출
+- `GET /api/v1/projects/{projectId}/benchmark-analysis`
+  - 벤치마크 분석 조회
+- `POST /api/v1/projects/{projectId}/reference-selection`
+  - reference selection 제출
+- `POST /api/v1/projects/{projectId}/category`
+  - 콘텐츠 카테고리 선택
+- `POST /api/v1/projects/{projectId}/intake`
+  - intake 제출
+- `GET /api/v1/projects/{projectId}/planning`
+  - planning response 조회
+- `POST /api/v1/projects/{projectId}/planning/messages`
+  - planning message 제출
+- `POST /api/v1/projects/{projectId}/planning/refresh-options`
+  - planning 옵션 새로고침
+- `GET /api/v1/projects/{projectId}/briefs`
+  - brief 목록 조회
+- `GET /api/v1/projects/{projectId}/briefs/{briefVersionId}`
+  - brief 상세 조회
+- `POST /api/v1/projects/{projectId}/briefs/{briefVersionId}/approve`
+  - brief 승인
+- `POST /api/v1/projects/{projectId}/briefs/{briefVersionId}/revise`
+  - brief 수정 요청
+- `POST /api/v1/projects/{projectId}/generations`
+  - generation 요청 생성
+- `GET /api/v1/projects/{projectId}/generations/{generationRequestId}`
+  - generation 응답 및 artifact preview 조회
+- `GET /api/v1/projects/{projectId}/generations/{generationRequestId}/artifacts/{artifactType}`
+  - 개별 산출물 조회
+
+### 핵심 DTO
+
+- `BenchmarkAnalysisResponse`
+  - `benchmarkProfile`, `benchmarkDna`, `riskReport`, `adaptableElements`, `doNotCopyElements`
+- `PlanningResponse`
+  - `candidateAngles`, `decisionCards`, `clarifyingQuestions`, `planningArtifacts`, `messages`
+- `BriefDetailResponse`
+  - `projectBrief`, `adaptationRules`, `riskReport`, `planningSummary`
+- `GenerationResponse`
+  - `guideUrl`, `scriptUrl`, `guidePreview`, `scriptPreview`, `generationQualityReview`, `variantBundle`, `artifacts`
+- `ProjectDetailResponse`
+  - `status`, `currentStep`, `activeBriefVersionId`, `activeWorkflowId`, `activeRunId`, `briefStatus`, `generationStatus`, `lastSummary`
+- `ProjectTimelineEventResponse`
+  - 상태 전이와 이벤트 payload 확인
+
+## 3. 테스트 페이지 역할 재정의
+
+### `agent-test.html`
+
+- 현재 redirect용 진입 페이지를 제거하거나, 최소한 실제 project hub로 바꾼다.
+- 역할:
+  - 새 project 시작
+  - 저장된 project 재개
+  - 현재 상태와 timeline 요약 표시
+- 허브는 projectId가 없을 때 다음 페이지로 가기 전에 실제 project를 만든다.
+
+### `agent-test-url.html`
+
+- 역할:
+  - project 생성
+  - benchmark sourceUrl 제출
+  - requestedReferencePoints 입력
+- 기존 테스트용 라벨은 제거하고, 실제 backend 검증용 form으로 바꾼다.
+- submit 후에는 projectId와 benchmarkSubmissionId를 sessionStorage에 저장하고 analysis 화면으로 이동한다.
+
+### `agent-test-analysis.html`
+
+- 역할:
+  - benchmark analysis 조회
+  - reference selection 제출
+  - category selection 제출
+  - intake form 제출
+- 실제 `BenchmarkAnalysisResponse` 필드를 그대로 보여준다.
+- `USER VIDEO INFO` 섹션은 `SubmitIntakeRequest.ProductPromotionPayload` 필드에 맞게 재구성한다.
+- analysis 완료 전, reference selection / intake 버튼은 비활성화한다.
+
+### `agent-test-chat.html`
+
+- 역할:
+  - planning response 조회
+  - candidate angle 선택
+  - planning message 제출
+  - planning refresh options 제출
+  - brief 목록/상세/승인/수정 요청 처리
+- planning 화면 안에서 brief review 패널을 함께 보여준다.
+- `decisionCards`, `clarifyingQuestions`, `planningArtifacts`를 실제 응답에서 렌더링한다.
+
+### `agent-test-guide.html`
+
+- 역할:
+  - generation 요청 생성
+  - generation 응답 polling
+  - guide/script/artifact preview 표시
+  - quality surface 표시
+  - 개별 artifact fetch
+- `GUIDE_JSON`, `SCRIPT_MD`, `SUBTITLE_PLAN_JSON`, `SHOTLIST_JSON`, `VARIANT_BUNDLE_JSON`을 실제 backend에서 읽어온다.
+- `generationQualityReview`, `variantBundle`, `guidePreview`, `scriptPreview`를 그대로 표출한다.
+
+## 4. 공통 런타임 설계
+
+### 상태 저장
+
+- `sessionStorage`에는 아래만 저장한다.
+  - `projectId`
+  - `benchmarkSubmissionId`
+  - `benchmarkAnalysisId`
+  - `referenceSelectionId`
+  - `intakeSubmissionId`
+  - `planningSessionId`
+  - `briefVersionId`
+  - `generationRequestId`
+  - 현재 입력값 초안
+- 테스트용 fixture 데이터는 저장하지 않는다.
+- 페이지 새로고침을 이번 범위에서 주요 검증 대상으로 보지 않더라도, 상태는 가능한 한 복원 가능하게 유지한다.
+
+### API 클라이언트
+
+- 모든 fetch는 same-origin + credential 포함으로 동작시킨다.
+- 공통 에러 처리:
+  - 401/403: 인증 필요 또는 권한 없음
+  - 404: project 또는 artifact 미존재
+  - 409/422: backend validation 실패
+  - 5xx: Temporal/worker/backend 문제
+- JSON 응답과 text/markdown 응답을 모두 처리한다.
+- generation과 benchmark analysis처럼 시간이 걸리는 작업은 polling helper를 사용한다.
+
+### 렌더링 원칙
+
+- 페이지별 기존 스타일은 유지한다.
+- hardcoded benchmark/planning/generation copy는 모두 backend 응답으로 대체한다.
+- 실데이터가 아직 준비되지 않은 경우에는 loading/pending/error state를 명확히 표시한다.
+- 각 화면의 CTA는 다음 단계 backend API로 직접 이어져야 한다.
+
+## 5. 구현 순서
+
+### Phase 1. 공통 런타임 전환
+
+- 공통 runtime을 실제 API client 기반으로 유지한다.
+- 공통 helper:
+  - `apiRequest`
+  - `loadSessionState`
+  - `saveSessionState`
+  - `readProjectContext`
+  - `readTimeline`
+  - `pollUntilReady`
+- 페이지 전환은 클라이언트 내 임시 내비게이션이 아니라 실제 project/session state 기반으로 한다.
+
+### Phase 2. Benchmark / Analysis
+
+- URL 페이지에서 project 생성과 benchmark submit을 실제로 호출한다.
+- analysis 페이지에서 benchmark analysis를 보여주고 reference selection을 제출한다.
+- category 선택과 intake 제출을 실제 backend validation에 맞춘다.
+- intake form은 PRODUCT_PROMOTION payload와 1:1로 매핑한다.
+
+### Phase 3. Planning / Brief
+
+- planning response의 `candidateAngles`, `decisionCards`, `clarifyingQuestions`, `planningArtifacts`를 렌더링한다.
+- planning message 제출과 refresh options를 backend에 보낸다.
+- brief list/detail/approve/revise를 planning 화면에서 함께 다룬다.
+- planning revision은 project status와 currentStep 변화를 화면에서 즉시 보여준다.
+
+### Phase 4. Generation / Artifacts
+
+- approved brief 기준으로 generation request를 생성한다.
+- generation 응답을 polling하고, completed 시 guide/script/artifact preview를 그린다.
+- artifact fetch 버튼으로 `GUIDE_JSON`, `SCRIPT_MD`, `VARIANT_BUNDLE_JSON`, `SHOTLIST_JSON`, `SUBTITLE_PLAN_JSON`을 확인한다.
+- quality surface는 `planningSurface`, `generationQualityReview`, `variantBundle`, `productionSurface`, `output_audit_report` 중심으로 구성한다.
+
+### Phase 5. Project Hub / Timeline
+
+- `agent-test.html`에 project hub를 둔다.
+- `GET /api/v1/projects/{projectId}`와 `/timeline`을 보여준다.
+- 현재 단계가 어디인지, 어떤 signal이 마지막으로 들어갔는지 한눈에 보이게 한다.
+
+## 6. 검증 시나리오
+
+### 시나리오 A. 새 project 시작
+
+1. project 생성
+2. benchmark 제출
+3. benchmark analysis 완료 확인
+4. reference selection 제출
+5. category 선택
+6. intake 제출
+7. planning 화면 진입
+8. brief 승인
+9. generation 요청
+10. guide/script/artifact 확인
+
+### 시나리오 B. brief revision loop
+
+1. planning 결과 확인
+2. brief 상세 확인
+3. revise 요청 제출
+4. planning 상태로 회귀했는지 확인
+5. planning message로 재조정
+6. 다시 brief 승인
+7. generation 재실행
+
+### 시나리오 C. production artifact 확인
+
+1. generation 완료
+2. `GUIDE_JSON` 확인
+3. `SCRIPT_MD` 확인
+4. `VARIANT_BUNDLE_JSON` 확인
+5. `SHOTLIST_JSON` 또는 `SUBTITLE_PLAN_JSON` 확인
+6. `generationQualityReview`와 `variantBundle`의 일치성 확인
+
+## 7. 완료 기준
+
+- 페이지에서 보이는 데이터가 하드코딩된 profile이 아니라 backend DTO여야 한다.
+- `projectId`를 기준으로 모든 페이지가 같은 흐름을 공유해야 한다.
+- benchmark / planning / brief / generation의 각 단계가 backend validation을 통과해야 한다.
+- Temporal은 Spring API를 통해 간접 검증되고, UI는 실제 workflow 결과를 읽어야 한다.
+- `planningArtifacts`, `generationQualityReview`, `variantBundle`, `output_audit_report`, `production_surface`가 실제 응답 기반으로 렌더링되어야 한다.
+
+## 8. 남은 비고
+
+- 현재 backend는 `PRODUCT_PROMOTION` intake만 정식 지원한다.
+- 이 테스트 페이지도 우선은 `PRODUCT_PROMOTION` 기준으로 완성한다.
+- 나중에 category가 늘어나면 intake form과 planning view를 category-aware로 확장한다.
+- `agent-test`는 완성 이후에도 feature gate가 아니라 QA surface로 유지한다.
