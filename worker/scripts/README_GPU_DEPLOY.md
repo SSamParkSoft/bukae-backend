@@ -48,6 +48,34 @@ vim .env
 > GPU_ALLOWED_IDS=4,5,6,7
 > ```
 
+### 1-4. AWS MQ 를 SSH 터널로 붙여야 하는 경우
+GPU 서버에서 AWS MQ `5672` 로 직접 outbound 연결이 안 된다면, AWS 내부에 접근 가능한 bastion/중계 서버를 통해 터널을 열어야 합니다.
+
+`.env` 에 아래 값을 추가하세요.
+
+```ini
+# Worker 는 로컬 터널 포트로 접속
+RABBITMQ_HOST=127.0.0.1
+RABBITMQ_PORT=5672
+RABBITMQ_DEFAULT_USER=YOUR_MQ_USERNAME
+RABBITMQ_DEFAULT_PASS=YOUR_MQ_PASSWORD
+RABBITMQ_VIRTUAL_HOST=/celery
+
+# SSH 터널 설정
+MQ_TUNNEL_SSH_HOST=YOUR_BASTION_HOST
+MQ_TUNNEL_SSH_USER=ubuntu
+MQ_TUNNEL_SSH_PORT=22
+MQ_TUNNEL_REMOTE_HOST=YOUR_AWS_MQ_PRIVATE_ENDPOINT
+MQ_TUNNEL_REMOTE_PORT=5672
+MQ_TUNNEL_LOCAL_PORT=5672
+MQ_TUNNEL_BIND_ADDRESS=127.0.0.1
+
+# 필요 시
+# MQ_TUNNEL_SSH_IDENTITY_FILE=/home/ubuntu/.ssh/your-key.pem
+```
+
+> `AMQP_URL` 을 쓰고 있다면 `amqp://user:pass@127.0.0.1:5672/celery` 처럼 로컬 터널 주소를 보도록 바꾸거나, 아예 제거하고 위 `RABBITMQ_*` 조합을 사용하세요.
+
 ---
 
 ## ▶️ 2. 서버 실행 (Execution)
@@ -64,8 +92,18 @@ nohup ./scripts/run_gpu.sh > worker.log 2>&1 &
 tail -f worker.log
 ```
 
+SSH 터널이 필요한 환경이라면 아래 래퍼 스크립트를 사용하세요.
+
+```bash
+chmod +x scripts/run_gpu_with_mq_tunnel.sh
+nohup ./scripts/run_gpu_with_mq_tunnel.sh > worker.log 2>&1 &
+tail -f worker.log
+```
+
 **정상 실행 로그 예시:**
 ```text
+🔐 RabbitMQ SSH Tunnel + GPU Worker
+✅ SSH 터널 연결 완료 (PID: 12345)
 📦 새 가상환경(bukae-worker)을 생성합니다...
 🔌 가상환경(bukae-worker) 활성화 중...
 🚀 Celery Worker 시작 (GPU Mode - 8x Multi-Process)...
