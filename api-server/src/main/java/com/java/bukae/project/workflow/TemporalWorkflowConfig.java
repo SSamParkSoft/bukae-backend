@@ -47,7 +47,7 @@ public class TemporalWorkflowConfig {
         return new TemporalWorkflowGatewayImpl(workflowClient, properties);
     }
 
-    @Bean(initMethod = "start", destroyMethod = "shutdown")
+    @Bean(destroyMethod = "shutdown")
     @ConditionalOnBean(WorkflowClient.class)
     public WorkerFactory temporalWorkerFactory(
             WorkflowClient workflowClient,

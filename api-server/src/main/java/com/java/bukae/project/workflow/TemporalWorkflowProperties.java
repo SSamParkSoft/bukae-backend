@@ -15,6 +15,7 @@ public class TemporalWorkflowProperties {
     private String projectTaskQueue = "project-lifecycle";
     private String projectPersistenceTaskQueue = "project-persistence";
     private String projectWorkflowIdPrefix = "project";
+    private long workerStartRetryDelayMs = 5000L;
 
     public String buildProjectWorkflowId(String projectId) {
         return projectWorkflowIdPrefix + "-" + projectId;
