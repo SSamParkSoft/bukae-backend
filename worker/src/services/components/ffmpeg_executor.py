@@ -96,6 +96,12 @@ class FFmpegExecutor:
                             encoder_process.stdin.close()
                         except OSError:
                             pass
+                        finally:
+                            # subprocess.communicate() 는 stdin 이 남아 있으면
+                            # 내부적으로 flush() 를 시도합니다. 파이프 스트리밍
+                            # 스레드가 이미 닫은 핸들을 다시 flush 하지 않도록
+                            # 참조를 제거해 둡니다.
+                            encoder_process.stdin = None
 
             copy_thread = threading.Thread(target=stream_pipe, name=f"ffmpeg-pipe-{output_path}", daemon=True)
             copy_thread.start()
