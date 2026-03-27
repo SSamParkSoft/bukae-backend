@@ -126,6 +126,9 @@ img {
     width: min(100%, var(--content-width));
     margin: 0 auto;
     padding: 24px 24px 36px;
+    display: grid;
+    gap: 18px;
+    align-content: start;
     opacity: 1;
     transform: translateY(0);
     transition: opacity 180ms ease, transform 180ms ease;
@@ -144,13 +147,34 @@ img {
     padding: 16px 20px;
 }
 
-.glass {
+.glass,
+.glass-card {
     border-radius: var(--radius-xl);
     border: 1px solid rgba(255, 255, 255, 0.4);
     background:
         linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.1));
     backdrop-filter: blur(30px);
     box-shadow: var(--shadow-md);
+}
+
+.glass-card {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    padding: clamp(20px, 2vw, 28px);
+    display: grid;
+    gap: 18px;
+}
+
+.glass-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(circle at 0% 0%, rgba(255, 255, 255, 0.65), transparent 42%),
+        radial-gradient(circle at 100% 0%, rgba(84, 117, 128, 0.08), transparent 30%);
+    pointer-events: none;
+    z-index: -1;
 }
 
 .brand {
@@ -413,6 +437,7 @@ img {
 }
 
 .button,
+.button-primary,
 .button-ghost,
 .button-soft {
     display: inline-flex;
@@ -425,6 +450,7 @@ img {
     font-size: 15px;
     font-weight: 600;
     letter-spacing: -0.02em;
+    min-width: 0;
     transition:
         transform 240ms ease,
         box-shadow 240ms ease,
@@ -433,6 +459,7 @@ img {
 }
 
 .button:hover,
+.button-primary:hover,
 .button-ghost:hover,
 .button-soft:hover {
     transform: translateY(-3px);
@@ -440,6 +467,7 @@ img {
 }
 
 .button:active,
+.button-primary:active,
 .button-ghost:active,
 .button-soft:active {
     transform: translateY(0) scale(0.985);
@@ -448,6 +476,28 @@ img {
 .button {
     background: linear-gradient(135deg, #111111, #2d343d);
     color: #f8f4ec;
+}
+
+.button-primary {
+    border: 1px solid rgba(17, 17, 17, 0.02);
+    background:
+        linear-gradient(135deg, #111111 0%, #20242b 56%, #394654 100%);
+    color: #f8f4ec;
+    box-shadow: 0 18px 34px rgba(17, 17, 17, 0.16);
+}
+
+.button-primary:focus-visible,
+.button:focus-visible,
+.button-ghost:focus-visible,
+.button-soft:focus-visible,
+.nav-pill:focus-visible,
+.chip:focus-visible,
+.summary-tab:focus-visible,
+.field-input:focus-visible,
+.field-textarea:focus-visible {
+    outline: none;
+    border-color: rgba(51, 74, 87, 0.38);
+    box-shadow: 0 0 0 4px rgba(51, 74, 87, 0.1);
 }
 
 .button-ghost {
@@ -460,6 +510,105 @@ img {
     border: 1px solid rgba(61, 110, 93, 0.16);
     background: rgba(61, 110, 93, 0.12);
     color: var(--success);
+}
+
+.field-group {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+}
+
+.field-group.is-span-2 {
+    grid-column: span 2;
+}
+
+.field-label {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-soft);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.field-input,
+.field-textarea {
+    width: 100%;
+    min-width: 0;
+    border: 1px solid rgba(17, 17, 17, 0.1);
+    border-radius: 18px;
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.46));
+    color: var(--text);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+    transition:
+        border-color 220ms ease,
+        box-shadow 220ms ease,
+        transform 220ms ease,
+        background 220ms ease;
+}
+
+.field-input {
+    min-height: 54px;
+    padding: 0 18px;
+}
+
+.field-textarea {
+    min-height: 138px;
+    padding: 16px 18px;
+    resize: vertical;
+    line-height: 1.65;
+}
+
+.field-input::placeholder,
+.field-textarea::placeholder {
+    color: var(--text-soft);
+}
+
+.field-input:hover,
+.field-textarea:hover {
+    border-color: rgba(17, 17, 17, 0.16);
+}
+
+.field-input:focus-visible,
+.field-textarea:focus-visible {
+    border-color: rgba(51, 74, 87, 0.38);
+    box-shadow: 0 0 0 4px rgba(51, 74, 87, 0.1);
+}
+
+.field-input[type="number"] {
+    appearance: textfield;
+}
+
+select.field-input {
+    appearance: none;
+    padding-right: 46px;
+    background-image:
+        linear-gradient(45deg, transparent 50%, rgba(17, 17, 17, 0.55) 50%),
+        linear-gradient(135deg, rgba(17, 17, 17, 0.55) 50%, transparent 50%);
+    background-position:
+        calc(100% - 20px) 55%,
+        calc(100% - 14px) 55%;
+    background-size: 6px 6px, 6px 6px;
+    background-repeat: no-repeat;
+}
+
+.summary-note {
+    color: var(--text-soft);
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+.timeline-list {
+    display: grid;
+    gap: 12px;
+}
+
+.timeline-list .selection-card {
+    padding: 18px 20px;
+}
+
+.timeline-list .summary-note {
+    margin-top: 12px;
 }
 
 .workspace {
