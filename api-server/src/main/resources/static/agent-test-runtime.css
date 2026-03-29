@@ -1076,6 +1076,74 @@ select.field-input {
     border-bottom: 0;
 }
 
+.summary-card,
+.mini-card,
+.status-card,
+.metric-card,
+.scene-card,
+.selection-card,
+.decision-card,
+.question-card,
+.artifact-card,
+.brief-card,
+.log-card,
+.note-card,
+.step-card,
+.input-card,
+.panel-card,
+.timeline-card,
+.table-card,
+.chat-bubble,
+.mini-list div,
+.detail-list div,
+.point-list div {
+    min-width: 0;
+}
+
+.section-head > div,
+.hero-grid > div,
+.workspace > *,
+.stage-item,
+.chat-row {
+    min-width: 0;
+}
+
+.summary-card span,
+.mini-card span,
+.status-card span,
+.metric-card span,
+.stage-copy span,
+.timeline-item span,
+.scene-card p,
+.selection-card p,
+.decision-card p,
+.question-card p,
+.artifact-card p,
+.brief-card p,
+.panel-card p,
+.note-card p,
+.summary-note,
+.section-copy,
+.lede,
+.hero p,
+.page-footer,
+.table-card th,
+.table-card td,
+.chat-bubble,
+.detail-list div,
+.mini-list div,
+.point-list div {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.detail-list div,
+.mini-list div,
+.point-list div {
+    flex-wrap: wrap;
+    align-items: flex-start;
+}
+
 .chat-thread {
     display: grid;
     gap: 14px;

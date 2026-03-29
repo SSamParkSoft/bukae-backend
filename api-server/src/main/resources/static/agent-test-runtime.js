@@ -1333,7 +1333,7 @@ function getSelectedPlanningAngle() {
 
 function renderPlanningAngleButton(angle, active) {
     const title = guessObjectTitle(angle, ["title", "name", "angle_title", "label", "summary"]) || "angle";
-    const summary = guessObjectTitle(angle, ["summary", "description", "rationale", "why_it_works", "body"]) || "";
+    const summary = guessObjectTitle(angle, ["summary", "description", "rationale", "why_it_works", "body"]) || compactValue(angle);
     const emoji = angle?.emoji || "✦";
     const style = active ? "button-active" : "";
     return `
@@ -1342,7 +1342,7 @@ function renderPlanningAngleButton(angle, active) {
             <div class="container-10">
                 <p class="strong">
                     <span class="text-wrapper-23">${escapeHTML(title)}</span>
-                    <span class="text-wrapper-24"> — ${escapeHTML(summary || JSON.stringify(angle).slice(0, 220))}</span>
+                    <span class="text-wrapper-24"> — ${escapeHTML(summary)}</span>
                 </p>
             </div>
         </div>
