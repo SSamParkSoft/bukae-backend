@@ -101,6 +101,7 @@
 
 권장 방향:
 
+
 1. `IllegalArgumentException` 대신 `BusinessException(VIDEO_NOT_FOUND)`로 테스트
 2. 기대 status를 `404`로 수정
 3. 에러 payload code/message도 함께 검증
