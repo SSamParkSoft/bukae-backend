@@ -146,6 +146,8 @@ public class SecurityConfig {
                                                                 "/agent-test-analysis.html",
                                                                 "/agent-test-chat.html",
                                                                 "/agent-test-guide.html",
+                                                                "/agent-test-modern-ui.css",
+                                                                "/agent-test-modern-ui.js",
                                                                 "/agent-test-runtime.css",
                                                                 "/agent-test-runtime.js")
                                                 .permitAll()
