@@ -112,4 +112,10 @@ public class Project extends BaseTimeEntity {
         this.lastErrorCode = errorCode;
         this.lastErrorMessage = errorMessage;
     }
+
+    public void markCancelled(String reason) {
+        this.status = ProjectStatus.CANCELLED;
+        this.lastErrorCode = "PROJECT_CANCELLED";
+        this.lastErrorMessage = reason;
+    }
 }

@@ -182,4 +182,43 @@ class ProjectControllerTest {
                 .andExpect(jsonPath("$[0].eventType").value("PROJECT_CREATED"))
                 .andExpect(jsonPath("$[0].payload.title").value("신규 프로젝트"));
     }
+
+    @Test
+    @DisplayName("프로젝트 취소는 인증된 사용자에게 200과 취소 상태를 반환해야 한다")
+    void cancelProject_shouldReturnCancelledProject() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+
+        given(projectService.cancelProject(projectId, userId))
+                .willReturn(new ProjectDetailResponse(
+                        projectId,
+                        userId,
+                        "CANCELLED",
+                        "BENCHMARK_ANALYSIS",
+                        null,
+                        "신규 프로젝트",
+                        "fixture://default",
+                        null,
+                        "project-workflow-id",
+                        "run-1",
+                        "PROJECT_CANCELLED",
+                        "사용자가 프로젝트를 취소했습니다.",
+                        null,
+                        null,
+                        "프로젝트가 취소되었습니다. 새 project를 시작할 수 있습니다.",
+                        LocalDateTime.now(),
+                        LocalDateTime.now()
+                ));
+
+        mockMvc.perform(post("/api/v1/projects/{projectId}/cancel", projectId)
+                        .with(Objects.requireNonNull(SecurityMockMvcRequestPostProcessors.authentication(
+                                new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
+                        .with(csrf()))
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.projectId").value(projectId.toString()))
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.lastErrorCode").value("PROJECT_CANCELLED"));
+    }
 }

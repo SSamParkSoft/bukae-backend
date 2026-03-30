@@ -59,4 +59,9 @@ public class NoopTemporalWorkflowGateway implements TemporalWorkflowGateway {
     public void requestGeneration(ProjectWorkflowCreateGenerationSignal request) {
         log.debug("Temporal 비활성화로 requestGeneration signal을 건너뜁니다: project_id={}", request.projectId());
     }
+
+    @Override
+    public void cancelProject(java.util.UUID projectId) {
+        log.debug("Temporal 비활성화로 cancelProject 요청을 건너뜁니다: project_id={}", projectId);
+    }
 }

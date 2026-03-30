@@ -56,4 +56,14 @@ public class ProjectController {
         List<ProjectTimelineEventResponse> response = projectService.getTimeline(projectId, principal.getId());
         return ResponseEntity.ok(response);
     }
+
+    @PostMapping("/{projectId}/cancel")
+    public ResponseEntity<ProjectDetailResponse> cancelProject(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable UUID projectId
+    ) {
+        log.info("프로젝트 취소 요청: user_id={}, project_id={}", principal.getId(), projectId);
+        ProjectDetailResponse response = projectService.cancelProject(projectId, principal.getId());
+        return ResponseEntity.ok(response);
+    }
 }

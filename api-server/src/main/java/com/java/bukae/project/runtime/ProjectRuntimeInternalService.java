@@ -108,6 +108,10 @@ public class ProjectRuntimeInternalService {
     @Transactional
     public void completeBenchmarkAnalysis(UUID projectId, BenchmarkAnalysisCompleteRequest request) {
         Project project = findProject(projectId);
+        if (isCancelled(project)) {
+            log.info("취소된 프로젝트의 benchmark analysis 완료를 무시합니다: project_id={}", projectId);
+            return;
+        }
         BenchmarkSubmission submission = benchmarkSubmissionRepository.findById(request.benchmarkSubmissionId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark submission을 찾을 수 없습니다."));
 
@@ -241,6 +245,10 @@ public class ProjectRuntimeInternalService {
     @Transactional
     public void upsertPlanningResult(UUID projectId, PlanningResultUpsertRequest request) {
         Project project = findProject(projectId);
+        if (isCancelled(project)) {
+            log.info("취소된 프로젝트의 planning result upsert를 무시합니다: project_id={}", projectId);
+            return;
+        }
         PlanningSession session = resolvePlanningSession(projectId, request.planningSessionId(), request.planningMode());
         PlanningStatus planningStatus = parsePlanningStatus(request.planningStatus());
         session.updatePlanningMode(hasText(request.planningMode()) ? request.planningMode().trim() : "initial");
@@ -340,6 +348,11 @@ public class ProjectRuntimeInternalService {
     @Transactional
     public void completeGeneration(UUID projectId, UUID generationRequestId, GenerationCompleteRequest request) {
         Project project = findProject(projectId);
+        if (isCancelled(project)) {
+            log.info("취소된 프로젝트의 generation 완료를 무시합니다: project_id={}, generation_request_id={}",
+                    projectId, generationRequestId);
+            return;
+        }
         GenerationRequest generationRequest = generationRequestRepository.findByGenerationRequestIdAndProjectId(generationRequestId, projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "generation request를 찾을 수 없습니다."));
 
@@ -408,6 +421,10 @@ public class ProjectRuntimeInternalService {
     private Project findProject(UUID projectId) {
         return projectRepository.findById(projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "프로젝트를 찾을 수 없습니다."));
+    }
+
+    private boolean isCancelled(Project project) {
+        return project.getStatus() == ProjectStatus.CANCELLED;
     }
 
     private PlanningSession resolvePlanningSession(UUID projectId, UUID requestedSessionId, String planningMode) {

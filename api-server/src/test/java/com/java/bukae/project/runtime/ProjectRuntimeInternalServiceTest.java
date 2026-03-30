@@ -1,5 +1,6 @@
 package com.java.bukae.project.runtime;
 
+import com.java.bukae.project.dto.internal.request.BenchmarkAnalysisCompleteRequest;
 import com.java.bukae.project.dto.internal.response.PlanningExecutionContextResponse;
 import com.java.bukae.project.entity.BenchmarkAnalysis;
 import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
@@ -15,6 +16,8 @@ import com.java.bukae.project.entity.PlanningMessage;
 import com.java.bukae.project.entity.PlanningSession;
 import com.java.bukae.project.entity.ProductFactSheet;
 import com.java.bukae.project.entity.Project;
+import com.java.bukae.project.entity.ProjectCurrentStep;
+import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ReferenceSelection;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.BenchmarkAnalysisViewRepository;
@@ -47,6 +50,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class ProjectRuntimeInternalServiceTest {
@@ -271,5 +275,42 @@ class ProjectRuntimeInternalServiceTest {
                 .isEqualTo("proof-forward");
         assertThat(((Map<?, ?>) response.latestGenerationFeedback().get("generation_quality_review")).get("verdict"))
                 .isEqualTo("CTA가 약하고 proof가 너무 늦습니다.");
+    }
+
+    @Test
+    @DisplayName("취소된 프로젝트의 benchmark 완료 콜백은 무시해야 한다")
+    void completeBenchmarkAnalysis_shouldIgnoreCancelledProject() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "취소된 프로젝트");
+        project.updateStatus(ProjectStatus.BENCHMARK_ANALYZING, ProjectCurrentStep.BENCHMARK_ANALYSIS);
+        project.markCancelled("사용자가 프로젝트를 취소했습니다.");
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+
+        projectRuntimeInternalService.completeBenchmarkAnalysis(
+                project.getProjectId(),
+                new BenchmarkAnalysisCompleteRequest(
+                        UUID.randomUUID(),
+                        "temporal.benchmark.v1",
+                        "PRODUCT_PROMOTION",
+                        "hook",
+                        "fast",
+                        "subtitle",
+                        "narration",
+                        "problem-solution",
+                        "20대",
+                        List.of("hook"),
+                        List.of("brand"),
+                        Map.of(),
+                        Map.of(),
+                        Map.of(),
+                        Map.of()
+                )
+        );
+
+        verifyNoInteractions(benchmarkSubmissionRepository);
+        verifyNoInteractions(benchmarkAnalysisRepository);
+        verifyNoInteractions(projectViewRepository);
+        verifyNoInteractions(projectEventRepository);
     }
 }

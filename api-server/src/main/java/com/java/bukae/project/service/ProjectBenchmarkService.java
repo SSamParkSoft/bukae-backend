@@ -262,7 +262,8 @@ public class ProjectBenchmarkService {
                 || project.getStatus() == ProjectStatus.BRIEF_REVIEW_READY
                 || project.getStatus() == ProjectStatus.BRIEF_APPROVED
                 || project.getStatus() == ProjectStatus.GENERATION_IN_PROGRESS
-                || project.getStatus() == ProjectStatus.COMPLETED) {
+                || project.getStatus() == ProjectStatus.COMPLETED
+                || project.getStatus() == ProjectStatus.CANCELLED) {
             throw new BusinessException(
                     ErrorCode.INVALID_INPUT_VALUE,
                     "현재 단계에서는 벤치마크를 다시 제출할 수 없습니다."

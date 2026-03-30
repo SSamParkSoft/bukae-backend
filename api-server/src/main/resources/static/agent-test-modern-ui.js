@@ -185,8 +185,8 @@ function renderMissingProjectPage(message) {
                 </div>
                 <p class="agent-panel__lead">${escapeHTML(message)}</p>
                 <div class="agent-actions">
-                    <a class="agent-button agent-button--primary" href="/agent-test-url.html">Benchmark 시작</a>
-                    <a class="agent-button agent-button--secondary" href="/agent-test.html">Hub로 돌아가기</a>
+                    <a class="agent-button agent-button--primary" href="/agent-test-url.html" data-agent-skip-project-id="true">Benchmark 시작</a>
+                    <a class="agent-button agent-button--secondary" href="/agent-test.html" data-agent-skip-project-id="true">Hub로 돌아가기</a>
                 </div>
             </section>
         </div>
@@ -212,7 +212,10 @@ function renderHubPage(initial = false) {
             </span>
         `,
         actionsHTML: `
-            <a class="agent-button agent-button--primary" href="/agent-test-url.html">새 benchmark 시작</a>
+            <button class="agent-button agent-button--primary" type="button" data-agent-action="project-start-fresh">새 project로 시작</button>
+            ${canCancelCurrentProject()
+                ? '<button class="agent-button agent-button--secondary" type="button" data-agent-action="project-cancel">현재 project 취소</button>'
+                : '<a class="agent-button agent-button--secondary" href="/agent-test-url.html" data-agent-skip-project-id="true">Benchmark 화면 열기</a>'}
             <button class="agent-button agent-button--secondary" type="button" data-agent-action="hub-refresh">현재 project 새로고침</button>
             <button class="agent-button agent-button--ghost" type="button" data-agent-action="hub-clear">세션 초기화</button>
         `,
@@ -277,7 +280,13 @@ function renderHubPage(initial = false) {
                     { title: "benchmark", value: benchmarkLabel },
                     { title: "project", value: state.projectId || "없음" },
                     { title: "polling", value: isPage("analysis") || isPage("chat") || isPage("guide") ? "active" : "idle" }
-                ])
+                ]) + (project
+                    ? `<div class="agent-copy" style="margin-top: 12px;">${escapeHTML(
+                        canCancelCurrentProject()
+                            ? "현재 project가 진행 중이면 여기서 취소하고 새 project로 다시 시작할 수 있습니다."
+                            : "종료된 project는 읽기 전용으로 남고, 새 project는 별도로 시작할 수 있습니다."
+                    )}</div>`
+                    : "")
             })
         ].join(""),
         footerHTML: `
@@ -298,6 +307,12 @@ function renderUrlPage(initial = false) {
     const referenceValue = state.draft.requestedReferencePoints || "";
     const projectTitleValue = state.draft.projectTitle || guessTitleFromSource(sourceValue);
     const testLabelValue = state.draft.testLabel || `agent-${new Date().toISOString().slice(0, 10)}`;
+    const reuseCurrentProject = shouldReuseCurrentProject();
+    const projectFlowNote = reuseCurrentProject
+        ? "아직 benchmark가 없는 새 project를 재사용합니다."
+        : project
+            ? `현재 project는 ${humanizeStatus(project.status)} 상태라 새 benchmark 제출 시 새 project가 자동 생성됩니다.`
+            : "현재 선택된 project가 없어서 제출 시 새 project가 생성됩니다.";
 
     root.innerHTML = buildShell("url", {
         title: AGENT_TEST_PAGE_META.url.title,
@@ -309,7 +324,10 @@ function renderUrlPage(initial = false) {
             </span>
         `,
         actionsHTML: `
-            <a class="agent-button agent-button--secondary" href="/agent-test.html">Hub로 돌아가기</a>
+            <button class="agent-button agent-button--primary" type="button" data-agent-action="project-start-fresh">새 project로 전환</button>
+            ${canCancelCurrentProject()
+                ? '<button class="agent-button agent-button--secondary" type="button" data-agent-action="project-cancel-and-start-fresh">현재 project 취소 후 새로 시작</button>'
+                : '<a class="agent-button agent-button--secondary" href="/agent-test.html" data-agent-skip-project-id="true">Hub로 돌아가기</a>'}
             <button class="agent-button agent-button--ghost" type="button" data-agent-action="hub-refresh">현재 project 새로고침</button>
         `,
         heroCardsHTML: [
@@ -322,7 +340,7 @@ function renderUrlPage(initial = false) {
             buildPanel({
                 eyebrow: "Project Setup",
                 title: "프로젝트 메타",
-                leadHTML: "benchmark를 제출하기 전에 프로젝트 제목, 테스트 라벨, 메모를 먼저 정리합니다.",
+                leadHTML: `benchmark를 제출하기 전에 프로젝트 제목, 테스트 라벨, 메모를 먼저 정리합니다. <strong>${escapeHTML(projectFlowNote)}</strong>`,
                 bodyHTML: `
                     <form id="agent-url-form" class="agent-workbench-grid">
                         ${buildFieldSet("기본 정보", [
@@ -369,12 +387,13 @@ function renderUrlPage(initial = false) {
                         ])}
                         <div class="agent-actions" style="grid-column: span 2;">
                             <button class="agent-button agent-button--primary" type="submit">benchmark 제출</button>
-                            <a class="agent-button agent-button--secondary" href="/agent-test.html">Hub로 돌아가기</a>
+                            <button class="agent-button agent-button--secondary" type="button" data-agent-action="project-start-fresh">새 project로 전환</button>
                             <button class="agent-button agent-button--ghost" type="button" data-agent-action="hub-refresh">project 새로고침</button>
                         </div>
                     </form>
                 `,
                 footerHTML: `
+                    <span class="agent-chip ${reuseCurrentProject ? "is-success" : "is-warning"}">${escapeHTML(reuseCurrentProject ? "현재 project 재사용" : "새 project 자동 생성")}</span>
                     <span class="agent-chip is-neutral">실 URL은 다운로드 후 분석됩니다.</span>
                     <span class="agent-chip is-neutral">fixture:// 는 바로 fixture analysis로 이어집니다.</span>
                 `

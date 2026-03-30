@@ -89,6 +89,45 @@ public class ProjectService {
                 .toList();
     }
 
+    @Transactional
+    public ProjectDetailResponse cancelProject(UUID projectId, UUID userId) {
+        Project project = findOwnedProjectOrThrow(projectId, userId);
+        ProjectView projectView = projectViewRepository.findById(projectId)
+                .orElseGet(() -> ProjectView.from(project));
+
+        if (project.getStatus() == com.java.bukae.project.entity.ProjectStatus.CANCELLED) {
+            return ProjectDetailResponse.from(project, projectView);
+        }
+
+        if (project.getStatus() == com.java.bukae.project.entity.ProjectStatus.COMPLETED
+                || project.getStatus() == com.java.bukae.project.entity.ProjectStatus.FAILED) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "이미 종료된 프로젝트는 취소할 수 없습니다.");
+        }
+
+        temporalWorkflowGateway.cancelProject(projectId);
+
+        project.markCancelled("사용자가 프로젝트를 취소했습니다.");
+        projectRepository.save(project);
+
+        projectView.syncFromProject(project);
+        projectView.updateSummaries(null, null, "프로젝트가 취소되었습니다. 새 project를 시작할 수 있습니다.");
+        projectViewRepository.save(projectView);
+
+        projectEventRepository.save(ProjectEvent.create(
+                projectId,
+                ProjectEventType.PROJECT_CANCELLED,
+                "프로젝트가 취소되었습니다.",
+                Map.of(
+                        "cancelledBy", userId.toString(),
+                        "currentStep", project.getCurrentStep().name()
+                )
+        ));
+
+        log.info("프로젝트 취소 완료: user_id={}, project_id={}", userId, projectId);
+
+        return ProjectDetailResponse.from(project, projectView);
+    }
+
     private Project findOwnedProjectOrThrow(UUID projectId, UUID userId) {
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "프로젝트를 찾을 수 없습니다."));

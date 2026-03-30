@@ -85,6 +85,18 @@ public class TemporalWorkflowGatewayImpl implements TemporalWorkflowGateway {
         signalWorkflow(request.projectId()).requestGeneration(request);
     }
 
+    @Override
+    public void cancelProject(UUID projectId) {
+        String workflowId = properties.buildProjectWorkflowId(projectId.toString());
+        try {
+            ProjectWorkflow workflow = workflowClient.newWorkflowStub(ProjectWorkflow.class, workflowId);
+            WorkflowStub.fromTyped(workflow).cancel();
+            log.info("Temporal project workflow 취소 요청: workflow_id={}, project_id={}", workflowId, projectId);
+        } catch (RuntimeException exception) {
+            log.warn("Temporal project workflow 취소 요청 실패: workflow_id={}, project_id={}", workflowId, projectId, exception);
+        }
+    }
+
     private ProjectWorkflow signalWorkflow(UUID projectId) {
         String workflowId = properties.buildProjectWorkflowId(projectId.toString());
         return workflowClient.newWorkflowStub(ProjectWorkflow.class, workflowId);

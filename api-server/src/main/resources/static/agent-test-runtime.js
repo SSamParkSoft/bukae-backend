@@ -197,6 +197,42 @@ function rememberProjectId(projectId) {
     window.history.replaceState({}, "", nextUrl.toString());
 }
 
+function clearProjectContext({ preserveDraft = true } = {}) {
+    const nextState = cloneState(DEFAULT_STATE);
+    if (preserveDraft) {
+        nextState.draft = cloneState(state.draft);
+    } else {
+        nextState.draft.jwtToken = state.draft?.jwtToken || "";
+    }
+    saveState(nextState);
+
+    const nextUrl = new URL(window.location.href);
+    nextUrl.searchParams.delete("projectId");
+    window.history.replaceState({}, "", nextUrl.toString());
+}
+
+function isTerminalProjectStatus(status) {
+    return ["COMPLETED", "FAILED", "CANCELLED"].includes(status || "");
+}
+
+function canCancelCurrentProject() {
+    return Boolean(state.projectId && state.project && !isTerminalProjectStatus(state.project.status));
+}
+
+function shouldReuseCurrentProject() {
+    if (!state.projectId || !state.project) {
+        return false;
+    }
+
+    const hasBenchmarkInput = Boolean(
+        state.project.benchmarkUrl
+        || state.benchmark?.submission?.benchmarkSubmissionId
+        || state.benchmark?.analysis?.benchmarkSubmissionId
+    );
+
+    return state.project.status === "CREATED" && !hasBenchmarkInput;
+}
+
 async function apiRequest(path, options = {}) {
     const {
         method = "GET",
@@ -347,7 +383,8 @@ function wireNavigation() {
         const anchor = event.target.closest("a[href]");
         if (anchor && anchor.origin === window.location.origin && !anchor.hasAttribute("download") && anchor.target !== "_blank") {
             const url = new URL(anchor.href);
-            if (state.projectId && !url.searchParams.has("projectId")) {
+            const shouldCarryProject = anchor.getAttribute("data-agent-skip-project-id") !== "true";
+            if (shouldCarryProject && state.projectId && !url.searchParams.has("projectId")) {
                 url.searchParams.set("projectId", state.projectId);
             }
             saveState(state);
@@ -385,6 +422,22 @@ async function handleActionClick(name, element) {
                 break;
             case "hub-start":
                 window.location.href = "/agent-test-url.html";
+                break;
+            case "project-start-fresh":
+                if (state.projectId && state.project && !isTerminalProjectStatus(state.project.status)) {
+                    const confirmed = window.confirm("현재 project와 분리해서 새 project를 시작합니다. 기존 project는 취소되지 않고 그대로 남습니다. 계속할까요?");
+                    if (!confirmed) {
+                        return;
+                    }
+                }
+                clearProjectContext({ preserveDraft: true });
+                window.location.href = "/agent-test-url.html";
+                break;
+            case "project-cancel":
+                await cancelCurrentProject();
+                break;
+            case "project-cancel-and-start-fresh":
+                await cancelCurrentProject({ redirectToFreshStart: true });
                 break;
             case "analysis-submit-reference":
                 await submitReferenceSelection();
@@ -446,6 +499,57 @@ function clearSession() {
         // ignore
     }
     window.location.href = "/agent-test.html";
+}
+
+async function cancelCurrentProject({ redirectToFreshStart = false } = {}) {
+    if (!state.projectId) {
+        throw new Error("취소할 project가 없습니다.");
+    }
+
+    if (state.project?.status === "CANCELLED") {
+        if (redirectToFreshStart) {
+            clearProjectContext({ preserveDraft: true });
+            window.location.href = "/agent-test-url.html";
+        } else {
+            renderCurrentPage();
+        }
+        return;
+    }
+
+    if (isTerminalProjectStatus(state.project?.status) && state.project?.status !== "CANCELLED") {
+        throw new Error("이미 종료된 project는 취소할 수 없습니다.");
+    }
+
+    const confirmed = window.confirm("현재 project를 취소할까요? 진행 중 benchmark / planning / generation은 더 이상 이어지지 않습니다.");
+    if (!confirmed) {
+        return;
+    }
+
+    const project = await apiRequest(`/projects/${state.projectId}/cancel`, {
+        method: "POST"
+    });
+
+    updateState((draft) => {
+        draft.project = project;
+        draft.error = null;
+    });
+    await refreshProjectBundle();
+
+    if (redirectToFreshStart) {
+        clearProjectContext({ preserveDraft: true });
+        window.location.href = "/agent-test-url.html";
+        return;
+    }
+
+    if (!isPage("hub") && !isPage("url")) {
+        document.body.classList.add("is-leaving");
+        window.setTimeout(() => {
+            window.location.href = `/agent-test.html?projectId=${encodeURIComponent(project.projectId)}`;
+        }, 140);
+        return;
+    }
+
+    renderCurrentPage();
 }
 
 function startPagePolling() {
@@ -572,7 +676,10 @@ function renderHubPage(initial = false) {
                 </div>
             </div>
             <div class="button-row">
-                <a class="button-primary" href="/agent-test-url.html">새 benchmark 시작</a>
+                <button class="button-primary" type="button" data-agent-action="project-start-fresh">새 project로 시작</button>
+                ${canCancelCurrentProject()
+                    ? '<button class="button-ghost" type="button" data-agent-action="project-cancel">현재 project 취소</button>'
+                    : '<a class="button-ghost" href="/agent-test-url.html" data-agent-skip-project-id="true">benchmark 화면 열기</a>'}
                 <button class="button-ghost" type="button" data-agent-action="hub-refresh">현재 project 새로고침</button>
                 <button class="button-ghost" type="button" data-agent-action="hub-clear">세션 초기화</button>
             </div>
@@ -735,7 +842,7 @@ function bindUrlForm(form, input) {
 }
 
 async function ensureProjectForUrl(sourceUrl) {
-    if (state.projectId && state.project) {
+    if (shouldReuseCurrentProject()) {
         return state.project;
     }
 
@@ -764,7 +871,13 @@ function buildProjectMetaPanel() {
                 <div>
                     <div class="eyebrow">Project Setup</div>
                     <h2>실제 project 생성 정보</h2>
-                    <p>benchmark submit 전에 project를 생성하거나, 기존 project 상태를 이어서 사용합니다.</p>
+                    <p>${escapeHTML(
+                        shouldReuseCurrentProject()
+                            ? "benchmark submit 전에 새 project를 재사용합니다."
+                            : state.project
+                                ? `현재 project는 ${humanizeStatus(state.project.status)} 상태라 submit 시 새 project를 생성합니다.`
+                                : "benchmark submit 전에 새 project를 생성합니다."
+                    )}</p>
                 </div>
                 <span class="status-chip ${project ? "is-success" : "is-neutral"}">${escapeHTML(project ? humanizeStatus(project.status) : "new")}</span>
             </div>
@@ -793,14 +906,18 @@ function buildProjectMetaPanel() {
 function renderUrlSidebar() {
     const notice = document.querySelector(".text-wrapper-5");
     if (notice) {
-        notice.textContent = state.projectId
-            ? `project ${state.projectId.slice(0, 8)}…에 benchmark를 이어서 제출합니다.`
-            : "benchmark submit 시 새 project가 생성됩니다.";
+        if (shouldReuseCurrentProject()) {
+            notice.textContent = `project ${state.projectId.slice(0, 8)}…를 재사용해 첫 benchmark를 제출합니다.`;
+        } else if (state.projectId && state.project) {
+            notice.textContent = `현재 project는 ${humanizeStatus(state.project.status)} 상태라 재사용하지 않습니다. 제출 시 새 project가 생성됩니다.`;
+        } else {
+            notice.textContent = "benchmark submit 시 새 project가 생성됩니다.";
+        }
     }
 
     const submitButton = document.querySelector(".mynaui-send-solid");
     if (submitButton) {
-        submitButton.setAttribute("aria-label", "프로젝트 생성 후 분석 시작");
+        submitButton.setAttribute("aria-label", shouldReuseCurrentProject() ? "현재 project로 첫 benchmark 분석 시작" : "새 project 생성 후 분석 시작");
     }
 }
 
@@ -815,6 +932,10 @@ async function renderAnalysisPage(initial = false) {
     }
     if (!state.project) {
         await refreshProjectBundle().catch(() => null);
+    }
+    if (state.project?.status === "CANCELLED") {
+        renderMissingProjectPage("현재 project는 취소되었습니다. Hub에서 상태를 확인하거나 새 project로 다시 시작해 주세요.");
+        return;
     }
 
     renderBenchmarkSummary();
@@ -1209,6 +1330,10 @@ async function renderChatPage(initial = false) {
     }
     if (!state.project) {
         await refreshProjectBundle().catch(() => null);
+    }
+    if (state.project?.status === "CANCELLED") {
+        renderMissingProjectPage("현재 project는 취소되었습니다. Hub에서 상태를 확인하거나 새 project로 다시 시작해 주세요.");
+        return;
     }
 
     renderPlanningOverview();
@@ -1640,6 +1765,10 @@ async function renderGuidePage(initial = false) {
     if (!state.project) {
         await refreshProjectBundle().catch(() => null);
     }
+    if (state.project?.status === "CANCELLED") {
+        renderMissingProjectPage("현재 project는 취소되었습니다. Hub에서 상태를 확인하거나 새 project로 다시 시작해 주세요.");
+        return;
+    }
     if (!state.briefs.length) {
         await refreshPlanningBundle().catch(() => null);
     }
@@ -1980,8 +2109,8 @@ function renderMissingProjectPage(message) {
                 </div>
             </div>
             <div class="button-row">
-                <a class="button-primary" href="/agent-test-url.html">benchmark 시작</a>
-                <a class="button-ghost" href="/agent-test.html">hub로 돌아가기</a>
+                <a class="button-primary" href="/agent-test-url.html" data-agent-skip-project-id="true">benchmark 시작</a>
+                <a class="button-ghost" href="/agent-test.html" data-agent-skip-project-id="true">hub로 돌아가기</a>
             </div>
         </section>
     `;

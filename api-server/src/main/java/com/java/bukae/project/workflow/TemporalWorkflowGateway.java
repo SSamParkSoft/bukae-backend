@@ -9,6 +9,7 @@ import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitBenchmarkSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitIntakeSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitPlanningMessageSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitReferenceSelectionSignal;
+import java.util.UUID;
 
 public interface TemporalWorkflowGateway {
 
@@ -29,4 +30,6 @@ public interface TemporalWorkflowGateway {
     void requestBriefRevision(ProjectWorkflowRequestBriefRevisionSignal request);
 
     void requestGeneration(ProjectWorkflowCreateGenerationSignal request);
+
+    void cancelProject(UUID projectId);
 }

@@ -133,6 +133,34 @@ class ProjectServiceTest {
         assertThat(timeline.get(1).eventType()).isEqualTo(ProjectEventType.PROJECT_CREATED.name());
     }
 
+    @Test
+    @DisplayName("진행 중 프로젝트 취소 시 상태와 이벤트를 함께 갱신해야 한다")
+    void cancelProject_shouldMarkCancelledAndRecordEvent() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "진행 중 프로젝트");
+        project.updateStatus(ProjectStatus.BENCHMARK_ANALYZING, ProjectCurrentStep.BENCHMARK_ANALYSIS);
+
+        ProjectView projectView = ProjectView.from(project);
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(projectView));
+        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectEventRepository.save(any(ProjectEvent.class))).willAnswer(invocation -> invocation.getArgument(0));
+
+        ProjectDetailResponse response = projectService.cancelProject(project.getProjectId(), userId);
+
+        ArgumentCaptor<ProjectEvent> eventCaptor = ArgumentCaptor.forClass(ProjectEvent.class);
+        verify(temporalWorkflowGateway).cancelProject(project.getProjectId());
+        verify(projectEventRepository).save(eventCaptor.capture());
+
+        assertThat(response.status()).isEqualTo(ProjectStatus.CANCELLED.name());
+        assertThat(response.currentStep()).isEqualTo(ProjectCurrentStep.BENCHMARK_ANALYSIS.name());
+        assertThat(response.lastErrorCode()).isEqualTo("PROJECT_CANCELLED");
+        assertThat(eventCaptor.getValue().getEventType()).isEqualTo(ProjectEventType.PROJECT_CANCELLED);
+        assertThat(eventCaptor.getValue().getPayload()).containsEntry("cancelledBy", userId.toString());
+    }
+
     private void setAuditFields(Project project) {
         org.springframework.test.util.ReflectionTestUtils.setField(project, "createdAt", LocalDateTime.now());
         org.springframework.test.util.ReflectionTestUtils.setField(project, "updatedAt", LocalDateTime.now());
