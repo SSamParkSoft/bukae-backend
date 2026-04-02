@@ -184,6 +184,7 @@ class ProjectWorkflowControllerTest {
                         null,
                         null,
                         null,
+                        null,
                         List.of("hook"),
                         "BENCHMARK_ANALYZING",
                         "BENCHMARK_ANALYSIS",

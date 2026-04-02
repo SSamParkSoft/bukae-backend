@@ -76,7 +76,7 @@ async function boot() {
     document.body.classList.add("is-ready");
 
     if (state.projectId) {
-        await refreshProjectBundle();
+        await refreshHubBundle();
     }
 
     renderCurrentPage(true);
@@ -300,6 +300,18 @@ function extractErrorMessage(rawText, status) {
     return rawText && rawText.trim() ? rawText.trim() : `요청 실패 (${status})`;
 }
 
+function isMissingBenchmarkError(error) {
+    const message = error?.message || String(error || "");
+    return message.includes("아직 제출된 벤치마크가 없습니다.");
+}
+
+function clearBenchmarkState() {
+    updateState((draft) => {
+        draft.benchmark.submission = null;
+        draft.benchmark.analysis = null;
+    });
+}
+
 async function refreshProjectBundle() {
     if (!state.projectId) {
         return null;
@@ -317,6 +329,24 @@ async function refreshProjectBundle() {
     });
 
     return state.project;
+}
+
+async function refreshHubBundle() {
+    if (!state.projectId) {
+        return null;
+    }
+
+    const project = await refreshProjectBundle();
+    try {
+        await refreshBenchmarkBundle();
+    } catch (error) {
+        if (isMissingBenchmarkError(error)) {
+            clearBenchmarkState();
+        } else {
+            throw error;
+        }
+    }
+    return project;
 }
 
 async function refreshBenchmarkBundle() {
@@ -408,7 +438,7 @@ async function handleActionClick(name, element) {
     try {
         switch (name) {
             case "hub-refresh":
-                await refreshProjectBundle();
+                await refreshHubBundle();
                 renderCurrentPage();
                 break;
             case "hub-clear":
@@ -529,6 +559,8 @@ async function cancelCurrentProject({ redirectToFreshStart = false } = {}) {
         method: "POST"
     });
 
+    stopPagePolling();
+
     updateState((draft) => {
         draft.project = project;
         draft.error = null;
@@ -555,14 +587,31 @@ async function cancelCurrentProject({ redirectToFreshStart = false } = {}) {
 function startPagePolling() {
     stopPagePolling();
 
-    const shouldPoll = isPage("analysis") || isPage("chat") || isPage("guide");
+    const shouldPoll = isPage("hub") || isPage("analysis") || isPage("chat") || isPage("guide");
     if (!shouldPoll) {
         return;
     }
 
     activePoller = window.setInterval(async () => {
         try {
-            if (isPage("analysis")) {
+            if (!state.projectId) {
+                stopPagePolling();
+                return;
+            }
+
+            if (isPage("hub")) {
+                await refreshHubBundle();
+                if (isTerminalProjectStatus(state.project?.status)) {
+                    stopPagePolling();
+                }
+                renderCurrentPage();
+            } else if (isPage("analysis")) {
+                await refreshProjectBundle();
+                if (isTerminalProjectStatus(state.project?.status)) {
+                    stopPagePolling();
+                    renderCurrentPage();
+                    return;
+                }
                 const benchmark = await refreshBenchmarkBundle();
                 if (benchmark && benchmark.analysisStatus === "COMPLETED") {
                     renderCurrentPage();
@@ -570,9 +619,21 @@ function startPagePolling() {
                     renderCurrentPage();
                 }
             } else if (isPage("chat")) {
+                await refreshProjectBundle();
+                if (isTerminalProjectStatus(state.project?.status)) {
+                    stopPagePolling();
+                    renderCurrentPage();
+                    return;
+                }
                 await refreshPlanningBundle();
                 renderCurrentPage();
             } else if (isPage("guide")) {
+                await refreshProjectBundle();
+                if (isTerminalProjectStatus(state.project?.status)) {
+                    stopPagePolling();
+                    renderCurrentPage();
+                    return;
+                }
                 if (state.generation?.generationRequestId) {
                     const generation = await refreshGenerationBundle(state.generation.generationRequestId);
                     if (generation && generation.generationStatus === "COMPLETED") {
@@ -637,11 +698,13 @@ function renderFatalError(error) {
 function renderHubPage(initial = false) {
     const root = document.querySelector("#agent-test-root") || document.body;
     const project = state.project;
+    const benchmark = state.benchmark.analysis;
     const timeline = state.timeline || [];
     const timelineItems = timeline.slice(0, 6).map(renderTimelineItem).join("");
     const statusLabel = project ? humanizeStatus(project.status) : "새 세션";
     const stepLabel = project ? humanizeStep(project.currentStep) : "PROJECT_CREATED";
     const tokenStatus = normalizeJwtToken(state.draft.jwtToken) ? "설정됨" : "미설정";
+    const benchmarkStatus = benchmark?.analysisStatus || (project?.benchmarkUrl ? "PENDING" : "EMPTY");
 
     root.innerHTML = `
         <section class="glass-card">
@@ -715,6 +778,40 @@ function renderHubPage(initial = false) {
                 <div class="mini-card"><strong>workflow id</strong><span>${escapeHTML(project?.activeWorkflowId || "없음")}</span></div>
                 <div class="mini-card"><strong>run id</strong><span>${escapeHTML(project?.activeRunId || "없음")}</span></div>
                 <div class="mini-card"><strong>last summary</strong><span>${escapeHTML(project?.lastSummary || "없음")}</span></div>
+            </div>
+        </section>
+        <section class="glass-card">
+            <div class="section-head">
+                <div>
+                    <div class="eyebrow">Benchmark Analysis</div>
+                    <h2>분석 결과 요약</h2>
+                    <p>현재 project에 연결된 최신 benchmark analysis 결과를 표시합니다.</p>
+                </div>
+                <span class="status-chip ${benchmark?.readyForReferenceSelection ? "is-success" : benchmarkStatus === "EMPTY" ? "is-neutral" : "is-warning"}">${escapeHTML(benchmarkStatus)}</span>
+            </div>
+            <div class="grid-2">
+                <div class="mini-card"><strong>훅 타입</strong><span>${escapeHTML(benchmark?.hookSummary || benchmark?.videoTypeGuess || "분석 대기")}</span></div>
+                <div class="mini-card"><strong>컷 리듬</strong><span>${escapeHTML(benchmark?.editPace || benchmark?.benchmarkDna?.edit_pace || "분석 대기")}</span></div>
+                <div class="mini-card"><strong>설득 구조</strong><span>${escapeHTML(benchmark?.persuasionStructureSummary || "분석 대기")}</span></div>
+                <div class="mini-card"><strong>다음 단계</strong><span>${escapeHTML(benchmark?.readyForReferenceSelection ? "reference selection 가능" : "analysis pending")}</span></div>
+            </div>
+            <div class="summary-grid">
+                <div class="summary-card">
+                    <strong>source</strong>
+                    <span>${escapeHTML(benchmark?.benchmarkProfile?.source_label || benchmark?.benchmarkProfile?.sourceUrl || project?.benchmarkUrl || "없음")}</span>
+                </div>
+                <div class="summary-card">
+                    <strong>analysis version</strong>
+                    <span>${escapeHTML(benchmark?.analysisVersion || "없음")}</span>
+                </div>
+                <div class="summary-card">
+                    <strong>target audience</strong>
+                    <span>${escapeHTML(benchmark?.targetAudienceGuess || "분석 대기")}</span>
+                </div>
+                <div class="summary-card">
+                    <strong>completed at</strong>
+                    <span>${escapeHTML(benchmark?.completedAt || "분석 대기")}</span>
+                </div>
             </div>
         </section>
         <section class="glass-card">
@@ -847,9 +944,9 @@ async function ensureProjectForUrl(sourceUrl) {
     }
 
     const payload = {
-        title: normalizeProjectTitle(state.draft.projectTitle || guessTitleFromSource(sourceUrl)),
-        memo: state.draft.projectMemo || "agent-test production console",
-        testLabel: state.draft.testLabel || `agent-${new Date().toISOString().slice(0, 10)}`
+        title: normalizeProjectTitle(state.draft.projectTitle || "project"),
+        memo: null,
+        testLabel: null
     };
 
     const project = await apiRequest("/projects", {
@@ -858,6 +955,10 @@ async function ensureProjectForUrl(sourceUrl) {
     });
     rememberProjectId(project.projectId);
     updateState((draft) => {
+        draft.draft.projectTitle = project.projectId;
+        if (project && typeof project === "object") {
+            project.title = project.projectId;
+        }
         draft.project = project;
     });
     return project;

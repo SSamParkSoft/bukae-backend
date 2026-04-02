@@ -106,9 +106,7 @@ body[data-agent-page="guide"] {
 }
 
 .agent-topbar {
-    position: sticky;
-    top: 12px;
-    z-index: 20;
+    position: static;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -291,6 +289,16 @@ body[data-agent-page="guide"] {
     display: grid;
     gap: 16px;
     padding: 24px 26px;
+}
+
+.agent-page-header--compact {
+    display: flex;
+    justify-content: flex-start;
+    align-items: center;
+    padding: 10px 4px 0;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
 }
 
 .agent-page-header__copy {
@@ -620,9 +628,104 @@ body[data-agent-page="guide"] {
     line-height: 1.45;
 }
 
+.agent-panel--toggle {
+    padding: 0;
+}
+
+.agent-disclosure {
+    display: grid;
+    gap: 0;
+}
+
+.agent-disclosure[open] {
+    gap: 12px;
+}
+
+.agent-disclosure__summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 18px 20px;
+    cursor: pointer;
+}
+
+.agent-disclosure__summary::-webkit-details-marker {
+    display: none;
+}
+
+.agent-disclosure__summary strong {
+    display: block;
+    margin-top: 6px;
+    font-size: 18px;
+    line-height: 1.2;
+    letter-spacing: -0.04em;
+}
+
+.agent-disclosure__body {
+    display: grid;
+    gap: 14px;
+    padding: 0 20px 20px;
+}
+
 .agent-timeline {
     display: grid;
     gap: 12px;
+}
+
+.agent-narrative-section {
+    display: grid;
+    gap: 8px;
+}
+
+.agent-narrative-section h3,
+.agent-scene-card__head h3 {
+    margin: 0;
+    font-size: 18px;
+    line-height: 1.28;
+    letter-spacing: -0.04em;
+    word-break: keep-all;
+}
+
+.agent-narrative-section p {
+    margin: 0;
+    color: var(--agent-text);
+    font-size: 14px;
+    line-height: 1.72;
+    word-break: keep-all;
+}
+
+.agent-bullet-list {
+    margin: 0;
+    padding-left: 20px;
+    display: grid;
+    gap: 6px;
+    color: var(--agent-text);
+    font-size: 14px;
+    line-height: 1.65;
+}
+
+.agent-scene-list {
+    display: grid;
+    gap: 14px;
+}
+
+.agent-scene-card {
+    display: grid;
+    gap: 14px;
+    padding: 16px;
+    border-radius: 16px;
+    border: 1px solid var(--agent-line);
+    background: rgba(255, 255, 255, 0.84);
+}
+
+.agent-scene-card__head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
 }
 
 .agent-timeline-item {
@@ -690,6 +793,29 @@ body[data-agent-page="guide"] {
     color: var(--agent-text);
     font-size: 14px;
     line-height: 1.65;
+}
+
+.agent-panel--chat {
+    padding: 16px;
+}
+
+.agent-chat-flow {
+    display: grid;
+    gap: 14px;
+}
+
+.agent-message--composer {
+    gap: 12px;
+}
+
+.agent-chat-brief {
+    display: grid;
+    gap: 14px;
+}
+
+.agent-brief-detail {
+    display: grid;
+    gap: 12px;
 }
 
 .agent-angle-grid {
