@@ -1049,11 +1049,15 @@ function buildAnalysisNarrativePanel(benchmark, submission) {
     const finalDeepDive = deepDive?.final_deep_dive || {};
     const intrinsic = deepDive?.intrinsic_analysis || {};
     const trendOverlay = deepDive?.trend_overlay || {};
+    const targetAudienceText = intrinsic.target_audience_profile || buildAudienceProfileText(benchmark, overview);
+    const viralPointText = intrinsic.viral_point_breakdown || buildViralNarrativeText(benchmark, overview, pairs);
     const hasDeepDive = Boolean(
         finalDeepDive.analysis_summary_long
         || intrinsic.hook_breakdown
         || intrinsic.plot_breakdown
         || intrinsic.editing_breakdown
+        || intrinsic.target_audience_profile
+        || intrinsic.viral_point_breakdown
         || intrinsic.audience_and_viral_breakdown
     );
 
@@ -1065,7 +1069,8 @@ function buildAnalysisNarrativePanel(benchmark, submission) {
             ${buildNarrativeSection("⏱️ 첫 3초 시선 강탈 전략 (Hook)", intrinsic.hook_breakdown || buildHookNarrativeText(benchmark, overview, pairs))}
             ${buildNarrativeSection("📖 스토리 전개 구성 (Plot)", intrinsic.plot_breakdown || buildPlotNarrativeText(benchmark, overview, pairs))}
             ${buildNarrativeSection("✂️ 편집 및 연출 포인트 (Editing)", intrinsic.editing_breakdown || buildEditingNarrativeText(benchmark, overview, pairs))}
-            ${buildNarrativeSection("🎯 핵심 타겟층 및 바이럴 포인트", intrinsic.audience_and_viral_breakdown || buildAudienceNarrativeText(benchmark, overview, pairs))}
+            ${buildNarrativeSection("🎯 핵심 타겟층", targetAudienceText)}
+            ${buildNarrativeSection("🔥 바이럴 포인트", viralPointText)}
             ${buildNarrativeSection("🌐 현재 트렌드 맥락", trendOverlay.trend_summary || "")}
             ${buildNarrativeSection("📌 포맷/훅 트렌드", joinNarrativeParts([trendOverlay.format_context, trendOverlay.hook_trend_context]))}
             ${buildNarrativeSection("🧩 편집/CTA 트렌드", joinNarrativeParts([trendOverlay.editing_trend_context, trendOverlay.cta_trend_context, trendOverlay.audience_trend_context]))}
@@ -1089,6 +1094,8 @@ function buildSceneDeepDivePanel(benchmark) {
     const grounding = deepDive?.grounding || {};
     const viralElements = Array.isArray(overview.viral_elements) ? overview.viral_elements : [];
     const detectedElements = Array.isArray(overview.detected_elements) ? overview.detected_elements : [];
+    const targetAudienceText = intrinsic.target_audience_profile || buildAudienceProfileText(benchmark, overview);
+    const viralPointText = intrinsic.viral_point_breakdown || buildViralNarrativeText(benchmark, overview, pairs);
 
     return buildPanel({
         eyebrow: "Benchmark Deep Dive",
@@ -1099,7 +1106,8 @@ function buildSceneDeepDivePanel(benchmark) {
             ${buildNarrativeSection("스토리 구조", intrinsic.plot_breakdown || buildDetailedPlotNarrativeText(benchmark, overview, pairs))}
             ${buildNarrativeSection("편집 스타일", intrinsic.editing_breakdown || buildEditingNarrativeText(benchmark, overview, pairs))}
             ${buildNarrativeSection("비주얼 톤", buildVisualToneNarrativeText(benchmark, overview, pairs))}
-            ${buildNarrativeSection("예상 타겟층", intrinsic.audience_and_viral_breakdown || buildAudienceNarrativeText(benchmark, overview, pairs))}
+            ${buildNarrativeSection("예상 타겟층", targetAudienceText)}
+            ${buildNarrativeSection("바이럴 포인트", viralPointText)}
             ${buildBulletSection("바이럴 요소", viralElements.length ? viralElements : summarizeRecurringPhrases(pairs))}
             ${buildBulletSection("반복 요소", detectedElements.length ? detectedElements : summarizeDetectedHooks(pairs))}
             ${buildBulletSection("우리 영상에 가져올 점", finalDeepDive.applied_takeaways || [])}
@@ -1350,20 +1358,25 @@ function buildVisualToneNarrativeText(benchmark, overview, pairs) {
     ]) || "아직 비주얼 톤 요약이 없습니다.";
 }
 
-function buildAudienceNarrativeText(benchmark, overview, pairs) {
+function buildAudienceProfileText(benchmark, overview) {
+    return benchmark?.targetAudienceGuess
+        || overview.estimated_audience
+        || "아직 타겟층 추정 정보가 없습니다.";
+}
+
+function buildViralNarrativeText(benchmark, overview, pairs) {
     const scenes = pairs.map(({ scene }) => scene);
     const viralElements = Array.isArray(overview.viral_elements) ? overview.viral_elements : [];
     const detectedElements = Array.isArray(overview.detected_elements) ? overview.detected_elements : [];
     const ctaScene = findSceneByRole(scenes, "cta");
     const ctaPair = findPairByRole(pairs, "cta");
     return joinNarrativeParts([
-        benchmark?.targetAudienceGuess || overview.estimated_audience,
         viralElements.length ? `바이럴 포인트는 ${viralElements.slice(0, 5).join(", ")}처럼 바로 반응을 일으키는 요소에 있습니다.` : "",
         detectedElements.length ? `반복 요소로는 ${detectedElements.slice(0, 6).join(", ")} 등이 확인됩니다.` : "",
         !viralElements.length ? `실제 장면 기준으로는 ${summarizeRecurringPhrases(pairs).slice(0, 4).join(", ")} 같은 문구가 반응 포인트로 읽힙니다.` : "",
         ctaScene ? `마무리에서는 ${ctaScene.narration_summary || ctaScene.scene_point}가 행동 유도 역할을 맡습니다.` : "",
         ctaPair?.evidence ? evidenceNarrativeSnippet(ctaPair.evidence) : "",
-    ]) || "아직 타겟/바이럴 포인트 요약이 없습니다.";
+    ]) || "아직 바이럴 포인트 요약이 없습니다.";
 }
 
 function buildDeepDiveSummaryText(benchmark, overview, pairs) {
@@ -1706,7 +1719,7 @@ function renderCategoryAndIntakePanel() {
     return buildPanel({
         eyebrow: "Category & Intake",
         title: "카테고리와 인풋 제출",
-        leadHTML: "현재 backend는 PRODUCT_PROMOTION만 정식 지원합니다. 인풋은 product, offer, target, CTA 중심으로 정리합니다.",
+        leadHTML: "현재 backend는 PRODUCT_PROMOTION만 정식 지원합니다. 상품 정보와 제작에 꼭 필요한 정보만 짧게 입력합니다.",
         bodyHTML: `
             <div class="agent-chip-grid" data-agent-role="category-chips">
                 <button type="button" class="agent-chip agent-chip--toggle is-active" data-category="PRODUCT_PROMOTION" aria-pressed="${category === "PRODUCT_PROMOTION" ? "true" : "false"}">
@@ -1724,7 +1737,7 @@ function renderCategoryAndIntakePanel() {
 
 function buildIntakeFieldMarkup(intake) {
     const fieldsets = [
-        buildFieldSet("브랜드 기본", [
+        buildFieldSet("상품 정보", [
             buildFieldGroup({
                 id: "agent-intake-product-url",
                 label: "상품 URL",
@@ -1744,38 +1757,16 @@ function buildIntakeFieldMarkup(intake) {
                 value: intake.oneLineIntro || "",
                 placeholder: "한 줄 소개",
                 span: 2
-            })
-        ]),
-        buildFieldSet("문제와 가치", [
-            buildFieldGroup({
-                id: "agent-intake-core-problem",
-                label: "핵심 문제",
-                value: intake.coreProblem || "",
-                placeholder: "핵심 문제",
-                type: "textarea",
-                rows: 3,
-                span: 2
             }),
             buildFieldGroup({
                 id: "agent-intake-core-benefits",
                 label: "핵심 장점",
                 value: intake.coreBenefits || "",
-                placeholder: "핵심 장점",
+                placeholder: "가볍다, 흡입력이 좋다, 관리가 쉽다",
                 type: "textarea",
                 rows: 3,
                 span: 2
             }),
-            buildFieldGroup({
-                id: "agent-intake-proof-points",
-                label: "신뢰 근거",
-                value: intake.proofPoints || "",
-                placeholder: "신뢰 근거",
-                type: "textarea",
-                rows: 3,
-                span: 2
-            })
-        ]),
-        buildFieldSet("오퍼와 타겟", [
             buildFieldGroup({
                 id: "agent-intake-price-offer",
                 label: "가격/혜택",
@@ -1786,7 +1777,7 @@ function buildIntakeFieldMarkup(intake) {
                 id: "agent-intake-target-customer",
                 label: "타겟 고객",
                 value: intake.targetCustomer || "",
-                placeholder: "타겟 고객"
+                placeholder: "예: 청소를 자주 하는 40~50대 주부"
             }),
             buildFieldGroup({
                 id: "agent-intake-cta-goal",
@@ -1796,45 +1787,38 @@ function buildIntakeFieldMarkup(intake) {
                 span: 2
             })
         ]),
-        buildFieldSet("제작 방향", [
+        buildFieldSet("제작 정보", [
             buildFieldGroup({
                 id: "agent-intake-face-exposure",
                 label: "얼굴 노출 계획",
                 value: intake.faceExposurePlan || "",
-                placeholder: "얼굴 노출 계획"
+                type: "select",
+                options: [
+                    { value: "", label: "선택 안 함" },
+                    { value: "face_on", label: "얼굴 노출 있음" },
+                    { value: "face_off", label: "얼굴 노출 없음" },
+                    { value: "hands_only", label: "손만 노출" }
+                ]
             }),
             buildFieldGroup({
                 id: "agent-intake-narration",
                 label: "나레이션 방식",
                 value: intake.narrationStyle || "",
-                placeholder: "나레이션 방식"
+                type: "select",
+                options: [
+                    { value: "", label: "선택 안 함" },
+                    { value: "tts", label: "TTS" },
+                    { value: "human_voice", label: "사람 보이스" },
+                    { value: "mixed", label: "혼합" },
+                    { value: "no_narration", label: "나레이션 없음" }
+                ]
             }),
             buildFieldGroup({
                 id: "agent-intake-duration",
                 label: "목표 길이(초)",
                 value: intake.targetDurationSec || "",
-                placeholder: "15",
+                placeholder: "30",
                 type: "number"
-            })
-        ]),
-        buildFieldSet("문구 제약", [
-            buildFieldGroup({
-                id: "agent-intake-must-include",
-                label: "꼭 넣고 싶은 문구",
-                value: intake.mustIncludePhrases || "",
-                placeholder: "꼭 넣고 싶은 문구",
-                type: "textarea",
-                rows: 3,
-                span: 2
-            }),
-            buildFieldGroup({
-                id: "agent-intake-avoid",
-                label: "피하고 싶은 표현",
-                value: intake.avoidPhrases || "",
-                placeholder: "피하고 싶은 표현",
-                type: "textarea",
-                rows: 3,
-                span: 2
             })
         ])
     ];
@@ -2381,17 +2365,13 @@ function bindIntakeFieldInputs() {
         "agent-intake-product-url": "productUrl",
         "agent-intake-product-name": "productName",
         "agent-intake-one-line": "oneLineIntro",
-        "agent-intake-core-problem": "coreProblem",
         "agent-intake-core-benefits": "coreBenefits",
-        "agent-intake-proof-points": "proofPoints",
         "agent-intake-price-offer": "priceOrOffer",
         "agent-intake-target-customer": "targetCustomer",
         "agent-intake-cta-goal": "ctaGoal",
         "agent-intake-face-exposure": "faceExposurePlan",
         "agent-intake-narration": "narrationStyle",
-        "agent-intake-duration": "targetDurationSec",
-        "agent-intake-must-include": "mustIncludePhrases",
-        "agent-intake-avoid": "avoidPhrases"
+        "agent-intake-duration": "targetDurationSec"
     };
 
     Object.entries(mapping).forEach(([id, key]) => {

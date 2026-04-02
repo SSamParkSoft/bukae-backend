@@ -43,6 +43,7 @@ public class JwtAuthenticationEntryPoint implements AuthenticationEntryPoint {
                         "/",
                         "/index.html",
                         "/favicon.ico",
+                        "/agent-test-favicon.png",
                         "/robots.txt",
                         "/sitemap.xml",
                         "/agent-test.html",

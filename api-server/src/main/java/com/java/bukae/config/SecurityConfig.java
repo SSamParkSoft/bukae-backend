@@ -139,6 +139,7 @@ public class SecurityConfig {
                                                 .permitAll()
                                                 .requestMatchers(
                                                                 "/favicon.ico",
+                                                                "/agent-test-favicon.png",
                                                                 "/error",
                                                                 "/test-studio.html",
                                                                 "/agent-test.html",
