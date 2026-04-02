@@ -2,7 +2,7 @@
 
 ## 1. 기준
 
-- 기준일: `2026-03-26`
+- 기준일: `2026-04-02`
 - 현재 자동 검사 결과:
   - `./gradlew test`
   - 결과: `145/145` 통과
@@ -53,6 +53,14 @@
 2. 하지만 `jacoco`, `checkstyle`, `spotbugs`, `pmd` 같은 게이트는 없다.
 
 즉, 테스트는 통과해도 스타일/복잡도/잠재 버그를 자동 차단하는 장치가 약하다.
+
+### 2.5 `project` 런타임은 Temporal-only인데 비활성화 fallback이 너무 조용했다
+
+현재 `project` API와 `agent-test`는 Temporal workflow를 전제로 동작한다.
+
+이 상태에서 `NoopTemporalWorkflowGateway`가 start/signal을 조용히 건너뛰면, 운영 설정 누락이 늦게 드러난다.
+
+따라서 이 경로는 호환 fallback이 아니라 fail-fast 대상으로 다뤄야 한다.
 
 ## 3. 우선순위 높은 수정 작업
 

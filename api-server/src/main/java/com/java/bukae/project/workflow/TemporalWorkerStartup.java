@@ -4,10 +4,7 @@ import io.temporal.worker.WorkerFactory;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.event.EventListener;
-import org.springframework.stereotype.Component;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 
 import java.util.concurrent.ExecutorService;
@@ -16,10 +13,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @Slf4j
-@Component
 @RequiredArgsConstructor
-@ConditionalOnProperty(prefix = "app.temporal", name = "enabled", havingValue = "true")
-@ConditionalOnBean(WorkerFactory.class)
 public class TemporalWorkerStartup {
 
     private final WorkerFactory workerFactory;
@@ -34,6 +28,13 @@ public class TemporalWorkerStartup {
 
     @EventListener(ApplicationReadyEvent.class)
     public void startAsync() {
+        log.info(
+                "Temporal worker startup 비동기 루프 예약: target={} namespace={} persistenceTaskQueue={} retryDelayMs={}",
+                properties.getTarget(),
+                properties.getNamespace(),
+                properties.getProjectPersistenceTaskQueue(),
+                properties.getWorkerStartRetryDelayMs()
+        );
         executor.submit(this::runStartLoop);
     }
 
@@ -42,14 +43,32 @@ public class TemporalWorkerStartup {
 
         while (!stopped.get() && !started.get()) {
             try {
-                log.info("Temporal worker 시작 시도 중...");
+                log.info(
+                        "Temporal worker 시작 시도 중... target={} namespace={} persistenceTaskQueue={}",
+                        properties.getTarget(),
+                        properties.getNamespace(),
+                        properties.getProjectPersistenceTaskQueue()
+                );
                 workerFactory.start();
                 started.set(true);
-                log.info("Temporal worker 시작 완료");
+                log.info(
+                        "Temporal worker 시작 완료: persistenceTaskQueue={}",
+                        properties.getProjectPersistenceTaskQueue()
+                );
                 return;
             } catch (Exception error) {
-                log.warn("Temporal worker 시작 실패. {}ms 후 재시도합니다. 원인: {}",
-                        retryDelayMs, error.getMessage());
+                Throwable rootCause = rootCauseOf(error);
+                log.warn(
+                        "Temporal worker 시작 실패. {}ms 후 재시도합니다. target={} namespace={} persistenceTaskQueue={} errorType={} rootCauseType={} rootCauseMessage={}",
+                        retryDelayMs,
+                        properties.getTarget(),
+                        properties.getNamespace(),
+                        properties.getProjectPersistenceTaskQueue(),
+                        error.getClass().getName(),
+                        rootCause.getClass().getName(),
+                        rootCause.getMessage(),
+                        error
+                );
                 sleep(retryDelayMs);
             }
         }
@@ -61,7 +80,10 @@ public class TemporalWorkerStartup {
         executor.shutdownNow();
 
         if (started.get()) {
+            log.info("Temporal worker shutdown 시작");
             workerFactory.shutdown();
+        } else {
+            log.info("Temporal worker shutdown: workerFactory는 아직 시작되지 않았습니다.");
         }
 
         try {
@@ -78,5 +100,13 @@ public class TemporalWorkerStartup {
             Thread.currentThread().interrupt();
             stopped.set(true);
         }
+    }
+
+    private Throwable rootCauseOf(Throwable error) {
+        Throwable current = error;
+        while (current.getCause() != null && current.getCause() != current) {
+            current = current.getCause();
+        }
+        return current;
     }
 }

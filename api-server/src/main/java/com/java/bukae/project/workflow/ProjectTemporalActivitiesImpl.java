@@ -7,12 +7,14 @@ import com.java.bukae.project.dto.internal.request.GenerationCompleteRequest;
 import com.java.bukae.project.dto.internal.request.PlanningResultUpsertRequest;
 import com.java.bukae.project.runtime.ProjectRuntimeInternalService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class ProjectTemporalActivitiesImpl implements ProjectTemporalActivities {
@@ -26,51 +28,106 @@ public class ProjectTemporalActivitiesImpl implements ProjectTemporalActivities 
     @Override
     public Map<String, Object> fetchBenchmarkContext(Map<String, Object> request) {
         UUID projectId = parseUuid(request, "projectId");
-        return objectMapper.convertValue(
+        log.info("Temporal persistence activity 시작: fetchBenchmarkContext project_id={} request_keys={}", projectId, request.keySet());
+        Map<String, Object> response = objectMapper.convertValue(
                 projectRuntimeInternalService.getBenchmarkExecutionContext(projectId),
                 MAP_TYPE
         );
+        log.info(
+                "Temporal persistence activity 완료: fetchBenchmarkContext project_id={} response_keys={} benchmark_submission_id={}",
+                projectId,
+                response.keySet(),
+                response.get("benchmarkSubmissionId")
+        );
+        return response;
     }
 
     @Override
     public void persistBenchmarkAnalysis(Map<String, Object> request) {
         UUID projectId = parseUuid(request, "projectId");
         Map<String, Object> payload = nestedPayload(request);
+        log.info(
+                "Temporal persistence activity 시작: persistBenchmarkAnalysis project_id={} request_keys={} payload_keys={}",
+                projectId,
+                request.keySet(),
+                payload.keySet()
+        );
         BenchmarkAnalysisCompleteRequest convertedPayload = objectMapper.convertValue(
                 payload,
                 BenchmarkAnalysisCompleteRequest.class
         );
         projectRuntimeInternalService.completeBenchmarkAnalysis(projectId, convertedPayload);
+        log.info(
+                "Temporal persistence activity 완료: persistBenchmarkAnalysis project_id={} benchmark_submission_id={} analysis_version={}",
+                projectId,
+                convertedPayload.benchmarkSubmissionId(),
+                convertedPayload.analysisVersion()
+        );
     }
 
     @Override
     public Map<String, Object> fetchPlanningContext(Map<String, Object> request) {
         UUID projectId = parseUuid(request, "projectId");
-        return objectMapper.convertValue(
+        log.info("Temporal persistence activity 시작: fetchPlanningContext project_id={} request_keys={}", projectId, request.keySet());
+        Map<String, Object> response = objectMapper.convertValue(
                 projectRuntimeInternalService.getPlanningExecutionContext(projectId),
                 MAP_TYPE
         );
+        log.info(
+                "Temporal persistence activity 완료: fetchPlanningContext project_id={} response_keys={} planning_session_id={}",
+                projectId,
+                response.keySet(),
+                response.get("planningSessionId")
+        );
+        return response;
     }
 
     @Override
     public void persistPlanningResult(Map<String, Object> request) {
         UUID projectId = parseUuid(request, "projectId");
         Map<String, Object> payload = nestedPayload(request);
+        log.info(
+                "Temporal persistence activity 시작: persistPlanningResult project_id={} request_keys={} payload_keys={}",
+                projectId,
+                request.keySet(),
+                payload.keySet()
+        );
         PlanningResultUpsertRequest convertedPayload = objectMapper.convertValue(
                 payload,
                 PlanningResultUpsertRequest.class
         );
         projectRuntimeInternalService.upsertPlanningResult(projectId, convertedPayload);
+        log.info(
+                "Temporal persistence activity 완료: persistPlanningResult project_id={} planning_session_id={} ready_for_approval={} planning_status={}",
+                projectId,
+                convertedPayload.planningSessionId(),
+                convertedPayload.readyForApproval(),
+                convertedPayload.planningStatus()
+        );
     }
 
     @Override
     public Map<String, Object> fetchGenerationContext(Map<String, Object> request) {
         UUID projectId = parseUuid(request, "projectId");
         UUID generationRequestId = parseUuid(request, "generationRequestId");
-        return objectMapper.convertValue(
+        log.info(
+                "Temporal persistence activity 시작: fetchGenerationContext project_id={} generation_request_id={} request_keys={}",
+                projectId,
+                generationRequestId,
+                request.keySet()
+        );
+        Map<String, Object> response = objectMapper.convertValue(
                 projectRuntimeInternalService.getGenerationExecutionContext(projectId, generationRequestId),
                 MAP_TYPE
         );
+        log.info(
+                "Temporal persistence activity 완료: fetchGenerationContext project_id={} generation_request_id={} response_keys={} brief_version_id={}",
+                projectId,
+                generationRequestId,
+                response.keySet(),
+                response.get("briefVersionId")
+        );
+        return response;
     }
 
     @Override
@@ -78,11 +135,25 @@ public class ProjectTemporalActivitiesImpl implements ProjectTemporalActivities 
         UUID projectId = parseUuid(request, "projectId");
         UUID generationRequestId = parseUuid(request, "generationRequestId");
         Map<String, Object> payload = nestedPayload(request);
+        log.info(
+                "Temporal persistence activity 시작: persistGenerationResult project_id={} generation_request_id={} request_keys={} payload_keys={}",
+                projectId,
+                generationRequestId,
+                request.keySet(),
+                payload.keySet()
+        );
         GenerationCompleteRequest convertedPayload = objectMapper.convertValue(
                 payload,
                 GenerationCompleteRequest.class
         );
         projectRuntimeInternalService.completeGeneration(projectId, generationRequestId, convertedPayload);
+        log.info(
+                "Temporal persistence activity 완료: persistGenerationResult project_id={} generation_request_id={} guide_keys={} script_length={}",
+                projectId,
+                generationRequestId,
+                convertedPayload.guideContent() != null ? convertedPayload.guideContent().keySet() : java.util.Set.of(),
+                convertedPayload.scriptContent() != null ? convertedPayload.scriptContent().length() : 0
+        );
     }
 
     private UUID parseUuid(Map<String, Object> request, String key) {
