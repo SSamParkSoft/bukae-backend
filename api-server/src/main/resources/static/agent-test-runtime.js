@@ -4,6 +4,7 @@ const API_PREFIX = "/api/v1";
 const STORAGE_KEY = "bukae.agent-test.runtime.v1";
 const DEFAULT_CATEGORY = "PRODUCT_PROMOTION";
 const PAGE_POLL_INTERVAL_MS = 6000;
+const ANALYSIS_PROJECT_SYNC_EVERY_POLLS = 3;
 const REFERENCE_DIMENSIONS = [
     "structure",
     "edit_style",
@@ -59,6 +60,7 @@ const DEFAULT_STATE = {
 
 let state = loadState();
 let activePoller = null;
+let activePollTick = 0;
 
 window.addEventListener("DOMContentLoaded", () => {
     boot().catch((error) => {
@@ -326,6 +328,20 @@ async function refreshProjectBundle() {
     updateState((draft) => {
         draft.project = project;
         draft.timeline = Array.isArray(timeline) ? timeline : [];
+        draft.error = null;
+    });
+
+    return state.project;
+}
+
+async function refreshProjectOnly() {
+    if (!state.projectId) {
+        return null;
+    }
+
+    const project = await apiRequest(`/projects/${state.projectId}`);
+    updateState((draft) => {
+        draft.project = project;
         draft.error = null;
     });
 
@@ -607,6 +623,7 @@ async function cancelCurrentProject({ redirectToFreshStart = false } = {}) {
 
 function startPagePolling() {
     stopPagePolling();
+    activePollTick = 0;
 
     const shouldPoll = isPage("hub") || isPage("analysis") || isPage("chat") || isPage("guide");
     if (!shouldPoll) {
@@ -619,11 +636,12 @@ function startPagePolling() {
                 stopPagePolling();
                 return;
             }
+            activePollTick += 1;
 
             const previousSignature = buildPollRenderSignature();
 
             if (isPage("hub")) {
-                await refreshHubBundle();
+                await refreshProjectOnly();
                 if (isTerminalProjectStatus(state.project?.status)) {
                     stopPagePolling();
                 }
@@ -631,20 +649,22 @@ function startPagePolling() {
                     renderCurrentPage();
                 }
             } else if (isPage("analysis")) {
-                await refreshProjectBundle();
-                if (isTerminalProjectStatus(state.project?.status)) {
-                    stopPagePolling();
-                    if (previousSignature !== buildPollRenderSignature()) {
-                        renderCurrentPage();
+                if (activePollTick % ANALYSIS_PROJECT_SYNC_EVERY_POLLS === 1) {
+                    await refreshProjectOnly();
+                    if (isTerminalProjectStatus(state.project?.status)) {
+                        stopPagePolling();
+                        if (previousSignature !== buildPollRenderSignature()) {
+                            renderCurrentPage();
+                        }
+                        return;
                     }
-                    return;
                 }
                 await refreshBenchmarkBundle();
                 if (previousSignature !== buildPollRenderSignature()) {
                     renderCurrentPage();
                 }
             } else if (isPage("chat")) {
-                await refreshProjectBundle();
+                await refreshProjectOnly();
                 if (isTerminalProjectStatus(state.project?.status)) {
                     stopPagePolling();
                     if (previousSignature !== buildPollRenderSignature()) {
@@ -657,7 +677,7 @@ function startPagePolling() {
                     renderCurrentPage();
                 }
             } else if (isPage("guide")) {
-                await refreshProjectBundle();
+                await refreshProjectOnly();
                 if (isTerminalProjectStatus(state.project?.status)) {
                     stopPagePolling();
                     if (previousSignature !== buildPollRenderSignature()) {
