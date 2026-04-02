@@ -45,6 +45,10 @@ body {
     overflow-x: hidden;
 }
 
+body.agent-process-open {
+    overflow: hidden;
+}
+
 body::before,
 body::after {
     display: none;
@@ -401,6 +405,10 @@ body[data-agent-page="guide"] {
     align-items: start;
 }
 
+.agent-layout--single {
+    grid-template-columns: 1fr;
+}
+
 .agent-column {
     display: grid;
     gap: 14px;
@@ -567,6 +575,7 @@ body[data-agent-page="guide"] {
 
 .agent-chip--toggle {
     background: rgba(255, 255, 255, 0.54);
+    cursor: pointer;
 }
 
 .agent-chip--toggle.is-active {
@@ -667,6 +676,74 @@ body[data-agent-page="guide"] {
     display: grid;
     gap: 14px;
     padding: 0 20px 20px;
+}
+
+.agent-process-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+}
+
+body.agent-process-open .agent-process-modal {
+    display: flex;
+}
+
+.agent-process-modal__backdrop {
+    position: absolute;
+    inset: 0;
+    border: 0;
+    background: rgba(17, 17, 17, 0.34);
+    backdrop-filter: blur(6px);
+    cursor: pointer;
+}
+
+.agent-process-modal__dialog {
+    position: relative;
+    z-index: 1;
+    width: min(760px, calc(100vw - 32px));
+    max-height: min(82vh, 860px);
+    display: grid;
+    gap: 18px;
+    padding: 22px;
+    overflow: auto;
+    border-radius: 24px;
+    border: 1px solid rgba(17, 17, 17, 0.12);
+    background: rgba(255, 255, 255, 0.97);
+    box-shadow: 0 28px 80px rgba(17, 17, 17, 0.18);
+}
+
+.agent-process-modal__head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+
+.agent-process-modal__head strong {
+    display: block;
+    margin-top: 6px;
+    font-size: 26px;
+    line-height: 1.08;
+    letter-spacing: -0.05em;
+}
+
+.agent-process-modal__head p {
+    margin: 12px 0 0;
+    max-width: 56ch;
+    color: var(--agent-text-muted);
+    font-size: 14px;
+    line-height: 1.65;
+    word-break: keep-all;
+}
+
+.agent-process-modal__body {
+    display: grid;
+    gap: 14px;
 }
 
 .agent-timeline {
@@ -1125,6 +1202,17 @@ body.is-leaving .agent-app {
     .agent-topbar,
     .agent-panel,
     .agent-page-header {
+        border-radius: 20px;
+    }
+
+    .agent-process-modal {
+        padding: 14px;
+    }
+
+    .agent-process-modal__dialog {
+        width: min(100vw - 12px, 760px);
+        max-height: calc(100vh - 24px);
+        padding: 18px;
         border-radius: 20px;
     }
 }

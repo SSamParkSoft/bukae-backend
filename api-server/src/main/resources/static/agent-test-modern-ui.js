@@ -197,50 +197,29 @@ function renderHubPage(initial = false) {
     const root = document.querySelector("#agent-test-root") || document.body;
     const project = state.project;
     const currentStep = project?.currentStep || "PROJECT_CREATED";
-    const benchmarkLabel = state.draft.sourceUrl || project?.benchmarkUrl || "미제출";
-    const tokenLabel = normalizeJwtToken(state.draft.jwtToken) ? "JWT 설정됨" : "JWT 미설정";
 
     root.innerHTML = buildShell("hub", {
         hideHeaderCopy: true,
-        actionsHTML: `
-            <button class="agent-button agent-button--primary" type="button" data-agent-action="project-start-fresh">새 project로 시작</button>
-            ${canCancelCurrentProject()
-                ? '<button class="agent-button agent-button--secondary" type="button" data-agent-action="project-cancel">현재 project 취소</button>'
-                : '<a class="agent-button agent-button--secondary" href="/agent-test-url.html" data-agent-skip-project-id="true">Benchmark 화면 열기</a>'}
-            <button class="agent-button agent-button--secondary" type="button" data-agent-action="hub-refresh">현재 project 새로고침</button>
-            <button class="agent-button agent-button--ghost" type="button" data-agent-action="hub-clear">세션 초기화</button>
-        `,
+        processStep: currentStep,
+        actionsHTML: ``,
         leftHTML: [
             buildPanel({
                 eyebrow: "Session",
-                title: "세션 정보와 JWT",
-                metaHTML: project ? `<span class="agent-chip is-success">${escapeHTML(humanizeStatus(project.status))}</span>` : `<span class="agent-chip is-neutral">새 세션</span>`,
+                title: "JWT 토큰",
                 bodyHTML: `
-                    ${buildStatGrid([
-                        { title: "project id", value: state.projectId || "없음" },
-                        { title: "workflow id", value: project?.activeWorkflowId || "없음" },
-                        { title: "run id", value: project?.activeRunId || "없음" },
-                        { title: "active brief", value: project?.activeBriefVersionId || "없음" },
-                        { title: "current step", value: humanizeStep(currentStep) },
-                        { title: "benchmark", value: benchmarkLabel }
-                    ])}
-                    <div class="agent-fieldset" style="margin-top: 14px;">
-                        <div class="agent-fieldset__title">Authentication</div>
+                    <div class="agent-fieldset">
                         <div class="agent-field">
                             <label class="agent-label" for="agent-jwt-token">JWT 토큰</label>
-                            <textarea class="agent-textarea" id="agent-jwt-token" rows="4" placeholder="Bearer 없이 raw JWT를 붙여넣어도 됩니다.">${escapeHTML(state.draft.jwtToken || "")}</textarea>
-                            <div class="agent-copy">토큰은 sessionStorage에만 저장되고, 이후 모든 실제 API 요청의 Authorization 헤더로 사용됩니다.</div>
+                            <textarea class="agent-textarea" id="agent-jwt-token" rows="5" placeholder="Bearer 없이 raw JWT를 붙여넣어도 됩니다.">${escapeHTML(state.draft.jwtToken || "")}</textarea>
+                            <div class="agent-copy">이 토큰은 이후 모든 실제 API 요청의 Authorization 헤더로 사용됩니다.</div>
+                        </div>
+                        <div class="agent-actions">
+                            <button class="agent-button agent-button--primary" type="button" data-agent-action="project-start-fresh">새 프로젝트 생성</button>
                         </div>
                     </div>
-                `,
-                footerHTML: `
-                    <span class="agent-chip ${normalizeJwtToken(state.draft.jwtToken) ? "is-success" : "is-warning"}">${escapeHTML(tokenLabel)}</span>
-                    <span class="agent-chip">${escapeHTML(state.projectId ? `project ${shortId(state.projectId)}` : "새 세션")}</span>
-                    <button class="agent-button agent-button--ghost" type="button" data-agent-action="hub-clear-token">토큰 지우기</button>
                 `
             })
-        ].join(""),
-        rightHTML: buildHubFlowToggle(currentStep)
+        ].join("")
     });
 
     bindHubPage(initial);
@@ -260,13 +239,8 @@ function renderUrlPage(initial = false) {
 
     root.innerHTML = buildShell("url", {
         hideHeaderCopy: true,
-        actionsHTML: `
-            <button class="agent-button agent-button--primary" type="button" data-agent-action="project-start-fresh">새 project로 전환</button>
-            ${canCancelCurrentProject()
-                ? '<button class="agent-button agent-button--secondary" type="button" data-agent-action="project-cancel-and-start-fresh">현재 project 취소 후 새로 시작</button>'
-                : '<a class="agent-button agent-button--secondary" href="/agent-test.html" data-agent-skip-project-id="true">Hub로 돌아가기</a>'}
-            <button class="agent-button agent-button--ghost" type="button" data-agent-action="hub-refresh">현재 project 새로고침</button>
-        `,
+        processStep: project?.currentStep || "PROJECT_CREATED",
+        actionsHTML: ``,
         leftHTML: [
             buildPanel({
                 eyebrow: "Benchmark URL",
@@ -293,19 +267,11 @@ function renderUrlPage(initial = false) {
                         ])}
                         <div class="agent-actions" style="grid-column: span 2;">
                             <button class="agent-button agent-button--primary" type="submit">benchmark 제출</button>
-                            <button class="agent-button agent-button--secondary" type="button" data-agent-action="project-start-fresh">새 project로 전환</button>
-                            <button class="agent-button agent-button--ghost" type="button" data-agent-action="hub-refresh">project 새로고침</button>
                         </div>
                     </form>
-                `,
-                footerHTML: `
-                    <span class="agent-chip ${reuseCurrentProject ? "is-success" : "is-warning"}">${escapeHTML(reuseCurrentProject ? "현재 project 재사용" : "새 project 자동 생성")}</span>
-                    <span class="agent-chip is-neutral">실 URL은 다운로드 후 분석됩니다.</span>
-                    <span class="agent-chip is-neutral">fixture:// 는 바로 fixture analysis로 이어집니다.</span>
                 `
             })
-        ].join(""),
-        rightHTML: buildProcessToggle(project?.currentStep || "PROJECT_CREATED", AGENT_TEST_PAGE_META.url.footer)
+        ].join("")
     });
 
     bindUrlForm(initial);
@@ -328,6 +294,7 @@ function renderAnalysisPage(initial = false) {
 
     root.innerHTML = buildShell("analysis", {
         hideHeaderCopy: true,
+        processStep: currentStep,
         actionsHTML: `
             <button class="agent-button agent-button--secondary" type="button" data-agent-action="analysis-refresh">분석 새로고침</button>
             <a class="agent-button agent-button--ghost" href="/agent-test-url.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}">URL로 돌아가기</a>
@@ -338,10 +305,7 @@ function renderAnalysisPage(initial = false) {
             renderReferenceSelectionPanel(),
             renderCategoryAndIntakePanel()
         ].join(""),
-        rightHTML: [
-            buildAnalysisSignalPanel(benchmark, submission, currentStep),
-            buildProcessToggle(currentStep, AGENT_TEST_PAGE_META.analysis.footer)
-        ].join(""),
+        rightHTML: buildAnalysisSignalPanel(benchmark, submission, currentStep),
         footerHTML: `
             <div class="agent-footnote">
                 <strong>분석 체크포인트</strong>
@@ -370,6 +334,7 @@ function renderChatPage(initial = false) {
 
     root.innerHTML = buildShell("chat", {
         hideHeaderCopy: true,
+        processStep: state.project?.currentStep || "PLANNING",
         actionsHTML: `
             <button class="agent-button agent-button--secondary" type="button" data-agent-action="planning-submit-message">planning 메시지 제출</button>
             <button class="agent-button agent-button--ghost" type="button" data-agent-action="planning-refresh-options">angle 새로고침</button>
@@ -383,8 +348,7 @@ function renderChatPage(initial = false) {
             messages,
             brief,
             briefs,
-        }),
-        rightHTML: buildProcessToggle(state.project?.currentStep || "PLANNING", AGENT_TEST_PAGE_META.chat.footer)
+        })
     });
 
     bindChatForms(initial);
@@ -409,6 +373,8 @@ function renderGuidePage(initial = false) {
 
     root.innerHTML = buildShell("guide", {
         title: AGENT_TEST_PAGE_META.guide.title,
+        processStep: currentStep,
+        processFooter: "생성 완료 후에는 필요한 artifact만 골라 내용을 검토하면 됩니다.",
         subtitleHTML: `
             <span>${escapeHTML(AGENT_TEST_PAGE_META.guide.subtitle)}</span>
             <span class="agent-inline-meta">
@@ -490,8 +456,7 @@ function renderGuidePage(initial = false) {
                 ]),
                 footerHTML: `<span class="agent-chip ${guide.generationStatus === "COMPLETED" ? "is-success" : "is-warning"}">${escapeHTML(guide.generationStatus === "COMPLETED" ? "생성 완료" : "생성 대기")}</span>`
             }),
-            buildQualitySurfacePanel(),
-            buildProcessToggle(currentStep, "생성 완료 후에는 필요한 artifact만 골라 내용을 검토하면 됩니다.")
+            buildQualitySurfacePanel()
         ].join(""),
         footerHTML: `
             <div class="agent-footnote">
@@ -509,6 +474,8 @@ function buildShell(page, options) {
     const meta = AGENT_TEST_PAGE_META[page] || AGENT_TEST_PAGE_META.hub;
     const errorBannerHTML = state.error ? buildErrorBanner(state.error) : "";
     const hasHeaderCopy = !options.hideHeaderCopy && Boolean(options.title || meta.title || options.subtitleHTML || meta.subtitle);
+    const rightHTML = options.rightHTML || "";
+    const hasRightColumn = rightHTML.trim().length > 0;
     return `
         <div class="agent-app" data-agent-shell="${escapeAttribute(page)}">
             ${buildTopbar(page)}
@@ -528,15 +495,18 @@ function buildShell(page, options) {
                     ${buildStatGrid(options.summaryItems)}
                 </section>
             ` : ""}
-            <section class="agent-layout">
+            <section class="agent-layout ${hasRightColumn ? "" : "agent-layout--single"}">
                 <div class="agent-column">
                     ${options.leftHTML || ""}
                 </div>
-                <aside class="agent-column">
-                    ${options.rightHTML || ""}
-                </aside>
+                ${hasRightColumn ? `
+                    <aside class="agent-column">
+                        ${rightHTML}
+                    </aside>
+                ` : ""}
             </section>
             ${options.footerHTML ? `<footer class="agent-footer reveal" style="--stagger:${agentTestRenderSequence++};">${options.footerHTML}</footer>` : ""}
+            ${buildProcessModal(page, options.processStep || state.project?.currentStep || "PROJECT_CREATED", options.processFooter || meta.footer)}
         </div>
     `;
 }
@@ -566,6 +536,9 @@ function buildTopbar(page) {
                         <span class="agent-chip ${normalizeJwtToken(state.draft.jwtToken) ? "is-success" : "is-warning"}" data-agent-role="jwt-chip">${escapeHTML(tokenLabel)}</span>
                     </div>
                 ` : ""}
+                <div class="agent-action-row">
+                    <button class="agent-chip agent-chip--toggle" type="button" data-agent-action="process-open">Process</button>
+                </div>
                 <nav class="agent-nav" aria-label="Agent test pages">
                     ${AGENT_TEST_PAGE_FLOW.map((item) => `
                         <a class="agent-nav__pill ${item.page === page ? "is-active" : ""}" href="${escapeAttribute(pageHref(item.path))}" ${item.page === page ? 'aria-current="page"' : ""} title="${escapeAttribute(item.hint)}">
@@ -595,43 +568,25 @@ function buildPanel({ eyebrow = "", title = "", leadHTML = "", metaHTML = "", bo
     `;
 }
 
-function buildHubFlowToggle(currentStep) {
+function buildProcessModal(page, currentStep, footerText = "") {
+    const meta = AGENT_TEST_PAGE_META[page] || AGENT_TEST_PAGE_META.hub;
     return `
-        <section class="agent-panel reveal agent-panel--toggle" style="--stagger:${agentTestRenderSequence++};">
-            <details class="agent-disclosure">
-                <summary class="agent-disclosure__summary">
+        <div class="agent-process-modal" data-agent-role="process-modal" aria-hidden="true">
+            <button class="agent-process-modal__backdrop" type="button" data-agent-action="process-close" aria-label="프로세스 창 닫기"></button>
+            <section class="agent-process-modal__dialog" role="dialog" aria-modal="true" aria-label="Process">
+                <div class="agent-process-modal__head">
                     <div>
                         <div class="agent-eyebrow">Process</div>
-                        <strong>전체 흐름</strong>
+                        <strong>${escapeHTML(meta.eyebrow)} 흐름</strong>
+                        <p>${escapeHTML(footerText || meta.footer || "현재 단계와 전체 흐름을 확인합니다.")}</p>
                     </div>
-                    <span class="agent-chip is-neutral">토글</span>
-                </summary>
-                <div class="agent-disclosure__body">
-                    <p class="agent-panel__lead">현재 단계와 전체 흐름을 필요할 때만 펼쳐서 확인합니다.</p>
+                    <button class="agent-button agent-button--ghost" type="button" data-agent-action="process-close">닫기</button>
+                </div>
+                <div class="agent-process-modal__body">
                     ${buildStepRail(currentStep)}
                 </div>
-            </details>
-        </section>
-    `;
-}
-
-function buildProcessToggle(currentStep, footerText = "") {
-    return `
-        <section class="agent-panel reveal agent-panel--toggle" style="--stagger:${agentTestRenderSequence++};">
-            <details class="agent-disclosure">
-                <summary class="agent-disclosure__summary">
-                    <div>
-                        <div class="agent-eyebrow">Process</div>
-                        <strong>진행 단계</strong>
-                    </div>
-                    <span class="agent-chip is-neutral">토글</span>
-                </summary>
-                <div class="agent-disclosure__body">
-                    ${footerText ? `<p class="agent-panel__lead">${escapeHTML(footerText)}</p>` : ""}
-                    ${buildStepRail(currentStep)}
-                </div>
-            </details>
-        </section>
+            </section>
+        </div>
     `;
 }
 
@@ -1074,42 +1029,64 @@ function getBenchmarkSceneEvidence(benchmark) {
     return Array.isArray(breakdown?.scene_evidence) ? breakdown.scene_evidence : [];
 }
 
+function getDeepDiveAnalysis(benchmark) {
+    return benchmark?.analysisRawPayload?.deep_dive_analysis || null;
+}
+
+function getBenchmarkPairedScenes(benchmark) {
+    const scenes = getBenchmarkScenes(benchmark);
+    const evidence = getBenchmarkSceneEvidence(benchmark);
+    return scenes.map((scene, index) => ({
+        scene,
+        evidence: evidence[index] || null,
+    }));
+}
+
 function buildAnalysisNarrativePanel(benchmark, submission) {
     const overview = getBenchmarkOverview(benchmark);
-    const title = benchmark?.benchmarkProfile?.title || state.project?.title || "벤치마크 영상";
-    const source = benchmark?.benchmarkProfile?.source_label || benchmark?.benchmarkProfile?.sourceUrl || submission?.normalizedSourceUrl || submission?.sourceUrl || "source";
-    const viralElements = Array.isArray(overview.viral_elements) ? overview.viral_elements : [];
-    const detectedElements = Array.isArray(overview.detected_elements) ? overview.detected_elements : [];
+    const pairs = getBenchmarkPairedScenes(benchmark);
+    const deepDive = getDeepDiveAnalysis(benchmark);
+    const finalDeepDive = deepDive?.final_deep_dive || {};
+    const intrinsic = deepDive?.intrinsic_analysis || {};
+    const trendOverlay = deepDive?.trend_overlay || {};
+    const hasDeepDive = Boolean(
+        finalDeepDive.analysis_summary_long
+        || intrinsic.hook_breakdown
+        || intrinsic.plot_breakdown
+        || intrinsic.editing_breakdown
+        || intrinsic.audience_and_viral_breakdown
+    );
 
     return buildPanel({
         eyebrow: "Analysis Summary",
         title: "영상 분석 결과",
         bodyHTML: `
-            ${buildNarrativeSection("영상", title, source)}
-            ${buildNarrativeSection("⏱️ 첫 3초 시선 강탈 전략 (Hook)", benchmark?.hookSummary || overview.hook_strategy || "아직 hook 요약이 없습니다.")}
-            ${buildNarrativeSection("📖 스토리 전개 구성 (Plot)", benchmark?.persuasionStructureSummary || overview.story_structure || "아직 스토리 구조 요약이 없습니다.")}
-            ${buildNarrativeSection("✂️ 편집 및 연출 포인트 (Editing)", joinNarrativeParts([
-                overview.editing_style,
-                benchmark?.editPace ? `편집 템포는 ${benchmark.editPace}로 읽힙니다.` : "",
-                benchmark?.subtitleStyleSummary,
-                benchmark?.narrationStyleSummary,
-            ]) || "아직 편집 포인트 요약이 없습니다.")}
-            ${buildNarrativeSection("🎯 핵심 타겟층 및 바이럴 포인트", joinNarrativeParts([
-                benchmark?.targetAudienceGuess || overview.estimated_audience,
-                viralElements.length ? `바이럴 포인트는 ${viralElements.slice(0, 5).join(", ")} 입니다.` : "",
-                detectedElements.length ? `반복 요소로는 ${detectedElements.slice(0, 6).join(", ")} 가 감지되었습니다.` : "",
-            ]) || "아직 타겟/바이럴 포인트 요약이 없습니다.")}
+            ${buildNarrativeSection("영상 개요", finalDeepDive.analysis_summary_long || intrinsic.analysis_summary_long || buildOverviewNarrativeText(benchmark, submission, overview, pairs))}
+            ${buildNarrativeSection("⏱️ 첫 3초 시선 강탈 전략 (Hook)", intrinsic.hook_breakdown || buildHookNarrativeText(benchmark, overview, pairs))}
+            ${buildNarrativeSection("📖 스토리 전개 구성 (Plot)", intrinsic.plot_breakdown || buildPlotNarrativeText(benchmark, overview, pairs))}
+            ${buildNarrativeSection("✂️ 편집 및 연출 포인트 (Editing)", intrinsic.editing_breakdown || buildEditingNarrativeText(benchmark, overview, pairs))}
+            ${buildNarrativeSection("🎯 핵심 타겟층 및 바이럴 포인트", intrinsic.audience_and_viral_breakdown || buildAudienceNarrativeText(benchmark, overview, pairs))}
+            ${buildNarrativeSection("🌐 현재 트렌드 맥락", trendOverlay.trend_summary || "")}
+            ${buildNarrativeSection("📌 포맷/훅 트렌드", joinNarrativeParts([trendOverlay.format_context, trendOverlay.hook_trend_context]))}
+            ${buildNarrativeSection("🧩 편집/CTA 트렌드", joinNarrativeParts([trendOverlay.editing_trend_context, trendOverlay.cta_trend_context, trendOverlay.audience_trend_context]))}
         `,
         footerHTML: `
             <span class="agent-chip ${benchmark.readyForReferenceSelection ? "is-success" : "is-warning"}">${escapeHTML(benchmark.readyForReferenceSelection ? "reference selection 가능" : "analysis 진행 중")}</span>
             <span class="agent-chip is-neutral">${escapeHTML(benchmark.analysisVersion || "analysis version 없음")}</span>
+            ${hasDeepDive ? `<span class="agent-chip ${deepDive?.status === "FAILED" ? "is-warning" : "is-success"}">${escapeHTML(deepDive?.status || "deep dive")}</span>` : ""}
+            ${deepDive?.cache_status ? `<span class="agent-chip is-neutral">${escapeHTML(`cache ${deepDive.cache_status}`)}</span>` : ""}
         `
     });
 }
 
 function buildSceneDeepDivePanel(benchmark) {
     const overview = getBenchmarkOverview(benchmark);
-    const scenes = getBenchmarkScenes(benchmark);
+    const pairs = getBenchmarkPairedScenes(benchmark);
+    const scenes = pairs.map(({ scene }) => scene);
+    const deepDive = getDeepDiveAnalysis(benchmark);
+    const finalDeepDive = deepDive?.final_deep_dive || {};
+    const intrinsic = deepDive?.intrinsic_analysis || {};
+    const grounding = deepDive?.grounding || {};
     const viralElements = Array.isArray(overview.viral_elements) ? overview.viral_elements : [];
     const detectedElements = Array.isArray(overview.detected_elements) ? overview.detected_elements : [];
 
@@ -1117,21 +1094,52 @@ function buildSceneDeepDivePanel(benchmark) {
         eyebrow: "Benchmark Deep Dive",
         title: "벤치마크 딥다이브 : 핵심 요약",
         bodyHTML: `
-            ${buildNarrativeSection("핵심 요약", overview.core_summary || "아직 핵심 요약이 없습니다.")}
-            ${buildNarrativeSection("초반 훅 전략", benchmark?.hookSummary || overview.hook_strategy || "아직 훅 전략 요약이 없습니다.")}
-            ${buildNarrativeSection("스토리 구조", benchmark?.persuasionStructureSummary || overview.story_structure || "아직 스토리 구조 요약이 없습니다.")}
-            ${buildNarrativeSection("편집 스타일", joinNarrativeParts([
-                overview.editing_style,
-                benchmark?.subtitleStyleSummary,
-                benchmark?.narrationStyleSummary,
-            ]) || "아직 편집 스타일 요약이 없습니다.")}
-            ${buildNarrativeSection("비주얼 톤", overview.visual_style || "아직 비주얼 톤 요약이 없습니다.")}
-            ${buildNarrativeSection("예상 타겟층", benchmark?.targetAudienceGuess || overview.estimated_audience || "아직 예상 타겟층 요약이 없습니다.")}
-            ${buildBulletSection("바이럴 요소", viralElements)}
-            ${buildBulletSection("반복 요소", detectedElements)}
+            ${buildNarrativeSection("핵심 요약", finalDeepDive.benchmark_deep_dive_long || buildDeepDiveSummaryText(benchmark, overview, pairs))}
+            ${buildNarrativeSection("초반 훅 전략", intrinsic.hook_breakdown || buildHookNarrativeText(benchmark, overview, pairs))}
+            ${buildNarrativeSection("스토리 구조", intrinsic.plot_breakdown || buildDetailedPlotNarrativeText(benchmark, overview, pairs))}
+            ${buildNarrativeSection("편집 스타일", intrinsic.editing_breakdown || buildEditingNarrativeText(benchmark, overview, pairs))}
+            ${buildNarrativeSection("비주얼 톤", buildVisualToneNarrativeText(benchmark, overview, pairs))}
+            ${buildNarrativeSection("예상 타겟층", intrinsic.audience_and_viral_breakdown || buildAudienceNarrativeText(benchmark, overview, pairs))}
+            ${buildBulletSection("바이럴 요소", viralElements.length ? viralElements : summarizeRecurringPhrases(pairs))}
+            ${buildBulletSection("반복 요소", detectedElements.length ? detectedElements : summarizeDetectedHooks(pairs))}
+            ${buildBulletSection("우리 영상에 가져올 점", finalDeepDive.applied_takeaways || [])}
+            ${buildGroundingSourceSection(grounding.sources, grounding.grounded_claims, deepDive)}
             ${scenes.length ? `<div class="agent-inline-meta"><span class="agent-chip is-neutral">${escapeHTML(`씬 ${scenes.length}개 분석됨`)}</span></div>` : ""}
         `
     });
+}
+
+function buildGroundingSourceSection(sources, claims, deepDive) {
+    const normalized = Array.isArray(sources) ? sources : [];
+    const normalizedClaims = Array.isArray(claims) ? claims : [];
+    const status = String(deepDive?.status || "").trim();
+    if (!normalized.length && !normalizedClaims.length && !status) {
+        return "";
+    }
+    return `
+        <section class="agent-narrative-section">
+            <h3>Grounding sources</h3>
+            ${status === "FAILED" ? `<p>${escapeHTML("Grounding은 실패했고, 지금 화면은 intrinsic evidence 기반 fallback 분석을 보여주고 있습니다.")}</p>` : ""}
+            ${normalized.length ? `
+                <ul class="agent-bullet-list">
+                    ${normalized.slice(0, 5).map((source) => `
+                        <li>
+                            <a href="${escapeAttribute(source.url || "#")}" target="_blank" rel="noreferrer">${escapeHTML(source.title || source.url || "source")}</a>
+                            ${escapeHTML(` · ${source.publisher || "publisher"} · ${source.published_at || "unknown"} · ${source.reason_used || "context"}`)}
+                        </li>
+                    `).join("")}
+                </ul>
+            ` : ""}
+            ${normalizedClaims.length ? `
+                <h3>Grounded claims</h3>
+                <ul class="agent-bullet-list">
+                    ${normalizedClaims.slice(0, 5).map((claim) => `
+                        <li>${escapeHTML(`${claim.claim || ""} (${claim.confidence_note || "grounded"})`)}</li>
+                    `).join("")}
+                </ul>
+            ` : ""}
+        </section>
+    `;
 }
 
 function buildAnalysisSignalPanel(benchmark, submission, currentStep) {
@@ -1257,6 +1265,309 @@ function sceneRoleLabel(role) {
         cta: "CTA",
     };
     return mapping[String(role || "").toLowerCase()] || String(role || "SCENE").toUpperCase();
+}
+
+function buildOverviewNarrativeText(benchmark, submission, overview, pairs) {
+    const title = benchmark?.benchmarkProfile?.title || state.project?.title || "벤치마크 영상";
+    const source = benchmark?.benchmarkProfile?.source_label || benchmark?.benchmarkProfile?.sourceUrl || submission?.normalizedSourceUrl || submission?.sourceUrl || "source";
+    const scenes = pairs.map(({ scene }) => scene);
+    const sceneCount = scenes.length ? `총 ${scenes.length}개의 씬으로 분석되며` : "씬 수 정보는 제한적이지만";
+    const hookLead = pairs[0] ? describeSceneWithEvidence(pairs[0].scene, pairs[0].evidence) : "";
+    return joinNarrativeParts([
+        `${title} 영상입니다. 소스는 ${source} 기준으로 수집되었습니다.`,
+        overview.core_summary,
+        sceneCount,
+        hookLead ? `첫 장면은 ${hookLead}로 읽힙니다.` : "",
+        benchmark?.targetAudienceGuess ? `${benchmark.targetAudienceGuess}를 겨냥한 메시지로 읽힙니다.` : "",
+    ]) || "영상 개요 요약이 아직 없습니다.";
+}
+
+function buildHookNarrativeText(benchmark, overview, pairs) {
+    const scenes = pairs.map(({ scene }) => scene);
+    const hookPair = findPairByRole(pairs, "hook") || pairs[0];
+    const hookScene = hookPair?.scene || findSceneByRole(scenes, "hook") || scenes[0];
+    const evidenceLead = hookPair ? evidenceNarrativeSnippet(hookPair.evidence) : "";
+    return joinNarrativeParts([
+        benchmark?.hookSummary || overview.hook_strategy,
+        hookScene ? `${hookScene.visual_summary}으로 시작하며 ${sceneTextSnippet(hookScene)}가 초반 시선을 잡습니다.` : "",
+        evidenceLead,
+        hookScene?.scene_point,
+        hookScene?.why_it_works,
+    ]) || "아직 hook 요약이 없습니다.";
+}
+
+function buildPlotNarrativeText(benchmark, overview, pairs) {
+    const scenes = pairs.map(({ scene }) => scene);
+    const sequence = sceneRoleSequenceText(scenes);
+    return joinNarrativeParts([
+        benchmark?.persuasionStructureSummary || overview.story_structure,
+        sequence ? `실제 씬 흐름은 ${sequence} 순으로 전개됩니다.` : "",
+        scenes.length ? `중간 전개에서는 ${summarizeSceneCluster(scenes.slice(1, Math.max(2, scenes.length - 1)))}가 이어지며 마지막에는 ${summarizeSceneCluster([scenes[scenes.length - 1]])}로 마무리됩니다.` : "",
+        pairs.length > 2 ? `특히 중간 구간에서는 ${pairs.slice(1, Math.min(4, pairs.length - 1)).map(({ scene, evidence }) => describeSceneWithEvidence(scene, evidence)).filter(Boolean).join(", ")} 같은 장면이 반복되며 설득 논리를 쌓습니다.` : "",
+    ]) || "아직 스토리 구조 요약이 없습니다.";
+}
+
+function buildDetailedPlotNarrativeText(benchmark, overview, pairs) {
+    const scenes = pairs.map(({ scene }) => scene);
+    const first = scenes[0];
+    const middle = scenes.length > 2 ? scenes.slice(1, scenes.length - 1) : scenes.slice(1);
+    const last = scenes.length ? scenes[scenes.length - 1] : null;
+    const middleDescriptions = pairs.slice(1, Math.max(1, pairs.length - 1))
+        .slice(0, 3)
+        .map(({ scene, evidence }) => describeSceneWithEvidence(scene, evidence))
+        .filter(Boolean);
+
+    return joinNarrativeParts([
+        benchmark?.persuasionStructureSummary || overview.story_structure,
+        first ? `도입에서는 ${first.visual_summary}과 ${sceneTextSnippet(first)}가 함께 배치됩니다.` : "",
+        middle.length ? `중간 구간은 ${summarizeSceneCluster(middle)} 중심으로 리듬을 이어가며 설득 근거를 쌓습니다.` : "",
+        middleDescriptions.length ? `세부적으로는 ${middleDescriptions.join(", ")} 흐름이 이어집니다.` : "",
+        last ? `마지막 구간은 ${last.visual_summary}으로 정리되고 ${last.transfer_note || last.editing_takeaway || "CTA나 핵심 메시지를 고정"}하는 역할을 합니다.` : "",
+    ]) || "아직 스토리 구조 요약이 없습니다.";
+}
+
+function buildEditingNarrativeText(benchmark, overview, pairs) {
+    const representativeScenes = pairs.map(({ scene }) => scene).slice(0, 3);
+    const evidenceSignals = summarizeEditingSignals(pairs);
+    return joinNarrativeParts([
+        overview.editing_style,
+        benchmark?.editPace ? `편집 템포는 ${benchmark.editPace}로 읽히며` : "",
+        benchmark?.subtitleStyleSummary,
+        benchmark?.narrationStyleSummary,
+        representativeScenes.length ? `대표 씬에서는 ${representativeScenes.map((scene) => scene.camera_language).filter(Boolean).slice(0, 3).join(", ")} 같은 카메라 문법이 반복됩니다.` : "",
+        representativeScenes.length ? `전환은 ${representativeScenes.map((scene) => scene.transition_hint).filter(Boolean).slice(0, 2).join(", ")} 쪽 성격이 강합니다.` : "",
+        evidenceSignals,
+    ]) || "아직 편집 포인트 요약이 없습니다.";
+}
+
+function buildVisualToneNarrativeText(benchmark, overview, pairs) {
+    const scenes = pairs.map(({ scene }) => scene);
+    const detectedElements = Array.isArray(overview.detected_elements) ? overview.detected_elements : [];
+    return joinNarrativeParts([
+        overview.visual_style,
+        detectedElements.length ? `반복적으로 감지된 비주얼 요소는 ${detectedElements.slice(0, 8).join(", ")} 입니다.` : "",
+        scenes.length ? `씬 배치는 ${sceneRoleSequenceText(scenes)} 흐름으로 구성되어 화면 온도를 유지합니다.` : "",
+    ]) || "아직 비주얼 톤 요약이 없습니다.";
+}
+
+function buildAudienceNarrativeText(benchmark, overview, pairs) {
+    const scenes = pairs.map(({ scene }) => scene);
+    const viralElements = Array.isArray(overview.viral_elements) ? overview.viral_elements : [];
+    const detectedElements = Array.isArray(overview.detected_elements) ? overview.detected_elements : [];
+    const ctaScene = findSceneByRole(scenes, "cta");
+    const ctaPair = findPairByRole(pairs, "cta");
+    return joinNarrativeParts([
+        benchmark?.targetAudienceGuess || overview.estimated_audience,
+        viralElements.length ? `바이럴 포인트는 ${viralElements.slice(0, 5).join(", ")}처럼 바로 반응을 일으키는 요소에 있습니다.` : "",
+        detectedElements.length ? `반복 요소로는 ${detectedElements.slice(0, 6).join(", ")} 등이 확인됩니다.` : "",
+        !viralElements.length ? `실제 장면 기준으로는 ${summarizeRecurringPhrases(pairs).slice(0, 4).join(", ")} 같은 문구가 반응 포인트로 읽힙니다.` : "",
+        ctaScene ? `마무리에서는 ${ctaScene.narration_summary || ctaScene.scene_point}가 행동 유도 역할을 맡습니다.` : "",
+        ctaPair?.evidence ? evidenceNarrativeSnippet(ctaPair.evidence) : "",
+    ]) || "아직 타겟/바이럴 포인트 요약이 없습니다.";
+}
+
+function buildDeepDiveSummaryText(benchmark, overview, pairs) {
+    const scenes = pairs.map(({ scene }) => scene);
+    return joinNarrativeParts([
+        overview.core_summary,
+        benchmark?.hookSummary ? `핵심 훅은 ${benchmark.hookSummary}입니다.` : "",
+        scenes.length ? `전체 구성은 ${sceneRoleSequenceText(scenes)} 순으로 이어집니다.` : "",
+        pairs.length ? `세부 씬을 보면 ${pairs.slice(0, 3).map(({ scene, evidence }) => describeSceneWithEvidence(scene, evidence)).filter(Boolean).join(", ")} 흐름이 특히 두드러집니다.` : "",
+    ]) || "아직 핵심 요약이 없습니다.";
+}
+
+function findSceneByRole(scenes, role) {
+    return (scenes || []).find((scene) => String(scene?.scene_role || "").toLowerCase() === role) || null;
+}
+
+function findPairByRole(pairs, role) {
+    return (pairs || []).find(({ scene }) => String(scene?.scene_role || "").toLowerCase() === role) || null;
+}
+
+function sceneRoleSequenceText(scenes) {
+    const labels = (scenes || [])
+        .map((scene) => sceneRoleKorean(scene?.scene_role))
+        .filter(Boolean);
+    if (!labels.length) {
+        return "";
+    }
+    const compact = [];
+    labels.forEach((label) => {
+        if (compact[compact.length - 1] !== label) {
+            compact.push(label);
+        }
+    });
+    return compact.join(" -> ");
+}
+
+function sceneRoleKorean(role) {
+    const mapping = {
+        hook: "Hook",
+        problem_setup: "Problem/Setup",
+        proof_or_demo: "Proof/Demo",
+        bridge: "Payoff/Bridge",
+        cta: "CTA",
+    };
+    return mapping[String(role || "").toLowerCase()] || "Scene";
+}
+
+function sceneTextSnippet(scene) {
+    const subtitles = arrayOrSingle(scene?.subtitle_texts).filter(Boolean).slice(0, 2);
+    const narration = String(scene?.narration_summary || scene?.narration_excerpt || "").trim();
+    const parts = [];
+    if (subtitles.length) {
+        parts.push(`자막은 '${subtitles.join("' / '")}'처럼 잡히고`);
+    }
+    if (narration) {
+        parts.push(`대사는 '${trimSentence(narration, 80)}' 수준으로 포착됩니다.`);
+    }
+    return parts.join(" ");
+}
+
+function summarizeSceneCluster(scenes) {
+    const summaries = (scenes || [])
+        .map((scene) => scene?.visual_summary || sceneRoleKorean(scene?.scene_role))
+        .filter(Boolean);
+    if (!summaries.length) {
+        return "전개 장면";
+    }
+    const compact = [];
+    summaries.forEach((summary) => {
+        if (compact[compact.length - 1] !== summary) {
+            compact.push(summary);
+        }
+    });
+    return compact.slice(0, 3).join(", ");
+}
+
+function summarizeRecurringPhrases(pairs) {
+    const counts = new Map();
+    (pairs || []).forEach(({ scene, evidence }) => {
+        arrayOrSingle(scene?.subtitle_texts).forEach((text) => pushCount(counts, normalizePhrase(text)));
+        (evidence?.ocr_events || []).forEach((event) => pushCount(counts, normalizePhrase(event?.text)));
+        (evidence?.transcript_segments || []).forEach((segment) => pushCount(counts, normalizePhrase(segment?.text)));
+    });
+    return Array.from(counts.entries())
+        .filter(([text]) => text && text.length >= 4)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 6)
+        .map(([text]) => text);
+}
+
+function summarizeDetectedHooks(pairs) {
+    return (pairs || [])
+        .map(({ scene, evidence }) => describeSceneWithEvidence(scene, evidence))
+        .filter(Boolean)
+        .slice(0, 6);
+}
+
+function summarizeEditingSignals(pairs) {
+    const speechDense = [];
+    const textDense = [];
+    const zones = [];
+    (pairs || []).slice(0, 4).forEach(({ evidence }) => {
+        if (!evidence) {
+            return;
+        }
+        if (Number(evidence.speech_density || 0) >= 0.8) {
+            speechDense.push("대사가 끊기지 않게 밀도 높게 이어집니다.");
+        }
+        if (Number(evidence.text_density || 0) >= 0.6) {
+            textDense.push("텍스트 오버레이가 짧은 구간 안에 반복적으로 들어옵니다.");
+        }
+        const dominantZone = mostCommonZone(evidence.ocr_events || []);
+        if (dominantZone) {
+            zones.push(`${dominantZone} 영역 자막 사용`);
+        }
+    });
+    const parts = [];
+    if (speechDense.length) {
+        parts.push(speechDense[0]);
+    }
+    if (textDense.length) {
+        parts.push(textDense[0]);
+    }
+    if (zones.length) {
+        parts.push(`OCR 기준으로는 ${dedupeList(zones).slice(0, 2).join(", ")} 패턴이 보입니다.`);
+    }
+    return parts.join(" ");
+}
+
+function describeSceneWithEvidence(scene, evidence) {
+    const base = scene?.visual_summary || sceneRoleKorean(scene?.scene_role);
+    const ocrLead = firstMeaningfulText((evidence?.ocr_events || []).map((item) => item?.text));
+    const transcriptLead = firstMeaningfulText((evidence?.transcript_segments || []).map((item) => item?.text));
+    const cue = ocrLead || transcriptLead;
+    if (!base && !cue) {
+        return "";
+    }
+    if (cue) {
+        return `${base}에서 '${trimSentence(cue, 40)}' 메시지를 전면에 둔 장면`;
+    }
+    return `${base} 장면`;
+}
+
+function evidenceNarrativeSnippet(evidence) {
+    if (!evidence) {
+        return "";
+    }
+    const transcriptLead = firstMeaningfulText((evidence.transcript_segments || []).map((item) => item?.text));
+    const ocrLead = firstMeaningfulText((evidence.ocr_events || []).map((item) => item?.text));
+    const parts = [];
+    if (ocrLead) {
+        parts.push(`OCR에서는 '${trimSentence(ocrLead, 44)}' 문구가 먼저 잡히고`);
+    }
+    if (transcriptLead) {
+        parts.push(`대사로는 '${trimSentence(transcriptLead, 56)}' 흐름이 확인됩니다.`);
+    }
+    return parts.join(" ");
+}
+
+function firstMeaningfulText(items) {
+    return (items || [])
+        .map((item) => normalizePhrase(item))
+        .find((item) => item.length >= 2) || "";
+}
+
+function normalizePhrase(text) {
+    return String(text || "").replace(/\s+/g, " ").trim();
+}
+
+function pushCount(map, text) {
+    if (!text) {
+        return;
+    }
+    map.set(text, (map.get(text) || 0) + 1);
+}
+
+function mostCommonZone(events) {
+    const counts = new Map();
+    (events || []).forEach((event) => {
+        const zone = normalizePhrase(event?.zone);
+        if (zone) {
+            pushCount(counts, zone);
+        }
+    });
+    return Array.from(counts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] || "";
+}
+
+function dedupeList(items) {
+    const seen = new Set();
+    return (items || []).filter((item) => {
+        if (!item || seen.has(item)) {
+            return false;
+        }
+        seen.add(item);
+        return true;
+    });
+}
+
+function trimSentence(text, maxLength = 100) {
+    const normalized = String(text || "").replace(/\s+/g, " ").trim();
+    if (!normalized) {
+        return "";
+    }
+    return normalized.length > maxLength ? `${normalized.slice(0, maxLength - 1)}…` : normalized;
 }
 
 function buildGuidePreviewDrawer() {

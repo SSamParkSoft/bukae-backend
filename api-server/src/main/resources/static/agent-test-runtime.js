@@ -3,6 +3,7 @@ document.documentElement.classList.add("js");
 const API_PREFIX = "/api/v1";
 const STORAGE_KEY = "bukae.agent-test.runtime.v1";
 const DEFAULT_CATEGORY = "PRODUCT_PROMOTION";
+const PAGE_POLL_INTERVAL_MS = 6000;
 const REFERENCE_DIMENSIONS = [
     "structure",
     "edit_style",
@@ -432,11 +433,23 @@ function wireNavigation() {
             handleActionClick(name, action);
         }
     });
+
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+            closeProcessModal();
+        }
+    });
 }
 
 async function handleActionClick(name, element) {
     try {
         switch (name) {
+            case "process-open":
+                openProcessModal();
+                break;
+            case "process-close":
+                closeProcessModal();
+                break;
             case "hub-refresh":
                 await refreshHubBundle();
                 renderCurrentPage();
@@ -522,6 +535,14 @@ async function handleActionClick(name, element) {
     }
 }
 
+function openProcessModal() {
+    document.body.classList.add("agent-process-open");
+}
+
+function closeProcessModal() {
+    document.body.classList.remove("agent-process-open");
+}
+
 function clearSession() {
     try {
         window.sessionStorage.removeItem(STORAGE_KEY);
@@ -599,39 +620,49 @@ function startPagePolling() {
                 return;
             }
 
+            const previousSignature = buildPollRenderSignature();
+
             if (isPage("hub")) {
                 await refreshHubBundle();
                 if (isTerminalProjectStatus(state.project?.status)) {
                     stopPagePolling();
                 }
-                renderCurrentPage();
+                if (previousSignature !== buildPollRenderSignature()) {
+                    renderCurrentPage();
+                }
             } else if (isPage("analysis")) {
                 await refreshProjectBundle();
                 if (isTerminalProjectStatus(state.project?.status)) {
                     stopPagePolling();
-                    renderCurrentPage();
+                    if (previousSignature !== buildPollRenderSignature()) {
+                        renderCurrentPage();
+                    }
                     return;
                 }
-                const benchmark = await refreshBenchmarkBundle();
-                if (benchmark && benchmark.analysisStatus === "COMPLETED") {
-                    renderCurrentPage();
-                } else {
+                await refreshBenchmarkBundle();
+                if (previousSignature !== buildPollRenderSignature()) {
                     renderCurrentPage();
                 }
             } else if (isPage("chat")) {
                 await refreshProjectBundle();
                 if (isTerminalProjectStatus(state.project?.status)) {
                     stopPagePolling();
-                    renderCurrentPage();
+                    if (previousSignature !== buildPollRenderSignature()) {
+                        renderCurrentPage();
+                    }
                     return;
                 }
                 await refreshPlanningBundle();
-                renderCurrentPage();
+                if (previousSignature !== buildPollRenderSignature()) {
+                    renderCurrentPage();
+                }
             } else if (isPage("guide")) {
                 await refreshProjectBundle();
                 if (isTerminalProjectStatus(state.project?.status)) {
                     stopPagePolling();
-                    renderCurrentPage();
+                    if (previousSignature !== buildPollRenderSignature()) {
+                        renderCurrentPage();
+                    }
                     return;
                 }
                 if (state.generation?.generationRequestId) {
@@ -640,12 +671,46 @@ function startPagePolling() {
                         stopPagePolling();
                     }
                 }
-                renderCurrentPage();
+                if (previousSignature !== buildPollRenderSignature()) {
+                    renderCurrentPage();
+                }
             }
         } catch (error) {
             console.warn("Polling error", error);
         }
-    }, 3000);
+    }, PAGE_POLL_INTERVAL_MS);
+}
+
+function buildPollRenderSignature() {
+    const project = state.project || null;
+    const benchmark = state.benchmark?.analysis || null;
+    const planning = state.planning || null;
+    const generation = state.generation || null;
+    const lastTimelineItem = Array.isArray(state.timeline) && state.timeline.length
+        ? state.timeline[0]
+        : null;
+
+    return JSON.stringify({
+        page: currentPageName(),
+        projectId: state.projectId || null,
+        projectStatus: project?.status || null,
+        currentStep: project?.currentStep || null,
+        projectSummary: project?.lastSummary || null,
+        benchmarkAnalysisId: benchmark?.benchmarkAnalysisId || null,
+        benchmarkStatus: benchmark?.analysisStatus || null,
+        benchmarkCompletedAt: benchmark?.completedAt || null,
+        benchmarkVersion: benchmark?.analysisVersion || null,
+        planningStatus: planning?.planningStatus || null,
+        planningSummary: planning?.latestSummary || null,
+        planningMessageCount: Array.isArray(planning?.messages) ? planning.messages.length : 0,
+        briefCount: Array.isArray(state.briefs) ? state.briefs.length : 0,
+        activeBriefVersionId: project?.activeBriefVersionId || null,
+        generationStatus: generation?.generationStatus || null,
+        generationRequestId: generation?.generationRequestId || null,
+        generationCompletedAt: generation?.completedAt || null,
+        lastTimelineEventType: lastTimelineItem?.eventType || null,
+        lastTimelineCreatedAt: lastTimelineItem?.createdAt || null,
+    });
 }
 
 function stopPagePolling() {
