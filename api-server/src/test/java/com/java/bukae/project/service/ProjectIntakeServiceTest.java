@@ -213,10 +213,10 @@ class ProjectIntakeServiceTest {
 
         assertThat(response.normalizedFormPayload()).containsEntry("required_fields_completed", false);
         assertThat((List<String>) response.normalizedFormPayload().get("missing_fields"))
-                .contains("one_line_intro", "proof_points", "target_duration_sec");
+                .contains("target_duration_sec");
         assertThat(((Map<?, ?>) response.productFactSheet().get("input_quality")).get("has_target_duration")).isEqualTo(false);
         assertThat((List<String>) response.productFactSheet().get("strategic_gaps"))
-                .contains("one_line_intro", "proof_points", "target_duration_sec");
+                .contains("target_duration_sec");
     }
 
     @Test

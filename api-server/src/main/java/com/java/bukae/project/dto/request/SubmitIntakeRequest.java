@@ -36,7 +36,6 @@ public record SubmitIntakeRequest(
             @Schema(description = "한 줄 소개", example = "좁은 공간에서도 빠르게 쓰기 좋은 가벼운 무선 청소기")
             String oneLineIntro,
 
-            @NotBlank(message = "핵심 문제는 필수입니다.")
             @Size(max = 1000, message = "핵심 문제는 1000자를 초과할 수 없습니다.")
             @Schema(description = "핵심 문제/불편", example = "무거운 청소기는 자주 꺼내 쓰기 부담스럽다")
             String coreProblem,
@@ -59,7 +58,6 @@ public record SubmitIntakeRequest(
             @Schema(description = "타겟 고객", example = "20~30대 1인가구")
             String targetCustomer,
 
-            @NotBlank(message = "CTA 목표는 필수입니다.")
             @Size(max = 300, message = "CTA 목표는 300자를 초과할 수 없습니다.")
             @Schema(description = "CTA 목표", example = "상세페이지 클릭 유도")
             String ctaGoal,

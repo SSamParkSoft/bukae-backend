@@ -91,6 +91,7 @@ function currentPageName() {
     if (path.endsWith("agent-test.html")) return "hub";
     if (path.endsWith("agent-test-url.html")) return "url";
     if (path.endsWith("agent-test-analysis.html")) return "analysis";
+    if (path.endsWith("agent-test-intake.html")) return "intake";
     if (path.endsWith("agent-test-chat.html")) return "chat";
     if (path.endsWith("agent-test-guide.html")) return "guide";
     return "unknown";
@@ -166,18 +167,12 @@ function defaultIntakeDraft() {
     return {
         productUrl: "",
         productName: "",
-        oneLineIntro: "",
-        coreProblem: "",
         coreBenefits: "",
-        proofPoints: "",
         priceOrOffer: "",
         targetCustomer: "",
-        ctaGoal: "",
         faceExposurePlan: "",
         narrationStyle: "",
-        targetDurationSec: "",
-        mustIncludePhrases: "",
-        avoidPhrases: ""
+        targetDurationSec: ""
     };
 }
 
@@ -504,7 +499,7 @@ async function handleActionClick(name, element) {
             case "analysis-submit-category":
                 await submitCategorySelection();
                 break;
-            case "analysis-submit-intake":
+            case "intake-submit":
                 await submitIntake();
                 break;
             case "analysis-refresh":
@@ -1455,6 +1450,11 @@ async function submitCategorySelection() {
     });
     await refreshProjectBundle();
     renderCurrentPage();
+
+    document.body.classList.add("is-leaving");
+    window.setTimeout(() => {
+        window.location.href = `/agent-test-intake.html?projectId=${encodeURIComponent(state.projectId)}`;
+    }, 140);
 }
 
 async function submitIntake() {
@@ -1490,18 +1490,12 @@ function buildIntakePayload(intake) {
     return {
         productUrl: intake.productUrl || "",
         productName: intake.productName || "",
-        oneLineIntro: intake.oneLineIntro || "",
-        coreProblem: intake.coreProblem || "",
         coreBenefits: splitList(intake.coreBenefits),
-        proofPoints: splitList(intake.proofPoints),
         priceOrOffer: intake.priceOrOffer || "",
         targetCustomer: intake.targetCustomer || "",
-        ctaGoal: intake.ctaGoal || "",
         faceExposurePlan: intake.faceExposurePlan || "",
         narrationStyle: intake.narrationStyle || "",
-        targetDurationSec: parseIntegerOrNull(intake.targetDurationSec),
-        mustIncludePhrases: splitList(intake.mustIncludePhrases),
-        avoidPhrases: splitList(intake.avoidPhrases)
+        targetDurationSec: parseIntegerOrNull(intake.targetDurationSec)
     };
 }
 

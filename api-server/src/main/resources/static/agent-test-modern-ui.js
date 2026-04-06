@@ -5,7 +5,8 @@ let agentTestRenderSequence = 0;
 const AGENT_TEST_PAGE_FLOW = [
     { page: "hub", label: "Start", path: "/agent-test.html", hint: "시작 · 세션 · 토큰" },
     { page: "url", label: "Benchmark", path: "/agent-test-url.html", hint: "URL · 프로젝트" },
-    { page: "analysis", label: "Analysis", path: "/agent-test-analysis.html", hint: "Reference · Intake" },
+    { page: "analysis", label: "Analysis", path: "/agent-test-analysis.html", hint: "Result · Category" },
+    { page: "intake", label: "Intake", path: "/agent-test-intake.html", hint: "Category · Input" },
     { page: "chat", label: "Planning", path: "/agent-test-chat.html", hint: "Angles · Brief" },
     { page: "guide", label: "Guide", path: "/agent-test-guide.html", hint: "Generate · Preview" }
 ];
@@ -25,9 +26,15 @@ const AGENT_TEST_PAGE_META = {
     },
     analysis: {
         eyebrow: "Benchmark Analysis",
-        title: "분석 결과를 읽고 reference selection으로 이어가기",
-        subtitle: "실제 benchmark 결과를 바탕으로 구조, 편집 리듬, 톤, 훅 포인트를 선택한 뒤 intake를 제출합니다.",
-        footer: "reference selection과 intake가 완료되면 planning이 자동으로 이어집니다."
+        title: "분석 결과를 읽고 reference와 category를 확정",
+        subtitle: "실제 benchmark 결과를 읽고 참고 요소와 제작 카테고리를 정한 뒤 intake 단계로 넘어갑니다.",
+        footer: "analysis 페이지에서는 benchmark 결과와 category 선택까지만 진행합니다."
+    },
+    intake: {
+        eyebrow: "Intake Input",
+        title: "선택한 카테고리 기준으로 제작 인풋 입력",
+        subtitle: "analysis에서 고른 category를 바탕으로 필요한 제작 정보를 입력하고 planning으로 넘깁니다.",
+        footer: "intake 제출이 완료되면 planning이 자동으로 이어집니다."
     },
     chat: {
         eyebrow: "Planning Workspace",
@@ -54,8 +61,17 @@ const REFERENCE_DIMENSION_LABELS = {
 };
 
 const CATEGORY_LABELS = {
-    PRODUCT_PROMOTION: "제품 프로모션"
+    PRODUCT_PROMOTION: "제품 프로모션",
+    REVIEW: "리뷰",
+    TUTORIAL: "튜토리얼",
+    VLOG: "브이로그",
+    PERSONAL_BRANDING: "개인 브랜딩",
+    VENUE_PROMOTION: "공간 프로모션",
+    ENTERTAINMENT: "엔터테인먼트"
 };
+
+const CATEGORY_OPTIONS = Object.keys(CATEGORY_LABELS);
+const SUPPORTED_INTAKE_CATEGORIES = ["PRODUCT_PROMOTION"];
 
 const AGENT_TEST_STEP_SEQUENCE = [
     {
@@ -132,6 +148,8 @@ function renderCurrentPage(initial = false) {
         renderUrlPage(initial);
     } else if (page === "analysis") {
         renderAnalysisPage(initial);
+    } else if (page === "intake") {
+        renderIntakePage(initial);
     } else if (page === "chat") {
         renderChatPage(initial);
     } else if (page === "guide") {
@@ -303,18 +321,74 @@ function renderAnalysisPage(initial = false) {
             buildAnalysisNarrativePanel(benchmark, submission),
             buildSceneDeepDivePanel(benchmark),
             renderReferenceSelectionPanel(),
-            renderCategoryAndIntakePanel()
+            renderCategorySelectionPanel(benchmark)
         ].join(""),
         rightHTML: buildAnalysisSignalPanel(benchmark, submission, currentStep),
         footerHTML: `
             <div class="agent-footnote">
                 <strong>분석 체크포인트</strong>
-                <span>구조, 편집 리듬, 톤, 훅 포인트를 읽고, backend가 허용한 reference selection만 UI에서 선택합니다.</span>
+                <span>구조, 편집 리듬, 톤, 훅 포인트를 읽고 reference selection을 제출한 뒤, 마지막 단계에서 category를 고르고 intake로 이동합니다.</span>
             </div>
         `
     });
 
     bindAnalysisForms(initial);
+}
+
+function renderIntakePage(initial = false) {
+    const root = document.querySelector("#agent-test-root") || document.body;
+    if (!state.projectId) {
+        renderMissingProjectPage("intake를 입력하려면 먼저 project와 category 선택이 필요합니다.");
+        return;
+    }
+
+    const projectCategory = state.project?.category || "";
+    if (!projectCategory) {
+        root.innerHTML = buildShell("intake", {
+            hideHeaderCopy: true,
+            processStep: state.project?.currentStep || "CATEGORY_SELECTION",
+            actionsHTML: `
+                <a class="agent-button agent-button--primary" href="/agent-test-analysis.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}">Analysis로 돌아가기</a>
+            `,
+            leftHTML: buildPanel({
+                eyebrow: "Category Required",
+                title: "먼저 analysis에서 category를 선택해야 합니다.",
+                leadHTML: "이 페이지는 category 선택 이후의 intake 전용 화면입니다.",
+                bodyHTML: `
+                    <div class="agent-preview-grid">
+                        <article class="agent-preview-card">
+                            <strong>현재 단계</strong>
+                            <span>${escapeHTML(state.project?.currentStep || "CATEGORY_SELECTION")}</span>
+                        </article>
+                    </div>
+                `
+            })
+        });
+        return;
+    }
+
+    const selectedCategory = projectCategory || state.draft.category || DEFAULT_CATEGORY;
+    const benchmark = state.benchmark.analysis || {};
+    const currentStep = state.project?.currentStep || "INTAKE_FORM";
+
+    root.innerHTML = buildShell("intake", {
+        hideHeaderCopy: true,
+        processStep: currentStep,
+        actionsHTML: `
+            <button class="agent-button agent-button--primary" type="button" data-agent-action="intake-submit">intake 제출</button>
+            <a class="agent-button agent-button--ghost" href="/agent-test-analysis.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}">Analysis로 돌아가기</a>
+        `,
+        leftHTML: renderIntakeWorkspacePanel(selectedCategory, benchmark),
+        rightHTML: buildIntakeSignalPanel(selectedCategory, benchmark, currentStep),
+        footerHTML: `
+            <div class="agent-footnote">
+                <strong>입력 체크포인트</strong>
+                <span>category는 analysis에서 이미 확정했습니다. 여기서는 제작에 필요한 입력만 정리해서 planning으로 넘깁니다.</span>
+            </div>
+        `
+    });
+
+    bindIntakePage(initial);
 }
 
 function renderChatPage(initial = false) {
@@ -338,7 +412,7 @@ function renderChatPage(initial = false) {
         actionsHTML: `
             <button class="agent-button agent-button--secondary" type="button" data-agent-action="planning-submit-message">planning 메시지 제출</button>
             <button class="agent-button agent-button--ghost" type="button" data-agent-action="planning-refresh-options">angle 새로고침</button>
-            <a class="agent-button agent-button--ghost" href="/agent-test-analysis.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}">Analysis로 돌아가기</a>
+            <a class="agent-button agent-button--ghost" href="/agent-test-intake.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}">Intake로 돌아가기</a>
         `,
         leftHTML: buildPlanningConversationPanel({
             planning,
@@ -1714,23 +1788,38 @@ function renderReferenceSelectionPanel() {
     });
 }
 
-function renderCategoryAndIntakePanel() {
-    const category = state.draft.category || "PRODUCT_PROMOTION";
+function renderCategorySelectionPanel(benchmark) {
+    const category = state.draft.category || DEFAULT_CATEGORY;
+    const benchmarkCategory = benchmark?.videoTypeGuess || benchmark?.benchmarkProfile?.content_category || "미분류";
     return buildPanel({
-        eyebrow: "Category & Intake",
-        title: "카테고리와 인풋 제출",
-        leadHTML: "현재 backend는 PRODUCT_PROMOTION만 정식 지원합니다. 상품 정보와 제작에 꼭 필요한 정보만 짧게 입력합니다.",
+        eyebrow: "Category Selection",
+        title: "제작 카테고리 선택",
+        leadHTML: "analysis 페이지의 마지막 단계에서 실제 제작에 사용할 category를 고릅니다. 선택이 끝나면 intake 페이지로 이동합니다.",
+        metaHTML: `<span class="agent-chip is-neutral">benchmark 분류: ${escapeHTML(CATEGORY_LABELS[benchmarkCategory] || benchmarkCategory)}</span>`,
         bodyHTML: `
+            <div class="agent-copy" style="margin-bottom: 12px;">벤치마킹 영상 카테고리 추정값을 참고해서 제작 category를 선택하세요. 현재 intake 제출은 제품 프로모션만 활성화되어 있습니다.</div>
             <div class="agent-chip-grid" data-agent-role="category-chips">
-                <button type="button" class="agent-chip agent-chip--toggle is-active" data-category="PRODUCT_PROMOTION" aria-pressed="${category === "PRODUCT_PROMOTION" ? "true" : "false"}">
-                    ${escapeHTML(CATEGORY_LABELS.PRODUCT_PROMOTION)}
-                </button>
+                ${CATEGORY_OPTIONS.map((option) => {
+                    const active = category === option;
+                    const supported = SUPPORTED_INTAKE_CATEGORIES.includes(option);
+                    return `
+                        <button
+                            type="button"
+                            class="agent-chip agent-chip--toggle ${active ? "is-active" : ""}"
+                            data-category="${escapeAttribute(option)}"
+                            aria-pressed="${active ? "true" : "false"}"
+                            ${supported ? "" : "disabled"}
+                            title="${escapeAttribute(supported ? CATEGORY_LABELS[option] : `${CATEGORY_LABELS[option]} (준비 중)`)}"
+                        >
+                            ${escapeHTML(CATEGORY_LABELS[option])}
+                            ${supported ? "" : ' <span class="agent-chip__meta">준비 중</span>'}
+                        </button>
+                    `;
+                }).join("")}
             </div>
-            ${buildIntakeFieldMarkup(state.draft.intake)}
         `,
         footerHTML: `
-            <button class="agent-button agent-button--primary" type="button" data-agent-action="analysis-submit-category">category 선택</button>
-            <button class="agent-button agent-button--secondary" type="button" data-agent-action="analysis-submit-intake">intake 제출</button>
+            <button class="agent-button agent-button--primary" type="button" data-agent-action="analysis-submit-category">category 선택 후 intake로 이동</button>
         `
     });
 }
@@ -1752,13 +1841,6 @@ function buildIntakeFieldMarkup(intake) {
                 placeholder: "상품명"
             }),
             buildFieldGroup({
-                id: "agent-intake-one-line",
-                label: "한 줄 소개",
-                value: intake.oneLineIntro || "",
-                placeholder: "한 줄 소개",
-                span: 2
-            }),
-            buildFieldGroup({
                 id: "agent-intake-core-benefits",
                 label: "핵심 장점",
                 value: intake.coreBenefits || "",
@@ -1778,13 +1860,6 @@ function buildIntakeFieldMarkup(intake) {
                 label: "타겟 고객",
                 value: intake.targetCustomer || "",
                 placeholder: "예: 청소를 자주 하는 40~50대 주부"
-            }),
-            buildFieldGroup({
-                id: "agent-intake-cta-goal",
-                label: "CTA 목표",
-                value: intake.ctaGoal || "",
-                placeholder: "CTA 목표",
-                span: 2
             })
         ]),
         buildFieldSet("제작 정보", [
@@ -1824,6 +1899,59 @@ function buildIntakeFieldMarkup(intake) {
     ];
 
     return `<div class="agent-workbench-grid">${fieldsets.join("")}</div>`;
+}
+
+function renderIntakeWorkspacePanel(selectedCategory, benchmark) {
+    return [
+        buildPanel({
+            eyebrow: "Selected Category",
+            title: "analysis에서 고른 category",
+            leadHTML: "category는 analysis 페이지에서 고정했고, intake 페이지에서는 입력만 받습니다.",
+            metaHTML: `<span class="agent-chip is-success">${escapeHTML(CATEGORY_LABELS[selectedCategory] || selectedCategory || DEFAULT_CATEGORY)}</span>`,
+            bodyHTML: `
+                <div class="agent-preview-grid">
+                    <article class="agent-preview-card">
+                        <strong>선택 category</strong>
+                        <span>${escapeHTML(CATEGORY_LABELS[selectedCategory] || selectedCategory || DEFAULT_CATEGORY)}</span>
+                    </article>
+                    <article class="agent-preview-card">
+                        <strong>benchmark category</strong>
+                        <span>${escapeHTML(CATEGORY_LABELS[benchmark?.videoTypeGuess] || benchmark?.videoTypeGuess || "미분류")}</span>
+                    </article>
+                    <article class="agent-preview-card">
+                        <strong>planning step</strong>
+                        <span>${escapeHTML(state.project?.currentStep || "INTAKE_FORM")}</span>
+                    </article>
+                </div>
+            `
+        }),
+        buildPanel({
+            eyebrow: "Category Intake",
+            title: "제작 정보 입력",
+            leadHTML: "지금은 category별 intake 분리를 시작하는 단계라 제품 프로모션 입력 폼을 우선 제공합니다.",
+            bodyHTML: buildIntakeFieldMarkup(state.draft.intake),
+            footerHTML: `
+                <button class="agent-button agent-button--primary" type="button" data-agent-action="intake-submit">intake 제출</button>
+            `
+        })
+    ].join("");
+}
+
+function buildIntakeSignalPanel(selectedCategory, benchmark, currentStep) {
+    const benchmarkCategory = CATEGORY_LABELS[benchmark?.videoTypeGuess] || benchmark?.videoTypeGuess || "미분류";
+    const summaryItems = [
+        { title: "selected category", value: CATEGORY_LABELS[selectedCategory] || selectedCategory || DEFAULT_CATEGORY },
+        { title: "benchmark category", value: benchmarkCategory },
+        { title: "narration hint", value: benchmark?.narrationStyleSummary || "분석 요약 없음" },
+        { title: "current step", value: currentStep || "INTAKE_FORM" }
+    ];
+
+    return buildPanel({
+        eyebrow: "Intake Summary",
+        title: "입력 컨텍스트",
+        leadHTML: "analysis 결과를 옆에서 확인하면서 intake를 채울 수 있게 최소 요약만 둡니다.",
+        bodyHTML: buildStatGrid(summaryItems)
+    });
 }
 
 function bindHubPage(initial = false) {
@@ -1916,7 +2044,6 @@ function updateLiveText(selector, value) {
 
 function bindAnalysisForms(initial = false) {
     bindDraftInput(document.querySelector("#agent-reference-notes"), "selectionNotes");
-    bindIntakeFieldInputs();
 
     const dimensionButtons = Array.from(document.querySelectorAll("button[data-dimension]"));
     dimensionButtons.forEach((button) => {
@@ -1939,16 +2066,24 @@ function bindAnalysisForms(initial = false) {
         });
     });
 
-    const categoryButton = document.querySelector("button[data-category='PRODUCT_PROMOTION']");
-    if (categoryButton && !categoryButton.dataset.agentModernBound) {
-        categoryButton.dataset.agentModernBound = "1";
-        categoryButton.addEventListener("click", () => {
+    const categoryButtons = Array.from(document.querySelectorAll("button[data-category]"));
+    categoryButtons.forEach((button) => {
+        if (button.dataset.agentModernBound || button.disabled) {
+            return;
+        }
+        button.dataset.agentModernBound = "1";
+        button.addEventListener("click", () => {
+            const category = button.getAttribute("data-category");
             updateState((draft) => {
-                draft.draft.category = "PRODUCT_PROMOTION";
+                draft.draft.category = category || DEFAULT_CATEGORY;
             });
             renderCurrentPage();
         });
-    }
+    });
+}
+
+function bindIntakePage(initial = false) {
+    bindIntakeFieldInputs();
 }
 
 function bindChatForms(initial = false) {
@@ -2364,11 +2499,9 @@ function bindIntakeFieldInputs() {
     const mapping = {
         "agent-intake-product-url": "productUrl",
         "agent-intake-product-name": "productName",
-        "agent-intake-one-line": "oneLineIntro",
         "agent-intake-core-benefits": "coreBenefits",
         "agent-intake-price-offer": "priceOrOffer",
         "agent-intake-target-customer": "targetCustomer",
-        "agent-intake-cta-goal": "ctaGoal",
         "agent-intake-face-exposure": "faceExposurePlan",
         "agent-intake-narration": "narrationStyle",
         "agent-intake-duration": "targetDurationSec"

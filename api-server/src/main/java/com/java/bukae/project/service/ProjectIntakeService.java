@@ -299,12 +299,6 @@ public class ProjectIntakeService {
 
     private List<String> determineStrategicMissingFields(SubmitIntakeRequest.ProductPromotionPayload payload) {
         List<String> missingFields = new java.util.ArrayList<>();
-        if (trimToNull(payload.oneLineIntro()) == null) {
-            missingFields.add("one_line_intro");
-        }
-        if (normalizeStringList(payload.proofPoints()).isEmpty()) {
-            missingFields.add("proof_points");
-        }
         if (payload.targetDurationSec() == null) {
             missingFields.add("target_duration_sec");
         }
@@ -319,12 +313,6 @@ public class ProjectIntakeService {
         if (trimToNull(payload.targetCustomer()) != null) {
             parts.add(payload.targetCustomer().trim());
         }
-        if (trimToNull(payload.oneLineIntro()) != null) {
-            parts.add(payload.oneLineIntro().trim());
-        }
-        if (trimToNull(payload.ctaGoal()) != null) {
-            parts.add("CTA는 " + payload.ctaGoal().trim());
-        }
         return String.join(", ", parts);
     }
 
@@ -332,7 +320,7 @@ public class ProjectIntakeService {
             SubmitIntakeRequest.ProductPromotionPayload payload,
             List<String> missingFields
     ) {
-        int totalStrategicFields = 3;
+        int totalStrategicFields = 1;
         int completedFields = totalStrategicFields - missingFields.size();
         List<String> defaultsUsed = new java.util.ArrayList<>();
         if (trimToNull(payload.faceExposurePlan()) == null) {
@@ -346,8 +334,6 @@ public class ProjectIntakeService {
         }
         Map<String, Object> quality = new LinkedHashMap<>();
         quality.put("completeness_score", Math.round((completedFields / (double) totalStrategicFields) * 100.0) / 100.0);
-        quality.put("has_proof_points", !normalizeStringList(payload.proofPoints()).isEmpty());
-        quality.put("has_one_line_intro", trimToNull(payload.oneLineIntro()) != null);
         quality.put("has_target_duration", payload.targetDurationSec() != null);
         quality.put("defaults_used", defaultsUsed);
         quality.put("followup_slots", missingFields);
