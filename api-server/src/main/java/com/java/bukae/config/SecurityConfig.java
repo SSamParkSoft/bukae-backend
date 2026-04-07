@@ -145,6 +145,7 @@ public class SecurityConfig {
                                                                 "/agent-test.html",
                                                                 "/agent-test-url.html",
                                                                 "/agent-test-analysis.html",
+                                                                "/agent-test-intake.html",
                                                                 "/agent-test-chat.html",
                                                                 "/agent-test-guide.html",
                                                                 "/agent-test-modern-ui.css",
