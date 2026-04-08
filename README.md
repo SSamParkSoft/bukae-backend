@@ -78,5 +78,5 @@ pytest
 
 ## 관련 문서
 
-- GPU 수동 배포: `worker/scripts/README_GPU_DEPLOY.md`
+- GPU 수동 배포: `docs/archive/WORKER_GPU_DEPLOY.md`
 - 코딩/작업 규칙: `AGENTS.md`

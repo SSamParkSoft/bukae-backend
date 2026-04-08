@@ -1473,7 +1473,6 @@ async function submitIntake() {
 
     updateState((draft) => {
         draft.benchmark.referenceSelection = draft.benchmark.referenceSelection || null;
-        draft.intake.submission = response;
     });
 
     await refreshProjectBundle();
@@ -1482,7 +1481,7 @@ async function submitIntake() {
 
     document.body.classList.add("is-leaving");
     window.setTimeout(() => {
-        window.location.href = "/agent-test-chat.html";
+        window.location.href = `/agent-test-chat.html?projectId=${encodeURIComponent(state.projectId)}`;
     }, 140);
 }
 

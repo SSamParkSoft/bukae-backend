@@ -2,6 +2,14 @@
 
 이 문서는 `agent-test` 계열 테스트 페이지를 임시 데모가 아닌, 실제 `project` 백엔드 API와 Temporal 흐름을 검증하는 프로덕션급 QA 콘솔로 전환하기 위한 실행 계획이다.
 
+## 현재 반영 상태
+
+- `analysis` 페이지는 benchmark 결과, reference selection, category 선택만 담당하도록 분리됐다.
+- `intake`는 신규 `agent-test-intake.html` 페이지로 분리됐다.
+- category 선택은 `analysis` 페이지의 마지막 단계로 고정됐다.
+- `agent-test-intake.html` 접근은 security allowlist에 추가돼 직접 이동이 가능하다.
+- 현재 intake는 여전히 `PRODUCT_PROMOTION` 중심이며 category-aware payload 확장은 후속 작업이다.
+
 ## 1. 목표
 
 - 브라우저 화면이 실제 `project` API를 호출하고, 응답 DTO와 projection을 그대로 보여주게 만든다.
@@ -92,10 +100,17 @@
   - benchmark analysis 조회
   - reference selection 제출
   - category selection 제출
-  - intake form 제출
 - 실제 `BenchmarkAnalysisResponse` 필드를 그대로 보여준다.
-- `USER VIDEO INFO` 섹션은 `SubmitIntakeRequest.ProductPromotionPayload` 필드에 맞게 재구성한다.
-- analysis 완료 전, reference selection / intake 버튼은 비활성화한다.
+- analysis 완료 전, reference selection / category 선택 버튼은 비활성화한다.
+
+### `agent-test-intake.html`
+
+- 역할:
+  - category 선택 이후 intake 입력 전용 화면
+  - 현재 선택한 category와 benchmark 요약 확인
+  - `PRODUCT_PROMOTION` payload 제출
+- `analysis` 단계에서 받은 category를 바탕으로 다음 단계 입력을 받는다.
+- 향후 category-aware form 확장의 기준 페이지다.
 
 ### `agent-test-chat.html`
 
@@ -172,8 +187,9 @@
 
 - URL 페이지에서 project 생성과 benchmark submit을 실제로 호출한다.
 - analysis 페이지에서 benchmark analysis를 보여주고 reference selection을 제출한다.
-- category 선택과 intake 제출을 실제 backend validation에 맞춘다.
-- intake form은 PRODUCT_PROMOTION payload와 1:1로 매핑한다.
+- category 선택을 analysis 페이지 마지막 단계로 고정한다.
+- intake 제출은 별도 intake 페이지에서 backend validation에 맞춘다.
+- intake form은 현재 PRODUCT_PROMOTION payload와 1:1로 매핑한다.
 
 ### Phase 3. Planning / Brief
 
