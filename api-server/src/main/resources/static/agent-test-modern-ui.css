@@ -876,9 +876,150 @@ body.agent-process-open .agent-process-modal {
     padding: 16px;
 }
 
+.agent-panel--planning {
+    padding: 22px;
+}
+
 .agent-chat-flow {
     display: grid;
     gap: 14px;
+}
+
+.agent-planning-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.65fr) minmax(320px, 0.95fr);
+    gap: 18px;
+    align-items: start;
+}
+
+.agent-planning-main,
+.agent-planning-side {
+    display: grid;
+    gap: 16px;
+    min-width: 0;
+}
+
+.agent-planning-section {
+    display: grid;
+    gap: 14px;
+    padding: 16px;
+    border-radius: 18px;
+    border: 1px solid var(--agent-line);
+    background: rgba(255, 255, 255, 0.72);
+}
+
+.agent-planning-section__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.agent-planning-section__head strong {
+    display: block;
+    color: var(--agent-text-soft);
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+}
+
+.agent-planning-section__head span {
+    color: var(--agent-text-muted);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.agent-planning-summary p {
+    margin: 0;
+    color: var(--agent-text);
+    font-size: 15px;
+    line-height: 1.8;
+}
+
+.agent-planning-transcript {
+    min-height: 520px;
+}
+
+.agent-message-grid--planning,
+.agent-planning-transcript .agent-message-grid {
+    align-content: start;
+}
+
+.agent-planning-transcript .agent-message-grid {
+    max-height: 640px;
+    overflow-y: auto;
+    padding-right: 6px;
+}
+
+.agent-planning-transcript .agent-message {
+    padding: 18px;
+}
+
+.agent-planning-transcript .agent-message p {
+    font-size: 15px;
+    line-height: 1.8;
+    white-space: pre-wrap;
+}
+
+.agent-planning-live-reply {
+    background: rgba(17, 17, 17, 0.04);
+}
+
+.agent-planning-live-reply strong {
+    color: var(--agent-text-soft);
+}
+
+.agent-angle-detail {
+    display: grid;
+    gap: 12px;
+    padding: 14px;
+    border-radius: 16px;
+    background: rgba(17, 17, 17, 0.05);
+    border: 1px solid rgba(17, 17, 17, 0.08);
+}
+
+.agent-angle-detail__head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.agent-angle-detail__head strong {
+    margin: 0;
+    font-size: 17px;
+    line-height: 1.45;
+    letter-spacing: -0.03em;
+    color: var(--agent-text);
+}
+
+.agent-angle-detail__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.agent-angle-detail__bullets {
+    display: grid;
+    gap: 8px;
+}
+
+.agent-angle-detail__bullets p {
+    margin: 0;
+    color: var(--agent-text-muted);
+    font-size: 14px;
+    line-height: 1.65;
+}
+
+.agent-brief-detail {
+    gap: 14px;
+}
+
+.agent-brief-detail .agent-preview-card span {
+    line-height: 1.65;
 }
 
 .agent-message--composer {
@@ -1169,6 +1310,10 @@ body.is-leaving .agent-app {
     .agent-nav {
         justify-content: flex-start;
     }
+
+    .agent-planning-layout {
+        grid-template-columns: 1fr;
+    }
 }
 
 @media (max-width: 860px) {
@@ -1197,6 +1342,20 @@ body.is-leaving .agent-app {
     .agent-score-grid,
     .agent-angle-grid {
         grid-template-columns: 1fr;
+    }
+
+    .agent-angle-detail__grid {
+        grid-template-columns: 1fr;
+    }
+
+    .agent-planning-transcript {
+        min-height: 0;
+    }
+
+    .agent-planning-transcript .agent-message-grid {
+        max-height: none;
+        overflow: visible;
+        padding-right: 0;
     }
 
     .agent-topbar,

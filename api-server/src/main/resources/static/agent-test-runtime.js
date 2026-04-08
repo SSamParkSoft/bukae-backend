@@ -1904,12 +1904,21 @@ async function approveBrief() {
         throw new Error("승인할 brief가 없습니다.");
     }
 
-    await apiRequest(`/projects/${state.projectId}/briefs/${brief.briefVersionId}/approve`, {
+    const approvedBrief = await apiRequest(`/projects/${state.projectId}/briefs/${brief.briefVersionId}/approve`, {
         method: "POST"
+    });
+    updateState((draft) => {
+        draft.briefDetail = approvedBrief;
+        draft.draft.generationBriefVersionId = approvedBrief.briefVersionId || draft.draft.generationBriefVersionId;
+        draft.generation = null;
     });
     await refreshProjectBundle();
     await refreshPlanningBundle();
-    await refreshBriefDetail(brief.briefVersionId);
+    await refreshBriefDetail(approvedBrief.briefVersionId || brief.briefVersionId);
+    if (state.project?.currentStep === "GENERATION" || state.project?.status === "BRIEF_APPROVED") {
+        window.location.href = `/agent-test-guide.html?projectId=${encodeURIComponent(state.projectId)}`;
+        return;
+    }
     renderCurrentPage();
 }
 

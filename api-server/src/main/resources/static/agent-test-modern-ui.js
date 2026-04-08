@@ -3,48 +3,48 @@ let agentTestLastRenderedPage = null;
 let agentTestRenderSequence = 0;
 
 const AGENT_TEST_PAGE_FLOW = [
-    { page: "hub", label: "Start", path: "/agent-test.html", hint: "시작 · 세션 · 토큰" },
-    { page: "url", label: "Benchmark", path: "/agent-test-url.html", hint: "URL · 프로젝트" },
-    { page: "analysis", label: "Analysis", path: "/agent-test-analysis.html", hint: "Result · Category" },
-    { page: "intake", label: "Intake", path: "/agent-test-intake.html", hint: "Category · Input" },
-    { page: "chat", label: "Planning", path: "/agent-test-chat.html", hint: "Angles · Brief" },
-    { page: "guide", label: "Guide", path: "/agent-test-guide.html", hint: "Generate · Preview" }
+    { page: "hub", label: "시작", path: "/agent-test.html", hint: "시작 · 세션 · 토큰" },
+    { page: "url", label: "벤치마크", path: "/agent-test-url.html", hint: "URL · 프로젝트" },
+    { page: "analysis", label: "분석", path: "/agent-test-analysis.html", hint: "결과 · 카테고리" },
+    { page: "intake", label: "인풋", path: "/agent-test-intake.html", hint: "카테고리 · 입력" },
+    { page: "chat", label: "기획", path: "/agent-test-chat.html", hint: "기획 각도 · 브리프" },
+    { page: "guide", label: "생성", path: "/agent-test-guide.html", hint: "생성 · 미리보기" }
 ];
 
 const AGENT_TEST_PAGE_META = {
     hub: {
-        eyebrow: "Start",
+        eyebrow: "시작",
         title: "시작 화면",
         subtitle: "",
-        footer: "권장 흐름은 Start → Benchmark → Analysis → Planning → Guide 입니다."
+        footer: "권장 흐름은 시작 → 벤치마크 → 분석 → 기획 → 생성 입니다."
     },
     url: {
-        eyebrow: "Benchmark Intake",
+        eyebrow: "벤치마크 입력",
         title: "Benchmark URL을 실제 project에 연결",
         subtitle: "프로젝트 메타를 정리하고 benchmark URL을 제출하면 Temporal 워커가 실제 다운로드와 분석을 맡습니다.",
         footer: "fixture:// URL은 다운로드를 건너뛰고, 실 URL만 GPU 워커로 내려갑니다."
     },
     analysis: {
-        eyebrow: "Benchmark Analysis",
+        eyebrow: "벤치마크 분석",
         title: "분석 결과를 읽고 reference와 category를 확정",
         subtitle: "실제 benchmark 결과를 읽고 참고 요소와 제작 카테고리를 정한 뒤 intake 단계로 넘어갑니다.",
         footer: "analysis 페이지에서는 benchmark 결과와 category 선택까지만 진행합니다."
     },
     intake: {
-        eyebrow: "Intake Input",
+        eyebrow: "인풋 입력",
         title: "선택한 카테고리 기준으로 제작 인풋 입력",
         subtitle: "analysis에서 고른 category를 바탕으로 필요한 제작 정보를 입력하고 planning으로 넘깁니다.",
         footer: "intake 제출이 완료되면 planning이 자동으로 이어집니다."
     },
     chat: {
-        eyebrow: "Planning Workspace",
-        title: "기획 각도를 비교하고 brief를 정제",
-        subtitle: "후보 각도를 빠르게 비교하고, planning 메시지와 brief 검토를 한 화면에서 처리합니다.",
-        footer: "Enter 키로 planning 메시지를 보내고, brief는 승인 또는 수정 요청으로 마무리합니다."
+        eyebrow: "기획 작업실",
+        title: "기획 각도를 비교하고 브리프를 정제",
+        subtitle: "후보 각도를 빠르게 비교하고, 기획 메시지와 브리프 검토를 한 화면에서 처리합니다.",
+        footer: "Enter 키로 기획 메시지를 보내고, 브리프는 승인 또는 수정 요청으로 마무리합니다."
     },
     guide: {
-        eyebrow: "Generation Control",
-        title: "승인된 brief로 생성하고 산출물을 미리보기",
+        eyebrow: "생성 제어",
+        title: "승인된 브리프로 생성하고 산출물을 미리보기",
         subtitle: "생성 설정, 품질 검증, artifact preview를 한 화면에 묶어 운영 콘솔처럼 다룹니다.",
         footer: "artifact preview는 drawer로 열리고, 실제 generation 결과를 그대로 확인합니다."
     }
@@ -107,7 +107,7 @@ const AGENT_TEST_STEP_SEQUENCE = [
     {
         step: "PLANNING",
         title: "기획",
-        description: "각도 비교, planning 메시지, brief 검토"
+        description: "각도 비교, 기획 메시지, 브리프 검토"
     },
     {
         step: "BRIEF_REVIEW",
@@ -409,11 +409,7 @@ function renderChatPage(initial = false) {
     root.innerHTML = buildShell("chat", {
         hideHeaderCopy: true,
         processStep: state.project?.currentStep || "PLANNING",
-        actionsHTML: `
-            <button class="agent-button agent-button--secondary" type="button" data-agent-action="planning-submit-message">planning 메시지 제출</button>
-            <button class="agent-button agent-button--ghost" type="button" data-agent-action="planning-refresh-options">angle 새로고침</button>
-            <a class="agent-button agent-button--ghost" href="/agent-test-intake.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}">Intake로 돌아가기</a>
-        `,
+        actionsHTML: ``,
         leftHTML: buildPlanningConversationPanel({
             planning,
             angles,
@@ -847,57 +843,79 @@ function buildPreviewGroup(title, items) {
 function buildPlanningConversationPanel({ planning, angles, selectedIndex, selectedAngle, messages, brief, briefs }) {
     const assistantSummary = planning.latestSummary || selectedAngle?.summary || "기획 방향을 고르는 단계입니다. 아래 제안들을 비교한 뒤 메시지로 바로 수정 요청을 보낼 수 있습니다.";
     const briefCount = Array.isArray(briefs) ? briefs.length : 0;
-    const recentMessages = Array.isArray(messages) ? messages.slice(-4) : [];
+    const transcriptMessages = getVisiblePlanningMessages(messages);
 
     return `
-        <section class="agent-panel reveal agent-panel--chat" style="--stagger:${agentTestRenderSequence++};">
-            <div class="agent-chat-flow">
-                <article class="agent-message is-assistant">
-                    <div class="agent-message__meta">
-                        <span>assistant · planning summary</span>
-                        <span>${escapeHTML(planning.planningStatus || "PENDING")}</span>
-                    </div>
-                    <p>${escapeHTML(assistantSummary)}</p>
-                </article>
+        <section class="agent-panel reveal agent-panel--planning" style="--stagger:${agentTestRenderSequence++};">
+            <div class="agent-panel__head">
+                <div>
+                    <div class="agent-eyebrow">기획</div>
+                    <h2>기획 대화</h2>
+                </div>
+                <div class="agent-inline-meta">
+                    <span class="agent-chip is-neutral">${escapeHTML(humanizeStatus(planning.planningStatus || "PENDING"))}</span>
+                    <span class="agent-chip is-neutral">${escapeHTML(angles.length ? `기획 각도 ${angles.length}개` : "기획 각도 없음")}</span>
+                    <span class="agent-chip is-neutral">${escapeHTML(briefCount ? `브리프 ${briefCount}개` : "브리프 없음")}</span>
+                </div>
+            </div>
+            <div class="agent-planning-layout">
+                <div class="agent-planning-main">
+                    <section class="agent-planning-section agent-planning-summary">
+                        <div class="agent-planning-section__head">
+                            <strong>현재 기획 요약</strong>
+                            <span>${escapeHTML(humanizeStatus(planning.planningStatus || "PENDING"))}</span>
+                        </div>
+                        <p>${escapeHTML(assistantSummary)}</p>
+                    </section>
 
-                <article class="agent-message is-assistant">
-                    <div class="agent-message__meta">
-                        <span>assistant · candidate angles</span>
-                        <span>${escapeHTML(angles.length ? `${angles.length}개 angle` : "angle 없음")}</span>
-                    </div>
-                    ${angles.length ? buildAngleGrid(angles, selectedIndex) : buildEmptyState("아직 candidate angle이 없습니다.")}
-                </article>
+                    <section class="agent-planning-section agent-planning-transcript">
+                        <div class="agent-planning-section__head">
+                            <strong>대화 기록</strong>
+                            <span>${escapeHTML(transcriptMessages.length ? `${transcriptMessages.length}개 메시지` : "대화 대기")}</span>
+                        </div>
+                        ${transcriptMessages.length
+                            ? buildTranscriptList(transcriptMessages)
+                            : buildEmptyState("아직 대화 메시지가 없습니다. 아래에서 바로 기획 피드백을 보낼 수 있습니다.")}
+                    </section>
 
-                ${recentMessages.length ? `
-                    ${recentMessages.map((message) => renderPlanningMessage(message)).join("")}
-                ` : ""}
+                    <section class="agent-planning-section agent-planning-composer">
+                        <div class="agent-planning-section__head">
+                            <strong>기획 피드백 보내기</strong>
+                            <span>Enter 전송 · Shift+Enter 줄바꿈</span>
+                        </div>
+                        <div class="agent-field">
+                            <label class="agent-label" for="agent-planning-message">메시지</label>
+                            <textarea class="agent-textarea" id="agent-planning-message" rows="6" placeholder="기획 방향을 더 공격적으로 바꿔줘">${escapeHTML(state.draft.planningMessage || "")}</textarea>
+                        </div>
+                        <article class="agent-preview-card agent-planning-live-reply">
+                            <strong>미리 보는 응답 방향</strong>
+                            <span id="agent-planning-live-reply">${escapeHTML(buildPlanningReplyText(selectedAngle, state.draft.planningMessage || ""))}</span>
+                        </article>
+                        <div class="agent-actions">
+                            <button class="agent-button agent-button--primary" type="button" data-agent-action="planning-submit-message">메시지 보내기</button>
+                            <button class="agent-button agent-button--secondary" type="button" data-agent-action="planning-refresh-options">기획 각도 다시 받기</button>
+                        </div>
+                    </section>
+                </div>
 
-                <article class="agent-message is-user agent-message--composer">
-                    <div class="agent-message__meta">
-                        <span>user · planning message</span>
-                        <span>Enter 전송 / Shift+Enter 줄바꿈</span>
-                    </div>
-                    <div class="agent-field">
-                        <label class="agent-label" for="agent-planning-message">planning 메시지</label>
-                        <textarea class="agent-textarea" id="agent-planning-message" rows="4" placeholder="기획 방향을 더 공격적으로 바꿔줘">${escapeHTML(state.draft.planningMessage || "")}</textarea>
-                    </div>
-                    <article class="agent-preview-card">
-                        <strong>live reply</strong>
-                        <span id="agent-planning-live-reply">${escapeHTML(buildPlanningReplyText(selectedAngle, state.draft.planningMessage || ""))}</span>
-                    </article>
-                    <div class="agent-actions">
-                        <button class="agent-button agent-button--primary" type="button" data-agent-action="planning-submit-message">메시지 제출</button>
-                        <button class="agent-button agent-button--secondary" type="button" data-agent-action="planning-refresh-options">angle 다시 받기</button>
-                    </div>
-                </article>
+                <aside class="agent-planning-side">
+                    <section class="agent-planning-section">
+                        <div class="agent-planning-section__head">
+                            <strong>기획 각도</strong>
+                            <span>${escapeHTML(angles.length ? `${selectedIndex + 1}번 선택` : "선택 없음")}</span>
+                        </div>
+                        ${angles.length ? buildAngleGrid(angles, selectedIndex) : buildEmptyState("아직 기획 각도가 없습니다.")}
+                        ${buildPlanningAngleDetail(selectedAngle, selectedIndex)}
+                    </section>
 
-                <article class="agent-message is-assistant">
-                    <div class="agent-message__meta">
-                        <span>assistant · brief review</span>
-                        <span>${escapeHTML(briefCount ? `${briefCount}개 brief` : "brief 없음")}</span>
-                    </div>
-                    ${buildPlanningBriefSection(brief, briefs)}
-                </article>
+                    <section class="agent-planning-section">
+                        <div class="agent-planning-section__head">
+                            <strong>브리프 검토</strong>
+                            <span>${escapeHTML(briefCount ? `${briefCount}개 버전` : "브리프 없음")}</span>
+                        </div>
+                        ${buildPlanningBriefSection(brief, briefs)}
+                    </section>
+                </aside>
             </div>
         </section>
     `;
@@ -911,25 +929,25 @@ function buildPlanningBriefSection(selectedBrief, briefs) {
                 <button type="button" class="agent-angle-card ${active ? "is-active" : ""}" data-brief-id="${escapeAttribute(item.briefVersionId)}" aria-pressed="${active ? "true" : "false"}">
                     <div class="agent-angle-card__top">
                         <div class="agent-angle-card__index">${escapeHTML(String(item.versionNumber || "?"))}</div>
-                        <span class="agent-chip ${active ? "is-success" : "is-neutral"}">${escapeHTML(active ? "선택됨" : "brief")}</span>
+                        <span class="agent-chip ${active ? "is-success" : "is-neutral"}">${escapeHTML(active ? "선택됨" : "브리프")}</span>
                     </div>
-                    <strong>${escapeHTML(item.title || `Brief ${item.versionNumber || ""}`)}</strong>
+                    <strong>${escapeHTML(item.title || `브리프 ${item.versionNumber || ""}`)}</strong>
                     <p>${escapeHTML(item.summary || item.briefSummary || item.status || "요약 없음")}</p>
                 </button>
             `;
         }).join("")
-        : buildEmptyState("아직 brief가 없습니다.");
+        : buildEmptyState("아직 브리프가 없습니다.");
 
     const briefDetail = selectedBrief
         ? `
             <div class="agent-brief-detail">
                 <div class="agent-preview-grid">
                     ${[
-                        { title: "brief title", value: selectedBrief.title || "없음" },
-                        { title: "status", value: selectedBrief.status || "없음" },
-                        { title: "brief payload", value: summarizeObjectShape(selectedBrief.projectBrief) },
-                        { title: "adaptation rules", value: summarizeObjectShape(selectedBrief.adaptationRules) },
-                        { title: "risk report", value: summarizeObjectShape(selectedBrief.riskReport) }
+                        { title: "브리프 제목", value: selectedBrief.title || "없음" },
+                        { title: "상태", value: humanizeStatus(selectedBrief.status || "") || "없음" },
+                        { title: "브리프 본문", value: summarizeObjectShape(selectedBrief.projectBrief) },
+                        { title: "적용 규칙", value: summarizeObjectShape(selectedBrief.adaptationRules) },
+                        { title: "리스크 리포트", value: summarizeObjectShape(selectedBrief.riskReport) }
                     ].map((item) => `
                         <article class="agent-preview-card">
                             <strong>${escapeHTML(item.title)}</strong>
@@ -938,19 +956,19 @@ function buildPlanningBriefSection(selectedBrief, briefs) {
                     `).join("")}
                 </div>
                 <div class="agent-fieldset" style="margin-top: 12px;">
-                    <div class="agent-fieldset__title">Revision note</div>
+                    <div class="agent-fieldset__title">수정 메모</div>
                     <div class="agent-field">
                         <label class="agent-label" for="agent-brief-revision-note">수정 요청 메모</label>
                         <textarea class="agent-textarea" id="agent-brief-revision-note" rows="3" placeholder="CTA를 더 직접적으로 바꿔줘">${escapeHTML(state.draft.briefRevisionNote || "")}</textarea>
                     </div>
                 </div>
                 <div class="agent-actions">
-                    <button class="agent-button agent-button--primary" type="button" data-agent-action="brief-approve">brief 승인</button>
-                    <button class="agent-button agent-button--secondary" type="button" data-agent-action="brief-revise">brief 수정 요청</button>
+                    <button class="agent-button agent-button--primary" type="button" data-agent-action="brief-approve">브리프 승인</button>
+                    <button class="agent-button agent-button--secondary" type="button" data-agent-action="brief-revise">브리프 수정 요청</button>
                 </div>
             </div>
         `
-        : buildEmptyState("선택된 brief가 없습니다.");
+        : buildEmptyState("선택된 브리프가 없습니다.");
 
     return `
         <div class="agent-chat-brief">
@@ -1067,7 +1085,7 @@ function buildBriefReviewPanel(selectedBrief, briefs) {
         `,
         footerHTML: `
             <button class="agent-button agent-button--primary" type="button" data-agent-action="brief-approve">brief 승인</button>
-            <button class="agent-button agent-button--secondary" type="button" data-agent-action="brief-revise">brief 수정 요청</button>
+            <button class="agent-button agent-button--secondary" type="button" data-agent-action="brief-revise">브리프 수정 요청</button>
         `
     });
 }
@@ -1678,7 +1696,7 @@ function buildGuidePreviewDrawer() {
 
 function buildTranscriptList(messages) {
     return `
-        <div class="agent-message-grid">
+        <div class="agent-message-grid agent-message-grid--planning">
             ${messages.map((message) => renderPlanningMessage(message)).join("")}
         </div>
     `;
@@ -1689,7 +1707,7 @@ function renderPlanningMessage(message) {
     return `
         <article class="agent-message ${role === "user" ? "is-user" : "is-assistant"}">
             <div class="agent-message__meta">
-                <span>${escapeHTML(message.role || "assistant")} · ${escapeHTML(message.messageType || "message")}</span>
+                <span>${escapeHTML(planningRoleLabel(message.role))} · ${escapeHTML(planningMessageTypeLabel(message.messageType))}</span>
                 <span>${escapeHTML(formatDateTime(message.createdAt) || "")}</span>
             </div>
             <p>${escapeHTML(message.content || "")}</p>
@@ -1706,7 +1724,7 @@ function buildAngleGrid(angles, selectedIndex) {
 }
 
 function renderPlanningAngleCard(angle, index, active) {
-    const title = guessObjectTitle(angle, ["title", "name", "angle_title", "label", "summary"]) || `angle ${index + 1}`;
+    const title = guessObjectTitle(angle, ["title", "name", "angle_title", "label", "summary"]) || `기획 각도 ${index + 1}`;
     const summary = guessObjectTitle(angle, ["summary", "description", "rationale", "why_it_works", "body"]) || compactValue(angle);
     const emoji = angle?.emoji || "✦";
     const highlights = deriveAngleHighlights(angle);
@@ -1753,6 +1771,73 @@ function deriveAngleHighlights(angle) {
     }
 
     return highlights;
+}
+
+function getVisiblePlanningMessages(messages) {
+    const source = Array.isArray(messages) ? messages : [];
+    const hiddenTypes = new Set(["planning_summary", "candidate_angles", "system_summary"]);
+    const filtered = source.filter((message) => !hiddenTypes.has(String(message?.messageType || "").toLowerCase()));
+    return filtered.length ? filtered : source.slice(-6);
+}
+
+function buildPlanningAngleDetail(angle, selectedIndex) {
+    if (!angle) {
+        return buildEmptyState("기획 각도를 선택하면 여기서 상세 설명을 볼 수 있습니다.");
+    }
+
+    const detailRows = [
+        ["한 줄 요약", guessObjectTitle(angle, ["summary", "description", "rationale", "why_it_works", "body"]) || compactValue(angle)],
+        ["핵심 훅", compactValue(angle.hook || angle.hook_line || angle.hookIdea || angle.hook_idea)],
+        ["증명 방식", compactValue(angle.proof_requirement || angle.proof || angle.evidence || angle.must_show)],
+        ["주의할 점", compactValue(angle.forbidden_actions || angle.risk || angle.must_avoid)]
+    ].filter(([, value]) => value && value !== "없음");
+
+    const highlights = deriveAngleHighlights(angle).slice(0, 5);
+    const title = guessObjectTitle(angle, ["title", "name", "angle_title", "label", "summary"]) || `기획 각도 ${selectedIndex + 1}`;
+
+    return `
+        <article class="agent-angle-detail">
+            <div class="agent-angle-detail__head">
+                <strong>${escapeHTML(`${selectedIndex + 1}. ${title}`)}</strong>
+                <span class="agent-chip is-success">현재 선택</span>
+            </div>
+            ${detailRows.length ? `
+                <div class="agent-angle-detail__grid">
+                    ${detailRows.map(([label, value]) => `
+                        <article class="agent-preview-card">
+                            <strong>${escapeHTML(label)}</strong>
+                            <span>${escapeHTML(value)}</span>
+                        </article>
+                    `).join("")}
+                </div>
+            ` : ""}
+            ${highlights.length ? `
+                <div class="agent-angle-detail__bullets">
+                    ${highlights.map((item) => `<p>${escapeHTML(item)}</p>`).join("")}
+                </div>
+            ` : ""}
+        </article>
+    `;
+}
+
+function planningRoleLabel(role) {
+    const map = {
+        assistant: "어시스턴트",
+        user: "사용자",
+        system: "시스템"
+    };
+    return map[String(role || "assistant").toLowerCase()] || humanizeKey(role || "assistant");
+}
+
+function planningMessageTypeLabel(type) {
+    const map = {
+        message: "메시지",
+        free_text: "대화",
+        planning_summary: "기획 요약",
+        candidate_angles: "기획 각도",
+        system_summary: "시스템 요약"
+    };
+    return map[String(type || "message").toLowerCase()] || humanizeKey(type || "message");
 }
 
 function renderReferenceSelectionPanel() {
@@ -2295,7 +2380,8 @@ function humanizeStatus(value) {
         DRAFT: "초안",
         REVIEW_READY: "검토 가능",
         APPROVED: "승인됨",
-        SUPERSEDED: "대체됨"
+        SUPERSEDED: "대체됨",
+        WAITING_FOR_USER: "사용자 확인 대기"
     };
 
     return map[value] || String(value).toLowerCase().replaceAll("_", " ");
@@ -2492,7 +2578,7 @@ function buildPlanningReplyText(selectedAngle, message) {
         ? `“${String(message).trim()}” 기준으로 다시 묶어볼게요.`
         : "좋습니다. 현재 planning 결과를 기반으로 다시 정리해보겠습니다.";
 
-    return `${promptCopy} ${selectedAngle?.summary || selectedAngle?.title || "selected angle"} 중심으로 next step을 이어갑니다.`;
+    return `${promptCopy} ${selectedAngle?.summary || selectedAngle?.title || "선택된 기획 각도"} 중심으로 다음 단계를 이어갑니다.`;
 }
 
 function bindIntakeFieldInputs() {
