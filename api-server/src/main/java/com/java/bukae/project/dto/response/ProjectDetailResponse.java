@@ -24,6 +24,7 @@ public record ProjectDetailResponse(
         String briefStatus,
         String generationStatus,
         String lastSummary,
+        FailureSurfaceResponse failure,
         LocalDateTime createdAt,
         LocalDateTime updatedAt
 ) {
@@ -47,6 +48,19 @@ public record ProjectDetailResponse(
                         ? projectView.getGenerationStatus().name()
                         : null,
                 projectView != null ? projectView.getLastSummary() : null,
+                projectView != null && projectView.getLastFailureSummary() != null
+                        ? new FailureSurfaceResponse(
+                                project.getCurrentStep() != null ? project.getCurrentStep().name() : null,
+                                projectView.getLastFailureCategory(),
+                                projectView.getLastFailureSummary(),
+                                projectView.getLastFailureRetryable(),
+                                projectView.getLastFailureSuggestedAction(),
+                                projectView.getLastFailureSource(),
+                                projectView.getLastFailureOccurredAt(),
+                                project.getLastErrorCode(),
+                                project.getLastErrorMessage()
+                        )
+                        : null,
                 project.getCreatedAt(),
                 project.getUpdatedAt()
         );

@@ -5,6 +5,7 @@ import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.project.dto.internal.request.BenchmarkAnalysisCompleteRequest;
 import com.java.bukae.project.dto.internal.request.GenerationCompleteRequest;
 import com.java.bukae.project.dto.internal.request.PlanningResultUpsertRequest;
+import com.java.bukae.project.dto.internal.request.ProjectFailureRecordRequest;
 import com.java.bukae.project.dto.internal.response.BenchmarkExecutionContextResponse;
 import com.java.bukae.project.dto.internal.response.GenerationExecutionContextResponse;
 import com.java.bukae.project.dto.internal.response.PlanningExecutionContextResponse;
@@ -62,6 +63,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -152,6 +155,7 @@ public class ProjectRuntimeInternalService {
         ProjectView projectView = projectViewRepository.findById(projectId)
                 .orElseGet(() -> ProjectView.from(project));
         projectView.syncFromProject(project);
+        projectView.clearFailure();
         projectView.updateSummaries(null, null, "분석이 완료되었습니다. 참고 요소를 선택해 주세요.");
         projectViewRepository.save(projectView);
 
@@ -276,6 +280,7 @@ public class ProjectRuntimeInternalService {
                 safeListOfMaps(request.candidateAngles()),
                 safeListOfMaps(request.decisionCards()),
                 safeListOfMaps(request.clarifyingQuestions()),
+                copyMap(request.canonicalSlotState()),
                 copyMap(request.planningArtifacts())
         );
         planningViewRepository.save(planningView);
@@ -296,6 +301,7 @@ public class ProjectRuntimeInternalService {
         ProjectView projectView = projectViewRepository.findById(projectId)
                 .orElseGet(() -> ProjectView.from(project));
         projectView.syncFromProject(project);
+        projectView.clearFailure();
         projectView.updateSummaries(briefVersion.getStatus(), null, briefVersion.getPlanningSummary());
         projectViewRepository.save(projectView);
 
@@ -326,6 +332,7 @@ public class ProjectRuntimeInternalService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark analysis를 찾을 수 없습니다."));
         ProductFactSheet factSheet = productFactSheetRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "product fact sheet를 찾을 수 없습니다."));
+        PlanningView planningView = planningViewRepository.findById(projectId).orElse(null);
 
         return new GenerationExecutionContextResponse(
                 projectId,
@@ -338,6 +345,7 @@ public class ProjectRuntimeInternalService {
                 briefVersion.getProjectBrief() != null ? briefVersion.getProjectBrief() : Map.of(),
                 briefVersion.getAdaptationRules() != null ? briefVersion.getAdaptationRules() : Map.of(),
                 briefVersion.getRiskReport() != null ? briefVersion.getRiskReport() : Map.of(),
+                planningView != null && planningView.getCanonicalSlotState() != null ? planningView.getCanonicalSlotState() : Map.of(),
                 benchmarkAnalysis.getBenchmarkProfile() != null ? benchmarkAnalysis.getBenchmarkProfile() : Map.of(),
                 benchmarkAnalysis.getBenchmarkDna() != null ? benchmarkAnalysis.getBenchmarkDna() : Map.of(),
                 benchmarkAnalysis.getAnalysisRawPayload() != null ? benchmarkAnalysis.getAnalysisRawPayload() : Map.of(),
@@ -407,6 +415,7 @@ public class ProjectRuntimeInternalService {
         ProjectView projectView = projectViewRepository.findById(projectId)
                 .orElseGet(() -> ProjectView.from(project));
         projectView.syncFromProject(project);
+        projectView.clearFailure();
         projectView.updateSummaries(null, GenerationStatus.COMPLETED, "guide.json과 script.md 생성이 완료되었습니다.");
         projectViewRepository.save(projectView);
 
@@ -415,6 +424,105 @@ public class ProjectRuntimeInternalService {
                 ProjectEventType.GENERATION_COMPLETED,
                 "생성이 완료되었습니다.",
                 Map.of("generationRequestId", generationRequestId.toString())
+        ));
+    }
+
+    @Transactional
+    public void recordProjectFailure(UUID projectId, ProjectFailureRecordRequest request) {
+        Project project = findProject(projectId);
+        LocalDateTime occurredAt = parseOccurredAt(request.occurredAt());
+        String failureSummary = defaultIfBlank(request.failureSummary(), "프로젝트 처리 중 오류가 발생했습니다.");
+        String failureCategory = defaultIfBlank(request.failureCategory(), "unknown");
+        String failureSource = defaultIfBlank(request.source(), "project");
+        String suggestedAction = defaultIfBlank(request.suggestedAction(), "설정과 입력값을 확인한 뒤 다시 시도해 주세요.");
+        String errorCode = defaultIfBlank(request.errorCode(), failureCategory);
+        String errorMessage = defaultIfBlank(request.errorMessage(), failureSummary);
+
+        project.markFailed(errorCode, errorMessage);
+        projectRepository.save(project);
+
+        if ("planning".equalsIgnoreCase(failureSource)) {
+            PlanningSession session = resolvePlanningSession(projectId, request.planningSessionId(), "revise");
+            session.updateStatus(PlanningStatus.FAILED);
+            session.updateSummary(failureSummary);
+            planningSessionRepository.save(session);
+
+            PlanningView planningView = planningViewRepository.findById(projectId)
+                    .orElseGet(() -> PlanningView.create(projectId, session.getPlanningSessionId()));
+            planningView.updateFailure(
+                    session.getPlanningSessionId(),
+                    PlanningStatus.FAILED,
+                    failureSummary,
+                    failureCategory,
+                    failureSummary,
+                    request.retryable(),
+                    suggestedAction,
+                    failureSource,
+                    occurredAt
+            );
+            planningViewRepository.save(planningView);
+        }
+
+        if ("generation".equalsIgnoreCase(failureSource)) {
+            GenerationRequest generationRequest = request.generationRequestId() != null
+                    ? generationRequestRepository.findByGenerationRequestIdAndProjectId(request.generationRequestId(), projectId).orElse(null)
+                    : generationRequestRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId).orElse(null);
+            UUID generationRequestId = generationRequest != null ? generationRequest.getGenerationRequestId() : request.generationRequestId();
+            if (generationRequest != null) {
+                generationRequest.markFailed(errorCode, errorMessage);
+                generationRequestRepository.save(generationRequest);
+            }
+
+            GenerationView generationView = generationViewRepository.findById(projectId)
+                    .orElseGet(() -> GenerationView.create(projectId));
+            generationView.updateFailure(
+                    generationRequestId,
+                    GenerationStatus.FAILED,
+                    failureCategory,
+                    failureSummary,
+                    request.retryable(),
+                    suggestedAction,
+                    failureSource,
+                    occurredAt,
+                    errorMessage
+            );
+            generationViewRepository.save(generationView);
+        }
+
+        ProjectView projectView = projectViewRepository.findById(projectId)
+                .orElseGet(() -> ProjectView.from(project));
+        projectView.syncFromProject(project);
+        projectView.updateSummaries(null, "generation".equalsIgnoreCase(failureSource) ? GenerationStatus.FAILED : null, failureSummary);
+        projectView.updateFailure(
+                failureCategory,
+                failureSummary,
+                request.retryable(),
+                suggestedAction,
+                failureSource,
+                occurredAt
+        );
+        projectViewRepository.save(projectView);
+
+        ProjectEventType eventType = switch (failureSource.toLowerCase()) {
+            case "benchmark" -> ProjectEventType.BENCHMARK_ANALYSIS_FAILED;
+            case "planning" -> ProjectEventType.PLANNING_FAILED;
+            case "generation" -> ProjectEventType.GENERATION_FAILED;
+            default -> ProjectEventType.PROJECT_FAILED;
+        };
+
+        projectEventRepository.save(ProjectEvent.create(
+                projectId,
+                eventType,
+                failureSummary,
+                Map.of(
+                        "signalName", defaultIfBlank(request.signalName(), ""),
+                        "operationName", defaultIfBlank(request.operationName(), ""),
+                        "failureStage", defaultIfBlank(request.failureStage(), ""),
+                        "failureCategory", failureCategory,
+                        "retryable", request.retryable(),
+                        "suggestedAction", suggestedAction,
+                        "source", failureSource
+                )
         ));
     }
 
@@ -525,6 +633,21 @@ public class ProjectRuntimeInternalService {
 
     private String defaultIfBlank(String value, String fallback) {
         return hasText(value) ? value.trim() : fallback;
+    }
+
+    private LocalDateTime parseOccurredAt(String rawOccurredAt) {
+        if (!hasText(rawOccurredAt)) {
+            return LocalDateTime.now();
+        }
+        try {
+            return OffsetDateTime.parse(rawOccurredAt.trim()).toLocalDateTime();
+        } catch (DateTimeParseException ignored) {
+            try {
+                return LocalDateTime.parse(rawOccurredAt.trim().replace("Z", ""));
+            } catch (DateTimeParseException ignoredAgain) {
+                return LocalDateTime.now();
+            }
+        }
     }
 
     private boolean hasText(String value) {

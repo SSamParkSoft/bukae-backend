@@ -25,4 +25,7 @@ public interface ProjectTemporalActivities {
 
     @ActivityMethod(name = "persistGenerationResult")
     void persistGenerationResult(Map<String, Object> request);
+
+    @ActivityMethod(name = "recordProjectFailure")
+    void recordProjectFailure(Map<String, Object> request);
 }

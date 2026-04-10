@@ -108,6 +108,7 @@ public class ProjectBenchmarkService {
         ProjectView projectView = projectViewRepository.findById(projectId)
                 .orElseGet(() -> ProjectView.from(project));
         projectView.syncFromProject(project);
+        projectView.clearFailure();
         projectView.updateSummaries(null, null, "벤치마크 분석을 준비 중입니다.");
         projectViewRepository.save(projectView);
 
@@ -204,6 +205,7 @@ public class ProjectBenchmarkService {
         ProjectView projectView = projectViewRepository.findById(projectId)
                 .orElseGet(() -> ProjectView.from(project));
         projectView.syncFromProject(project);
+        projectView.clearFailure();
         projectView.updateSummaries(null, null, "참고 요소 선택이 완료되었습니다. 카테고리를 선택해 주세요.");
         projectViewRepository.save(projectView);
 

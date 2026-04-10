@@ -100,6 +100,10 @@ class ProjectPlanningServiceTest {
                 List.of(Map.of("decision_id", "hook_style", "title", "훅 방향", "options", List.of(), "required", true)),
                 List.of(),
                 Map.of(
+                        "required_slots", List.of("hook_point", "story_direction", "core_message", "target_reaction", "cta_goal"),
+                        "missing_slots", List.of("hook_point", "story_direction", "target_reaction")
+                ),
+                Map.of(
                         "winning_angle", Map.of("title", "문제 제기 후 빠른 제품 노출형"),
                         "quality_scores", Map.of("overall", 0.91)
                 )
@@ -126,6 +130,7 @@ class ProjectPlanningServiceTest {
         assertThat(response.planningStatus()).isEqualTo(PlanningStatus.WAITING_FOR_USER.name());
         assertThat(response.candidateAngles()).hasSize(1);
         assertThat(response.candidateAngles().get(0)).containsEntry("angle_id", "angle_problem_first");
+        assertThat(response.canonicalSlotState()).containsKey("required_slots");
         assertThat(response.planningArtifacts()).containsKey("winning_angle");
         assertThat(response.messages()).hasSize(1);
     }

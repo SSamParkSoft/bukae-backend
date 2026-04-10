@@ -26,6 +26,7 @@ public record GenerationResponse(
         List<GeneratedArtifactResponse> artifacts,
         String lastErrorCode,
         String lastErrorMessage,
+        FailureSurfaceResponse failure,
         String projectStatus,
         String currentStep,
         LocalDateTime startedAt,
@@ -40,6 +41,7 @@ public record GenerationResponse(
             Map<String, Object> guidePreview,
             String scriptPreview,
             List<GeneratedArtifactResponse> artifacts,
+            FailureSurfaceResponse failure,
             String projectStatus,
             String currentStep
     ) {
@@ -61,6 +63,7 @@ public record GenerationResponse(
                 artifacts,
                 generationRequest.getLastErrorCode(),
                 generationRequest.getLastErrorMessage(),
+                failure,
                 projectStatus,
                 currentStep,
                 generationRequest.getStartedAt(),

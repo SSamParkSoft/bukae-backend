@@ -65,6 +65,7 @@ public class ProjectIntakeService {
         ProjectView projectView = projectViewRepository.findById(projectId)
                 .orElseGet(() -> ProjectView.from(project));
         projectView.syncFromProject(project);
+        projectView.clearFailure();
         projectView.updateSummaries(null, null, "카테고리 선택이 완료되었습니다. 폼 입력을 진행해 주세요.");
         projectViewRepository.save(projectView);
 
@@ -106,11 +107,7 @@ public class ProjectIntakeService {
         if (project.getCategory() != category) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "선택된 카테고리와 제출된 카테고리가 다릅니다.");
         }
-        if (category != ContentCategory.PRODUCT_PROMOTION) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "현재는 PRODUCT_PROMOTION 카테고리만 지원합니다.");
-        }
-
-        SubmitIntakeRequest.ProductPromotionPayload payload = request.payload();
+        SubmitIntakeRequest.IntakePayload payload = request.payload();
         Map<String, Object> rawPayload = buildRawPayload(payload);
         Map<String, Object> normalizedPayload = buildNormalizedPayload(category, payload, projectId);
         Map<String, Object> factSheetPayload = buildProductFactSheetPayload(payload);
@@ -142,6 +139,7 @@ public class ProjectIntakeService {
         ProjectView projectView = projectViewRepository.findById(projectId)
                 .orElseGet(() -> ProjectView.from(project));
         projectView.syncFromProject(project);
+        projectView.clearFailure();
         projectView.updateSummaries(null, null, "intake 제출이 완료되었습니다. Planning 단계로 이동할 수 있습니다.");
         projectViewRepository.save(projectView);
 
@@ -223,9 +221,19 @@ public class ProjectIntakeService {
         if (project.getCategory() == null) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "카테고리를 먼저 선택해야 합니다.");
         }
-        if (project.getStatus() != ProjectStatus.INTAKE_READY) {
+        if (project.getStatus() != ProjectStatus.INTAKE_READY && !isRetryableIntakeFailure(project)) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "현재 단계에서는 intake를 제출할 수 없습니다.");
         }
+    }
+
+    private boolean isRetryableIntakeFailure(Project project) {
+        if (project.getStatus() != ProjectStatus.FAILED || project.getCurrentStep() != ProjectCurrentStep.INTAKE_FORM) {
+            return false;
+        }
+        ProjectView projectView = projectViewRepository.findById(project.getProjectId()).orElse(null);
+        return projectView != null
+                && Boolean.TRUE.equals(projectView.getLastFailureRetryable())
+                && "intake".equalsIgnoreCase(projectView.getLastFailureSource());
     }
 
     private ContentCategory parseCategory(String rawCategory) {
@@ -236,7 +244,7 @@ public class ProjectIntakeService {
         }
     }
 
-    private Map<String, Object> buildRawPayload(SubmitIntakeRequest.ProductPromotionPayload payload) {
+    private Map<String, Object> buildRawPayload(SubmitIntakeRequest.IntakePayload payload) {
         Map<String, Object> raw = new LinkedHashMap<>();
         raw.put("product_url", trimToNull(payload.productUrl()));
         raw.put("product_name", trimToNull(payload.productName()));
@@ -250,6 +258,9 @@ public class ProjectIntakeService {
         raw.put("face_exposure_plan", trimToNull(payload.faceExposurePlan()));
         raw.put("narration_style", trimToNull(payload.narrationStyle()));
         raw.put("target_duration_sec", payload.targetDurationSec());
+        raw.put("upload_platforms", normalizeStringList(payload.uploadPlatforms()));
+        raw.put("shoot_planned", payload.shootPlanned());
+        raw.put("shoot_environment", trimToNull(payload.shootEnvironment()));
         raw.put("must_include_phrases", normalizeStringList(payload.mustIncludePhrases()));
         raw.put("avoid_phrases", normalizeStringList(payload.avoidPhrases()));
         return raw;
@@ -257,7 +268,7 @@ public class ProjectIntakeService {
 
     private Map<String, Object> buildNormalizedPayload(
             ContentCategory category,
-            SubmitIntakeRequest.ProductPromotionPayload payload,
+            SubmitIntakeRequest.IntakePayload payload,
             UUID projectId
     ) {
         int intakeVersionNo = intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(projectId)
@@ -272,10 +283,11 @@ public class ProjectIntakeService {
         normalized.put("missing_fields", missingFields);
         normalized.put("raw_input_summary", buildRawInputSummary(payload));
         normalized.put("input_quality", buildInputQualityPayload(payload, missingFields));
+        normalized.put("fixed_inputs", buildFixedInputPayload(payload));
         return normalized;
     }
 
-    private Map<String, Object> buildProductFactSheetPayload(SubmitIntakeRequest.ProductPromotionPayload payload) {
+    private Map<String, Object> buildProductFactSheetPayload(SubmitIntakeRequest.IntakePayload payload) {
         Map<String, Object> factSheet = new LinkedHashMap<>();
         List<String> missingFields = determineStrategicMissingFields(payload);
         factSheet.put("product_name", trimToNull(payload.productName()));
@@ -290,6 +302,9 @@ public class ProjectIntakeService {
         factSheet.put("face_exposure_plan", defaultIfBlank(payload.faceExposurePlan(), "optional"));
         factSheet.put("narration_style", defaultIfBlank(payload.narrationStyle(), "voiceover"));
         factSheet.put("target_duration_sec", payload.targetDurationSec() != null ? payload.targetDurationSec() : 25);
+        factSheet.put("upload_platforms", normalizeStringList(payload.uploadPlatforms()));
+        factSheet.put("shoot_planned", payload.shootPlanned());
+        factSheet.put("shoot_environment", trimToNull(payload.shootEnvironment()));
         factSheet.put("must_include_phrases", normalizeStringList(payload.mustIncludePhrases()));
         factSheet.put("avoid_phrases", normalizeStringList(payload.avoidPhrases()));
         factSheet.put("strategic_gaps", missingFields);
@@ -297,15 +312,27 @@ public class ProjectIntakeService {
         return factSheet;
     }
 
-    private List<String> determineStrategicMissingFields(SubmitIntakeRequest.ProductPromotionPayload payload) {
+    private List<String> determineStrategicMissingFields(SubmitIntakeRequest.IntakePayload payload) {
         List<String> missingFields = new java.util.ArrayList<>();
+        if (trimToNull(payload.faceExposurePlan()) == null) {
+            missingFields.add("face_exposure_plan");
+        }
         if (payload.targetDurationSec() == null) {
             missingFields.add("target_duration_sec");
+        }
+        if (normalizeStringList(payload.uploadPlatforms()).isEmpty()) {
+            missingFields.add("upload_platforms");
+        }
+        if (payload.shootPlanned() == null) {
+            missingFields.add("shoot_planned");
+        }
+        if (Boolean.TRUE.equals(payload.shootPlanned()) && trimToNull(payload.shootEnvironment()) == null) {
+            missingFields.add("shoot_environment");
         }
         return missingFields;
     }
 
-    private String buildRawInputSummary(SubmitIntakeRequest.ProductPromotionPayload payload) {
+    private String buildRawInputSummary(SubmitIntakeRequest.IntakePayload payload) {
         List<String> parts = new java.util.ArrayList<>();
         if (trimToNull(payload.productName()) != null) {
             parts.add(payload.productName().trim());
@@ -313,14 +340,17 @@ public class ProjectIntakeService {
         if (trimToNull(payload.targetCustomer()) != null) {
             parts.add(payload.targetCustomer().trim());
         }
+        if (!normalizeStringList(payload.uploadPlatforms()).isEmpty()) {
+            parts.add(String.join("/", normalizeStringList(payload.uploadPlatforms())));
+        }
         return String.join(", ", parts);
     }
 
     private Map<String, Object> buildInputQualityPayload(
-            SubmitIntakeRequest.ProductPromotionPayload payload,
+            SubmitIntakeRequest.IntakePayload payload,
             List<String> missingFields
     ) {
-        int totalStrategicFields = 1;
+        int totalStrategicFields = 4 + (Boolean.TRUE.equals(payload.shootPlanned()) ? 1 : 0);
         int completedFields = totalStrategicFields - missingFields.size();
         List<String> defaultsUsed = new java.util.ArrayList<>();
         if (trimToNull(payload.faceExposurePlan()) == null) {
@@ -332,12 +362,35 @@ public class ProjectIntakeService {
         if (payload.targetDurationSec() == null) {
             defaultsUsed.add("target_duration_sec");
         }
+        if (normalizeStringList(payload.uploadPlatforms()).isEmpty()) {
+            defaultsUsed.add("upload_platforms");
+        }
+        if (payload.shootPlanned() == null) {
+            defaultsUsed.add("shoot_planned");
+        }
+        if (Boolean.TRUE.equals(payload.shootPlanned()) && trimToNull(payload.shootEnvironment()) == null) {
+            defaultsUsed.add("shoot_environment");
+        }
         Map<String, Object> quality = new LinkedHashMap<>();
         quality.put("completeness_score", Math.round((completedFields / (double) totalStrategicFields) * 100.0) / 100.0);
+        quality.put("has_face_plan", trimToNull(payload.faceExposurePlan()) != null);
         quality.put("has_target_duration", payload.targetDurationSec() != null);
+        quality.put("has_upload_platforms", !normalizeStringList(payload.uploadPlatforms()).isEmpty());
+        quality.put("has_shoot_plan", payload.shootPlanned() != null);
+        quality.put("has_shoot_environment", !Boolean.TRUE.equals(payload.shootPlanned()) || trimToNull(payload.shootEnvironment()) != null);
         quality.put("defaults_used", defaultsUsed);
         quality.put("followup_slots", missingFields);
         return quality;
+    }
+
+    private Map<String, Object> buildFixedInputPayload(SubmitIntakeRequest.IntakePayload payload) {
+        Map<String, Object> fixedInputs = new LinkedHashMap<>();
+        fixedInputs.put("face_exposure_plan", trimToNull(payload.faceExposurePlan()));
+        fixedInputs.put("target_duration_sec", payload.targetDurationSec());
+        fixedInputs.put("upload_platforms", normalizeStringList(payload.uploadPlatforms()));
+        fixedInputs.put("shoot_planned", payload.shootPlanned());
+        fixedInputs.put("shoot_environment", trimToNull(payload.shootEnvironment()));
+        return fixedInputs;
     }
 
     private List<String> normalizeStringList(List<String> values) {

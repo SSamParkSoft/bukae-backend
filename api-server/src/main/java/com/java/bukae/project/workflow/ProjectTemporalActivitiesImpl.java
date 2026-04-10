@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.project.dto.internal.request.BenchmarkAnalysisCompleteRequest;
 import com.java.bukae.project.dto.internal.request.GenerationCompleteRequest;
 import com.java.bukae.project.dto.internal.request.PlanningResultUpsertRequest;
+import com.java.bukae.project.dto.internal.request.ProjectFailureRecordRequest;
 import com.java.bukae.project.runtime.ProjectRuntimeInternalService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -153,6 +154,30 @@ public class ProjectTemporalActivitiesImpl implements ProjectTemporalActivities 
                 generationRequestId,
                 convertedPayload.guideContent() != null ? convertedPayload.guideContent().keySet() : java.util.Set.of(),
                 convertedPayload.scriptContent() != null ? convertedPayload.scriptContent().length() : 0
+        );
+    }
+
+    @Override
+    public void recordProjectFailure(Map<String, Object> request) {
+        UUID projectId = parseUuid(request, "projectId");
+        Map<String, Object> payload = nestedPayload(request);
+        log.info(
+                "Temporal persistence activity 시작: recordProjectFailure project_id={} request_keys={} payload_keys={}",
+                projectId,
+                request.keySet(),
+                payload.keySet()
+        );
+        ProjectFailureRecordRequest convertedPayload = objectMapper.convertValue(
+                payload,
+                ProjectFailureRecordRequest.class
+        );
+        projectRuntimeInternalService.recordProjectFailure(projectId, convertedPayload);
+        log.info(
+                "Temporal persistence activity 완료: recordProjectFailure project_id={} source={} category={} retryable={}",
+                projectId,
+                convertedPayload.source(),
+                convertedPayload.failureCategory(),
+                convertedPayload.retryable()
         );
     }
 

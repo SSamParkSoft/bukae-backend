@@ -1,0 +1,52 @@
+# AI Backend Contracts
+
+## 역할 분리
+
+- backend
+  - 프로젝트 생성과 단계별 입력 API를 제공한다.
+  - workflow start / signal을 보낸다.
+  - `project-persistence` worker로 projection을 갱신한다.
+  - DTO surface와 agent-test UX를 제공한다.
+- ai
+  - 레퍼런스 영상 분석, 슬롯 인터뷰 판단, 기획안 생성, 산출물 생성 activity를 실행한다.
+  - fallback 분석과 failure 분류를 수행한다.
+  - persistence payload를 조립한다.
+
+## 공통 도메인 언어
+
+- `reference analysis`
+- `fixed inputs`
+- `slot interview`
+- `plan`
+- `generation outputs`
+
+## 운영 토폴로지
+
+- AWS `api-server`가 Temporal client와 persistence worker를 함께 실행한다.
+- GPU 서버의 `bukae-ai` worker가 `project-lifecycle` queue를 소비한다.
+- 배포 환경에서는 `APP_TEMPORAL_ENABLED=true`가 전제이며, 꺼져 있으면 backend는 fail-fast로 거절한다.
+
+## 현재 핵심 계약
+
+- workflow name: `ProjectWorkflow`
+- workflow id: `project-{project_id}`
+- workflow queue: `project-lifecycle`
+- persistence queue: `project-persistence`
+- `POST /planning/refresh-options`는 별도 signal이 아니라 `refresh_request` 타입의 planning message로 변환된다.
+- intake payload는 상품 정보 외에도 공통 고정 입력을 포함한다.
+  - `uploadPlatforms: string[]`
+  - `shootPlanned: boolean | null`
+  - `shootEnvironment: string`
+  - planning bridge는 이 값을 `filled_slots`와 generation context로 전달한다.
+- planning response는 `canonicalSlotState`를 함께 노출한다.
+  - 표준 슬롯: `hook_point`, `story_direction`, `core_message`, `target_reaction`, `cta_goal`
+  - supporting slot: `target_audience`, `target_duration_sec`, `face_plan`, `upload_platforms`
+  - revise 흐름에서는 `reopened_slots`, `priority_slots`, `revision_target_slots`, `requested_values`가 포함되어 수정 요청으로 다시 열린 슬롯을 surface에서 바로 읽을 수 있다.
+- generation execution context는 planning 단계의 `canonicalSlotState`를 포함할 수 있다.
+- generation 결과 surface는 `revision_hints`를 함께 담아 scene/script 재작성 포커스를 추적할 수 있어야 한다.
+
+## 수정 시 같이 볼 곳
+
+- ai 저장소의 같은 이름 문서
+- `TEMPORAL_WORKFLOW_SPEC.md`
+- gateway 및 DTO 구현

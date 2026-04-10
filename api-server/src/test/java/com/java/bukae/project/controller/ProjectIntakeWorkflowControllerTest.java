@@ -170,7 +170,7 @@ class ProjectIntakeWorkflowControllerTest {
 
         SubmitIntakeRequest request = new SubmitIntakeRequest(
                 "PRODUCT_PROMOTION",
-                new SubmitIntakeRequest.ProductPromotionPayload(
+                new SubmitIntakeRequest.IntakePayload(
                         "https://example.com/item/123",
                         "에어슬림 무선 청소기",
                         "가벼운 무선 청소기",
@@ -183,6 +183,9 @@ class ProjectIntakeWorkflowControllerTest {
                         "optional",
                         "voiceover",
                         25,
+                        List.of("YOUTUBE", "INSTAGRAM"),
+                        true,
+                        "집",
                         List.of("가볍게 꺼내 쓴다"),
                         List.of("평생 고장 안 남")
                 )

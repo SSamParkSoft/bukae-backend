@@ -6,6 +6,7 @@ import com.java.bukae.project.dto.request.RequestPlanningRefreshRequest;
 import com.java.bukae.project.dto.request.SubmitPlanningMessageRequest;
 import com.java.bukae.project.dto.response.PlanningMessageResponse;
 import com.java.bukae.project.dto.response.PlanningResponse;
+import com.java.bukae.project.dto.response.FailureSurfaceResponse;
 import com.java.bukae.project.entity.PlanningMessage;
 import com.java.bukae.project.entity.PlanningSession;
 import com.java.bukae.project.entity.PlanningStatus;
@@ -93,6 +94,7 @@ public class ProjectPlanningService {
         ProjectView projectView = projectViewRepository.findById(projectId)
                 .orElseGet(() -> ProjectView.from(project));
         projectView.syncFromProject(project);
+        projectView.clearFailure();
         projectView.updateSummaries(null, null, "요청한 planning 수정 사항을 반영 중입니다.");
         projectViewRepository.save(projectView);
 
@@ -138,6 +140,7 @@ public class ProjectPlanningService {
         ProjectView projectView = projectViewRepository.findById(projectId)
                 .orElseGet(() -> ProjectView.from(project));
         projectView.syncFromProject(project);
+        projectView.clearFailure();
         projectView.updateSummaries(null, null, "새 planning 옵션 세트를 생성 중입니다.");
         projectViewRepository.save(projectView);
 
@@ -172,9 +175,23 @@ public class ProjectPlanningService {
                 resolvedPlanningView.getCandidateAngles(),
                 resolvedPlanningView.getDecisionCards(),
                 resolvedPlanningView.getClarifyingQuestions(),
+                resolvedPlanningView.getCanonicalSlotState() != null ? resolvedPlanningView.getCanonicalSlotState() : Map.of(),
                 resolvedPlanningView.getPlanningArtifacts() != null ? resolvedPlanningView.getPlanningArtifacts() : Map.of(),
                 messages,
                 resolvedPlanningView.getPlanningStatus() == PlanningStatus.READY_FOR_APPROVAL,
+                resolvedPlanningView.getFailureSummary() != null
+                        ? new FailureSurfaceResponse(
+                                project.getCurrentStep() != null ? project.getCurrentStep().name() : null,
+                                resolvedPlanningView.getFailureCategory(),
+                                resolvedPlanningView.getFailureSummary(),
+                                resolvedPlanningView.getFailureRetryable(),
+                                resolvedPlanningView.getFailureSuggestedAction(),
+                                resolvedPlanningView.getFailureSource(),
+                                resolvedPlanningView.getFailureOccurredAt(),
+                                project.getLastErrorCode(),
+                                project.getLastErrorMessage()
+                        )
+                        : null,
                 project.getStatus().name(),
                 project.getCurrentStep().name()
         );
@@ -198,8 +215,10 @@ public class ProjectPlanningService {
                 List.of(),
                 List.of(),
                 Map.of(),
+                Map.of(),
                 messages,
                 false,
+                null,
                 project.getStatus().name(),
                 project.getCurrentStep().name()
         );
@@ -209,11 +228,22 @@ public class ProjectPlanningService {
         if (intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(projectId).isEmpty()) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "intake 제출 이후에만 planning을 시작할 수 있습니다.");
         }
+        if (project.getStatus() == ProjectStatus.FAILED && isRetryablePlanningFailure(projectId, project)) {
+            return;
+        }
         if (project.getStatus() != ProjectStatus.PLANNING_READY
                 && project.getStatus() != ProjectStatus.PLANNING_IN_PROGRESS
                 && project.getStatus() != ProjectStatus.BRIEF_REVIEW_READY) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "현재 단계에서는 planning을 진행할 수 없습니다.");
         }
+    }
+
+    private boolean isRetryablePlanningFailure(UUID projectId, Project project) {
+        if (project.getCurrentStep() != ProjectCurrentStep.PLANNING) {
+            return false;
+        }
+        PlanningView planningView = planningViewRepository.findById(projectId).orElse(null);
+        return planningView != null && Boolean.TRUE.equals(planningView.getFailureRetryable());
     }
 
     private Project findOwnedProjectOrThrow(UUID projectId, UUID userId) {

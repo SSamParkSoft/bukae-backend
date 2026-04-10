@@ -3,6 +3,44 @@ document.documentElement.classList.add("js");
 const API_PREFIX = "/api/v1";
 const STORAGE_KEY = "bukae.agent-test.runtime.v1";
 const DEFAULT_CATEGORY = "PRODUCT_PROMOTION";
+const CATEGORY_LABELS = {
+    PRODUCT_PROMOTION: "상품 홍보형",
+    REVIEW: "후기/리뷰형",
+    TUTORIAL: "튜토리얼형",
+    INFORMATION_TUTORIAL: "정보 전달형",
+    VLOG: "브이로그형",
+    DAILY_VLOG: "브이로그형",
+    PERSONAL_BRANDING: "자기서사형",
+    VENUE_PROMOTION: "인터뷰/공간 홍보형",
+    EVENT_PROMOTION: "인터뷰/토크형",
+    ENTERTAINMENT: "챌린지/밈 활용형"
+};
+const CATEGORY_OPTIONS = [
+    "PRODUCT_PROMOTION",
+    "INFORMATION_TUTORIAL",
+    "REVIEW",
+    "DAILY_VLOG",
+    "PERSONAL_BRANDING",
+    "ENTERTAINMENT",
+    "EVENT_PROMOTION"
+];
+const FACE_EXPOSURE_OPTIONS = [
+    { value: "face-cam", label: "얼굴 포함 직접 출연" },
+    { value: "part-shot", label: "손/신체 일부만 등장" },
+    { value: "voiceover", label: "목소리만" },
+    { value: "no-face", label: "화면 녹화/자료 위주" }
+];
+const DURATION_BUCKET_OPTIONS = [
+    { value: "15", label: "15초 이내" },
+    { value: "30", label: "15~30초" },
+    { value: "45", label: "30~45초" },
+    { value: "60", label: "45~60초" }
+];
+const PLATFORM_OPTIONS = [
+    { value: "YOUTUBE", label: "유튜브" },
+    { value: "INSTAGRAM", label: "인스타" },
+    { value: "TIKTOK", label: "틱톡" }
+];
 const PAGE_POLL_INTERVAL_MS = 6000;
 const ANALYSIS_PROJECT_SYNC_EVERY_POLLS = 3;
 const REFERENCE_DIMENSIONS = [
@@ -49,12 +87,18 @@ const DEFAULT_STATE = {
         planningMessage: "",
         planningMessageType: "free_text",
         planningRefreshMode: "more_options",
+        selectedAngleIndex: 0,
+        planningWorkspaceReady: false,
+        committedPlanningAngleId: "",
+        committedPlanningSessionId: "",
         briefRevisionNote: "",
         generationMode: "single",
         variantCount: "1",
         generationBriefVersionId: ""
     },
-    loading: false,
+    loading: defaultLoadingState(),
+    runtimeStatus: defaultRuntimeStatus(),
+    backgroundFailure: null,
     error: null
 };
 
@@ -65,7 +109,7 @@ let activePollTick = 0;
 window.addEventListener("DOMContentLoaded", () => {
     boot().catch((error) => {
         console.error(error);
-        renderFatalError(error);
+        renderRuntimeFatalError(error);
     });
 });
 
@@ -82,7 +126,7 @@ async function boot() {
         await refreshHubBundle();
     }
 
-    renderCurrentPage(true);
+    renderRuntimePage(true);
     startPagePolling();
 }
 
@@ -130,12 +174,29 @@ function updateState(updater) {
     return state;
 }
 
+function setLoadingState(isLoading, message = "", options = {}) {
+    updateState((draft) => {
+        if (!isLoading) {
+            draft.loading = defaultLoadingState();
+            return;
+        }
+        draft.loading = {
+            active: true,
+            action: typeof options.action === "string" ? options.action : "",
+            scope: typeof options.scope === "string" ? options.scope : currentPageName(),
+            message: String(message || "요청을 처리하는 중입니다."),
+            startedAt: new Date().toISOString()
+        };
+    });
+}
+
 function cloneState(source) {
     return JSON.parse(JSON.stringify(source));
 }
 
 function normalizeState(candidate) {
     const draft = candidate && typeof candidate === "object" ? candidate : {};
+    const normalizedLoading = normalizeLoadingState(draft.loading, draft.loadingMessage);
     return {
         ...cloneState(DEFAULT_STATE),
         ...draft,
@@ -149,6 +210,9 @@ function normalizeState(candidate) {
         briefs: Array.isArray(draft.briefs) ? draft.briefs : [],
         briefDetail: draft.briefDetail ?? null,
         generation: draft.generation ?? null,
+        loading: normalizedLoading,
+        runtimeStatus: normalizeRuntimeStatus(draft.runtimeStatus),
+        backgroundFailure: normalizeFailureSurface(draft.backgroundFailure),
         draft: {
             ...cloneState(DEFAULT_STATE.draft),
             ...(draft.draft ?? {}),
@@ -163,33 +227,144 @@ function normalizeState(candidate) {
     };
 }
 
+function defaultLoadingState() {
+    return {
+        active: false,
+        action: "",
+        scope: "",
+        message: "",
+        startedAt: null
+    };
+}
+
+function defaultRuntimeStatus() {
+    return {
+        pollingActive: false,
+        pollingPage: "",
+        lastSuccessfulPollAt: null,
+        pollingErrorCount: 0,
+        lastPollingError: "",
+        processingLabel: ""
+    };
+}
+
+function normalizeLoadingState(rawLoading, legacyMessage = "") {
+    if (rawLoading && typeof rawLoading === "object" && !Array.isArray(rawLoading)) {
+        return {
+            ...defaultLoadingState(),
+            active: Boolean(rawLoading.active),
+            action: typeof rawLoading.action === "string" ? rawLoading.action : "",
+            scope: typeof rawLoading.scope === "string" ? rawLoading.scope : "",
+            message: typeof rawLoading.message === "string"
+                ? rawLoading.message
+                : typeof legacyMessage === "string"
+                    ? legacyMessage
+                    : "",
+            startedAt: typeof rawLoading.startedAt === "string" ? rawLoading.startedAt : null
+        };
+    }
+    if (rawLoading) {
+        return {
+            ...defaultLoadingState(),
+            active: true,
+            message: typeof legacyMessage === "string" ? legacyMessage : "요청을 처리하는 중입니다.",
+            scope: currentPageName(),
+            startedAt: new Date().toISOString()
+        };
+    }
+    return defaultLoadingState();
+}
+
+function normalizeRuntimeStatus(rawRuntimeStatus) {
+    if (!rawRuntimeStatus || typeof rawRuntimeStatus !== "object" || Array.isArray(rawRuntimeStatus)) {
+        return defaultRuntimeStatus();
+    }
+    return {
+        ...defaultRuntimeStatus(),
+        pollingActive: Boolean(rawRuntimeStatus.pollingActive),
+        pollingPage: typeof rawRuntimeStatus.pollingPage === "string" ? rawRuntimeStatus.pollingPage : "",
+        lastSuccessfulPollAt: typeof rawRuntimeStatus.lastSuccessfulPollAt === "string"
+            ? rawRuntimeStatus.lastSuccessfulPollAt
+            : null,
+        pollingErrorCount: Number.isFinite(Number(rawRuntimeStatus.pollingErrorCount))
+            ? Number(rawRuntimeStatus.pollingErrorCount)
+            : 0,
+        lastPollingError: typeof rawRuntimeStatus.lastPollingError === "string"
+            ? rawRuntimeStatus.lastPollingError
+            : "",
+        processingLabel: typeof rawRuntimeStatus.processingLabel === "string"
+            ? rawRuntimeStatus.processingLabel
+            : ""
+    };
+}
+
+function normalizeFailureSurface(rawFailure) {
+    if (!rawFailure || typeof rawFailure !== "object" || Array.isArray(rawFailure)) {
+        return null;
+    }
+    const summary = typeof rawFailure.summary === "string" ? rawFailure.summary.trim() : "";
+    if (!summary) {
+        return null;
+    }
+    return {
+        stage: typeof rawFailure.stage === "string" ? rawFailure.stage : "",
+        category: typeof rawFailure.category === "string" ? rawFailure.category : "",
+        summary,
+        retryable: typeof rawFailure.retryable === "boolean" ? rawFailure.retryable : null,
+        suggestedAction: typeof rawFailure.suggestedAction === "string" ? rawFailure.suggestedAction : "",
+        source: typeof rawFailure.source === "string" ? rawFailure.source : "",
+        occurredAt: typeof rawFailure.occurredAt === "string" ? rawFailure.occurredAt : null,
+        code: typeof rawFailure.code === "string" ? rawFailure.code : "",
+        message: typeof rawFailure.message === "string" ? rawFailure.message : ""
+    };
+}
+
 function defaultIntakeDraft() {
     return {
         productUrl: "",
         productName: "",
+        oneLineIntro: "",
+        coreProblem: "",
         coreBenefits: "",
+        proofPoints: "",
         priceOrOffer: "",
         targetCustomer: "",
+        ctaGoal: "",
         faceExposurePlan: "",
         narrationStyle: "",
-        targetDurationSec: ""
+        targetDurationSec: "",
+        uploadPlatforms: "",
+        shootPlanned: "",
+        shootEnvironment: "",
+        mustIncludePhrases: "",
+        avoidPhrases: ""
     };
+}
+
+function resetProjectScopedState(nextProjectId) {
+    const preservedJwtToken = state.draft?.jwtToken || "";
+    const nextState = cloneState(DEFAULT_STATE);
+    nextState.projectId = nextProjectId;
+    nextState.draft.jwtToken = preservedJwtToken;
+    saveState(nextState);
 }
 
 function hydrateProjectIdFromLocation() {
     const params = new URLSearchParams(window.location.search);
     const projectId = params.get("projectId");
     if (projectId && projectId !== state.projectId) {
-        updateState((draft) => {
-            draft.projectId = projectId;
-        });
+        resetProjectScopedState(projectId);
     }
 }
 
 function rememberProjectId(projectId) {
-    updateState((draft) => {
-        draft.projectId = projectId;
-    });
+    if (projectId !== state.projectId) {
+        resetProjectScopedState(projectId);
+    } else {
+        updateState((draft) => {
+            draft.projectId = projectId;
+        });
+    }
     const nextUrl = new URL(window.location.href);
     nextUrl.searchParams.set("projectId", projectId);
     window.history.replaceState({}, "", nextUrl.toString());
@@ -207,6 +382,85 @@ function clearProjectContext({ preserveDraft = true } = {}) {
     const nextUrl = new URL(window.location.href);
     nextUrl.searchParams.delete("projectId");
     window.history.replaceState({}, "", nextUrl.toString());
+}
+
+function updateRuntimeStatus(patch) {
+    updateState((draft) => {
+        draft.runtimeStatus = {
+            ...defaultRuntimeStatus(),
+            ...(draft.runtimeStatus || {}),
+            ...(patch || {})
+        };
+    });
+}
+
+function setBackgroundFailure(failure) {
+    updateState((draft) => {
+        draft.backgroundFailure = normalizeFailureSurface(failure);
+    });
+}
+
+function clearBackgroundFailure() {
+    updateState((draft) => {
+        draft.backgroundFailure = null;
+    });
+}
+
+function buildFailureSurfaceCandidate() {
+    const project = state.project || {};
+    const planning = state.planning || {};
+    const generation = state.generation || {};
+
+    if (planning.failure && planning.failure.summary) {
+        return {
+            ...planning.failure,
+            stage: planning.failure.stage || "planning",
+            source: planning.failure.source || "planning",
+            code: planning.failure.code || project.lastErrorCode || "",
+            message: planning.failure.message || project.lastErrorMessage || ""
+        };
+    }
+
+    if (generation.failure && generation.failure.summary) {
+        return {
+            ...generation.failure,
+            stage: generation.failure.stage || "generation",
+            source: generation.failure.source || "generation",
+            code: generation.failure.code || project.lastErrorCode || generation.lastErrorCode || "",
+            message: generation.failure.message || project.lastErrorMessage || generation.lastErrorMessage || ""
+        };
+    }
+
+    if (project.failure && project.failure.summary) {
+        return {
+            ...project.failure,
+            code: project.failure.code || project.lastErrorCode || "",
+            message: project.failure.message || project.lastErrorMessage || ""
+        };
+    }
+
+    if (project.status === "FAILED" && (project.lastErrorMessage || project.lastSummary)) {
+        return {
+            stage: project.currentStep || "",
+            category: project.lastErrorCode || "PROJECT_FAILED",
+            summary: project.lastSummary || project.lastErrorMessage || "프로젝트 처리 중 오류가 발생했습니다.",
+            retryable: null,
+            suggestedAction: "타임라인과 최근 단계 로그를 확인한 뒤 다시 시도해 주세요.",
+            source: project.currentStep || "project",
+            occurredAt: project.updatedAt || null,
+            code: project.lastErrorCode || "",
+            message: project.lastErrorMessage || ""
+        };
+    }
+
+    return null;
+}
+
+function refreshDerivedRuntimeSurface() {
+    const failure = buildFailureSurfaceCandidate();
+    updateState((draft) => {
+        draft.backgroundFailure = normalizeFailureSurface(failure);
+    });
 }
 
 function isTerminalProjectStatus(status) {
@@ -325,6 +579,7 @@ async function refreshProjectBundle() {
         draft.timeline = Array.isArray(timeline) ? timeline : [];
         draft.error = null;
     });
+    refreshDerivedRuntimeSurface();
 
     return state.project;
 }
@@ -339,6 +594,7 @@ async function refreshProjectOnly() {
         draft.project = project;
         draft.error = null;
     });
+    refreshDerivedRuntimeSurface();
 
     return state.project;
 }
@@ -371,6 +627,7 @@ async function refreshBenchmarkBundle() {
         draft.benchmark.analysis = benchmark;
         draft.error = null;
     });
+    refreshDerivedRuntimeSurface();
     return benchmark;
 }
 
@@ -384,6 +641,17 @@ async function refreshPlanningBundle() {
     updateState((draft) => {
         draft.planning = planning;
         draft.briefs = Array.isArray(briefs) ? briefs : [];
+        if (
+            draft.draft.committedPlanningSessionId
+            && String(draft.draft.committedPlanningSessionId) !== String(planning?.planningSessionId || "")
+        ) {
+            draft.draft.planningWorkspaceReady = false;
+            draft.draft.selectedAngleIndex = 0;
+            draft.draft.committedPlanningAngleId = "";
+            draft.draft.committedPlanningSessionId = "";
+            draft.briefDetail = null;
+            draft.draft.generationBriefVersionId = "";
+        }
         draft.error = null;
     });
     if (!state.draft.generationBriefVersionId && state.project?.activeBriefVersionId) {
@@ -391,7 +659,22 @@ async function refreshPlanningBundle() {
             draft.draft.generationBriefVersionId = state.project.activeBriefVersionId;
         });
     }
+    refreshDerivedRuntimeSurface();
     return planning;
+}
+
+async function refreshBriefsBundle() {
+    if (!state.projectId) {
+        return [];
+    }
+
+    const briefs = await apiRequest(`/projects/${state.projectId}/briefs`);
+    updateState((draft) => {
+        draft.briefs = Array.isArray(briefs) ? briefs : [];
+        draft.error = null;
+    });
+    refreshDerivedRuntimeSurface();
+    return state.briefs;
 }
 
 async function refreshBriefDetail(briefVersionId) {
@@ -404,6 +687,7 @@ async function refreshBriefDetail(briefVersionId) {
         draft.briefDetail = briefDetail;
         draft.error = null;
     });
+    refreshDerivedRuntimeSurface();
     return briefDetail;
 }
 
@@ -417,6 +701,7 @@ async function refreshGenerationBundle(generationRequestId) {
         draft.generation = generation;
         draft.error = null;
     });
+    refreshDerivedRuntimeSurface();
     return generation;
 }
 
@@ -453,7 +738,13 @@ function wireNavigation() {
 }
 
 async function handleActionClick(name, element) {
+    const loadingMessage = actionLoadingMessage(name);
     try {
+        if (loadingMessage) {
+            setLoadingState(true, loadingMessage, { action: name, scope: currentPageName() });
+            clearBackgroundFailure();
+            renderRuntimePage();
+        }
         switch (name) {
             case "process-open":
                 openProcessModal();
@@ -463,7 +754,7 @@ async function handleActionClick(name, element) {
                 break;
             case "hub-refresh":
                 await refreshHubBundle();
-                renderCurrentPage();
+                renderRuntimePage();
                 break;
             case "hub-clear":
                 clearSession();
@@ -472,7 +763,7 @@ async function handleActionClick(name, element) {
                 updateState((draft) => {
                     draft.draft.jwtToken = "";
                 });
-                renderCurrentPage();
+                renderRuntimePage();
                 break;
             case "hub-start":
                 window.location.href = "/agent-test-url.html";
@@ -504,7 +795,7 @@ async function handleActionClick(name, element) {
                 break;
             case "analysis-refresh":
                 await refreshBenchmarkBundle();
-                renderCurrentPage();
+                renderRuntimePage();
                 break;
             case "planning-submit-message":
                 await submitPlanningMessage();
@@ -514,13 +805,20 @@ async function handleActionClick(name, element) {
                 break;
             case "planning-refresh":
                 await refreshPlanningBundle();
-                renderCurrentPage();
+                renderRuntimePage();
+                break;
+            case "planning-enter-workspace":
+                await submitPlanningAngleSelection();
                 break;
             case "brief-approve":
                 await approveBrief();
                 break;
             case "brief-revise":
                 await requestBriefRevision();
+                break;
+            case "generation-prepare-brief-revision":
+                prepareBriefRevisionFromGeneration(element);
+                renderRuntimePage();
                 break;
             case "generation-create":
                 await createGeneration();
@@ -529,7 +827,7 @@ async function handleActionClick(name, element) {
                 if (state.generation?.generationRequestId) {
                     await refreshGenerationBundle(state.generation.generationRequestId);
                 }
-                renderCurrentPage();
+                renderRuntimePage();
                 break;
             case "generation-fetch-artifact":
                 await fetchArtifact(element.getAttribute("data-artifact-type"));
@@ -542,8 +840,37 @@ async function handleActionClick(name, element) {
         updateState((draft) => {
             draft.error = error.message || String(error);
         });
-        renderCurrentPage();
+        renderRuntimePage();
+    } finally {
+        if (loadingMessage) {
+            setLoadingState(false);
+            if (!document.body.classList.contains("is-leaving")) {
+                renderRuntimePage();
+            }
+        }
     }
+}
+
+function actionLoadingMessage(name) {
+    const map = {
+        "hub-refresh": "프로젝트 상태를 불러오는 중입니다.",
+        "project-cancel": "프로젝트를 취소하는 중입니다.",
+        "project-cancel-and-start-fresh": "현재 프로젝트를 정리하는 중입니다.",
+        "analysis-submit-reference": "참고 요소를 저장하는 중입니다.",
+        "analysis-submit-category": "카테고리를 확정하는 중입니다.",
+        "intake-submit": "추가 정보를 제출하는 중입니다.",
+        "analysis-refresh": "분석 결과를 새로 불러오는 중입니다.",
+        "planning-submit-message": "기획 메시지를 전달하는 중입니다.",
+        "planning-refresh-options": "새 기획안을 다시 요청하는 중입니다.",
+        "planning-refresh": "기획 결과를 새로 불러오는 중입니다.",
+        "planning-enter-workspace": "선택한 기획안을 작업 흐름에 반영하는 중입니다.",
+        "brief-approve": "브리프 승인을 처리하는 중입니다.",
+        "brief-revise": "브리프 수정 요청을 전달하는 중입니다.",
+        "generation-create": "생성 요청을 시작하는 중입니다.",
+        "generation-refresh": "생성 결과를 새로 불러오는 중입니다.",
+        "generation-fetch-artifact": "산출물 미리보기를 불러오는 중입니다.",
+    };
+    return map[name] || "";
 }
 
 function openProcessModal() {
@@ -573,7 +900,7 @@ async function cancelCurrentProject({ redirectToFreshStart = false } = {}) {
             clearProjectContext({ preserveDraft: true });
             window.location.href = "/agent-test-url.html";
         } else {
-            renderCurrentPage();
+            renderRuntimePage();
         }
         return;
     }
@@ -613,7 +940,7 @@ async function cancelCurrentProject({ redirectToFreshStart = false } = {}) {
         return;
     }
 
-    renderCurrentPage();
+    renderRuntimePage();
 }
 
 function startPagePolling() {
@@ -622,8 +949,21 @@ function startPagePolling() {
 
     const shouldPoll = isPage("hub") || isPage("analysis") || isPage("chat") || isPage("guide");
     if (!shouldPoll) {
+        updateRuntimeStatus({
+            pollingActive: false,
+            pollingPage: "",
+            processingLabel: ""
+        });
         return;
     }
+
+    updateRuntimeStatus({
+        pollingActive: true,
+        pollingPage: currentPageName(),
+        processingLabel: pollProcessingLabel(currentPageName()),
+        pollingErrorCount: 0,
+        lastPollingError: ""
+    });
 
     activePoller = window.setInterval(async () => {
         try {
@@ -641,7 +981,7 @@ function startPagePolling() {
                     stopPagePolling();
                 }
                 if (previousSignature !== buildPollRenderSignature()) {
-                    renderCurrentPage();
+                    renderRuntimePage();
                 }
             } else if (isPage("analysis")) {
                 if (activePollTick % ANALYSIS_PROJECT_SYNC_EVERY_POLLS === 1) {
@@ -649,34 +989,42 @@ function startPagePolling() {
                     if (isTerminalProjectStatus(state.project?.status)) {
                         stopPagePolling();
                         if (previousSignature !== buildPollRenderSignature()) {
-                            renderCurrentPage();
+                            renderRuntimePage();
                         }
                         return;
                     }
                 }
                 await refreshBenchmarkBundle();
                 if (previousSignature !== buildPollRenderSignature()) {
-                    renderCurrentPage();
+                    renderRuntimePage();
                 }
             } else if (isPage("chat")) {
                 await refreshProjectOnly();
+                if (state.project?.currentStep === "GENERATION" || state.project?.status === "BRIEF_APPROVED" || state.project?.status === "GENERATION_IN_PROGRESS") {
+                    stopPagePolling();
+                    document.body.classList.add("is-leaving");
+                    window.setTimeout(() => {
+                        window.location.href = `/agent-test-guide.html?projectId=${encodeURIComponent(state.projectId)}`;
+                    }, 140);
+                    return;
+                }
                 if (isTerminalProjectStatus(state.project?.status)) {
                     stopPagePolling();
                     if (previousSignature !== buildPollRenderSignature()) {
-                        renderCurrentPage();
+                        renderRuntimePage();
                     }
                     return;
                 }
                 await refreshPlanningBundle();
                 if (previousSignature !== buildPollRenderSignature()) {
-                    renderCurrentPage();
+                    renderRuntimePage();
                 }
             } else if (isPage("guide")) {
                 await refreshProjectOnly();
                 if (isTerminalProjectStatus(state.project?.status)) {
                     stopPagePolling();
                     if (previousSignature !== buildPollRenderSignature()) {
-                        renderCurrentPage();
+                        renderRuntimePage();
                     }
                     return;
                 }
@@ -687,11 +1035,42 @@ function startPagePolling() {
                     }
                 }
                 if (previousSignature !== buildPollRenderSignature()) {
-                    renderCurrentPage();
+                    renderRuntimePage();
                 }
             }
+            updateRuntimeStatus({
+                pollingActive: true,
+                pollingPage: currentPageName(),
+                processingLabel: pollProcessingLabel(currentPageName()),
+                pollingErrorCount: 0,
+                lastPollingError: "",
+                lastSuccessfulPollAt: new Date().toISOString()
+            });
+            refreshDerivedRuntimeSurface();
         } catch (error) {
             console.warn("Polling error", error);
+            const nextCount = Number(state.runtimeStatus?.pollingErrorCount || 0) + 1;
+            updateRuntimeStatus({
+                pollingActive: true,
+                pollingPage: currentPageName(),
+                processingLabel: pollProcessingLabel(currentPageName()),
+                pollingErrorCount: nextCount,
+                lastPollingError: error.message || String(error)
+            });
+            if (nextCount >= 2) {
+                setBackgroundFailure({
+                    stage: currentPageName(),
+                    category: "POLLING_ERROR",
+                    summary: "백그라운드 상태 동기화 중 오류가 발생했습니다.",
+                    retryable: true,
+                    suggestedAction: "잠시 후 다시 새로고침하거나 같은 화면에서 재시도해 주세요.",
+                    source: "polling",
+                    occurredAt: new Date().toISOString(),
+                    code: "POLLING_ERROR",
+                    message: error.message || String(error)
+                });
+                renderRuntimePage();
+            }
         }
     }, PAGE_POLL_INTERVAL_MS);
 }
@@ -723,6 +1102,10 @@ function buildPollRenderSignature() {
         generationStatus: generation?.generationStatus || null,
         generationRequestId: generation?.generationRequestId || null,
         generationCompletedAt: generation?.completedAt || null,
+        loadingAction: state.loading?.active ? state.loading.action : null,
+        pollingActive: state.runtimeStatus?.pollingActive || false,
+        pollingErrorCount: state.runtimeStatus?.pollingErrorCount || 0,
+        backgroundFailureSummary: state.backgroundFailure?.summary || null,
         lastTimelineEventType: lastTimelineItem?.eventType || null,
         lastTimelineCreatedAt: lastTimelineItem?.createdAt || null,
     });
@@ -733,32 +1116,68 @@ function stopPagePolling() {
         window.clearInterval(activePoller);
         activePoller = null;
     }
+    updateRuntimeStatus({
+        pollingActive: false,
+        pollingPage: "",
+        processingLabel: ""
+    });
 }
 
-function renderCurrentPage(initial = false) {
+function pollProcessingLabel(page) {
+    const map = {
+        hub: "프로젝트 상태를 백그라운드에서 확인하는 중입니다.",
+        analysis: "벤치마크 분석 결과를 기다리는 중입니다.",
+        chat: "기획 결과를 계속 확인하는 중입니다.",
+        guide: "생성 결과를 계속 확인하는 중입니다."
+    };
+    return map[page] || "";
+}
+
+function renderRuntimePage(initial = false) {
+    // modern-ui가 로드되어 있으면 실제 렌더링은 그쪽이 최종 소유한다.
+    if (
+        typeof window.agentTestModernRenderCurrentPage === "function"
+        && window.agentTestModernRenderCurrentPage !== renderRuntimePage
+    ) {
+        window.agentTestModernRenderCurrentPage(initial);
+        return;
+    }
     const page = currentPageName();
     if (page === "hub") {
-        renderHubPage(initial);
+        renderRuntimeHubPage(initial);
         return;
     }
     if (page === "url") {
-        renderUrlPage(initial);
+        renderRuntimeUrlPage(initial);
         return;
     }
     if (page === "analysis") {
-        renderAnalysisPage(initial);
+        renderRuntimeAnalysisPage(initial);
+        return;
+    }
+    if (page === "intake") {
+        renderRuntimeIntakePage(initial);
         return;
     }
     if (page === "chat") {
-        renderChatPage(initial);
+        renderRuntimeChatPage(initial);
         return;
     }
     if (page === "guide") {
-        renderGuidePage(initial);
+        renderRuntimeGuidePage(initial);
     }
 }
 
-function renderFatalError(error) {
+window.agentTestRuntimeRenderCurrentPage = renderRuntimePage;
+
+function renderRuntimeFatalError(error) {
+    if (
+        typeof window.agentTestModernRenderFatalError === "function"
+        && window.agentTestModernRenderFatalError !== renderRuntimeFatalError
+    ) {
+        window.agentTestModernRenderFatalError(error);
+        return;
+    }
     document.body.innerHTML = `
         <main class="page-shell">
             <section class="glass-card">
@@ -775,141 +1194,66 @@ function renderFatalError(error) {
     `;
 }
 
-function renderHubPage(initial = false) {
+function renderRuntimeFallbackPage({
+    eyebrow,
+    title,
+    description,
+    status = "",
+    items = [],
+    message = ""
+}) {
     const root = document.querySelector("#agent-test-root") || document.body;
-    const project = state.project;
-    const benchmark = state.benchmark.analysis;
-    const timeline = state.timeline || [];
-    const timelineItems = timeline.slice(0, 6).map(renderTimelineItem).join("");
-    const statusLabel = project ? humanizeStatus(project.status) : "새 세션";
-    const stepLabel = project ? humanizeStep(project.currentStep) : "PROJECT_CREATED";
-    const tokenStatus = normalizeJwtToken(state.draft.jwtToken) ? "설정됨" : "미설정";
-    const benchmarkStatus = benchmark?.analysisStatus || (project?.benchmarkUrl ? "PENDING" : "EMPTY");
-
     root.innerHTML = `
         <section class="glass-card">
             <div class="section-head">
                 <div>
-                    <div class="eyebrow">Agent Test Hub</div>
-                    <h2>실제 API와 Temporal 흐름을 확인하는 QA 콘솔</h2>
-                    <p>새 project를 시작하거나, 저장된 project 상태를 이어서 확인합니다.</p>
+                    <div class="eyebrow">${escapeHTML(eyebrow || "Runtime Fallback")}</div>
+                    <h2>${escapeHTML(title || "Fallback View")}</h2>
+                    <p>${escapeHTML(description || "modern-ui 렌더러가 없어서 runtime fallback 화면을 표시합니다.")}</p>
                 </div>
-                <span class="status-chip ${project ? "is-success" : "is-neutral"}">${escapeHTML(statusLabel)}</span>
+                ${status ? `<span class="status-chip is-warning">${escapeHTML(status)}</span>` : ""}
             </div>
-            <div class="summary-grid">
-                <div class="summary-card">
-                    <strong>project</strong>
-                    <span>${escapeHTML(project?.title || "없음")}</span>
-                </div>
-                <div class="summary-card">
-                    <strong>current step</strong>
-                    <span>${escapeHTML(stepLabel)}</span>
-                </div>
-                <div class="summary-card">
-                    <strong>benchmark</strong>
-                    <span>${escapeHTML(project?.benchmarkUrl || state.draft.sourceUrl || "미제출")}</span>
-                </div>
-                <div class="summary-card">
-                    <strong>active brief</strong>
-                    <span>${escapeHTML(project?.activeBriefVersionId || "없음")}</span>
-                </div>
-                <div class="summary-card">
-                    <strong>jwt token</strong>
-                    <span>${escapeHTML(tokenStatus)}</span>
-                </div>
-            </div>
-            <div class="button-row">
-                <button class="button-primary" type="button" data-agent-action="project-start-fresh">새 project로 시작</button>
-                ${canCancelCurrentProject()
-                    ? '<button class="button-ghost" type="button" data-agent-action="project-cancel">현재 project 취소</button>'
-                    : '<a class="button-ghost" href="/agent-test-url.html" data-agent-skip-project-id="true">benchmark 화면 열기</a>'}
-                <button class="button-ghost" type="button" data-agent-action="hub-refresh">현재 project 새로고침</button>
-                <button class="button-ghost" type="button" data-agent-action="hub-clear">세션 초기화</button>
-            </div>
-        </section>
-        <section class="glass-card">
-            <div class="section-head">
-                <div>
-                    <div class="eyebrow">Authentication</div>
-                    <h2>JWT 토큰 입력</h2>
-                    <p>입력한 토큰은 이후 모든 실제 API 요청의 Authorization 헤더로 사용됩니다.</p>
-                </div>
-                <span class="status-chip ${normalizeJwtToken(state.draft.jwtToken) ? "is-success" : "is-warning"}">${escapeHTML(tokenStatus)}</span>
-            </div>
-            <div class="field-group is-span-2">
-                <label class="field-label" for="agent-jwt-token">JWT 토큰</label>
-                <textarea class="field-textarea" id="agent-jwt-token" rows="4" placeholder="Bearer 없이 raw JWT를 붙여넣어도 됩니다.">${escapeHTML(state.draft.jwtToken || "")}</textarea>
-            </div>
-            <div class="button-row">
-                <button class="button-ghost" type="button" data-agent-action="hub-clear-token">토큰 지우기</button>
-                <span class="summary-note">토큰은 sessionStorage에만 저장됩니다.</span>
-            </div>
-        </section>
-        <section class="glass-card">
-            <div class="section-head">
-                <div>
-                    <div class="eyebrow">Project Summary</div>
-                    <h2>현재 상태</h2>
-                    <p>브라우저 상태와 backend projection을 함께 보여줍니다.</p>
-                </div>
-            </div>
+            ${message ? `<p class="summary-note">${escapeHTML(message)}</p>` : ""}
             <div class="grid-2">
-                <div class="mini-card"><strong>project id</strong><span>${escapeHTML(state.projectId || "없음")}</span></div>
-                <div class="mini-card"><strong>workflow id</strong><span>${escapeHTML(project?.activeWorkflowId || "없음")}</span></div>
-                <div class="mini-card"><strong>run id</strong><span>${escapeHTML(project?.activeRunId || "없음")}</span></div>
-                <div class="mini-card"><strong>last summary</strong><span>${escapeHTML(project?.lastSummary || "없음")}</span></div>
+                ${items.map((item) => `
+                    <div class="mini-card">
+                        <strong>${escapeHTML(item.title || "")}</strong>
+                        <span>${escapeHTML(item.value || "없음")}</span>
+                    </div>
+                `).join("")}
             </div>
-        </section>
-        <section class="glass-card">
-            <div class="section-head">
-                <div>
-                    <div class="eyebrow">Benchmark Analysis</div>
-                    <h2>분석 결과 요약</h2>
-                    <p>현재 project에 연결된 최신 benchmark analysis 결과를 표시합니다.</p>
-                </div>
-                <span class="status-chip ${benchmark?.readyForReferenceSelection ? "is-success" : benchmarkStatus === "EMPTY" ? "is-neutral" : "is-warning"}">${escapeHTML(benchmarkStatus)}</span>
-            </div>
-            <div class="grid-2">
-                <div class="mini-card"><strong>훅 타입</strong><span>${escapeHTML(benchmark?.hookSummary || benchmark?.videoTypeGuess || "분석 대기")}</span></div>
-                <div class="mini-card"><strong>컷 리듬</strong><span>${escapeHTML(benchmark?.editPace || benchmark?.benchmarkDna?.edit_pace || "분석 대기")}</span></div>
-                <div class="mini-card"><strong>설득 구조</strong><span>${escapeHTML(benchmark?.persuasionStructureSummary || "분석 대기")}</span></div>
-                <div class="mini-card"><strong>다음 단계</strong><span>${escapeHTML(benchmark?.readyForReferenceSelection ? "reference selection 가능" : "analysis pending")}</span></div>
-            </div>
-            <div class="summary-grid">
-                <div class="summary-card">
-                    <strong>source</strong>
-                    <span>${escapeHTML(benchmark?.benchmarkProfile?.source_label || benchmark?.benchmarkProfile?.sourceUrl || project?.benchmarkUrl || "없음")}</span>
-                </div>
-                <div class="summary-card">
-                    <strong>analysis version</strong>
-                    <span>${escapeHTML(benchmark?.analysisVersion || "없음")}</span>
-                </div>
-                <div class="summary-card">
-                    <strong>target audience</strong>
-                    <span>${escapeHTML(benchmark?.targetAudienceGuess || "분석 대기")}</span>
-                </div>
-                <div class="summary-card">
-                    <strong>completed at</strong>
-                    <span>${escapeHTML(benchmark?.completedAt || "분석 대기")}</span>
-                </div>
-            </div>
-        </section>
-        <section class="glass-card">
-            <div class="section-head">
-                <div>
-                    <div class="eyebrow">Timeline</div>
-                    <h2>최근 이벤트</h2>
-                    <p>실제 backend timeline projection을 그대로 확인합니다.</p>
-                </div>
-            </div>
-            <div class="timeline-list">${timelineItems || "<div class=\"summary-note\">아직 이벤트가 없습니다.</div>"}</div>
         </section>
     `;
-
-    bindHubPage();
 }
 
-function bindHubPage() {
+function renderRuntimeHubPage(initial = false) {
+    if (
+        typeof window.agentTestModernRenderHubPage === "function"
+        && window.agentTestModernRenderHubPage !== renderRuntimeHubPage
+    ) {
+        window.agentTestModernRenderHubPage(initial);
+        return;
+    }
+    const project = state.project;
+    const benchmark = state.benchmark.analysis;
+    renderRuntimeFallbackPage({
+        eyebrow: "Hub Fallback",
+        title: "runtime fallback 허브 화면",
+        description: "modern-ui 허브 렌더러가 없어서 최소 상태 정보만 표시합니다.",
+        status: project ? humanizeStatus(project.status) : "fallback",
+        message: "실제 작업 화면은 agent-test-modern-ui.js가 담당합니다.",
+        items: [
+            { title: "project id", value: state.projectId || "없음" },
+            { title: "project", value: project?.title || "없음" },
+            { title: "current step", value: humanizeStep(project?.currentStep || "PROJECT_CREATED") },
+            { title: "jwt token", value: normalizeJwtToken(state.draft.jwtToken) ? "설정됨" : "미설정" },
+            { title: "benchmark status", value: benchmark?.analysisStatus || "EMPTY" },
+            { title: "last summary", value: project?.lastSummary || "없음" }
+        ]
+    });
+}
+
+function bindRuntimeHubFallback() {
     const buttons = document.querySelectorAll("[data-agent-action]");
     buttons.forEach((button) => {
         if (button.dataset.bound) {
@@ -925,27 +1269,30 @@ function bindHubPage() {
     bindDraftInput(document.querySelector("#agent-jwt-token"), "jwtToken");
 }
 
-function renderUrlPage(initial = false) {
-    const form = document.querySelector('form[data-agent-flow]');
-    const input = document.querySelector('input[name="sourceUrl"]');
-    if (!form || !input) {
+function renderRuntimeUrlPage(initial = false) {
+    if (
+        typeof window.agentTestModernRenderUrlPage === "function"
+        && window.agentTestModernRenderUrlPage !== renderRuntimeUrlPage
+    ) {
+        window.agentTestModernRenderUrlPage(initial);
         return;
     }
-
-    if (!document.querySelector('[data-agent-block="project-meta"]')) {
-        form.insertAdjacentHTML("beforebegin", buildProjectMetaPanel());
-    }
-
-    if (initial) {
-        input.value = state.draft.sourceUrl || input.value || "";
-    }
-
-    bindProjectMetaInputs();
-    bindUrlForm(form, input);
-    renderUrlSidebar();
+    renderRuntimeFallbackPage({
+        eyebrow: "URL Fallback",
+        title: "benchmark 입력 fallback 화면",
+        description: "modern-ui URL 렌더러가 없어서 draft 상태만 표시합니다.",
+        status: shouldReuseCurrentProject() ? "reuse" : "new project",
+        message: "실제 benchmark 제출 폼은 modern-ui가 담당합니다.",
+        items: [
+            { title: "source url", value: state.draft.sourceUrl || "없음" },
+            { title: "project title", value: state.draft.projectTitle || "없음" },
+            { title: "project memo", value: state.draft.projectMemo || "없음" },
+            { title: "reference notes", value: state.draft.requestedReferencePoints || "없음" }
+        ]
+    });
 }
 
-function bindProjectMetaInputs() {
+function bindRuntimeProjectMetaFallbackInputs() {
     const title = document.querySelector("#agent-project-title");
     const memo = document.querySelector("#agent-project-memo");
     const label = document.querySelector("#agent-test-label");
@@ -957,7 +1304,7 @@ function bindProjectMetaInputs() {
     bindDraftInput(refs, "requestedReferencePoints");
 }
 
-function bindUrlForm(form, input) {
+function bindRuntimeUrlFallbackForm(form, input) {
     if (form.dataset.bound) {
         return;
     }
@@ -1003,7 +1350,7 @@ function bindUrlForm(form, input) {
             });
             await refreshProjectBundle();
             await refreshBenchmarkBundle();
-            renderCurrentPage();
+            renderRuntimePage();
 
             document.body.classList.add("is-leaving");
             window.setTimeout(() => {
@@ -1013,7 +1360,7 @@ function bindUrlForm(form, input) {
             updateState((draft) => {
                 draft.error = error.message || String(error);
             });
-            renderCurrentPage();
+            renderRuntimePage();
         }
     });
 }
@@ -1102,9 +1449,16 @@ function renderUrlSidebar() {
     }
 }
 
-async function renderAnalysisPage(initial = false) {
+async function renderRuntimeAnalysisPage(initial = false) {
+    if (
+        typeof window.agentTestModernRenderAnalysisPage === "function"
+        && window.agentTestModernRenderAnalysisPage !== renderRuntimeAnalysisPage
+    ) {
+        await window.agentTestModernRenderAnalysisPage(initial);
+        return;
+    }
     if (!state.projectId) {
-        renderMissingProjectPage("benchmark를 테스트하려면 먼저 project를 만들어야 합니다.");
+        renderRuntimeMissingProjectPage("benchmark를 테스트하려면 먼저 project를 만들어야 합니다.");
         return;
     }
 
@@ -1115,261 +1469,42 @@ async function renderAnalysisPage(initial = false) {
         await refreshProjectBundle().catch(() => null);
     }
     if (state.project?.status === "CANCELLED") {
-        renderMissingProjectPage("현재 project는 취소되었습니다. Hub에서 상태를 확인하거나 새 project로 다시 시작해 주세요.");
+        renderRuntimeMissingProjectPage("현재 project는 취소되었습니다. Hub에서 상태를 확인하거나 새 project로 다시 시작해 주세요.");
         return;
     }
-
-    renderBenchmarkSummary();
-    renderReferenceSelectionPanel();
-    renderCategoryAndIntakePanel();
-    renderAnalysisFooter();
-    renderAnalysisSidebar();
-
-    bindAnalysisForms();
+    const benchmark = state.benchmark.analysis || {};
+    renderRuntimeFallbackPage({
+        eyebrow: "Analysis Fallback",
+        title: "analysis fallback 화면",
+        description: "modern-ui analysis 렌더러가 없어서 분석 요약과 draft만 표시합니다.",
+        status: benchmark.analysisStatus || "PENDING",
+        message: "reference selection과 intake 입력 UI는 modern-ui가 담당합니다.",
+        items: [
+            { title: "hook", value: benchmark.hookSummary || benchmark.videoTypeGuess || "분석 대기" },
+            { title: "edit pace", value: benchmark.editPace || "분석 대기" },
+            { title: "persuasion", value: benchmark.persuasionStructureSummary || "분석 대기" },
+            { title: "category draft", value: CATEGORY_LABELS[state.draft.category] || state.draft.category || "없음" },
+            { title: "selected dimensions", value: state.draft.selectedDimensions.join(", ") || "없음" },
+            { title: "selection notes", value: state.draft.selectionNotes || "없음" }
+        ]
+    });
 }
 
-function renderBenchmarkSummary() {
-    const benchmark = state.benchmark.analysis;
-    const submission = state.benchmark.submission;
-    const metrics = Array.from(document.querySelectorAll(".metric-card"));
-    const selections = Array.from(document.querySelectorAll(".selection-card"));
-    const pills = Array.from(document.querySelectorAll(".list-pills span"));
-    const summaryPills = Array.from(document.querySelectorAll(".summary-box .list-pills span"));
-    const summaryNote = document.querySelector(".summary-note");
-    const sectionHeadParagraph = document.querySelector(".analysis-scroll .glass-card .section-head p");
-    const handoffParagraph = document.querySelectorAll(".analysis-scroll .glass-card .section-head p")[2];
-
-    if (metrics[0]) {
-        setCardValue(metrics[0], "훅 타입", benchmark?.hookSummary || benchmark?.videoTypeGuess || "분석 대기");
-    }
-    if (metrics[1]) {
-        setCardValue(metrics[1], "컷 리듬", benchmark?.editPace || "분석 대기");
-    }
-    if (metrics[2]) {
-        setCardValue(metrics[2], "설득 구조", benchmark?.persuasionStructureSummary || "분석 대기");
-    }
-
-    if (selections[0]) {
-        setSelectionCard(selections[0], "가져갈 포인트", benchmark?.adaptableElements || benchmark?.requestedReferencePoints || []);
-    }
-    if (selections[1]) {
-        setSelectionCard(selections[1], "피할 포인트", benchmark?.doNotCopyElements || benchmark?.riskReport?.do_not_copy_elements || []);
-    }
-
-    if (pills.length >= 4) {
-        pills[0].textContent = benchmark?.benchmarkProfile?.tone || benchmark?.videoTypeGuess || "benchmark";
-        pills[1].textContent = benchmark?.benchmarkProfile?.hook || benchmark?.hookSummary || "hook";
-        pills[2].textContent = benchmark?.benchmarkDna?.edit_pace || benchmark?.editPace || "pace";
-        pills[3].textContent = benchmark?.riskReport?.cta_risk || benchmark?.targetAudienceGuess || "cta";
-    }
-
-    if (summaryPills.length >= 4) {
-        summaryPills[0].textContent = state.draft.category;
-        summaryPills[1].textContent = benchmark?.targetAudienceGuess || state.project?.title || "타겟";
-        summaryPills[2].textContent = benchmark?.analysisVersion || "analysis";
-        summaryPills[3].textContent = state.project?.currentStep ? humanizeStep(state.project.currentStep) : "REFERENCE_SELECTION";
-    }
-
-    if (summaryNote) {
-        summaryNote.textContent = state.project?.lastSummary || "reference selection과 intake를 실제 backend로 제출할 수 있습니다.";
-    }
-
-    if (sectionHeadParagraph) {
-        sectionHeadParagraph.textContent = "실제 benchmark analysis 결과를 읽고, reference selection과 intake로 이어갑니다.";
-    }
-
-    if (handoffParagraph) {
-        handoffParagraph.textContent = "다음 화면에서는 선택한 reference와 intake를 바탕으로 planning이 시작됩니다.";
-    }
-}
-
-function renderReferenceSelectionPanel() {
-    const analysisScroll = document.querySelector(".analysis-scroll");
-    if (!analysisScroll) {
-        return;
-    }
-
-    let section = analysisScroll.querySelector('[data-agent-block="reference-selection"]');
-    if (!section) {
-        section = document.createElement("section");
-        section.className = "glass-card";
-        section.dataset.agentBlock = "reference-selection";
-        section.innerHTML = `
-            <div class="section-head">
-                <div>
-                    <div class="eyebrow">Reference Selection</div>
-                    <h2>참고 요소 선택</h2>
-                    <p>Backend가 허용하는 구조를 그대로 선택합니다.</p>
-                </div>
-                <span class="status-chip is-neutral">project ready</span>
-            </div>
-            <div class="chip-row" data-agent-role="reference-dimensions"></div>
-            <div class="field-group is-span-2">
-                <label class="field-label" for="agent-reference-notes">선택 메모</label>
-                <textarea class="field-textarea" id="agent-reference-notes" rows="3" placeholder="구조와 자막 리듬은 참고하되 문구는 바꾸고 싶음">${escapeHTML(state.draft.selectionNotes || "")}</textarea>
-            </div>
-            <div class="button-row">
-                <button class="button-primary" type="button" data-agent-action="analysis-submit-reference">reference selection 제출</button>
-                <button class="button-ghost" type="button" data-agent-action="analysis-refresh">분석 새로고침</button>
-            </div>
-        `;
-        const planningHandOff = analysisScroll.querySelector(".analysis-scroll .glass-card:last-of-type") || analysisScroll.querySelector(".summary-box")?.closest(".glass-card");
-        if (planningHandOff && planningHandOff.parentElement === analysisScroll) {
-            analysisScroll.insertBefore(section, planningHandOff);
-        } else {
-            analysisScroll.appendChild(section);
-        }
-    }
-
-    const chipHost = section.querySelector('[data-agent-role="reference-dimensions"]');
-    if (chipHost) {
-        chipHost.innerHTML = REFERENCE_DIMENSIONS.map((dimension) => {
-            const active = state.draft.selectedDimensions.includes(dimension);
-            return `
-                <button type="button" class="chip ${active ? "is-active" : ""}" data-dimension="${escapeAttribute(dimension)}" aria-pressed="${active ? "true" : "false"}">${escapeHTML(dimension)}</button>
-            `;
-        }).join("");
-        chipHost.querySelectorAll("button[data-dimension]").forEach((button) => {
-            button.addEventListener("click", () => {
-                const dimension = button.getAttribute("data-dimension");
-                updateState((draft) => {
-                    const current = new Set(draft.draft.selectedDimensions);
-                    if (current.has(dimension)) {
-                        current.delete(dimension);
-                    } else {
-                        current.add(dimension);
-                    }
-                    draft.draft.selectedDimensions = Array.from(current);
-                });
-                renderReferenceSelectionPanel();
-            });
-        });
-    }
-
-    const notes = document.querySelector("#agent-reference-notes");
-    bindDraftInput(notes, "selectionNotes");
-
-    const statusChip = section.querySelector(".status-chip");
-    if (statusChip) {
-        statusChip.textContent = state.benchmark.analysis?.readyForReferenceSelection ? "analysis ready" : "analysis pending";
-        statusChip.className = `status-chip ${state.benchmark.analysis?.readyForReferenceSelection ? "is-success" : "is-warning"}`;
-    }
-}
-
-function renderCategoryAndIntakePanel() {
-    const analysisScroll = document.querySelector(".analysis-scroll");
-    if (!analysisScroll) {
-        return;
-    }
-
-    let section = analysisScroll.querySelector('[data-agent-block="intake-form"]');
-    if (!section) {
-        section = document.createElement("section");
-        section.className = "glass-card";
-        section.dataset.agentBlock = "intake-form";
-        section.innerHTML = `
-            <div class="section-head">
-                <div>
-                    <div class="eyebrow">Category & Intake</div>
-                    <h2>실제 intake 제출</h2>
-                    <p>현재 backend는 PRODUCT_PROMOTION만 정식 지원합니다.</p>
-                </div>
-            </div>
-            <div class="chip-row" data-agent-role="category-chips">
-                <button type="button" class="chip is-active" data-category="${DEFAULT_CATEGORY}">${DEFAULT_CATEGORY}</button>
-            </div>
-            <div class="grid-2" data-agent-role="intake-fields"></div>
-            <div class="button-row">
-                <button class="button-primary" type="button" data-agent-action="analysis-submit-category">category 선택</button>
-                <button class="button-primary" type="button" data-agent-action="analysis-submit-intake">intake 제출</button>
-            </div>
-        `;
-        const planningHandOff = analysisScroll.querySelector(".summary-box")?.closest(".glass-card");
-        if (planningHandOff && planningHandOff.parentElement === analysisScroll) {
-            analysisScroll.insertBefore(section, planningHandOff);
-        } else {
-            analysisScroll.appendChild(section);
-        }
-    }
-
-    const categoryHost = section.querySelector('[data-agent-role="category-chips"]');
-    if (categoryHost) {
-        categoryHost.querySelectorAll("button[data-category]").forEach((button) => {
-            button.addEventListener("click", () => {
-                const category = button.getAttribute("data-category");
-                updateState((draft) => {
-                    draft.draft.category = category;
-                });
-                renderCategoryAndIntakePanel();
-            });
-        });
-    }
-
-    const fieldsHost = section.querySelector('[data-agent-role="intake-fields"]');
-    if (fieldsHost) {
-        fieldsHost.innerHTML = buildIntakeFieldMarkup(state.draft.intake);
-        bindIntakeFieldInputs();
-    }
-}
-
-function buildIntakeFieldMarkup(intake) {
-    const fields = [
-        { id: "agent-intake-product-url", key: "productUrl", label: "상품 URL", type: "input", span: 2 },
-        { id: "agent-intake-product-name", key: "productName", label: "상품명", type: "input" },
-        { id: "agent-intake-one-line", key: "oneLineIntro", label: "한 줄 소개", type: "input" },
-        { id: "agent-intake-core-problem", key: "coreProblem", label: "핵심 문제", type: "textarea", span: 2 },
-        { id: "agent-intake-core-benefits", key: "coreBenefits", label: "핵심 장점", type: "textarea", span: 2 },
-        { id: "agent-intake-proof-points", key: "proofPoints", label: "신뢰 근거", type: "textarea", span: 2 },
-        { id: "agent-intake-price-offer", key: "priceOrOffer", label: "가격/혜택", type: "input" },
-        { id: "agent-intake-target-customer", key: "targetCustomer", label: "타겟 고객", type: "input" },
-        { id: "agent-intake-cta-goal", key: "ctaGoal", label: "CTA 목표", type: "input" },
-        { id: "agent-intake-face-exposure", key: "faceExposurePlan", label: "얼굴 노출 계획", type: "input" },
-        { id: "agent-intake-narration", key: "narrationStyle", label: "나레이션 방식", type: "input" },
-        { id: "agent-intake-duration", key: "targetDurationSec", label: "목표 길이(초)", type: "input" },
-        { id: "agent-intake-must-include", key: "mustIncludePhrases", label: "꼭 넣고 싶은 문구", type: "textarea", span: 2 },
-        { id: "agent-intake-avoid", key: "avoidPhrases", label: "피하고 싶은 표현", type: "textarea", span: 2 }
-    ];
-
-    return fields.map((field) => {
-        const value = intake[field.key] || "";
-        if (field.type === "textarea") {
-            return `
-                <div class="field-group ${field.span === 2 ? "is-span-2" : ""}">
-                    <label class="field-label" for="${field.id}">${escapeHTML(field.label)}</label>
-                    <textarea class="field-textarea" id="${field.id}" rows="3" placeholder="${escapeAttribute(field.label)}">${escapeHTML(value)}</textarea>
-                </div>
-            `;
-        }
-        return `
-            <div class="field-group ${field.span === 2 ? "is-span-2" : ""}">
-                <label class="field-label" for="${field.id}">${escapeHTML(field.label)}</label>
-                <input class="field-input" id="${field.id}" type="text" value="${escapeAttribute(value)}" placeholder="${escapeAttribute(field.label)}">
-            </div>
-        `;
-    }).join("");
-}
-
-function bindIntakeFieldInputs() {
-    const mapping = {
-        "agent-intake-product-url": "productUrl",
-        "agent-intake-product-name": "productName",
-        "agent-intake-one-line": "oneLineIntro",
-        "agent-intake-core-problem": "coreProblem",
-        "agent-intake-core-benefits": "coreBenefits",
-        "agent-intake-proof-points": "proofPoints",
-        "agent-intake-price-offer": "priceOrOffer",
-        "agent-intake-target-customer": "targetCustomer",
-        "agent-intake-cta-goal": "ctaGoal",
-        "agent-intake-face-exposure": "faceExposurePlan",
-        "agent-intake-narration": "narrationStyle",
-        "agent-intake-duration": "targetDurationSec",
-        "agent-intake-must-include": "mustIncludePhrases",
-        "agent-intake-avoid": "avoidPhrases"
-    };
-
-    Object.entries(mapping).forEach(([id, key]) => {
-        const element = document.querySelector(`#${id}`);
-        bindDraftInput(element, ["intake", key]);
+function renderRuntimeIntakePage(initial = false) {
+    renderRuntimeFallbackPage({
+        eyebrow: "Intake Fallback",
+        title: "intake fallback 화면",
+        description: "modern-ui intake 렌더러가 없어서 현재 고정 입력 draft만 표시합니다.",
+        status: state.project?.status ? humanizeStatus(state.project.status) : "fallback",
+        message: "실제 선택형 intake 폼은 modern-ui가 담당합니다.",
+        items: [
+            { title: "category", value: CATEGORY_LABELS[state.draft.category] || state.draft.category || "없음" },
+            { title: "face exposure", value: state.draft.intake?.faceExposurePlan || "없음" },
+            { title: "duration", value: String(state.draft.intake?.targetDurationSec || "없음") },
+            { title: "platforms", value: normalizeDraftListValue(state.draft.intake?.uploadPlatforms).join(", ") || "없음" },
+            { title: "shoot planned", value: String(parseBooleanOrNull(state.draft.intake?.shootPlanned)) },
+            { title: "shoot environment", value: state.draft.intake?.shootEnvironment || "없음" }
+        ]
     });
 }
 
@@ -1385,6 +1520,9 @@ function bindDraftInput(element, path) {
     }
 
     element.addEventListener("input", () => {
+        updateDraftValue(path, element.value);
+    });
+    element.addEventListener("change", () => {
         updateDraftValue(path, element.value);
     });
 }
@@ -1410,11 +1548,6 @@ function updateDraftValue(path, value) {
     });
 }
 
-function bindAnalysisForms() {
-    const notes = document.querySelector("#agent-reference-notes");
-    bindDraftInput(notes, "selectionNotes");
-}
-
 async function submitReferenceSelection() {
     if (!state.projectId || !state.benchmark.analysis?.benchmarkAnalysisId) {
         throw new Error("reference selection을 제출할 준비가 되지 않았습니다.");
@@ -1432,7 +1565,7 @@ async function submitReferenceSelection() {
     });
     await refreshProjectBundle();
     await refreshBenchmarkBundle();
-    renderCurrentPage();
+    renderRuntimePage();
 }
 
 async function submitCategorySelection() {
@@ -1449,7 +1582,7 @@ async function submitCategorySelection() {
         draft.draft.category = response.category || state.draft.category;
     });
     await refreshProjectBundle();
-    renderCurrentPage();
+    renderRuntimePage();
 
     document.body.classList.add("is-leaving");
     window.setTimeout(() => {
@@ -1473,11 +1606,16 @@ async function submitIntake() {
 
     updateState((draft) => {
         draft.benchmark.referenceSelection = draft.benchmark.referenceSelection || null;
+        draft.draft.planningWorkspaceReady = false;
+        draft.draft.selectedAngleIndex = 0;
+        draft.draft.committedPlanningAngleId = "";
+        draft.draft.committedPlanningSessionId = "";
+        draft.error = null;
     });
 
     await refreshProjectBundle();
     await refreshPlanningBundle().catch(() => null);
-    renderCurrentPage();
+    renderRuntimePage();
 
     document.body.classList.add("is-leaving");
     window.setTimeout(() => {
@@ -1489,18 +1627,48 @@ function buildIntakePayload(intake) {
     return {
         productUrl: intake.productUrl || "",
         productName: intake.productName || "",
+        oneLineIntro: intake.oneLineIntro || "",
+        coreProblem: intake.coreProblem || "",
         coreBenefits: splitList(intake.coreBenefits),
+        proofPoints: splitList(intake.proofPoints),
         priceOrOffer: intake.priceOrOffer || "",
         targetCustomer: intake.targetCustomer || "",
+        ctaGoal: intake.ctaGoal || "",
         faceExposurePlan: intake.faceExposurePlan || "",
         narrationStyle: intake.narrationStyle || "",
-        targetDurationSec: parseIntegerOrNull(intake.targetDurationSec)
+        targetDurationSec: parseIntegerOrNull(intake.targetDurationSec),
+        uploadPlatforms: normalizeDraftListValue(intake.uploadPlatforms),
+        shootPlanned: parseBooleanOrNull(intake.shootPlanned),
+        shootEnvironment: intake.shootEnvironment || "",
+        mustIncludePhrases: splitList(intake.mustIncludePhrases),
+        avoidPhrases: splitList(intake.avoidPhrases)
     };
 }
 
-async function renderChatPage(initial = false) {
+function parseBooleanOrNull(value) {
+    const normalized = String(value || "").trim().toLowerCase();
+    if (!normalized) {
+        return null;
+    }
+    if (["true", "yes", "y", "1", "o"].includes(normalized)) {
+        return true;
+    }
+    if (["false", "no", "n", "0", "x"].includes(normalized)) {
+        return false;
+    }
+    return null;
+}
+
+async function renderRuntimeChatPage(initial = false) {
+    if (
+        typeof window.agentTestModernRenderChatPage === "function"
+        && window.agentTestModernRenderChatPage !== renderRuntimeChatPage
+    ) {
+        await window.agentTestModernRenderChatPage(initial);
+        return;
+    }
     if (!state.projectId) {
-        renderMissingProjectPage("planning을 보려면 먼저 project와 intake가 필요합니다.");
+        renderRuntimeMissingProjectPage("planning을 보려면 먼저 project와 intake가 필요합니다.");
         return;
     }
 
@@ -1511,111 +1679,25 @@ async function renderChatPage(initial = false) {
         await refreshProjectBundle().catch(() => null);
     }
     if (state.project?.status === "CANCELLED") {
-        renderMissingProjectPage("현재 project는 취소되었습니다. Hub에서 상태를 확인하거나 새 project로 다시 시작해 주세요.");
+        renderRuntimeMissingProjectPage("현재 project는 취소되었습니다. Hub에서 상태를 확인하거나 새 project로 다시 시작해 주세요.");
         return;
     }
-
-    renderPlanningOverview();
-    renderPlanningConversation();
-    renderBriefPanel();
-    bindChatForms();
-}
-
-function renderPlanningOverview() {
-    const planning = state.planning;
-    const referenceLabel = document.querySelector(".overlay-border .text-wrapper-9");
-    const assistantLead = document.querySelector(".agent .p");
-    const assistantReply = document.querySelector(".agent-2 .text-wrapper-26");
-    const selectedChip = document.querySelector(".button-9");
-    const promptInput = document.querySelector(".text-wrapper-14");
-    const buttons = [
-        document.querySelector(".button-2"),
-        document.querySelector(".button-3"),
-        document.querySelector(".button-4"),
-        document.querySelector(".button-5"),
-        document.querySelector(".button-6"),
-        document.querySelector(".button-7"),
-        document.querySelector(".button-8")
-    ].filter(Boolean);
-    const referenceTitle = document.querySelector(".overlay-border .text-wrapper-8");
-    const videoStatsLabels = Array.from(document.querySelectorAll(".container-2 .text-wrapper-11"));
-    const videoStatsValues = Array.from(document.querySelectorAll(".container-2 .text-wrapper-12"));
-
-    const benchmark = state.benchmark.analysis;
-    if (referenceLabel) {
-        referenceLabel.textContent = benchmark?.benchmarkProfile?.source_label || benchmark?.benchmarkProfile?.sourceUrl || state.benchmark.submission?.normalizedSourceUrl || "benchmark";
-    }
-    if (referenceTitle) {
-        referenceTitle.textContent = benchmark?.benchmarkProfile?.title || state.benchmark.submission?.sourceUrl || "벤치마킹 영상";
-    }
-    if (videoStatsValues[0]) videoStatsValues[0].textContent = benchmark?.benchmarkProfile?.duration || "—";
-    if (videoStatsValues[1]) videoStatsValues[1].textContent = benchmark?.benchmarkProfile?.views || "—";
-    if (videoStatsValues[2]) videoStatsValues[2].textContent = benchmark?.benchmarkProfile?.likes || "—";
-    if (videoStatsValues[3]) videoStatsValues[3].textContent = benchmark?.benchmarkProfile?.cuts || "—";
-    if (videoStatsValues[4]) videoStatsValues[4].textContent = benchmark?.benchmarkProfile?.avgCut || "—";
-
-    if (videoStatsLabels[0]) videoStatsLabels[0].textContent = "길이";
-    if (videoStatsLabels[1]) videoStatsLabels[1].textContent = "조회수";
-    if (videoStatsLabels[2]) videoStatsLabels[2].textContent = "좋아요";
-    if (videoStatsLabels[3]) videoStatsLabels[3].textContent = "컷 수";
-    if (videoStatsLabels[4]) videoStatsLabels[4].textContent = "평균 컷 길이";
-
-    if (assistantLead) {
-        assistantLead.innerHTML = [
-            "<span class=\"text-wrapper-20\">실제 planning 데이터가 </span>",
-            `<span class=\"text-wrapper-21\">${escapeHTML(planning?.planningStatus || "PENDING")} 상태로 로드되었습니다. <br>${escapeHTML(planning?.latestSummary || "planning 결과를 기다리는 중입니다.")}</span>`
-        ].join("");
-    }
-
-    const selectedAngle = getSelectedPlanningAngle();
-    if (assistantReply) {
-        assistantReply.innerHTML = buildPlanningReply(selectedAngle, state.draft.planningMessage);
-    }
-
-    if (selectedChip) {
-        selectedChip.innerHTML = [
-            '<div class="container-2"><div class="text-wrapper-22">🧭</div></div>',
-            `<div class="container-2"><div class="strong-2">${escapeHTML(selectedAngle?.title || "selected angle")}</div></div>`
-        ].join("");
-    }
-
-    if (promptInput) {
-        promptInput.value = state.draft.planningMessage || promptInput.value || "";
-    }
-
-    buttons.forEach((button, index) => {
-        const angle = planning?.candidateAngles?.[index];
-        if (!angle) {
-            button.classList.add("is-empty");
-            return;
-        }
-        button.innerHTML = renderPlanningAngleButton(angle, index === getSelectedAngleIndex());
-        button.dataset.angleIndex = String(index);
-        button.setAttribute("aria-pressed", index === getSelectedAngleIndex() ? "true" : "false");
-        if (!button.dataset.bound) {
-            button.dataset.bound = "1";
-            button.addEventListener("click", () => {
-                updateState((draft) => {
-                    draft.draft.selectedAngleIndex = index;
-                });
-                renderCurrentPage();
-            });
-        }
+    const planning = state.planning || {};
+    renderRuntimeFallbackPage({
+        eyebrow: "Planning Fallback",
+        title: "planning fallback 화면",
+        description: "modern-ui planning 렌더러가 없어서 현재 planning 상태만 표시합니다.",
+        status: planning.planningStatus || state.project?.status || "PENDING",
+        message: "실제 슬롯 인터뷰, 각도 선택, 브리프 검토 UI는 modern-ui가 담당합니다.",
+        items: [
+            { title: "latest summary", value: planning.latestSummary || "없음" },
+            { title: "current question", value: planning.currentQuestion || "없음" },
+            { title: "target slots", value: (planning.currentTargetSlots || []).join(", ") || "없음" },
+            { title: "open decisions", value: String((planning.openDecisions || []).length) },
+            { title: "candidate angles", value: String((planning.candidateAngles || []).length) },
+            { title: "brief ready", value: String(Boolean(planning.creativeBrief || planning.approvedBrief)) }
+        ]
     });
-
-    if (document.querySelector(".overlay .button")) {
-        document.querySelector(".overlay .button").setAttribute("aria-label", "분석 화면으로 돌아가기");
-    }
-}
-
-function renderPlanningReply(selectedAngle, message) {
-    const messageCopy = message && message.trim()
-        ? `“${escapeHTML(message.trim())}” 기준으로 다시 묶어보겠습니다.`
-        : "좋습니다. 현재 planning 결과를 기반으로 brief review와 generation 준비를 이어가겠습니다.";
-    return [
-        "<span class=\"text-wrapper-20\">실제 planning 응답으로 </span>",
-        `<span class="text-wrapper-21">${messageCopy}<br>${escapeHTML(selectedAngle?.summary || selectedAngle?.title || "선택된 angle")} 중심으로 검토를 이어갑니다.</span>`
-    ].join("");
 }
 
 function getSelectedAngleIndex() {
@@ -1634,215 +1716,6 @@ function getSelectedPlanningAngle() {
     const angles = state.planning?.candidateAngles || [];
     return angles[getSelectedAngleIndex()] || angles[0] || null;
 }
-
-function renderPlanningAngleButton(angle, active) {
-    const title = guessObjectTitle(angle, ["title", "name", "angle_title", "label", "summary"]) || "angle";
-    const summary = guessObjectTitle(angle, ["summary", "description", "rationale", "why_it_works", "body"]) || compactValue(angle);
-    const emoji = angle?.emoji || "✦";
-    const style = active ? "button-active" : "";
-    return `
-        <div class="${style}">
-            <div class="container-2"><div class="text-wrapper-25">${escapeHTML(emoji)}</div></div>
-            <div class="container-10">
-                <p class="strong">
-                    <span class="text-wrapper-23">${escapeHTML(title)}</span>
-                    <span class="text-wrapper-24"> — ${escapeHTML(summary)}</span>
-                </p>
-            </div>
-        </div>
-    `;
-}
-
-function renderPlanningConversation() {
-    const planning = state.planning;
-    const buttons = document.querySelectorAll(".button-2, .button-3, .button-4, .button-5, .button-6, .button-7, .button-8");
-    const transcriptHost = ensurePlanningTranscriptSection();
-    if (transcriptHost) {
-        const messages = Array.isArray(planning?.messages) ? planning.messages : [];
-        transcriptHost.innerHTML = messages.map(renderPlanningMessage).join("") || "<div class=\"summary-note\">아직 planning message가 없습니다.</div>";
-    }
-
-    if (buttons.length === 0) {
-        return;
-    }
-
-    buttons.forEach((button, index) => {
-        const angle = planning?.candidateAngles?.[index];
-        if (!angle) {
-            return;
-        }
-        button.classList.toggle("is-active", index === getSelectedAngleIndex());
-    });
-}
-
-function ensurePlanningTranscriptSection() {
-    const overlay = document.querySelector(".overlay");
-    if (!overlay) {
-        return null;
-    }
-
-    let section = overlay.querySelector('[data-agent-block="planning-transcript"]');
-    if (!section) {
-        section = document.createElement("section");
-        section.className = "glass-card";
-        section.dataset.agentBlock = "planning-transcript";
-        section.innerHTML = `
-            <div class="section-head">
-                <div>
-                    <div class="eyebrow">Planning Transcript</div>
-                    <h2>실제 planning 메시지</h2>
-                    <p>backend가 저장한 planning message와 assistant summary를 그대로 보여줍니다.</p>
-                </div>
-            </div>
-            <div class="grid-2" data-agent-role="planning-messages"></div>
-        `;
-        overlay.appendChild(section);
-    }
-    return section.querySelector('[data-agent-role="planning-messages"]');
-}
-
-function renderPlanningMessage(message) {
-    const title = [
-        message.role || "assistant",
-        message.messageType || "message"
-    ].filter(Boolean).join(" · ");
-    return `
-        <article class="selection-card">
-            <strong>${escapeHTML(title)}</strong>
-            <p>${escapeHTML(message.content || "")}</p>
-            <div class="summary-note">${escapeHTML(formatDateTime(message.createdAt) || "")}</div>
-        </article>
-    `;
-}
-
-function renderBriefPanel() {
-    const overlay = document.querySelector(".overlay");
-    if (!overlay) {
-        return;
-    }
-
-    let section = overlay.querySelector('[data-agent-block="brief-panel"]');
-    if (!section) {
-        section = document.createElement("section");
-        section.className = "glass-card";
-        section.dataset.agentBlock = "brief-panel";
-        section.innerHTML = `
-            <div class="section-head">
-                <div>
-                    <div class="eyebrow">Brief Review</div>
-                    <h2>브리프 검토</h2>
-                    <p>planning 결과로 만들어진 brief를 승인하거나 수정 요청할 수 있습니다.</p>
-                </div>
-                <span class="status-chip is-neutral">brief</span>
-            </div>
-            <div class="grid-2" data-agent-role="brief-list"></div>
-            <div class="grid-2" data-agent-role="brief-detail"></div>
-            <div class="field-group is-span-2">
-                <label class="field-label" for="agent-brief-revision-note">수정 요청 메모</label>
-                <textarea class="field-textarea" id="agent-brief-revision-note" rows="3" placeholder="CTA를 더 직접적으로 바꿔줘">${escapeHTML(state.draft.briefRevisionNote || "")}</textarea>
-            </div>
-            <div class="button-row">
-                <button class="button-primary" type="button" data-agent-action="brief-approve">brief 승인</button>
-                <button class="button-ghost" type="button" data-agent-action="brief-revise">brief 수정 요청</button>
-            </div>
-        `;
-        overlay.appendChild(section);
-    }
-
-    const listHost = section.querySelector('[data-agent-role="brief-list"]');
-    const detailHost = section.querySelector('[data-agent-role="brief-detail"]');
-    const briefs = Array.isArray(state.briefs) ? state.briefs : [];
-
-    if (listHost) {
-        listHost.innerHTML = briefs.length
-            ? briefs.map((brief) => {
-                const active = brief.briefVersionId === state.draft.generationBriefVersionId || brief.briefVersionId === state.briefDetail?.briefVersionId;
-                return `
-                    <article class="selection-card ${active ? "is-active" : ""}" data-brief-id="${escapeAttribute(brief.briefVersionId)}">
-                        <strong>v${escapeHTML(String(brief.versionNo || 0))} · ${escapeHTML(brief.status || "")}</strong>
-                        <p>${escapeHTML(brief.title || brief.planningSummary || "brief")}</p>
-                    </article>
-                `;
-            }).join("")
-            : "<div class=\"summary-note\">아직 brief가 없습니다.</div>";
-
-        listHost.querySelectorAll("[data-brief-id]").forEach((card) => {
-            if (card.dataset.bound) {
-                return;
-            }
-            card.dataset.bound = "1";
-            card.addEventListener("click", async () => {
-                const id = card.getAttribute("data-brief-id");
-                updateState((draft) => {
-                    draft.draft.generationBriefVersionId = id;
-                });
-                await refreshBriefDetail(id);
-                renderCurrentPage();
-            });
-        });
-    }
-
-    const selectedBrief = state.briefDetail || briefs.find((brief) => brief.briefVersionId === state.project?.activeBriefVersionId) || briefs[0] || null;
-    if (selectedBrief && (!state.briefDetail || state.briefDetail.briefVersionId !== selectedBrief.briefVersionId)) {
-        refreshBriefDetail(selectedBrief.briefVersionId).catch(() => null);
-    }
-
-    if (detailHost) {
-        const brief = state.briefDetail || selectedBrief;
-        if (brief) {
-            detailHost.innerHTML = `
-                <article class="selection-card is-wide">
-                    <strong>${escapeHTML(brief.title || `brief v${brief.versionNo || ""}`)}</strong>
-                    <p>${escapeHTML(brief.planningSummary || "")}</p>
-                    <div class="summary-note">status: ${escapeHTML(brief.status || "")} · version: ${escapeHTML(String(brief.versionNo || ""))}</div>
-                    <pre class="code-block">${escapeHTML(JSON.stringify({
-                        projectBrief: brief.projectBrief,
-                        adaptationRules: brief.adaptationRules,
-                        riskReport: brief.riskReport
-                    }, null, 2))}</pre>
-                </article>
-            `;
-        } else {
-            detailHost.innerHTML = "<div class=\"summary-note\">선택된 brief가 없습니다.</div>";
-        }
-    }
-
-    const revisionNote = document.querySelector("#agent-brief-revision-note");
-    bindDraftInput(revisionNote, "briefRevisionNote");
-}
-
-function bindChatForms() {
-    const promptInput = document.querySelector(".text-wrapper-14");
-    if (promptInput) {
-        promptInput.value = state.draft.planningMessage || "";
-        if (!promptInput.dataset.bound) {
-            promptInput.dataset.bound = "1";
-            promptInput.addEventListener("input", () => {
-                updateDraftValue("planningMessage", promptInput.value);
-                const reply = document.querySelector(".agent-2 .text-wrapper-26");
-                if (reply) {
-                    reply.innerHTML = buildPlanningReply(getSelectedPlanningAngle(), promptInput.value);
-                }
-            });
-            promptInput.addEventListener("keydown", (event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
-                    event.preventDefault();
-                    handleActionClick("planning-submit-message", promptInput);
-                }
-            });
-        }
-    }
-
-    const sendButton = document.querySelector(".mynaui-send-solid");
-    if (sendButton && !sendButton.dataset.bound) {
-        sendButton.dataset.bound = "1";
-        sendButton.setAttribute("title", "planning 메시지 제출");
-        sendButton.addEventListener("click", () => {
-            handleActionClick("planning-submit-message", sendButton);
-        });
-    }
-}
-
 function buildPlanningReply(selectedAngle, message) {
     const promptCopy = message && message.trim()
         ? `“${escapeHTML(message.trim())}” 기준으로 다시 묶어볼게요.`
@@ -1875,7 +1748,66 @@ async function submitPlanningMessage() {
     });
     await refreshProjectBundle();
     await refreshPlanningBundle();
-    renderCurrentPage();
+    renderRuntimePage();
+}
+
+function buildPlanningAngleSelectionMessage(angle) {
+    const angleId = String(angle?.angle_id || angle?.angleId || `angle_${getSelectedAngleIndex() + 1}`);
+    const title = String(angle?.title || "선택한 기획안").trim();
+    const summary = String(angle?.summary || "").trim();
+    return [
+        "선택한 기획안을 기준으로 기획을 이어가고 싶습니다.",
+        `angle_id=${angleId}`,
+        `title=${title}`,
+        summary ? `summary=${summary}` : "",
+        "이 방향을 기준으로 이후 브리프와 대화 흐름을 맞춰 주세요."
+    ].filter(Boolean).join("\n");
+}
+
+async function submitPlanningAngleSelection() {
+    if (!state.projectId) {
+        throw new Error("project가 없습니다.");
+    }
+
+    const selectedAngle = getSelectedPlanningAngle();
+    if (!selectedAngle) {
+        throw new Error("선택한 기획안이 없습니다.");
+    }
+
+    const angleId = String(selectedAngle.angle_id || selectedAngle.angleId || `angle_${getSelectedAngleIndex() + 1}`);
+    const planningSessionId = String(state.planning?.planningSessionId || "");
+    if (
+        state.draft.committedPlanningAngleId === angleId
+        && state.draft.committedPlanningSessionId === planningSessionId
+    ) {
+        updateState((draft) => {
+            draft.draft.planningWorkspaceReady = true;
+            draft.error = null;
+        });
+        renderRuntimePage();
+        return;
+    }
+
+    const response = await apiRequest(`/projects/${state.projectId}/planning/messages`, {
+        method: "POST",
+        body: {
+            message: buildPlanningAngleSelectionMessage(selectedAngle),
+            messageType: "angle_selection"
+        }
+    });
+
+    updateState((draft) => {
+        draft.planning = response;
+        draft.briefDetail = null;
+        draft.draft.planningWorkspaceReady = true;
+        draft.draft.committedPlanningAngleId = angleId;
+        draft.draft.committedPlanningSessionId = String(response?.planningSessionId || planningSessionId);
+        draft.draft.generationBriefVersionId = "";
+        draft.error = null;
+    });
+    await refreshProjectBundle();
+    await refreshPlanningBundle();
+    renderRuntimePage();
 }
 
 async function refreshPlanningOptions() {
@@ -1892,16 +1824,34 @@ async function refreshPlanningOptions() {
 
     updateState((draft) => {
         draft.planning = response;
+        draft.briefDetail = null;
+        draft.draft.planningWorkspaceReady = false;
+        draft.draft.selectedAngleIndex = 0;
+        draft.draft.committedPlanningAngleId = "";
+        draft.draft.committedPlanningSessionId = "";
+        draft.draft.generationBriefVersionId = "";
+        draft.error = null;
     });
     await refreshProjectBundle();
     await refreshPlanningBundle();
-    renderCurrentPage();
+    renderRuntimePage();
 }
 
 async function approveBrief() {
     const brief = state.briefDetail || state.briefs[0];
     if (!state.projectId || !brief?.briefVersionId) {
         throw new Error("승인할 brief가 없습니다.");
+    }
+    if (brief.status === "APPROVED") {
+        updateState((draft) => {
+            draft.draft.generationBriefVersionId = brief.briefVersionId;
+            draft.error = null;
+        });
+        window.location.href = `/agent-test-guide.html?projectId=${encodeURIComponent(state.projectId)}`;
+        return;
+    }
+    if (brief.status !== "REVIEW_READY") {
+        throw new Error("아직 승인 가능한 브리프가 아닙니다. 기획을 더 조정해서 검토 가능 상태로 만든 뒤 승인해 주세요.");
     }
 
     const approvedBrief = await apiRequest(`/projects/${state.projectId}/briefs/${brief.briefVersionId}/approve`, {
@@ -1913,17 +1863,17 @@ async function approveBrief() {
         draft.generation = null;
     });
     await refreshProjectBundle();
-    await refreshPlanningBundle();
+    await refreshBriefsBundle();
     await refreshBriefDetail(approvedBrief.briefVersionId || brief.briefVersionId);
     if (state.project?.currentStep === "GENERATION" || state.project?.status === "BRIEF_APPROVED") {
         window.location.href = `/agent-test-guide.html?projectId=${encodeURIComponent(state.projectId)}`;
         return;
     }
-    renderCurrentPage();
+    renderRuntimePage();
 }
 
 async function requestBriefRevision() {
-    const brief = state.briefDetail || state.briefs[0];
+    const brief = resolveRevisionTargetBrief();
     if (!state.projectId || !brief?.briefVersionId) {
         throw new Error("수정 요청할 brief가 없습니다.");
     }
@@ -1941,12 +1891,92 @@ async function requestBriefRevision() {
     await refreshProjectBundle();
     await refreshPlanningBundle();
     await refreshBriefDetail(brief.briefVersionId);
-    renderCurrentPage();
+    if (isPage("guide")) {
+        window.location.href = `/agent-test-chat.html?projectId=${encodeURIComponent(state.projectId)}`;
+        return;
+    }
+    renderRuntimePage();
 }
 
-async function renderGuidePage(initial = false) {
+function resolveRevisionTargetBrief() {
+    const preferredBriefId = String(
+        state.briefDetail?.briefVersionId
+        || state.generation?.briefVersionId
+        || state.draft.generationBriefVersionId
+        || state.project?.activeBriefVersionId
+        || ""
+    );
+    if (state.briefDetail?.briefVersionId) {
+        return state.briefDetail;
+    }
+    if (preferredBriefId && Array.isArray(state.briefs)) {
+        const matched = state.briefs.find((item) => String(item?.briefVersionId || "") === preferredBriefId);
+        if (matched) {
+            return matched;
+        }
+    }
+    return state.briefs[0];
+}
+
+function prepareBriefRevisionFromGeneration(element) {
+    const slot = String(element?.getAttribute("data-slot") || "").trim();
+    const requestedValue = String(element?.getAttribute("data-requested-value") || "").trim();
+    const targetType = String(element?.getAttribute("data-target-type") || "").trim();
+    const targetLabel = String(element?.getAttribute("data-target-label") || "").trim();
+    const currentNote = String(state.draft.briefRevisionNote || "").trim();
+    const nextNote = buildBriefRevisionNoteFromGeneration({
+        slot,
+        requestedValue,
+        targetType,
+        targetLabel
+    });
+    updateState((draft) => {
+        draft.draft.briefRevisionNote = mergeRevisionNote(currentNote, nextNote);
+        draft.error = null;
+    });
+}
+
+function buildBriefRevisionNoteFromGeneration({ slot, requestedValue, targetType, targetLabel }) {
+    const parts = [];
+    if (slot) {
+        parts.push(`${humanizeCanonicalSlot(slot)} 방향을 다시 맞춰 주세요.`);
+    }
+    if (requestedValue) {
+        parts.push(`원하는 방향: ${requestedValue}`);
+    }
+    if (targetType && targetLabel) {
+        const labelPrefix = targetType === "scene" ? "우선 수정할 장면" : targetType === "script" ? "우선 수정할 스크립트 축" : "우선 수정 포인트";
+        parts.push(`${labelPrefix}: ${targetLabel}`);
+    }
+    if (!parts.length) {
+        parts.push("generation 결과를 바탕으로 브리프를 다시 조정해 주세요.");
+    }
+    return parts.join("\n");
+}
+
+function mergeRevisionNote(currentNote, nextNote) {
+    if (!nextNote) {
+        return currentNote;
+    }
+    if (!currentNote) {
+        return nextNote;
+    }
+    if (currentNote.includes(nextNote)) {
+        return currentNote;
+    }
+    return `${currentNote}\n\n${nextNote}`;
+}
+
+async function renderRuntimeGuidePage(initial = false) {
+    if (
+        typeof window.agentTestModernRenderGuidePage === "function"
+        && window.agentTestModernRenderGuidePage !== renderRuntimeGuidePage
+    ) {
+        await window.agentTestModernRenderGuidePage(initial);
+        return;
+    }
     if (!state.projectId) {
-        renderMissingProjectPage("generation을 테스트하려면 먼저 project와 brief가 필요합니다.");
+        renderRuntimeMissingProjectPage("generation을 테스트하려면 먼저 project와 brief가 필요합니다.");
         return;
     }
 
@@ -1954,91 +1984,30 @@ async function renderGuidePage(initial = false) {
         await refreshProjectBundle().catch(() => null);
     }
     if (state.project?.status === "CANCELLED") {
-        renderMissingProjectPage("현재 project는 취소되었습니다. Hub에서 상태를 확인하거나 새 project로 다시 시작해 주세요.");
+        renderRuntimeMissingProjectPage("현재 project는 취소되었습니다. Hub에서 상태를 확인하거나 새 project로 다시 시작해 주세요.");
         return;
     }
     if (!state.briefs.length) {
-        await refreshPlanningBundle().catch(() => null);
+        await refreshBriefsBundle().catch(() => null);
     }
     if (state.generation?.generationRequestId) {
         await refreshGenerationBundle(state.generation.generationRequestId).catch(() => null);
     }
-
-    renderGenerationControlPanel();
-    renderGuideSummary();
-    renderQualitySurface();
-    renderArtifactManifest();
-    renderGuideSidebar();
-    bindGenerationForms();
-}
-
-function renderGenerationControlPanel() {
-    const guideScroll = document.querySelector(".guide-scroll");
-    if (!guideScroll) {
-        return;
-    }
-
-    let section = guideScroll.querySelector('[data-agent-block="generation-control"]');
-    if (!section) {
-        section = document.createElement("section");
-        section.className = "glass-card";
-        section.dataset.agentBlock = "generation-control";
-        section.innerHTML = `
-            <div class="section-head">
-                <div>
-                    <div class="eyebrow">Generation Control</div>
-                    <h2>생성 요청</h2>
-                    <p>승인된 brief를 선택하고, generation mode와 variant 수를 지정합니다.</p>
-                </div>
-                <span class="status-chip ${state.generation?.generationStatus === "COMPLETED" ? "is-success" : "is-neutral"}">${escapeHTML(state.generation?.generationStatus || "READY")}</span>
-            </div>
-            <div class="grid-2">
-                <div class="field-group">
-                    <label class="field-label" for="agent-generation-brief-id">briefVersionId</label>
-                    <input class="field-input" id="agent-generation-brief-id" type="text" value="${escapeAttribute(state.draft.generationBriefVersionId || state.project?.activeBriefVersionId || "")}" placeholder="승인된 briefVersionId">
-                </div>
-                <div class="field-group">
-                    <label class="field-label" for="agent-generation-mode">generation mode</label>
-                    <input class="field-input" id="agent-generation-mode" type="text" value="${escapeAttribute(state.draft.generationMode || "single")}" placeholder="single">
-                </div>
-                <div class="field-group">
-                    <label class="field-label" for="agent-generation-variant-count">variant count</label>
-                    <input class="field-input" id="agent-generation-variant-count" type="number" min="1" value="${escapeAttribute(state.draft.variantCount || "1")}" placeholder="1">
-                </div>
-                <div class="field-group">
-                    <label class="field-label" for="agent-generation-artifact-type">artifact fetch</label>
-                    <select class="field-input" id="agent-generation-artifact-type">
-                        ${ARTIFACT_TYPES.map((type) => `<option value="${type}" ${type === (state.generation?.selectedArtifactType || "GUIDE_JSON") ? "selected" : ""}>${type}</option>`).join("")}
-                    </select>
-                </div>
-            </div>
-            <div class="button-row">
-                <button class="button-primary" type="button" data-agent-action="generation-create">생성 실행</button>
-                <button class="button-ghost" type="button" data-agent-action="generation-refresh">생성 새로고침</button>
-            </div>
-        `;
-        const guideScrollParent = guideScroll.parentElement;
-        if (guideScrollParent) {
-            guideScrollParent.insertBefore(section, guideScroll);
-        }
-    }
-}
-
-function bindGenerationForms() {
-    bindDraftInput(document.querySelector("#agent-generation-brief-id"), "generationBriefVersionId");
-    bindDraftInput(document.querySelector("#agent-generation-mode"), "generationMode");
-    bindDraftInput(document.querySelector("#agent-generation-variant-count"), "variantCount");
-    const artifactSelect = document.querySelector("#agent-generation-artifact-type");
-    if (artifactSelect && !artifactSelect.dataset.bound) {
-        artifactSelect.dataset.bound = "1";
-        artifactSelect.value = state.generation?.selectedArtifactType || "GUIDE_JSON";
-        artifactSelect.addEventListener("change", () => {
-            updateState((draft) => {
-                draft.generation = draft.generation || {};
-                draft.generation.selectedArtifactType = artifactSelect.value;
-            });
-        });
-    }
+    renderRuntimeFallbackPage({
+        eyebrow: "Generation Fallback",
+        title: "generation fallback 화면",
+        description: "modern-ui generation 렌더러가 없어서 생성 상태와 artifact 요약만 표시합니다.",
+        status: state.generation?.generationStatus || "READY",
+        message: "실제 생성 제어, 품질 surface, artifact 미리보기 UI는 modern-ui가 담당합니다.",
+        items: [
+            { title: "brief version", value: state.draft.generationBriefVersionId || state.project?.activeBriefVersionId || "없음" },
+            { title: "generation mode", value: state.draft.generationMode || "single" },
+            { title: "variant count", value: state.draft.variantCount || "1" },
+            { title: "generation request", value: state.generation?.generationRequestId || "없음" },
+            { title: "selected artifact", value: state.generation?.selectedArtifactType || "GUIDE_JSON" },
+            { title: "artifacts", value: String((state.generation?.artifacts || []).length) }
+        ]
+    });
 }
 
 async function createGeneration() {
@@ -2065,207 +2034,12 @@ async function createGeneration() {
     });
 
     await refreshProjectBundle();
-    renderCurrentPage();
+    renderRuntimePage();
 
     if (response.generationRequestId) {
         await refreshGenerationBundle(response.generationRequestId);
     }
     startPagePolling();
-}
-
-function renderGuideSummary() {
-    const guide = state.generation;
-    const summaryCards = Array.from(document.querySelectorAll(".summary-card"));
-    const sceneCards = Array.from(document.querySelectorAll(".scene-card"));
-    const scriptBlocks = Array.from(document.querySelectorAll(".script-block"));
-    const checklistItems = Array.from(document.querySelectorAll(".checklist-item"));
-    const actionCopy = document.querySelector(".action-copy");
-    const primaryLink = document.querySelector(".button-primary");
-    const statusChip = document.querySelector(".guide-page .status-chip, .status-chip");
-
-    if (!guide) {
-        fillStaticGuideFallback(summaryCards, sceneCards, scriptBlocks, checklistItems);
-        if (actionCopy) {
-            actionCopy.textContent = "생성 요청을 실행하면 실제 guide/script/artifact가 표시됩니다.";
-        }
-        if (primaryLink) {
-            primaryLink.textContent = "생성 실행";
-        }
-        return;
-    }
-
-    const guidePreview = guide.guidePreview || {};
-    const summarySource = guidePreview.summary_cards || guidePreview.summaryCards || guidePreview.summary || guidePreview;
-    const sceneSource = guidePreview.scenes || guidePreview.scene_cards || [];
-    const scriptSource = guidePreview.scripts || guidePreview.script_blocks || [];
-    const checklistSource = guidePreview.checklist || guidePreview.checklist_items || [];
-
-    fillSummaryCards(summaryCards, normalizeCardItems(summarySource, [
-        {
-            title: "메인 훅",
-            value: guessObjectTitle(guidePreview, ["hook", "hook_summary", "opening_hook", "title"]) || guide.guideUrl || "—"
-        },
-        {
-            title: "quality review",
-            value: renderCompactObject(guide.generationQualityReview || guidePreview.generation_quality_review || {})
-        },
-        {
-            title: "variant bundle",
-            value: renderCompactObject(guide.variantBundle || guidePreview.variant_bundle || {})
-        },
-        {
-            title: "production surface",
-            value: renderCompactObject(guidePreview.production_surface || guidePreview.productionSurface || {})
-        }
-    ]));
-    fillSceneCards(sceneCards, normalizeCardItems(sceneSource));
-    fillScriptBlocks(scriptBlocks, normalizeCardItems(scriptSource));
-    fillChecklistItems(checklistItems, normalizeCardItems(checklistSource));
-
-    if (actionCopy) {
-        actionCopy.textContent = guide.generationStatus === "COMPLETED"
-            ? "실제 generation artifact가 준비되었습니다. 필요하면 brief로 돌아가 다시 수정할 수 있습니다."
-            : "이 화면은 실제 generation 요청과 artifact viewer를 함께 제공합니다.";
-    }
-    if (primaryLink) {
-        primaryLink.textContent = guide.generationStatus === "COMPLETED" ? "생성 완료" : "생성 실행";
-    }
-    if (statusChip) {
-        statusChip.textContent = humanizeStatus(guide.generationStatus || "READY");
-    }
-}
-
-function fillStaticGuideFallback(summaryCards, sceneCards, scriptBlocks, checklistItems) {
-    fillSummaryCards(summaryCards, [
-        { title: "메인 훅", value: "생성 대기" },
-        { title: "핵심 설득 포인트", value: "brief 승인 후 생성 가능" },
-        { title: "시각 포인트", value: "artifact preview 대기" },
-        { title: "톤앤매너", value: "backend 응답 대기" }
-    ]);
-    fillSceneCards(sceneCards, [
-        { title: "컷 1", value: "생성 대기" },
-        { title: "컷 2", value: "생성 대기" },
-        { title: "컷 3", value: "생성 대기" },
-        { title: "컷 4", value: "생성 대기" },
-        { title: "컷 5", value: "생성 대기" },
-        { title: "컷 6", value: "생성 대기" }
-    ]);
-    fillScriptBlocks(scriptBlocks, [
-        { title: "오프닝 훅", value: "생성 대기" },
-        { title: "솔루션 제시", value: "생성 대기" },
-        { title: "체감 전달", value: "생성 대기" },
-        { title: "CTA", value: "생성 대기" }
-    ]);
-    fillChecklistItems(checklistItems, [
-        { title: "조명", value: "생성 대기" },
-        { title: "소품", value: "생성 대기" },
-        { title: "자막 스타일", value: "생성 대기" },
-        { title: "편집 리듬", value: "생성 대기" }
-    ]);
-}
-
-function renderQualitySurface() {
-    const guideScroll = document.querySelector(".guide-scroll");
-    if (!guideScroll) {
-        return;
-    }
-
-    let section = guideScroll.querySelector('[data-agent-block="quality-surface"]');
-    if (!section) {
-        section = document.createElement("section");
-        section.className = "glass-card";
-        section.dataset.agentBlock = "quality-surface";
-        section.innerHTML = `
-            <div class="section-head">
-                <div>
-                    <div class="eyebrow">Quality Surface</div>
-                    <h2>planning / generation / production 검증표면</h2>
-                    <p>실제 planningArtifacts, generationQualityReview, variantBundle, productionSurface를 한 화면에서 봅니다.</p>
-                </div>
-            </div>
-            <div class="summary-grid" data-agent-role="quality-grid"></div>
-        `;
-        guideScroll.appendChild(section);
-    }
-
-    const qualityGrid = section.querySelector('[data-agent-role="quality-grid"]');
-    if (qualityGrid) {
-        const planningSurface = state.planning?.planningArtifacts || {};
-        const generationReview = state.generation?.generationQualityReview || {};
-        const variantBundle = state.generation?.variantBundle || state.generation?.guidePreview?.variant_bundle || {};
-        const productionSurface = {
-            output_audit_report: state.generation?.guidePreview?.output_audit_report || state.generation?.guidePreview?.outputAuditReport || {},
-            script_payload: state.generation?.guidePreview?.script_payload || state.generation?.guidePreview?.scriptPayload || {},
-            production_surface: state.generation?.guidePreview?.production_surface || state.generation?.guidePreview?.productionSurface || {}
-        };
-        qualityGrid.innerHTML = [
-            { title: "planning surface", value: renderCompactObject(planningSurface) },
-            { title: "generation quality review", value: renderCompactObject(generationReview) },
-            { title: "variant bundle", value: renderCompactObject(variantBundle) },
-            { title: "production surface", value: renderCompactObject(productionSurface) }
-        ].map((item) => `
-            <div class="summary-card">
-                <strong>${escapeHTML(item.title)}</strong>
-                <span>${escapeHTML(item.value)}</span>
-            </div>
-        `).join("");
-    }
-}
-
-function renderArtifactManifest() {
-    const guideScroll = document.querySelector(".guide-scroll");
-    if (!guideScroll) {
-        return;
-    }
-
-    let section = guideScroll.querySelector('[data-agent-block="artifact-manifest"]');
-    if (!section) {
-        section = document.createElement("section");
-        section.className = "glass-card";
-        section.dataset.agentBlock = "artifact-manifest";
-        section.innerHTML = `
-            <div class="section-head">
-                <div>
-                    <div class="eyebrow">Artifacts</div>
-                    <h2>산출물 목록</h2>
-                    <p>generationResponse와 artifact endpoint를 함께 확인합니다.</p>
-                </div>
-            </div>
-            <div class="grid-2" data-agent-role="artifact-list"></div>
-        `;
-        guideScroll.appendChild(section);
-    }
-
-    const artifactHost = section.querySelector('[data-agent-role="artifact-list"]');
-    if (artifactHost) {
-        const artifacts = Array.isArray(state.generation?.artifacts) ? state.generation.artifacts : [];
-        artifactHost.innerHTML = artifacts.length
-            ? artifacts.map((artifact) => `
-                <article class="selection-card">
-                    <strong>${escapeHTML(artifact.artifactType || "artifact")}</strong>
-                    <p>${escapeHTML(artifact.publicUrl || artifact.storageKey || "")}</p>
-                    <div class="summary-note">${escapeHTML(artifact.contentChecksum || "")}</div>
-                </article>
-            `).join("")
-            : "<div class=\"summary-note\">아직 artifact가 없습니다.</div>";
-    }
-}
-
-function bindGenerationForms() {
-    bindDraftInput(document.querySelector("#agent-generation-brief-id"), "generationBriefVersionId");
-    bindDraftInput(document.querySelector("#agent-generation-mode"), "generationMode");
-    bindDraftInput(document.querySelector("#agent-generation-variant-count"), "variantCount");
-    const artifactSelect = document.querySelector("#agent-generation-artifact-type");
-    if (artifactSelect && !artifactSelect.dataset.bound) {
-        artifactSelect.dataset.bound = "1";
-        artifactSelect.value = state.generation?.selectedArtifactType || "GUIDE_JSON";
-        artifactSelect.addEventListener("change", () => {
-            updateState((draft) => {
-                draft.generation = draft.generation || {};
-                draft.generation.selectedArtifactType = artifactSelect.value;
-            });
-        });
-    }
 }
 
 async function fetchArtifact(artifactType) {
@@ -2283,25 +2057,6 @@ async function fetchArtifact(artifactType) {
         ? JSON.stringify(artifact, null, 2)
         : String(artifact || "");
     alert(preview.slice(0, 3000));
-}
-
-function renderMissingProjectPage(message) {
-    const root = document.querySelector("#agent-test-root") || document.body;
-    root.innerHTML = `
-        <section class="glass-card">
-            <div class="section-head">
-                <div>
-                    <div class="eyebrow">Project Required</div>
-                    <h2>먼저 project가 필요합니다.</h2>
-                    <p>${escapeHTML(message)}</p>
-                </div>
-            </div>
-            <div class="button-row">
-                <a class="button-primary" href="/agent-test-url.html" data-agent-skip-project-id="true">benchmark 시작</a>
-                <a class="button-ghost" href="/agent-test.html" data-agent-skip-project-id="true">hub로 돌아가기</a>
-            </div>
-        </section>
-    `;
 }
 
 function bindDraftInput(element, path) {
@@ -2502,7 +2257,7 @@ function compactJson(value) {
     }
 }
 
-function renderCompactObject(value) {
+function renderRuntimeCompactObject(value) {
     if (value === null || value === undefined) {
         return "없음";
     }
@@ -2591,6 +2346,15 @@ function splitList(value) {
         .filter(Boolean);
 }
 
+function normalizeDraftListValue(value) {
+    if (Array.isArray(value)) {
+        return value
+            .map((item) => String(item || "").trim())
+            .filter(Boolean);
+    }
+    return splitList(value);
+}
+
 function parseIntegerOrNull(value) {
     const parsed = Number.parseInt(String(value ?? "").trim(), 10);
     return Number.isNaN(parsed) ? null : parsed;
@@ -2664,189 +2428,16 @@ function renderProjectMissingNotice(message) {
     `;
 }
 
-function renderMissingProjectPage(message) {
+function renderRuntimeMissingProjectPage(message) {
+    if (
+        typeof window.agentTestModernRenderMissingProjectPage === "function"
+        && window.agentTestModernRenderMissingProjectPage !== renderRuntimeMissingProjectPage
+    ) {
+        window.agentTestModernRenderMissingProjectPage(message);
+        return;
+    }
     const root = document.querySelector("#agent-test-root") || document.body;
     root.innerHTML = renderProjectMissingNotice(message);
-}
-
-function renderCurrentProjectSummary() {
-    const project = state.project;
-    return [
-        { title: "project id", value: state.projectId || "없음" },
-        { title: "status", value: humanizeStatus(project?.status || "CREATED") },
-        { title: "step", value: humanizeStep(project?.currentStep || "PROJECT_CREATED") },
-        { title: "last summary", value: project?.lastSummary || "없음" }
-    ];
-}
-
-function renderUrlProjectPreview() {
-    const project = state.project;
-    const host = document.querySelector("[data-agent-block=\"project-meta\"]");
-    if (!host) {
-        return;
-    }
-    const statusChip = host.querySelector(".status-chip");
-    if (statusChip) {
-        statusChip.textContent = project ? humanizeStatus(project.status) : "new";
-        statusChip.className = `status-chip ${project ? "is-success" : "is-neutral"}`;
-    }
-}
-
-function renderGuidePreviewFallback() {
-    const root = document.querySelector(".guide-scroll");
-    if (!root) {
-        return;
-    }
-    if (!root.querySelector('[data-agent-block="quality-surface"]')) {
-        renderQualitySurface();
-    }
-    if (!root.querySelector('[data-agent-block="artifact-manifest"]')) {
-        renderArtifactManifest();
-    }
-}
-
-function setCurrentStepActionText() {
-    const page = currentPageName();
-    if (page === "url") {
-        const button = document.querySelector(".mynaui-send-solid");
-        if (button) {
-            button.setAttribute("aria-label", "프로젝트 생성 후 분석 시작");
-        }
-    } else if (page === "analysis") {
-        const primary = document.querySelector(".button-primary");
-        if (primary) {
-            primary.textContent = "reference selection 제출";
-        }
-    }
-}
-
-function renderAnalysisFooter() {
-    const actionCopy = document.querySelector(".action-copy");
-    if (actionCopy) {
-        actionCopy.textContent = state.project?.lastSummary || "실제 reference selection과 intake를 제출할 수 있습니다.";
-    }
-}
-
-function renderAnalysisSidebar() {
-    const cards = Array.from(document.querySelectorAll(".analysis-page .overlay .mini-card"));
-    if (!cards.length) {
-        return;
-    }
-
-    const benchmark = state.benchmark.analysis || {};
-    const items = [
-        {
-            title: "훅 구조",
-            value: benchmark.hookSummary || benchmark.videoTypeGuess || "분석 대기"
-        },
-        {
-            title: "컷 템포",
-            value: benchmark.editPace || benchmark.benchmarkDna?.edit_pace || "분석 대기"
-        },
-        {
-            title: "CTA 방향",
-            value: benchmark.riskReport?.cta_risk || benchmark.persuasionStructureSummary || "분석 대기"
-        },
-        {
-            title: "다음 단계",
-            value: humanizeStep(state.project?.currentStep || "REFERENCE_SELECTION")
-        }
-    ];
-
-    fillChecklistItems(cards, items);
-
-    const title = document.querySelector(".analysis-page .overlay .overlay-border .text-wrapper-8");
-    const label = document.querySelector(".analysis-page .overlay .overlay-border .text-wrapper-9");
-    if (title) {
-        title.textContent = benchmark.benchmarkProfile?.title || state.project?.title || "벤치마킹 영상";
-    }
-    if (label) {
-        label.textContent = state.benchmark.submission?.normalizedSourceUrl
-            || benchmark.benchmarkProfile?.source_label
-            || state.benchmark.submission?.sourceUrl
-            || "source";
-    }
-}
-
-function renderPageSpecificActionText() {
-    const page = currentPageName();
-    if (page === "guide") {
-        const actionCopy = document.querySelector(".action-copy");
-        if (actionCopy) {
-            actionCopy.textContent = state.generation?.generationStatus === "COMPLETED"
-                ? "실제 generation artifact가 준비되었습니다."
-                : "생성 요청을 실행하면 실제 guide/script/artifact가 표시됩니다.";
-        }
-    }
-}
-
-function renderGuideSidebar() {
-    const cards = Array.from(document.querySelectorAll(".guide-page .overlay .mini-card"));
-    if (!cards.length) {
-        return;
-    }
-
-    const selectedAngle = getSelectedPlanningAngle();
-    const guide = state.generation?.guidePreview || {};
-    const shots = Array.isArray(guide.scenes) ? guide.scenes : Array.isArray(guide.scene_cards) ? guide.scene_cards : [];
-    const scripts = Array.isArray(guide.scripts) ? guide.scripts : Array.isArray(guide.script_blocks) ? guide.script_blocks : [];
-    const shotSummary = shots.length
-        ? shots.slice(0, 3).map((item) => guessObjectTitle(item, ["title", "name", "label", "summary"]) || compactValue(item)).join(" · ")
-        : renderCompactObject(guide.summary_cards || guide.production_surface || state.planning?.planningArtifacts || {});
-    const scriptSummary = scripts.length
-        ? scripts.slice(0, 3).map((item) => guessObjectTitle(item, ["title", "name", "label", "summary"]) || compactValue(item)).join(" · ")
-        : renderCompactObject(guide.script_payload || guide.scriptPayload || guide.script_preview || guide.scriptPreview || {});
-
-    const items = [
-        {
-            title: "선택된 기획 각도",
-            value: selectedAngle?.title || state.planning?.latestSummary || "기획 대기"
-        },
-        {
-            title: "브랜드 톤",
-            value: state.draft.intake?.narrationStyle || state.benchmark.analysis?.narrationStyleSummary || "미지정"
-        },
-        {
-            title: "촬영 컷 리스트",
-            value: shotSummary || "생성 대기"
-        },
-        {
-            title: "스크립트 톤",
-            value: scriptSummary || "생성 대기"
-        },
-        {
-            title: "다음 작업",
-            value: state.generation?.generationStatus
-                ? humanizeStatus(state.generation.generationStatus)
-                : humanizeStep(state.project?.currentStep || "GENERATION")
-        }
-    ];
-
-    fillChecklistItems(cards, items);
-}
-
-function startPageRenderingCycle() {
-    setCurrentStepActionText();
-    renderPageSpecificActionText();
-}
-
-function renderPreviewSummary(text, hostSelector) {
-    const host = document.querySelector(hostSelector);
-    if (host) {
-        host.textContent = text;
-    }
-}
-
-function ensurePlanAndGuideVisibility() {
-    if (isPage("guide")) {
-        renderGuidePreviewFallback();
-    }
-}
-
-function renderCurrentPageAfterFetch() {
-    renderCurrentPage(false);
-    startPageRenderingCycle();
-    ensurePlanAndGuideVisibility();
 }
 
 async function submitAnalysisRefreshIfNeeded() {

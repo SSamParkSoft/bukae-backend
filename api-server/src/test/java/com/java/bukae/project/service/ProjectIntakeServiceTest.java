@@ -136,7 +136,7 @@ class ProjectIntakeServiceTest {
                 userId,
                 new SubmitIntakeRequest(
                         "PRODUCT_PROMOTION",
-                        new SubmitIntakeRequest.ProductPromotionPayload(
+                        new SubmitIntakeRequest.IntakePayload(
                                 "https://example.com/item/123",
                                 "에어슬림 무선 청소기",
                                 "가벼운 무선 청소기",
@@ -149,6 +149,9 @@ class ProjectIntakeServiceTest {
                                 "optional",
                                 "voiceover",
                                 25,
+                                List.of("YOUTUBE", "INSTAGRAM"),
+                                true,
+                                "집",
                                 List.of("가볍게 꺼내 쓴다"),
                                 List.of("평생 고장 안 남")
                         )
@@ -165,7 +168,9 @@ class ProjectIntakeServiceTest {
         assertThat(response.currentStep()).isEqualTo(ProjectCurrentStep.PLANNING.name());
         assertThat(response.productFactSheet()).containsEntry("product_name", "에어슬림 무선 청소기");
         assertThat(factSheetCaptor.getValue().getFactSheetPayload()).containsEntry("cta_goal", "상세페이지 클릭 유도");
+        assertThat(response.productFactSheet()).containsEntry("shoot_environment", "집");
         assertThat(response.normalizedFormPayload()).containsEntry("required_fields_completed", true);
+        assertThat(((Map<?, ?>) response.normalizedFormPayload().get("fixed_inputs")).get("shoot_planned")).isEqualTo(true);
         assertThat(((Map<?, ?>) response.normalizedFormPayload().get("input_quality")).get("completeness_score")).isEqualTo(1.0);
         assertThat(signalCaptor.getValue().category()).isEqualTo("PRODUCT_PROMOTION");
     }
@@ -192,7 +197,7 @@ class ProjectIntakeServiceTest {
                 userId,
                 new SubmitIntakeRequest(
                         "PRODUCT_PROMOTION",
-                        new SubmitIntakeRequest.ProductPromotionPayload(
+                        new SubmitIntakeRequest.IntakePayload(
                                 null,
                                 "에어슬림 무선 청소기",
                                 null,
@@ -206,6 +211,9 @@ class ProjectIntakeServiceTest {
                                 null,
                                 null,
                                 List.of(),
+                                true,
+                                null,
+                                List.of(),
                                 List.of()
                         )
                 )
@@ -213,10 +221,10 @@ class ProjectIntakeServiceTest {
 
         assertThat(response.normalizedFormPayload()).containsEntry("required_fields_completed", false);
         assertThat((List<String>) response.normalizedFormPayload().get("missing_fields"))
-                .contains("target_duration_sec");
+                .contains("face_exposure_plan", "target_duration_sec", "upload_platforms", "shoot_environment");
         assertThat(((Map<?, ?>) response.productFactSheet().get("input_quality")).get("has_target_duration")).isEqualTo(false);
         assertThat((List<String>) response.productFactSheet().get("strategic_gaps"))
-                .contains("target_duration_sec");
+                .contains("face_exposure_plan", "target_duration_sec", "upload_platforms", "shoot_environment");
     }
 
     @Test
@@ -232,7 +240,7 @@ class ProjectIntakeServiceTest {
                 userId,
                 new SubmitIntakeRequest(
                         "PRODUCT_PROMOTION",
-                        new SubmitIntakeRequest.ProductPromotionPayload(
+                        new SubmitIntakeRequest.IntakePayload(
                                 null,
                                 "상품명",
                                 null,
@@ -245,6 +253,9 @@ class ProjectIntakeServiceTest {
                                 null,
                                 null,
                                 15,
+                                List.of("YOUTUBE"),
+                                false,
+                                null,
                                 List.of(),
                                 List.of()
                         )

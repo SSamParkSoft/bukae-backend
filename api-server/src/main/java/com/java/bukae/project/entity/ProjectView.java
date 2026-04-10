@@ -64,6 +64,24 @@ public class ProjectView {
     @Column(name = "last_summary", columnDefinition = "TEXT")
     private String lastSummary;
 
+    @Column(name = "last_failure_category", length = 100)
+    private String lastFailureCategory;
+
+    @Column(name = "last_failure_summary", columnDefinition = "TEXT")
+    private String lastFailureSummary;
+
+    @Column(name = "last_failure_retryable")
+    private Boolean lastFailureRetryable;
+
+    @Column(name = "last_failure_suggested_action", columnDefinition = "TEXT")
+    private String lastFailureSuggestedAction;
+
+    @Column(name = "last_failure_source", length = 100)
+    private String lastFailureSource;
+
+    @Column(name = "last_failure_occurred_at")
+    private LocalDateTime lastFailureOccurredAt;
+
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
@@ -96,6 +114,31 @@ public class ProjectView {
             this.generationStatus = generationStatus;
         }
         this.lastSummary = lastSummary;
+    }
+
+    public void clearFailure() {
+        this.lastFailureCategory = null;
+        this.lastFailureSummary = null;
+        this.lastFailureRetryable = null;
+        this.lastFailureSuggestedAction = null;
+        this.lastFailureSource = null;
+        this.lastFailureOccurredAt = null;
+    }
+
+    public void updateFailure(
+            String category,
+            String summary,
+            Boolean retryable,
+            String suggestedAction,
+            String source,
+            LocalDateTime occurredAt
+    ) {
+        this.lastFailureCategory = category;
+        this.lastFailureSummary = summary;
+        this.lastFailureRetryable = retryable;
+        this.lastFailureSuggestedAction = suggestedAction;
+        this.lastFailureSource = source;
+        this.lastFailureOccurredAt = occurredAt;
     }
 
     @PrePersist

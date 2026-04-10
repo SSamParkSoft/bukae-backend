@@ -202,6 +202,10 @@ class ProjectPlanningWorkflowControllerTest {
                 )),
                 List.of(),
                 Map.of(
+                        "required_slots", List.of("hook_point", "story_direction", "core_message", "target_reaction", "cta_goal"),
+                        "missing_slots", List.of("hook_point", "story_direction")
+                ),
+                Map.of(
                         "winning_angle", Map.of("title", "문제 제기 후 빠른 제품 노출형"),
                         "quality_scores", Map.of("overall", 0.9)
                 ),
@@ -214,6 +218,7 @@ class ProjectPlanningWorkflowControllerTest {
                         java.time.LocalDateTime.now()
                 )),
                 "READY_FOR_APPROVAL".equals(planningStatus),
+                null,
                 projectStatus,
                 "PLANNING"
         );

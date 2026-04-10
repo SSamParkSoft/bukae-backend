@@ -3,6 +3,7 @@ package com.java.bukae.project.service;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.project.dto.request.CreateGenerationRequest;
+import com.java.bukae.project.dto.response.FailureSurfaceResponse;
 import com.java.bukae.project.dto.response.GeneratedArtifactResponse;
 import com.java.bukae.project.dto.response.GenerationResponse;
 import com.java.bukae.project.entity.BriefStatus;
@@ -73,6 +74,7 @@ public class ProjectGenerationService {
         ProjectView projectView = projectViewRepository.findById(projectId)
                 .orElseGet(() -> ProjectView.from(project));
         projectView.syncFromProject(project);
+        projectView.clearFailure();
         projectView.updateSummaries(null, GenerationStatus.PREPARING, "승인된 브리프 기준으로 생성을 시작했습니다.");
         projectViewRepository.save(projectView);
 
@@ -118,6 +120,7 @@ public class ProjectGenerationService {
         generationViewRepository.save(generationView);
 
         projectView.syncFromProject(project);
+        projectView.clearFailure();
         projectView.updateSummaries(null, GenerationStatus.PREPARING, "승인된 브리프 기준으로 생성을 준비 중입니다.");
         projectViewRepository.save(projectView);
 
@@ -128,6 +131,7 @@ public class ProjectGenerationService {
                 Map.of(),
                 "",
                 List.of(),
+                null,
                 project.getStatus().name(),
                 project.getCurrentStep().name()
         );
@@ -141,6 +145,7 @@ public class ProjectGenerationService {
         List<GeneratedArtifact> artifacts = generatedArtifactRepository.findByGenerationRequestIdOrderByCreatedAtAsc(generationRequestId);
         Map<String, Object> guidePreview = extractGuidePreview(artifacts);
         String scriptPreview = extractScriptPreview(artifacts);
+        GenerationView generationView = generationViewRepository.findById(projectId).orElse(null);
 
         return GenerationResponse.from(
                 generationRequest,
@@ -149,6 +154,19 @@ public class ProjectGenerationService {
                 guidePreview,
                 scriptPreview,
                 artifacts.stream().map(GeneratedArtifactResponse::from).toList(),
+                generationView != null && generationView.getFailureSummary() != null
+                        ? new FailureSurfaceResponse(
+                                project.getCurrentStep() != null ? project.getCurrentStep().name() : null,
+                                generationView.getFailureCategory(),
+                                generationView.getFailureSummary(),
+                                generationView.getFailureRetryable(),
+                                generationView.getFailureSuggestedAction(),
+                                generationView.getFailureSource(),
+                                generationView.getFailureOccurredAt(),
+                                generationRequest.getLastErrorCode(),
+                                generationRequest.getLastErrorMessage()
+                        )
+                        : null,
                 project.getStatus().name(),
                 project.getCurrentStep().name()
         );

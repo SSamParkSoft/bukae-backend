@@ -3,7 +3,6 @@ package com.java.bukae.project.dto.request;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
@@ -18,16 +17,15 @@ public record SubmitIntakeRequest(
 
         @Valid
         @NotNull(message = "payload는 필수입니다.")
-        ProductPromotionPayload payload
+        IntakePayload payload
 ) {
 
-    @Schema(description = "상품홍보 카테고리 intake payload")
-    public record ProductPromotionPayload(
+    @Schema(description = "카테고리 공통 intake payload")
+    public record IntakePayload(
             @Size(max = 2000, message = "상품 URL은 2000자를 초과할 수 없습니다.")
             @Schema(description = "상품 URL", example = "https://example.com/item/123")
             String productUrl,
 
-            @NotBlank(message = "상품명은 필수입니다.")
             @Size(max = 200, message = "상품명은 200자를 초과할 수 없습니다.")
             @Schema(description = "상품명", example = "에어슬림 무선 청소기")
             String productName,
@@ -40,7 +38,6 @@ public record SubmitIntakeRequest(
             @Schema(description = "핵심 문제/불편", example = "무거운 청소기는 자주 꺼내 쓰기 부담스럽다")
             String coreProblem,
 
-            @NotEmpty(message = "핵심 장점은 최소 1개 이상 입력해야 합니다.")
             @Size(max = 10, message = "핵심 장점은 최대 10개까지 입력할 수 있습니다.")
             @Schema(description = "핵심 장점", example = "[\"가볍다\", \"보관이 쉽다\"]")
             List<@NotBlank(message = "핵심 장점에는 빈 값을 넣을 수 없습니다.") String> coreBenefits,
@@ -53,7 +50,6 @@ public record SubmitIntakeRequest(
             @Schema(description = "가격/혜택", example = "출시 할인 15%")
             String priceOrOffer,
 
-            @NotBlank(message = "타겟 고객은 필수입니다.")
             @Size(max = 500, message = "타겟 고객은 500자를 초과할 수 없습니다.")
             @Schema(description = "타겟 고객", example = "20~30대 1인가구")
             String targetCustomer,
@@ -73,6 +69,17 @@ public record SubmitIntakeRequest(
             @Positive(message = "원하는 길이는 1초 이상이어야 합니다.")
             @Schema(description = "원하는 길이(초)", example = "25")
             Integer targetDurationSec,
+
+            @Size(max = 10, message = "업로드 플랫폼은 최대 10개까지 입력할 수 있습니다.")
+            @Schema(description = "업로드 플랫폼", example = "[\"YOUTUBE\", \"INSTAGRAM\"]")
+            List<@NotBlank(message = "업로드 플랫폼에는 빈 값을 넣을 수 없습니다.") String> uploadPlatforms,
+
+            @Schema(description = "직접 촬영 예정 여부", example = "true")
+            Boolean shootPlanned,
+
+            @Size(max = 200, message = "촬영 환경은 200자를 초과할 수 없습니다.")
+            @Schema(description = "촬영 환경", example = "집, 사무실, 차량")
+            String shootEnvironment,
 
             @Size(max = 10, message = "꼭 넣고 싶은 문구는 최대 10개까지 입력할 수 있습니다.")
             @Schema(description = "꼭 넣고 싶은 문구", example = "[\"가볍게 꺼내 쓴다\"]")

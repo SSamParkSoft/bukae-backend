@@ -110,6 +110,7 @@ public class ProjectService {
         projectRepository.save(project);
 
         projectView.syncFromProject(project);
+        projectView.clearFailure();
         projectView.updateSummaries(null, null, "프로젝트가 취소되었습니다. 새 project를 시작할 수 있습니다.");
         projectViewRepository.save(projectView);
 

@@ -59,8 +59,30 @@ public class PlanningView {
     private List<Map<String, Object>> clarifyingQuestions;
 
     @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "canonical_slot_state", columnDefinition = "jsonb")
+    private Map<String, Object> canonicalSlotState;
+
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "planning_artifacts", columnDefinition = "jsonb")
     private Map<String, Object> planningArtifacts;
+
+    @Column(name = "failure_category", length = 100)
+    private String failureCategory;
+
+    @Column(name = "failure_summary", columnDefinition = "TEXT")
+    private String failureSummary;
+
+    @Column(name = "failure_retryable")
+    private Boolean failureRetryable;
+
+    @Column(name = "failure_suggested_action", columnDefinition = "TEXT")
+    private String failureSuggestedAction;
+
+    @Column(name = "failure_source", length = 100)
+    private String failureSource;
+
+    @Column(name = "failure_occurred_at")
+    private LocalDateTime failureOccurredAt;
 
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
@@ -79,6 +101,7 @@ public class PlanningView {
             List<Map<String, Object>> candidateAngles,
             List<Map<String, Object>> decisionCards,
             List<Map<String, Object>> clarifyingQuestions,
+            Map<String, Object> canonicalSlotState,
             Map<String, Object> planningArtifacts
     ) {
         this.planningSessionId = planningSessionId;
@@ -87,7 +110,40 @@ public class PlanningView {
         this.candidateAngles = candidateAngles;
         this.decisionCards = decisionCards;
         this.clarifyingQuestions = clarifyingQuestions;
+        this.canonicalSlotState = canonicalSlotState;
         this.planningArtifacts = planningArtifacts;
+        clearFailure();
+    }
+
+    public void updateFailure(
+            UUID planningSessionId,
+            PlanningStatus planningStatus,
+            String latestSummary,
+            String failureCategory,
+            String failureSummary,
+            Boolean failureRetryable,
+            String failureSuggestedAction,
+            String failureSource,
+            LocalDateTime failureOccurredAt
+    ) {
+        this.planningSessionId = planningSessionId;
+        this.planningStatus = planningStatus;
+        this.latestSummary = latestSummary;
+        this.failureCategory = failureCategory;
+        this.failureSummary = failureSummary;
+        this.failureRetryable = failureRetryable;
+        this.failureSuggestedAction = failureSuggestedAction;
+        this.failureSource = failureSource;
+        this.failureOccurredAt = failureOccurredAt;
+    }
+
+    public void clearFailure() {
+        this.failureCategory = null;
+        this.failureSummary = null;
+        this.failureRetryable = null;
+        this.failureSuggestedAction = null;
+        this.failureSource = null;
+        this.failureOccurredAt = null;
     }
 
     @PrePersist

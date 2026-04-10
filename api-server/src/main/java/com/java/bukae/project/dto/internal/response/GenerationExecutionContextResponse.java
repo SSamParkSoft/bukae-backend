@@ -14,6 +14,7 @@ public record GenerationExecutionContextResponse(
         Map<String, Object> projectBrief,
         Map<String, Object> adaptationRules,
         Map<String, Object> riskReport,
+        Map<String, Object> canonicalSlotState,
         Map<String, Object> benchmarkProfile,
         Map<String, Object> benchmarkDna,
         Map<String, Object> analysisRawPayload,

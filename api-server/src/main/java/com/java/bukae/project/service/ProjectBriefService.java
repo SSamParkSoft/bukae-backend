@@ -108,6 +108,7 @@ public class ProjectBriefService {
         ProjectView projectView = projectViewRepository.findById(projectId)
                 .orElseGet(() -> ProjectView.from(project));
         projectView.syncFromProject(project);
+        projectView.clearFailure();
         projectView.updateSummaries(BriefStatus.APPROVED, null, briefVersion.getPlanningSummary());
         projectViewRepository.save(projectView);
 
@@ -170,6 +171,7 @@ public class ProjectBriefService {
         ProjectView projectView = projectViewRepository.findById(projectId)
                 .orElseGet(() -> ProjectView.from(project));
         projectView.syncFromProject(project);
+        projectView.clearFailure();
         projectView.updateSummaries(null, null, assistantSummary);
         projectViewRepository.save(projectView);
 

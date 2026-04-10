@@ -84,6 +84,10 @@ public class Project extends BaseTimeEntity {
     public void updateStatus(ProjectStatus status, ProjectCurrentStep currentStep) {
         this.status = status;
         this.currentStep = currentStep;
+        if (status != ProjectStatus.FAILED && status != ProjectStatus.CANCELLED) {
+            this.lastErrorCode = null;
+            this.lastErrorMessage = null;
+        }
     }
 
     public void updateCategory(ContentCategory category) {

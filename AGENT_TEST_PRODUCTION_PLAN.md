@@ -108,9 +108,54 @@
 - 역할:
   - category 선택 이후 intake 입력 전용 화면
   - 현재 선택한 category와 benchmark 요약 확인
-  - `PRODUCT_PROMOTION` payload 제출
+  - 분석 결과를 읽은 뒤, 고정 입력을 먼저 수집
 - `analysis` 단계에서 받은 category를 바탕으로 다음 단계 입력을 받는다.
 - 향후 category-aware form 확장의 기준 페이지다.
+
+### `analysis -> intake` handoff contract
+
+- `analysis` 페이지는 사용자가 intake로 넘어가기 전에 아래 분석 근거를 먼저 읽을 수 있게 보여줘야 한다.
+  - `hookSummary`
+  - `persuasionStructureSummary`
+  - `editPace`
+  - `subtitleStyleSummary`
+  - `narrationStyleSummary`
+  - `adaptableElements`
+  - `doNotCopyElements`
+- intake 화면은 위 분석 근거를 요약 카드로 다시 보여주고, 사용자가 그다음 고정 입력을 선택하게 해야 한다.
+- 즉, intake는 빈 폼이 아니라 `분석 결과를 본 뒤 제약조건을 잠그는 단계`로 다뤄야 한다.
+
+### `agent-test-intake` 고정 입력 contract
+
+- 하네스는 planning 전에 아래 입력을 먼저 고정해야 한다.
+  - 콘텐츠 카테고리
+    - 상품 홍보형
+    - 정보 전달형
+    - 후기/리뷰형
+    - 브이로그형
+    - 자기서사형
+    - 챌린지/밈 활용형
+    - 인터뷰/토크형
+    - 튜토리얼형
+  - 얼굴 노출 방식
+    - 얼굴 포함 직접 출연 (`face-cam`)
+    - 손/신체 일부만 등장 (`part-shot`)
+    - 목소리만 (`voiceover`)
+    - 화면 녹화/자료 위주 (`no-face`)
+  - 목표 길이
+    - 15초 이내
+    - 15~30초
+    - 30~45초
+    - 45~60초
+  - 업로드 플랫폼
+    - `YOUTUBE`
+    - `INSTAGRAM`
+    - `TIKTOK`
+  - 촬영 예정 여부
+  - 촬영 환경
+    - `shootPlanned=true`일 때만 추가 입력으로 노출
+- 하네스는 자유 텍스트보다 선택형 버튼/칩 입력을 우선한다.
+- planning에서 다시 묻지 않아도 되는 정보는 intake에서 최대한 잠그고, planning은 슬롯 인터뷰에 집중시킨다.
 
 ### `agent-test-chat.html`
 
@@ -189,7 +234,8 @@
 - analysis 페이지에서 benchmark analysis를 보여주고 reference selection을 제출한다.
 - category 선택을 analysis 페이지 마지막 단계로 고정한다.
 - intake 제출은 별도 intake 페이지에서 backend validation에 맞춘다.
-- intake form은 현재 PRODUCT_PROMOTION payload와 1:1로 매핑한다.
+- intake form은 선택형 고정 입력 contract를 기준으로 렌더링한다.
+- analysis 요약을 intake 상단에 다시 보여주고, 사용자는 그 근거를 본 뒤 제약조건을 입력해야 한다.
 
 ### Phase 3. Planning / Brief
 
@@ -197,6 +243,19 @@
 - planning message 제출과 refresh options를 backend에 보낸다.
 - brief list/detail/approve/revise를 planning 화면에서 함께 다룬다.
 - planning revision은 project status와 currentStep 변화를 화면에서 즉시 보여준다.
+- planning 질문은 아래 순서를 기본값으로 삼는다.
+  1. `hook_point`
+  2. `story_direction`
+  3. `core_message`
+  4. `target_reaction`
+  5. `cta_goal`
+- 질문은 분석 근거를 먼저 보여주고, 제안형 선택지를 우선 렌더링한 뒤 `직접 입력`을 마지막 옵션으로 둔다.
+- 사용자의 답이 비어 있거나 추상적이면 조건부 꼬리질문을 만들되, 같은 슬롯은 최대 2회까지만 보완 질문을 허용한다.
+- CTA가 intake에서 이미 충분히 고정된 경우 planning에서는 `이 방향 그대로 갈까요?` 수준의 재확인만 허용한다.
+- 카테고리별 질문 우선순위는 아래처럼 다르게 해석한다.
+  - 자기서사형 / 브이로그형: 후킹, 스토리 방향, 성취/반전 포인트, 원하는 반응
+  - 상품 홍보형 / 리뷰형: 강조할 장점, 사용자 경험/후기 포인트, 신뢰 vs 구매욕구, CTA
+  - 정보 전달형 / 튜토리얼형: 핵심 메시지, 전개 방식, 정보성 반응, 저장/공유/팔로우 CTA
 
 ### Phase 4. Generation / Artifacts
 
@@ -236,6 +295,15 @@
 6. 다시 brief 승인
 7. generation 재실행
 
+### 시나리오 D. 분석 근거 기반 인터뷰
+
+1. analysis 화면에서 hook / 구조 / 자막 / 편집 리듬 요약 확인
+2. intake 화면에서 얼굴 노출 방식, 길이, 플랫폼, 촬영 여부를 고정
+3. planning 첫 질문이 분석 근거를 인용한 `hook_point` 또는 category 우선 슬롯인지 확인
+4. 선택지형 응답이 draft에 반영되는지 확인
+5. 답변이 모호할 때 같은 슬롯에 대한 보완 질문이 최대 2회까지만 생성되는지 확인
+6. 필수 슬롯이 채워지면 planning이 승인 가능 상태로 이동하는지 확인
+
 ### 시나리오 C. production artifact 확인
 
 1. generation 완료
@@ -252,6 +320,8 @@
 - benchmark / planning / brief / generation의 각 단계가 backend validation을 통과해야 한다.
 - Temporal은 Spring API를 통해 간접 검증되고, UI는 실제 workflow 결과를 읽어야 한다.
 - `planningArtifacts`, `generationQualityReview`, `variantBundle`, `output_audit_report`, `production_surface`가 실제 응답 기반으로 렌더링되어야 한다.
+- intake는 분석 결과를 다시 보여준 뒤 선택형 고정 입력을 받는 구조여야 한다.
+- planning은 분석 근거 기반 질문, 선택지 우선, 조건부 꼬리질문, 종료 조건을 하네스에서 검증 가능해야 한다.
 
 ## 8. 남은 비고
 

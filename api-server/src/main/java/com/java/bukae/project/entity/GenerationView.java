@@ -56,6 +56,24 @@ public class GenerationView {
     @Column(name = "last_error_message", columnDefinition = "TEXT")
     private String lastErrorMessage;
 
+    @Column(name = "failure_category", length = 100)
+    private String failureCategory;
+
+    @Column(name = "failure_summary", columnDefinition = "TEXT")
+    private String failureSummary;
+
+    @Column(name = "failure_retryable")
+    private Boolean failureRetryable;
+
+    @Column(name = "failure_suggested_action", columnDefinition = "TEXT")
+    private String failureSuggestedAction;
+
+    @Column(name = "failure_source", length = 100)
+    private String failureSource;
+
+    @Column(name = "failure_occurred_at")
+    private LocalDateTime failureOccurredAt;
+
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
@@ -79,6 +97,38 @@ public class GenerationView {
         this.scriptUrl = scriptUrl;
         this.artifactManifest = artifactManifest;
         this.lastErrorMessage = lastErrorMessage;
+        clearFailure();
+    }
+
+    public void updateFailure(
+            UUID generationRequestId,
+            GenerationStatus generationStatus,
+            String failureCategory,
+            String failureSummary,
+            Boolean failureRetryable,
+            String failureSuggestedAction,
+            String failureSource,
+            LocalDateTime failureOccurredAt,
+            String lastErrorMessage
+    ) {
+        this.generationRequestId = generationRequestId;
+        this.generationStatus = generationStatus;
+        this.failureCategory = failureCategory;
+        this.failureSummary = failureSummary;
+        this.failureRetryable = failureRetryable;
+        this.failureSuggestedAction = failureSuggestedAction;
+        this.failureSource = failureSource;
+        this.failureOccurredAt = failureOccurredAt;
+        this.lastErrorMessage = lastErrorMessage;
+    }
+
+    public void clearFailure() {
+        this.failureCategory = null;
+        this.failureSummary = null;
+        this.failureRetryable = null;
+        this.failureSuggestedAction = null;
+        this.failureSource = null;
+        this.failureOccurredAt = null;
     }
 
     @PrePersist

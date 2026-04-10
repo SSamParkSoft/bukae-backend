@@ -13,9 +13,11 @@ public record PlanningResponse(
         List<Map<String, Object>> candidateAngles,
         List<Map<String, Object>> decisionCards,
         List<Map<String, Object>> clarifyingQuestions,
+        Map<String, Object> canonicalSlotState,
         Map<String, Object> planningArtifacts,
         List<PlanningMessageResponse> messages,
         boolean readyForApproval,
+        FailureSurfaceResponse failure,
         String projectStatus,
         String currentStep
 ) {
