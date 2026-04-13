@@ -105,6 +105,7 @@ const DEFAULT_STATE = {
 let state = loadState();
 let activePoller = null;
 let activePollTick = 0;
+let processModalLastFocus = null;
 
 window.addEventListener("DOMContentLoaded", () => {
     boot().catch((error) => {
@@ -732,7 +733,14 @@ function wireNavigation() {
 
     document.addEventListener("keydown", (event) => {
         if (event.key === "Escape") {
+            if (typeof window.agentTestModernCloseArtifactPreview === "function" && window.agentTestModernCloseArtifactPreview()) {
+                return;
+            }
             closeProcessModal();
+            return;
+        }
+        if (event.key === "Tab" && document.body.classList.contains("agent-process-open")) {
+            trapProcessModalFocus(event);
         }
     });
 }
@@ -858,7 +866,7 @@ function actionLoadingMessage(name) {
         "project-cancel-and-start-fresh": "현재 프로젝트를 정리하는 중입니다.",
         "analysis-submit-reference": "참고 요소를 저장하는 중입니다.",
         "analysis-submit-category": "카테고리를 확정하는 중입니다.",
-        "intake-submit": "추가 정보를 제출하는 중입니다.",
+        "intake-submit": "기획 설정을 제출하는 중입니다.",
         "analysis-refresh": "분석 결과를 새로 불러오는 중입니다.",
         "planning-submit-message": "기획 메시지를 전달하는 중입니다.",
         "planning-refresh-options": "새 기획안을 다시 요청하는 중입니다.",
@@ -874,11 +882,58 @@ function actionLoadingMessage(name) {
 }
 
 function openProcessModal() {
+    processModalLastFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     document.body.classList.add("agent-process-open");
+    window.requestAnimationFrame(() => {
+        const dialog = document.querySelector("[data-agent-role='process-modal'] .agent-process-modal__dialog");
+        const closeButton = dialog?.querySelector("[data-agent-action='process-close']");
+        if (closeButton && typeof closeButton.focus === "function") {
+            closeButton.focus({ preventScroll: true });
+        }
+    });
 }
 
 function closeProcessModal() {
+    if (!document.body.classList.contains("agent-process-open")) {
+        return;
+    }
     document.body.classList.remove("agent-process-open");
+    if (processModalLastFocus && typeof processModalLastFocus.focus === "function") {
+        processModalLastFocus.focus({ preventScroll: true });
+    }
+    processModalLastFocus = null;
+}
+
+function trapProcessModalFocus(event) {
+    const dialog = document.querySelector("[data-agent-role='process-modal'] .agent-process-modal__dialog");
+    if (!dialog) {
+        return;
+    }
+
+    const focusable = Array.from(dialog.querySelectorAll([
+        "a[href]",
+        "button:not([disabled])",
+        "input:not([disabled])",
+        "textarea:not([disabled])",
+        "select:not([disabled])",
+        "[tabindex]:not([tabindex='-1'])"
+    ].join(","))).filter((element) => element.offsetParent !== null || element === document.activeElement);
+
+    if (!focusable.length) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+    }
+
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+    }
 }
 
 function clearSession() {
@@ -1478,7 +1533,7 @@ async function renderRuntimeAnalysisPage(initial = false) {
         title: "analysis fallback 화면",
         description: "modern-ui analysis 렌더러가 없어서 분석 요약과 draft만 표시합니다.",
         status: benchmark.analysisStatus || "PENDING",
-        message: "reference selection과 intake 입력 UI는 modern-ui가 담당합니다.",
+        message: "분석 결과와 기획 설정 UI는 modern-ui가 담당합니다.",
         items: [
             { title: "hook", value: benchmark.hookSummary || benchmark.videoTypeGuess || "분석 대기" },
             { title: "edit pace", value: benchmark.editPace || "분석 대기" },
@@ -1521,9 +1576,15 @@ function bindDraftInput(element, path) {
 
     element.addEventListener("input", () => {
         updateDraftValue(path, element.value);
+        if (path === "sourceUrl") {
+            renderUrlSidebar();
+        }
     });
     element.addEventListener("change", () => {
         updateDraftValue(path, element.value);
+        if (path === "sourceUrl") {
+            renderUrlSidebar();
+        }
     });
 }
 
@@ -2086,47 +2147,16 @@ async function fetchArtifact(artifactType) {
     const preview = artifactType === "GUIDE_JSON" && typeof artifact === "object"
         ? JSON.stringify(artifact, null, 2)
         : String(artifact || "");
-    alert(preview.slice(0, 3000));
-}
-
-function bindDraftInput(element, path) {
-    if (!element || element.dataset.bound) {
+    if (typeof window.agentTestModernShowArtifactPreview === "function") {
+        window.agentTestModernShowArtifactPreview({
+            artifactType,
+            preview,
+            generationRequestId,
+            fetchedAt: new Date().toISOString()
+        });
         return;
     }
-    element.dataset.bound = "1";
-
-    const current = getDraftValue(path);
-    if (current !== undefined && current !== null && element.value !== String(current)) {
-        element.value = String(current);
-    }
-
-    element.addEventListener("input", () => {
-        updateDraftValue(path, element.value);
-        if (path === "sourceUrl") {
-            renderUrlSidebar();
-        }
-    });
-}
-
-function getDraftValue(path) {
-    if (Array.isArray(path)) {
-        return path.reduce((acc, key) => (acc && acc[key] !== undefined ? acc[key] : undefined), state.draft);
-    }
-    return state.draft[path];
-}
-
-function updateDraftValue(path, value) {
-    updateState((draft) => {
-        if (Array.isArray(path)) {
-            let target = draft.draft;
-            for (let index = 0; index < path.length - 1; index += 1) {
-                target = target[path[index]];
-            }
-            target[path[path.length - 1]] = value;
-            return;
-        }
-        draft.draft[path] = value;
-    });
+    alert(preview.slice(0, 3000));
 }
 
 function normalizeJwtToken(value) {
@@ -2347,9 +2377,9 @@ function humanizeStep(value) {
         PROJECT_CREATED: "project created",
         BENCHMARK_INPUT: "benchmark input",
         BENCHMARK_ANALYSIS: "benchmark analysis",
-        REFERENCE_SELECTION: "reference selection",
+        REFERENCE_SELECTION: "analysis evidence",
         CATEGORY_SELECTION: "category selection",
-        INTAKE_FORM: "intake form",
+        INTAKE_FORM: "planning setup",
         PLANNING: "planning",
         BRIEF_REVIEW: "brief review",
         GENERATION: "generation",

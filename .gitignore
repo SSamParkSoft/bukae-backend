@@ -15,6 +15,11 @@ venv/
 *.pyc
 __pycache__/
 
+# Node / browser smoke
+node_modules/
+playwright-report/
+test-results/
+
 # --- Original api-server/.gitignore content below ---
 
 HELP.md
