@@ -178,7 +178,7 @@ public class ProjectRuntimeInternalService {
                 )
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark analysis를 찾을 수 없습니다."));
         ReferenceSelection referenceSelection = referenceSelectionRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "reference selection을 찾을 수 없습니다."));
+                .orElse(null);
         IntakeSubmission intakeSubmission = intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "intake submission을 찾을 수 없습니다."));
         ProductFactSheet factSheet = productFactSheetRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
@@ -236,8 +236,10 @@ public class ProjectRuntimeInternalService {
                 benchmarkAnalysis.getBenchmarkDna() != null ? benchmarkAnalysis.getBenchmarkDna() : Map.of(),
                 benchmarkAnalysis.getRiskReport() != null ? benchmarkAnalysis.getRiskReport() : Map.of(),
                 benchmarkAnalysis.getAnalysisRawPayload() != null ? benchmarkAnalysis.getAnalysisRawPayload() : Map.of(),
-                referenceSelection.getSelectedDimensions() != null ? referenceSelection.getSelectedDimensions() : List.of(),
-                referenceSelection.getSelectionNotes(),
+                referenceSelection != null && referenceSelection.getSelectedDimensions() != null
+                        ? referenceSelection.getSelectedDimensions()
+                        : List.of(),
+                referenceSelection != null ? referenceSelection.getSelectionNotes() : null,
                 intakeContext,
                 factSheet.getFactSheetPayload() != null ? factSheet.getFactSheetPayload() : Map.of(),
                 messages,

@@ -4,16 +4,16 @@
 
 ## 현재 반영 상태
 
-- `analysis` 페이지는 benchmark 결과, reference selection, category 선택만 담당하도록 분리됐다.
+- `analysis` 페이지는 benchmark 결과만 담당하도록 분리한다.
 - `intake`는 신규 `agent-test-intake.html` 페이지로 분리됐다.
-- category 선택은 `analysis` 페이지의 마지막 단계로 고정됐다.
+- category 선택은 `agent-test-intake.html`의 기획 설정 단계에서 진행한다.
 - `agent-test-intake.html` 접근은 security allowlist에 추가돼 직접 이동이 가능하다.
 - 현재 intake는 여전히 `PRODUCT_PROMOTION` 중심이며 category-aware payload 확장은 후속 작업이다.
 
 ## 1. 목표
 
 - 브라우저 화면이 실제 `project` API를 호출하고, 응답 DTO와 projection을 그대로 보여주게 만든다.
-- `benchmark -> reference selection -> category -> intake -> planning -> brief -> generation` 흐름을 화면에서 끝까지 재현한다.
+- `benchmark -> analysis -> planning setup -> planning interview -> brief -> generation` 흐름을 화면에서 끝까지 재현한다.
 - Temporal은 브라우저가 직접 호출하지 않고, Spring API가 Temporal gateway를 통해 처리한 결과를 화면에 반영한다.
 - 실험용 profile과 session-only 임시 상태는 제거하고, sessionStorage는 현재 project/session 식별자와 last-used form 값만 보관한다.
 - 화면 스타일은 유지하되, 데이터 소스만 실제 backend 응답으로 바꾼다.
@@ -33,7 +33,7 @@
 - `GET /api/v1/projects/{projectId}/benchmark-analysis`
   - 벤치마크 분석 조회
 - `POST /api/v1/projects/{projectId}/reference-selection`
-  - reference selection 제출
+  - planning 인터뷰 중 reference 활용 방향을 선택했을 때 제출할 수 있는 선택 API
 - `POST /api/v1/projects/{projectId}/category`
   - 콘텐츠 카테고리 선택
 - `POST /api/v1/projects/{projectId}/intake`
@@ -98,18 +98,17 @@
 
 - 역할:
   - benchmark analysis 조회
-  - reference selection 제출
-  - category selection 제출
+  - 분석 결과 확인
 - 실제 `BenchmarkAnalysisResponse` 필드를 그대로 보여준다.
-- analysis 완료 전, reference selection / category 선택 버튼은 비활성화한다.
+- analysis 단계에서는 reference dimension이나 제작 category를 받지 않는다.
 
 ### `agent-test-intake.html`
 
 - 역할:
-  - category 선택 이후 intake 입력 전용 화면
-  - 현재 선택한 category와 benchmark 요약 확인
-  - 분석 결과를 읽은 뒤, 고정 입력을 먼저 수집
-- `analysis` 단계에서 받은 category를 바탕으로 다음 단계 입력을 받는다.
+  - benchmark 요약 확인
+  - 만들 영상의 category와 고정 입력 수집
+  - 사용자가 이미 가진 초기 아이디어를 planning seed로 수집
+- `analysis` 결과를 바탕으로 다음 단계 입력을 받는다.
 - 향후 category-aware form 확장의 기준 페이지다.
 
 ### `analysis -> intake` handoff contract
@@ -124,19 +123,25 @@
   - `doNotCopyElements`
 - intake 화면은 위 분석 근거를 요약 카드로 다시 보여주고, 사용자가 그다음 고정 입력을 선택하게 해야 한다.
 - 즉, intake는 빈 폼이 아니라 `분석 결과를 본 뒤 제약조건을 잠그는 단계`로 다뤄야 한다.
+- reference dimension은 이 단계에서 받지 않고, planning 질문 중 자연어 선택지로 수집한다.
 
 ### `agent-test-intake` 고정 입력 contract
 
 - 하네스는 planning 전에 아래 입력을 먼저 고정해야 한다.
   - 콘텐츠 카테고리
-    - 상품 홍보형
-    - 정보 전달형
-    - 후기/리뷰형
-    - 브이로그형
-    - 자기서사형
-    - 챌린지/밈 활용형
-    - 인터뷰/토크형
-    - 튜토리얼형
+    - backend canonical enum
+      - `PRODUCT_PROMOTION`
+      - `REVIEW`
+      - `TUTORIAL`
+      - `VLOG`
+      - `PERSONAL_BRANDING`
+      - `VENUE_PROMOTION`
+      - `ENTERTAINMENT`
+    - UI는 설명 라벨을 다르게 보여줄 수 있다.
+    - AI runtime은 아래 alias를 정규화한다.
+      - `TUTORIAL` -> `INFORMATION_TUTORIAL`
+      - `VLOG` -> `DAILY_VLOG`
+      - `VENUE_PROMOTION` -> `EVENT_PROMOTION`
   - 얼굴 노출 방식
     - 얼굴 포함 직접 출연 (`face-cam`)
     - 손/신체 일부만 등장 (`part-shot`)
@@ -151,10 +156,17 @@
     - `YOUTUBE`
     - `INSTAGRAM`
     - `TIKTOK`
-  - 촬영 예정 여부
-  - 촬영 환경
-    - `shootPlanned=true`일 때만 추가 입력으로 노출
+  - 촬영 / 제작 환경
+    - 촬영 여부는 묻지 않는다.
+    - 사용 가능한 촬영 환경이나 소스 조건을 한 번에 받는다.
 - 하네스는 자유 텍스트보다 선택형 버튼/칩 입력을 우선한다.
+- 고정 입력 잠금 블록은 상품 설명 텍스트 블록보다 위에 배치한다.
+- 고정 입력 뒤에는 초기 아이디어 seed 블록을 별도로 둔다.
+  - 만들고 싶은 이야기 / 아이디어
+  - 살리고 싶은 상황, 문제 제기, 반전 포인트
+  - 원하는 다음 행동
+  - 꼭 넣고 싶은 장면 / 문구
+  - 피하고 싶은 방향
 - planning에서 다시 묻지 않아도 되는 정보는 intake에서 최대한 잠그고, planning은 슬롯 인터뷰에 집중시킨다.
 
 ### `agent-test-chat.html`
@@ -231,8 +243,9 @@
 ### Phase 2. Benchmark / Analysis
 
 - URL 페이지에서 project 생성과 benchmark submit을 실제로 호출한다.
-- analysis 페이지에서 benchmark analysis를 보여주고 reference selection을 제출한다.
-- category 선택을 analysis 페이지 마지막 단계로 고정한다.
+- analysis 페이지에서는 benchmark analysis만 보여준다.
+- reference dimension은 planning 인터뷰에서 자연어 선택지로 수집한다.
+- category 선택은 intake 페이지의 기획 설정 단계에서 진행한다.
 - intake 제출은 별도 intake 페이지에서 backend validation에 맞춘다.
 - intake form은 선택형 고정 입력 contract를 기준으로 렌더링한다.
 - analysis 요약을 intake 상단에 다시 보여주고, 사용자는 그 근거를 본 뒤 제약조건을 입력해야 한다.
@@ -277,8 +290,8 @@
 1. project 생성
 2. benchmark 제출
 3. benchmark analysis 완료 확인
-4. reference selection 제출
-5. category 선택
+4. intake 화면에서 category와 고정 입력 선택
+5. 초기 아이디어 seed 입력
 6. intake 제출
 7. planning 화면 진입
 8. brief 승인
@@ -298,7 +311,7 @@
 ### 시나리오 D. 분석 근거 기반 인터뷰
 
 1. analysis 화면에서 hook / 구조 / 자막 / 편집 리듬 요약 확인
-2. intake 화면에서 얼굴 노출 방식, 길이, 플랫폼, 촬영 여부를 고정
+2. intake 화면에서 category, 얼굴 노출 방식, 길이, 플랫폼, 촬영 / 제작 환경을 고정
 3. planning 첫 질문이 분석 근거를 인용한 `hook_point` 또는 category 우선 슬롯인지 확인
 4. 선택지형 응답이 draft에 반영되는지 확인
 5. 답변이 모호할 때 같은 슬롯에 대한 보완 질문이 최대 2회까지만 생성되는지 확인

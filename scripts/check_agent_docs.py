@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 from pathlib import Path
+import subprocess
 import sys
 
 
@@ -68,6 +69,20 @@ def main() -> int:
     if not (repo / "docs/plans/active/agent-harness-rollout.md").exists():
         print("FAIL: missing active harness rollout plan")
         return 1
+    contract_check = subprocess.run(
+        [sys.executable, str(repo / "scripts/check_project_contracts.py")],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if contract_check.returncode != 0:
+        output = contract_check.stdout.strip()
+        error_output = contract_check.stderr.strip()
+        print(output if output else "FAIL: contract drift check failed")
+        if error_output:
+            print(error_output)
+        return contract_check.returncode
     print("PASS: bukae-backend agent docs and core project files are present")
     return 0
 

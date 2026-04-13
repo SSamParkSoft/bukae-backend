@@ -22,12 +22,6 @@ scenarios:
       - method: GET
         path: /api/v1/projects/{projectId}/benchmark-analysis
         action: wait_reference_analysis
-      - method: POST
-        path: /api/v1/projects/{projectId}/reference-selection
-        action: submit_reference_selection
-      - method: POST
-        path: /api/v1/projects/{projectId}/category
-        action: submit_category_selection
     expect:
       next_page: agent-test-intake
       failure_surface: benchmark
@@ -43,6 +37,9 @@ scenarios:
     page: agent-test-intake
     api_sequence:
       - method: POST
+        path: /api/v1/projects/{projectId}/category
+        action: submit_category_selection
+      - method: POST
         path: /api/v1/projects/{projectId}/intake
         action: submit_fixed_inputs
         payload_shape:
@@ -50,8 +47,9 @@ scenarios:
           faceExposurePlan: string
           targetDurationSec: number
           uploadPlatforms: string[]
-          shootPlanned: boolean
+          shootPlanned: null
           shootEnvironment: string
+          oneLineIntro: string
     expect:
       next_page: agent-test-chat
       state_keys:
@@ -62,9 +60,10 @@ scenarios:
         - face_exposure_selector
         - duration_bucket_selector
         - upload_platform_chip_group
-        - conditional_shoot_environment
+        - shoot_environment_textarea
+        - initial_idea_seed_textarea
 
-  - id: fixed-input-conditional-shoot-follow-up
+  - id: fixed-input-missing-shoot-environment-follow-up
     page: agent-test-chat
     api_sequence:
       - method: GET
@@ -72,7 +71,7 @@ scenarios:
         action: load_planning_question
     given:
       fixed_inputs:
-        shootPlanned: true
+        shootPlanned: null
         shootEnvironment: ""
     expect:
       next_state: waiting_for_user

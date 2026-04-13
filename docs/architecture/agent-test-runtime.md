@@ -40,8 +40,14 @@
 
 ## 분석 후 고정 입력 원칙
 
-- `agent-test-analysis`는 benchmark 결과를 먼저 보여주고, 사용자는 그 결과를 읽은 뒤 category를 확정한다.
+- `agent-test-analysis`는 benchmark 결과를 먼저 보여주고, 사용자는 그 결과를 읽은 뒤 `agent-test-intake`에서 기획 설정을 시작한다.
+- `agent-test-analysis`는 더 이상 category나 reference dimension을 받지 않는다.
 - `agent-test-intake`는 빈 intake 폼이 아니라 `analysis -> fixed input` handoff surface다.
+- intake는 아래 순서를 지켜야 한다.
+  1. 분석 근거 요약 재노출
+  2. 필수 고정 입력 잠금
+  3. 초기 아이디어 seed 수집
+  4. 보조 상품 정보 / 설명 입력
 - intake 상단에는 아래 분석 요약이 다시 보여야 한다.
   - `hookSummary`
   - `persuasionStructureSummary`
@@ -49,13 +55,26 @@
   - `subtitleStyleSummary`
   - `narrationStyleSummary`
   - `adaptableElements`
+  - `doNotCopyElements`
 - 그 아래에서 planning 전에 잠글 고정 입력을 선택형으로 받는다.
   - category
   - face exposure mode
   - target duration bucket
   - upload platforms
-  - shoot planned
   - shoot environment
+- face exposure mode의 canonical 값은 아래를 따른다.
+  - `face-cam`
+  - `part-shot`
+  - `voiceover`
+  - `no-face`
+- duration bucket은 아래 대표값으로 저장한다.
+  - `15`
+  - `30`
+  - `45`
+  - `60`
+- 촬영 여부는 별도 질문으로 받지 않고, 촬영 / 제작 환경 텍스트로만 받는다.
+- 선택형으로 잠글 수 있는 필드는 textarea보다 위에 와야 하며, 초기 아이디어는 고정 입력 다음에 별도 seed 블록으로 배치한다.
+- reference dimension은 analysis 단계에서 받지 않고, planning 질문 중 자연어 선택지로 수집한다.
 
 ## planning 질문 contract
 
@@ -75,15 +94,28 @@
 
 ## 현재 intake surface 메모
 
-- `agent-test-intake`는 모든 backend category enum을 선택 가능하게 유지한다.
+- `agent-test-intake`는 backend canonical category enum을 기준으로 움직이고, 필요하면 UI 라벨만 다르게 보여준다.
+- backend canonical enum
+  - `PRODUCT_PROMOTION`
+  - `REVIEW`
+  - `TUTORIAL`
+  - `VLOG`
+  - `PERSONAL_BRANDING`
+  - `VENUE_PROMOTION`
+  - `ENTERTAINMENT`
+- AI runtime은 legacy alias를 정규화해 planning profile로 사용한다.
+  - `TUTORIAL` -> `INFORMATION_TUTORIAL`
+  - `VLOG` -> `DAILY_VLOG`
+  - `VENUE_PROMOTION` -> `EVENT_PROMOTION`
 - intake 제출 시 아래 고정 입력을 함께 보낸다.
   - `faceExposurePlan`
   - `narrationStyle`
   - `targetDurationSec`
   - `uploadPlatforms`
-  - `shootPlanned`
   - `shootEnvironment`
-- `shootPlanned=true`인데 `shootEnvironment`가 비어 있으면 planning에서 조건부 보완 질문이 다시 열릴 수 있다.
+- `shootPlanned`는 legacy nullable field로 남지만 UI에서는 묻지 않는다.
+- `shootEnvironment`가 비어 있으면 planning 품질을 위해 고정 입력 단계에서 먼저 채우도록 한다.
+- `oneLineIntro`는 현재 UI에서 초기 아이디어 / 만들고 싶은 이야기 seed로 사용한다.
 - `agent-test-chat`은 `canonicalSlotState`를 그대로 보여주며, revise 요청이 들어오면 `reopened_slots`와 `requested_values`를 함께 표시해야 한다.
 - `agent-test-guide`는 `productionSurface.revision_focus`를 읽어 다시 열린 슬롯, scene/script 재작성 포인트, 권장 요청값을 보여줘야 한다.
 - guide 화면에서 사용자가 수정 포인트 버튼을 누르면 `briefRevisionNote`가 자동으로 채워지고, 같은 화면에서 바로 `brief-revise`를 보낸 뒤 chat 화면으로 돌아가 planning 후속 질문을 이어갈 수 있어야 한다.

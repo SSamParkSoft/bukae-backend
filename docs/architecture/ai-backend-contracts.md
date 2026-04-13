@@ -34,9 +34,19 @@
 - persistence queue: `project-persistence`
 - `POST /planning/refresh-options`는 별도 signal이 아니라 `refresh_request` 타입의 planning message로 변환된다.
 - intake payload는 상품 정보 외에도 공통 고정 입력을 포함한다.
+  - `faceExposurePlan: string`
+    - canonical value: `face-cam | part-shot | voiceover | no-face`
+  - `targetDurationSec: number`
+    - UI는 bucket 선택형으로 받고 backend에는 대표 초 값으로 보낸다.
   - `uploadPlatforms: string[]`
   - `shootPlanned: boolean | null`
+    - legacy nullable field
+    - UI에서는 더 이상 별도 질문으로 받지 않는다.
   - `shootEnvironment: string`
+    - 촬영 여부 대신 직접 받는 제작 환경 / 사용 가능 소스 조건
+  - `oneLineIntro: string`
+    - 현재 UI에서는 초기 아이디어 / 만들고 싶은 이야기 seed로 사용한다.
+  - intake UI는 `analysis -> fixed input` handoff surface여야 하며, 분석 요약 재노출 후 선택형-first로 고정 입력을 잠근다.
   - planning bridge는 이 값을 `filled_slots`와 generation context로 전달한다.
 - planning response는 `canonicalSlotState`를 함께 노출한다.
   - 표준 슬롯: `hook_point`, `story_direction`, `core_message`, `target_reaction`, `cta_goal`

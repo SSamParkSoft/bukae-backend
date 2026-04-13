@@ -6,6 +6,7 @@ import com.java.bukae.project.dto.request.SelectCategoryRequest;
 import com.java.bukae.project.dto.request.SubmitIntakeRequest;
 import com.java.bukae.project.dto.response.CategorySelectionResponse;
 import com.java.bukae.project.dto.response.IntakeResponse;
+import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
 import com.java.bukae.project.entity.ContentCategory;
 import com.java.bukae.project.entity.IntakeSubmission;
 import com.java.bukae.project.entity.ProductFactSheet;
@@ -16,11 +17,11 @@ import com.java.bukae.project.entity.ProjectEventType;
 import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectView;
 import com.java.bukae.project.repository.IntakeSubmissionRepository;
+import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.ProductFactSheetRepository;
 import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
-import com.java.bukae.project.repository.ReferenceSelectionRepository;
 import com.java.bukae.project.workflow.TemporalWorkflowGateway;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSelectCategorySignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitIntakeSignal;
@@ -43,7 +44,7 @@ public class ProjectIntakeService {
     private final ProjectRepository projectRepository;
     private final ProjectViewRepository projectViewRepository;
     private final ProjectEventRepository projectEventRepository;
-    private final ReferenceSelectionRepository referenceSelectionRepository;
+    private final BenchmarkAnalysisRepository benchmarkAnalysisRepository;
     private final IntakeSubmissionRepository intakeSubmissionRepository;
     private final ProductFactSheetRepository productFactSheetRepository;
     private final TemporalWorkflowGateway temporalWorkflowGateway;
@@ -204,8 +205,11 @@ public class ProjectIntakeService {
     }
 
     private void validateCategorySelectionAllowed(UUID projectId, Project project) {
-        if (referenceSelectionRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId).isEmpty()) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "참고 요소 선택 이후에만 카테고리를 선택할 수 있습니다.");
+        if (benchmarkAnalysisRepository.findTopByProjectIdAndStatusOrderByCompletedAtDesc(
+                projectId,
+                BenchmarkAnalysisStatus.COMPLETED
+        ).isEmpty()) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "분석 완료 이후에만 카테고리를 선택할 수 있습니다.");
         }
         if (project.getStatus() == ProjectStatus.PLANNING_READY
                 || project.getStatus() == ProjectStatus.PLANNING_IN_PROGRESS
@@ -323,10 +327,7 @@ public class ProjectIntakeService {
         if (normalizeStringList(payload.uploadPlatforms()).isEmpty()) {
             missingFields.add("upload_platforms");
         }
-        if (payload.shootPlanned() == null) {
-            missingFields.add("shoot_planned");
-        }
-        if (Boolean.TRUE.equals(payload.shootPlanned()) && trimToNull(payload.shootEnvironment()) == null) {
+        if (trimToNull(payload.shootEnvironment()) == null) {
             missingFields.add("shoot_environment");
         }
         return missingFields;
@@ -350,7 +351,7 @@ public class ProjectIntakeService {
             SubmitIntakeRequest.IntakePayload payload,
             List<String> missingFields
     ) {
-        int totalStrategicFields = 4 + (Boolean.TRUE.equals(payload.shootPlanned()) ? 1 : 0);
+        int totalStrategicFields = 4;
         int completedFields = totalStrategicFields - missingFields.size();
         List<String> defaultsUsed = new java.util.ArrayList<>();
         if (trimToNull(payload.faceExposurePlan()) == null) {
@@ -365,10 +366,7 @@ public class ProjectIntakeService {
         if (normalizeStringList(payload.uploadPlatforms()).isEmpty()) {
             defaultsUsed.add("upload_platforms");
         }
-        if (payload.shootPlanned() == null) {
-            defaultsUsed.add("shoot_planned");
-        }
-        if (Boolean.TRUE.equals(payload.shootPlanned()) && trimToNull(payload.shootEnvironment()) == null) {
+        if (trimToNull(payload.shootEnvironment()) == null) {
             defaultsUsed.add("shoot_environment");
         }
         Map<String, Object> quality = new LinkedHashMap<>();
@@ -376,8 +374,7 @@ public class ProjectIntakeService {
         quality.put("has_face_plan", trimToNull(payload.faceExposurePlan()) != null);
         quality.put("has_target_duration", payload.targetDurationSec() != null);
         quality.put("has_upload_platforms", !normalizeStringList(payload.uploadPlatforms()).isEmpty());
-        quality.put("has_shoot_plan", payload.shootPlanned() != null);
-        quality.put("has_shoot_environment", !Boolean.TRUE.equals(payload.shootPlanned()) || trimToNull(payload.shootEnvironment()) != null);
+        quality.put("has_shoot_environment", trimToNull(payload.shootEnvironment()) != null);
         quality.put("defaults_used", defaultsUsed);
         quality.put("followup_slots", missingFields);
         return quality;

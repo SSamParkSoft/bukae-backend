@@ -6,23 +6,23 @@ const DEFAULT_CATEGORY = "PRODUCT_PROMOTION";
 const CATEGORY_LABELS = {
     PRODUCT_PROMOTION: "상품 홍보형",
     REVIEW: "후기/리뷰형",
-    TUTORIAL: "튜토리얼형",
+    TUTORIAL: "정보 전달형 / 튜토리얼형",
     INFORMATION_TUTORIAL: "정보 전달형",
     VLOG: "브이로그형",
     DAILY_VLOG: "브이로그형",
     PERSONAL_BRANDING: "자기서사형",
-    VENUE_PROMOTION: "인터뷰/공간 홍보형",
-    EVENT_PROMOTION: "인터뷰/토크형",
+    VENUE_PROMOTION: "공간/이벤트 홍보형",
+    EVENT_PROMOTION: "공간/이벤트 홍보형",
     ENTERTAINMENT: "챌린지/밈 활용형"
 };
 const CATEGORY_OPTIONS = [
     "PRODUCT_PROMOTION",
-    "INFORMATION_TUTORIAL",
     "REVIEW",
-    "DAILY_VLOG",
+    "TUTORIAL",
+    "VLOG",
     "PERSONAL_BRANDING",
+    "VENUE_PROMOTION",
     "ENTERTAINMENT",
-    "EVENT_PROMOTION"
 ];
 const FACE_EXPOSURE_OPTIONS = [
     { value: "face-cam", label: "얼굴 포함 직접 출연" },
@@ -1502,8 +1502,8 @@ function renderRuntimeIntakePage(initial = false) {
             { title: "face exposure", value: state.draft.intake?.faceExposurePlan || "없음" },
             { title: "duration", value: String(state.draft.intake?.targetDurationSec || "없음") },
             { title: "platforms", value: normalizeDraftListValue(state.draft.intake?.uploadPlatforms).join(", ") || "없음" },
-            { title: "shoot planned", value: String(parseBooleanOrNull(state.draft.intake?.shootPlanned)) },
-            { title: "shoot environment", value: state.draft.intake?.shootEnvironment || "없음" }
+            { title: "shoot / source environment", value: state.draft.intake?.shootEnvironment || "없음" },
+            { title: "initial idea seed", value: state.draft.intake?.oneLineIntro || "없음" }
         ]
     });
 }
@@ -1552,7 +1552,10 @@ async function submitReferenceSelection() {
     if (!state.projectId || !state.benchmark.analysis?.benchmarkAnalysisId) {
         throw new Error("reference selection을 제출할 준비가 되지 않았습니다.");
     }
-    const selectedDimensions = state.draft.selectedDimensions.length ? state.draft.selectedDimensions : [REFERENCE_DIMENSIONS[0]];
+    const selectedDimensions = state.draft.selectedDimensions.length ? state.draft.selectedDimensions : [];
+    if (!selectedDimensions.length) {
+        throw new Error("참고 요소를 최소 1개 이상 선택해 주세요.");
+    }
     const response = await apiRequest(`/projects/${state.projectId}/reference-selection`, {
         method: "POST",
         body: {
@@ -1595,11 +1598,12 @@ async function submitIntake() {
         throw new Error("project가 없습니다.");
     }
 
+    await ensureCategorySelectedForIntake();
     const payload = buildIntakePayload(state.draft.intake);
     const response = await apiRequest(`/projects/${state.projectId}/intake`, {
         method: "POST",
         body: {
-            category: state.draft.category || DEFAULT_CATEGORY,
+            category: state.project?.category || state.draft.category || DEFAULT_CATEGORY,
             payload
         }
     });
@@ -1623,6 +1627,32 @@ async function submitIntake() {
     }, 140);
 }
 
+async function ensureCategorySelectedForIntake() {
+    const nextCategory = state.draft.category || DEFAULT_CATEGORY;
+    if (state.project?.category === nextCategory) {
+        return;
+    }
+    if (state.project?.category && state.project.category !== nextCategory) {
+        throw new Error("이미 선택된 카테고리가 있습니다. 현재 project에서는 카테고리를 변경할 수 없습니다.");
+    }
+    const response = await apiRequest(`/projects/${state.projectId}/category`, {
+        method: "POST",
+        body: {
+            category: nextCategory
+        }
+    });
+    updateState((draft) => {
+        draft.draft.category = response.category || nextCategory;
+        draft.project = {
+            ...(draft.project || {}),
+            category: response.category || nextCategory,
+            status: response.projectStatus || draft.project?.status,
+            currentStep: response.currentStep || draft.project?.currentStep
+        };
+    });
+    await refreshProjectBundle();
+}
+
 function buildIntakePayload(intake) {
     return {
         productUrl: intake.productUrl || "",
@@ -1638,7 +1668,7 @@ function buildIntakePayload(intake) {
         narrationStyle: intake.narrationStyle || "",
         targetDurationSec: parseIntegerOrNull(intake.targetDurationSec),
         uploadPlatforms: normalizeDraftListValue(intake.uploadPlatforms),
-        shootPlanned: parseBooleanOrNull(intake.shootPlanned),
+        shootPlanned: null,
         shootEnvironment: intake.shootEnvironment || "",
         mustIncludePhrases: splitList(intake.mustIncludePhrases),
         avoidPhrases: splitList(intake.avoidPhrases)

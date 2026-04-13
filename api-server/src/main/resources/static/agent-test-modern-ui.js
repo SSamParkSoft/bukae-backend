@@ -26,15 +26,15 @@ const AGENT_TEST_PAGE_META = {
     },
     analysis: {
         eyebrow: "벤치마크 분석",
-        title: "분석 결과를 읽고 reference와 category를 확정",
-        subtitle: "실제 benchmark 결과를 읽고 참고 요소와 제작 카테고리를 정한 뒤 intake 단계로 넘어갑니다.",
-        footer: "analysis 페이지에서는 benchmark 결과와 category 선택까지만 진행합니다."
+        title: "분석 결과를 정확히 읽고 다음 설정으로 이동",
+        subtitle: "실제 benchmark 결과의 훅, 구조, 편집, 댓글 반응, CTA 전략을 먼저 이해합니다.",
+        footer: "analysis 페이지에서는 선택을 받지 않고 분석 결과만 보여줍니다."
     },
     intake: {
         eyebrow: "추가 정보 입력",
-        title: "제작에 필요한 추가 정보를 입력",
-        subtitle: "analysis에서 고른 category를 바탕으로 필요한 제작 정보를 입력하고 planning으로 넘깁니다.",
-        footer: "추가 정보 제출이 완료되면 planning이 자동으로 이어집니다."
+        title: "기획 설정과 초기 아이디어 입력",
+        subtitle: "만들 영상의 기본 조건을 고르고, 이미 생각해둔 아이디어가 있으면 최대한 적어 AI 기획으로 넘깁니다.",
+        footer: "기획 설정과 초기 아이디어가 정리되면 planning 단계에서 필요한 질문만 남도록 합니다."
     },
     chat: {
         eyebrow: "기획 작업실",
@@ -63,15 +63,43 @@ const REFERENCE_DIMENSION_LABELS = {
 const CATEGORY_LABELS = {
     PRODUCT_PROMOTION: "상품 홍보형",
     REVIEW: "후기/리뷰형",
-    TUTORIAL: "정보 전달형",
+    TUTORIAL: "정보 전달형 / 튜토리얼형",
+    INFORMATION_TUTORIAL: "정보 전달형",
     VLOG: "브이로그형",
+    DAILY_VLOG: "브이로그형",
     PERSONAL_BRANDING: "자기서사형",
     VENUE_PROMOTION: "공간/이벤트 홍보형",
+    EVENT_PROMOTION: "공간/이벤트 홍보형",
     ENTERTAINMENT: "챌린지/밈 활용형"
 };
 
-const CATEGORY_OPTIONS = Object.keys(CATEGORY_LABELS);
+const CATEGORY_OPTIONS = [
+    "PRODUCT_PROMOTION",
+    "REVIEW",
+    "TUTORIAL",
+    "VLOG",
+    "PERSONAL_BRANDING",
+    "VENUE_PROMOTION",
+    "ENTERTAINMENT"
+];
 const SUPPORTED_INTAKE_CATEGORIES = CATEGORY_OPTIONS;
+const FACE_EXPOSURE_OPTIONS = [
+    { value: "face-cam", label: "얼굴 포함 직접 출연" },
+    { value: "part-shot", label: "손/신체 일부만 등장" },
+    { value: "voiceover", label: "목소리만" },
+    { value: "no-face", label: "화면 녹화/자료 위주" }
+];
+const DURATION_BUCKET_OPTIONS = [
+    { value: "15", label: "15초 이내" },
+    { value: "30", label: "15~30초" },
+    { value: "45", label: "30~45초" },
+    { value: "60", label: "45~60초" }
+];
+const PLATFORM_OPTIONS = [
+    { value: "YOUTUBE", label: "유튜브" },
+    { value: "INSTAGRAM", label: "인스타그램" },
+    { value: "TIKTOK", label: "틱톡" }
+];
 
 const AGENT_TEST_STEP_SEQUENCE = [
     {
@@ -328,15 +356,14 @@ function renderAnalysisPage(initial = false) {
         processStep: currentStep,
         actionsHTML: `
             <button class="agent-button agent-button--secondary" type="button" data-agent-action="analysis-refresh">분석 새로고침</button>
+            <a class="agent-button agent-button--primary" href="/agent-test-intake.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}">기획 설정으로 이동</a>
             <a class="agent-button agent-button--ghost" href="/agent-test-url.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}">URL로 돌아가기</a>
         `,
         leftHTML: [
             analysisFailure ? buildFailurePanel(analysisFailure, { title: "분석 처리 중 오류가 발생했습니다." }) : "",
             processing ? buildPageSkeleton("analysis") : [
                 buildAnalysisNarrativePanel(benchmark, submission),
-                buildSceneDeepDivePanel(benchmark),
-                renderReferenceSelectionPanel(),
-                renderCategorySelectionPanel(benchmark)
+                buildSceneDeepDivePanel(benchmark)
             ].join("")
         ].join(""),
         rightHTML: buildAnalysisSignalPanel(benchmark, submission, currentStep),
@@ -361,30 +388,6 @@ function renderIntakePage(initial = false) {
     }
 
     const projectCategory = state.project?.category || "";
-    if (!projectCategory) {
-        root.innerHTML = buildShell("intake", {
-            hideHeaderCopy: true,
-            processStep: state.project?.currentStep || "CATEGORY_SELECTION",
-            actionsHTML: `
-                <a class="agent-button agent-button--primary" href="/agent-test-analysis.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}">분석으로 돌아가기</a>
-            `,
-            leftHTML: buildPanel({
-                eyebrow: "카테고리 필요",
-                title: "먼저 분석 화면에서 카테고리를 선택해야 합니다.",
-                leadHTML: "이 페이지는 카테고리 선택 이후의 추가 정보 입력 화면입니다.",
-                bodyHTML: `
-                    <div class="agent-preview-grid">
-                        <article class="agent-preview-card">
-                            <strong>현재 단계</strong>
-                            <span>${escapeHTML(state.project?.currentStep || "CATEGORY_SELECTION")}</span>
-                        </article>
-                    </div>
-                `
-            })
-        });
-        return;
-    }
-
     const selectedCategory = projectCategory || state.draft.category || DEFAULT_CATEGORY;
     const benchmark = state.benchmark.analysis || {};
     const currentStep = state.project?.currentStep || "INTAKE_FORM";
@@ -405,12 +408,13 @@ function renderIntakePage(initial = false) {
                     actionLabel: "추가 정보 다시 제출"
                 })
                 : "",
+            buildAnalysisHandoffPanel(benchmark),
             renderIntakeWorkspacePanel(selectedCategory, benchmark)
         ].join(""),
         footerHTML: `
             <div class="agent-footnote">
                 <strong>입력 체크포인트</strong>
-                <span>카테고리는 분석 단계에서 이미 확정했습니다. 여기서는 제작에 필요한 추가 정보만 정리해서 기획 단계로 넘깁니다.</span>
+                <span>분석 단계에서는 결과만 확인했고, 여기서 카테고리와 고정 입력을 잠근 뒤 초기 아이디어를 함께 정리해 기획 단계로 넘깁니다.</span>
             </div>
         `
     });
@@ -818,6 +822,25 @@ function buildFieldGroup({ id, label, value = "", placeholder = "", type = "text
             <select class="agent-select" id="${escapeAttribute(id)}"${disabledAttr}>
                 ${options.map((option) => `<option value="${escapeAttribute(option.value)}" ${String(option.value) === String(value) ? "selected" : ""}>${escapeHTML(option.label)}</option>`).join("")}
             </select>
+        `;
+    } else if (type === "choice_chips") {
+        controlHTML = `
+            <div class="agent-chip-grid" id="${escapeAttribute(id)}" data-input-kind="choice-chips" aria-label="${escapeAttribute(label)}">
+                ${options.map((option) => {
+                    const active = String(option.value) === String(value);
+                    return `
+                        <button
+                            type="button"
+                            class="agent-chip agent-chip--toggle ${active ? "is-active" : ""}"
+                            data-chip-value="${escapeAttribute(option.value)}"
+                            aria-pressed="${active ? "true" : "false"}"
+                            ${disabledAttr}
+                        >
+                            ${escapeHTML(option.label)}
+                        </button>
+                    `;
+                }).join("")}
+            </div>
         `;
     } else if (type === "chip_group") {
         const selectedValues = normalizeDraftListValue(value);
@@ -2427,10 +2450,11 @@ function planningMessageTypeLabel(type) {
 
 function renderReferenceSelectionPanel() {
     const selectedDimensions = Array.isArray(state.draft.selectedDimensions) ? state.draft.selectedDimensions : [];
+    const canSubmit = selectedDimensions.length > 0;
     return buildPanel({
         eyebrow: "Reference Selection",
         title: "참고 요소 선택",
-        leadHTML: "backend가 허용하는 reference dimension만 카드 형태로 선택합니다.",
+        leadHTML: "analysis를 읽고 실제로 가져갈 reference dimension을 직접 잠급니다. 최소 1개는 명시적으로 선택해야 다음 단계 판단이 흔들리지 않습니다.",
         metaHTML: `<span class="agent-chip is-neutral">${escapeHTML(`${selectedDimensions.length}개 선택됨`)}</span>`,
         bodyHTML: `
             <div class="agent-chip-grid" data-agent-role="reference-dimensions">
@@ -2452,7 +2476,7 @@ function renderReferenceSelectionPanel() {
             </div>
         `,
         footerHTML: `
-            <button class="agent-button agent-button--primary" type="button" data-agent-action="analysis-submit-reference">참고 요소 제출</button>
+            <button class="agent-button agent-button--primary" type="button" data-agent-action="analysis-submit-reference" ${canSubmit ? "" : "disabled"}>참고 요소 제출</button>
             <button class="agent-button agent-button--secondary" type="button" data-agent-action="analysis-refresh">분석 새로고침</button>
         `
     });
@@ -2494,10 +2518,157 @@ function renderCategorySelectionPanel(benchmark) {
     });
 }
 
-function buildIntakeFieldMarkup(intake) {
-    const shootPlanned = String(intake.shootPlanned || "").trim().toLowerCase() === "true";
+function getIntakeFixedInputMissingFields(intake) {
+    const missing = [];
+    const platforms = normalizeDraftListValue(intake.uploadPlatforms);
+    if (!String(state.draft.category || "").trim()) {
+        missing.push("카테고리");
+    }
+    if (!String(intake.faceExposurePlan || "").trim()) {
+        missing.push("얼굴 노출 방식");
+    }
+    if (!String(intake.targetDurationSec || "").trim()) {
+        missing.push("목표 길이");
+    }
+    if (!platforms.length) {
+        missing.push("업로드 플랫폼");
+    }
+    if (!String(intake.shootEnvironment || "").trim()) {
+        missing.push("촬영 환경");
+    }
+    return missing;
+}
+
+function buildAnalysisHandoffPanel(benchmark) {
+    const adaptable = arrayOrSingle(benchmark?.adaptableElements || benchmark?.benchmarkDna?.adaptable_elements).filter(Boolean);
+    const doNotCopy = arrayOrSingle(benchmark?.doNotCopyElements || benchmark?.riskReport?.do_not_copy_elements).filter(Boolean);
+    const evidenceItems = [
+        { title: "훅 포인트", value: benchmark?.hookSummary || "아직 훅 요약이 없습니다." },
+        { title: "스토리 구조", value: benchmark?.persuasionStructureSummary || "아직 구조 요약이 없습니다." },
+        { title: "컷 리듬", value: benchmark?.editPace || "아직 편집 리듬 요약이 없습니다." },
+        { title: "자막 스타일", value: benchmark?.subtitleStyleSummary || "아직 자막 요약이 없습니다." },
+        { title: "말투 / 나레이션", value: benchmark?.narrationStyleSummary || "아직 나레이션 요약이 없습니다." }
+    ];
+    return buildPanel({
+        eyebrow: "Analysis Handoff",
+        title: "분석 근거를 다시 확인하고 잠글 제약조건을 정합니다",
+        leadHTML: "planning 전에 다시 묻지 않도록, 먼저 이 benchmark 근거를 읽고 고정 입력을 잠가 주세요.",
+        bodyHTML: `
+            <div class="agent-preview-grid">
+                ${evidenceItems.map((item) => `
+                    <article class="agent-preview-card">
+                        <strong>${escapeHTML(item.title)}</strong>
+                        <span>${escapeHTML(item.value)}</span>
+                    </article>
+                `).join("")}
+            </div>
+            ${buildBulletSection("우리 영상에 가져올 점", adaptable.length ? adaptable : ["아직 adaptable 요소가 없습니다."])}
+            ${buildBulletSection("그대로 베끼지 말아야 할 점", doNotCopy.length ? doNotCopy : ["아직 do-not-copy 요소가 없습니다."])}
+        `
+    });
+}
+
+function buildIntakeFieldMarkup(intake, selectedCategory) {
     const fieldsets = [
-        buildFieldSet("상품 정보", [
+        buildFieldSet("1. 고정 입력 잠금", [
+            buildFieldGroup({
+                id: "agent-intake-category",
+                label: "만들고 싶은 영상의 카테고리",
+                value: selectedCategory || DEFAULT_CATEGORY,
+                type: "choice_chips",
+                options: CATEGORY_OPTIONS.map((option) => ({ value: option, label: CATEGORY_LABELS[option] || option })),
+                help: "분석 영상의 분류가 아니라, 지금 만들 영상의 목적을 고릅니다.",
+                span: 2
+            }),
+            buildFieldGroup({
+                id: "agent-intake-face-exposure",
+                label: "얼굴 노출 방식",
+                value: intake.faceExposurePlan || "",
+                type: "choice_chips",
+                options: FACE_EXPOSURE_OPTIONS,
+                help: "planning 전에 먼저 잠가 두는 필수 제약입니다.",
+                span: 2
+            }),
+            buildFieldGroup({
+                id: "agent-intake-duration",
+                label: "목표 영상 길이",
+                value: intake.targetDurationSec || "",
+                type: "choice_chips",
+                options: DURATION_BUCKET_OPTIONS,
+                help: "현재 하네스는 구간 선택을 대표 초 값으로 저장합니다.",
+                span: 2
+            }),
+            buildFieldGroup({
+                id: "agent-intake-platforms",
+                label: "업로드 플랫폼",
+                value: intake.uploadPlatforms || "",
+                type: "chip_group",
+                options: PLATFORM_OPTIONS,
+                span: 2
+            }),
+            buildFieldGroup({
+                id: "agent-intake-shoot-environment",
+                label: "촬영 / 제작 환경",
+                value: intake.shootEnvironment || "",
+                placeholder: "예: 집, 사무실, 매장, 야외, 차 안, 학교, 화면 녹화, 기존 사진/자료 위주",
+                type: "textarea",
+                rows: 3,
+                help: "촬영 여부를 따로 묻지 않고, 실제로 쓸 수 있는 환경과 소스를 한 번에 적습니다.",
+                span: 2
+            })
+        ]),
+        buildFieldSet("2. 초기 아이디어", [
+            buildFieldGroup({
+                id: "agent-intake-one-line",
+                label: "이미 생각해둔 아이디어 / 만들고 싶은 이야기",
+                value: intake.oneLineIntro || "",
+                placeholder: "예: 대학생 때 창업해서 2년 만에 포르쉐를 산 이야기를 하고 싶어요.",
+                type: "textarea",
+                rows: 4,
+                help: "비워도 되지만, 아이디어가 있으면 최대한 적어두면 3단계 AI 기획 질문이 훨씬 정확해집니다.",
+                span: 2
+            }),
+            buildFieldGroup({
+                id: "agent-intake-core-problem",
+                label: "살리고 싶은 상황 / 문제 제기 / 반전 포인트",
+                value: intake.coreProblem || "",
+                placeholder: "예: 처음엔 다들 안 된다고 했지만, 실제 결과로 보여주고 싶어요.",
+                type: "textarea",
+                rows: 3,
+                span: 2
+            }),
+            buildFieldGroup({
+                id: "agent-intake-target-customer",
+                label: "보여주고 싶은 대상",
+                value: intake.targetCustomer || "",
+                placeholder: "예: 창업을 고민하는 대학생, 실용적인 제품을 찾는 1인가구"
+            }),
+            buildFieldGroup({
+                id: "agent-intake-cta-goal",
+                label: "원하는 다음 행동",
+                value: intake.ctaGoal || "",
+                placeholder: "댓글, 팔로우, 구매, 다음 편 유도"
+            }),
+            buildFieldGroup({
+                id: "agent-intake-must-include",
+                label: "꼭 넣고 싶은 장면 / 문구",
+                value: intake.mustIncludePhrases || "",
+                placeholder: "예: 포르쉐 키를 처음 보여주는 장면, 창업 첫 실패 이야기",
+                type: "textarea",
+                rows: 3,
+                span: 2
+            }),
+            buildFieldGroup({
+                id: "agent-intake-avoid",
+                label: "피하고 싶은 방향",
+                value: intake.avoidPhrases || "",
+                placeholder: "예: 너무 자랑처럼 보이는 톤, 과장 광고 느낌",
+                type: "textarea",
+                rows: 3,
+                span: 2
+            })
+        ]),
+        buildFieldSet("3. 상품 / 근거 정보", [
             buildFieldGroup({
                 id: "agent-intake-product-url",
                 label: "상품 URL",
@@ -2507,24 +2678,9 @@ function buildIntakeFieldMarkup(intake) {
             }),
             buildFieldGroup({
                 id: "agent-intake-product-name",
-                label: "상품명",
+                label: "상품명 / 소재명",
                 value: intake.productName || "",
-                placeholder: "상품명"
-            }),
-            buildFieldGroup({
-                id: "agent-intake-one-line",
-                label: "한 줄 소개",
-                value: intake.oneLineIntro || "",
-                placeholder: "이 영상으로 가장 먼저 각인하고 싶은 한 줄"
-            }),
-            buildFieldGroup({
-                id: "agent-intake-core-problem",
-                label: "핵심 문제",
-                value: intake.coreProblem || "",
-                placeholder: "시청자가 공감해야 할 문제 또는 상황",
-                type: "textarea",
-                rows: 3,
-                span: 2
+                placeholder: "상품명 또는 영상 소재명"
             }),
             buildFieldGroup({
                 id: "agent-intake-core-benefits",
@@ -2551,107 +2707,19 @@ function buildIntakeFieldMarkup(intake) {
                 placeholder: "가격 또는 혜택"
             }),
             buildFieldGroup({
-                id: "agent-intake-target-customer",
-                label: "타겟 고객",
-                value: intake.targetCustomer || "",
-                placeholder: "예: 청소를 자주 하는 40~50대 주부"
-            }),
-            buildFieldGroup({
-                id: "agent-intake-cta-goal",
-                label: "CTA 목표",
-                value: intake.ctaGoal || "",
-                placeholder: "댓글, 팔로우, 구매, 다음 편 유도"
-            })
-        ]),
-        buildFieldSet("제작 정보", [
-            buildFieldGroup({
-                id: "agent-intake-face-exposure",
-                label: "얼굴 노출 계획",
-                value: intake.faceExposurePlan || "",
-                type: "select",
-                options: [
-                    { value: "", label: "선택 안 함" },
-                    { value: "face_on", label: "얼굴 노출 있음" },
-                    { value: "face_off", label: "얼굴 노출 없음" },
-                    { value: "hands_only", label: "손만 노출" }
-                ]
-            }),
-            buildFieldGroup({
                 id: "agent-intake-narration",
                 label: "나레이션 방식",
                 value: intake.narrationStyle || "",
                 type: "select",
                 options: [
                     { value: "", label: "선택 안 함" },
-                    { value: "tts", label: "TTS" },
+                    { value: "voiceover", label: "목소리만" },
                     { value: "human_voice", label: "사람 보이스" },
                     { value: "mixed", label: "혼합" },
-                    { value: "no_narration", label: "나레이션 없음" }
+                    { value: "no_narration", label: "나레이션 없음" },
+                    { value: "tts", label: "TTS" }
                 ]
             }),
-            buildFieldGroup({
-                id: "agent-intake-duration",
-                label: "목표 영상 길이",
-                value: intake.targetDurationSec || "",
-                type: "select",
-                options: [
-                    { value: "", label: "선택 안 함" },
-                    { value: "15", label: "15초 이내" },
-                    { value: "30", label: "15~30초" },
-                    { value: "45", label: "30~45초" },
-                    { value: "60", label: "45~60초" }
-                ],
-                help: "현재 하네스는 구간 선택을 대표값 초(second)로 저장합니다."
-            }),
-            buildFieldGroup({
-                id: "agent-intake-platforms",
-                label: "업로드 플랫폼",
-                value: intake.uploadPlatforms || "",
-                type: "chip_group",
-                options: [
-                    { value: "YOUTUBE", label: "유튜브" },
-                    { value: "INSTAGRAM", label: "인스타그램" },
-                    { value: "TIKTOK", label: "틱톡" }
-                ],
-                span: 2
-            }),
-            buildFieldGroup({
-                id: "agent-intake-shoot-planned",
-                label: "촬영 여부",
-                value: intake.shootPlanned || "",
-                type: "select",
-                options: [
-                    { value: "", label: "선택 안 함" },
-                    { value: "true", label: "촬영 예정" },
-                    { value: "false", label: "기존 소스 활용" }
-                ]
-            }),
-            buildFieldGroup({
-                id: "agent-intake-shoot-environment",
-                label: "촬영 환경",
-                value: intake.shootEnvironment || "",
-                placeholder: "집, 사무실, 매장, 야외 등",
-                disabled: !shootPlanned,
-                help: shootPlanned ? "촬영 예정이면 실제 환경을 적어 주세요." : "촬영 예정일 때만 입력합니다."
-            }),
-            buildFieldGroup({
-                id: "agent-intake-must-include",
-                label: "꼭 넣고 싶은 문구",
-                value: intake.mustIncludePhrases || "",
-                placeholder: "반드시 포함할 표현을 쉼표로 구분",
-                type: "textarea",
-                rows: 3,
-                span: 2
-            }),
-            buildFieldGroup({
-                id: "agent-intake-avoid",
-                label: "피하고 싶은 표현",
-                value: intake.avoidPhrases || "",
-                placeholder: "피해야 할 표현을 쉼표로 구분",
-                type: "textarea",
-                rows: 3,
-                span: 2
-            })
         ])
     ];
 
@@ -2659,13 +2727,22 @@ function buildIntakeFieldMarkup(intake) {
 }
 
 function renderIntakeWorkspacePanel(selectedCategory, benchmark) {
+    const missingFixedInputs = getIntakeFixedInputMissingFields(state.draft.intake);
+    const readyToSubmit = missingFixedInputs.length === 0;
     return buildPanel({
-        eyebrow: "추가 정보",
-        title: "제작 정보 입력",
-        leadHTML: `${escapeHTML(CATEGORY_LABELS[selectedCategory] || selectedCategory || DEFAULT_CATEGORY)} 제작에 필요한 정보만 입력합니다.`,
-        bodyHTML: buildIntakeFieldMarkup(state.draft.intake),
+        eyebrow: "Fixed Inputs",
+        title: "고정 입력을 먼저 잠급니다",
+        leadHTML: `${escapeHTML(CATEGORY_LABELS[selectedCategory] || selectedCategory || DEFAULT_CATEGORY)} 제작 기준으로 planning 전에 다시 묻지 않을 제약을 먼저 확정합니다.`,
+        bodyHTML: `
+            ${missingFixedInputs.length ? `
+                <div class="agent-copy" style="margin-bottom: 16px;">먼저 잠가야 할 항목: ${escapeHTML(missingFixedInputs.join(", "))}</div>
+            ` : `
+                <div class="agent-copy" style="margin-bottom: 16px;">필수 고정 입력이 모두 채워졌습니다. 아래 보조 정보는 planning 품질을 더 올릴 때만 추가로 적으면 됩니다.</div>
+            `}
+            ${buildIntakeFieldMarkup(state.draft.intake, selectedCategory)}
+        `,
         footerHTML: `
-            <button class="agent-button agent-button--primary" type="button" data-agent-action="intake-submit">추가 정보 제출</button>
+            <button class="agent-button agent-button--primary" type="button" data-agent-action="intake-submit" ${readyToSubmit ? "" : "disabled"}>고정 입력 잠그고 planning으로 이동</button>
         `
     });
 }
@@ -3300,10 +3377,7 @@ function bindIntakeFieldInputs() {
         "agent-intake-price-offer": "priceOrOffer",
         "agent-intake-target-customer": "targetCustomer",
         "agent-intake-cta-goal": "ctaGoal",
-        "agent-intake-face-exposure": "faceExposurePlan",
         "agent-intake-narration": "narrationStyle",
-        "agent-intake-duration": "targetDurationSec",
-        "agent-intake-shoot-planned": "shootPlanned",
         "agent-intake-shoot-environment": "shootEnvironment",
         "agent-intake-must-include": "mustIncludePhrases",
         "agent-intake-avoid": "avoidPhrases"
@@ -3322,6 +3396,7 @@ function bindIntakeFieldInputs() {
                 .map((button) => button.getAttribute("data-chip-value"))
                 .filter(Boolean);
             updateDraftValue(["intake", "uploadPlatforms"], selected.join(", "));
+            renderCurrentPage();
         };
         platformGroup.querySelectorAll("[data-chip-value]").forEach((button) => {
             button.addEventListener("click", () => {
@@ -3333,16 +3408,27 @@ function bindIntakeFieldInputs() {
         });
     }
 
-    const shootPlanned = document.querySelector("#agent-intake-shoot-planned");
-    if (shootPlanned && !shootPlanned.dataset.agentRerenderBound) {
-        shootPlanned.dataset.agentRerenderBound = "1";
-        shootPlanned.addEventListener("change", () => {
-            if (String(shootPlanned.value || "").trim().toLowerCase() !== "true") {
-                updateDraftValue(["intake", "shootEnvironment"], "");
+    bindChoiceChipGroup("#agent-intake-face-exposure", "faceExposurePlan");
+    bindChoiceChipGroup("#agent-intake-duration", "targetDurationSec");
+    bindChoiceChipGroup("#agent-intake-category", "category", null, { root: "draft" });
+}
+
+function bindChoiceChipGroup(selector, draftKey, afterUpdate, options = {}) {
+    const group = document.querySelector(`${selector}[data-input-kind='choice-chips']`);
+    if (!group || group.dataset.bound) {
+        return;
+    }
+    group.dataset.bound = "1";
+    group.querySelectorAll("[data-chip-value]").forEach((button) => {
+        button.addEventListener("click", () => {
+            const nextValue = button.getAttribute("data-chip-value") || "";
+            updateDraftValue(options.root === "draft" ? draftKey : ["intake", draftKey], nextValue);
+            if (typeof afterUpdate === "function") {
+                afterUpdate(nextValue);
             }
             renderCurrentPage();
         });
-    }
+    });
 }
 
 function bindDraftInput(element, path) {

@@ -6,18 +6,18 @@ import com.java.bukae.project.dto.request.SubmitIntakeRequest;
 import com.java.bukae.project.dto.response.CategorySelectionResponse;
 import com.java.bukae.project.dto.response.IntakeResponse;
 import com.java.bukae.project.entity.ContentCategory;
+import com.java.bukae.project.entity.BenchmarkAnalysis;
 import com.java.bukae.project.entity.ProductFactSheet;
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectCurrentStep;
 import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectView;
-import com.java.bukae.project.entity.ReferenceSelection;
+import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.IntakeSubmissionRepository;
 import com.java.bukae.project.repository.ProductFactSheetRepository;
 import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
-import com.java.bukae.project.repository.ReferenceSelectionRepository;
 import com.java.bukae.project.workflow.TemporalWorkflowGateway;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSelectCategorySignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitIntakeSignal;
@@ -51,7 +51,7 @@ class ProjectIntakeServiceTest {
     @Mock
     private ProjectEventRepository projectEventRepository;
     @Mock
-    private ReferenceSelectionRepository referenceSelectionRepository;
+    private BenchmarkAnalysisRepository benchmarkAnalysisRepository;
     @Mock
     private IntakeSubmissionRepository intakeSubmissionRepository;
     @Mock
@@ -64,20 +64,15 @@ class ProjectIntakeServiceTest {
     private ProjectIntakeService projectIntakeService;
 
     @Test
-    @DisplayName("카테고리 선택은 reference selection 이후 intake 폼 단계로 전이되어야 한다")
+    @DisplayName("카테고리 선택은 분석 완료 이후 intake 폼 단계로 전이되어야 한다")
     void selectCategory_shouldAdvanceProjectToIntakeForm() {
         UUID userId = UUID.randomUUID();
         Project project = Project.create(userId, "테스트");
         project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.CATEGORY_SELECTION);
 
         given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
-        given(referenceSelectionRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId()))
-                .willReturn(Optional.of(ReferenceSelection.create(
-                        project.getProjectId(),
-                        UUID.randomUUID(),
-                        List.of("structure"),
-                        null
-                )));
+        given(benchmarkAnalysisRepository.findTopByProjectIdAndStatusOrderByCompletedAtDesc(any(), any()))
+                .willReturn(Optional.of(org.mockito.Mockito.mock(BenchmarkAnalysis.class)));
         given(projectRepository.save(any(Project.class))).willAnswer(invocation -> {
             Project saved = invocation.getArgument(0);
             setAuditFields(saved);
@@ -221,7 +216,8 @@ class ProjectIntakeServiceTest {
 
         assertThat(response.normalizedFormPayload()).containsEntry("required_fields_completed", false);
         assertThat((List<String>) response.normalizedFormPayload().get("missing_fields"))
-                .contains("face_exposure_plan", "target_duration_sec", "upload_platforms", "shoot_environment");
+                .contains("face_exposure_plan", "target_duration_sec", "upload_platforms", "shoot_environment")
+                .doesNotContain("shoot_planned");
         assertThat(((Map<?, ?>) response.productFactSheet().get("input_quality")).get("has_target_duration")).isEqualTo(false);
         assertThat((List<String>) response.productFactSheet().get("strategic_gaps"))
                 .contains("face_exposure_plan", "target_duration_sec", "upload_platforms", "shoot_environment");
