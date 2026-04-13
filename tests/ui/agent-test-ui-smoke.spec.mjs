@@ -20,13 +20,24 @@ async function expectNoHorizontalOverflow(page) {
 }
 
 test.describe("agent-test static UI smoke", () => {
-  test("hub page exposes the premium start flow", async ({ page }) => {
+  test("hub page keeps only the session setup card", async ({ page }) => {
     await page.goto(staticPageUrl("agent-test.html"));
 
-    await expect(page.locator(".agent-hub-hero")).toBeVisible();
-    await expect(page.getByRole("link", { name: "벤치마크 URL로 시작" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "전체 흐름 보기" })).toBeVisible();
-    await expect(page.locator(".agent-flow-card")).toHaveCount(6);
+    await expect(page.locator(".agent-hub-hero")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "흐름 보기" })).toBeVisible();
+    await expect(page.locator(".agent-panel--session")).toBeVisible();
+    await expect(page.locator(".agent-flow-card")).toHaveCount(0);
+    await expect(page.locator(".agent-panel--command, .agent-panel--quiet")).toHaveCount(0);
+  });
+
+  test("url page keeps only the benchmark URL card", async ({ page }) => {
+    await page.goto(staticPageUrl("agent-test-url.html"));
+
+    await expect(page.locator(".agent-panel--workbench")).toHaveCount(1);
+    await expect(page.getByLabel("벤치마크 URL")).toBeVisible();
+    await expect(page.getByRole("button", { name: "AI 분석 시작" })).toBeVisible();
+    await expect(page.locator(".agent-panel--insight")).toHaveCount(0);
+    await expect(page.locator(".agent-panel--command")).toHaveCount(0);
   });
 
   test("analysis page keeps long evidence behind progressive disclosure", async ({ page }) => {

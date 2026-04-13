@@ -398,14 +398,7 @@ function renderHubPage(initial = false) {
         hideHeaderCopy: true,
         processStep: currentStep,
         actionsHTML: ``,
-        leftHTML: [
-            buildHubHeroPanel(),
-            buildHubProcessPreview(currentStep)
-        ].join(""),
-        rightHTML: [
-            buildHubProjectPanel(currentStep),
-            buildHubSessionPanel()
-        ].join("")
+        leftHTML: buildHubSessionPanel()
     });
 
     bindHubPage(initial);
@@ -443,57 +436,31 @@ function renderUrlPage(initial = false) {
     const root = document.querySelector("#agent-test-root") || document.body;
     const project = state.project;
     const sourceValue = state.draft.sourceUrl || project?.benchmarkUrl || "";
-    const reuseCurrentProject = shouldReuseCurrentProject();
-    const projectFlowNote = reuseCurrentProject
-        ? "아직 benchmark가 없는 새 project를 재사용합니다."
-        : project
-            ? `현재 project는 ${humanizeStatus(project.status)} 상태라 새 benchmark 제출 시 새 project가 자동 생성됩니다.`
-            : "현재 선택된 project가 없어서 제출 시 새 project가 생성됩니다.";
 
     root.innerHTML = buildShell("url", {
-        title: "벤치마크 URL로 분석을 시작합니다",
+        hideHeaderCopy: true,
         processStep: project?.currentStep || "PROJECT_CREATED",
         actionsHTML: ``,
-        leftHTML: [
-            buildUrlGuidePanel(projectFlowNote),
-            buildPanel({
-                eyebrow: "Benchmark URL",
-                title: "레퍼런스 URL 제출",
-                leadHTML: "URL 하나만 넣고 제출하면 project 생성과 benchmark 분석 요청이 이어집니다.",
-                className: "agent-panel--workbench",
-                bodyHTML: `
-                    <form id="agent-url-form" class="agent-workbench-grid">
-                        ${buildFieldSet("Benchmark URL", [
-                            buildFieldGroup({
-                                id: "agent-source-url",
-                                label: "벤치마크 URL",
-                                value: sourceValue,
-                                placeholder: "https://... 또는 fixture://...",
-                                span: 2
-                            })
-                        ])}
-                        <div class="agent-actions" style="grid-column: span 2;">
-                            <button class="agent-button agent-button--primary agent-button--large" type="submit">AI 분석 시작</button>
-                        </div>
-                    </form>
-                `
-            })
-        ].join(""),
-        rightHTML: buildPanel({
-            eyebrow: "Project",
-            title: state.projectId ? "현재 project에 연결됩니다" : "제출하면 project가 생성됩니다",
-            className: "agent-panel--command",
+        leftHTML: buildPanel({
+            eyebrow: "Benchmark URL",
+            title: "레퍼런스 URL 제출",
+            leadHTML: "URL 하나만 넣고 제출하면 project 생성과 benchmark 분석 요청이 이어집니다.",
+            className: "agent-panel--workbench",
             bodyHTML: `
-                <div class="agent-preview-grid">
-                    <article class="agent-preview-card">
-                        <strong>project</strong>
-                        <span>${escapeHTML(state.projectId ? shortId(state.projectId) : "자동 생성")}</span>
-                    </article>
-                    <article class="agent-preview-card">
-                        <strong>status</strong>
-                        <span>${escapeHTML(project ? humanizeStatus(project.status) : "새 분석 대기")}</span>
-                    </article>
-                </div>
+                <form id="agent-url-form" class="agent-workbench-grid">
+                    ${buildFieldSet("Benchmark URL", [
+                        buildFieldGroup({
+                            id: "agent-source-url",
+                            label: "벤치마크 URL",
+                            value: sourceValue,
+                            placeholder: "https://... 또는 fixture://...",
+                            span: 2
+                        })
+                    ])}
+                    <div class="agent-actions" style="grid-column: span 2;">
+                        <button class="agent-button agent-button--primary agent-button--large" type="submit">AI 분석 시작</button>
+                    </div>
+                </form>
             `
         })
     });
