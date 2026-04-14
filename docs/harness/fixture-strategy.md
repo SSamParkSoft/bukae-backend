@@ -7,23 +7,37 @@
 ## fixture 분류
 
 - benchmark fixture
+  - normalized analysis section fixture
+  - missing thumbnail / comments fallback fixture
 - category별 intake fixture
+  - category alias fixture
+  - custom category fixture
+  - core material / planning seed fixture
 - planning clarifying branch fixture
+  - Q1-Q5 slot answer fixture
+  - category-specific option fixture
 - brief revision fixture
 - generation retry fixture
+  - typed scene fixture
 - generation feedback re-entry fixture
 
 ## 최소 검증 세트
 
 1. benchmark happy path
-2. intake validation error
-3. planning refresh as message
-4. brief revise -> planning 복귀
-5. generation success
-6. generation retryable failure
+2. benchmark normalized `thumbnail` / `hook` / `comment` / `structure`
+3. intake validation error
+4. category alias and custom category
+5. planning Q1-Q5 slot answer
+6. planning refresh as message
+7. brief revise -> planning 복귀
+8. generation success with typed scenes
+9. generation retryable failure
 
 ## fixture 설계 원칙
 
 - 한 fixture는 한 상태 전이 문제를 대표하게 만든다.
 - DTO assertion 대상 필드는 fixture 문서에 같이 적는다.
 - UI fixture와 API fixture를 분리하지 않고 동일 scenario id로 묶는다.
+- fixture는 frontend memo JSON을 그대로 고정하지 않는다.
+- fixture는 backend canonical endpoint와 DTO surface를 기준으로 작성한다.
+- raw payload fixture는 normalized response mapper fallback 검증에만 사용한다.

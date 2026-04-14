@@ -10,6 +10,7 @@
 ## Harness
 
 - `harness/runtime-contract.md`
+- `harness/frontend-dto-alignment.md`
 - `harness/fixture-strategy.md`
 - `harness/scenario-matrix.md`
 - `harness/observability-spec.md`

@@ -81,12 +81,30 @@ test.describe("agent-test static UI smoke", () => {
                 scene_point: "시청 정지",
                 why_it_works: "궁금증을 만듭니다.",
                 transfer_note: "우리 영상도 문제를 먼저 던집니다."
+              },
+              {
+                scene_number: 2,
+                scene_role: "proof",
+                start_time_sec: 3,
+                end_time_sec: 12,
+                visual_summary: "근거를 빠르게 제시하는 장면",
+                camera_language: "핸드헬드",
+                transition_hint: "매치컷",
+                subtitle_texts: ["실제로 써보면 다릅니다"],
+                narration_summary: "증거를 압축해서 보여줍니다.",
+                scene_point: "신뢰 형성",
+                why_it_works: "주장을 장면으로 증명합니다.",
+                transfer_note: "우리 영상도 결과 이전에 근거를 보여줍니다."
               }
             ],
             scene_evidence: [
               {
                 transcript_segments: [{ start: 0, end: 2, text: "왜 이걸 지금 알았지?" }],
                 ocr_events: [{ time_sec: 1, text: "왜 이걸 지금 알았지?", zone: "center" }]
+              },
+              {
+                transcript_segments: [{ start: 4, end: 8, text: "실제로 써보면 다릅니다" }],
+                ocr_events: [{ time_sec: 5, text: "실제로 써보면 다릅니다", zone: "bottom" }]
               }
             ]
           }
@@ -96,8 +114,146 @@ test.describe("agent-test static UI smoke", () => {
 
     await expect(page.locator(".agent-panel--analysis-report")).toHaveCount(2);
     await expect(page.locator(".agent-panel--scene-evidence")).toBeVisible();
-    await expect(page.locator(".agent-scene-card").first()).toHaveAttribute("open", "");
-    await expect(page.getByRole("link", { name: "기획 설정으로 이동" })).toBeVisible();
+    await expect(page.locator(".agent-scene-card")).toHaveCount(2);
+    await expect(page.locator(".agent-scene-card[open]")).toHaveCount(2);
+    await expect(page.getByRole("heading", { name: "분석 결과를 읽고 기획 설정으로 넘어갑니다" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "분석 새로고침" })).toHaveCount(0);
+    await expect(page.locator(".agent-panel--digest").getByRole("link", { name: "기획 설정으로 이동" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "URL로 돌아가기" })).toHaveCount(0);
+  });
+
+  test("analysis page renders normalized four-category tabs when pipeline v2 payload exists", async ({ page }) => {
+    await page.goto(staticPageUrl("agent-test-analysis.html"));
+    await seedProjectState(page, `
+      draft.projectId = "ui-smoke-project";
+      draft.project = {
+        projectId: "ui-smoke-project",
+        status: "BENCHMARK_READY",
+        currentStep: "BENCHMARK_ANALYSIS",
+        title: "UI smoke"
+      };
+      draft.benchmark.analysis = {
+        analysisStatus: "COMPLETED",
+        readyForReferenceSelection: true,
+        analysisVersion: "smoke",
+        hookSummary: "문제 제기형 훅",
+        persuasionStructureSummary: "hook > problem > demo > cta",
+        editPace: "fast",
+        subtitleStyleSummary: "중앙 큰 자막",
+        narrationStyleSummary: "dense voiceover",
+        analysisRawPayload: {
+          benchmark_breakdown: {
+            scenes: [
+              {
+                scene_number: 1,
+                scene_role: "hook",
+                start_time_sec: 0,
+                end_time_sec: 3,
+                visual_summary: "문제 화면을 먼저 보여주는 장면",
+                capture: {
+                  status: "published",
+                  public_url: "https://cdn.example/scene-1.jpg"
+                }
+              }
+            ],
+            scene_evidence: []
+          },
+          normalized_analysis_tabs: {
+            version: "benchmark_analysis_tabs.v1",
+            source: {
+              video: {
+                status: "published",
+                public_url: "https://cdn.example/video.mp4"
+              },
+              metadata: {
+                platform_type: "Instagram",
+                title: "Demo reel",
+                description: "테스트 영상 설명",
+                duration_sec: 28.7
+              }
+            },
+            thumbnail: {
+              status: "ready",
+              imageUrl: "https://cdn.example/thumb.jpg",
+              mainText: "아직도 불편하세요?",
+              textRatio: 0.68,
+              layoutComposition: "중앙 메시지 고정형",
+              ctrGrade: "A",
+              colors: ["#111111", "#eeeeee"],
+              facePresence: "없음",
+              numberEmphasis: false,
+              emotionTrigger: "문제 해결 기대감",
+              coreAnalysis: "문제 메시지 중심의 첫 화면입니다.",
+              evidence: ["대표 텍스트: 아직도 불편하세요?"],
+              crossValidation: { match: false, evidence: "댓글 교차 검증 준비 중" }
+            },
+            hook: {
+              status: "ready",
+              coreCard: {
+                hookRange: "0~3초",
+                openingType: "문제 제기형 훅",
+                emotionTrigger: "문제 해결 기대감",
+                pacing: "fast"
+              },
+              insightBox: {
+                viewerPositioning: "불편함이 있는 사용자",
+                visualHook: "문제 화면을 먼저 보여주는 장면",
+                firstSentence: "이거 아직도 불편하세요?"
+              },
+              coreAnalysis: "첫 컷에서 문제를 고정합니다.",
+              evidence: ["초반 훅 컷 수: 2"],
+              crossValidation: { match: false, evidence: "댓글 교차 검증 준비 중" }
+            },
+            comment: {
+              status: "preparing",
+              targetAudienceSignal: "댓글 본문 수집 준비 중",
+              sentimentRatio: { positive: 0, negative: 0, neutral: 1 },
+              conversionComments: 0,
+              availableMetrics: { commentCount: 12, likeCount: 100, viewCount: 1000 },
+              coreAnalysis: "댓글 본문 수집은 준비 중입니다.",
+              evidence: ["메타데이터만 표시합니다."]
+            },
+            structure: {
+              status: "ready",
+              overview: "제품 문제를 빠르게 보여주는 숏폼",
+              storyStructure: "hook > problem > demo > cta",
+              editingPoints: "빠른 컷과 중앙 자막",
+              targetAudience: "1인가구",
+              viralPoints: ["문제 제기"],
+              trendContext: "상품홍보 카테고리 레퍼런스",
+              ctaStrategy: "soft_engagement",
+              scenes: [
+                {
+                  scene_number: 1,
+                  scene_role: "hook",
+                  start_time_sec: 0,
+                  end_time_sec: 3,
+                  visual_summary: "문제 화면을 먼저 보여주는 장면",
+                  transition_type: "hard_cut",
+                  capture: {
+                    status: "published",
+                    public_url: "https://cdn.example/scene-1.jpg"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      };
+    `);
+
+    await expect(page.locator(".agent-panel--analysis-tabs")).toBeVisible();
+    await expect(page.getByText("썸네일 분석")).toBeVisible();
+    await expect(page.getByText("훅 분석")).toBeVisible();
+    await expect(page.getByText("댓글 반응 분석")).toBeVisible();
+    await expect(page.getByText("영상 구조 분석")).toBeVisible();
+    await expect(page.locator(".agent-analysis-source-card video")).toHaveCount(1);
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='thumbnail']").getByText("아직도 불편하세요?", { exact: true })).toBeVisible();
+    await page.getByText("댓글 반응 분석").click();
+    await expect(page.getByText("댓글 원문 기반 반응 분석은 준비 중입니다.")).toBeVisible();
+    await page.getByText("영상 구조 분석").click();
+    await expect(page.locator(".agent-analysis-scene-tile")).toHaveCount(1);
+    await expectNoHorizontalOverflow(page);
   });
 
   test("intake page separates required setup from idea seed", async ({ page }) => {
@@ -121,6 +277,9 @@ test.describe("agent-test static UI smoke", () => {
 
     await expect(page.locator(".agent-intake-section")).toHaveCount(3);
     await expect(page.locator(".agent-intake-section--seed .agent-fieldset__summary strong")).toHaveText("초기 아이디어 seed");
+    await expect(page.getByRole("heading", { name: "고정 입력과 아이디어 seed를 정리합니다" })).toHaveCount(0);
+    await expect(page.getByText("Analysis Handoff")).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "분석으로 돌아가기" })).toHaveCount(0);
     await expect(page.locator("[data-agent-focus-field='agent-intake-face-exposure']")).toBeVisible();
     await expect(page.getByRole("button", { name: "고정 입력 잠그고 planning으로 이동" })).toBeDisabled();
   });

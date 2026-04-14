@@ -21,6 +21,14 @@
 - test surface
   - `agent-test-*` 정적 페이지
 
+## contract ownership
+
+- project runtime의 canonical contract는 backend endpoint와 workflow state를 기준으로 한다.
+- frontend 문서의 `/analyze`, `/ai-planning`, `/shooting-guide/{analysisId}` 같은 예시는 화면 요구를 설명하는 참고안이며, runtime 하네스의 canonical endpoint가 아니다.
+- frontend가 요구한 JSON shape는 확정 DTO가 아니라 normalized view 후보로 취급한다.
+- 하네스는 기존 projectId 중심 흐름을 유지하면서, frontend가 raw payload를 직접 파지 않도록 response DTO surface를 점진적으로 typed / normalized 하게 만든다.
+- `analysisId`가 필요한 화면 맥락은 현재 `benchmarkAnalysisId`를 보조 식별자로 노출하되, lifecycle 라우팅은 `projectId`를 기준으로 검증한다.
+
 ## 단계별 contract
 
 ### 1. URL 입력 및 멀티모달 분석
@@ -33,6 +41,14 @@
   - `BenchmarkAnalysisResponse`
   - `projectStatus`
   - `currentStep`
+- DTO surface target
+  - top-level summary는 유지한다.
+  - frontend 카드가 직접 읽는 normalized analysis sections를 추가한다.
+    - `thumbnail`
+    - `hook`
+    - `comment`
+    - `structure`
+  - `analysisRawPayload`는 fallback / debug 용도로 남기며, UI primary source로 쓰지 않는다.
 
 ### 2. 고정 입력 수집
 
@@ -42,6 +58,10 @@
 - observable
   - `IntakeResponse`
   - `ProjectDetailResponse.category`
+- DTO surface target
+  - category enum은 frontend 문서의 사용자 카테고리를 수용하도록 확장하거나 alias map을 공식화한다.
+  - `shootPlanned`는 legacy nullable field로 유지할 수 있지만, UI와 planning 품질 기준은 `shootEnvironment`를 중심으로 한다.
+  - planning seed는 상품 설명과 분리해서 읽을 수 있게 `oneLineIntro`, `coreMaterial`, `coreProblem`, `targetCustomer`, `ctaGoal`, `mustIncludePhrases`, `avoidPhrases`를 명확히 surface 한다.
 
 ### 3. 슬롯 인터뷰
 
@@ -54,6 +74,18 @@
   - `PlanningResponse.decisionCards`
   - `PlanningResponse.clarifyingQuestions`
   - `PlanningResponse.readyForApproval`
+- DTO surface target
+  - `clarifyingQuestions`는 Map 기반 payload를 유지하더라도 typed question contract를 만족해야 한다.
+  - 필수 question field
+    - `questionId`
+    - `slotKey`
+    - `title`
+    - `referenceInsight`
+    - `question`
+    - `options`
+    - `allowCustom`
+  - 표준 슬롯은 `hook_point`, `story_direction`, `core_message`, `target_reaction`, `cta_goal`을 기준으로 검증한다.
+  - 선택형 답변은 기존 `planning/messages` 경로로 보낼 수 있으며, 필요 시 `slot_answer` message type 또는 `planning/answers` facade를 추가한다.
 
 ### 4. 기획안 승인 / 보정
 
@@ -68,8 +100,23 @@
   - `POST /projects/{id}/generations`
   - `GET /projects/{id}/generations/{generationRequestId}`
   - `GET /projects/{id}/generations/{generationRequestId}/artifacts/{artifactType}`
+- DTO surface target
+  - `guidePreview` / artifacts는 유지한다.
+  - scene card UI가 안정적으로 읽을 수 있도록 typed `scenes[]` surface를 추가한다.
+  - 최소 scene field
+    - `sceneNumber`
+    - `sceneType`
+    - `sceneTypeLabel`
+    - `startTimeSec`
+    - `endTimeSec`
+    - `durationSec`
+    - `badgeLabel`
+    - `visualGuide`
+    - `subtitleScript`
+    - `audioScript`
 
 ## 현재 구현 주의점
 
 - generation direct edit API는 없고 revision + regenerate 경로가 표준이다.
 - planning 응답은 새 문서 용어보다 현재 DTO 필드명을 유지하고 있다.
+- frontend DTO alignment는 endpoint 교체가 아니라 response/request surface 보강으로 진행한다.

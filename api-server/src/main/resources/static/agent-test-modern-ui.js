@@ -478,12 +478,17 @@ function buildAnalysisDigestPanel(benchmark, processing) {
         { title: "자막", value: benchmark.subtitleStyleSummary || "분석 대기" },
         { title: "CTA", value: benchmark.ctaStrategySummary || benchmark.narrationStyleSummary || "분석 대기" }
     ];
+    const intakeHref = `/agent-test-intake.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}`;
+    const digestActionHTML = processing
+        ? `<button class="agent-button agent-button--primary" type="button" disabled>분석 완료 후 이동</button>`
+        : `<a class="agent-button agent-button--primary" href="${escapeAttribute(intakeHref)}">기획 설정으로 이동</a>`;
     return buildPanel({
         eyebrow: "Analysis Digest",
         title: processing ? "AI가 레퍼런스 영상을 분석하는 중입니다" : "먼저 이 5가지만 읽으면 됩니다",
         leadHTML: processing
             ? "분석이 끝나면 훅, 구조, 리듬, 자막, CTA를 요약해 다음 기획 설정으로 넘깁니다."
             : "긴 딥다이브를 읽기 전에, 우리 영상에 영향을 줄 핵심 구조만 빠르게 확인하세요.",
+        metaHTML: digestActionHTML,
         className: "agent-panel--digest",
         bodyHTML: `
             <div class="agent-digest-grid">
@@ -515,29 +520,22 @@ function renderAnalysisPage(initial = false) {
     const currentStep = state.project?.currentStep || "BENCHMARK_ANALYSIS";
     const processing = !state.benchmark.analysis && (state.project?.status === "BENCHMARK_ANALYZING" || currentStep === "BENCHMARK_ANALYSIS");
     const analysisFailure = resolvePageFailure("analysis");
-    const analysisActionHTML = processing
-        ? `
-            <button class="agent-button agent-button--secondary" type="button" data-agent-action="analysis-refresh">분석 새로고침</button>
-            <button class="agent-button agent-button--primary" type="button" disabled>분석 완료 후 기획 설정으로 이동</button>
-            <a class="agent-button agent-button--ghost" href="/agent-test-url.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}">URL로 돌아가기</a>
-        `
-        : `
-            <button class="agent-button agent-button--secondary" type="button" data-agent-action="analysis-refresh">분석 새로고침</button>
-            <a class="agent-button agent-button--primary" href="/agent-test-intake.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}">기획 설정으로 이동</a>
-            <a class="agent-button agent-button--ghost" href="/agent-test-url.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}">URL로 돌아가기</a>
-        `;
 
     root.innerHTML = buildShell("analysis", {
-        title: "분석 결과를 읽고 기획 설정으로 넘어갑니다",
+        hideHeaderCopy: true,
         processStep: currentStep,
-        actionsHTML: analysisActionHTML,
+        actionsHTML: ``,
         leftHTML: [
             analysisFailure ? buildFailurePanel(analysisFailure, { title: "분석 처리 중 오류가 발생했습니다." }) : "",
             buildAnalysisDigestPanel(benchmark, processing),
-            processing ? buildPageSkeleton("analysis") : [
-                buildAnalysisNarrativePanel(benchmark, submission),
-                buildSceneDeepDivePanel(benchmark)
-            ].join("")
+            processing
+                ? buildPageSkeleton("analysis")
+                : getNormalizedAnalysisTabs(benchmark)
+                    ? buildBenchmarkAnalysisTabsPanel(benchmark, submission)
+                    : [
+                        buildAnalysisNarrativePanel(benchmark, submission),
+                        buildSceneDeepDivePanel(benchmark)
+                    ].join("")
         ].join(""),
         rightHTML: buildAnalysisSignalPanel(benchmark, submission, currentStep),
         footerHTML: `
@@ -567,11 +565,9 @@ function renderIntakePage(initial = false) {
     const intakeFailure = resolvePageFailure("intake");
 
     root.innerHTML = buildShell("intake", {
-        title: "고정 입력과 아이디어 seed를 정리합니다",
+        hideHeaderCopy: true,
         processStep: currentStep,
-        actionsHTML: `
-            <a class="agent-button agent-button--ghost" href="/agent-test-analysis.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}">분석으로 돌아가기</a>
-        `,
+        actionsHTML: ``,
         leftHTML: [
             intakeFailure
                 ? buildFailurePanel(intakeFailure, {
@@ -580,7 +576,6 @@ function renderIntakePage(initial = false) {
                     actionLabel: "기획 설정 다시 제출"
                 })
                 : "",
-            buildAnalysisHandoffPanel(benchmark),
             renderIntakeWorkspacePanel(selectedCategory, benchmark)
         ].join(""),
         footerHTML: `
@@ -2225,6 +2220,12 @@ function getDeepDiveAnalysis(benchmark) {
     return benchmark?.analysisRawPayload?.deep_dive_analysis || null;
 }
 
+function getNormalizedAnalysisTabs(benchmark) {
+    return benchmark?.analysisRawPayload?.normalized_analysis_tabs
+        || benchmark?.analysisRawPayload?.normalizedAnalysisTabs
+        || null;
+}
+
 function getBenchmarkPairedScenes(benchmark) {
     const scenes = getBenchmarkScenes(benchmark);
     const evidence = getBenchmarkSceneEvidence(benchmark);
@@ -2232,6 +2233,202 @@ function getBenchmarkPairedScenes(benchmark) {
         scene,
         evidence: evidence[index] || null,
     }));
+}
+
+function buildBenchmarkAnalysisTabsPanel(benchmark, submission) {
+    const tabs = getNormalizedAnalysisTabs(benchmark) || {};
+    return buildPanel({
+        eyebrow: "Analysis Categories",
+        title: "벤치마크 분석 4개 카테고리",
+        leadHTML: "원본 영상, 썸네일, 훅, 댓글 준비 상태, 영상 구조를 한 화면에서 탭으로 검수합니다.",
+        className: "agent-panel--analysis-tabs",
+        bodyHTML: `
+            ${buildAnalysisSourceMedia(tabs, submission)}
+            <div class="agent-analysis-tabs">
+                <input class="agent-analysis-tabs__radio" type="radio" name="agent-analysis-tab" id="agent-analysis-tab-thumbnail" checked>
+                <input class="agent-analysis-tabs__radio" type="radio" name="agent-analysis-tab" id="agent-analysis-tab-hook">
+                <input class="agent-analysis-tabs__radio" type="radio" name="agent-analysis-tab" id="agent-analysis-tab-comment">
+                <input class="agent-analysis-tabs__radio" type="radio" name="agent-analysis-tab" id="agent-analysis-tab-structure">
+                <div class="agent-analysis-tabs__labels">
+                    <label for="agent-analysis-tab-thumbnail">썸네일 분석</label>
+                    <label for="agent-analysis-tab-hook">훅 분석</label>
+                    <label for="agent-analysis-tab-comment">댓글 반응 분석</label>
+                    <label for="agent-analysis-tab-structure">영상 구조 분석</label>
+                </div>
+                <div class="agent-analysis-tabs__panels">
+                    <section class="agent-analysis-tab-panel" data-analysis-panel="thumbnail">
+                        ${buildThumbnailAnalysisTab(tabs.thumbnail || {})}
+                    </section>
+                    <section class="agent-analysis-tab-panel" data-analysis-panel="hook">
+                        ${buildHookAnalysisTab(tabs.hook || {})}
+                    </section>
+                    <section class="agent-analysis-tab-panel" data-analysis-panel="comment">
+                        ${buildCommentAnalysisTab(tabs.comment || {})}
+                    </section>
+                    <section class="agent-analysis-tab-panel" data-analysis-panel="structure">
+                        ${buildStructureAnalysisTab(tabs.structure || {})}
+                    </section>
+                </div>
+            </div>
+        `
+    });
+}
+
+function buildAnalysisSourceMedia(tabs, submission) {
+    const source = tabs?.source || {};
+    const video = source.video || {};
+    const metadata = source.metadata || {};
+    const videoUrl = video.public_url || video.publicUrl || "";
+    const thumbnailUrl = tabs?.thumbnail?.imageUrl || "";
+    const title = metadata.title || submission?.normalizedSourceUrl || submission?.sourceUrl || "벤치마크 원본";
+    const platform = metadata.platform_type || submission?.platformType || "platform";
+
+    return `
+        <section class="agent-analysis-source-card">
+            <div class="agent-analysis-source-card__media">
+                ${videoUrl
+                    ? `<video controls playsinline preload="metadata" poster="${escapeAttribute(thumbnailUrl)}" src="${escapeAttribute(videoUrl)}"></video>`
+                    : thumbnailUrl
+                        ? `<img src="${escapeAttribute(thumbnailUrl)}" alt="벤치마크 썸네일">`
+                        : `<div class="agent-empty-state">원본 영상 공개 URL이 아직 없습니다.</div>`
+                }
+            </div>
+            <div class="agent-analysis-source-card__copy">
+                <div class="agent-eyebrow">${escapeHTML(platform)}</div>
+                <h3>${escapeHTML(title)}</h3>
+                <p>${escapeHTML(metadata.description || "다운로드된 원본 영상과 추출 메타데이터를 기준으로 분석합니다.")}</p>
+                <div class="agent-inline-meta">
+                    <span class="agent-chip is-neutral">video ${escapeHTML(video.status || "unknown")}</span>
+                    <span class="agent-chip is-neutral">thumbnail ${escapeHTML(tabs?.thumbnail?.status || "unknown")}</span>
+                    ${metadata.duration_sec ? `<span class="agent-chip is-neutral">${escapeHTML(`${Number(metadata.duration_sec).toFixed(1)}s`)}</span>` : ""}
+                </div>
+            </div>
+        </section>
+    `;
+}
+
+function buildThumbnailAnalysisTab(tab) {
+    const evidence = Array.isArray(tab.evidence) ? tab.evidence : [];
+    return `
+        <div class="agent-analysis-tab-grid">
+            <div class="agent-analysis-media-frame">
+                ${tab.imageUrl
+                    ? `<img src="${escapeAttribute(tab.imageUrl)}" alt="썸네일 분석 이미지">`
+                    : `<div class="agent-empty-state">썸네일 이미지가 아직 없습니다.</div>`
+                }
+            </div>
+            <div class="agent-analysis-tab-copy">
+                ${buildStatGrid([
+                    { title: "메인 텍스트", value: tab.mainText || "감지 없음" },
+                    { title: "텍스트 비율", value: tab.textRatio !== undefined ? String(tab.textRatio) : "없음" },
+                    { title: "레이아웃", value: tab.layoutComposition || "분석 대기" },
+                    { title: "CTR 등급", value: tab.ctrGrade || "추정 불가" },
+                    { title: "주요 색상", value: Array.isArray(tab.colors) ? tab.colors.join(", ") : "없음" },
+                    { title: "얼굴 노출", value: tab.facePresence || "분석 대기" },
+                    { title: "숫자 강조", value: tab.numberEmphasis ? "있음" : "없음" },
+                    { title: "감정 유발", value: tab.emotionTrigger || "분석 대기" }
+                ])}
+                ${buildNarrativeSection("핵심 분석", tab.coreAnalysis || "썸네일 핵심 분석이 아직 없습니다.")}
+                ${buildBulletSection("근거", evidence)}
+                ${buildNarrativeSection("댓글 교차 검증", tab.crossValidation?.evidence || "")}
+            </div>
+        </div>
+    `;
+}
+
+function buildHookAnalysisTab(tab) {
+    const core = tab.coreCard || {};
+    const insight = tab.insightBox || {};
+    return `
+        <div class="agent-analysis-tab-copy">
+            ${buildStatGrid([
+                { title: "훅 구간", value: core.hookRange || "0~3초" },
+                { title: "오프닝 유형", value: core.openingType || "분석 대기" },
+                { title: "감정 자극", value: core.emotionTrigger || "분석 대기" },
+                { title: "페이싱", value: core.pacing || "분석 대기" }
+            ])}
+            <div class="agent-analysis-insight-box">
+                <strong>인사이트 박스</strong>
+                ${buildStatGrid([
+                    { title: "시청자 포지셔닝", value: insight.viewerPositioning || "분석 대기" },
+                    { title: "시각적 훅", value: insight.visualHook || "분석 대기" },
+                    { title: "첫 문장", value: insight.firstSentence || "감지 없음" }
+                ])}
+            </div>
+            ${buildNarrativeSection("핵심 분석", tab.coreAnalysis || "훅 핵심 분석이 아직 없습니다.")}
+            ${buildBulletSection("근거", tab.evidence || [])}
+            ${buildNarrativeSection("댓글 교차 검증", tab.crossValidation?.evidence || "")}
+        </div>
+    `;
+}
+
+function buildCommentAnalysisTab(tab) {
+    const metrics = tab.availableMetrics || {};
+    return `
+        <div class="agent-analysis-tab-copy">
+            <div class="agent-analysis-preparing">
+                <span class="agent-chip is-warning">${escapeHTML(tab.status === "preparing" ? "준비 중" : tab.status || "상태 없음")}</span>
+                <h3>댓글 원문 기반 반응 분석은 준비 중입니다.</h3>
+                <p>${escapeHTML(tab.coreAnalysis || "현재는 플랫폼 메타데이터만 보조 지표로 표시합니다.")}</p>
+            </div>
+            ${buildStatGrid([
+                { title: "실제 타겟 신호", value: tab.targetAudienceSignal || "준비 중" },
+                { title: "댓글 수", value: compactValue(metrics.commentCount) || "없음" },
+                { title: "좋아요 수", value: compactValue(metrics.likeCount) || "없음" },
+                { title: "조회수", value: compactValue(metrics.viewCount) || "없음" },
+                { title: "전환 댓글", value: compactValue(tab.conversionComments) || "0" },
+                { title: "감성 비율", value: compactValue(tab.sentimentRatio || {}) || "준비 중" }
+            ])}
+            ${buildBulletSection("근거", tab.evidence || [])}
+        </div>
+    `;
+}
+
+function buildStructureAnalysisTab(tab) {
+    const scenes = Array.isArray(tab.scenes) ? tab.scenes : [];
+    return `
+        <div class="agent-analysis-tab-copy">
+            ${buildNarrativeSection("영상 개요", tab.overview || "영상 개요가 아직 없습니다.")}
+            ${buildNarrativeSection("스토리 전개 구성", tab.storyStructure || "스토리 구조 분석이 아직 없습니다.")}
+            ${buildNarrativeSection("편집 및 연출 포인트", tab.editingPoints || "편집 포인트 분석이 아직 없습니다.")}
+            ${buildNarrativeSection("핵심 타겟층", tab.targetAudience || "타겟층 분석이 아직 없습니다.")}
+            ${buildBulletSection("바이럴 포인트", tab.viralPoints || [])}
+            ${buildNarrativeSection("현재 트렌드 맥락", tab.trendContext || "")}
+            ${buildNarrativeSection("CTA 전략", tab.ctaStrategy || "")}
+            ${scenes.length ? `
+                <section class="agent-narrative-section">
+                    <h3>씬별 구조와 캡처</h3>
+                    <div class="agent-scene-list">
+                        ${scenes.map((scene, index) => renderAnalysisTabSceneCard(scene, index)).join("")}
+                    </div>
+                </section>
+            ` : ""}
+        </div>
+    `;
+}
+
+function renderAnalysisTabSceneCard(scene, index = 0) {
+    const capture = scene?.capture || {};
+    const publicUrl = capture.public_url || capture.publicUrl || "";
+    return `
+        <article class="agent-analysis-scene-tile">
+            <div class="agent-analysis-scene-tile__image">
+                ${publicUrl
+                    ? `<img src="${escapeAttribute(publicUrl)}" alt="scene ${escapeAttribute(String(scene?.scene_number || index + 1))} capture">`
+                    : `<div class="agent-empty-state">캡처 없음</div>`
+                }
+            </div>
+            <div class="agent-analysis-scene-tile__copy">
+                <div class="agent-eyebrow">SCENE ${escapeHTML(String(scene?.scene_number || index + 1))} · ${escapeHTML(formatSceneRange(scene))}</div>
+                <h3>${escapeHTML(sceneRoleLabel(scene?.scene_role))}</h3>
+                <p>${escapeHTML(scene?.visual_summary || scene?.scene_point || "장면 요약 없음")}</p>
+                <div class="agent-inline-meta">
+                    <span class="agent-chip is-neutral">${escapeHTML(scene?.transition_type || "transition")}</span>
+                    <span class="agent-chip is-neutral">${escapeHTML(capture.status || "capture pending")}</span>
+                </div>
+            </div>
+        </article>
+    `;
 }
 
 function buildAnalysisNarrativePanel(benchmark, submission) {
@@ -2377,7 +2574,7 @@ function renderSceneEvidenceCard(scene, evidence, index = 0) {
     const ocrItems = Array.isArray(evidence?.ocr_events) ? evidence.ocr_events : [];
 
     return `
-        <details class="agent-scene-card" ${index === 0 ? "open" : ""}>
+        <details class="agent-scene-card" open>
             <summary class="agent-scene-card__head">
                 <div>
                     <div class="agent-eyebrow">SCENE ${escapeHTML(String(scene?.scene_number || "?"))} · ${escapeHTML(formatSceneRange(scene))}</div>

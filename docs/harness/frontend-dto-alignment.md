@@ -1,0 +1,114 @@
+# Frontend DTO Alignment
+
+## 문서 목적
+
+- frontend가 공유한 화면 요구사항을 project runtime 하네스에 반영할 작업 목록으로 관리한다.
+- endpoint와 workflow는 backend project system을 canonical source로 유지한다.
+- frontend JSON 예시는 확정 DTO가 아니라 UI가 필요로 하는 field 후보로 해석한다.
+
+## 적용 원칙
+
+- `projectId` 중심 workflow를 유지한다.
+- `benchmarkAnalysisId`는 분석 보조 식별자로 사용하고, `/analysis/{analysisId}` 형태를 canonical endpoint로 승격하지 않는다.
+- 새 화면 field는 기존 response를 폐기하지 않고 normalized view surface로 추가한다.
+- raw payload는 fallback / debug 용도로 남기되, frontend primary rendering source로 쓰지 않는다.
+- category는 frontend 문서 기준을 수용하되, 기존 enum과 alias / migration 정책을 먼저 정한다.
+- shooting yes/no 질문은 UI primary field가 아니며, `shootEnvironment`를 촬영 / 제작 조건의 기준값으로 본다.
+
+## Backend Endpoint Mapping
+
+| Frontend memo | Backend canonical |
+| --- | --- |
+| `POST /analyze` | `POST /api/v1/projects`, then `POST /api/v1/projects/{projectId}/benchmark` |
+| `GET /analysis/{analysisId}` | `GET /api/v1/projects/{projectId}/benchmark-analysis` |
+| `POST /planning-setup` | `POST /api/v1/projects/{projectId}/intake` |
+| `POST /ai-planning` | `GET /api/v1/projects/{projectId}/planning` plus `POST /api/v1/projects/{projectId}/planning/messages` |
+| `POST /ai-planning/follow-up` | `POST /api/v1/projects/{projectId}/planning/messages`, or future `planning/answers` facade |
+| `GET /shooting-guide/{analysisId}` | `POST /api/v1/projects/{projectId}/generations`, then `GET /api/v1/projects/{projectId}/generations/{generationRequestId}` |
+
+## Work Checklist
+
+- [ ] Category enum expansion
+  - Add or alias `INFORMATION`, `SELF_NARRATIVE`, `CHALLENGE_MEME`, `INTERVIEW_TALK`, `CUSTOM`.
+  - Keep compatibility for current `PERSONAL_BRANDING`, `ENTERTAINMENT`, `TUTORIAL`, `VLOG` values.
+- [ ] Category mapping table
+  - Map frontend values such as `product-promo`, `information`, `self-narrative`, `challenge-meme`, `interview-talk`, `custom` to backend canonical enum.
+  - Record label and value separately so UI copy can change without breaking DTO.
+- [ ] Benchmark analysis normalized response
+  - Add frontend-readable sections to `BenchmarkAnalysisResponse`.
+  - Candidate sections: `thumbnail`, `hook`, `comment`, `structure`.
+  - Keep summary fields and `analysisRawPayload` for compatibility.
+- [ ] Benchmark raw payload mapper
+  - Build mapper from `benchmarkProfile`, `benchmarkDna`, `riskReport`, `analysisRawPayload` into normalized sections.
+  - Use stable fallback values when AI payload is incomplete.
+- [ ] Analysis UI data source update
+  - Prefer normalized analysis sections.
+  - Fall back to legacy summary and raw payload only when normalized section is missing.
+- [ ] Intake request DTO extension
+  - Consider `categoryCustom`, `faceExposureCustom`, `videoLengthCustom`, `coreMaterial`.
+  - Preserve current `SubmitIntakeRequest` compatibility.
+- [ ] Shooting field policy
+  - Keep `shootPlanned` as optional legacy.
+  - Use `shootEnvironment` as the primary planning / generation constraint.
+- [ ] Intake UI ordering
+  - Keep required setup first: category, face exposure, target duration, platform, shooting / production environment.
+  - Keep idea seed before auxiliary product details.
+- [ ] Planning seed normalization
+  - Separate fixed inputs from planning seed.
+  - Normalize `oneLineIntro`, `coreProblem`, `targetCustomer`, `ctaGoal`, `mustIncludePhrases`, `avoidPhrases`, and candidate `coreMaterial`.
+- [ ] Intake normalized payload
+  - Add stable `fixed_inputs`, `planning_seed`, and candidate `core_material` surfaces.
+  - Ensure planning and generation do not reinterpret product description as user idea seed.
+- [ ] Planning question typed contract
+  - Type or enforce question fields: `questionId`, `slotKey`, `title`, `referenceInsight`, `question`, `options`, `allowCustom`.
+  - Continue supporting Map payload until DTO migration is complete.
+- [ ] Q1-Q5 slot contract
+  - Lock required slots: `hook_point`, `story_direction`, `core_message`, `target_reaction`, `cta_goal`.
+  - Let category decide question option copy and priority, not endpoint shape.
+- [ ] Category question option matrix
+  - Move frontend memo choices into backend/AI config or product docs.
+  - Avoid hardcoding final option logic only in frontend.
+- [ ] Reference insight surface
+  - Include analysis-derived insight for each planning question.
+  - Candidate sources: `hook.openingType`, `hook.firstSentence`, `hook.emotionTrigger`, `structure.storyStructure`, `structure.ctaStrategy`.
+- [ ] Planning answer submission
+  - Decide whether to keep `planning/messages` only or add `planning/answers`.
+  - If keeping messages, standardize `messageType: slot_answer`.
+- [ ] Follow-up branch
+  - Model insufficiency with `canonicalSlotState.missing_slots` and `clarifyingQuestions`.
+  - Allow repeated follow-up until enough slots are filled.
+- [ ] Generation scene DTO
+  - Add typed `scenes[]` to `GenerationResponse` or `guidePreview`.
+  - Keep artifact endpoints for raw guide/script output.
+- [ ] Scene card field contract
+  - Candidate fields: `sceneNumber`, `sceneType`, `sceneTypeLabel`, `startTimeSec`, `endTimeSec`, `durationSec`, `badgeLabel`, `visualGuide`, `subtitleScript`, `audioScript`.
+- [ ] Guide UI data source update
+  - Prefer typed `scenes[]`.
+  - Fall back to existing `guidePreview` and artifacts when typed scenes are missing.
+- [ ] Contract docs update
+  - Keep `docs/harness/runtime-contract.md`, `docs/architecture/agent-test-runtime.md`, `docs/product/fixed-input-schema.md`, and `docs/product/planning-flow.md` aligned.
+- [ ] Swagger / API docs
+  - Document enum aliases, normalized analysis sections, planning question shape, and scene DTO.
+- [ ] Backend tests
+  - Add tests for category aliases, analysis mapper, intake normalization, planning question shape, and generation scene DTO.
+- [ ] Agent-test UI smoke tests
+  - Add desktop smoke coverage for URL, analysis, intake, planning, and guide pages using the new DTO surface.
+- [ ] Frontend collaboration table
+  - Maintain a mapping table: frontend field -> backend endpoint -> backend DTO -> UI usage.
+- [ ] Migration / compatibility check
+  - Ensure existing projects render with legacy enum values and missing normalized fields.
+
+## Priority
+
+- high
+  - category enum / alias policy
+  - normalized analysis sections
+  - intake DTO and planning seed normalization
+  - typed planning question contract
+- medium
+  - generation scene DTO
+  - planning answer submission facade
+  - Swagger and automated contract tests
+- low
+  - optional facade endpoints that mirror frontend memo names
+  - cleanup of legacy field names after migration
