@@ -520,6 +520,7 @@ function renderAnalysisPage(initial = false) {
     const currentStep = state.project?.currentStep || "BENCHMARK_ANALYSIS";
     const processing = !state.benchmark.analysis && (state.project?.status === "BENCHMARK_ANALYZING" || currentStep === "BENCHMARK_ANALYSIS");
     const analysisFailure = resolvePageFailure("analysis");
+    const normalizedTabs = getNormalizedAnalysisTabs(benchmark);
 
     root.innerHTML = buildShell("analysis", {
         hideHeaderCopy: true,
@@ -527,17 +528,16 @@ function renderAnalysisPage(initial = false) {
         actionsHTML: ``,
         leftHTML: [
             analysisFailure ? buildFailurePanel(analysisFailure, { title: "분석 처리 중 오류가 발생했습니다." }) : "",
-            buildAnalysisDigestPanel(benchmark, processing),
             processing
                 ? buildPageSkeleton("analysis")
-                : getNormalizedAnalysisTabs(benchmark)
+                : normalizedTabs
                     ? buildBenchmarkAnalysisTabsPanel(benchmark, submission)
                     : [
                         buildAnalysisNarrativePanel(benchmark, submission),
                         buildSceneDeepDivePanel(benchmark)
                     ].join("")
         ].join(""),
-        rightHTML: buildAnalysisSignalPanel(benchmark, submission, currentStep),
+        rightHTML: normalizedTabs ? "" : buildAnalysisSignalPanel(benchmark, submission, currentStep),
         footerHTML: `
             <div class="agent-footnote">
                 <strong>분석 체크포인트</strong>
@@ -2237,10 +2237,12 @@ function getBenchmarkPairedScenes(benchmark) {
 
 function buildBenchmarkAnalysisTabsPanel(benchmark, submission) {
     const tabs = getNormalizedAnalysisTabs(benchmark) || {};
+    const intakeHref = `/agent-test-intake.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}`;
     return buildPanel({
         eyebrow: "Analysis Categories",
         title: "벤치마크 분석 4개 카테고리",
         leadHTML: "원본 영상, 썸네일, 훅, 댓글 준비 상태, 영상 구조를 한 화면에서 탭으로 검수합니다.",
+        metaHTML: `<a class="agent-button agent-button--primary" href="${escapeAttribute(intakeHref)}">기획 설정으로 이동</a>`,
         className: "agent-panel--analysis-tabs",
         bodyHTML: `
             ${buildAnalysisSourceMedia(tabs, submission)}
@@ -2266,7 +2268,7 @@ function buildBenchmarkAnalysisTabsPanel(benchmark, submission) {
                         ${buildCommentAnalysisTab(tabs.comment || {})}
                     </section>
                     <section class="agent-analysis-tab-panel" data-analysis-panel="structure">
-                        ${buildStructureAnalysisTab(tabs.structure || {})}
+                        ${buildStructureAnalysisTab(tabs.structure || {}, benchmark)}
                     </section>
                 </div>
             </div>
@@ -2384,8 +2386,19 @@ function buildCommentAnalysisTab(tab) {
     `;
 }
 
-function buildStructureAnalysisTab(tab) {
+function buildStructureAnalysisTab(tab, benchmark = {}) {
     const scenes = Array.isArray(tab.scenes) ? tab.scenes : [];
+    const pairedScenes = getBenchmarkPairedScenes(benchmark);
+    const sceneRows = scenes.length
+        ? scenes.map((scene, index) => ({
+            scene: {
+                ...(pairedScenes[index]?.scene || {}),
+                ...scene,
+                capture: scene?.capture || pairedScenes[index]?.scene?.capture || {},
+            },
+            evidence: pairedScenes[index]?.evidence || null,
+        }))
+        : pairedScenes;
     return `
         <div class="agent-analysis-tab-copy">
             ${buildNarrativeSection("영상 개요", tab.overview || "영상 개요가 아직 없습니다.")}
@@ -2395,11 +2408,11 @@ function buildStructureAnalysisTab(tab) {
             ${buildBulletSection("바이럴 포인트", tab.viralPoints || [])}
             ${buildNarrativeSection("현재 트렌드 맥락", tab.trendContext || "")}
             ${buildNarrativeSection("CTA 전략", tab.ctaStrategy || "")}
-            ${scenes.length ? `
+            ${sceneRows.length ? `
                 <section class="agent-narrative-section">
-                    <h3>씬별 구조와 캡처</h3>
+                    <h3>씬 단위 편집 포인트 / 구조와 캡처</h3>
                     <div class="agent-scene-list">
-                        ${scenes.map((scene, index) => renderAnalysisTabSceneCard(scene, index)).join("")}
+                        ${sceneRows.map(({ scene, evidence }, index) => renderAnalysisTabSceneCard(scene, evidence, index)).join("")}
                     </div>
                 </section>
             ` : ""}
@@ -2407,9 +2420,12 @@ function buildStructureAnalysisTab(tab) {
     `;
 }
 
-function renderAnalysisTabSceneCard(scene, index = 0) {
+function renderAnalysisTabSceneCard(scene, evidence = null, index = 0) {
     const capture = scene?.capture || {};
     const publicUrl = capture.public_url || capture.publicUrl || "";
+    const confidence = Number(scene?.confidence || 0);
+    const transcriptItems = Array.isArray(evidence?.transcript_segments) ? evidence.transcript_segments : [];
+    const ocrItems = Array.isArray(evidence?.ocr_events) ? evidence.ocr_events : [];
     return `
         <article class="agent-analysis-scene-tile">
             <div class="agent-analysis-scene-tile__image">
@@ -2423,8 +2439,20 @@ function renderAnalysisTabSceneCard(scene, index = 0) {
                 <h3>${escapeHTML(sceneRoleLabel(scene?.scene_role))}</h3>
                 <p>${escapeHTML(scene?.visual_summary || scene?.scene_point || "장면 요약 없음")}</p>
                 <div class="agent-inline-meta">
-                    <span class="agent-chip is-neutral">${escapeHTML(scene?.transition_type || "transition")}</span>
+                    <span class="agent-chip is-neutral">${escapeHTML(scene?.transition_type || scene?.transition_hint || "transition")}</span>
                     <span class="agent-chip is-neutral">${escapeHTML(capture.status || "capture pending")}</span>
+                    ${confidence ? `<span class="agent-chip is-neutral">${escapeHTML(`CONF ${confidence.toFixed(2)}`)}</span>` : ""}
+                </div>
+                <div class="agent-analysis-scene-tile__details">
+                    ${buildNarrativeSection("카메라 문법", scene?.camera_language || "")}
+                    ${buildNarrativeSection("전환 추정", scene?.transition_hint || scene?.transition_type || "")}
+                    ${buildBulletSection("자막 힌트", arrayOrSingle(scene?.subtitle_texts || scene?.subtitle_summary))}
+                    ${buildNarrativeSection("내레이션 / 대사", scene?.narration_summary || scene?.narration_excerpt || "")}
+                    ${buildNarrativeSection("이 씬의 포인트", scene?.scene_point || "")}
+                    ${buildNarrativeSection("왜 먹히는지", scene?.why_it_works || "")}
+                    ${buildNarrativeSection("우리 영상에 가져올 점", scene?.transfer_note || scene?.editing_takeaway || "")}
+                    ${buildEvidenceList("대사 근거", transcriptItems, (item) => `- ${item.start}s~${item.end}s · ${item.text}`)}
+                    ${buildEvidenceList("OCR 근거", ocrItems, (item) => `- ${item.time_sec}s · ${item.zone || "zone"} · ${item.text}`)}
                 </div>
             </div>
         </article>

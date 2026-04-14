@@ -1570,16 +1570,23 @@ body.agent-process-open .agent-process-modal {
 
 .agent-analysis-scene-tile {
     display: grid;
-    grid-template-columns: 180px minmax(0, 1fr);
-    gap: 14px;
-    padding: 12px;
-    border-radius: 18px;
+    grid-template-columns: minmax(240px, 0.42fr) minmax(0, 1fr);
+    gap: 18px;
+    padding: 16px;
+    border-radius: 22px;
     border: 1px solid var(--agent-line);
     background: rgba(255, 255, 255, 0.78);
 }
 
 .agent-analysis-scene-tile__image {
-    min-height: 180px;
+    min-height: 260px;
+    align-self: stretch;
+}
+
+.agent-analysis-scene-tile__details {
+    display: grid;
+    gap: 12px;
+    padding-top: 2px;
 }
 
 .agent-scene-list {

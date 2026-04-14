@@ -118,7 +118,7 @@ test.describe("agent-test static UI smoke", () => {
     await expect(page.locator(".agent-scene-card[open]")).toHaveCount(2);
     await expect(page.getByRole("heading", { name: "분석 결과를 읽고 기획 설정으로 넘어갑니다" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "분석 새로고침" })).toHaveCount(0);
-    await expect(page.locator(".agent-panel--digest").getByRole("link", { name: "기획 설정으로 이동" })).toBeVisible();
+    await expect(page.locator(".agent-panel--digest")).toHaveCount(0);
     await expect(page.getByRole("link", { name: "URL로 돌아가기" })).toHaveCount(0);
   });
 
@@ -150,13 +150,25 @@ test.describe("agent-test static UI smoke", () => {
                 start_time_sec: 0,
                 end_time_sec: 3,
                 visual_summary: "문제 화면을 먼저 보여주는 장면",
+                camera_language: "클로즈업",
+                transition_hint: "하드컷",
+                subtitle_texts: ["이거 아직도 불편하세요?"],
+                narration_summary: "문제를 직접 묻는 내레이션",
+                scene_point: "시청 정지",
+                why_it_works: "사용자의 불편을 바로 건드립니다.",
+                transfer_note: "우리 영상도 문제를 첫 컷에 고정합니다.",
                 capture: {
                   status: "published",
                   public_url: "https://cdn.example/scene-1.jpg"
                 }
               }
             ],
-            scene_evidence: []
+            scene_evidence: [
+              {
+                transcript_segments: [{ start: 0, end: 2, text: "이거 아직도 불편하세요?" }],
+                ocr_events: [{ time_sec: 1, text: "이거 아직도 불편하세요?", zone: "center" }]
+              }
+            ]
           },
           normalized_analysis_tabs: {
             version: "benchmark_analysis_tabs.v1",
@@ -229,7 +241,13 @@ test.describe("agent-test static UI smoke", () => {
                   start_time_sec: 0,
                   end_time_sec: 3,
                   visual_summary: "문제 화면을 먼저 보여주는 장면",
+                  camera_language: "클로즈업",
                   transition_type: "hard_cut",
+                  subtitle_texts: ["이거 아직도 불편하세요?"],
+                  narration_summary: "문제를 직접 묻는 내레이션",
+                  scene_point: "시청 정지",
+                  why_it_works: "사용자의 불편을 바로 건드립니다.",
+                  transfer_note: "우리 영상도 문제를 첫 컷에 고정합니다.",
                   capture: {
                     status: "published",
                     public_url: "https://cdn.example/scene-1.jpg"
@@ -243,6 +261,9 @@ test.describe("agent-test static UI smoke", () => {
     `);
 
     await expect(page.locator(".agent-panel--analysis-tabs")).toBeVisible();
+    await expect(page.locator(".agent-panel--digest")).toHaveCount(0);
+    await expect(page.locator(".agent-panel--scene-evidence")).toHaveCount(0);
+    await expect(page.locator(".agent-panel--analysis-tabs").getByRole("link", { name: "기획 설정으로 이동" })).toBeVisible();
     await expect(page.getByText("썸네일 분석")).toBeVisible();
     await expect(page.getByText("훅 분석")).toBeVisible();
     await expect(page.getByText("댓글 반응 분석")).toBeVisible();
@@ -253,6 +274,9 @@ test.describe("agent-test static UI smoke", () => {
     await expect(page.getByText("댓글 원문 기반 반응 분석은 준비 중입니다.")).toBeVisible();
     await page.getByText("영상 구조 분석").click();
     await expect(page.locator(".agent-analysis-scene-tile")).toHaveCount(1);
+    await expect(page.getByText("씬 단위 편집 포인트 / 구조와 캡처")).toBeVisible();
+    await expect(page.getByText("대사 근거")).toBeVisible();
+    await expect(page.getByText("OCR 근거")).toBeVisible();
     await expectNoHorizontalOverflow(page);
   });
 
