@@ -26,8 +26,56 @@ test.describe("agent-test static UI smoke", () => {
     await expect(page.locator(".agent-hub-hero")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "흐름 보기" })).toBeVisible();
     await expect(page.locator(".agent-panel--session")).toBeVisible();
+    await expect(page.locator(".agent-panel--storage-cleanup")).toBeVisible();
+    await expect(page.locator(".agent-panel--storage-cleanup").getByRole("button", { name: "asset 조회" })).toBeDisabled();
     await expect(page.locator(".agent-flow-card")).toHaveCount(0);
     await expect(page.locator(".agent-panel--command, .agent-panel--quiet")).toHaveCount(0);
+  });
+
+  test("hub page renders benchmark storage cleanup rows from state", async ({ page }) => {
+    await page.goto(staticPageUrl("agent-test.html"));
+    await seedProjectState(page, `
+      draft.projectId = "ui-smoke-project";
+      draft.project = {
+        projectId: "ui-smoke-project",
+        status: "BENCHMARK_READY",
+        currentStep: "BENCHMARK_ANALYSIS",
+        title: "UI smoke"
+      };
+      draft.storageAssets = {
+        projectId: "ui-smoke-project",
+        configured: true,
+        bucket: "videos",
+        sourcePrefix: "sources/1f49ca1d-aa68-4bc5-a3c4-029652351537",
+        assets: [
+          {
+            bucket: "videos",
+            path: "sources/1f49ca1d-aa68-4bc5-a3c4-029652351537/scene_captures/scene_010.jpg",
+            name: "scene_010.jpg",
+            assetType: "scene_capture",
+            publicUrl: "https://cdn.example/scene_010.jpg",
+            sizeBytes: 2048,
+            updatedAt: "2026-04-14T00:00:00Z"
+          },
+          {
+            bucket: "videos",
+            path: "sources/1f49ca1d-aa68-4bc5-a3c4-029652351537/source_video.mp4",
+            name: "source_video.mp4",
+            assetType: "source_video",
+            publicUrl: "https://cdn.example/source_video.mp4",
+            sizeBytes: 1048576,
+            updatedAt: "2026-04-14T00:00:00Z"
+          }
+        ]
+      };
+    `);
+
+    await expect(page.locator(".agent-panel--storage-cleanup")).toBeVisible();
+    await expect(page.locator(".agent-storage-asset-row")).toHaveCount(2);
+    await expect(page.getByText("scene_010.jpg", { exact: true })).toBeVisible();
+    await expect(page.getByText("source_video.mp4", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-panel--storage-cleanup").getByRole("button", { name: "선택 삭제" })).toBeEnabled();
+    await expectNoHorizontalOverflow(page);
   });
 
   test("url page keeps only the benchmark URL card", async ({ page }) => {
@@ -187,6 +235,9 @@ test.describe("agent-test static UI smoke", () => {
             thumbnail: {
               status: "ready",
               imageUrl: "https://cdn.example/thumb.jpg",
+              source: "opengraph_image",
+              attemptedSources: ["ytdlp_thumbnail", "opengraph_image"],
+              fallbackUsed: false,
               mainText: "아직도 불편하세요?",
               textRatio: 0.68,
               layoutComposition: "중앙 메시지 고정형",
@@ -196,6 +247,8 @@ test.describe("agent-test static UI smoke", () => {
               numberEmphasis: false,
               emotionTrigger: "문제 해결 기대감",
               coreAnalysis: "문제 메시지 중심의 첫 화면입니다.",
+              visualElements: ["큰 텍스트", "제품 이미지"],
+              imageSize: { width: 1080, height: 1920 },
               evidence: ["대표 텍스트: 아직도 불편하세요?"],
               crossValidation: { match: false, evidence: "댓글 교차 검증 준비 중" }
             },
@@ -270,6 +323,10 @@ test.describe("agent-test static UI smoke", () => {
     await expect(page.getByText("영상 구조 분석")).toBeVisible();
     await expect(page.locator(".agent-analysis-source-card video")).toHaveCount(1);
     await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='thumbnail']").getByText("아직도 불편하세요?", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='thumbnail']").getByText("이미지 출처", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='thumbnail']").getByText("시도한 썸네일 소스", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='thumbnail']").getByText("플랫폼/메타 이미지", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='thumbnail']").getByText("1080x1920", { exact: true })).toBeVisible();
     await page.getByText("댓글 반응 분석").click();
     await expect(page.getByText("댓글 원문 기반 반응 분석은 준비 중입니다.")).toBeVisible();
     await page.getByText("영상 구조 분석").click();

@@ -332,6 +332,83 @@ function buildHubSessionPanel() {
     });
 }
 
+function buildHubStorageAssetPanel() {
+    const storageAssets = state.storageAssets || null;
+    const assets = Array.isArray(storageAssets?.assets) ? storageAssets.assets : [];
+    const hasProject = Boolean(state.projectId);
+    const configured = storageAssets?.configured !== false;
+    const deletionResult = state.storageAssetDeletionResult || null;
+    const totalBytes = assets.reduce((sum, asset) => sum + Number(asset.sizeBytes || 0), 0);
+
+    return buildPanel({
+        eyebrow: "Storage Cleanup",
+        title: "Benchmark source asset 정리",
+        leadHTML: "현재 project의 benchmark 분석 중 Supabase에 올라간 원본 영상, 썸네일, scene capture를 조회하고 필요 없는 파일만 삭제합니다.",
+        className: "agent-panel--storage-cleanup",
+        metaHTML: `
+            <button class="agent-button agent-button--secondary" type="button" data-agent-action="storage-assets-refresh" ${hasProject ? "" : "disabled"}>asset 조회</button>
+            <button class="agent-button agent-button--danger" type="button" data-agent-action="storage-assets-delete-selected" ${assets.length ? "" : "disabled"}>선택 삭제</button>
+        `,
+        bodyHTML: `
+            ${!hasProject ? buildEmptyState("열린 project가 있으면 해당 project의 benchmark source asset을 조회할 수 있습니다.") : ""}
+            ${hasProject && !storageAssets ? buildEmptyState("아직 asset 목록을 불러오지 않았습니다. asset 조회를 눌러 Supabase 상태를 확인하세요.") : ""}
+            ${storageAssets && !configured ? `
+                <div class="agent-empty-state">API 서버의 Supabase Storage 설정이 비어 있습니다. SUPABASE_URL, SUPABASE_KEY, SUPABASE_BUCKET_NAME을 설정하면 조회/삭제가 가능합니다.</div>
+            ` : ""}
+            ${storageAssets && configured ? `
+                ${buildStatGrid([
+                    { title: "bucket", value: storageAssets.bucket || "videos" },
+                    { title: "source prefix", value: storageAssets.sourcePrefix || "없음" },
+                    { title: "asset 수", value: String(assets.length) },
+                    { title: "총 용량", value: formatBytes(totalBytes) }
+                ])}
+                ${assets.length ? `
+                    <div class="agent-storage-asset-list">
+                        ${assets.map((asset) => renderStorageAssetRow(asset)).join("")}
+                    </div>
+                ` : buildEmptyState("정리할 benchmark source asset이 없습니다.")}
+            ` : ""}
+            ${deletionResult ? `
+                <div class="agent-inline-meta">
+                    <span class="agent-chip is-success">${escapeHTML(`${deletionResult.deletedCount || 0}개 삭제됨`)}</span>
+                    <span class="agent-chip is-neutral">${escapeHTML(`bucket ${deletionResult.bucket || storageAssets?.bucket || "videos"}`)}</span>
+                </div>
+            ` : ""}
+        `,
+        footerHTML: `
+            <span class="agent-chip is-warning">삭제 가능 범위: 현재 project의 sources/{benchmarkSubmissionId} 아래 benchmark asset만</span>
+        `
+    });
+}
+
+function renderStorageAssetRow(asset) {
+    const isImage = String(asset.assetType || "").includes("thumbnail") || String(asset.assetType || "").includes("scene_capture");
+    return `
+        <article class="agent-storage-asset-row">
+            <label class="agent-storage-asset-row__check">
+                <input type="checkbox" data-storage-asset-path="${escapeAttribute(asset.path || "")}">
+                <span>선택</span>
+            </label>
+            <div class="agent-storage-asset-row__preview">
+                ${isImage && asset.publicUrl
+                    ? `<img src="${escapeAttribute(asset.publicUrl)}" alt="${escapeAttribute(asset.name || "storage asset")}">`
+                    : `<span>${escapeHTML(storageAssetTypeLabel(asset.assetType))}</span>`
+                }
+            </div>
+            <div class="agent-storage-asset-row__copy">
+                <div class="agent-inline-meta">
+                    <span class="agent-chip is-neutral">${escapeHTML(storageAssetTypeLabel(asset.assetType))}</span>
+                    <span class="agent-chip is-neutral">${escapeHTML(formatBytes(asset.sizeBytes))}</span>
+                    ${asset.updatedAt ? `<span class="agent-chip is-neutral">${escapeHTML(asset.updatedAt)}</span>` : ""}
+                </div>
+                <strong>${escapeHTML(asset.name || "asset")}</strong>
+                <p>${escapeHTML(asset.path || "")}</p>
+                ${asset.publicUrl ? `<a href="${escapeAttribute(asset.publicUrl)}" target="_blank" rel="noreferrer">public URL 열기</a>` : ""}
+            </div>
+        </article>
+    `;
+}
+
 function buildHubProjectPanel(currentStep) {
     const project = state.project;
     if (!state.projectId || !project) {
@@ -398,7 +475,10 @@ function renderHubPage(initial = false) {
         hideHeaderCopy: true,
         processStep: currentStep,
         actionsHTML: ``,
-        leftHTML: buildHubSessionPanel()
+        leftHTML: [
+            buildHubSessionPanel(),
+            buildHubStorageAssetPanel()
+        ].join("")
     });
 
     bindHubPage(initial);
@@ -2311,6 +2391,11 @@ function buildAnalysisSourceMedia(tabs, submission) {
 
 function buildThumbnailAnalysisTab(tab) {
     const evidence = Array.isArray(tab.evidence) ? tab.evidence : [];
+    const attemptedSources = Array.isArray(tab.attemptedSources) ? tab.attemptedSources : [];
+    const visualElements = Array.isArray(tab.visualElements) ? tab.visualElements : [];
+    const imageSize = tab.imageSize && typeof tab.imageSize === "object"
+        ? `${tab.imageSize.width || 0}x${tab.imageSize.height || 0}`
+        : "";
     return `
         <div class="agent-analysis-tab-grid">
             <div class="agent-analysis-media-frame">
@@ -2328,9 +2413,14 @@ function buildThumbnailAnalysisTab(tab) {
                     { title: "주요 색상", value: Array.isArray(tab.colors) ? tab.colors.join(", ") : "없음" },
                     { title: "얼굴 노출", value: tab.facePresence || "분석 대기" },
                     { title: "숫자 강조", value: tab.numberEmphasis ? "있음" : "없음" },
-                    { title: "감정 유발", value: tab.emotionTrigger || "분석 대기" }
+                    { title: "감정 유발", value: tab.emotionTrigger || "분석 대기" },
+                    { title: "이미지 출처", value: tab.source || "unknown" },
+                    { title: "Fallback", value: tab.fallbackUsed ? "첫 프레임 사용" : "플랫폼/메타 이미지" },
+                    { title: "이미지 크기", value: imageSize || "분석 대기" },
+                    { title: "시각 요소", value: visualElements.length ? visualElements.join(", ") : "감지 없음" }
                 ])}
                 ${buildNarrativeSection("핵심 분석", tab.coreAnalysis || "썸네일 핵심 분석이 아직 없습니다.")}
+                ${buildBulletSection("시도한 썸네일 소스", attemptedSources)}
                 ${buildBulletSection("근거", evidence)}
                 ${buildNarrativeSection("댓글 교차 검증", tab.crossValidation?.evidence || "")}
             </div>
@@ -4029,6 +4119,33 @@ function formatArtifactTypeLabel(value) {
         SHOT_LIST: "샷 리스트"
     };
     return map[normalized] || String(value || "산출물").replaceAll("_", " ");
+}
+
+function storageAssetTypeLabel(value) {
+    const normalized = String(value || "").trim();
+    const map = {
+        scene_capture: "씬 캡처",
+        thumbnail: "썸네일",
+        source_video: "원본 영상",
+        source_metadata: "메타데이터",
+        source_asset: "소스 asset"
+    };
+    return map[normalized] || humanizeKey(normalized || "asset");
+}
+
+function formatBytes(value) {
+    const bytes = Number(value || 0);
+    if (!Number.isFinite(bytes) || bytes <= 0) {
+        return "0 B";
+    }
+    const units = ["B", "KB", "MB", "GB"];
+    let size = bytes;
+    let index = 0;
+    while (size >= 1024 && index < units.length - 1) {
+        size /= 1024;
+        index += 1;
+    }
+    return `${size.toFixed(index === 0 ? 0 : 1)} ${units[index]}`;
 }
 
 function humanizeFailureStage(value) {

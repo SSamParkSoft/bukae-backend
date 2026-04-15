@@ -73,6 +73,8 @@ const DEFAULT_STATE = {
     briefs: [],
     briefDetail: null,
     generation: null,
+    storageAssets: null,
+    storageAssetDeletionResult: null,
     draft: {
         projectTitle: "",
         projectMemo: "",
@@ -211,6 +213,8 @@ function normalizeState(candidate) {
         briefs: Array.isArray(draft.briefs) ? draft.briefs : [],
         briefDetail: draft.briefDetail ?? null,
         generation: draft.generation ?? null,
+        storageAssets: draft.storageAssets ?? null,
+        storageAssetDeletionResult: draft.storageAssetDeletionResult ?? null,
         loading: normalizedLoading,
         runtimeStatus: normalizeRuntimeStatus(draft.runtimeStatus),
         backgroundFailure: normalizeFailureSurface(draft.backgroundFailure),
@@ -706,6 +710,45 @@ async function refreshGenerationBundle(generationRequestId) {
     return generation;
 }
 
+async function refreshStorageAssets() {
+    if (!state.projectId) {
+        throw new Error("storage asset을 조회하려면 먼저 project가 필요합니다.");
+    }
+
+    const storageAssets = await apiRequest(`/projects/${state.projectId}/storage-assets`);
+    updateState((draft) => {
+        draft.storageAssets = storageAssets;
+        draft.error = null;
+    });
+    return state.storageAssets;
+}
+
+async function deleteSelectedStorageAssets() {
+    if (!state.projectId) {
+        throw new Error("storage asset을 삭제하려면 먼저 project가 필요합니다.");
+    }
+    const selectedPaths = Array.from(document.querySelectorAll("[data-storage-asset-path]:checked"))
+            .map((input) => input.getAttribute("data-storage-asset-path"))
+            .filter(Boolean);
+    if (!selectedPaths.length) {
+        throw new Error("삭제할 storage asset을 먼저 선택해 주세요.");
+    }
+    const confirmed = window.confirm(`${selectedPaths.length}개 storage asset을 Supabase에서 삭제합니다. 삭제 후에는 복구할 수 없습니다. 계속할까요?`);
+    if (!confirmed) {
+        return;
+    }
+
+    const deletionResult = await apiRequest(`/projects/${state.projectId}/storage-assets`, {
+        method: "DELETE",
+        body: { paths: selectedPaths }
+    });
+    updateState((draft) => {
+        draft.storageAssetDeletionResult = deletionResult;
+        draft.error = null;
+    });
+    await refreshStorageAssets();
+}
+
 function wireNavigation() {
     document.addEventListener("click", (event) => {
         const anchor = event.target.closest("a[href]");
@@ -762,6 +805,14 @@ async function handleActionClick(name, element) {
                 break;
             case "hub-refresh":
                 await refreshHubBundle();
+                renderRuntimePage();
+                break;
+            case "storage-assets-refresh":
+                await refreshStorageAssets();
+                renderRuntimePage();
+                break;
+            case "storage-assets-delete-selected":
+                await deleteSelectedStorageAssets();
                 renderRuntimePage();
                 break;
             case "hub-clear":
@@ -862,6 +913,8 @@ async function handleActionClick(name, element) {
 function actionLoadingMessage(name) {
     const map = {
         "hub-refresh": "프로젝트 상태를 불러오는 중입니다.",
+        "storage-assets-refresh": "Supabase asset 목록을 불러오는 중입니다.",
+        "storage-assets-delete-selected": "선택한 Supabase asset을 삭제하는 중입니다.",
         "project-cancel": "프로젝트를 취소하는 중입니다.",
         "project-cancel-and-start-fresh": "현재 프로젝트를 정리하는 중입니다.",
         "analysis-submit-reference": "참고 요소를 저장하는 중입니다.",

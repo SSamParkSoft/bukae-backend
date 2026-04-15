@@ -27,6 +27,7 @@
 - URL 입력 -> 분석 -> 고정 입력 -> 슬롯 인터뷰 -> 기획안 승인 -> 산출물 생성 흐름을 실제 API로 재현
 - loading / failure / retry 상태를 시각적으로 드러냄
 - workflow 결과를 projection/API 기준으로 검증
+- `agent-test.html`은 세션/JWT 설정과 함께 현재 project의 benchmark source asset을 정리하는 운영 보조 surface를 제공한다.
 - frontend 화면 요구사항은 참고하되, endpoint와 lifecycle은 backend project runtime 기준을 따른다.
 - `/analyze`, `/ai-planning`, `/shooting-guide/{analysisId}` 형태의 단순 endpoint는 agent-test canonical 흐름이 아니다.
 
@@ -39,6 +40,14 @@
 - hub/url/analysis/chat/guide 같은 페이지별 렌더도 동일한 방식으로 modern-ui를 우선 사용하고, runtime 본문은 fallback renderer로만 남긴다.
 - runtime fallback renderer는 상태 확인용 진단 패널 수준만 유지하고, 실제 작업 UI는 modern-ui에서만 확장한다.
 - 새 UI 변경은 가능하면 modern-ui에 먼저 반영하고, runtime에는 상태/action helper만 유지한다.
+
+## Benchmark Storage Cleanup
+
+- 시작 페이지의 cleanup surface는 현재 열린 project의 benchmark submission 아래에 업로드된 source asset만 다룬다.
+- 조회 API는 `GET /api/v1/projects/{projectId}/storage-assets`를 사용한다.
+- 삭제 API는 `DELETE /api/v1/projects/{projectId}/storage-assets`를 사용하고, request body는 `paths: string[]`이다.
+- 삭제 허용 범위는 `sources/{benchmarkSubmissionId}/source_video.mp4`, `sources/{benchmarkSubmissionId}/thumbnail.jpg`, `sources/{benchmarkSubmissionId}/source_metadata.json`, `sources/{benchmarkSubmissionId}/scene_captures/scene_###.jpg`로 제한한다.
+- Supabase service key는 browser에 노출하지 않는다. UI는 backend API만 호출하고, backend가 서버 환경변수 `SUPABASE_URL`, `SUPABASE_KEY`, `SUPABASE_BUCKET_NAME`으로 Supabase Storage REST API를 호출한다.
 
 ## 분석 후 고정 입력 원칙
 
@@ -86,6 +95,8 @@
   - `comment`
   - `structure`
 - 현재 하네스는 기존 `hookSummary`, `persuasionStructureSummary`, `editPace`, `subtitleStyleSummary`, `narrationStyleSummary`, `analysisRawPayload` fallback을 유지한다.
+- `thumbnail` section은 AI의 `thumbnail_analysis`를 우선 표시하며, 이미지 출처(`source`), 첫 프레임 fallback 여부(`fallbackUsed`), 시도한 후보 소스(`attemptedSources`)를 함께 노출한다.
+- 첫 프레임 fallback은 플랫폼 썸네일, `yt-dlp` thumbnail 후보, OpenGraph/Twitter meta image 후보가 모두 실패한 경우의 최후 수단으로만 표시한다.
 - 고도화 목표는 `BenchmarkAnalysisResponse`가 frontend에서 바로 읽을 수 있는 normalized section을 제공하고, UI가 raw payload path 추측에 의존하지 않도록 만드는 것이다.
 - normalized section의 세부 field는 frontend 초안을 그대로 확정하지 않고, backend/AI가 안정적으로 제공 가능한 값부터 계약화한다.
 
