@@ -123,6 +123,7 @@ window.addEventListener("beforeunload", () => {
 async function boot() {
     wireNavigation();
     hydrateProjectIdFromLocation();
+    hydrateAuthFromLocation();
     document.body.classList.add("is-ready");
 
     if (state.projectId) {
@@ -360,6 +361,23 @@ function hydrateProjectIdFromLocation() {
     if (projectId && projectId !== state.projectId) {
         resetProjectScopedState(projectId);
     }
+}
+
+function hydrateAuthFromLocation() {
+    const params = new URLSearchParams(window.location.search);
+    const accessToken = normalizeJwtToken(params.get("accessToken"));
+    if (!accessToken) {
+        return;
+    }
+
+    updateState((draft) => {
+        draft.draft.jwtToken = accessToken;
+        draft.error = null;
+    });
+
+    const nextUrl = new URL(window.location.href);
+    nextUrl.searchParams.delete("accessToken");
+    window.history.replaceState({}, "", nextUrl.toString());
 }
 
 function rememberProjectId(projectId) {

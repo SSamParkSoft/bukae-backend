@@ -156,21 +156,51 @@ public class ProjectBenchmarkService {
                 .orElse(null);
 
         if (analysis == null) {
-            return BenchmarkAnalysisResponse.pending(
+            BenchmarkAnalysisResponse pendingResponse = BenchmarkAnalysisResponse.pending(
                     projectId,
                     submission,
                     project.getStatus().name(),
                     project.getCurrentStep().name()
             );
+            log.info(
+                    "벤치마크 분석 조회 완료: project_id={} benchmark_submission_id={} analysis_status={} ready_for_reference_selection={} pending=true",
+                    projectId,
+                    pendingResponse.benchmarkSubmissionId(),
+                    pendingResponse.analysisStatus(),
+                    pendingResponse.readyForReferenceSelection()
+            );
+            return pendingResponse;
         }
 
-        return BenchmarkAnalysisResponse.from(
+        BenchmarkAnalysisResponse response = BenchmarkAnalysisResponse.from(
                 projectId,
                 submission,
                 analysis,
                 project.getStatus().name(),
                 project.getCurrentStep().name()
         );
+        Map<String, Object> analysisRawPayload = copyMap(response.analysisRawPayload());
+        Map<String, Object> normalizedTabs = nestedMap(analysisRawPayload.get("normalized_analysis_tabs"));
+        Map<String, Object> benchmarkBreakdown = nestedMap(analysisRawPayload.get("benchmark_breakdown"));
+        Map<String, Object> frameBankSummary = nestedMap(analysisRawPayload.get("frame_bank_summary"));
+        Map<String, Object> deepDiveAnalysis = nestedMap(analysisRawPayload.get("deep_dive_analysis"));
+        Map<String, Object> evidenceSummary = nestedMap(analysisRawPayload.get("analysis_evidence_summary"));
+        log.info(
+                "벤치마크 분석 조회 완료: project_id={} benchmark_submission_id={} benchmark_analysis_id={} analysis_status={} analysis_version={} raw_keys={} normalized_tabs={} scene_count={} frame_bank_frames={} deep_dive_present={} deep_dive_sections={} evidence_keys={}",
+                projectId,
+                response.benchmarkSubmissionId(),
+                response.benchmarkAnalysisId(),
+                response.analysisStatus(),
+                response.analysisVersion(),
+                analysisRawPayload.keySet(),
+                normalizedTabs.keySet(),
+                collectionSize(benchmarkBreakdown.get("scenes")),
+                intValue(frameBankSummary.get("frame_count")),
+                !deepDiveAnalysis.isEmpty(),
+                deepDiveAnalysis.keySet(),
+                evidenceSummary.keySet()
+        );
+        return response;
     }
 
     @Transactional
@@ -371,5 +401,43 @@ public class ProjectBenchmarkService {
 
     private String trimToNull(String value) {
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private Map<String, Object> copyMap(Map<String, Object> source) {
+        return source != null ? new LinkedHashMap<>(source) : Map.of();
+    }
+
+    private Map<String, Object> nestedMap(Object raw) {
+        if (raw instanceof Map<?, ?> mapValue) {
+            Map<String, Object> normalized = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> entry : mapValue.entrySet()) {
+                if (entry.getKey() != null) {
+                    normalized.put(entry.getKey().toString(), entry.getValue());
+                }
+            }
+            return normalized;
+        }
+        return Map.of();
+    }
+
+    private int collectionSize(Object raw) {
+        if (raw instanceof java.util.Collection<?> collection) {
+            return collection.size();
+        }
+        return 0;
+    }
+
+    private int intValue(Object raw) {
+        if (raw instanceof Number number) {
+            return number.intValue();
+        }
+        if (raw != null) {
+            try {
+                return Integer.parseInt(raw.toString());
+            } catch (NumberFormatException ignored) {
+                return 0;
+            }
+        }
+        return 0;
     }
 }

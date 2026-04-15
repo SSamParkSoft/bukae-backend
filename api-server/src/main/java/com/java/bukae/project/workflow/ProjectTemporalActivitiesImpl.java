@@ -58,11 +58,24 @@ public class ProjectTemporalActivitiesImpl implements ProjectTemporalActivities 
                 BenchmarkAnalysisCompleteRequest.class
         );
         projectRuntimeInternalService.completeBenchmarkAnalysis(projectId, convertedPayload);
+        Map<String, Object> analysisRawPayload = copyMap(convertedPayload.analysisRawPayload());
+        Map<String, Object> normalizedTabs = nestedMap(analysisRawPayload.get("normalized_analysis_tabs"));
+        Map<String, Object> benchmarkBreakdown = nestedMap(analysisRawPayload.get("benchmark_breakdown"));
+        Map<String, Object> frameBankSummary = nestedMap(analysisRawPayload.get("frame_bank_summary"));
+        Map<String, Object> deepDiveAnalysis = nestedMap(analysisRawPayload.get("deep_dive_analysis"));
+        Map<String, Object> evidenceSummary = nestedMap(analysisRawPayload.get("analysis_evidence_summary"));
         log.info(
-                "Temporal persistence activity 완료: persistBenchmarkAnalysis project_id={} benchmark_submission_id={} analysis_version={}",
+                "Temporal persistence activity 완료: persistBenchmarkAnalysis project_id={} benchmark_submission_id={} analysis_version={} raw_keys={} normalized_tabs={} scene_count={} frame_bank_frames={} deep_dive_present={} deep_dive_sections={} evidence_keys={}",
                 projectId,
                 convertedPayload.benchmarkSubmissionId(),
-                convertedPayload.analysisVersion()
+                convertedPayload.analysisVersion(),
+                analysisRawPayload.keySet(),
+                normalizedTabs.keySet(),
+                listSize(benchmarkBreakdown.get("scenes")),
+                intValue(frameBankSummary.get("frame_count")),
+                !deepDiveAnalysis.isEmpty(),
+                deepDiveAnalysis.keySet(),
+                evidenceSummary.keySet()
         );
     }
 
@@ -198,6 +211,9 @@ public class ProjectTemporalActivitiesImpl implements ProjectTemporalActivities 
     }
 
     private Map<String, Object> copyMap(Map<?, ?> source) {
+        if (source == null) {
+            return Map.of();
+        }
         Map<String, Object> normalized = new LinkedHashMap<>();
         for (Map.Entry<?, ?> entry : source.entrySet()) {
             if (entry.getKey() != null) {
@@ -205,5 +221,33 @@ public class ProjectTemporalActivitiesImpl implements ProjectTemporalActivities 
             }
         }
         return normalized;
+    }
+
+    private Map<String, Object> nestedMap(Object raw) {
+        if (raw instanceof Map<?, ?> mapValue) {
+            return copyMap(mapValue);
+        }
+        return Map.of();
+    }
+
+    private int listSize(Object raw) {
+        if (raw instanceof java.util.Collection<?> collection) {
+            return collection.size();
+        }
+        return 0;
+    }
+
+    private int intValue(Object raw) {
+        if (raw instanceof Number number) {
+            return number.intValue();
+        }
+        if (raw != null) {
+            try {
+                return Integer.parseInt(raw.toString());
+            } catch (NumberFormatException ignored) {
+                return 0;
+            }
+        }
+        return 0;
     }
 }

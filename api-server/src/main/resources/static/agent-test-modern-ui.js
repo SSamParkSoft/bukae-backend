@@ -312,17 +312,21 @@ function buildHubProcessPreview(currentStep) {
 }
 
 function buildHubSessionPanel() {
+    const googleLoginHref = buildGoogleLoginHref();
     return buildPanel({
         eyebrow: "Session",
         title: "접속 설정",
-        leadHTML: "테스트 API 호출에 필요한 JWT만 여기서 관리합니다. 실제 시작은 벤치마크 URL 입력부터 진행합니다.",
+        leadHTML: "테스트 API 호출에 필요한 JWT를 여기서 관리합니다. 구글 로그인으로 자동 주입하거나, 필요하면 직접 붙여넣을 수 있습니다.",
         className: "agent-panel--session",
         bodyHTML: `
             <div class="agent-fieldset agent-fieldset--quiet">
+                <div class="agent-actions" style="margin-bottom:14px;">
+                    <a class="agent-button agent-button--primary" href="${escapeAttribute(googleLoginHref)}">Google 로그인</a>
+                </div>
                 <div class="agent-field">
                     <label class="agent-label" for="agent-jwt-token">JWT 토큰</label>
                     <textarea class="agent-textarea agent-textarea--compact" id="agent-jwt-token" rows="4" placeholder="Bearer 없이 raw JWT를 붙여넣어도 됩니다.">${escapeHTML(state.draft.jwtToken || "")}</textarea>
-                    <div class="agent-copy">이 토큰은 이후 모든 실제 API 요청의 Authorization 헤더로 사용됩니다.</div>
+                    <div class="agent-copy">구글 로그인 성공 시 access token이 자동 저장되고, 이후 모든 실제 API 요청의 Authorization 헤더로 사용됩니다.</div>
                 </div>
             </div>
         `,
@@ -485,6 +489,12 @@ function renderHubPage(initial = false) {
 }
 
 window.agentTestModernRenderHubPage = renderHubPage;
+
+function buildGoogleLoginHref() {
+    const redirectUrl = new URL(window.location.href);
+    redirectUrl.searchParams.delete("accessToken");
+    return `/oauth2/authorization/google?redirect_uri=${encodeURIComponent(redirectUrl.toString())}`;
+}
 
 function buildUrlGuidePanel(projectFlowNote) {
     return buildPanel({
