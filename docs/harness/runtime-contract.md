@@ -46,7 +46,6 @@
   - frontend 카드가 직접 읽는 normalized analysis sections를 추가한다.
     - `thumbnail`
     - `hook`
-    - `comment`
     - `structure`
   - `analysisRawPayload`는 fallback / debug 용도로 남기며, UI primary source로 쓰지 않는다.
 

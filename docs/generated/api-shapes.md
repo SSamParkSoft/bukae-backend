@@ -9,7 +9,6 @@
   - target normalized sections
     - `thumbnail`
     - `hook`
-    - `comment`
     - `structure`
   - 위 section은 frontend card rendering을 위한 안정 surface이며, `analysisRawPayload` path 추측을 대체한다.
   - `analysisRawPayload`는 debug / fallback source로 유지한다.

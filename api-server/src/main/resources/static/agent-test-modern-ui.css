@@ -1525,7 +1525,6 @@ body.agent-process-open .agent-process-modal {
 
 #agent-analysis-tab-thumbnail:checked ~ .agent-analysis-tabs__labels label[for="agent-analysis-tab-thumbnail"],
 #agent-analysis-tab-hook:checked ~ .agent-analysis-tabs__labels label[for="agent-analysis-tab-hook"],
-#agent-analysis-tab-comment:checked ~ .agent-analysis-tabs__labels label[for="agent-analysis-tab-comment"],
 #agent-analysis-tab-structure:checked ~ .agent-analysis-tabs__labels label[for="agent-analysis-tab-structure"] {
     color: #fff;
     background: linear-gradient(135deg, var(--agent-accent), rgba(23, 56, 74, 0.82));
@@ -1544,7 +1543,6 @@ body.agent-process-open .agent-process-modal {
 
 #agent-analysis-tab-thumbnail:checked ~ .agent-analysis-tabs__panels [data-analysis-panel="thumbnail"],
 #agent-analysis-tab-hook:checked ~ .agent-analysis-tabs__panels [data-analysis-panel="hook"],
-#agent-analysis-tab-comment:checked ~ .agent-analysis-tabs__panels [data-analysis-panel="comment"],
 #agent-analysis-tab-structure:checked ~ .agent-analysis-tabs__panels [data-analysis-panel="structure"] {
     display: grid;
 }

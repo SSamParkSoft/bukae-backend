@@ -36,7 +36,7 @@
   - Record label and value separately so UI copy can change without breaking DTO.
 - [ ] Benchmark analysis normalized response
   - Add frontend-readable sections to `BenchmarkAnalysisResponse`.
-  - Candidate sections: `thumbnail`, `hook`, `comment`, `structure`.
+  - Candidate sections: `thumbnail`, `hook`, `structure`.
   - Keep summary fields and `analysisRawPayload` for compatibility.
 - [ ] Benchmark raw payload mapper
   - Build mapper from `benchmarkProfile`, `benchmarkDna`, `riskReport`, `analysisRawPayload` into normalized sections.

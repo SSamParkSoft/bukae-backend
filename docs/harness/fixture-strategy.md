@@ -8,7 +8,7 @@
 
 - benchmark fixture
   - normalized analysis section fixture
-  - missing thumbnail / comments fallback fixture
+  - missing thumbnail fallback fixture
 - category별 intake fixture
   - category alias fixture
   - custom category fixture
@@ -24,7 +24,7 @@
 ## 최소 검증 세트
 
 1. benchmark happy path
-2. benchmark normalized `thumbnail` / `hook` / `comment` / `structure`
+2. benchmark normalized `thumbnail` / `hook` / `structure`
 3. intake validation error
 4. category alias and custom category
 5. planning Q1-Q5 slot answer

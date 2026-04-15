@@ -160,17 +160,17 @@ test.describe("agent-test static UI smoke", () => {
       };
     `);
 
-    await expect(page.locator(".agent-panel--analysis-report")).toHaveCount(2);
-    await expect(page.locator(".agent-panel--scene-evidence")).toBeVisible();
-    await expect(page.locator(".agent-scene-card")).toHaveCount(2);
-    await expect(page.locator(".agent-scene-card[open]")).toHaveCount(2);
+    await expect(page.locator(".agent-panel--analysis-report")).toHaveCount(0);
+    await expect(page.locator(".agent-panel--scene-evidence")).toHaveCount(0);
+    await expect(page.locator(".agent-scene-card")).toHaveCount(0);
+    await expect(page.getByText("분석 결과를 정규화하는 중입니다")).toBeVisible();
     await expect(page.getByRole("heading", { name: "분석 결과를 읽고 기획 설정으로 넘어갑니다" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "분석 새로고침" })).toHaveCount(0);
     await expect(page.locator(".agent-panel--digest")).toHaveCount(0);
     await expect(page.getByRole("link", { name: "URL로 돌아가기" })).toHaveCount(0);
   });
 
-  test("analysis page renders normalized four-category tabs when pipeline v2 payload exists", async ({ page }) => {
+  test("analysis page renders normalized three-category tabs when pipeline v2 payload exists", async ({ page }) => {
     await page.goto(staticPageUrl("agent-test-analysis.html"));
     await seedProjectState(page, `
       draft.projectId = "ui-smoke-project";
@@ -249,8 +249,7 @@ test.describe("agent-test static UI smoke", () => {
               coreAnalysis: "문제 메시지 중심의 첫 화면입니다.",
               visualElements: ["큰 텍스트", "제품 이미지"],
               imageSize: { width: 1080, height: 1920 },
-              evidence: ["대표 텍스트: 아직도 불편하세요?"],
-              crossValidation: { match: false, evidence: "댓글 교차 검증 준비 중" }
+              evidence: ["대표 텍스트: 아직도 불편하세요?"]
             },
             hook: {
               status: "ready",
@@ -266,27 +265,17 @@ test.describe("agent-test static UI smoke", () => {
                 firstSentence: "이거 아직도 불편하세요?"
               },
               coreAnalysis: "첫 컷에서 문제를 고정합니다.",
-              evidence: ["초반 훅 컷 수: 2"],
-              crossValidation: { match: false, evidence: "댓글 교차 검증 준비 중" }
-            },
-            comment: {
-              status: "preparing",
-              targetAudienceSignal: "댓글 본문 수집 준비 중",
-              sentimentRatio: { positive: 0, negative: 0, neutral: 1 },
-              conversionComments: 0,
-              availableMetrics: { commentCount: 12, likeCount: 100, viewCount: 1000 },
-              coreAnalysis: "댓글 본문 수집은 준비 중입니다.",
-              evidence: ["메타데이터만 표시합니다."]
+              evidence: ["초반 훅 컷 수: 2"]
             },
             structure: {
               status: "ready",
-              overview: "제품 문제를 빠르게 보여주는 숏폼",
-              storyStructure: "hook > problem > demo > cta",
-              editingPoints: "빠른 컷과 중앙 자막",
+              overview: "상품 홍보형 성격의 레퍼런스로, 빠른 템포와 높은 자막 밀도, 고밀도 보이스오버를 함께 사용합니다.",
+              storyStructure: "훅 → 문제 제기 → 사용 장면/데모 → 행동 유도. 처음에는 시청자가 겪을 법한 문제를 바로 고정합니다.",
+              editingPoints: "평균 컷 길이는 약 1.8초, 10초당 컷 밀도는 약 5.5회입니다. 빠른 장면 전환으로 시청자가 이탈하기 전에 근거를 계속 공급합니다.",
               targetAudience: "1인가구",
-              viralPoints: ["문제 제기"],
-              trendContext: "상품홍보 카테고리 레퍼런스",
-              ctaStrategy: "soft_engagement",
+              viralPoints: ["문제 제기: 시작하자마자 해결해야 할 상황을 던져 시청자가 그냥 넘기기 전에 이유를 제공합니다."],
+              trendContext: "상품 홍보형 레퍼런스에서는 초반 이해 속도가 중요합니다.",
+              ctaStrategy: "가벼운 반응 유도 중심의 행동 유도입니다.",
               scenes: [
                 {
                   scene_number: 1,
@@ -319,7 +308,7 @@ test.describe("agent-test static UI smoke", () => {
     await expect(page.locator(".agent-panel--analysis-tabs").getByRole("link", { name: "기획 설정으로 이동" })).toBeVisible();
     await expect(page.getByText("썸네일 분석")).toBeVisible();
     await expect(page.getByText("훅 분석")).toBeVisible();
-    await expect(page.getByText("댓글 반응 분석")).toBeVisible();
+    await expect(page.getByText("댓글 반응 분석")).toHaveCount(0);
     await expect(page.getByText("영상 구조 분석")).toBeVisible();
     await expect(page.locator(".agent-analysis-source-card video")).toHaveCount(1);
     await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='thumbnail']").getByText("아직도 불편하세요?", { exact: true })).toBeVisible();
@@ -327,9 +316,10 @@ test.describe("agent-test static UI smoke", () => {
     await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='thumbnail']").getByText("시도한 썸네일 소스", { exact: true })).toBeVisible();
     await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='thumbnail']").getByText("플랫폼/메타 이미지", { exact: true })).toBeVisible();
     await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='thumbnail']").getByText("1080x1920", { exact: true })).toBeVisible();
-    await page.getByText("댓글 반응 분석").click();
-    await expect(page.getByText("댓글 원문 기반 반응 분석은 준비 중입니다.")).toBeVisible();
+    await expect(page.getByText("댓글 교차 검증")).toHaveCount(0);
     await page.getByText("영상 구조 분석").click();
+    await expect(page.getByText("훅 → 문제 제기 → 사용 장면/데모 → 행동 유도")).toBeVisible();
+    await expect(page.getByText("고밀도 보이스오버")).toBeVisible();
     await expect(page.locator(".agent-analysis-scene-tile")).toHaveCount(1);
     await expect(page.getByText("씬 단위 편집 포인트 / 구조와 캡처")).toBeVisible();
     await expect(page.getByText("대사 근거")).toBeVisible();

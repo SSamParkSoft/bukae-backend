@@ -28,7 +28,7 @@ const AGENT_TEST_PAGE_META = {
     analysis: {
         eyebrow: "벤치마크 분석",
         title: "분석 결과를 정확히 읽고 다음 설정으로 이동",
-        subtitle: "실제 benchmark 결과의 훅, 구조, 편집, 댓글 반응, CTA 전략을 먼저 이해합니다.",
+        subtitle: "실제 benchmark 결과의 썸네일, 훅, 구조, 편집, CTA 전략을 먼저 이해합니다.",
         footer: "analysis 페이지에서는 선택을 받지 않고 분석 결과만 보여줍니다."
     },
     intake: {
@@ -500,7 +500,7 @@ function buildUrlGuidePanel(projectFlowNote) {
                 </article>
                 <article class="agent-preview-card">
                     <strong>분석 결과</strong>
-                    <span>썸네일, 훅, 댓글 반응, 영상 구조, 편집 리듬, CTA 전략</span>
+                    <span>썸네일, 훅, 영상 구조, 편집 리듬, CTA 전략</span>
                 </article>
                 <article class="agent-preview-card">
                     <strong>다음 단계</strong>
@@ -610,14 +610,11 @@ function renderAnalysisPage(initial = false) {
             analysisFailure ? buildFailurePanel(analysisFailure, { title: "분석 처리 중 오류가 발생했습니다." }) : "",
             processing
                 ? buildPageSkeleton("analysis")
-                : normalizedTabs
+                    : normalizedTabs
                     ? buildBenchmarkAnalysisTabsPanel(benchmark, submission)
-                    : [
-                        buildAnalysisNarrativePanel(benchmark, submission),
-                        buildSceneDeepDivePanel(benchmark)
-                    ].join("")
+                    : buildAnalysisNormalizationPendingPanel(benchmark)
         ].join(""),
-        rightHTML: normalizedTabs ? "" : buildAnalysisSignalPanel(benchmark, submission, currentStep),
+        rightHTML: "",
         footerHTML: `
             <div class="agent-footnote">
                 <strong>분석 체크포인트</strong>
@@ -630,6 +627,21 @@ function renderAnalysisPage(initial = false) {
 }
 
 window.agentTestModernRenderAnalysisPage = renderAnalysisPage;
+
+function buildAnalysisNormalizationPendingPanel(benchmark = {}) {
+    return buildPanel({
+        eyebrow: "Analysis Categories",
+        title: "분석 결과를 정규화하는 중입니다",
+        leadHTML: "레거시 요약 화면을 섞어 보여주지 않고, 썸네일·훅·영상 구조 3개 탭으로 정리된 결과가 준비되면 표시합니다.",
+        className: "agent-panel--analysis-tabs",
+        bodyHTML: `
+            <div class="agent-empty-state">
+                <strong>정규화된 분석 탭을 기다리는 중</strong>
+                <span>${escapeHTML(benchmark?.hookSummary ? "기초 분석은 도착했고 화면 표시용 카테고리 구조를 확인하고 있습니다." : "AI 분석이 완료되면 이 영역에 Analysis Categories 카드가 표시됩니다.")}</span>
+            </div>
+        `
+    });
+}
 
 function renderIntakePage(initial = false) {
     const root = document.querySelector("#agent-test-root") || document.body;
@@ -2320,8 +2332,8 @@ function buildBenchmarkAnalysisTabsPanel(benchmark, submission) {
     const intakeHref = `/agent-test-intake.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}`;
     return buildPanel({
         eyebrow: "Analysis Categories",
-        title: "벤치마크 분석 4개 카테고리",
-        leadHTML: "원본 영상, 썸네일, 훅, 댓글 준비 상태, 영상 구조를 한 화면에서 탭으로 검수합니다.",
+        title: "벤치마크 분석 3개 카테고리",
+        leadHTML: "원본 영상, 썸네일, 훅, 영상 구조를 한 화면에서 탭으로 검수합니다.",
         metaHTML: `<a class="agent-button agent-button--primary" href="${escapeAttribute(intakeHref)}">기획 설정으로 이동</a>`,
         className: "agent-panel--analysis-tabs",
         bodyHTML: `
@@ -2329,12 +2341,10 @@ function buildBenchmarkAnalysisTabsPanel(benchmark, submission) {
             <div class="agent-analysis-tabs">
                 <input class="agent-analysis-tabs__radio" type="radio" name="agent-analysis-tab" id="agent-analysis-tab-thumbnail" checked>
                 <input class="agent-analysis-tabs__radio" type="radio" name="agent-analysis-tab" id="agent-analysis-tab-hook">
-                <input class="agent-analysis-tabs__radio" type="radio" name="agent-analysis-tab" id="agent-analysis-tab-comment">
                 <input class="agent-analysis-tabs__radio" type="radio" name="agent-analysis-tab" id="agent-analysis-tab-structure">
                 <div class="agent-analysis-tabs__labels">
                     <label for="agent-analysis-tab-thumbnail">썸네일 분석</label>
                     <label for="agent-analysis-tab-hook">훅 분석</label>
-                    <label for="agent-analysis-tab-comment">댓글 반응 분석</label>
                     <label for="agent-analysis-tab-structure">영상 구조 분석</label>
                 </div>
                 <div class="agent-analysis-tabs__panels">
@@ -2343,9 +2353,6 @@ function buildBenchmarkAnalysisTabsPanel(benchmark, submission) {
                     </section>
                     <section class="agent-analysis-tab-panel" data-analysis-panel="hook">
                         ${buildHookAnalysisTab(tabs.hook || {})}
-                    </section>
-                    <section class="agent-analysis-tab-panel" data-analysis-panel="comment">
-                        ${buildCommentAnalysisTab(tabs.comment || {})}
                     </section>
                     <section class="agent-analysis-tab-panel" data-analysis-panel="structure">
                         ${buildStructureAnalysisTab(tabs.structure || {}, benchmark)}
@@ -2422,7 +2429,6 @@ function buildThumbnailAnalysisTab(tab) {
                 ${buildNarrativeSection("핵심 분석", tab.coreAnalysis || "썸네일 핵심 분석이 아직 없습니다.")}
                 ${buildBulletSection("시도한 썸네일 소스", attemptedSources)}
                 ${buildBulletSection("근거", evidence)}
-                ${buildNarrativeSection("댓글 교차 검증", tab.crossValidation?.evidence || "")}
             </div>
         </div>
     `;
@@ -2448,29 +2454,6 @@ function buildHookAnalysisTab(tab) {
                 ])}
             </div>
             ${buildNarrativeSection("핵심 분석", tab.coreAnalysis || "훅 핵심 분석이 아직 없습니다.")}
-            ${buildBulletSection("근거", tab.evidence || [])}
-            ${buildNarrativeSection("댓글 교차 검증", tab.crossValidation?.evidence || "")}
-        </div>
-    `;
-}
-
-function buildCommentAnalysisTab(tab) {
-    const metrics = tab.availableMetrics || {};
-    return `
-        <div class="agent-analysis-tab-copy">
-            <div class="agent-analysis-preparing">
-                <span class="agent-chip is-warning">${escapeHTML(tab.status === "preparing" ? "준비 중" : tab.status || "상태 없음")}</span>
-                <h3>댓글 원문 기반 반응 분석은 준비 중입니다.</h3>
-                <p>${escapeHTML(tab.coreAnalysis || "현재는 플랫폼 메타데이터만 보조 지표로 표시합니다.")}</p>
-            </div>
-            ${buildStatGrid([
-                { title: "실제 타겟 신호", value: tab.targetAudienceSignal || "준비 중" },
-                { title: "댓글 수", value: compactValue(metrics.commentCount) || "없음" },
-                { title: "좋아요 수", value: compactValue(metrics.likeCount) || "없음" },
-                { title: "조회수", value: compactValue(metrics.viewCount) || "없음" },
-                { title: "전환 댓글", value: compactValue(tab.conversionComments) || "0" },
-                { title: "감성 비율", value: compactValue(tab.sentimentRatio || {}) || "준비 중" }
-            ])}
             ${buildBulletSection("근거", tab.evidence || [])}
         </div>
     `;

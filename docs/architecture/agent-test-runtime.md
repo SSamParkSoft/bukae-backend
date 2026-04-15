@@ -89,14 +89,14 @@
 
 ## 분석 화면 normalized section 목표
 
-- 분석 화면은 frontend 카드 요구를 아래 4개 section으로 흡수한다.
+- 분석 화면은 frontend 카드 요구를 아래 3개 section으로 흡수한다.
   - `thumbnail`
   - `hook`
-  - `comment`
   - `structure`
-- 현재 하네스는 기존 `hookSummary`, `persuasionStructureSummary`, `editPace`, `subtitleStyleSummary`, `narrationStyleSummary`, `analysisRawPayload` fallback을 유지한다.
+- 현재 하네스는 기존 `hookSummary`, `persuasionStructureSummary`, `editPace`, `subtitleStyleSummary`, `narrationStyleSummary`, `analysisRawPayload` 값을 보조 데이터로 보관하되, 분석 화면 primary UI는 normalized tabs가 있을 때만 렌더링한다.
 - `thumbnail` section은 AI의 `thumbnail_analysis`를 우선 표시하며, 이미지 출처(`source`), 첫 프레임 fallback 여부(`fallbackUsed`), 시도한 후보 소스(`attemptedSources`)를 함께 노출한다.
 - 첫 프레임 fallback은 플랫폼 썸네일, `yt-dlp` thumbnail 후보, OpenGraph/Twitter meta image 후보가 모두 실패한 경우의 최후 수단으로만 표시한다.
+- 댓글 원문 분석과 댓글 교차검증은 공식/안정 수집 경로가 확정될 때까지 분석 화면에서 노출하지 않는다.
 - 고도화 목표는 `BenchmarkAnalysisResponse`가 frontend에서 바로 읽을 수 있는 normalized section을 제공하고, UI가 raw payload path 추측에 의존하지 않도록 만드는 것이다.
 - normalized section의 세부 field는 frontend 초안을 그대로 확정하지 않고, backend/AI가 안정적으로 제공 가능한 값부터 계약화한다.
 

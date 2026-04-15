@@ -10,7 +10,7 @@
   - happy
   - download failure
   - degraded analysis
-  - normalized thumbnail / hook / comment / structure section fallback
+  - normalized thumbnail / hook / structure section fallback
 - fixed inputs
   - happy
   - validation error
