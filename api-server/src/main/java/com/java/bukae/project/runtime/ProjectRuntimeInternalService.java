@@ -203,7 +203,7 @@ public class ProjectRuntimeInternalService {
         Map<String, Object> normalizedFormPayload = intakeSubmission.getNormalizedFormPayload() != null
                 ? intakeSubmission.getNormalizedFormPayload()
                 : Map.of();
-        intakeContext.put("category", intakeSubmission.getCategory().name());
+        intakeContext.put("category", intakeSubmission.getCategory().canonicalName());
         intakeContext.put("intake_version_no", intakeSubmission.getVersionNo());
         intakeContext.put("required_fields_completed", normalizedFormPayload.getOrDefault("required_fields_completed", true));
         intakeContext.put("missing_fields", normalizedFormPayload.getOrDefault("missing_fields", List.of()));
@@ -227,7 +227,7 @@ public class ProjectRuntimeInternalService {
 
         return new PlanningExecutionContextResponse(
                 projectId,
-                project.getCategory() != null ? project.getCategory().name() : intakeSubmission.getCategory().name(),
+                project.getCategory() != null ? project.getCategory().canonicalName() : intakeSubmission.getCategory().canonicalName(),
                 planningSession != null ? planningSession.getPlanningSessionId() : null,
                 planningSession != null && hasText(planningSession.getPlanningMode()) ? planningSession.getPlanningMode() : "initial",
                 project.getStatus().name(),
@@ -594,7 +594,7 @@ public class ProjectRuntimeInternalService {
             return null;
         }
         try {
-            return ContentCategory.valueOf(rawCategory.trim().toUpperCase());
+            return ContentCategory.fromRaw(rawCategory);
         } catch (Exception ignored) {
             return null;
         }

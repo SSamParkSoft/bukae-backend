@@ -35,7 +35,7 @@ public record ProjectDetailResponse(
                 project.getUserId(),
                 project.getStatus().name(),
                 project.getCurrentStep().name(),
-                project.getCategory() != null ? project.getCategory().name() : null,
+                project.getCategory() != null ? project.getCategory().canonicalName() : null,
                 project.getTitle(),
                 project.getBenchmarkUrl(),
                 project.getActiveBriefVersionId(),

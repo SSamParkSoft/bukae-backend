@@ -127,6 +127,12 @@ class ProjectGenerationServiceTest {
                         Map.of(
                                 "hook_strategy", "문제 제기형",
                                 "script_payload", Map.of("scene_count", 3),
+                                "qa_surface", Map.of(
+                                        "quality_gate", Map.of("passed", true),
+                                        "scorecard_preview", Map.of("overall_score", 0.91)
+                                ),
+                                "evaluation_trace", Map.of("prompt_contract", "aligned"),
+                                "latency_trace", Map.of("total_latency_ms", 2815),
                                 "generation_scorecard", Map.of("variant_id", "balanced"),
                                 "generation_quality_review", Map.of("approved", true, "verdict", "품질 양호"),
                                 "variant_bundle", Map.of(
@@ -168,6 +174,9 @@ class ProjectGenerationServiceTest {
         assertThat(response.guideUrl()).isEqualTo("/guide");
         assertThat(response.scriptUrl()).isEqualTo("/script");
         assertThat(response.guidePreview()).containsKey("script_payload");
+        assertThat(response.qaSurface()).containsKey("quality_gate");
+        assertThat(response.evaluationTrace()).containsEntry("prompt_contract", "aligned");
+        assertThat(response.latencyTrace()).containsEntry("total_latency_ms", 2815);
         assertThat(response.generationQualityReview()).containsEntry("verdict", "품질 양호");
         assertThat(response.variantBundle()).containsEntry("selected_variant_id", "balanced");
     }

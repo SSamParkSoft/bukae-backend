@@ -131,6 +131,9 @@ class ProjectGenerationControllerTest {
                         "",
                         Map.of(),
                         Map.of(),
+                        Map.of(),
+                        Map.of(),
+                        Map.of(),
                         List.of(),
                         null,
                         null,
@@ -175,8 +178,16 @@ class ProjectGenerationControllerTest {
                         "template.route.v1",
                         "/guide",
                         "/script",
-                        Map.of("hook_strategy", "문제 제기형"),
+                        Map.of(
+                                "hook_strategy", "문제 제기형",
+                                "qa_surface", Map.of("quality_gate", Map.of("passed", true)),
+                                "evaluation_trace", Map.of("prompt_contract", "aligned"),
+                                "latency_trace", Map.of("total_latency_ms", 2450)
+                        ),
                         "# script",
+                        Map.of("quality_gate", Map.of("passed", true)),
+                        Map.of("prompt_contract", "aligned"),
+                        Map.of("total_latency_ms", 2450),
                         Map.of("verdict", "품질 양호"),
                         Map.of("selected_variant_id", "balanced"),
                         List.of(),
@@ -198,6 +209,9 @@ class ProjectGenerationControllerTest {
                 .andExpect(jsonPath("$.guideUrl").value("/guide"))
                 .andExpect(jsonPath("$.scriptPreview").value("# script"))
                 .andExpect(jsonPath("$.guidePreview.hook_strategy").value("문제 제기형"))
+                .andExpect(jsonPath("$.qaSurface.quality_gate.passed").value(true))
+                .andExpect(jsonPath("$.evaluationTrace.prompt_contract").value("aligned"))
+                .andExpect(jsonPath("$.latencyTrace.total_latency_ms").value(2450))
                 .andExpect(jsonPath("$.generationQualityReview.verdict").value("품질 양호"))
                 .andExpect(jsonPath("$.variantBundle.selected_variant_id").value("balanced"));
     }

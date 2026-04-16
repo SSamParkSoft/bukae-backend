@@ -33,7 +33,7 @@ public record IntakeResponse(
                 projectId,
                 intakeSubmission.getIntakeSubmissionId(),
                 intakeSubmission.getVersionNo(),
-                intakeSubmission.getCategory().name(),
+                intakeSubmission.getCategory().canonicalName(),
                 intakeSubmission.getStatus().name(),
                 intakeSubmission.getRawFormPayload(),
                 intakeSubmission.getNormalizedFormPayload(),

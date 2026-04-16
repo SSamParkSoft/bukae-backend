@@ -77,10 +77,10 @@ const CATEGORY_LABELS = {
 const CATEGORY_OPTIONS = [
     "PRODUCT_PROMOTION",
     "REVIEW",
-    "TUTORIAL",
-    "VLOG",
+    "INFORMATION_TUTORIAL",
+    "DAILY_VLOG",
     "PERSONAL_BRANDING",
-    "VENUE_PROMOTION",
+    "EVENT_PROMOTION",
     "ENTERTAINMENT"
 ];
 const SUPPORTED_INTAKE_CATEGORIES = CATEGORY_OPTIONS;
@@ -1980,25 +1980,156 @@ function buildPlanningBriefSection(selectedBrief, briefs) {
 }
 
 function buildQualitySurfacePanel() {
-    const planningSurface = state.planning?.planningArtifacts || {};
+    const planningArtifacts = state.planning?.planningArtifacts || {};
+    const planningSurface = planningArtifacts.planning_surface || state.planning?.planningSurface || {};
+    const planningEvaluation = planningArtifacts.evaluation_trace || state.planning?.evaluationTrace || {};
+    const planningLatency = planningArtifacts.latency_trace || planningSurface.latency_trace || planningEvaluation.latencyTrace || {};
     const generationReview = state.generation?.generationQualityReview || {};
-    const variantBundle = state.generation?.variantBundle || state.generation?.guidePreview?.variant_bundle || {};
-    const productionSurface = state.generation?.guidePreview?.production_surface || state.generation?.guidePreview?.productionSurface || {};
-    const auditReport = state.generation?.guidePreview?.output_audit_report || state.generation?.guidePreview?.outputAuditReport || {};
+    const guidePreview = state.generation?.guidePreview || {};
+    const generationQaSurface = guidePreview.qa_surface || state.generation?.qaSurface || {};
+    const generationEvaluation = guidePreview.evaluation_trace || state.generation?.evaluationTrace || {};
+    const generationLatency = guidePreview.latency_trace || generationQaSurface.latency_trace || generationEvaluation.latencyTrace || {};
+    const variantBundle = state.generation?.variantBundle || guidePreview.variant_bundle || {};
+    const productionSurface = guidePreview.production_surface || guidePreview.productionSurface || {};
+    const auditReport = guidePreview.output_audit_report || guidePreview.outputAuditReport || {};
+    const planningSelectionProfile = planningSurface.selection_profile || {};
+    const planningQualityGate = planningSurface.quality_gate || {};
+    const planningWinningAngle = planningSurface.winning_angle || {};
+    const planningEvaluationSummary = planningSurface.evaluation_summary || {};
+    const generationQualityGate = generationQaSurface.quality_gate || {};
+    const generationScorecardPreview = generationQaSurface.scorecard_preview || {};
+    const generationVariantOverview = generationQaSurface.variant_overview || {};
+    const generationRevisionFocus = generationQaSurface.revision_focus || {};
+    const generationEvaluationSummary = generationQaSurface.evaluation_summary || {};
 
     return buildPanel({
         eyebrow: "품질 현황",
         title: "품질 체크",
         leadHTML: "QA에 필요한 핵심 항목만 요약합니다.",
-        bodyHTML: buildStatGrid([
-            { title: "기획 산출물", value: summarizeObjectShape(planningSurface) },
-            { title: "품질 검토", value: summarizeObjectShape(generationReview) },
-            { title: "변형 묶음", value: summarizeVariantBundle(variantBundle) },
-            { title: "제작 표면", value: summarizeObjectShape(productionSurface) },
-            { title: "출력 점검", value: summarizeObjectShape(auditReport) }
-        ]),
+        bodyHTML: `
+            ${buildQualitySignalSection({
+                title: "Planning QA",
+                cards: [
+                    { title: "우선 차원", value: formatListValue(planningSelectionProfile.priority_dimensions) },
+                    { title: "승인 차단", value: `${Number(planningEvaluationSummary.approval_blocker_count || 0)}개` },
+                    { title: "점수 축", value: `${Number(planningEvaluationSummary.quality_score_count || 0)}개 평가 / ${Number(planningEvaluationSummary.passing_threshold_count || 0)}개 통과` },
+                    { title: "당선 각도", value: formatQualityValue(planningWinningAngle.title, planningWinningAngle.summary) },
+                    { title: "Latency", value: formatLatencyTrace(planningLatency) }
+                ],
+                detailBlocks: [
+                    buildQualityListBlock("선호 차원", planningSelectionProfile.preferred_dimensions),
+                    buildQualityListBlock("회피 차원", planningSelectionProfile.avoided_dimensions),
+                    buildQualityListBlock("승인 blocker", planningQualityGate.approval_blockers)
+                ],
+                fallbackItems: [
+                    { title: "planning_surface", value: summarizeObjectShape(planningSurface) },
+                    { title: "evaluation_trace", value: summarizeObjectShape(planningEvaluation) }
+                ]
+            })}
+            ${buildQualitySignalSection({
+                title: "Generation QA",
+                cards: [
+                    { title: "판정", value: formatQualityValue(generationQualityGate.verdict, generationQualityGate.approved ? "승인됨" : "검토 필요") },
+                    { title: "수리 횟수", value: `${Number(generationQualityGate.repair_count || 0)}회` },
+                    { title: "점수", value: `overall ${formatNumericValue(generationScorecardPreview.overall_score)} / audit ${formatNumericValue(generationScorecardPreview.audit_score)}` },
+                    { title: "변형 묶음", value: `${Number(generationVariantOverview.variant_count || 0)}개 / 선택 ${generationVariantOverview.selected_variant_id || "-"}` },
+                    { title: "Latency", value: formatLatencyTrace(generationLatency) }
+                ],
+                detailBlocks: [
+                    buildQualityListBlock("강점", generationScorecardPreview.strengths),
+                    buildQualityListBlock("보완점", generationScorecardPreview.weaknesses),
+                    buildQualityListBlock("수정 포커스", [
+                        `reopened slots ${Number(generationRevisionFocus.reopened_slot_count || 0)}개`,
+                        `scene targets ${Number(generationRevisionFocus.scene_target_count || 0)}개`,
+                        `script targets ${Number(generationRevisionFocus.script_target_count || 0)}개`
+                    ]),
+                    buildQualityListBlock("평가 축", generationEvaluationSummary.focus)
+                ],
+                fallbackItems: [
+                    { title: "품질 검토", value: summarizeObjectShape(generationReview) },
+                    { title: "변형 묶음", value: summarizeVariantBundle(variantBundle) },
+                    { title: "제작 표면", value: summarizeObjectShape(productionSurface) },
+                    { title: "출력 점검", value: summarizeObjectShape(auditReport) }
+                ]
+            })}
+        `,
         footerHTML: `<span class="agent-chip is-neutral">필요 시 산출물 미리보기에서 원문 확인</span>`
     });
+}
+
+function buildQualitySignalSection({ title, cards = [], detailBlocks = [], fallbackItems = [] }) {
+    return `
+        <section class="agent-fieldset">
+            <div class="agent-fieldset__title">${escapeHTML(title)}</div>
+            <div class="agent-preview-grid">
+                ${cards.map((item) => `
+                    <article class="agent-preview-card">
+                        <strong>${escapeHTML(item.title)}</strong>
+                        <span>${escapeHTML(item.value || "없음")}</span>
+                    </article>
+                `).join("")}
+            </div>
+            ${detailBlocks.filter(Boolean).join("")}
+            ${fallbackItems.length ? `
+                <div class="agent-copy" style="margin-top: 10px;">
+                    ${fallbackItems.map((item) => `${item.title}: ${item.value || "없음"}`).join(" / ")}
+                </div>
+            ` : ""}
+        </section>
+    `;
+}
+
+function buildQualityListBlock(title, items) {
+    const normalizedItems = Array.isArray(items)
+        ? items.map((item) => String(item || "").trim()).filter(Boolean)
+        : [];
+    if (!normalizedItems.length) {
+        return "";
+    }
+    return `
+        <div class="agent-fieldset agent-fieldset--quiet" style="margin-top: 12px;">
+            <div class="agent-fieldset__title">${escapeHTML(title)}</div>
+            <div class="agent-chip-row">
+                ${normalizedItems.slice(0, 8).map((item) => `<span class="agent-chip is-neutral">${escapeHTML(item)}</span>`).join("")}
+            </div>
+        </div>
+    `;
+}
+
+function formatListValue(value) {
+    if (!Array.isArray(value) || !value.length) {
+        return "없음";
+    }
+    return value.map((item) => String(item || "").trim()).filter(Boolean).slice(0, 4).join(", ") || "없음";
+}
+
+function formatQualityValue(primary, secondary = "") {
+    const left = String(primary || "").trim();
+    const right = String(secondary || "").trim();
+    if (left && right) {
+        return `${left} · ${right}`;
+    }
+    return left || right || "없음";
+}
+
+function formatNumericValue(value) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) {
+        return "-";
+    }
+    return numeric.toFixed(2);
+}
+
+function formatLatencyTrace(trace) {
+    if (!trace || typeof trace !== "object") {
+        return "없음";
+    }
+    const totalLatency = Number(trace.total_latency_ms);
+    const segmentCount = Number(trace.segment_count || (Array.isArray(trace.segments) ? trace.segments.length : 0));
+    if (!Number.isFinite(totalLatency)) {
+        return "없음";
+    }
+    return `${totalLatency.toFixed(2)}ms / ${Number.isFinite(segmentCount) ? segmentCount : 0} segment`;
 }
 
 function buildGenerationReviewCommandPanel(guide, guidePreview, artifacts, selectedArtifactType) {
@@ -2337,8 +2468,8 @@ function buildBenchmarkAnalysisTabsPanel(benchmark, submission) {
     const intakeHref = `/agent-test-intake.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}`;
     return buildPanel({
         eyebrow: "Analysis Categories",
-        title: "벤치마크 분석 3개 카테고리",
-        leadHTML: "원본 영상, 썸네일, 훅, 영상 구조를 한 화면에서 탭으로 검수합니다.",
+        title: "벤치마크 분석 4개 카테고리",
+        leadHTML: "원본 영상, 썸네일, 훅, 영상 구조, 딥다이브를 한 화면에서 탭으로 검수합니다.",
         metaHTML: `<a class="agent-button agent-button--primary" href="${escapeAttribute(intakeHref)}">기획 설정으로 이동</a>`,
         className: "agent-panel--analysis-tabs",
         bodyHTML: `
@@ -2347,10 +2478,12 @@ function buildBenchmarkAnalysisTabsPanel(benchmark, submission) {
                 <input class="agent-analysis-tabs__radio" type="radio" name="agent-analysis-tab" id="agent-analysis-tab-thumbnail" checked>
                 <input class="agent-analysis-tabs__radio" type="radio" name="agent-analysis-tab" id="agent-analysis-tab-hook">
                 <input class="agent-analysis-tabs__radio" type="radio" name="agent-analysis-tab" id="agent-analysis-tab-structure">
+                <input class="agent-analysis-tabs__radio" type="radio" name="agent-analysis-tab" id="agent-analysis-tab-deep-dive">
                 <div class="agent-analysis-tabs__labels">
                     <label for="agent-analysis-tab-thumbnail">썸네일 분석</label>
                     <label for="agent-analysis-tab-hook">훅 분석</label>
                     <label for="agent-analysis-tab-structure">영상 구조 분석</label>
+                    <label for="agent-analysis-tab-deep-dive">딥다이브</label>
                 </div>
                 <div class="agent-analysis-tabs__panels">
                     <section class="agent-analysis-tab-panel" data-analysis-panel="thumbnail">
@@ -2361,6 +2494,9 @@ function buildBenchmarkAnalysisTabsPanel(benchmark, submission) {
                     </section>
                     <section class="agent-analysis-tab-panel" data-analysis-panel="structure">
                         ${buildStructureAnalysisTab(tabs.structure || {}, benchmark)}
+                    </section>
+                    <section class="agent-analysis-tab-panel" data-analysis-panel="deep-dive">
+                        ${buildDeepDiveAnalysisTab(benchmark, submission)}
                     </section>
                 </div>
             </div>
@@ -2534,6 +2670,15 @@ function renderAnalysisTabSceneCard(scene, evidence = null, index = 0) {
                 </div>
             </div>
         </article>
+    `;
+}
+
+function buildDeepDiveAnalysisTab(benchmark, submission) {
+    return `
+        <div class="agent-analysis-tab-copy">
+            ${buildAnalysisNarrativePanel(benchmark, submission)}
+            ${buildSceneDeepDivePanel(benchmark)}
+        </div>
     `;
 }
 

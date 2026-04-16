@@ -1525,7 +1525,8 @@ body.agent-process-open .agent-process-modal {
 
 #agent-analysis-tab-thumbnail:checked ~ .agent-analysis-tabs__labels label[for="agent-analysis-tab-thumbnail"],
 #agent-analysis-tab-hook:checked ~ .agent-analysis-tabs__labels label[for="agent-analysis-tab-hook"],
-#agent-analysis-tab-structure:checked ~ .agent-analysis-tabs__labels label[for="agent-analysis-tab-structure"] {
+#agent-analysis-tab-structure:checked ~ .agent-analysis-tabs__labels label[for="agent-analysis-tab-structure"],
+#agent-analysis-tab-deep-dive:checked ~ .agent-analysis-tabs__labels label[for="agent-analysis-tab-deep-dive"] {
     color: #fff;
     background: linear-gradient(135deg, var(--agent-accent), rgba(23, 56, 74, 0.82));
     box-shadow: 0 10px 24px rgba(23, 56, 74, 0.18);
@@ -1543,7 +1544,8 @@ body.agent-process-open .agent-process-modal {
 
 #agent-analysis-tab-thumbnail:checked ~ .agent-analysis-tabs__panels [data-analysis-panel="thumbnail"],
 #agent-analysis-tab-hook:checked ~ .agent-analysis-tabs__panels [data-analysis-panel="hook"],
-#agent-analysis-tab-structure:checked ~ .agent-analysis-tabs__panels [data-analysis-panel="structure"] {
+#agent-analysis-tab-structure:checked ~ .agent-analysis-tabs__panels [data-analysis-panel="structure"],
+#agent-analysis-tab-deep-dive:checked ~ .agent-analysis-tabs__panels [data-analysis-panel="deep-dive"] {
     display: grid;
 }
 

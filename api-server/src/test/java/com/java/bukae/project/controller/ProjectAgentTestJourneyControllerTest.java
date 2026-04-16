@@ -244,7 +244,9 @@ class ProjectAgentTestJourneyControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.planningStatus").value("WAITING_FOR_USER"))
                 .andExpect(jsonPath("$.candidateAngles[0].angle_id").value("angle_problem_first"))
-                .andExpect(jsonPath("$.canonicalSlotState.missing_slots[0]").value("hook_point"));
+                .andExpect(jsonPath("$.canonicalSlotState.missing_slots[0]").value("hook_point"))
+                .andExpect(jsonPath("$.planningSurface.selection_profile").value("problem_first"))
+                .andExpect(jsonPath("$.latencyTrace.total_latency_ms").value(1500));
 
         mockMvc.perform(post("/api/v1/projects/{projectId}/planning/messages", fixture.projectId)
                         .with(authentication(principal))
@@ -288,6 +290,8 @@ class ProjectAgentTestJourneyControllerTest {
                         .with(authentication(principal)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.guidePreview.generation_quality_review.verdict").value("품질 양호"))
+                .andExpect(jsonPath("$.qaSurface.quality_gate.passed").value(true))
+                .andExpect(jsonPath("$.latencyTrace.total_latency_ms").value(2700))
                 .andExpect(jsonPath("$.generationQualityReview.verdict").value("품질 양호"))
                 .andExpect(jsonPath("$.variantBundle.selected_variant_id").value("balanced"))
                 .andExpect(jsonPath("$.currentStep").value("RESULT"));
@@ -310,12 +314,14 @@ class ProjectAgentTestJourneyControllerTest {
                         .with(authentication(principal)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.canonicalSlotState.reopened_slots[0]").value("cta_goal"))
-                .andExpect(jsonPath("$.canonicalSlotState.requested_values.cta_goal").value("상세페이지 클릭을 더 직접적으로 유도"));
+                .andExpect(jsonPath("$.canonicalSlotState.requested_values.cta_goal").value("상세페이지 클릭을 더 직접적으로 유도"))
+                .andExpect(jsonPath("$.planningSurface.selection_profile").value("problem_first"));
 
         mockMvc.perform(get("/api/v1/projects/{projectId}/generations/{generationRequestId}", fixture.projectId, fixture.generationRequestId)
                         .with(authentication(principal)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.guidePreview.production_surface.revision_focus.reopened_slots[0]").value("cta_goal"))
+                .andExpect(jsonPath("$.qaSurface.revision_focus.reopened_slots[0]").value("cta_goal"))
                 .andExpect(jsonPath("$.guidePreview.generation_strategy_context.revision_hints.requested_values.cta_goal")
                         .value("상세페이지 클릭을 더 직접적으로 유도"));
 
@@ -629,9 +635,15 @@ class ProjectAgentTestJourneyControllerTest {
                     List.of(),
                     canonicalSlotState,
                     Map.of(
-                            "winning_angle", Map.of("title", "문제 제기 후 빠른 제품 노출형"),
-                            "quality_scores", Map.of("overall", 0.92)
+                        "winning_angle", Map.of("title", "문제 제기 후 빠른 제품 노출형"),
+                        "quality_scores", Map.of("overall", 0.92)
                     ),
+                    Map.of(
+                            "selection_profile", "problem_first",
+                            "winning_angle", Map.of("title", "문제 제기 후 빠른 제품 노출형")
+                    ),
+                    Map.of("slot_coverage", readyForApproval ? 1.0 : 0.6),
+                    Map.of("total_latency_ms", readyForApproval ? 1200 : 1500),
                     List.of(new PlanningMessageResponse(
                             UUID.randomUUID(),
                             "assistant",
@@ -740,6 +752,9 @@ class ProjectAgentTestJourneyControllerTest {
                     "",
                     Map.of(),
                     Map.of(),
+                    Map.of(),
+                    Map.of(),
+                    Map.of(),
                     List.of(),
                     null,
                     null,
@@ -766,10 +781,22 @@ class ProjectAgentTestJourneyControllerTest {
                     "/script",
                     Map.of(
                             "hook_strategy", "문제 제기형",
+                            "qa_surface", Map.of(
+                                    "quality_gate", Map.of("passed", true),
+                                    "scorecard_preview", Map.of("overall_score", 0.91)
+                            ),
+                            "evaluation_trace", Map.of("prompt_contract", "aligned"),
+                            "latency_trace", Map.of("total_latency_ms", 2700),
                             "generation_quality_review", Map.of("verdict", "품질 양호"),
                             "variant_bundle", Map.of("selected_variant_id", "balanced")
                     ),
                     "# script",
+                    Map.of(
+                            "quality_gate", Map.of("passed", true),
+                            "scorecard_preview", Map.of("overall_score", 0.91)
+                    ),
+                    Map.of("prompt_contract", "aligned"),
+                    Map.of("total_latency_ms", 2700),
                     Map.of("verdict", "품질 양호"),
                     Map.of("selected_variant_id", "balanced"),
                     List.of(),
@@ -813,6 +840,14 @@ class ProjectAgentTestJourneyControllerTest {
                             )
                     ),
                     "# script",
+                    Map.of(
+                            "revision_focus", Map.of(
+                                    "reopened_slots", List.of("cta_goal"),
+                                    "requested_values", Map.of("cta_goal", "상세페이지 클릭을 더 직접적으로 유도")
+                            )
+                    ),
+                    Map.of("revision_mode", "focused"),
+                    Map.of("total_latency_ms", 3100),
                     Map.of("verdict", "품질 양호"),
                     Map.of("selected_variant_id", "balanced"),
                     List.of(),
@@ -841,6 +876,9 @@ class ProjectAgentTestJourneyControllerTest {
                     null,
                     Map.of(),
                     "",
+                    Map.of(),
+                    Map.of(),
+                    Map.of(),
                     Map.of(),
                     Map.of(),
                     List.of(),

@@ -131,7 +131,10 @@ class ProjectPlanningWorkflowControllerTest {
                 .andDo(print())
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.planningStatus").value("WAITING_FOR_USER"))
-                .andExpect(jsonPath("$.candidateAngles[0].angle_id").value("angle_problem_first"));
+                .andExpect(jsonPath("$.candidateAngles[0].angle_id").value("angle_problem_first"))
+                .andExpect(jsonPath("$.planningSurface.selection_profile").value("problem_first"))
+                .andExpect(jsonPath("$.evaluationTrace.slot_coverage").value(0.9))
+                .andExpect(jsonPath("$.latencyTrace.total_latency_ms").value(1400));
     }
 
     @Test
@@ -176,7 +179,8 @@ class ProjectPlanningWorkflowControllerTest {
                 .andDo(print())
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.candidateAngles[0].title").value("문제 제기 후 빠른 제품 노출형"))
-                .andExpect(jsonPath("$.planningStatus").value("WAITING_FOR_USER"));
+                .andExpect(jsonPath("$.planningStatus").value("WAITING_FOR_USER"))
+                .andExpect(jsonPath("$.planningSurface.selection_profile").value("problem_first"));
     }
 
     private PlanningResponse buildPlanningResponse(UUID projectId, String planningStatus, String projectStatus) {
@@ -209,6 +213,12 @@ class ProjectPlanningWorkflowControllerTest {
                         "winning_angle", Map.of("title", "문제 제기 후 빠른 제품 노출형"),
                         "quality_scores", Map.of("overall", 0.9)
                 ),
+                Map.of(
+                        "selection_profile", "problem_first",
+                        "winning_angle", Map.of("title", "문제 제기 후 빠른 제품 노출형")
+                ),
+                Map.of("slot_coverage", 0.9),
+                Map.of("total_latency_ms", 1400),
                 List.of(new PlanningMessageResponse(
                         UUID.randomUUID(),
                         "assistant",

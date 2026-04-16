@@ -74,19 +74,19 @@ public class ProjectIntakeService {
                 projectId,
                 ProjectEventType.CATEGORY_SELECTED,
                 "카테고리가 선택되었습니다.",
-                Map.of("category", category.name())
+                Map.of("category", category.canonicalName())
         ));
 
         temporalWorkflowGateway.selectCategory(new ProjectWorkflowSelectCategorySignal(
                 projectId,
-                category.name()
+                category.canonicalName()
         ));
 
         log.info("카테고리 선택 완료: project_id={}, category={}", projectId, category);
 
         return new CategorySelectionResponse(
                 projectId,
-                category.name(),
+                category.canonicalName(),
                 project.getStatus().name(),
                 project.getCurrentStep().name()
         );
@@ -149,7 +149,7 @@ public class ProjectIntakeService {
                 ProjectEventType.INTAKE_SUBMITTED,
                 "intake 폼이 제출되었습니다.",
                 Map.of(
-                        "category", category.name(),
+                        "category", category.canonicalName(),
                         "intakeSubmissionId", intakeSubmission.getIntakeSubmissionId().toString(),
                         "versionNo", nextVersionNo
                 )
@@ -158,7 +158,7 @@ public class ProjectIntakeService {
         temporalWorkflowGateway.submitIntake(new ProjectWorkflowSubmitIntakeSignal(
                 projectId,
                 intakeSubmission.getIntakeSubmissionId(),
-                category.name(),
+                category.canonicalName(),
                 normalizedPayload
         ));
 
@@ -242,7 +242,7 @@ public class ProjectIntakeService {
 
     private ContentCategory parseCategory(String rawCategory) {
         try {
-            return ContentCategory.valueOf(rawCategory.trim().toUpperCase());
+            return ContentCategory.fromRaw(rawCategory);
         } catch (Exception ex) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "지원하지 않는 카테고리입니다.");
         }
@@ -281,7 +281,7 @@ public class ProjectIntakeService {
 
         Map<String, Object> normalized = new LinkedHashMap<>();
         List<String> missingFields = determineStrategicMissingFields(payload);
-        normalized.put("category", category.name());
+        normalized.put("category", category.canonicalName());
         normalized.put("intake_version_no", intakeVersionNo);
         normalized.put("required_fields_completed", missingFields.isEmpty());
         normalized.put("missing_fields", missingFields);

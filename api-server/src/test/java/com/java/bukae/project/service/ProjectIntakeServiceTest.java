@@ -98,6 +98,35 @@ class ProjectIntakeServiceTest {
     }
 
     @Test
+    @DisplayName("legacy alias 카테고리를 선택해도 canonical 이름으로 정규화되어야 한다")
+    void selectCategory_shouldNormalizeLegacyAliasToCanonicalName() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+        project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.CATEGORY_SELECTION);
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkAnalysisRepository.findTopByProjectIdAndStatusOrderByCompletedAtDesc(any(), any()))
+                .willReturn(Optional.of(org.mockito.Mockito.mock(BenchmarkAnalysis.class)));
+        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(ProjectView.from(project)));
+        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
+
+        CategorySelectionResponse response = projectIntakeService.selectCategory(
+                project.getProjectId(),
+                userId,
+                new SelectCategoryRequest("TUTORIAL")
+        );
+
+        ArgumentCaptor<ProjectWorkflowSelectCategorySignal> signalCaptor =
+                ArgumentCaptor.forClass(ProjectWorkflowSelectCategorySignal.class);
+        verify(temporalWorkflowGateway).selectCategory(signalCaptor.capture());
+
+        assertThat(response.category()).isEqualTo("INFORMATION_TUTORIAL");
+        assertThat(signalCaptor.getValue().category()).isEqualTo("INFORMATION_TUTORIAL");
+        assertThat(project.getCategory()).isEqualTo(ContentCategory.INFORMATION_TUTORIAL);
+    }
+
+    @Test
     @DisplayName("intake 제출은 product_fact_sheet를 생성하고 planning 단계로 전이해야 한다")
     void submitIntake_shouldCreateFactSheetAndAdvanceToPlanning() {
         UUID userId = UUID.randomUUID();

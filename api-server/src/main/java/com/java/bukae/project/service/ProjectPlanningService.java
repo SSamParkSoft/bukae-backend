@@ -177,6 +177,9 @@ public class ProjectPlanningService {
                 resolvedPlanningView.getClarifyingQuestions(),
                 resolvedPlanningView.getCanonicalSlotState() != null ? resolvedPlanningView.getCanonicalSlotState() : Map.of(),
                 resolvedPlanningView.getPlanningArtifacts() != null ? resolvedPlanningView.getPlanningArtifacts() : Map.of(),
+                copyObjectMap(resolvePlanningArtifacts(resolvedPlanningView).get("planning_surface")),
+                copyObjectMap(resolvePlanningArtifacts(resolvedPlanningView).get("evaluation_trace")),
+                copyObjectMap(resolvePlanningArtifacts(resolvedPlanningView).get("latency_trace")),
                 messages,
                 resolvedPlanningView.getPlanningStatus() == PlanningStatus.READY_FOR_APPROVAL,
                 resolvedPlanningView.getFailureSummary() != null
@@ -216,12 +219,33 @@ public class ProjectPlanningService {
                 List.of(),
                 Map.of(),
                 Map.of(),
+                Map.of(),
+                Map.of(),
+                Map.of(),
                 messages,
                 false,
                 null,
                 project.getStatus().name(),
                 project.getCurrentStep().name()
         );
+    }
+
+    private Map<String, Object> resolvePlanningArtifacts(PlanningView planningView) {
+        return planningView.getPlanningArtifacts() != null ? planningView.getPlanningArtifacts() : Map.of();
+    }
+
+    private Map<String, Object> copyObjectMap(Object rawValue) {
+        if (!(rawValue instanceof Map<?, ?> source)) {
+            return Map.of();
+        }
+
+        Map<String, Object> normalized = new java.util.LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : source.entrySet()) {
+            if (entry.getKey() != null) {
+                normalized.put(entry.getKey().toString(), entry.getValue());
+            }
+        }
+        return normalized;
     }
 
     private void ensurePlanningEligible(UUID projectId, Project project) {

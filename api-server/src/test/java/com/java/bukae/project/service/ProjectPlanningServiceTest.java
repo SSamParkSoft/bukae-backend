@@ -105,7 +105,13 @@ class ProjectPlanningServiceTest {
                 ),
                 Map.of(
                         "winning_angle", Map.of("title", "문제 제기 후 빠른 제품 노출형"),
-                        "quality_scores", Map.of("overall", 0.91)
+                        "quality_scores", Map.of("overall", 0.91),
+                        "planning_surface", Map.of(
+                                "selection_profile", "problem_first",
+                                "winning_angle", Map.of("title", "문제 제기 후 빠른 제품 노출형")
+                        ),
+                        "evaluation_trace", Map.of("slot_coverage", 0.8),
+                        "latency_trace", Map.of("total_latency_ms", 1432)
                 )
         );
 
@@ -132,6 +138,9 @@ class ProjectPlanningServiceTest {
         assertThat(response.candidateAngles().get(0)).containsEntry("angle_id", "angle_problem_first");
         assertThat(response.canonicalSlotState()).containsKey("required_slots");
         assertThat(response.planningArtifacts()).containsKey("winning_angle");
+        assertThat(response.planningSurface()).containsEntry("selection_profile", "problem_first");
+        assertThat(response.evaluationTrace()).containsEntry("slot_coverage", 0.8);
+        assertThat(response.latencyTrace()).containsEntry("total_latency_ms", 1432);
         assertThat(response.messages()).hasSize(1);
     }
 
