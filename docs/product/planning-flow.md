@@ -20,13 +20,12 @@
   - category
   - face exposure mode
   - target duration bucket
-  - upload platforms
-  - shoot environment
+  - shoot planned
+  - core material
 - 고정 입력 수집 단계는 선택형-first를 따른다.
-  - category, face exposure mode, target duration bucket, upload platforms는 버튼 / 칩 / 셀렉트로 먼저 잠근다.
-  - 촬영 여부는 묻지 않고 촬영 / 제작 환경만 텍스트로 받는다.
-  - 초기 아이디어, 상품 설명, CTA 문구, 보조 메모는 그 다음 보조 입력으로 수집한다.
-- 사용자가 이미 가진 아이디어가 있으면 planning 첫 질문 전에 seed로 저장한다.
+  - category, face exposure mode, target duration bucket은 버튼 / 칩 / 셀렉트로 먼저 잠근다.
+  - 현재 intake UI는 `shootPlanned` toggle과 `coreMaterial` textarea까지만 제공한다.
+  - upload platforms, shoot environment, oneLineIntro는 후속 확장 항목으로 남아 있다.
 - 질문 기본 순서는 `hook_point -> story_direction -> core_message -> target_reaction -> cta_goal` 이다.
 - 각 질문은 분석 근거를 먼저 보여주고, 선택지형 응답과 `직접 입력`을 함께 제공해야 한다.
 - 답변이 부족하면 같은 슬롯에 대해 최대 2회까지 보완 질문을 허용한다.
@@ -41,7 +40,6 @@
 - supporting slot에는 고정 입력에서 잠근 값이 함께 반영돼야 한다.
   - `target_duration_sec`
   - `face_plan`
-  - `upload_platforms`
-  - `shoot_environment`
-- 초기 아이디어는 `oneLineIntro` 기반 planning seed로 쓰이고, 첫 질문의 후보 생성에 반영돼야 한다.
+  - `shoot_planned`
+  - `core_material`
 - category별로 질문 우선순위가 달라질 수 있다는 사실이 projection에서도 드러나야 한다.

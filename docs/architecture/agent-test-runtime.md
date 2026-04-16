@@ -27,7 +27,7 @@
 - URL 입력 -> 분석 -> 고정 입력 -> 슬롯 인터뷰 -> 기획안 승인 -> 산출물 생성 흐름을 실제 API로 재현
 - loading / failure / retry 상태를 시각적으로 드러냄
 - workflow 결과를 projection/API 기준으로 검증
-- `agent-test.html`은 세션/JWT 설정과 함께 현재 project의 benchmark source asset을 정리하는 운영 보조 surface를 제공한다.
+- `agent-test.html`은 로그인/JWT 상태와 project 시작 상태를 보여주는 허브 화면을 제공한다.
 - frontend 화면 요구사항은 참고하되, endpoint와 lifecycle은 backend project runtime 기준을 따른다.
 - `/analyze`, `/ai-planning`, `/shooting-guide/{analysisId}` 형태의 단순 endpoint는 agent-test canonical 흐름이 아니다.
 
@@ -41,38 +41,37 @@
 - runtime fallback renderer는 상태 확인용 진단 패널 수준만 유지하고, 실제 작업 UI는 modern-ui에서만 확장한다.
 - 새 UI 변경은 가능하면 modern-ui에 먼저 반영하고, runtime에는 상태/action helper만 유지한다.
 
-## Benchmark Storage Cleanup
+## 현재 페이지 역할 메모
 
-- 시작 페이지의 cleanup surface는 현재 열린 project의 benchmark submission 아래에 업로드된 source asset만 다룬다.
-- 조회 API는 `GET /api/v1/projects/{projectId}/storage-assets`를 사용한다.
-- 삭제 API는 `DELETE /api/v1/projects/{projectId}/storage-assets`를 사용하고, request body는 `paths: string[]`이다.
-- 삭제 허용 범위는 `sources/{benchmarkSubmissionId}/source_video.mp4`, `sources/{benchmarkSubmissionId}/thumbnail.jpg`, `sources/{benchmarkSubmissionId}/source_metadata.json`, `sources/{benchmarkSubmissionId}/scene_captures/scene_###.jpg`로 제한한다.
-- Supabase service key는 browser에 노출하지 않는다. UI는 backend API만 호출하고, backend가 서버 환경변수 `SUPABASE_URL`, `SUPABASE_KEY`, `SUPABASE_BUCKET_NAME`으로 Supabase Storage REST API를 호출한다.
+- `agent-test.html`
+  - JWT가 없으면 Google 로그인 버튼만 표시한다.
+  - JWT가 있으면 프로젝트 생성 버튼만 표시한다.
+  - 기존 project가 있으면 `현재 프로젝트 이어가기` 링크를 보조 액션으로 표시할 수 있다.
+- `agent-test-url.html`
+  - 벤치마크 URL 단일 입력만 받는다.
+  - `requestedReferencePoints` 같은 보조 입력은 현재 surface에서 노출하지 않는다.
+- `agent-test-analysis.html`
+  - normalized analysis tab이 있으면 결과 화면을 렌더링한다.
+  - 결과가 준비되지 않았으면 로고 기반 loading skeleton 화면을 유지한다.
+- `agent-test-intake.html`
+  - 현재 구현은 `기획 프리세팅` 전용 화면이다.
+  - category preset, face exposure, target duration, shoot planned, core material만 현재 UI에서 받는다.
+- `agent-test-chat.html`
+  - planning workspace와 brief review를 한 화면에서 다룬다.
+- `agent-test-guide.html`
+  - generation 결과, review command, artifact drawer를 한 화면에서 다룬다.
 
 ## 분석 후 고정 입력 원칙
 
 - `agent-test-analysis`는 benchmark 결과를 먼저 보여주고, 사용자는 그 결과를 읽은 뒤 `agent-test-intake`에서 기획 설정을 시작한다.
 - `agent-test-analysis`는 더 이상 category나 reference dimension을 받지 않는다.
 - `agent-test-intake`는 빈 intake 폼이 아니라 `analysis -> fixed input` handoff surface다.
-- intake는 아래 순서를 지켜야 한다.
-  1. 분석 근거 요약 재노출
-  2. 필수 고정 입력 잠금
-  3. 초기 아이디어 seed 수집
-  4. 보조 상품 정보 / 설명 입력
-- intake 상단에는 아래 분석 요약이 다시 보여야 한다.
-  - `hookSummary`
-  - `persuasionStructureSummary`
-  - `editPace`
-  - `subtitleStyleSummary`
-  - `narrationStyleSummary`
-  - `adaptableElements`
-  - `doNotCopyElements`
-- 그 아래에서 planning 전에 잠글 고정 입력을 선택형으로 받는다.
+- 현재 구현 intake는 planning 전에 아래 고정 입력만 선택형-first로 잠근다.
   - category
   - face exposure mode
   - target duration bucket
-  - upload platforms
-  - shoot environment
+  - shoot planned toggle
+  - core material
 - face exposure mode의 canonical 값은 아래를 따른다.
   - `face-cam`
   - `part-shot`
@@ -83,8 +82,8 @@
   - `30`
   - `45`
   - `60`
-- 촬영 여부는 별도 질문으로 받지 않고, 촬영 / 제작 환경 텍스트로만 받는다.
-- 선택형으로 잠글 수 있는 필드는 textarea보다 위에 와야 하며, 초기 아이디어는 고정 입력 다음에 별도 seed 블록으로 배치한다.
+- 현재 하네스 UI는 `shootPlanned`를 여전히 노출하며, `shootEnvironment`는 후속 확장 항목으로 남아 있다.
+- 선택형으로 잠글 수 있는 필드는 textarea보다 위에 배치한다.
 - reference dimension은 analysis 단계에서 받지 않고, planning 질문 중 자연어 선택지로 수집한다.
 
 ## 분석 화면 normalized section 목표
@@ -151,8 +150,8 @@
   - `targetDurationSec`
   - `shootPlanned`
   - `coreMaterial`
-- planning / generation bridge 호환을 위해 backend fact sheet에는 `coreMaterial`을 `shoot_environment`에도 함께 매핑한다.
-- 분석 요약 handoff와 idea seed 영역은 현재 intake 화면에서 제거하고, 분석 고도화 시점에 별도 surface로 다시 붙인다.
+- planning / generation bridge 호환을 위해 backend fact sheet에는 `coreMaterial`을 보조 source constraint로 함께 읽을 수 있어야 한다.
+- 분석 요약 handoff와 idea seed 영역은 현재 intake 화면에서 제거된 상태다.
 - `agent-test-chat`은 `canonicalSlotState`를 그대로 보여주며, revise 요청이 들어오면 `reopened_slots`와 `requested_values`를 함께 표시해야 한다.
 - `agent-test-guide`는 `productionSurface.revision_focus`를 읽어 다시 열린 슬롯, scene/script 재작성 포인트, 권장 요청값을 보여줘야 한다.
 - guide 화면에서 사용자가 수정 포인트 버튼을 누르면 `briefRevisionNote`가 자동으로 채워지고, 같은 화면에서 바로 `brief-revise`를 보낸 뒤 chat 화면으로 돌아가 planning 후속 질문을 이어갈 수 있어야 한다.

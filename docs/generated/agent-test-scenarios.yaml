@@ -1,24 +1,18 @@
 scenarios:
-  - id: hub-storage-cleanup
+  - id: hub-auth-or-project-start
     page: agent-test
     api_sequence:
       - method: GET
-        path: /api/v1/projects/{projectId}/storage-assets
-        action: list_benchmark_source_assets
-      - method: DELETE
-        path: /api/v1/projects/{projectId}/storage-assets
-        action: delete_selected_benchmark_source_assets
-        payload_shape:
-          paths: string[]
+        path: /oauth2/authorization/google
+        action: start_google_login
+      - method: POST
+        path: /api/v1/projects
+        action: create_project_after_auth
     expect:
-      failure_surface: storage_assets
-      deletion_scope:
-        - sources/{benchmarkSubmissionId}/source_video.mp4
-        - sources/{benchmarkSubmissionId}/thumbnail.jpg
-        - sources/{benchmarkSubmissionId}/source_metadata.json
-        - sources/{benchmarkSubmissionId}/scene_captures/scene_###.jpg
-      secret_handling:
-        - supabase_service_key_not_exposed_to_browser
+      visible_actions:
+        - google_login_when_jwt_missing
+        - project_start_when_jwt_present
+        - continue_existing_project_optional
 
   - id: url-to-analysis
     page: agent-test-url
@@ -46,13 +40,6 @@ scenarios:
     expect:
       next_page: agent-test-intake
       failure_surface: benchmark
-      analysis_summary_visible:
-        - hookSummary
-        - persuasionStructureSummary
-        - editPace
-        - subtitleStyleSummary
-        - narrationStyleSummary
-        - adaptableElements
       normalized_tabs_visible:
         - thumbnail.source
         - thumbnail.fallbackUsed

@@ -89,7 +89,7 @@ test.describe("agent-test static UI smoke", () => {
     await expect(page.getByRole("heading", { name: "Plan Your Shorts" })).toBeVisible();
     await expect(page.getByPlaceholder("YouTube, Instagram, TikTok 레퍼런스 영상 URL를 입력하세요.")).toBeVisible();
     await expect(page.getByRole("button", { name: "AI 분석 시작" })).toBeVisible();
-    await expect(page.locator(".agent-url-hero-sidebar__step.is-active")).toContainText("AI 분석");
+    await expect(page.locator(".agent-url-hero-sidebar__step.is-active")).toHaveCount(0);
   });
 
   test("missing project states use the new guard page instead of legacy panel UI", async ({ page }) => {

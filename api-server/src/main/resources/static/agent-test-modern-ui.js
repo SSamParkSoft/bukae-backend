@@ -477,7 +477,7 @@ function buildHubExperiencePage(currentStep) {
                     {
                         label: "Layer I",
                         steps: [
-                            { number: 1, title: "AI 분석", active: true },
+                            { number: 1, title: "AI 분석", active: false },
                             { number: 2, title: "기획 프리세팅", active: false }
                         ]
                     },
@@ -580,7 +580,7 @@ function renderUrlPage(initial = false) {
                     {
                         label: "Layer I",
                         steps: [
-                            { number: 1, title: "AI 분석", active: true },
+                            { number: 1, title: "AI 분석", active: false },
                             { number: 2, title: "기획 프리세팅", active: false }
                         ]
                     },
@@ -4456,7 +4456,6 @@ function bindUrlForm(initial = false) {
         form.addEventListener("submit", async (event) => {
             event.preventDefault();
             setLoadingState(true, "벤치마크 URL을 제출하고 분석을 준비하는 중입니다.");
-            renderCurrentPage();
             try {
                 saveState(state);
                 const sourceUrl = (sourceInput?.value || "").trim();
@@ -4486,7 +4485,6 @@ function bindUrlForm(initial = false) {
                 });
                 await refreshProjectBundle();
                 await refreshBenchmarkBundle();
-                renderCurrentPage();
 
                 document.body.classList.add("is-leaving");
                 window.setTimeout(() => {

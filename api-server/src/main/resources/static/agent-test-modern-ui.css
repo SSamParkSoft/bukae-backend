@@ -1125,8 +1125,16 @@ body[data-agent-page="guide"] {
     display: flex;
     flex-direction: column;
     gap: 24px;
-    backdrop-filter: blur(28px);
     background: transparent;
+}
+
+:is(
+    .agent-url-hero-sidebar__sections,
+    .agent-analysis-experience-sidebar__sections
+) {
+    width: 200px;
+    display: grid;
+    gap: 24px;
 }
 
 :is(
@@ -1172,10 +1180,15 @@ body[data-agent-page="guide"] {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: rgba(255, 255, 255, 0.08);
+    background: transparent;
     color: #fff;
     font-size: 14px;
     font-weight: 600;
+}
+
+.agent-url-hero-sidebar__step.is-active .agent-url-hero-sidebar__index {
+    background: #fff;
+    color: #11161c;
 }
 
 .agent-url-hero-main {
@@ -3836,7 +3849,7 @@ body.agent-process-open .agent-process-modal {
     pointer-events: none;
 }
 
-.agent-analysis-tabs__labels {
+.agent-analysis-tabs__labels:not(.agent-analysis-tabs__labels--experience) {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 8px;
@@ -3846,7 +3859,7 @@ body.agent-process-open .agent-process-modal {
     background: rgba(255, 255, 255, 0.62);
 }
 
-.agent-analysis-tabs__labels label {
+.agent-analysis-tabs__labels:not(.agent-analysis-tabs__labels--experience) label {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -4616,6 +4629,230 @@ body.is-leaving .agent-app {
     .agent-app[data-agent-shell="guide"] .agent-panel--review-command {
         border-width: 1px;
         box-shadow: var(--agent-shadow-sm);
+    }
+}
+
+@media (max-width: 1440px) {
+    :is(
+        .agent-url-hero-header,
+        .agent-analysis-experience-header,
+        .agent-intake-preset-header,
+        .agent-planning-experience-header,
+        .agent-guide-experience-header
+    ) {
+        height: 104px;
+        padding: 28px 56px;
+    }
+
+    :is(
+        .agent-url-hero-sidebar,
+        .agent-analysis-experience-sidebar,
+        .agent-analysis-experience-next,
+        .agent-intake-preset-sidebar,
+        .agent-intake-preset-next,
+        .agent-planning-experience-sidebar,
+        .agent-planning-experience-next,
+        .agent-guide-experience-sidebar,
+        .agent-guide-experience-next
+    ) {
+        top: 104px;
+        width: 248px;
+    }
+
+    .agent-url-hero-sidebar,
+    .agent-analysis-experience-sidebar,
+    .agent-intake-preset-sidebar {
+        padding: 56px 32px;
+    }
+
+    .agent-planning-experience-sidebar,
+    .agent-guide-experience-sidebar {
+        padding: 56px;
+    }
+
+    .agent-analysis-experience-next,
+    .agent-intake-preset-next,
+    .agent-planning-experience-next,
+    .agent-guide-experience-next {
+        padding-bottom: 132px;
+    }
+
+    .agent-url-hero-main {
+        min-height: calc(100vh - 104px);
+        padding: 206px 280px 132px;
+    }
+
+    .agent-url-hero-main__eyebrow {
+        font-size: 52px;
+    }
+
+    .agent-url-hero-main h1 {
+        font-size: 102px;
+    }
+
+    .agent-url-hero-main__description {
+        font-size: 28px;
+    }
+
+    .agent-url-hero-form,
+    .agent-url-hero-main__banner,
+    .agent-url-hero-main__copy {
+        width: min(100%, 1240px);
+        max-width: 1240px;
+    }
+
+    .agent-url-hero-odyssey {
+        padding: 56px 24px 16px 48px;
+    }
+
+    .agent-analysis-experience-main {
+        margin: 0 248px;
+        padding: 0 28px 104px;
+    }
+
+    .agent-analysis-experience-content {
+        grid-template-columns: 290px minmax(0, 1fr);
+        gap: 28px;
+    }
+
+    .agent-analysis-experience-preview {
+        height: 520px;
+    }
+
+    .agent-intake-preset-main {
+        margin: 0 248px;
+        min-height: calc(100vh - 104px);
+        padding-bottom: 104px;
+    }
+
+    :is(
+        .agent-planning-experience-main,
+        .agent-guide-experience-main
+    ) {
+        width: 1240px;
+        min-height: calc(100vh - 104px);
+        padding-bottom: 104px;
+    }
+}
+
+@media (max-width: 1280px) {
+    :is(
+        .agent-url-hero-header,
+        .agent-analysis-experience-header,
+        .agent-intake-preset-header,
+        .agent-planning-experience-header,
+        .agent-guide-experience-header
+    ) {
+        height: 96px;
+        padding: 24px 40px;
+    }
+
+    :is(
+        .agent-url-hero-sidebar,
+        .agent-analysis-experience-sidebar,
+        .agent-analysis-experience-next,
+        .agent-intake-preset-sidebar,
+        .agent-intake-preset-next,
+        .agent-planning-experience-sidebar,
+        .agent-planning-experience-next,
+        .agent-guide-experience-sidebar,
+        .agent-guide-experience-next
+    ) {
+        top: 96px;
+        width: 232px;
+    }
+
+    .agent-url-hero-sidebar,
+    .agent-analysis-experience-sidebar,
+    .agent-intake-preset-sidebar {
+        padding: 48px 24px;
+    }
+
+    .agent-planning-experience-sidebar,
+    .agent-guide-experience-sidebar {
+        padding: 48px;
+    }
+
+    .agent-analysis-experience-next,
+    .agent-intake-preset-next,
+    .agent-planning-experience-next,
+    .agent-guide-experience-next {
+        padding-bottom: 120px;
+    }
+
+    .agent-url-hero-main {
+        min-height: calc(100vh - 96px);
+        padding: 184px 252px 112px;
+        gap: 24px;
+    }
+
+    .agent-url-hero-main__eyebrow {
+        font-size: 46px;
+    }
+
+    .agent-url-hero-main h1 {
+        font-size: 90px;
+    }
+
+    .agent-url-hero-main__description {
+        font-size: 24px;
+    }
+
+    .agent-url-hero-form__field {
+        min-height: 92px;
+        padding: 20px 24px 20px 36px;
+    }
+
+    .agent-url-hero-form__input {
+        font-size: 22px;
+    }
+
+    .agent-url-hero-form,
+    .agent-url-hero-main__banner,
+    .agent-url-hero-main__copy {
+        width: min(100%, 1120px);
+        max-width: 1120px;
+    }
+
+    .agent-url-hero-odyssey {
+        padding: 48px 20px 16px 40px;
+    }
+
+    .agent-url-hero-odyssey__title {
+        font-size: 22px;
+    }
+
+    .agent-analysis-experience-main {
+        margin: 0 232px;
+        padding: 0 24px 96px;
+    }
+
+    .agent-analysis-experience-heading h1 {
+        font-size: 30px;
+    }
+
+    .agent-analysis-experience-content {
+        grid-template-columns: 264px minmax(0, 1fr);
+        gap: 24px;
+    }
+
+    .agent-analysis-experience-preview {
+        height: 480px;
+    }
+
+    .agent-intake-preset-main {
+        margin: 0 232px;
+        min-height: calc(100vh - 96px);
+        padding-bottom: 96px;
+    }
+
+    :is(
+        .agent-planning-experience-main,
+        .agent-guide-experience-main
+    ) {
+        width: 1120px;
+        min-height: calc(100vh - 96px);
+        padding-bottom: 96px;
     }
 }
 

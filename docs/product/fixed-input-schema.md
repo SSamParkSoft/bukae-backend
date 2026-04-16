@@ -7,10 +7,10 @@
 ## stage 의미
 
 - 고정 입력 단계는 빈 폼 작성이 아니라 `analysis -> planning setup` handoff다.
-- 사용자는 benchmark 분석 결과를 먼저 읽고, 그 근거를 바탕으로 아래 제약조건을 잠근다.
+- 사용자는 benchmark 분석 결과를 먼저 읽고, 그 다음 intake에서 아래 제약조건을 잠근다.
 - UI는 자유 텍스트보다 선택형 버튼 / 칩 / 셀렉트를 우선해야 한다.
-- 사용자가 이미 가진 아이디어는 고정 입력 다음에 최대한 미리 받아 planning seed로 저장한다.
-- 상품 정보나 보조 설명 텍스트는 고정 입력과 초기 아이디어 뒤에 오거나 보조 필드로 밀린다.
+- 현재 하네스 UI는 초기 아이디어 seed를 intake에서 받지 않고 planning 단계로 넘긴다.
+- 상품 정보나 보조 설명 텍스트는 현재 intake surface에 포함하지 않는다.
 
 ## 필수 입력
 
@@ -47,46 +47,29 @@
     - `30`
     - `45`
     - `60`
-- 업로드 플랫폼
-  - `YOUTUBE`
-  - `INSTAGRAM`
-  - `TIKTOK`
-- 촬영 / 제작 환경
-  - 촬영 여부를 따로 묻지 않는다.
-  - 사용 가능한 환경이나 소스 조건을 한 번에 받는다.
-  - 예: 집, 사무실, 매장, 야외, 차 안, 학교, 화면 녹화, 기존 사진/자료 위주
+- 촬영 예정 여부
+  - 현재 UI는 `shootPlanned` toggle을 그대로 노출한다.
+- 핵심 영상 소스
+  - `coreMaterial`
+  - 예: 앱 화면 녹화, 실제 사용 장면, 보유한 사진/영상, 인터뷰 클립, 제품 패키지 컷
 
-## analysis handoff에서 다시 보여줄 근거
+## 현재 구현 메모
 
-- `hookSummary`
-- `persuasionStructureSummary`
-- `editPace`
-- `subtitleStyleSummary`
-- `narrationStyleSummary`
-- `adaptableElements`
-- `doNotCopyElements`
-
-고정 입력 단계는 위 근거를 요약 카드로 다시 보여준 뒤 시작해야 한다.
-
-## 초기 아이디어 seed
-
-- 사용자가 이미 아이디어가 있으면 3단계 AI 기획으로 넘어가기 전에 최대한 받는다.
-- 이 입력은 챗봇 대화가 아니라 planning seed다.
-- 권장 입력
-  - 만들고 싶은 이야기 / 아이디어
-  - 살리고 싶은 상황, 문제 제기, 반전 포인트
-  - 보여주고 싶은 대상
-  - 원하는 다음 행동
-  - 꼭 넣고 싶은 장면 / 문구
-  - 피하고 싶은 방향
-- 아이디어가 없는 사용자는 비워둘 수 있어야 한다.
+- intake 화면은 현재 분석 요약 카드를 다시 보여주지 않는다.
+- intake 화면은 현재 아래 5개만 수집한다.
+  - `categoryPreset` / `categoryCustom`
+  - `faceExposurePlan` / `faceExposureCustom`
+  - `targetDurationSec`
+  - `shootPlanned`
+  - `coreMaterial`
+- `uploadPlatforms`, `shootEnvironment`, `oneLineIntro`는 현재 UI에서 직접 받지 않는다.
 
 ## backend 관점 체크포인트
 
 - 입력은 projection에 저장돼야 한다.
 - planning 조회 시 고정 입력이 질문 템플릿 선택에 반영돼야 한다.
 - generation 조회 시 고정 입력 제약이 산출물 설명과 모순되지 않아야 한다.
-- 초기 아이디어는 planning 첫 질문의 seed로 쓰이며, 상품 설명과 분리해 해석해야 한다.
+- `coreMaterial`은 planning / generation에서 사용 가능한 source constraint로 해석돼야 한다.
 
 ## 현재 API payload 기준
 
@@ -103,12 +86,10 @@
   - 예: `["YOUTUBE", "INSTAGRAM"]`
 - `shootPlanned`
   - boolean
-  - legacy nullable field
-  - UI에서는 더 이상 묻지 않는다.
+  - 현재 intake UI에서 여전히 노출한다.
 - `shootEnvironment`
   - 문자열
-  - 촬영 여부 대신 직접 받는 제작 환경 / 사용 가능 소스 조건이다.
-  - 비어 있으면 전략적 missing field로 본다.
+  - 현재 UI 입력 필드는 없다.
 - `oneLineIntro`
   - 문자열
-  - 현재 UI에서는 초기 아이디어 / 만들고 싶은 이야기 seed로 사용한다.
+  - 현재 intake UI에서는 받지 않고 planning seed 확장 항목으로 남아 있다.

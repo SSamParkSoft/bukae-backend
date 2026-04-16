@@ -4,11 +4,14 @@
 
 ## 현재 반영 상태
 
-- `analysis` 페이지는 benchmark 결과만 담당하도록 분리한다.
+- `agent-test.html`은 JWT 상태에 따라 Google 로그인 또는 프로젝트 생성만 노출하는 시작 허브로 동작한다.
+- `agent-test-url.html`은 benchmark URL 단일 입력만 받는 화면으로 정리됐다.
+- `analysis` 페이지는 benchmark 결과만 담당하도록 분리됐다.
 - `intake`는 신규 `agent-test-intake.html` 페이지로 분리됐다.
 - category 선택은 `agent-test-intake.html`의 기획 설정 단계에서 진행한다.
 - `agent-test-intake.html` 접근은 security allowlist에 추가돼 직접 이동이 가능하다.
-- 현재 intake는 여전히 `PRODUCT_PROMOTION` 중심이며 category-aware payload 확장은 후속 작업이다.
+- `analysis` 결과가 준비되지 않았을 때는 로고 기반 loading skeleton 화면만 노출한다.
+- 현재 intake UI는 category preset, face exposure, target duration, shoot planned, core material만 수집한다.
 
 ## 1. 목표
 
@@ -78,20 +81,17 @@
 
 ### `agent-test.html`
 
-- 현재 redirect용 진입 페이지를 제거하거나, 최소한 실제 project hub로 바꾼다.
 - 역할:
-  - 새 project 시작
+  - JWT 없는 사용자에게 Google 로그인 제공
+  - JWT 있는 사용자에게 프로젝트 생성 제공
   - 저장된 project 재개
-  - 현재 상태와 timeline 요약 표시
-- 허브는 projectId가 없을 때 다음 페이지로 가기 전에 실제 project를 만든다.
+- 현재 화면은 운영 보조 패널보다 브랜드 시작 허브 역할에 가깝다.
 
 ### `agent-test-url.html`
 
 - 역할:
-  - project 생성
   - benchmark sourceUrl 제출
-  - requestedReferencePoints 입력
-- 기존 테스트용 라벨은 제거하고, 실제 backend 검증용 form으로 바꾼다.
+- 기존 테스트용 라벨은 제거하고, benchmark URL 입력 카드만 남긴다.
 - submit 후에는 projectId와 benchmarkSubmissionId를 sessionStorage에 저장하고 analysis 화면으로 이동한다.
 
 ### `agent-test-analysis.html`
@@ -105,25 +105,9 @@
 ### `agent-test-intake.html`
 
 - 역할:
-  - benchmark 요약 확인
   - 만들 영상의 category와 고정 입력 수집
-  - 사용자가 이미 가진 초기 아이디어를 planning seed로 수집
-- `analysis` 결과를 바탕으로 다음 단계 입력을 받는다.
+- 현재 구현은 benchmark 요약 재노출 없이 프리세팅 카드 2장으로 동작한다.
 - 향후 category-aware form 확장의 기준 페이지다.
-
-### `analysis -> intake` handoff contract
-
-- `analysis` 페이지는 사용자가 intake로 넘어가기 전에 아래 분석 근거를 먼저 읽을 수 있게 보여줘야 한다.
-  - `hookSummary`
-  - `persuasionStructureSummary`
-  - `editPace`
-  - `subtitleStyleSummary`
-  - `narrationStyleSummary`
-  - `adaptableElements`
-  - `doNotCopyElements`
-- intake 화면은 위 분석 근거를 요약 카드로 다시 보여주고, 사용자가 그다음 고정 입력을 선택하게 해야 한다.
-- 즉, intake는 빈 폼이 아니라 `분석 결과를 본 뒤 제약조건을 잠그는 단계`로 다뤄야 한다.
-- reference dimension은 이 단계에서 받지 않고, planning 질문 중 자연어 선택지로 수집한다.
 
 ### `agent-test-intake` 고정 입력 contract
 
@@ -152,22 +136,10 @@
     - 15~30초
     - 30~45초
     - 45~60초
-  - 업로드 플랫폼
-    - `YOUTUBE`
-    - `INSTAGRAM`
-    - `TIKTOK`
-  - 촬영 / 제작 환경
-    - 촬영 여부는 묻지 않는다.
-    - 사용 가능한 촬영 환경이나 소스 조건을 한 번에 받는다.
-- 하네스는 자유 텍스트보다 선택형 버튼/칩 입력을 우선한다.
-- 고정 입력 잠금 블록은 상품 설명 텍스트 블록보다 위에 배치한다.
-- 고정 입력 뒤에는 초기 아이디어 seed 블록을 별도로 둔다.
-  - 만들고 싶은 이야기 / 아이디어
-  - 살리고 싶은 상황, 문제 제기, 반전 포인트
-  - 원하는 다음 행동
-  - 꼭 넣고 싶은 장면 / 문구
-  - 피하고 싶은 방향
-- planning에서 다시 묻지 않아도 되는 정보는 intake에서 최대한 잠그고, planning은 슬롯 인터뷰에 집중시킨다.
+  - 촬영 예정 여부
+  - 핵심 영상 소스
+- 현재 UI는 자유 텍스트보다 선택형 버튼/셀렉트를 우선하고, 마지막에 `coreMaterial` textarea만 받는다.
+- 업로드 플랫폼, 촬영 / 제작 환경, 초기 아이디어 seed는 현재 intake 화면에서 제거된 상태다.
 
 ### `agent-test-chat.html`
 
@@ -248,7 +220,7 @@
 - category 선택은 intake 페이지의 기획 설정 단계에서 진행한다.
 - intake 제출은 별도 intake 페이지에서 backend validation에 맞춘다.
 - intake form은 선택형 고정 입력 contract를 기준으로 렌더링한다.
-- analysis 요약을 intake 상단에 다시 보여주고, 사용자는 그 근거를 본 뒤 제약조건을 입력해야 한다.
+- 현재 intake 화면은 분석 요약 재노출 없이 프리세팅 카드 2장만 렌더링한다.
 
 ### Phase 3. Planning / Brief
 

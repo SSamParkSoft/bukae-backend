@@ -15,6 +15,14 @@
 - category는 frontend 문서 기준을 수용하되, 기존 enum과 alias / migration 정책을 먼저 정한다.
 - shooting yes/no 질문은 UI primary field가 아니며, `shootEnvironment`를 촬영 / 제작 조건의 기준값으로 본다.
 
+## 현재 UI 기준 메모
+
+- `agent-test.html`은 JWT 상태에 따라 Google 로그인 또는 프로젝트 생성만 노출한다.
+- `agent-test-url.html`은 benchmark URL 단일 입력만 받는다.
+- `agent-test-analysis.html`은 normalized section이 준비되면 3개 탭 결과를, 아니면 loading skeleton을 노출한다.
+- `agent-test-intake.html`은 현재 `categoryPreset`, `faceExposurePlan`, `targetDurationSec`, `shootPlanned`, `coreMaterial`만 수집한다.
+- `agent-test-chat.html`과 `agent-test-guide.html`는 현재 Figma 스타일 workspace UI로 통합돼 있다.
+
 ## Backend Endpoint Mapping
 
 | Frontend memo | Backend canonical |
@@ -41,7 +49,7 @@
 - [ ] Benchmark raw payload mapper
   - Build mapper from `benchmarkProfile`, `benchmarkDna`, `riskReport`, `analysisRawPayload` into normalized sections.
   - Use stable fallback values when AI payload is incomplete.
-- [ ] Analysis UI data source update
+- [x] Analysis UI data source update
   - Prefer normalized analysis sections.
   - Fall back to legacy summary and raw payload only when normalized section is missing.
 - [ ] Intake request DTO extension
@@ -51,8 +59,8 @@
   - Keep `shootPlanned` as optional legacy.
   - Use `shootEnvironment` as the primary planning / generation constraint.
 - [ ] Intake UI ordering
-  - Keep required setup first: category, face exposure, target duration, platform, shooting / production environment.
-  - Keep idea seed before auxiliary product details.
+  - Current UI keeps category, face exposure, target duration, shoot planned, and core material first.
+  - Platform, shooting environment, and idea seed are not on the current intake screen.
 - [ ] Planning seed normalization
   - Separate fixed inputs from planning seed.
   - Normalize `oneLineIntro`, `coreProblem`, `targetCustomer`, `ctaGoal`, `mustIncludePhrases`, `avoidPhrases`, and candidate `coreMaterial`.
@@ -91,8 +99,8 @@
   - Document enum aliases, normalized analysis sections, planning question shape, and scene DTO.
 - [ ] Backend tests
   - Add tests for category aliases, analysis mapper, intake normalization, planning question shape, and generation scene DTO.
-- [ ] Agent-test UI smoke tests
-  - Add desktop smoke coverage for URL, analysis, intake, planning, and guide pages using the new DTO surface.
+- [x] Agent-test UI smoke tests
+  - Desktop/mobile/tablet smoke coverage exists for hub, URL, analysis, intake, planning, and guide pages.
 - [ ] Frontend collaboration table
   - Maintain a mapping table: frontend field -> backend endpoint -> backend DTO -> UI usage.
 - [ ] Migration / compatibility check
