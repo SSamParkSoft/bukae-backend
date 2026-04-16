@@ -55,7 +55,8 @@ public class JwtAuthenticationEntryPoint implements AuthenticationEntryPoint {
                         "/agent-test-modern-ui.css",
                         "/agent-test-modern-ui.js",
                         "/agent-test-runtime.css",
-                        "/agent-test-runtime.js"
+                        "/agent-test-runtime.js",
+                        "/assets/agent-test/"
         };
 
         /**
@@ -127,7 +128,7 @@ public class JwtAuthenticationEntryPoint implements AuthenticationEntryPoint {
 
         private boolean isIgnoredTarget(String uri) {
                 for (String ignored : IGNORED_STATIC_RESOURCES) {
-                        if (uri.equals(ignored)) {
+                        if (uri.equals(ignored) || (ignored.endsWith("/") && uri.startsWith(ignored))) {
                                 return true;
                         }
                 }

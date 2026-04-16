@@ -151,7 +151,8 @@ public class SecurityConfig {
                                                                 "/agent-test-modern-ui.css",
                                                                 "/agent-test-modern-ui.js",
                                                                 "/agent-test-runtime.css",
-                                                                "/agent-test-runtime.js")
+                                                                "/agent-test-runtime.js",
+                                                                "/assets/agent-test/**")
                                                 .permitAll()
 
                                                 // API 문서

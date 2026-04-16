@@ -20,19 +20,22 @@ async function expectNoHorizontalOverflow(page) {
 }
 
 test.describe("agent-test static UI smoke", () => {
-  test("hub page keeps only the session setup card", async ({ page }) => {
+  test("hub page uses the Figma-style login and project start hero", async ({ page }) => {
     await page.goto(staticPageUrl("agent-test.html"));
 
+    await expect(page.locator(".agent-hub-start-page")).toBeVisible();
     await expect(page.locator(".agent-hub-hero")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "흐름 보기" })).toBeVisible();
-    await expect(page.locator(".agent-panel--session")).toBeVisible();
-    await expect(page.locator(".agent-panel--storage-cleanup")).toBeVisible();
-    await expect(page.locator(".agent-panel--storage-cleanup").getByRole("button", { name: "버킷 전체 조회" })).toBeDisabled();
+    await expect(page.getByRole("heading", { name: "Plan Your Shorts" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Google 로그인" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "프로젝트 생성" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "전체 흐름 보기" })).toBeVisible();
+    await expect(page.locator(".agent-panel--session")).toHaveCount(0);
+    await expect(page.locator(".agent-panel--storage-cleanup")).toHaveCount(0);
     await expect(page.locator(".agent-flow-card")).toHaveCount(0);
     await expect(page.locator(".agent-panel--command, .agent-panel--quiet")).toHaveCount(0);
   });
 
-  test("hub page renders benchmark storage cleanup rows from state", async ({ page }) => {
+  test("hub page reflects an existing project in the start hero", async ({ page }) => {
     await page.goto(staticPageUrl("agent-test.html"));
     await seedProjectState(page, `
       draft.projectId = "ui-smoke-project";
@@ -70,11 +73,11 @@ test.describe("agent-test static UI smoke", () => {
       };
     `);
 
-    await expect(page.locator(".agent-panel--storage-cleanup")).toBeVisible();
-    await expect(page.locator(".agent-storage-asset-row")).toHaveCount(2);
-    await expect(page.getByText("scene_010.jpg", { exact: true })).toBeVisible();
-    await expect(page.getByText("source_video.mp4", { exact: true })).toBeVisible();
-    await expect(page.locator(".agent-panel--storage-cleanup").getByRole("button", { name: "선택 삭제" })).toBeEnabled();
+    await expect(page.locator(".agent-hub-start-page")).toBeVisible();
+    await expect(page.getByText("현재 프로젝트: UI smoke · 벤치마크 분석")).toBeVisible();
+    await expect(page.getByRole("button", { name: "새 프로젝트 생성" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "현재 프로젝트 이어가기" })).toBeVisible();
+    await expect(page.locator(".agent-panel--storage-cleanup")).toHaveCount(0);
     await expectNoHorizontalOverflow(page);
   });
 
@@ -86,6 +89,16 @@ test.describe("agent-test static UI smoke", () => {
     await expect(page.getByPlaceholder("YouTube, Instagram, TikTok 레퍼런스 영상 URL를 입력하세요.")).toBeVisible();
     await expect(page.getByRole("button", { name: "AI 분석 시작" })).toBeVisible();
     await expect(page.locator(".agent-url-hero-sidebar__step.is-active")).toContainText("AI 분석");
+  });
+
+  test("missing project states use the new guard page instead of legacy panel UI", async ({ page }) => {
+    await page.goto(staticPageUrl("agent-test-analysis.html"));
+
+    await expect(page.locator(".agent-guard-page")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "먼저 프로젝트를 생성해야 합니다." })).toBeVisible();
+    await expect(page.getByRole("link", { name: "프로젝트 생성하러 가기" })).toBeVisible();
+    await expect(page.locator(".agent-topbar")).toHaveCount(0);
+    await expect(page.locator(".agent-page-header")).toHaveCount(0);
   });
 
   test("analysis page keeps long evidence behind progressive disclosure", async ({ page }) => {
@@ -163,11 +176,37 @@ test.describe("agent-test static UI smoke", () => {
     await expect(page.locator(".agent-panel--analysis-report")).toHaveCount(0);
     await expect(page.locator(".agent-panel--scene-evidence")).toHaveCount(0);
     await expect(page.locator(".agent-scene-card")).toHaveCount(0);
-    await expect(page.getByText("분석 결과를 정규화하는 중입니다")).toBeVisible();
+    await expect(page.getByText("분석 결과를 정규화하는 중입니다")).toHaveCount(0);
+    await expect(page.locator(".agent-analysis-loading-page")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "AI 분석 중..." })).toBeVisible();
     await expect(page.getByRole("heading", { name: "분석 결과를 읽고 기획 설정으로 넘어갑니다" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "분석 새로고침" })).toHaveCount(0);
     await expect(page.locator(".agent-panel--digest")).toHaveCount(0);
     await expect(page.getByRole("link", { name: "URL로 돌아가기" })).toHaveCount(0);
+  });
+
+  test("analysis page uses logo indicator skeleton while benchmark is processing", async ({ page }) => {
+    await page.goto(staticPageUrl("agent-test-analysis.html"));
+    await seedProjectState(page, `
+      draft.projectId = "ui-smoke-project";
+      draft.project = {
+        projectId: "ui-smoke-project",
+        status: "BENCHMARK_ANALYZING",
+        currentStep: "BENCHMARK_ANALYSIS",
+        title: "UI smoke"
+      };
+      draft.benchmark.submission = {
+        sourceUrl: "https://example.com/shorts/1",
+        normalizedSourceUrl: "https://example.com/shorts/1"
+      };
+    `);
+
+    await expect(page.locator(".agent-analysis-loading-page")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "AI 분석 중..." })).toBeVisible();
+    await expect(page.locator(".agent-analysis-loading-stage__indicator img")).toHaveAttribute("src", /bukae\.svg$/);
+    await expect(page.locator(".agent-skeleton-card")).toHaveCount(0);
+    await expect(page.locator(".agent-panel").filter({ hasText: "처리 중" })).toHaveCount(0);
+    await expectNoHorizontalOverflow(page);
   });
 
   test("analysis page renders normalized three-category tabs when pipeline v2 payload exists", async ({ page }) => {

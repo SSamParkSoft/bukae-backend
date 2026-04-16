@@ -278,25 +278,14 @@ function renderFatalError(error) {
     const root = document.querySelector("#agent-test-root") || document.body;
     document.body.dataset.agentPage = "hub";
     document.title = "BUKAE AGENT";
-    root.innerHTML = `
-        <div class="agent-app">
-            ${buildTopbar("hub")}
-            <section class="agent-panel reveal" style="--stagger:1; max-width: 960px; margin: 10vh auto 0;">
-                <div class="agent-panel__head">
-                    <div>
-                        <div class="agent-eyebrow">테스트 오류</div>
-                        <h2>테스트 런타임을 불러오지 못했습니다.</h2>
-                    </div>
-                </div>
-                <p class="agent-panel__lead">브라우저에서 실행하는 UI 레이어에서 오류가 발생했습니다. 아래 스택을 확인하고 다시 시도하세요.</p>
-                <pre class="agent-code">${escapeHTML(error?.stack || error?.message || String(error))}</pre>
-                <div class="agent-actions">
-                    <a class="agent-button agent-button--primary" href="/agent-test.html">Hub로 돌아가기</a>
-                    <button class="agent-button agent-button--secondary" type="button" onclick="window.location.reload()">다시 불러오기</button>
-                </div>
-            </section>
-        </div>
-    `;
+    root.innerHTML = buildGuardExperiencePage({
+        eyebrow: "테스트 오류",
+        title: "테스트 런타임을 불러오지 못했습니다.",
+        message: "브라우저에서 실행하는 UI 레이어에서 오류가 발생했습니다. 아래 내용을 확인한 뒤 다시 시도해 주세요.",
+        detailHTML: `<pre class="agent-code">${escapeHTML(error?.stack || error?.message || String(error))}</pre>`,
+        primaryActionHTML: `<a class="agent-guard-page__button is-primary" href="${escapeAttribute(pageHref("/agent-test.html"))}" data-agent-skip-project-id="true">Hub로 돌아가기</a>`,
+        secondaryActionHTML: `<button class="agent-guard-page__button is-secondary" type="button" onclick="window.location.reload()">다시 불러오기</button>`
+    });
 }
 
 window.agentTestModernRenderFatalError = renderFatalError;
@@ -306,226 +295,122 @@ function renderMissingProjectPage(message) {
     const page = currentPageName();
     document.body.dataset.agentPage = page;
     document.title = "BUKAE AGENT";
-    root.innerHTML = `
-        <div class="agent-app">
-            ${buildTopbar(page)}
-            <section class="agent-panel reveal" style="--stagger:1; max-width: 900px; margin: 12vh auto 0;">
-                <div class="agent-panel__head">
-                    <div>
-                        <div class="agent-eyebrow">프로젝트 필요</div>
-                        <h2>먼저 project를 생성해야 합니다.</h2>
-                    </div>
-                    <span class="agent-chip is-warning">프로젝트 없음</span>
-                </div>
-                <p class="agent-panel__lead">${escapeHTML(message)}</p>
-                <div class="agent-actions">
-                    <a class="agent-button agent-button--primary" href="/agent-test-url.html" data-agent-skip-project-id="true">Benchmark 시작</a>
-                    <a class="agent-button agent-button--secondary" href="/agent-test.html" data-agent-skip-project-id="true">Hub로 돌아가기</a>
-                </div>
-            </section>
-        </div>
-    `;
+    root.innerHTML = buildGuardExperiencePage({
+        eyebrow: "프로젝트 필요",
+        title: "먼저 프로젝트를 생성해야 합니다.",
+        message,
+        statusLabel: "프로젝트 없음",
+        primaryActionHTML: `<a class="agent-guard-page__button is-primary" href="${escapeAttribute(pageHref("/agent-test.html"))}" data-agent-skip-project-id="true">프로젝트 생성하러 가기</a>`,
+        secondaryActionHTML: `<a class="agent-guard-page__button is-secondary" href="${escapeAttribute(pageHref("/agent-test-url.html"))}" data-agent-skip-project-id="true">URL 입력 화면 보기</a>`
+    });
 }
 
 window.agentTestModernRenderMissingProjectPage = renderMissingProjectPage;
 
-function buildHubHeroPanel() {
-    const hasProject = Boolean(state.projectId && state.project);
-    const nextHref = getProjectContinuationHref();
+function buildGuardExperiencePage({
+    eyebrow,
+    title,
+    message,
+    detailHTML = "",
+    statusLabel = "",
+    primaryActionHTML = "",
+    secondaryActionHTML = ""
+}) {
     return `
-        <section class="agent-hub-hero reveal" style="--stagger:${agentTestRenderSequence++};">
-            <div class="agent-hub-hero__copy">
-                <div class="agent-eyebrow">Creative Strategy Agent</div>
-                <h1>레퍼런스 URL 하나로 숏폼 기획을 끝까지 설계합니다.</h1>
-                <p>BUKAE는 벤치마크 영상을 분석하고, 고정 입력과 초기 아이디어를 받아 훅, 스토리, 촬영가이드, 스크립트까지 이어주는 인터뷰형 제작 에이전트입니다.</p>
-                <div class="agent-actions agent-actions--hero">
-                    <a class="agent-button agent-button--primary agent-button--large" href="/agent-test-url.html" data-agent-skip-project-id="true">벤치마크 URL로 시작</a>
-                    ${hasProject ? `<a class="agent-button agent-button--secondary agent-button--large" href="${escapeAttribute(nextHref)}">현재 project 이어가기</a>` : ""}
-                    <button class="agent-button agent-button--ghost agent-button--large" type="button" data-agent-action="process-open">전체 흐름 보기</button>
-                </div>
+        <div class="agent-guard-page">
+            <div class="agent-guard-page__image">
+                <img src="${escapeAttribute(AGENT_TEST_SPACE_BACKGROUND_IMAGE)}" alt="" aria-hidden="true">
             </div>
-            <div class="agent-hub-hero__visual" aria-hidden="true">
-                <div class="agent-orbit-card is-main">
-                    <span>01</span>
-                    <strong>URL 분석</strong>
-                    <small>hook · story · CTA</small>
-                </div>
-                <div class="agent-orbit-card is-float-a">
-                    <span>2.5</span>
-                    <strong>Idea Seed</strong>
-                    <small>이미 있는 생각을 먼저 수집</small>
-                </div>
-                <div class="agent-orbit-card is-float-b">
-                    <span>AI</span>
-                    <strong>기획 인터뷰</strong>
-                    <small>필요한 슬롯만 질문</small>
-                </div>
-            </div>
-        </section>
-    `;
-}
-
-function buildHubProcessPreview(currentStep) {
-    const activeIndex = getStepIndex(currentStep);
-    const previewSteps = [
-        { title: "URL 입력", description: "레퍼런스 영상 연결" },
-        { title: "AI 분석", description: "훅, 구조, 편집, CTA 분해" },
-        { title: "기획 설정", description: "카테고리, 얼굴, 길이, 환경" },
-        { title: "아이디어 seed", description: "이미 있는 이야기 먼저 저장" },
-        { title: "AI 기획", description: "질문으로 슬롯 완성" },
-        { title: "산출물", description: "촬영가이드와 스크립트" }
-    ];
-    return buildPanel({
-        eyebrow: "BUKAE Flow",
-        title: "분석에서 산출물까지 한 흐름으로 이어집니다",
-        className: "agent-panel--insight",
-        bodyHTML: `
-            <div class="agent-flow-preview">
-                ${previewSteps.map((item, index) => `
-                    <article class="agent-flow-card ${index <= Math.min(activeIndex, previewSteps.length - 1) ? "is-active" : ""}">
-                        <span>${escapeHTML(String(index + 1).padStart(2, "0"))}</span>
-                        <strong>${escapeHTML(item.title)}</strong>
-                        <p>${escapeHTML(item.description)}</p>
-                    </article>
-                `).join("")}
-            </div>
-        `
-    });
-}
-
-function buildHubSessionPanel() {
-    const googleLoginHref = buildGoogleLoginHref();
-    return buildPanel({
-        eyebrow: "Start",
-        title: "로그인 후 바로 프로젝트를 시작합니다",
-        leadHTML: "구글 로그인에 성공하면 access token이 자동 저장되고, 이후 실제 API 요청에 바로 사용됩니다.",
-        className: "agent-panel--session",
-        bodyHTML: `
-            <div class="agent-fieldset agent-fieldset--quiet">
-                <div class="agent-actions">
-                    <a class="agent-button agent-button--primary" href="${escapeAttribute(googleLoginHref)}">Google 로그인</a>
-                    <button class="agent-button agent-button--secondary" type="button" data-agent-action="project-start-fresh">프로젝트 만들기</button>
-                </div>
-            </div>
-        `
-    });
-}
-
-function buildHubStorageAssetPanel() {
-    const storageAssets = state.storageAssets || null;
-    const assets = Array.isArray(storageAssets?.assets) ? storageAssets.assets : [];
-    const hasProject = Boolean(state.projectId);
-    const configured = storageAssets?.configured !== false;
-    const deletionResult = state.storageAssetDeletionResult || null;
-    const totalBytes = assets.reduce((sum, asset) => sum + Number(asset.sizeBytes || 0), 0);
-
-    return buildPanel({
-        eyebrow: "Storage Cleanup",
-        title: "버킷 전체 파일 정리",
-        leadHTML: "현재 인증 세션으로 연결된 Supabase 버킷의 모든 파일을 조회하고, 필요한 항목만 선택해서 삭제합니다.",
-        className: "agent-panel--storage-cleanup",
-        metaHTML: `
-            <button class="agent-button agent-button--secondary" type="button" data-agent-action="storage-assets-refresh" ${hasProject ? "" : "disabled"}>버킷 전체 조회</button>
-            <button class="agent-button agent-button--danger" type="button" data-agent-action="storage-assets-delete-selected" ${assets.length ? "" : "disabled"}>선택 삭제</button>
-        `,
-        bodyHTML: `
-            ${!hasProject ? buildEmptyState("열린 project가 있어야 인증 세션 기준으로 버킷 파일을 조회할 수 있습니다.") : ""}
-            ${hasProject && !storageAssets ? buildEmptyState("아직 버킷 목록을 불러오지 않았습니다. 버킷 전체 조회를 눌러 Supabase 상태를 확인하세요.") : ""}
-            ${storageAssets && !configured ? `
-                <div class="agent-empty-state">API 서버의 Supabase Storage 설정이 비어 있습니다. SUPABASE_URL, SUPABASE_KEY, SUPABASE_BUCKET_NAME을 설정하면 조회/삭제가 가능합니다.</div>
-            ` : ""}
-            ${storageAssets && configured ? `
-                ${buildStatGrid([
-                    { title: "bucket", value: storageAssets.bucket || "videos" },
-                    { title: "scope", value: "bucket 전체" },
-                    { title: "asset 수", value: String(assets.length) },
-                    { title: "총 용량", value: formatBytes(totalBytes) }
-                ])}
-                ${assets.length ? `
-                    <div class="agent-storage-asset-list">
-                        ${assets.map((asset) => renderStorageAssetRow(asset)).join("")}
+            <div class="agent-guard-page__veil" aria-hidden="true"></div>
+            <header class="agent-guard-page__header">
+                <a class="agent-guard-page__brand" href="${escapeAttribute(pageHref("/agent-test.html"))}" data-agent-skip-project-id="true">
+                    ${buildAgentBrand("agent-guard-page__brand")}
+                </a>
+                ${buildAgentProfile("agent-guard-page__profile")}
+            </header>
+            <main class="agent-guard-page__main">
+                <section class="agent-guard-page__card">
+                    <div class="agent-guard-page__eyebrow">${escapeHTML(eyebrow || "안내")}</div>
+                    <div class="agent-guard-page__heading">
+                        <h1>${escapeHTML(title || "화면을 준비할 수 없습니다.")}</h1>
+                        ${statusLabel ? `<span class="agent-guard-page__status">${escapeHTML(statusLabel)}</span>` : ""}
                     </div>
-                ` : buildEmptyState("정리할 bucket 파일이 없습니다.")}
-            ` : ""}
-            ${deletionResult ? `
-                <div class="agent-inline-meta">
-                    <span class="agent-chip is-success">${escapeHTML(`${deletionResult.deletedCount || 0}개 삭제됨`)}</span>
-                    <span class="agent-chip is-neutral">${escapeHTML(`bucket ${deletionResult.bucket || storageAssets?.bucket || "videos"}`)}</span>
-                </div>
-            ` : ""}
-        `,
-        footerHTML: `
-            <span class="agent-chip is-warning">삭제 범위: 현재 bucket에서 선택한 파일 전체</span>
-        `
-    });
-}
-
-function renderStorageAssetRow(asset) {
-    const isImage = String(asset.assetType || "").includes("thumbnail") || String(asset.assetType || "").includes("scene_capture");
-    return `
-        <article class="agent-storage-asset-row">
-            <label class="agent-storage-asset-row__check">
-                <input type="checkbox" data-storage-asset-path="${escapeAttribute(asset.path || "")}">
-                <span>선택</span>
-            </label>
-            <div class="agent-storage-asset-row__preview">
-                ${isImage && asset.publicUrl
-                    ? `<img src="${escapeAttribute(asset.publicUrl)}" alt="${escapeAttribute(asset.name || "storage asset")}">`
-                    : `<span>${escapeHTML(storageAssetTypeLabel(asset.assetType))}</span>`
-                }
-            </div>
-            <div class="agent-storage-asset-row__copy">
-                <div class="agent-inline-meta">
-                    <span class="agent-chip is-neutral">${escapeHTML(storageAssetTypeLabel(asset.assetType))}</span>
-                    <span class="agent-chip is-neutral">${escapeHTML(formatBytes(asset.sizeBytes))}</span>
-                    ${asset.updatedAt ? `<span class="agent-chip is-neutral">${escapeHTML(asset.updatedAt)}</span>` : ""}
-                </div>
-                <strong>${escapeHTML(asset.name || "asset")}</strong>
-                <p>${escapeHTML(asset.path || "")}</p>
-                ${asset.publicUrl ? `<a href="${escapeAttribute(asset.publicUrl)}" target="_blank" rel="noreferrer">public URL 열기</a>` : ""}
-            </div>
-        </article>
+                    <p class="agent-guard-page__message">${escapeHTML(message || "잠시 후 다시 시도해 주세요.")}</p>
+                    ${detailHTML ? `<div class="agent-guard-page__detail">${detailHTML}</div>` : ""}
+                    <div class="agent-guard-page__actions">
+                        ${primaryActionHTML}
+                        ${secondaryActionHTML}
+                    </div>
+                </section>
+            </main>
+        </div>
     `;
 }
 
-function buildHubProjectPanel(currentStep) {
-    const project = state.project;
-    if (!state.projectId || !project) {
-        return buildPanel({
-            eyebrow: "Current Project",
-            title: "아직 열린 project가 없습니다",
-            className: "agent-panel--quiet",
-            bodyHTML: `
-                <div class="agent-empty-state">벤치마크 URL을 입력하면 project가 생성되고 분석 흐름이 시작됩니다.</div>
-            `
-        });
-    }
-    return buildPanel({
-        eyebrow: "Current Project",
-        title: project.title || `project ${shortId(state.projectId)}`,
-        className: "agent-panel--command",
-        metaHTML: `<span class="agent-chip is-success">${escapeHTML(humanizeStatus(project.status || "CREATED"))}</span>`,
-        bodyHTML: `
-            <div class="agent-preview-grid">
-                <article class="agent-preview-card">
-                    <strong>current step</strong>
-                    <span>${escapeHTML(humanizeStep(currentStep))}</span>
-                </article>
-                <article class="agent-preview-card">
-                    <strong>project id</strong>
-                    <span>${escapeHTML(shortId(state.projectId))}</span>
-                </article>
-                <article class="agent-preview-card">
-                    <strong>benchmark</strong>
-                    <span>${escapeHTML(state.benchmark.analysis?.analysisStatus || state.benchmark.submission?.status || "대기")}</span>
-                </article>
+function buildExperienceHeader(classPrefix, homeHref = pageHref("/agent-test.html")) {
+    return `
+        <header class="${escapeAttribute(classPrefix)}-header">
+            <a class="${escapeAttribute(classPrefix)}-brand" href="${escapeAttribute(homeHref)}">
+                ${buildAgentBrand(`${classPrefix}-brand`)}
+            </a>
+            ${buildAgentProfile(`${classPrefix}-header__profile`)}
+        </header>
+    `;
+}
+
+function buildExperienceSidebarSections(classPrefix, sections) {
+    return sections.map((section) => `
+        <div class="${escapeAttribute(classPrefix)}__section">
+            <div class="${escapeAttribute(classPrefix)}__label">${escapeHTML(section.label)}</div>
+            ${(section.steps || []).map((step) => `
+                <div class="${escapeAttribute(classPrefix)}__step ${step.active ? "is-active" : ""}">
+                    ${buildExperienceStepIndex(`${classPrefix}__index`, String(step.number), resolveStepIconName(step.title))}
+                    <span>${escapeHTML(step.title)}</span>
+                </div>
+            `).join("")}
+        </div>
+    `).join("");
+}
+
+function buildExperienceRailNav(classPrefix, direction, bodyHTML, extraClassName = "") {
+    const classes = [
+        `${classPrefix}-nav`,
+        `${classPrefix}-nav--${direction}`,
+        extraClassName
+    ].filter(Boolean).join(" ");
+    return `<div class="${escapeAttribute(classes)}">${bodyHTML}</div>`;
+}
+
+function buildExperienceSidebar(classPrefix, sections, previousHref) {
+    return `
+        <aside class="${escapeAttribute(classPrefix)}-sidebar">
+            <div class="${escapeAttribute(classPrefix)}-sidebar__sections">
+                ${buildExperienceSidebarSections(`${classPrefix}-sidebar`, sections)}
             </div>
-        `,
-        footerHTML: `
-            <a class="agent-button agent-button--primary" href="${escapeAttribute(getProjectContinuationHref())}">이어서 진행</a>
-            <button class="agent-button agent-button--ghost" type="button" data-agent-action="project-start-fresh">새 project</button>
-        `
-    });
+            <a class="${escapeAttribute(classPrefix)}-nav ${escapeAttribute(classPrefix)}-nav--previous" href="${escapeAttribute(previousHref)}">
+                <span class="${escapeAttribute(classPrefix)}-nav__arrow">&lt;</span>
+                <span>이전 단계</span>
+            </a>
+        </aside>
+    `;
+}
+
+function buildExperienceNextLink(classPrefix, href, label = "다음 단계", extraClassName = "", extraAttributes = "") {
+    return `
+        <a class="${escapeAttribute(`${classPrefix}-nav ${classPrefix}-nav--next ${extraClassName}`.trim())}" href="${escapeAttribute(href)}"${extraAttributes}>
+            <span>${escapeHTML(label)}</span>
+            <span class="${escapeAttribute(classPrefix)}-nav__arrow">&gt;</span>
+        </a>
+    `;
+}
+
+function buildExperienceNextButton(classPrefix, actionName, label = "다음 단계", extraClassName = "", extraAttributes = "") {
+    return `
+        <button class="${escapeAttribute(`${classPrefix}-nav ${classPrefix}-nav--next ${extraClassName}`.trim())}" type="button" data-agent-action="${escapeAttribute(actionName)}"${extraAttributes}>
+            <span>${escapeHTML(label)}</span>
+            <span class="${escapeAttribute(classPrefix)}-nav__arrow">&gt;</span>
+        </button>
+    `;
 }
 
 function getProjectContinuationHref() {
@@ -550,20 +435,102 @@ function renderHubPage(initial = false) {
     const project = state.project;
     const currentStep = project?.currentStep || "PROJECT_CREATED";
 
-    root.innerHTML = buildShell("hub", {
-        hideHeaderCopy: true,
-        processStep: currentStep,
-        actionsHTML: ``,
-        leftHTML: [
-            buildHubSessionPanel(),
-            buildHubStorageAssetPanel()
-        ].join("")
-    });
+    root.innerHTML = buildHubExperiencePage(currentStep);
 
     bindHubPage(initial);
 }
 
 window.agentTestModernRenderHubPage = renderHubPage;
+
+function buildHubExperiencePage(currentStep) {
+    const googleLoginHref = buildGoogleLoginHref();
+    const hasProject = Boolean(state.projectId && state.project);
+    const nextHref = getProjectContinuationHref();
+    const projectStatus = hasProject
+        ? `${state.project?.title || shortId(state.projectId)} · ${humanizeStep(currentStep)}`
+        : "new project seed";
+    const odysseyLines = [
+        state.draft.jwtToken ? "authenticated creative session" : "login required",
+        projectStatus,
+        hasProject ? state.projectId : "project will start after creation",
+        "reference URL input",
+        "hook alignment",
+        "structure trace",
+        "planning preset",
+        "AI planning interview",
+        "shooting guide",
+        "caption script",
+        "audio script",
+        "final generation"
+    ];
+
+    return `
+        <div class="agent-url-hero-page agent-hub-start-page">
+            <div class="agent-url-hero-page__image">
+                <img src="${escapeAttribute(URL_HERO_BACKGROUND_IMAGE)}" alt="" aria-hidden="true">
+            </div>
+            <div class="agent-url-hero-page__veil" aria-hidden="true"></div>
+            ${buildExperienceHeader("agent-url-hero", pageHref("/agent-test.html"))}
+            <aside class="agent-url-hero-sidebar agent-hub-start-sidebar">
+                ${buildExperienceSidebarSections("agent-url-hero-sidebar", [
+                    {
+                        label: "Layer I",
+                        steps: [
+                            { number: 1, title: "AI 분석", active: true },
+                            { number: 2, title: "기획 프리세팅", active: false }
+                        ]
+                    },
+                    {
+                        label: "Layer II",
+                        steps: [
+                            { number: 3, title: "AI 기획", active: false },
+                            { number: 4, title: "촬영가이드 & 스크립트", active: false }
+                        ]
+                    }
+                ])}
+            </aside>
+            <main class="agent-url-hero-main agent-hub-start-main">
+                <div class="agent-url-hero-main__copy">
+                    <p class="agent-url-hero-main__eyebrow">bukae. Chat. Plan. Create.</p>
+                    <h1>Plan Your Shorts</h1>
+                    <p class="agent-url-hero-main__description">번뜩이는 레퍼런스 영상으로, 나만의 AI 숏폼 기획을 완성하세요.</p>
+                </div>
+                ${state.loading?.active ? `<div class="agent-url-hero-main__banner">${buildLoadingBanner(state.loading.message, { polling: false })}</div>` : ""}
+                ${state.error ? `<div class="agent-url-hero-main__banner">${buildErrorBanner(state.error)}</div>` : ""}
+                ${state.backgroundFailure ? `<div class="agent-url-hero-main__banner">${buildFailurePanel(state.backgroundFailure, { compact: true })}</div>` : ""}
+                <section class="agent-hub-start-actions" aria-label="로그인 및 프로젝트 생성">
+                    <div class="agent-hub-start-actions__copy">
+                        <strong>${state.draft.jwtToken ? "로그인 세션 준비 완료" : "먼저 로그인하고 프로젝트를 생성하세요."}</strong>
+                        <span>${hasProject ? `현재 프로젝트: ${escapeHTML(projectStatus)}` : "프로젝트 생성 후 레퍼런스 URL 입력 화면으로 이동합니다."}</span>
+                    </div>
+                    <div class="agent-hub-start-actions__buttons">
+                        <a class="agent-hub-start-action-button is-login" href="${escapeAttribute(googleLoginHref)}">
+                            ${buildAgentIcon("account", "agent-hub-start-action-button__icon")}
+                            <span>Google 로그인</span>
+                        </a>
+                        <button class="agent-hub-start-action-button is-create" type="button" data-agent-action="project-start-fresh">
+                            <span>${hasProject ? "새 프로젝트 생성" : "프로젝트 생성"}</span>
+                            ${buildAgentIcon("send", "agent-hub-start-action-button__icon")}
+                        </button>
+                    </div>
+                </section>
+                <div class="agent-hub-start-secondary-actions">
+                    ${hasProject ? `<a href="${escapeAttribute(nextHref)}">현재 프로젝트 이어가기</a>` : ""}
+                    <button type="button" data-agent-action="process-open">전체 흐름 보기</button>
+                </div>
+            </main>
+            <aside class="agent-url-hero-odyssey agent-hub-start-odyssey" aria-hidden="true">
+                <div class="agent-url-hero-odyssey__title">my Odyssey</div>
+                <div class="agent-url-hero-odyssey__list">
+                    ${odysseyLines.concat(odysseyLines, odysseyLines).map((line) => `
+                        <span>${escapeHTML(line)}</span>
+                    `).join("")}
+                </div>
+            </aside>
+            ${buildProcessModal("hub", currentStep, AGENT_TEST_PAGE_META.hub.footer)}
+        </div>
+    `;
+}
 
 function buildGoogleLoginHref() {
     const redirectUrl = new URL(window.location.href);
@@ -571,32 +538,6 @@ function buildGoogleLoginHref() {
     const relativeRedirect =
         `${redirectUrl.pathname}${redirectUrl.search}${redirectUrl.hash}` || "/agent-test.html";
     return `/oauth2/authorization/google?redirect_uri=${encodeURIComponent(relativeRedirect)}`;
-}
-
-function buildUrlGuidePanel(projectFlowNote) {
-    return buildPanel({
-        eyebrow: "Reference Intake",
-        title: "먼저 분석할 레퍼런스 영상을 연결합니다",
-        leadHTML: "실제 숏폼 URL을 넣으면 BUKAE가 훅, 스토리 구조, 자막 밀도, 컷 리듬, CTA를 분해해 다음 기획 설정 단계로 넘깁니다.",
-        className: "agent-panel--insight",
-        bodyHTML: `
-            <div class="agent-preview-grid">
-                <article class="agent-preview-card">
-                    <strong>입력 대상</strong>
-                    <span>숏폼 / 릴스 / 쇼츠 / 틱톡 URL 또는 fixture:// 테스트 URL</span>
-                </article>
-                <article class="agent-preview-card">
-                    <strong>분석 결과</strong>
-                    <span>썸네일, 훅, 영상 구조, 편집 리듬, CTA 전략</span>
-                </article>
-                <article class="agent-preview-card">
-                    <strong>다음 단계</strong>
-                    <span>분석 결과를 읽은 뒤 카테고리와 제작 조건을 잠급니다.</span>
-                </article>
-            </div>
-            <p class="agent-copy">${escapeHTML(projectFlowNote)}</p>
-        `
-    });
 }
 
 function renderUrlPage(initial = false) {
@@ -629,35 +570,24 @@ function renderUrlPage(initial = false) {
                 <img src="${escapeAttribute(URL_HERO_BACKGROUND_IMAGE)}" alt="" aria-hidden="true">
             </div>
             <div class="agent-url-hero-page__veil" aria-hidden="true"></div>
-            <header class="agent-url-hero-header">
-                <a class="agent-url-hero-brand" href="${escapeAttribute(pageHref("/agent-test.html"))}">
-                    ${buildAgentBrand("agent-url-hero-brand")}
-                </a>
-                ${buildAgentProfile("agent-url-hero-header__profile")}
-            </header>
+            ${buildExperienceHeader("agent-url-hero")}
             <aside class="agent-url-hero-sidebar">
-                <div class="agent-url-hero-sidebar__section">
-                    <div class="agent-url-hero-sidebar__label">Layer I</div>
-                    <div class="agent-url-hero-sidebar__step is-active">
-                        ${buildExperienceStepIndex("agent-url-hero-sidebar__index", "1", "analysis")}
-                        <span>AI 분석</span>
-                    </div>
-                    <div class="agent-url-hero-sidebar__step">
-                        ${buildExperienceStepIndex("agent-url-hero-sidebar__index", "2", "preset")}
-                        <span>기획 프리세팅</span>
-                    </div>
-                </div>
-                <div class="agent-url-hero-sidebar__section">
-                    <div class="agent-url-hero-sidebar__label">Layer II</div>
-                    <div class="agent-url-hero-sidebar__step">
-                        ${buildExperienceStepIndex("agent-url-hero-sidebar__index", "3", "planning")}
-                        <span>AI 기획</span>
-                    </div>
-                    <div class="agent-url-hero-sidebar__step">
-                        ${buildExperienceStepIndex("agent-url-hero-sidebar__index", "4", "guide")}
-                        <span>촬영가이드 &amp; 스크립트</span>
-                    </div>
-                </div>
+                ${buildExperienceSidebarSections("agent-url-hero-sidebar", [
+                    {
+                        label: "Layer I",
+                        steps: [
+                            { number: 1, title: "AI 분석", active: true },
+                            { number: 2, title: "기획 프리세팅", active: false }
+                        ]
+                    },
+                    {
+                        label: "Layer II",
+                        steps: [
+                            { number: 3, title: "AI 기획", active: false },
+                            { number: 4, title: "촬영가이드 & 스크립트", active: false }
+                        ]
+                    }
+                ])}
             </aside>
             <main class="agent-url-hero-main">
                 <div class="agent-url-hero-main__copy">
@@ -702,40 +632,6 @@ function renderUrlPage(initial = false) {
 
 window.agentTestModernRenderUrlPage = renderUrlPage;
 
-function buildAnalysisDigestPanel(benchmark, processing) {
-    const digestItems = [
-        { title: "훅", value: benchmark.hookSummary || "분석 대기" },
-        { title: "스토리 구조", value: benchmark.persuasionStructureSummary || "분석 대기" },
-        { title: "컷 리듬", value: benchmark.editPace || "분석 대기" },
-        { title: "자막", value: benchmark.subtitleStyleSummary || "분석 대기" },
-        { title: "CTA", value: benchmark.ctaStrategySummary || benchmark.narrationStyleSummary || "분석 대기" }
-    ];
-    const intakeHref = `/agent-test-intake.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}`;
-    const digestActionHTML = processing
-        ? `<button class="agent-button agent-button--primary" type="button" disabled>분석 완료 후 이동</button>`
-        : `<a class="agent-button agent-button--primary" href="${escapeAttribute(intakeHref)}">기획 설정으로 이동</a>`;
-    return buildPanel({
-        eyebrow: "Analysis Digest",
-        title: processing ? "AI가 레퍼런스 영상을 분석하는 중입니다" : "먼저 이 5가지만 읽으면 됩니다",
-        leadHTML: processing
-            ? "분석이 끝나면 훅, 구조, 리듬, 자막, CTA를 요약해 다음 기획 설정으로 넘깁니다."
-            : "긴 딥다이브를 읽기 전에, 우리 영상에 영향을 줄 핵심 구조만 빠르게 확인하세요.",
-        metaHTML: digestActionHTML,
-        className: "agent-panel--digest",
-        bodyHTML: `
-            <div class="agent-digest-grid">
-                ${digestItems.map((item, index) => `
-                    <article class="agent-digest-card">
-                        <span>${escapeHTML(String(index + 1).padStart(2, "0"))}</span>
-                        <strong>${escapeHTML(item.title)}</strong>
-                        <p>${escapeHTML(item.value)}</p>
-                    </article>
-                `).join("")}
-            </div>
-        `
-    });
-}
-
 function renderAnalysisPage(initial = false) {
     const root = document.querySelector("#agent-test-root") || document.body;
     if (!state.projectId) {
@@ -765,25 +661,12 @@ function renderAnalysisPage(initial = false) {
         return;
     }
 
-    root.innerHTML = buildShell("analysis", {
-        hideHeaderCopy: true,
-        processStep: currentStep,
-        actionsHTML: ``,
-        leftHTML: [
-            analysisFailure ? buildFailurePanel(analysisFailure, { title: "분석 처리 중 오류가 발생했습니다." }) : "",
-            processing
-                ? buildPageSkeleton("analysis")
-                    : normalizedTabs
-                    ? buildBenchmarkAnalysisTabsPanel(benchmark, submission)
-                    : buildAnalysisNormalizationPendingPanel(benchmark)
-        ].join(""),
-        rightHTML: "",
-        footerHTML: `
-            <div class="agent-footnote">
-                <strong>분석 체크포인트</strong>
-                <span>분석 화면은 읽기 전용입니다. 훅, 구조, 리듬, CTA 근거를 확인한 뒤 다음 화면에서 카테고리와 제작 조건을 잠급니다.</span>
-            </div>
-        `
+    root.innerHTML = buildAnalysisLoadingExperiencePage({
+        benchmark,
+        submission,
+        analysisFailure,
+        currentStep,
+        processing
     });
 
     bindAnalysisForms(initial);
@@ -802,6 +685,22 @@ function buildAnalysisExperiencePage({ benchmark, submission, analysisFailure, c
         || source.video?.posterUrl
         || "";
     const referenceUrl = submission?.normalizedSourceUrl || submission?.sourceUrl || metadata.title || "레퍼런스 URL 준비 중";
+    const sidebarSections = [
+        {
+            label: "Layer I",
+            steps: [
+                { number: 1, title: "AI 분석", active: true },
+                { number: 2, title: "기획 프리세팅", active: false }
+            ]
+        },
+        {
+            label: "Layer II",
+            steps: [
+                { number: 3, title: "AI 기획", active: false },
+                { number: 4, title: "촬영가이드 & 스크립트", active: false }
+            ]
+        }
+    ];
 
     return `
         <div class="agent-analysis-experience-page">
@@ -809,45 +708,10 @@ function buildAnalysisExperiencePage({ benchmark, submission, analysisFailure, c
                 <img src="${escapeAttribute(ANALYSIS_PAGE_BACKGROUND_IMAGE)}" alt="" aria-hidden="true">
             </div>
             <div class="agent-analysis-experience-page__veil" aria-hidden="true"></div>
-            <header class="agent-analysis-experience-header">
-                <a class="agent-analysis-experience-brand" href="${escapeAttribute(pageHref("/agent-test.html"))}">
-                    ${buildAgentBrand("agent-analysis-experience-brand")}
-                </a>
-                ${buildAgentProfile("agent-analysis-experience-header__profile")}
-            </header>
-            <aside class="agent-analysis-experience-sidebar">
-                <div class="agent-analysis-experience-sidebar__section">
-                    <div class="agent-analysis-experience-sidebar__label">Layer I</div>
-                    <div class="agent-analysis-experience-sidebar__step is-active">
-                        ${buildExperienceStepIndex("agent-analysis-experience-sidebar__index", "1", "analysis")}
-                        <span>AI 분석</span>
-                    </div>
-                    <div class="agent-analysis-experience-sidebar__step">
-                        ${buildExperienceStepIndex("agent-analysis-experience-sidebar__index", "2", "preset")}
-                        <span>기획 프리세팅</span>
-                    </div>
-                </div>
-                <div class="agent-analysis-experience-sidebar__section">
-                    <div class="agent-analysis-experience-sidebar__label">Layer II</div>
-                    <div class="agent-analysis-experience-sidebar__step">
-                        ${buildExperienceStepIndex("agent-analysis-experience-sidebar__index", "3", "planning")}
-                        <span>AI 기획</span>
-                    </div>
-                    <div class="agent-analysis-experience-sidebar__step">
-                        ${buildExperienceStepIndex("agent-analysis-experience-sidebar__index", "4", "guide")}
-                        <span>촬영가이드 &amp; 스크립트</span>
-                    </div>
-                </div>
-                <a class="agent-analysis-experience-nav agent-analysis-experience-nav--previous" href="${escapeAttribute(urlHref)}">
-                    <span class="agent-analysis-experience-nav__arrow">&lt;</span>
-                    <span>이전 단계</span>
-                </a>
-            </aside>
+            ${buildExperienceHeader("agent-analysis-experience")}
+            ${buildExperienceSidebar("agent-analysis-experience", sidebarSections, urlHref)}
             <aside class="agent-analysis-experience-next">
-                <a class="agent-analysis-experience-nav agent-analysis-experience-nav--next" href="${escapeAttribute(intakeHref)}">
-                    <span>다음 단계</span>
-                    <span class="agent-analysis-experience-nav__arrow">&gt;</span>
-                </a>
+                ${buildExperienceNextLink("agent-analysis-experience", intakeHref)}
             </aside>
             <main class="agent-analysis-experience-main agent-panel--analysis-tabs">
                 <div class="agent-analysis-experience-topbar">
@@ -882,6 +746,88 @@ function buildAnalysisExperiencePage({ benchmark, submission, analysisFailure, c
     `;
 }
 
+function buildAnalysisLoadingExperiencePage({ benchmark, submission, analysisFailure, currentStep, processing }) {
+    const intakeHref = `/agent-test-intake.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}`;
+    const urlHref = `/agent-test-url.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}`;
+    const referenceUrl = submission?.normalizedSourceUrl
+        || submission?.sourceUrl
+        || state.draft.sourceUrl
+        || state.project?.benchmarkUrl
+        || "레퍼런스 URL 분석 대기 중";
+    const statusLabel = processing
+        ? "AI가 레퍼런스 영상을 분석하는 중입니다"
+        : "분석 결과 화면을 정리하는 중입니다";
+    const sidebarSections = [
+        {
+            label: "Layer I",
+            steps: [
+                { number: 1, title: "AI 분석", active: true },
+                { number: 2, title: "기획 프리세팅", active: false }
+            ]
+        },
+        {
+            label: "Layer II",
+            steps: [
+                { number: 3, title: "AI 기획", active: false },
+                { number: 4, title: "촬영가이드 & 스크립트", active: false }
+            ]
+        }
+    ];
+
+    return `
+        <div class="agent-analysis-experience-page agent-analysis-loading-page">
+            <div class="agent-analysis-experience-page__image">
+                <img src="${escapeAttribute(ANALYSIS_PAGE_BACKGROUND_IMAGE)}" alt="" aria-hidden="true">
+            </div>
+            <div class="agent-analysis-experience-page__veil" aria-hidden="true"></div>
+            ${buildExperienceHeader("agent-analysis-experience")}
+            ${buildExperienceSidebar("agent-analysis-experience", sidebarSections, urlHref)}
+            <aside class="agent-analysis-experience-next">
+                ${buildExperienceNextLink("agent-analysis-experience", intakeHref, "분석 대기", "is-disabled", ' aria-disabled="true" tabindex="-1"')}
+            </aside>
+            <main class="agent-analysis-experience-main agent-analysis-loading-main">
+                <div class="agent-analysis-experience-topbar">
+                    <div class="agent-analysis-experience-reference">
+                        <strong>레퍼런스 영상 URL</strong>
+                        <span>${escapeHTML(referenceUrl)}</span>
+                    </div>
+                </div>
+                ${analysisFailure ? `<div class="agent-analysis-experience-banner">${buildFailurePanel(analysisFailure, { title: "분석 처리 중 오류가 발생했습니다." })}</div>` : ""}
+                <section class="agent-analysis-loading-stage" role="status" aria-live="polite">
+                    <div class="agent-analysis-loading-stage__indicator" aria-hidden="true">
+                        <img src="${escapeAttribute(AGENT_TEST_LOGO_IMAGE)}" alt="">
+                    </div>
+                    <div class="agent-analysis-loading-stage__copy">
+                        <h1>AI 분석 중...</h1>
+                        <p>${escapeHTML(statusLabel)}</p>
+                        <span>${escapeHTML(humanizeStep(currentStep || "BENCHMARK_ANALYSIS"))}</span>
+                    </div>
+                    ${buildAnalysisLoadingSkeleton()}
+                </section>
+            </main>
+        </div>
+    `;
+}
+
+function buildAnalysisLoadingSkeleton() {
+    return `
+        <div class="agent-analysis-loading-skeleton" aria-hidden="true">
+            <div class="agent-analysis-loading-skeleton__preview"></div>
+            <div class="agent-analysis-loading-skeleton__stack">
+                <span></span>
+                <span></span>
+                <span></span>
+                <span></span>
+            </div>
+            <div class="agent-analysis-loading-skeleton__grid">
+                <span></span>
+                <span></span>
+                <span></span>
+            </div>
+        </div>
+    `;
+}
+
 function buildAnalysisExperienceTabs(benchmark, submission, currentStep) {
     return `
         <div class="agent-analysis-tabs agent-analysis-tabs--experience">
@@ -910,21 +856,6 @@ function buildAnalysisExperienceTabs(benchmark, submission, currentStep) {
             </div>
         </div>
     `;
-}
-
-function buildAnalysisNormalizationPendingPanel(benchmark = {}) {
-    return buildPanel({
-        eyebrow: "Analysis Categories",
-        title: "분석 결과를 정규화하는 중입니다",
-        leadHTML: "레거시 요약 화면을 섞어 보여주지 않고, 썸네일·훅·영상 구조 3개 탭으로 정리된 결과가 준비되면 표시합니다.",
-        className: "agent-panel--analysis-tabs",
-        bodyHTML: `
-            <div class="agent-empty-state">
-                <strong>정규화된 분석 탭을 기다리는 중</strong>
-                <span>${escapeHTML(benchmark?.hookSummary ? "기초 분석은 도착했고 화면 표시용 카테고리 구조를 확인하고 있습니다." : "AI 분석이 완료되면 이 영역에 Analysis Categories 카드가 표시됩니다.")}</span>
-            </div>
-        `
-    });
 }
 
 function resolveIntakePresetKey(selectedCategory) {
@@ -990,31 +921,11 @@ function renderIntakePage(initial = false) {
     root.innerHTML = `
         <div class="agent-intake-preset-page">
             <div class="agent-intake-preset-page__background" aria-hidden="true"></div>
-            <header class="agent-intake-preset-header">
-                <a class="agent-intake-preset-brand" href="${escapeAttribute(pageHref("/agent-test.html"))}">
-                    ${buildAgentBrand("agent-intake-preset-brand")}
-                </a>
-                ${buildAgentProfile("agent-intake-preset-header__profile")}
-            </header>
-            <aside class="agent-intake-preset-sidebar">
-                <div class="agent-intake-preset-sidebar__sections">
-                    ${sidebarSections.map((section) => `
-                        <div class="agent-intake-preset-sidebar__section">
-                            <div class="agent-intake-preset-sidebar__section-label">${escapeHTML(section.label)}</div>
-                            ${section.steps.map((step) => `
-                                <div class="agent-intake-preset-sidebar__step ${step.active ? "is-active" : ""}">
-                                    ${buildExperienceStepIndex("agent-intake-preset-sidebar__index", String(step.number), resolveStepIconName(step.title))}
-                                    <span>${escapeHTML(step.title)}</span>
-                                </div>
-                            `).join("")}
-                        </div>
-                    `).join("")}
-                </div>
-                <a class="agent-intake-preset-nav agent-intake-preset-nav--previous" href="${escapeAttribute(pageHref("/agent-test-analysis.html"))}">
-                    <span class="agent-intake-preset-nav__arrow">&lt;</span>
-                    <span>이전 단계</span>
-                </a>
-            </aside>
+            ${buildExperienceHeader("agent-intake-preset")}
+            ${buildExperienceSidebar("agent-intake-preset", sidebarSections.map((section) => ({
+                label: section.label,
+                steps: section.steps
+            })), pageHref("/agent-test-analysis.html"))}
             <main class="agent-intake-preset-main">
                 <div class="agent-intake-preset-main__head">
                     <h1>기획 프리세팅</h1>
@@ -1136,10 +1047,7 @@ function renderIntakePage(initial = false) {
                 </div>
             </main>
             <aside class="agent-intake-preset-next">
-                <button class="agent-intake-preset-nav agent-intake-preset-nav--next" type="button" data-agent-action="intake-submit" ${readyToSubmit ? "" : "disabled"}>
-                    <span>다음 단계</span>
-                    <span class="agent-intake-preset-nav__arrow">&gt;</span>
-                </button>
+                ${buildExperienceNextButton("agent-intake-preset", "intake-submit", "다음 단계", "", readyToSubmit ? "" : " disabled")}
             </aside>
         </div>
     `;
@@ -1188,74 +1096,6 @@ function renderChatPage(initial = false) {
 }
 
 window.agentTestModernRenderChatPage = renderChatPage;
-
-function buildGenerationStatePanel(guide, processing, selectedArtifactType) {
-    const status = guide.generationStatus || (processing ? "GENERATION_IN_PROGRESS" : "READY");
-    const isCompleted = status === "COMPLETED";
-    const artifacts = Array.isArray(guide.artifacts) ? guide.artifacts : [];
-    const selectedArtifact = findArtifactByType(artifacts, selectedArtifactType);
-    const title = processing
-        ? "산출물을 생성하는 중입니다"
-        : isCompleted
-            ? "생성된 산출물을 검수할 수 있습니다"
-            : "승인된 브리프로 산출물을 생성합니다";
-    const lead = processing
-        ? "생성이 끝나면 촬영가이드, 스크립트, 자막 계획, shot list를 검수할 수 있습니다."
-        : isCompleted
-            ? "품질 검수 결과와 artifact preview를 확인한 뒤 필요한 산출물을 열어보세요."
-            : "생성 실행 버튼을 누르면 현재 승인된 브리프를 기준으로 제작 산출물을 만듭니다.";
-    return buildPanel({
-        eyebrow: "생성 상태",
-        title,
-        leadHTML: lead,
-        className: `agent-panel--execution ${isCompleted ? "is-complete" : processing ? "is-processing" : ""}`,
-        metaHTML: `<span class="agent-chip ${isCompleted ? "is-success" : processing ? "is-warning" : "is-neutral"}">${escapeHTML(humanizeStatus(status))}</span>`,
-        bodyHTML: `
-            <div class="agent-preview-grid">
-                <article class="agent-preview-card">
-                    <strong>브리프</strong>
-                    <span>${escapeHTML(state.draft.generationBriefVersionId || state.project?.activeBriefVersionId || "승인 브리프 필요")}</span>
-                </article>
-                <article class="agent-preview-card">
-                    <strong>변형</strong>
-                    <span>${escapeHTML(String(state.draft.variantCount || guide.variantCount || "1"))}</span>
-                </article>
-                <article class="agent-preview-card">
-                    <strong>미리보기</strong>
-                    <span>${escapeHTML(formatArtifactTypeLabel(selectedArtifactType || "GUIDE_JSON"))}</span>
-                </article>
-            </div>
-        `,
-        footerHTML: buildGenerationPrimaryActions({
-            guide,
-            processing,
-            selectedArtifactType,
-            selectedArtifact
-        })
-    });
-}
-
-function buildGenerationPrimaryActions({ guide, processing, selectedArtifactType, selectedArtifact }) {
-    const status = guide.generationStatus || (processing ? "GENERATION_IN_PROGRESS" : "READY");
-    const isCompleted = status === "COMPLETED";
-    if (processing) {
-        return `
-            <button class="agent-button agent-button--primary" type="button" data-agent-action="generation-refresh">생성 상태 확인</button>
-            <a class="agent-button agent-button--ghost" href="/agent-test-chat.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}">기획으로 돌아가기</a>
-        `;
-    }
-    if (isCompleted) {
-        return `
-            <button class="agent-button agent-button--primary" type="button" data-agent-action="generation-fetch-artifact" data-artifact-type="${escapeAttribute(selectedArtifactType || "GUIDE_JSON")}" ${selectedArtifact ? "" : "disabled"}>선택 산출물 미리보기</button>
-            <button class="agent-button agent-button--secondary" type="button" data-agent-action="generation-create">다시 생성</button>
-            <a class="agent-button agent-button--ghost" href="/agent-test-chat.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}">기획 수정</a>
-        `;
-    }
-    return `
-        <button class="agent-button agent-button--primary" type="button" data-agent-action="generation-create">생성 실행</button>
-        <button class="agent-button agent-button--secondary" type="button" data-agent-action="generation-refresh">생성 새로고침</button>
-    `;
-}
 
 function findArtifactByType(artifacts, artifactType) {
     return (artifacts || []).find((artifact) => String(artifact?.artifactType || "") === String(artifactType || "")) || null;
@@ -1334,52 +1174,33 @@ function buildGuideExperiencePage({ guide, guidePreview, selectedArtifactType, c
 }
 
 function buildGuideExperienceHeader() {
-    return `
-        <header class="agent-guide-experience-header">
-            <a class="agent-guide-experience-brand" href="${escapeAttribute(pageHref("/agent-test.html"))}">
-                ${buildAgentBrand("agent-guide-experience-brand")}
-            </a>
-            ${buildAgentProfile("agent-guide-experience-header__profile")}
-        </header>
-    `;
+    return buildExperienceHeader("agent-guide-experience");
 }
 
 function buildGuideExperienceSidebar(previousHref) {
-    return `
-        <aside class="agent-guide-experience-sidebar">
-            <div class="agent-guide-experience-sidebar__sections">
-                <div class="agent-guide-experience-sidebar__label">Layer I</div>
-                ${buildGuideExperienceStep("1", "AI 분석", false)}
-                ${buildGuideExperienceStep("2", "기획 프리세팅", false)}
-                <div class="agent-guide-experience-sidebar__label">Layer II</div>
-                ${buildGuideExperienceStep("3", "AI 기획", false)}
-                ${buildGuideExperienceStep("4", "촬영가이드 &amp; 스크립트", true)}
-            </div>
-            <a class="agent-guide-experience-nav agent-guide-experience-nav--previous" href="${escapeAttribute(previousHref)}">
-                <span class="agent-guide-experience-nav__arrow">&lt;</span>
-                <span>이전 단계</span>
-            </a>
-        </aside>
-    `;
-}
-
-function buildGuideExperienceStep(number, label, active) {
-    return `
-        <div class="agent-guide-experience-sidebar__step ${active ? "is-active" : ""}">
-            ${buildExperienceStepIndex("agent-guide-experience-sidebar__index", number, resolveStepIconName(label))}
-            <span>${label}</span>
-        </div>
-    `;
+    return buildExperienceSidebar("agent-guide-experience", [
+        {
+            label: "Layer I",
+            steps: [
+                { number: 1, title: "AI 분석", active: false },
+                { number: 2, title: "기획 프리세팅", active: false }
+            ]
+        },
+        {
+            label: "Layer II",
+            steps: [
+                { number: 3, title: "AI 기획", active: false },
+                { number: 4, title: "촬영가이드 & 스크립트", active: true }
+            ]
+        }
+    ], previousHref);
 }
 
 function buildGuideExperienceNextRail(status) {
     const isCompleted = status === "COMPLETED";
     return `
         <aside class="agent-guide-experience-next">
-            <button class="agent-guide-experience-nav agent-guide-experience-nav--next" type="button" data-agent-action="generation-create">
-                <span>${escapeHTML(isCompleted ? "최종 생성" : "생성 실행")}</span>
-                <span class="agent-guide-experience-nav__arrow">&gt;</span>
-            </button>
+            ${buildExperienceNextButton("agent-guide-experience", "generation-create", isCompleted ? "최종 생성" : "생성 실행")}
         </aside>
     `;
 }
@@ -1469,115 +1290,6 @@ function resolveGuideColumnIcon(title) {
     return "guide";
 }
 
-function buildGenerationControlPanel(guide, selectedArtifactType) {
-    const isCompleted = guide.generationStatus === "COMPLETED";
-    const formHTML = `
-        <form id="agent-generation-form" class="agent-workbench-grid">
-            ${buildFieldSet("기본 설정", [
-                buildFieldGroup({
-                    id: "agent-generation-brief-id",
-                    label: "브리프 버전 ID",
-                    value: state.draft.generationBriefVersionId || state.project?.activeBriefVersionId || "",
-                    placeholder: "승인된 briefVersionId",
-                    span: 2
-                }),
-                buildFieldGroup({
-                    id: "agent-generation-mode",
-                    label: "생성 모드",
-                    value: state.draft.generationMode || "single",
-                    placeholder: "single"
-                }),
-                buildFieldGroup({
-                    id: "agent-generation-variant-count",
-                    label: "변형 개수",
-                    value: state.draft.variantCount || "1",
-                    placeholder: "1",
-                    type: "number"
-                }),
-                buildFieldGroup({
-                    id: "agent-generation-artifact-type",
-                    label: "산출물 선택",
-                    value: selectedArtifactType,
-                    type: "select",
-                    options: ARTIFACT_TYPES.map((type) => ({ value: type, label: type }))
-                })
-            ])}
-            <div class="agent-actions" style="grid-column: span 2;">
-                <button class="agent-button agent-button--primary" type="button" data-agent-action="generation-create">${isCompleted ? "다른 변형 생성" : "생성 실행"}</button>
-                <button class="agent-button agent-button--secondary" type="button" data-agent-action="generation-refresh">생성 새로고침</button>
-            </div>
-        </form>
-    `;
-
-    if (isCompleted) {
-        return buildDisclosurePanel({
-            eyebrow: "고급 생성 설정",
-            title: "생성 설정 다시 보기",
-            leadHTML: "이미 생성이 완료된 상태라 기본 화면에서는 검수와 산출물 확인을 우선합니다.",
-            className: "agent-panel--advanced",
-            bodyHTML: formHTML
-        });
-    }
-
-    return buildPanel({
-        eyebrow: "생성 제어",
-        title: "생성 요청",
-        leadHTML: "필수 생성 설정만 노출해서 한 번에 실행할 수 있게 정리했습니다.",
-        metaHTML: `<span class="agent-chip ${isCompleted ? "is-success" : "is-neutral"}">${escapeHTML(guide.generationStatus || "READY")}</span>`,
-        bodyHTML: formHTML
-    });
-}
-
-function buildShell(page, options) {
-    const meta = AGENT_TEST_PAGE_META[page] || AGENT_TEST_PAGE_META.hub;
-    const resolvedLoadingMessage = state.loading?.active
-        ? state.loading.message
-        : state.runtimeStatus?.pollingActive
-            ? state.runtimeStatus.processingLabel
-            : "";
-    const errorBannerHTML = state.error ? buildErrorBanner(state.error) : "";
-    const loadingBannerHTML = resolvedLoadingMessage ? buildLoadingBanner(resolvedLoadingMessage, { polling: !state.loading?.active }) : "";
-    const backgroundFailureHTML = state.backgroundFailure ? buildFailurePanel(state.backgroundFailure, { compact: true }) : "";
-    const hasHeaderCopy = !options.hideHeaderCopy && Boolean(options.title || meta.title || options.subtitleHTML || meta.subtitle);
-    const rightHTML = options.rightHTML || "";
-    const hasRightColumn = rightHTML.trim().length > 0;
-    return `
-        <div class="agent-app" data-agent-shell="${escapeAttribute(page)}">
-            ${buildTopbar(page)}
-            ${loadingBannerHTML}
-            ${backgroundFailureHTML}
-            ${errorBannerHTML}
-            <section class="agent-page-header reveal ${hasHeaderCopy ? "" : "agent-page-header--compact"}" style="--stagger:1;">
-                ${hasHeaderCopy ? `
-                    <div class="agent-page-header__copy">
-                        <div class="agent-eyebrow">${escapeHTML(meta.eyebrow)}</div>
-                        <h1>${escapeHTML(options.title || meta.title)}</h1>
-                        ${(options.subtitleHTML || meta.subtitle) ? `<p>${options.subtitleHTML || escapeHTML(meta.subtitle)}</p>` : ""}
-                    </div>
-                ` : ""}
-                <div class="agent-actions">${options.actionsHTML || ""}</div>
-            </section>
-            ${Array.isArray(options.summaryItems) && options.summaryItems.length ? `
-                <section class="agent-page-summary reveal" style="--stagger:2;">
-                    ${buildStatGrid(options.summaryItems)}
-                </section>
-            ` : ""}
-            <section class="agent-layout ${hasRightColumn ? "" : "agent-layout--single"}">
-                <div class="agent-column">
-                    ${options.leftHTML || ""}
-                </div>
-                ${hasRightColumn ? `
-                    <aside class="agent-column">
-                        ${rightHTML}
-                    </aside>
-                ` : ""}
-            </section>
-            ${options.footerHTML ? `<footer class="agent-footer reveal" style="--stagger:${agentTestRenderSequence++};">${options.footerHTML}</footer>` : ""}
-            ${buildProcessModal(page, options.processStep || state.project?.currentStep || "PROJECT_CREATED", options.processFooter || meta.footer)}
-        </div>
-    `;
-}
-
 function buildLoadingBanner(message, { polling = false } = {}) {
     return `
         <section class="agent-loading-banner reveal ${polling ? "is-polling" : ""}" style="--stagger:1;">
@@ -1587,46 +1299,6 @@ function buildLoadingBanner(message, { polling = false } = {}) {
                 <span>${escapeHTML(String(message || "최신 상태를 불러오는 중입니다."))}</span>
             </div>
         </section>
-    `;
-}
-
-function buildTopbar(page) {
-    const project = state.project;
-    const statusLabel = project ? humanizeStatus(project.status) : "새 세션";
-    const stepLabel = project ? humanizeStep(project.currentStep || "PROJECT_CREATED") : "프로젝트 없음";
-    const tokenLabel = normalizeJwtToken(state.draft.jwtToken) ? "API 연결됨" : "API 미연결";
-    const projectLabel = state.projectId ? shortId(state.projectId) : "새 세션";
-    const showStatusRow = page !== "hub";
-
-    return `
-        <header class="agent-topbar reveal" style="--stagger:0;">
-            <div class="agent-brand">
-                <div class="agent-brand__copy">
-                    <strong>BUKAE Studio</strong>
-                    <span>${escapeHTML(AGENT_TEST_PAGE_META[page]?.eyebrow || "Shortform planning workspace")}</span>
-                </div>
-            </div>
-            <div class="agent-topbar__meta">
-                ${showStatusRow ? `
-                    <div class="agent-status-row">
-                        <span class="agent-chip agent-chip--status ${project ? "is-success" : "is-neutral"}" data-agent-role="project-chip"><span>Project</span>${escapeHTML(projectLabel)}</span>
-                        <span class="agent-chip agent-chip--status ${project ? "is-success" : "is-neutral"}"><span>Status</span>${escapeHTML(statusLabel)}</span>
-                        <span class="agent-chip agent-chip--status"><span>Step</span>${escapeHTML(stepLabel)}</span>
-                        <span class="agent-chip agent-chip--status agent-chip--dev ${normalizeJwtToken(state.draft.jwtToken) ? "is-success" : "is-warning"}" data-agent-role="jwt-chip"><span>API</span>${escapeHTML(tokenLabel)}</span>
-                    </div>
-                ` : ""}
-                <div class="agent-action-row">
-                    <button class="agent-chip agent-chip--toggle" type="button" data-agent-action="process-open">흐름 보기</button>
-                </div>
-                <nav class="agent-nav" aria-label="Agent test pages">
-                    ${AGENT_TEST_PAGE_FLOW.map((item) => `
-                        <a class="agent-nav__pill ${item.page === page ? "is-active" : ""}" href="${escapeAttribute(pageHref(item.path))}" ${item.page === page ? 'aria-current="page"' : ""} title="${escapeAttribute(item.hint)}">
-                            ${escapeHTML(item.label)}
-                        </a>
-                    `).join("")}
-                </nav>
-            </div>
-        </header>
     `;
 }
 
@@ -2275,54 +1947,32 @@ function buildPlanningExperiencePage({ planning, angles, selectedIndex, selected
 }
 
 function buildPlanningExperienceHeader() {
-    return `
-        <header class="agent-planning-experience-header">
-            <a class="agent-planning-experience-brand" href="${escapeAttribute(pageHref("/agent-test.html"))}">
-                ${buildAgentBrand("agent-planning-experience-brand")}
-            </a>
-            ${buildAgentProfile("agent-planning-experience-header__profile")}
-        </header>
-    `;
+    return buildExperienceHeader("agent-planning-experience");
 }
 
 function buildPlanningExperienceSidebar(previousHref) {
-    return `
-        <aside class="agent-planning-experience-sidebar">
-            <div class="agent-planning-experience-sidebar__sections">
-                <div class="agent-planning-experience-sidebar__label">Layer I</div>
-                ${buildPlanningExperienceStep("1", "AI 분석", false)}
-                ${buildPlanningExperienceStep("2", "기획 프리세팅", false)}
-                <div class="agent-planning-experience-sidebar__label">Layer II</div>
-                ${buildPlanningExperienceStep("3", "AI 기획", true)}
-                ${buildPlanningExperienceStep("4", "촬영가이드 &amp; 스크립트", false)}
-            </div>
-            <a class="agent-planning-experience-nav agent-planning-experience-nav--previous" href="${escapeAttribute(previousHref)}">
-                <span class="agent-planning-experience-nav__arrow">&lt;</span>
-                <span>이전 단계</span>
-            </a>
-        </aside>
-    `;
-}
-
-function buildPlanningExperienceStep(number, label, active) {
-    return `
-        <div class="agent-planning-experience-sidebar__step ${active ? "is-active" : ""}">
-            ${buildExperienceStepIndex("agent-planning-experience-sidebar__index", number, resolveStepIconName(label))}
-            <span>${label}</span>
-        </div>
-    `;
+    return buildExperienceSidebar("agent-planning-experience", [
+        {
+            label: "Layer I",
+            steps: [
+                { number: 1, title: "AI 분석", active: false },
+                { number: 2, title: "기획 프리세팅", active: false }
+            ]
+        },
+        {
+            label: "Layer II",
+            steps: [
+                { number: 3, title: "AI 기획", active: true },
+                { number: 4, title: "촬영가이드 & 스크립트", active: false }
+            ]
+        }
+    ], previousHref);
 }
 
 function buildPlanningExperienceNextRail(isWorkspace, guideHref) {
     const nextBody = isWorkspace
-        ? `<a class="agent-planning-experience-nav agent-planning-experience-nav--next" href="${escapeAttribute(guideHref)}">
-                <span>다음 단계</span>
-                <span class="agent-planning-experience-nav__arrow">&gt;</span>
-            </a>`
-        : `<button class="agent-planning-experience-nav agent-planning-experience-nav--next" type="button" data-agent-action="planning-enter-workspace">
-                <span>다음 단계</span>
-                <span class="agent-planning-experience-nav__arrow">&gt;</span>
-            </button>`;
+        ? buildExperienceNextLink("agent-planning-experience", guideHref)
+        : buildExperienceNextButton("agent-planning-experience", "planning-enter-workspace");
     return `
         <aside class="agent-planning-experience-next">
             ${nextBody}
