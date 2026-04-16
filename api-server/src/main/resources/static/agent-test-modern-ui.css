@@ -1126,7 +1126,7 @@ body[data-agent-page="guide"] {
     flex-direction: column;
     gap: 24px;
     backdrop-filter: blur(28px);
-    background: linear-gradient(180deg, rgba(11, 15, 22, 0.16), rgba(11, 15, 22, 0.08));
+    background: transparent;
 }
 
 :is(
@@ -1493,10 +1493,13 @@ body[data-agent-page="guide"] {
 }
 
 .agent-analysis-experience-header,
-.agent-analysis-experience-sidebar,
-.agent-analysis-experience-main,
-.agent-analysis-experience-next {
+.agent-analysis-experience-main {
     position: relative;
+    z-index: 1;
+}
+
+.agent-analysis-experience-sidebar,
+.agent-analysis-experience-next {
     z-index: 1;
 }
 
@@ -1799,7 +1802,7 @@ body[data-agent-page="guide"] {
 }
 
 .agent-analysis-experience-preview {
-    min-height: 572px;
+    height: 572px;
     overflow: hidden;
     background: var(--agent-analysis-glass-preview);
 }
@@ -1823,6 +1826,7 @@ body[data-agent-page="guide"] {
 .agent-analysis-tabs__labels--experience {
     width: 600px;
     max-width: 100%;
+    display: flex;
     padding: 0;
     border: 0;
     border-radius: 0;
@@ -1831,14 +1835,18 @@ body[data-agent-page="guide"] {
 }
 
 .agent-analysis-tabs__labels--experience label {
+    flex: 1 1 0;
+    justify-content: center;
     min-height: 60px;
+    padding: 0 60px;
     border-radius: 0;
-    color: var(--agent-analysis-tab-label);
+    color: #fff;
     background: transparent;
     font-size: 20px;
     font-weight: 400;
     box-shadow: none;
     border-bottom: 2px solid transparent;
+    opacity: 0.92;
 }
 
 #agent-analysis-tab-thumbnail:checked ~ .agent-analysis-tabs__labels--experience label[for="agent-analysis-tab-thumbnail"],
@@ -1847,6 +1855,7 @@ body[data-agent-page="guide"] {
     background: transparent;
     box-shadow: none;
     border-bottom-color: var(--agent-analysis-tab-active-line);
+    opacity: 1;
 }
 
 .agent-analysis-tabs__panels--experience {
@@ -2199,11 +2208,14 @@ body[data-agent-page="guide"] {
 }
 
 .agent-planning-experience-header,
-.agent-planning-experience-sidebar,
-.agent-planning-experience-next,
 .agent-planning-experience-main,
 .agent-planning-loading-overlay {
     position: relative;
+    z-index: 1;
+}
+
+.agent-planning-experience-sidebar,
+.agent-planning-experience-next {
     z-index: 1;
 }
 
@@ -2726,10 +2738,13 @@ body[data-agent-page="guide"] {
 }
 
 .agent-guide-experience-header,
-.agent-guide-experience-sidebar,
-.agent-guide-experience-next,
 .agent-guide-experience-main {
     position: relative;
+    z-index: 1;
+}
+
+.agent-guide-experience-sidebar,
+.agent-guide-experience-next {
     z-index: 1;
 }
 
@@ -3068,10 +3083,13 @@ body[data-agent-page="guide"] {
 }
 
 .agent-intake-preset-header,
-.agent-intake-preset-sidebar,
-.agent-intake-preset-main,
-.agent-intake-preset-next {
+.agent-intake-preset-main {
     position: relative;
+    z-index: 1;
+}
+
+.agent-intake-preset-sidebar,
+.agent-intake-preset-next {
     z-index: 1;
 }
 
@@ -4432,11 +4450,8 @@ body.is-ready .agent-app {
 }
 
 body.is-leaving .agent-app {
-    opacity: 0;
     transform: translateY(14px) scale(0.99);
-    transition:
-        opacity 180ms ease,
-        transform 180ms ease;
+    transition: transform 180ms ease;
 }
 
 .reveal {
@@ -4449,12 +4464,10 @@ body.is-leaving .agent-app {
 
 @keyframes agent-shell-enter {
     from {
-        opacity: 0;
         transform: translateY(18px) scale(0.992);
     }
 
     to {
-        opacity: 1;
         transform: translateY(0) scale(1);
     }
 }

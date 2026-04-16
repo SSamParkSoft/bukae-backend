@@ -445,6 +445,7 @@ window.agentTestModernRenderHubPage = renderHubPage;
 function buildHubExperiencePage(currentStep) {
     const googleLoginHref = buildGoogleLoginHref();
     const hasProject = Boolean(state.projectId && state.project);
+    const hasJwtToken = Boolean(state.draft.jwtToken);
     const nextHref = getProjectContinuationHref();
     const projectStatus = hasProject
         ? `${state.project?.title || shortId(state.projectId)} · ${humanizeStep(currentStep)}`
@@ -500,18 +501,21 @@ function buildHubExperiencePage(currentStep) {
                 ${state.backgroundFailure ? `<div class="agent-url-hero-main__banner">${buildFailurePanel(state.backgroundFailure, { compact: true })}</div>` : ""}
                 <section class="agent-hub-start-actions" aria-label="로그인 및 프로젝트 생성">
                     <div class="agent-hub-start-actions__copy">
-                        <strong>${state.draft.jwtToken ? "로그인 세션 준비 완료" : "먼저 로그인하고 프로젝트를 생성하세요."}</strong>
-                        <span>${hasProject ? `현재 프로젝트: ${escapeHTML(projectStatus)}` : "프로젝트 생성 후 레퍼런스 URL 입력 화면으로 이동합니다."}</span>
+                        <strong>${hasJwtToken ? "로그인 세션 준비 완료" : "Google 로그인 후 프로젝트를 시작하세요."}</strong>
+                        <span>${hasJwtToken ? "프로젝트 생성 후 레퍼런스 URL 입력 화면으로 이동합니다." : "로그인 완료 후 프로젝트 생성 버튼이 표시됩니다."}</span>
                     </div>
                     <div class="agent-hub-start-actions__buttons">
-                        <a class="agent-hub-start-action-button is-login" href="${escapeAttribute(googleLoginHref)}">
-                            ${buildAgentIcon("account", "agent-hub-start-action-button__icon")}
-                            <span>Google 로그인</span>
-                        </a>
-                        <button class="agent-hub-start-action-button is-create" type="button" data-agent-action="project-start-fresh">
-                            <span>${hasProject ? "새 프로젝트 생성" : "프로젝트 생성"}</span>
-                            ${buildAgentIcon("send", "agent-hub-start-action-button__icon")}
-                        </button>
+                        ${hasJwtToken ? `
+                            <button class="agent-hub-start-action-button is-create" type="button" data-agent-action="project-start-fresh">
+                                <span>${hasProject ? "새 프로젝트 생성" : "프로젝트 생성"}</span>
+                                ${buildAgentIcon("send", "agent-hub-start-action-button__icon")}
+                            </button>
+                        ` : `
+                            <a class="agent-hub-start-action-button is-login" href="${escapeAttribute(googleLoginHref)}">
+                                ${buildAgentIcon("account", "agent-hub-start-action-button__icon")}
+                                <span>Google 로그인</span>
+                            </a>
+                        `}
                     </div>
                 </section>
                 <div class="agent-hub-start-secondary-actions">
@@ -836,9 +840,9 @@ function buildAnalysisExperienceTabs(benchmark, submission, currentStep) {
             <input class="agent-analysis-tabs__radio" type="radio" name="agent-analysis-tab" id="agent-analysis-tab-structure">
             <input class="agent-analysis-tabs__radio" type="radio" name="agent-analysis-tab" id="agent-analysis-tab-deep-dive">
             <div class="agent-analysis-tabs__labels agent-analysis-tabs__labels--experience">
-                <label for="agent-analysis-tab-thumbnail">${buildAgentIcon("thumbnail", "agent-analysis-tabs__label-icon")}<span>Thumbnail 분석</span></label>
-                <label for="agent-analysis-tab-hook">${buildAgentIcon("hook", "agent-analysis-tabs__label-icon")}<span>Hook 분석</span></label>
-                <label for="agent-analysis-tab-structure">${buildAgentIcon("structure", "agent-analysis-tabs__label-icon")}<span>Video Structure 분석</span></label>
+                <label for="agent-analysis-tab-thumbnail"><span>Thumbnail 분석</span></label>
+                <label for="agent-analysis-tab-hook"><span>Hook 분석</span></label>
+                <label for="agent-analysis-tab-structure"><span>video structure 분석</span></label>
             </div>
             <div class="agent-analysis-tabs__panels agent-analysis-tabs__panels--experience">
                 <section class="agent-analysis-tab-panel" data-analysis-panel="thumbnail">
@@ -907,11 +911,16 @@ function renderIntakePage(initial = false) {
             : "";
 
     const sidebarSections = [
-        { label: "Layer I", steps: [{ number: 1, title: "AI 분석", active: false }] },
+        {
+            label: "Layer I",
+            steps: [
+                { number: 1, title: "AI 분석", active: false },
+                { number: 2, title: "기획 프리세팅", active: true }
+            ]
+        },
         {
             label: "Layer II",
             steps: [
-                { number: 2, title: "기획 프리세팅", active: true },
                 { number: 3, title: "AI 기획", active: false },
                 { number: 4, title: "촬영가이드 & 스크립트", active: false }
             ]

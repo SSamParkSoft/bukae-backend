@@ -27,7 +27,7 @@ test.describe("agent-test static UI smoke", () => {
     await expect(page.locator(".agent-hub-hero")).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Plan Your Shorts" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Google 로그인" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "프로젝트 생성" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "프로젝트 생성" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "전체 흐름 보기" })).toBeVisible();
     await expect(page.locator(".agent-panel--session")).toHaveCount(0);
     await expect(page.locator(".agent-panel--storage-cleanup")).toHaveCount(0);
@@ -38,6 +38,7 @@ test.describe("agent-test static UI smoke", () => {
   test("hub page reflects an existing project in the start hero", async ({ page }) => {
     await page.goto(staticPageUrl("agent-test.html"));
     await seedProjectState(page, `
+      draft.draft.jwtToken = "ui-smoke-token";
       draft.projectId = "ui-smoke-project";
       draft.project = {
         projectId: "ui-smoke-project",
@@ -74,8 +75,8 @@ test.describe("agent-test static UI smoke", () => {
     `);
 
     await expect(page.locator(".agent-hub-start-page")).toBeVisible();
-    await expect(page.getByText("현재 프로젝트: UI smoke · 벤치마크 분석")).toBeVisible();
     await expect(page.getByRole("button", { name: "새 프로젝트 생성" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Google 로그인" })).toHaveCount(0);
     await expect(page.getByRole("link", { name: "현재 프로젝트 이어가기" })).toBeVisible();
     await expect(page.locator(".agent-panel--storage-cleanup")).toHaveCount(0);
     await expectNoHorizontalOverflow(page);
