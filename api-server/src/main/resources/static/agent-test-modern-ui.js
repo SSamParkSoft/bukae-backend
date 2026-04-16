@@ -11,7 +11,7 @@ const AGENT_TEST_PAGE_FLOW = [
     { page: "chat", label: "기획", path: "/agent-test-chat.html", hint: "기획 각도 · 브리프" },
     { page: "guide", label: "생성", path: "/agent-test-guide.html", hint: "생성 · 미리보기" }
 ];
-const AGENT_TEST_SPACE_BACKGROUND_IMAGE = "/assets/agent-test/backgrounds/space-odyssey.png";
+const AGENT_TEST_SPACE_BACKGROUND_IMAGE = "/assets/agent-test/backgrounds/space-odyssey.jpg";
 const URL_HERO_BACKGROUND_IMAGE = AGENT_TEST_SPACE_BACKGROUND_IMAGE;
 const ANALYSIS_PAGE_BACKGROUND_IMAGE = AGENT_TEST_SPACE_BACKGROUND_IMAGE;
 const AGENT_TEST_ASSET_BASE = "/assets/agent-test";
@@ -36,6 +36,7 @@ const AGENT_TEST_ICON_IMAGES = {
     edit: `${AGENT_TEST_ASSET_BASE}/icons/fluent_cut-32-light.svg`,
     confirm: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_face-nod-outline-rounded.svg`,
     arrow: `${AGENT_TEST_ASSET_BASE}/icons/carbon_arrow-right.svg`,
+    arrowLeft: `${AGENT_TEST_ASSET_BASE}/icons/carbon_arrow-right-1.svg`,
     hand: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_back-hand-outline.svg`,
     face: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_face-outline.svg`,
     source: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_hide-source-outline-rounded.svg`,
@@ -395,7 +396,7 @@ function buildExperienceSidebar(classPrefix, sections, previousHref) {
                 ${buildExperienceSidebarSections(`${classPrefix}-sidebar`, sections)}
             </div>
             <a class="${escapeAttribute(classPrefix)}-nav ${escapeAttribute(classPrefix)}-nav--previous" href="${escapeAttribute(previousHref)}">
-                <span class="${escapeAttribute(classPrefix)}-nav__arrow">&lt;</span>
+                ${buildAgentIcon("arrowLeft", `${classPrefix}-nav__arrow`)}
                 <span>이전 단계</span>
             </a>
         </aside>
@@ -406,7 +407,7 @@ function buildExperienceNextLink(classPrefix, href, label = "다음 단계", ext
     return `
         <a class="${escapeAttribute(`${classPrefix}-nav ${classPrefix}-nav--next ${extraClassName}`.trim())}" href="${escapeAttribute(href)}"${extraAttributes}>
             <span>${escapeHTML(label)}</span>
-            <span class="${escapeAttribute(classPrefix)}-nav__arrow">&gt;</span>
+            ${buildAgentIcon("arrow", `${classPrefix}-nav__arrow`)}
         </a>
     `;
 }
@@ -415,7 +416,7 @@ function buildExperienceNextButton(classPrefix, actionName, label = "다음 단�
     return `
         <button class="${escapeAttribute(`${classPrefix}-nav ${classPrefix}-nav--next ${extraClassName}`.trim())}" type="button" data-agent-action="${escapeAttribute(actionName)}"${extraAttributes}>
             <span>${escapeHTML(label)}</span>
-            <span class="${escapeAttribute(classPrefix)}-nav__arrow">&gt;</span>
+            ${buildAgentIcon("arrow", `${classPrefix}-nav__arrow`)}
         </button>
     `;
 }
@@ -936,7 +937,10 @@ function renderIntakePage(initial = false) {
 
     root.innerHTML = `
         <div class="agent-intake-preset-page">
-            <div class="agent-intake-preset-page__background" aria-hidden="true"></div>
+            <div class="agent-intake-preset-page__image" aria-hidden="true">
+                <img src="${escapeAttribute(ANALYSIS_PAGE_BACKGROUND_IMAGE)}" alt="">
+            </div>
+            <div class="agent-intake-preset-page__veil" aria-hidden="true"></div>
             ${buildExperienceHeader("agent-intake-preset")}
             ${buildExperienceSidebar("agent-intake-preset", sidebarSections.map((section) => ({
                 label: section.label,

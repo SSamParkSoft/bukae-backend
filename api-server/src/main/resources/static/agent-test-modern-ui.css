@@ -111,6 +111,30 @@ body[data-agent-page="guide"] {
     --agent-accent-2: #8e6839;
 }
 
+body[data-agent-page="hub"],
+body[data-agent-page="url"],
+body[data-agent-page="analysis"],
+body[data-agent-page="intake"],
+body[data-agent-page="chat"],
+body[data-agent-page="guide"] {
+    background: #030506;
+}
+
+body[data-agent-page="hub"]::before,
+body[data-agent-page="hub"]::after,
+body[data-agent-page="url"]::before,
+body[data-agent-page="url"]::after,
+body[data-agent-page="analysis"]::before,
+body[data-agent-page="analysis"]::after,
+body[data-agent-page="intake"]::before,
+body[data-agent-page="intake"]::after,
+body[data-agent-page="chat"]::before,
+body[data-agent-page="chat"]::after,
+body[data-agent-page="guide"]::before,
+body[data-agent-page="guide"]::after {
+    display: none;
+}
+
 #agent-test-root.page-shell {
     width: 100%;
     max-width: none;
@@ -768,10 +792,7 @@ body[data-agent-page="guide"] {
     position: relative;
     min-height: 100vh;
     color: rgba(255, 255, 255, 0.96);
-    background:
-        radial-gradient(circle at 16% 82%, rgba(255, 255, 255, 0.16), transparent 18%),
-        radial-gradient(circle at 74% 20%, rgba(255, 255, 255, 0.08), transparent 22%),
-        linear-gradient(180deg, #02050a 0%, #071119 45%, #09131b 100%);
+    background: #17171b;
     overflow: hidden;
 }
 
@@ -1481,7 +1502,7 @@ body[data-agent-page="guide"] {
     min-height: 100vh;
     overflow: hidden;
     color: rgba(255, 255, 255, 0.96);
-    background: #05080d;
+    background: #17171b;
 }
 
 .agent-analysis-experience-page__image,
@@ -1494,15 +1515,12 @@ body[data-agent-page="guide"] {
     width: 100%;
     height: 100%;
     object-fit: cover;
-    opacity: 0.52;
-    filter: brightness(0.46) saturate(0.8);
+    opacity: 0.6;
 }
 
 .agent-analysis-experience-page__veil {
-    background:
-        linear-gradient(180deg, rgba(0, 0, 0, 0.58), rgba(0, 0, 0, 0.54)),
-        radial-gradient(circle at 72% 48%, rgba(255, 255, 255, 0.06), transparent 18%),
-        radial-gradient(circle at 50% 120%, rgba(255, 255, 255, 0.08), transparent 20%);
+    background: rgba(0, 0, 0, 0.8);
+    backdrop-filter: blur(16px);
 }
 
 .agent-analysis-experience-header,
@@ -1519,7 +1537,7 @@ body[data-agent-page="guide"] {
 .agent-analysis-experience-sidebar {
     padding: 64px 40px;
     gap: 24px;
-    backdrop-filter: blur(28px);
+    backdrop-filter: blur(100px);
 }
 
 .agent-analysis-experience-next {
@@ -1571,8 +1589,9 @@ body[data-agent-page="guide"] {
     .agent-analysis-experience-nav__arrow,
     .agent-intake-preset-nav__arrow
 ) {
-    font-size: 22px;
-    line-height: 1;
+    width: 24px;
+    height: 24px;
+    flex: 0 0 24px;
 }
 
 .agent-analysis-experience-main {
@@ -2202,7 +2221,7 @@ body[data-agent-page="guide"] {
     min-height: 100vh;
     overflow: hidden;
     color: rgba(255, 255, 255, 0.96);
-    background: #030507;
+    background: #17171b;
 }
 
 .agent-planning-experience-page__image,
@@ -2215,15 +2234,11 @@ body[data-agent-page="guide"] {
     width: 100%;
     height: 100%;
     object-fit: cover;
-    opacity: 0.52;
-    filter: brightness(0.44) saturate(0.78);
+    opacity: 0.6;
 }
 
 .agent-planning-experience-page__veil {
-    background:
-        linear-gradient(180deg, rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0.74)),
-        radial-gradient(circle at 52% 48%, rgba(255, 255, 255, 0.05), transparent 18%),
-        radial-gradient(circle at 34% 96%, rgba(145, 183, 186, 0.12), transparent 24%);
+    background: rgba(0, 0, 0, 0.8);
     backdrop-filter: blur(16px);
 }
 
@@ -2320,8 +2335,9 @@ body[data-agent-page="guide"] {
     .agent-planning-experience-nav__arrow,
     .agent-guide-experience-nav__arrow
 ) {
-    font-size: 22px;
-    line-height: 1;
+    width: 24px;
+    height: 24px;
+    flex: 0 0 24px;
 }
 
 .agent-guide-experience-sidebar {
@@ -2732,7 +2748,7 @@ body[data-agent-page="guide"] {
     min-height: 100vh;
     overflow: hidden;
     color: rgba(255, 255, 255, 0.96);
-    background: #030507;
+    background: #17171b;
 }
 
 .agent-guide-experience-page__image,
@@ -2745,15 +2761,11 @@ body[data-agent-page="guide"] {
     width: 100%;
     height: 100%;
     object-fit: cover;
-    opacity: 0.52;
-    filter: brightness(0.44) saturate(0.78);
+    opacity: 0.6;
 }
 
 .agent-guide-experience-page__veil {
-    background:
-        linear-gradient(180deg, rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0.74)),
-        radial-gradient(circle at 52% 48%, rgba(255, 255, 255, 0.05), transparent 18%),
-        radial-gradient(circle at 34% 96%, rgba(145, 183, 186, 0.12), transparent 24%);
+    background: rgba(0, 0, 0, 0.8);
     backdrop-filter: blur(16px);
 }
 
@@ -3090,16 +3102,23 @@ body[data-agent-page="guide"] {
     gap: 6px;
 }
 
-.agent-intake-preset-page__background {
+.agent-intake-preset-page__image,
+.agent-intake-preset-page__veil {
     position: absolute;
     inset: 0;
-    background:
-        radial-gradient(circle at 50% 18%, rgba(255, 255, 255, 0.1), transparent 18%),
-        radial-gradient(circle at 12% 76%, rgba(255, 255, 255, 0.16), transparent 16%),
-        radial-gradient(circle at 52% 118%, rgba(255, 255, 255, 0.12), transparent 22%);
-    filter: blur(14px);
-    opacity: 0.7;
     pointer-events: none;
+}
+
+.agent-intake-preset-page__image img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0.6;
+}
+
+.agent-intake-preset-page__veil {
+    background: rgba(0, 0, 0, 0.8);
+    backdrop-filter: blur(16px);
 }
 
 .agent-intake-preset-header,
@@ -3115,7 +3134,7 @@ body[data-agent-page="guide"] {
 
 .agent-intake-preset-sidebar {
     padding: 64px 40px;
-    backdrop-filter: blur(26px);
+    backdrop-filter: blur(100px);
 }
 
 .agent-intake-preset-sidebar__sections {

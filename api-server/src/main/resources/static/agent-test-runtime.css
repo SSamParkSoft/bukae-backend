@@ -33,7 +33,7 @@
 }
 
 @view-transition {
-    navigation: auto;
+    navigation: none;
 }
 
 * {
@@ -95,6 +95,21 @@ body.is-ready .reveal {
 body.is-leaving .page-shell {
     opacity: 0;
     transform: translateY(18px) scale(0.99);
+}
+
+body[data-agent-page] {
+    background: #030506;
+    color: rgba(255, 255, 255, 0.96);
+}
+
+body[data-agent-page]::before,
+body[data-agent-page]::after {
+    display: none;
+}
+
+body[data-agent-page].is-leaving .page-shell {
+    opacity: 1;
+    transform: none;
 }
 
 a {
