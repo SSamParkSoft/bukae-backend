@@ -30,7 +30,7 @@ public class ProjectStorageAssetController {
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable UUID projectId
     ) {
-        StorageAssetListResponse response = projectStorageAssetService.listBenchmarkSourceAssets(projectId, principal.getId());
+        StorageAssetListResponse response = projectStorageAssetService.listBucketAssets(projectId, principal.getId());
         return ResponseEntity.ok(response);
     }
 
@@ -40,7 +40,7 @@ public class ProjectStorageAssetController {
             @PathVariable UUID projectId,
             @Valid @RequestBody DeleteStorageAssetsRequest request
     ) {
-        DeleteStorageAssetsResponse response = projectStorageAssetService.deleteBenchmarkSourceAssets(
+        DeleteStorageAssetsResponse response = projectStorageAssetService.deleteBucketAssets(
                 projectId,
                 principal.getId(),
                 request.paths()

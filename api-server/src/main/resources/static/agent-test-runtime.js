@@ -931,8 +931,8 @@ async function handleActionClick(name, element) {
 function actionLoadingMessage(name) {
     const map = {
         "hub-refresh": "프로젝트 상태를 불러오는 중입니다.",
-        "storage-assets-refresh": "Supabase asset 목록을 불러오는 중입니다.",
-        "storage-assets-delete-selected": "선택한 Supabase asset을 삭제하는 중입니다.",
+        "storage-assets-refresh": "Supabase 버킷 전체 파일 목록을 불러오는 중입니다.",
+        "storage-assets-delete-selected": "선택한 Supabase 파일을 삭제하는 중입니다.",
         "project-cancel": "프로젝트를 취소하는 중입니다.",
         "project-cancel-and-start-fresh": "현재 프로젝트를 정리하는 중입니다.",
         "analysis-submit-reference": "참고 요소를 저장하는 중입니다.",
@@ -1392,7 +1392,6 @@ function bindRuntimeHubFallback() {
         });
     });
 
-    bindDraftInput(document.querySelector("#agent-jwt-token"), "jwtToken");
 }
 
 function renderRuntimeUrlPage(initial = false) {

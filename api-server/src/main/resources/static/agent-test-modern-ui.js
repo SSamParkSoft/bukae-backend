@@ -314,24 +314,17 @@ function buildHubProcessPreview(currentStep) {
 function buildHubSessionPanel() {
     const googleLoginHref = buildGoogleLoginHref();
     return buildPanel({
-        eyebrow: "Session",
-        title: "접속 설정",
-        leadHTML: "테스트 API 호출에 필요한 JWT를 여기서 관리합니다. 구글 로그인으로 자동 주입하거나, 필요하면 직접 붙여넣을 수 있습니다.",
+        eyebrow: "Start",
+        title: "로그인 후 바로 프로젝트를 시작합니다",
+        leadHTML: "구글 로그인에 성공하면 access token이 자동 저장되고, 이후 실제 API 요청에 바로 사용됩니다.",
         className: "agent-panel--session",
         bodyHTML: `
             <div class="agent-fieldset agent-fieldset--quiet">
-                <div class="agent-actions" style="margin-bottom:14px;">
+                <div class="agent-actions">
                     <a class="agent-button agent-button--primary" href="${escapeAttribute(googleLoginHref)}">Google 로그인</a>
-                </div>
-                <div class="agent-field">
-                    <label class="agent-label" for="agent-jwt-token">JWT 토큰</label>
-                    <textarea class="agent-textarea agent-textarea--compact" id="agent-jwt-token" rows="4" placeholder="Bearer 없이 raw JWT를 붙여넣어도 됩니다.">${escapeHTML(state.draft.jwtToken || "")}</textarea>
-                    <div class="agent-copy">구글 로그인 성공 시 access token이 자동 저장되고, 이후 모든 실제 API 요청의 Authorization 헤더로 사용됩니다.</div>
+                    <button class="agent-button agent-button--secondary" type="button" data-agent-action="project-start-fresh">프로젝트 만들기</button>
                 </div>
             </div>
-        `,
-        footerHTML: `
-            <button class="agent-button agent-button--secondary" type="button" data-agent-action="project-start-fresh">새 project 컨텍스트로 시작</button>
         `
     });
 }
@@ -346,23 +339,23 @@ function buildHubStorageAssetPanel() {
 
     return buildPanel({
         eyebrow: "Storage Cleanup",
-        title: "Benchmark source asset 정리",
-        leadHTML: "현재 project의 benchmark 분석 중 Supabase에 올라간 원본 영상, 썸네일, scene capture를 조회하고 필요 없는 파일만 삭제합니다.",
+        title: "버킷 전체 파일 정리",
+        leadHTML: "현재 인증 세션으로 연결된 Supabase 버킷의 모든 파일을 조회하고, 필요한 항목만 선택해서 삭제합니다.",
         className: "agent-panel--storage-cleanup",
         metaHTML: `
-            <button class="agent-button agent-button--secondary" type="button" data-agent-action="storage-assets-refresh" ${hasProject ? "" : "disabled"}>asset 조회</button>
+            <button class="agent-button agent-button--secondary" type="button" data-agent-action="storage-assets-refresh" ${hasProject ? "" : "disabled"}>버킷 전체 조회</button>
             <button class="agent-button agent-button--danger" type="button" data-agent-action="storage-assets-delete-selected" ${assets.length ? "" : "disabled"}>선택 삭제</button>
         `,
         bodyHTML: `
-            ${!hasProject ? buildEmptyState("열린 project가 있으면 해당 project의 benchmark source asset을 조회할 수 있습니다.") : ""}
-            ${hasProject && !storageAssets ? buildEmptyState("아직 asset 목록을 불러오지 않았습니다. asset 조회를 눌러 Supabase 상태를 확인하세요.") : ""}
+            ${!hasProject ? buildEmptyState("열린 project가 있어야 인증 세션 기준으로 버킷 파일을 조회할 수 있습니다.") : ""}
+            ${hasProject && !storageAssets ? buildEmptyState("아직 버킷 목록을 불러오지 않았습니다. 버킷 전체 조회를 눌러 Supabase 상태를 확인하세요.") : ""}
             ${storageAssets && !configured ? `
                 <div class="agent-empty-state">API 서버의 Supabase Storage 설정이 비어 있습니다. SUPABASE_URL, SUPABASE_KEY, SUPABASE_BUCKET_NAME을 설정하면 조회/삭제가 가능합니다.</div>
             ` : ""}
             ${storageAssets && configured ? `
                 ${buildStatGrid([
                     { title: "bucket", value: storageAssets.bucket || "videos" },
-                    { title: "source prefix", value: storageAssets.sourcePrefix || "없음" },
+                    { title: "scope", value: "bucket 전체" },
                     { title: "asset 수", value: String(assets.length) },
                     { title: "총 용량", value: formatBytes(totalBytes) }
                 ])}
@@ -370,7 +363,7 @@ function buildHubStorageAssetPanel() {
                     <div class="agent-storage-asset-list">
                         ${assets.map((asset) => renderStorageAssetRow(asset)).join("")}
                     </div>
-                ` : buildEmptyState("정리할 benchmark source asset이 없습니다.")}
+                ` : buildEmptyState("정리할 bucket 파일이 없습니다.")}
             ` : ""}
             ${deletionResult ? `
                 <div class="agent-inline-meta">
@@ -380,7 +373,7 @@ function buildHubStorageAssetPanel() {
             ` : ""}
         `,
         footerHTML: `
-            <span class="agent-chip is-warning">삭제 가능 범위: 현재 project의 sources/{benchmarkSubmissionId} 아래 benchmark asset만</span>
+            <span class="agent-chip is-warning">삭제 범위: 현재 bucket에서 선택한 파일 전체</span>
         `
     });
 }
@@ -3623,20 +3616,6 @@ function renderIntakeWorkspacePanel(selectedCategory, benchmark) {
 }
 
 function bindHubPage(initial = false) {
-    const tokenInput = document.querySelector("#agent-jwt-token");
-    bindDraftInput(tokenInput, "jwtToken");
-
-    if (tokenInput && !tokenInput.dataset.agentModernBound) {
-        tokenInput.dataset.agentModernBound = "1";
-        tokenInput.addEventListener("input", () => {
-            const chip = document.querySelector('[data-agent-role="jwt-chip"]');
-            if (chip) {
-                const hasToken = normalizeJwtToken(tokenInput.value);
-                chip.textContent = hasToken ? "JWT 설정됨" : "JWT 미설정";
-                chip.className = `agent-chip ${hasToken ? "is-success" : "is-warning"}`;
-            }
-        });
-    }
 }
 
 function bindUrlForm(initial = false) {

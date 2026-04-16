@@ -5,8 +5,6 @@ import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.project.dto.response.DeleteStorageAssetsResponse;
 import com.java.bukae.project.dto.response.StorageAssetListResponse;
 import com.java.bukae.project.dto.response.StorageAssetResponse;
-import com.java.bukae.project.entity.BenchmarkAnalysis;
-import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -24,7 +22,9 @@ import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -33,18 +33,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 @Slf4j
 @Service
 public class ProjectStorageAssetService {
 
-    private static final Pattern SAFE_BENCHMARK_SOURCE_PATH = Pattern.compile(
-            "^sources/[A-Za-z0-9._-]+/(source_video\\.mp4|thumbnail\\.jpg|source_metadata\\.json|scene_captures/scene_\\d{3}\\.jpg)$"
-    );
+    private static final int STORAGE_LIST_PAGE_SIZE = 100;
 
     private final ProjectRepository projectRepository;
-    private final BenchmarkAnalysisRepository benchmarkAnalysisRepository;
     private final RestTemplate restTemplate;
 
     @Value("${app.supabase.url:}")
@@ -58,85 +54,108 @@ public class ProjectStorageAssetService {
 
     public ProjectStorageAssetService(
             ProjectRepository projectRepository,
-            BenchmarkAnalysisRepository benchmarkAnalysisRepository,
             @Qualifier("apiRestTemplate") RestTemplate restTemplate
     ) {
         this.projectRepository = projectRepository;
-        this.benchmarkAnalysisRepository = benchmarkAnalysisRepository;
         this.restTemplate = restTemplate;
     }
 
-    public StorageAssetListResponse listBenchmarkSourceAssets(UUID projectId, UUID userId) {
-        BenchmarkAnalysis analysis = latestOwnedAnalysis(projectId, userId);
-        String sourcePrefix = sourcePrefix(analysis);
+    public StorageAssetListResponse listBucketAssets(UUID projectId, UUID userId) {
+        ensureOwnedProject(projectId, userId);
 
         if (!isConfigured()) {
-            return new StorageAssetListResponse(projectId, false, bucket, sourcePrefix, List.of());
+            return new StorageAssetListResponse(projectId, false, bucket, "", List.of());
         }
 
         Map<String, StorageAssetResponse> assetsByPath = new LinkedHashMap<>();
-        listPrefix(sourcePrefix).forEach(asset -> assetsByPath.put(asset.path(), asset));
-        listPrefix(sourcePrefix + "/scene_captures").forEach(asset -> assetsByPath.put(asset.path(), asset));
+        listAllAssetsInBucket().forEach(asset -> assetsByPath.put(asset.path(), asset));
 
         return new StorageAssetListResponse(
                 projectId,
                 true,
                 bucket,
-                sourcePrefix,
+                "",
                 assetsByPath.values().stream()
-                        .filter(asset -> isAllowedBenchmarkSourcePath(asset.path(), sourcePrefix))
+                        .sorted(Comparator.comparing(StorageAssetResponse::path))
                         .toList()
         );
     }
 
-    public DeleteStorageAssetsResponse deleteBenchmarkSourceAssets(UUID projectId, UUID userId, List<String> rawPaths) {
-        BenchmarkAnalysis analysis = latestOwnedAnalysis(projectId, userId);
-        String sourcePrefix = sourcePrefix(analysis);
+    public DeleteStorageAssetsResponse deleteBucketAssets(UUID projectId, UUID userId, List<String> rawPaths) {
+        ensureOwnedProject(projectId, userId);
 
         if (!isConfigured()) {
             throw new BusinessException(ErrorCode.SERVER_CONFIG_ERROR, "Supabase Storage 설정이 없어 삭제할 수 없습니다.");
         }
 
-        List<String> paths = normalizeRequestedPaths(rawPaths, sourcePrefix);
+        List<String> paths = normalizeRequestedPaths(rawPaths, "");
         if (paths.isEmpty()) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "삭제할 storage path를 선택해야 합니다.");
         }
-
-        paths.forEach(path -> {
-            if (!isAllowedBenchmarkSourcePath(path, sourcePrefix)) {
-                throw new BusinessException(ErrorCode.ACCESS_DENIED, "현재 project의 benchmark source asset만 삭제할 수 있습니다: " + path);
-            }
-        });
 
         List<StorageAssetResponse> deletedAssets = deletePaths(paths);
         return new DeleteStorageAssetsResponse(projectId, bucket, paths, paths.size(), deletedAssets);
     }
 
-    private BenchmarkAnalysis latestOwnedAnalysis(UUID projectId, UUID userId) {
+    private void ensureOwnedProject(UUID projectId, UUID userId) {
         projectRepository.findByProjectIdAndUserId(projectId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "project를 찾을 수 없습니다."));
-        return benchmarkAnalysisRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark 분석 결과가 아직 없습니다."));
     }
 
-    private String sourcePrefix(BenchmarkAnalysis analysis) {
-        UUID benchmarkSubmissionId = analysis.getBenchmarkSubmissionId();
-        if (benchmarkSubmissionId == null) {
-            throw new BusinessException(ErrorCode.NOT_FOUND, "benchmark submission id가 없어 storage asset을 찾을 수 없습니다.");
+    private List<StorageAssetResponse> listAllAssetsInBucket() {
+        Map<String, StorageAssetResponse> assetsByPath = new LinkedHashMap<>();
+        ArrayDeque<String> prefixes = new ArrayDeque<>();
+        Set<String> visitedPrefixes = new LinkedHashSet<>();
+
+        prefixes.add("");
+        visitedPrefixes.add("");
+
+        while (!prefixes.isEmpty()) {
+            String prefix = prefixes.removeFirst();
+            int offset = 0;
+
+            while (true) {
+                List<Map<String, Object>> objects = listObjects(prefix, STORAGE_LIST_PAGE_SIZE, offset);
+                for (Map<String, Object> object : objects) {
+                    String name = stringValue(object.get("name")).trim();
+                    if (!StringUtils.hasText(name)) {
+                        continue;
+                    }
+
+                    String path = normalizeObjectPath(prefix, name);
+                    if (isFolderObject(object)) {
+                        if (StringUtils.hasText(path) && visitedPrefixes.add(path)) {
+                            prefixes.addLast(path);
+                        }
+                        continue;
+                    }
+
+                    StorageAssetResponse asset = toAsset(prefix, object);
+                    if (asset != null) {
+                        assetsByPath.put(asset.path(), asset);
+                    }
+                }
+
+                if (objects.size() < STORAGE_LIST_PAGE_SIZE) {
+                    break;
+                }
+                offset += STORAGE_LIST_PAGE_SIZE;
+            }
         }
-        return "sources/" + benchmarkSubmissionId;
+
+        return new ArrayList<>(assetsByPath.values());
     }
 
     private boolean isConfigured() {
         return StringUtils.hasText(supabaseUrl) && StringUtils.hasText(supabaseServiceKey) && StringUtils.hasText(bucket);
     }
 
-    private List<StorageAssetResponse> listPrefix(String prefix) {
+    private List<Map<String, Object>> listObjects(String prefix, int limit, int offset) {
         try {
             Map<String, Object> body = Map.of(
                     "prefix", prefix,
-                    "limit", 100,
-                    "offset", 0,
+                    "limit", limit,
+                    "offset", offset,
                     "sortBy", Map.of("column", "name", "order", "asc")
             );
 
@@ -148,11 +167,7 @@ public class ProjectStorageAssetService {
                     }
             );
 
-            List<Map<String, Object>> objects = response.getBody() != null ? response.getBody() : List.of();
-            return objects.stream()
-                    .map(object -> toAsset(prefix, object))
-                    .filter(Objects::nonNull)
-                    .toList();
+            return response.getBody() != null ? response.getBody() : List.of();
         } catch (RestClientException error) {
             log.warn("Supabase asset list failed. prefix={}", prefix, error);
             throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, "Supabase Storage asset 목록을 불러오지 못했습니다.");
@@ -185,8 +200,11 @@ public class ProjectStorageAssetService {
         if (!StringUtils.hasText(name)) {
             return null;
         }
+        if (isFolderObject(object)) {
+            return null;
+        }
         String path = normalizeObjectPath(prefix, name);
-        if (path.endsWith("/scene_captures") || path.equals(prefix + "/scene_captures")) {
+        if (!StringUtils.hasText(path)) {
             return null;
         }
 
@@ -206,6 +224,19 @@ public class ProjectStorageAssetService {
                 stringValue(object.get("updated_at")),
                 stringValue(object.get("last_accessed_at"))
         );
+    }
+
+    private boolean isFolderObject(Map<String, Object> object) {
+        Map<String, Object> metadata = object.get("metadata") instanceof Map<?, ?> rawMetadata
+                ? castStringObjectMap(rawMetadata)
+                : Map.of();
+        if (longValue(metadata.get("size")) != null) {
+            return false;
+        }
+        if (StringUtils.hasText(stringValue(metadata.get("mimetype")))) {
+            return false;
+        }
+        return !StringUtils.hasText(stringValue(object.get("id")));
     }
 
     private List<String> normalizeRequestedPaths(List<String> rawPaths, String sourcePrefix) {
@@ -235,10 +266,6 @@ public class ProjectStorageAssetService {
             path = prefix + "/" + path;
         }
         return path;
-    }
-
-    private boolean isAllowedBenchmarkSourcePath(String path, String sourcePrefix) {
-        return path.startsWith(sourcePrefix + "/") && SAFE_BENCHMARK_SOURCE_PATH.matcher(path).matches();
     }
 
     private HttpHeaders storageHeaders() {
