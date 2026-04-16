@@ -25,15 +25,15 @@ const CATEGORY_OPTIONS = [
     "ENTERTAINMENT",
 ];
 const INTAKE_CATEGORY_PRESETS = [
-    { key: "PRODUCT_PROMOTION", backendCategory: "PRODUCT_PROMOTION", label: "상품 홍보형", icon: "P" },
-    { key: "INFORMATION", backendCategory: "INFORMATION_TUTORIAL", label: "정보 전달형", icon: "I" },
-    { key: "REVIEW", backendCategory: "REVIEW", label: "후기/리뷰형", icon: "R" },
-    { key: "VLOG", backendCategory: "DAILY_VLOG", label: "브이로그형", icon: "V" },
-    { key: "SELF_NARRATIVE", backendCategory: "PERSONAL_BRANDING", label: "자기서사형", icon: "S" },
-    { key: "CHALLENGE_MEME", backendCategory: "ENTERTAINMENT", label: "챌린지/밈 활용형", icon: "M" },
-    { key: "INTERVIEW_TALK", backendCategory: "PERSONAL_BRANDING", label: "인터뷰/토크형", icon: "T" },
-    { key: "TUTORIAL", backendCategory: "INFORMATION_TUTORIAL", label: "튜토리얼형", icon: "U" },
-    { key: "CUSTOM", backendCategory: "PERSONAL_BRANDING", label: "직접 입력", icon: "+" }
+    { key: "PRODUCT_PROMOTION", backendCategory: "PRODUCT_PROMOTION", label: "상품 홍보형", iconName: "audio" },
+    { key: "INFORMATION", backendCategory: "INFORMATION_TUTORIAL", label: "정보 전달형", iconName: "report" },
+    { key: "REVIEW", backendCategory: "REVIEW", label: "후기/리뷰형", iconName: "subtitle" },
+    { key: "VLOG", backendCategory: "DAILY_VLOG", label: "브이로그형", iconName: "visual" },
+    { key: "SELF_NARRATIVE", backendCategory: "PERSONAL_BRANDING", label: "자기서사형", iconName: "nearMe" },
+    { key: "CHALLENGE_MEME", backendCategory: "ENTERTAINMENT", label: "챌린지/밈 활용형", iconName: "smiley" },
+    { key: "INTERVIEW_TALK", backendCategory: "PERSONAL_BRANDING", label: "인터뷰/토크형", iconName: "planning" },
+    { key: "TUTORIAL", backendCategory: "INFORMATION_TUTORIAL", label: "튜토리얼형", iconName: "education" },
+    { key: "CUSTOM", backendCategory: "PERSONAL_BRANDING", label: "직접 입력", iconName: "preset" }
 ];
 const INTAKE_CATEGORY_PRESET_MAP = Object.fromEntries(
     INTAKE_CATEGORY_PRESETS.map((preset) => [preset.key, preset])
@@ -54,10 +54,10 @@ const FACE_EXPOSURE_OPTIONS = [
     { value: "no-face", label: "화면 녹화/자료 위주" }
 ];
 const INTAKE_FACE_EXPOSURE_PRESETS = [
-    { value: "face-cam", label: "얼굴 포함 직접 출연", icon: "F" },
-    { value: "part-shot", label: "손/신체 일부 출연", icon: "P" },
-    { value: "voiceover", label: "보이스만", icon: "V" },
-    { value: "custom", label: "직접 입력", icon: "+" }
+    { value: "face-cam", label: "얼굴 포함 직접 출연", iconName: "confirm" },
+    { value: "part-shot", label: "손/신체 일부 출연", iconName: "hand" },
+    { value: "voiceover", label: "보이스만", iconName: "preset" },
+    { value: "custom", label: "직접 입력", iconName: "preset" }
 ];
 const DURATION_BUCKET_OPTIONS = [
     { value: "15", label: "15초 이내" },

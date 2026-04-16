@@ -1849,6 +1849,8 @@ body[data-agent-page="guide"] {
 
 .agent-analysis-tabs__labels--experience label {
     flex: 1 1 0;
+    display: flex;
+    align-items: center;
     justify-content: center;
     min-height: 60px;
     padding: 0 60px;
@@ -1857,9 +1859,14 @@ body[data-agent-page="guide"] {
     background: transparent;
     font-size: 20px;
     font-weight: 400;
+    line-height: 1.4;
+    letter-spacing: -0.8px;
     box-shadow: none;
     border-bottom: 2px solid transparent;
     opacity: 0.92;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: clip;
 }
 
 #agent-analysis-tab-thumbnail:checked ~ .agent-analysis-tabs__labels--experience label[for="agent-analysis-tab-thumbnail"],
@@ -3270,37 +3277,63 @@ body[data-agent-page="guide"] {
 
 .agent-intake-preset-choice {
     appearance: none;
-    border: 1px solid var(--agent-intake-control-line);
+    border: 1px solid transparent;
     border-radius: 8px;
     min-height: 56px;
-    padding: 12px 20px;
-    background: var(--agent-intake-control-bg-soft);
-    color: rgba(255, 255, 255, 0.92);
+    padding: 12px 24px;
+    background: rgba(255, 255, 255, 0.1);
+    backdrop-filter: blur(2px);
+    color: rgba(255, 255, 255, 0.4);
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 16px;
     font: inherit;
-    letter-spacing: -0.03em;
+    letter-spacing: -0.04em;
     cursor: pointer;
-    transition: background 180ms ease, border-color 180ms ease, transform 180ms ease;
+    transition: background 180ms ease, color 180ms ease, transform 180ms ease;
 }
 
 .agent-intake-preset-choice:hover,
 .agent-intake-preset-choice:focus-visible {
-    background: var(--agent-intake-control-bg-hover);
-    border-color: var(--agent-intake-control-line-strong);
+    background: rgba(255, 255, 255, 0.18);
     transform: translateY(-1px);
 }
 
 .agent-intake-preset-choice.is-active {
-    background: var(--agent-intake-control-bg-active);
-    border-color: var(--agent-intake-control-line-active);
+    background: rgba(255, 255, 255, 0.4);
+    color: #fff;
 }
 
 .agent-intake-preset-choice__icon {
-    width: 28px;
-    text-align: center;
-    font-size: 18px;
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: inherit;
+}
+
+.agent-intake-preset-choice__icon-asset {
+    width: 32px;
+    height: 32px;
+    object-fit: contain;
+    opacity: 0.82;
+}
+
+.agent-intake-preset-choice.is-active .agent-intake-preset-choice__icon-asset {
+    opacity: 1;
+}
+
+.agent-intake-preset-choice__label {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: inherit;
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1.4;
+    text-align: right;
+    white-space: nowrap;
 }
 
 .agent-intake-preset-inline-input {
@@ -3874,10 +3907,10 @@ body.agent-process-open .agent-process-modal {
     transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
 }
 
-#agent-analysis-tab-thumbnail:checked ~ .agent-analysis-tabs__labels label[for="agent-analysis-tab-thumbnail"],
-#agent-analysis-tab-hook:checked ~ .agent-analysis-tabs__labels label[for="agent-analysis-tab-hook"],
-#agent-analysis-tab-structure:checked ~ .agent-analysis-tabs__labels label[for="agent-analysis-tab-structure"],
-#agent-analysis-tab-deep-dive:checked ~ .agent-analysis-tabs__labels label[for="agent-analysis-tab-deep-dive"] {
+#agent-analysis-tab-thumbnail:checked ~ .agent-analysis-tabs__labels:not(.agent-analysis-tabs__labels--experience) label[for="agent-analysis-tab-thumbnail"],
+#agent-analysis-tab-hook:checked ~ .agent-analysis-tabs__labels:not(.agent-analysis-tabs__labels--experience) label[for="agent-analysis-tab-hook"],
+#agent-analysis-tab-structure:checked ~ .agent-analysis-tabs__labels:not(.agent-analysis-tabs__labels--experience) label[for="agent-analysis-tab-structure"],
+#agent-analysis-tab-deep-dive:checked ~ .agent-analysis-tabs__labels:not(.agent-analysis-tabs__labels--experience) label[for="agent-analysis-tab-deep-dive"] {
     color: #fff;
     background: linear-gradient(135deg, var(--agent-accent), rgba(23, 56, 74, 0.82));
     box-shadow: 0 10px 24px rgba(23, 56, 74, 0.18);
@@ -4463,8 +4496,8 @@ body.is-ready .agent-app {
 }
 
 body.is-leaving .agent-app {
-    transform: translateY(14px) scale(0.99);
-    transition: transform 180ms ease;
+    transform: none;
+    transition: none;
 }
 
 .reveal {

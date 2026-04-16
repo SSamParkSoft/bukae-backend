@@ -40,7 +40,11 @@ const AGENT_TEST_ICON_IMAGES = {
     face: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_face-outline.svg`,
     source: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_hide-source-outline-rounded.svg`,
     timer: `${AGENT_TEST_ASSET_BASE}/icons/weui_time-outlined.svg`,
-    computer: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_computer-outline.svg`
+    computer: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_computer-outline.svg`,
+    nearMe: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_near-me-outline.svg`,
+    smiley: `${AGENT_TEST_ASSET_BASE}/icons/guidance_smiley.svg`,
+    education: `${AGENT_TEST_ASSET_BASE}/icons/qlementine-icons_education-24.svg`,
+    play: `${AGENT_TEST_ASSET_BASE}/icons/mdi-light_play.svg`
 };
 
 const AGENT_TEST_PAGE_META = {
@@ -111,9 +115,12 @@ function buildExperienceStepIndex(className, number, iconName) {
     return `
         <span class="${escapeAttribute(className)}">
             <span>${escapeHTML(number)}</span>
-            ${buildAgentIcon(iconName, `${className}__icon`)}
         </span>
     `;
+}
+
+function buildPresetChoiceIcon(iconName) {
+    return buildAgentIcon(iconName, "agent-intake-preset-choice__icon-asset");
 }
 
 function resolveStepIconName(label) {
@@ -970,8 +977,8 @@ function renderIntakePage(initial = false) {
                                     data-intake-category-key="${escapeAttribute(preset.key)}"
                                     aria-pressed="${preset.key === selectedPresetKey ? "true" : "false"}"
                                 >
-                                    <span class="agent-intake-preset-choice__icon">${escapeHTML(preset.icon)}</span>
-                                    <span>${escapeHTML(preset.label)}</span>
+                                    <span class="agent-intake-preset-choice__icon">${buildPresetChoiceIcon(preset.iconName)}</span>
+                                    <span class="agent-intake-preset-choice__label">${escapeHTML(preset.label)}</span>
                                 </button>
                             `).join("")}
                         </div>
@@ -1016,8 +1023,8 @@ function renderIntakePage(initial = false) {
                                     data-intake-face-value="${escapeAttribute(preset.value)}"
                                     aria-pressed="${preset.value === (intake.faceExposurePlan || "") ? "true" : "false"}"
                                 >
-                                    <span class="agent-intake-preset-choice__icon">${escapeHTML(preset.icon)}</span>
-                                    <span>${escapeHTML(preset.label)}</span>
+                                    <span class="agent-intake-preset-choice__icon">${buildPresetChoiceIcon(preset.iconName)}</span>
+                                    <span class="agent-intake-preset-choice__label">${escapeHTML(preset.label)}</span>
                                 </button>
                             `).join("")}
                         </div>
