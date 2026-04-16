@@ -154,13 +154,25 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
      * 인가된 리다이렉트 URI 인지 검증 (Scheme, Host, Port 완전 일치 여부 확인)
      */
     private boolean isAuthorizedRedirectUri(String uri) {
+        if (isSafeRelativeRedirectUri(uri)) {
+            return true;
+        }
         URI clientRedirectUri = URI.create(uri);
         return authorizedRedirectUris.stream()
                 .anyMatch(authorizedRedirectUri -> {
                     URI authorizedURI = URI.create(authorizedRedirectUri);
-                    return authorizedURI.getHost().equalsIgnoreCase(clientRedirectUri.getHost())
+                    return authorizedURI.getHost() != null
+                            && clientRedirectUri.getHost() != null
+                            && authorizedURI.getHost().equalsIgnoreCase(clientRedirectUri.getHost())
                             && authorizedURI.getPort() == clientRedirectUri.getPort();
                 });
+    }
+
+    private boolean isSafeRelativeRedirectUri(String uri) {
+        return uri != null
+                && uri.startsWith("/")
+                && !uri.startsWith("//")
+                && !uri.startsWith("/\\");
     }
 
     /**

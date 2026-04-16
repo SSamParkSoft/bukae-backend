@@ -493,7 +493,9 @@ window.agentTestModernRenderHubPage = renderHubPage;
 function buildGoogleLoginHref() {
     const redirectUrl = new URL(window.location.href);
     redirectUrl.searchParams.delete("accessToken");
-    return `/oauth2/authorization/google?redirect_uri=${encodeURIComponent(redirectUrl.toString())}`;
+    const relativeRedirect =
+        `${redirectUrl.pathname}${redirectUrl.search}${redirectUrl.hash}` || "/agent-test.html";
+    return `/oauth2/authorization/google?redirect_uri=${encodeURIComponent(relativeRedirect)}`;
 }
 
 function buildUrlGuidePanel(projectFlowNote) {
