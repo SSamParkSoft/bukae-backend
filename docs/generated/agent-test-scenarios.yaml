@@ -72,26 +72,25 @@ scenarios:
         action: submit_fixed_inputs
         payload_shape:
           category: string
+          categoryCustom: string
           faceExposurePlan: string
+          faceExposureCustom: string
           targetDurationSec: number
-          uploadPlatforms: string[]
-          shootPlanned: null
-          shootEnvironment: string
-          oneLineIntro: string
+          shootPlanned: boolean
+          coreMaterial: string
     expect:
       next_page: agent-test-chat
       state_keys:
         - planningSessionId
       failure_surface: intake
       fixed_input_ui:
-        - category_selector
+        - category_preset_grid
         - face_exposure_selector
-        - duration_bucket_selector
-        - upload_platform_chip_group
-        - shoot_environment_textarea
-        - initial_idea_seed_textarea
+        - duration_dropdown
+        - shoot_toggle
+        - core_material_textarea
 
-  - id: fixed-input-missing-shoot-environment-follow-up
+  - id: fixed-input-missing-core-material-follow-up
     page: agent-test-chat
     api_sequence:
       - method: GET
@@ -99,8 +98,8 @@ scenarios:
         action: load_planning_question
     given:
       fixed_inputs:
-        shootPlanned: null
-        shootEnvironment: ""
+        shootPlanned: false
+        coreMaterial: ""
     expect:
       next_state: waiting_for_user
       failure_surface: planning

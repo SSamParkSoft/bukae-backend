@@ -11,6 +11,37 @@ const AGENT_TEST_PAGE_FLOW = [
     { page: "chat", label: "기획", path: "/agent-test-chat.html", hint: "기획 각도 · 브리프" },
     { page: "guide", label: "생성", path: "/agent-test-guide.html", hint: "생성 · 미리보기" }
 ];
+const AGENT_TEST_SPACE_BACKGROUND_IMAGE = "/assets/agent-test/backgrounds/space-odyssey.png";
+const URL_HERO_BACKGROUND_IMAGE = AGENT_TEST_SPACE_BACKGROUND_IMAGE;
+const ANALYSIS_PAGE_BACKGROUND_IMAGE = AGENT_TEST_SPACE_BACKGROUND_IMAGE;
+const AGENT_TEST_ASSET_BASE = "/assets/agent-test";
+const AGENT_TEST_LOGO_IMAGE = `${AGENT_TEST_ASSET_BASE}/logo/bukae.svg`;
+const AGENT_TEST_ICON_IMAGES = {
+    account: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_account-circle.svg`,
+    analysis: `${AGENT_TEST_ASSET_BASE}/icons/oui_nav-reports.svg`,
+    preset: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_settings-voice-outline.svg`,
+    planning: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_voice-chat-outline-sharp.svg`,
+    guide: `${AGENT_TEST_ASSET_BASE}/icons/mdi-light_camera.svg`,
+    report: `${AGENT_TEST_ASSET_BASE}/icons/mdi-light_information.svg`,
+    thumbnail: `${AGENT_TEST_ASSET_BASE}/icons/mdi-light_eye.svg`,
+    hook: `${AGENT_TEST_ASSET_BASE}/icons/game-icons_pirate-hook.svg`,
+    structure: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_split-scene-outline-rounded.svg`,
+    deepDive: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols_star.svg`,
+    send: `${AGENT_TEST_ASSET_BASE}/icons/fluent_send-48-regular.svg`,
+    plus: `${AGENT_TEST_ASSET_BASE}/icons/mdi-light_plus.svg`,
+    visual: `${AGENT_TEST_ASSET_BASE}/icons/healthicons_video-outline.svg`,
+    subtitle: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_rate-review-outline-sharp.svg`,
+    audio: `${AGENT_TEST_ASSET_BASE}/icons/ph_speaker-simple-high-light.svg`,
+    refresh: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_reply.svg`,
+    edit: `${AGENT_TEST_ASSET_BASE}/icons/fluent_cut-32-light.svg`,
+    confirm: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_face-nod-outline-rounded.svg`,
+    arrow: `${AGENT_TEST_ASSET_BASE}/icons/carbon_arrow-right.svg`,
+    hand: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_back-hand-outline.svg`,
+    face: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_face-outline.svg`,
+    source: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_hide-source-outline-rounded.svg`,
+    timer: `${AGENT_TEST_ASSET_BASE}/icons/weui_time-outlined.svg`,
+    computer: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_computer-outline.svg`
+};
 
 const AGENT_TEST_PAGE_META = {
     hub: {
@@ -50,6 +81,57 @@ const AGENT_TEST_PAGE_META = {
         footer: "산출물 미리보기는 서랍 패널로 열리고, 실제 생성 결과를 그대로 확인합니다."
     }
 };
+
+function buildAgentIcon(name, className = "agent-asset-icon", alt = "") {
+    const src = AGENT_TEST_ICON_IMAGES[name];
+    if (!src) {
+        return "";
+    }
+    return `<img class="${escapeAttribute(className)}" src="${escapeAttribute(src)}" alt="${escapeAttribute(alt)}" aria-hidden="${alt ? "false" : "true"}">`;
+}
+
+function buildAgentBrand(classPrefix) {
+    return `
+        <span class="${escapeAttribute(classPrefix)}__mark">
+            <img src="${escapeAttribute(AGENT_TEST_LOGO_IMAGE)}" alt="" aria-hidden="true">
+        </span>
+        <span class="${escapeAttribute(classPrefix)}__text">bukae</span>
+    `;
+}
+
+function buildAgentProfile(className) {
+    return `
+        <div class="${escapeAttribute(className)}" aria-hidden="true">
+            ${buildAgentIcon("account", `${className}__icon`)}
+        </div>
+    `;
+}
+
+function buildExperienceStepIndex(className, number, iconName) {
+    return `
+        <span class="${escapeAttribute(className)}">
+            <span>${escapeHTML(number)}</span>
+            ${buildAgentIcon(iconName, `${className}__icon`)}
+        </span>
+    `;
+}
+
+function resolveStepIconName(label) {
+    const normalizedLabel = String(label || "");
+    if (normalizedLabel.includes("분석")) {
+        return "analysis";
+    }
+    if (normalizedLabel.includes("프리세팅")) {
+        return "preset";
+    }
+    if (normalizedLabel.includes("기획")) {
+        return "planning";
+    }
+    if (normalizedLabel.includes("촬영") || normalizedLabel.includes("스크립트")) {
+        return "guide";
+    }
+    return "analysis";
+}
 
 const REFERENCE_DIMENSION_LABELS = {
     structure: "구조",
@@ -521,34 +603,99 @@ function renderUrlPage(initial = false) {
     const root = document.querySelector("#agent-test-root") || document.body;
     const project = state.project;
     const sourceValue = state.draft.sourceUrl || project?.benchmarkUrl || "";
+    const resolvedLoadingMessage = state.loading?.active
+        ? state.loading.message
+        : state.runtimeStatus?.pollingActive
+            ? state.runtimeStatus.processingLabel
+            : "";
+    const odysseyLines = [
+        project?.title || "reference log",
+        sourceValue || "YouTube, Instagram, TikTok",
+        state.projectId || "project seed",
+        project?.status || "PROJECT_CREATED",
+        state.benchmark?.submission?.benchmarkSubmissionId || "benchmark queue",
+        state.benchmark?.analysis?.analysisStatus || "analysis standby",
+        "hook alignment",
+        "structure trace",
+        "subtitle rhythm",
+        "proof capture",
+        "narration tone",
+        "cta direction"
+    ];
 
-    root.innerHTML = buildShell("url", {
-        hideHeaderCopy: true,
-        processStep: project?.currentStep || "PROJECT_CREATED",
-        actionsHTML: ``,
-        leftHTML: buildPanel({
-            eyebrow: "Benchmark URL",
-            title: "레퍼런스 URL 제출",
-            leadHTML: "URL 하나만 넣고 제출하면 project 생성과 benchmark 분석 요청이 이어집니다.",
-            className: "agent-panel--workbench",
-            bodyHTML: `
-                <form id="agent-url-form" class="agent-workbench-grid">
-                    ${buildFieldSet("Benchmark URL", [
-                        buildFieldGroup({
-                            id: "agent-source-url",
-                            label: "벤치마크 URL",
-                            value: sourceValue,
-                            placeholder: "https://... 또는 fixture://...",
-                            span: 2
-                        })
-                    ])}
-                    <div class="agent-actions" style="grid-column: span 2;">
-                        <button class="agent-button agent-button--primary agent-button--large" type="submit">AI 분석 시작</button>
+    root.innerHTML = `
+        <div class="agent-url-hero-page">
+            <div class="agent-url-hero-page__image">
+                <img src="${escapeAttribute(URL_HERO_BACKGROUND_IMAGE)}" alt="" aria-hidden="true">
+            </div>
+            <div class="agent-url-hero-page__veil" aria-hidden="true"></div>
+            <header class="agent-url-hero-header">
+                <a class="agent-url-hero-brand" href="${escapeAttribute(pageHref("/agent-test.html"))}">
+                    ${buildAgentBrand("agent-url-hero-brand")}
+                </a>
+                ${buildAgentProfile("agent-url-hero-header__profile")}
+            </header>
+            <aside class="agent-url-hero-sidebar">
+                <div class="agent-url-hero-sidebar__section">
+                    <div class="agent-url-hero-sidebar__label">Layer I</div>
+                    <div class="agent-url-hero-sidebar__step is-active">
+                        ${buildExperienceStepIndex("agent-url-hero-sidebar__index", "1", "analysis")}
+                        <span>AI 분석</span>
                     </div>
+                    <div class="agent-url-hero-sidebar__step">
+                        ${buildExperienceStepIndex("agent-url-hero-sidebar__index", "2", "preset")}
+                        <span>기획 프리세팅</span>
+                    </div>
+                </div>
+                <div class="agent-url-hero-sidebar__section">
+                    <div class="agent-url-hero-sidebar__label">Layer II</div>
+                    <div class="agent-url-hero-sidebar__step">
+                        ${buildExperienceStepIndex("agent-url-hero-sidebar__index", "3", "planning")}
+                        <span>AI 기획</span>
+                    </div>
+                    <div class="agent-url-hero-sidebar__step">
+                        ${buildExperienceStepIndex("agent-url-hero-sidebar__index", "4", "guide")}
+                        <span>촬영가이드 &amp; 스크립트</span>
+                    </div>
+                </div>
+            </aside>
+            <main class="agent-url-hero-main">
+                <div class="agent-url-hero-main__copy">
+                    <p class="agent-url-hero-main__eyebrow">bukae. Chat. Plan. Create.</p>
+                    <h1>Plan Your Shorts</h1>
+                    <p class="agent-url-hero-main__description">번뜩이는 레퍼런스 영상으로, 나만의 AI 숏폼 기획을 완성하세요.</p>
+                </div>
+                ${resolvedLoadingMessage ? `<div class="agent-url-hero-main__banner">${buildLoadingBanner(resolvedLoadingMessage, { polling: !state.loading?.active })}</div>` : ""}
+                ${state.error ? `<div class="agent-url-hero-main__banner">${buildErrorBanner(state.error)}</div>` : ""}
+                ${state.backgroundFailure ? `<div class="agent-url-hero-main__banner">${buildFailurePanel(state.backgroundFailure, { compact: true })}</div>` : ""}
+                <form id="agent-url-form" class="agent-url-hero-form">
+                    <label class="agent-url-hero-form__field" for="agent-source-url">
+                        <span class="sr-only">벤치마크 URL</span>
+                        <input
+                            id="agent-source-url"
+                            class="agent-url-hero-form__input"
+                            type="url"
+                            inputmode="url"
+                            value="${escapeAttribute(sourceValue)}"
+                            placeholder="YouTube, Instagram, TikTok 레퍼런스 영상 URL를 입력하세요."
+                            autocomplete="off"
+                        >
+                        <button class="agent-url-hero-form__submit" type="submit" aria-label="AI 분석 시작">
+                            ${buildAgentIcon("arrow", "agent-url-hero-form__submit-icon")}
+                        </button>
+                    </label>
                 </form>
-            `
-        })
-    });
+            </main>
+            <aside class="agent-url-hero-odyssey" aria-hidden="true">
+                <div class="agent-url-hero-odyssey__title">my Odyssey</div>
+                <div class="agent-url-hero-odyssey__list">
+                    ${odysseyLines.concat(odysseyLines, odysseyLines).map((line) => `
+                        <span>${escapeHTML(line)}</span>
+                    `).join("")}
+                </div>
+            </aside>
+        </div>
+    `;
 
     bindUrlForm(initial);
 }
@@ -607,6 +754,17 @@ function renderAnalysisPage(initial = false) {
     const analysisFailure = resolvePageFailure("analysis");
     const normalizedTabs = getNormalizedAnalysisTabs(benchmark);
 
+    if (!processing && normalizedTabs) {
+        root.innerHTML = buildAnalysisExperiencePage({
+            benchmark,
+            submission,
+            analysisFailure,
+            currentStep
+        });
+        bindAnalysisForms(initial);
+        return;
+    }
+
     root.innerHTML = buildShell("analysis", {
         hideHeaderCopy: true,
         processStep: currentStep,
@@ -633,6 +791,127 @@ function renderAnalysisPage(initial = false) {
 
 window.agentTestModernRenderAnalysisPage = renderAnalysisPage;
 
+function buildAnalysisExperiencePage({ benchmark, submission, analysisFailure, currentStep }) {
+    const tabs = getNormalizedAnalysisTabs(benchmark) || {};
+    const source = tabs.source || {};
+    const metadata = source.metadata || {};
+    const intakeHref = `/agent-test-intake.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}`;
+    const urlHref = `/agent-test-url.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}`;
+    const previewImage = tabs.thumbnail?.imageUrl
+        || source.video?.poster_url
+        || source.video?.posterUrl
+        || "";
+    const referenceUrl = submission?.normalizedSourceUrl || submission?.sourceUrl || metadata.title || "레퍼런스 URL 준비 중";
+
+    return `
+        <div class="agent-analysis-experience-page">
+            <div class="agent-analysis-experience-page__image">
+                <img src="${escapeAttribute(ANALYSIS_PAGE_BACKGROUND_IMAGE)}" alt="" aria-hidden="true">
+            </div>
+            <div class="agent-analysis-experience-page__veil" aria-hidden="true"></div>
+            <header class="agent-analysis-experience-header">
+                <a class="agent-analysis-experience-brand" href="${escapeAttribute(pageHref("/agent-test.html"))}">
+                    ${buildAgentBrand("agent-analysis-experience-brand")}
+                </a>
+                ${buildAgentProfile("agent-analysis-experience-header__profile")}
+            </header>
+            <aside class="agent-analysis-experience-sidebar">
+                <div class="agent-analysis-experience-sidebar__section">
+                    <div class="agent-analysis-experience-sidebar__label">Layer I</div>
+                    <div class="agent-analysis-experience-sidebar__step is-active">
+                        ${buildExperienceStepIndex("agent-analysis-experience-sidebar__index", "1", "analysis")}
+                        <span>AI 분석</span>
+                    </div>
+                    <div class="agent-analysis-experience-sidebar__step">
+                        ${buildExperienceStepIndex("agent-analysis-experience-sidebar__index", "2", "preset")}
+                        <span>기획 프리세팅</span>
+                    </div>
+                </div>
+                <div class="agent-analysis-experience-sidebar__section">
+                    <div class="agent-analysis-experience-sidebar__label">Layer II</div>
+                    <div class="agent-analysis-experience-sidebar__step">
+                        ${buildExperienceStepIndex("agent-analysis-experience-sidebar__index", "3", "planning")}
+                        <span>AI 기획</span>
+                    </div>
+                    <div class="agent-analysis-experience-sidebar__step">
+                        ${buildExperienceStepIndex("agent-analysis-experience-sidebar__index", "4", "guide")}
+                        <span>촬영가이드 &amp; 스크립트</span>
+                    </div>
+                </div>
+                <a class="agent-analysis-experience-nav agent-analysis-experience-nav--previous" href="${escapeAttribute(urlHref)}">
+                    <span class="agent-analysis-experience-nav__arrow">&lt;</span>
+                    <span>이전 단계</span>
+                </a>
+            </aside>
+            <aside class="agent-analysis-experience-next">
+                <a class="agent-analysis-experience-nav agent-analysis-experience-nav--next" href="${escapeAttribute(intakeHref)}">
+                    <span>다음 단계</span>
+                    <span class="agent-analysis-experience-nav__arrow">&gt;</span>
+                </a>
+            </aside>
+            <main class="agent-analysis-experience-main agent-panel--analysis-tabs">
+                <div class="agent-analysis-experience-topbar">
+                    <div class="agent-analysis-experience-reference">
+                        <strong>레퍼런스 영상 URL</strong>
+                        <span>${escapeHTML(referenceUrl)}</span>
+                    </div>
+                    <label class="agent-analysis-experience-report-button" for="agent-analysis-tab-deep-dive">
+                        ${buildAgentIcon("report", "agent-analysis-experience-report-button__icon")}
+                        <span>딥다이브 리포트 분석 보기</span>
+                    </label>
+                </div>
+                <div class="agent-analysis-experience-heading">
+                    <h1>AI 분석</h1>
+                    <p>원본 영상의 핵심 요소를 파악했습니다</p>
+                </div>
+                <div class="agent-analysis-experience-divider"></div>
+                ${analysisFailure ? `<div class="agent-analysis-experience-banner">${buildFailurePanel(analysisFailure, { title: "분석 처리 중 오류가 발생했습니다." })}</div>` : ""}
+                <section class="agent-analysis-experience-content">
+                    <div class="agent-analysis-experience-preview">
+                        ${previewImage
+                            ? `<img src="${escapeAttribute(previewImage)}" alt="분석 기준 썸네일">`
+                            : `<div class="agent-empty-state">썸네일 이미지가 아직 없습니다.</div>`
+                        }
+                    </div>
+                    <div class="agent-analysis-experience-body">
+                        ${buildAnalysisExperienceTabs(benchmark, submission, currentStep)}
+                    </div>
+                </section>
+            </main>
+        </div>
+    `;
+}
+
+function buildAnalysisExperienceTabs(benchmark, submission, currentStep) {
+    return `
+        <div class="agent-analysis-tabs agent-analysis-tabs--experience">
+            <input class="agent-analysis-tabs__radio" type="radio" name="agent-analysis-tab" id="agent-analysis-tab-thumbnail" checked>
+            <input class="agent-analysis-tabs__radio" type="radio" name="agent-analysis-tab" id="agent-analysis-tab-hook">
+            <input class="agent-analysis-tabs__radio" type="radio" name="agent-analysis-tab" id="agent-analysis-tab-structure">
+            <input class="agent-analysis-tabs__radio" type="radio" name="agent-analysis-tab" id="agent-analysis-tab-deep-dive">
+            <div class="agent-analysis-tabs__labels agent-analysis-tabs__labels--experience">
+                <label for="agent-analysis-tab-thumbnail">${buildAgentIcon("thumbnail", "agent-analysis-tabs__label-icon")}<span>Thumbnail 분석</span></label>
+                <label for="agent-analysis-tab-hook">${buildAgentIcon("hook", "agent-analysis-tabs__label-icon")}<span>Hook 분석</span></label>
+                <label for="agent-analysis-tab-structure">${buildAgentIcon("structure", "agent-analysis-tabs__label-icon")}<span>Video Structure 분석</span></label>
+            </div>
+            <div class="agent-analysis-tabs__panels agent-analysis-tabs__panels--experience">
+                <section class="agent-analysis-tab-panel" data-analysis-panel="thumbnail">
+                    ${buildThumbnailAnalysisTab((getNormalizedAnalysisTabs(benchmark) || {}).thumbnail || {})}
+                </section>
+                <section class="agent-analysis-tab-panel" data-analysis-panel="hook">
+                    ${buildHookAnalysisTab((getNormalizedAnalysisTabs(benchmark) || {}).hook || {}, benchmark)}
+                </section>
+                <section class="agent-analysis-tab-panel" data-analysis-panel="structure">
+                    ${buildStructureAnalysisTab((getNormalizedAnalysisTabs(benchmark) || {}).structure || {}, benchmark)}
+                </section>
+                <section class="agent-analysis-tab-panel" data-analysis-panel="deep-dive">
+                    ${buildDeepDiveAnalysisTab(benchmark, submission, currentStep)}
+                </section>
+            </div>
+        </div>
+    `;
+}
+
 function buildAnalysisNormalizationPendingPanel(benchmark = {}) {
     return buildPanel({
         eyebrow: "Analysis Categories",
@@ -648,6 +927,34 @@ function buildAnalysisNormalizationPendingPanel(benchmark = {}) {
     });
 }
 
+function resolveIntakePresetKey(selectedCategory) {
+    return state.draft?.intake?.categoryPreset
+        || CATEGORY_PRESET_BY_BACKEND[selectedCategory]
+        || "PRODUCT_PROMOTION";
+}
+
+function isIntakePresetReady(intake, selectedCategory) {
+    if (!selectedCategory) {
+        return false;
+    }
+    if (!String(intake.faceExposurePlan || "").trim()) {
+        return false;
+    }
+    if (String(intake.faceExposurePlan || "").trim() === "custom" && !String(intake.faceExposureCustom || "").trim()) {
+        return false;
+    }
+    if (!String(intake.targetDurationSec || "").trim()) {
+        return false;
+    }
+    if (!String(intake.coreMaterial || "").trim()) {
+        return false;
+    }
+    if (String(intake.categoryPreset || "").trim() === "CUSTOM" && !String(intake.categoryCustom || "").trim()) {
+        return false;
+    }
+    return true;
+}
+
 function renderIntakePage(initial = false) {
     const root = document.querySelector("#agent-test-root") || document.body;
     if (!state.projectId) {
@@ -655,33 +962,187 @@ function renderIntakePage(initial = false) {
         return;
     }
 
-    const projectCategory = state.project?.category || "";
-    const selectedCategory = projectCategory || state.draft.category || DEFAULT_CATEGORY;
-    const benchmark = state.benchmark.analysis || {};
     const currentStep = state.project?.currentStep || "INTAKE_FORM";
+    const selectedCategory = state.project?.category || state.draft.category || DEFAULT_CATEGORY;
+    const selectedPresetKey = resolveIntakePresetKey(selectedCategory);
+    const selectedPreset = INTAKE_CATEGORY_PRESET_MAP[selectedPresetKey] || INTAKE_CATEGORY_PRESET_MAP.PRODUCT_PROMOTION;
+    const intake = state.draft.intake || {};
     const intakeFailure = resolvePageFailure("intake");
+    const readyToSubmit = isIntakePresetReady({ ...intake, categoryPreset: selectedPresetKey }, selectedCategory);
+    const resolvedLoadingMessage = state.loading?.active
+        ? state.loading.message
+        : state.runtimeStatus?.pollingActive
+            ? state.runtimeStatus.processingLabel
+            : "";
 
-    root.innerHTML = buildShell("intake", {
-        hideHeaderCopy: true,
-        processStep: currentStep,
-        actionsHTML: ``,
-        leftHTML: [
-            intakeFailure
-                ? buildFailurePanel(intakeFailure, {
-                    title: "기획 설정 처리 중 오류가 발생했습니다.",
-                    actionName: intakeFailure.retryable ? "intake-submit" : "",
-                    actionLabel: "기획 설정 다시 제출"
-                })
-                : "",
-            renderIntakeWorkspacePanel(selectedCategory, benchmark)
-        ].join(""),
-        footerHTML: `
-            <div class="agent-footnote">
-                <strong>입력 체크포인트</strong>
-                <span>분석 단계에서는 결과만 확인했고, 여기서 카테고리와 고정 입력을 잠근 뒤 초기 아이디어를 함께 정리해 기획 단계로 넘깁니다.</span>
-            </div>
-        `
-    });
+    const sidebarSections = [
+        { label: "Layer I", steps: [{ number: 1, title: "AI 분석", active: false }] },
+        {
+            label: "Layer II",
+            steps: [
+                { number: 2, title: "기획 프리세팅", active: true },
+                { number: 3, title: "AI 기획", active: false },
+                { number: 4, title: "촬영가이드 & 스크립트", active: false }
+            ]
+        }
+    ];
+
+    root.innerHTML = `
+        <div class="agent-intake-preset-page">
+            <div class="agent-intake-preset-page__background" aria-hidden="true"></div>
+            <header class="agent-intake-preset-header">
+                <a class="agent-intake-preset-brand" href="${escapeAttribute(pageHref("/agent-test.html"))}">
+                    ${buildAgentBrand("agent-intake-preset-brand")}
+                </a>
+                ${buildAgentProfile("agent-intake-preset-header__profile")}
+            </header>
+            <aside class="agent-intake-preset-sidebar">
+                <div class="agent-intake-preset-sidebar__sections">
+                    ${sidebarSections.map((section) => `
+                        <div class="agent-intake-preset-sidebar__section">
+                            <div class="agent-intake-preset-sidebar__section-label">${escapeHTML(section.label)}</div>
+                            ${section.steps.map((step) => `
+                                <div class="agent-intake-preset-sidebar__step ${step.active ? "is-active" : ""}">
+                                    ${buildExperienceStepIndex("agent-intake-preset-sidebar__index", String(step.number), resolveStepIconName(step.title))}
+                                    <span>${escapeHTML(step.title)}</span>
+                                </div>
+                            `).join("")}
+                        </div>
+                    `).join("")}
+                </div>
+                <a class="agent-intake-preset-nav agent-intake-preset-nav--previous" href="${escapeAttribute(pageHref("/agent-test-analysis.html"))}">
+                    <span class="agent-intake-preset-nav__arrow">&lt;</span>
+                    <span>이전 단계</span>
+                </a>
+            </aside>
+            <main class="agent-intake-preset-main">
+                <div class="agent-intake-preset-main__head">
+                    <h1>기획 프리세팅</h1>
+                    <p>영상을 기획하기 전에 사전 설정하면, AI가 더 정확한 기획안을 제안해드릴 수 있어요.</p>
+                </div>
+                <div class="agent-intake-preset-main__divider"></div>
+                ${resolvedLoadingMessage ? `<div class="agent-intake-preset-main__banner">${buildLoadingBanner(resolvedLoadingMessage, { polling: !state.loading?.active })}</div>` : ""}
+                ${state.error ? `<div class="agent-intake-preset-main__banner">${buildErrorBanner(state.error)}</div>` : ""}
+                ${state.backgroundFailure ? `<div class="agent-intake-preset-main__banner">${buildFailurePanel(state.backgroundFailure, { compact: true })}</div>` : ""}
+                ${intakeFailure ? `
+                    <div class="agent-intake-preset-main__banner">
+                        ${buildFailurePanel(intakeFailure, {
+                            title: "기획 프리세팅 처리 중 오류가 발생했습니다.",
+                            actionName: intakeFailure.retryable ? "intake-submit" : "",
+                            actionLabel: "다시 제출"
+                        })}
+                    </div>
+                ` : ""}
+                <div class="agent-intake-preset-grid">
+                    <section class="agent-intake-preset-card">
+                        <div class="agent-intake-preset-card__heading">
+                            <span class="agent-intake-preset-card__icon">${buildAgentIcon("source", "agent-intake-preset-card__asset-icon")}</span>
+                            <div>
+                                <h2>카테고리 설정</h2>
+                                <p>어떤 카테고리의 영상을 만들고 싶으신가요?</p>
+                            </div>
+                        </div>
+                        <div class="agent-intake-preset-choice-grid">
+                            ${INTAKE_CATEGORY_PRESETS.map((preset) => `
+                                <button
+                                    type="button"
+                                    class="agent-intake-preset-choice ${preset.key === selectedPresetKey ? "is-active" : ""}"
+                                    data-intake-category-key="${escapeAttribute(preset.key)}"
+                                    aria-pressed="${preset.key === selectedPresetKey ? "true" : "false"}"
+                                >
+                                    <span class="agent-intake-preset-choice__icon">${escapeHTML(preset.icon)}</span>
+                                    <span>${escapeHTML(preset.label)}</span>
+                                </button>
+                            `).join("")}
+                        </div>
+                        ${selectedPresetKey === "CUSTOM" ? `
+                            <div class="agent-intake-preset-inline-input">
+                                <label for="agent-intake-category-custom">직접 입력</label>
+                                <input id="agent-intake-category-custom" class="agent-intake-preset-input" type="text" value="${escapeAttribute(intake.categoryCustom || "")}" placeholder="예: 인터뷰/토크형, 공간 소개형" />
+                            </div>
+                        ` : ""}
+                        <div class="agent-intake-preset-card__divider"></div>
+                        <div class="agent-intake-preset-card__heading">
+                            <span class="agent-intake-preset-card__icon">${buildAgentIcon("timer", "agent-intake-preset-card__asset-icon")}</span>
+                            <div>
+                                <h2>목표 영상 길이</h2>
+                                <p>최종 영상의 길이를 선택하세요.</p>
+                            </div>
+                        </div>
+                        <label class="agent-intake-preset-select-wrap" for="agent-intake-duration">
+                            <select id="agent-intake-duration" class="agent-intake-preset-select">
+                                <option value="">길이를 선택하세요</option>
+                                ${DURATION_BUCKET_OPTIONS.map((option) => `
+                                    <option value="${escapeAttribute(option.value)}" ${String(option.value) === String(intake.targetDurationSec || "") ? "selected" : ""}>
+                                        ${escapeHTML(option.value === "15" ? "15초 이내 (릴스 최적)" : option.label)}
+                                    </option>
+                                `).join("")}
+                            </select>
+                        </label>
+                    </section>
+                    <section class="agent-intake-preset-card">
+                        <div class="agent-intake-preset-card__heading">
+                            <span class="agent-intake-preset-card__icon">${buildAgentIcon("face", "agent-intake-preset-card__asset-icon")}</span>
+                            <div>
+                                <h2>영상 노출 범위 설정</h2>
+                                <p>영상에 노출 범위는 어느정도 되시나요?</p>
+                            </div>
+                        </div>
+                        <div class="agent-intake-preset-choice-grid">
+                            ${INTAKE_FACE_EXPOSURE_PRESETS.map((preset) => `
+                                <button
+                                    type="button"
+                                    class="agent-intake-preset-choice ${preset.value === (intake.faceExposurePlan || "") ? "is-active" : ""}"
+                                    data-intake-face-value="${escapeAttribute(preset.value)}"
+                                    aria-pressed="${preset.value === (intake.faceExposurePlan || "") ? "true" : "false"}"
+                                >
+                                    <span class="agent-intake-preset-choice__icon">${escapeHTML(preset.icon)}</span>
+                                    <span>${escapeHTML(preset.label)}</span>
+                                </button>
+                            `).join("")}
+                        </div>
+                        ${(intake.faceExposurePlan || "") === "custom" ? `
+                            <div class="agent-intake-preset-inline-input">
+                                <label for="agent-intake-face-exposure-custom">직접 입력</label>
+                                <input id="agent-intake-face-exposure-custom" class="agent-intake-preset-input" type="text" value="${escapeAttribute(intake.faceExposureCustom || "")}" placeholder="예: 얼굴은 거의 안 나오고 손 위주로 촬영" />
+                            </div>
+                        ` : ""}
+                        <div class="agent-intake-preset-card__divider"></div>
+                        <div class="agent-intake-preset-toggle-row">
+                            <div class="agent-intake-preset-card__heading is-compact">
+                                <span class="agent-intake-preset-card__icon">${buildAgentIcon("guide", "agent-intake-preset-card__asset-icon")}</span>
+                                <div>
+                                    <h2>촬영 방식</h2>
+                                    <p>직접 콘텐츠 촬영을 하실 예정인가요?</p>
+                                </div>
+                            </div>
+                            <label class="agent-intake-preset-switch">
+                                <input id="agent-intake-shoot-planned" type="checkbox" ${intake.shootPlanned ? "checked" : ""} />
+                                <span class="agent-intake-preset-switch__track"><span class="agent-intake-preset-switch__thumb"></span></span>
+                            </label>
+                        </div>
+                        <div class="agent-intake-preset-card__divider"></div>
+                        <div class="agent-intake-preset-card__heading">
+                            <span class="agent-intake-preset-card__icon">${buildAgentIcon("computer", "agent-intake-preset-card__asset-icon")}</span>
+                            <div>
+                                <h2>영상 소스</h2>
+                                <p>영상에 쓰일 핵심 소재는 무엇인가요?</p>
+                            </div>
+                        </div>
+                        <label for="agent-intake-core-material" class="agent-intake-preset-textarea-wrap">
+                            <textarea id="agent-intake-core-material" class="agent-intake-preset-textarea" rows="5" placeholder="예: 앱 화면 녹화, 실제 사용 장면, 보유한 사진/영상, 인터뷰 클립, 제품 패키지 컷">${escapeHTML(intake.coreMaterial || "")}</textarea>
+                        </label>
+                    </section>
+                </div>
+            </main>
+            <aside class="agent-intake-preset-next">
+                <button class="agent-intake-preset-nav agent-intake-preset-nav--next" type="button" data-agent-action="intake-submit" ${readyToSubmit ? "" : "disabled"}>
+                    <span>다음 단계</span>
+                    <span class="agent-intake-preset-nav__arrow">&gt;</span>
+                </button>
+            </aside>
+        </div>
+    `;
 
     bindIntakePage(initial);
 }
@@ -710,24 +1171,17 @@ function renderChatPage(initial = false) {
     const processing = !state.planning && (state.project?.status === "PLANNING_IN_PROGRESS" || state.project?.currentStep === "PLANNING");
     const planningFailure = resolvePageFailure("planning");
 
-    root.innerHTML = buildShell("chat", {
-        hideHeaderCopy: true,
-        processStep: state.project?.currentStep || "PLANNING",
-        actionsHTML: ``,
-        leftHTML: planningFailure
-            ? buildFailurePanel(planningFailure, { title: "기획 생성 중 오류가 발생했습니다.", actionName: "planning-refresh-options", actionLabel: "기획안 다시 받기" })
-            : processing
-                ? buildPageSkeleton("chat")
-                : buildPlanningConversationPanel({
-                    planning,
-                    angles,
-                    selectedIndex,
-                    selectedAngle,
-                    messages,
-                    brief,
-                    briefs,
-                    showWorkspace,
-                })
+    root.innerHTML = buildPlanningExperiencePage({
+        planning,
+        angles,
+        selectedIndex,
+        selectedAngle,
+        messages,
+        brief,
+        briefs,
+        showWorkspace,
+        processing: processing || state.loading?.action === "planning-enter-workspace",
+        planningFailure,
     });
 
     bindChatForms(initial);
@@ -826,62 +1280,14 @@ function renderGuidePage(initial = false) {
     const processing = !state.generation?.generationRequestId && (state.project?.status === "GENERATION_IN_PROGRESS" || currentStep === "GENERATION");
     const generationFailure = resolvePageFailure("generation");
 
-    root.innerHTML = buildShell("guide", {
-        title: AGENT_TEST_PAGE_META.guide.title,
-        processStep: currentStep,
-        processFooter: "생성 완료 후에는 필요한 산출물만 골라 내용을 검토하면 됩니다.",
-        subtitleHTML: `
-            <span>${escapeHTML(AGENT_TEST_PAGE_META.guide.subtitle)}</span>
-            <span class="agent-inline-meta">
-                <span class="agent-chip ${guide.generationStatus === "COMPLETED" ? "is-success" : "is-neutral"}">${escapeHTML(guide.generationStatus || "READY")}</span>
-                <span class="agent-chip" data-agent-role="artifact-chip">${escapeHTML(formatArtifactTypeLabel(selectedArtifactType))}</span>
-            </span>
-        `,
-        actionsHTML: `
-            <button class="agent-button agent-button--primary" type="button" data-agent-action="generation-create">${guide.generationStatus === "COMPLETED" ? "다시 생성" : "생성 실행"}</button>
-            <button class="agent-button agent-button--secondary" type="button" data-agent-action="generation-refresh">생성 새로고침</button>
-            <a class="agent-button agent-button--ghost" href="/agent-test-chat.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}">기획으로 돌아가기</a>
-        `,
-        summaryItems: [
-            { title: "생성 상태", value: humanizeStatus(guide.generationStatus || "READY") },
-            { title: "브리프 버전", value: state.draft.generationBriefVersionId || state.project?.activeBriefVersionId || "없음" },
-            { title: "변형 개수", value: String(state.draft.variantCount || "1") },
-            { title: "산출물 종류", value: formatArtifactTypeLabel(selectedArtifactType) }
-        ],
-        leftHTML: [
-            generationFailure ? buildFailurePanel(generationFailure, { title: "생성 단계에서 오류가 발생했습니다.", actionName: "generation-refresh", actionLabel: "상태 다시 확인" }) : "",
-            buildGenerationStatePanel(guide, processing, selectedArtifactType),
-            processing ? buildPageSkeleton("guide") : "",
-            buildGenerationControlPanel(guide, selectedArtifactType),
-            buildGuideSummaryPanel(guide, guidePreview),
-            buildGenerationReviewCommandPanel(guide, guidePreview, artifacts, selectedArtifactType),
-            buildArtifactManifestPanel(artifacts),
-            buildGuidePreviewDrawer()
-        ].join(""),
-        rightHTML: [
-            buildPanel({
-                eyebrow: "생성 스냅샷",
-                title: "현재 상태",
-                leadHTML: "생성 요청과 현재 진행 상태만 짧게 확인합니다.",
-                bodyHTML: buildStatGrid([
-                    { title: "생성 상태", value: humanizeStatus(guide.generationStatus || "READY") },
-                    { title: "생성 요청 ID", value: guide.generationRequestId || "없음" },
-                    { title: "브리프 버전", value: guide.briefVersionId || state.draft.generationBriefVersionId || "없음" },
-                    { title: "변형 개수", value: String(guide.variantCount || state.draft.variantCount || "1") },
-                    { title: "산출물 종류", value: formatArtifactTypeLabel(selectedArtifactType) },
-                    { title: "현재 단계", value: humanizeStep(currentStep) }
-                ]),
-                footerHTML: `<span class="agent-chip ${guide.generationStatus === "COMPLETED" ? "is-success" : "is-warning"}">${escapeHTML(guide.generationStatus === "COMPLETED" ? "생성 완료" : "생성 대기")}</span>`
-            }),
-            buildGenerationRevisionFocusPanel(guide, guidePreview),
-            buildQualitySurfacePanel()
-        ].join(""),
-        footerHTML: `
-            <div class="agent-footnote">
-                <strong>산출물 미리보기</strong>
-                <span>미리보기 버튼을 누르면 JSON·텍스트 산출물이 서랍 패널로 열리고, 경고창 대신 읽기 좋은 패널로 확인할 수 있습니다.</span>
-            </div>
-        `
+    root.innerHTML = buildGuideExperiencePage({
+        guide,
+        guidePreview,
+        selectedArtifactType,
+        currentStep,
+        artifacts,
+        processing,
+        generationFailure,
     });
 
     bindGenerationForms(initial);
@@ -889,6 +1295,179 @@ function renderGuidePage(initial = false) {
 }
 
 window.agentTestModernRenderGuidePage = renderGuidePage;
+
+function buildGuideExperiencePage({ guide, guidePreview, selectedArtifactType, currentStep, artifacts, processing, generationFailure }) {
+    const chatHref = `/agent-test-chat.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}`;
+    const status = guide.generationStatus || (processing ? "GENERATION_IN_PROGRESS" : "READY");
+    return `
+        <div class="agent-guide-experience-page">
+            <div class="agent-guide-experience-page__image">
+                <img src="${escapeAttribute(AGENT_TEST_SPACE_BACKGROUND_IMAGE)}" alt="" aria-hidden="true">
+            </div>
+            <div class="agent-guide-experience-page__veil" aria-hidden="true"></div>
+            ${buildGuideExperienceHeader()}
+            ${buildGuideExperienceSidebar(chatHref)}
+            ${buildGuideExperienceNextRail(status)}
+            <main class="agent-guide-experience-main">
+                <div class="agent-guide-experience-titlebar">
+                    <div class="agent-guide-experience-heading">
+                        <h1>AI 촬영 가이드 &amp; 스크립트</h1>
+                        <p>벤치마크의 결함을 보완하여 리텐션을 극대화한 촬영 가이드입니다.</p>
+                    </div>
+                    <button class="agent-guide-director-button" type="button" data-agent-action="generation-fetch-artifact" data-artifact-type="${escapeAttribute(selectedArtifactType || "GUIDE_JSON")}" ${artifacts.length ? "" : "disabled"}>
+                        <span class="agent-guide-director-button__icon" aria-hidden="true"></span>
+                        <span>AI 디렉터 코멘트 보기</span>
+                    </button>
+                </div>
+                <div class="agent-guide-experience-divider"></div>
+                ${generationFailure ? `<div class="agent-guide-experience-banner">${buildFailurePanel(generationFailure, { title: "생성 단계에서 오류가 발생했습니다.", actionName: "generation-refresh", actionLabel: "상태 다시 확인" })}</div>` : ""}
+                ${processing ? `<div class="agent-guide-experience-banner">${buildPageSkeleton("guide")}</div>` : ""}
+                ${buildGuideSceneList(guide, guidePreview)}
+                <section class="agent-guide-hidden-review" aria-label="generation review controls">
+                    ${buildGenerationReviewCommandPanel(guide, guidePreview, artifacts, selectedArtifactType)}
+                    ${buildArtifactManifestPanel(artifacts)}
+                </section>
+                ${buildGuidePreviewDrawer()}
+            </main>
+        </div>
+    `;
+}
+
+function buildGuideExperienceHeader() {
+    return `
+        <header class="agent-guide-experience-header">
+            <a class="agent-guide-experience-brand" href="${escapeAttribute(pageHref("/agent-test.html"))}">
+                ${buildAgentBrand("agent-guide-experience-brand")}
+            </a>
+            ${buildAgentProfile("agent-guide-experience-header__profile")}
+        </header>
+    `;
+}
+
+function buildGuideExperienceSidebar(previousHref) {
+    return `
+        <aside class="agent-guide-experience-sidebar">
+            <div class="agent-guide-experience-sidebar__sections">
+                <div class="agent-guide-experience-sidebar__label">Layer I</div>
+                ${buildGuideExperienceStep("1", "AI 분석", false)}
+                ${buildGuideExperienceStep("2", "기획 프리세팅", false)}
+                <div class="agent-guide-experience-sidebar__label">Layer II</div>
+                ${buildGuideExperienceStep("3", "AI 기획", false)}
+                ${buildGuideExperienceStep("4", "촬영가이드 &amp; 스크립트", true)}
+            </div>
+            <a class="agent-guide-experience-nav agent-guide-experience-nav--previous" href="${escapeAttribute(previousHref)}">
+                <span class="agent-guide-experience-nav__arrow">&lt;</span>
+                <span>이전 단계</span>
+            </a>
+        </aside>
+    `;
+}
+
+function buildGuideExperienceStep(number, label, active) {
+    return `
+        <div class="agent-guide-experience-sidebar__step ${active ? "is-active" : ""}">
+            ${buildExperienceStepIndex("agent-guide-experience-sidebar__index", number, resolveStepIconName(label))}
+            <span>${label}</span>
+        </div>
+    `;
+}
+
+function buildGuideExperienceNextRail(status) {
+    const isCompleted = status === "COMPLETED";
+    return `
+        <aside class="agent-guide-experience-next">
+            <button class="agent-guide-experience-nav agent-guide-experience-nav--next" type="button" data-agent-action="generation-create">
+                <span>${escapeHTML(isCompleted ? "최종 생성" : "생성 실행")}</span>
+                <span class="agent-guide-experience-nav__arrow">&gt;</span>
+            </button>
+        </aside>
+    `;
+}
+
+function buildGuideSceneList(guide, guidePreview) {
+    const scenes = deriveGuideScenes(guide, guidePreview);
+    return `
+        <section class="agent-guide-scenes">
+            ${scenes.map((scene, index) => buildGuideSceneRow(scene, index)).join("")}
+        </section>
+    `;
+}
+
+function deriveGuideScenes(guide, guidePreview) {
+    const sceneSource = Array.isArray(guidePreview?.scenes) ? guidePreview.scenes : Array.isArray(guidePreview?.scene_cards) ? guidePreview.scene_cards : [];
+    const scriptSource = Array.isArray(guidePreview?.scripts) ? guidePreview.scripts : Array.isArray(guidePreview?.script_blocks) ? guidePreview.script_blocks : [];
+    const checklistSource = Array.isArray(guidePreview?.checklist) ? guidePreview.checklist : Array.isArray(guidePreview?.checklist_items) ? guidePreview.checklist_items : [];
+    const maxCount = Math.max(sceneSource.length, scriptSource.length, checklistSource.length, 4);
+    return Array.from({ length: maxCount }).map((_, index) => {
+        const scene = sceneSource[index] || {};
+        const script = scriptSource[index] || {};
+        const checklist = checklistSource[index] || {};
+        const sceneTitle = guessObjectTitle(scene, ["title", "name", "scene_title", "sceneTitle", "role"]) || (index === 0 ? "Hook" : "Rising Action");
+        const start = scene.start_time_sec ?? scene.startTimeSec ?? (index === 0 ? 0 : 3);
+        const end = scene.end_time_sec ?? scene.endTimeSec ?? (index === 0 ? 3 : 10);
+        return {
+            label: `SCENE ${index + 1} : ${sceneTitle} (${formatGuideTime(start)}s - ${formatGuideTime(end)}s)`,
+            badge: scene.badge || scene.retention_label || scene.retentionLabel || checklist.badge || (index === 0 ? "이탈 방어 최우선 구간" : "중요한 갈등 발생"),
+            visual: guessObjectTitle(scene, ["visual_guide", "visualGuide", "visual_summary", "summary", "description", "body", "content"]) || compactValue(scene) || "장면의 첫 인상을 빠르게 고정하고 핵심 소재가 화면 중앙에 보이도록 촬영합니다.",
+            subtitle: guessObjectTitle(script, ["subtitle_script", "subtitleScript", "caption", "summary", "description", "body", "content"]) || compactValue(script) || "시청자가 바로 이해할 수 있는 짧은 자막을 한 줄 중심으로 배치합니다.",
+            audio: guessObjectTitle(script, ["audio_script", "audioScript", "narration", "voiceover", "dialogue", "script"]) || compactValue(checklist) || "톤은 차분하게 시작하되 핵심 문장은 분명하게 말합니다.",
+            active: index === 0,
+        };
+    });
+}
+
+function formatGuideTime(value) {
+    const number = Number(value);
+    return Number.isFinite(number) ? number.toFixed(1) : "0.0";
+}
+
+function buildGuideSceneRow(scene, index) {
+    return `
+        <div class="agent-guide-scene-row">
+            <article class="agent-guide-scene-card ${scene.active ? "is-active" : ""}">
+                <header class="agent-guide-scene-card__header">
+                    <span class="agent-guide-scene-card__label">${escapeHTML(scene.label)}</span>
+                    <span class="agent-guide-scene-card__badge">${escapeHTML(scene.badge)}</span>
+                </header>
+                <div class="agent-guide-scene-card__body">
+                    ${buildGuideSceneColumn("비주얼 촬영 가이드", scene.visual)}
+                    ${buildGuideSceneColumn("자막 스크립트", scene.subtitle)}
+                    ${buildGuideSceneColumn("오디오 스크립트", scene.audio)}
+                </div>
+            </article>
+            ${index === 0 ? `
+                <div class="agent-guide-scene-actions" aria-label="scene actions">
+                    <button type="button" data-agent-action="generation-refresh" aria-label="새로고침">${buildAgentIcon("refresh", "agent-guide-scene-actions__icon")}</button>
+                    <button type="button" data-agent-action="generation-prepare-brief-revision" data-target-type="review" data-target-label="${escapeAttribute(scene.label)}" data-requested-value="이 장면의 비주얼 촬영 가이드와 CTA를 더 직접적으로 다듬어 주세요.">${buildAgentIcon("edit", "agent-guide-scene-actions__icon")}<span>수정</span></button>
+                    <button type="button" data-agent-action="generation-fetch-artifact" data-artifact-type="GUIDE_JSON">${buildAgentIcon("confirm", "agent-guide-scene-actions__icon")}<span>확인</span></button>
+                </div>
+            ` : ""}
+        </div>
+    `;
+}
+
+function buildGuideSceneColumn(title, value) {
+    return `
+        <section class="agent-guide-scene-column">
+            <strong>${buildAgentIcon(resolveGuideColumnIcon(title), "agent-guide-scene-column__icon")}<span>${escapeHTML(title)}</span></strong>
+            <p>${escapeHTML(value || "내용 준비 중")}</p>
+        </section>
+    `;
+}
+
+function resolveGuideColumnIcon(title) {
+    const label = String(title || "");
+    if (label.includes("비주얼")) {
+        return "visual";
+    }
+    if (label.includes("자막")) {
+        return "subtitle";
+    }
+    if (label.includes("오디오")) {
+        return "audio";
+    }
+    return "guide";
+}
 
 function buildGenerationControlPanel(guide, selectedArtifactType) {
     const isCompleted = guide.generationStatus === "COMPLETED";
@@ -1656,6 +2235,281 @@ function buildPlanningConversationPanel({ planning, angles, selectedIndex, selec
                 briefCount,
                 assistantSummary,
             })}
+        </section>
+    `;
+}
+
+function buildPlanningExperiencePage({ planning, angles, selectedIndex, selectedAngle, messages, brief, briefs, showWorkspace, processing, planningFailure }) {
+    const intakeHref = `/agent-test-intake.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}`;
+    const guideHref = `/agent-test-guide.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}`;
+    const isWorkspace = Boolean(showWorkspace);
+    const title = isWorkspace ? "AI 기획 pt.2" : "AI 기획 pt.1";
+    const subtitle = "레퍼런스 영상분석을 바탕으로 질문에 답해주세요. AI가 다음 영상의 기획 방향을 제안해 드릴게요.";
+    const contentHTML = isWorkspace
+        ? buildPlanningChatExperience({ planning, selectedAngle, messages, brief, briefs })
+        : buildPlanningPresetBridge({ planning, angles, selectedIndex, selectedAngle, briefs });
+    const overlayHTML = processing ? buildPlanningExperienceLoadingOverlay() : "";
+    return `
+        <div class="agent-planning-experience-page ${processing ? "is-processing" : ""}">
+            <div class="agent-planning-experience-page__image">
+                <img src="${escapeAttribute(AGENT_TEST_SPACE_BACKGROUND_IMAGE)}" alt="" aria-hidden="true">
+            </div>
+            <div class="agent-planning-experience-page__veil" aria-hidden="true"></div>
+            ${buildPlanningExperienceHeader()}
+            ${buildPlanningExperienceSidebar(intakeHref)}
+            ${buildPlanningExperienceNextRail(isWorkspace, guideHref)}
+            <main class="agent-planning-experience-main">
+                <div class="agent-planning-experience-heading">
+                    <h1>${escapeHTML(title)}</h1>
+                    <p>${escapeHTML(subtitle)}</p>
+                </div>
+                <div class="agent-planning-experience-divider"></div>
+                ${planningFailure ? `<div class="agent-planning-experience-banner">${buildFailurePanel(planningFailure, { title: "기획 생성 중 오류가 발생했습니다.", actionName: "planning-refresh-options", actionLabel: "기획안 다시 받기" })}</div>` : ""}
+                <div class="agent-planning-experience-content">
+                    ${contentHTML}
+                </div>
+            </main>
+            ${overlayHTML}
+        </div>
+    `;
+}
+
+function buildPlanningExperienceHeader() {
+    return `
+        <header class="agent-planning-experience-header">
+            <a class="agent-planning-experience-brand" href="${escapeAttribute(pageHref("/agent-test.html"))}">
+                ${buildAgentBrand("agent-planning-experience-brand")}
+            </a>
+            ${buildAgentProfile("agent-planning-experience-header__profile")}
+        </header>
+    `;
+}
+
+function buildPlanningExperienceSidebar(previousHref) {
+    return `
+        <aside class="agent-planning-experience-sidebar">
+            <div class="agent-planning-experience-sidebar__sections">
+                <div class="agent-planning-experience-sidebar__label">Layer I</div>
+                ${buildPlanningExperienceStep("1", "AI 분석", false)}
+                ${buildPlanningExperienceStep("2", "기획 프리세팅", false)}
+                <div class="agent-planning-experience-sidebar__label">Layer II</div>
+                ${buildPlanningExperienceStep("3", "AI 기획", true)}
+                ${buildPlanningExperienceStep("4", "촬영가이드 &amp; 스크립트", false)}
+            </div>
+            <a class="agent-planning-experience-nav agent-planning-experience-nav--previous" href="${escapeAttribute(previousHref)}">
+                <span class="agent-planning-experience-nav__arrow">&lt;</span>
+                <span>이전 단계</span>
+            </a>
+        </aside>
+    `;
+}
+
+function buildPlanningExperienceStep(number, label, active) {
+    return `
+        <div class="agent-planning-experience-sidebar__step ${active ? "is-active" : ""}">
+            ${buildExperienceStepIndex("agent-planning-experience-sidebar__index", number, resolveStepIconName(label))}
+            <span>${label}</span>
+        </div>
+    `;
+}
+
+function buildPlanningExperienceNextRail(isWorkspace, guideHref) {
+    const nextBody = isWorkspace
+        ? `<a class="agent-planning-experience-nav agent-planning-experience-nav--next" href="${escapeAttribute(guideHref)}">
+                <span>다음 단계</span>
+                <span class="agent-planning-experience-nav__arrow">&gt;</span>
+            </a>`
+        : `<button class="agent-planning-experience-nav agent-planning-experience-nav--next" type="button" data-agent-action="planning-enter-workspace">
+                <span>다음 단계</span>
+                <span class="agent-planning-experience-nav__arrow">&gt;</span>
+            </button>`;
+    return `
+        <aside class="agent-planning-experience-next">
+            ${nextBody}
+        </aside>
+    `;
+}
+
+function buildPlanningPresetBridge({ planning, angles, selectedIndex, selectedAngle, briefs }) {
+    const questions = buildPlanningBridgeQuestions(planning, angles, selectedAngle, briefs);
+    return `
+        <section class="agent-planning-bridge-grid">
+            ${questions.map((question, index) => buildPlanningBridgeQuestion(question, index)).join("")}
+        </section>
+        <div class="agent-planning-experience-bottom-bar" aria-hidden="true"></div>
+    `;
+}
+
+function buildPlanningBridgeQuestions(planning, angles, selectedAngle, briefs) {
+    const safeAngles = Array.isArray(angles) && angles.length
+        ? angles
+        : [
+            { title: "성취 결과 직접 공개", summary: "결과를 먼저 보여주고 이유를 따라가게 만드는 방향" },
+            { title: "노력 과정 중심 서사", summary: "과정의 고생과 맥락을 먼저 보여주는 방향" },
+            { title: "리뷰형 신뢰 확보", summary: "경험과 근거를 차분히 제시하는 방향" },
+            { title: "브이로그형 몰입", summary: "일상 장면 안에 메시지를 자연스럽게 섞는 방향" }
+        ];
+    const firstQuestion = {
+        eyebrow: "Q1",
+        title: "어떤 방향의 영상을 만들고 싶으신가요?",
+        summary: selectedAngle?.summary || planning.latestSummary || "레퍼런스 분석과 기획 프리세팅을 바탕으로 AI가 고른 추천 방향입니다.",
+        options: safeAngles.slice(0, 6).map((angle, index) => ({
+            label: guessObjectTitle(angle, ["title", "name", "angle_title", "label", "summary"]) || `기획 방향 ${index + 1}`,
+            active: index === getSelectedAngleIndex(),
+            angleIndex: index,
+        })),
+    };
+    const clarifyingQuestions = Array.isArray(planning?.clarifyingQuestions) ? planning.clarifyingQuestions.slice(0, 3) : [];
+    const mappedQuestions = clarifyingQuestions.map((question, index) => ({
+        eyebrow: `Q${index + 2}`,
+        title: question.question || question.title || "이번 영상에서 더 중요한 선택은 무엇인가요?",
+        summary: question.rationale || question.context || "선택지를 누르면 챗봇 입력창에 바로 반영됩니다.",
+        options: (Array.isArray(question.options) ? question.options : []).slice(0, 6).map((option) => ({
+            label: option.label || option.title || option.value || "선택지",
+            active: false,
+            questionTitle: question.title || question.question || "",
+        })),
+    })).filter((question) => question.options.length);
+    const fallbackQuestions = [
+        {
+            eyebrow: "Q2",
+            title: "레퍼런스에서 가장 살리고 싶은 포인트는 무엇인가요?",
+            summary: "훅, 구조, 자막, 톤 중 이번 영상에 가져갈 핵심을 고릅니다.",
+            options: ["초반 훅", "빠른 전개", "자막 톤", "감정 서사"].map((label) => ({ label, active: false, questionTitle: "레퍼런스 활용 포인트" })),
+        },
+        {
+            eyebrow: "Q3",
+            title: "시청자가 어떤 감정을 느끼면 좋겠나요?",
+            summary: "이 선택은 이후 챗봇 질문의 톤과 브리프 방향을 정하는 기준이 됩니다.",
+            options: ["대리만족", "신뢰", "궁금증", "공감"].map((label) => ({ label, active: false, questionTitle: "목표 감정" })),
+        },
+        {
+            eyebrow: "Q4",
+            title: "기획에서 가장 피하고 싶은 방향은 무엇인가요?",
+            summary: "불필요한 스타일을 미리 제외해 AI 기획의 탐색 범위를 줄입니다.",
+            options: ["과장된 연출", "정보 과밀", "느린 전개", "광고 느낌"].map((label) => ({ label, active: false, questionTitle: "회피 방향" })),
+        }
+    ];
+    return [firstQuestion, ...(mappedQuestions.length ? mappedQuestions : fallbackQuestions)].slice(0, 4);
+}
+
+function buildPlanningBridgeQuestion(question, index) {
+    const optionLetters = ["a.", "b.", "c.", "d.", "e.", "f."];
+    return `
+        <article class="agent-planning-bridge-question">
+            <div class="agent-planning-bridge-question__head">
+                <strong>${escapeHTML(question.eyebrow || `Q${index + 1}`)}</strong>
+                <span>${escapeHTML(question.title || "기획 질문")}</span>
+                <p>${escapeHTML(question.summary || "분석 결과를 바탕으로 선택지를 골라 주세요.")}</p>
+            </div>
+            <div class="agent-planning-bridge-options">
+                ${(question.options || []).map((option, optionIndex) => {
+                    const extraAttrs = option.angleIndex !== undefined
+                        ? `data-angle-index="${escapeAttribute(String(option.angleIndex))}"`
+                        : `data-planning-question-title="${escapeAttribute(option.questionTitle || question.title || "")}" data-planning-option-label="${escapeAttribute(option.label || "")}"`;
+                    return `
+                        <button type="button" class="agent-planning-bridge-option ${option.active ? "is-active" : ""}" ${extraAttrs}>
+                            <span>${escapeHTML(optionLetters[optionIndex] || `${optionIndex + 1}.`)}</span>
+                            <strong>${escapeHTML(option.label || "선택지")}</strong>
+                        </button>
+                    `;
+                }).join("")}
+            </div>
+        </article>
+    `;
+}
+
+function buildPlanningExperienceLoadingOverlay() {
+    return `
+        <div class="agent-planning-loading-overlay" role="status" aria-live="polite">
+            <div class="agent-planning-loading-mark" aria-hidden="true">${buildAgentIcon("planning", "agent-planning-loading-mark__icon")}</div>
+            <p>AI 분석 중...</p>
+        </div>
+    `;
+}
+
+function buildPlanningChatExperience({ planning, selectedAngle, messages, brief, briefs }) {
+    const transcriptMessages = getVisiblePlanningMessages(messages);
+    const chatMessages = buildPlanningExperienceMessages(planning, selectedAngle, transcriptMessages, brief);
+    return `
+        <section class="agent-planning-chat-experience">
+            <div class="agent-planning-chat-thread">
+                ${chatMessages.map((message) => buildPlanningExperienceBubble(message)).join("")}
+            </div>
+            ${buildPlanningQuestionPanel(planning)}
+            ${buildPlanningExperienceComposer(brief)}
+            <div class="agent-planning-chat-spacer" aria-hidden="true"></div>
+        </section>
+    `;
+}
+
+function buildPlanningExperienceMessages(planning, selectedAngle, transcriptMessages, brief) {
+    const baseMessages = [];
+    baseMessages.push({
+        role: "assistant",
+        html: `
+            <p>좋아요. 먼저 만들고 싶은 영상 종류를 알아야 다음 질문을 정확히 고를 수 있어요.</p>
+            <p><strong>${escapeHTML(selectedAngle?.title || "선택한 기획 방향")}</strong>을 기준으로 이어서 기획을 맞춰볼게요.</p>
+        `,
+    });
+    if (transcriptMessages.length) {
+        transcriptMessages.forEach((message) => {
+            baseMessages.push({
+                role: String(message.role || "assistant").toLowerCase() === "user" ? "user" : "assistant",
+                html: `<p>${escapeHTML(message.content || "")}</p>`,
+            });
+        });
+    } else {
+        baseMessages.push({
+            role: "user",
+            html: `<p>${escapeHTML(state.draft.planningMessage || "브이로그성 영상을 제작하고 싶어.")}</p>`,
+        });
+        baseMessages.push({
+            role: "assistant",
+            html: `
+                <p>좋아요. 이제 영상 스타일을 맞출게요.</p>
+                <p>레퍼런스에서 어떤 스타일을 살리고 무엇을 바꿀지 방향을 정해야 합니다. <strong>스타일 방향 중에서 이번에 가져가고 싶은 포인트를 짧게 알려주세요.</strong></p>
+            `,
+        });
+    }
+    if (brief) {
+        baseMessages.push({
+            role: "assistant",
+            html: `<p>브리프 초안이 준비됐어요. 다음 단계로 이동하기 전에 필요한 수정이 있으면 아래 입력창에 남겨주세요.</p>`,
+        });
+    }
+    return baseMessages.slice(-8);
+}
+
+function buildPlanningExperienceBubble(message) {
+    const role = message.role === "user" ? "user" : "assistant";
+    return `
+        <article class="agent-planning-chat-message is-${role}">
+            ${role === "assistant" ? `<div class="agent-planning-chat-avatar is-assistant" aria-hidden="true"></div>` : ""}
+            <div class="agent-planning-chat-bubble">${message.html}</div>
+            ${role === "user" ? `<div class="agent-planning-chat-avatar is-user" aria-hidden="true"></div>` : ""}
+        </article>
+    `;
+}
+
+function buildPlanningExperienceComposer(brief) {
+    return `
+        <section class="agent-planning-composer agent-planning-experience-composer">
+            <label class="sr-only" for="agent-planning-message">입력</label>
+            <textarea id="agent-planning-message" rows="1" placeholder="입력">${escapeHTML(state.draft.planningMessage || "")}</textarea>
+            <label class="sr-only" for="agent-brief-revision-note">브리프 수정 메모</label>
+            <textarea id="agent-brief-revision-note" rows="1" hidden>${escapeHTML(state.draft.briefRevisionNote || "")}</textarea>
+            <div class="agent-planning-experience-composer__actions">
+                <button type="button" class="agent-planning-experience-icon-button" aria-label="파일 추가">
+                    ${buildAgentIcon("plus", "agent-planning-experience-icon-button__asset")}
+                </button>
+                <button type="button" class="agent-planning-experience-icon-button" data-agent-action="planning-submit-message" aria-label="메시지 보내기">
+                    ${buildAgentIcon("send", "agent-planning-experience-icon-button__asset")}
+                </button>
+            </div>
+            <div class="agent-planning-experience-brief-actions">
+                ${buildPlanningBriefActionButtons(brief)}
+            </div>
         </section>
     `;
 }
@@ -2464,44 +3318,7 @@ function getBenchmarkPairedScenes(benchmark) {
 }
 
 function buildBenchmarkAnalysisTabsPanel(benchmark, submission) {
-    const tabs = getNormalizedAnalysisTabs(benchmark) || {};
-    const intakeHref = `/agent-test-intake.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}`;
-    return buildPanel({
-        eyebrow: "Analysis Categories",
-        title: "벤치마크 분석 4개 카테고리",
-        leadHTML: "원본 영상, 썸네일, 훅, 영상 구조, 딥다이브를 한 화면에서 탭으로 검수합니다.",
-        metaHTML: `<a class="agent-button agent-button--primary" href="${escapeAttribute(intakeHref)}">기획 설정으로 이동</a>`,
-        className: "agent-panel--analysis-tabs",
-        bodyHTML: `
-            ${buildAnalysisSourceMedia(tabs, submission)}
-            <div class="agent-analysis-tabs">
-                <input class="agent-analysis-tabs__radio" type="radio" name="agent-analysis-tab" id="agent-analysis-tab-thumbnail" checked>
-                <input class="agent-analysis-tabs__radio" type="radio" name="agent-analysis-tab" id="agent-analysis-tab-hook">
-                <input class="agent-analysis-tabs__radio" type="radio" name="agent-analysis-tab" id="agent-analysis-tab-structure">
-                <input class="agent-analysis-tabs__radio" type="radio" name="agent-analysis-tab" id="agent-analysis-tab-deep-dive">
-                <div class="agent-analysis-tabs__labels">
-                    <label for="agent-analysis-tab-thumbnail">썸네일 분석</label>
-                    <label for="agent-analysis-tab-hook">훅 분석</label>
-                    <label for="agent-analysis-tab-structure">영상 구조 분석</label>
-                    <label for="agent-analysis-tab-deep-dive">딥다이브</label>
-                </div>
-                <div class="agent-analysis-tabs__panels">
-                    <section class="agent-analysis-tab-panel" data-analysis-panel="thumbnail">
-                        ${buildThumbnailAnalysisTab(tabs.thumbnail || {})}
-                    </section>
-                    <section class="agent-analysis-tab-panel" data-analysis-panel="hook">
-                        ${buildHookAnalysisTab(tabs.hook || {})}
-                    </section>
-                    <section class="agent-analysis-tab-panel" data-analysis-panel="structure">
-                        ${buildStructureAnalysisTab(tabs.structure || {}, benchmark)}
-                    </section>
-                    <section class="agent-analysis-tab-panel" data-analysis-panel="deep-dive">
-                        ${buildDeepDiveAnalysisTab(benchmark, submission)}
-                    </section>
-                </div>
-            </div>
-        `
-    });
+    return buildAnalysisExperienceTabs(benchmark, submission, state.project?.currentStep || "BENCHMARK_ANALYSIS");
 }
 
 function buildAnalysisSourceMedia(tabs, submission) {
@@ -2541,61 +3358,116 @@ function buildThumbnailAnalysisTab(tab) {
     const evidence = Array.isArray(tab.evidence) ? tab.evidence : [];
     const attemptedSources = Array.isArray(tab.attemptedSources) ? tab.attemptedSources : [];
     const visualElements = Array.isArray(tab.visualElements) ? tab.visualElements : [];
+    const extraRows = [
+        tab.mainText,
+        tab.coreAnalysis,
+        ...visualElements,
+        ...evidence,
+        ...attemptedSources.map((item) => item === "opengraph_image" && !tab.fallbackUsed ? "플랫폼/메타 이미지" : item),
+    ].filter(Boolean).slice(0, 3);
     const imageSize = tab.imageSize && typeof tab.imageSize === "object"
         ? `${tab.imageSize.width || 0}x${tab.imageSize.height || 0}`
         : "";
     return `
-        <div class="agent-analysis-tab-grid">
-            <div class="agent-analysis-media-frame">
-                ${tab.imageUrl
-                    ? `<img src="${escapeAttribute(tab.imageUrl)}" alt="썸네일 분석 이미지">`
-                    : `<div class="agent-empty-state">썸네일 이미지가 아직 없습니다.</div>`
-                }
-            </div>
-            <div class="agent-analysis-tab-copy">
-                ${buildStatGrid([
-                    { title: "메인 텍스트", value: tab.mainText || "감지 없음" },
-                    { title: "텍스트 비율", value: tab.textRatio !== undefined ? String(tab.textRatio) : "없음" },
-                    { title: "레이아웃", value: tab.layoutComposition || "분석 대기" },
-                    { title: "CTR 등급", value: tab.ctrGrade || "추정 불가" },
-                    { title: "주요 색상", value: Array.isArray(tab.colors) ? tab.colors.join(", ") : "없음" },
-                    { title: "얼굴 노출", value: tab.facePresence || "분석 대기" },
-                    { title: "숫자 강조", value: tab.numberEmphasis ? "있음" : "없음" },
-                    { title: "감정 유발", value: tab.emotionTrigger || "분석 대기" },
-                    { title: "이미지 출처", value: tab.source || "unknown" },
-                    { title: "Fallback", value: tab.fallbackUsed ? "첫 프레임 사용" : "플랫폼/메타 이미지" },
-                    { title: "이미지 크기", value: imageSize || "분석 대기" },
-                    { title: "시각 요소", value: visualElements.length ? visualElements.join(", ") : "감지 없음" }
-                ])}
-                ${buildNarrativeSection("핵심 분석", tab.coreAnalysis || "썸네일 핵심 분석이 아직 없습니다.")}
-                ${buildBulletSection("시도한 썸네일 소스", attemptedSources)}
-                ${buildBulletSection("근거", evidence)}
-            </div>
+        <div class="agent-analysis-stage">
+            <section class="agent-analysis-glass-card agent-analysis-glass-card--dense">
+                <div class="agent-analysis-facts-grid">
+                    ${[
+                        { title: "메인 텍스트", value: tab.mainText || "감지 없음" },
+                        { title: "주요 색상", value: Array.isArray(tab.colors) ? tab.colors.join(", ") : "없음" },
+                        { title: "텍스트 비율", value: tab.textRatio !== undefined ? String(tab.textRatio) : "없음" },
+                        { title: "얼굴 노출", value: tab.facePresence || "분석 대기" },
+                        { title: "레이아웃 구성", value: tab.layoutComposition || "분석 대기" },
+                        { title: "숫자 강조", value: tab.numberEmphasis ? "있음" : "없음" },
+                        { title: "CTR 등급", value: tab.ctrGrade || "추정 불가" },
+                        { title: "감정 유발", value: tab.emotionTrigger || "분석 대기" },
+                        { title: "이미지 출처", value: tab.source || "unknown" },
+                        { title: "Fallback", value: tab.fallbackUsed ? "첫 프레임 사용" : "플랫폼/메타 이미지" },
+                        { title: "이미지 크기", value: imageSize || "분석 대기" },
+                        { title: "시각 요소", value: visualElements.length ? visualElements.join(", ") : "감지 없음" },
+                    ].map((item) => `
+                        <article class="agent-analysis-fact-row">
+                            <strong>${escapeHTML(item.title)}</strong>
+                            <p>${escapeHTML(item.value || "없음")}</p>
+                        </article>
+                    `).join("")}
+                </div>
+            </section>
+            ${buildAnalysisKeyCallout("핵심 분석", tab.coreAnalysis || "썸네일 핵심 분석이 아직 없습니다.")}
+            <section class="agent-analysis-list-card">
+                ${(extraRows.length ? extraRows : ["추가 인사이트가 아직 없습니다."]).map((item, index) => `
+                    <article class="agent-analysis-line-item">
+                        <strong>타이틀</strong>
+                        <p>${escapeHTML(String(item))}</p>
+                    </article>
+                `).join("")}
+            </section>
+            <section class="agent-analysis-foot-grid">
+                ${buildAnalysisMiniBlock("시도한 썸네일 소스", attemptedSources.map((item) => item === "opengraph_image" && !tab.fallbackUsed ? "플랫폼/메타 이미지" : item))}
+                ${buildAnalysisMiniBlock("근거", evidence)}
+            </section>
         </div>
     `;
 }
 
-function buildHookAnalysisTab(tab) {
+function buildHookAnalysisTab(tab, benchmark = {}) {
     const core = tab.coreCard || {};
     const insight = tab.insightBox || {};
+    const sourceMetadata = (getNormalizedAnalysisTabs(benchmark) || {}).source?.metadata || {};
+    const sceneCount = getBenchmarkScenes(benchmark).length;
+    const durationSec = Number(sourceMetadata.duration_sec || 0);
+    const averageCut = sceneCount && durationSec ? `${(durationSec / sceneCount).toFixed(1)} Sec` : "분석 대기";
     return `
-        <div class="agent-analysis-tab-copy">
-            ${buildStatGrid([
-                { title: "훅 구간", value: core.hookRange || "0~3초" },
-                { title: "오프닝 유형", value: core.openingType || "분석 대기" },
-                { title: "감정 자극", value: core.emotionTrigger || "분석 대기" },
-                { title: "페이싱", value: core.pacing || "분석 대기" }
-            ])}
-            <div class="agent-analysis-insight-box">
-                <strong>인사이트 박스</strong>
-                ${buildStatGrid([
+        <div class="agent-analysis-stage">
+            <section class="agent-analysis-glass-card agent-analysis-glass-card--dense">
+                <div class="agent-analysis-hook-top">
+                    <div class="agent-analysis-hook-ring">
+                        <div class="agent-analysis-hook-ring__inner">${escapeHTML(core.hookRange || "HOOK")}</div>
+                    </div>
+                    <div class="agent-analysis-hook-metrics">
+                        ${[
+                            { title: "조회수", value: sourceMetadata.view_count ? compactNumber(sourceMetadata.view_count) : "분석 대기" },
+                            { title: "좋아요", value: sourceMetadata.like_count ? compactNumber(sourceMetadata.like_count) : "분석 대기" },
+                            { title: "총 씬 개수", value: sceneCount ? `${sceneCount} EA` : "분석 대기" },
+                            { title: "길이", value: durationSec ? `${(durationSec / 60).toFixed(2)} Min` : "분석 대기" },
+                            { title: "후킹 구간", value: core.hookRange || "분석 대기" },
+                            { title: "평균 컷 길이", value: averageCut }
+                        ].map((item) => `
+                            <article class="agent-analysis-hook-metric">
+                                <strong>${escapeHTML(item.title)}</strong>
+                                <p>${escapeHTML(item.value)}</p>
+                            </article>
+                        `).join("")}
+                    </div>
+                </div>
+                <div class="agent-analysis-quad-grid">
+                    ${[
+                        { title: "훅 구간", value: core.hookRange || "0~3초" },
+                        { title: "오프닝 유형", value: core.openingType || "분석 대기" },
+                        { title: "감정 자극", value: core.emotionTrigger || "분석 대기" },
+                        { title: "페이싱", value: core.pacing || "분석 대기" }
+                    ].map((item) => `
+                        <article class="agent-analysis-quad-card">
+                            <strong>${escapeHTML(item.title)}</strong>
+                            <p>${escapeHTML(item.value)}</p>
+                        </article>
+                    `).join("")}
+                </div>
+            </section>
+            ${buildAnalysisKeyCallout("핵심 분석", tab.coreAnalysis || "훅 핵심 분석이 아직 없습니다.")}
+            <section class="agent-analysis-list-card">
+                ${[
                     { title: "시청자 포지셔닝", value: insight.viewerPositioning || "분석 대기" },
                     { title: "시각적 훅", value: insight.visualHook || "분석 대기" },
                     { title: "첫 문장", value: insight.firstSentence || "감지 없음" }
-                ])}
-            </div>
-            ${buildNarrativeSection("핵심 분석", tab.coreAnalysis || "훅 핵심 분석이 아직 없습니다.")}
-            ${buildBulletSection("근거", tab.evidence || [])}
+                ].map((item) => `
+                    <article class="agent-analysis-line-item">
+                        <strong>${escapeHTML(item.title)}</strong>
+                        <p>${escapeHTML(item.value)}</p>
+                    </article>
+                `).join("")}
+            </section>
+            ${buildAnalysisMiniBlock("근거", tab.evidence || [])}
         </div>
     `;
 }
@@ -2613,17 +3485,47 @@ function buildStructureAnalysisTab(tab, benchmark = {}) {
             evidence: pairedScenes[index]?.evidence || null,
         }))
         : pairedScenes;
+    const targetChips = splitAudienceChips(tab.targetAudience);
     return `
-        <div class="agent-analysis-tab-copy">
-            ${buildNarrativeSection("영상 개요", tab.overview || "영상 개요가 아직 없습니다.")}
-            ${buildNarrativeSection("스토리 전개 구성", tab.storyStructure || "스토리 구조 분석이 아직 없습니다.")}
-            ${buildNarrativeSection("편집 및 연출 포인트", tab.editingPoints || "편집 포인트 분석이 아직 없습니다.")}
-            ${buildNarrativeSection("핵심 타겟층", tab.targetAudience || "타겟층 분석이 아직 없습니다.")}
-            ${buildBulletSection("바이럴 포인트", tab.viralPoints || [])}
-            ${buildNarrativeSection("현재 트렌드 맥락", tab.trendContext || "")}
-            ${buildNarrativeSection("CTA 전략", tab.ctaStrategy || "")}
+        <div class="agent-analysis-stage">
+            <section class="agent-analysis-stack-grid">
+                <article class="agent-analysis-glass-card">
+                    <strong class="agent-analysis-section-title">영상 오버뷰</strong>
+                    <p class="agent-analysis-copy">${escapeHTML(tab.overview || "영상 개요가 아직 없습니다.")}</p>
+                </article>
+                <article class="agent-analysis-glass-card">
+                    <strong class="agent-analysis-section-title">핵심 타겟층</strong>
+                    <p class="agent-analysis-copy">${escapeHTML(tab.targetAudience || "타겟층 분석이 아직 없습니다.")}</p>
+                    ${targetChips.length ? `<div class="agent-analysis-chip-row">${targetChips.map((chip) => `<span class="agent-analysis-chip">${escapeHTML(chip)}</span>`).join("")}</div>` : ""}
+                </article>
+            </section>
+            <section class="agent-analysis-glass-card">
+                <strong class="agent-analysis-section-title">스토리 전개 구성</strong>
+                <p class="agent-analysis-copy">${escapeHTML(tab.storyStructure || "스토리 구조 분석이 아직 없습니다.")}</p>
+                <div class="agent-analysis-timeline">
+                    ${sceneRows.length ? sceneRows.map(({ scene }, index) => `
+                        <article class="agent-analysis-timeline-item">
+                            <span class="agent-analysis-timeline-item__time">${escapeHTML(formatSceneRange(scene))}</span>
+                            <strong>${escapeHTML(sceneRoleLabel(scene?.scene_role))}</strong>
+                            <p>${escapeHTML(scene?.scene_point || scene?.visual_summary || "장면 요약 없음")}</p>
+                        </article>
+                    `).join("") : `
+                        <article class="agent-analysis-timeline-item">
+                            <span class="agent-analysis-timeline-item__time">구조</span>
+                            <strong>story</strong>
+                            <p>${escapeHTML(tab.storyStructure || "스토리 구조 분석이 아직 없습니다.")}</p>
+                        </article>
+                    `}
+                </div>
+            </section>
+            <section class="agent-analysis-foot-grid">
+                ${buildAnalysisMiniBlock("편집 및 연출 포인트", splitLines(tab.editingPoints))}
+                ${buildAnalysisMiniBlock("바이럴 포인트", tab.viralPoints || [])}
+                ${buildAnalysisMiniTrendBlock("현재 트렌드 맥락", tab.trendContext || "")}
+                ${buildAnalysisMiniBlock("CTA 전략", splitLines(tab.ctaStrategy))}
+            </section>
             ${sceneRows.length ? `
-                <section class="agent-narrative-section">
+                <section class="agent-analysis-scene-section">
                     <h3>씬 단위 편집 포인트 / 구조와 캡처</h3>
                     <div class="agent-scene-list">
                         ${sceneRows.map(({ scene, evidence }, index) => renderAnalysisTabSceneCard(scene, evidence, index)).join("")}
@@ -2673,13 +3575,125 @@ function renderAnalysisTabSceneCard(scene, evidence = null, index = 0) {
     `;
 }
 
-function buildDeepDiveAnalysisTab(benchmark, submission) {
+function buildDeepDiveAnalysisTab(benchmark, submission, currentStep) {
+    const deepDive = getDeepDiveAnalysis(benchmark) || {};
+    const finalDeepDive = deepDive.final_deep_dive || {};
+    const intrinsic = deepDive.intrinsic_analysis || {};
+    const trend = deepDive.trend_overlay || {};
+    const grounding = deepDive.grounding || {};
     return `
-        <div class="agent-analysis-tab-copy">
-            ${buildAnalysisNarrativePanel(benchmark, submission)}
-            ${buildSceneDeepDivePanel(benchmark)}
+        <div class="agent-analysis-stage">
+            <section class="agent-analysis-glass-card">
+                <strong class="agent-analysis-section-title">딥다이브 리포트</strong>
+                <p class="agent-analysis-copy">${escapeHTML(finalDeepDive.benchmark_deep_dive_long || finalDeepDive.analysis_summary_long || intrinsic.analysis_summary_long || "딥다이브 설계안이 아직 없습니다. 임시로 핵심 분석 카드 스타일을 재사용합니다.")}</p>
+                <div class="agent-inline-meta">
+                    <span class="agent-chip is-neutral">${escapeHTML(deepDive.status || "PENDING")}</span>
+                    <span class="agent-chip is-neutral">${escapeHTML(benchmark.analysisVersion || currentStep || "analysis")}</span>
+                </div>
+            </section>
+            <section class="agent-analysis-foot-grid">
+                ${buildAnalysisMiniBlock("훅 브레이크다운", splitLines(intrinsic.hook_breakdown))}
+                ${buildAnalysisMiniBlock("스토리 브레이크다운", splitLines(intrinsic.plot_breakdown))}
+                ${buildAnalysisMiniBlock("편집 브레이크다운", splitLines(intrinsic.editing_breakdown))}
+                ${buildAnalysisMiniBlock("타겟층 해석", splitLines(intrinsic.target_audience_profile))}
+                ${buildAnalysisMiniTrendBlock("트렌드 맥락", trend.trend_summary || "")}
+                ${buildAnalysisMiniBlock("바이럴 포인트", splitLines(intrinsic.viral_point_breakdown))}
+            </section>
+            <section class="agent-analysis-list-card">
+                ${buildGroundingLines(grounding.sources, grounding.grounded_claims, submission)}
+            </section>
         </div>
     `;
+}
+
+function buildAnalysisKeyCallout(title, body) {
+    return `
+        <section class="agent-analysis-key-callout">
+            <div class="agent-analysis-key-callout__head">
+                <span class="agent-analysis-key-callout__star">*</span>
+                <strong>${escapeHTML(title)}</strong>
+            </div>
+            <p>${escapeHTML(body || "분석 대기")}</p>
+        </section>
+    `;
+}
+
+function buildAnalysisMiniBlock(title, items) {
+    const normalized = arrayOrSingle(items).filter(Boolean);
+    return `
+        <section class="agent-analysis-mini-card">
+            <strong class="agent-analysis-section-title">${escapeHTML(title)}</strong>
+            <div class="agent-analysis-mini-card__body">
+                ${(normalized.length ? normalized : ["분석 대기"]).map((item, index) => `
+                    <article class="agent-analysis-mini-line">
+                        <span class="agent-analysis-mini-line__badge">${escapeHTML(normalizeMiniBadge(title, index))}</span>
+                        <p>${escapeHTML(String(item))}</p>
+                    </article>
+                `).join("")}
+            </div>
+        </section>
+    `;
+}
+
+function buildAnalysisMiniTrendBlock(title, body) {
+    const trendLines = splitLines(body);
+    const lead = trendLines[0] || "트렌드 맥락 분석 대기";
+    const stat = lead.includes("%") ? lead.match(/[+-]?\d+%/)?.[0] : "";
+    return `
+        <section class="agent-analysis-mini-card">
+            <strong class="agent-analysis-section-title">${escapeHTML(title)}</strong>
+            <div class="agent-analysis-mini-card__body">
+                <p class="agent-analysis-copy">${escapeHTML(lead)}</p>
+                <div class="agent-analysis-trend-duo">
+                    <article class="agent-analysis-trend-pill">
+                        <strong>${escapeHTML(stat || "최신")}</strong>
+                        <span>${escapeHTML(stat ? `"가성비" 키워드 검색량` : "트렌드 관찰값")}</span>
+                    </article>
+                    <article class="agent-analysis-trend-pill">
+                        <strong>${escapeHTML(stat ? "최적" : "맥락")}</strong>
+                        <span>${escapeHTML(stat ? "트렌드 진입 타이밍" : "레퍼런스 상황 요약")}</span>
+                    </article>
+                </div>
+            </div>
+        </section>
+    `;
+}
+
+function buildGroundingLines(sources, claims, submission) {
+    const sourceItems = Array.isArray(sources) ? sources : [];
+    const claimItems = Array.isArray(claims) ? claims : [];
+    const rows = [
+        ...sourceItems.slice(0, 3).map((item) => item?.title || item?.url || ""),
+        ...claimItems.slice(0, 3).map((item) => item?.claim || ""),
+    ].filter(Boolean);
+    const fallback = submission?.normalizedSourceUrl || submission?.sourceUrl || "추가 근거 없음";
+    return (rows.length ? rows : [fallback]).map((item, index) => `
+        <article class="agent-analysis-line-item">
+            <strong>${escapeHTML(index < sourceItems.length ? "근거 출처" : "근거 기반 주장")}</strong>
+            <p>${escapeHTML(String(item))}</p>
+        </article>
+    `).join("");
+}
+
+function splitAudienceChips(value) {
+    return splitLines(value).flatMap((item) => String(item).split(/[·,]/)).map((item) => item.trim()).filter(Boolean).slice(0, 4);
+}
+
+function splitLines(value) {
+    return arrayOrSingle(value)
+        .flatMap((item) => String(item || "").split(/\n|\. /))
+        .map((item) => item.trim())
+        .filter(Boolean);
+}
+
+function normalizeMiniBadge(title, index) {
+    if (title.includes("CTA")) {
+        return ["링크", "멘트", "효과"][index] || String(index + 1);
+    }
+    if (title.includes("편집")) {
+        return ["컷", "그래픽", "BGM", "강조"][index] || String(index + 1);
+    }
+    return String(index + 1);
 }
 
 function buildAnalysisNarrativePanel(benchmark, submission) {
@@ -3883,7 +4897,6 @@ function bindAnalysisForms(initial = false) {
 
 function bindIntakePage(initial = false) {
     bindIntakeFieldInputs();
-    bindIntakeMissingFieldChips();
 }
 
 function bindChatForms(initial = false) {
@@ -4115,6 +5128,20 @@ function shortId(value, length = 8) {
         return "—";
     }
     return text.length > length ? `${text.slice(0, length)}…` : text;
+}
+
+function compactNumber(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) {
+        return "분석 대기";
+    }
+    if (Math.abs(number) >= 1_000_000) {
+        return `${(number / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+    }
+    if (Math.abs(number) >= 1_000) {
+        return `${(number / 1_000).toFixed(1).replace(/\.0$/, "")}K`;
+    }
+    return String(number);
 }
 
 function pageHref(path) {
@@ -4500,50 +5527,55 @@ function buildPlanningOptionDraft(questionTitle, optionLabel) {
 }
 
 function bindIntakeFieldInputs() {
-    const mapping = {
-        "agent-intake-product-url": "productUrl",
-        "agent-intake-product-name": "productName",
-        "agent-intake-one-line": "oneLineIntro",
-        "agent-intake-core-problem": "coreProblem",
-        "agent-intake-core-benefits": "coreBenefits",
-        "agent-intake-proof-points": "proofPoints",
-        "agent-intake-price-offer": "priceOrOffer",
-        "agent-intake-target-customer": "targetCustomer",
-        "agent-intake-cta-goal": "ctaGoal",
-        "agent-intake-narration": "narrationStyle",
-        "agent-intake-shoot-environment": "shootEnvironment",
-        "agent-intake-must-include": "mustIncludePhrases",
-        "agent-intake-avoid": "avoidPhrases"
-    };
+    bindDraftInput(document.querySelector("#agent-intake-category-custom"), ["intake", "categoryCustom"]);
+    bindDraftInput(document.querySelector("#agent-intake-face-exposure-custom"), ["intake", "faceExposureCustom"]);
+    bindDraftInput(document.querySelector("#agent-intake-duration"), ["intake", "targetDurationSec"]);
+    bindDraftInput(document.querySelector("#agent-intake-core-material"), ["intake", "coreMaterial"]);
 
-    Object.entries(mapping).forEach(([id, key]) => {
-        const element = document.querySelector(`#${id}`);
-        bindDraftInput(element, ["intake", key]);
-    });
-
-    const platformGroup = document.querySelector("#agent-intake-platforms[data-input-kind='chip-group']");
-    if (platformGroup && !platformGroup.dataset.bound) {
-        platformGroup.dataset.bound = "1";
-        const syncPlatforms = () => {
-            const selected = Array.from(platformGroup.querySelectorAll("[data-chip-value].is-active"))
-                .map((button) => button.getAttribute("data-chip-value"))
-                .filter(Boolean);
-            updateDraftValue(["intake", "uploadPlatforms"], selected.join(", "));
-            renderCurrentPage();
-        };
-        platformGroup.querySelectorAll("[data-chip-value]").forEach((button) => {
-            button.addEventListener("click", () => {
-                button.classList.toggle("is-active");
-                const isActive = button.classList.contains("is-active");
-                button.setAttribute("aria-pressed", isActive ? "true" : "false");
-                syncPlatforms();
-            });
+    const shootPlannedToggle = document.querySelector("#agent-intake-shoot-planned");
+    if (shootPlannedToggle && !shootPlannedToggle.dataset.bound) {
+        shootPlannedToggle.dataset.bound = "1";
+        shootPlannedToggle.checked = !!state.draft?.intake?.shootPlanned;
+        shootPlannedToggle.addEventListener("change", () => {
+            updateDraftValue(["intake", "shootPlanned"], !!shootPlannedToggle.checked);
         });
     }
 
-    bindChoiceChipGroup("#agent-intake-face-exposure", "faceExposurePlan");
-    bindChoiceChipGroup("#agent-intake-duration", "targetDurationSec");
-    bindChoiceChipGroup("#agent-intake-category", "category", null, { root: "draft" });
+    document.querySelectorAll("[data-intake-category-key]").forEach((button) => {
+        if (button.dataset.bound) {
+            return;
+        }
+        button.dataset.bound = "1";
+        button.addEventListener("click", () => {
+            const presetKey = button.getAttribute("data-intake-category-key") || "PRODUCT_PROMOTION";
+            const preset = INTAKE_CATEGORY_PRESET_MAP[presetKey] || INTAKE_CATEGORY_PRESET_MAP.PRODUCT_PROMOTION;
+            updateState((draft) => {
+                draft.draft.category = preset.backendCategory;
+                draft.draft.intake.categoryPreset = preset.key;
+                if (preset.key !== "CUSTOM") {
+                    draft.draft.intake.categoryCustom = "";
+                }
+            });
+            renderCurrentPage();
+        });
+    });
+
+    document.querySelectorAll("[data-intake-face-value]").forEach((button) => {
+        if (button.dataset.bound) {
+            return;
+        }
+        button.dataset.bound = "1";
+        button.addEventListener("click", () => {
+            const value = button.getAttribute("data-intake-face-value") || "";
+            updateState((draft) => {
+                draft.draft.intake.faceExposurePlan = value;
+                if (value !== "custom") {
+                    draft.draft.intake.faceExposureCustom = "";
+                }
+            });
+            renderCurrentPage();
+        });
+    });
 }
 
 function bindIntakeMissingFieldChips() {

@@ -24,11 +24,40 @@ const CATEGORY_OPTIONS = [
     "EVENT_PROMOTION",
     "ENTERTAINMENT",
 ];
+const INTAKE_CATEGORY_PRESETS = [
+    { key: "PRODUCT_PROMOTION", backendCategory: "PRODUCT_PROMOTION", label: "상품 홍보형", icon: "P" },
+    { key: "INFORMATION", backendCategory: "INFORMATION_TUTORIAL", label: "정보 전달형", icon: "I" },
+    { key: "REVIEW", backendCategory: "REVIEW", label: "후기/리뷰형", icon: "R" },
+    { key: "VLOG", backendCategory: "DAILY_VLOG", label: "브이로그형", icon: "V" },
+    { key: "SELF_NARRATIVE", backendCategory: "PERSONAL_BRANDING", label: "자기서사형", icon: "S" },
+    { key: "CHALLENGE_MEME", backendCategory: "ENTERTAINMENT", label: "챌린지/밈 활용형", icon: "M" },
+    { key: "INTERVIEW_TALK", backendCategory: "PERSONAL_BRANDING", label: "인터뷰/토크형", icon: "T" },
+    { key: "TUTORIAL", backendCategory: "INFORMATION_TUTORIAL", label: "튜토리얼형", icon: "U" },
+    { key: "CUSTOM", backendCategory: "PERSONAL_BRANDING", label: "직접 입력", icon: "+" }
+];
+const INTAKE_CATEGORY_PRESET_MAP = Object.fromEntries(
+    INTAKE_CATEGORY_PRESETS.map((preset) => [preset.key, preset])
+);
+const CATEGORY_PRESET_BY_BACKEND = {
+    PRODUCT_PROMOTION: "PRODUCT_PROMOTION",
+    INFORMATION_TUTORIAL: "INFORMATION",
+    REVIEW: "REVIEW",
+    DAILY_VLOG: "VLOG",
+    PERSONAL_BRANDING: "SELF_NARRATIVE",
+    EVENT_PROMOTION: "PRODUCT_PROMOTION",
+    ENTERTAINMENT: "CHALLENGE_MEME"
+};
 const FACE_EXPOSURE_OPTIONS = [
     { value: "face-cam", label: "얼굴 포함 직접 출연" },
     { value: "part-shot", label: "손/신체 일부만 등장" },
     { value: "voiceover", label: "목소리만" },
     { value: "no-face", label: "화면 녹화/자료 위주" }
+];
+const INTAKE_FACE_EXPOSURE_PRESETS = [
+    { value: "face-cam", label: "얼굴 포함 직접 출연", icon: "F" },
+    { value: "part-shot", label: "손/신체 일부 출연", icon: "P" },
+    { value: "voiceover", label: "보이스만", icon: "V" },
+    { value: "custom", label: "직접 입력", icon: "+" }
 ];
 const DURATION_BUCKET_OPTIONS = [
     { value: "15", label: "15초 이내" },
@@ -327,23 +356,13 @@ function normalizeFailureSurface(rawFailure) {
 
 function defaultIntakeDraft() {
     return {
-        productUrl: "",
-        productName: "",
-        oneLineIntro: "",
-        coreProblem: "",
-        coreBenefits: "",
-        proofPoints: "",
-        priceOrOffer: "",
-        targetCustomer: "",
-        ctaGoal: "",
+        categoryPreset: "",
+        categoryCustom: "",
         faceExposurePlan: "",
-        narrationStyle: "",
+        faceExposureCustom: "",
         targetDurationSec: "",
-        uploadPlatforms: "",
-        shootPlanned: "",
-        shootEnvironment: "",
-        mustIncludePhrases: "",
-        avoidPhrases: ""
+        shootPlanned: false,
+        coreMaterial: ""
     };
 }
 
@@ -1623,12 +1642,11 @@ function renderRuntimeIntakePage(initial = false) {
         status: state.project?.status ? humanizeStatus(state.project.status) : "fallback",
         message: "실제 선택형 intake 폼은 modern-ui가 담당합니다.",
         items: [
-            { title: "category", value: CATEGORY_LABELS[state.draft.category] || state.draft.category || "없음" },
+            { title: "category", value: state.draft.intake?.categoryPreset || CATEGORY_LABELS[state.draft.category] || state.draft.category || "없음" },
             { title: "face exposure", value: state.draft.intake?.faceExposurePlan || "없음" },
             { title: "duration", value: String(state.draft.intake?.targetDurationSec || "없음") },
-            { title: "platforms", value: normalizeDraftListValue(state.draft.intake?.uploadPlatforms).join(", ") || "없음" },
-            { title: "shoot / source environment", value: state.draft.intake?.shootEnvironment || "없음" },
-            { title: "initial idea seed", value: state.draft.intake?.oneLineIntro || "없음" }
+            { title: "shoot planned", value: state.draft.intake?.shootPlanned ? "예정" : "미정" },
+            { title: "core material", value: state.draft.intake?.coreMaterial || "없음" }
         ]
     });
 }
@@ -1785,24 +1803,24 @@ async function ensureCategorySelectedForIntake() {
 }
 
 function buildIntakePayload(intake) {
+    const presetKey = intake.categoryPreset
+        || CATEGORY_PRESET_BY_BACKEND[state.project?.category || state.draft.category || DEFAULT_CATEGORY]
+        || "PRODUCT_PROMOTION";
+    const preset = INTAKE_CATEGORY_PRESET_MAP[presetKey] || null;
+    const categoryCustom = preset
+        ? preset.key === "CUSTOM"
+            ? String(intake.categoryCustom || "").trim()
+            : preset.backendCategory !== preset.key
+                ? preset.label
+                : ""
+        : "";
     return {
-        productUrl: intake.productUrl || "",
-        productName: intake.productName || "",
-        oneLineIntro: intake.oneLineIntro || "",
-        coreProblem: intake.coreProblem || "",
-        coreBenefits: splitList(intake.coreBenefits),
-        proofPoints: splitList(intake.proofPoints),
-        priceOrOffer: intake.priceOrOffer || "",
-        targetCustomer: intake.targetCustomer || "",
-        ctaGoal: intake.ctaGoal || "",
+        categoryCustom,
         faceExposurePlan: intake.faceExposurePlan || "",
-        narrationStyle: intake.narrationStyle || "",
+        faceExposureCustom: intake.faceExposurePlan === "custom" ? String(intake.faceExposureCustom || "").trim() : "",
         targetDurationSec: parseIntegerOrNull(intake.targetDurationSec),
-        uploadPlatforms: normalizeDraftListValue(intake.uploadPlatforms),
-        shootPlanned: null,
-        shootEnvironment: intake.shootEnvironment || "",
-        mustIncludePhrases: splitList(intake.mustIncludePhrases),
-        avoidPhrases: splitList(intake.avoidPhrases)
+        shootPlanned: typeof intake.shootPlanned === "boolean" ? intake.shootPlanned : null,
+        coreMaterial: intake.coreMaterial || ""
     };
 }
 

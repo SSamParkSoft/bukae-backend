@@ -250,23 +250,12 @@ public class ProjectIntakeService {
 
     private Map<String, Object> buildRawPayload(SubmitIntakeRequest.IntakePayload payload) {
         Map<String, Object> raw = new LinkedHashMap<>();
-        raw.put("product_url", trimToNull(payload.productUrl()));
-        raw.put("product_name", trimToNull(payload.productName()));
-        raw.put("one_line_intro", trimToNull(payload.oneLineIntro()));
-        raw.put("core_problem", trimToNull(payload.coreProblem()));
-        raw.put("core_benefits", normalizeStringList(payload.coreBenefits()));
-        raw.put("proof_points", normalizeStringList(payload.proofPoints()));
-        raw.put("price_or_offer", trimToNull(payload.priceOrOffer()));
-        raw.put("target_customer", trimToNull(payload.targetCustomer()));
-        raw.put("cta_goal", trimToNull(payload.ctaGoal()));
+        raw.put("category_custom", trimToNull(payload.categoryCustom()));
         raw.put("face_exposure_plan", trimToNull(payload.faceExposurePlan()));
-        raw.put("narration_style", trimToNull(payload.narrationStyle()));
+        raw.put("face_exposure_custom", trimToNull(payload.faceExposureCustom()));
         raw.put("target_duration_sec", payload.targetDurationSec());
-        raw.put("upload_platforms", normalizeStringList(payload.uploadPlatforms()));
         raw.put("shoot_planned", payload.shootPlanned());
-        raw.put("shoot_environment", trimToNull(payload.shootEnvironment()));
-        raw.put("must_include_phrases", normalizeStringList(payload.mustIncludePhrases()));
-        raw.put("avoid_phrases", normalizeStringList(payload.avoidPhrases()));
+        raw.put("core_material", trimToNull(payload.coreMaterial()));
         return raw;
     }
 
@@ -294,23 +283,25 @@ public class ProjectIntakeService {
     private Map<String, Object> buildProductFactSheetPayload(SubmitIntakeRequest.IntakePayload payload) {
         Map<String, Object> factSheet = new LinkedHashMap<>();
         List<String> missingFields = determineStrategicMissingFields(payload);
-        factSheet.put("product_name", trimToNull(payload.productName()));
-        factSheet.put("product_url", trimToNull(payload.productUrl()));
-        factSheet.put("one_line_intro", trimToNull(payload.oneLineIntro()));
-        factSheet.put("core_problem", trimToNull(payload.coreProblem()));
-        factSheet.put("core_benefits", normalizeStringList(payload.coreBenefits()));
-        factSheet.put("proof_points", normalizeStringList(payload.proofPoints()));
-        factSheet.put("price_or_offer", trimToNull(payload.priceOrOffer()));
-        factSheet.put("target_customer", trimToNull(payload.targetCustomer()));
-        factSheet.put("cta_goal", trimToNull(payload.ctaGoal()));
+        factSheet.put("category_custom", trimToNull(payload.categoryCustom()));
+        factSheet.put("product_name", null);
+        factSheet.put("product_url", null);
+        factSheet.put("one_line_intro", trimToNull(payload.coreMaterial()));
+        factSheet.put("core_problem", null);
+        factSheet.put("core_benefits", List.of());
+        factSheet.put("proof_points", List.of());
+        factSheet.put("price_or_offer", null);
+        factSheet.put("target_customer", null);
+        factSheet.put("cta_goal", null);
         factSheet.put("face_exposure_plan", defaultIfBlank(payload.faceExposurePlan(), "optional"));
-        factSheet.put("narration_style", defaultIfBlank(payload.narrationStyle(), "voiceover"));
-        factSheet.put("target_duration_sec", payload.targetDurationSec() != null ? payload.targetDurationSec() : 25);
-        factSheet.put("upload_platforms", normalizeStringList(payload.uploadPlatforms()));
+        factSheet.put("face_exposure_custom", trimToNull(payload.faceExposureCustom()));
+        factSheet.put("target_duration_sec", payload.targetDurationSec() != null ? payload.targetDurationSec() : 15);
+        factSheet.put("upload_platforms", List.of());
         factSheet.put("shoot_planned", payload.shootPlanned());
-        factSheet.put("shoot_environment", trimToNull(payload.shootEnvironment()));
-        factSheet.put("must_include_phrases", normalizeStringList(payload.mustIncludePhrases()));
-        factSheet.put("avoid_phrases", normalizeStringList(payload.avoidPhrases()));
+        factSheet.put("shoot_environment", trimToNull(payload.coreMaterial()));
+        factSheet.put("core_material", trimToNull(payload.coreMaterial()));
+        factSheet.put("must_include_phrases", List.of());
+        factSheet.put("avoid_phrases", List.of());
         factSheet.put("strategic_gaps", missingFields);
         factSheet.put("input_quality", buildInputQualityPayload(payload, missingFields));
         return factSheet;
@@ -321,28 +312,25 @@ public class ProjectIntakeService {
         if (trimToNull(payload.faceExposurePlan()) == null) {
             missingFields.add("face_exposure_plan");
         }
+        if ("custom".equalsIgnoreCase(defaultIfBlank(payload.faceExposurePlan(), "")) && trimToNull(payload.faceExposureCustom()) == null) {
+            missingFields.add("face_exposure_custom");
+        }
         if (payload.targetDurationSec() == null) {
             missingFields.add("target_duration_sec");
         }
-        if (normalizeStringList(payload.uploadPlatforms()).isEmpty()) {
-            missingFields.add("upload_platforms");
-        }
-        if (trimToNull(payload.shootEnvironment()) == null) {
-            missingFields.add("shoot_environment");
+        if (trimToNull(payload.coreMaterial()) == null) {
+            missingFields.add("core_material");
         }
         return missingFields;
     }
 
     private String buildRawInputSummary(SubmitIntakeRequest.IntakePayload payload) {
         List<String> parts = new java.util.ArrayList<>();
-        if (trimToNull(payload.productName()) != null) {
-            parts.add(payload.productName().trim());
+        if (trimToNull(payload.categoryCustom()) != null) {
+            parts.add(payload.categoryCustom().trim());
         }
-        if (trimToNull(payload.targetCustomer()) != null) {
-            parts.add(payload.targetCustomer().trim());
-        }
-        if (!normalizeStringList(payload.uploadPlatforms()).isEmpty()) {
-            parts.add(String.join("/", normalizeStringList(payload.uploadPlatforms())));
+        if (trimToNull(payload.coreMaterial()) != null) {
+            parts.add(payload.coreMaterial().trim());
         }
         return String.join(", ", parts);
     }
@@ -351,30 +339,30 @@ public class ProjectIntakeService {
             SubmitIntakeRequest.IntakePayload payload,
             List<String> missingFields
     ) {
-        int totalStrategicFields = 4;
+        boolean requiresFaceDetail = "custom".equalsIgnoreCase(defaultIfBlank(payload.faceExposurePlan(), ""));
+        int totalStrategicFields = requiresFaceDetail ? 4 : 3;
         int completedFields = totalStrategicFields - missingFields.size();
         List<String> defaultsUsed = new java.util.ArrayList<>();
         if (trimToNull(payload.faceExposurePlan()) == null) {
             defaultsUsed.add("face_exposure_plan");
         }
-        if (trimToNull(payload.narrationStyle()) == null) {
-            defaultsUsed.add("narration_style");
+        if ("custom".equalsIgnoreCase(defaultIfBlank(payload.faceExposurePlan(), "")) && trimToNull(payload.faceExposureCustom()) == null) {
+            defaultsUsed.add("face_exposure_custom");
         }
         if (payload.targetDurationSec() == null) {
             defaultsUsed.add("target_duration_sec");
         }
-        if (normalizeStringList(payload.uploadPlatforms()).isEmpty()) {
-            defaultsUsed.add("upload_platforms");
-        }
-        if (trimToNull(payload.shootEnvironment()) == null) {
-            defaultsUsed.add("shoot_environment");
+        if (trimToNull(payload.coreMaterial()) == null) {
+            defaultsUsed.add("core_material");
         }
         Map<String, Object> quality = new LinkedHashMap<>();
         quality.put("completeness_score", Math.round((completedFields / (double) totalStrategicFields) * 100.0) / 100.0);
         quality.put("has_face_plan", trimToNull(payload.faceExposurePlan()) != null);
+        quality.put("has_face_plan_detail", !"custom".equalsIgnoreCase(defaultIfBlank(payload.faceExposurePlan(), ""))
+                || trimToNull(payload.faceExposureCustom()) != null);
         quality.put("has_target_duration", payload.targetDurationSec() != null);
-        quality.put("has_upload_platforms", !normalizeStringList(payload.uploadPlatforms()).isEmpty());
-        quality.put("has_shoot_environment", trimToNull(payload.shootEnvironment()) != null);
+        quality.put("has_core_material", trimToNull(payload.coreMaterial()) != null);
+        quality.put("shoot_planned_selected", payload.shootPlanned() != null);
         quality.put("defaults_used", defaultsUsed);
         quality.put("followup_slots", missingFields);
         return quality;
@@ -382,11 +370,13 @@ public class ProjectIntakeService {
 
     private Map<String, Object> buildFixedInputPayload(SubmitIntakeRequest.IntakePayload payload) {
         Map<String, Object> fixedInputs = new LinkedHashMap<>();
+        fixedInputs.put("category_custom", trimToNull(payload.categoryCustom()));
         fixedInputs.put("face_exposure_plan", trimToNull(payload.faceExposurePlan()));
+        fixedInputs.put("face_exposure_custom", trimToNull(payload.faceExposureCustom()));
         fixedInputs.put("target_duration_sec", payload.targetDurationSec());
-        fixedInputs.put("upload_platforms", normalizeStringList(payload.uploadPlatforms()));
         fixedInputs.put("shoot_planned", payload.shootPlanned());
-        fixedInputs.put("shoot_environment", trimToNull(payload.shootEnvironment()));
+        fixedInputs.put("core_material", trimToNull(payload.coreMaterial()));
+        fixedInputs.put("shoot_environment", trimToNull(payload.coreMaterial()));
         return fixedInputs;
     }
 

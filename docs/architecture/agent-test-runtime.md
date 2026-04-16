@@ -126,16 +126,14 @@
 
 ## 현재 intake surface 메모
 
-- `agent-test-intake`는 backend canonical category enum을 기준으로 움직이고, 필요하면 UI 라벨만 다르게 보여준다.
-- 현재 backend canonical enum
-  - `PRODUCT_PROMOTION`
-  - `REVIEW`
-  - `TUTORIAL`
-  - `VLOG`
-  - `PERSONAL_BRANDING`
-  - `VENUE_PROMOTION`
-  - `ENTERTAINMENT`
-- target category surface
+- `agent-test-intake`는 이제 `기획 프리세팅` 전용 화면으로 동작한다.
+- 화면 입력은 아래 5개를 기준으로 한다.
+  - category preset
+  - face exposure preset
+  - target duration
+  - shoot planned toggle
+  - core material
+- 카테고리 UI surface는 아래 버튼 세트를 사용한다.
   - `PRODUCT_PROMOTION`
   - `INFORMATION`
   - `REVIEW`
@@ -145,27 +143,16 @@
   - `INTERVIEW_TALK`
   - `TUTORIAL`
   - `CUSTOM`
-- target surface는 frontend 문서의 카테고리를 수용하기 위한 방향이며, 실제 적용 시 기존 enum과 alias / migration 정책을 먼저 정한다.
-- AI runtime은 legacy alias를 정규화해 planning profile로 사용한다.
-  - `TUTORIAL` -> `INFORMATION_TUTORIAL`
-  - `VLOG` -> `DAILY_VLOG`
-  - `VENUE_PROMOTION` -> `EVENT_PROMOTION`
-  - `PERSONAL_BRANDING` -> `SELF_NARRATIVE`
-  - `ENTERTAINMENT` -> `CHALLENGE_MEME`
-- intake 제출 시 아래 고정 입력을 함께 보낸다.
-  - `faceExposurePlan`
-  - `narrationStyle`
-  - `targetDurationSec`
-  - `uploadPlatforms`
-  - `shootEnvironment`
-- 추가 surface 후보
+- backend project category는 기존 canonical enum을 유지하고, intake payload의 `categoryCustom`에 UI alias 또는 직접 입력값을 함께 남긴다.
+- intake 제출 시 아래 프리세팅 필드를 함께 보낸다.
   - `categoryCustom`
+  - `faceExposurePlan`
   - `faceExposureCustom`
-  - `videoLengthCustom`
+  - `targetDurationSec`
+  - `shootPlanned`
   - `coreMaterial`
-- `shootPlanned`는 legacy nullable field로 남지만 UI에서는 묻지 않는다.
-- `shootEnvironment`가 비어 있으면 planning 품질을 위해 고정 입력 단계에서 먼저 채우도록 한다.
-- `oneLineIntro`는 현재 UI에서 초기 아이디어 / 만들고 싶은 이야기 seed로 사용한다.
+- planning / generation bridge 호환을 위해 backend fact sheet에는 `coreMaterial`을 `shoot_environment`에도 함께 매핑한다.
+- 분석 요약 handoff와 idea seed 영역은 현재 intake 화면에서 제거하고, 분석 고도화 시점에 별도 surface로 다시 붙인다.
 - `agent-test-chat`은 `canonicalSlotState`를 그대로 보여주며, revise 요청이 들어오면 `reopened_slots`와 `requested_values`를 함께 표시해야 한다.
 - `agent-test-guide`는 `productionSurface.revision_focus`를 읽어 다시 열린 슬롯, scene/script 재작성 포인트, 권장 요청값을 보여줘야 한다.
 - guide 화면에서 사용자가 수정 포인트 버튼을 누르면 `briefRevisionNote`가 자동으로 채워지고, 같은 화면에서 바로 `brief-revise`를 보낸 뒤 chat 화면으로 돌아가 planning 후속 질문을 이어갈 수 있어야 한다.

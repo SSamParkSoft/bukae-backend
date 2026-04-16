@@ -168,9 +168,10 @@ EXPECTED_DOC_SNIPPETS = {
         "refresh_request",
         "faceExposurePlan",
         "targetDurationSec",
-        "uploadPlatforms",
         "shootPlanned",
-        "shootEnvironment",
+        "coreMaterial",
+        "faceExposureCustom",
+        "categoryCustom",
     },
     "docs/architecture/agent-test-runtime.md": {
         "agent-test-analysis.html",

@@ -171,23 +171,12 @@ class ProjectIntakeWorkflowControllerTest {
         SubmitIntakeRequest request = new SubmitIntakeRequest(
                 "PRODUCT_PROMOTION",
                 new SubmitIntakeRequest.IntakePayload(
-                        "https://example.com/item/123",
-                        "에어슬림 무선 청소기",
-                        "가벼운 무선 청소기",
-                        "무거운 청소기는 자주 꺼내 쓰기 부담스럽다",
-                        List.of("가볍다", "보관이 쉽다"),
-                        List.of("초경량 설계"),
-                        "출시 할인 15%",
-                        "20~30대 1인가구",
-                        "상세페이지 클릭 유도",
-                        "optional",
-                        "voiceover",
-                        25,
-                        List.of("YOUTUBE", "INSTAGRAM"),
-                        true,
-                        "집",
-                        List.of("가볍게 꺼내 쓴다"),
-                        List.of("평생 고장 안 남")
+                        null,
+                        "face-cam",
+                        null,
+                        15,
+                        false,
+                        "앱 화면 녹화와 실제 사용 장면"
                 )
         );
 
@@ -202,7 +191,7 @@ class ProjectIntakeWorkflowControllerTest {
                 .andExpect(jsonPath("$.intakeSubmissionId").value(intakeSubmissionId.toString()))
                 .andExpect(jsonPath("$.productFactSheetId").value(factSheetId.toString()))
                 .andExpect(jsonPath("$.projectStatus").value("PLANNING_READY"))
-                .andExpect(jsonPath("$.productFactSheet.cta_goal").value("상세페이지 클릭 유도"));
+                .andExpect(jsonPath("$.productFactSheet.product_name").value("에어슬림 무선 청소기"));
     }
 
     @Test

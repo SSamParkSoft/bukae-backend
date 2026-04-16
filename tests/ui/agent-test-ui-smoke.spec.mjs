@@ -27,7 +27,7 @@ test.describe("agent-test static UI smoke", () => {
     await expect(page.getByRole("button", { name: "흐름 보기" })).toBeVisible();
     await expect(page.locator(".agent-panel--session")).toBeVisible();
     await expect(page.locator(".agent-panel--storage-cleanup")).toBeVisible();
-    await expect(page.locator(".agent-panel--storage-cleanup").getByRole("button", { name: "asset 조회" })).toBeDisabled();
+    await expect(page.locator(".agent-panel--storage-cleanup").getByRole("button", { name: "버킷 전체 조회" })).toBeDisabled();
     await expect(page.locator(".agent-flow-card")).toHaveCount(0);
     await expect(page.locator(".agent-panel--command, .agent-panel--quiet")).toHaveCount(0);
   });
@@ -81,11 +81,11 @@ test.describe("agent-test static UI smoke", () => {
   test("url page keeps only the benchmark URL card", async ({ page }) => {
     await page.goto(staticPageUrl("agent-test-url.html"));
 
-    await expect(page.locator(".agent-panel--workbench")).toHaveCount(1);
-    await expect(page.getByLabel("벤치마크 URL")).toBeVisible();
+    await expect(page.locator(".agent-url-hero-page")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Plan Your Shorts" })).toBeVisible();
+    await expect(page.getByPlaceholder("YouTube, Instagram, TikTok 레퍼런스 영상 URL를 입력하세요.")).toBeVisible();
     await expect(page.getByRole("button", { name: "AI 분석 시작" })).toBeVisible();
-    await expect(page.locator(".agent-panel--insight")).toHaveCount(0);
-    await expect(page.locator(".agent-panel--command")).toHaveCount(0);
+    await expect(page.locator(".agent-url-hero-sidebar__step.is-active")).toContainText("AI 분석");
   });
 
   test("analysis page keeps long evidence behind progressive disclosure", async ({ page }) => {
@@ -305,21 +305,21 @@ test.describe("agent-test static UI smoke", () => {
     await expect(page.locator(".agent-panel--analysis-tabs")).toBeVisible();
     await expect(page.locator(".agent-panel--digest")).toHaveCount(0);
     await expect(page.locator(".agent-panel--scene-evidence")).toHaveCount(0);
-    await expect(page.locator(".agent-panel--analysis-tabs").getByRole("link", { name: "기획 설정으로 이동" })).toBeVisible();
-    await expect(page.getByText("썸네일 분석")).toBeVisible();
-    await expect(page.getByText("훅 분석")).toBeVisible();
+    await expect(page.locator(".agent-analysis-experience-nav--next")).toBeVisible();
+    await expect(page.getByText("Thumbnail 분석")).toBeVisible();
+    await expect(page.getByText("Hook 분석")).toBeVisible();
     await expect(page.getByText("댓글 반응 분석")).toHaveCount(0);
-    await expect(page.getByText("영상 구조 분석")).toBeVisible();
-    await expect(page.locator(".agent-analysis-source-card video")).toHaveCount(1);
-    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='thumbnail']").getByText("아직도 불편하세요?", { exact: true })).toBeVisible();
+    await expect(page.getByText("Video Structure 분석")).toBeVisible();
+    await expect(page.locator(".agent-analysis-experience-preview img")).toHaveCount(1);
+    await expect(page.locator(".agent-analysis-fact-row").filter({ hasText: "메인 텍스트" }).getByText("아직도 불편하세요?", { exact: true })).toBeVisible();
     await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='thumbnail']").getByText("이미지 출처", { exact: true })).toBeVisible();
     await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='thumbnail']").getByText("시도한 썸네일 소스", { exact: true })).toBeVisible();
-    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='thumbnail']").getByText("플랫폼/메타 이미지", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-analysis-fact-row").filter({ hasText: "Fallback" }).getByText("플랫폼/메타 이미지", { exact: true })).toBeVisible();
     await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='thumbnail']").getByText("1080x1920", { exact: true })).toBeVisible();
     await expect(page.getByText("댓글 교차 검증")).toHaveCount(0);
-    await page.getByText("영상 구조 분석").click();
+    await page.locator("label[for='agent-analysis-tab-structure']").click();
     await expect(page.getByText("훅 → 문제 제기 → 사용 장면/데모 → 행동 유도")).toBeVisible();
-    await expect(page.getByText("고밀도 보이스오버")).toBeVisible();
+    await expect(page.getByText("가벼운 반응 유도 중심의 행동 유도입니다.")).toBeVisible();
     await expect(page.locator(".agent-analysis-scene-tile")).toHaveCount(1);
     await expect(page.getByText("씬 단위 편집 포인트 / 구조와 캡처")).toBeVisible();
     await expect(page.getByText("대사 근거")).toBeVisible();
@@ -327,7 +327,7 @@ test.describe("agent-test static UI smoke", () => {
     await expectNoHorizontalOverflow(page);
   });
 
-  test("intake page separates required setup from idea seed", async ({ page }) => {
+  test("intake page follows the preset-first layout", async ({ page }) => {
     await page.goto(staticPageUrl("agent-test-intake.html"));
     await seedProjectState(page, `
       draft.projectId = "ui-smoke-project";
@@ -338,21 +338,24 @@ test.describe("agent-test static UI smoke", () => {
         title: "UI smoke"
       };
       draft.draft.category = "PRODUCT_PROMOTION";
-      draft.benchmark.analysis = {
-        analysisStatus: "COMPLETED",
-        readyForReferenceSelection: true,
-        hookSummary: "문제 제기",
-        persuasionStructureSummary: "문제-증거-CTA"
+      draft.draft.intake = {
+        categoryPreset: "PRODUCT_PROMOTION",
+        faceExposurePlan: "",
+        targetDurationSec: "",
+        shootPlanned: false,
+        coreMaterial: ""
       };
     `);
 
-    await expect(page.locator(".agent-intake-section")).toHaveCount(3);
-    await expect(page.locator(".agent-intake-section--seed .agent-fieldset__summary strong")).toHaveText("초기 아이디어 seed");
-    await expect(page.getByRole("heading", { name: "고정 입력과 아이디어 seed를 정리합니다" })).toHaveCount(0);
-    await expect(page.getByText("Analysis Handoff")).toHaveCount(0);
-    await expect(page.getByRole("link", { name: "분석으로 돌아가기" })).toHaveCount(0);
-    await expect(page.locator("[data-agent-focus-field='agent-intake-face-exposure']")).toBeVisible();
-    await expect(page.getByRole("button", { name: "고정 입력 잠그고 planning으로 이동" })).toBeDisabled();
+    await expect(page.locator(".agent-intake-preset-page")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "기획 프리세팅" })).toBeVisible();
+    await expect(page.locator(".agent-intake-preset-sidebar__step.is-active")).toContainText("기획 프리세팅");
+    await expect(page.getByRole("button", { name: "상품 홍보형" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "정보 전달형" })).toBeVisible();
+    await expect(page.locator("#agent-intake-duration")).toBeVisible();
+    await expect(page.locator("#agent-intake-core-material")).toBeVisible();
+    await expect(page.getByRole("button", { name: "다음 단계" })).toBeDisabled();
+    await expectNoHorizontalOverflow(page);
   });
 
   test("chat page keeps the composer reachable on mobile", async ({ page, isMobile }) => {
@@ -453,13 +456,14 @@ test.describe("agent-test static UI smoke", () => {
       };
     `);
 
-    await expect(page.locator(".agent-panel--review-command")).toBeVisible();
-    await expect(page.getByRole("button", { name: "선택 산출물 미리보기" }).first()).toBeEnabled();
-    await expect(page.getByRole("link", { name: "원문 열기" })).toBeVisible();
-    await expect(page.getByText("검수 기반 수정 제안")).toBeVisible();
+    await expect(page.getByText("AI 촬영 가이드 & 스크립트")).toBeVisible();
+    await expect(page.getByText("비주얼 촬영 가이드").first()).toBeVisible();
+    await expect(page.getByText("자막 스크립트").first()).toBeVisible();
+    await expect(page.getByText("오디오 스크립트").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "AI 디렉터 코멘트 보기" })).toBeEnabled();
 
-    await page.getByRole("button", { name: "검수 메모에 추가" }).first().click();
-    await expect(page.locator("#agent-generation-review-revision-note")).toHaveValue(/댓글 유도 CTA/);
+    await page.locator(".agent-guide-scene-actions").getByRole("button", { name: "수정" }).click();
+    await expect(page.locator("#agent-generation-review-revision-note")).toHaveValue(/CTA/);
 
     await page.evaluate(() => {
       window.agentTestModernShowArtifactPreview?.({
