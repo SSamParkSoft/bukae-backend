@@ -4607,44 +4607,6 @@ body.is-leaving .agent-app {
 }
 
 @media (max-width: 1180px) {
-    .agent-analysis-experience-sidebar,
-    .agent-analysis-experience-next {
-        position: static;
-        width: auto;
-        padding: 0 24px 24px;
-        backdrop-filter: none;
-    }
-
-    .agent-analysis-experience-main {
-        margin: 0;
-        padding: 0 24px 40px;
-    }
-
-    .agent-analysis-experience-content {
-        grid-template-columns: 1fr;
-    }
-
-    .agent-analysis-loading-stage {
-        min-height: 520px;
-        padding: 42px 28px;
-    }
-
-    .agent-analysis-experience-preview {
-        max-width: 360px;
-    }
-
-    .agent-analysis-hook-top,
-    .agent-analysis-foot-grid,
-    .agent-analysis-trend-duo {
-        grid-template-columns: 1fr;
-    }
-
-    .agent-analysis-facts-grid,
-    .agent-analysis-hook-metrics,
-    .agent-analysis-quad-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
     .agent-url-hero-sidebar,
     .agent-url-hero-odyssey {
         width: 220px;
@@ -4712,66 +4674,6 @@ body.is-leaving .agent-app {
 }
 
 @media (max-width: 860px) {
-    .agent-analysis-experience-main,
-    .agent-analysis-experience-sidebar,
-    .agent-analysis-experience-next {
-        padding-left: 16px;
-        padding-right: 16px;
-    }
-
-    .agent-analysis-experience-header {
-        padding: 24px 16px;
-        height: auto;
-    }
-
-    .agent-analysis-experience-topbar {
-        flex-direction: column;
-        align-items: stretch;
-    }
-
-    .agent-analysis-experience-report-button {
-        width: 100%;
-        height: 64px;
-        font-size: 16px;
-    }
-
-    .agent-analysis-tabs__labels--experience,
-    .agent-analysis-facts-grid,
-    .agent-analysis-hook-metrics,
-    .agent-analysis-quad-grid,
-    .agent-analysis-foot-grid,
-    .agent-analysis-trend-duo {
-        grid-template-columns: 1fr;
-    }
-
-    .agent-analysis-timeline-item {
-        grid-template-columns: 1fr;
-    }
-
-    .agent-analysis-loading-stage {
-        border-radius: 24px;
-        min-height: auto;
-        padding: 36px 20px;
-    }
-
-    .agent-analysis-loading-stage__indicator {
-        width: 104px;
-        height: 104px;
-    }
-
-    .agent-analysis-loading-stage__indicator img {
-        width: 74px;
-        height: 74px;
-    }
-
-    .agent-analysis-loading-stage__copy h1 {
-        font-size: 32px;
-    }
-
-    .agent-analysis-loading-skeleton__grid {
-        grid-template-columns: 1fr;
-    }
-
     .agent-url-hero-sidebar,
     .agent-url-hero-odyssey {
         position: static;
