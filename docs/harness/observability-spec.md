@@ -23,6 +23,7 @@
   - `candidateAngles`
   - `decisionCards`
   - `clarifyingQuestions`
+  - `canonicalSlotState`
   - `readyForApproval`
 - brief
   - `briefStatus`

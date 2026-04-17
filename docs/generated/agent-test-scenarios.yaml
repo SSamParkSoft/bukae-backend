@@ -64,6 +64,7 @@ scenarios:
           faceExposureCustom: string
           targetDurationSec: number
           shootPlanned: boolean
+          shootEnvironment: string
           coreMaterial: string
     expect:
       next_page: agent-test-chat
@@ -75,6 +76,7 @@ scenarios:
         - face_exposure_selector
         - duration_dropdown
         - shoot_toggle
+        - shoot_environment_conditional
         - core_material_textarea
 
   - id: fixed-input-missing-core-material-follow-up
@@ -102,6 +104,10 @@ scenarios:
     expect:
       next_state: waiting_for_user
       failure_surface: planning
+      pt1_surface:
+        - question_cards_max_4
+        - option_grid
+        - next_button_gated_by_slot_completeness
       question_contract:
         evidence_grounded: true
         option_first: true
@@ -111,7 +117,7 @@ scenarios:
         - story_direction
         - core_message
 
-  - id: slot-interview-to-workspace
+  - id: pt1-question-canvas-to-pt2-workspace
     page: agent-test-chat
     api_sequence:
       - method: GET
@@ -124,7 +130,7 @@ scenarios:
           message: string
           messageType: free_text
     expect:
-      next_state: planning_workspace_ready
+      next_state: pt2_workspace_ready
       failure_surface: planning
 
   - id: category-specific-question-order
@@ -149,15 +155,12 @@ scenarios:
         path: /api/v1/projects/{projectId}/planning
         action: load_planning_result
     given:
-      required_slots_filled:
-        - hook_point
-        - story_direction
-        - core_message
-        - target_reaction
-        - cta_goal
+      minimum_ready_state:
+        required_slots_filled_count: 3
+        priority_slots_filled_count: 2
     expect:
-      next_state: planning_workspace_ready
-      ready_for_approval: true
+      next_state: pt2_workspace_ready
+      ready_for_approval: false
 
   - id: planning-refresh-options
     page: agent-test-chat
@@ -166,7 +169,7 @@ scenarios:
         path: /api/v1/projects/{projectId}/planning/refresh-options
         action: request_new_plan_directions
     expect:
-      next_state: planning_workspace_ready
+      next_state: waiting_for_user
       failure_surface: planning
 
   - id: brief-approval-to-guide

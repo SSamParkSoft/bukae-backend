@@ -82,7 +82,7 @@
   - `30`
   - `45`
   - `60`
-- 현재 하네스 UI는 `shootPlanned`를 여전히 노출하며, `shootEnvironment`는 후속 확장 항목으로 남아 있다.
+- 현재 하네스 UI는 `shootPlanned`를 토글로 노출하고, `shootPlanned=true`일 때 `shootEnvironment`를 조건부 필드로 함께 받는다.
 - 선택형으로 잠글 수 있는 필드는 textarea보다 위에 배치한다.
 - reference dimension은 analysis 단계에서 받지 않고, planning 질문 중 자연어 선택지로 수집한다.
 
@@ -102,6 +102,14 @@
 ## planning 질문 contract
 
 - `agent-test-chat`은 자유대화 UI가 아니라 슬롯 인터뷰 workspace여야 한다.
+- `AI 기획 pt.1`은 추천 기획안 선택 화면이 아니라, 부족한 정보를 AI가 질문 카드로 꺼내는 인터뷰 시작 화면이어야 한다.
+- pt.1은 아래 규칙을 따른다.
+  - 분석 + intake만으로 부족한 슬롯을 계산한다.
+  - 우선순위가 높은 질문 카드 최대 4개를 동시에 보여준다.
+  - 각 카드에는 질문 번호, 질문 본문, 분석 근거 텍스트, 선택지 묶음이 함께 있다.
+  - 사용자는 카드형 선택지로 빠르게 응답한다.
+  - 필수 슬롯 충족도가 기준선에 도달하면 pt.2로 넘어간다.
+- `candidateAngles`는 pt.1의 핵심 surface가 아니라 보조 surface다.
 - 기본 질문 순서는 아래 필수 슬롯을 따른다.
   1. `hook_point`
   2. `story_direction`
@@ -117,6 +125,8 @@
   - `question`
   - `options`
   - `allowCustom`
+  - `required`
+  - `reasonWhyAsked`
 - 카테고리에 따라 첫 질문 슬롯은 달라질 수 있다.
   - 자기서사형 / 브이로그형: `hook_point`, `story_direction`, `achievement_point`, `target_reaction`
   - 상품 홍보형 / 리뷰형: `product_proof`, `core_message`, `target_reaction`, `cta_goal`
@@ -126,11 +136,12 @@
 ## 현재 intake surface 메모
 
 - `agent-test-intake`는 이제 `기획 프리세팅` 전용 화면으로 동작한다.
-- 화면 입력은 아래 5개를 기준으로 한다.
+- 화면 입력은 아래 값을 기준으로 한다.
   - category preset
   - face exposure preset
   - target duration
   - shoot planned toggle
+  - shoot environment
   - core material
 - 카테고리 UI surface는 아래 버튼 세트를 사용한다.
   - `PRODUCT_PROMOTION`
@@ -149,6 +160,7 @@
   - `faceExposureCustom`
   - `targetDurationSec`
   - `shootPlanned`
+  - `shootEnvironment`
   - `coreMaterial`
 - planning / generation bridge 호환을 위해 backend fact sheet에는 `coreMaterial`을 보조 source constraint로 함께 읽을 수 있어야 한다.
 - 분석 요약 handoff와 idea seed 영역은 현재 intake 화면에서 제거된 상태다.

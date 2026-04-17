@@ -60,7 +60,8 @@
 - DTO surface target
   - category enum은 frontend 문서의 사용자 카테고리를 수용하도록 확장하거나 alias map을 공식화한다.
   - `shootPlanned`는 legacy nullable field로 유지할 수 있지만, UI와 planning 품질 기준은 `shootEnvironment`를 중심으로 한다.
-  - planning seed는 상품 설명과 분리해서 읽을 수 있게 `oneLineIntro`, `coreMaterial`, `coreProblem`, `targetCustomer`, `ctaGoal`, `mustIncludePhrases`, `avoidPhrases`를 명확히 surface 한다.
+  - 현재 intake 화면은 `coreMaterial`만 직접 받고, 나머지 planning seed는 pt.1 질문 카드와 pt.2 대화에서 수집한다.
+  - intake UI에서는 `shootPlanned=true`일 때 `shootEnvironment`를 조건부 필드로 함께 받아야 한다.
 
 ### 3. 슬롯 인터뷰
 
@@ -74,6 +75,8 @@
   - `PlanningResponse.clarifyingQuestions`
   - `PlanningResponse.readyForApproval`
 - DTO surface target
+  - `agent-test-chat`의 pt.1은 질문 카드형 인터뷰 캔버스여야 한다.
+  - pt.1에서 backend는 부족 슬롯 중 우선순위가 높은 최대 4개 질문을 안정적으로 surface 해야 한다.
   - `clarifyingQuestions`는 Map 기반 payload를 유지하더라도 typed question contract를 만족해야 한다.
   - 필수 question field
     - `questionId`
@@ -83,8 +86,11 @@
     - `question`
     - `options`
     - `allowCustom`
+    - `required`
+    - `reasonWhyAsked`
   - 표준 슬롯은 `hook_point`, `story_direction`, `core_message`, `target_reaction`, `cta_goal`을 기준으로 검증한다.
   - 선택형 답변은 기존 `planning/messages` 경로로 보낼 수 있으며, 필요 시 `slot_answer` message type 또는 `planning/answers` facade를 추가한다.
+  - pt.1의 `다음 단계` 활성화는 단순 버튼 클릭이 아니라 `canonicalSlotState` 기반 슬롯 충족도 판정으로 연결돼야 한다.
 
 ### 4. 기획안 승인 / 보정
 

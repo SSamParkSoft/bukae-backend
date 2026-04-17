@@ -474,6 +474,7 @@ test.describe("agent-test static UI smoke", () => {
         faceExposurePlan: "",
         targetDurationSec: "",
         shootPlanned: false,
+        shootEnvironment: "",
         coreMaterial: ""
       };
     `);
@@ -490,6 +491,10 @@ test.describe("agent-test static UI smoke", () => {
     await expect(productButton).toHaveClass(/is-active/);
     await expect(productButton).toHaveCSS("background-color", "rgba(255, 255, 255, 0.1)");
     await expect(page.locator("#agent-intake-duration")).toBeVisible();
+    await expect(page.locator("#agent-intake-shoot-environment")).toHaveCount(0);
+    await page.locator("#agent-intake-shoot-planned").check();
+    await expect(page.locator("#agent-intake-shoot-environment")).toBeVisible();
+    await expect(page.locator("#agent-intake-shoot-environment")).toHaveValue("");
     await expect(page.locator("#agent-intake-core-material")).toBeVisible();
     await expect(page.getByRole("button", { name: "다음 단계" })).toBeDisabled();
     await expectNoHorizontalOverflow(page);

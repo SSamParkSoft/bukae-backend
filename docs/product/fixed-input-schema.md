@@ -49,6 +49,9 @@
     - `60`
 - 촬영 예정 여부
   - 현재 UI는 `shootPlanned` toggle을 그대로 노출한다.
+- 촬영 환경
+  - `shootPlanned=true`일 때만 조건부로 받는다.
+  - 값은 planning과 generation에서 현실적인 장면 제약을 잡는 기준으로 사용한다.
 - 핵심 영상 소스
   - `coreMaterial`
   - 예: 앱 화면 녹화, 실제 사용 장면, 보유한 사진/영상, 인터뷰 클립, 제품 패키지 컷
@@ -56,13 +59,14 @@
 ## 현재 구현 메모
 
 - intake 화면은 현재 분석 요약 카드를 다시 보여주지 않는다.
-- intake 화면은 현재 아래 5개만 수집한다.
+- intake 화면은 현재 아래 값을 수집한다.
   - `categoryPreset` / `categoryCustom`
   - `faceExposurePlan` / `faceExposureCustom`
   - `targetDurationSec`
   - `shootPlanned`
+  - `shootEnvironment`
   - `coreMaterial`
-- `uploadPlatforms`, `shootEnvironment`, `oneLineIntro`는 현재 UI에서 직접 받지 않는다.
+- 플랫폼 선택과 별도 아이디어 seed 필드는 현재 UI에서 직접 받지 않는다.
 
 ## backend 관점 체크포인트
 
@@ -81,15 +85,12 @@
 - `targetDurationSec`
   - 숫자
   - UI는 bucket 선택형으로 보여주고 backend에는 대표 초 값으로 보낸다.
-- `uploadPlatforms`
-  - 문자열 배열
-  - 예: `["YOUTUBE", "INSTAGRAM"]`
 - `shootPlanned`
   - boolean
   - 현재 intake UI에서 여전히 노출한다.
 - `shootEnvironment`
   - 문자열
-  - 현재 UI 입력 필드는 없다.
-- `oneLineIntro`
+  - `shootPlanned=true`일 때 조건부 입력 필드가 열린다.
+- `coreMaterial`
   - 문자열
-  - 현재 intake UI에서는 받지 않고 planning seed 확장 항목으로 남아 있다.
+  - 사용자가 가진 핵심 소재, 참고사항, 제약 메모를 담는다.

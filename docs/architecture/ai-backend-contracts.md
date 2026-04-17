@@ -38,19 +38,17 @@
     - canonical value: `face-cam | part-shot | voiceover | no-face`
   - `targetDurationSec: number`
     - UI는 bucket 선택형으로 받고 backend에는 대표 초 값으로 보낸다.
-  - `uploadPlatforms: string[]`
   - `shootPlanned: boolean | null`
     - legacy nullable field
-    - UI에서는 더 이상 별도 질문으로 받지 않는다.
+    - UI에서는 토글로 남아 있지만 planning 품질 기준의 주 필드는 아니다.
   - `shootEnvironment: string`
-    - 촬영 여부 대신 직접 받는 제작 환경 / 사용 가능 소스 조건
-  - `oneLineIntro: string`
-    - 현재 UI에서는 초기 아이디어 / 만들고 싶은 이야기 seed로 사용한다.
+    - `shootPlanned=true`일 때 조건부로 받는 제작 환경 / 사용 가능 소스 조건
   - intake UI는 `analysis -> fixed input` handoff surface여야 하며, 분석 요약 재노출 후 선택형-first로 고정 입력을 잠근다.
   - planning bridge는 이 값을 `filled_slots`와 generation context로 전달한다.
 - planning response는 `canonicalSlotState`를 함께 노출한다.
   - 표준 슬롯: `hook_point`, `story_direction`, `core_message`, `target_reaction`, `cta_goal`
-  - supporting slot: `target_audience`, `target_duration_sec`, `face_plan`, `upload_platforms`
+  - supporting slot: `target_audience`, `target_duration_sec`, `face_plan`, `shoot_environment`
+  - pt.1 질문 카드 surface는 `clarifyingQuestions` 또는 동등한 typed question list로 제공하며, 우선순위가 높은 최대 4개 질문을 동시에 노출할 수 있어야 한다.
   - revise 흐름에서는 `reopened_slots`, `priority_slots`, `revision_target_slots`, `requested_values`가 포함되어 수정 요청으로 다시 열린 슬롯을 surface에서 바로 읽을 수 있다.
 - generation execution context는 planning 단계의 `canonicalSlotState`를 포함할 수 있다.
 - generation 결과 surface는 `revision_hints`를 함께 담아 scene/script 재작성 포커스를 추적할 수 있어야 한다.

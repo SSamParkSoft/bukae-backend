@@ -3328,6 +3328,10 @@ body[data-agent-page="guide"]::after {
     font-size: 20px;
 }
 
+.agent-intake-preset-card__heading.is-subordinate {
+    padding-left: 48px;
+}
+
 .agent-intake-preset-card__icon {
     width: 48px;
     height: 48px;
@@ -3338,6 +3342,11 @@ body[data-agent-page="guide"]::after {
     background: var(--agent-intake-control-ring);
     color: rgba(255, 255, 255, 0.88);
     font-size: 20px;
+}
+
+.agent-intake-preset-card__icon.is-ghost {
+    background: transparent;
+    color: rgba(255, 255, 255, 0.78);
 }
 
 .agent-intake-preset-card__heading h2 {
@@ -3471,6 +3480,11 @@ body[data-agent-page="guide"]::after {
     line-height: 1.75;
 }
 
+.agent-intake-preset-textarea--environment {
+    min-height: 88px;
+    line-height: 1.8;
+}
+
 .agent-intake-preset-input::placeholder,
 .agent-intake-preset-textarea::placeholder {
     color: var(--agent-intake-copy-placeholder);
@@ -3489,11 +3503,20 @@ body[data-agent-page="guide"]::after {
     display: block;
 }
 
+.agent-intake-preset-textarea-wrap--compact {
+    padding-left: 48px;
+}
+
 .agent-intake-preset-toggle-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 16px;
+}
+
+.agent-intake-preset-conditional {
+    display: grid;
+    gap: 24px;
 }
 
 .agent-intake-preset-switch {

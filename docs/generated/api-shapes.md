@@ -14,8 +14,7 @@
   - `analysisRawPayload`는 debug / fallback source로 유지한다.
 - `IntakeResponse`
   - `normalizedFormPayload.fixed_inputs`
-    - `category_custom`, `face_exposure_plan`, `face_exposure_custom`, `target_duration_sec`, `shoot_planned`, `core_material`를 핵심으로 담는다.
-    - planning / generation bridge 호환을 위해 `shoot_environment`에는 현재 `core_material`을 함께 매핑한다.
+    - `category_custom`, `face_exposure_plan`, `face_exposure_custom`, `target_duration_sec`, `shoot_planned`, `shoot_environment`, `core_material`를 핵심으로 담는다.
   - `normalizedFormPayload.missing_fields`
     - planning 전에 다시 확인해야 할 프리세팅 빈값을 담는다.
   - `normalizedFormPayload.input_quality`
@@ -23,9 +22,10 @@
   - target request fields
     - `categoryCustom`
     - `faceExposureCustom`
+    - `shootEnvironment`
     - `coreMaterial`
 - `PlanningResponse`
-  - 현재 질문, 선택지, 기획 방향 제안, 기획안 요약, 남은 슬롯 상태를 담는다.
+  - 현재 질문, pt.1 질문 카드, 선택지, 기획 방향 제안, 기획안 요약, 남은 슬롯 상태를 담는다.
   - `clarifyingQuestions`
     - target typed question field
       - `questionId`
@@ -35,6 +35,9 @@
       - `question`
       - `options`
       - `allowCustom`
+      - `required`
+      - `reasonWhyAsked`
+    - pt.1 화면에서는 우선순위가 높은 최대 4개 질문 카드까지만 surface 한다.
   - `canonicalSlotState`
     - 표준 5대 인터뷰 슬롯 상태를 담는다.
     - `required_slots`, `filled_slots`, `missing_slots`, `supporting_slots`, `slot_status`를 기준으로 읽는다.

@@ -24,6 +24,7 @@ planning 화면은 자유채팅이 아니라 필수 기획 슬롯을 채우는 �
 ## projection 기대값
 
 - 현재 질문이 무엇인지 명확해야 한다.
+- pt.1 화면은 최대 4개의 질문 카드를 동시에 렌더링할 수 있어야 한다.
 - 이미 채워진 슬롯과 부족한 슬롯이 드러나야 한다.
 - 수정 요청이 들어오면 다시 열린 슬롯과 우선순위 슬롯이 드러나야 한다.
 - 자유입력과 제안형 선택지가 함께 설명 가능해야 한다.
@@ -36,6 +37,18 @@ planning 화면은 자유채팅이 아니라 필수 기획 슬롯을 채우는 �
   - `required_slots`, `filled_slots`, `missing_slots`, `supporting_slots`, `slot_status`를 포함한다.
   - revise 흐름에서는 `reopened_slots`, `priority_slots`, `revision_target_slots`, `requested_values`, `revision_summary`를 포함한다.
 - `decisionCards`와 `clarifyingQuestions`는 사용자 상호작용 surface이고, 하네스는 슬롯 상태 판정 시 `canonicalSlotState`를 우선 본다.
+- pt.1 카드 렌더링용 질문은 아래 typed contract를 지향한다.
+  - `questionId`
+  - `slotKey`
+  - `title`
+  - `referenceInsight`
+  - `question`
+  - `options`
+  - `allowCustom`
+  - `required`
+  - `reasonWhyAsked`
+- `clarifyingQuestions`는 한 번에 최대 4개까지만 우선 surface 한다.
+- 각 질문 카드는 "이 질문을 왜 묻는지"와 "레퍼런스/분석에서 연결되는 근거"를 함께 보여줘야 한다.
 - `GenerationResponse.productionSurface.revision_focus`
   - `reopened_slots`, `scene_rewrite_targets`, `script_rewrite_targets`, `requested_values`를 통해 generation에서 다시 열어야 할 인터뷰 슬롯을 추적한다.
   - `agent-test-guide`는 이 값을 바탕으로 `briefRevisionNote`를 빠르게 구성할 수 있어야 한다.

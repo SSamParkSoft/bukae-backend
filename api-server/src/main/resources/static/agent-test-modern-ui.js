@@ -891,6 +891,9 @@ function isIntakePresetReady(intake, selectedCategory) {
     if (!String(intake.targetDurationSec || "").trim()) {
         return false;
     }
+    if (intake.shootPlanned && !String(intake.shootEnvironment || "").trim()) {
+        return false;
+    }
     if (!String(intake.coreMaterial || "").trim()) {
         return false;
     }
@@ -1053,7 +1056,23 @@ function renderIntakePage(initial = false) {
                                 <span class="agent-intake-preset-switch__track"><span class="agent-intake-preset-switch__thumb"></span></span>
                             </label>
                         </div>
+                        ${intake.shootPlanned ? `
+                            <div class="agent-intake-preset-conditional">
+                                <div class="agent-intake-preset-card__heading is-subordinate">
+                                    <span class="agent-intake-preset-card__icon is-ghost">${buildAgentIcon("refresh", "agent-intake-preset-card__asset-icon")}</span>
+                                    <div>
+                                        <h2>촬영 환경 설정</h2>
+                                        <p>어느 환경에서 촬영을 하실 원하시나요?</p>
+                                    </div>
+                                </div>
+                                <label for="agent-intake-shoot-environment" class="agent-intake-preset-textarea-wrap agent-intake-preset-textarea-wrap--compact">
+                                    <textarea id="agent-intake-shoot-environment" class="agent-intake-preset-textarea agent-intake-preset-textarea--environment" rows="3" placeholder="예: 매장 내부에서 제품을 들고 촬영, 사무실 책상 위 탑뷰 촬영, 집 거실 셀프캠, 야외 거리 브이로그 톤">${escapeHTML(intake.shootEnvironment || "")}</textarea>
+                                </label>
+                            </div>
+                            <div class="agent-intake-preset-card__divider"></div>
+                        ` : `
                         <div class="agent-intake-preset-card__divider"></div>
+                        `}
                         <div class="agent-intake-preset-card__heading">
                             <span class="agent-intake-preset-card__icon">${buildAgentIcon("computer", "agent-intake-preset-card__asset-icon")}</span>
                             <div>
@@ -5417,6 +5436,7 @@ function bindIntakeFieldInputs() {
     bindDraftInput(document.querySelector("#agent-intake-category-custom"), ["intake", "categoryCustom"]);
     bindDraftInput(document.querySelector("#agent-intake-face-exposure-custom"), ["intake", "faceExposureCustom"]);
     bindDraftInput(document.querySelector("#agent-intake-duration"), ["intake", "targetDurationSec"]);
+    bindDraftInput(document.querySelector("#agent-intake-shoot-environment"), ["intake", "shootEnvironment"]);
     bindDraftInput(document.querySelector("#agent-intake-core-material"), ["intake", "coreMaterial"]);
 
     const shootPlannedToggle = document.querySelector("#agent-intake-shoot-planned");
@@ -5424,7 +5444,13 @@ function bindIntakeFieldInputs() {
         shootPlannedToggle.dataset.bound = "1";
         shootPlannedToggle.checked = !!state.draft?.intake?.shootPlanned;
         shootPlannedToggle.addEventListener("change", () => {
-            updateDraftValue(["intake", "shootPlanned"], !!shootPlannedToggle.checked);
+            updateState((draft) => {
+                draft.draft.intake.shootPlanned = !!shootPlannedToggle.checked;
+                if (!shootPlannedToggle.checked) {
+                    draft.draft.intake.shootEnvironment = "";
+                }
+            });
+            renderCurrentPage();
         });
     }
 

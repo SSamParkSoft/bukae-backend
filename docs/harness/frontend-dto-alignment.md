@@ -20,8 +20,11 @@
 - `agent-test.html`은 JWT 상태에 따라 Google 로그인 또는 프로젝트 생성만 노출한다.
 - `agent-test-url.html`은 benchmark URL 단일 입력만 받는다.
 - `agent-test-analysis.html`은 normalized section이 준비되면 3개 탭 결과를, 아니면 loading skeleton을 노출한다.
-- `agent-test-intake.html`은 현재 `categoryPreset`, `faceExposurePlan`, `targetDurationSec`, `shootPlanned`, `coreMaterial`만 수집한다.
+- `agent-test-intake.html`은 `categoryPreset`, `faceExposurePlan`, `targetDurationSec`, `shootPlanned`, `shootEnvironment`, `coreMaterial`을 수집한다.
 - `agent-test-chat.html`과 `agent-test-guide.html`는 현재 Figma 스타일 workspace UI로 통합돼 있다.
+- `agent-test-chat.html`은 pt.1과 pt.2를 같은 라우트에서 상태 기반으로 나눠 렌더링한다.
+  - pt.1: 부족 슬롯 질문 카드 캔버스
+  - pt.2: 채팅형 워크스페이스 + 브리프 검토
 
 ## Backend Endpoint Mapping
 
@@ -53,23 +56,27 @@
   - Prefer normalized analysis sections.
   - Fall back to legacy summary and raw payload only when normalized section is missing.
 - [ ] Intake request DTO extension
-  - Consider `categoryCustom`, `faceExposureCustom`, `videoLengthCustom`, `coreMaterial`.
+  - Consider `categoryCustom`, `faceExposureCustom`, `videoLengthCustom`, `coreMaterial`, `shootEnvironment`.
   - Preserve current `SubmitIntakeRequest` compatibility.
 - [ ] Shooting field policy
   - Keep `shootPlanned` as optional legacy.
   - Use `shootEnvironment` as the primary planning / generation constraint.
 - [ ] Intake UI ordering
-  - Current UI keeps category, face exposure, target duration, shoot planned, and core material first.
-  - Platform, shooting environment, and idea seed are not on the current intake screen.
+  - Current UI keeps category, face exposure, target duration, shoot planned, shoot environment, and core material first.
+  - Platform and idea seed are not on the current intake screen.
 - [ ] Planning seed normalization
   - Separate fixed inputs from planning seed.
-  - Normalize `oneLineIntro`, `coreProblem`, `targetCustomer`, `ctaGoal`, `mustIncludePhrases`, `avoidPhrases`, and candidate `coreMaterial`.
+  - Normalize future planning seed fields separately from current intake `coreMaterial`.
 - [ ] Intake normalized payload
   - Add stable `fixed_inputs`, `planning_seed`, and candidate `core_material` surfaces.
   - Ensure planning and generation do not reinterpret product description as user idea seed.
 - [ ] Planning question typed contract
   - Type or enforce question fields: `questionId`, `slotKey`, `title`, `referenceInsight`, `question`, `options`, `allowCustom`.
   - Continue supporting Map payload until DTO migration is complete.
+- [ ] Planning pt.1 question canvas
+  - Render up to 4 high-priority missing-slot questions at once.
+  - Each card should include `referenceInsight` and selectable options.
+  - `candidateAngles` must not remain the primary UI surface for pt.1.
 - [ ] Q1-Q5 slot contract
   - Lock required slots: `hook_point`, `story_direction`, `core_message`, `target_reaction`, `cta_goal`.
   - Let category decide question option copy and priority, not endpoint shape.

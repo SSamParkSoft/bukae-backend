@@ -362,6 +362,7 @@ function defaultIntakeDraft() {
         faceExposureCustom: "",
         targetDurationSec: "",
         shootPlanned: false,
+        shootEnvironment: "",
         coreMaterial: ""
     };
 }
@@ -1820,6 +1821,7 @@ function buildIntakePayload(intake) {
         faceExposureCustom: intake.faceExposurePlan === "custom" ? String(intake.faceExposureCustom || "").trim() : "",
         targetDurationSec: parseIntegerOrNull(intake.targetDurationSec),
         shootPlanned: typeof intake.shootPlanned === "boolean" ? intake.shootPlanned : null,
+        shootEnvironment: intake.shootPlanned ? String(intake.shootEnvironment || "").trim() : "",
         coreMaterial: intake.coreMaterial || ""
     };
 }
