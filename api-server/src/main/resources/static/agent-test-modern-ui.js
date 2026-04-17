@@ -11,7 +11,7 @@ const AGENT_TEST_PAGE_FLOW = [
     { page: "chat", label: "기획", path: "/agent-test-chat.html", hint: "기획 각도 · 브리프" },
     { page: "guide", label: "생성", path: "/agent-test-guide.html", hint: "생성 · 미리보기" }
 ];
-const AGENT_TEST_SPACE_BACKGROUND_IMAGE = "/assets/agent-test/backgrounds/space-odyssey.jpg";
+const AGENT_TEST_SPACE_BACKGROUND_IMAGE = "/assets/agent-test/backgrounds/space-odyssey.webp";
 const URL_HERO_BACKGROUND_IMAGE = AGENT_TEST_SPACE_BACKGROUND_IMAGE;
 const ANALYSIS_PAGE_BACKGROUND_IMAGE = AGENT_TEST_SPACE_BACKGROUND_IMAGE;
 const AGENT_TEST_ASSET_BASE = "/assets/agent-test";
@@ -909,9 +909,8 @@ function renderIntakePage(initial = false) {
 
     const currentStep = state.project?.currentStep || "INTAKE_FORM";
     const selectedCategory = state.project?.category || state.draft.category || DEFAULT_CATEGORY;
-    const selectedPresetKey = resolveIntakePresetKey(selectedCategory);
-    const selectedPreset = INTAKE_CATEGORY_PRESET_MAP[selectedPresetKey] || INTAKE_CATEGORY_PRESET_MAP.PRODUCT_PROMOTION;
     const intake = state.draft.intake || {};
+    const selectedPresetKey = intake.categoryPreset || "";
     const intakeFailure = resolvePageFailure("intake");
     const readyToSubmit = isIntakePresetReady({ ...intake, categoryPreset: selectedPresetKey }, selectedCategory);
     const resolvedLoadingMessage = state.loading?.active
@@ -3465,14 +3464,7 @@ function buildDeepDiveAnalysisTab(benchmark, submission, currentStep) {
                     <span class="agent-chip is-neutral">${escapeHTML(benchmark.analysisVersion || currentStep || "analysis")}</span>
                 </div>
             </section>
-            <section class="agent-analysis-foot-grid">
-                ${buildAnalysisMiniBlock("훅 브레이크다운", splitLines(intrinsic.hook_breakdown))}
-                ${buildAnalysisMiniBlock("스토리 브레이크다운", splitLines(intrinsic.plot_breakdown))}
-                ${buildAnalysisMiniBlock("편집 브레이크다운", splitLines(intrinsic.editing_breakdown))}
-                ${buildAnalysisMiniBlock("타겟층 해석", splitLines(intrinsic.target_audience_profile))}
-                ${buildAnalysisMiniTrendBlock("트렌드 맥락", trend.trend_summary || "")}
-                ${buildAnalysisMiniBlock("바이럴 포인트", splitLines(intrinsic.viral_point_breakdown))}
-            </section>
+            ${buildDeepDiveTakeawaysBlock(finalDeepDive.applied_takeaways)}
             ${sceneRows.length ? `
                 <section class="agent-analysis-scene-section">
                     <h3>씬 단위 편집 포인트 / 구조와 캡처</h3>
@@ -3486,6 +3478,14 @@ function buildDeepDiveAnalysisTab(benchmark, submission, currentStep) {
             </section>
         </div>
     `;
+}
+
+function buildDeepDiveTakeawaysBlock(takeaways) {
+    const normalized = arrayOrSingle(takeaways).filter(Boolean);
+    if (!normalized.length) {
+        return "";
+    }
+    return buildAnalysisMiniBlock("적용 인사이트", normalized);
 }
 
 function buildAnalysisKeyCallout(title, body) {

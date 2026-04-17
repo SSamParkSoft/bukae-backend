@@ -258,6 +258,28 @@ test.describe("agent-test static UI smoke", () => {
               }
             ]
           },
+          deep_dive_analysis: {
+            status: "COMPLETED",
+            intrinsic_analysis: {
+              hook_breakdown: "중복 훅 상세",
+              plot_breakdown: "중복 스토리 상세",
+              editing_breakdown: "중복 편집 상세",
+              target_audience_profile: "중복 타겟 상세",
+              viral_point_breakdown: "중복 바이럴 상세"
+            },
+            trend_overlay: {
+              trend_summary: "중복 트렌드 상세"
+            },
+            grounding: {
+              sources: [],
+              grounded_claims: []
+            },
+            final_deep_dive: {
+              benchmark_deep_dive_long: "딥다이브 리포트 본문",
+              analysis_summary_long: "딥다이브 요약",
+              applied_takeaways: ["첫 컷 문제 제기"]
+            }
+          },
           normalized_analysis_tabs: {
             version: "benchmark_analysis_tabs.v1",
             source: {
@@ -422,6 +444,13 @@ test.describe("agent-test static UI smoke", () => {
     await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='structure'] .agent-analysis-scene-tile")).toHaveCount(0);
     await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='structure']").getByText("씬 단위 편집 포인트 / 구조와 캡처")).toHaveCount(0);
     await page.locator("label[for='agent-analysis-tab-deep-dive']").click();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='deep-dive']").getByText("딥다이브 리포트 본문", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='deep-dive']").getByText("적용 인사이트", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='deep-dive']").getByText("첫 컷 문제 제기", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='deep-dive']").getByText("훅 브레이크다운", { exact: true })).toHaveCount(0);
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='deep-dive']").getByText("스토리 브레이크다운", { exact: true })).toHaveCount(0);
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='deep-dive']").getByText("편집 브레이크다운", { exact: true })).toHaveCount(0);
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='deep-dive']").getByText("타겟층 해석", { exact: true })).toHaveCount(0);
     await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='deep-dive']").getByText("씬 단위 편집 포인트 / 구조와 캡처")).toBeVisible();
     await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='deep-dive'] .agent-analysis-scene-tile")).toHaveCount(1);
     await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='deep-dive']").getByText("대사 근거")).toBeVisible();
@@ -441,7 +470,7 @@ test.describe("agent-test static UI smoke", () => {
       };
       draft.draft.category = "PRODUCT_PROMOTION";
       draft.draft.intake = {
-        categoryPreset: "PRODUCT_PROMOTION",
+        categoryPreset: "",
         faceExposurePlan: "",
         targetDurationSec: "",
         shootPlanned: false,
@@ -454,6 +483,12 @@ test.describe("agent-test static UI smoke", () => {
     await expect(page.locator(".agent-intake-preset-sidebar__step.is-active")).toContainText("기획 프리세팅");
     await expect(page.getByRole("button", { name: "상품 홍보형" })).toBeVisible();
     await expect(page.getByRole("button", { name: "정보 전달형" })).toBeVisible();
+    await expect(page.locator("[data-intake-category-key].is-active")).toHaveCount(0);
+    const productButton = page.getByRole("button", { name: "상품 홍보형" });
+    await expect(productButton).toHaveCSS("background-color", "rgba(255, 255, 255, 0.4)");
+    await productButton.click();
+    await expect(productButton).toHaveClass(/is-active/);
+    await expect(productButton).toHaveCSS("background-color", "rgba(255, 255, 255, 0.1)");
     await expect(page.locator("#agent-intake-duration")).toBeVisible();
     await expect(page.locator("#agent-intake-core-material")).toBeVisible();
     await expect(page.getByRole("button", { name: "다음 단계" })).toBeDisabled();

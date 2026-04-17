@@ -3372,9 +3372,9 @@ body[data-agent-page="guide"]::after {
     border-radius: 8px;
     min-height: 56px;
     padding: 12px 24px;
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.4);
     backdrop-filter: blur(2px);
-    color: rgba(255, 255, 255, 0.4);
+    color: #fff;
     display: flex;
     align-items: center;
     gap: 16px;
@@ -3386,13 +3386,19 @@ body[data-agent-page="guide"]::after {
 
 .agent-intake-preset-choice:hover,
 .agent-intake-preset-choice:focus-visible {
-    background: rgba(255, 255, 255, 0.18);
+    background: rgba(255, 255, 255, 0.32);
     transform: translateY(-1px);
 }
 
 .agent-intake-preset-choice.is-active {
-    background: rgba(255, 255, 255, 0.4);
-    color: #fff;
+    background: rgba(255, 255, 255, 0.1);
+    color: rgba(255, 255, 255, 0.4);
+}
+
+.agent-intake-preset-choice.is-active:hover,
+.agent-intake-preset-choice.is-active:focus-visible {
+    background: rgba(255, 255, 255, 0.1);
+    transform: none;
 }
 
 .agent-intake-preset-choice__icon {
@@ -3409,11 +3415,11 @@ body[data-agent-page="guide"]::after {
     width: 32px;
     height: 32px;
     object-fit: contain;
-    opacity: 0.82;
+    opacity: 1;
 }
 
 .agent-intake-preset-choice.is-active .agent-intake-preset-choice__icon-asset {
-    opacity: 1;
+    opacity: 0.42;
 }
 
 .agent-intake-preset-choice__label {
@@ -4055,8 +4061,9 @@ body.agent-process-open .agent-process-modal {
     gap: 18px;
     padding: 16px;
     border-radius: 22px;
-    border: 1px solid var(--agent-line);
-    background: rgba(255, 255, 255, 0.78);
+    border: 1px solid var(--agent-analysis-line-soft);
+    background: var(--agent-analysis-glass-mid);
+    backdrop-filter: blur(2px);
 }
 
 .agent-analysis-scene-tile__image {
@@ -4068,6 +4075,25 @@ body.agent-process-open .agent-process-modal {
     display: grid;
     gap: 12px;
     padding-top: 2px;
+}
+
+.agent-analysis-scene-tile__copy h3 {
+    color: #fff;
+}
+
+.agent-analysis-scene-tile__copy p,
+.agent-analysis-scene-tile .agent-narrative-section p,
+.agent-analysis-scene-tile .agent-bullet-list {
+    color: var(--agent-analysis-copy-strong);
+}
+
+.agent-analysis-scene-tile .agent-narrative-section h3 {
+    color: var(--agent-analysis-copy-muted);
+}
+
+.agent-analysis-scene-tile .agent-narrative-section,
+.agent-analysis-scene-tile .agent-bullet-list {
+    border-color: var(--agent-analysis-line-soft);
 }
 
 .agent-scene-list {
