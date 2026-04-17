@@ -192,11 +192,16 @@ public class ProjectRuntimeInternalService {
                 ? List.of()
                 : planningMessageRepository.findByPlanningSessionIdOrderByCreatedAtAsc(planningSession.getPlanningSessionId())
                 .stream()
-                .map(message -> Map.<String, Object>of(
-                        "role", message.getRole(),
-                        "message_type", message.getMessageType(),
-                        "content", message.getContent() != null ? message.getContent() : ""
-                ))
+                .map(message -> {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("role", message.getRole());
+                    item.put("message_type", message.getMessageType());
+                    item.put("content", message.getContent() != null ? message.getContent() : "");
+                    if (message.getPayload() != null && !message.getPayload().isEmpty()) {
+                        item.put("payload", message.getPayload());
+                    }
+                    return item;
+                })
                 .toList();
 
         Map<String, Object> intakeContext = new LinkedHashMap<>();

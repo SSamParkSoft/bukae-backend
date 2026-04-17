@@ -18,6 +18,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Slf4j
@@ -128,7 +129,8 @@ public class TemporalWorkflowGatewayImpl implements TemporalWorkflowGateway {
                 Map.of(
                         "planningSessionId", request.planningSessionId(),
                         "messageType", request.messageType(),
-                        "messageLength", request.message() != null ? request.message().length() : 0
+                        "messageLength", request.message() != null ? request.message().length() : 0,
+                        "payloadKeys", request.payload() != null ? request.payload().keySet() : Set.of()
                 ),
                 request
         );

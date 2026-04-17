@@ -2570,6 +2570,46 @@ body[data-agent-page="guide"]::after {
     white-space: nowrap;
 }
 
+.agent-planning-bridge-custom {
+    margin-top: 10px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+}
+
+.agent-planning-bridge-custom__input {
+    min-width: 0;
+    height: 48px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+    padding: 0 16px;
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    font: inherit;
+    outline: none;
+}
+
+.agent-planning-bridge-custom__input::placeholder {
+    color: rgba(255, 255, 255, 0.36);
+}
+
+.agent-planning-bridge-custom__input:focus {
+    border-color: rgba(255, 255, 255, 0.42);
+    background: rgba(255, 255, 255, 0.12);
+}
+
+.agent-planning-bridge-custom__button {
+    height: 48px;
+    border: 0;
+    border-radius: 8px;
+    padding: 0 18px;
+    background: rgba(255, 255, 255, 0.92);
+    color: #050505;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
 .agent-planning-experience-bottom-bar {
     position: fixed;
     left: 50%;
@@ -4104,6 +4144,21 @@ body.agent-process-open .agent-process-modal {
     color: #fff;
 }
 
+.agent-analysis-scene-tile .agent-eyebrow {
+    color: rgba(255, 255, 255, 0.72);
+}
+
+.agent-analysis-scene-tile .agent-inline-meta {
+    color: rgba(255, 255, 255, 0.78);
+}
+
+.agent-analysis-scene-tile .agent-chip.is-neutral,
+.agent-analysis-scene-tile .agent-status-chip.is-neutral {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.14);
+    color: rgba(255, 255, 255, 0.82);
+}
+
 .agent-analysis-scene-tile__copy p,
 .agent-analysis-scene-tile .agent-narrative-section p,
 .agent-analysis-scene-tile .agent-bullet-list {
@@ -4143,6 +4198,17 @@ body.agent-process-open .agent-process-modal {
     flex-wrap: wrap;
     padding: 16px;
     cursor: pointer;
+}
+
+.agent-scene-card__head .agent-eyebrow {
+    color: rgba(17, 17, 17, 0.58);
+}
+
+.agent-scene-card__head .agent-chip.is-neutral,
+.agent-scene-card__head .agent-status-chip.is-neutral {
+    background: rgba(17, 17, 17, 0.06);
+    border-color: rgba(17, 17, 17, 0.1);
+    color: rgba(17, 17, 17, 0.72);
 }
 
 .agent-scene-card__head::-webkit-details-marker {

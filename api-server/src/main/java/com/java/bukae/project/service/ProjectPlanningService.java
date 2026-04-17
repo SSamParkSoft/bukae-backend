@@ -28,6 +28,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -73,13 +74,14 @@ public class ProjectPlanningService {
         PlanningSession session = planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
                 .orElseGet(() -> planningSessionRepository.save(PlanningSession.create(projectId, "revise")));
 
+        Map<String, Object> messagePayload = buildPlanningMessagePayload(request);
         planningMessageRepository.save(PlanningMessage.create(
                 session.getPlanningSessionId(),
                 projectId,
                 "user",
                 request.messageType().trim(),
                 request.message().trim(),
-                null
+                messagePayload.isEmpty() ? null : messagePayload
         ));
 
         session.incrementTurnCount();
@@ -102,7 +104,8 @@ public class ProjectPlanningService {
                 projectId,
                 session.getPlanningSessionId(),
                 request.messageType().trim(),
-                request.message().trim()
+                request.message().trim(),
+                messagePayload
         ));
 
         return buildPendingPlanningResponse(project, session, "요청한 planning 수정 사항을 반영 중입니다.");
@@ -148,7 +151,8 @@ public class ProjectPlanningService {
                 projectId,
                 session.getPlanningSessionId(),
                 "refresh_request",
-                "refresh_mode=" + request.refreshMode().trim()
+                "refresh_mode=" + request.refreshMode().trim(),
+                Map.of("refresh_mode", request.refreshMode().trim(), "message_type", "refresh_request")
         ));
 
         return buildPendingPlanningResponse(project, session, "새 planning 옵션 세트를 생성 중입니다.");
@@ -232,6 +236,19 @@ public class ProjectPlanningService {
 
     private Map<String, Object> resolvePlanningArtifacts(PlanningView planningView) {
         return planningView.getPlanningArtifacts() != null ? planningView.getPlanningArtifacts() : Map.of();
+    }
+
+    private Map<String, Object> buildPlanningMessagePayload(SubmitPlanningMessageRequest request) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        if (request.payload() != null) {
+            for (Map.Entry<String, Object> entry : request.payload().entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null) {
+                    payload.put(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+        payload.putIfAbsent("message_type", request.messageType().trim());
+        return payload;
     }
 
     private Map<String, Object> copyObjectMap(Object rawValue) {

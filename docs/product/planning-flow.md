@@ -27,7 +27,8 @@
   - `shootPlanned`가 켜지면 `shootEnvironment`를 같은 단계에서 함께 받는다.
 - `AI 기획 pt.1`은 더 이상 "기획안 선택 브리지"가 아니라 부족 슬롯 인터뷰 화면이다.
   - 분석 + 프리세팅만으로 충분하지 않은 슬롯을 AI가 계산한다.
-  - 부족 슬롯 중 우선순위가 높은 최대 4개를 질문 카드로 동시에 노출한다.
+  - 부족 슬롯 중 우선순위가 높은 질문 카드를 동시에 노출한다.
+  - 기본은 4개를 먼저 노출하고, category상 필수 정보가 더 필요하면 최대 6개까지 확장한다.
   - 각 카드에는 질문 번호, 질문 본문, 분석 근거 요약, 선택지 버튼이 함께 있어야 한다.
   - 사용자는 카드형 선택지로 빠르게 응답하고, 충분히 채워지면 pt.2로 넘어간다.
 - 질문 기본 순서는 `hook_point -> story_direction -> core_message -> target_reaction -> cta_goal` 이지만, category와 intake 상태에 따라 첫 4개 질문 묶음은 달라질 수 있다.
@@ -38,7 +39,7 @@
 ## projection 기대값
 
 - 현재 질문과 남은 슬롯이 표시돼야 한다.
-- pt.1 렌더링용 질문 surface는 최대 4개의 카드로 잘라 읽을 수 있어야 한다.
+- pt.1 렌더링용 질문 surface는 기본 4개, 필요 시 최대 6개의 카드까지 읽을 수 있어야 한다.
 - 각 질문은 아래 필드를 안정적으로 가져야 한다.
   - `questionId`
   - `slotKey`
@@ -50,7 +51,10 @@
   - `required`
 - `candidateAngles`는 고정 3개가 아니라 기획 방향 제안 집합으로 해석한다.
 - brief 승인 가능 상태와 보정 필요 상태가 구분돼야 한다.
-- `clarifyingQuestions`는 분석 근거 기반 질문과 선택지를 함께 담아야 한다.
+- `clarifyingQuestions`는 분석 근거 기반 질문과 선택지를 함께 담아야 한다. AI worker는 deterministic slot 질문을 기본값으로 만들고, planning LLM이 성공하면 카테고리별 수집 기준과 사용자 고유 소재/증거/촬영 가능 장면 수집 기준으로 질문 문구/선택지/근거를 보정해 내려준다.
+- LLM 질문 보정 결과는 너무 짧은 질문, 중복 선택지, 허용되지 않은 slot, 슬롯 중복을 제거한 뒤 안전한 값만 overlay한다.
+- pt.1 답변은 `POST /planning/messages`에 `messageType=slot_answer`와 `payload.answer_source=planning_pt1`로 제출한다.
+- 답변 payload는 `question_id`, `slot_key`, `selected_option_id`, `selected_option_label`, `selected_option_value`를 포함해야 하며, backend는 이를 `planning_messages.payload`에 저장해 AI context로 넘긴다.
 - `canonicalSlotState`는 필수 슬롯과 supporting slot의 상태, 열린 슬롯, 다시 열린 슬롯을 보여줘야 한다.
 - supporting slot에는 고정 입력에서 잠근 값이 함께 반영돼야 한다.
   - `target_duration_sec`

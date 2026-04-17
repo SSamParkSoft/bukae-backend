@@ -1111,10 +1111,16 @@ function renderChatPage(initial = false) {
     const messages = Array.isArray(planning.messages) ? planning.messages : [];
     const briefs = Array.isArray(state.briefs) ? state.briefs : [];
     const brief = state.briefDetail || briefs.find((item) => item.briefVersionId === state.project?.activeBriefVersionId) || briefs[0] || null;
+    const serverWorkspaceReady = typeof hasPlanningWorkspaceEntered === "function"
+        ? hasPlanningWorkspaceEntered(planning, planning.planningSessionId)
+        : messages.some((message) => ["pt1_complete", "workspace_entered"].includes(String(message?.messageType || "").toLowerCase()));
     const showWorkspace = Boolean(
-        state.draft.planningWorkspaceReady
-        && state.draft.committedPlanningSessionId
-        && String(state.draft.committedPlanningSessionId) === String(planning.planningSessionId || "")
+        serverWorkspaceReady
+        || (
+            state.draft.planningWorkspaceReady
+            && state.draft.committedPlanningSessionId
+            && String(state.draft.committedPlanningSessionId) === String(planning.planningSessionId || "")
+        )
     );
     const processing = !state.planning && (state.project?.status === "PLANNING_IN_PROGRESS" || state.project?.currentStep === "PLANNING");
     const planningFailure = resolvePageFailure("planning");
@@ -1955,11 +1961,13 @@ function buildPlanningExperiencePage({ planning, angles, selectedIndex, selected
     const intakeHref = `/agent-test-intake.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}`;
     const guideHref = `/agent-test-guide.html${state.projectId ? `?projectId=${encodeURIComponent(state.projectId)}` : ""}`;
     const isWorkspace = Boolean(showWorkspace);
+    const pt1Questions = buildPlanningBridgeQuestions(planning, angles, selectedAngle, briefs);
+    const canEnterWorkspace = getPlanningPt1CanProceed(planning, pt1Questions);
     const title = isWorkspace ? "AI 기획 pt.2" : "AI 기획 pt.1";
     const subtitle = "레퍼런스 영상분석을 바탕으로 질문에 답해주세요. AI가 다음 영상의 기획 방향을 제안해 드릴게요.";
     const contentHTML = isWorkspace
         ? buildPlanningChatExperience({ planning, selectedAngle, messages, brief, briefs })
-        : buildPlanningPresetBridge({ planning, angles, selectedIndex, selectedAngle, briefs });
+        : buildPlanningPresetBridge({ planning, angles, selectedIndex, selectedAngle, briefs, questions: pt1Questions });
     const overlayHTML = processing ? buildPlanningExperienceLoadingOverlay() : "";
     return `
         <div class="agent-planning-experience-page ${processing ? "is-processing" : ""}">
@@ -1969,7 +1977,7 @@ function buildPlanningExperiencePage({ planning, angles, selectedIndex, selected
             <div class="agent-planning-experience-page__veil" aria-hidden="true"></div>
             ${buildPlanningExperienceHeader()}
             ${buildPlanningExperienceSidebar(intakeHref)}
-            ${buildPlanningExperienceNextRail(isWorkspace, guideHref)}
+            ${buildPlanningExperienceNextRail(isWorkspace, guideHref, canEnterWorkspace)}
             <main class="agent-planning-experience-main">
                 <div class="agent-planning-experience-heading">
                     <h1>${escapeHTML(title)}</h1>
@@ -2009,10 +2017,10 @@ function buildPlanningExperienceSidebar(previousHref) {
     ], previousHref);
 }
 
-function buildPlanningExperienceNextRail(isWorkspace, guideHref) {
+function buildPlanningExperienceNextRail(isWorkspace, guideHref, canEnterWorkspace = false) {
     const nextBody = isWorkspace
         ? buildExperienceNextLink("agent-planning-experience", guideHref)
-        : buildExperienceNextButton("agent-planning-experience", "planning-enter-workspace");
+        : buildExperienceNextButton("agent-planning-experience", "planning-enter-workspace", "다음 단계", "", canEnterWorkspace ? "" : " disabled");
     return `
         <aside class="agent-planning-experience-next">
             ${nextBody}
@@ -2020,8 +2028,21 @@ function buildPlanningExperienceNextRail(isWorkspace, guideHref) {
     `;
 }
 
-function buildPlanningPresetBridge({ planning, angles, selectedIndex, selectedAngle, briefs }) {
-    const questions = buildPlanningBridgeQuestions(planning, angles, selectedAngle, briefs);
+function buildPlanningPresetBridge({ planning, angles, selectedIndex, selectedAngle, briefs, questions }) {
+    if (!questions.length) {
+        return `
+            <section class="agent-planning-bridge-grid">
+                <article class="agent-planning-bridge-question">
+                    <div class="agent-planning-bridge-question__head">
+                        <strong>PT.1</strong>
+                        <span>질문 생성 대기</span>
+                        <p>백엔드에서 기획 질문을 생성하는 중입니다. 질문 카드가 준비되면 여기서 바로 답변할 수 있습니다.</p>
+                    </div>
+                </article>
+            </section>
+            <div class="agent-planning-experience-bottom-bar" aria-hidden="true"></div>
+        `;
+    }
     return `
         <section class="agent-planning-bridge-grid">
             ${questions.map((question, index) => buildPlanningBridgeQuestion(question, index)).join("")}
@@ -2031,56 +2052,84 @@ function buildPlanningPresetBridge({ planning, angles, selectedIndex, selectedAn
 }
 
 function buildPlanningBridgeQuestions(planning, angles, selectedAngle, briefs) {
-    const safeAngles = Array.isArray(angles) && angles.length
-        ? angles
-        : [
-            { title: "성취 결과 직접 공개", summary: "결과를 먼저 보여주고 이유를 따라가게 만드는 방향" },
-            { title: "노력 과정 중심 서사", summary: "과정의 고생과 맥락을 먼저 보여주는 방향" },
-            { title: "리뷰형 신뢰 확보", summary: "경험과 근거를 차분히 제시하는 방향" },
-            { title: "브이로그형 몰입", summary: "일상 장면 안에 메시지를 자연스럽게 섞는 방향" }
-        ];
-    const firstQuestion = {
-        eyebrow: "Q1",
-        title: "어떤 방향의 영상을 만들고 싶으신가요?",
-        summary: selectedAngle?.summary || planning.latestSummary || "레퍼런스 분석과 기획 프리세팅을 바탕으로 AI가 고른 추천 방향입니다.",
-        options: safeAngles.slice(0, 6).map((angle, index) => ({
-            label: guessObjectTitle(angle, ["title", "name", "angle_title", "label", "summary"]) || `기획 방향 ${index + 1}`,
-            active: index === getSelectedAngleIndex(),
-            angleIndex: index,
-        })),
+    const answers = state.draft?.planningPt1Answers || {};
+    const clarifyingQuestions = Array.isArray(planning?.clarifyingQuestions) ? planning.clarifyingQuestions.slice(0, 6) : [];
+    const mappedQuestions = clarifyingQuestions.map((question, index) => {
+        const meta = getPlanningQuestionMeta(question, index);
+        const questionId = meta.questionId;
+        const slotKey = meta.slotKey;
+        const questionTitle = meta.title;
+        const summary = question.referenceInsight || question.rationale || question.context || "선택지를 누르면 아래 입력창에 답변 초안이 들어갑니다.";
+        const allowCustom = question.allowCustom === true || question.allow_custom === true;
+        const options = (Array.isArray(question.options) ? question.options : []).filter((option) => {
+            const label = option.label || option.title || option.value || "";
+            return !isPlanningCustomOptionLabel(label);
+        }).slice(0, 6).map((option) => {
+            const label = option.label || option.title || option.value || "선택지";
+            return {
+                label,
+                value: option.value || label,
+                optionId: option.optionId || option.option_id || option.id || "",
+                active: String(answers[questionId] || "") === String(label),
+                questionTitle,
+                questionId,
+                slotKey,
+            };
+        });
+        return {
+            questionId,
+            slotKey,
+            eyebrow: `Q${index + 1}`,
+            title: questionTitle,
+            summary,
+            required: question.required !== false,
+            allowCustom,
+            customPlaceholder: question.customPlaceholder || question.custom_placeholder || "직접 답변을 입력해 주세요.",
+            options,
+        };
+    }).filter((question) => question.options.length || question.allowCustom);
+    return mappedQuestions.slice(0, 6);
+}
+
+function getPlanningQuestionMeta(question, index = 0) {
+    const questionId = String(question?.questionId || question?.question_id || question?.slotKey || question?.slot_key || `pt1_${index + 1}`);
+    const slotKey = String(question?.slotKey || question?.slot_key || questionId);
+    return {
+        questionId,
+        slotKey,
+        title: question?.title || question?.question || "이번 영상에서 더 중요한 선택은 무엇인가요?",
     };
-    const clarifyingQuestions = Array.isArray(planning?.clarifyingQuestions) ? planning.clarifyingQuestions.slice(0, 3) : [];
-    const mappedQuestions = clarifyingQuestions.map((question, index) => ({
-        eyebrow: `Q${index + 2}`,
-        title: question.question || question.title || "이번 영상에서 더 중요한 선택은 무엇인가요?",
-        summary: question.rationale || question.context || "선택지를 누르면 챗봇 입력창에 바로 반영됩니다.",
-        options: (Array.isArray(question.options) ? question.options : []).slice(0, 6).map((option) => ({
-            label: option.label || option.title || option.value || "선택지",
-            active: false,
-            questionTitle: question.title || question.question || "",
-        })),
-    })).filter((question) => question.options.length);
-    const fallbackQuestions = [
-        {
-            eyebrow: "Q2",
-            title: "레퍼런스에서 가장 살리고 싶은 포인트는 무엇인가요?",
-            summary: "훅, 구조, 자막, 톤 중 이번 영상에 가져갈 핵심을 고릅니다.",
-            options: ["초반 훅", "빠른 전개", "자막 톤", "감정 서사"].map((label) => ({ label, active: false, questionTitle: "레퍼런스 활용 포인트" })),
-        },
-        {
-            eyebrow: "Q3",
-            title: "시청자가 어떤 감정을 느끼면 좋겠나요?",
-            summary: "이 선택은 이후 챗봇 질문의 톤과 브리프 방향을 정하는 기준이 됩니다.",
-            options: ["대리만족", "신뢰", "궁금증", "공감"].map((label) => ({ label, active: false, questionTitle: "목표 감정" })),
-        },
-        {
-            eyebrow: "Q4",
-            title: "기획에서 가장 피하고 싶은 방향은 무엇인가요?",
-            summary: "불필요한 스타일을 미리 제외해 AI 기획의 탐색 범위를 줄입니다.",
-            options: ["과장된 연출", "정보 과밀", "느린 전개", "광고 느낌"].map((label) => ({ label, active: false, questionTitle: "회피 방향" })),
-        }
-    ];
-    return [firstQuestion, ...(mappedQuestions.length ? mappedQuestions : fallbackQuestions)].slice(0, 4);
+}
+
+function getPlanningOptionMeta(option) {
+    const label = option?.label || option?.title || option?.value || "선택지";
+    return {
+        label,
+        value: option?.value || label,
+        optionId: option?.optionId || option?.option_id || option?.id || "",
+    };
+}
+
+function isPlanningCustomOptionLabel(label) {
+    const normalized = String(label || "").replace(/\s+/g, "").toLowerCase();
+    return ["직접입력", "직접작성", "기타", "custom", "other"].includes(normalized);
+}
+
+function getPlanningPt1CanProceed(planning, questions) {
+    if (planning?.readyForApproval) {
+        return true;
+    }
+    const items = Array.isArray(questions) ? questions : [];
+    if (!items.length) {
+        return true;
+    }
+    const answers = state.draft?.planningPt1Answers || {};
+    const answeredCount = items.filter((question) => {
+        const key = String(question.questionId || "");
+        return Boolean(key && String(answers[key] || "").trim());
+    }).length;
+    const threshold = Math.min(3, items.length);
+    return answeredCount >= threshold;
 }
 
 function buildPlanningBridgeQuestion(question, index) {
@@ -2095,8 +2144,8 @@ function buildPlanningBridgeQuestion(question, index) {
             <div class="agent-planning-bridge-options">
                 ${(question.options || []).map((option, optionIndex) => {
                     const extraAttrs = option.angleIndex !== undefined
-                        ? `data-angle-index="${escapeAttribute(String(option.angleIndex))}"`
-                        : `data-planning-question-title="${escapeAttribute(option.questionTitle || question.title || "")}" data-planning-option-label="${escapeAttribute(option.label || "")}"`;
+                        ? `data-angle-index="${escapeAttribute(String(option.angleIndex))}" data-planning-question-id="${escapeAttribute(option.questionId || question.questionId || "")}" data-planning-option-label="${escapeAttribute(option.label || "")}" data-planning-question-title="${escapeAttribute(option.questionTitle || question.title || "")}"`
+                        : `data-planning-question-id="${escapeAttribute(option.questionId || question.questionId || "")}" data-planning-slot-key="${escapeAttribute(option.slotKey || question.slotKey || "")}" data-planning-question-title="${escapeAttribute(option.questionTitle || question.title || "")}" data-planning-option-id="${escapeAttribute(option.optionId || "")}" data-planning-option-label="${escapeAttribute(option.label || "")}" data-planning-option-value="${escapeAttribute(option.value || option.label || "")}"`;
                     return `
                         <button type="button" class="agent-planning-bridge-option ${option.active ? "is-active" : ""}" ${extraAttrs}>
                             <span>${escapeHTML(optionLetters[optionIndex] || `${optionIndex + 1}.`)}</span>
@@ -2105,7 +2154,30 @@ function buildPlanningBridgeQuestion(question, index) {
                     `;
                 }).join("")}
             </div>
+            ${question.allowCustom ? buildPlanningCustomAnswerField(question) : ""}
         </article>
+    `;
+}
+
+function buildPlanningCustomAnswerField(question) {
+    return `
+        <div class="agent-planning-bridge-custom">
+            <input
+                type="text"
+                class="agent-planning-bridge-custom__input"
+                data-planning-custom-input="${escapeAttribute(question.questionId || "")}"
+                placeholder="${escapeAttribute(question.customPlaceholder || "직접 답변을 입력해 주세요.")}"
+                aria-label="${escapeAttribute(`${question.title || "기획 질문"} 직접 입력`)}"
+            >
+            <button
+                type="button"
+                class="agent-planning-bridge-custom__button"
+                data-planning-custom-submit="true"
+                data-planning-question-id="${escapeAttribute(question.questionId || "")}"
+                data-planning-slot-key="${escapeAttribute(question.slotKey || question.questionId || "")}"
+                data-planning-question-title="${escapeAttribute(question.title || "")}"
+            >입력 반영</button>
+        </div>
     `;
 }
 
@@ -2206,8 +2278,8 @@ function buildPlanningExperienceComposer(brief) {
 
 function buildPlanningStageStepper({ showWorkspace = false, hasBrief = false, isApproved = false } = {}) {
     const items = [
-        { title: "기획안 선택", active: !showWorkspace, done: showWorkspace || hasBrief || isApproved },
-        { title: "질문 답변", active: showWorkspace && !hasBrief, done: hasBrief || isApproved },
+        { title: "질문 답변", active: !showWorkspace, done: showWorkspace || hasBrief || isApproved },
+        { title: "기획 대화", active: showWorkspace && !hasBrief, done: hasBrief || isApproved },
         { title: "브리프 승인", active: hasBrief && !isApproved, done: isApproved }
     ];
     return `
@@ -2320,27 +2392,43 @@ function buildPlanningQuestionPanel(planning) {
         return "";
     }
 
-    const cards = questions.slice(0, 3).map((question) => {
-        const options = Array.isArray(question.options) ? question.options : [];
+    const cards = questions.slice(0, 6).map((question, index) => {
+        const meta = getPlanningQuestionMeta(question, index);
+        const allowCustom = question.allowCustom === true || question.allow_custom === true;
+        const options = Array.isArray(question.options)
+            ? question.options.filter((option) => !isPlanningCustomOptionLabel(option.label || option.title || option.value || ""))
+            : [];
         return `
             <article class="agent-preview-card">
-                <strong>${escapeHTML(question.title || "확인 질문")}</strong>
+                <strong>${escapeHTML(meta.title || "확인 질문")}</strong>
                 <span>${escapeHTML(question.question || "")}</span>
                 ${options.length ? `
                     <div class="agent-chip-grid" style="margin-top: 12px;">
-                        ${options.map((option) => `
-                            <button
-                                type="button"
-                                class="agent-chip agent-chip--toggle"
-                                data-planning-question-id="${escapeAttribute(question.question_id || "")}"
-                                data-planning-question-title="${escapeAttribute(question.title || "")}"
-                                data-planning-option-label="${escapeAttribute(option.label || "")}"
-                            >
-                                ${escapeHTML(option.label || "")}
-                            </button>
-                        `).join("")}
+                        ${options.map((option) => {
+                            const optionMeta = getPlanningOptionMeta(option);
+                            return `
+                                <button
+                                    type="button"
+                                    class="agent-chip agent-chip--toggle"
+                                    data-planning-question-id="${escapeAttribute(meta.questionId)}"
+                                    data-planning-slot-key="${escapeAttribute(meta.slotKey)}"
+                                    data-planning-question-title="${escapeAttribute(meta.title)}"
+                                    data-planning-option-id="${escapeAttribute(optionMeta.optionId)}"
+                                    data-planning-option-label="${escapeAttribute(optionMeta.label)}"
+                                    data-planning-option-value="${escapeAttribute(optionMeta.value)}"
+                                >
+                                    ${escapeHTML(optionMeta.label)}
+                                </button>
+                            `;
+                        }).join("")}
                     </div>
-                ` : `<div class="agent-copy" style="margin-top: 10px;">직접 입력으로 답변해 주세요.</div>`}
+                ` : ""}
+                ${allowCustom ? buildPlanningCustomAnswerField({
+                    questionId: meta.questionId,
+                    slotKey: meta.slotKey,
+                    title: meta.title,
+                    customPlaceholder: question.customPlaceholder || question.custom_placeholder || "직접 답변을 입력해 주세요.",
+                }) : (!options.length ? `<div class="agent-copy" style="margin-top: 10px;">이 질문은 다음 채팅 단계에서 직접 확인합니다.</div>` : "")}
             </article>
         `;
     }).join("");
@@ -4265,7 +4353,7 @@ function deriveAngleHighlights(angle) {
 
 function getVisiblePlanningMessages(messages) {
     const source = Array.isArray(messages) ? messages : [];
-    const hiddenTypes = new Set(["planning_summary", "candidate_angles", "system_summary"]);
+    const hiddenTypes = new Set(["planning_summary", "candidate_angles", "system_summary", "pt1_complete", "workspace_entered"]);
     const filtered = source.filter((message) => !hiddenTypes.has(String(message?.messageType || "").toLowerCase()));
     return filtered.length ? filtered : source.slice(-6);
 }
@@ -4324,6 +4412,8 @@ function planningMessageTypeLabel(type) {
         message: "메시지",
         free_text: "대화",
         angle_selection: "기획안 선택",
+        pt1_complete: "PT.1 완료",
+        workspace_entered: "PT.2 진입",
         planning_summary: "기획 요약",
         candidate_angles: "기획 각도",
         system_summary: "시스템 요약"
@@ -4829,8 +4919,12 @@ function bindChatForms(initial = false) {
         card.dataset.agentModernBound = "1";
         card.addEventListener("click", () => {
             const index = Number(card.getAttribute("data-angle-index"));
+            const questionId = card.getAttribute("data-planning-question-id") || "fallback_angle";
+            const optionLabel = card.getAttribute("data-planning-option-label") || "";
             updateState((draft) => {
                 draft.draft.selectedAngleIndex = index;
+                draft.draft.planningPt1Answers = draft.draft.planningPt1Answers || {};
+                draft.draft.planningPt1Answers[questionId] = optionLabel;
             });
             renderCurrentPage();
         });
@@ -4858,22 +4952,104 @@ function bindChatForms(initial = false) {
             return;
         }
         button.dataset.agentModernBound = "1";
-        button.addEventListener("click", () => {
+        button.addEventListener("click", async () => {
+            const questionId = button.getAttribute("data-planning-question-id") || "";
+            const slotKey = button.getAttribute("data-planning-slot-key") || questionId;
             const questionTitle = button.getAttribute("data-planning-question-title") || "";
+            const optionId = button.getAttribute("data-planning-option-id") || "";
             const optionLabel = button.getAttribute("data-planning-option-label") || "";
+            const optionValue = button.getAttribute("data-planning-option-value") || optionLabel;
             updateState((draft) => {
                 draft.draft.planningMessage = buildPlanningOptionDraft(questionTitle, optionLabel);
+                draft.draft.planningPt1Answers = draft.draft.planningPt1Answers || {};
+                if (questionId) {
+                    draft.draft.planningPt1Answers[questionId] = optionLabel;
+                }
             });
             renderCurrentPage();
-            const nextInput = document.querySelector("#agent-planning-message");
-            const composer = nextInput?.closest(".agent-planning-composer");
-            if (composer) {
-                composer.classList.add("is-composer-highlighted");
-                window.setTimeout(() => composer.classList.remove("is-composer-highlighted"), 1000);
+            try {
+                if (typeof submitPlanningQuestionAnswer === "function") {
+                    await submitPlanningQuestionAnswer({
+                        questionId,
+                        slotKey,
+                        questionTitle,
+                        optionId,
+                        optionLabel,
+                        optionValue,
+                    });
+                }
+            } catch (error) {
+                console.error(error);
+                updateState((draft) => {
+                    draft.error = error.message || String(error);
+                });
+                renderCurrentPage();
             }
-            if (nextInput && typeof nextInput.focus === "function") {
-                nextInput.focus();
+        });
+    });
+
+    const planningCustomButtons = Array.from(document.querySelectorAll("[data-planning-custom-submit]"));
+    planningCustomButtons.forEach((button) => {
+        if (button.dataset.agentModernBound) {
+            return;
+        }
+        button.dataset.agentModernBound = "1";
+        button.addEventListener("click", async () => {
+            const questionId = button.getAttribute("data-planning-question-id") || "";
+            const slotKey = button.getAttribute("data-planning-slot-key") || questionId;
+            const questionTitle = button.getAttribute("data-planning-question-title") || "";
+            const container = button.closest(".agent-planning-bridge-custom") || button.parentElement;
+            const escapedQuestionId = typeof CSS !== "undefined" && typeof CSS.escape === "function"
+                ? CSS.escape(questionId)
+                : questionId.replace(/["\\]/g, "\\$&");
+            const input = container?.querySelector(`[data-planning-custom-input="${escapedQuestionId}"]`) || container?.querySelector("[data-planning-custom-input]");
+            const customValue = String(input?.value || "").trim();
+            if (!customValue) {
+                input?.focus();
+                return;
             }
+            updateState((draft) => {
+                draft.draft.planningMessage = buildPlanningOptionDraft(questionTitle, customValue);
+                draft.draft.planningPt1Answers = draft.draft.planningPt1Answers || {};
+                if (questionId) {
+                    draft.draft.planningPt1Answers[questionId] = customValue;
+                }
+            });
+            renderCurrentPage();
+            try {
+                if (typeof submitPlanningQuestionAnswer === "function") {
+                    await submitPlanningQuestionAnswer({
+                        questionId,
+                        slotKey,
+                        questionTitle,
+                        optionId: "custom",
+                        optionLabel: customValue,
+                        optionValue: customValue,
+                        customValue,
+                    });
+                }
+            } catch (error) {
+                console.error(error);
+                updateState((draft) => {
+                    draft.error = error.message || String(error);
+                });
+                renderCurrentPage();
+            }
+        });
+    });
+
+    const planningCustomInputs = Array.from(document.querySelectorAll("[data-planning-custom-input]"));
+    planningCustomInputs.forEach((input) => {
+        if (input.dataset.agentModernBound) {
+            return;
+        }
+        input.dataset.agentModernBound = "1";
+        input.addEventListener("keydown", (event) => {
+            if (event.key !== "Enter") {
+                return;
+            }
+            event.preventDefault();
+            input.closest(".agent-planning-bridge-custom")?.querySelector("[data-planning-custom-submit]")?.click();
         });
     });
 }

@@ -118,6 +118,7 @@ const DEFAULT_STATE = {
         planningMessage: "",
         planningMessageType: "free_text",
         planningRefreshMode: "more_options",
+        planningPt1Answers: {},
         selectedAngleIndex: 0,
         planningWorkspaceReady: false,
         committedPlanningAngleId: "",
@@ -689,6 +690,7 @@ async function refreshPlanningBundle() {
             && String(draft.draft.committedPlanningSessionId) !== String(planning?.planningSessionId || "")
         ) {
             draft.draft.planningWorkspaceReady = false;
+            draft.draft.planningPt1Answers = {};
             draft.draft.selectedAngleIndex = 0;
             draft.draft.committedPlanningAngleId = "";
             draft.draft.committedPlanningSessionId = "";
@@ -1254,7 +1256,25 @@ function buildPollRenderSignature() {
         backgroundFailureSummary: state.backgroundFailure?.summary || null,
         lastTimelineEventType: lastTimelineItem?.eventType || null,
         lastTimelineCreatedAt: lastTimelineItem?.createdAt || null,
+        planningQuestionSignature: buildPlanningQuestionSignature(planning),
     });
+}
+
+function buildPlanningQuestionSignature(planning) {
+    const questions = Array.isArray(planning?.clarifyingQuestions) ? planning.clarifyingQuestions : [];
+    return questions.slice(0, 6).map((question) => ({
+        id: question.questionId || question.question_id || null,
+        slot: question.slotKey || question.slot_key || null,
+        title: question.title || null,
+        question: question.question || null,
+        options: Array.isArray(question.options)
+            ? question.options.slice(0, 6).map((option) => [
+                option.optionId || option.option_id || option.id || null,
+                option.label || option.title || null,
+                option.value || null
+            ])
+            : []
+    }));
 }
 
 function stopPagePolling() {
@@ -1761,6 +1781,7 @@ async function submitIntake() {
     updateState((draft) => {
         draft.benchmark.referenceSelection = draft.benchmark.referenceSelection || null;
         draft.draft.planningWorkspaceReady = false;
+        draft.draft.planningPt1Answers = {};
         draft.draft.selectedAngleIndex = 0;
         draft.draft.committedPlanningAngleId = "";
         draft.draft.committedPlanningSessionId = "";
@@ -1932,6 +1953,64 @@ async function submitPlanningMessage() {
     renderRuntimePage();
 }
 
+async function submitPlanningQuestionAnswer(answer) {
+    if (!state.projectId) {
+        throw new Error("project가 없습니다.");
+    }
+    const questionId = String(answer?.questionId || "").trim();
+    const slotKey = String(answer?.slotKey || questionId).trim();
+    const questionTitle = String(answer?.questionTitle || "기획 질문").trim();
+    const optionId = String(answer?.optionId || "").trim();
+    const optionLabel = String(answer?.optionLabel || "").trim();
+    const optionValue = String(answer?.optionValue || optionLabel).trim();
+    const customValue = String(answer?.customValue || "").trim();
+    const answerLabel = customValue || optionLabel;
+    if (!questionId || !answerLabel) {
+        throw new Error("선택한 PT.1 답변 정보를 확인할 수 없습니다.");
+    }
+
+    setLoadingState(true, "선택한 답변을 기획 엔진에 반영하는 중입니다.", {
+        action: "planning-submit-message",
+        scope: currentPageName()
+    });
+    try {
+        const message = buildPlanningOptionDraft(questionTitle, answerLabel);
+        const response = await apiRequest(`/projects/${state.projectId}/planning/messages`, {
+            method: "POST",
+            body: {
+                message,
+                messageType: "slot_answer",
+                payload: {
+                    question_id: questionId,
+                    question_title: questionTitle,
+                    slot_key: slotKey,
+                    selected_option_id: optionId,
+                    selected_option_label: optionLabel,
+                    selected_option_value: optionValue,
+                    custom_value: customValue || null,
+                    answer_source: "planning_pt1",
+                }
+            }
+        });
+
+        updateState((draft) => {
+            draft.planning = response;
+            draft.draft.planningMessage = "";
+            draft.draft.planningMessageType = "free_text";
+            draft.draft.planningPt1Answers = draft.draft.planningPt1Answers || {};
+            draft.draft.planningPt1Answers[questionId] = answerLabel;
+            draft.error = null;
+        });
+        await refreshProjectBundle();
+        await refreshPlanningBundle();
+        setLoadingState(false);
+        renderRuntimePage();
+    } catch (error) {
+        setLoadingState(false);
+        throw error;
+    }
+}
+
 function buildPlanningAngleSelectionMessage(angle) {
     const angleId = String(angle?.angle_id || angle?.angleId || `angle_${getSelectedAngleIndex() + 1}`);
     const title = String(angle?.title || "선택한 기획안").trim();
@@ -1951,12 +2030,20 @@ async function submitPlanningAngleSelection() {
     }
 
     const selectedAngle = getSelectedPlanningAngle();
-    if (!selectedAngle) {
-        throw new Error("선택한 기획안이 없습니다.");
-    }
-
-    const angleId = String(selectedAngle.angle_id || selectedAngle.angleId || `angle_${getSelectedAngleIndex() + 1}`);
+    const angleId = selectedAngle
+        ? String(selectedAngle.angle_id || selectedAngle.angleId || `angle_${getSelectedAngleIndex() + 1}`)
+        : "";
     const planningSessionId = String(state.planning?.planningSessionId || "");
+    if (hasPlanningWorkspaceEntered(state.planning, planningSessionId)) {
+        updateState((draft) => {
+            draft.draft.planningWorkspaceReady = true;
+            draft.draft.committedPlanningAngleId = angleId;
+            draft.draft.committedPlanningSessionId = planningSessionId;
+            draft.error = null;
+        });
+        renderRuntimePage();
+        return;
+    }
     if (
         state.draft.committedPlanningAngleId === angleId
         && state.draft.committedPlanningSessionId === planningSessionId
@@ -1969,26 +2056,56 @@ async function submitPlanningAngleSelection() {
         return;
     }
 
+    const answers = state.draft?.planningPt1Answers || {};
     const response = await apiRequest(`/projects/${state.projectId}/planning/messages`, {
         method: "POST",
         body: {
-            message: buildPlanningAngleSelectionMessage(selectedAngle),
-            messageType: "angle_selection"
+            message: buildPlanningPt1CompleteMessage(answers),
+            messageType: "pt1_complete",
+            payload: {
+                answer_source: "planning_pt1",
+                planning_session_id: planningSessionId,
+                answered_question_ids: Object.keys(answers),
+                answered_count: Object.keys(answers).length,
+                selected_angle_id: angleId || null,
+                event_type: "workspace_entered",
+            }
         }
     });
 
     updateState((draft) => {
         draft.planning = response;
-        draft.briefDetail = null;
         draft.draft.planningWorkspaceReady = true;
         draft.draft.committedPlanningAngleId = angleId;
         draft.draft.committedPlanningSessionId = String(response?.planningSessionId || planningSessionId);
-        draft.draft.generationBriefVersionId = "";
         draft.error = null;
     });
     await refreshProjectBundle();
     await refreshPlanningBundle();
     renderRuntimePage();
+}
+
+function buildPlanningPt1CompleteMessage(answers) {
+    const answerCount = Object.keys(answers || {}).length;
+    return [
+        "AI 기획 pt.1 질문 답변을 마치고 pt.2 대화 단계로 진입합니다.",
+        `answered_count=${answerCount}`,
+        "이전 slot_answer payload들을 기준으로 다음 대화와 브리프 생성을 이어가 주세요."
+    ].join("\n");
+}
+
+function hasPlanningWorkspaceEntered(planning, planningSessionId = "") {
+    const messages = Array.isArray(planning?.messages) ? planning.messages : [];
+    const expectedSessionId = String(planningSessionId || planning?.planningSessionId || "");
+    return messages.some((message) => {
+        const type = String(message?.messageType || message?.message_type || "").toLowerCase();
+        if (!["pt1_complete", "workspace_entered"].includes(type)) {
+            return false;
+        }
+        const payload = message?.payload || {};
+        const payloadSessionId = String(payload.planning_session_id || payload.planningSessionId || "");
+        return !expectedSessionId || !payloadSessionId || payloadSessionId === expectedSessionId;
+    });
 }
 
 async function refreshPlanningOptions() {
@@ -2007,6 +2124,7 @@ async function refreshPlanningOptions() {
         draft.planning = response;
         draft.briefDetail = null;
         draft.draft.planningWorkspaceReady = false;
+        draft.draft.planningPt1Answers = {};
         draft.draft.selectedAngleIndex = 0;
         draft.draft.committedPlanningAngleId = "";
         draft.draft.committedPlanningSessionId = "";
