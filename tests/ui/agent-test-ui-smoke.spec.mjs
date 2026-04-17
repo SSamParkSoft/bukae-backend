@@ -311,9 +311,42 @@ test.describe("agent-test static UI smoke", () => {
               status: "ready",
               overview: "상품 홍보형 성격의 레퍼런스로, 빠른 템포와 높은 자막 밀도, 고밀도 보이스오버를 함께 사용합니다.",
               storyStructure: "훅 → 문제 제기 → 사용 장면/데모 → 행동 유도. 처음에는 시청자가 겪을 법한 문제를 바로 고정합니다.",
+              storySegments: [
+                {
+                  role: "hook",
+                  label: "HOOK",
+                  startSec: 0,
+                  endSec: 3,
+                  sceneCount: 1,
+                  summary: "첫 인상 구간입니다. 문제 메시지를 전면에 두고 시선을 멈추게 합니다."
+                },
+                {
+                  role: "proof",
+                  label: "PROOF",
+                  startSec: 3,
+                  endSec: 12,
+                  sceneCount: 4,
+                  summary: "근거 제시 구간입니다. 데모와 비교 근거를 하나의 흐름으로 묶습니다."
+                }
+              ],
               editingPoints: "평균 컷 길이는 약 1.8초, 10초당 컷 밀도는 약 5.5회입니다. 빠른 장면 전환으로 시청자가 이탈하기 전에 근거를 계속 공급합니다.",
+              editingDirections: [
+                { key: "cut", title: "컷", summary: "평균 컷 길이는 약 1.8초입니다." },
+                { key: "graphic", title: "그래픽", summary: "중앙 큰 자막으로 메시지를 고정합니다." },
+                { key: "bgm", title: "BGM", summary: "고밀도 보이스오버가 리듬을 만듭니다." },
+                { key: "emphasis", title: "강조", summary: "문제 메시지를 반복 노출합니다." }
+              ],
               targetAudience: "1인가구",
+              targetAudienceKeywords: ["1인가구", "불편 해결", "빠른 데모", "실용 구매층"],
               viralPoints: ["문제 제기: 시작하자마자 해결해야 할 상황을 던져 시청자가 그냥 넘기기 전에 이유를 제공합니다."],
+              viralPointCards: [
+                {
+                  title: "문제 공감 훅",
+                  mechanism: "불편함을 확인하려는 자기진단 욕구",
+                  summary: "시청자가 자신의 상황과 비교하게 만들어 스크롤 이탈을 늦춥니다.",
+                  evidence: "첫 문장 '이거 아직도 불편하세요?'와 hook 구간 자막이 근거입니다."
+                }
+              ],
               trendContext: "상품 홍보형 레퍼런스에서는 초반 이해 속도가 중요합니다.",
               ctaStrategy: "가벼운 반응 유도 중심의 행동 유도입니다.",
               scenes: [
@@ -353,17 +386,46 @@ test.describe("agent-test static UI smoke", () => {
     await expect(page.locator(".agent-analysis-experience-preview img")).toHaveCount(1);
     await expect(page.locator(".agent-analysis-fact-row").filter({ hasText: "메인 텍스트" }).getByText("아직도 불편하세요?", { exact: true })).toBeVisible();
     await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='thumbnail']").getByText("이미지 출처", { exact: true })).toBeVisible();
-    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='thumbnail']").getByText("시도한 썸네일 소스", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='thumbnail']").getByText("시도한 썸네일 소스", { exact: true })).toHaveCount(0);
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='thumbnail']").getByText("분석 근거", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='thumbnail'] .agent-analysis-key-callout__icon")).toHaveCount(1);
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='thumbnail'] .agent-analysis-line-item")).toHaveCount(0);
     await expect(page.locator(".agent-analysis-fact-row").filter({ hasText: "Fallback" }).getByText("플랫폼/메타 이미지", { exact: true })).toBeVisible();
     await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='thumbnail']").getByText("1080x1920", { exact: true })).toBeVisible();
     await expect(page.getByText("댓글 교차 검증")).toHaveCount(0);
+    await page.locator("label[for='agent-analysis-tab-hook']").click();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='hook'] .agent-analysis-hook-metric__asset")).toHaveCount(6);
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='hook'] .agent-analysis-key-callout__icon")).toHaveCount(1);
     await page.locator("label[for='agent-analysis-tab-structure']").click();
     await expect(page.getByText("훅 → 문제 제기 → 사용 장면/데모 → 행동 유도")).toBeVisible();
     await expect(page.getByText("가벼운 반응 유도 중심의 행동 유도입니다.")).toBeVisible();
-    await expect(page.locator(".agent-analysis-scene-tile")).toHaveCount(1);
-    await expect(page.getByText("씬 단위 편집 포인트 / 구조와 캡처")).toBeVisible();
-    await expect(page.getByText("대사 근거")).toBeVisible();
-    await expect(page.getByText("OCR 근거")).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='structure'] .agent-analysis-timeline-item")).toHaveCount(2);
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='structure']").getByText("PROOF", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='structure']").getByText("근거 제시 구간입니다. 데모와 비교 근거를 하나의 흐름으로 묶습니다.")).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='structure']").getByText("영상 오버뷰", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='structure']").getByText("핵심 타겟층", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='structure']").getByText("실용 구매층", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='structure']").getByText("스토리 전개 구성", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='structure']").getByText("편집 및 연출 포인트", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='structure'] .agent-analysis-editing-directions .agent-analysis-mini-line")).toHaveCount(4);
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='structure']").getByText("컷", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='structure']").getByText("그래픽", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='structure']").getByText("BGM", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='structure']").getByText("강조", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='structure']").getByText("바이럴 포인트", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='structure'] .agent-analysis-viral-card")).toHaveCount(1);
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='structure'] .agent-analysis-viral-card .agent-analysis-mini-line__badge")).toHaveText("1");
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='structure']").getByText("문제 공감 훅 — 시청자가 자신의 상황과 비교하게 만들어 스크롤 이탈을 늦춥니다.", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='structure']").getByText("불편함을 확인하려는 자기진단 욕구", { exact: true })).toHaveCount(0);
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='structure']").getByText("현재 트렌드 맥락", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='structure']").getByText("CTA 전략", { exact: true })).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='structure'] .agent-analysis-scene-tile")).toHaveCount(0);
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='structure']").getByText("씬 단위 편집 포인트 / 구조와 캡처")).toHaveCount(0);
+    await page.locator("label[for='agent-analysis-tab-deep-dive']").click();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='deep-dive']").getByText("씬 단위 편집 포인트 / 구조와 캡처")).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='deep-dive'] .agent-analysis-scene-tile")).toHaveCount(1);
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='deep-dive']").getByText("대사 근거")).toBeVisible();
+    await expect(page.locator(".agent-analysis-tab-panel[data-analysis-panel='deep-dive']").getByText("OCR 근거")).toBeVisible();
     await expectNoHorizontalOverflow(page);
   });
 

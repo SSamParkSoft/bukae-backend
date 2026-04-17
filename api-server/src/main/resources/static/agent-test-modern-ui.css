@@ -1985,8 +1985,11 @@ body[data-agent-page="guide"]::after {
     line-height: 1;
 }
 
-.agent-analysis-key-callout__star {
-    font-size: 20px;
+.agent-analysis-key-callout__icon {
+    width: 24px;
+    height: 24px;
+    flex: 0 0 auto;
+    object-fit: contain;
 }
 
 .agent-analysis-key-callout p {
@@ -2053,6 +2056,49 @@ body[data-agent-page="guide"]::after {
     white-space: nowrap;
 }
 
+.agent-analysis-editing-directions .agent-analysis-mini-line__badge {
+    min-width: 72px;
+}
+
+.agent-analysis-viral-card-list .agent-analysis-mini-card__body {
+    gap: 0;
+}
+
+.agent-analysis-viral-card {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    width: 100%;
+    padding: 16px 24px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.4);
+}
+
+.agent-analysis-viral-card:last-child {
+    border-bottom: 0;
+}
+
+.agent-analysis-viral-card .agent-analysis-mini-line__badge {
+    min-width: 40px;
+    padding: 8px 16px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.2);
+    backdrop-filter: blur(10px);
+    font-size: 20px;
+    line-height: 1.4;
+}
+
+.agent-analysis-viral-card p {
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    color: rgba(255, 255, 255, 0.8);
+    font-size: 20px;
+    line-height: 1.8;
+    letter-spacing: -0.04em;
+    text-overflow: ellipsis;
+}
+
 .agent-analysis-trend-duo {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2115,17 +2161,43 @@ body[data-agent-page="guide"]::after {
 }
 
 .agent-analysis-hook-metric {
-    display: grid;
-    gap: 8px;
-    padding: 14px 16px;
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    min-width: 0;
+    padding: 0;
     border-radius: 16px;
-    background: var(--agent-analysis-glass-soft);
+    background: transparent;
 }
 
 .agent-analysis-hook-metric p {
     margin-top: 0;
     font-size: 24px;
     line-height: 1;
+}
+
+.agent-analysis-hook-metric__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 64px;
+    height: 64px;
+    flex: 0 0 64px;
+    border-radius: 16px;
+    background: var(--agent-analysis-glass-soft);
+    backdrop-filter: blur(2.667px);
+}
+
+.agent-analysis-hook-metric__asset {
+    width: 32px;
+    height: 32px;
+    object-fit: contain;
+}
+
+.agent-analysis-hook-metric__copy {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
 }
 
 .agent-analysis-quad-grid {

@@ -27,6 +27,9 @@ const AGENT_TEST_ICON_IMAGES = {
     hook: `${AGENT_TEST_ASSET_BASE}/icons/game-icons_pirate-hook.svg`,
     structure: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_split-scene-outline-rounded.svg`,
     deepDive: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols_star.svg`,
+    heart: `${AGENT_TEST_ASSET_BASE}/icons/mdi-light_heart.svg`,
+    timer: `${AGENT_TEST_ASSET_BASE}/icons/weui_time-outlined.svg`,
+    cut: `${AGENT_TEST_ASSET_BASE}/icons/fluent_cut-32-light.svg`,
     send: `${AGENT_TEST_ASSET_BASE}/icons/fluent_send-48-regular.svg`,
     plus: `${AGENT_TEST_ASSET_BASE}/icons/mdi-light_plus.svg`,
     visual: `${AGENT_TEST_ASSET_BASE}/icons/healthicons_video-outline.svg`,
@@ -40,7 +43,6 @@ const AGENT_TEST_ICON_IMAGES = {
     hand: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_back-hand-outline.svg`,
     face: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_face-outline.svg`,
     source: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_hide-source-outline-rounded.svg`,
-    timer: `${AGENT_TEST_ASSET_BASE}/icons/weui_time-outlined.svg`,
     computer: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_computer-outline.svg`,
     nearMe: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_near-me-outline.svg`,
     smiley: `${AGENT_TEST_ASSET_BASE}/icons/guidance_smiley.svg`,
@@ -2987,6 +2989,23 @@ function getBenchmarkPairedScenes(benchmark) {
     }));
 }
 
+function getStructureAnalysisSceneRows(benchmark) {
+    const tabs = getNormalizedAnalysisTabs(benchmark) || {};
+    const normalizedScenes = Array.isArray(tabs?.structure?.scenes) ? tabs.structure.scenes : [];
+    const pairedScenes = getBenchmarkPairedScenes(benchmark);
+    if (!normalizedScenes.length) {
+        return pairedScenes;
+    }
+    return normalizedScenes.map((scene, index) => ({
+        scene: {
+            ...(pairedScenes[index]?.scene || {}),
+            ...scene,
+            capture: scene?.capture || pairedScenes[index]?.scene?.capture || {},
+        },
+        evidence: pairedScenes[index]?.evidence || null,
+    }));
+}
+
 function buildBenchmarkAnalysisTabsPanel(benchmark, submission) {
     return buildAnalysisExperienceTabs(benchmark, submission, state.project?.currentStep || "BENCHMARK_ANALYSIS");
 }
@@ -3026,15 +3045,7 @@ function buildAnalysisSourceMedia(tabs, submission) {
 
 function buildThumbnailAnalysisTab(tab) {
     const evidence = Array.isArray(tab.evidence) ? tab.evidence : [];
-    const attemptedSources = Array.isArray(tab.attemptedSources) ? tab.attemptedSources : [];
     const visualElements = Array.isArray(tab.visualElements) ? tab.visualElements : [];
-    const extraRows = [
-        tab.mainText,
-        tab.coreAnalysis,
-        ...visualElements,
-        ...evidence,
-        ...attemptedSources.map((item) => item === "opengraph_image" && !tab.fallbackUsed ? "플랫폼/메타 이미지" : item),
-    ].filter(Boolean).slice(0, 3);
     const imageSize = tab.imageSize && typeof tab.imageSize === "object"
         ? `${tab.imageSize.width || 0}x${tab.imageSize.height || 0}`
         : "";
@@ -3064,18 +3075,7 @@ function buildThumbnailAnalysisTab(tab) {
                 </div>
             </section>
             ${buildAnalysisKeyCallout("핵심 분석", tab.coreAnalysis || "썸네일 핵심 분석이 아직 없습니다.")}
-            <section class="agent-analysis-list-card">
-                ${(extraRows.length ? extraRows : ["추가 인사이트가 아직 없습니다."]).map((item, index) => `
-                    <article class="agent-analysis-line-item">
-                        <strong>타이틀</strong>
-                        <p>${escapeHTML(String(item))}</p>
-                    </article>
-                `).join("")}
-            </section>
-            <section class="agent-analysis-foot-grid">
-                ${buildAnalysisMiniBlock("시도한 썸네일 소스", attemptedSources.map((item) => item === "opengraph_image" && !tab.fallbackUsed ? "플랫폼/메타 이미지" : item))}
-                ${buildAnalysisMiniBlock("근거", evidence)}
-            </section>
+            ${buildAnalysisMiniBlock("분석 근거", evidence)}
         </div>
     `;
 }
@@ -3096,16 +3096,19 @@ function buildHookAnalysisTab(tab, benchmark = {}) {
                     </div>
                     <div class="agent-analysis-hook-metrics">
                         ${[
-                            { title: "조회수", value: sourceMetadata.view_count ? compactNumber(sourceMetadata.view_count) : "분석 대기" },
-                            { title: "좋아요", value: sourceMetadata.like_count ? compactNumber(sourceMetadata.like_count) : "분석 대기" },
-                            { title: "총 씬 개수", value: sceneCount ? `${sceneCount} EA` : "분석 대기" },
-                            { title: "길이", value: durationSec ? `${(durationSec / 60).toFixed(2)} Min` : "분석 대기" },
-                            { title: "후킹 구간", value: core.hookRange || "분석 대기" },
-                            { title: "평균 컷 길이", value: averageCut }
+                            { title: "조회수", value: sourceMetadata.view_count ? compactNumber(sourceMetadata.view_count) : "분석 대기", icon: "thumbnail" },
+                            { title: "좋아요", value: sourceMetadata.like_count ? compactNumber(sourceMetadata.like_count) : "분석 대기", icon: "heart" },
+                            { title: "총 씬 개수", value: sceneCount ? `${sceneCount} EA` : "분석 대기", icon: "structure" },
+                            { title: "길이", value: durationSec ? `${(durationSec / 60).toFixed(2)} Min` : "분석 대기", icon: "timer" },
+                            { title: "후킹 구간", value: core.hookRange || "분석 대기", icon: "hook" },
+                            { title: "평균 컷 길이", value: averageCut, icon: "cut" }
                         ].map((item) => `
                             <article class="agent-analysis-hook-metric">
-                                <strong>${escapeHTML(item.title)}</strong>
-                                <p>${escapeHTML(item.value)}</p>
+                                <span class="agent-analysis-hook-metric__icon">${buildAgentIcon(item.icon, "agent-analysis-hook-metric__asset")}</span>
+                                <span class="agent-analysis-hook-metric__copy">
+                                    <strong>${escapeHTML(item.title)}</strong>
+                                    <p>${escapeHTML(item.value)}</p>
+                                </span>
                             </article>
                         `).join("")}
                     </div>
@@ -3137,25 +3140,15 @@ function buildHookAnalysisTab(tab, benchmark = {}) {
                     </article>
                 `).join("")}
             </section>
-            ${buildAnalysisMiniBlock("근거", tab.evidence || [])}
+            ${buildAnalysisMiniBlock("분석 근거", tab.evidence || [])}
         </div>
     `;
 }
 
 function buildStructureAnalysisTab(tab, benchmark = {}) {
-    const scenes = Array.isArray(tab.scenes) ? tab.scenes : [];
-    const pairedScenes = getBenchmarkPairedScenes(benchmark);
-    const sceneRows = scenes.length
-        ? scenes.map((scene, index) => ({
-            scene: {
-                ...(pairedScenes[index]?.scene || {}),
-                ...scene,
-                capture: scene?.capture || pairedScenes[index]?.scene?.capture || {},
-            },
-            evidence: pairedScenes[index]?.evidence || null,
-        }))
-        : pairedScenes;
-    const targetChips = splitAudienceChips(tab.targetAudience);
+    const sceneRows = getStructureAnalysisSceneRows(benchmark);
+    const timelineRows = getStructureTimelineRows(tab, sceneRows);
+    const targetChips = normalizeAudienceKeywords(tab.targetAudienceKeywords, tab.targetAudience);
     return `
         <div class="agent-analysis-stage">
             <section class="agent-analysis-stack-grid">
@@ -3173,11 +3166,11 @@ function buildStructureAnalysisTab(tab, benchmark = {}) {
                 <strong class="agent-analysis-section-title">스토리 전개 구성</strong>
                 <p class="agent-analysis-copy">${escapeHTML(tab.storyStructure || "스토리 구조 분석이 아직 없습니다.")}</p>
                 <div class="agent-analysis-timeline">
-                    ${sceneRows.length ? sceneRows.map(({ scene }, index) => `
+                    ${timelineRows.length ? timelineRows.map((row) => `
                         <article class="agent-analysis-timeline-item">
-                            <span class="agent-analysis-timeline-item__time">${escapeHTML(formatSceneRange(scene))}</span>
-                            <strong>${escapeHTML(sceneRoleLabel(scene?.scene_role))}</strong>
-                            <p>${escapeHTML(scene?.scene_point || scene?.visual_summary || "장면 요약 없음")}</p>
+                            <span class="agent-analysis-timeline-item__time">${escapeHTML(row.time)}</span>
+                            <strong>${escapeHTML(row.label)}</strong>
+                            <p>${escapeHTML(row.summary)}</p>
                         </article>
                     `).join("") : `
                         <article class="agent-analysis-timeline-item">
@@ -3189,21 +3182,231 @@ function buildStructureAnalysisTab(tab, benchmark = {}) {
                 </div>
             </section>
             <section class="agent-analysis-foot-grid">
-                ${buildAnalysisMiniBlock("편집 및 연출 포인트", splitLines(tab.editingPoints))}
-                ${buildAnalysisMiniBlock("바이럴 포인트", tab.viralPoints || [])}
+                ${buildEditingDirectionsBlock(tab.editingDirections, tab.editingPoints)}
+                ${buildViralPointCardsBlock(tab.viralPointCards, tab.viralPoints)}
                 ${buildAnalysisMiniTrendBlock("현재 트렌드 맥락", tab.trendContext || "")}
                 ${buildAnalysisMiniBlock("CTA 전략", splitLines(tab.ctaStrategy))}
             </section>
-            ${sceneRows.length ? `
-                <section class="agent-analysis-scene-section">
-                    <h3>씬 단위 편집 포인트 / 구조와 캡처</h3>
-                    <div class="agent-scene-list">
-                        ${sceneRows.map(({ scene, evidence }, index) => renderAnalysisTabSceneCard(scene, evidence, index)).join("")}
-                    </div>
-                </section>
-            ` : ""}
         </div>
     `;
+}
+
+function getStructureTimelineRows(tab = {}, sceneRows = []) {
+    const segments = Array.isArray(tab.storySegments) ? tab.storySegments : [];
+    if (segments.length) {
+        return segments.map((segment) => ({
+            time: formatSegmentRange(segment),
+            label: segment.label || sceneRoleLabel(segment.role),
+            summary: segment.summary || "구간 요약 없음",
+        }));
+    }
+    return groupStructureScenes(sceneRows);
+}
+
+function groupStructureScenes(sceneRows = []) {
+    const groups = [];
+    sceneRows.forEach(({ scene }) => {
+        const role = normalizeStructureRole(scene?.scene_role);
+        const startSec = getSceneStartSec(scene);
+        const endSec = getSceneEndSec(scene);
+        const textHint = scene?.scene_point || scene?.visual_summary || scene?.narration_summary || "";
+        const current = groups[groups.length - 1];
+        if (current && current.role === role) {
+            current.endSec = Math.max(current.endSec, endSec);
+            current.sceneCount += 1;
+            if (textHint && current.hints.length < 3) {
+                current.hints.push(textHint);
+            }
+            return;
+        }
+        groups.push({
+            role,
+            startSec,
+            endSec,
+            sceneCount: 1,
+            hints: textHint ? [textHint] : [],
+        });
+    });
+    return groups.map((group) => ({
+        time: `${formatSeconds(group.startSec)} - ${formatSeconds(group.endSec)}`,
+        label: structureRoleLabel(group.role),
+        summary: summarizeStructureGroup(group),
+    }));
+}
+
+function normalizeStructureRole(role) {
+    const normalized = String(role || "").trim().toLowerCase().replace(/[-\s]/g, "_");
+    if (["hook", "intro", "opening"].includes(normalized)) {
+        return "hook";
+    }
+    if (["problem", "problem_setup", "pain", "pain_point"].includes(normalized)) {
+        return "problem";
+    }
+    if (["proof", "demo", "proof_or_demo", "solution", "evidence", "demonstration"].includes(normalized)) {
+        return "proof";
+    }
+    if (["cta", "call_to_action", "ending", "outro"].includes(normalized)) {
+        return "cta";
+    }
+    return "payoff";
+}
+
+function structureRoleLabel(role) {
+    return {
+        hook: "HOOK",
+        problem: "PROBLEM",
+        proof: "PROOF",
+        payoff: "PAYOFF",
+        cta: "CTA",
+    }[role] || String(role || "STORY").toUpperCase();
+}
+
+function summarizeStructureGroup(group) {
+    const lead = group.hints[0] ? ` 대표 신호는 '${group.hints[0]}'입니다.` : "";
+    if (group.role === "hook") {
+        return `첫 인상 구간입니다. 핵심 메시지로 시선을 멈추게 만듭니다.${lead}`;
+    }
+    if (group.role === "problem") {
+        return `문제 인지 구간입니다. ${group.sceneCount}개 장면을 묶어 불편함과 맥락을 각인시킵니다.${lead}`;
+    }
+    if (group.role === "proof") {
+        return `근거 제시 구간입니다. ${group.sceneCount}개 장면에서 실제 장면, 데모, 비교 근거로 주장을 확인시킵니다.${lead}`;
+    }
+    if (group.role === "cta") {
+        return `마무리 구간입니다. 핵심 메시지를 정리하고 행동 유도를 붙입니다.${lead}`;
+    }
+    return `전개 회수 구간입니다. ${group.sceneCount}개 장면으로 앞선 문제와 근거를 결론 메시지로 연결합니다.${lead}`;
+}
+
+function getSceneStartSec(scene = {}) {
+    const value = Number(scene.start_time_sec ?? scene.startSec ?? scene.start ?? 0);
+    return Number.isFinite(value) ? value : 0;
+}
+
+function getSceneEndSec(scene = {}) {
+    const value = Number(scene.end_time_sec ?? scene.endSec ?? scene.end ?? getSceneStartSec(scene));
+    return Number.isFinite(value) ? value : getSceneStartSec(scene);
+}
+
+function formatSegmentRange(segment = {}) {
+    const start = Number(segment.startSec ?? segment.start_time_sec ?? 0);
+    const end = Number(segment.endSec ?? segment.end_time_sec ?? start);
+    return `${formatSeconds(start)} - ${formatSeconds(end)}`;
+}
+
+function formatSeconds(value) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) {
+        return "0.00s";
+    }
+    return `${numeric.toFixed(2)}s`;
+}
+
+function buildEditingDirectionsBlock(directions, legacyEditingPoints) {
+    const normalized = normalizeEditingDirections(directions, legacyEditingPoints);
+    return `
+        <section class="agent-analysis-mini-card agent-analysis-editing-directions">
+            <strong class="agent-analysis-section-title">편집 및 연출 포인트</strong>
+            <div class="agent-analysis-mini-card__body">
+                ${normalized.map((item) => `
+                    <article class="agent-analysis-mini-line">
+                        <span class="agent-analysis-mini-line__badge">${escapeHTML(item.title)}</span>
+                        <p>${escapeHTML(item.summary)}</p>
+                    </article>
+                `).join("")}
+            </div>
+        </section>
+    `;
+}
+
+function normalizeEditingDirections(directions, legacyEditingPoints) {
+    const base = [
+        { key: "cut", title: "컷", summary: "" },
+        { key: "graphic", title: "그래픽", summary: "" },
+        { key: "bgm", title: "BGM", summary: "" },
+        { key: "emphasis", title: "강조", summary: "" },
+    ];
+    const source = Array.isArray(directions) ? directions : [];
+    const mapped = new Map(source.map((item) => [String(item?.key || "").toLowerCase(), item]));
+    const legacyLines = splitLines(legacyEditingPoints);
+    return base.map((item, index) => {
+        const direct = mapped.get(item.key);
+        return {
+            ...item,
+            summary: direct?.summary || direct?.value || legacyLines[index] || `${item.title} 분석 대기`,
+        };
+    });
+}
+
+function buildViralPointCardsBlock(cards, legacyPoints) {
+    const normalized = normalizeViralPointCards(cards, legacyPoints);
+    return `
+        <section class="agent-analysis-mini-card agent-analysis-viral-card-list">
+            <strong class="agent-analysis-section-title">바이럴 포인트</strong>
+            <div class="agent-analysis-mini-card__body">
+                ${normalized.map((item, index) => `
+                    <article class="agent-analysis-viral-card">
+                        <span class="agent-analysis-mini-line__badge">${escapeHTML(String(index + 1))}</span>
+                        <p>${escapeHTML(formatViralPointLine(item))}</p>
+                    </article>
+                `).join("")}
+            </div>
+        </section>
+    `;
+}
+
+function formatViralPointLine(item) {
+    const title = String(item?.title || "").trim();
+    const summary = String(item?.summary || "").trim();
+    if (title && summary) {
+        return `${title} — ${summary}`;
+    }
+    return title || summary || "바이럴 포인트 분석 대기";
+}
+
+function normalizeViralPointCards(cards, legacyPoints) {
+    const normalized = [];
+    if (Array.isArray(cards)) {
+        cards.forEach((card) => {
+            const title = String(card?.title || "").trim();
+            const mechanism = String(card?.mechanism || "").trim();
+            const summary = String(card?.summary || "").trim();
+            const evidence = String(card?.evidence || "").trim();
+            if (!title && !mechanism && !summary && !evidence) {
+                return;
+            }
+            normalized.push({
+                title: title || "포인트",
+                mechanism: mechanism || "반응 유도 메커니즘",
+                summary: summary || evidence || "바이럴 포인트 분석 대기",
+                evidence: evidence || "",
+            });
+        });
+    }
+    if (normalized.length) {
+        return normalized.slice(0, 5);
+    }
+    const legacy = arrayOrSingle(legacyPoints).filter(Boolean);
+    if (!legacy.length) {
+        return [{
+            title: "대기",
+            mechanism: "바이럴 분석 대기",
+            summary: "바이럴 포인트 분석 대기",
+            evidence: "",
+        }];
+    }
+    return legacy.slice(0, 3).map((point, index) => {
+        const text = String(point || "");
+        const separatorIndex = text.indexOf(":");
+        const title = separatorIndex > 0 ? text.slice(0, separatorIndex).trim() : `포인트 ${index + 1}`;
+        const summary = separatorIndex > 0 ? text.slice(separatorIndex + 1).trim() : text;
+        return {
+            title,
+            mechanism: "기존 분석 근거 기반 반응 장치",
+            summary,
+            evidence: text,
+        };
+    });
 }
 
 function renderAnalysisTabSceneCard(scene, evidence = null, index = 0) {
@@ -3251,6 +3454,7 @@ function buildDeepDiveAnalysisTab(benchmark, submission, currentStep) {
     const intrinsic = deepDive.intrinsic_analysis || {};
     const trend = deepDive.trend_overlay || {};
     const grounding = deepDive.grounding || {};
+    const sceneRows = getStructureAnalysisSceneRows(benchmark);
     return `
         <div class="agent-analysis-stage">
             <section class="agent-analysis-glass-card">
@@ -3269,6 +3473,14 @@ function buildDeepDiveAnalysisTab(benchmark, submission, currentStep) {
                 ${buildAnalysisMiniTrendBlock("트렌드 맥락", trend.trend_summary || "")}
                 ${buildAnalysisMiniBlock("바이럴 포인트", splitLines(intrinsic.viral_point_breakdown))}
             </section>
+            ${sceneRows.length ? `
+                <section class="agent-analysis-scene-section">
+                    <h3>씬 단위 편집 포인트 / 구조와 캡처</h3>
+                    <div class="agent-scene-list">
+                        ${sceneRows.map(({ scene, evidence }, index) => renderAnalysisTabSceneCard(scene, evidence, index)).join("")}
+                    </div>
+                </section>
+            ` : ""}
             <section class="agent-analysis-list-card">
                 ${buildGroundingLines(grounding.sources, grounding.grounded_claims, submission)}
             </section>
@@ -3280,7 +3492,7 @@ function buildAnalysisKeyCallout(title, body) {
     return `
         <section class="agent-analysis-key-callout">
             <div class="agent-analysis-key-callout__head">
-                <span class="agent-analysis-key-callout__star">*</span>
+                ${buildAgentIcon("deepDive", "agent-analysis-key-callout__icon")}
                 <strong>${escapeHTML(title)}</strong>
             </div>
             <p>${escapeHTML(body || "분석 대기")}</p>
@@ -3347,6 +3559,13 @@ function buildGroundingLines(sources, claims, submission) {
 
 function splitAudienceChips(value) {
     return splitLines(value).flatMap((item) => String(item).split(/[·,]/)).map((item) => item.trim()).filter(Boolean).slice(0, 4);
+}
+
+function normalizeAudienceKeywords(keywords, fallbackText) {
+    const values = Array.isArray(keywords)
+        ? keywords.map((item) => String(item || "").trim()).filter(Boolean)
+        : [];
+    return (values.length ? values : splitAudienceChips(fallbackText)).slice(0, 4);
 }
 
 function splitLines(value) {
