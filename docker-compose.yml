@@ -61,6 +61,8 @@ services:
     depends_on:
       rabbitmq:
         condition: service_healthy
+    volumes:
+      - api-category-vector-cache:/workspace/cache
     <<: *common-env
     environment:
       TZ: Asia/Seoul
@@ -103,6 +105,7 @@ services:
 
       ALIEXPRESS_APP_KEY: ${ALIEXPRESS_APP_KEY}
       ALIEXPRESS_APP_SECRET: ${ALIEXPRESS_APP_SECRET}
+      ALI_CATEGORY_VECTOR_CACHE_PATH: ${ALI_CATEGORY_VECTOR_CACHE_PATH:-/workspace/cache/ali-category-vectors.json}
 
       COUPANG_ACCESS_KEY: ${COUPANG_ACCESS_KEY}
       COUPANG_SECRET_KEY: ${COUPANG_SECRET_KEY}
@@ -187,3 +190,4 @@ services:
 
 volumes:
   shared-workspace:
+  api-category-vector-cache:

@@ -7,13 +7,21 @@ import com.java.bukae.external.gemini.service.GeminiProcessor;
 import com.java.bukae.external.gemini.service.GeminiShoppingClient;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
@@ -28,6 +36,9 @@ public class AliCategoryVectorService {
     // In-memory Vector Store
     // Key: CategoryId, Value: CreateEmbeddingResponse (embedding values)
     private final Map<Long, List<Float>> vectorStore = new ConcurrentHashMap<>();
+
+    @Value("${aliexpress.category-vector-cache-path:${user.home}/.bukae/cache/ali-category-vectors.json}")
+    private String vectorCachePath;
 
     public AliCategoryVectorService(
             AliCategoryRepository aliCategoryRepository,
@@ -59,9 +70,13 @@ public class AliCategoryVectorService {
     @Transactional
     public void loadVectors(List<AliCategory> allCategories) {
         log.info("🚀 [Vector Service] 카테고리 벡터 로딩 ({}건)...", allCategories.size());
+        if (loadVectorsFromFileCache(allCategories)) {
+            return;
+        }
 
         int successCount = 0;
         int failCount = 0;
+        Map<Long, List<Float>> loadedVectors = new ConcurrentHashMap<>();
 
         for (AliCategory c : allCategories) {
             try {
@@ -81,14 +96,14 @@ public class AliCategoryVectorService {
                     aliCategoryRepository.save(c);
 
                     // Load to Memory
-                    vectorStore.put(c.getCategoryId(), values);
+                    loadedVectors.put(c.getCategoryId(), values);
                 } else {
                     // Load existing from DB
                     String json = c.getVectorJson();
                     List<Float> values = objectMapper.readValue(json,
                             new com.fasterxml.jackson.core.type.TypeReference<List<Float>>() {
                             });
-                    vectorStore.put(c.getCategoryId(), values);
+                    loadedVectors.put(c.getCategoryId(), values);
                 }
                 successCount++;
             } catch (Exception e) {
@@ -96,6 +111,9 @@ public class AliCategoryVectorService {
                 failCount++;
             }
         }
+        vectorStore.clear();
+        vectorStore.putAll(loadedVectors);
+        saveVectorsToFileCache(allCategories);
 
         log.info("✅ [Vector Service] 로딩 완료 (Success: {}, Fail: {}, Total Memory: {})",
                 successCount, failCount, vectorStore.size());
@@ -158,5 +176,139 @@ public class AliCategoryVectorService {
     public void updateMissingVectors(List<AliCategory> allCategoryCache) {
         log.info("🔄 [Vector] 누락된 임베딩 벡터 업데이트 시작 ({}건)...", allCategoryCache.size());
         loadVectors(allCategoryCache);
+    }
+
+    private boolean loadVectorsFromFileCache(List<AliCategory> allCategories) {
+        Path path = Path.of(vectorCachePath);
+        if (!Files.isRegularFile(path)) {
+            log.info("📁 [Vector Service] 파일 캐시 없음 -> DB 벡터 로딩으로 진행: {}", path);
+            return false;
+        }
+
+        try {
+            Map<String, Object> payload = objectMapper.readValue(
+                    Files.readString(path, StandardCharsets.UTF_8),
+                    new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {
+                    });
+
+            String modelId = String.valueOf(payload.getOrDefault("embeddingModelId", ""));
+            if (!GeminiConfig.EMBEDDING_MODEL_ID.equals(modelId)) {
+                log.info("♻️ [Vector Service] 파일 캐시 모델 불일치 -> 재생성 필요 (cache={}, current={})",
+                        modelId, GeminiConfig.EMBEDDING_MODEL_ID);
+                return false;
+            }
+
+            String expectedFingerprint = buildCategoryFingerprint(allCategories);
+            String cachedFingerprint = String.valueOf(payload.getOrDefault("categoryFingerprint", ""));
+            if (!expectedFingerprint.equals(cachedFingerprint)) {
+                log.info("♻️ [Vector Service] 파일 캐시 category fingerprint 불일치 -> 재생성 필요");
+                return false;
+            }
+
+            Map<String, Object> rawVectors = objectMapper.convertValue(
+                    payload.get("vectors"),
+                    new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {
+                    });
+            if (rawVectors == null || rawVectors.isEmpty()) {
+                log.info("♻️ [Vector Service] 파일 캐시 벡터 없음 -> DB 벡터 로딩으로 진행");
+                return false;
+            }
+
+            Set<Long> expectedIds = allCategories.stream()
+                    .map(AliCategory::getCategoryId)
+                    .collect(Collectors.toCollection(HashSet::new));
+            if (rawVectors.size() < expectedIds.size()) {
+                log.info("♻️ [Vector Service] 파일 캐시 누락 감지 -> 재생성 필요 (cache={}, expected={})",
+                        rawVectors.size(), expectedIds.size());
+                return false;
+            }
+
+            Map<Long, List<Float>> loadedVectors = new ConcurrentHashMap<>();
+            for (Long categoryId : expectedIds) {
+                Object rawVector = rawVectors.get(String.valueOf(categoryId));
+                if (rawVector == null) {
+                    log.info("♻️ [Vector Service] 파일 캐시 categoryId={} 누락 -> 재생성 필요", categoryId);
+                    return false;
+                }
+                List<Float> vector = objectMapper.convertValue(
+                        rawVector,
+                        new com.fasterxml.jackson.core.type.TypeReference<List<Float>>() {
+                        });
+                if (vector == null || vector.isEmpty()) {
+                    log.info("♻️ [Vector Service] 파일 캐시 categoryId={} 벡터 비어있음 -> 재생성 필요", categoryId);
+                    return false;
+                }
+                loadedVectors.put(categoryId, vector);
+            }
+
+            vectorStore.clear();
+            vectorStore.putAll(loadedVectors);
+            log.info("⚡ [Vector Service] 파일 캐시 로딩 완료: path={}, model={}, vectors={}",
+                    path, modelId, vectorStore.size());
+            return true;
+        } catch (Exception e) {
+            log.warn("⚠️ [Vector Service] 파일 캐시 로딩 실패 -> DB 벡터 로딩으로 fallback: path={}, reason={}",
+                    path, e.getMessage());
+            return false;
+        }
+    }
+
+    private void saveVectorsToFileCache(List<AliCategory> allCategories) {
+        if (vectorStore.isEmpty()) {
+            return;
+        }
+
+        Path path = Path.of(vectorCachePath);
+        try {
+            Path parent = path.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("schemaVersion", 1);
+            payload.put("embeddingModelId", GeminiConfig.EMBEDDING_MODEL_ID);
+            payload.put("categoryCount", allCategories.size());
+            payload.put("categoryFingerprint", buildCategoryFingerprint(allCategories));
+            payload.put("generatedAtEpochMillis", System.currentTimeMillis());
+            payload.put("vectors", vectorStore.entrySet().stream()
+                    .collect(Collectors.toMap(
+                            entry -> String.valueOf(entry.getKey()),
+                            Map.Entry::getValue,
+                            (left, right) -> left,
+                            LinkedHashMap::new)));
+
+            objectMapper.writerWithDefaultPrettyPrinter().writeValue(path.toFile(), payload);
+            log.info("💾 [Vector Service] 파일 캐시 저장 완료: path={}, vectors={}", path, vectorStore.size());
+        } catch (Exception e) {
+            log.warn("⚠️ [Vector Service] 파일 캐시 저장 실패: path={}, reason={}", path, e.getMessage());
+        }
+    }
+
+    private String buildCategoryFingerprint(List<AliCategory> allCategories) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            allCategories.stream()
+                    .sorted((left, right) -> Long.compare(left.getCategoryId(), right.getCategoryId()))
+                    .forEach(category -> {
+                        updateDigest(digest, category.getCategoryId());
+                        updateDigest(digest, category.getCategoryName());
+                        updateDigest(digest, category.getParentCategoryId());
+                        updateDigest(digest, category.getIsLeaf());
+                    });
+            byte[] hash = digest.digest();
+            StringBuilder builder = new StringBuilder(hash.length * 2);
+            for (byte value : hash) {
+                builder.append(String.format("%02x", value));
+            }
+            return builder.toString();
+        } catch (Exception e) {
+            throw new IllegalStateException("카테고리 fingerprint 생성 실패", e);
+        }
+    }
+
+    private void updateDigest(MessageDigest digest, Object value) {
+        digest.update(String.valueOf(value).getBytes(StandardCharsets.UTF_8));
+        digest.update((byte) '|');
     }
 }

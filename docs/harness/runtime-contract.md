@@ -138,3 +138,15 @@
 - generation direct edit API는 없고 revision + regenerate 경로가 표준이다.
 - planning 응답은 새 문서 용어보다 현재 DTO 필드명을 유지하고 있다.
 - frontend DTO alignment는 endpoint 교체가 아니라 response/request surface 보강으로 진행한다.
+
+## startup / infrastructure cache
+
+- AliExpress category vector store는 서버 시작 시 DB `vectorJson`을 매번 파싱하는 대신 로컬 파일 캐시를 우선 사용한다.
+- 기본 파일 경로는 `aliexpress.category-vector-cache-path`이며, 운영 EC2에서는 `ALI_CATEGORY_VECTOR_CACHE_PATH`로 persistent path를 지정한다.
+- 파일 캐시가 아래 조건을 만족하면 `AliCategoryVectorService`는 DB vector loop와 Gemini embedding 생성을 건너뛰고 즉시 in-memory `vectorStore`를 채운다.
+  - `embeddingModelId == GeminiConfig.EMBEDDING_MODEL_ID`
+  - `categoryFingerprint`가 현재 카테고리 ID/name/parent/leaf snapshot과 일치
+  - 현재 카테고리 ID가 모두 파일에 존재
+  - 각 category vector가 비어 있지 않음
+- 파일 캐시가 없거나 모델/카테고리 ID가 맞지 않으면 기존 DB 기반 로딩으로 fallback 하고, 성공 후 파일 캐시를 새로 저장한다.
+- AliExpress category 목록 자체는 `AliCategoryService.refreshLocalCache()`가 계속 메모리에 유지한다. 이번 캐시는 category metadata가 아니라 embedding vector payload 비용을 줄이는 목적이다.
