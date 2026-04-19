@@ -42,6 +42,7 @@ const AGENT_TEST_ICON_IMAGES = {
     arrowLeft: `${AGENT_TEST_ASSET_BASE}/icons/carbon_arrow-right-1.svg`,
     hand: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_back-hand-outline.svg`,
     face: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_face-outline.svg`,
+    me: `${AGENT_TEST_ASSET_BASE}/icons/weui_me-outlined.svg`,
     source: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_hide-source-outline-rounded.svg`,
     computer: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_computer-outline.svg`,
     nearMe: `${AGENT_TEST_ASSET_BASE}/icons/material-symbols-light_near-me-outline.svg`,
@@ -1967,7 +1968,7 @@ function buildPlanningExperiencePage({ planning, angles, selectedIndex, selected
     const subtitle = "레퍼런스 영상분석을 바탕으로 질문에 답해주세요. AI가 다음 영상의 기획 방향을 제안해 드릴게요.";
     const contentHTML = isWorkspace
         ? buildPlanningChatExperience({ planning, selectedAngle, messages, brief, briefs })
-        : buildPlanningPresetBridge({ planning, angles, selectedIndex, selectedAngle, briefs, questions: pt1Questions });
+        : buildPlanningPresetBridge({ planning, angles, selectedIndex, selectedAngle, briefs, questions: pt1Questions, canEnterWorkspace });
     const overlayHTML = processing ? buildPlanningExperienceLoadingOverlay() : "";
     return `
         <div class="agent-planning-experience-page ${processing ? "is-processing" : ""}">
@@ -1978,7 +1979,7 @@ function buildPlanningExperiencePage({ planning, angles, selectedIndex, selected
             ${buildPlanningExperienceHeader()}
             ${buildPlanningExperienceSidebar(intakeHref)}
             ${buildPlanningExperienceNextRail(isWorkspace, guideHref, canEnterWorkspace)}
-            <main class="agent-planning-experience-main">
+            <main class="agent-planning-experience-main ${isWorkspace ? "is-workspace" : ""}">
                 <div class="agent-planning-experience-heading">
                     <h1>${escapeHTML(title)}</h1>
                     <p>${escapeHTML(subtitle)}</p>
@@ -2028,15 +2029,27 @@ function buildPlanningExperienceNextRail(isWorkspace, guideHref, canEnterWorkspa
     `;
 }
 
-function buildPlanningPresetBridge({ planning, angles, selectedIndex, selectedAngle, briefs, questions }) {
+function buildPlanningPresetBridge({ planning, angles, selectedIndex, selectedAngle, briefs, questions, canEnterWorkspace = false }) {
     if (!questions.length) {
+        if (canEnterWorkspace) {
+            return `
+                <section class="agent-planning-bridge-grid agent-planning-bridge-grid--loading">
+                    <article class="agent-planning-bridge-question">
+                        <div class="agent-planning-bridge-question__head">
+                            <strong>READY</strong>
+                            <span>PT.2로 넘어갈 준비가 됐습니다</span>
+                            <p>필수 정보가 충분히 모였습니다. 오른쪽의 다음 단계 버튼을 눌러 AI 기획 대화를 시작하세요.</p>
+                        </div>
+                    </article>
+                </section>
+                <div class="agent-planning-experience-bottom-bar" aria-hidden="true"></div>
+            `;
+        }
         return `
-            <section class="agent-planning-bridge-grid">
-                <article class="agent-planning-bridge-question">
-                    <div class="agent-planning-bridge-question__head">
-                        <strong>PT.1</strong>
-                        <span>질문 생성 대기</span>
-                        <p>백엔드에서 기획 질문을 생성하는 중입니다. 질문 카드가 준비되면 여기서 바로 답변할 수 있습니다.</p>
+            <section class="agent-planning-bridge-grid agent-planning-bridge-grid--loading">
+                <article class="agent-planning-bridge-loading" role="status" aria-label="AI 기획 질문 생성 중">
+                    <div class="agent-planning-bridge-loading__indicator" aria-hidden="true">
+                        <img src="${escapeAttribute(AGENT_TEST_LOGO_IMAGE)}" alt="">
                     </div>
                 </article>
             </section>
@@ -2119,9 +2132,21 @@ function getPlanningPt1CanProceed(planning, questions) {
     if (planning?.readyForApproval) {
         return true;
     }
+    const canonicalSlotState = planning?.canonicalSlotState || planning?.canonical_slot_state || {};
+    const readinessLevel = String(canonicalSlotState.readiness_level || canonicalSlotState.readinessLevel || "").trim().toUpperCase();
+    if (isPlanningReadinessAtLeastDraftable(readinessLevel)) {
+        return true;
+    }
     const items = Array.isArray(questions) ? questions : [];
     if (!items.length) {
-        return true;
+        return false;
+    }
+    const requiredSlots = normalizeStringArray(canonicalSlotState.required_slots || canonicalSlotState.requiredSlots);
+    if (requiredSlots.length) {
+        const prioritySlots = normalizeStringArray(canonicalSlotState.priority_slots || canonicalSlotState.prioritySlots).slice(0, 2);
+        const filledRequiredCount = requiredSlots.filter((slot) => isPlanningSlotFilled(canonicalSlotState, slot, items)).length;
+        const priorityFilled = prioritySlots.every((slot) => isPlanningSlotFilled(canonicalSlotState, slot, items));
+        return filledRequiredCount >= Math.min(3, requiredSlots.length) && priorityFilled;
     }
     const answers = state.draft?.planningPt1Answers || {};
     const answeredCount = items.filter((question) => {
@@ -2130,6 +2155,58 @@ function getPlanningPt1CanProceed(planning, questions) {
     }).length;
     const threshold = Math.min(3, items.length);
     return answeredCount >= threshold;
+}
+
+function isPlanningReadinessAtLeastDraftable(readinessLevel) {
+    const order = {
+        BLOCKED: 0,
+        INSUFFICIENT: 1,
+        DRAFTABLE: 2,
+        ACTIONABLE: 3,
+        HIGH_CONFIDENCE: 4,
+    };
+    return (order[readinessLevel] || 0) >= order.DRAFTABLE;
+}
+
+function isPlanningSlotFilled(canonicalSlotState, slot, questions) {
+    const filledSlots = canonicalSlotState?.filled_slots || canonicalSlotState?.filledSlots || {};
+    const slotStatus = canonicalSlotState?.slot_status || canonicalSlotState?.slotStatus || {};
+    if (hasFilledPlanningValue(filledSlots?.[slot])) {
+        return true;
+    }
+    const statusEntry = slotStatus?.[slot];
+    if (typeof statusEntry === "string" && statusEntry.toLowerCase() === "filled") {
+        return true;
+    }
+    if (statusEntry && typeof statusEntry === "object" && (String(statusEntry.status || "").toLowerCase() === "filled" || hasFilledPlanningValue(statusEntry.value))) {
+        return true;
+    }
+    const answers = state.draft?.planningPt1Answers || {};
+    return (Array.isArray(questions) ? questions : []).some((question) => {
+        const slotKey = String(question.slotKey || question.slot_key || "").trim();
+        if (slotKey !== slot) {
+            return false;
+        }
+        const questionId = String(question.questionId || question.question_id || "").trim();
+        return hasFilledPlanningValue(answers[questionId]);
+    });
+}
+
+function hasFilledPlanningValue(value) {
+    if (Array.isArray(value)) {
+        return value.some((item) => hasFilledPlanningValue(item));
+    }
+    if (value && typeof value === "object") {
+        return Object.values(value).some((item) => hasFilledPlanningValue(item));
+    }
+    return String(value ?? "").trim().length > 0;
+}
+
+function normalizeStringArray(value) {
+    if (!Array.isArray(value)) {
+        return [];
+    }
+    return value.map((item) => String(item || "").trim()).filter(Boolean);
 }
 
 function buildPlanningBridgeQuestion(question, index) {
@@ -2240,16 +2317,19 @@ function buildPlanningExperienceMessages(planning, selectedAngle, transcriptMess
             html: `<p>브리프 초안이 준비됐어요. 다음 단계로 이동하기 전에 필요한 수정이 있으면 아래 입력창에 남겨주세요.</p>`,
         });
     }
-    return baseMessages.slice(-8);
+    return baseMessages;
 }
 
 function buildPlanningExperienceBubble(message) {
     const role = message.role === "user" ? "user" : "assistant";
+    const avatarIcon = role === "user"
+        ? buildAgentIcon("me", "agent-planning-chat-avatar__icon")
+        : buildAgentIcon("computer", "agent-planning-chat-avatar__icon");
     return `
         <article class="agent-planning-chat-message is-${role}">
-            ${role === "assistant" ? `<div class="agent-planning-chat-avatar is-assistant" aria-hidden="true"></div>` : ""}
+            ${role === "assistant" ? `<div class="agent-planning-chat-avatar is-assistant" aria-hidden="true">${avatarIcon}</div>` : ""}
             <div class="agent-planning-chat-bubble">${message.html}</div>
-            ${role === "user" ? `<div class="agent-planning-chat-avatar is-user" aria-hidden="true"></div>` : ""}
+            ${role === "user" ? `<div class="agent-planning-chat-avatar is-user" aria-hidden="true">${avatarIcon}</div>` : ""}
         </article>
     `;
 }
@@ -4353,9 +4433,9 @@ function deriveAngleHighlights(angle) {
 
 function getVisiblePlanningMessages(messages) {
     const source = Array.isArray(messages) ? messages : [];
-    const hiddenTypes = new Set(["planning_summary", "candidate_angles", "system_summary", "pt1_complete", "workspace_entered"]);
+    const hiddenTypes = new Set(["planning_summary", "candidate_angles", "system_summary", "refresh_request", "pt1_complete", "workspace_entered"]);
     const filtered = source.filter((message) => !hiddenTypes.has(String(message?.messageType || "").toLowerCase()));
-    return filtered.length ? filtered : source.slice(-6);
+    return filtered;
 }
 
 function buildPlanningAngleDetail(angle, selectedIndex) {
@@ -5609,11 +5689,11 @@ function buildPlanningOptionDraft(questionTitle, optionLabel) {
 }
 
 function bindIntakeFieldInputs() {
-    bindDraftInput(document.querySelector("#agent-intake-category-custom"), ["intake", "categoryCustom"]);
-    bindDraftInput(document.querySelector("#agent-intake-face-exposure-custom"), ["intake", "faceExposureCustom"]);
-    bindDraftInput(document.querySelector("#agent-intake-duration"), ["intake", "targetDurationSec"]);
-    bindDraftInput(document.querySelector("#agent-intake-shoot-environment"), ["intake", "shootEnvironment"]);
-    bindDraftInput(document.querySelector("#agent-intake-core-material"), ["intake", "coreMaterial"]);
+    bindIntakeDraftInput("#agent-intake-category-custom", ["intake", "categoryCustom"]);
+    bindIntakeDraftInput("#agent-intake-face-exposure-custom", ["intake", "faceExposureCustom"]);
+    bindIntakeDraftInput("#agent-intake-duration", ["intake", "targetDurationSec"]);
+    bindIntakeDraftInput("#agent-intake-shoot-environment", ["intake", "shootEnvironment"]);
+    bindIntakeDraftInput("#agent-intake-core-material", ["intake", "coreMaterial"]);
 
     const shootPlannedToggle = document.querySelector("#agent-intake-shoot-planned");
     if (shootPlannedToggle && !shootPlannedToggle.dataset.bound) {
@@ -5664,6 +5744,32 @@ function bindIntakeFieldInputs() {
             });
             renderCurrentPage();
         });
+    });
+}
+
+function bindIntakeDraftInput(selector, path) {
+    const element = document.querySelector(selector);
+    bindDraftInput(element, path);
+    if (!element || element.dataset.intakeReadinessBound) {
+        return;
+    }
+    element.dataset.intakeReadinessBound = "1";
+    const refresh = () => {
+        window.requestAnimationFrame(refreshIntakePresetNextState);
+    };
+    element.addEventListener("input", refresh);
+    element.addEventListener("change", refresh);
+}
+
+function refreshIntakePresetNextState() {
+    const intake = state.draft?.intake || {};
+    const selectedCategory = state.project?.category || state.draft.category || DEFAULT_CATEGORY;
+    const selectedPresetKey = intake.categoryPreset || "";
+    const readyToSubmit = isIntakePresetReady({ ...intake, categoryPreset: selectedPresetKey }, selectedCategory);
+    document.querySelectorAll("[data-agent-action='intake-submit']").forEach((button) => {
+        button.disabled = !readyToSubmit;
+        button.toggleAttribute("disabled", !readyToSubmit);
+        button.setAttribute("aria-disabled", readyToSubmit ? "false" : "true");
     });
 }
 

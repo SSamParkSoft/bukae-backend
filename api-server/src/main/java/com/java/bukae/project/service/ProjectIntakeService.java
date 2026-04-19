@@ -255,6 +255,7 @@ public class ProjectIntakeService {
         raw.put("face_exposure_custom", trimToNull(payload.faceExposureCustom()));
         raw.put("target_duration_sec", payload.targetDurationSec());
         raw.put("shoot_planned", payload.shootPlanned());
+        raw.put("shoot_environment", trimToNull(payload.shootEnvironment()));
         raw.put("core_material", trimToNull(payload.coreMaterial()));
         return raw;
     }
@@ -298,7 +299,7 @@ public class ProjectIntakeService {
         factSheet.put("target_duration_sec", payload.targetDurationSec() != null ? payload.targetDurationSec() : 15);
         factSheet.put("upload_platforms", List.of());
         factSheet.put("shoot_planned", payload.shootPlanned());
-        factSheet.put("shoot_environment", trimToNull(payload.coreMaterial()));
+        factSheet.put("shoot_environment", trimToNull(payload.shootEnvironment()));
         factSheet.put("core_material", trimToNull(payload.coreMaterial()));
         factSheet.put("must_include_phrases", List.of());
         factSheet.put("avoid_phrases", List.of());
@@ -318,6 +319,9 @@ public class ProjectIntakeService {
         if (payload.targetDurationSec() == null) {
             missingFields.add("target_duration_sec");
         }
+        if (Boolean.TRUE.equals(payload.shootPlanned()) && trimToNull(payload.shootEnvironment()) == null) {
+            missingFields.add("shoot_environment");
+        }
         if (trimToNull(payload.coreMaterial()) == null) {
             missingFields.add("core_material");
         }
@@ -332,6 +336,9 @@ public class ProjectIntakeService {
         if (trimToNull(payload.coreMaterial()) != null) {
             parts.add(payload.coreMaterial().trim());
         }
+        if (trimToNull(payload.shootEnvironment()) != null) {
+            parts.add(payload.shootEnvironment().trim());
+        }
         return String.join(", ", parts);
     }
 
@@ -340,7 +347,8 @@ public class ProjectIntakeService {
             List<String> missingFields
     ) {
         boolean requiresFaceDetail = "custom".equalsIgnoreCase(defaultIfBlank(payload.faceExposurePlan(), ""));
-        int totalStrategicFields = requiresFaceDetail ? 4 : 3;
+        boolean requiresShootEnvironment = Boolean.TRUE.equals(payload.shootPlanned());
+        int totalStrategicFields = 3 + (requiresFaceDetail ? 1 : 0) + (requiresShootEnvironment ? 1 : 0);
         int completedFields = totalStrategicFields - missingFields.size();
         List<String> defaultsUsed = new java.util.ArrayList<>();
         if (trimToNull(payload.faceExposurePlan()) == null) {
@@ -351,6 +359,9 @@ public class ProjectIntakeService {
         }
         if (payload.targetDurationSec() == null) {
             defaultsUsed.add("target_duration_sec");
+        }
+        if (requiresShootEnvironment && trimToNull(payload.shootEnvironment()) == null) {
+            defaultsUsed.add("shoot_environment");
         }
         if (trimToNull(payload.coreMaterial()) == null) {
             defaultsUsed.add("core_material");
@@ -363,6 +374,7 @@ public class ProjectIntakeService {
         quality.put("has_target_duration", payload.targetDurationSec() != null);
         quality.put("has_core_material", trimToNull(payload.coreMaterial()) != null);
         quality.put("shoot_planned_selected", payload.shootPlanned() != null);
+        quality.put("has_shoot_environment", !requiresShootEnvironment || trimToNull(payload.shootEnvironment()) != null);
         quality.put("defaults_used", defaultsUsed);
         quality.put("followup_slots", missingFields);
         return quality;
@@ -376,7 +388,7 @@ public class ProjectIntakeService {
         fixedInputs.put("target_duration_sec", payload.targetDurationSec());
         fixedInputs.put("shoot_planned", payload.shootPlanned());
         fixedInputs.put("core_material", trimToNull(payload.coreMaterial()));
-        fixedInputs.put("shoot_environment", trimToNull(payload.coreMaterial()));
+        fixedInputs.put("shoot_environment", trimToNull(payload.shootEnvironment()));
         return fixedInputs;
     }
 

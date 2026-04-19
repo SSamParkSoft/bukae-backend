@@ -533,6 +533,7 @@ class ProjectAgentTestJourneyControllerTest {
                             null,
                             15,
                             true,
+                            "집 거실 촬영 가능",
                             "제품 사용 장면과 보유 컷"
                     )
             );

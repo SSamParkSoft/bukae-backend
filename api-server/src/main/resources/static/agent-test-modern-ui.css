@@ -2434,6 +2434,19 @@ body[data-agent-page="guide"]::after {
     gap: 40px;
 }
 
+.agent-planning-experience-main.is-workspace {
+    height: calc(100vh - 112px);
+    min-height: 0;
+    padding-bottom: 0;
+    overflow: hidden;
+}
+
+.agent-planning-experience-main.is-workspace .agent-planning-experience-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+}
+
 .agent-planning-experience-heading {
     padding: 0 24px;
     display: grid;
@@ -2475,6 +2488,37 @@ body[data-agent-page="guide"]::after {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 40px 0;
+}
+
+.agent-planning-bridge-grid--loading {
+    min-height: 440px;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+}
+
+.agent-planning-bridge-loading {
+    min-height: 360px;
+    display: grid;
+    place-items: center;
+}
+
+.agent-planning-bridge-loading__indicator {
+    width: 260px;
+    height: 260px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background:
+        radial-gradient(circle, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.04) 62%, transparent 64%);
+    filter: drop-shadow(0 24px 52px rgba(0, 0, 0, 0.28));
+    animation: agent-analysis-logo-spin 1.45s linear infinite;
+}
+
+.agent-planning-bridge-loading__indicator img {
+    width: 190px;
+    height: 190px;
+    object-fit: contain;
 }
 
 .agent-planning-bridge-question {
@@ -2674,16 +2718,39 @@ body[data-agent-page="guide"]::after {
 }
 
 .agent-planning-chat-experience {
+    position: relative;
+    height: 100%;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 40px;
-    padding: 0 0 160px;
+    gap: 0;
+    padding: 0 0 136px;
 }
 
 .agent-planning-chat-thread {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 0 24px 28px;
     display: flex;
     flex-direction: column;
     gap: 40px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+}
+
+.agent-planning-chat-thread::-webkit-scrollbar {
+    width: 8px;
+}
+
+.agent-planning-chat-thread::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.agent-planning-chat-thread::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.22);
 }
 
 .agent-planning-chat-message {
@@ -2710,23 +2777,11 @@ body[data-agent-page="guide"]::after {
     backdrop-filter: blur(2px);
 }
 
-.agent-planning-chat-avatar::before {
-    content: "";
+.agent-planning-chat-avatar__icon {
     width: 32px;
     height: 32px;
+    object-fit: contain;
     opacity: 0.9;
-}
-
-.agent-planning-chat-avatar.is-assistant::before {
-    border: 2px solid var(--agent-planning-line-strong);
-    border-radius: 4px;
-    box-shadow: inset 0 -6px 0 rgba(255, 255, 255, 0.18);
-}
-
-.agent-planning-chat-avatar.is-user::before {
-    border: 2px solid var(--agent-planning-line-strong);
-    border-radius: 999px;
-    box-shadow: inset 0 -10px 0 rgba(255, 255, 255, 0.12);
 }
 
 .agent-planning-chat-bubble {
@@ -2776,8 +2831,10 @@ body[data-agent-page="guide"]::after {
 }
 
 .agent-planning-experience-composer {
-    position: sticky;
+    position: absolute;
+    left: 50%;
     bottom: 60px;
+    transform: translateX(-50%);
     z-index: 3;
     width: 1200px;
     min-height: 76px;

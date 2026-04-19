@@ -166,6 +166,7 @@ class ProjectIntakeServiceTest {
                                 null,
                                 25,
                                 true,
+                                "집 거실에서 제품 사용 장면 촬영 가능",
                                 "집에서 제품 사용 장면과 패키지 컷"
                         )
                 )
@@ -180,11 +181,13 @@ class ProjectIntakeServiceTest {
         assertThat(response.projectStatus()).isEqualTo(ProjectStatus.PLANNING_READY.name());
         assertThat(response.currentStep()).isEqualTo(ProjectCurrentStep.PLANNING.name());
         assertThat(response.productFactSheet()).containsEntry("one_line_intro", "집에서 제품 사용 장면과 패키지 컷");
-        assertThat(factSheetCaptor.getValue().getFactSheetPayload()).containsEntry("shoot_environment", "집에서 제품 사용 장면과 패키지 컷");
+        assertThat(factSheetCaptor.getValue().getFactSheetPayload()).containsEntry("shoot_environment", "집 거실에서 제품 사용 장면 촬영 가능");
         assertThat(response.normalizedFormPayload()).containsEntry("required_fields_completed", true);
         assertThat(((Map<?, ?>) response.normalizedFormPayload().get("fixed_inputs")).get("shoot_planned")).isEqualTo(true);
         assertThat(((Map<?, ?>) response.normalizedFormPayload().get("fixed_inputs")).get("core_material"))
                 .isEqualTo("집에서 제품 사용 장면과 패키지 컷");
+        assertThat(((Map<?, ?>) response.normalizedFormPayload().get("fixed_inputs")).get("shoot_environment"))
+                .isEqualTo("집 거실에서 제품 사용 장면 촬영 가능");
         assertThat(((Map<?, ?>) response.normalizedFormPayload().get("input_quality")).get("completeness_score")).isEqualTo(1.0);
         assertThat(signalCaptor.getValue().category()).isEqualTo("PRODUCT_PROMOTION");
     }
@@ -217,6 +220,7 @@ class ProjectIntakeServiceTest {
                                 null,
                                 null,
                                 true,
+                                null,
                                 null
                         )
                 )
@@ -250,6 +254,7 @@ class ProjectIntakeServiceTest {
                                 null,
                                 15,
                                 false,
+                                null,
                                 "핵심 소재"
                         )
                 )

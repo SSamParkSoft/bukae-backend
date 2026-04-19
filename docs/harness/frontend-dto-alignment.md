@@ -25,6 +25,8 @@
 - `agent-test-chat.html`은 pt.1과 pt.2를 같은 라우트에서 상태 기반으로 나눠 렌더링한다.
   - pt.1: 부족 슬롯 질문 카드 캔버스
   - pt.2: 채팅형 워크스페이스 + 브리프 검토
+- pt.1 질문이 아직 준비되지 않은 동안에는 텍스트형 대기 카드 대신 큰 `bukae.svg` 로고 인디케이터를 보여준다.
+- pt.2 채팅은 assets 아이콘 기반 avatar와 스크롤 가능한 thread를 사용한다.
 
 ## Backend Endpoint Mapping
 
@@ -70,11 +72,11 @@
 - [ ] Intake normalized payload
   - Add stable `fixed_inputs`, `planning_seed`, and candidate `core_material` surfaces.
   - Ensure planning and generation do not reinterpret product description as user idea seed.
-- [ ] Planning question typed contract
+- [x] Planning question typed contract
   - Type or enforce question fields: `questionId`, `slotKey`, `title`, `referenceInsight`, `question`, `options`, `allowCustom`.
   - Continue supporting Map payload until DTO migration is complete.
-- [ ] Planning pt.1 question canvas
-  - Render up to 4 high-priority missing-slot questions at once.
+- [x] Planning pt.1 question canvas
+  - Render up to 6 high-priority missing-slot questions at once.
   - Each card should include `referenceInsight` and selectable options.
   - `candidateAngles` must not remain the primary UI surface for pt.1.
 - [ ] Q1-Q5 slot contract
@@ -86,9 +88,14 @@
 - [ ] Reference insight surface
   - Include analysis-derived insight for each planning question.
   - Candidate sources: `hook.openingType`, `hook.firstSentence`, `hook.emotionTrigger`, `structure.storyStructure`, `structure.ctaStrategy`.
-- [ ] Planning answer submission
+- [x] Planning answer submission
   - Decide whether to keep `planning/messages` only or add `planning/answers`.
   - If keeping messages, standardize `messageType: slot_answer`.
+- [x] PT.1 -> PT.2 workspace transition
+  - Disable next step while no questions are available.
+  - Gate next step with `canonicalSlotState` readiness, not a raw click count only.
+  - Persist workspace entry with `messageType: workspace_entered`.
+  - Hide planning control messages from pt.2 transcript.
 - [ ] Follow-up branch
   - Model insufficiency with `canonicalSlotState.missing_slots` and `clarifyingQuestions`.
   - Allow repeated follow-up until enough slots are filled.

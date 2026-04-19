@@ -44,6 +44,10 @@ pt.1 질문은 아래 두 층으로 구성한다.
 
 ## pt.1 질문 카드 공통 규칙
 
+- MVP에서는 `PRODUCT_PROMOTION`만 우선 구현한다.
+- 다른 카테고리는 추후 확장 대상이며, 필요하면 상품홍보 fast profile로 fallback 할 수 있다.
+- pt.1 질문 생성은 LLM 1회 또는 rule-based fallback으로 끝낸다.
+- pt.1에서는 후보 기획안 생성, blueprint 생성, critic bundle, repair loop를 실행하지 않는다.
 - 한 화면에는 최대 6개 질문 카드까지 노출할 수 있다.
 - 기본은 4개를 우선 노출하되, category상 필수 정보가 더 필요하면 5~6개까지 확장한다.
 - 질문 카드는 아래 필드를 가져야 한다.
@@ -171,13 +175,23 @@ pt.2 영향:
 
 ### 우선 슬롯
 
-1. `product_name`
-2. `target_customer`
-3. `problem_to_solve`
-4. `core_benefit`
-5. `proof_point`
-6. `price_or_offer`
-7. `cta_goal`
+1. `core_subject`
+2. `target_audience`
+3. `viewer_problem`
+4. `main_benefit`
+5. `proof_source`
+6. `cta_goal`
+7. `benchmark_transfer_intent`
+8. `production_constraints`
+
+### MVP pt.1 우선 질문 순서
+
+1. `target_audience`
+2. `viewer_problem`
+3. `main_benefit`
+4. `cta_goal`
+5. `benchmark_transfer_intent`
+6. `proof_source`
 
 ### 질문 카드 예시
 

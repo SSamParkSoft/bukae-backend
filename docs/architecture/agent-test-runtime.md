@@ -103,19 +103,27 @@
 
 - `agent-test-chat`은 자유대화 UI가 아니라 슬롯 인터뷰 workspace여야 한다.
 - `AI 기획 pt.1`은 추천 기획안 선택 화면이 아니라, 부족한 정보를 AI가 질문 카드로 꺼내는 인터뷰 시작 화면이어야 한다.
+- 질문 카드가 아직 준비되지 않은 동안 pt.1은 텍스트형 "질문 생성 대기" 카드를 보여주지 않고, 큰 `bukae.svg` 로고 인디케이터만 중앙에 표시한다.
 - pt.1은 아래 규칙을 따른다.
+  - MVP에서는 `PRODUCT_PROMOTION` only fast question profile을 우선 지원한다.
   - 분석 + intake만으로 부족한 슬롯을 계산한다.
-  - 우선순위가 높은 질문 카드 최대 4개를 동시에 보여준다.
+  - 전체 benchmark raw payload가 아니라 benchmark compact context만 질문 생성에 사용한다.
+  - 질문 생성은 LLM 1회 또는 rule-based fallback으로 끝낸다.
+  - 후보 기획안 생성, blueprint 생성, critic bundle, repair loop는 pt.1에서 실행하지 않는다.
+  - 우선순위가 높은 질문 카드 최대 6개를 동시에 보여줄 수 있다.
   - 각 카드에는 질문 번호, 질문 본문, 분석 근거 텍스트, 선택지 묶음이 함께 있다.
-  - 사용자는 카드형 선택지로 빠르게 응답한다.
+  - 사용자는 카드형 선택지 또는 직접 입력으로 빠르게 응답한다.
+  - 선택/직접 입력 답변은 `POST /projects/{id}/planning/messages`에 `messageType=slot_answer`, `payload.answer_source=planning_pt1`로 즉시 저장한다.
   - 필수 슬롯 충족도가 기준선에 도달하면 pt.2로 넘어간다.
+  - 현재 하네스 기준선은 `canonicalSlotState.required_slots` 중 최소 3개 이상 충족과 `canonicalSlotState.priority_slots` 상위 2개 충족이다.
 - `candidateAngles`는 pt.1의 핵심 surface가 아니라 보조 surface다.
-- 기본 질문 순서는 아래 필수 슬롯을 따른다.
-  1. `hook_point`
-  2. `story_direction`
-  3. `core_message`
-  4. `target_reaction`
-  5. `cta_goal`
+- MVP 상품홍보 질문 우선순위는 아래 필수 슬롯을 따른다.
+  1. `target_audience`
+  2. `viewer_problem`
+  3. `main_benefit`
+  4. `cta_goal`
+  5. `benchmark_transfer_intent`
+  6. `proof_source`
 - 각 질문은 가능하면 분석 근거를 먼저 보여주고, 선택지형 응답을 우선 제시해야 한다.
 - 각 질문은 typed contract를 지향한다.
   - `questionId`
@@ -127,11 +135,22 @@
   - `allowCustom`
   - `required`
   - `reasonWhyAsked`
-- 카테고리에 따라 첫 질문 슬롯은 달라질 수 있다.
+- MVP 이후 카테고리에 따라 첫 질문 슬롯은 달라질 수 있다.
   - 자기서사형 / 브이로그형: `hook_point`, `story_direction`, `achievement_point`, `target_reaction`
-  - 상품 홍보형 / 리뷰형: `product_proof`, `core_message`, `target_reaction`, `cta_goal`
+  - 리뷰형: `product_proof`, `core_message`, `target_reaction`, `cta_goal`
 - 사용자의 답변이 부족하면 같은 슬롯에 대해 최대 2회까지 보완 질문을 허용한다.
-- 필수 슬롯이 채워지면 planning은 `READY_FOR_APPROVAL`로 이동할 수 있어야 한다.
+- pt.1 통과 기준은 `canonicalSlotState.readiness_level >= DRAFTABLE`이다.
+- legacy fallback으로 required slot 최소 3개 충족과 priority slot 상위 2개 충족을 인정할 수 있다.
+- pt.2 진입은 `messageType=workspace_entered` planning message로 기록한다.
+  - payload에는 `transition_type=pt1_complete`, `planning_session_id`, `answered_question_ids`, `answered_count`, `selected_angle_id`를 담는다.
+  - 프론트는 `workspace_entered` 또는 legacy `pt1_complete` 메시지가 현재 planning session에 있으면 pt.2 workspace로 렌더링한다.
+  - AI runtime은 `workspace_entered`를 heavy planning 엔진 시작 트리거로 해석한다.
+- `slot_answer`는 pt.1 슬롯 저장 / 경량 병합만 수행하고, 답변마다 heavy planning pipeline을 실행하지 않는다.
+- pt.2는 Figma `AI기획2` 시안을 기준으로 채팅형 workspace를 렌더링한다.
+  - assistant avatar는 `material-symbols-light_computer-outline.svg`를 사용한다.
+  - user avatar는 `weui_me-outlined.svg`를 사용한다.
+  - 채팅 thread는 입력창 위 남은 높이 안에서 `overflow-y: auto`로 스크롤된다.
+  - `planning_summary`, `candidate_angles`, `system_summary`, `refresh_request`, `pt1_complete`, `workspace_entered` 같은 control message는 transcript에 노출하지 않는다.
 
 ## 현재 intake surface 메모
 

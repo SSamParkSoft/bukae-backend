@@ -39,6 +39,10 @@ public record SubmitIntakeRequest(
             @Schema(description = "직접 촬영 예정 여부", example = "false")
             Boolean shootPlanned,
 
+            @Size(max = 2000, message = "촬영 환경은 2000자를 초과할 수 없습니다.")
+            @Schema(description = "직접 촬영 예정일 때의 촬영 환경/가능 장면", example = "집 거실에서 제품 사용 장면 촬영 가능")
+            String shootEnvironment,
+
             @Size(max = 2000, message = "핵심 소재는 2000자를 초과할 수 없습니다.")
             @Schema(description = "영상에 활용할 핵심 소재/보유 소스", example = "앱 화면 녹화, 실제 사용 장면, 기존 후기 캡처")
             String coreMaterial

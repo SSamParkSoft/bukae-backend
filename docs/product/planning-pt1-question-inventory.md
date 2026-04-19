@@ -15,6 +15,11 @@
 
 ## 기본 규칙
 
+- MVP에서는 `PRODUCT_PROMOTION` 질문 카드만 우선 구현한다.
+- pt.1 질문 생성은 `PRODUCT_PROMOTION` 기준표, intake fixed inputs, benchmark compact context를 사용한 LLM 1회 호출을 목표로 한다.
+- 전체 benchmark raw payload를 질문 prompt에 넣지 않는다.
+- LLM 실패 / timeout 시 rule-based fallback 질문을 사용한다.
+- pt.1에서는 후보 기획안 생성, blueprint 생성, critic bundle, repair loop를 실행하지 않는다.
 - 기본 노출 수는 4장이다.
 - category상 필수 정보가 더 필요하면 최대 6장까지 확장한다.
 - 질문은 선택지 우선이다.
@@ -115,12 +120,23 @@ type Pt1QuestionCard = {
 
 ### 최우선 슬롯
 
-1. `product_name`
-2. `problem_to_solve`
-3. `core_benefit`
-4. `proof_point`
-5. `target_customer`
+1. `target_audience`
+2. `viewer_problem`
+3. `main_benefit`
+4. `cta_goal`
+5. `benchmark_transfer_intent`
+6. `proof_source`
+
+### 필수 슬롯 전체
+
+1. `core_subject`
+2. `target_audience`
+3. `viewer_problem`
+4. `main_benefit`
+5. `proof_source`
 6. `cta_goal`
+7. `benchmark_transfer_intent`
+8. `production_constraints`
 
 ### 표준 질문 카드
 

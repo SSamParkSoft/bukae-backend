@@ -176,6 +176,7 @@ class ProjectIntakeWorkflowControllerTest {
                         null,
                         15,
                         false,
+                        null,
                         "앱 화면 녹화와 실제 사용 장면"
                 )
         );

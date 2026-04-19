@@ -41,8 +41,10 @@
 3. 부족 슬롯 중 우선순위가 높은 질문 카드를 만든다. 기본은 4개이며 필요하면 최대 6개까지 확장한다.
 4. 사용자는 각 카드에서 제안형 선택지를 누른다.
 5. 선택한 답변은 즉시 draft 상태에 쌓이거나, 최소한 `planning/messages` 전송 전에 구조화된 응답 후보로 저장된다.
+   - 현재 하네스 구현은 선택/직접 입력 시 즉시 `messageType=slot_answer`와 `payload.answer_source=planning_pt1`로 서버에 저장한다.
 6. 필수 슬롯 충족도가 기준선에 도달하면 `다음 단계`가 활성화된다.
 7. `다음 단계`를 누르면 `AI 기획 pt.2` 워크스페이스로 이동한다.
+   - 현재 하네스 구현은 `messageType=workspace_entered`와 `payload.transition_type=pt1_complete`로 진입 marker를 저장한다.
 
 ## 과거 구현과의 차이
 
@@ -144,6 +146,8 @@ pt.1 화면용 질문은 기존 `clarifyingQuestions`를 확장하거나 정규�
 
 - required slot 5개 중 최소 3개 이상 채워짐
 - 최우선 priority slot 2개는 반드시 채워짐
+- 질문 카드가 아직 0개이면 다음 단계는 비활성화
+- frontend는 draft 답변을 보조로 보되, 최종 활성화 판단은 `canonicalSlotState`를 우선
 
 ## pt.1 / pt.2 역할 분리
 
@@ -160,6 +164,9 @@ pt.1 화면용 질문은 기존 `clarifyingQuestions`를 확장하거나 정규�
 - 열린 슬롯 재질문
 - 브리프 미리보기 / 수정 / 승인
 - revise 흐름 처리
+- 채팅 thread는 화면 높이에 맞춰 스크롤
+- assistant/user avatar는 assets 아이콘 사용
+- 내부 control message는 transcript에서 숨김
 
 즉 pt.1은 "인터뷰 시작 화면", pt.2는 "기획 워크스페이스"다.
 
@@ -185,5 +192,8 @@ pt.1 화면용 질문은 기존 `clarifyingQuestions`를 확장하거나 정규�
 1. planning projection에 `questionId/slotKey/referenceInsight/options/allowCustom/required`를 보장
 2. pt.1 화면을 질문 카드형 캔버스로 교체
 3. 선택지 클릭 시 structured answer draft를 저장
+   - 완료: `slot_answer` planning message로 저장한다.
 4. `다음 단계` 활성화 규칙을 `canonicalSlotState` 기반으로 교체
+   - 완료: required 3개 이상과 priority 2개 충족 기준을 사용한다.
 5. pt.2는 현재 workspace를 유지하되 진입 조건만 조정
+   - 완료: `workspace_entered` marker와 스크롤 가능한 채팅 workspace를 사용한다.

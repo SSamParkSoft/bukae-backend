@@ -76,7 +76,11 @@
   - `PlanningResponse.readyForApproval`
 - DTO surface target
   - `agent-test-chat`의 pt.1은 질문 카드형 인터뷰 캔버스여야 한다.
-  - pt.1에서 backend는 부족 슬롯 중 우선순위가 높은 최대 4개 질문을 안정적으로 surface 해야 한다.
+  - MVP에서는 `PRODUCT_PROMOTION` only fast question profile을 우선 지원한다.
+  - pt.1 질문 생성은 LLM 1회 또는 rule-based fallback으로 끝내야 한다.
+  - pt.1에서는 후보 기획안 생성, blueprint 생성, critic bundle, repair loop를 실행하지 않는다.
+  - pt.1에서 backend는 부족 슬롯 중 우선순위가 높은 최대 6개 질문을 안정적으로 surface 할 수 있어야 한다.
+  - 질문 카드가 아직 준비되지 않았으면 frontend는 질문 대기 문구 카드를 노출하지 않고, 로고 인디케이터만 표시하며 다음 단계 진입을 막아야 한다.
   - `clarifyingQuestions`는 Map 기반 payload를 유지하더라도 typed question contract를 만족해야 한다.
   - 필수 question field
     - `questionId`
@@ -88,9 +92,18 @@
     - `allowCustom`
     - `required`
     - `reasonWhyAsked`
-  - 표준 슬롯은 `hook_point`, `story_direction`, `core_message`, `target_reaction`, `cta_goal`을 기준으로 검증한다.
-  - 선택형 답변은 기존 `planning/messages` 경로로 보낼 수 있으며, 필요 시 `slot_answer` message type 또는 `planning/answers` facade를 추가한다.
-  - pt.1의 `다음 단계` 활성화는 단순 버튼 클릭이 아니라 `canonicalSlotState` 기반 슬롯 충족도 판정으로 연결돼야 한다.
+  - MVP 상품홍보 슬롯은 `core_subject`, `target_audience`, `viewer_problem`, `main_benefit`, `proof_source`, `cta_goal`, `benchmark_transfer_intent`, `production_constraints`를 기준으로 검증한다.
+  - 선택형 답변은 기존 `planning/messages` 경로로 보내며 `messageType=slot_answer`, `payload.answer_source=planning_pt1`를 사용한다.
+  - slot answer payload는 `question_id`, `slot_key`, `selected_option_id`, `selected_option_label`, `selected_option_value`, 선택적으로 `custom_value`를 포함한다.
+  - AI runtime은 `messageType=slot_answer`이고 `payload.answer_source=planning_pt1`인 메시지만 pt.1 slot answer로 흡수해야 한다.
+  - pt.1의 `다음 단계` 활성화는 단순 버튼 클릭이 아니라 `canonicalSlotState.readiness_level` 기반 슬롯 충족도 판정으로 연결돼야 한다.
+  - MVP 기준은 `readiness_level >= DRAFTABLE`이다.
+  - legacy fallback 기준은 required slot 최소 3개 충족과 priority slot 상위 2개 충족이다.
+  - `slot_answer`는 pt.1 슬롯 저장 / 경량 병합만 수행하고, 답변마다 heavy planning pipeline을 실행하지 않는다.
+  - pt.2 진입은 `messageType=workspace_entered` planning message로 기록한다.
+  - `workspace_entered`는 heavy planning 엔진 시작 트리거다.
+  - legacy compatibility를 위해 frontend는 현재 session의 `pt1_complete` 메시지도 workspace 진입 marker로 인정할 수 있다.
+  - transcript에는 `planning_summary`, `candidate_angles`, `system_summary`, `refresh_request`, `pt1_complete`, `workspace_entered` 같은 control message가 노출되면 안 된다.
 
 ### 4. 기획안 승인 / 보정
 

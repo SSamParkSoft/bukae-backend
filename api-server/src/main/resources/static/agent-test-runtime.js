@@ -2061,7 +2061,7 @@ async function submitPlanningAngleSelection() {
         method: "POST",
         body: {
             message: buildPlanningPt1CompleteMessage(answers),
-            messageType: "pt1_complete",
+            messageType: "workspace_entered",
             payload: {
                 answer_source: "planning_pt1",
                 planning_session_id: planningSessionId,
@@ -2069,6 +2069,7 @@ async function submitPlanningAngleSelection() {
                 answered_count: Object.keys(answers).length,
                 selected_angle_id: angleId || null,
                 event_type: "workspace_entered",
+                transition_type: "pt1_complete",
             }
         }
     });
