@@ -108,12 +108,17 @@
   - MVP에서는 `PRODUCT_PROMOTION` only fast question profile을 우선 지원한다.
   - 분석 + intake만으로 부족한 슬롯을 계산한다.
   - 전체 benchmark raw payload가 아니라 benchmark compact context만 질문 생성에 사용한다.
+  - 사용자가 직접 텍스트필드에 적은 값은 frontend/backend rule로 최종 판정하지 않는다.
+  - AI worker는 intake와 pt.1 직접입력/폼 답변을 모아 fast LLM 분류를 먼저 수행하고, 그 결과를 `canonicalSlotState`에 반영한다.
+  - 텍스트 분류가 `generic_product_category`이면 상품정보 form을 유지하고, `concrete_product_info`이면 다음 부족 슬롯으로 넘어갈 수 있다.
   - 질문 생성은 LLM 1회 또는 rule-based fallback으로 끝낸다.
   - 후보 기획안 생성, blueprint 생성, critic bundle, repair loop는 pt.1에서 실행하지 않는다.
   - 우선순위가 높은 질문 카드 최대 6개를 동시에 보여줄 수 있다.
-  - 각 카드에는 질문 번호, 질문 본문, 분석 근거 텍스트, 선택지 묶음이 함께 있다.
-  - 사용자는 카드형 선택지 또는 직접 입력으로 빠르게 응답한다.
-  - 선택/직접 입력 답변은 `POST /projects/{id}/planning/messages`에 `messageType=slot_answer`, `payload.answer_source=planning_pt1`로 즉시 저장한다.
+  - 각 카드에는 질문 번호, 질문 본문, 분석 근거 텍스트, 응답 UI가 함께 있다.
+  - 기본 응답 UI는 카드형 선택지 + 직접 입력이다.
+  - `core_subject`가 상품군명 수준으로 vague이면 선택지 대신 상품정보 폼을 렌더링한다. 폼은 상품명/모델명, 상품 URL, 가격대, 핵심 기능, 차별점, 근거/장면을 받는다.
+  - 선택/직접 입력/폼 답변은 `POST /projects/{id}/planning/messages`에 `messageType=slot_answer`, `payload.answer_source=planning_pt1`로 즉시 저장한다.
+  - 폼 답변은 `payload.answer_type=form`, `payload.field_values`를 포함한다.
   - 필수 슬롯 충족도가 기준선에 도달하면 pt.2로 넘어간다.
   - 현재 하네스 기준선은 `canonicalSlotState.required_slots` 중 최소 3개 이상 충족과 `canonicalSlotState.priority_slots` 상위 2개 충족이다.
 - `candidateAngles`는 pt.1의 핵심 surface가 아니라 보조 surface다.
@@ -124,7 +129,7 @@
   4. `cta_goal`
   5. `benchmark_transfer_intent`
   6. `proof_source`
-- 각 질문은 가능하면 분석 근거를 먼저 보여주고, 선택지형 응답을 우선 제시해야 한다.
+- 각 질문은 가능하면 분석 근거를 먼저 보여주고, 선택지형 응답을 우선 제시해야 한다. 단, 사용자가 직접 식별 정보를 적어야 하는 상품 구체화 슬롯은 form을 우선한다.
 - 각 질문은 typed contract를 지향한다.
   - `questionId`
   - `slotKey`

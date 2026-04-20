@@ -1964,7 +1964,10 @@ async function submitPlanningQuestionAnswer(answer) {
     const optionLabel = String(answer?.optionLabel || "").trim();
     const optionValue = String(answer?.optionValue || optionLabel).trim();
     const customValue = String(answer?.customValue || "").trim();
-    const answerLabel = customValue || optionLabel;
+    const answerType = String(answer?.answerType || answer?.answer_type || "single_select").trim();
+    const fieldValues = answer?.fieldValues && typeof answer.fieldValues === "object" ? answer.fieldValues : {};
+    const formAnswerLabel = answerType === "form" ? summarizePlanningFieldValues(fieldValues) : "";
+    const answerLabel = customValue || formAnswerLabel || optionLabel;
     if (!questionId || !answerLabel) {
         throw new Error("선택한 PT.1 답변 정보를 확인할 수 없습니다.");
     }
@@ -1988,6 +1991,8 @@ async function submitPlanningQuestionAnswer(answer) {
                     selected_option_label: optionLabel,
                     selected_option_value: optionValue,
                     custom_value: customValue || null,
+                    answer_type: answerType,
+                    field_values: answerType === "form" ? fieldValues : null,
                     answer_source: "planning_pt1",
                 }
             }
@@ -2009,6 +2014,24 @@ async function submitPlanningQuestionAnswer(answer) {
         setLoadingState(false);
         throw error;
     }
+}
+
+function summarizePlanningFieldValues(fieldValues) {
+    const labels = {
+        product_name: "상품명",
+        product_url: "상품 URL",
+        price_point: "가격대",
+        key_features: "핵심 기능",
+        differentiator: "차별점",
+        proof_material: "근거/장면",
+    };
+    return Object.entries(fieldValues || {})
+        .map(([key, value]) => {
+            const text = String(value || "").trim();
+            return text ? `${labels[key] || key}: ${text}` : "";
+        })
+        .filter(Boolean)
+        .join(" / ");
 }
 
 function buildPlanningAngleSelectionMessage(angle) {

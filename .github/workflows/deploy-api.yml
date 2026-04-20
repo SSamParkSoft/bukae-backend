@@ -44,7 +44,8 @@ jobs:
             --comment "Deploy API Server" \
             --parameters '{"commands":[
               "sudo mkdir -p /home/ubuntu/.bukae/cache",
-              "sudo chmod 755 /home/ubuntu/.bukae /home/ubuntu/.bukae/cache",
+              "sudo chmod 755 /home/ubuntu/.bukae",
+              "sudo chmod 777 /home/ubuntu/.bukae/cache",
               "sudo docker pull ${{ secrets.DOCKER_USERNAME }}/bukae-api-server:latest",
               "sudo docker stop bukae-api-server || true",
               "sudo docker rm bukae-api-server || true",

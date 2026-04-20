@@ -154,6 +154,18 @@ pt.1 답변은 기존 endpoint를 유지한다.
   - `selected_option_label`
   - `selected_option_value`
   - optional `custom_value`
+  - optional `answer_type`
+  - optional `field_values`
+
+`core_subject`가 `로봇청소기`처럼 상품군 수준으로 vague이면 PT1은 선택지형이 아니라 `responseType=form`으로 상품정보를 받는다. 최소 필드는 `product_name`, `product_url`, `price_point`, `key_features`, `differentiator`, `proof_material`이다.
+
+직접 입력 텍스트 분류:
+
+- 사용자가 직접 입력한 텍스트는 AI worker에서 `pt1_text_field_classifier_prompt`로 LLM 분류한다.
+- 분류 대상은 intake 텍스트필드와 pt.1 직접입력/폼 답변이다.
+- `generic_product_category`는 `core_subject=vague`로 유지한다.
+- `concrete_product_info`는 추출된 상품정보를 slot 후보로 병합한다.
+- LLM 분류 실패 시에만 deterministic fallback을 사용한다.
 
 MVP 정책:
 

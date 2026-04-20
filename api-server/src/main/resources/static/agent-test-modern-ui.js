@@ -2073,6 +2073,10 @@ function buildPlanningBridgeQuestions(planning, angles, selectedAngle, briefs) {
         const slotKey = meta.slotKey;
         const questionTitle = meta.title;
         const summary = question.referenceInsight || question.rationale || question.context || "선택지를 누르면 아래 입력창에 답변 초안이 들어갑니다.";
+        const fields = normalizePlanningFormFields(question.fields);
+        const responseType = fields.length
+            ? "form"
+            : String(question.responseType || question.response_type || question.questionType || question.question_type || "single_select_with_custom");
         const allowCustom = question.allowCustom === true || question.allow_custom === true;
         const options = (Array.isArray(question.options) ? question.options : []).filter((option) => {
             const label = option.label || option.title || option.value || "";
@@ -2096,11 +2100,14 @@ function buildPlanningBridgeQuestions(planning, angles, selectedAngle, briefs) {
             title: questionTitle,
             summary,
             required: question.required !== false,
+            responseType,
+            fields,
             allowCustom,
             customPlaceholder: question.customPlaceholder || question.custom_placeholder || "직접 답변을 입력해 주세요.",
+            submitLabel: question.submitLabel || question.submit_label || "입력 반영",
             options,
         };
-    }).filter((question) => question.options.length || question.allowCustom);
+    }).filter((question) => (question.responseType === "form" && question.fields.length) || question.options.length || question.allowCustom);
     return mappedQuestions.slice(0, 6);
 }
 
@@ -2121,6 +2128,30 @@ function getPlanningOptionMeta(option) {
         value: option?.value || label,
         optionId: option?.optionId || option?.option_id || option?.id || "",
     };
+}
+
+function normalizePlanningFormFields(fields) {
+    if (!Array.isArray(fields)) {
+        return [];
+    }
+    const seen = new Set();
+    return fields.map((field) => {
+        const fieldKey = String(field?.fieldKey || field?.field_key || field?.key || "").trim();
+        const label = String(field?.label || field?.title || fieldKey || "").trim();
+        if (!fieldKey || !label || seen.has(fieldKey)) {
+            return null;
+        }
+        seen.add(fieldKey);
+        const inputType = String(field?.inputType || field?.input_type || "text").trim().toLowerCase();
+        return {
+            fieldKey,
+            label,
+            required: field?.required === true,
+            placeholder: String(field?.placeholder || "").trim(),
+            inputType: ["text", "textarea", "url", "number"].includes(inputType) ? inputType : "text",
+            value: String(field?.value || field?.defaultValue || field?.default_value || "").trim(),
+        };
+    }).filter(Boolean).slice(0, 8);
 }
 
 function isPlanningCustomOptionLabel(label) {
@@ -2211,13 +2242,9 @@ function normalizeStringArray(value) {
 
 function buildPlanningBridgeQuestion(question, index) {
     const optionLetters = ["a.", "b.", "c.", "d.", "e.", "f."];
-    return `
-        <article class="agent-planning-bridge-question">
-            <div class="agent-planning-bridge-question__head">
-                <strong>${escapeHTML(question.eyebrow || `Q${index + 1}`)}</strong>
-                <span>${escapeHTML(question.title || "기획 질문")}</span>
-                <p>${escapeHTML(question.summary || "분석 결과를 바탕으로 선택지를 골라 주세요.")}</p>
-            </div>
+    const answerBody = question.responseType === "form"
+        ? buildPlanningFormAnswerField(question)
+        : `
             <div class="agent-planning-bridge-options">
                 ${(question.options || []).map((option, optionIndex) => {
                     const extraAttrs = option.angleIndex !== undefined
@@ -2232,7 +2259,59 @@ function buildPlanningBridgeQuestion(question, index) {
                 }).join("")}
             </div>
             ${question.allowCustom ? buildPlanningCustomAnswerField(question) : ""}
+        `;
+    return `
+        <article class="agent-planning-bridge-question">
+            <div class="agent-planning-bridge-question__head">
+                <strong>${escapeHTML(question.eyebrow || `Q${index + 1}`)}</strong>
+                <span>${escapeHTML(question.title || "기획 질문")}</span>
+                <p>${escapeHTML(question.summary || "분석 결과를 바탕으로 선택지를 골라 주세요.")}</p>
+            </div>
+            ${answerBody}
         </article>
+    `;
+}
+
+function buildPlanningFormAnswerField(question) {
+    return `
+        <div
+            class="agent-planning-bridge-form"
+            data-planning-form="${escapeAttribute(question.questionId || "")}"
+            data-planning-question-id="${escapeAttribute(question.questionId || "")}"
+            data-planning-slot-key="${escapeAttribute(question.slotKey || question.questionId || "")}"
+            data-planning-question-title="${escapeAttribute(question.title || "")}"
+        >
+            <div class="agent-planning-bridge-form__grid">
+                ${(question.fields || []).map((field) => {
+                    const commonAttrs = `
+                        class="agent-planning-bridge-form__control"
+                        data-planning-form-input="true"
+                        data-planning-question-id="${escapeAttribute(question.questionId || "")}"
+                        data-planning-field-key="${escapeAttribute(field.fieldKey || "")}"
+                        data-planning-field-label="${escapeAttribute(field.label || "")}"
+                        ${field.required ? "data-planning-field-required=\"true\" required" : ""}
+                        placeholder="${escapeAttribute(field.placeholder || "")}"
+                        aria-label="${escapeAttribute(field.label || "")}"
+                    `;
+                    return `
+                        <label class="agent-planning-bridge-form__field">
+                            <span>${escapeHTML(field.label || "입력 항목")}${field.required ? " *" : ""}</span>
+                            ${field.inputType === "textarea"
+                                ? `<textarea ${commonAttrs} rows="3">${escapeHTML(field.value || "")}</textarea>`
+                                : `<input ${commonAttrs} type="${escapeAttribute(field.inputType || "text")}" value="${escapeAttribute(field.value || "")}">`}
+                        </label>
+                    `;
+                }).join("")}
+            </div>
+            <button
+                type="button"
+                class="agent-planning-bridge-form__button"
+                data-planning-form-submit="true"
+                data-planning-question-id="${escapeAttribute(question.questionId || "")}"
+                data-planning-slot-key="${escapeAttribute(question.slotKey || question.questionId || "")}"
+                data-planning-question-title="${escapeAttribute(question.title || "")}"
+            >${escapeHTML(question.submitLabel || "상품 정보 반영")}</button>
+        </div>
     `;
 }
 
@@ -2475,6 +2554,7 @@ function buildPlanningQuestionPanel(planning) {
     const cards = questions.slice(0, 6).map((question, index) => {
         const meta = getPlanningQuestionMeta(question, index);
         const allowCustom = question.allowCustom === true || question.allow_custom === true;
+        const fields = normalizePlanningFormFields(question.fields);
         const options = Array.isArray(question.options)
             ? question.options.filter((option) => !isPlanningCustomOptionLabel(option.label || option.title || option.value || ""))
             : [];
@@ -2503,7 +2583,13 @@ function buildPlanningQuestionPanel(planning) {
                         }).join("")}
                     </div>
                 ` : ""}
-                ${allowCustom ? buildPlanningCustomAnswerField({
+                ${fields.length ? buildPlanningFormAnswerField({
+                    questionId: meta.questionId,
+                    slotKey: meta.slotKey,
+                    title: meta.title,
+                    fields,
+                    submitLabel: question.submitLabel || question.submit_label || "상품 정보 반영",
+                }) : allowCustom ? buildPlanningCustomAnswerField({
                     questionId: meta.questionId,
                     slotKey: meta.slotKey,
                     title: meta.title,
@@ -5118,6 +5204,68 @@ function bindChatForms(initial = false) {
         });
     });
 
+    const planningFormButtons = Array.from(document.querySelectorAll("[data-planning-form-submit]"));
+    planningFormButtons.forEach((button) => {
+        if (button.dataset.agentModernBound) {
+            return;
+        }
+        button.dataset.agentModernBound = "1";
+        button.addEventListener("click", async () => {
+            const questionId = button.getAttribute("data-planning-question-id") || "";
+            const slotKey = button.getAttribute("data-planning-slot-key") || questionId;
+            const questionTitle = button.getAttribute("data-planning-question-title") || "";
+            const container = button.closest(".agent-planning-bridge-form") || button.parentElement;
+            const inputs = Array.from(container?.querySelectorAll("[data-planning-form-input]") || []);
+            const fieldValues = {};
+            let firstMissing = null;
+            inputs.forEach((input) => {
+                const fieldKey = input.getAttribute("data-planning-field-key") || "";
+                const value = String(input.value || "").trim();
+                if (fieldKey) {
+                    fieldValues[fieldKey] = value;
+                }
+                if (!value && input.getAttribute("data-planning-field-required") === "true" && !firstMissing) {
+                    firstMissing = input;
+                }
+            });
+            if (firstMissing) {
+                firstMissing.focus();
+                return;
+            }
+            const customValue = buildPlanningFormAnswerSummary(inputs, fieldValues);
+            if (!customValue) {
+                inputs[0]?.focus();
+                return;
+            }
+            updateState((draft) => {
+                draft.draft.planningMessage = buildPlanningOptionDraft(questionTitle, customValue);
+                draft.draft.planningPt1Answers = draft.draft.planningPt1Answers || {};
+                if (questionId) {
+                    draft.draft.planningPt1Answers[questionId] = customValue;
+                }
+            });
+            renderCurrentPage();
+            try {
+                if (typeof submitPlanningQuestionAnswer === "function") {
+                    await submitPlanningQuestionAnswer({
+                        questionId,
+                        slotKey,
+                        questionTitle,
+                        answerType: "form",
+                        fieldValues,
+                        customValue,
+                    });
+                }
+            } catch (error) {
+                console.error(error);
+                updateState((draft) => {
+                    draft.error = error.message || String(error);
+                });
+                renderCurrentPage();
+            }
+        });
+    });
+
     const planningCustomInputs = Array.from(document.querySelectorAll("[data-planning-custom-input]"));
     planningCustomInputs.forEach((input) => {
         if (input.dataset.agentModernBound) {
@@ -5132,6 +5280,24 @@ function bindChatForms(initial = false) {
             input.closest(".agent-planning-bridge-custom")?.querySelector("[data-planning-custom-submit]")?.click();
         });
     });
+}
+
+function buildPlanningFormAnswerSummary(inputs, fieldValues) {
+    const labelsByKey = {};
+    (Array.isArray(inputs) ? inputs : []).forEach((input) => {
+        const key = input.getAttribute("data-planning-field-key") || "";
+        const label = input.getAttribute("data-planning-field-label") || key;
+        if (key) {
+            labelsByKey[key] = label;
+        }
+    });
+    return Object.entries(fieldValues || {})
+        .map(([key, value]) => {
+            const text = String(value || "").trim();
+            return text ? `${labelsByKey[key] || key}: ${text}` : "";
+        })
+        .filter(Boolean)
+        .join(" / ");
 }
 
 function bindGenerationForms(initial = false) {
