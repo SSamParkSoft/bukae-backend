@@ -78,5 +78,9 @@ pytest
 
 ## 관련 문서
 
-- GPU 수동 배포: `docs/archive/WORKER_GPU_DEPLOY.md`
+- 문서 지도: `docs/index.md`
+- 아키텍처 진입점: `ARCHITECTURE.md`
+- workflow lifecycle: `docs/architecture/workflow-lifecycle.md`
+- backend-AI 계약: `docs/architecture/ai-backend-contracts.md`
+- 하네스 기준: `docs/architecture/agent-test-runtime.md`
 - 코딩/작업 규칙: `AGENTS.md`

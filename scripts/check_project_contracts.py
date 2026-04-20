@@ -120,7 +120,6 @@ EXPECTED_RECORD_FIELDS = {
         "sourceUrl",
         "normalizedSourceUrl",
         "platformType",
-        "requestedReferencePoints",
     },
     "dto/internal/response/PlanningExecutionContextResponse.java": {
         "planningSessionId",
@@ -321,11 +320,22 @@ def _check_agent_test_runtime(failures: list[str]) -> None:
             "agent-test runtime missing flow snippets: " + ", ".join(missing)
         )
 
-    modern_ui_path = REPO / "api-server/src/main/resources/static/agent-test-modern-ui.js"
-    if not modern_ui_path.exists():
-        failures.append(f"missing runtime file: {modern_ui_path.relative_to(REPO)}")
+    modern_ui_sources = [
+        REPO / "api-server/src/main/resources/static/agent-test-modern-ui.js",
+        REPO / "api-server/src/main/resources/static/agent-test-page-chat.js",
+        REPO / "api-server/src/main/resources/static/agent-test-page-guide.js",
+        REPO / "api-server/src/main/resources/static/agent-test-page-analysis.js",
+        REPO / "api-server/src/main/resources/static/agent-test-view-common.js",
+    ]
+    missing_sources = [
+        str(path.relative_to(REPO))
+        for path in modern_ui_sources
+        if not path.exists()
+    ]
+    if missing_sources:
+        failures.append("missing runtime file: " + ", ".join(missing_sources))
         return
-    modern_ui_text = _read_text(modern_ui_path)
+    modern_ui_text = "\n".join(_read_text(path) for path in modern_ui_sources)
     missing_ui = sorted(
         snippet for snippet in EXPECTED_AGENT_TEST_UI_SNIPPETS
         if snippet not in text and snippet not in modern_ui_text

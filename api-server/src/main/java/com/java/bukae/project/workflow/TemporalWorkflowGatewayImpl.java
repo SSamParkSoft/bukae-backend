@@ -37,14 +37,13 @@ public class TemporalWorkflowGatewayImpl implements TemporalWorkflowGateway {
                 .build();
 
         log.info(
-                "Temporal project workflow 시작 요청: target={} namespace={} workflowTaskQueue={} workflow_id={} project_id={} user_id={} test_label={}",
+                "Temporal project workflow 시작 요청: target={} namespace={} workflowTaskQueue={} workflow_id={} project_id={} user_id={}",
                 properties.getTarget(),
                 properties.getNamespace(),
                 properties.getProjectTaskQueue(),
                 workflowId,
                 request.projectId(),
-                request.userId(),
-                request.testLabel()
+                request.userId()
         );
         ProjectWorkflow workflow = workflowClient.newWorkflowStub(ProjectWorkflow.class, options);
         WorkflowClient.start(workflow::run, request);
@@ -72,8 +71,7 @@ public class TemporalWorkflowGatewayImpl implements TemporalWorkflowGateway {
                 signalWorkflow(request.projectId())::submitBenchmark,
                 Map.of(
                         "benchmarkSubmissionId", request.benchmarkSubmissionId(),
-                        "platformType", request.platformType(),
-                        "requestedReferencePointsCount", request.requestedReferencePoints() != null ? request.requestedReferencePoints().size() : 0
+                        "platformType", request.platformType()
                 ),
                 request
         );

@@ -72,10 +72,7 @@ class ProjectBenchmarkServiceTest {
     void submitBenchmark_shouldPersistSubmissionAndUpdateProject() {
         UUID userId = UUID.randomUUID();
         Project project = Project.create(userId, "테스트");
-        SubmitBenchmarkRequest request = new SubmitBenchmarkRequest(
-                "https://www.youtube.com/shorts/abcd1234?feature=share",
-                List.of("hook", "subtitle_style")
-        );
+        SubmitBenchmarkRequest request = new SubmitBenchmarkRequest("https://www.youtube.com/shorts/abcd1234?feature=share");
 
         given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
         given(benchmarkSubmissionRepository.save(any(BenchmarkSubmission.class))).willAnswer(invocation -> invocation.getArgument(0));
@@ -106,10 +103,7 @@ class ProjectBenchmarkServiceTest {
     void submitBenchmark_shouldAcceptFixtureSource() {
         UUID userId = UUID.randomUUID();
         Project project = Project.create(userId, "테스트");
-        SubmitBenchmarkRequest request = new SubmitBenchmarkRequest(
-                "fixture://product-hook-proof-fastcut",
-                List.of("hook_idea", "proof")
-        );
+        SubmitBenchmarkRequest request = new SubmitBenchmarkRequest("fixture://product-hook-proof-fastcut");
 
         given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
         given(benchmarkSubmissionRepository.save(any(BenchmarkSubmission.class))).willAnswer(invocation -> invocation.getArgument(0));
@@ -144,7 +138,7 @@ class ProjectBenchmarkServiceTest {
         assertThatThrownBy(() -> projectBenchmarkService.submitBenchmark(
                 project.getProjectId(),
                 userId,
-                new SubmitBenchmarkRequest("fixture://unknown-fixture", List.of("hook_idea"))
+                new SubmitBenchmarkRequest("fixture://unknown-fixture")
         )).isInstanceOf(BusinessException.class)
                 .hasMessageContaining("알 수 없는 benchmark fixture입니다.");
     }
@@ -160,8 +154,7 @@ class ProjectBenchmarkServiceTest {
                 project.getProjectId(),
                 "https://www.instagram.com/reel/abc",
                 "https://www.instagram.com/reel/abc",
-                BenchmarkPlatformType.INSTAGRAM,
-                List.of("hook")
+                BenchmarkPlatformType.INSTAGRAM
         );
 
         given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
@@ -174,7 +167,6 @@ class ProjectBenchmarkServiceTest {
 
         assertThat(response.analysisStatus()).isEqualTo("PENDING");
         assertThat(response.readyForReferenceSelection()).isFalse();
-        assertThat(response.requestedReferencePoints()).containsExactly("hook");
     }
 
     @Test

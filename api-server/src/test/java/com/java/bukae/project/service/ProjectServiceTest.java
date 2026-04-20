@@ -57,7 +57,7 @@ class ProjectServiceTest {
     @DisplayName("프로젝트 생성 시 project, projection, audit event를 함께 기록해야 한다")
     void createProject_shouldPersistProjectProjectionAndEvent() {
         UUID userId = UUID.randomUUID();
-        ProjectCreateRequest request = new ProjectCreateRequest(null, "상품홍보 MVP 검증", "qa-e2e-01");
+        ProjectCreateRequest request = new ProjectCreateRequest(null, "상품홍보 MVP 검증");
 
         given(projectRepository.save(any(Project.class))).willAnswer(invocation -> {
             Project saved = invocation.getArgument(0);
@@ -77,12 +77,11 @@ class ProjectServiceTest {
         assertThat(response.projectId()).isNotNull();
         assertThat(response.status()).isEqualTo(ProjectStatus.CREATED.name());
         assertThat(response.currentStep()).isEqualTo(ProjectCurrentStep.PROJECT_CREATED.name());
-        assertThat(response.title()).isEqualTo("qa-e2e-01");
+        assertThat(response.title()).isEqualTo("새 프로젝트");
         assertThat(response.activeWorkflowId()).isEqualTo("project-workflow-id");
         assertThat(response.activeRunId()).isEqualTo("run-1");
         assertThat(eventCaptor.getValue().getEventType()).isEqualTo(ProjectEventType.PROJECT_CREATED);
         assertThat(eventCaptor.getValue().getPayload()).containsEntry("memo", "상품홍보 MVP 검증");
-        assertThat(eventCaptor.getValue().getPayload()).containsEntry("testLabel", "qa-e2e-01");
         assertThat(eventCaptor.getValue().getPayload()).containsEntry("activeWorkflowId", "project-workflow-id");
         assertThat(eventCaptor.getValue().getPayload()).containsEntry("activeRunId", "run-1");
     }

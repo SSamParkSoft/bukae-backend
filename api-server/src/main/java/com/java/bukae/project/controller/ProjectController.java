@@ -34,7 +34,7 @@ public class ProjectController {
             @AuthenticationPrincipal UserPrincipal principal,
             @Valid @RequestBody ProjectCreateRequest request
     ) {
-        log.info("프로젝트 생성 요청: user_id={}, test_label={}", principal.getId(), request.testLabel());
+        log.info("프로젝트 생성 요청: user_id={}", principal.getId());
         ProjectDetailResponse response = projectService.createProject(principal.getId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }

@@ -2,8 +2,12 @@
 
 이 문서는 `agent-test` 계열 테스트 페이지를 임시 데모가 아닌, 실제 `project` 백엔드 API와 Temporal 흐름을 검증하는 프로덕션급 QA 콘솔로 전환하기 위한 실행 계획이다.
 
+`agent-test`는 제품 화면명이 아니라 QA 하네스 이름으로 유지한다. 제품 브랜딩/라우트명은 추후 별도 frontend surface에서 다룬다.
+
 ## 현재 반영 상태
 
+- `/`는 제품형 시작 허브 entry로 동작하고, hub renderer를 직접 로드한다.
+- `agent-test.html`은 compat hub 경로로 남아 있다.
 - `agent-test.html`은 JWT 상태에 따라 Google 로그인 또는 프로젝트 생성만 노출하는 시작 허브로 동작한다.
 - `agent-test-url.html`은 benchmark URL 단일 입력만 받는 화면으로 정리됐다.
 - `analysis` 페이지는 benchmark 결과만 담당하도록 분리됐다.

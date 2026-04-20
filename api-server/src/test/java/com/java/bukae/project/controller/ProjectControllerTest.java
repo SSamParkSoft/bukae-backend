@@ -113,7 +113,7 @@ class ProjectControllerTest {
         UUID projectId = UUID.randomUUID();
         UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
 
-        ProjectCreateRequest request = new ProjectCreateRequest("신규 프로젝트", "메모", "qa-01");
+        ProjectCreateRequest request = new ProjectCreateRequest("신규 프로젝트", "메모");
         given(projectService.createProject(eq(userId), any(ProjectCreateRequest.class)))
                 .willReturn(new ProjectDetailResponse(
                         projectId,

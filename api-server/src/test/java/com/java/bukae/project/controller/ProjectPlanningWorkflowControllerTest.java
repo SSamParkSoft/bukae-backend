@@ -7,8 +7,6 @@ import com.java.bukae.project.dto.request.RequestPlanningRefreshRequest;
 import com.java.bukae.project.dto.request.SubmitPlanningMessageRequest;
 import com.java.bukae.project.dto.response.PlanningMessageResponse;
 import com.java.bukae.project.dto.response.PlanningResponse;
-import com.java.bukae.project.service.ProjectBenchmarkService;
-import com.java.bukae.project.service.ProjectIntakeService;
 import com.java.bukae.project.service.ProjectPlanningService;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
 import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
@@ -51,7 +49,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(ProjectWorkflowController.class)
+@WebMvcTest(ProjectPlanningController.class)
 @Import({ SecurityConfig.class, JwtAuthenticationFilter.class })
 @TestPropertySource(properties = {
         "spring.security.oauth2.client.registration.google.client-id=dummy",
@@ -65,12 +63,6 @@ class ProjectPlanningWorkflowControllerTest {
 
     @Autowired
     private ObjectMapper objectMapper;
-
-    @MockitoBean
-    private ProjectBenchmarkService projectBenchmarkService;
-
-    @MockitoBean
-    private ProjectIntakeService projectIntakeService;
 
     @MockitoBean
     private ProjectPlanningService projectPlanningService;

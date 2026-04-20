@@ -2,106 +2,25 @@
 <html lang="ko">
 <head>
     <meta charset="UTF-8">
-    <meta http-equiv="refresh" content="0; url=/agent-test.html">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>BUKAE Agent Test</title>
-    <style>
-        :root {
-            --bg: #ece9e2;
-            --text: rgba(17, 17, 17, 0.92);
-            --text-muted: rgba(17, 17, 17, 0.64);
-            --shadow: 0 24px 80px rgba(17, 17, 17, 0.1);
-            --sans: "Pretendard Variable", "Pretendard", "SUIT", "Noto Sans KR", sans-serif;
-            --mono: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
-        }
-
-        * {
-            box-sizing: border-box;
-            -webkit-font-smoothing: antialiased;
-        }
-
-        body {
-            margin: 0;
-            min-height: 100vh;
-            display: grid;
-            place-items: center;
-            padding: 24px;
-            font-family: var(--sans);
-            color: var(--text);
-            background:
-                radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.74), transparent 18%),
-                radial-gradient(circle at 88% 10%, rgba(255, 255, 255, 0.42), transparent 18%),
-                radial-gradient(circle at 50% 100%, rgba(17, 17, 17, 0.12), transparent 26%),
-                linear-gradient(180deg, #f3f1eb 0%, #ebe7df 44%, #e3dfd8 100%);
-        }
-
-        .container {
-            width: min(100%, 640px);
-            text-align: center;
-            padding: 32px;
-            border-radius: 32px;
-            border: 1px solid rgba(255, 255, 255, 0.34);
-            background:
-                linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.1));
-            backdrop-filter: blur(28px);
-            box-shadow: var(--shadow);
-        }
-
-        .mark {
-            width: 56px;
-            height: 56px;
-            margin: 0 auto 18px;
-            border-radius: 18px;
-            display: grid;
-            place-items: center;
-            background: linear-gradient(135deg, rgba(17, 17, 17, 0.94), rgba(17, 17, 17, 0.72));
-            color: #f8f4ec;
-            font-family: var(--mono);
-            font-size: 13px;
-            letter-spacing: 0.16em;
-            text-transform: uppercase;
-            box-shadow: 0 14px 30px rgba(17, 17, 17, 0.18);
-        }
-
-        h1 {
-            margin: 0 0 10px;
-            font-size: clamp(28px, 4vw, 42px);
-            line-height: 1.15;
-            letter-spacing: -0.05em;
-        }
-
-        p {
-            margin: 0;
-            color: var(--text-muted);
-            font-size: 16px;
-            line-height: 1.7;
-            letter-spacing: -0.025em;
-        }
-
-        .link {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            min-height: 48px;
-            margin-top: 22px;
-            padding: 0 18px;
-            border-radius: 14px;
-            background: linear-gradient(135deg, #111111, #2a2a2a);
-            color: #f8f4ec;
-            font-size: 15px;
-            font-weight: 600;
-            letter-spacing: -0.02em;
-            text-decoration: none;
-            box-shadow: 0 14px 30px rgba(17, 17, 17, 0.18);
-        }
-    </style>
+    <title>BUKAE AGENT</title>
+    <link rel="icon" type="image/svg+xml" href="/assets/agent-test/logo/bukae.svg">
+    <link rel="preload" as="image" href="/assets/agent-test/backgrounds/space-odyssey.webp" fetchpriority="high">
+    <style>html,body{margin:0;min-height:100%;background:#030506;}</style>
+    <link rel="stylesheet" href="/agent-test-runtime.css?v=20260417-5">
+    <link rel="stylesheet" href="/agent-test-foundation.css?v=20260420-2">
+    <link rel="stylesheet" href="/agent-test-components.css?v=20260420-1">
+    <link rel="stylesheet" href="/agent-test-layout.css?v=20260420-1">
+    <link rel="stylesheet" href="/agent-test-pages.css?v=20260420-1">
+    <script src="/agent-test-runtime.js?v=20260417-5" defer></script>
+    <script src="/agent-test-config.js?v=20260420-1" defer></script>
+    <script src="/agent-test-view-common.js?v=20260420-1" defer></script>
+    <script src="/agent-test-page-start.js?v=20260420-1" defer></script>
+    <script src="/agent-test-page-analysis.js?v=20260420-1" defer></script>
+    <script src="/agent-test-analysis-tabs.js?v=20260420-1" defer></script>
+    <script src="/agent-test-modern-ui.js?v=20260417-5" defer></script>
 </head>
-<body>
-    <div class="container">
-        <div class="mark">BK</div>
-        <h1>레퍼런스 URL로 숏폼 기획을 시작합니다.</h1>
-        <p>BUKAE는 benchmark 분석, 기획 설정, AI 기획, 촬영가이드와 스크립트 생성을 한 흐름으로 이어갑니다. 자동으로 이동되지 않으면 아래 버튼을 눌러주세요.</p>
-        <a class="link" href="/agent-test.html">벤치마크 URL로 시작</a>
-    </div>
+<body data-agent-page="hub">
+    <main id="agent-test-root" class="page-shell" aria-live="polite" data-agent-page="hub"></main>
 </body>
 </html>

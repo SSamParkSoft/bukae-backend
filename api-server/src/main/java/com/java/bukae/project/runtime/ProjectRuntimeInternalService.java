@@ -93,19 +93,14 @@ public class ProjectRuntimeInternalService {
     private final GenerationRequestRepository generationRequestRepository;
     private final GeneratedArtifactRepository generatedArtifactRepository;
     private final GenerationViewRepository generationViewRepository;
+    private final BenchmarkExecutionContextAssembler benchmarkExecutionContextAssembler;
+    private final PlanningExecutionContextAssembler planningExecutionContextAssembler;
+    private final GenerationExecutionContextAssembler generationExecutionContextAssembler;
 
     public BenchmarkExecutionContextResponse getBenchmarkExecutionContext(UUID projectId) {
         BenchmarkSubmission submission = benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark submission을 찾을 수 없습니다."));
-
-        return new BenchmarkExecutionContextResponse(
-                projectId,
-                submission.getBenchmarkSubmissionId(),
-                submission.getSourceUrl(),
-                submission.getNormalizedSourceUrl(),
-                submission.getPlatformType() != null ? submission.getPlatformType().name() : "OTHER",
-                submission.getRequestedReferencePoints() != null ? submission.getRequestedReferencePoints() : List.of()
-        );
+        return benchmarkExecutionContextAssembler.assemble(projectId, submission);
     }
 
     @Transactional
@@ -187,69 +182,14 @@ public class ProjectRuntimeInternalService {
                 .orElse(null);
         BriefVersion latestBrief = briefVersionRepository.findTopByProjectIdOrderByVersionNoDesc(projectId)
                 .orElse(null);
-
-        List<Map<String, Object>> messages = planningSession == null
-                ? List.of()
-                : planningMessageRepository.findByPlanningSessionIdOrderByCreatedAtAsc(planningSession.getPlanningSessionId())
-                .stream()
-                .map(message -> {
-                    Map<String, Object> item = new LinkedHashMap<>();
-                    item.put("role", message.getRole());
-                    item.put("message_type", message.getMessageType());
-                    item.put("content", message.getContent() != null ? message.getContent() : "");
-                    if (message.getPayload() != null && !message.getPayload().isEmpty()) {
-                        item.put("payload", message.getPayload());
-                    }
-                    return item;
-                })
-                .toList();
-
-        Map<String, Object> intakeContext = new LinkedHashMap<>();
-        Map<String, Object> normalizedFormPayload = intakeSubmission.getNormalizedFormPayload() != null
-                ? intakeSubmission.getNormalizedFormPayload()
-                : Map.of();
-        intakeContext.put("category", intakeSubmission.getCategory().canonicalName());
-        intakeContext.put("intake_version_no", intakeSubmission.getVersionNo());
-        intakeContext.put("required_fields_completed", normalizedFormPayload.getOrDefault("required_fields_completed", true));
-        intakeContext.put("missing_fields", normalizedFormPayload.getOrDefault("missing_fields", List.of()));
-        intakeContext.put("input_quality", normalizedFormPayload.getOrDefault("input_quality", Map.of()));
-        intakeContext.put("raw_input_summary", stringValue(
-                normalizedFormPayload.get("raw_input_summary"),
-                ""
-        ));
-
-        Map<String, Object> latestBriefPayload = new LinkedHashMap<>();
-        if (latestBrief != null) {
-            latestBriefPayload.put("brief_version_id", latestBrief.getBriefVersionId());
-            latestBriefPayload.put("status", latestBrief.getStatus().name());
-            latestBriefPayload.put("title", latestBrief.getTitle());
-            latestBriefPayload.put("project_brief", latestBrief.getProjectBrief() != null ? latestBrief.getProjectBrief() : Map.of());
-            latestBriefPayload.put("adaptation_rules", latestBrief.getAdaptationRules() != null ? latestBrief.getAdaptationRules() : Map.of());
-            latestBriefPayload.put("risk_report", latestBrief.getRiskReport() != null ? latestBrief.getRiskReport() : Map.of());
-            latestBriefPayload.put("planning_summary", latestBrief.getPlanningSummary() != null ? latestBrief.getPlanningSummary() : "");
-        }
-        Map<String, Object> latestGenerationFeedback = buildLatestGenerationFeedback(projectId);
-
-        return new PlanningExecutionContextResponse(
-                projectId,
-                project.getCategory() != null ? project.getCategory().canonicalName() : intakeSubmission.getCategory().canonicalName(),
-                planningSession != null ? planningSession.getPlanningSessionId() : null,
-                planningSession != null && hasText(planningSession.getPlanningMode()) ? planningSession.getPlanningMode() : "initial",
-                project.getStatus().name(),
-                project.getCurrentStep().name(),
-                benchmarkAnalysis.getBenchmarkProfile() != null ? benchmarkAnalysis.getBenchmarkProfile() : Map.of(),
-                benchmarkAnalysis.getBenchmarkDna() != null ? benchmarkAnalysis.getBenchmarkDna() : Map.of(),
-                benchmarkAnalysis.getRiskReport() != null ? benchmarkAnalysis.getRiskReport() : Map.of(),
-                benchmarkAnalysis.getAnalysisRawPayload() != null ? benchmarkAnalysis.getAnalysisRawPayload() : Map.of(),
-                referenceSelection != null && referenceSelection.getSelectedDimensions() != null
-                        ? referenceSelection.getSelectedDimensions()
-                        : List.of(),
-                referenceSelection != null ? referenceSelection.getSelectionNotes() : null,
-                intakeContext,
-                factSheet.getFactSheetPayload() != null ? factSheet.getFactSheetPayload() : Map.of(),
-                messages,
-                latestBriefPayload,
-                latestGenerationFeedback
+        return planningExecutionContextAssembler.assemble(
+                project,
+                benchmarkAnalysis,
+                referenceSelection,
+                intakeSubmission,
+                factSheet,
+                planningSession,
+                latestBrief
         );
     }
 
@@ -340,23 +280,14 @@ public class ProjectRuntimeInternalService {
         ProductFactSheet factSheet = productFactSheetRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "product fact sheet를 찾을 수 없습니다."));
         PlanningView planningView = planningViewRepository.findById(projectId).orElse(null);
-
-        return new GenerationExecutionContextResponse(
+        return generationExecutionContextAssembler.assemble(
                 projectId,
                 generationRequestId,
-                briefVersion.getBriefVersionId(),
-                generationRequest.getGenerationMode(),
-                generationRequest.getVariantCount(),
-                generationRequest.getPromptBundleVersion(),
-                generationRequest.getModelRouteVersion(),
-                briefVersion.getProjectBrief() != null ? briefVersion.getProjectBrief() : Map.of(),
-                briefVersion.getAdaptationRules() != null ? briefVersion.getAdaptationRules() : Map.of(),
-                briefVersion.getRiskReport() != null ? briefVersion.getRiskReport() : Map.of(),
-                planningView != null && planningView.getCanonicalSlotState() != null ? planningView.getCanonicalSlotState() : Map.of(),
-                benchmarkAnalysis.getBenchmarkProfile() != null ? benchmarkAnalysis.getBenchmarkProfile() : Map.of(),
-                benchmarkAnalysis.getBenchmarkDna() != null ? benchmarkAnalysis.getBenchmarkDna() : Map.of(),
-                benchmarkAnalysis.getAnalysisRawPayload() != null ? benchmarkAnalysis.getAnalysisRawPayload() : Map.of(),
-                factSheet.getFactSheetPayload() != null ? factSheet.getFactSheetPayload() : Map.of()
+                generationRequest,
+                briefVersion,
+                benchmarkAnalysis,
+                factSheet,
+                planningView
         );
     }
 
@@ -687,128 +618,6 @@ public class ProjectRuntimeInternalService {
                 .toList();
     }
 
-    private Map<String, Object> buildLatestGenerationFeedback(UUID projectId) {
-        GenerationRequest latestGenerationRequest = generationRequestRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
-                .orElse(null);
-        if (latestGenerationRequest == null) {
-            return Map.of();
-        }
-
-        Map<String, Object> feedback = new LinkedHashMap<>();
-        feedback.put("generation_request_id", latestGenerationRequest.getGenerationRequestId());
-        feedback.put("brief_version_id", latestGenerationRequest.getBriefVersionId());
-        feedback.put("generation_status", latestGenerationRequest.getStatus().name());
-        feedback.put("generation_mode", latestGenerationRequest.getGenerationMode());
-        feedback.put("variant_count", latestGenerationRequest.getVariantCount());
-        feedback.put("last_error_code", trimToNull(latestGenerationRequest.getLastErrorCode()));
-        feedback.put("last_error_message", trimToNull(latestGenerationRequest.getLastErrorMessage()));
-
-        List<GeneratedArtifact> artifacts = generatedArtifactRepository.findByGenerationRequestIdOrderByCreatedAtAsc(
-                latestGenerationRequest.getGenerationRequestId()
-        );
-        Map<String, Object> guideContent = extractArtifactContentMap(artifacts, GeneratedArtifactType.GUIDE_JSON);
-        if (!guideContent.isEmpty()) {
-            Map<String, Object> generationQualityReview = toObjectMap(guideContent.get("generation_quality_review"));
-            Map<String, Object> generationScorecard = toObjectMap(guideContent.get("generation_scorecard"));
-            Map<String, Object> scriptPayload = toObjectMap(guideContent.get("script_payload"));
-            Map<String, Object> variantBundle = toObjectMap(guideContent.get("variant_bundle"));
-            feedback.put("generation_quality_review", generationQualityReview);
-            feedback.put("generation_scorecard", generationScorecard);
-            feedback.put("script_payload", scriptPayload);
-            feedback.put("variant_bundle", variantBundle);
-            feedback.put("comparison_summary", stringValue(variantBundle.get("comparison_summary"), ""));
-            feedback.put("selected_variant_scorecard", toObjectMap(variantBundle.get("selected_variant_scorecard")));
-            feedback.put("selected_variant_id", stringValue(variantBundle.get("selected_variant_id"), ""));
-            feedback.put("selected_variant_summary", buildSelectedVariantSummary(variantBundle));
-            feedback.put("variant_scorecard", buildVariantScorecard(variantBundle));
-        }
-
-        String scriptPreview = extractArtifactContentText(artifacts, GeneratedArtifactType.SCRIPT_MD);
-        if (hasText(scriptPreview)) {
-            feedback.put("script_preview", scriptPreview.substring(0, Math.min(scriptPreview.length(), 500)));
-        }
-        return feedback;
-    }
-
-    private Map<String, Object> buildSelectedVariantSummary(Map<String, Object> variantBundle) {
-        String selectedVariantId = stringValue(variantBundle.get("selected_variant_id"), "");
-        if (!hasText(selectedVariantId)) {
-            return Map.of();
-        }
-        List<Map<String, Object>> variants = variantBundle.get("variants") instanceof List<?> list
-                ? castListOfMaps(list)
-                : List.of();
-        for (Map<String, Object> variant : variants) {
-            if (selectedVariantId.equals(stringValue(variant.get("variant_id"), ""))) {
-                Map<String, Object> qualityReview = toObjectMap(variant.get("quality_review"));
-                Map<String, Object> scorecard = toObjectMap(variant.get("scorecard"));
-                Map<String, Object> summary = new LinkedHashMap<>();
-                summary.put("variant_id", selectedVariantId);
-                summary.put("title", stringValue(variant.get("title"), ""));
-                summary.put("focus", stringValue(variant.get("focus"), ""));
-                summary.put("overall_score", variant.get("overall_score"));
-                summary.put("approved", booleanValue(qualityReview.get("approved")));
-                summary.put("verdict", stringValue(qualityReview.get("verdict"), ""));
-                summary.put("corrective_actions", stringListFromObject(qualityReview.get("corrective_actions")));
-                summary.put("risk_flags", stringListFromObject(qualityReview.get("risk_flags")));
-                if (!scorecard.isEmpty()) {
-                    summary.put("strengths", scorecard.getOrDefault("strengths", List.of()));
-                    summary.put("weaknesses", scorecard.getOrDefault("weaknesses", List.of()));
-                    summary.put("traceability", toObjectMap(scorecard.get("traceability")));
-                }
-                return summary;
-            }
-        }
-        return Map.of();
-    }
-
-    private List<Map<String, Object>> buildVariantScorecard(Map<String, Object> variantBundle) {
-        Object rawVariants = variantBundle.get("variants");
-        if (!(rawVariants instanceof List<?> rawList)) {
-            return List.of();
-        }
-        return castListOfMaps(rawList).stream()
-                .map(variant -> {
-                    Map<String, Object> scorecard = toObjectMap(variant.get("scorecard"));
-                    if (!scorecard.isEmpty()) {
-                        return scorecard;
-                    }
-                    Map<String, Object> qualityReview = toObjectMap(variant.get("quality_review"));
-                    Map<String, Object> fallbackScorecard = new LinkedHashMap<>();
-                    fallbackScorecard.put("variant_id", stringValue(variant.get("variant_id"), ""));
-                    fallbackScorecard.put("title", stringValue(variant.get("title"), ""));
-                    fallbackScorecard.put("focus", stringValue(variant.get("focus"), ""));
-                    fallbackScorecard.put("overall_score", variant.get("overall_score"));
-                    fallbackScorecard.put("approved", booleanValue(qualityReview.get("approved")));
-                    fallbackScorecard.put("verdict", stringValue(qualityReview.get("verdict"), ""));
-                    fallbackScorecard.put("corrective_actions", stringListFromObject(qualityReview.get("corrective_actions")));
-                    fallbackScorecard.put("risk_flags", stringListFromObject(qualityReview.get("risk_flags")));
-                    return fallbackScorecard;
-                })
-                .toList();
-    }
-
-    private Map<String, Object> extractArtifactContentMap(List<GeneratedArtifact> artifacts, GeneratedArtifactType artifactType) {
-        for (GeneratedArtifact artifact : artifacts) {
-            if (artifact.getArtifactType() == artifactType && artifact.getMetadata() != null) {
-                return toObjectMap(artifact.getMetadata().get("content"));
-            }
-        }
-        return Map.of();
-    }
-
-    private String extractArtifactContentText(List<GeneratedArtifact> artifacts, GeneratedArtifactType artifactType) {
-        for (GeneratedArtifact artifact : artifacts) {
-            if (artifact.getArtifactType() == artifactType && artifact.getMetadata() != null) {
-                Object content = artifact.getMetadata().get("content");
-                if (content != null) {
-                    return content.toString();
-                }
-            }
-        }
-        return "";
-    }
-
     private String checksum(String raw) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -823,41 +632,4 @@ public class ProjectRuntimeInternalService {
         }
     }
 
-    private List<Map<String, Object>> castListOfMaps(List<?> source) {
-        return source.stream()
-                .filter(Map.class::isInstance)
-                .map(item -> toObjectMap(item))
-                .toList();
-    }
-
-    private List<String> stringListFromObject(Object payload) {
-        if (!(payload instanceof List<?> source)) {
-            return List.of();
-        }
-        return source.stream()
-                .filter(item -> item != null && !item.toString().isBlank())
-                .map(item -> item.toString().trim())
-                .distinct()
-                .toList();
-    }
-
-    private Map<String, Object> toObjectMap(Object payload) {
-        if (!(payload instanceof Map<?, ?> source)) {
-            return Map.of();
-        }
-        Map<String, Object> normalized = new LinkedHashMap<>();
-        for (Map.Entry<?, ?> entry : source.entrySet()) {
-            if (entry.getKey() != null) {
-                normalized.put(entry.getKey().toString(), entry.getValue());
-            }
-        }
-        return normalized;
-    }
-
-    private boolean booleanValue(Object value) {
-        if (value instanceof Boolean booleanValue) {
-            return booleanValue;
-        }
-        return value != null && Boolean.parseBoolean(value.toString());
-    }
 }

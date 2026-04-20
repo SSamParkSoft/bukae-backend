@@ -5,6 +5,13 @@
 ## 문서 목적
 
 - 하네스가 `agent-test` 화면에서 어떤 API / projection / failure contract를 검증해야 하는지 정리한다.
+- `tests/ui`의 Playwright smoke 범위 자체는 `docs/harness/ui-smoke-scope.md`를 기준으로 본다.
+
+## 네이밍 위치
+
+- `agent-test`는 제품 브랜딩 이름이 아니라 QA 하네스 이름이다.
+- 사용자에게 보이는 라벨은 제품 용어를 쓰더라도, 파일/라우트/테스트/하네스 문서에서는 `agent-test`를 유지한다.
+- 상세 결정은 `docs/harness/naming-decision.md`를 기준으로 따른다.
 
 ## 검증 대상
 
@@ -15,6 +22,7 @@
 
 ## 주요 페이지
 
+- `/`
 - `agent-test.html`
 - `agent-test-url.html`
 - `agent-test-analysis.html`
@@ -27,6 +35,7 @@
 - URL 입력 -> 분석 -> 고정 입력 -> 슬롯 인터뷰 -> 기획안 승인 -> 산출물 생성 흐름을 실제 API로 재현
 - loading / failure / retry 상태를 시각적으로 드러냄
 - workflow 결과를 projection/API 기준으로 검증
+- `/`는 제품형 시작 허브의 canonical entry로 사용한다.
 - `agent-test.html`은 로그인/JWT 상태와 project 시작 상태를 보여주는 허브 화면을 제공한다.
 - frontend 화면 요구사항은 참고하되, endpoint와 lifecycle은 backend project runtime 기준을 따른다.
 - `/analyze`, `/ai-planning`, `/shooting-guide/{analysisId}` 형태의 단순 endpoint는 agent-test canonical 흐름이 아니다.
@@ -34,22 +43,40 @@
 ## UI 레이어 contract
 
 - `agent-test-runtime.js`는 상태 저장, polling, API 액션, draft 조립을 담당한다.
+- `agent-test-config.js`는 페이지 flow, asset URL, category/duration/platform option, step sequence 같은 정적 설정만 담당한다.
+- `agent-test-foundation.css`는 font, CSS variables, body/page shell, app width 같은 전역 foundation만 담당한다.
+- `agent-test-layout.css`는 header/sidebar/main shell, page frame, desktop breakpoint 같은 공통 layout만 담당한다.
+- `agent-test-components.css`는 panel/button/chip/form/common card 같은 재사용 UI 컴포넌트만 담당한다.
+- `agent-test-pages.css`는 hub/url/analysis/intake/chat/guide 화면별 스타일만 담당한다.
+- `agent-test-view-common.js`는 브랜드/아이콘, guard page, experience sidebar/nav 같은 공통 view helper만 담당한다.
+- `agent-test-page-start.js`는 시작 화면과 URL 입력 화면의 순수 마크업 builder만 담당한다.
+- `agent-test-page-analysis.js`는 분석 화면의 page shell, loading shell, tabs shell만 담당한다.
+- `agent-test-analysis-tabs.js`는 썸네일/훅/구조/딥다이브 내부 카드 builder만 담당한다.
+- `agent-test-page-chat.js`는 AI 기획 pt.1 / pt.2 화면의 page shell, 질문 카드, 채팅 transcript/composer 같은 planning view renderer만 담당한다.
+- `agent-test-page-guide.js`는 촬영가이드 & 스크립트 화면의 page shell, scene 카드, review command, artifact drawer renderer만 담당한다.
 - `agent-test-modern-ui.js`는 최종 페이지 렌더링을 담당한다.
+- `agent-test-modern-ui.css`는 호환 목적의 import stub로만 남기고, 신규 수정은 분리된 CSS 파일에서 진행한다.
 - 두 스크립트가 함께 로드되는 페이지에서는 runtime이 modern-ui 렌더러가 있으면 그쪽으로 위임한다.
 - fatal error / missing project 같은 공통 fallback surface도 가능하면 modern-ui 렌더러를 먼저 사용한다.
 - hub/url/analysis/chat/guide 같은 페이지별 렌더도 동일한 방식으로 modern-ui를 우선 사용하고, runtime 본문은 fallback renderer로만 남긴다.
 - runtime fallback renderer는 상태 확인용 진단 패널 수준만 유지하고, 실제 작업 UI는 modern-ui에서만 확장한다.
 - 새 UI 변경은 가능하면 modern-ui에 먼저 반영하고, runtime에는 상태/action helper만 유지한다.
+- 현재 QA 기준은 desktop Chrome만 유지한다. 모바일/태블릿 layout은 이 프로젝트의 검증 범위가 아니다.
 
 ## 현재 페이지 역할 메모
 
+- `/`
+  - 제품형 시작 허브의 canonical entry다.
+  - 내부적으로는 기존 hub renderer를 재사용하지만, 기본 문서/링크 진입점은 `/`를 사용한다.
 - `agent-test.html`
+  - legacy/compat hub 경로다.
+  - `/`와 같은 hub renderer를 사용한다.
   - JWT가 없으면 Google 로그인 버튼만 표시한다.
   - JWT가 있으면 프로젝트 생성 버튼만 표시한다.
   - 기존 project가 있으면 `현재 프로젝트 이어가기` 링크를 보조 액션으로 표시할 수 있다.
 - `agent-test-url.html`
   - 벤치마크 URL 단일 입력만 받는다.
-  - `requestedReferencePoints` 같은 보조 입력은 현재 surface에서 노출하지 않는다.
+  - URL 제출 API도 `sourceUrl`만 전송한다.
 - `agent-test-analysis.html`
   - normalized analysis tab이 있으면 결과 화면을 렌더링한다.
   - 결과가 준비되지 않았으면 로고 기반 loading skeleton 화면을 유지한다.

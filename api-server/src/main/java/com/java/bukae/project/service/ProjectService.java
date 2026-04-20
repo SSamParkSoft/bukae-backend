@@ -35,6 +35,7 @@ public class ProjectService {
     private final ProjectViewRepository projectViewRepository;
     private final ProjectEventRepository projectEventRepository;
     private final TemporalWorkflowGateway temporalWorkflowGateway;
+    private final ProjectResponseAssembler projectResponseAssembler;
 
     @Transactional
     public ProjectDetailResponse createProject(UUID userId, ProjectCreateRequest request) {
@@ -51,8 +52,7 @@ public class ProjectService {
                         project.getProjectId(),
                         userId,
                         title,
-                        trimToNull(request.memo()),
-                        trimToNull(request.testLabel())
+                        trimToNull(request.memo())
                 )
         );
 
@@ -70,7 +70,7 @@ public class ProjectService {
         log.info("프로젝트 생성 완료: user_id={}, project_id={}, status={}",
                 userId, project.getProjectId(), project.getStatus());
 
-        return ProjectDetailResponse.from(project, projectView);
+        return projectResponseAssembler.toProjectDetail(project, projectView);
     }
 
     public ProjectDetailResponse getProject(UUID projectId, UUID userId) {
@@ -78,15 +78,13 @@ public class ProjectService {
         ProjectView projectView = projectViewRepository.findById(projectId)
                 .orElseGet(() -> ProjectView.from(project));
 
-        return ProjectDetailResponse.from(project, projectView);
+        return projectResponseAssembler.toProjectDetail(project, projectView);
     }
 
     public List<ProjectTimelineEventResponse> getTimeline(UUID projectId, UUID userId) {
         Project project = findOwnedProjectOrThrow(projectId, userId);
-        return projectEventRepository.findByProjectIdOrderByCreatedAtDesc(project.getProjectId())
-                .stream()
-                .map(ProjectTimelineEventResponse::from)
-                .toList();
+        List<ProjectEvent> events = projectEventRepository.findByProjectIdOrderByCreatedAtDesc(project.getProjectId());
+        return projectResponseAssembler.toTimelineResponses(events);
     }
 
     @Transactional
@@ -96,7 +94,7 @@ public class ProjectService {
                 .orElseGet(() -> ProjectView.from(project));
 
         if (project.getStatus() == com.java.bukae.project.entity.ProjectStatus.CANCELLED) {
-            return ProjectDetailResponse.from(project, projectView);
+            return projectResponseAssembler.toProjectDetail(project, projectView);
         }
 
         if (project.getStatus() == com.java.bukae.project.entity.ProjectStatus.COMPLETED
@@ -126,7 +124,7 @@ public class ProjectService {
 
         log.info("프로젝트 취소 완료: user_id={}, project_id={}", userId, projectId);
 
-        return ProjectDetailResponse.from(project, projectView);
+        return projectResponseAssembler.toProjectDetail(project, projectView);
     }
 
     private Project findOwnedProjectOrThrow(UUID projectId, UUID userId) {
@@ -146,9 +144,6 @@ public class ProjectService {
         if (hasText(request.title())) {
             return request.title().trim();
         }
-        if (hasText(request.testLabel())) {
-            return request.testLabel().trim();
-        }
         return "새 프로젝트";
     }
 
@@ -162,9 +157,6 @@ public class ProjectService {
 
         if (hasText(request.memo())) {
             payload.put("memo", request.memo().trim());
-        }
-        if (hasText(request.testLabel())) {
-            payload.put("testLabel", request.testLabel().trim());
         }
         if (workflowStartResult.started()) {
             payload.put("activeWorkflowId", workflowStartResult.workflowId());

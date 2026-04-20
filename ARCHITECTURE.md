@@ -1,5 +1,18 @@
 # Architecture
 
+이 문서는 상세 설계서가 아니라 architecture 문서 진입점이다.
+최신 기준 문서 목록은 `docs/index.md`를 따른다.
+
+## 핵심 기준 문서
+
+- 전체 문서 지도: `docs/index.md`
+- 시스템 개요: `docs/architecture/system-overview.md`
+- workflow lifecycle: `docs/architecture/workflow-lifecycle.md`
+- backend 구조: `docs/architecture/project-backend-structure.md`
+- backend-AI 계약: `docs/architecture/ai-backend-contracts.md`
+- 네이밍 기준: `docs/architecture/naming-conventions.md`
+- 하네스 런타임: `docs/architecture/agent-test-runtime.md`
+
 ## 개요
 
 `bukae-backend`는 project API, Temporal gateway, persistence worker, projection, agent-test QA UI를 제공하는 Spring 저장소다.

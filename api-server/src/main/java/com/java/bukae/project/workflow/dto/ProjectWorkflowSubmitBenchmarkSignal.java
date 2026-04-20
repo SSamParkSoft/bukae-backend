@@ -1,6 +1,5 @@
 package com.java.bukae.project.workflow.dto;
 
-import java.util.List;
 import java.util.UUID;
 
 public record ProjectWorkflowSubmitBenchmarkSignal(
@@ -8,12 +7,6 @@ public record ProjectWorkflowSubmitBenchmarkSignal(
         UUID benchmarkSubmissionId,
         String sourceUrl,
         String normalizedSourceUrl,
-        String platformType,
-        List<String> requestedReferencePoints
+        String platformType
 ) {
-    public ProjectWorkflowSubmitBenchmarkSignal {
-        requestedReferencePoints = requestedReferencePoints == null
-                ? List.of()
-                : List.copyOf(requestedReferencePoints);
-    }
 }

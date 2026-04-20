@@ -62,5 +62,6 @@
 ## 수정 시 같이 볼 곳
 
 - ai 저장소의 같은 이름 문서
-- `TEMPORAL_WORKFLOW_SPEC.md`
+- `docs/architecture/workflow-lifecycle.md`
+- `docs/index.md`
 - gateway 및 DTO 구현

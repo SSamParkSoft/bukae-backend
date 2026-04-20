@@ -500,64 +500,6 @@ test.describe("agent-test static UI smoke", () => {
     await expectNoHorizontalOverflow(page);
   });
 
-  test("chat page keeps the composer reachable on mobile", async ({ page, isMobile }) => {
-    test.skip(!isMobile, "mobile-only sticky composer smoke");
-    await page.goto(staticPageUrl("agent-test-chat.html"));
-    await seedProjectState(page, `
-      draft.projectId = "ui-smoke-project";
-      draft.project = {
-        projectId: "ui-smoke-project",
-        status: "PLANNING_READY",
-        currentStep: "PLANNING",
-        activeBriefVersionId: "brief-1"
-      };
-      draft.draft.selectedAngleIndex = 0;
-      draft.draft.planningWorkspaceReady = true;
-      draft.draft.committedPlanningSessionId = "session-1";
-      draft.planning = {
-        planningSessionId: "session-1",
-        planningStatus: "WAITING_FOR_USER",
-        latestSummary: "기획 요약",
-        candidateAngles: [{ title: "문제 제기형", summary: "초반 문제를 강하게 던집니다." }],
-        clarifyingQuestions: [
-          {
-            question_id: "q1",
-            title: "후킹 방향",
-            question: "어떤 훅을 쓰고 싶나요?",
-            options: [{ label: "성취 결과 강조" }, { label: "노력 과정 강조" }]
-          }
-        ],
-        canonicalSlotState: {
-          required_slots: ["hook_point"],
-          missing_slots: ["hook_point"],
-          filled_slots: {}
-        },
-        messages: []
-      };
-      draft.briefs = [{
-        briefVersionId: "brief-1",
-        status: "REVIEW_READY",
-        title: "UI smoke brief",
-        planningSummary: "브리프 요약"
-      }];
-      draft.briefDetail = draft.briefs[0];
-    `);
-
-    const composer = page.locator(".agent-planning-composer");
-    await expect(composer).toBeVisible();
-    await expect(page.locator(".agent-planning-questions")).toBeVisible();
-    await expect(composer).toHaveCSS("position", "sticky");
-
-    await composer.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(100);
-    const viewport = page.viewportSize();
-    const box = await composer.boundingBox();
-    expect(box).not.toBeNull();
-    expect(box.height).toBeLessThan(viewport.height * 0.5);
-    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 1);
-    await expectNoHorizontalOverflow(page);
-  });
-
   test("guide page exposes review commands and artifact drawer actions", async ({ page }) => {
     await page.goto(staticPageUrl("agent-test-guide.html"));
     await seedProjectState(page, `

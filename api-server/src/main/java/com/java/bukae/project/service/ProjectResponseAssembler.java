@@ -1,0 +1,74 @@
+package com.java.bukae.project.service;
+
+import com.java.bukae.project.dto.response.FailureSurfaceResponse;
+import com.java.bukae.project.dto.response.ProjectDetailResponse;
+import com.java.bukae.project.dto.response.ProjectTimelineEventResponse;
+import com.java.bukae.project.entity.Project;
+import com.java.bukae.project.entity.ProjectEvent;
+import com.java.bukae.project.entity.ProjectView;
+import org.springframework.stereotype.Component;
+
+import java.util.List;
+
+@Component
+public class ProjectResponseAssembler {
+
+    public ProjectDetailResponse toProjectDetail(Project project, ProjectView projectView) {
+        return new ProjectDetailResponse(
+                project.getProjectId(),
+                project.getUserId(),
+                project.getStatus().name(),
+                project.getCurrentStep().name(),
+                project.getCategory() != null ? project.getCategory().canonicalName() : null,
+                project.getTitle(),
+                project.getBenchmarkUrl(),
+                project.getActiveBriefVersionId(),
+                project.getActiveWorkflowId(),
+                project.getActiveRunId(),
+                project.getLastErrorCode(),
+                project.getLastErrorMessage(),
+                projectView != null && projectView.getBriefStatus() != null ? projectView.getBriefStatus().name() : null,
+                projectView != null && projectView.getGenerationStatus() != null
+                        ? projectView.getGenerationStatus().name()
+                        : null,
+                projectView != null ? projectView.getLastSummary() : null,
+                buildFailureSurface(project, projectView),
+                project.getCreatedAt(),
+                project.getUpdatedAt()
+        );
+    }
+
+    public List<ProjectTimelineEventResponse> toTimelineResponses(List<ProjectEvent> events) {
+        return events.stream()
+                .map(this::toTimelineResponse)
+                .toList();
+    }
+
+    public ProjectTimelineEventResponse toTimelineResponse(ProjectEvent event) {
+        return new ProjectTimelineEventResponse(
+                event.getProjectEventId(),
+                event.getEventType().name(),
+                event.getEventSummary(),
+                event.getPayload(),
+                event.getCreatedAt()
+        );
+    }
+
+    private FailureSurfaceResponse buildFailureSurface(Project project, ProjectView projectView) {
+        if (projectView == null || projectView.getLastFailureSummary() == null) {
+            return null;
+        }
+
+        return new FailureSurfaceResponse(
+                project.getCurrentStep() != null ? project.getCurrentStep().name() : null,
+                projectView.getLastFailureCategory(),
+                projectView.getLastFailureSummary(),
+                projectView.getLastFailureRetryable(),
+                projectView.getLastFailureSuggestedAction(),
+                projectView.getLastFailureSource(),
+                projectView.getLastFailureOccurredAt(),
+                project.getLastErrorCode(),
+                project.getLastErrorMessage()
+        );
+    }
+}

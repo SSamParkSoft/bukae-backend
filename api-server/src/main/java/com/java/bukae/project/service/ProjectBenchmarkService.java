@@ -96,8 +96,7 @@ public class ProjectBenchmarkService {
                 projectId,
                 request.sourceUrl().trim(),
                 normalizedSourceUrl,
-                platformType,
-                normalizeStringList(request.requestedReferencePoints())
+                platformType
         );
         benchmarkSubmissionRepository.save(submission);
 
@@ -119,10 +118,7 @@ public class ProjectBenchmarkService {
                 Map.of(
                         "sourceUrl", request.sourceUrl().trim(),
                         "normalizedSourceUrl", normalizedSourceUrl,
-                        "platformType", platformType.name(),
-                        "requestedReferencePoints", submission.getRequestedReferencePoints() != null
-                                ? submission.getRequestedReferencePoints()
-                                : List.of()
+                        "platformType", platformType.name()
                 )
         ));
 
@@ -131,8 +127,7 @@ public class ProjectBenchmarkService {
                 submission.getBenchmarkSubmissionId(),
                 request.sourceUrl().trim(),
                 normalizedSourceUrl,
-                platformType.name(),
-                submission.getRequestedReferencePoints()
+                platformType.name()
         ));
 
         log.info("벤치마크 제출 완료: project_id={}, benchmark_submission_id={}, platform={}",

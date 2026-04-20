@@ -6,7 +6,6 @@ public record ProjectWorkflowStartRequest(
         UUID projectId,
         UUID userId,
         String title,
-        String memo,
-        String testLabel
+        String memo
 ) {
 }

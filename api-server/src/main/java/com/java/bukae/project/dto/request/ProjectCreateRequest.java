@@ -11,10 +11,6 @@ public record ProjectCreateRequest(
 
         @Size(max = 1000, message = "프로젝트 메모는 1000자를 초과할 수 없습니다.")
         @Schema(description = "내부 메모", example = "상품홍보 플로우 검증용")
-        String memo,
-
-        @Size(max = 100, message = "테스트 라벨은 100자를 초과할 수 없습니다.")
-        @Schema(description = "테스트 식별 라벨", example = "qa-e2e-01")
-        String testLabel
+        String memo
 ) {
 }

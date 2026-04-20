@@ -19,7 +19,7 @@ const mimeTypes = {
 function resolveStaticPath(urlPath) {
   const decodedPath = decodeURIComponent(urlPath.split("?")[0] || "/");
   const safePath = path.normalize(decodedPath).replace(/^(\.\.[/\\])+/, "");
-  const filePath = path.join(staticRoot, safePath === "/" ? "agent-test.html" : safePath);
+  const filePath = path.join(staticRoot, safePath === "/" ? "index.html" : safePath);
   if (!filePath.startsWith(staticRoot)) {
     return null;
   }

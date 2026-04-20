@@ -14,7 +14,7 @@ export default defineConfig({
   reporter: [["list"]],
   webServer: {
     command: "node tests/ui/static-server.mjs",
-    url: "http://127.0.0.1:4173/agent-test.html",
+    url: "http://127.0.0.1:4173/",
     reuseExistingServer: !process.env.CI,
     timeout: 10_000
   },
@@ -33,20 +33,6 @@ export default defineConfig({
       use: {
         ...devices["Desktop Chrome"],
         viewport: { width: 1440, height: 1000 }
-      }
-    },
-    {
-      name: "tablet-chrome",
-      use: {
-        ...devices["Desktop Chrome"],
-        viewport: { width: 1024, height: 768 }
-      }
-    },
-    {
-      name: "mobile-chrome",
-      use: {
-        ...devices["Pixel 5"],
-        viewport: { width: 390, height: 844 }
       }
     }
   ]

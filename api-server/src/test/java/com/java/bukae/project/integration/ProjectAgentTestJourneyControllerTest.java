@@ -1,8 +1,14 @@
-package com.java.bukae.project.controller;
+package com.java.bukae.project.integration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.config.RateLimitConfig;
 import com.java.bukae.config.SecurityConfig;
+import com.java.bukae.project.controller.ProjectBenchmarkController;
+import com.java.bukae.project.controller.ProjectBriefController;
+import com.java.bukae.project.controller.ProjectController;
+import com.java.bukae.project.controller.ProjectGenerationController;
+import com.java.bukae.project.controller.ProjectIntakeController;
+import com.java.bukae.project.controller.ProjectPlanningController;
 import com.java.bukae.project.dto.request.CreateGenerationRequest;
 import com.java.bukae.project.dto.request.ProjectCreateRequest;
 import com.java.bukae.project.dto.request.RequestBriefRevisionRequest;
@@ -73,7 +79,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest({
         ProjectController.class,
-        ProjectWorkflowController.class,
+        ProjectBenchmarkController.class,
+        ProjectIntakeController.class,
+        ProjectPlanningController.class,
         ProjectBriefController.class,
         ProjectGenerationController.class
 })
@@ -186,7 +194,7 @@ class ProjectAgentTestJourneyControllerTest {
                         .with(authentication(principal))
                         .with(csrf())
                         .contentType("application/json")
-                        .content(objectMapper.writeValueAsString(new ProjectCreateRequest("Agent Test", "journey", "qa-agent"))))
+                        .content(objectMapper.writeValueAsString(new ProjectCreateRequest("Agent Test", "journey"))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.projectId").value(fixture.projectId.toString()))
                 .andExpect(jsonPath("$.currentStep").value("PROJECT_CREATED"));
@@ -196,7 +204,7 @@ class ProjectAgentTestJourneyControllerTest {
                         .with(csrf())
                         .contentType("application/json")
                         .content(objectMapper.writeValueAsString(
-                                new SubmitBenchmarkRequest("https://www.youtube.com/shorts/demo123", List.of("hook", "subtitle_style"))
+                                new SubmitBenchmarkRequest("https://www.youtube.com/shorts/demo123")
                         )))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.benchmarkSubmissionId").value(fixture.benchmarkSubmissionId.toString()))
@@ -466,7 +474,6 @@ class ProjectAgentTestJourneyControllerTest {
                     "https://www.youtube.com/shorts/demo123",
                     "YOUTUBE",
                     "SUBMITTED",
-                    List.of("hook", "subtitle_style"),
                     "BENCHMARK_ANALYSIS_IN_PROGRESS",
                     "BENCHMARK_ANALYSIS",
                     LocalDateTime.now()
@@ -495,7 +502,6 @@ class ProjectAgentTestJourneyControllerTest {
                     Map.of("story_arc", "problem-solution"),
                     Map.of("risk_level", "low"),
                     Map.of("analysis_source", "fixture"),
-                    List.of("hook", "subtitle_style"),
                     "REFERENCE_SELECTION_READY",
                     "REFERENCE_SELECTION",
                     LocalDateTime.now()

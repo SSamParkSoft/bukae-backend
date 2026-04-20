@@ -9,8 +9,6 @@ import com.java.bukae.project.dto.response.BenchmarkAnalysisResponse;
 import com.java.bukae.project.dto.response.BenchmarkSubmissionResponse;
 import com.java.bukae.project.dto.response.ReferenceSelectionResponse;
 import com.java.bukae.project.service.ProjectBenchmarkService;
-import com.java.bukae.project.service.ProjectIntakeService;
-import com.java.bukae.project.service.ProjectPlanningService;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
 import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
 import com.java.bukae.security.jwt.JwtAccessDeniedHandler;
@@ -53,7 +51,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(ProjectWorkflowController.class)
+@WebMvcTest(ProjectBenchmarkController.class)
 @Import({ SecurityConfig.class, JwtAuthenticationFilter.class })
 @TestPropertySource(properties = {
         "spring.security.oauth2.client.registration.google.client-id=dummy",
@@ -70,12 +68,6 @@ class ProjectWorkflowControllerTest {
 
     @MockitoBean
     private ProjectBenchmarkService projectBenchmarkService;
-
-    @MockitoBean
-    private ProjectIntakeService projectIntakeService;
-
-    @MockitoBean
-    private ProjectPlanningService projectPlanningService;
 
     @MockitoBean
     private JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
@@ -133,7 +125,6 @@ class ProjectWorkflowControllerTest {
                         "https://www.youtube.com/shorts/abcd1234",
                         "YOUTUBE",
                         "ANALYZING",
-                        List.of("hook"),
                         "BENCHMARK_ANALYZING",
                         "BENCHMARK_ANALYSIS",
                         LocalDateTime.now()
@@ -145,8 +136,7 @@ class ProjectWorkflowControllerTest {
                         .with(csrf())
                         .contentType("application/json")
                         .content(objectMapper.writeValueAsString(new SubmitBenchmarkRequest(
-                                "https://www.youtube.com/shorts/abcd1234",
-                                List.of("hook")
+                                "https://www.youtube.com/shorts/abcd1234"
                         ))))
                 .andDo(print())
                 .andExpect(status().isOk())
@@ -185,7 +175,6 @@ class ProjectWorkflowControllerTest {
                         null,
                         null,
                         null,
-                        List.of("hook"),
                         "BENCHMARK_ANALYZING",
                         "BENCHMARK_ANALYSIS",
                         null

@@ -22,7 +22,7 @@ class NoopTemporalWorkflowGatewayTest {
         UUID projectId = UUID.randomUUID();
 
         assertThatThrownBy(() -> gateway.startProjectWorkflow(
-                new ProjectWorkflowStartRequest(projectId, UUID.randomUUID(), "테스트", "memo", "qa")
+                new ProjectWorkflowStartRequest(projectId, UUID.randomUUID(), "테스트", "memo")
         ))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")

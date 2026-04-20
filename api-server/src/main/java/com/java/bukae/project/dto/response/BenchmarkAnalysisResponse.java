@@ -29,7 +29,6 @@ public record BenchmarkAnalysisResponse(
         Map<String, Object> benchmarkDna,
         Map<String, Object> riskReport,
         Map<String, Object> analysisRawPayload,
-        List<String> requestedReferencePoints,
         String projectStatus,
         String currentStep,
         LocalDateTime completedAt
@@ -62,7 +61,6 @@ public record BenchmarkAnalysisResponse(
                 null,
                 null,
                 null,
-                submission.getRequestedReferencePoints(),
                 projectStatus,
                 currentStep,
                 null
@@ -97,7 +95,6 @@ public record BenchmarkAnalysisResponse(
                 analysis.getBenchmarkDna(),
                 analysis.getRiskReport(),
                 analysis.getAnalysisRawPayload(),
-                submission != null ? submission.getRequestedReferencePoints() : null,
                 projectStatus,
                 currentStep,
                 analysis.getCompletedAt()

@@ -15,11 +15,8 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.UUID;
 
 @Entity
@@ -56,10 +53,6 @@ public class BenchmarkSubmission extends BaseTimeEntity {
     @Column(nullable = false, length = 50)
     private BenchmarkSubmissionStatus status;
 
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "requested_reference_points", columnDefinition = "jsonb")
-    private List<String> requestedReferencePoints;
-
     @Column(name = "submitted_at", nullable = false)
     private LocalDateTime submittedAt;
 
@@ -67,8 +60,7 @@ public class BenchmarkSubmission extends BaseTimeEntity {
             UUID projectId,
             String sourceUrl,
             String normalizedSourceUrl,
-            BenchmarkPlatformType platformType,
-            List<String> requestedReferencePoints
+            BenchmarkPlatformType platformType
     ) {
         return BenchmarkSubmission.builder()
                 .benchmarkSubmissionId(UUID.randomUUID())
@@ -77,7 +69,6 @@ public class BenchmarkSubmission extends BaseTimeEntity {
                 .normalizedSourceUrl(normalizedSourceUrl)
                 .platformType(platformType)
                 .status(BenchmarkSubmissionStatus.ANALYZING)
-                .requestedReferencePoints(requestedReferencePoints)
                 .submittedAt(LocalDateTime.now())
                 .build();
     }

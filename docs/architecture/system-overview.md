@@ -30,7 +30,9 @@
 
 ## 핵심 파일
 
-- `api-server/src/main/java/com/java/bukae/project/controller/ProjectWorkflowController.java`
+- `api-server/src/main/java/com/java/bukae/project/controller/ProjectBenchmarkController.java`
+- `api-server/src/main/java/com/java/bukae/project/controller/ProjectIntakeController.java`
+- `api-server/src/main/java/com/java/bukae/project/controller/ProjectPlanningController.java`
 - `api-server/src/main/java/com/java/bukae/project/service/ProjectPlanningService.java`
 - `api-server/src/main/java/com/java/bukae/project/service/ProjectGenerationService.java`
 - `api-server/src/main/java/com/java/bukae/project/runtime/ProjectRuntimeInternalService.java`

@@ -107,10 +107,8 @@ const DEFAULT_STATE = {
     draft: {
         projectTitle: "",
         projectMemo: "",
-        testLabel: "",
         jwtToken: "",
         sourceUrl: "",
-        requestedReferencePoints: "",
         selectedDimensions: [],
         selectionNotes: "",
         category: DEFAULT_CATEGORY,
@@ -165,7 +163,12 @@ async function boot() {
 }
 
 function currentPageName() {
+    const declaredPage = document.body?.dataset?.agentPage || document.getElementById("agent-test-root")?.dataset?.agentPage;
+    if (declaredPage) {
+        return declaredPage;
+    }
     const path = window.location.pathname;
+    if (path === "/" || path.endsWith("/index.html")) return "hub";
     if (path.endsWith("agent-test.html")) return "hub";
     if (path.endsWith("agent-test-url.html")) return "url";
     if (path.endsWith("agent-test-analysis.html")) return "analysis";
@@ -1451,8 +1454,7 @@ function renderRuntimeUrlPage(initial = false) {
         items: [
             { title: "source url", value: state.draft.sourceUrl || "없음" },
             { title: "project title", value: state.draft.projectTitle || "없음" },
-            { title: "project memo", value: state.draft.projectMemo || "없음" },
-            { title: "reference notes", value: state.draft.requestedReferencePoints || "없음" }
+            { title: "project memo", value: state.draft.projectMemo || "없음" }
         ]
     });
 }
@@ -1460,13 +1462,9 @@ function renderRuntimeUrlPage(initial = false) {
 function bindRuntimeProjectMetaFallbackInputs() {
     const title = document.querySelector("#agent-project-title");
     const memo = document.querySelector("#agent-project-memo");
-    const label = document.querySelector("#agent-test-label");
-    const refs = document.querySelector("#agent-requested-reference-points");
 
     bindDraftInput(title, "projectTitle");
     bindDraftInput(memo, "projectMemo");
-    bindDraftInput(label, "testLabel");
-    bindDraftInput(refs, "requestedReferencePoints");
 }
 
 function bindRuntimeUrlFallbackForm(form, input) {
@@ -1501,12 +1499,10 @@ function bindRuntimeUrlFallbackForm(form, input) {
             });
 
             const project = await ensureProjectForUrl(sourceUrl);
-            const requestedReferencePoints = splitList(state.draft.requestedReferencePoints);
             const benchmark = await apiRequest(`/projects/${project.projectId}/benchmark`, {
                 method: "POST",
                 body: {
-                    sourceUrl,
-                    requestedReferencePoints
+                    sourceUrl
                 }
             });
 
@@ -1537,8 +1533,7 @@ async function ensureProjectForUrl(sourceUrl) {
 
     const payload = {
         title: normalizeProjectTitle(state.draft.projectTitle || "project"),
-        memo: null,
-        testLabel: null
+        memo: null
     };
 
     const project = await apiRequest("/projects", {
@@ -1579,17 +1574,9 @@ function buildProjectMetaPanel() {
                     <label class="field-label" for="agent-project-title">프로젝트 제목</label>
                     <input class="field-input" id="agent-project-title" type="text" value="${escapeAttribute(state.draft.projectTitle || guessTitleFromSource(state.draft.sourceUrl || ""))}" placeholder="프로젝트 제목">
                 </div>
-                <div class="field-group">
-                    <label class="field-label" for="agent-test-label">테스트 라벨</label>
-                    <input class="field-input" id="agent-test-label" type="text" value="${escapeAttribute(state.draft.testLabel || `agent-${Date.now()}`)}" placeholder="qa-e2e-01">
-                </div>
                 <div class="field-group is-span-2">
                     <label class="field-label" for="agent-project-memo">메모</label>
                     <textarea class="field-textarea" id="agent-project-memo" rows="3" placeholder="실험 목적이나 확인 포인트를 적어주세요.">${escapeHTML(state.draft.projectMemo || "agent-test production console")}</textarea>
-                </div>
-                <div class="field-group is-span-2">
-                    <label class="field-label" for="agent-requested-reference-points">초기 참고 포인트</label>
-                    <textarea class="field-textarea" id="agent-requested-reference-points" rows="2" placeholder="hook, proof, CTA">${escapeHTML(state.draft.requestedReferencePoints || "hook, proof")}</textarea>
                 </div>
             </div>
         </section>
