@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.anyList;
 import static org.mockito.Mockito.mock;
@@ -115,6 +116,35 @@ class AliCategoryServiceTest {
         assertThat(json).contains("\"categoryName\" : \"Shoes\"");
         assertThat(json).contains("\"categoryNameKo\" : \"신발\"");
         verify(repository).findAll();
+        verify(asyncLoader, never()).loadVectorsAsync(anyList());
+    }
+
+    @Test
+    void init_failsFastWhenCacheFileExistsButIsInvalid() throws Exception {
+        AliCategorySyncService syncService = mock(AliCategorySyncService.class);
+        AliCategoryMetadataService metadataService = mock(AliCategoryMetadataService.class);
+        AliCategoryVectorService vectorService = mock(AliCategoryVectorService.class);
+        AliCategoryVectorAsyncLoader asyncLoader = mock(AliCategoryVectorAsyncLoader.class);
+        AliCategoryRepository repository = mock(AliCategoryRepository.class);
+
+        AliCategoryService service = new AliCategoryService(
+                syncService,
+                metadataService,
+                vectorService,
+                asyncLoader,
+                repository,
+                new ObjectMapper());
+
+        Path cachePath = tempDir.resolve("ali-categories.json");
+        Files.writeString(cachePath, "{ invalid json");
+        ReflectionTestUtils.setField(service, "categoryCachePath", cachePath.toString());
+
+        assertThatThrownBy(service::init)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("DB fallback 없이 중단합니다");
+
+        verify(repository, never()).count();
+        verify(repository, never()).findAll();
         verify(asyncLoader, never()).loadVectorsAsync(anyList());
     }
 }

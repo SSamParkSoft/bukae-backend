@@ -136,8 +136,7 @@ public class AliCategoryService {
                     CategoryCachePayload.class);
 
             if (payload == null || payload.categories() == null || payload.categories().isEmpty()) {
-                log.info("♻️ [AliCategoryService] 파일 캐시가 비어 있어 DB 로딩으로 진행합니다: {}", path);
-                return false;
+                throw new IllegalStateException("파일 캐시가 비어 있습니다: " + path);
             }
 
             this.allCategoryCache = payload.categories().stream()
@@ -146,9 +145,10 @@ public class AliCategoryService {
             log.info("⚡ [AliCategoryService] 파일 캐시 로딩 완료: path={}, categories={}", path, allCategoryCache.size());
             return true;
         } catch (Exception e) {
-            log.warn("⚠️ [AliCategoryService] 파일 캐시 로딩 실패 -> DB 로딩으로 fallback: path={}, reason={}",
-                    path, e.getMessage());
-            return false;
+            throw new IllegalStateException(
+                    "AliCategory 파일 캐시가 존재하지만 로딩에 실패했습니다. DB fallback 없이 중단합니다. path="
+                            + path + ", reason=" + e.getMessage(),
+                    e);
         }
     }
 

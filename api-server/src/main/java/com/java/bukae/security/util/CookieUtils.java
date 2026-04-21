@@ -64,13 +64,15 @@ public class CookieUtils {
      * @param value    쿠키 값 (String)
      * @param maxAge   쿠키 만료 시간 (초 단위)
      */
-    public static void addCookie(HttpServletResponse response, String name, String value, long maxAge) {
+    public static void addCookie(HttpServletRequest request, HttpServletResponse response, String name, String value,
+            long maxAge) {
         // Spring의 ResponseCookie 빌더를 사용하여 SameSite 속성 등 최신 보안 표준을 준수합니다.
         // 기존 new Cookie() 방식은 SameSite 설정을 지원하지 않아 크롬 등 최신 브라우저에서 이슈가 발생할 수 있습니다.
+        boolean secure = shouldUseSecureCookies(request);
         ResponseCookie cookie = ResponseCookie.from(Objects.requireNonNull(name), value)
                 .path("/")
                 .httpOnly(true)
-                .secure(true) // 운영 환경: true 권장 / 로컬 개발(http): false로 변경 혹은 환경변수 처리 필요
+                .secure(secure)
                 .maxAge(maxAge)
                 .sameSite("Lax") // OAuth2 리다이렉트 시 쿠키 유지를 위해 Lax 또는 None(Secure 필수) 사용
                 .build();
@@ -95,17 +97,29 @@ public class CookieUtils {
             for (Cookie cookie : cookies) {
                 if (cookie.getName().equals(name)) {
                     // 삭제 시에도 생성 시와 동일한 속성(Path, Domain 등)을 가져야 정상적으로 덮어씌워집니다.
+                    boolean secure = shouldUseSecureCookies(request);
                     ResponseCookie deleteCookie = ResponseCookie.from(Objects.requireNonNull(name), "")
                             .path("/")
                             .maxAge(0) // 즉시 만료
                             .httpOnly(true)
-                            .secure(true)
+                            .secure(secure)
                             .build();
 
                     response.addHeader("Set-Cookie", deleteCookie.toString());
                 }
             }
         }
+    }
+
+    private static boolean shouldUseSecureCookies(HttpServletRequest request) {
+        if (request == null) {
+            return true;
+        }
+        if (request.isSecure()) {
+            return true;
+        }
+        String forwardedProto = request.getHeader("X-Forwarded-Proto");
+        return forwardedProto != null && forwardedProto.equalsIgnoreCase("https");
     }
 
     /**

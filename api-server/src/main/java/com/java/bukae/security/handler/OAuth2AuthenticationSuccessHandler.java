@@ -120,7 +120,7 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
         saveOrUpdateRefreshToken(principal.getId(), refreshToken);
 
         // 3. 쿠키 및 리다이렉트 처리
-        addRefreshTokenCookie(response, refreshToken);
+        addRefreshTokenCookie(request, response, refreshToken);
 
         log.info("✅ [OAuth2-SUCCESS] 로그인 성공 및 DB 토큰 저장 완료 - User: {}", principal.getEmail());
 
@@ -178,9 +178,9 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
     /**
      * Refresh Token 쿠키 설정 (HttpOnly, Secure)
      */
-    private void addRefreshTokenCookie(HttpServletResponse response, String refreshToken) {
+    private void addRefreshTokenCookie(HttpServletRequest request, HttpServletResponse response, String refreshToken) {
         // CookieUtils 내부에서 setHttpOnly(true)가 적용되어 있어야 함 (XSS 방지)
-        CookieUtils.addCookie(response, REFRESH_TOKEN_COOKIE_NAME, refreshToken, refreshTokenExpirationMs / 1000);
+        CookieUtils.addCookie(request, response, REFRESH_TOKEN_COOKIE_NAME, refreshToken, refreshTokenExpirationMs / 1000);
     }
 
     /**

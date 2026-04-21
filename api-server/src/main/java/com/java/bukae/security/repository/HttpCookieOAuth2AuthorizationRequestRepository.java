@@ -64,14 +64,14 @@ public class HttpCookieOAuth2AuthorizationRequestRepository
         }
 
         // 1. OAuth2 인증 요청 객체(state, nonce 등 포함)를 직렬화하여 쿠키에 저장
-        CookieUtils.addCookie(response, OAUTH2_AUTHORIZATION_REQUEST_COOKIE_NAME,
+        CookieUtils.addCookie(request, response, OAUTH2_AUTHORIZATION_REQUEST_COOKIE_NAME,
                 CookieUtils.serialize(authorizationRequest), COOKIE_EXPIRE_SECONDS);
 
         // 2. 로그인 성공 후 리다이렉트할 URI가 요청 파라미터에 있다면 쿠키에 임시 저장
         // (로그인 성공 핸들러에서 이 쿠키를 읽어 프론트엔드의 원래 페이지로 이동시킴)
         String redirectUriAfterLogin = request.getParameter(REDIRECT_URI_PARAM_COOKIE_NAME);
         if (StringUtils.hasText(redirectUriAfterLogin)) {
-            CookieUtils.addCookie(response, REDIRECT_URI_PARAM_COOKIE_NAME, redirectUriAfterLogin,
+            CookieUtils.addCookie(request, response, REDIRECT_URI_PARAM_COOKIE_NAME, redirectUriAfterLogin,
                     COOKIE_EXPIRE_SECONDS);
         }
     }
