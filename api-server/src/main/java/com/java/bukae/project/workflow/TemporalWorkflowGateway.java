@@ -8,7 +8,6 @@ import com.java.bukae.project.workflow.dto.ProjectWorkflowStartRequest;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitBenchmarkSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitIntakeSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitPlanningMessageSignal;
-import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitReferenceSelectionSignal;
 import java.util.UUID;
 
 public interface TemporalWorkflowGateway {
@@ -16,8 +15,6 @@ public interface TemporalWorkflowGateway {
     ProjectWorkflowStartResult startProjectWorkflow(ProjectWorkflowStartRequest request);
 
     void submitBenchmark(ProjectWorkflowSubmitBenchmarkSignal request);
-
-    void submitReferenceSelection(ProjectWorkflowSubmitReferenceSelectionSignal request);
 
     void selectCategory(ProjectWorkflowSelectCategorySignal request);
 

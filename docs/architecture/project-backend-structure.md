@@ -164,7 +164,6 @@
 - `ProjectBenchmarkController`
   - `/benchmark`
   - `/benchmark-analysis`
-  - `/reference-selection`
 
 - `ProjectIntakeController`
   - `/category`

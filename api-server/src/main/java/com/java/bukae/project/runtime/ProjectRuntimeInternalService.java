@@ -36,7 +36,6 @@ import com.java.bukae.project.entity.ProjectEvent;
 import com.java.bukae.project.entity.ProjectEventType;
 import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectView;
-import com.java.bukae.project.entity.ReferenceSelection;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.BenchmarkAnalysisViewRepository;
 import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
@@ -53,7 +52,6 @@ import com.java.bukae.project.repository.ProductFactSheetRepository;
 import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
-import com.java.bukae.project.repository.ReferenceSelectionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -82,7 +80,6 @@ public class ProjectRuntimeInternalService {
     private final BenchmarkSubmissionRepository benchmarkSubmissionRepository;
     private final BenchmarkAnalysisRepository benchmarkAnalysisRepository;
     private final BenchmarkAnalysisViewRepository benchmarkAnalysisViewRepository;
-    private final ReferenceSelectionRepository referenceSelectionRepository;
     private final IntakeSubmissionRepository intakeSubmissionRepository;
     private final ProductFactSheetRepository productFactSheetRepository;
     private final PlanningSessionRepository planningSessionRepository;
@@ -144,14 +141,14 @@ public class ProjectRuntimeInternalService {
         submission.updateStatus(BenchmarkSubmissionStatus.COMPLETED);
         benchmarkSubmissionRepository.save(submission);
 
-        project.updateStatus(ProjectStatus.REFERENCE_SELECTION_READY, ProjectCurrentStep.REFERENCE_SELECTION);
+        project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.CATEGORY_SELECTION);
         projectRepository.save(project);
 
         ProjectView projectView = projectViewRepository.findById(projectId)
                 .orElseGet(() -> ProjectView.from(project));
         projectView.syncFromProject(project);
         projectView.clearFailure();
-        projectView.updateSummaries(null, null, "분석이 완료되었습니다. 참고 요소를 선택해 주세요.");
+        projectView.updateSummaries(null, null, "분석이 완료되었습니다. 카테고리를 선택해 주세요.");
         projectViewRepository.save(projectView);
 
         projectEventRepository.save(ProjectEvent.create(
@@ -172,8 +169,6 @@ public class ProjectRuntimeInternalService {
                         BenchmarkAnalysisStatus.COMPLETED
                 )
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark analysis를 찾을 수 없습니다."));
-        ReferenceSelection referenceSelection = referenceSelectionRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
-                .orElse(null);
         IntakeSubmission intakeSubmission = intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "intake submission을 찾을 수 없습니다."));
         ProductFactSheet factSheet = productFactSheetRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
@@ -185,7 +180,6 @@ public class ProjectRuntimeInternalService {
         return planningExecutionContextAssembler.assemble(
                 project,
                 benchmarkAnalysis,
-                referenceSelection,
                 intakeSubmission,
                 factSheet,
                 planningSession,

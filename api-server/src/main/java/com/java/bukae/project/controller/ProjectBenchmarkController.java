@@ -1,10 +1,8 @@
 package com.java.bukae.project.controller;
 
 import com.java.bukae.project.dto.request.SubmitBenchmarkRequest;
-import com.java.bukae.project.dto.request.SubmitReferenceSelectionRequest;
 import com.java.bukae.project.dto.response.BenchmarkAnalysisResponse;
 import com.java.bukae.project.dto.response.BenchmarkSubmissionResponse;
-import com.java.bukae.project.dto.response.ReferenceSelectionResponse;
 import com.java.bukae.project.service.ProjectBenchmarkService;
 import com.java.bukae.security.principal.UserPrincipal;
 import jakarta.validation.Valid;
@@ -49,17 +47,4 @@ public class ProjectBenchmarkController {
         return ResponseEntity.ok(response);
     }
 
-    @PostMapping("/reference-selection")
-    public ResponseEntity<ReferenceSelectionResponse> submitReferenceSelection(
-            @AuthenticationPrincipal UserPrincipal principal,
-            @PathVariable UUID projectId,
-            @Valid @RequestBody SubmitReferenceSelectionRequest request
-    ) {
-        ReferenceSelectionResponse response = projectBenchmarkService.submitReferenceSelection(
-                projectId,
-                principal.getId(),
-                request
-        );
-        return ResponseEntity.ok(response);
-    }
 }

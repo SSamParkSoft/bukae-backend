@@ -142,7 +142,6 @@
             { step: "PROJECT_CREATED", title: "프로젝트 생성", description: "세션, JWT, benchmark 입력 준비" },
             { step: "BENCHMARK_INPUT", title: "벤치마크 입력", description: "실제 URL을 제출하고 분석을 시작" },
             { step: "BENCHMARK_ANALYSIS", title: "벤치마크 분석", description: "훅, 구조, 편집, CTA 근거 확인" },
-            { step: "REFERENCE_SELECTION", title: "분석 근거 확인", description: "가져올 원리와 피할 요소를 읽기" },
             { step: "CATEGORY_SELECTION", title: "카테고리 선택", description: "만들 영상의 목적 확정" },
             { step: "INTAKE_FORM", title: "기획 설정", description: "고정 입력과 초기 아이디어 seed 수집" },
             { step: "PLANNING", title: "기획", description: "각도 비교, 기획 메시지, 브리프 검토" },

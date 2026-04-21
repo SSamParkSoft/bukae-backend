@@ -4,10 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.config.RateLimitConfig;
 import com.java.bukae.config.SecurityConfig;
 import com.java.bukae.project.dto.request.SubmitBenchmarkRequest;
-import com.java.bukae.project.dto.request.SubmitReferenceSelectionRequest;
 import com.java.bukae.project.dto.response.BenchmarkAnalysisResponse;
 import com.java.bukae.project.dto.response.BenchmarkSubmissionResponse;
-import com.java.bukae.project.dto.response.ReferenceSelectionResponse;
 import com.java.bukae.project.service.ProjectBenchmarkService;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
 import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
@@ -186,46 +184,6 @@ class ProjectWorkflowControllerTest {
                 .andDo(print())
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.analysisStatus").value("PENDING"))
-                .andExpect(jsonPath("$.readyForReferenceSelection").value(false));
-    }
-
-    @Test
-    @DisplayName("참고 요소 선택 API는 다음 단계 상태를 반환해야 한다")
-    void submitReferenceSelection_shouldReturnNextStep() throws Exception {
-        UUID userId = UUID.randomUUID();
-        UUID projectId = UUID.randomUUID();
-        UUID referenceSelectionId = UUID.randomUUID();
-        UUID benchmarkAnalysisId = UUID.randomUUID();
-        UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
-
-        given(projectBenchmarkService.submitReferenceSelection(
-                eq(projectId),
-                eq(userId),
-                any(SubmitReferenceSelectionRequest.class)
-        )).willReturn(new ReferenceSelectionResponse(
-                projectId,
-                referenceSelectionId,
-                benchmarkAnalysisId,
-                List.of("structure", "subtitle_style"),
-                "메모",
-                "INTAKE_READY",
-                "CATEGORY_SELECTION",
-                LocalDateTime.now()
-        ));
-
-        mockMvc.perform(post("/api/v1/projects/{projectId}/reference-selection", projectId)
-                        .with(Objects.requireNonNull(SecurityMockMvcRequestPostProcessors.authentication(
-                                new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
-                        .with(csrf())
-                        .contentType("application/json")
-                        .content(objectMapper.writeValueAsString(new SubmitReferenceSelectionRequest(
-                                List.of("structure", "subtitle_style"),
-                                "메모"
-                        ))))
-                .andDo(print())
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.referenceSelectionId").value(referenceSelectionId.toString()))
-                .andExpect(jsonPath("$.projectStatus").value("INTAKE_READY"))
-                .andExpect(jsonPath("$.currentStep").value("CATEGORY_SELECTION"));
+                .andExpect(jsonPath("$.readyForCategorySelection").value(false));
     }
 }

@@ -3,10 +3,8 @@ package com.java.bukae.project.service;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.project.dto.request.SubmitBenchmarkRequest;
-import com.java.bukae.project.dto.request.SubmitReferenceSelectionRequest;
 import com.java.bukae.project.dto.response.BenchmarkAnalysisResponse;
 import com.java.bukae.project.dto.response.BenchmarkSubmissionResponse;
-import com.java.bukae.project.dto.response.ReferenceSelectionResponse;
 import com.java.bukae.project.entity.BenchmarkAnalysis;
 import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
 import com.java.bukae.project.entity.BenchmarkPlatformType;
@@ -17,16 +15,13 @@ import com.java.bukae.project.entity.ProjectEvent;
 import com.java.bukae.project.entity.ProjectEventType;
 import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectView;
-import com.java.bukae.project.entity.ReferenceSelection;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
 import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
-import com.java.bukae.project.repository.ReferenceSelectionRepository;
 import com.java.bukae.project.workflow.TemporalWorkflowGateway;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitBenchmarkSignal;
-import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitReferenceSelectionSignal;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -58,22 +53,11 @@ public class ProjectBenchmarkService {
             "talking-head"
     );
 
-    private static final Set<String> ALLOWED_REFERENCE_DIMENSIONS = Set.of(
-            "structure",
-            "edit_style",
-            "subtitle_style",
-            "tone",
-            "hook_idea",
-            "demo_style",
-            "overall_feel"
-    );
-
     private final ProjectRepository projectRepository;
     private final ProjectViewRepository projectViewRepository;
     private final ProjectEventRepository projectEventRepository;
     private final BenchmarkSubmissionRepository benchmarkSubmissionRepository;
     private final BenchmarkAnalysisRepository benchmarkAnalysisRepository;
-    private final ReferenceSelectionRepository referenceSelectionRepository;
     private final TemporalWorkflowGateway temporalWorkflowGateway;
 
     @Transactional
@@ -158,11 +142,11 @@ public class ProjectBenchmarkService {
                     project.getCurrentStep().name()
             );
             log.info(
-                    "벤치마크 분석 조회 완료: project_id={} benchmark_submission_id={} analysis_status={} ready_for_reference_selection={} pending=true",
+                    "벤치마크 분석 조회 완료: project_id={} benchmark_submission_id={} analysis_status={} ready_for_category_selection={} pending=true",
                     projectId,
                     pendingResponse.benchmarkSubmissionId(),
                     pendingResponse.analysisStatus(),
-                    pendingResponse.readyForReferenceSelection()
+                    pendingResponse.readyForCategorySelection()
             );
             return pendingResponse;
         }
@@ -196,72 +180,6 @@ public class ProjectBenchmarkService {
                 evidenceSummary.keySet()
         );
         return response;
-    }
-
-    @Transactional
-    public ReferenceSelectionResponse submitReferenceSelection(
-            UUID projectId,
-            UUID userId,
-            SubmitReferenceSelectionRequest request
-    ) {
-        Project project = findOwnedProjectOrThrow(projectId, userId);
-        BenchmarkAnalysis analysis = benchmarkAnalysisRepository.findTopByProjectIdAndStatusOrderByCompletedAtDesc(
-                        projectId,
-                        BenchmarkAnalysisStatus.COMPLETED
-                )
-                .orElseThrow(() -> new BusinessException(
-                        ErrorCode.INVALID_INPUT_VALUE,
-                        "분석이 완료된 뒤에만 참고 요소를 선택할 수 있습니다."
-                ));
-
-        List<String> normalizedDimensions = normalizeReferenceDimensions(request.selectedDimensions());
-
-        ReferenceSelection selection = ReferenceSelection.create(
-                projectId,
-                analysis.getBenchmarkAnalysisId(),
-                normalizedDimensions,
-                trimToNull(request.selectionNotes())
-        );
-        referenceSelectionRepository.save(selection);
-
-        project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.CATEGORY_SELECTION);
-        projectRepository.save(project);
-
-        ProjectView projectView = projectViewRepository.findById(projectId)
-                .orElseGet(() -> ProjectView.from(project));
-        projectView.syncFromProject(project);
-        projectView.clearFailure();
-        projectView.updateSummaries(null, null, "참고 요소 선택이 완료되었습니다. 카테고리를 선택해 주세요.");
-        projectViewRepository.save(projectView);
-
-        projectEventRepository.save(ProjectEvent.create(
-                projectId,
-                ProjectEventType.REFERENCE_SELECTION_SUBMITTED,
-                "참고 요소 선택이 저장되었습니다.",
-                Map.of(
-                        "benchmarkAnalysisId", analysis.getBenchmarkAnalysisId().toString(),
-                        "selectedDimensions", normalizedDimensions,
-                        "selectionNotes", selection.getSelectionNotes() != null ? selection.getSelectionNotes() : ""
-                )
-        ));
-
-        temporalWorkflowGateway.submitReferenceSelection(new ProjectWorkflowSubmitReferenceSelectionSignal(
-                projectId,
-                selection.getReferenceSelectionId(),
-                analysis.getBenchmarkAnalysisId(),
-                normalizedDimensions,
-                selection.getSelectionNotes()
-        ));
-
-        log.info("참고 요소 선택 저장 완료: project_id={}, reference_selection_id={}",
-                projectId, selection.getReferenceSelectionId());
-
-        return ReferenceSelectionResponse.from(
-                projectId,
-                project.getStatus().name(),
-                project.getCurrentStep().name(),
-                selection
-        );
     }
 
     private Project findOwnedProjectOrThrow(UUID projectId, UUID userId) {
@@ -379,19 +297,6 @@ public class ProjectBenchmarkService {
                 .map(String::trim)
                 .distinct()
                 .toList();
-    }
-
-    private List<String> normalizeReferenceDimensions(List<String> values) {
-        List<String> normalized = normalizeStringList(values).stream()
-                .map(value -> value.toLowerCase(Locale.ROOT))
-                .toList();
-
-        boolean hasInvalid = normalized.stream().anyMatch(value -> !ALLOWED_REFERENCE_DIMENSIONS.contains(value));
-        if (hasInvalid) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "허용되지 않은 참고 요소가 포함되어 있습니다.");
-        }
-
-        return normalized;
     }
 
     private String trimToNull(String value) {

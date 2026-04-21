@@ -15,7 +15,6 @@ import com.java.bukae.project.dto.request.RequestBriefRevisionRequest;
 import com.java.bukae.project.dto.request.SelectCategoryRequest;
 import com.java.bukae.project.dto.request.SubmitBenchmarkRequest;
 import com.java.bukae.project.dto.request.SubmitPlanningMessageRequest;
-import com.java.bukae.project.dto.request.SubmitReferenceSelectionRequest;
 import com.java.bukae.project.dto.request.SubmitIntakeRequest;
 import com.java.bukae.project.dto.response.BenchmarkAnalysisResponse;
 import com.java.bukae.project.dto.response.BenchmarkSubmissionResponse;
@@ -28,7 +27,6 @@ import com.java.bukae.project.dto.response.IntakeResponse;
 import com.java.bukae.project.dto.response.PlanningMessageResponse;
 import com.java.bukae.project.dto.response.PlanningResponse;
 import com.java.bukae.project.dto.response.ProjectDetailResponse;
-import com.java.bukae.project.dto.response.ReferenceSelectionResponse;
 import com.java.bukae.project.service.ProjectBenchmarkService;
 import com.java.bukae.project.service.ProjectBriefService;
 import com.java.bukae.project.service.ProjectGenerationService;
@@ -169,8 +167,6 @@ class ProjectAgentTestJourneyControllerTest {
                 .willReturn(fixture.benchmarkSubmissionResponse());
         given(projectBenchmarkService.getBenchmarkAnalysis(fixture.projectId, fixture.userId))
                 .willReturn(fixture.benchmarkAnalysisResponse());
-        given(projectBenchmarkService.submitReferenceSelection(eq(fixture.projectId), eq(fixture.userId), any(SubmitReferenceSelectionRequest.class)))
-                .willReturn(fixture.referenceSelectionResponse());
         given(projectIntakeService.selectCategory(eq(fixture.projectId), eq(fixture.userId), any(SelectCategoryRequest.class)))
                 .willReturn(fixture.categorySelectionResponse());
         given(projectIntakeService.submitIntake(eq(fixture.projectId), eq(fixture.userId), any(SubmitIntakeRequest.class)))
@@ -213,20 +209,9 @@ class ProjectAgentTestJourneyControllerTest {
         mockMvc.perform(get("/api/v1/projects/{projectId}/benchmark-analysis", fixture.projectId)
                         .with(authentication(principal)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.readyForReferenceSelection").value(true))
+                .andExpect(jsonPath("$.readyForCategorySelection").value(true))
                 .andExpect(jsonPath("$.hookSummary").value("첫 1초 안에 청소기 무게 차이를 보여준다"))
                 .andExpect(jsonPath("$.adaptableElements[0]").value("문제 제기 직후 비교 컷"));
-
-        mockMvc.perform(post("/api/v1/projects/{projectId}/reference-selection", fixture.projectId)
-                        .with(authentication(principal))
-                        .with(csrf())
-                        .contentType("application/json")
-                        .content(objectMapper.writeValueAsString(
-                                new SubmitReferenceSelectionRequest(List.of("structure", "subtitle_style"), "구조와 자막 리듬은 참고")
-                        )))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.referenceSelectionId").value(fixture.referenceSelectionId.toString()))
-                .andExpect(jsonPath("$.currentStep").value("INTAKE_FORM"));
 
         mockMvc.perform(post("/api/v1/projects/{projectId}/category", fixture.projectId)
                         .with(authentication(principal))
@@ -384,7 +369,6 @@ class ProjectAgentTestJourneyControllerTest {
             UUID projectId,
             UUID benchmarkSubmissionId,
             UUID benchmarkAnalysisId,
-            UUID referenceSelectionId,
             UUID intakeSubmissionId,
             UUID productFactSheetId,
             UUID planningSessionId,
@@ -393,7 +377,6 @@ class ProjectAgentTestJourneyControllerTest {
     ) {
         private static JourneyFixture create() {
             return new JourneyFixture(
-                    UUID.randomUUID(),
                     UUID.randomUUID(),
                     UUID.randomUUID(),
                     UUID.randomUUID(),
@@ -502,21 +485,8 @@ class ProjectAgentTestJourneyControllerTest {
                     Map.of("story_arc", "problem-solution"),
                     Map.of("risk_level", "low"),
                     Map.of("analysis_source", "fixture"),
-                    "REFERENCE_SELECTION_READY",
-                    "REFERENCE_SELECTION",
-                    LocalDateTime.now()
-            );
-        }
-
-        private ReferenceSelectionResponse referenceSelectionResponse() {
-            return new ReferenceSelectionResponse(
-                    projectId,
-                    referenceSelectionId,
-                    benchmarkAnalysisId,
-                    List.of("structure", "subtitle_style"),
-                    "구조와 자막 리듬은 참고",
                     "INTAKE_READY",
-                    "INTAKE_FORM",
+                    "CATEGORY_SELECTION",
                     LocalDateTime.now()
             );
         }

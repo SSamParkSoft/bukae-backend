@@ -32,7 +32,6 @@
 
 - project signal 기준
   - `submitBenchmark`
-  - `submitReferenceSelection`
   - `selectCategory`
   - `submitIntake`
   - `submitPlanningMessage`
@@ -41,7 +40,6 @@
   - `requestGeneration`
 - agent-test 주요 API 기준
   - `/projects/{projectId}/benchmark-analysis`
-  - `/projects/{projectId}/reference-selection`
   - `/projects/{projectId}/planning/messages`
   - `/projects/{projectId}/planning/refresh-options`
   - `/projects/{projectId}/briefs`

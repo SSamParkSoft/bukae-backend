@@ -72,15 +72,6 @@ const PLATFORM_OPTIONS = [
 ];
 const PAGE_POLL_INTERVAL_MS = 6000;
 const ANALYSIS_PROJECT_SYNC_EVERY_POLLS = 3;
-const REFERENCE_DIMENSIONS = [
-    "structure",
-    "edit_style",
-    "subtitle_style",
-    "tone",
-    "hook_idea",
-    "demo_style",
-    "overall_feel"
-];
 const ARTIFACT_TYPES = [
     "GUIDE_JSON",
     "SCRIPT_MD",
@@ -95,8 +86,7 @@ const DEFAULT_STATE = {
     timeline: [],
     benchmark: {
         submission: null,
-        analysis: null,
-        referenceSelection: null
+        analysis: null
     },
     planning: null,
     briefs: [],
@@ -109,8 +99,6 @@ const DEFAULT_STATE = {
         projectMemo: "",
         jwtToken: "",
         sourceUrl: "",
-        selectedDimensions: [],
-        selectionNotes: "",
         category: DEFAULT_CATEGORY,
         intake: defaultIntakeDraft(),
         planningMessage: "",
@@ -255,9 +243,6 @@ function normalizeState(candidate) {
         draft: {
             ...cloneState(DEFAULT_STATE.draft),
             ...(draft.draft ?? {}),
-            selectedDimensions: Array.isArray(draft.draft?.selectedDimensions)
-                ? draft.draft.selectedDimensions
-                : [],
             intake: {
                 ...defaultIntakeDraft(),
                 ...(draft.draft?.intake ?? {})
@@ -886,9 +871,6 @@ async function handleActionClick(name, element) {
             case "project-cancel-and-start-fresh":
                 await cancelCurrentProject({ redirectToFreshStart: true });
                 break;
-            case "analysis-submit-reference":
-                await submitReferenceSelection();
-                break;
             case "analysis-submit-category":
                 await submitCategorySelection();
                 break;
@@ -960,7 +942,6 @@ function actionLoadingMessage(name) {
         "storage-assets-delete-selected": "선택한 Supabase 파일을 삭제하는 중입니다.",
         "project-cancel": "프로젝트를 취소하는 중입니다.",
         "project-cancel-and-start-fresh": "현재 프로젝트를 정리하는 중입니다.",
-        "analysis-submit-reference": "참고 요소를 저장하는 중입니다.",
         "analysis-submit-category": "카테고리를 확정하는 중입니다.",
         "intake-submit": "기획 설정을 제출하는 중입니다.",
         "analysis-refresh": "분석 결과를 새로 불러오는 중입니다.",
@@ -1635,9 +1616,7 @@ async function renderRuntimeAnalysisPage(initial = false) {
             { title: "hook", value: benchmark.hookSummary || benchmark.videoTypeGuess || "분석 대기" },
             { title: "edit pace", value: benchmark.editPace || "분석 대기" },
             { title: "persuasion", value: benchmark.persuasionStructureSummary || "분석 대기" },
-            { title: "category draft", value: CATEGORY_LABELS[state.draft.category] || state.draft.category || "없음" },
-            { title: "selected dimensions", value: state.draft.selectedDimensions.join(", ") || "없음" },
-            { title: "selection notes", value: state.draft.selectionNotes || "없음" }
+            { title: "category draft", value: CATEGORY_LABELS[state.draft.category] || state.draft.category || "없음" }
         ]
     });
 }
@@ -1705,29 +1684,6 @@ function updateDraftValue(path, value) {
     });
 }
 
-async function submitReferenceSelection() {
-    if (!state.projectId || !state.benchmark.analysis?.benchmarkAnalysisId) {
-        throw new Error("reference selection을 제출할 준비가 되지 않았습니다.");
-    }
-    const selectedDimensions = state.draft.selectedDimensions.length ? state.draft.selectedDimensions : [];
-    if (!selectedDimensions.length) {
-        throw new Error("참고 요소를 최소 1개 이상 선택해 주세요.");
-    }
-    const response = await apiRequest(`/projects/${state.projectId}/reference-selection`, {
-        method: "POST",
-        body: {
-            selectedDimensions,
-            selectionNotes: state.draft.selectionNotes || ""
-        }
-    });
-    updateState((draft) => {
-        draft.benchmark.referenceSelection = response;
-    });
-    await refreshProjectBundle();
-    await refreshBenchmarkBundle();
-    renderRuntimePage();
-}
-
 async function submitCategorySelection() {
     if (!state.projectId) {
         throw new Error("project가 없습니다.");
@@ -1766,7 +1722,6 @@ async function submitIntake() {
     });
 
     updateState((draft) => {
-        draft.benchmark.referenceSelection = draft.benchmark.referenceSelection || null;
         draft.draft.planningWorkspaceReady = false;
         draft.draft.planningPt1Answers = {};
         draft.draft.selectedAngleIndex = 0;
@@ -2566,7 +2521,6 @@ function humanizeStatus(value) {
         BENCHMARK_SUBMITTED: "benchmark submitted",
         BENCHMARK_ANALYZING: "benchmark analyzing",
         BENCHMARK_READY: "benchmark ready",
-        REFERENCE_SELECTION_READY: "reference selection ready",
         INTAKE_READY: "intake ready",
         PLANNING_READY: "planning ready",
         PLANNING_IN_PROGRESS: "planning in progress",
@@ -2595,7 +2549,6 @@ function humanizeStep(value) {
         PROJECT_CREATED: "project created",
         BENCHMARK_INPUT: "benchmark input",
         BENCHMARK_ANALYSIS: "benchmark analysis",
-        REFERENCE_SELECTION: "analysis evidence",
         CATEGORY_SELECTION: "category selection",
         INTAKE_FORM: "planning setup",
         PLANNING: "planning",

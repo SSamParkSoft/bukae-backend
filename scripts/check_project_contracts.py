@@ -11,7 +11,6 @@ PROJECT_ROOT = REPO / "api-server" / "src" / "main" / "java" / "com" / "java" / 
 
 EXPECTED_SIGNAL_NAMES = {
     "submitBenchmark",
-    "submitReferenceSelection",
     "selectCategory",
     "submitIntake",
     "submitPlanningMessage",
@@ -128,8 +127,6 @@ EXPECTED_RECORD_FIELDS = {
         "benchmarkDna",
         "benchmarkRiskReport",
         "analysisRawPayload",
-        "selectedDimensions",
-        "selectionNotes",
         "intakeContext",
         "productFactSheet",
         "latestBrief",
@@ -190,7 +187,6 @@ EXPECTED_AGENT_TEST_RUNTIME_SNIPPETS = {
     "agent-test-chat.html",
     "agent-test-guide.html",
     "/projects/${state.projectId}/benchmark-analysis",
-    "/projects/${state.projectId}/reference-selection",
     "/projects/${state.projectId}/planning/messages",
     "/projects/${state.projectId}/planning/refresh-options",
     "/projects/${state.projectId}/briefs",

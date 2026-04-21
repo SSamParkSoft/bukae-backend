@@ -1,14 +1,18 @@
 package com.java.bukae.external.aliexpress.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.external.aliexpress.entity.AliCategory;
 import com.java.bukae.external.aliexpress.repository.AliCategoryRepository;
 import com.java.bukae.external.aliexpress.service.AliCategoryVectorService.ScoredCategoryResult;
 import jakarta.annotation.PostConstruct;
-
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
@@ -39,12 +43,16 @@ public class AliCategoryService {
 
     // Repository
     private final AliCategoryRepository aliCategoryRepository;
+    private final ObjectMapper objectMapper;
 
     // 전체 카테고리(Root + Sub)를 로컬 메모리에 캐싱하여 계층 구조 조회 시 DB 부하를 제거합니다.
     private volatile List<AliCategory> allCategoryCache;
 
     // 초기화 플래그
     private final AtomicBoolean isInitializing = new AtomicBoolean(false);
+
+    @Value("${aliexpress.category-cache-path:${user.home}/.bukae/cache/ali-categories.json}")
+    private String categoryCachePath;
 
     /**
      * 서비스 초기화 (애플리케이션 구동 시 실행)
@@ -56,6 +64,11 @@ public class AliCategoryService {
     public void init() {
         if (!isInitializing.compareAndSet(false, true)) {
             log.warn("⚠️ [AliCategoryService] 초기화가 이미 진행 중이므로 중복 실행을 건너뜁니다.");
+            return;
+        }
+
+        if (loadLocalCacheFromFile()) {
+            aliCategoryVectorAsyncLoader.loadVectorsAsync(allCategoryCache);
             return;
         }
 
@@ -93,9 +106,76 @@ public class AliCategoryService {
         lock.lock();
         try {
             this.allCategoryCache = aliCategoryRepository.findAll();
+            saveLocalCacheToFile(this.allCategoryCache);
             log.info("💾 [AliCategoryService] 로컬 캐시 갱신 완료: 총 {}개의 카테고리가 메모리에 로드되었습니다.", allCategoryCache.size());
         } finally {
             lock.unlock();
+        }
+    }
+
+    private void ensureLocalCacheLoaded() {
+        List<AliCategory> snapshot = allCategoryCache;
+        if (snapshot != null && !snapshot.isEmpty()) {
+            return;
+        }
+        if (loadLocalCacheFromFile()) {
+            return;
+        }
+        refreshLocalCache();
+    }
+
+    private boolean loadLocalCacheFromFile() {
+        Path path = Path.of(categoryCachePath);
+        if (!Files.isRegularFile(path)) {
+            return false;
+        }
+
+        try {
+            CategoryCachePayload payload = objectMapper.readValue(
+                    Files.readString(path, StandardCharsets.UTF_8),
+                    CategoryCachePayload.class);
+
+            if (payload == null || payload.categories() == null || payload.categories().isEmpty()) {
+                log.info("♻️ [AliCategoryService] 파일 캐시가 비어 있어 DB 로딩으로 진행합니다: {}", path);
+                return false;
+            }
+
+            this.allCategoryCache = payload.categories().stream()
+                    .map(CachedAliCategory::toEntity)
+                    .collect(Collectors.toList());
+            log.info("⚡ [AliCategoryService] 파일 캐시 로딩 완료: path={}, categories={}", path, allCategoryCache.size());
+            return true;
+        } catch (Exception e) {
+            log.warn("⚠️ [AliCategoryService] 파일 캐시 로딩 실패 -> DB 로딩으로 fallback: path={}, reason={}",
+                    path, e.getMessage());
+            return false;
+        }
+    }
+
+    private void saveLocalCacheToFile(List<AliCategory> categories) {
+        if (categories == null || categories.isEmpty()) {
+            return;
+        }
+
+        Path path = Path.of(categoryCachePath);
+        try {
+            Path parent = path.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
+
+            CategoryCachePayload payload = new CategoryCachePayload(
+                    1,
+                    categories.size(),
+                    System.currentTimeMillis(),
+                    categories.stream()
+                            .map(CachedAliCategory::fromEntity)
+                            .collect(Collectors.toList()));
+
+            objectMapper.writerWithDefaultPrettyPrinter().writeValue(path.toFile(), payload);
+            log.info("💾 [AliCategoryService] 파일 캐시 저장 완료: path={}, categories={}", path, categories.size());
+        } catch (Exception e) {
+            log.warn("⚠️ [AliCategoryService] 파일 캐시 저장 실패: path={}, reason={}", path, e.getMessage());
         }
     }
 
@@ -103,9 +183,7 @@ public class AliCategoryService {
      * 루트(최상위) 카테고리 목록을 조회합니다. (In-Memory)
      */
     public List<AliCategory> findRootCategories() {
-        if (allCategoryCache == null || allCategoryCache.isEmpty()) {
-            refreshLocalCache();
-        }
+        ensureLocalCacheLoaded();
         return allCategoryCache.stream()
                 .filter(c -> c.getParentCategoryId() == null || c.getParentCategoryId() == 0L)
                 .collect(Collectors.toList());
@@ -128,9 +206,7 @@ public class AliCategoryService {
         if (categoryName == null || categoryName.isBlank())
             return List.of();
 
-        if (allCategoryCache == null || allCategoryCache.isEmpty()) {
-            refreshLocalCache();
-        }
+        ensureLocalCacheLoaded();
 
         String target = categoryName.trim().toLowerCase().replace(" ", "");
 
@@ -159,9 +235,7 @@ public class AliCategoryService {
         if (keyword == null || keyword.isBlank())
             return List.of();
 
-        if (allCategoryCache == null || allCategoryCache.isEmpty()) {
-            refreshLocalCache();
-        }
+        ensureLocalCacheLoaded();
 
         String target = keyword.trim().toLowerCase().replace(" ", "");
 
@@ -191,9 +265,7 @@ public class AliCategoryService {
      */
     @org.springframework.scheduling.annotation.Async("apiExecutor")
     public void startBatchEnrichment() {
-        if (allCategoryCache == null || allCategoryCache.isEmpty()) {
-            refreshLocalCache();
-        }
+        ensureLocalCacheLoaded();
 
         // 1. 메타데이터(번역/설명) 보강
         List<AliCategory> metadataUpdated = metadataService.updateMissingMetadata(allCategoryCache);
@@ -220,9 +292,7 @@ public class AliCategoryService {
      */
     public List<ScoredCategoryResult> searchSimilarCategories(String query, int k) {
         // 벡터 검색 시 텍스트 매핑 등을 위해 현재 캐시 필요
-        if (allCategoryCache == null) {
-            refreshLocalCache();
-        }
+        ensureLocalCacheLoaded();
 
         List<ScoredCategoryResult> results = vectorService.searchSimilarCategories(query, k, allCategoryCache);
 
@@ -265,5 +335,50 @@ public class AliCategoryService {
         if (snapshot == null)
             return null;
         return snapshot.stream().filter(c -> c.getCategoryId().equals(id)).findFirst().orElse(null);
+    }
+
+    private record CategoryCachePayload(
+            int schemaVersion,
+            int categoryCount,
+            long generatedAtEpochMillis,
+            List<CachedAliCategory> categories) {
+    }
+
+    private record CachedAliCategory(
+            Long categoryId,
+            String categoryName,
+            String categoryNameKo,
+            Long parentCategoryId,
+            Boolean isLeaf,
+            String descriptionKo,
+            String examplesKo,
+            String vectorJson,
+            String embeddingModelId) {
+        static CachedAliCategory fromEntity(AliCategory category) {
+            return new CachedAliCategory(
+                    category.getCategoryId(),
+                    category.getCategoryName(),
+                    category.getCategoryNameKo(),
+                    category.getParentCategoryId(),
+                    category.getIsLeaf(),
+                    category.getDescriptionKo(),
+                    category.getExamplesKo(),
+                    category.getVectorJson(),
+                    category.getEmbeddingModelId());
+        }
+
+        AliCategory toEntity() {
+            AliCategory category = new AliCategory(
+                    categoryId,
+                    categoryName,
+                    parentCategoryId,
+                    isLeaf != null ? isLeaf : Boolean.FALSE);
+            category.setCategoryNameKo(categoryNameKo);
+            category.setDescriptionKo(descriptionKo);
+            category.setExamplesKo(examplesKo);
+            category.setVectorJson(vectorJson);
+            category.setEmbeddingModelId(embeddingModelId);
+            return category;
+        }
     }
 }

@@ -10,7 +10,6 @@ import com.java.bukae.project.workflow.dto.ProjectWorkflowStartRequest;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitBenchmarkSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitIntakeSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitPlanningMessageSignal;
-import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitReferenceSelectionSignal;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
@@ -24,11 +23,6 @@ public class NoopTemporalWorkflowGateway implements TemporalWorkflowGateway {
     @Override
     public void submitBenchmark(ProjectWorkflowSubmitBenchmarkSignal request) {
         throw disabledRuntime("submitBenchmark", request.projectId());
-    }
-
-    @Override
-    public void submitReferenceSelection(ProjectWorkflowSubmitReferenceSelectionSignal request) {
-        throw disabledRuntime("submitReferenceSelection", request.projectId());
     }
 
     @Override

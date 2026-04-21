@@ -18,7 +18,6 @@ import com.java.bukae.project.entity.ProductFactSheet;
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectCurrentStep;
 import com.java.bukae.project.entity.ProjectStatus;
-import com.java.bukae.project.entity.ReferenceSelection;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.BenchmarkAnalysisViewRepository;
 import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
@@ -35,7 +34,6 @@ import com.java.bukae.project.repository.ProductFactSheetRepository;
 import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
-import com.java.bukae.project.repository.ReferenceSelectionRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -67,8 +65,6 @@ class ProjectRuntimeInternalServiceTest {
     private BenchmarkAnalysisRepository benchmarkAnalysisRepository;
     @Mock
     private BenchmarkAnalysisViewRepository benchmarkAnalysisViewRepository;
-    @Mock
-    private ReferenceSelectionRepository referenceSelectionRepository;
     @Mock
     private IntakeSubmissionRepository intakeSubmissionRepository;
     @Mock
@@ -110,7 +106,6 @@ class ProjectRuntimeInternalServiceTest {
                 benchmarkSubmissionRepository,
                 benchmarkAnalysisRepository,
                 benchmarkAnalysisViewRepository,
-                referenceSelectionRepository,
                 intakeSubmissionRepository,
                 productFactSheetRepository,
                 planningSessionRepository,
@@ -144,12 +139,6 @@ class ProjectRuntimeInternalServiceTest {
                 .riskReport(Map.of("risk_items", List.of()))
                 .analysisRawPayload(Map.of("analysis_evidence_summary", Map.of("headline", "hook first")))
                 .build();
-        ReferenceSelection referenceSelection = ReferenceSelection.create(
-                project.getProjectId(),
-                benchmarkAnalysis.getBenchmarkAnalysisId(),
-                List.of("hook_idea", "proof", "cta"),
-                "proof를 강하게 참고"
-        );
         IntakeSubmission intakeSubmission = IntakeSubmission.create(
                 project.getProjectId(),
                 ContentCategory.PRODUCT_PROMOTION,
@@ -272,8 +261,6 @@ class ProjectRuntimeInternalServiceTest {
                 project.getProjectId(),
                 BenchmarkAnalysisStatus.COMPLETED
         )).willReturn(Optional.of(benchmarkAnalysis));
-        given(referenceSelectionRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId()))
-                .willReturn(Optional.of(referenceSelection));
         given(intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(project.getProjectId()))
                 .willReturn(Optional.of(intakeSubmission));
         given(productFactSheetRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId()))

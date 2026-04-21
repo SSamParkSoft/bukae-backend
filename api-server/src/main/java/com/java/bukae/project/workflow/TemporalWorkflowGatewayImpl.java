@@ -8,7 +8,6 @@ import com.java.bukae.project.workflow.dto.ProjectWorkflowStartRequest;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitBenchmarkSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitIntakeSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitPlanningMessageSignal;
-import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitReferenceSelectionSignal;
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowOptions;
@@ -72,21 +71,6 @@ public class TemporalWorkflowGatewayImpl implements TemporalWorkflowGateway {
                 Map.of(
                         "benchmarkSubmissionId", request.benchmarkSubmissionId(),
                         "platformType", request.platformType()
-                ),
-                request
-        );
-    }
-
-    @Override
-    public void submitReferenceSelection(ProjectWorkflowSubmitReferenceSelectionSignal request) {
-        dispatchSignal(
-                request.projectId(),
-                "submitReferenceSelection",
-                signalWorkflow(request.projectId())::submitReferenceSelection,
-                Map.of(
-                        "referenceSelectionId", request.referenceSelectionId(),
-                        "benchmarkAnalysisId", request.benchmarkAnalysisId(),
-                        "selectedDimensionsCount", request.selectedDimensions() != null ? request.selectedDimensions().size() : 0
                 ),
                 request
         );

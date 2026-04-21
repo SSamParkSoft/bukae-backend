@@ -15,8 +15,6 @@ public record PlanningExecutionContextResponse(
         Map<String, Object> benchmarkDna,
         Map<String, Object> benchmarkRiskReport,
         Map<String, Object> analysisRawPayload,
-        List<String> selectedDimensions,
-        String selectionNotes,
         Map<String, Object> intakeContext,
         Map<String, Object> productFactSheet,
         List<Map<String, Object>> messages,

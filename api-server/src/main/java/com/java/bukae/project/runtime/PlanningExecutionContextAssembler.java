@@ -11,7 +11,6 @@ import com.java.bukae.project.entity.PlanningMessage;
 import com.java.bukae.project.entity.PlanningSession;
 import com.java.bukae.project.entity.ProductFactSheet;
 import com.java.bukae.project.entity.Project;
-import com.java.bukae.project.entity.ReferenceSelection;
 import com.java.bukae.project.repository.GeneratedArtifactRepository;
 import com.java.bukae.project.repository.GenerationRequestRepository;
 import com.java.bukae.project.repository.PlanningMessageRepository;
@@ -34,7 +33,6 @@ public class PlanningExecutionContextAssembler {
     public PlanningExecutionContextResponse assemble(
             Project project,
             BenchmarkAnalysis benchmarkAnalysis,
-            ReferenceSelection referenceSelection,
             IntakeSubmission intakeSubmission,
             ProductFactSheet factSheet,
             PlanningSession planningSession,
@@ -51,10 +49,6 @@ public class PlanningExecutionContextAssembler {
                 benchmarkAnalysis.getBenchmarkDna() != null ? benchmarkAnalysis.getBenchmarkDna() : Map.of(),
                 benchmarkAnalysis.getRiskReport() != null ? benchmarkAnalysis.getRiskReport() : Map.of(),
                 benchmarkAnalysis.getAnalysisRawPayload() != null ? benchmarkAnalysis.getAnalysisRawPayload() : Map.of(),
-                referenceSelection != null && referenceSelection.getSelectedDimensions() != null
-                        ? referenceSelection.getSelectedDimensions()
-                        : List.of(),
-                referenceSelection != null ? referenceSelection.getSelectionNotes() : null,
                 buildIntakeContext(intakeSubmission),
                 factSheet.getFactSheetPayload() != null ? factSheet.getFactSheetPayload() : Map.of(),
                 buildMessages(planningSession),

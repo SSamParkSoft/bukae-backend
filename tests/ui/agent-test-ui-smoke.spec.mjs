@@ -114,7 +114,7 @@ test.describe("agent-test static UI smoke", () => {
       };
       draft.benchmark.analysis = {
         analysisStatus: "COMPLETED",
-        readyForReferenceSelection: true,
+        readyForCategorySelection: true,
         analysisVersion: "smoke",
         hookSummary: "첫 3초에 문제를 먼저 던집니다.",
         persuasionStructureSummary: "문제 제기에서 증거와 CTA로 이어집니다.",
@@ -222,7 +222,7 @@ test.describe("agent-test static UI smoke", () => {
       };
       draft.benchmark.analysis = {
         analysisStatus: "COMPLETED",
-        readyForReferenceSelection: true,
+        readyForCategorySelection: true,
         analysisVersion: "smoke",
         hookSummary: "문제 제기형 훅",
         persuasionStructureSummary: "hook > problem > demo > cta",

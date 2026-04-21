@@ -112,7 +112,7 @@ function getProjectContinuationHref() {
     if (["PROJECT_CREATED", "BENCHMARK_INPUT"].includes(step)) {
         return pageHref("/agent-test-url.html");
     }
-    if (["BENCHMARK_ANALYSIS", "REFERENCE_SELECTION"].includes(step)) {
+    if (["BENCHMARK_ANALYSIS"].includes(step)) {
         return pageHref("/agent-test-analysis.html");
     }
     if (["CATEGORY_SELECTION", "INTAKE_FORM"].includes(step)) {
@@ -929,7 +929,6 @@ function resolvePageFailure(page) {
     if (page === "analysis" && (
         failure.source === "benchmark"
         || failure.stage === "BENCHMARK_ANALYSIS"
-        || failure.stage === "REFERENCE_SELECTION"
         || failure.stage === "CATEGORY_SELECTION"
     )) {
         return failure;
@@ -974,7 +973,6 @@ function syncPendingButtons(root) {
 
 function pendingButtonText(actionName, fallback) {
     const map = {
-        "analysis-submit-reference": "참고 요소 저장 중",
         "analysis-submit-category": "카테고리 확정 중",
         "intake-submit": "기획 설정 제출 중",
         "analysis-refresh": "분석 새로고침 중",
@@ -1577,7 +1575,7 @@ function buildAnalysisNarrativePanel(benchmark, submission) {
             ${buildNarrativeSection("🧩 편집/CTA 트렌드", joinNarrativeParts([trendOverlay.editing_trend_context, trendOverlay.cta_trend_context, trendOverlay.audience_trend_context]))}
         `,
         footerHTML: `
-            <span class="agent-chip ${benchmark.readyForReferenceSelection ? "is-success" : "is-warning"}">${escapeHTML(benchmark.readyForReferenceSelection ? "분석 완료" : "분석 진행 중")}</span>
+            <span class="agent-chip ${benchmark.readyForCategorySelection ? "is-success" : "is-warning"}">${escapeHTML(benchmark.readyForCategorySelection ? "분석 완료" : "분석 진행 중")}</span>
             <span class="agent-chip is-neutral">${escapeHTML(benchmark.analysisVersion || "analysis version 없음")}</span>
             ${hasDeepDive ? `<span class="agent-chip ${deepDive?.status === "FAILED" ? "is-warning" : "is-success"}">${escapeHTML(deepDive?.status || "deep dive")}</span>` : ""}
             ${deepDive?.cache_status ? `<span class="agent-chip is-neutral">${escapeHTML(`cache ${deepDive.cache_status}`)}</span>` : ""}
@@ -2245,40 +2243,6 @@ function planningMessageTypeLabel(type) {
     return map[String(type || "message").toLowerCase()] || humanizeKey(type || "message");
 }
 
-function renderReferenceSelectionPanel() {
-    const selectedDimensions = Array.isArray(state.draft.selectedDimensions) ? state.draft.selectedDimensions : [];
-    const canSubmit = selectedDimensions.length > 0;
-    return buildPanel({
-        eyebrow: "Reference Selection",
-        title: "참고 요소 선택",
-        leadHTML: "analysis를 읽고 실제로 가져갈 reference dimension을 직접 잠급니다. 최소 1개는 명시적으로 선택해야 다음 단계 판단이 흔들리지 않습니다.",
-        metaHTML: `<span class="agent-chip is-neutral">${escapeHTML(`${selectedDimensions.length}개 선택됨`)}</span>`,
-        bodyHTML: `
-            <div class="agent-chip-grid" data-agent-role="reference-dimensions">
-                ${REFERENCE_DIMENSIONS.map((dimension) => {
-                    const active = selectedDimensions.includes(dimension);
-                    return `
-                        <button type="button" class="agent-chip agent-chip--toggle ${active ? "is-active" : ""}" data-dimension="${escapeAttribute(dimension)}" aria-pressed="${active ? "true" : "false"}" title="${escapeAttribute(dimension)}">
-                            ${escapeHTML(REFERENCE_DIMENSION_LABELS[dimension] || humanizeKey(dimension))}
-                        </button>
-                    `;
-                }).join("")}
-            </div>
-            <div class="agent-fieldset" style="margin-top: 14px;">
-                <div class="agent-fieldset__title">Selection Note</div>
-                <div class="agent-field">
-                    <label class="agent-label" for="agent-reference-notes">선택 메모</label>
-                    <textarea class="agent-textarea" id="agent-reference-notes" rows="3" placeholder="구조와 자막 리듬은 참고하되 문구는 바꾸고 싶음">${escapeHTML(state.draft.selectionNotes || "")}</textarea>
-                </div>
-            </div>
-        `,
-        footerHTML: `
-            <button class="agent-button agent-button--primary" type="button" data-agent-action="analysis-submit-reference" ${canSubmit ? "" : "disabled"}>참고 요소 제출</button>
-            <button class="agent-button agent-button--secondary" type="button" data-agent-action="analysis-refresh">분석 새로고침</button>
-        `
-    });
-}
-
 function renderCategorySelectionPanel(benchmark) {
     const category = state.draft.category || DEFAULT_CATEGORY;
     const benchmarkCategory = benchmark?.videoTypeGuess || benchmark?.benchmarkProfile?.content_category || "미분류";
@@ -2675,29 +2639,6 @@ function updateLiveText(selector, value) {
 }
 
 function bindAnalysisForms(initial = false) {
-    bindDraftInput(document.querySelector("#agent-reference-notes"), "selectionNotes");
-
-    const dimensionButtons = Array.from(document.querySelectorAll("button[data-dimension]"));
-    dimensionButtons.forEach((button) => {
-        if (button.dataset.agentModernBound) {
-            return;
-        }
-        button.dataset.agentModernBound = "1";
-        button.addEventListener("click", () => {
-            const dimension = button.getAttribute("data-dimension");
-            updateState((draft) => {
-                const current = new Set(draft.draft.selectedDimensions || []);
-                if (current.has(dimension)) {
-                    current.delete(dimension);
-                } else {
-                    current.add(dimension);
-                }
-                draft.draft.selectedDimensions = Array.from(current);
-            });
-            renderCurrentPage();
-        });
-    });
-
     const categoryButtons = Array.from(document.querySelectorAll("button[data-category]"));
     categoryButtons.forEach((button) => {
         if (button.dataset.agentModernBound || button.disabled) {
@@ -3198,7 +3139,6 @@ function humanizeStatus(value) {
         BENCHMARK_SUBMITTED: "벤치마크 제출됨",
         BENCHMARK_ANALYZING: "벤치마크 분석 중",
         BENCHMARK_READY: "분석 완료",
-        REFERENCE_SELECTION_READY: "참고 선택 가능",
         INTAKE_READY: "추가 정보 준비됨",
         PLANNING_READY: "기획 준비됨",
         PLANNING_IN_PROGRESS: "기획 중",
@@ -3232,7 +3172,6 @@ function humanizeStep(value) {
         PROJECT_CREATED: "프로젝트 생성",
         BENCHMARK_INPUT: "벤치마크 입력",
         BENCHMARK_ANALYSIS: "벤치마크 분석",
-        REFERENCE_SELECTION: "분석 근거 확인",
         CATEGORY_SELECTION: "카테고리 선택",
         INTAKE_FORM: "기획 설정",
         PLANNING: "기획",

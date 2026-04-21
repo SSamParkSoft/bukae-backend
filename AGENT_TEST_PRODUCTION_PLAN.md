@@ -39,8 +39,6 @@
   - 벤치마크 제출
 - `GET /api/v1/projects/{projectId}/benchmark-analysis`
   - 벤치마크 분석 조회
-- `POST /api/v1/projects/{projectId}/reference-selection`
-  - planning 인터뷰 중 reference 활용 방향을 선택했을 때 제출할 수 있는 선택 API
 - `POST /api/v1/projects/{projectId}/category`
   - 콘텐츠 카테고리 선택
 - `POST /api/v1/projects/{projectId}/intake`
