@@ -47,11 +47,9 @@
     - `30`
     - `45`
     - `60`
-- 촬영 예정 여부
-  - 현재 UI는 `shootPlanned` toggle을 그대로 노출한다.
 - 촬영 환경
-  - `shootPlanned=true`일 때만 조건부로 받는다.
-  - 값은 planning과 generation에서 현실적인 장면 제약을 잡는 기준으로 사용한다.
+  - 값은 planning과 generation에서 현실적인 장면 제약을 잡는 canonical 기준으로 사용한다.
+  - UI는 `shootPlanned` toggle로 입력 영역을 열 수 있지만 yes/no 자체는 AI 판단 기준이 아니다.
 - 핵심 영상 소스
   - `coreMaterial`
   - 예: 앱 화면 녹화, 실제 사용 장면, 보유한 사진/영상, 인터뷰 클립, 제품 패키지 컷
@@ -63,7 +61,6 @@
   - `categoryPreset` / `categoryCustom`
   - `faceExposurePlan` / `faceExposureCustom`
   - `targetDurationSec`
-  - `shootPlanned`
   - `shootEnvironment`
   - `coreMaterial`
 - 플랫폼 선택과 별도 아이디어 seed 필드는 현재 UI에서 직접 받지 않는다.
@@ -87,10 +84,10 @@
   - UI는 bucket 선택형으로 보여주고 backend에는 대표 초 값으로 보낸다.
 - `shootPlanned`
   - boolean
-  - 현재 intake UI에서 여전히 노출한다.
+  - 현재 intake UI에서 입력 영역 표시용 helper로만 노출한다.
 - `shootEnvironment`
   - 문자열
-  - `shootPlanned=true`일 때 조건부 입력 필드가 열린다.
+  - backend normalized payload와 AI fact sheet의 canonical 촬영 제약이다.
 - `coreMaterial`
   - 문자열
   - 사용자가 가진 핵심 소재, 참고사항, 제약 메모를 담는다.

@@ -14,7 +14,7 @@
   - `analysisRawPayload`는 debug / fallback source로 유지한다.
 - `IntakeResponse`
   - `normalizedFormPayload.fixed_inputs`
-    - `category_custom`, `face_exposure_plan`, `face_exposure_custom`, `target_duration_sec`, `shoot_planned`, `shoot_environment`, `core_material`를 핵심으로 담는다.
+    - `category_custom`, `face_exposure_plan`, `face_exposure_custom`, `target_duration_sec`, `shoot_environment`, `core_material`를 핵심으로 담는다.
   - `normalizedFormPayload.missing_fields`
     - planning 전에 다시 확인해야 할 프리세팅 빈값을 담는다.
   - `normalizedFormPayload.input_quality`

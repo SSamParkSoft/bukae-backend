@@ -24,7 +24,7 @@
   - core material
 - 고정 입력 수집 단계는 선택형-first를 따른다.
   - category, face exposure mode, target duration bucket은 버튼 / 칩 / 셀렉트로 먼저 잠근다.
-  - `shootPlanned`가 켜지면 `shootEnvironment`를 같은 단계에서 함께 받는다.
+  - `shootEnvironment`는 촬영 / 제작 조건의 canonical input이며, `shootPlanned`는 입력 영역을 여는 UI helper다.
 - `AI 기획 pt.1`은 더 이상 "기획안 선택 브리지"가 아니라 부족 슬롯 인터뷰 화면이다.
   - 분석 + 프리세팅만으로 충분하지 않은 슬롯을 AI가 계산한다.
   - MVP에서는 `PRODUCT_PROMOTION` 질문 프로필만 우선 지원한다.
@@ -66,7 +66,6 @@
 - supporting slot에는 고정 입력에서 잠근 값이 함께 반영돼야 한다.
   - `target_duration_sec`
   - `face_plan`
-  - `shoot_planned`
   - `shoot_environment`
   - `core_material`
 - category별로 질문 우선순위가 달라질 수 있다는 사실이 projection에서도 드러나야 한다.
@@ -77,12 +76,12 @@
 - 기본 활성화 기준은 `canonicalSlotState.readiness_level >= DRAFTABLE`이다.
 - legacy fallback 기준은 `canonicalSlotState.required_slots` 중 최소 3개 충족과 `canonicalSlotState.priority_slots` 상위 2개 충족이다.
 - frontend draft 답변은 즉시 반응성을 위해 보조로 사용하되, canonical 판단은 `canonicalSlotState`를 우선한다.
-- 사용자가 pt.2로 진입하면 `POST /planning/messages`에 `messageType=workspace_entered`를 보낸다.
-- `workspace_entered` payload는 `transition_type=pt1_complete`, `planning_session_id`, `answered_question_ids`, `answered_count`, `selected_angle_id`를 포함한다.
-- `workspace_entered`는 heavy planning 엔진 시작 트리거다.
+- 사용자가 pt.2로 진입하면 `POST /planning/messages`에 `messageType=planning_workspace_entered`를 보낸다.
+- `planning_workspace_entered` payload는 `planning_session_id`, `answered_question_ids`, `answered_count`, `selected_angle_id`를 포함한다.
+- `planning_workspace_entered`는 heavy planning 엔진 시작 트리거다.
 - `slot_answer`는 pt.1 슬롯 저장 / 경량 병합만 수행하고, 답변마다 heavy planning pipeline을 실행하지 않는다.
 - pt.2 채팅 transcript는 사용자/assistant 대화만 보여준다.
-- `planning_summary`, `candidate_angles`, `system_summary`, `refresh_request`, `pt1_complete`, `workspace_entered`는 내부 control message로 보고 숨긴다.
+- `planning_summary`, `candidate_angles`, `system_summary`, `refresh_request`, `planning_workspace_entered`는 내부 control message로 보고 숨긴다.
 
 ## pt.2 UI 계약
 

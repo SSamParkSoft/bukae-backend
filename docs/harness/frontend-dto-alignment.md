@@ -1,5 +1,14 @@
 # Frontend DTO Alignment
 
+Status: reference
+Owner: `bukae-backend`
+Follow-up plan: `docs/plans/active/2026-04-21-frontend-dto-alignment-followup.md`
+
+## 현재 역할
+
+이 문서는 프론트 요구사항과 backend canonical API 사이의 DTO alignment 기준표다.  
+미완료 체크리스트는 직접 실행 계획으로 취급하지 않고, 위 follow-up plan에서 우선순위를 관리한다.
+
 ## 문서 목적
 
 - frontend가 공유한 화면 요구사항을 project runtime 하네스에 반영할 작업 목록으로 관리한다.
@@ -20,7 +29,8 @@
 - `agent-test.html`은 JWT 상태에 따라 Google 로그인 또는 프로젝트 생성만 노출한다.
 - `agent-test-url.html`은 benchmark URL 단일 입력만 받는다.
 - `agent-test-analysis.html`은 normalized section이 준비되면 3개 탭 결과를, 아니면 loading skeleton을 노출한다.
-- `agent-test-intake.html`은 `categoryPreset`, `faceExposurePlan`, `targetDurationSec`, `shootPlanned`, `shootEnvironment`, `coreMaterial`을 수집한다.
+- `agent-test-intake.html`은 `categoryPreset`, `faceExposurePlan`, `targetDurationSec`, `shootEnvironment`, `coreMaterial`을 canonical input으로 수집한다.
+- `shootPlanned`는 `shootEnvironment` 입력 영역 표시를 위한 UI helper다.
 - `agent-test-chat.html`과 `agent-test-guide.html`는 현재 Figma 스타일 workspace UI로 통합돼 있다.
 - `agent-test-chat.html`은 pt.1과 pt.2를 같은 라우트에서 상태 기반으로 나눠 렌더링한다.
   - pt.1: 부족 슬롯 질문 카드 캔버스
@@ -61,7 +71,7 @@
   - Consider `categoryCustom`, `faceExposureCustom`, `videoLengthCustom`, `coreMaterial`, `shootEnvironment`.
   - Preserve current `SubmitIntakeRequest` compatibility.
 - [ ] Shooting field policy
-  - Keep `shootPlanned` as optional legacy.
+  - Keep `shootPlanned` as optional UI helper only.
   - Use `shootEnvironment` as the primary planning / generation constraint.
 - [ ] Intake UI ordering
   - Current UI keeps category, face exposure, target duration, shoot planned, shoot environment, and core material first.
@@ -94,7 +104,7 @@
 - [x] PT.1 -> PT.2 workspace transition
   - Disable next step while no questions are available.
   - Gate next step with `canonicalSlotState` readiness, not a raw click count only.
-  - Persist workspace entry with `messageType: workspace_entered`.
+  - Persist workspace entry with `messageType: planning_workspace_entered`.
   - Hide planning control messages from pt.2 transcript.
 - [ ] Follow-up branch
   - Model insufficiency with `canonicalSlotState.missing_slots` and `clarifyingQuestions`.

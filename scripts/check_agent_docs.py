@@ -66,8 +66,12 @@ def main() -> int:
         if required_ref not in index_lines:
             print(f"FAIL: docs/index.md missing reference to {required_ref}")
             return 1
-    if not (repo / "docs/plans/active/agent-harness-rollout.md").exists():
-        print("FAIL: missing active harness rollout plan")
+    harness_rollout_paths = (
+        repo / "docs/plans/active/agent-harness-rollout.md",
+        repo / "docs/plans/completed/agent-harness-rollout.md",
+    )
+    if not any(path.exists() for path in harness_rollout_paths):
+        print("FAIL: missing harness rollout plan")
         return 1
     contract_check = subprocess.run(
         [sys.executable, str(repo / "scripts/check_project_contracts.py")],

@@ -21,6 +21,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
@@ -49,6 +50,8 @@ class ProjectServiceTest {
 
     @Mock
     private TemporalWorkflowGateway temporalWorkflowGateway;
+    @Spy
+    private ProjectResponseAssembler projectResponseAssembler = new ProjectResponseAssembler();
 
     @InjectMocks
     private ProjectService projectService;

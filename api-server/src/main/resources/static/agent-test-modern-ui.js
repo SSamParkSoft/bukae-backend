@@ -562,7 +562,7 @@ function renderChatPage(initial = false) {
     const brief = state.briefDetail || briefs.find((item) => item.briefVersionId === state.project?.activeBriefVersionId) || briefs[0] || null;
     const serverWorkspaceReady = typeof hasPlanningWorkspaceEntered === "function"
         ? hasPlanningWorkspaceEntered(planning, planning.planningSessionId)
-        : messages.some((message) => ["pt1_complete", "workspace_entered"].includes(String(message?.messageType || "").toLowerCase()));
+        : messages.some((message) => String(message?.messageType || "").toLowerCase() === "planning_workspace_entered");
     const showWorkspace = Boolean(
         serverWorkspaceReady
         || (
@@ -2178,7 +2178,7 @@ function deriveAngleHighlights(angle) {
 
 function getVisiblePlanningMessages(messages) {
     const source = Array.isArray(messages) ? messages : [];
-    const hiddenTypes = new Set(["planning_summary", "candidate_angles", "system_summary", "refresh_request", "pt1_complete", "workspace_entered"]);
+    const hiddenTypes = new Set(["planning_summary", "candidate_angles", "system_summary", "refresh_request", "planning_workspace_entered"]);
     const filtered = source.filter((message) => !hiddenTypes.has(String(message?.messageType || "").toLowerCase()));
     return filtered;
 }
@@ -2237,8 +2237,7 @@ function planningMessageTypeLabel(type) {
         message: "메시지",
         free_text: "대화",
         angle_selection: "기획안 선택",
-        pt1_complete: "PT.1 완료",
-        workspace_entered: "PT.2 진입",
+        planning_workspace_entered: "PT.2 진입",
         planning_summary: "기획 요약",
         candidate_angles: "기획 각도",
         system_summary: "시스템 요약"

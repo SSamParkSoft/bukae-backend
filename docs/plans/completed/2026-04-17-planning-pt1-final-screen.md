@@ -1,5 +1,14 @@
 # AI 기획 pt.1 최종 화면 설계
 
+Status: completed
+Completed at: 2026-04-21
+
+## 완료 요약
+
+- `AI 기획 pt.1`은 질문 카드 기반 인터뷰 화면으로 구현됐다.
+- 선택/직접 입력 답변은 `slot_answer` planning message로 저장되고, `workspace_entered` marker로 pt.2 워크스페이스 진입을 기록한다.
+- pt.2 채팅 화면은 내부 control message를 숨기고 스크롤 가능한 workspace로 동작한다.
+
 ## 목적
 
 `AI 기획 pt.1`은 더 이상 "추천 기획안을 먼저 고르는 브리지 화면"이 아니다.  

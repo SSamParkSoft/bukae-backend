@@ -23,12 +23,12 @@ test.describe("agent-test static UI smoke", () => {
   test("hub page uses the Figma-style login and project start hero", async ({ page }) => {
     await page.goto(staticPageUrl("agent-test.html"));
 
-    await expect(page.locator(".agent-hub-start-page")).toBeVisible();
+    await expect(page.locator(".agent-login-page")).toBeVisible();
     await expect(page.locator(".agent-hub-hero")).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "Plan Your Shorts" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Google 로그인" })).toBeVisible();
+    await expect(page.getByText("Plan Your Shorts")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Sign in with Google" })).toBeVisible();
     await expect(page.getByRole("button", { name: "프로젝트 생성" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "전체 흐름 보기" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "전체 흐름 보기" })).toHaveCount(0);
     await expect(page.locator(".agent-panel--session")).toHaveCount(0);
     await expect(page.locator(".agent-panel--storage-cleanup")).toHaveCount(0);
     await expect(page.locator(".agent-flow-card")).toHaveCount(0);

@@ -59,9 +59,9 @@
   - `ProjectDetailResponse.category`
 - DTO surface target
   - category enum은 frontend 문서의 사용자 카테고리를 수용하도록 확장하거나 alias map을 공식화한다.
-  - `shootPlanned`는 legacy nullable field로 유지할 수 있지만, UI와 planning 품질 기준은 `shootEnvironment`를 중심으로 한다.
+  - `shootPlanned`는 UI helper로만 유지하고, planning 품질 기준은 `shootEnvironment`를 중심으로 한다.
   - 현재 intake 화면은 `coreMaterial`만 직접 받고, 나머지 planning seed는 pt.1 질문 카드와 pt.2 대화에서 수집한다.
-  - intake UI에서는 `shootPlanned=true`일 때 `shootEnvironment`를 조건부 필드로 함께 받아야 한다.
+  - intake UI에서는 `shootPlanned` 토글로 `shootEnvironment` 입력 영역을 열 수 있지만, backend/AI 판단은 `shootEnvironment`만 canonical 촬영 제약으로 본다.
 
 ### 3. 슬롯 인터뷰
 
@@ -100,10 +100,9 @@
   - MVP 기준은 `readiness_level >= DRAFTABLE`이다.
   - legacy fallback 기준은 required slot 최소 3개 충족과 priority slot 상위 2개 충족이다.
   - `slot_answer`는 pt.1 슬롯 저장 / 경량 병합만 수행하고, 답변마다 heavy planning pipeline을 실행하지 않는다.
-  - pt.2 진입은 `messageType=workspace_entered` planning message로 기록한다.
-  - `workspace_entered`는 heavy planning 엔진 시작 트리거다.
-  - legacy compatibility를 위해 frontend는 현재 session의 `pt1_complete` 메시지도 workspace 진입 marker로 인정할 수 있다.
-  - transcript에는 `planning_summary`, `candidate_angles`, `system_summary`, `refresh_request`, `pt1_complete`, `workspace_entered` 같은 control message가 노출되면 안 된다.
+  - pt.2 진입은 `messageType=planning_workspace_entered` planning message로 기록한다.
+  - `planning_workspace_entered`는 heavy planning 엔진 시작 트리거다.
+  - transcript에는 `planning_summary`, `candidate_angles`, `system_summary`, `refresh_request`, `planning_workspace_entered` 같은 control message가 노출되면 안 된다.
 
 ### 4. 기획안 승인 / 보정
 

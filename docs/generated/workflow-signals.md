@@ -11,7 +11,6 @@
     - `faceExposurePlan`
     - `faceExposureCustom`
     - `targetDurationSec`
-    - `shootPlanned`
     - `shootEnvironment`
     - `coreMaterial`
 - planning message 제출
@@ -33,7 +32,7 @@
   - MVP에서는 heavy planning이 아니라 fast pt.1 질문 생성만 시작
 - planning message 제출
   - `slot_answer`: pt.1 질문 카드 응답 저장 / 경량 병합
-  - `workspace_entered`: pt.2 진입 및 heavy planning 시작
+  - `planning_workspace_entered`: pt.2 진입 및 heavy planning 시작
   - `free_text`, `revision_note`, `refresh_request`: pt.2 대화 응답, 기획 방향 재제안 요청
 - brief 승인 / revision
   - 기획안 확정 또는 보정

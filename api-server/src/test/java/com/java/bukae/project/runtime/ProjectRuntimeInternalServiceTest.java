@@ -37,9 +37,9 @@ import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
 import com.java.bukae.project.repository.ReferenceSelectionRepository;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -89,9 +89,43 @@ class ProjectRuntimeInternalServiceTest {
     private GeneratedArtifactRepository generatedArtifactRepository;
     @Mock
     private GenerationViewRepository generationViewRepository;
+    @Mock
+    private BenchmarkExecutionContextAssembler benchmarkExecutionContextAssembler;
+    @Mock
+    private GenerationExecutionContextAssembler generationExecutionContextAssembler;
 
-    @InjectMocks
     private ProjectRuntimeInternalService projectRuntimeInternalService;
+
+    @BeforeEach
+    void setUp() {
+        PlanningExecutionContextAssembler planningExecutionContextAssembler = new PlanningExecutionContextAssembler(
+                planningMessageRepository,
+                generationRequestRepository,
+                generatedArtifactRepository
+        );
+        projectRuntimeInternalService = new ProjectRuntimeInternalService(
+                projectRepository,
+                projectViewRepository,
+                projectEventRepository,
+                benchmarkSubmissionRepository,
+                benchmarkAnalysisRepository,
+                benchmarkAnalysisViewRepository,
+                referenceSelectionRepository,
+                intakeSubmissionRepository,
+                productFactSheetRepository,
+                planningSessionRepository,
+                planningMessageRepository,
+                planningViewRepository,
+                briefVersionRepository,
+                briefViewRepository,
+                generationRequestRepository,
+                generatedArtifactRepository,
+                generationViewRepository,
+                benchmarkExecutionContextAssembler,
+                planningExecutionContextAssembler,
+                generationExecutionContextAssembler
+        );
+    }
 
     @Test
     @DisplayName("planning execution context는 최신 generation reviewer feedback과 variant scorecard를 포함해야 한다")

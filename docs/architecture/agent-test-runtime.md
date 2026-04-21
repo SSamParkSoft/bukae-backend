@@ -109,7 +109,7 @@
   - `30`
   - `45`
   - `60`
-- 현재 하네스 UI는 `shootPlanned`를 토글로 노출하고, `shootPlanned=true`일 때 `shootEnvironment`를 조건부 필드로 함께 받는다.
+- 현재 하네스 UI는 `shootPlanned`를 입력 영역 토글로만 노출하고, canonical 촬영 제약은 `shootEnvironment`로 저장한다.
 - 선택형으로 잠글 수 있는 필드는 textarea보다 위에 배치한다.
 - reference dimension은 analysis 단계에서 받지 않고, planning 질문 중 자연어 선택지로 수집한다.
 
@@ -173,16 +173,16 @@
 - 사용자의 답변이 부족하면 같은 슬롯에 대해 최대 2회까지 보완 질문을 허용한다.
 - pt.1 통과 기준은 `canonicalSlotState.readiness_level >= DRAFTABLE`이다.
 - legacy fallback으로 required slot 최소 3개 충족과 priority slot 상위 2개 충족을 인정할 수 있다.
-- pt.2 진입은 `messageType=workspace_entered` planning message로 기록한다.
-  - payload에는 `transition_type=pt1_complete`, `planning_session_id`, `answered_question_ids`, `answered_count`, `selected_angle_id`를 담는다.
-  - 프론트는 `workspace_entered` 또는 legacy `pt1_complete` 메시지가 현재 planning session에 있으면 pt.2 workspace로 렌더링한다.
-  - AI runtime은 `workspace_entered`를 heavy planning 엔진 시작 트리거로 해석한다.
+- pt.2 진입은 `messageType=planning_workspace_entered` planning message로 기록한다.
+  - payload에는 `planning_session_id`, `answered_question_ids`, `answered_count`, `selected_angle_id`를 담는다.
+  - 프론트는 현재 planning session의 `planning_workspace_entered` 메시지가 있으면 pt.2 workspace로 렌더링한다.
+  - AI runtime은 `planning_workspace_entered`를 heavy planning 엔진 시작 트리거로 해석한다.
 - `slot_answer`는 pt.1 슬롯 저장 / 경량 병합만 수행하고, 답변마다 heavy planning pipeline을 실행하지 않는다.
 - pt.2는 Figma `AI기획2` 시안을 기준으로 채팅형 workspace를 렌더링한다.
   - assistant avatar는 `material-symbols-light_computer-outline.svg`를 사용한다.
   - user avatar는 `weui_me-outlined.svg`를 사용한다.
   - 채팅 thread는 입력창 위 남은 높이 안에서 `overflow-y: auto`로 스크롤된다.
-  - `planning_summary`, `candidate_angles`, `system_summary`, `refresh_request`, `pt1_complete`, `workspace_entered` 같은 control message는 transcript에 노출하지 않는다.
+  - `planning_summary`, `candidate_angles`, `system_summary`, `refresh_request`, `planning_workspace_entered` 같은 control message는 transcript에 노출하지 않는다.
 
 ## 현재 intake surface 메모
 
@@ -210,7 +210,6 @@
   - `faceExposurePlan`
   - `faceExposureCustom`
   - `targetDurationSec`
-  - `shootPlanned`
   - `shootEnvironment`
   - `coreMaterial`
 - planning / generation bridge 호환을 위해 backend fact sheet에는 `coreMaterial`을 보조 source constraint로 함께 읽을 수 있어야 한다.

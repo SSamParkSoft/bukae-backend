@@ -167,7 +167,6 @@ EXPECTED_DOC_SNIPPETS = {
         "refresh_request",
         "faceExposurePlan",
         "targetDurationSec",
-        "shootPlanned",
         "coreMaterial",
         "faceExposureCustom",
         "categoryCustom",

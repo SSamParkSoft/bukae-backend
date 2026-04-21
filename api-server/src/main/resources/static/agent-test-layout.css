@@ -237,6 +237,211 @@
     background: #070b12;
 }
 
+.agent-login-page {
+    position: relative;
+    min-height: 100vh;
+    overflow: hidden;
+    color: rgba(255, 255, 255, 0.96);
+    background: #131314;
+}
+
+.agent-login-page__image,
+.agent-login-page__veil {
+    position: absolute;
+    inset: 0;
+}
+
+.agent-login-page__image img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center;
+    opacity: 0.72;
+    filter: saturate(0.72) brightness(0.52);
+}
+
+.agent-login-page__veil {
+    background: rgba(0, 0, 0, 0.6);
+    backdrop-filter: blur(2px);
+}
+
+.agent-login-page__side-menu {
+    position: absolute;
+    z-index: 1;
+    top: 112px;
+    left: 0;
+    bottom: 0;
+    width: 280px;
+    backdrop-filter: blur(100px);
+    background: transparent;
+}
+
+.agent-login-page__main {
+    position: relative;
+    z-index: 2;
+    min-height: 100vh;
+    width: min(1360px, calc(100vw - 560px));
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 120px;
+    text-align: center;
+}
+
+.agent-login-page__content {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    width: 100%;
+}
+
+.agent-login-page__brand {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 25px;
+    min-height: 80px;
+}
+
+.agent-login-page__brand-mark {
+    width: 80px;
+    height: 80px;
+    object-fit: contain;
+}
+
+.agent-login-page__brand-text {
+    color: #fff;
+    font-family: var(--agent-font-sans);
+    font-size: 50px;
+    font-weight: 300;
+    line-height: 1;
+    letter-spacing: -0.08em;
+}
+
+.agent-login-page__tagline {
+    margin: 0;
+    min-height: 37px;
+    color: rgba(255, 255, 255, 0.8);
+    font-size: 20px;
+    font-weight: 400;
+    line-height: 2;
+    letter-spacing: -0.04em;
+}
+
+.agent-login-page__actions {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 32px;
+    width: 100%;
+}
+
+.agent-login-page__terms {
+    margin: 0;
+    color: rgba(255, 255, 255, 0.8);
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.04em;
+}
+
+.gsi-material-button {
+    -moz-user-select: none;
+    -webkit-user-select: none;
+    -ms-user-select: none;
+    -webkit-appearance: none;
+    appearance: none;
+    background-color: #131314;
+    background-image: none;
+    border: 1px solid #8e918f;
+    border-radius: 20px;
+    box-sizing: border-box;
+    color: #e3e3e3;
+    cursor: pointer;
+    font-family: Roboto, Arial, sans-serif;
+    font-size: 14px;
+    height: 40px;
+    letter-spacing: 0.25px;
+    outline: none;
+    overflow: hidden;
+    padding: 0 12px;
+    position: relative;
+    text-align: center;
+    text-decoration: none;
+    transition: background-color 0.218s, border-color 0.218s, box-shadow 0.218s;
+    vertical-align: middle;
+    white-space: nowrap;
+    width: auto;
+    max-width: 400px;
+    min-width: min-content;
+}
+
+.gsi-material-button .gsi-material-button-icon {
+    height: 18px;
+    margin-right: 10px;
+    min-width: 18px;
+    width: 18px;
+}
+
+.gsi-material-button .gsi-material-button-content-wrapper {
+    align-items: center;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    height: 100%;
+    justify-content: space-between;
+    position: relative;
+    width: 100%;
+}
+
+.gsi-material-button .gsi-material-button-contents {
+    flex-grow: 1;
+    font-family: Roboto, Arial, sans-serif;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: top;
+}
+
+.gsi-material-button .gsi-material-button-state {
+    transition: opacity 0.218s;
+    bottom: 0;
+    left: 0;
+    opacity: 0;
+    position: absolute;
+    right: 0;
+    top: 0;
+}
+
+.gsi-material-button[aria-disabled="true"] {
+    cursor: default;
+    background-color: rgba(255, 255, 255, 0.38);
+    border-color: rgba(31, 31, 31, 0.12);
+}
+
+.gsi-material-button[aria-disabled="true"] .gsi-material-button-contents,
+.gsi-material-button[aria-disabled="true"] .gsi-material-button-icon {
+    opacity: 0.38;
+}
+
+.gsi-material-button:not([aria-disabled="true"]):active .gsi-material-button-state,
+.gsi-material-button:not([aria-disabled="true"]):focus .gsi-material-button-state {
+    background-color: #fff;
+    opacity: 0.12;
+}
+
+.gsi-material-button:not([aria-disabled="true"]):hover {
+    box-shadow: 0 1px 2px 0 rgba(60, 64, 67, 0.3), 0 1px 3px 1px rgba(60, 64, 67, 0.15);
+}
+
+.gsi-material-button:not([aria-disabled="true"]):hover .gsi-material-button-state {
+    background-color: #fff;
+    opacity: 0.08;
+}
+
 .agent-url-hero-page__image,
 .agent-url-hero-page__veil {
     position: absolute;

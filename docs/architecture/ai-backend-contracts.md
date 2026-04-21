@@ -35,7 +35,7 @@
 - `POST /planning/refresh-options`는 별도 signal이 아니라 `refresh_request` 타입의 planning message로 변환된다.
 - MVP에서 `submitIntake`는 heavy planning engine을 바로 실행하지 않는다.
   - `submitIntake` 이후 AI worker는 `PRODUCT_PROMOTION` fast pt.1 질문 생성만 수행한다.
-  - `workspace_entered` planning message 이후부터 heavy planning engine을 실행한다.
+  - `planning_workspace_entered` planning message 이후부터 heavy planning engine을 실행한다.
   - `slot_answer`는 pt.1 슬롯 저장 / 경량 병합 대상으로 보고, 답변마다 blueprint / critic / repair pipeline을 실행하지 않는다.
 - intake payload는 상품 정보 외에도 공통 고정 입력을 포함한다.
   - `faceExposurePlan: string`
@@ -43,10 +43,10 @@
   - `targetDurationSec: number`
     - UI는 bucket 선택형으로 받고 backend에는 대표 초 값으로 보낸다.
   - `shootPlanned: boolean | null`
-    - legacy nullable field
-    - UI에서는 토글로 남아 있지만 planning 품질 기준의 주 필드는 아니다.
+    - UI 표시/입력창 토글용 legacy nullable field다.
+    - backend normalized payload, AI fact sheet, planning/generation 품질 판단의 canonical field가 아니다.
   - `shootEnvironment: string`
-    - `shootPlanned=true`일 때 조건부로 받는 제작 환경 / 사용 가능 소스 조건
+    - 제작 환경 / 사용 가능 소스 조건을 담는 canonical 촬영 제약이다.
   - intake UI는 `analysis -> fixed input` handoff surface여야 하며, 분석 요약 재노출 후 선택형-first로 고정 입력을 잠근다.
   - planning bridge는 이 값을 `filled_slots`와 generation context로 전달한다.
 - planning response는 `canonicalSlotState`를 함께 노출한다.

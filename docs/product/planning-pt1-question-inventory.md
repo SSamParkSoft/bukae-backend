@@ -1,5 +1,11 @@
 # Planning Pt.1 Question Inventory
 
+Owner: `bukae-backend`
+Role: frontend/API-facing PT1 질문 카드 계약 문서
+
+이 문서는 화면과 public API가 기대하는 질문 카드 shape, 선택지, 직접 입력 UX를 고정한다.  
+AI runtime의 실제 질문 생성 우선순위와 fallback 구현 기준은 `bukae-ai/docs/product/planning-pt1-question-inventory.md`를 우선한다.
+
 ## 목적
 
 이 문서는 `AI 기획 pt.1`에서 실제로 노출할 질문 카드를 구현 가능한 수준으로 고정한다.

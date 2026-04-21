@@ -47,7 +47,9 @@
   - `/projects/{projectId}/briefs`
   - `/projects/{projectId}/generations`
 
-## 남은 다음 작업
+## 당시 남은 다음 작업
+
+아래 항목은 2026-04-10 점검 당시 후속으로 남아 있던 내용이다. 현재는 harness smoke / journey / contract 검증 문서와 completed plan들로 대부분 흡수됐다.
 
 1. failure surface와 버튼/이동 UX를 시나리오 단위로 검증한다.
 2. 브라우저 기반 handoff 스모크 테스트를 자동화한다.

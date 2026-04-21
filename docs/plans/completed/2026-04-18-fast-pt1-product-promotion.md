@@ -1,5 +1,14 @@
 # Fast Pt.1 Product Promotion Plan
 
+Status: completed
+Completed at: 2026-04-21
+
+## 완료 요약
+
+- `PRODUCT_PROMOTION` MVP용 fast pt.1 질문 생성 경로가 backend projection, agent-test UI, AI worker 계약에 반영됐다.
+- pt.1에서는 질문 생성/답변 수집만 수행하고, heavy planning은 `workspace_entered` 이후 pt.2에서 실행한다.
+- 최신 구현은 자유서술 텍스트 LLM 분류, 상품군 vague 판단, 상품정보 form, form default hydrate까지 포함한다.
+
 ## 목적
 
 MVP에서는 `PRODUCT_PROMOTION`만 우선 안정화한다.

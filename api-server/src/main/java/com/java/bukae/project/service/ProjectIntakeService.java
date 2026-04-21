@@ -298,7 +298,6 @@ public class ProjectIntakeService {
         factSheet.put("face_exposure_custom", trimToNull(payload.faceExposureCustom()));
         factSheet.put("target_duration_sec", payload.targetDurationSec() != null ? payload.targetDurationSec() : 15);
         factSheet.put("upload_platforms", List.of());
-        factSheet.put("shoot_planned", payload.shootPlanned());
         factSheet.put("shoot_environment", trimToNull(payload.shootEnvironment()));
         factSheet.put("core_material", trimToNull(payload.coreMaterial()));
         factSheet.put("must_include_phrases", List.of());
@@ -319,7 +318,7 @@ public class ProjectIntakeService {
         if (payload.targetDurationSec() == null) {
             missingFields.add("target_duration_sec");
         }
-        if (Boolean.TRUE.equals(payload.shootPlanned()) && trimToNull(payload.shootEnvironment()) == null) {
+        if (trimToNull(payload.shootEnvironment()) == null) {
             missingFields.add("shoot_environment");
         }
         if (trimToNull(payload.coreMaterial()) == null) {
@@ -347,8 +346,7 @@ public class ProjectIntakeService {
             List<String> missingFields
     ) {
         boolean requiresFaceDetail = "custom".equalsIgnoreCase(defaultIfBlank(payload.faceExposurePlan(), ""));
-        boolean requiresShootEnvironment = Boolean.TRUE.equals(payload.shootPlanned());
-        int totalStrategicFields = 3 + (requiresFaceDetail ? 1 : 0) + (requiresShootEnvironment ? 1 : 0);
+        int totalStrategicFields = 4 + (requiresFaceDetail ? 1 : 0);
         int completedFields = totalStrategicFields - missingFields.size();
         List<String> defaultsUsed = new java.util.ArrayList<>();
         if (trimToNull(payload.faceExposurePlan()) == null) {
@@ -360,7 +358,7 @@ public class ProjectIntakeService {
         if (payload.targetDurationSec() == null) {
             defaultsUsed.add("target_duration_sec");
         }
-        if (requiresShootEnvironment && trimToNull(payload.shootEnvironment()) == null) {
+        if (trimToNull(payload.shootEnvironment()) == null) {
             defaultsUsed.add("shoot_environment");
         }
         if (trimToNull(payload.coreMaterial()) == null) {
@@ -373,8 +371,7 @@ public class ProjectIntakeService {
                 || trimToNull(payload.faceExposureCustom()) != null);
         quality.put("has_target_duration", payload.targetDurationSec() != null);
         quality.put("has_core_material", trimToNull(payload.coreMaterial()) != null);
-        quality.put("shoot_planned_selected", payload.shootPlanned() != null);
-        quality.put("has_shoot_environment", !requiresShootEnvironment || trimToNull(payload.shootEnvironment()) != null);
+        quality.put("has_shoot_environment", trimToNull(payload.shootEnvironment()) != null);
         quality.put("defaults_used", defaultsUsed);
         quality.put("followup_slots", missingFields);
         return quality;
@@ -386,7 +383,6 @@ public class ProjectIntakeService {
         fixedInputs.put("face_exposure_plan", trimToNull(payload.faceExposurePlan()));
         fixedInputs.put("face_exposure_custom", trimToNull(payload.faceExposureCustom()));
         fixedInputs.put("target_duration_sec", payload.targetDurationSec());
-        fixedInputs.put("shoot_planned", payload.shootPlanned());
         fixedInputs.put("core_material", trimToNull(payload.coreMaterial()));
         fixedInputs.put("shoot_environment", trimToNull(payload.shootEnvironment()));
         return fixedInputs;

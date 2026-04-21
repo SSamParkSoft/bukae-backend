@@ -493,7 +493,7 @@
 
     function getVisiblePlanningMessages(messages) {
         const source = Array.isArray(messages) ? messages : [];
-        const hiddenTypes = new Set(["planning_summary", "candidate_angles", "system_summary", "refresh_request", "pt1_complete", "workspace_entered"]);
+        const hiddenTypes = new Set(["planning_summary", "candidate_angles", "system_summary", "refresh_request", "planning_workspace_entered"]);
         return source.filter((message) => !hiddenTypes.has(String(message?.messageType || "").toLowerCase()));
     }
 

@@ -1,5 +1,11 @@
 # Category Question Matrix
 
+Owner: `bukae-backend`
+Role: frontend/API-facing product 기준 문서
+
+이 문서는 사용자에게 노출되는 PT1 질문 의도, DTO field, 화면 렌더링 요구를 설명한다.  
+AI runtime 내부 슬롯/프롬프트 구현 기준은 `bukae-ai/docs/product/category-question-matrix.md`를 우선한다.
+
 ## 문서 목적
 
 이 문서는 `AI 기획 pt.1`에서 사용자에게 어떤 질문을 먼저 던져야 하는지 카테고리별 기준을 정의한다.

@@ -1829,7 +1829,7 @@ function buildIntakePayload(intake) {
         faceExposureCustom: intake.faceExposurePlan === "custom" ? String(intake.faceExposureCustom || "").trim() : "",
         targetDurationSec: parseIntegerOrNull(intake.targetDurationSec),
         shootPlanned: typeof intake.shootPlanned === "boolean" ? intake.shootPlanned : null,
-        shootEnvironment: intake.shootPlanned ? String(intake.shootEnvironment || "").trim() : "",
+        shootEnvironment: String(intake.shootEnvironment || "").trim(),
         coreMaterial: intake.coreMaterial || ""
     };
 }
@@ -2071,15 +2071,14 @@ async function submitPlanningAngleSelection() {
         method: "POST",
         body: {
             message: buildPlanningPt1CompleteMessage(answers),
-            messageType: "workspace_entered",
+            messageType: "planning_workspace_entered",
             payload: {
                 answer_source: "planning_pt1",
                 planning_session_id: planningSessionId,
                 answered_question_ids: Object.keys(answers),
                 answered_count: Object.keys(answers).length,
                 selected_angle_id: angleId || null,
-                event_type: "workspace_entered",
-                transition_type: "pt1_complete",
+                event_type: "planning_workspace_entered",
             }
         }
     });
@@ -2110,7 +2109,7 @@ function hasPlanningWorkspaceEntered(planning, planningSessionId = "") {
     const expectedSessionId = String(planningSessionId || planning?.planningSessionId || "");
     return messages.some((message) => {
         const type = String(message?.messageType || message?.message_type || "").toLowerCase();
-        if (!["pt1_complete", "workspace_entered"].includes(type)) {
+        if (type !== "planning_workspace_entered") {
             return false;
         }
         const payload = message?.payload || {};
