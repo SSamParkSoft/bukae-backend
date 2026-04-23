@@ -166,7 +166,6 @@
   - `/benchmark-analysis`
 
 - `ProjectIntakeController`
-  - `/category`
   - `/intake`
 
 - `ProjectPlanningController`

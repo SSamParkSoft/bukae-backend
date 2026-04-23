@@ -135,8 +135,9 @@
   - MVP에서는 `PRODUCT_PROMOTION` only fast question profile을 우선 지원한다.
   - 분석 + intake만으로 부족한 슬롯을 계산한다.
   - 전체 benchmark raw payload가 아니라 benchmark compact context만 질문 생성에 사용한다.
-  - 사용자가 직접 텍스트필드에 적은 값은 frontend/backend rule로 최종 판정하지 않는다.
-  - AI worker는 intake와 pt.1 직접입력/폼 답변을 모아 fast LLM 분류를 먼저 수행하고, 그 결과를 `canonicalSlotState`에 반영한다.
+  - 사용자가 직접 텍스트필드에 적은 값은 frontend/backend rule로 판정하지 않는다.
+  - AI worker는 intake와 pt.1 직접입력/폼 답변을 모아 `pt1_text_field_classifier_prompt` LLM 분류를 먼저 수행하고, 그 결과를 `canonicalSlotState.source_prefill`에 반영한다.
+  - 텍스트 분류는 LLM-only이며, 실패 시 rule-based fallback으로 채우지 않는다.
   - 텍스트 분류가 `generic_product_category`이면 상품정보 form을 유지하고, `concrete_product_info`이면 다음 부족 슬롯으로 넘어갈 수 있다.
   - 질문 생성은 LLM 1회 또는 rule-based fallback으로 끝낸다.
   - 후보 기획안 생성, blueprint 생성, critic bundle, repair loop는 pt.1에서 실행하지 않는다.
@@ -212,7 +213,8 @@
   - `targetDurationSec`
   - `shootEnvironment`
   - `coreMaterial`
-- planning / generation bridge 호환을 위해 backend fact sheet에는 `coreMaterial`을 보조 source constraint로 함께 읽을 수 있어야 한다.
+- backend는 `coreMaterial`을 해석하지 않고 raw source constraint로 저장한다.
+- 자유서술 선분류는 `bukae-ai` LLM classifier가 `source_prefill`로 생성하며, planning / generation bridge는 이 `source_prefill`을 보조 context로 함께 읽을 수 있어야 한다.
 - 분석 요약 handoff와 idea seed 영역은 현재 intake 화면에서 제거된 상태다.
 - `agent-test-chat`은 `canonicalSlotState`를 그대로 보여주며, revise 요청이 들어오면 `reopened_slots`와 `requested_values`를 함께 표시해야 한다.
 - `agent-test-guide`는 `productionSurface.revision_focus`를 읽어 다시 열린 슬롯, scene/script 재작성 포인트, 권장 요청값을 보여줘야 한다.

@@ -21,10 +21,10 @@
   - intake 제출 후 heavy planning이 아니라 `PRODUCT_PROMOTION` fast 질문 surface를 먼저 노출한다.
 5. planning 메시지 주고받기
   - `slot_answer`는 pt.1 답변 저장 / 경량 병합으로 처리한다.
-  - `planning_workspace_entered` 이후부터 heavy planning 엔진이 대화형으로 실행된다.
-  - `free_text`, `revision_note`, `refresh_request`는 pt.2 기획 방향 재제안 요청으로 전달한다.
+  - `planning_workspace_entered` 이후부터는 pt.2 detail interview loop를 실행한다.
+  - `free_text`, `revision_note`, `refresh_request`는 pt.2 디테일 보강 요청으로 전달한다.
 6. brief 승인 또는 revision
-  - 승인 가능한 기획안 버전을 읽기 모델로 노출한다.
+  - 충분한 정보가 모이면 heavy planning 1회 실행 후 승인 가능한 기획안 버전을 읽기 모델로 노출한다.
 7. generation 요청 / 조회
   - 산출물 생성 시작과 결과 조회를 담당한다.
 8. generation feedback 기반 재기획

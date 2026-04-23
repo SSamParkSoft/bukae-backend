@@ -20,7 +20,7 @@ Figma 기반 하네스 UI가 거의 최신화된 상태에서, 남은 DTO / norm
 
 - category alias 입력과 canonical 출력 정책을 public API 응답까지 점검한다.
 - `SubmitIntakeRequest`와 normalized payload에서 `shootEnvironment`, `coreMaterial`, custom field 정책을 확인한다.
-- 기존 `shootPlanned`는 UI helper로만 유지하고 planning 품질 기준은 `shootEnvironment` 중심으로 둔다.
+- `shootPlanned`는 backend 저장 필드로 유지하되, planning / generation 제약의 주된 서술값은 `shootEnvironment`를 중심으로 둔다.
 
 ### 2. Benchmark / planning normalized surface
 

@@ -3,7 +3,6 @@ package com.java.bukae.project.workflow;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowApproveBriefSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowCreateGenerationSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowRequestBriefRevisionSignal;
-import com.java.bukae.project.workflow.dto.ProjectWorkflowSelectCategorySignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowStartRequest;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitBenchmarkSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitIntakeSignal;
@@ -20,9 +19,6 @@ public interface ProjectWorkflow {
 
     @SignalMethod(name = ProjectWorkflowSignals.SUBMIT_BENCHMARK)
     void submitBenchmark(ProjectWorkflowSubmitBenchmarkSignal request);
-
-    @SignalMethod(name = ProjectWorkflowSignals.SELECT_CATEGORY)
-    void selectCategory(ProjectWorkflowSelectCategorySignal request);
 
     @SignalMethod(name = ProjectWorkflowSignals.SUBMIT_INTAKE)
     void submitIntake(ProjectWorkflowSubmitIntakeSignal request);

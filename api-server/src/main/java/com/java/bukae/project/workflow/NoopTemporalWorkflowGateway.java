@@ -5,7 +5,6 @@ import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowApproveBriefSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowCreateGenerationSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowRequestBriefRevisionSignal;
-import com.java.bukae.project.workflow.dto.ProjectWorkflowSelectCategorySignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowStartRequest;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitBenchmarkSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitIntakeSignal;
@@ -23,11 +22,6 @@ public class NoopTemporalWorkflowGateway implements TemporalWorkflowGateway {
     @Override
     public void submitBenchmark(ProjectWorkflowSubmitBenchmarkSignal request) {
         throw disabledRuntime("submitBenchmark", request.projectId());
-    }
-
-    @Override
-    public void selectCategory(ProjectWorkflowSelectCategorySignal request) {
-        throw disabledRuntime("selectCategory", request.projectId());
     }
 
     @Override

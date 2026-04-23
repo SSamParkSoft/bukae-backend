@@ -2,9 +2,7 @@ package com.java.bukae.project.service;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
-import com.java.bukae.project.dto.request.SelectCategoryRequest;
 import com.java.bukae.project.dto.request.SubmitIntakeRequest;
-import com.java.bukae.project.dto.response.CategorySelectionResponse;
 import com.java.bukae.project.dto.response.IntakeResponse;
 import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
 import com.java.bukae.project.entity.ContentCategory;
@@ -23,13 +21,13 @@ import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
 import com.java.bukae.project.workflow.TemporalWorkflowGateway;
-import com.java.bukae.project.workflow.dto.ProjectWorkflowSelectCategorySignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitIntakeSignal;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,49 +48,6 @@ public class ProjectIntakeService {
     private final TemporalWorkflowGateway temporalWorkflowGateway;
 
     @Transactional
-    public CategorySelectionResponse selectCategory(
-            UUID projectId,
-            UUID userId,
-            SelectCategoryRequest request
-    ) {
-        Project project = findOwnedProjectOrThrow(projectId, userId);
-        validateCategorySelectionAllowed(projectId, project);
-
-        ContentCategory category = parseCategory(request.category());
-        project.updateCategory(category);
-        project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.INTAKE_FORM);
-        projectRepository.save(project);
-
-        ProjectView projectView = projectViewRepository.findById(projectId)
-                .orElseGet(() -> ProjectView.from(project));
-        projectView.syncFromProject(project);
-        projectView.clearFailure();
-        projectView.updateSummaries(null, null, "카테고리 선택이 완료되었습니다. 폼 입력을 진행해 주세요.");
-        projectViewRepository.save(projectView);
-
-        projectEventRepository.save(ProjectEvent.create(
-                projectId,
-                ProjectEventType.CATEGORY_SELECTED,
-                "카테고리가 선택되었습니다.",
-                Map.of("category", category.canonicalName())
-        ));
-
-        temporalWorkflowGateway.selectCategory(new ProjectWorkflowSelectCategorySignal(
-                projectId,
-                category.canonicalName()
-        ));
-
-        log.info("카테고리 선택 완료: project_id={}, category={}", projectId, category);
-
-        return new CategorySelectionResponse(
-                projectId,
-                category.canonicalName(),
-                project.getStatus().name(),
-                project.getCurrentStep().name()
-        );
-    }
-
-    @Transactional
     public IntakeResponse submitIntake(
             UUID projectId,
             UUID userId,
@@ -102,16 +57,22 @@ public class ProjectIntakeService {
         validateIntakeSubmissionAllowed(project);
 
         ContentCategory category = parseCategory(request.category());
-        if (project.getCategory() == null) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "카테고리를 먼저 선택해야 합니다.");
-        }
-        if (project.getCategory() != category) {
+        if (project.getCategory() != null && project.getCategory() != category) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "선택된 카테고리와 제출된 카테고리가 다릅니다.");
+        }
+        if (project.getCategory() == null) {
+            project.updateCategory(category);
+            projectEventRepository.save(ProjectEvent.create(
+                    projectId,
+                    ProjectEventType.CATEGORY_SELECTED,
+                    "기획 프리세팅 제출과 함께 카테고리가 확정되었습니다.",
+                    Map.of("category", category.canonicalName())
+            ));
         }
         SubmitIntakeRequest.IntakePayload payload = request.payload();
         Map<String, Object> rawPayload = buildRawPayload(payload);
         Map<String, Object> normalizedPayload = buildNormalizedPayload(category, payload, projectId);
-        Map<String, Object> factSheetPayload = buildProductFactSheetPayload(payload);
+        Map<String, Object> factSheetPayload = buildProductFactSheetPayload(category, payload);
 
         int nextVersionNo = intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(projectId)
                 .map(IntakeSubmission::getVersionNo)
@@ -204,27 +165,7 @@ public class ProjectIntakeService {
         return project;
     }
 
-    private void validateCategorySelectionAllowed(UUID projectId, Project project) {
-        if (benchmarkAnalysisRepository.findTopByProjectIdAndStatusOrderByCompletedAtDesc(
-                projectId,
-                BenchmarkAnalysisStatus.COMPLETED
-        ).isEmpty()) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "분석 완료 이후에만 카테고리를 선택할 수 있습니다.");
-        }
-        if (project.getStatus() == ProjectStatus.PLANNING_READY
-                || project.getStatus() == ProjectStatus.PLANNING_IN_PROGRESS
-                || project.getStatus() == ProjectStatus.BRIEF_REVIEW_READY
-                || project.getStatus() == ProjectStatus.BRIEF_APPROVED
-                || project.getStatus() == ProjectStatus.GENERATION_IN_PROGRESS
-                || project.getStatus() == ProjectStatus.COMPLETED) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "현재 단계에서는 카테고리를 변경할 수 없습니다.");
-        }
-    }
-
     private void validateIntakeSubmissionAllowed(Project project) {
-        if (project.getCategory() == null) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "카테고리를 먼저 선택해야 합니다.");
-        }
         if (project.getStatus() != ProjectStatus.INTAKE_READY && !isRetryableIntakeFailure(project)) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "현재 단계에서는 intake를 제출할 수 없습니다.");
         }
@@ -281,7 +222,10 @@ public class ProjectIntakeService {
         return normalized;
     }
 
-    private Map<String, Object> buildProductFactSheetPayload(SubmitIntakeRequest.IntakePayload payload) {
+    private Map<String, Object> buildProductFactSheetPayload(
+            ContentCategory category,
+            SubmitIntakeRequest.IntakePayload payload
+    ) {
         Map<String, Object> factSheet = new LinkedHashMap<>();
         List<String> missingFields = determineStrategicMissingFields(payload);
         factSheet.put("category_custom", trimToNull(payload.categoryCustom()));
@@ -297,6 +241,7 @@ public class ProjectIntakeService {
         factSheet.put("face_exposure_plan", defaultIfBlank(payload.faceExposurePlan(), "optional"));
         factSheet.put("face_exposure_custom", trimToNull(payload.faceExposureCustom()));
         factSheet.put("target_duration_sec", payload.targetDurationSec() != null ? payload.targetDurationSec() : 15);
+        factSheet.put("shoot_planned", payload.shootPlanned());
         factSheet.put("upload_platforms", List.of());
         factSheet.put("shoot_environment", trimToNull(payload.shootEnvironment()));
         factSheet.put("core_material", trimToNull(payload.coreMaterial()));
@@ -308,7 +253,7 @@ public class ProjectIntakeService {
     }
 
     private List<String> determineStrategicMissingFields(SubmitIntakeRequest.IntakePayload payload) {
-        List<String> missingFields = new java.util.ArrayList<>();
+        List<String> missingFields = new ArrayList<>();
         if (trimToNull(payload.faceExposurePlan()) == null) {
             missingFields.add("face_exposure_plan");
         }
@@ -318,7 +263,10 @@ public class ProjectIntakeService {
         if (payload.targetDurationSec() == null) {
             missingFields.add("target_duration_sec");
         }
-        if (trimToNull(payload.shootEnvironment()) == null) {
+        if (payload.shootPlanned() == null) {
+            missingFields.add("shoot_planned");
+        }
+        if (Boolean.TRUE.equals(payload.shootPlanned()) && trimToNull(payload.shootEnvironment()) == null) {
             missingFields.add("shoot_environment");
         }
         if (trimToNull(payload.coreMaterial()) == null) {
@@ -346,9 +294,10 @@ public class ProjectIntakeService {
             List<String> missingFields
     ) {
         boolean requiresFaceDetail = "custom".equalsIgnoreCase(defaultIfBlank(payload.faceExposurePlan(), ""));
-        int totalStrategicFields = 4 + (requiresFaceDetail ? 1 : 0);
+        boolean requiresShootEnvironment = Boolean.TRUE.equals(payload.shootPlanned());
+        int totalStrategicFields = 4 + (requiresFaceDetail ? 1 : 0) + 1 + (requiresShootEnvironment ? 1 : 0);
         int completedFields = totalStrategicFields - missingFields.size();
-        List<String> defaultsUsed = new java.util.ArrayList<>();
+        List<String> defaultsUsed = new ArrayList<>();
         if (trimToNull(payload.faceExposurePlan()) == null) {
             defaultsUsed.add("face_exposure_plan");
         }
@@ -358,7 +307,10 @@ public class ProjectIntakeService {
         if (payload.targetDurationSec() == null) {
             defaultsUsed.add("target_duration_sec");
         }
-        if (trimToNull(payload.shootEnvironment()) == null) {
+        if (payload.shootPlanned() == null) {
+            defaultsUsed.add("shoot_planned");
+        }
+        if (Boolean.TRUE.equals(payload.shootPlanned()) && trimToNull(payload.shootEnvironment()) == null) {
             defaultsUsed.add("shoot_environment");
         }
         if (trimToNull(payload.coreMaterial()) == null) {
@@ -370,8 +322,9 @@ public class ProjectIntakeService {
         quality.put("has_face_plan_detail", !"custom".equalsIgnoreCase(defaultIfBlank(payload.faceExposurePlan(), ""))
                 || trimToNull(payload.faceExposureCustom()) != null);
         quality.put("has_target_duration", payload.targetDurationSec() != null);
+        quality.put("has_shoot_plan", payload.shootPlanned() != null);
         quality.put("has_core_material", trimToNull(payload.coreMaterial()) != null);
-        quality.put("has_shoot_environment", trimToNull(payload.shootEnvironment()) != null);
+        quality.put("has_shoot_environment", !Boolean.TRUE.equals(payload.shootPlanned()) || trimToNull(payload.shootEnvironment()) != null);
         quality.put("defaults_used", defaultsUsed);
         quality.put("followup_slots", missingFields);
         return quality;
@@ -383,6 +336,7 @@ public class ProjectIntakeService {
         fixedInputs.put("face_exposure_plan", trimToNull(payload.faceExposurePlan()));
         fixedInputs.put("face_exposure_custom", trimToNull(payload.faceExposureCustom()));
         fixedInputs.put("target_duration_sec", payload.targetDurationSec());
+        fixedInputs.put("shoot_planned", payload.shootPlanned());
         fixedInputs.put("core_material", trimToNull(payload.coreMaterial()));
         fixedInputs.put("shoot_environment", trimToNull(payload.shootEnvironment()));
         return fixedInputs;

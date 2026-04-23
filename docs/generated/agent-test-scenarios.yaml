@@ -52,9 +52,6 @@ scenarios:
     page: agent-test-intake
     api_sequence:
       - method: POST
-        path: /api/v1/projects/{projectId}/category
-        action: submit_category_selection
-      - method: POST
         path: /api/v1/projects/{projectId}/intake
         action: submit_fixed_inputs
         payload_shape:

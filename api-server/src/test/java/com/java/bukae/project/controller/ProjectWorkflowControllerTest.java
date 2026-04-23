@@ -184,6 +184,6 @@ class ProjectWorkflowControllerTest {
                 .andDo(print())
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.analysisStatus").value("PENDING"))
-                .andExpect(jsonPath("$.readyForCategorySelection").value(false));
+                .andExpect(jsonPath("$.readyForIntake").value(false));
     }
 }

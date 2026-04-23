@@ -3,9 +3,7 @@ package com.java.bukae.project.controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.config.RateLimitConfig;
 import com.java.bukae.config.SecurityConfig;
-import com.java.bukae.project.dto.request.SelectCategoryRequest;
 import com.java.bukae.project.dto.request.SubmitIntakeRequest;
-import com.java.bukae.project.dto.response.CategorySelectionResponse;
 import com.java.bukae.project.dto.response.IntakeResponse;
 import com.java.bukae.project.service.ProjectIntakeService;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
@@ -106,33 +104,6 @@ class ProjectIntakeWorkflowControllerTest {
             response.sendError(HttpServletResponse.SC_FORBIDDEN);
             return null;
         }).given(jwtAccessDeniedHandler).handle(any(), any(), any());
-    }
-
-    @Test
-    @DisplayName("카테고리 선택 API는 intake form 단계로 전이해야 한다")
-    void selectCategory_shouldReturnIntakeFormState() throws Exception {
-        UUID userId = UUID.randomUUID();
-        UUID projectId = UUID.randomUUID();
-        UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
-
-        given(projectIntakeService.selectCategory(eq(projectId), eq(userId), any(SelectCategoryRequest.class)))
-                .willReturn(new CategorySelectionResponse(
-                        projectId,
-                        "PRODUCT_PROMOTION",
-                        "INTAKE_READY",
-                        "INTAKE_FORM"
-                ));
-
-        mockMvc.perform(post("/api/v1/projects/{projectId}/category", projectId)
-                        .with(Objects.requireNonNull(SecurityMockMvcRequestPostProcessors.authentication(
-                                new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
-                        .with(csrf())
-                        .contentType("application/json")
-                        .content(objectMapper.writeValueAsString(new SelectCategoryRequest("PRODUCT_PROMOTION"))))
-                .andDo(print())
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.category").value("PRODUCT_PROMOTION"))
-                .andExpect(jsonPath("$.currentStep").value("INTAKE_FORM"));
     }
 
     @Test

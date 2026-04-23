@@ -19,6 +19,7 @@
   - `revision_note`
   - pt.1 질문 카드 응답
   - pt.2 대화 응답
+  - `finalize_planning`
 - brief 승인
 - brief revision 요청
 - generation 요청
@@ -32,8 +33,9 @@
   - MVP에서는 heavy planning이 아니라 fast pt.1 질문 생성만 시작
 - planning message 제출
   - `slot_answer`: pt.1 질문 카드 응답 저장 / 경량 병합
-  - `planning_workspace_entered`: pt.2 진입 및 heavy planning 시작
-  - `free_text`, `revision_note`, `refresh_request`: pt.2 대화 응답, 기획 방향 재제안 요청
+  - `planning_workspace_entered`: pt.2 진입 기록. heavy planning 시작 트리거가 아니다.
+  - `free_text`, `revision_note`, `refresh_request`: pt.2 detail-gap 대화 응답, 기획 방향 재제안 요청
+  - `finalize_planning`: pt.1/pt.2에서 수집한 정보를 바탕으로 heavy planning을 1회 실행하는 최종 생성 트리거
 - brief 승인 / revision
   - 기획안 확정 또는 보정
 - generation 요청

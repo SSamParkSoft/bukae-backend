@@ -34,11 +34,12 @@
         const isWorkspace = Boolean(showWorkspace) && !isEnteringWorkspace;
         const pt1Questions = buildPlanningBridgeQuestions(planning, draft);
         const canEnterWorkspace = getPlanningPt1CanProceed(planning, pt1Questions, draft);
+        const canFinalizePlanning = getPlanningCanFinalize(planning, pt1Questions, draft);
         const title = isWorkspace ? "AI 기획 pt.2" : "AI 기획 pt.1";
         const subtitle = "레퍼런스 영상분석을 바탕으로 질문에 답해주세요. AI가 다음 영상의 기획 방향을 제안해 드릴게요.";
         const contentHTML = isWorkspace
-            ? buildPlanningChatExperience({ selectedAngle, messages, brief, draft })
-            : buildPlanningPresetBridge({ questions: pt1Questions, canEnterWorkspace });
+            ? buildPlanningChatExperience({ planning, selectedAngle, messages, brief, draft })
+            : buildPlanningPresetBridge({ questions: pt1Questions, canEnterWorkspace, canFinalizePlanning, readyForApproval: planning?.readyForApproval === true });
         const overlayHTML = processing ? buildPlanningExperienceLoadingOverlay() : "";
 
         return `
@@ -53,6 +54,7 @@
                     isWorkspace,
                     guideHref,
                     canEnterWorkspace,
+                    canFinalizePlanning,
                     loadingActive
                 })}
                 <main class="agent-planning-experience-main ${isWorkspace ? "is-workspace" : ""}">
@@ -94,8 +96,10 @@
         ], previousHref);
     }
 
-    function buildPlanningExperienceNextRail({ isWorkspace, guideHref, canEnterWorkspace = false, loadingActive = false } = {}) {
-        const nextBody = isWorkspace
+    function buildPlanningExperienceNextRail({ isWorkspace, guideHref, canEnterWorkspace = false, canFinalizePlanning = false, loadingActive = false } = {}) {
+        const nextBody = canFinalizePlanning
+            ? buildExperienceNextButton("agent-planning-experience", "planning-finalize", "다음 단계", "", !loadingActive ? "" : " disabled")
+            : isWorkspace
             ? buildExperienceNextLink("agent-planning-experience", guideHref)
             : buildExperienceNextButton("agent-planning-experience", "planning-enter-workspace", "다음 단계", "", canEnterWorkspace && !loadingActive ? "" : " disabled");
         return `
@@ -105,16 +109,16 @@
         `;
     }
 
-    function buildPlanningPresetBridge({ questions, canEnterWorkspace = false }) {
+    function buildPlanningPresetBridge({ questions, canEnterWorkspace = false, canFinalizePlanning = false, readyForApproval = false }) {
         if (!questions.length) {
-            if (canEnterWorkspace) {
+            if (canEnterWorkspace || canFinalizePlanning) {
                 return `
                     <section class="agent-planning-bridge-grid agent-planning-bridge-grid--loading">
                         <article class="agent-planning-bridge-question">
                             <div class="agent-planning-bridge-question__head">
                                 <strong>READY</strong>
-                                <span>PT.2로 넘어갈 준비가 됐습니다</span>
-                                <p>필수 정보가 충분히 모였습니다. 오른쪽의 다음 단계 버튼을 눌러 AI 기획 대화를 시작하세요.</p>
+                                <span>${canFinalizePlanning || readyForApproval ? "최종 기획 생성을 진행할 수 있습니다" : "PT.2로 넘어갈 준비가 됐습니다"}</span>
+                                <p>${canFinalizePlanning || readyForApproval ? "수집된 정보를 바탕으로 최종 기획안 생성을 시작합니다. 오른쪽의 다음 단계 버튼을 눌러 주세요." : "필수 정보가 충분히 모였습니다. 오른쪽의 다음 단계 버튼을 눌러 AI 기획 대화를 시작하세요."}</p>
                             </div>
                         </article>
                     </section>
@@ -142,7 +146,7 @@
 
     function buildPlanningBridgeQuestions(planning, draft = {}) {
         const answers = draft?.planningPt1Answers || {};
-        const clarifyingQuestions = Array.isArray(planning?.clarifyingQuestions) ? planning.clarifyingQuestions.slice(0, 6) : [];
+        const clarifyingQuestions = Array.isArray(planning?.clarifyingQuestions) ? planning.clarifyingQuestions : [];
         const mappedQuestions = clarifyingQuestions.map((question, index) => {
             const meta = getPlanningQuestionMeta(question, index);
             const questionId = meta.questionId;
@@ -182,11 +186,10 @@
                 fields,
                 allowCustom,
                 customPlaceholder: question.customPlaceholder || question.custom_placeholder || "직접 답변을 입력해 주세요.",
-                submitLabel: question.submitLabel || question.submit_label || "입력 반영",
                 options,
             };
         }).filter((question) => (question.responseType === "form" && question.fields.length) || question.options.length || question.allowCustom);
-        return mappedQuestions.slice(0, 6);
+        return mappedQuestions;
     }
 
     function getPlanningQuestionMeta(question, index = 0) {
@@ -203,29 +206,39 @@
         if (planning?.readyForApproval) {
             return true;
         }
-        const canonicalSlotState = planning?.canonicalSlotState || planning?.canonical_slot_state || {};
-        const readinessLevel = String(canonicalSlotState.readiness_level || canonicalSlotState.readinessLevel || "").trim().toUpperCase();
-        if (isPlanningReadinessAtLeastDraftable(readinessLevel)) {
+        if (getPlanningCanFinalize(planning, questions, draft)) {
             return true;
         }
         const items = Array.isArray(questions) ? questions : [];
         if (!items.length) {
             return false;
         }
-        const requiredSlots = normalizeStringArray(canonicalSlotState.required_slots || canonicalSlotState.requiredSlots);
-        if (requiredSlots.length) {
-            const prioritySlots = normalizeStringArray(canonicalSlotState.priority_slots || canonicalSlotState.prioritySlots).slice(0, 2);
-            const filledRequiredCount = requiredSlots.filter((slot) => isPlanningSlotFilled(canonicalSlotState, slot, items, draft)).length;
-            const priorityFilled = prioritySlots.every((slot) => isPlanningSlotFilled(canonicalSlotState, slot, items, draft));
-            return filledRequiredCount >= Math.min(3, requiredSlots.length) && priorityFilled;
-        }
         const answers = draft?.planningPt1Answers || {};
-        const answeredCount = items.filter((question) => {
+        return items.every((question) => {
             const key = String(question.questionId || "");
             return Boolean(key && String(answers[key] || "").trim());
-        }).length;
-        const threshold = Math.min(3, items.length);
-        return answeredCount >= threshold;
+        });
+    }
+
+    function getPlanningCanFinalize(planning, questions = [], draft = {}) {
+        if (planning?.readyForApproval) {
+            return false;
+        }
+        const items = Array.isArray(questions) ? questions : [];
+        if (items.length) {
+            return false;
+        }
+        const artifacts = planning?.planningArtifacts || {};
+        const surface = planning?.planningSurface || {};
+        const pt1Context = artifacts.pt1_question_context || artifacts.pt1QuestionContext || {};
+        const detailGapState = artifacts.detail_gap_state || artifacts.detailGapState || surface.detail_gap_state || surface.detailGapState || {};
+        if (pt1Context.ready_to_finalize === true || pt1Context.readyToFinalize === true) {
+            return true;
+        }
+        if (detailGapState.is_sufficient === true || detailGapState.isSufficient === true) {
+            return true;
+        }
+        return false;
     }
 
     function isPlanningReadinessAtLeastDraftable(readinessLevel) {
@@ -347,14 +360,6 @@
                         `;
                     }).join("")}
                 </div>
-                <button
-                    type="button"
-                    class="agent-planning-bridge-form__button"
-                    data-planning-form-submit="true"
-                    data-planning-question-id="${escapeAttribute(question.questionId || "")}"
-                    data-planning-slot-key="${escapeAttribute(question.slotKey || question.questionId || "")}"
-                    data-planning-question-title="${escapeAttribute(question.title || "")}"
-                >${escapeHTML(question.submitLabel || "상품 정보 반영")}</button>
             </div>
         `;
     }
@@ -366,17 +371,12 @@
                     type="text"
                     class="agent-planning-bridge-custom__input"
                     data-planning-custom-input="${escapeAttribute(question.questionId || "")}"
-                    placeholder="${escapeAttribute(question.customPlaceholder || "직접 답변을 입력해 주세요.")}"
-                    aria-label="${escapeAttribute(`${question.title || "기획 질문"} 직접 입력`)}"
-                >
-                <button
-                    type="button"
-                    class="agent-planning-bridge-custom__button"
-                    data-planning-custom-submit="true"
                     data-planning-question-id="${escapeAttribute(question.questionId || "")}"
                     data-planning-slot-key="${escapeAttribute(question.slotKey || question.questionId || "")}"
                     data-planning-question-title="${escapeAttribute(question.title || "")}"
-                >입력 반영</button>
+                    placeholder="${escapeAttribute(question.customPlaceholder || "직접 답변을 입력해 주세요.")}"
+                    aria-label="${escapeAttribute(`${question.title || "기획 질문"} 직접 입력`)}"
+                >
             </div>
         `;
     }
@@ -392,9 +392,9 @@
         `;
     }
 
-    function buildPlanningChatExperience({ selectedAngle, messages, brief, draft = {} }) {
+    function buildPlanningChatExperience({ planning = {}, selectedAngle, messages, brief, draft = {} }) {
         const transcriptMessages = getVisiblePlanningMessages(messages);
-        const chatMessages = buildPlanningExperienceMessages({ selectedAngle, transcriptMessages, brief, draft });
+        const chatMessages = buildPlanningExperienceMessages({ planning, selectedAngle, transcriptMessages, brief, draft });
         return `
             <section class="agent-planning-chat-experience">
                 <div class="agent-planning-chat-thread">
@@ -406,32 +406,24 @@
         `;
     }
 
-    function buildPlanningExperienceMessages({ selectedAngle, transcriptMessages, brief, draft = {} }) {
-        const baseMessages = [{
-            role: "assistant",
-            html: `
-                <p>좋아요. 먼저 만들고 싶은 영상 종류를 알아야 다음 질문을 정확히 고를 수 있어요.</p>
-                <p><strong>${escapeHTML(selectedAngle?.title || "선택한 기획 방향")}</strong>을 기준으로 이어서 기획을 맞춰볼게요.</p>
-            `,
-        }];
+    function buildPlanningExperienceMessages({ planning = {}, selectedAngle, transcriptMessages, brief, draft = {} }) {
+        const baseMessages = [];
+        const nextQuestion = Array.isArray(planning?.clarifyingQuestions) ? planning.clarifyingQuestions[0] : null;
+        if (!transcriptMessages.length && nextQuestion?.question) {
+            const reference = nextQuestion.referenceInsight
+                ? `<p class="agent-planning-chat-meta">${escapeHTML(nextQuestion.referenceInsight)}</p>`
+                : "";
+            baseMessages.push({
+                role: "assistant",
+                html: `${reference}<p>${escapeHTML(nextQuestion.question)}</p>`,
+            });
+        }
         if (transcriptMessages.length) {
             transcriptMessages.forEach((message) => {
                 baseMessages.push({
                     role: String(message.role || "assistant").toLowerCase() === "user" ? "user" : "assistant",
                     html: `<p>${escapeHTML(message.content || "")}</p>`,
                 });
-            });
-        } else {
-            baseMessages.push({
-                role: "user",
-                html: `<p>${escapeHTML(draft.planningMessage || "브이로그성 영상을 제작하고 싶어.")}</p>`,
-            });
-            baseMessages.push({
-                role: "assistant",
-                html: `
-                    <p>좋아요. 이제 영상 스타일을 맞출게요.</p>
-                    <p>레퍼런스에서 어떤 스타일을 살리고 무엇을 바꿀지 방향을 정해야 합니다. <strong>스타일 방향 중에서 이번에 가져가고 싶은 포인트를 짧게 알려주세요.</strong></p>
-                `,
             });
         }
         if (brief) {
@@ -493,7 +485,7 @@
 
     function getVisiblePlanningMessages(messages) {
         const source = Array.isArray(messages) ? messages : [];
-        const hiddenTypes = new Set(["planning_summary", "candidate_angles", "system_summary", "refresh_request", "planning_workspace_entered"]);
+        const hiddenTypes = new Set(["planning_summary", "candidate_angles", "system_summary", "refresh_request", "planning_workspace_entered", "slot_answer"]);
         return source.filter((message) => !hiddenTypes.has(String(message?.messageType || "").toLowerCase()));
     }
 
@@ -527,6 +519,9 @@
     }
 
     window.AgentTestChatPage = {
-        buildPlanningExperiencePage
+        buildPlanningExperiencePage,
+        buildPlanningBridgeQuestions,
+        getPlanningPt1CanProceed,
+        getPlanningCanFinalize
     };
 })();

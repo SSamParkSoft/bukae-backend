@@ -14,7 +14,7 @@ public record BenchmarkAnalysisResponse(
         UUID benchmarkAnalysisId,
         String submissionStatus,
         String analysisStatus,
-        boolean readyForCategorySelection,
+        boolean readyForIntake,
         String analysisVersion,
         String videoTypeGuess,
         String hookSummary,

@@ -47,6 +47,8 @@ public class ProjectPlanningService {
     private final PlanningViewRepository planningViewRepository;
     private final TemporalWorkflowGateway temporalWorkflowGateway;
 
+    private static final String FINALIZE_PLANNING_MESSAGE_TYPE = "finalize_planning";
+
     public PlanningResponse getPlanning(UUID projectId, UUID userId) {
         Project project = findOwnedProjectOrThrow(projectId, userId);
         ensurePlanningEligible(projectId, project);
@@ -73,20 +75,33 @@ public class ProjectPlanningService {
 
         PlanningSession session = planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
                 .orElseGet(() -> planningSessionRepository.save(PlanningSession.create(projectId, "revise")));
+        String messageType = request.messageType().trim();
+
+        if (isFinalizePlanningMessage(messageType) && isFinalizeAlreadyDispatched(project, session)) {
+            PlanningView planningView = planningViewRepository.findById(projectId).orElse(null);
+            if (planningView != null) {
+                return buildPlanningResponse(project, session, planningView);
+            }
+            return buildPendingPlanningResponse(project, session, "최종 기획안을 생성 중입니다.");
+        }
 
         Map<String, Object> messagePayload = buildPlanningMessagePayload(request);
         planningMessageRepository.save(PlanningMessage.create(
                 session.getPlanningSessionId(),
                 projectId,
                 "user",
-                request.messageType().trim(),
+                messageType,
                 request.message().trim(),
                 messagePayload.isEmpty() ? null : messagePayload
         ));
 
         session.incrementTurnCount();
-        session.updatePlanningMode("revise");
-        session.updateSummary("요청한 planning 수정 사항을 반영 중입니다.");
+        String planningMode = isFinalizePlanningMessage(messageType) ? "finalize" : "revise";
+        String pendingSummary = isFinalizePlanningMessage(messageType)
+                ? "최종 기획안을 생성 중입니다."
+                : "요청한 planning 수정 사항을 반영 중입니다.";
+        session.updatePlanningMode(planningMode);
+        session.updateSummary(pendingSummary);
         session.updateStatus(PlanningStatus.DRAFTING);
         planningSessionRepository.save(session);
 
@@ -97,18 +112,18 @@ public class ProjectPlanningService {
                 .orElseGet(() -> ProjectView.from(project));
         projectView.syncFromProject(project);
         projectView.clearFailure();
-        projectView.updateSummaries(null, null, "요청한 planning 수정 사항을 반영 중입니다.");
+        projectView.updateSummaries(null, null, pendingSummary);
         projectViewRepository.save(projectView);
 
         temporalWorkflowGateway.submitPlanningMessage(new ProjectWorkflowSubmitPlanningMessageSignal(
                 projectId,
                 session.getPlanningSessionId(),
-                request.messageType().trim(),
+                messageType,
                 request.message().trim(),
                 messagePayload
         ));
 
-        return buildPendingPlanningResponse(project, session, "요청한 planning 수정 사항을 반영 중입니다.");
+        return buildPendingPlanningResponse(project, session, pendingSummary);
     }
 
     @Transactional
@@ -249,6 +264,17 @@ public class ProjectPlanningService {
         }
         payload.putIfAbsent("message_type", request.messageType().trim());
         return payload;
+    }
+
+    private boolean isFinalizePlanningMessage(String messageType) {
+        return FINALIZE_PLANNING_MESSAGE_TYPE.equals(messageType);
+    }
+
+    private boolean isFinalizeAlreadyDispatched(Project project, PlanningSession session) {
+        return "finalize".equalsIgnoreCase(session.getPlanningMode())
+                && (session.getStatus() == PlanningStatus.DRAFTING
+                || session.getStatus() == PlanningStatus.READY_FOR_APPROVAL
+                || project.getStatus() == ProjectStatus.BRIEF_REVIEW_READY);
     }
 
     private Map<String, Object> copyObjectMap(Object rawValue) {

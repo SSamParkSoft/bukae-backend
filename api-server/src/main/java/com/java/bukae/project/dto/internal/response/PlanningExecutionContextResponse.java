@@ -17,6 +17,8 @@ public record PlanningExecutionContextResponse(
         Map<String, Object> analysisRawPayload,
         Map<String, Object> intakeContext,
         Map<String, Object> productFactSheet,
+        Map<String, Object> canonicalSlotState,
+        Map<String, Object> planningArtifacts,
         List<Map<String, Object>> messages,
         Map<String, Object> latestBrief,
         Map<String, Object> latestGenerationFeedback

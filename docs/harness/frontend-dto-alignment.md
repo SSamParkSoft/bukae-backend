@@ -29,8 +29,11 @@ Follow-up plan: `docs/plans/active/2026-04-21-frontend-dto-alignment-followup.md
 - `agent-test.html`은 JWT 상태에 따라 Google 로그인 또는 프로젝트 생성만 노출한다.
 - `agent-test-url.html`은 benchmark URL 단일 입력만 받는다.
 - `agent-test-analysis.html`은 normalized section이 준비되면 3개 탭 결과를, 아니면 loading skeleton을 노출한다.
-- `agent-test-intake.html`은 `categoryPreset`, `faceExposurePlan`, `targetDurationSec`, `shootEnvironment`, `coreMaterial`을 canonical input으로 수집한다.
-- `shootPlanned`는 `shootEnvironment` 입력 영역 표시를 위한 UI helper다.
+- `agent-test-intake.html`은 `category`, `faceExposurePlan`, `targetDurationSec`, `shootPlanned`, `shootEnvironment`, `coreMaterial`을 하나의 intake submit으로 수집한다.
+- `shootPlanned`는 UI 토글이면서 backend 저장 필드다.
+- `coreMaterial`은 상품 정보, 보유 소스, 촬영 가능 장면, 근거 메모를 담는 자유서술 seed다.
+- Spring/backend는 `coreMaterial`을 상품명/타겟/CTA 등으로 선분류하지 않는다.
+- 자유서술 선분류는 `bukae-ai`의 LLM classifier가 `source_prefill`로 생성하고, backend는 projection / execution context로 전달한다.
 - `agent-test-chat.html`과 `agent-test-guide.html`는 현재 Figma 스타일 workspace UI로 통합돼 있다.
 - `agent-test-chat.html`은 pt.1과 pt.2를 같은 라우트에서 상태 기반으로 나눠 렌더링한다.
   - pt.1: 부족 슬롯 질문 카드 캔버스
@@ -67,21 +70,22 @@ Follow-up plan: `docs/plans/active/2026-04-21-frontend-dto-alignment-followup.md
 - [x] Analysis UI data source update
   - Prefer normalized analysis sections.
   - Fall back to legacy summary and raw payload only when normalized section is missing.
-- [ ] Intake request DTO extension
-  - Consider `categoryCustom`, `faceExposureCustom`, `videoLengthCustom`, `coreMaterial`, `shootEnvironment`.
-  - Preserve current `SubmitIntakeRequest` compatibility.
-- [ ] Shooting field policy
-  - Keep `shootPlanned` as optional UI helper only.
-  - Use `shootEnvironment` as the primary planning / generation constraint.
+- [x] Intake request DTO extension
+  - `SubmitIntakeRequest`는 category + payload 단일 submit 구조를 사용한다.
+  - payload는 `categoryCustom`, `faceExposureCustom`, `coreMaterial`, `shootPlanned`, `shootEnvironment`를 포함한다.
+- [x] Shooting field policy
+  - `shootPlanned`는 backend 저장 필드로 유지한다.
+  - `shootEnvironment`는 planning / generation의 주요 촬영 제약으로 사용한다.
 - [ ] Intake UI ordering
   - Current UI keeps category, face exposure, target duration, shoot planned, shoot environment, and core material first.
   - Platform and idea seed are not on the current intake screen.
-- [ ] Planning seed normalization
-  - Separate fixed inputs from planning seed.
-  - Normalize future planning seed fields separately from current intake `coreMaterial`.
-- [ ] Intake normalized payload
-  - Add stable `fixed_inputs`, `planning_seed`, and candidate `core_material` surfaces.
-  - Ensure planning and generation do not reinterpret product description as user idea seed.
+- [x] Planning seed normalization
+  - Current intake keeps fixed inputs separate from later planning seed.
+  - `coreMaterial` is stored as raw fixed input and source constraint.
+  - AI-derived `source_prefill` is the only canonical prefill surface for interpreted product facts / slots.
+- [x] Intake normalized payload
+  - Stable `fixed_inputs` and `core_material` surfaces exist in normalized payload / execution context.
+  - Planning and generation consume interpreted product facts through AI `source_prefill`, not backend heuristic reinterpretation.
 - [x] Planning question typed contract
   - Type or enforce question fields: `questionId`, `slotKey`, `title`, `referenceInsight`, `question`, `options`, `allowCustom`.
   - Continue supporting Map payload until DTO migration is complete.

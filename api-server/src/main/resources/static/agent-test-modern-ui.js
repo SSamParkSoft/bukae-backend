@@ -2,6 +2,8 @@
 let agentTestArtifactPreview = null;
 let agentTestLastRenderedPage = null;
 let agentTestRenderSequence = 0;
+const agentTestPlanningAutoSubmitTimers = new Map();
+const AGENT_TEST_PLANNING_AUTO_SUBMIT_DELAY_MS = 850;
 
 const {
     AGENT_TEST_PAGE_FLOW,
@@ -115,7 +117,7 @@ function getProjectContinuationHref() {
     if (["BENCHMARK_ANALYSIS"].includes(step)) {
         return pageHref("/agent-test-analysis.html");
     }
-    if (["CATEGORY_SELECTION", "INTAKE_FORM"].includes(step)) {
+    if (["INTAKE_FORM"].includes(step)) {
         return pageHref("/agent-test-intake.html");
     }
     if (["PLANNING", "BRIEF_REVIEW"].includes(step)) {
@@ -355,7 +357,7 @@ function isIntakePresetReady(intake, selectedCategory) {
 function renderIntakePage(initial = false) {
     const root = document.querySelector("#agent-test-root") || document.body;
     if (!state.projectId) {
-        renderMissingProjectPage("intake를 입력하려면 먼저 project와 category 선택이 필요합니다.");
+        renderMissingProjectPage("기획 프리세팅을 입력하려면 먼저 project를 생성해야 합니다.");
         return;
     }
 
@@ -560,9 +562,20 @@ function renderChatPage(initial = false) {
     const messages = Array.isArray(planning.messages) ? planning.messages : [];
     const briefs = Array.isArray(state.briefs) ? state.briefs : [];
     const brief = state.briefDetail || briefs.find((item) => item.briefVersionId === state.project?.activeBriefVersionId) || briefs[0] || null;
-    const serverWorkspaceReady = typeof hasPlanningWorkspaceEntered === "function"
-        ? hasPlanningWorkspaceEntered(planning, planning.planningSessionId)
-        : messages.some((message) => String(message?.messageType || "").toLowerCase() === "planning_workspace_entered");
+    const serverWorkspaceReady = typeof hasPlanningChatStarted === "function"
+        ? hasPlanningChatStarted(planning, planning.planningSessionId)
+        : false;
+    const workspacePending = Boolean(
+        !serverWorkspaceReady
+        && (
+            (typeof hasPlanningWorkspaceEntered === "function" && hasPlanningWorkspaceEntered(planning, planning.planningSessionId))
+            || (
+                state.draft.planningWorkspacePending
+                && state.draft.committedPlanningSessionId
+                && String(state.draft.committedPlanningSessionId) === String(planning.planningSessionId || "")
+            )
+        )
+    );
     const showWorkspace = Boolean(
         serverWorkspaceReady
         || (
@@ -571,7 +584,7 @@ function renderChatPage(initial = false) {
             && String(state.draft.committedPlanningSessionId) === String(planning.planningSessionId || "")
         )
     );
-    const processing = !state.planning && (state.project?.status === "PLANNING_IN_PROGRESS" || state.project?.currentStep === "PLANNING");
+    const processing = workspacePending || (!state.planning && (state.project?.status === "PLANNING_IN_PROGRESS" || state.project?.currentStep === "PLANNING"));
     const planningFailure = resolvePageFailure("planning");
 
     root.innerHTML = window.AgentTestChatPage.buildPlanningExperiencePage({
@@ -929,7 +942,6 @@ function resolvePageFailure(page) {
     if (page === "analysis" && (
         failure.source === "benchmark"
         || failure.stage === "BENCHMARK_ANALYSIS"
-        || failure.stage === "CATEGORY_SELECTION"
     )) {
         return failure;
     }
@@ -973,7 +985,7 @@ function syncPendingButtons(root) {
 
 function pendingButtonText(actionName, fallback) {
     const map = {
-        "analysis-submit-category": "카테고리 확정 중",
+        "analysis-open-intake": "기획 프리세팅으로 이동 중",
         "intake-submit": "기획 설정 제출 중",
         "analysis-refresh": "분석 새로고침 중",
         "planning-submit-message": "메시지 전송 중",
@@ -1575,7 +1587,7 @@ function buildAnalysisNarrativePanel(benchmark, submission) {
             ${buildNarrativeSection("🧩 편집/CTA 트렌드", joinNarrativeParts([trendOverlay.editing_trend_context, trendOverlay.cta_trend_context, trendOverlay.audience_trend_context]))}
         `,
         footerHTML: `
-            <span class="agent-chip ${benchmark.readyForCategorySelection ? "is-success" : "is-warning"}">${escapeHTML(benchmark.readyForCategorySelection ? "분석 완료" : "분석 진행 중")}</span>
+            <span class="agent-chip ${benchmark.readyForIntake ? "is-success" : "is-warning"}">${escapeHTML(benchmark.readyForIntake ? "프리세팅 입력 가능" : "분석 진행 중")}</span>
             <span class="agent-chip is-neutral">${escapeHTML(benchmark.analysisVersion || "analysis version 없음")}</span>
             ${hasDeepDive ? `<span class="agent-chip ${deepDive?.status === "FAILED" ? "is-warning" : "is-success"}">${escapeHTML(deepDive?.status || "deep dive")}</span>` : ""}
             ${deepDive?.cache_status ? `<span class="agent-chip is-neutral">${escapeHTML(`cache ${deepDive.cache_status}`)}</span>` : ""}
@@ -2176,7 +2188,7 @@ function deriveAngleHighlights(angle) {
 
 function getVisiblePlanningMessages(messages) {
     const source = Array.isArray(messages) ? messages : [];
-    const hiddenTypes = new Set(["planning_summary", "candidate_angles", "system_summary", "refresh_request", "planning_workspace_entered"]);
+    const hiddenTypes = new Set(["planning_summary", "candidate_angles", "system_summary", "refresh_request", "planning_workspace_entered", "slot_answer"]);
     const filtered = source.filter((message) => !hiddenTypes.has(String(message?.messageType || "").toLowerCase()));
     return filtered;
 }
@@ -2274,7 +2286,7 @@ function renderCategorySelectionPanel(benchmark) {
             </div>
         `,
         footerHTML: `
-            <button class="agent-button agent-button--primary" type="button" data-agent-action="analysis-submit-category">category 선택 후 intake로 이동</button>
+            <button class="agent-button agent-button--primary" type="button" data-agent-action="analysis-open-intake">기획 프리세팅 입력으로 이동</button>
         `
     });
 }
@@ -2752,132 +2764,189 @@ function bindChatForms(initial = false) {
         });
     });
 
-    const planningCustomButtons = Array.from(document.querySelectorAll("[data-planning-custom-submit]"));
-    planningCustomButtons.forEach((button) => {
-        if (button.dataset.agentModernBound) {
-            return;
-        }
-        button.dataset.agentModernBound = "1";
-        button.addEventListener("click", async () => {
-            const questionId = button.getAttribute("data-planning-question-id") || "";
-            const slotKey = button.getAttribute("data-planning-slot-key") || questionId;
-            const questionTitle = button.getAttribute("data-planning-question-title") || "";
-            const container = button.closest(".agent-planning-bridge-custom") || button.parentElement;
-            const escapedQuestionId = typeof CSS !== "undefined" && typeof CSS.escape === "function"
-                ? CSS.escape(questionId)
-                : questionId.replace(/["\\]/g, "\\$&");
-            const input = container?.querySelector(`[data-planning-custom-input="${escapedQuestionId}"]`) || container?.querySelector("[data-planning-custom-input]");
-            const customValue = String(input?.value || "").trim();
-            if (!customValue) {
-                input?.focus();
-                return;
-            }
-            updateState((draft) => {
-                draft.draft.planningMessage = buildPlanningOptionDraft(questionTitle, customValue);
-                draft.draft.planningPt1Answers = draft.draft.planningPt1Answers || {};
-                if (questionId) {
-                    draft.draft.planningPt1Answers[questionId] = customValue;
-                }
-            });
-            renderCurrentPage();
-            try {
-                if (typeof submitPlanningQuestionAnswer === "function") {
-                    await submitPlanningQuestionAnswer({
-                        questionId,
-                        slotKey,
-                        questionTitle,
-                        optionId: "custom",
-                        optionLabel: customValue,
-                        optionValue: customValue,
-                        customValue,
-                    });
-                }
-            } catch (error) {
-                console.error(error);
-                updateState((draft) => {
-                    draft.error = error.message || String(error);
-                });
-                renderCurrentPage();
-            }
-        });
-    });
-
-    const planningFormButtons = Array.from(document.querySelectorAll("[data-planning-form-submit]"));
-    planningFormButtons.forEach((button) => {
-        if (button.dataset.agentModernBound) {
-            return;
-        }
-        button.dataset.agentModernBound = "1";
-        button.addEventListener("click", async () => {
-            const questionId = button.getAttribute("data-planning-question-id") || "";
-            const slotKey = button.getAttribute("data-planning-slot-key") || questionId;
-            const questionTitle = button.getAttribute("data-planning-question-title") || "";
-            const container = button.closest(".agent-planning-bridge-form") || button.parentElement;
-            const inputs = Array.from(container?.querySelectorAll("[data-planning-form-input]") || []);
-            const fieldValues = {};
-            let firstMissing = null;
-            inputs.forEach((input) => {
-                const fieldKey = input.getAttribute("data-planning-field-key") || "";
-                const value = String(input.value || "").trim();
-                if (fieldKey) {
-                    fieldValues[fieldKey] = value;
-                }
-                if (!value && input.getAttribute("data-planning-field-required") === "true" && !firstMissing) {
-                    firstMissing = input;
-                }
-            });
-            if (firstMissing) {
-                firstMissing.focus();
-                return;
-            }
-            const customValue = buildPlanningFormAnswerSummary(inputs, fieldValues);
-            if (!customValue) {
-                inputs[0]?.focus();
-                return;
-            }
-            updateState((draft) => {
-                draft.draft.planningMessage = buildPlanningOptionDraft(questionTitle, customValue);
-                draft.draft.planningPt1Answers = draft.draft.planningPt1Answers || {};
-                if (questionId) {
-                    draft.draft.planningPt1Answers[questionId] = customValue;
-                }
-            });
-            renderCurrentPage();
-            try {
-                if (typeof submitPlanningQuestionAnswer === "function") {
-                    await submitPlanningQuestionAnswer({
-                        questionId,
-                        slotKey,
-                        questionTitle,
-                        answerType: "form",
-                        fieldValues,
-                        customValue,
-                    });
-                }
-            } catch (error) {
-                console.error(error);
-                updateState((draft) => {
-                    draft.error = error.message || String(error);
-                });
-                renderCurrentPage();
-            }
-        });
-    });
-
     const planningCustomInputs = Array.from(document.querySelectorAll("[data-planning-custom-input]"));
     planningCustomInputs.forEach((input) => {
         if (input.dataset.agentModernBound) {
             return;
         }
         input.dataset.agentModernBound = "1";
+        input.addEventListener("input", () => {
+            handlePlanningCustomInputChanged(input, { immediate: false });
+        });
+        input.addEventListener("blur", () => {
+            handlePlanningCustomInputChanged(input, { immediate: true });
+        });
         input.addEventListener("keydown", (event) => {
             if (event.key !== "Enter") {
                 return;
             }
             event.preventDefault();
-            input.closest(".agent-planning-bridge-custom")?.querySelector("[data-planning-custom-submit]")?.click();
+            handlePlanningCustomInputChanged(input, { immediate: true });
         });
     });
+
+    const planningFormInputs = Array.from(document.querySelectorAll("[data-planning-form-input]"));
+    planningFormInputs.forEach((input) => {
+        if (input.dataset.agentModernBound) {
+            return;
+        }
+        input.dataset.agentModernBound = "1";
+        input.addEventListener("input", () => {
+            handlePlanningFormInputChanged(input, { immediate: false });
+        });
+        input.addEventListener("change", () => {
+            handlePlanningFormInputChanged(input, { immediate: false });
+        });
+        input.addEventListener("blur", () => {
+            handlePlanningFormInputChanged(input, { immediate: true });
+        });
+        input.addEventListener("keydown", (event) => {
+            if (event.key !== "Enter" || input.tagName.toLowerCase() === "textarea") {
+                return;
+            }
+            event.preventDefault();
+            handlePlanningFormInputChanged(input, { immediate: true });
+        });
+    });
+}
+
+function handlePlanningCustomInputChanged(input, { immediate = false } = {}) {
+    const questionId = input.getAttribute("data-planning-question-id") || input.getAttribute("data-planning-custom-input") || "";
+    const slotKey = input.getAttribute("data-planning-slot-key") || questionId;
+    const questionTitle = input.getAttribute("data-planning-question-title") || "";
+    const customValue = String(input.value || "").trim();
+    applyPlanningPt1DraftAnswer(questionId, questionTitle, customValue);
+    if (!customValue) {
+        clearPlanningAutoSubmitTimer(`custom:${questionId}`);
+        return;
+    }
+    schedulePlanningAutoSubmit(`custom:${questionId}`, {
+        questionId,
+        slotKey,
+        questionTitle,
+        optionId: "custom",
+        optionLabel: customValue,
+        optionValue: customValue,
+        customValue,
+    }, immediate);
+}
+
+function handlePlanningFormInputChanged(input, { immediate = false } = {}) {
+    const container = input.closest(".agent-planning-bridge-form");
+    if (!container) {
+        return;
+    }
+    const questionId = container.getAttribute("data-planning-question-id") || "";
+    const slotKey = container.getAttribute("data-planning-slot-key") || questionId;
+    const questionTitle = container.getAttribute("data-planning-question-title") || "";
+    const inputs = Array.from(container.querySelectorAll("[data-planning-form-input]"));
+    const fieldValues = {};
+    let hasMissingRequired = false;
+    inputs.forEach((fieldInput) => {
+        const fieldKey = fieldInput.getAttribute("data-planning-field-key") || "";
+        const value = String(fieldInput.value || "").trim();
+        if (fieldKey) {
+            fieldValues[fieldKey] = value;
+        }
+        if (!value && fieldInput.getAttribute("data-planning-field-required") === "true") {
+            hasMissingRequired = true;
+        }
+    });
+    const customValue = buildPlanningFormAnswerSummary(inputs, fieldValues);
+    applyPlanningPt1DraftAnswer(questionId, questionTitle, customValue);
+    if (!customValue || hasMissingRequired) {
+        clearPlanningAutoSubmitTimer(`form:${questionId}`);
+        return;
+    }
+    schedulePlanningAutoSubmit(`form:${questionId}`, {
+        questionId,
+        slotKey,
+        questionTitle,
+        answerType: "form",
+        fieldValues,
+        customValue,
+    }, immediate);
+}
+
+function applyPlanningPt1DraftAnswer(questionId, questionTitle, answerText) {
+    updateState((draft) => {
+        draft.draft.planningMessage = answerText ? buildPlanningOptionDraft(questionTitle, answerText) : "";
+        draft.draft.planningPt1Answers = draft.draft.planningPt1Answers || {};
+        if (questionId) {
+            if (answerText) {
+                draft.draft.planningPt1Answers[questionId] = answerText;
+            } else {
+                delete draft.draft.planningPt1Answers[questionId];
+            }
+        }
+    });
+    refreshPlanningEnterWorkspaceButtonState();
+}
+
+function refreshPlanningEnterWorkspaceButtonState() {
+    const button = document.querySelector("[data-agent-action=\"planning-enter-workspace\"]");
+    const chatPage = window.AgentTestChatPage || {};
+    if (!button || typeof chatPage.buildPlanningBridgeQuestions !== "function" || typeof chatPage.getPlanningPt1CanProceed !== "function") {
+        return;
+    }
+    const questions = chatPage.buildPlanningBridgeQuestions(state.planning || {}, state.draft || {});
+    const canProceed = chatPage.getPlanningPt1CanProceed(state.planning || {}, questions, state.draft || {});
+    button.disabled = !canProceed || Boolean(state.loading?.active);
+}
+
+function schedulePlanningAutoSubmit(key, answer, immediate = false) {
+    const normalizedKey = String(key || answer?.questionId || "planning-answer");
+    const signature = JSON.stringify({
+        questionId: answer?.questionId || "",
+        slotKey: answer?.slotKey || "",
+        optionId: answer?.optionId || "",
+        optionLabel: answer?.optionLabel || "",
+        optionValue: answer?.optionValue || "",
+        customValue: answer?.customValue || "",
+        answerType: answer?.answerType || "",
+        fieldValues: answer?.fieldValues || null,
+    });
+    if (agentTestPlanningAutoSubmitTimers.get(`${normalizedKey}:last`) === signature) {
+        clearPlanningAutoSubmitTimer(normalizedKey);
+        return;
+    }
+    clearPlanningAutoSubmitTimer(normalizedKey);
+    const run = async () => {
+        agentTestPlanningAutoSubmitTimers.delete(normalizedKey);
+        if (agentTestPlanningAutoSubmitTimers.get(`${normalizedKey}:last`) === signature) {
+            return;
+        }
+        agentTestPlanningAutoSubmitTimers.set(`${normalizedKey}:last`, signature);
+        try {
+            if (typeof submitPlanningQuestionAnswer === "function") {
+                await submitPlanningQuestionAnswer(answer);
+            }
+        } catch (error) {
+            console.error(error);
+            agentTestPlanningAutoSubmitTimers.delete(`${normalizedKey}:last`);
+            updateState((draft) => {
+                draft.error = error.message || String(error);
+            });
+            renderCurrentPage();
+        }
+    };
+    if (immediate) {
+        run();
+        return;
+    }
+    agentTestPlanningAutoSubmitTimers.set(
+        normalizedKey,
+        window.setTimeout(run, AGENT_TEST_PLANNING_AUTO_SUBMIT_DELAY_MS)
+    );
+}
+
+function clearPlanningAutoSubmitTimer(key) {
+    const normalizedKey = String(key || "");
+    const timer = agentTestPlanningAutoSubmitTimers.get(normalizedKey);
+    if (timer) {
+        window.clearTimeout(timer);
+        agentTestPlanningAutoSubmitTimers.delete(normalizedKey);
+    }
 }
 
 function buildPlanningFormAnswerSummary(inputs, fieldValues) {
@@ -3172,7 +3241,6 @@ function humanizeStep(value) {
         PROJECT_CREATED: "프로젝트 생성",
         BENCHMARK_INPUT: "벤치마크 입력",
         BENCHMARK_ANALYSIS: "벤치마크 분석",
-        CATEGORY_SELECTION: "카테고리 선택",
         INTAKE_FORM: "기획 설정",
         PLANNING: "기획",
         BRIEF_REVIEW: "브리프 검토",

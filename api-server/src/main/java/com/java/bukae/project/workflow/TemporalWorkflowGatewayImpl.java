@@ -3,7 +3,6 @@ package com.java.bukae.project.workflow;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowApproveBriefSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowCreateGenerationSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowRequestBriefRevisionSignal;
-import com.java.bukae.project.workflow.dto.ProjectWorkflowSelectCategorySignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowStartRequest;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitBenchmarkSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitIntakeSignal;
@@ -72,17 +71,6 @@ public class TemporalWorkflowGatewayImpl implements TemporalWorkflowGateway {
                         "benchmarkSubmissionId", request.benchmarkSubmissionId(),
                         "platformType", request.platformType()
                 ),
-                request
-        );
-    }
-
-    @Override
-    public void selectCategory(ProjectWorkflowSelectCategorySignal request) {
-        dispatchSignal(
-                request.projectId(),
-                "selectCategory",
-                signalWorkflow(request.projectId())::selectCategory,
-                Map.of("category", request.category()),
                 request
         );
     }

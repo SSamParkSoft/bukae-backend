@@ -156,7 +156,7 @@ class ProjectBenchmarkServiceTest {
         BenchmarkAnalysisResponse response = projectBenchmarkService.getBenchmarkAnalysis(project.getProjectId(), userId);
 
         assertThat(response.analysisStatus()).isEqualTo("PENDING");
-        assertThat(response.readyForCategorySelection()).isFalse();
+        assertThat(response.readyForIntake()).isFalse();
     }
 
     private void setAuditFields(Object entity) {

@@ -31,6 +31,7 @@
 - `product/planning-exit-criteria.md`
 - `product/fallback-strategy.md`
 - `product/planning-flow.md`
+- `product/planning-pt2-api.md`
 - `product/generation-flow.md`
 - `product/failure-surfaces.md`
 
@@ -58,3 +59,4 @@
 ## References
 
 - `references/harness-engineering.md`
+- AI runtime orchestration rationale: `../bukae-ai/docs/architecture/runtime-orchestration-decisions.md`

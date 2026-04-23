@@ -142,11 +142,11 @@ public class ProjectBenchmarkService {
                     project.getCurrentStep().name()
             );
             log.info(
-                    "벤치마크 분석 조회 완료: project_id={} benchmark_submission_id={} analysis_status={} ready_for_category_selection={} pending=true",
+                    "벤치마크 분석 조회 완료: project_id={} benchmark_submission_id={} analysis_status={} ready_for_intake={} pending=true",
                     projectId,
                     pendingResponse.benchmarkSubmissionId(),
                     pendingResponse.analysisStatus(),
-                    pendingResponse.readyForCategorySelection()
+                    pendingResponse.readyForIntake()
             );
             return pendingResponse;
         }

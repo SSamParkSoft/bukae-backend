@@ -52,16 +52,20 @@
 ### 2. 고정 입력 수집
 
 - API
-  - `POST /projects/{id}/category`
   - `POST /projects/{id}/intake`
 - observable
   - `IntakeResponse`
   - `ProjectDetailResponse.category`
 - DTO surface target
-  - category enum은 frontend 문서의 사용자 카테고리를 수용하도록 확장하거나 alias map을 공식화한다.
-  - `shootPlanned`는 UI helper로만 유지하고, planning 품질 기준은 `shootEnvironment`를 중심으로 한다.
-  - 현재 intake 화면은 `coreMaterial`만 직접 받고, 나머지 planning seed는 pt.1 질문 카드와 pt.2 대화에서 수집한다.
-  - intake UI에서는 `shootPlanned` 토글로 `shootEnvironment` 입력 영역을 열 수 있지만, backend/AI 판단은 `shootEnvironment`만 canonical 촬영 제약으로 본다.
+  - intake는 단일 API에서 category와 고정 입력 5개를 함께 받는다.
+  - 현재 프리세팅 입력 축은 `category`, `faceExposurePlan`, `targetDurationSec`, `shootPlanned`/`shootEnvironment`, `coreMaterial`이다.
+  - `shootPlanned`는 더 이상 UI helper-only 필드가 아니다.
+  - `shootPlanned`는 저장되고, `shootEnvironment`의 조건부 필수 여부와 planning 제약 판단에 사용된다.
+  - `coreMaterial`은 단순 메모가 아니라 상품 정보, 보유 소스, 촬영 장면, 근거 텍스트를 함께 담는 자유서술 seed다.
+  - backend는 `coreMaterial`을 해석하지 않고 raw fixed input / source constraint로 저장한다.
+  - 상품홍보 MVP의 자유서술 선분류는 `bukae-ai`의 `pt1_text_field_classifier_prompt` LLM 호출만 담당한다.
+  - AI 분류 결과는 `source_prefill`로 정규화되어 `canonicalSlotState`와 planning artifacts에 노출되고, planning / generation fallback context로 사용된다.
+  - 분류 실패 시 규칙 기반 분류 fallback을 사용하지 않고 부족 슬롯 질문으로 회수한다.
 
 ### 3. 슬롯 인터뷰
 
@@ -78,6 +82,7 @@
   - `agent-test-chat`의 pt.1은 질문 카드형 인터뷰 캔버스여야 한다.
   - MVP에서는 `PRODUCT_PROMOTION` only fast question profile을 우선 지원한다.
   - pt.1 질문 생성은 LLM 1회 또는 rule-based fallback으로 끝내야 한다.
+  - 단, 사용자 자유서술 분류는 rule-based fallback 대상이 아니다. 분류는 LLM-only이며 실패 시 빈 `source_prefill` 상태로 질문을 생성한다.
   - pt.1에서는 후보 기획안 생성, blueprint 생성, critic bundle, repair loop를 실행하지 않는다.
   - pt.1에서 backend는 부족 슬롯 중 우선순위가 높은 최대 6개 질문을 안정적으로 surface 할 수 있어야 한다.
   - 질문 카드가 아직 준비되지 않았으면 frontend는 질문 대기 문구 카드를 노출하지 않고, 로고 인디케이터만 표시하며 다음 단계 진입을 막아야 한다.

@@ -1134,9 +1134,7 @@
 
 .agent-planning-bridge-custom {
     margin-top: 10px;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 8px;
+    display: block;
 }
 
 .agent-planning-bridge-custom__input {
@@ -1158,18 +1156,6 @@
 .agent-planning-bridge-custom__input:focus {
     border-color: rgba(255, 255, 255, 0.42);
     background: rgba(255, 255, 255, 0.12);
-}
-
-.agent-planning-bridge-custom__button {
-    height: 48px;
-    border: 0;
-    border-radius: 8px;
-    padding: 0 18px;
-    background: rgba(255, 255, 255, 0.92);
-    color: #050505;
-    font: inherit;
-    font-weight: 700;
-    cursor: pointer;
 }
 
 .agent-planning-bridge-form {
@@ -1225,19 +1211,6 @@ input.agent-planning-bridge-form__control {
 .agent-planning-bridge-form__control:focus {
     border-color: rgba(255, 255, 255, 0.42);
     background: rgba(255, 255, 255, 0.12);
-}
-
-.agent-planning-bridge-form__button {
-    justify-self: end;
-    height: 48px;
-    border: 0;
-    border-radius: 8px;
-    padding: 0 22px;
-    background: rgba(255, 255, 255, 0.92);
-    color: #050505;
-    font: inherit;
-    font-weight: 700;
-    cursor: pointer;
 }
 
 .agent-planning-experience-bottom-bar {
@@ -3399,4 +3372,3 @@ body.is-leaving .agent-app {
         background-position: -100% 0;
     }
 }
-

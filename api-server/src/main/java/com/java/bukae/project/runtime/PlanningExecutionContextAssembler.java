@@ -9,6 +9,7 @@ import com.java.bukae.project.entity.GenerationRequest;
 import com.java.bukae.project.entity.IntakeSubmission;
 import com.java.bukae.project.entity.PlanningMessage;
 import com.java.bukae.project.entity.PlanningSession;
+import com.java.bukae.project.entity.PlanningView;
 import com.java.bukae.project.entity.ProductFactSheet;
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.repository.GeneratedArtifactRepository;
@@ -35,6 +36,7 @@ public class PlanningExecutionContextAssembler {
             BenchmarkAnalysis benchmarkAnalysis,
             IntakeSubmission intakeSubmission,
             ProductFactSheet factSheet,
+            PlanningView planningView,
             PlanningSession planningSession,
             BriefVersion latestBrief
     ) {
@@ -51,6 +53,8 @@ public class PlanningExecutionContextAssembler {
                 benchmarkAnalysis.getAnalysisRawPayload() != null ? benchmarkAnalysis.getAnalysisRawPayload() : Map.of(),
                 buildIntakeContext(intakeSubmission),
                 factSheet.getFactSheetPayload() != null ? factSheet.getFactSheetPayload() : Map.of(),
+                planningView != null && planningView.getCanonicalSlotState() != null ? planningView.getCanonicalSlotState() : Map.of(),
+                planningView != null && planningView.getPlanningArtifacts() != null ? planningView.getPlanningArtifacts() : Map.of(),
                 buildMessages(planningSession),
                 buildLatestBriefPayload(latestBrief),
                 buildLatestGenerationFeedback(project.getProjectId())
@@ -89,6 +93,7 @@ public class PlanningExecutionContextAssembler {
         intakeContext.put("missing_fields", normalizedFormPayload.getOrDefault("missing_fields", List.of()));
         intakeContext.put("input_quality", normalizedFormPayload.getOrDefault("input_quality", Map.of()));
         intakeContext.put("raw_input_summary", stringValue(normalizedFormPayload.get("raw_input_summary"), ""));
+        intakeContext.put("fixed_inputs", normalizedFormPayload.getOrDefault("fixed_inputs", Map.of()));
         return intakeContext;
     }
 

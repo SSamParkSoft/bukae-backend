@@ -141,14 +141,14 @@ public class ProjectRuntimeInternalService {
         submission.updateStatus(BenchmarkSubmissionStatus.COMPLETED);
         benchmarkSubmissionRepository.save(submission);
 
-        project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.CATEGORY_SELECTION);
+        project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.INTAKE_FORM);
         projectRepository.save(project);
 
         ProjectView projectView = projectViewRepository.findById(projectId)
                 .orElseGet(() -> ProjectView.from(project));
         projectView.syncFromProject(project);
         projectView.clearFailure();
-        projectView.updateSummaries(null, null, "분석이 완료되었습니다. 카테고리를 선택해 주세요.");
+        projectView.updateSummaries(null, null, "분석이 완료되었습니다. 기획 프리세팅을 입력해 주세요.");
         projectViewRepository.save(projectView);
 
         projectEventRepository.save(ProjectEvent.create(
@@ -175,6 +175,7 @@ public class ProjectRuntimeInternalService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "product fact sheet를 찾을 수 없습니다."));
         PlanningSession planningSession = planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
                 .orElse(null);
+        PlanningView planningView = planningViewRepository.findById(projectId).orElse(null);
         BriefVersion latestBrief = briefVersionRepository.findTopByProjectIdOrderByVersionNoDesc(projectId)
                 .orElse(null);
         return planningExecutionContextAssembler.assemble(
@@ -182,6 +183,7 @@ public class ProjectRuntimeInternalService {
                 benchmarkAnalysis,
                 intakeSubmission,
                 factSheet,
+                planningView,
                 planningSession,
                 latestBrief
         );
@@ -232,7 +234,9 @@ public class ProjectRuntimeInternalService {
         briefView.update(briefVersion);
         briefViewRepository.save(briefView);
 
-        if (request.readyForApproval() || planningStatus == PlanningStatus.READY_FOR_APPROVAL) {
+        boolean finalizedPlanning = hasText(request.planningMode())
+                && "finalize".equalsIgnoreCase(request.planningMode().trim());
+        if (finalizedPlanning && (request.readyForApproval() || planningStatus == PlanningStatus.READY_FOR_APPROVAL)) {
             project.updateStatus(ProjectStatus.BRIEF_REVIEW_READY, ProjectCurrentStep.BRIEF_REVIEW);
         } else {
             project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);

@@ -21,20 +21,21 @@
   - face exposure mode
   - target duration bucket
   - shoot planned
+  - shoot environment
   - core material
 - 고정 입력 수집 단계는 선택형-first를 따른다.
   - category, face exposure mode, target duration bucket은 버튼 / 칩 / 셀렉트로 먼저 잠근다.
-  - `shootEnvironment`는 촬영 / 제작 조건의 canonical input이며, `shootPlanned`는 입력 영역을 여는 UI helper다.
+  - `shootPlanned`는 직접 촬영 예정 여부로 저장되며, `shootEnvironment`의 조건부 필수 여부를 결정한다.
+  - `shootEnvironment`는 촬영 / 제작 조건의 canonical input이다.
 - `AI 기획 pt.1`은 더 이상 "기획안 선택 브리지"가 아니라 부족 슬롯 인터뷰 화면이다.
   - 분석 + 프리세팅만으로 충분하지 않은 슬롯을 AI가 계산한다.
   - MVP에서는 `PRODUCT_PROMOTION` 질문 프로필만 우선 지원한다.
-  - pt.1 질문 생성은 fast question engine의 LLM 1회 호출 또는 rule-based fallback으로 끝내야 한다.
+  - pt.1 질문 생성은 fast question engine의 LLM 1회 호출로 끝내야 한다.
+  - 자유서술 분류는 `bukae-ai`의 `pt1_text_field_classifier_prompt` LLM 호출만 canonical source이며, 실패 시 부족 슬롯 질문으로 회수한다.
   - pt.1에서는 후보 기획안 생성, blueprint 생성, critic bundle, repair loop를 실행하지 않는다.
   - 부족 슬롯 중 우선순위가 높은 질문 카드를 동시에 노출한다.
-  - 기본은 4개를 먼저 노출하고, category상 필수 정보가 더 필요하면 최대 6개까지 확장한다.
   - 각 카드에는 질문 번호, 질문 본문, 분석 근거 요약, 선택지 버튼이 함께 있어야 한다.
-  - 사용자는 카드형 선택지로 빠르게 응답하고, 충분히 채워지면 pt.2로 넘어간다.
-- 질문 기본 순서는 `hook_point -> story_direction -> core_message -> target_reaction -> cta_goal` 이지만, category와 intake 상태에 따라 첫 4개 질문 묶음은 달라질 수 있다.
+  - 사용자는 카드형 선택지 또는 폼으로 빠르게 응답하고, 모든 pt.1 질문이 끝나면 pt.2 또는 다음 단계로 넘어간다.
 - MVP 상품홍보 기준 질문 우선순위는 `target_audience -> viewer_problem -> main_benefit -> cta_goal -> benchmark_transfer_intent -> proof_source`다.
 - 각 질문은 분석 근거를 먼저 보여주고, 선택지형 응답과 `직접 입력`을 함께 제공해야 한다.
 - 답변이 부족하면 같은 슬롯에 대해 최대 2회까지 보완 질문을 허용한다.
@@ -57,7 +58,9 @@
 - brief 승인 가능 상태와 보정 필요 상태가 구분돼야 한다.
 - `clarifyingQuestions`는 분석 근거 기반 질문과 선택지를 함께 담아야 한다. AI worker는 pt.1 fast question engine으로 `PRODUCT_PROMOTION` 기준표, intake fixed inputs, benchmark compact context만 사용해 질문을 만든다.
 - 전체 benchmark raw payload는 pt.1 질문 prompt에 넣지 않는다.
-- pt.1 LLM은 질문 문구와 선택지 개인화만 담당하며, readiness 계산과 필수 슬롯 체계는 deterministic code가 담당한다.
+- pt.1 질문 LLM은 질문 문구와 선택지 개인화를 담당한다.
+- 자유서술 선분류는 별도 LLM classifier가 담당하고, 필드 충분성 / readiness 평가는 `slot_readiness_evaluator_prompt` LLM 평가를 canonical 기준으로 사용한다.
+- deterministic code는 schema validation, 허용 slot 필터링, 질문 중복 제거에만 사용한다.
 - LLM 질문 보정 결과는 너무 짧은 질문, 중복 선택지, 허용되지 않은 slot, 슬롯 중복을 제거한 뒤 안전한 값만 overlay한다.
 - 질문 생성 중에는 pt.1 질문 대기 텍스트 카드를 노출하지 않고, 큰 `bukae.svg` 로고 인디케이터를 보여준다.
 - pt.1 답변은 `POST /planning/messages`에 `messageType=slot_answer`와 `payload.answer_source=planning_pt1`로 제출한다.
@@ -66,22 +69,27 @@
 - supporting slot에는 고정 입력에서 잠근 값이 함께 반영돼야 한다.
   - `target_duration_sec`
   - `face_plan`
+  - `shoot_planned`
   - `shoot_environment`
   - `core_material`
+- `canonicalSlotState.source_prefill`은 AI 자유서술 분류 결과를 담는다.
+  - backend는 이를 직접 생성하지 않는다.
+  - planning / generation은 fact sheet 값이 비어 있을 때 `source_prefill.subject_card`와 `source_prefill.slot_prefill`을 fallback context로 사용한다.
 - category별로 질문 우선순위가 달라질 수 있다는 사실이 projection에서도 드러나야 한다.
 
 ## pt.1 -> pt.2 전환 계약
 
-- pt.1의 `다음 단계` 버튼은 `clarifyingQuestions`가 비어 있을 때 비활성화한다.
-- 기본 활성화 기준은 `canonicalSlotState.readiness_level >= DRAFTABLE`이다.
-- legacy fallback 기준은 `canonicalSlotState.required_slots` 중 최소 3개 충족과 `canonicalSlotState.priority_slots` 상위 2개 충족이다.
-- frontend draft 답변은 즉시 반응성을 위해 보조로 사용하되, canonical 판단은 `canonicalSlotState`를 우선한다.
+- pt.1의 `다음 단계` 버튼은 내려온 pt.1 질문을 모두 답변했을 때만 활성화한다.
+- pt.1 결과가 `planningArtifacts.pt1_question_context.ready_to_finalize=true`이고 `clarifyingQuestions`가 비어 있으면 pt.2를 열지 않고 `finalize_planning`을 보낼 수 있다.
 - 사용자가 pt.2로 진입하면 `POST /planning/messages`에 `messageType=planning_workspace_entered`를 보낸다.
 - `planning_workspace_entered` payload는 `planning_session_id`, `answered_question_ids`, `answered_count`, `selected_angle_id`를 포함한다.
-- `planning_workspace_entered`는 heavy planning 엔진 시작 트리거다.
+- `planning_workspace_entered`는 heavy planning 시작 트리거가 아니라 `detail interview mode entered` 기록이다.
 - `slot_answer`는 pt.1 슬롯 저장 / 경량 병합만 수행하고, 답변마다 heavy planning pipeline을 실행하지 않는다.
+- pt.2의 `free_text` / `revision_note`는 detail-gap 질문 1개를 갱신하는 경량 루프만 실행한다.
+- 최종 기획안/스크립트 생성을 시작할 때만 `messageType=finalize_planning`을 보낸다.
+- `finalize_planning`만 heavy planning pipeline을 1회 실행하며, 완료 후 `planningStatus=READY_FOR_APPROVAL`, `readyForApproval=true`, `projectStatus=BRIEF_REVIEW_READY`가 될 수 있다.
 - pt.2 채팅 transcript는 사용자/assistant 대화만 보여준다.
-- `planning_summary`, `candidate_angles`, `system_summary`, `refresh_request`, `planning_workspace_entered`는 내부 control message로 보고 숨긴다.
+- `planning_summary`, `candidate_angles`, `system_summary`, `refresh_request`, `planning_workspace_entered`, `finalize_planning`는 내부 control message로 보고 숨긴다.
 
 ## pt.2 UI 계약
 
@@ -90,3 +98,7 @@
 - user avatar는 assets의 `weui_me-outlined.svg`를 사용한다.
 - 채팅 thread는 입력창 위 남은 높이 안에서 세로 스크롤된다.
 - 메시지를 화면에 맞추기 위해 최근 N개로 자르지 않고 전체 transcript를 렌더링한 뒤 스크롤로 탐색한다.
+- pt.2는 heavy planning 결과 화면이 아니라 detail 질문 대화 화면이다.
+- 한 번에 질문 1개만 보여주고, 답변을 반영한 뒤 다음 질문을 계산한다.
+- heavy planning은 pt.2 대화 중 실행하지 않고, 최종 생성 직전에 1회만 실행한다.
+- `planningArtifacts.detail_gap_state.is_sufficient=true`이고 `clarifyingQuestions`가 비어 있으면 frontend는 최종 생성 버튼을 노출한다.

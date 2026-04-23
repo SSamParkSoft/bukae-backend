@@ -1,8 +1,6 @@
 package com.java.bukae.project.controller;
 
-import com.java.bukae.project.dto.request.SelectCategoryRequest;
 import com.java.bukae.project.dto.request.SubmitIntakeRequest;
-import com.java.bukae.project.dto.response.CategorySelectionResponse;
 import com.java.bukae.project.dto.response.IntakeResponse;
 import com.java.bukae.project.service.ProjectIntakeService;
 import com.java.bukae.security.principal.UserPrincipal;
@@ -25,16 +23,6 @@ import java.util.UUID;
 public class ProjectIntakeController {
 
     private final ProjectIntakeService projectIntakeService;
-
-    @PostMapping("/category")
-    public ResponseEntity<CategorySelectionResponse> selectCategory(
-            @AuthenticationPrincipal UserPrincipal principal,
-            @PathVariable UUID projectId,
-            @Valid @RequestBody SelectCategoryRequest request
-    ) {
-        CategorySelectionResponse response = projectIntakeService.selectCategory(projectId, principal.getId(), request);
-        return ResponseEntity.ok(response);
-    }
 
     @PostMapping("/intake")
     public ResponseEntity<IntakeResponse> submitIntake(

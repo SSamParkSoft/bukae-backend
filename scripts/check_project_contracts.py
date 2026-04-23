@@ -11,7 +11,6 @@ PROJECT_ROOT = REPO / "api-server" / "src" / "main" / "java" / "com" / "java" / 
 
 EXPECTED_SIGNAL_NAMES = {
     "submitBenchmark",
-    "selectCategory",
     "submitIntake",
     "submitPlanningMessage",
     "approveBrief",
