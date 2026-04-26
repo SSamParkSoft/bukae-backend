@@ -218,13 +218,16 @@ public class ProjectRuntimeInternalService {
         planningSessionRepository.save(session);
 
         if (hasText(request.assistantMessage())) {
+            String assistantMessageType = request.clarifyingQuestions() != null && !request.clarifyingQuestions().isEmpty()
+                    ? "clarifying_question"
+                    : "system_summary";
             planningMessageRepository.save(PlanningMessage.create(
                     session.getPlanningSessionId(),
                     projectId,
                     "assistant",
-                    "system_summary",
+                    assistantMessageType,
                     request.assistantMessage().trim(),
-                    null
+                    buildAssistantMessagePayload(request, assistantMessageType)
             ));
         }
 
@@ -569,6 +572,28 @@ public class ProjectRuntimeInternalService {
 
     private Map<String, Object> copyMap(Map<String, Object> payload) {
         return payload == null ? Map.of() : new LinkedHashMap<>(payload);
+    }
+
+    private Map<String, Object> buildAssistantMessagePayload(
+            PlanningResultUpsertRequest request,
+            String assistantMessageType
+    ) {
+        if (!"clarifying_question".equals(assistantMessageType)
+                || request.clarifyingQuestions() == null
+                || request.clarifyingQuestions().isEmpty()) {
+            return null;
+        }
+        Map<String, Object> question = copyMap(request.clarifyingQuestions().get(0));
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("event_type", "pt2_question");
+        payload.put("question", question);
+        payload.put("question_id", traceObjectValue(
+                question.getOrDefault("questionId", question.get("question_id"))
+        ));
+        payload.put("slot_key", traceObjectValue(
+                question.getOrDefault("slotKey", question.getOrDefault("slot_key", question.get("slot")))
+        ));
+        return payload;
     }
 
     private Map<String, Object> objectMap(Object value) {

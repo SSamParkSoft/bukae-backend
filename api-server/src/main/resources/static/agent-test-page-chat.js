@@ -476,6 +476,7 @@
     function buildPlanningExperienceMessages({ planning = {}, selectedAngle, transcriptMessages, brief, draft = {}, canFinalizePlanning = false }) {
         const baseMessages = [];
         const nextQuestion = Array.isArray(planning?.clarifyingQuestions) ? planning.clarifyingQuestions[0] : null;
+        const hasRenderedNextQuestion = transcriptHasQuestion(transcriptMessages, nextQuestion);
         if (!transcriptMessages.length && nextQuestion?.question) {
             baseMessages.push(buildPlanningQuestionMessage(nextQuestion));
         }
@@ -487,7 +488,7 @@
                 });
             });
         }
-        if (transcriptMessages.length && nextQuestion?.question && !brief && !canFinalizePlanning) {
+        if (transcriptMessages.length && nextQuestion?.question && !hasRenderedNextQuestion && !brief && !canFinalizePlanning) {
             baseMessages.push(buildPlanningQuestionMessage(nextQuestion));
         }
         if (brief) {
@@ -622,7 +623,39 @@
     function getVisiblePlanningMessages(messages) {
         const source = Array.isArray(messages) ? messages : [];
         const hiddenTypes = new Set(["planning_summary", "candidate_angles", "system_summary", "refresh_request", "planning_workspace_entered", "slot_answer"]);
-        return source.filter((message) => !hiddenTypes.has(String(message?.messageType || "").toLowerCase()));
+        return source
+            .filter((message) => !hiddenTypes.has(String(message?.messageType || message?.message_type || "").toLowerCase()))
+            .sort(comparePlanningMessageCreatedAt);
+    }
+
+    function transcriptHasQuestion(messages, question) {
+        const questionText = normalizeTranscriptText(question?.question || "");
+        if (!questionText) {
+            return false;
+        }
+        return (Array.isArray(messages) ? messages : []).some((message) => (
+            String(message?.role || "").toLowerCase() !== "user"
+            && normalizeTranscriptText(message?.content || "") === questionText
+        ));
+    }
+
+    function comparePlanningMessageCreatedAt(left, right) {
+        const leftTime = Date.parse(left?.createdAt || left?.created_at || "");
+        const rightTime = Date.parse(right?.createdAt || right?.created_at || "");
+        if (Number.isNaN(leftTime) && Number.isNaN(rightTime)) {
+            return 0;
+        }
+        if (Number.isNaN(leftTime)) {
+            return 1;
+        }
+        if (Number.isNaN(rightTime)) {
+            return -1;
+        }
+        return leftTime - rightTime;
+    }
+
+    function normalizeTranscriptText(value) {
+        return String(value || "").replace(/\s+/g, " ").trim();
     }
 
     function normalizePlanningFormFields(fields) {

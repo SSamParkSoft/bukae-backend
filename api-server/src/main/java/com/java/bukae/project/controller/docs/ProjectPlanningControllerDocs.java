@@ -34,6 +34,7 @@ public interface ProjectPlanningControllerDocs {
             - `readyForApproval=true`이면 상세 브리프는 `GET /briefs`에서 조회합니다.
             - `messages`에는 control message가 포함될 수 있으므로 채팅 UI는 `slot_answer`, `planning_workspace_entered`,
               `finalize_planning`, `refresh_request`, `system_summary`, `planning_summary`, `candidate_angles`를 숨깁니다.
+            - PT2 assistant 질문 이력은 `messageType=clarifying_question`으로 누적되며, 채팅 transcript에 노출합니다.
             """, security = @SecurityRequirement(name = "bearerAuth"))
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "planning projection 조회 성공", content = @Content(schema = @Schema(implementation = PlanningResponse.class))),

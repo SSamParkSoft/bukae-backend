@@ -189,6 +189,8 @@
   - user avatar는 `weui_me-outlined.svg`를 사용한다.
   - 채팅 thread는 입력창 위 남은 높이 안에서 `overflow-y: auto`로 스크롤된다.
   - `planning_summary`, `candidate_angles`, `system_summary`, `refresh_request`, `planning_workspace_entered` 같은 control message는 transcript에 노출하지 않는다.
+  - PT2 assistant 질문 이력은 `clarifying_question` message로 누적하고, transcript에서는 생성시간 오름차순으로 보여준다.
+  - 현재 projection의 `clarifyingQuestions[0]`가 이미 `clarifying_question` transcript에 있으면 중복 렌더링하지 않는다.
   - pt.2 next rail은 가이드 화면으로 바로 이동하지 않는다. 먼저 `ready_to_finalize` 상태에서 `finalize_planning`을 보내고, 생성된 `REVIEW_READY` 최종 기획안을 내부 확정 처리한 뒤 guide/generation 단계로 이동한다.
   - 최종 기획안이 생성되면 chat workspace에 제목, 상태, 요약, 핵심 슬롯 preview를 표시한다.
   - MVP에서는 유저에게 별도의 브리프 승인/수정 선택지를 노출하지 않는다. 내부 `BriefVersion`/approve API는 generation 전제 조건을 만족시키기 위한 시스템 구현 디테일이다.

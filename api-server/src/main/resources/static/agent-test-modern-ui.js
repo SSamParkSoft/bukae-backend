@@ -700,6 +700,7 @@ function renderChatPage(initial = false) {
     });
 
     bindChatForms(initial);
+    scrollPlanningChatToBottom();
 }
 
 window.agentTestModernRenderChatPage = renderChatPage;
@@ -2329,8 +2330,25 @@ function deriveAngleHighlights(angle) {
 function getVisiblePlanningMessages(messages) {
     const source = Array.isArray(messages) ? messages : [];
     const hiddenTypes = new Set(["planning_summary", "candidate_angles", "system_summary", "refresh_request", "planning_workspace_entered", "slot_answer"]);
-    const filtered = source.filter((message) => !hiddenTypes.has(String(message?.messageType || "").toLowerCase()));
+    const filtered = source
+        .filter((message) => !hiddenTypes.has(String(message?.messageType || message?.message_type || "").toLowerCase()))
+        .sort(comparePlanningMessageCreatedAt);
     return filtered;
+}
+
+function comparePlanningMessageCreatedAt(left, right) {
+    const leftTime = Date.parse(left?.createdAt || left?.created_at || "");
+    const rightTime = Date.parse(right?.createdAt || right?.created_at || "");
+    if (Number.isNaN(leftTime) && Number.isNaN(rightTime)) {
+        return 0;
+    }
+    if (Number.isNaN(leftTime)) {
+        return 1;
+    }
+    if (Number.isNaN(rightTime)) {
+        return -1;
+    }
+    return leftTime - rightTime;
 }
 
 function buildPlanningAngleDetail(angle, selectedIndex) {
@@ -2957,6 +2975,16 @@ function bindChatForms(initial = false) {
         });
     });
     refreshPlanningEnterWorkspaceButtonState();
+}
+
+function scrollPlanningChatToBottom() {
+    const thread = document.querySelector(".agent-planning-chat-thread");
+    if (!thread) {
+        return;
+    }
+    window.requestAnimationFrame(() => {
+        thread.scrollTop = thread.scrollHeight;
+    });
 }
 
 function handlePlanningCustomInputChanged(input, { immediate = false } = {}) {
