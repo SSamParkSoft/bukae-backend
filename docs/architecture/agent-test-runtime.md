@@ -32,7 +32,7 @@
 
 ## 기대 역할
 
-- URL 입력 -> 분석 -> 고정 입력 -> 슬롯 인터뷰 -> 기획안 승인 -> 산출물 생성 흐름을 실제 API로 재현
+- URL 입력 -> 분석 -> 고정 입력 -> 슬롯 인터뷰 -> 최종 기획안 확인 -> 산출물 생성 흐름을 실제 API로 재현
 - loading / failure / retry 상태를 시각적으로 드러냄
 - workflow 결과를 projection/API 기준으로 검증
 - `/`는 제품형 시작 허브의 canonical entry로 사용한다.
@@ -84,7 +84,7 @@
   - 현재 구현은 `기획 프리세팅` 전용 화면이다.
   - category preset, face exposure, target duration, shoot planned, core material만 현재 UI에서 받는다.
 - `agent-test-chat.html`
-  - planning workspace와 brief review를 한 화면에서 다룬다.
+  - planning workspace와 최종 기획안 확인을 한 화면에서 다룬다.
 - `agent-test-guide.html`
   - generation 결과, review command, artifact drawer를 한 화면에서 다룬다.
 
@@ -186,6 +186,10 @@
   - user avatar는 `weui_me-outlined.svg`를 사용한다.
   - 채팅 thread는 입력창 위 남은 높이 안에서 `overflow-y: auto`로 스크롤된다.
   - `planning_summary`, `candidate_angles`, `system_summary`, `refresh_request`, `planning_workspace_entered` 같은 control message는 transcript에 노출하지 않는다.
+  - pt.2 next rail은 가이드 화면으로 바로 이동하지 않는다. 먼저 `ready_to_finalize` 상태에서 `finalize_planning`을 보내고, 생성된 `REVIEW_READY` 최종 기획안을 내부 확정 처리한 뒤 guide/generation 단계로 이동한다.
+  - 최종 기획안이 생성되면 chat workspace에 제목, 상태, 요약, 핵심 슬롯 preview를 표시한다.
+  - MVP에서는 유저에게 별도의 브리프 승인/수정 선택지를 노출하지 않는다. 내부 `BriefVersion`/approve API는 generation 전제 조건을 만족시키기 위한 시스템 구현 디테일이다.
+  - guide 화면은 generation preview가 없을 때 placeholder scene을 만들지 않고 pre-generation empty state를 표시한다.
 
 ## 현재 intake surface 메모
 
@@ -221,4 +225,4 @@
 - 분석 요약 handoff와 idea seed 영역은 현재 intake 화면에서 제거된 상태다.
 - `agent-test-chat`은 `canonicalSlotState`를 그대로 보여주며, revise 요청이 들어오면 `reopened_slots`와 `requested_values`를 함께 표시해야 한다.
 - `agent-test-guide`는 `productionSurface.revision_focus`를 읽어 다시 열린 슬롯, scene/script 재작성 포인트, 권장 요청값을 보여줘야 한다.
-- guide 화면에서 사용자가 수정 포인트 버튼을 누르면 `briefRevisionNote`가 자동으로 채워지고, 같은 화면에서 바로 `brief-revise`를 보낸 뒤 chat 화면으로 돌아가 planning 후속 질문을 이어갈 수 있어야 한다.
+- MVP guide 화면에서는 브리프 수정 선택지를 노출하지 않는다. 생성 결과 수정 루프는 후속 버전에서 별도 UX로 다룬다.

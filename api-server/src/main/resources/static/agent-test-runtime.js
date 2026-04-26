@@ -979,8 +979,8 @@ function actionLoadingMessage(name) {
         "planning-refresh-options": "새 기획안을 다시 요청하는 중입니다.",
         "planning-refresh": "기획 결과를 새로 불러오는 중입니다.",
         "planning-enter-workspace": "선택한 기획안을 작업 흐름에 반영하는 중입니다.",
-        "brief-approve": "브리프 승인을 처리하는 중입니다.",
-        "brief-revise": "브리프 수정 요청을 전달하는 중입니다.",
+        "brief-approve": "최종 기획안을 확정하는 중입니다.",
+        "brief-revise": "최종 기획안 수정 요청을 전달하는 중입니다.",
         "generation-create": "생성 요청을 시작하는 중입니다.",
         "generation-refresh": "생성 결과를 새로 불러오는 중입니다.",
         "generation-fetch-artifact": "산출물 미리보기를 불러오는 중입니다.",
@@ -1831,7 +1831,7 @@ async function renderRuntimeChatPage(initial = false) {
         title: "planning fallback 화면",
         description: "modern-ui planning 렌더러가 없어서 현재 planning 상태만 표시합니다.",
         status: planning.planningStatus || state.project?.status || "PENDING",
-        message: "실제 슬롯 인터뷰, 각도 선택, 브리프 검토 UI는 modern-ui가 담당합니다.",
+        message: "실제 슬롯 인터뷰, 각도 선택, 최종 기획안 확인 UI는 modern-ui가 담당합니다.",
         items: [
             { title: "latest summary", value: planning.latestSummary || "없음" },
             { title: "current question", value: planning.currentQuestion || "없음" },
@@ -1994,7 +1994,7 @@ function buildPlanningAngleSelectionMessage(angle) {
         `angle_id=${angleId}`,
         `title=${title}`,
         summary ? `summary=${summary}` : "",
-        "이 방향을 기준으로 이후 브리프와 대화 흐름을 맞춰 주세요."
+        "이 방향을 기준으로 이후 최종 기획안과 대화 흐름을 맞춰 주세요."
     ].filter(Boolean).join("\n");
 }
 
@@ -2012,6 +2012,7 @@ async function submitPlanningAngleSelection() {
         updateState((draft) => {
             draft.draft.planningWorkspacePending = false;
             draft.draft.planningWorkspaceReady = false;
+            draft.draft.planningMessage = "";
             draft.error = null;
         });
         await refreshProjectBundle();
@@ -2035,6 +2036,7 @@ async function submitPlanningAngleSelection() {
             const chatStarted = hasPlanningChatStarted(state.planning, planningSessionId);
             draft.draft.planningWorkspacePending = !chatStarted;
             draft.draft.planningWorkspaceReady = chatStarted;
+            draft.draft.planningMessage = "";
             draft.draft.committedPlanningAngleId = angleId;
             draft.draft.committedPlanningSessionId = planningSessionId;
             draft.error = null;
@@ -2050,6 +2052,7 @@ async function submitPlanningAngleSelection() {
             const chatStarted = hasPlanningChatStarted(state.planning, planningSessionId);
             draft.draft.planningWorkspacePending = !chatStarted;
             draft.draft.planningWorkspaceReady = chatStarted;
+            draft.draft.planningMessage = "";
             draft.error = null;
         });
         renderRuntimePage();
@@ -2060,6 +2063,7 @@ async function submitPlanningAngleSelection() {
     updateState((draft) => {
         draft.draft.planningWorkspacePending = true;
         draft.draft.planningWorkspaceReady = false;
+        draft.draft.planningMessage = "";
         draft.draft.committedPlanningAngleId = angleId;
         draft.draft.committedPlanningSessionId = planningSessionId;
         draft.error = null;
@@ -2087,6 +2091,7 @@ async function submitPlanningAngleSelection() {
         const chatStarted = hasPlanningChatStarted(response, activePlanningSessionId);
         draft.draft.planningWorkspacePending = !chatStarted;
         draft.draft.planningWorkspaceReady = chatStarted;
+        draft.draft.planningMessage = "";
         draft.draft.committedPlanningAngleId = angleId;
         draft.draft.committedPlanningSessionId = activePlanningSessionId;
         draft.error = null;
@@ -2107,6 +2112,7 @@ async function finalizePlanning() {
     updateState((draft) => {
         draft.draft.planningWorkspacePending = true;
         draft.draft.planningWorkspaceReady = false;
+        draft.draft.planningMessage = "";
         draft.error = null;
     });
     const response = await apiRequest(`/projects/${state.projectId}/planning/messages`, {
@@ -2124,11 +2130,16 @@ async function finalizePlanning() {
         draft.planning = response;
         draft.draft.planningWorkspacePending = false;
         draft.draft.planningWorkspaceReady = false;
+        draft.draft.planningMessage = "";
         draft.error = null;
     });
     await refreshProjectBundle();
     await refreshPlanningBundle();
     await refreshBriefsBundle();
+    const latestBrief = state.briefs?.[0];
+    if (latestBrief?.briefVersionId) {
+        await refreshBriefDetail(latestBrief.briefVersionId).catch(() => null);
+    }
     renderRuntimePage();
 }
 
@@ -2137,7 +2148,7 @@ function buildPlanningPt1CompleteMessage(answers) {
     return [
         "AI 기획 pt.1 질문 답변을 마치고 pt.2 대화 단계로 진입합니다.",
         `answered_count=${answerCount}`,
-        "이전 slot_answer payload들을 기준으로 다음 대화와 브리프 생성을 이어가 주세요."
+        "이전 slot_answer payload들을 기준으로 다음 대화와 최종 기획안 생성을 이어가 주세요."
     ].join("\n");
 }
 
@@ -2228,7 +2239,7 @@ async function refreshPlanningOptions() {
 async function approveBrief() {
     const brief = state.briefDetail || state.briefs[0];
     if (!state.projectId || !brief?.briefVersionId) {
-        throw new Error("승인할 brief가 없습니다.");
+        throw new Error("확정할 최종 기획안이 없습니다.");
     }
     if (brief.status === "APPROVED") {
         updateState((draft) => {
@@ -2239,7 +2250,7 @@ async function approveBrief() {
         return;
     }
     if (brief.status !== "REVIEW_READY") {
-        throw new Error("아직 승인 가능한 브리프가 아닙니다. 기획을 더 조정해서 검토 가능 상태로 만든 뒤 승인해 주세요.");
+        throw new Error("아직 확정 가능한 최종 기획안이 아닙니다. 기획이 완료된 뒤 다시 시도해 주세요.");
     }
 
     const approvedBrief = await apiRequest(`/projects/${state.projectId}/briefs/${brief.briefVersionId}/approve`, {
@@ -2263,7 +2274,7 @@ async function approveBrief() {
 async function requestBriefRevision() {
     const brief = resolveRevisionTargetBrief();
     if (!state.projectId || !brief?.briefVersionId) {
-        throw new Error("수정 요청할 brief가 없습니다.");
+        throw new Error("수정 요청할 최종 기획안이 없습니다.");
     }
     const revisionNote = (state.draft.briefRevisionNote || "").trim();
     if (!revisionNote) {
@@ -2337,7 +2348,7 @@ function buildBriefRevisionNoteFromGeneration({ slot, requestedValue, targetType
         parts.push(`${labelPrefix}: ${targetLabel}`);
     }
     if (!parts.length) {
-        parts.push("generation 결과를 바탕으로 브리프를 다시 조정해 주세요.");
+        parts.push("generation 결과를 바탕으로 최종 기획안을 다시 조정해 주세요.");
     }
     return parts.join("\n");
 }
@@ -2364,7 +2375,7 @@ async function renderRuntimeGuidePage(initial = false) {
         return;
     }
     if (!state.projectId) {
-        renderRuntimeMissingProjectPage("generation을 테스트하려면 먼저 project와 brief가 필요합니다.");
+        renderRuntimeMissingProjectPage("generation을 테스트하려면 먼저 project와 최종 기획안이 필요합니다.");
         return;
     }
 

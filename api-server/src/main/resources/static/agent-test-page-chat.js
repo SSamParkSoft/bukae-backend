@@ -40,7 +40,7 @@
         const title = isWorkspace ? "AI 기획 pt.2" : "AI 기획 pt.1";
         const subtitle = "레퍼런스 영상분석을 바탕으로 질문에 답해주세요. AI가 다음 영상의 기획 방향을 제안해 드릴게요.";
         const contentHTML = isWorkspace
-            ? buildPlanningChatExperience({ planning, selectedAngle, messages, brief, draft })
+            ? buildPlanningChatExperience({ planning, selectedAngle, messages, brief, draft, canFinalizePlanning })
             : buildPlanningPresetBridge({ questions: pt1Questions, canEnterWorkspace, canFinalizePlanning, readyForApproval: planning?.readyForApproval === true });
         const overlayHTML = processing ? buildPlanningExperienceLoadingOverlay({
             title: processingTitle,
@@ -59,6 +59,7 @@
                 ${buildPlanningExperienceNextRail({
                     isWorkspace,
                     guideHref,
+                    brief,
                     canEnterWorkspace,
                     canFinalizePlanning,
                     loadingActive
@@ -102,11 +103,18 @@
         ], previousHref);
     }
 
-    function buildPlanningExperienceNextRail({ isWorkspace, guideHref, canEnterWorkspace = false, canFinalizePlanning = false, loadingActive = false } = {}) {
+    function buildPlanningExperienceNextRail({ isWorkspace, guideHref, brief = null, canEnterWorkspace = false, canFinalizePlanning = false, loadingActive = false } = {}) {
+        const briefStatus = String(brief?.status || "");
+        const canApproveBrief = briefStatus === "REVIEW_READY";
+        const canOpenGuide = briefStatus === "APPROVED";
         const nextBody = canFinalizePlanning
             ? buildExperienceNextButton("agent-planning-experience", "planning-finalize", "다음 단계", "", !loadingActive ? "" : " disabled")
             : isWorkspace
-            ? buildExperienceNextLink("agent-planning-experience", guideHref)
+            ? canApproveBrief
+                ? buildExperienceNextButton("agent-planning-experience", "brief-approve", "촬영가이드로 이동", "", !loadingActive ? "" : " disabled")
+                : canOpenGuide
+                    ? buildExperienceNextLink("agent-planning-experience", guideHref, "촬영가이드로 이동")
+                    : buildExperienceNextButton("agent-planning-experience", "planning-finalize", "다음 단계", "", " disabled")
             : buildExperienceNextButton("agent-planning-experience", "planning-enter-workspace", "다음 단계", "", canEnterWorkspace && !loadingActive ? "" : " disabled");
         return `
             <aside class="agent-planning-experience-next">
@@ -412,7 +420,7 @@
         );
         const resolvedDescription = description || (
             loadingAction === "planning-finalize"
-                ? "수집된 답변을 바탕으로 기획안과 브리프 초안을 정리하고 있습니다."
+                ? "수집된 답변을 바탕으로 최종 기획안을 정리하고 있습니다."
                 : "PT1 답변을 정리하고 다음 질문 화면을 준비하고 있습니다."
         );
         return `
@@ -430,21 +438,22 @@
         `;
     }
 
-    function buildPlanningChatExperience({ planning = {}, selectedAngle, messages, brief, draft = {} }) {
+    function buildPlanningChatExperience({ planning = {}, selectedAngle, messages, brief, draft = {}, canFinalizePlanning = false }) {
         const transcriptMessages = getVisiblePlanningMessages(messages);
-        const chatMessages = buildPlanningExperienceMessages({ planning, selectedAngle, transcriptMessages, brief, draft });
+        const chatMessages = buildPlanningExperienceMessages({ planning, selectedAngle, transcriptMessages, brief, draft, canFinalizePlanning });
         return `
             <section class="agent-planning-chat-experience">
                 <div class="agent-planning-chat-thread">
                     ${chatMessages.map((message) => buildPlanningExperienceBubble(message)).join("")}
                 </div>
-                ${buildPlanningExperienceComposer({ brief, draft })}
+                ${buildPlanningBriefPreview(brief)}
+                ${buildPlanningExperienceComposer({ brief, draft, canFinalizePlanning })}
                 <div class="agent-planning-chat-spacer" aria-hidden="true"></div>
             </section>
         `;
     }
 
-    function buildPlanningExperienceMessages({ planning = {}, selectedAngle, transcriptMessages, brief, draft = {} }) {
+    function buildPlanningExperienceMessages({ planning = {}, selectedAngle, transcriptMessages, brief, draft = {}, canFinalizePlanning = false }) {
         const baseMessages = [];
         const nextQuestion = Array.isArray(planning?.clarifyingQuestions) ? planning.clarifyingQuestions[0] : null;
         if (!transcriptMessages.length && nextQuestion?.question) {
@@ -467,10 +476,84 @@
         if (brief) {
             baseMessages.push({
                 role: "assistant",
-                html: "<p>브리프 초안이 준비됐어요. 다음 단계로 이동하기 전에 필요한 수정이 있으면 아래 입력창에 남겨주세요.</p>",
+                html: "<p>최종 기획안이 준비됐어요. 확인 후 오른쪽 버튼을 눌러 촬영가이드와 스크립트 생성으로 이동해 주세요.</p>",
+            });
+        } else if (canFinalizePlanning) {
+            baseMessages.push({
+                role: "assistant",
+                html: "<p>필요한 정보가 충분히 모였어요. 이제 최종 기획안을 생성하겠습니다. 오른쪽의 다음 단계 버튼을 눌러 주세요.</p>",
             });
         }
         return baseMessages;
+    }
+
+    function buildPlanningBriefPreview(brief) {
+        if (!brief) {
+            return "";
+        }
+        const projectBrief = brief.projectBrief && typeof brief.projectBrief === "object" ? brief.projectBrief : {};
+        const briefRows = [
+            ["핵심 상품", pickBriefValue(projectBrief, ["product_name", "productName", "core_subject", "coreSubject"])],
+            ["타겟", pickBriefValue(projectBrief, ["target_audience", "targetAudience"])],
+            ["핵심 메시지", pickBriefValue(projectBrief, ["core_message", "coreMessage"])],
+            ["훅 방향", pickBriefValue(projectBrief, ["hook_direction", "hookDirection"])],
+            ["CTA", pickBriefValue(projectBrief, ["cta_direction", "ctaDirection", "cta_goal", "ctaGoal"])],
+        ].filter(([, value]) => value);
+        const status = String(brief.status || "DRAFT");
+        return `
+            <section class="agent-planning-brief-preview" aria-label="최종 기획안">
+                <div class="agent-planning-brief-preview__head">
+                    <div>
+                        <span class="agent-chip is-neutral">최종 기획안 v${escapeHTML(String(brief.versionNo || 1))} · ${escapeHTML(formatPlanningResultStatus(status))}</span>
+                        <h2>${escapeHTML(brief.title || "최종 기획안")}</h2>
+                    </div>
+                </div>
+                ${brief.planningSummary ? `<p>${escapeHTML(brief.planningSummary)}</p>` : ""}
+                ${briefRows.length ? `
+                    <div class="agent-planning-brief-preview__grid">
+                        ${briefRows.map(([label, value]) => `
+                            <article>
+                                <strong>${escapeHTML(label)}</strong>
+                                <span>${escapeHTML(value)}</span>
+                            </article>
+                        `).join("")}
+                    </div>
+                ` : ""}
+            </section>
+        `;
+    }
+
+    function formatPlanningResultStatus(status) {
+        if (status === "REVIEW_READY") {
+            return "생성 준비 완료";
+        }
+        if (status === "APPROVED") {
+            return "확정됨";
+        }
+        return "작성 중";
+    }
+
+    function pickBriefValue(source, keys) {
+        for (const key of keys) {
+            const value = source?.[key];
+            if (Array.isArray(value)) {
+                const compact = value.map((item) => String(item || "").trim()).filter(Boolean).slice(0, 3).join(", ");
+                if (compact) {
+                    return compact;
+                }
+            }
+            if (value && typeof value === "object") {
+                const title = value.title || value.name || value.summary || value.description;
+                if (title) {
+                    return String(title);
+                }
+            }
+            const text = String(value || "").trim();
+            if (text) {
+                return text;
+            }
+        }
+        return "";
     }
 
     function buildPlanningExperienceBubble(message) {
@@ -487,12 +570,15 @@
         `;
     }
 
-    function buildPlanningExperienceComposer({ brief, draft = {} }) {
+    function buildPlanningExperienceComposer({ brief, draft = {}, canFinalizePlanning = false }) {
+        if (brief || canFinalizePlanning) {
+            return "";
+        }
         return `
             <section class="agent-planning-composer agent-planning-experience-composer">
                 <label class="sr-only" for="agent-planning-message">입력</label>
                 <textarea id="agent-planning-message" rows="1" placeholder="입력">${escapeHTML(draft.planningMessage || "")}</textarea>
-                <label class="sr-only" for="agent-brief-revision-note">브리프 수정 메모</label>
+                <label class="sr-only" for="agent-brief-revision-note">최종 기획안 수정 메모</label>
                 <textarea id="agent-brief-revision-note" rows="1" hidden>${escapeHTML(draft.briefRevisionNote || "")}</textarea>
                 <div class="agent-planning-experience-composer__actions">
                     <button type="button" class="agent-planning-experience-icon-button" aria-label="파일 추가">
@@ -502,22 +588,7 @@
                         ${buildAgentIcon("send", "agent-planning-experience-icon-button__asset")}
                     </button>
                 </div>
-                <div class="agent-planning-experience-brief-actions">
-                    ${buildPlanningBriefActionButtons(brief)}
-                </div>
             </section>
-        `;
-    }
-
-    function buildPlanningBriefActionButtons(brief) {
-        const briefStatus = String(brief?.status || "");
-        const canApprove = briefStatus === "REVIEW_READY";
-        const isApproved = briefStatus === "APPROVED";
-        return `
-            <button class="agent-button agent-button--secondary" type="button" data-agent-action="brief-revise" ${brief ? "" : "disabled"}>브리프 수정 요청</button>
-            <button class="agent-button agent-button--ghost" type="button" data-agent-action="brief-approve" ${canApprove || isApproved ? "" : "disabled"}>
-                ${escapeHTML(isApproved ? "생성 단계로 이동" : "브리프 승인")}
-            </button>
         `;
     }
 

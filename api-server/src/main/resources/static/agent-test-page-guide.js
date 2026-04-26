@@ -45,7 +45,7 @@
                     <div class="agent-guide-experience-divider"></div>
                     ${generationFailureHTML || ""}
                     ${processing ? `<div class="agent-guide-experience-banner">${buildGuideSkeleton()}</div>` : ""}
-                    ${buildGuideSceneList(guidePreview)}
+                    ${buildGuideSceneList(guidePreview, status)}
                     <section class="agent-guide-hidden-review" aria-label="generation review controls">
                         ${buildGenerationReviewCommandPanel({ guide, guidePreview, artifacts, selectedArtifactType, projectId })}
                         ${buildArtifactManifestPanel(artifacts)}
@@ -88,8 +88,19 @@
         `;
     }
 
-    function buildGuideSceneList(guidePreview) {
+    function buildGuideSceneList(guidePreview, status = "READY") {
         const scenes = deriveGuideScenes(guidePreview);
+        if (!scenes.length) {
+            return `
+                <section class="agent-guide-scenes">
+                    <div class="agent-empty-state">
+                        ${escapeHTML(status === "GENERATION_IN_PROGRESS"
+                            ? "생성 결과를 준비하는 중입니다."
+                            : "아직 생성된 촬영 가이드와 스크립트가 없습니다. 최종 기획안 확정 후 생성 실행을 눌러 주세요.")}
+                    </div>
+                </section>
+            `;
+        }
         return `
             <section class="agent-guide-scenes">
                 ${scenes.map((scene, index) => buildGuideSceneRow(scene, index)).join("")}
@@ -101,20 +112,23 @@
         const sceneSource = Array.isArray(guidePreview?.scenes) ? guidePreview.scenes : Array.isArray(guidePreview?.scene_cards) ? guidePreview.scene_cards : [];
         const scriptSource = Array.isArray(guidePreview?.scripts) ? guidePreview.scripts : Array.isArray(guidePreview?.script_blocks) ? guidePreview.script_blocks : [];
         const checklistSource = Array.isArray(guidePreview?.checklist) ? guidePreview.checklist : Array.isArray(guidePreview?.checklist_items) ? guidePreview.checklist_items : [];
-        const maxCount = Math.max(sceneSource.length, scriptSource.length, checklistSource.length, 4);
+        const maxCount = Math.max(sceneSource.length, scriptSource.length, checklistSource.length);
+        if (!maxCount) {
+            return [];
+        }
         return Array.from({ length: maxCount }).map((_, index) => {
             const scene = sceneSource[index] || {};
             const script = scriptSource[index] || {};
             const checklist = checklistSource[index] || {};
-            const sceneTitle = guessObjectTitle(scene, ["title", "name", "scene_title", "sceneTitle", "role"]) || (index === 0 ? "Hook" : "Rising Action");
-            const start = scene.start_time_sec ?? scene.startTimeSec ?? (index === 0 ? 0 : 3);
-            const end = scene.end_time_sec ?? scene.endTimeSec ?? (index === 0 ? 3 : 10);
+            const sceneTitle = guessObjectTitle(scene, ["title", "name", "scene_title", "sceneTitle", "role"]) || `Scene ${index + 1}`;
+            const start = scene.start_time_sec ?? scene.startTimeSec ?? 0;
+            const end = scene.end_time_sec ?? scene.endTimeSec ?? 0;
             return {
                 label: `SCENE ${index + 1} : ${sceneTitle} (${formatGuideTime(start)}s - ${formatGuideTime(end)}s)`,
-                badge: scene.badge || scene.retention_label || scene.retentionLabel || checklist.badge || (index === 0 ? "이탈 방어 최우선 구간" : "중요한 갈등 발생"),
-                visual: guessObjectTitle(scene, ["visual_guide", "visualGuide", "visual_summary", "summary", "description", "body", "content"]) || compactValue(scene) || "장면의 첫 인상을 빠르게 고정하고 핵심 소재가 화면 중앙에 보이도록 촬영합니다.",
-                subtitle: guessObjectTitle(script, ["subtitle_script", "subtitleScript", "caption", "summary", "description", "body", "content"]) || compactValue(script) || "시청자가 바로 이해할 수 있는 짧은 자막을 한 줄 중심으로 배치합니다.",
-                audio: guessObjectTitle(script, ["audio_script", "audioScript", "narration", "voiceover", "dialogue", "script"]) || compactValue(checklist) || "톤은 차분하게 시작하되 핵심 문장은 분명하게 말합니다.",
+                badge: scene.badge || scene.retention_label || scene.retentionLabel || checklist.badge || "생성 결과",
+                visual: guessObjectTitle(scene, ["visual_guide", "visualGuide", "visual_summary", "summary", "description", "body", "content"]) || compactValue(scene) || "내용 준비 중",
+                subtitle: guessObjectTitle(script, ["subtitle_script", "subtitleScript", "caption", "summary", "description", "body", "content"]) || compactValue(script) || "내용 준비 중",
+                audio: guessObjectTitle(script, ["audio_script", "audioScript", "narration", "voiceover", "dialogue", "script"]) || compactValue(checklist) || "내용 준비 중",
                 active: index === 0,
             };
         });
@@ -142,7 +156,6 @@
                 ${index === 0 ? `
                     <div class="agent-guide-scene-actions" aria-label="scene actions">
                         <button type="button" data-agent-action="generation-refresh" aria-label="새로고침">${buildAgentIcon("refresh", "agent-guide-scene-actions__icon")}</button>
-                        <button type="button" data-agent-action="generation-prepare-brief-revision" data-target-type="review" data-target-label="${escapeAttribute(scene.label)}" data-requested-value="이 장면의 비주얼 촬영 가이드와 CTA를 더 직접적으로 다듬어 주세요.">${buildAgentIcon("edit", "agent-guide-scene-actions__icon")}<span>수정</span></button>
                         <button type="button" data-agent-action="generation-fetch-artifact" data-artifact-type="GUIDE_JSON">${buildAgentIcon("confirm", "agent-guide-scene-actions__icon")}<span>확인</span></button>
                     </div>
                 ` : ""}
@@ -226,10 +239,9 @@
                     </article>
                     <article class="agent-command-card">
                         <span>03</span>
-                        <strong>수정 또는 재생성</strong>
-                        <p>방향이 다르면 브리프를 수정하고, 같은 브리프로 다른 변형이 필요하면 다시 생성합니다.</p>
+                        <strong>재생성</strong>
+                        <p>같은 최종 기획안으로 다른 변형이 필요하면 다시 생성합니다.</p>
                         <div class="agent-actions">
-                            <a class="agent-button agent-button--ghost" href="${escapeAttribute(chatHref)}">기획 수정</a>
                             <button class="agent-button agent-button--secondary" type="button" data-agent-action="generation-create">다시 생성</button>
                         </div>
                     </article>
@@ -257,31 +269,16 @@
                 <div class="agent-review-action-strip__head">
                     <div>
                         <span class="agent-chip is-warning">검수 기반 수정 제안</span>
-                        <p>품질 검수에서 잡힌 항목을 브리프 수정 메모로 바로 옮길 수 있습니다.</p>
+                        <p>품질 검수에서 잡힌 항목은 다음 기획 개선 때 참고할 수 있습니다.</p>
                     </div>
-                    <button class="agent-button agent-button--secondary" type="button" data-agent-action="brief-revise">이 메모로 브리프 수정 요청</button>
                 </div>
                 <div class="agent-review-action-grid">
                     ${items.map((item) => `
                         <article class="agent-review-action-card">
                             <strong>${escapeHTML(item.title)}</strong>
                             <p>${escapeHTML(item.detail)}</p>
-                            <button
-                                class="agent-button agent-button--ghost"
-                                type="button"
-                                data-agent-action="generation-prepare-brief-revision"
-                                data-slot="${escapeAttribute(item.slot || "")}"
-                                data-target-type="review"
-                                data-target-label="${escapeAttribute(item.title)}"
-                                data-requested-value="${escapeAttribute(item.detail)}">
-                                검수 메모에 추가
-                            </button>
                         </article>
                     `).join("")}
-                </div>
-                <div class="agent-field">
-                    <label class="agent-label" for="agent-generation-review-revision-note">검수 기반 수정 메모</label>
-                    <textarea class="agent-textarea" id="agent-generation-review-revision-note" rows="3" placeholder="검수 항목을 눌러 수정 메모를 준비하세요"></textarea>
                 </div>
             </section>
         `;
