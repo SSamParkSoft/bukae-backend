@@ -1,6 +1,7 @@
 package com.java.bukae.project.dto.response;
 
 import com.java.bukae.project.entity.GenerationRequest;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
@@ -8,32 +9,104 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+@Schema(description = "Generation 상태/결과 응답. 촬영가이드, 스크립트 preview, artifact 목록과 품질 surface를 포함한다.")
 public record GenerationResponse(
+        @Schema(description = "Project UUID")
         UUID projectId,
+        @Schema(description = "Generation request UUID")
         UUID generationRequestId,
+        @Schema(description = "생성 기준 brief version UUID")
         UUID briefVersionId,
+        @Schema(description = "Generation 상태", example = "PREPARING", allowableValues = {
+                "QUEUED", "PREPARING", "GENERATING_GUIDE", "GENERATING_SCRIPT", "REVIEWING", "COMPLETED", "FAILED", "CANCELLED"
+        })
         String generationStatus,
+        @Schema(description = "생성 모드", example = "single")
         String generationMode,
+        @Schema(description = "생성 variant 수", example = "1")
         int variantCount,
+        @Schema(description = "Prompt bundle version")
         String promptBundleVersion,
+        @Schema(description = "Model route version")
         String modelRouteVersion,
+        @Schema(description = "Guide artifact public URL. 없으면 null")
         String guideUrl,
+        @Schema(description = "Script artifact public URL. 없으면 null")
         String scriptUrl,
+        @Schema(description = """
+                촬영가이드 preview raw surface. 완료 화면은 scenes, production_checklist, qa_surface를 우선 렌더링한다.
+                원문 다운로드/상세 보기는 artifacts endpoint를 사용한다.
+                """, example = """
+                {
+                  "title": "반려동물 털 청소 전후 비교",
+                  "scenes": [
+                    {
+                      "scene_no": 1,
+                      "title": "문제 상황",
+                      "visual": "소파 위 반려동물 털 클로즈업",
+                      "shot_type": "close_up",
+                      "duration_sec": 4
+                    }
+                  ],
+                  "production_checklist": ["촬영 전 소파 위 털을 충분히 노출", "동일 구도에서 전후 비교 촬영"],
+                  "qa_surface": {
+                    "warnings": ["전후 비교가 과장되어 보이지 않도록 동일 조명을 유지"]
+                  }
+                }
+                """)
         Map<String, Object> guidePreview,
+        @Schema(description = "Markdown script preview")
         String scriptPreview,
+        @Schema(description = "생성 QA surface. warnings, blockers, score 등을 포함한다.", example = """
+                {
+                  "score": 0.86,
+                  "warnings": ["CTA가 약하면 마지막 컷에서 제품명을 다시 노출하세요."],
+                  "blockers": []
+                }
+                """)
         Map<String, Object> qaSurface,
+        @Schema(description = "품질/상태 평가 trace")
         Map<String, Object> evaluationTrace,
+        @Schema(description = "AI/runtime latency trace")
         Map<String, Object> latencyTrace,
+        @Schema(description = "generation 품질 리뷰 surface. approve/retry 판단에 필요한 summary, issues, recommended_action을 포함한다.", example = """
+                {
+                  "summary": "촬영 가능한 전후 비교 구성이며 스크립트와 가이드가 일치합니다.",
+                  "issues": [],
+                  "recommended_action": "approve"
+                }
+                """)
         Map<String, Object> generationQualityReview,
+        @Schema(description = "variant bundle surface. 여러 variant 생성 시 variant_id, title, angle, artifact_type을 포함한다.", example = """
+                {
+                  "variants": [
+                    {
+                      "variant_id": "main",
+                      "title": "전후 비교 중심",
+                      "angle": "proof_first",
+                      "artifact_type": "SCRIPT_MD"
+                    }
+                  ]
+                }
+                """)
         Map<String, Object> variantBundle,
+        @Schema(description = "생성된 artifact metadata 목록")
         List<GeneratedArtifactResponse> artifacts,
+        @Schema(description = "마지막 에러 코드. 실패가 아니면 null")
         String lastErrorCode,
+        @Schema(description = "마지막 에러 메시지. 실패가 아니면 null")
         String lastErrorMessage,
+        @Schema(description = "generation failure surface. null이면 현재 표시할 장애 없음")
         FailureSurfaceResponse failure,
+        @Schema(description = "Project status")
         String projectStatus,
+        @Schema(description = "현재 project step")
         String currentStep,
+        @Schema(description = "생성 시작 일시")
         LocalDateTime startedAt,
+        @Schema(description = "생성 완료 일시. 완료 전이면 null")
         LocalDateTime completedAt,
+        @Schema(description = "수정 일시")
         LocalDateTime updatedAt
 ) {
 

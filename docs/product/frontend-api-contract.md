@@ -1,0 +1,183 @@
+# Frontend API Contract
+
+이 문서는 프론트가 project runtime API를 붙일 때 우선 읽어야 하는 화면 계약이다.
+세부 필드 설명은 Swagger의 `Project - Planning`, `Project - Brief`, `Project - Generation` tag를 canonical로 본다.
+
+## 전체 단계
+
+1. `GET /api/v1/projects/{projectId}/planning`
+2. `POST /api/v1/projects/{projectId}/planning/messages`
+3. `GET /api/v1/projects/{projectId}/briefs`
+4. `POST /api/v1/projects/{projectId}/briefs/{briefVersionId}/approve`
+5. `POST /api/v1/projects/{projectId}/generations`
+6. `GET /api/v1/projects/{projectId}/generations/{generationRequestId}`
+
+## Planning 화면
+
+프론트가 우선 믿을 top-level field:
+
+- `planningStatus`
+- `planningMode`
+- `clarifyingQuestions`
+- `planningSurface`
+- `planningArtifacts`
+- `readyForApproval`
+- `failure`
+- `projectStatus`
+- `currentStep`
+
+`POST /planning/messages`는 비동기 workflow signal을 큐잉한다.
+응답은 pending surface일 수 있으므로 다음 질문이나 finalize 완료 여부는 `GET /planning` polling으로 확정한다.
+
+Polling 종료 기준:
+
+- PT1/PT2 질문 표시: `clarifyingQuestions.length > 0`
+- PT2 finalize 가능: `clarifyingQuestions.length === 0` 그리고 `planningSurface.ready_to_finalize === true`
+- 브리프 검토 가능: `readyForApproval === true` 또는 `planningStatus === "READY_FOR_APPROVAL"`
+- 장애 표시: `failure != null`
+
+채팅 transcript는 `messages`에서 아래 control message를 숨긴다.
+
+- `slot_answer`
+- `planning_workspace_entered`
+- `finalize_planning`
+- `refresh_request`
+- `system_summary`
+- `planning_summary`
+- `candidate_angles`
+
+## PT1 답변 제출
+
+```json
+{
+  "message": "청소 시간이 부족한 1인가구",
+  "messageType": "slot_answer",
+  "payload": {
+    "answer_source": "planning_pt1",
+    "question_id": "q_target_audience",
+    "slot_key": "target_audience",
+    "selected_option_id": "a",
+    "selected_option_label": "청소 시간이 부족한 1인가구",
+    "selected_option_value": "청소 시간이 부족한 1인가구"
+  }
+}
+```
+
+폼 질문은 `payload.field_values`에 form field 값을 담는다.
+
+## PT2 진입/답변
+
+PT2 진입:
+
+```json
+{
+  "message": "AI 기획 pt.1 질문 답변을 마치고 pt.2 대화 단계로 진입합니다.",
+  "messageType": "planning_workspace_entered",
+  "payload": {
+    "event_type": "planning_workspace_entered",
+    "answer_source": "planning_pt1",
+    "planning_session_id": "uuid",
+    "answered_question_ids": ["q_core_subject"],
+    "answered_count": 8,
+    "selected_angle_id": null
+  }
+}
+```
+
+PT2 답변:
+
+```json
+{
+  "message": "반려동물 털 흡입 전후 장면을 촬영할 수 있어요.",
+  "messageType": "free_text",
+  "payload": {
+    "event_type": "pt2_answer",
+    "answer_source": "planning_pt2",
+    "planning_session_id": "uuid",
+    "question_id": "q_proof_source",
+    "slot_key": "proof_source"
+  }
+}
+```
+
+## Finalize
+
+PT2가 충분하면 아래 메시지를 보낸다.
+
+```json
+{
+  "message": "수집된 PT1/PT2 정보를 바탕으로 최종 기획안 생성을 시작합니다.",
+  "messageType": "finalize_planning",
+  "payload": {
+    "event_type": "finalize_planning",
+    "planning_session_id": "uuid"
+  }
+}
+```
+
+`finalize_planning`은 guide/script artifact를 만들지 않는다.
+이 단계는 승인 가능한 브리프와 generation blueprint만 만든다.
+
+## Brief 화면
+
+`GET /planning`이 `readyForApproval=true`가 되면:
+
+1. `GET /api/v1/projects/{projectId}/briefs`
+2. 최신 `status=REVIEW_READY` brief 선택
+3. `GET /api/v1/projects/{projectId}/briefs/{briefVersionId}`
+4. 승인 시 `POST /api/v1/projects/{projectId}/briefs/{briefVersionId}/approve`
+
+수정 요청:
+
+- `POST /api/v1/projects/{projectId}/briefs/{briefVersionId}/revise`
+- 응답은 source brief detail이다.
+- 이후 화면은 planning으로 돌아가고 `GET /planning` polling으로 새 질문/상태를 본다.
+
+## Generation 화면
+
+브리프 승인 후:
+
+```http
+POST /api/v1/projects/{projectId}/generations
+```
+
+request body를 생략하면 active brief 기준으로 `generationMode=single`, `variantCount=1`로 시작한다.
+
+응답의 `generationRequestId`를 저장하고 아래 API를 polling한다.
+
+```http
+GET /api/v1/projects/{projectId}/generations/{generationRequestId}
+```
+
+Polling 종료 기준:
+
+- 완료: `generationStatus === "COMPLETED"`
+- 장애: `failure != null` 또는 `generationStatus === "FAILED"`
+
+완료 후 화면 렌더링 우선순위:
+
+1. `guidePreview`
+2. `scriptPreview`
+3. `generationQualityReview`
+4. `variantBundle`
+5. `artifacts`
+
+원문 artifact 조회:
+
+```http
+GET /api/v1/projects/{projectId}/generations/{generationRequestId}/artifacts/GUIDE_JSON
+GET /api/v1/projects/{projectId}/generations/{generationRequestId}/artifacts/SCRIPT_MD
+```
+
+현재 `GUIDE_JSON`은 JSON으로 내려오고, `SCRIPT_MD`는 markdown text로 내려온다.
+프론트 화면 구성은 가능한 한 `GenerationResponse`의 preview surface를 우선 사용한다.
+
+## Failure Surface
+
+`failure`가 있으면 공통 장애 UI를 사용한다.
+
+- `summary`: 사용자에게 보여줄 요약
+- `retryable`: 재시도 버튼 노출 여부
+- `suggestedAction`: 버튼/안내 문구
+- `source`: 장애가 발생한 runtime source
+- `code`, `message`: 디버그/문의용

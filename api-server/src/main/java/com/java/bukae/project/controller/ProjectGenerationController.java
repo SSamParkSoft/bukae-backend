@@ -2,6 +2,7 @@ package com.java.bukae.project.controller;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.java.bukae.project.controller.docs.ProjectGenerationControllerDocs;
 import com.java.bukae.project.dto.request.CreateGenerationRequest;
 import com.java.bukae.project.dto.response.GenerationResponse;
 import com.java.bukae.project.entity.GeneratedArtifact;
@@ -26,12 +27,13 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/projects/{projectId}/generations")
 @RequiredArgsConstructor
-public class ProjectGenerationController {
+public class ProjectGenerationController implements ProjectGenerationControllerDocs {
 
     private final ProjectGenerationService projectGenerationService;
     private final ObjectMapper objectMapper;
 
     @PostMapping
+    @Override
     public ResponseEntity<GenerationResponse> createGeneration(
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable UUID projectId,
@@ -42,6 +44,7 @@ public class ProjectGenerationController {
     }
 
     @GetMapping("/{generationRequestId}")
+    @Override
     public ResponseEntity<GenerationResponse> getGeneration(
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable UUID projectId,
@@ -51,6 +54,7 @@ public class ProjectGenerationController {
     }
 
     @GetMapping("/{generationRequestId}/artifacts/{artifactType}")
+    @Override
     public ResponseEntity<String> getArtifact(
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable UUID projectId,

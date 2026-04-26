@@ -3,6 +3,7 @@ package com.java.bukae.project.controller;
 import com.java.bukae.project.dto.request.RequestBriefRevisionRequest;
 import com.java.bukae.project.dto.response.BriefDetailResponse;
 import com.java.bukae.project.dto.response.BriefSummaryResponse;
+import com.java.bukae.project.controller.docs.ProjectBriefControllerDocs;
 import com.java.bukae.project.service.ProjectBriefService;
 import com.java.bukae.security.principal.UserPrincipal;
 import jakarta.validation.Valid;
@@ -22,11 +23,12 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/projects/{projectId}/briefs")
 @RequiredArgsConstructor
-public class ProjectBriefController {
+public class ProjectBriefController implements ProjectBriefControllerDocs {
 
     private final ProjectBriefService projectBriefService;
 
     @GetMapping
+    @Override
     public ResponseEntity<List<BriefSummaryResponse>> getBriefs(
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable UUID projectId
@@ -35,6 +37,7 @@ public class ProjectBriefController {
     }
 
     @GetMapping("/{briefVersionId}")
+    @Override
     public ResponseEntity<BriefDetailResponse> getBrief(
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable UUID projectId,
@@ -44,6 +47,7 @@ public class ProjectBriefController {
     }
 
     @PostMapping("/{briefVersionId}/approve")
+    @Override
     public ResponseEntity<BriefDetailResponse> approveBrief(
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable UUID projectId,
@@ -53,6 +57,7 @@ public class ProjectBriefController {
     }
 
     @PostMapping("/{briefVersionId}/revise")
+    @Override
     public ResponseEntity<BriefDetailResponse> requestRevision(
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable UUID projectId,

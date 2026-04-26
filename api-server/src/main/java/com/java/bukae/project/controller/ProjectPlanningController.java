@@ -3,6 +3,7 @@ package com.java.bukae.project.controller;
 import com.java.bukae.project.dto.request.RequestPlanningRefreshRequest;
 import com.java.bukae.project.dto.request.SubmitPlanningMessageRequest;
 import com.java.bukae.project.dto.response.PlanningResponse;
+import com.java.bukae.project.controller.docs.ProjectPlanningControllerDocs;
 import com.java.bukae.project.service.ProjectPlanningService;
 import com.java.bukae.security.principal.UserPrincipal;
 import jakarta.validation.Valid;
@@ -21,11 +22,12 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/projects/{projectId}")
 @RequiredArgsConstructor
-public class ProjectPlanningController {
+public class ProjectPlanningController implements ProjectPlanningControllerDocs {
 
     private final ProjectPlanningService projectPlanningService;
 
     @GetMapping("/planning")
+    @Override
     public ResponseEntity<PlanningResponse> getPlanning(
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable UUID projectId
@@ -35,6 +37,7 @@ public class ProjectPlanningController {
     }
 
     @PostMapping("/planning/messages")
+    @Override
     public ResponseEntity<PlanningResponse> submitPlanningMessage(
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable UUID projectId,
@@ -45,6 +48,7 @@ public class ProjectPlanningController {
     }
 
     @PostMapping("/planning/refresh-options")
+    @Override
     public ResponseEntity<PlanningResponse> refreshPlanningOptions(
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable UUID projectId,

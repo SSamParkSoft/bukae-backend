@@ -33,6 +33,7 @@
 - `product/planning-flow.md`
 - `product/planning-pt2-api.md`
 - `product/generation-flow.md`
+- `product/frontend-api-contract.md`
 - `product/failure-surfaces.md`
 
 ## Quality
