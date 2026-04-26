@@ -113,6 +113,7 @@ class ProjectIntakeServiceTest {
         assertThat(response.currentStep()).isEqualTo(ProjectCurrentStep.PLANNING.name());
         assertThat(response.productFactSheet()).containsEntry("one_line_intro", "집에서 제품 사용 장면과 패키지 컷");
         assertThat(factSheetCaptor.getValue().getFactSheetPayload()).containsEntry("shoot_environment", "집 거실에서 제품 사용 장면 촬영 가능");
+        assertThat(factSheetCaptor.getValue().getFactSheetPayload()).doesNotContainKey("shoot_planned");
         assertThat(response.normalizedFormPayload()).containsEntry("required_fields_completed", true);
         assertThat(((Map<?, ?>) response.normalizedFormPayload().get("fixed_inputs")).get("shoot_planned")).isEqualTo(true);
         assertThat(((Map<?, ?>) response.normalizedFormPayload().get("fixed_inputs")).get("core_material"))
@@ -161,7 +162,9 @@ class ProjectIntakeServiceTest {
         assertThat((List<String>) response.normalizedFormPayload().get("missing_fields"))
                 .contains("face_exposure_plan", "target_duration_sec", "shoot_environment", "core_material")
                 .doesNotContain("shoot_planned");
-        assertThat(((Map<?, ?>) response.productFactSheet().get("input_quality")).get("has_target_duration")).isEqualTo(false);
+        Map<String, Object> inputQuality = (Map<String, Object>) response.productFactSheet().get("input_quality");
+        assertThat(inputQuality.get("has_target_duration")).isEqualTo(false);
+        assertThat(inputQuality).doesNotContainKey("has_shoot_plan");
         assertThat((List<String>) response.productFactSheet().get("strategic_gaps"))
                 .contains("face_exposure_plan", "target_duration_sec", "shoot_environment", "core_material");
     }

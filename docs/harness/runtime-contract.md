@@ -59,8 +59,8 @@
 - DTO surface target
   - intake는 단일 API에서 category와 고정 입력 5개를 함께 받는다.
   - 현재 프리세팅 입력 축은 `category`, `faceExposurePlan`, `targetDurationSec`, `shootPlanned`/`shootEnvironment`, `coreMaterial`이다.
-  - `shootPlanned`는 더 이상 UI helper-only 필드가 아니다.
-  - `shootPlanned`는 저장되고, `shootEnvironment`의 조건부 필수 여부와 planning 제약 판단에 사용된다.
+  - `shootPlanned`는 저장되는 UI helper 필드다.
+  - planning / generation의 실제 제작 제약은 `shootEnvironment`를 기준으로 해석한다.
   - `coreMaterial`은 단순 메모가 아니라 상품 정보, 보유 소스, 촬영 장면, 근거 텍스트를 함께 담는 자유서술 seed다.
   - backend는 `coreMaterial`을 해석하지 않고 raw fixed input / source constraint로 저장한다.
   - 상품홍보 MVP의 자유서술 선분류는 `bukae-ai`의 `pt1_text_field_classifier_prompt` LLM 호출만 담당한다.
@@ -81,8 +81,8 @@
 - DTO surface target
   - `agent-test-chat`의 pt.1은 질문 카드형 인터뷰 캔버스여야 한다.
   - MVP에서는 `PRODUCT_PROMOTION` only fast question profile을 우선 지원한다.
-  - pt.1 질문 생성은 LLM 1회 또는 rule-based fallback으로 끝내야 한다.
-  - 단, 사용자 자유서술 분류는 rule-based fallback 대상이 아니다. 분류는 LLM-only이며 실패 시 빈 `source_prefill` 상태로 질문을 생성한다.
+  - pt.1 질문 생성은 LLM 기반 fast PT1 engine이 수행하며, 낮은 품질의 rule-based fallback 질문은 사용하지 않는다.
+  - 사용자 자유서술 분류도 LLM-only이며, 실패 시 planning activity를 실패 처리한다.
   - pt.1에서는 후보 기획안 생성, blueprint 생성, critic bundle, repair loop를 실행하지 않는다.
   - pt.1에서 backend는 부족 슬롯 중 우선순위가 높은 최대 6개 질문을 안정적으로 surface 할 수 있어야 한다.
   - 질문 카드가 아직 준비되지 않았으면 frontend는 질문 대기 문구 카드를 노출하지 않고, 로고 인디케이터만 표시하며 다음 단계 진입을 막아야 한다.
@@ -101,12 +101,11 @@
   - 선택형 답변은 기존 `planning/messages` 경로로 보내며 `messageType=slot_answer`, `payload.answer_source=planning_pt1`를 사용한다.
   - slot answer payload는 `question_id`, `slot_key`, `selected_option_id`, `selected_option_label`, `selected_option_value`, 선택적으로 `custom_value`를 포함한다.
   - AI runtime은 `messageType=slot_answer`이고 `payload.answer_source=planning_pt1`인 메시지만 pt.1 slot answer로 흡수해야 한다.
-  - pt.1의 `다음 단계` 활성화는 단순 버튼 클릭이 아니라 `canonicalSlotState.readiness_level` 기반 슬롯 충족도 판정으로 연결돼야 한다.
-  - MVP 기준은 `readiness_level >= DRAFTABLE`이다.
-  - legacy fallback 기준은 required slot 최소 3개 충족과 priority slot 상위 2개 충족이다.
+  - pt.1의 `다음 단계` 활성화는 현재 화면에 내려온 PT1 질문이 모두 답변됐는지를 기준으로 한다.
+  - `canonicalSlotState.readiness_level`은 상태 표시와 방어적 fallback 판단에만 사용한다.
   - `slot_answer`는 pt.1 슬롯 저장 / 경량 병합만 수행하고, 답변마다 heavy planning pipeline을 실행하지 않는다.
   - pt.2 진입은 `messageType=planning_workspace_entered` planning message로 기록한다.
-  - `planning_workspace_entered`는 heavy planning 엔진 시작 트리거다.
+  - `planning_workspace_entered`는 detail interview mode 진입 기록이며 heavy planning 시작 트리거가 아니다.
   - transcript에는 `planning_summary`, `candidate_angles`, `system_summary`, `refresh_request`, `planning_workspace_entered` 같은 control message가 노출되면 안 된다.
 
 ### 4. 기획안 승인 / 보정

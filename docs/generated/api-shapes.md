@@ -24,7 +24,7 @@
     - `faceExposureCustom`
     - `shootEnvironment`
     - `coreMaterial`
-- `PlanningResponse`
+  - `PlanningResponse`
   - 현재 질문, pt.1 질문 카드, 선택지, 기획 방향 제안, 기획안 요약, 남은 슬롯 상태를 담는다.
   - `clarifyingQuestions`
     - target typed question field
@@ -37,11 +37,18 @@
       - `allowCustom`
       - `required`
       - `reasonWhyAsked`
-    - pt.1 화면에서는 우선순위가 높은 최대 4개 질문 카드까지만 surface 한다.
+    - PT1/PT2 외부 API 응답 surface는 camelCase 필드를 우선 사용한다.
+    - pt.1 화면에서는 우선순위가 높은 질문 카드를 필요한 필드 수만큼 surface 할 수 있다.
   - `canonicalSlotState`
-    - 표준 5대 인터뷰 슬롯 상태를 담는다.
+    - 상품홍보 MVP 기준 canonical 8개 슬롯 상태를 담는다.
     - `required_slots`, `filled_slots`, `missing_slots`, `supporting_slots`, `slot_status`를 기준으로 읽는다.
+    - 핵심 슬롯은 `core_subject`, `target_audience`, `viewer_problem`, `main_benefit`, `proof_source`, `cta_goal`, `benchmark_transfer_intent`, `production_constraints`다.
     - revise 흐름에서는 `reopened_slots`, `priority_slots`, `revision_target_slots`, `requested_values`, `revision_summary`를 함께 읽는다.
+  - `planningSurface`
+    - PT2에서는 `detail_gap_state`, `ready_to_finalize`를 노출한다.
+  - `assistantMessage`
+    - PT2 질문이 있으면 `clarifyingQuestions[0].question`과 같은 의미의 질문 문장을 담는다.
+    - PT2가 충분하면 최종 기획안 생성을 시작할 수 있다는 안내 문장을 담는다.
 - `BriefSummaryResponse`
 - `BriefDetailResponse`
   - 승인 가능한 기획안 버전과 보정 메모를 담는다.

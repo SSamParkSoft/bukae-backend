@@ -86,8 +86,10 @@
 - `planning_workspace_entered`는 heavy planning 시작 트리거가 아니라 `detail interview mode entered` 기록이다.
 - `slot_answer`는 pt.1 슬롯 저장 / 경량 병합만 수행하고, 답변마다 heavy planning pipeline을 실행하지 않는다.
 - pt.2의 `free_text` / `revision_note`는 detail-gap 질문 1개를 갱신하는 경량 루프만 실행한다.
-- 최종 기획안/스크립트 생성을 시작할 때만 `messageType=finalize_planning`을 보낸다.
-- `finalize_planning`만 heavy planning pipeline을 1회 실행하며, 완료 후 `planningStatus=READY_FOR_APPROVAL`, `readyForApproval=true`, `projectStatus=BRIEF_REVIEW_READY`가 될 수 있다.
+- pt.2에서 추가 질문이 없고 `planningArtifacts.ready_to_finalize=true` 또는 `planningSurface.ready_to_finalize=true`이면 `finalize_planning`을 보낼 수 있다.
+- 최종 기획안/브리프/blueprint 생성을 시작할 때만 `messageType=finalize_planning`을 보낸다.
+- `finalize_planning`만 planning heavy pipeline을 1회 실행하며, 완료 후 `planningStatus=READY_FOR_APPROVAL`, `readyForApproval=true`, `projectStatus=BRIEF_REVIEW_READY`가 될 수 있다.
+- 촬영가이드/스크립트 artifact는 finalize 완료 후 브리프 승인, `POST /api/v1/projects/{projectId}/generations` 순서로 생성한다.
 - pt.2 채팅 transcript는 사용자/assistant 대화만 보여준다.
 - `planning_summary`, `candidate_angles`, `system_summary`, `refresh_request`, `planning_workspace_entered`, `finalize_planning`는 내부 control message로 보고 숨긴다.
 
@@ -101,4 +103,4 @@
 - pt.2는 heavy planning 결과 화면이 아니라 detail 질문 대화 화면이다.
 - 한 번에 질문 1개만 보여주고, 답변을 반영한 뒤 다음 질문을 계산한다.
 - heavy planning은 pt.2 대화 중 실행하지 않고, 최종 생성 직전에 1회만 실행한다.
-- `planningArtifacts.detail_gap_state.is_sufficient=true`이고 `clarifyingQuestions`가 비어 있으면 frontend는 최종 생성 버튼을 노출한다.
+- `planningArtifacts.ready_to_finalize=true` 또는 `planningSurface.ready_to_finalize=true`이고 `clarifyingQuestions`가 비어 있으면 frontend는 최종 생성 버튼을 노출한다.

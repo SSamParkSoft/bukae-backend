@@ -48,7 +48,7 @@
 - project event 적재
 
 3. `getPlanningExecutionContext`
-- benchmark analysis, reference selection, intake submission, product fact sheet, planning session, latest brief, latest generation feedback를 읽는다.
+- benchmark analysis, intake submission, product fact sheet, planning session, latest brief, latest generation feedback를 읽는다.
 - worker가 planning에 사용할 giant context payload를 조립한다.
 - planning message transcript를 UI/worker 친화적 map 형태로 변환한다.
 
@@ -141,8 +141,6 @@
 ### 현재 엔드포인트 범위
 
 - benchmark submit / read
-- reference selection
-- category selection
 - intake submit / read
 - planning read
 - planning message submit

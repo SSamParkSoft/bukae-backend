@@ -139,7 +139,7 @@
   - AI worker는 intake와 pt.1 직접입력/폼 답변을 모아 `pt1_text_field_classifier_prompt` LLM 분류를 먼저 수행하고, 그 결과를 `canonicalSlotState.source_prefill`에 반영한다.
   - 텍스트 분류는 LLM-only이며, 실패 시 rule-based fallback으로 채우지 않는다.
   - 텍스트 분류가 `generic_product_category`이면 상품정보 form을 유지하고, `concrete_product_info`이면 다음 부족 슬롯으로 넘어갈 수 있다.
-  - 질문 생성은 LLM 1회 또는 rule-based fallback으로 끝낸다.
+  - 질문 생성은 LLM 기반 fast PT1 engine이 수행하며, 낮은 품질의 rule-based fallback 질문은 사용하지 않는다.
   - 후보 기획안 생성, blueprint 생성, critic bundle, repair loop는 pt.1에서 실행하지 않는다.
   - 우선순위가 높은 질문 카드 최대 6개를 동시에 보여줄 수 있다.
   - 각 카드에는 질문 번호, 질문 본문, 분석 근거 텍스트, 응답 UI가 함께 있다.
@@ -172,12 +172,12 @@
   - 자기서사형 / 브이로그형: `hook_point`, `story_direction`, `achievement_point`, `target_reaction`
   - 리뷰형: `product_proof`, `core_message`, `target_reaction`, `cta_goal`
 - 사용자의 답변이 부족하면 같은 슬롯에 대해 최대 2회까지 보완 질문을 허용한다.
-- pt.1 통과 기준은 `canonicalSlotState.readiness_level >= DRAFTABLE`이다.
-- legacy fallback으로 required slot 최소 3개 충족과 priority slot 상위 2개 충족을 인정할 수 있다.
+- pt.1 통과 기준은 현재 화면에 내려온 PT1 질문에 모두 답변하는 것이다.
+- `canonicalSlotState.readiness_level`은 상태 표시와 방어적 fallback 판단에만 사용한다.
 - pt.2 진입은 `messageType=planning_workspace_entered` planning message로 기록한다.
   - payload에는 `planning_session_id`, `answered_question_ids`, `answered_count`, `selected_angle_id`를 담는다.
   - 프론트는 현재 planning session의 `planning_workspace_entered` 메시지가 있으면 pt.2 workspace로 렌더링한다.
-  - AI runtime은 `planning_workspace_entered`를 heavy planning 엔진 시작 트리거로 해석한다.
+  - AI runtime은 `planning_workspace_entered`를 detail interview mode 진입 기록으로 해석한다.
 - `slot_answer`는 pt.1 슬롯 저장 / 경량 병합만 수행하고, 답변마다 heavy planning pipeline을 실행하지 않는다.
 - pt.2는 Figma `AI기획2` 시안을 기준으로 채팅형 workspace를 렌더링한다.
   - assistant avatar는 `material-symbols-light_computer-outline.svg`를 사용한다.
@@ -211,6 +211,7 @@
   - `faceExposurePlan`
   - `faceExposureCustom`
   - `targetDurationSec`
+  - `shootPlanned`
   - `shootEnvironment`
   - `coreMaterial`
 - backend는 `coreMaterial`을 해석하지 않고 raw source constraint로 저장한다.

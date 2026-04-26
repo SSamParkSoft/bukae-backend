@@ -14,7 +14,7 @@
   - custom category fixture
   - core material / planning seed fixture
 - planning clarifying branch fixture
-  - Q1-Q5 slot answer fixture
+  - PT1 slot answer fixture
   - category-specific option fixture
 - brief revision fixture
 - generation retry fixture
@@ -27,7 +27,7 @@
 2. benchmark normalized `thumbnail` / `hook` / `structure`
 3. intake validation error
 4. category alias and custom category
-5. planning Q1-Q5 slot answer
+5. planning PT1 slot answer
 6. planning refresh as message
 7. brief revise -> planning 복귀
 8. generation success with typed scenes

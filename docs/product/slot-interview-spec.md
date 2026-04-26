@@ -33,7 +33,7 @@ planning 화면은 자유채팅이 아니라 필수 기획 슬롯을 채우는 �
 ## 현재 response contract
 
 - `PlanningResponse.canonicalSlotState`
-  - 표준 5대 슬롯 상태를 담는다.
+  - PT1 canonical 8개 슬롯 상태를 담는다.
   - `required_slots`, `filled_slots`, `missing_slots`, `supporting_slots`, `slot_status`를 포함한다.
   - revise 흐름에서는 `reopened_slots`, `priority_slots`, `revision_target_slots`, `requested_values`, `revision_summary`를 포함한다.
 - `decisionCards`와 `clarifyingQuestions`는 사용자 상호작용 surface이고, 하네스는 슬롯 상태 판정 시 `canonicalSlotState`를 우선 본다.

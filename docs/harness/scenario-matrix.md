@@ -21,7 +21,7 @@
   - clarifying question branch
   - refresh branch
   - retryable failure
-  - Q1-Q5 slot answer branch
+  - PT1 slot answer branch
   - category-specific option branch
 - brief
   - approve
@@ -39,7 +39,7 @@
 2. benchmark normalized analysis sections
 3. intake happy
 4. category alias / custom category
-5. planning Q1-Q5 slot branch
+5. planning PT1 slot branch
 6. planning refresh branch
 7. brief revise branch
 8. generation typed scenes

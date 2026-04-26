@@ -1,5 +1,7 @@
 # PT2 Detail Loop Redesign
 
+Status: completed
+
 ## 목표
 
 PT2를 heavy planning runtime에서 분리하고, `detail interview loop`로 재정의한다.
@@ -21,11 +23,11 @@ PT2를 heavy planning runtime에서 분리하고, `detail interview loop`로 재
 - [x] final generation 진입 시점에만 heavy planning 1회 실행되도록 계약을 갱신한다.
 - [x] PT2 대기 화면과 transcript가 새 계약과 맞는지 점검한다.
 
-## 비목표
+## 금지 규칙
 
-- [ ] PT2 중간 턴마다 blueprint / critic / repair를 실행하지 않는다.
-- [ ] PT2에서 candidate angles를 다시 생성하지 않는다.
-- [ ] PT2를 브리프 승인 단계와 섞지 않는다.
+- PT2 중간 턴마다 blueprint / critic / repair를 실행하지 않는다.
+- PT2에서 candidate angles를 다시 생성하지 않는다.
+- PT2를 브리프 승인 단계와 섞지 않는다.
 
 ## 현재 결정
 

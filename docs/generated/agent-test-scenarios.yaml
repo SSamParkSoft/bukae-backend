@@ -125,7 +125,10 @@ scenarios:
         action: submit_slot_answer
         payload_shape:
           message: string
-          messageType: free_text
+          messageType: slot_answer
+          payload:
+            answer_source: planning_pt1
+            slot_key: string
     expect:
       next_state: pt2_workspace_ready
       failure_surface: planning
