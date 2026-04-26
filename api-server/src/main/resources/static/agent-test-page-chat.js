@@ -146,6 +146,8 @@
 
     function buildPlanningBridgeQuestions(planning, draft = {}) {
         const answers = draft?.planningPt1Answers || {};
+        const customAnswers = draft?.planningPt1CustomAnswers || {};
+        const fieldAnswers = draft?.planningPt1FieldValues || {};
         const clarifyingQuestions = Array.isArray(planning?.clarifyingQuestions) ? planning.clarifyingQuestions : [];
         const mappedQuestions = clarifyingQuestions.map((question, index) => {
             const meta = getPlanningQuestionMeta(question, index);
@@ -154,7 +156,10 @@
             const questionTitle = meta.title;
             const questionText = String(question.question || question.question_text || question.questionText || questionTitle || "").trim();
             const summary = question.referenceInsight || question.rationale || question.context || "선택지를 누르면 아래 입력창에 답변 초안이 들어갑니다.";
-            const fields = normalizePlanningFormFields(question.fields);
+            const fields = normalizePlanningFormFields(question.fields).map((field) => ({
+                ...field,
+                value: String(fieldAnswers?.[questionId]?.[field.fieldKey] ?? field.value ?? "")
+            }));
             const responseType = fields.length
                 ? "form"
                 : String(question.responseType || question.response_type || question.questionType || question.question_type || "single_select_with_custom");
@@ -185,6 +190,7 @@
                 responseType,
                 fields,
                 allowCustom,
+                customValue: String(customAnswers?.[questionId] || ""),
                 customPlaceholder: question.customPlaceholder || question.custom_placeholder || "직접 답변을 입력해 주세요.",
                 options,
             };
@@ -340,7 +346,9 @@
             >
                 <div class="agent-planning-bridge-form__grid">
                     ${(question.fields || []).map((field) => {
+                        const inputId = buildPlanningInputId(question.questionId, field.fieldKey);
                         const commonAttrs = `
+                            id="${escapeAttribute(inputId)}"
                             class="agent-planning-bridge-form__control"
                             data-planning-form-input="true"
                             data-planning-question-id="${escapeAttribute(question.questionId || "")}"
@@ -351,7 +359,7 @@
                             aria-label="${escapeAttribute(field.label || "")}"
                         `;
                         return `
-                            <label class="agent-planning-bridge-form__field">
+                            <label class="agent-planning-bridge-form__field" for="${escapeAttribute(inputId)}">
                                 <span>${escapeHTML(field.label || "입력 항목")}${field.required ? " *" : ""}</span>
                                 ${field.inputType === "textarea"
                                     ? `<textarea ${commonAttrs} rows="3">${escapeHTML(field.value || "")}</textarea>`
@@ -368,17 +376,25 @@
         return `
             <div class="agent-planning-bridge-custom">
                 <input
+                    id="${escapeAttribute(buildPlanningInputId(question.questionId, "custom"))}"
                     type="text"
                     class="agent-planning-bridge-custom__input"
                     data-planning-custom-input="${escapeAttribute(question.questionId || "")}"
                     data-planning-question-id="${escapeAttribute(question.questionId || "")}"
                     data-planning-slot-key="${escapeAttribute(question.slotKey || question.questionId || "")}"
                     data-planning-question-title="${escapeAttribute(question.title || "")}"
+                    value="${escapeAttribute(question.customValue || "")}"
                     placeholder="${escapeAttribute(question.customPlaceholder || "직접 답변을 입력해 주세요.")}"
                     aria-label="${escapeAttribute(`${question.title || "기획 질문"} 직접 입력`)}"
                 >
             </div>
         `;
+    }
+
+    function buildPlanningInputId(questionId, fieldKey) {
+        const safeQuestion = String(questionId || "question").replace(/[^a-zA-Z0-9_-]+/g, "_");
+        const safeField = String(fieldKey || "answer").replace(/[^a-zA-Z0-9_-]+/g, "_");
+        return `agent-planning-pt1-${safeQuestion}-${safeField}`;
     }
 
     function buildPlanningExperienceLoadingOverlay() {

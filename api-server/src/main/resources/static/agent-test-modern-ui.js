@@ -2700,7 +2700,11 @@ function bindChatForms(initial = false) {
             updateState((draft) => {
                 draft.draft.selectedAngleIndex = index;
                 draft.draft.planningPt1Answers = draft.draft.planningPt1Answers || {};
+                draft.draft.planningPt1CustomAnswers = draft.draft.planningPt1CustomAnswers || {};
+                draft.draft.planningPt1FieldValues = draft.draft.planningPt1FieldValues || {};
                 draft.draft.planningPt1Answers[questionId] = optionLabel;
+                delete draft.draft.planningPt1CustomAnswers[questionId];
+                delete draft.draft.planningPt1FieldValues[questionId];
             });
             renderCurrentPage();
         });
@@ -2738,8 +2742,12 @@ function bindChatForms(initial = false) {
             updateState((draft) => {
                 draft.draft.planningMessage = buildPlanningOptionDraft(questionTitle, optionLabel);
                 draft.draft.planningPt1Answers = draft.draft.planningPt1Answers || {};
+                draft.draft.planningPt1CustomAnswers = draft.draft.planningPt1CustomAnswers || {};
+                draft.draft.planningPt1FieldValues = draft.draft.planningPt1FieldValues || {};
                 if (questionId) {
                     draft.draft.planningPt1Answers[questionId] = optionLabel;
+                    delete draft.draft.planningPt1CustomAnswers[questionId];
+                    delete draft.draft.planningPt1FieldValues[questionId];
                 }
             });
             renderCurrentPage();
@@ -2815,7 +2823,10 @@ function handlePlanningCustomInputChanged(input, { immediate = false } = {}) {
     const slotKey = input.getAttribute("data-planning-slot-key") || questionId;
     const questionTitle = input.getAttribute("data-planning-question-title") || "";
     const customValue = String(input.value || "").trim();
-    applyPlanningPt1DraftAnswer(questionId, questionTitle, customValue);
+    applyPlanningPt1DraftAnswer(questionId, questionTitle, customValue, {
+        customValue,
+        fieldValues: null
+    });
     if (!customValue) {
         clearPlanningAutoSubmitTimer(`custom:${questionId}`);
         return;
@@ -2853,7 +2864,10 @@ function handlePlanningFormInputChanged(input, { immediate = false } = {}) {
         }
     });
     const customValue = buildPlanningFormAnswerSummary(inputs, fieldValues);
-    applyPlanningPt1DraftAnswer(questionId, questionTitle, customValue);
+    applyPlanningPt1DraftAnswer(questionId, questionTitle, customValue, {
+        customValue: "",
+        fieldValues
+    });
     if (!customValue || hasMissingRequired) {
         clearPlanningAutoSubmitTimer(`form:${questionId}`);
         return;
@@ -2868,15 +2882,34 @@ function handlePlanningFormInputChanged(input, { immediate = false } = {}) {
     }, immediate);
 }
 
-function applyPlanningPt1DraftAnswer(questionId, questionTitle, answerText) {
+function applyPlanningPt1DraftAnswer(questionId, questionTitle, answerText, { customValue = null, fieldValues = undefined } = {}) {
     updateState((draft) => {
         draft.draft.planningMessage = answerText ? buildPlanningOptionDraft(questionTitle, answerText) : "";
         draft.draft.planningPt1Answers = draft.draft.planningPt1Answers || {};
+        draft.draft.planningPt1CustomAnswers = draft.draft.planningPt1CustomAnswers || {};
+        draft.draft.planningPt1FieldValues = draft.draft.planningPt1FieldValues || {};
         if (questionId) {
             if (answerText) {
                 draft.draft.planningPt1Answers[questionId] = answerText;
             } else {
                 delete draft.draft.planningPt1Answers[questionId];
+            }
+            if (customValue !== null) {
+                if (customValue) {
+                    draft.draft.planningPt1CustomAnswers[questionId] = customValue;
+                } else {
+                    delete draft.draft.planningPt1CustomAnswers[questionId];
+                }
+            }
+            if (fieldValues !== undefined) {
+                const normalizedFieldValues = Object.fromEntries(
+                    Object.entries(fieldValues || {}).map(([key, value]) => [key, String(value || "")])
+                );
+                if (Object.values(normalizedFieldValues).some((value) => value.trim())) {
+                    draft.draft.planningPt1FieldValues[questionId] = normalizedFieldValues;
+                } else {
+                    delete draft.draft.planningPt1FieldValues[questionId];
+                }
             }
         }
     });

@@ -105,6 +105,8 @@ const DEFAULT_STATE = {
         planningMessageType: "free_text",
         planningRefreshMode: "more_options",
         planningPt1Answers: {},
+        planningPt1CustomAnswers: {},
+        planningPt1FieldValues: {},
         selectedAngleIndex: 0,
         planningWorkspacePending: false,
         planningWorkspaceReady: false,
@@ -682,6 +684,8 @@ async function refreshPlanningBundle() {
             draft.draft.planningWorkspacePending = false;
             draft.draft.planningWorkspaceReady = false;
             draft.draft.planningPt1Answers = {};
+            draft.draft.planningPt1CustomAnswers = {};
+            draft.draft.planningPt1FieldValues = {};
             draft.draft.selectedAngleIndex = 0;
             draft.draft.committedPlanningAngleId = "";
             draft.draft.committedPlanningSessionId = "";
@@ -1728,6 +1732,8 @@ async function submitIntake() {
         draft.draft.planningWorkspacePending = false;
         draft.draft.planningWorkspaceReady = false;
         draft.draft.planningPt1Answers = {};
+        draft.draft.planningPt1CustomAnswers = {};
+        draft.draft.planningPt1FieldValues = {};
         draft.draft.selectedAngleIndex = 0;
         draft.draft.committedPlanningAngleId = "";
         draft.draft.committedPlanningSessionId = "";
@@ -1923,7 +1929,17 @@ async function submitPlanningQuestionAnswer(answer) {
             draft.draft.planningMessage = "";
             draft.draft.planningMessageType = "free_text";
             draft.draft.planningPt1Answers = draft.draft.planningPt1Answers || {};
+            draft.draft.planningPt1CustomAnswers = draft.draft.planningPt1CustomAnswers || {};
+            draft.draft.planningPt1FieldValues = draft.draft.planningPt1FieldValues || {};
             draft.draft.planningPt1Answers[questionId] = answerLabel;
+            if (customValue) {
+                draft.draft.planningPt1CustomAnswers[questionId] = customValue;
+            }
+            if (answerType === "form") {
+                draft.draft.planningPt1FieldValues[questionId] = Object.fromEntries(
+                    Object.entries(fieldValues || {}).map(([key, value]) => [key, String(value || "")])
+                );
+            }
             draft.error = null;
         });
         await refreshProjectBundle();
@@ -2172,6 +2188,8 @@ async function refreshPlanningOptions() {
         draft.draft.planningWorkspacePending = false;
         draft.draft.planningWorkspaceReady = false;
         draft.draft.planningPt1Answers = {};
+        draft.draft.planningPt1CustomAnswers = {};
+        draft.draft.planningPt1FieldValues = {};
         draft.draft.selectedAngleIndex = 0;
         draft.draft.committedPlanningAngleId = "";
         draft.draft.committedPlanningSessionId = "";

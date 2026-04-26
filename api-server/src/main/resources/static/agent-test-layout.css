@@ -1079,7 +1079,8 @@
         padding: 56px 24px 16px 48px;
     }
 
-    .agent-analysis-experience-main {
+    .agent-analysis-experience-main,
+    .agent-analysis-loading-main {
         margin: 0 248px;
         padding: 0 28px 104px;
     }
@@ -1196,7 +1197,8 @@
         font-size: 22px;
     }
 
-    .agent-analysis-experience-main {
+    .agent-analysis-experience-main,
+    .agent-analysis-loading-main {
         margin: 0 232px;
         padding: 0 24px 96px;
     }

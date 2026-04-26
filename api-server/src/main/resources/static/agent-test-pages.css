@@ -1,4 +1,5 @@
-.agent-analysis-experience-page {
+.agent-analysis-experience-page,
+.agent-analysis-loading-page {
     --agent-analysis-glass-soft: rgba(255, 255, 255, 0.08);
     --agent-analysis-glass-mid: rgba(255, 255, 255, 0.1);
     --agent-analysis-glass-strong: rgba(255, 255, 255, 0.18);
@@ -24,25 +25,30 @@
 }
 
 .agent-analysis-experience-page__image,
-.agent-analysis-experience-page__veil {
+.agent-analysis-experience-page__veil,
+.agent-analysis-loading-page__image,
+.agent-analysis-loading-page__veil {
     position: absolute;
     inset: 0;
 }
 
-.agent-analysis-experience-page__image img {
+.agent-analysis-experience-page__image img,
+.agent-analysis-loading-page__image img {
     width: 100%;
     height: 100%;
     object-fit: cover;
     opacity: 0.6;
 }
 
-.agent-analysis-experience-page__veil {
+.agent-analysis-experience-page__veil,
+.agent-analysis-loading-page__veil {
     background: rgba(0, 0, 0, 0.8);
     backdrop-filter: blur(16px);
 }
 
 .agent-analysis-experience-header,
-.agent-analysis-experience-main {
+.agent-analysis-experience-main,
+.agent-analysis-loading-main {
     position: relative;
     z-index: 1;
 }
@@ -112,7 +118,8 @@
     flex: 0 0 24px;
 }
 
-.agent-analysis-experience-main {
+.agent-analysis-experience-main,
+.agent-analysis-loading-main {
     margin: 0 280px;
     padding: 0 40px 120px;
 }
@@ -205,10 +212,11 @@
 .agent-analysis-loading-main {
     display: grid;
     align-content: start;
+    gap: 20px;
 }
 
 .agent-analysis-loading-stage {
-    min-height: 610px;
+    min-height: min(610px, calc(100vh - 232px));
     border-radius: 32px;
     border: 1px solid rgba(255, 255, 255, 0.12);
     background:
