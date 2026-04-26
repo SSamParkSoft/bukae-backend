@@ -3,6 +3,8 @@ let agentTestArtifactPreview = null;
 let agentTestLastRenderedPage = null;
 let agentTestRenderSequence = 0;
 const agentTestPlanningAutoSubmitTimers = new Map();
+const agentTestPlanningAutoSubmitQueue = new Map();
+const agentTestPlanningPendingSubmits = new Map();
 const AGENT_TEST_PLANNING_AUTO_SUBMIT_DELAY_MS = 850;
 
 const {
@@ -647,11 +649,14 @@ function renderChatPage(initial = false) {
     const workspaceEntered = typeof hasPlanningWorkspaceEntered === "function"
         ? hasPlanningWorkspaceEntered(planning, planning.planningSessionId)
         : false;
+    const shouldReturnToPt1 = Boolean(workspaceEntered && hasPlanningPt1QuestionsReady(planning));
     const serverWorkspaceReady = Boolean(
         (typeof hasPlanningChatStarted === "function" && hasPlanningChatStarted(planning, planning.planningSessionId))
-        || (workspaceEntered && hasPlanningPt2SurfaceReady(planning))
+        || (workspaceEntered && !shouldReturnToPt1 && hasPlanningPt2SurfaceReady(planning))
     );
     const workspacePending = Boolean(
+        !shouldReturnToPt1
+        &&
         !serverWorkspaceReady
         && (
             workspaceEntered
@@ -731,6 +736,19 @@ function hasPlanningPt2SurfaceReady(planning = {}) {
         return true;
     }
     return false;
+}
+
+function hasPlanningPt1QuestionsReady(planning = {}) {
+    const questions = Array.isArray(planning?.clarifyingQuestions) ? planning.clarifyingQuestions : [];
+    if (!questions.length) {
+        return false;
+    }
+    const mode = String(planning?.planningMode || "").toLowerCase();
+    const artifacts = planning?.planningArtifacts || {};
+    const pt1Context = artifacts.pt1_question_context || artifacts.pt1QuestionContext || {};
+    return mode === "pt1_fast"
+        || String(pt1Context.status || "").toUpperCase() === "WAITING_FOR_USER"
+        || String(pt1Context.mode || "").toLowerCase() === "pt1_fast";
 }
 
 function renderGuidePage(initial = false) {
@@ -2938,6 +2956,7 @@ function bindChatForms(initial = false) {
             handlePlanningFormInputChanged(input, { immediate: true });
         });
     });
+    refreshPlanningEnterWorkspaceButtonState();
 }
 
 function handlePlanningCustomInputChanged(input, { immediate = false } = {}) {
@@ -3040,13 +3059,17 @@ function applyPlanningPt1DraftAnswer(questionId, questionTitle, answerText, { cu
 
 function refreshPlanningEnterWorkspaceButtonState() {
     const button = document.querySelector("[data-agent-action=\"planning-enter-workspace\"]");
+    const finalizeButton = document.querySelector("[data-agent-action=\"planning-finalize\"]");
     const chatPage = window.AgentTestChatPage || {};
+    if (finalizeButton) {
+        finalizeButton.disabled = Boolean(state.loading?.active) || hasPendingPlanningStepWork();
+    }
     if (!button || typeof chatPage.buildPlanningBridgeQuestions !== "function" || typeof chatPage.getPlanningPt1CanProceed !== "function") {
         return;
     }
     const questions = chatPage.buildPlanningBridgeQuestions(state.planning || {}, state.draft || {});
     const canProceed = chatPage.getPlanningPt1CanProceed(state.planning || {}, questions, state.draft || {});
-    button.disabled = !canProceed || Boolean(state.loading?.active);
+    button.disabled = !canProceed || Boolean(state.loading?.active) || hasPendingPlanningStepWork();
 }
 
 function schedulePlanningAutoSubmit(key, answer, immediate = false) {
@@ -3066,12 +3089,44 @@ function schedulePlanningAutoSubmit(key, answer, immediate = false) {
         return;
     }
     clearPlanningAutoSubmitTimer(normalizedKey);
-    const run = async () => {
+    agentTestPlanningAutoSubmitQueue.set(normalizedKey, { answer, signature });
+    refreshPlanningEnterWorkspaceButtonState();
+    if (immediate) {
+        runPlanningAutoSubmit(normalizedKey, answer, signature).catch(() => null);
+        return;
+    }
+    agentTestPlanningAutoSubmitTimers.set(
+        normalizedKey,
+        window.setTimeout(() => {
+            runPlanningAutoSubmit(normalizedKey, answer, signature).catch(() => null);
+        }, AGENT_TEST_PLANNING_AUTO_SUBMIT_DELAY_MS)
+    );
+}
+
+function clearPlanningAutoSubmitTimer(key) {
+    const normalizedKey = String(key || "");
+    const timer = agentTestPlanningAutoSubmitTimers.get(normalizedKey);
+    if (timer) {
+        window.clearTimeout(timer);
         agentTestPlanningAutoSubmitTimers.delete(normalizedKey);
-        if (agentTestPlanningAutoSubmitTimers.get(`${normalizedKey}:last`) === signature) {
-            return;
-        }
-        agentTestPlanningAutoSubmitTimers.set(`${normalizedKey}:last`, signature);
+    }
+    agentTestPlanningAutoSubmitQueue.delete(normalizedKey);
+}
+
+function runPlanningAutoSubmit(key, answer, signature) {
+    const normalizedKey = String(key || answer?.questionId || "planning-answer");
+    const queued = agentTestPlanningAutoSubmitQueue.get(normalizedKey);
+    if (queued && queued.signature !== signature) {
+        return Promise.resolve();
+    }
+    agentTestPlanningAutoSubmitTimers.delete(normalizedKey);
+    agentTestPlanningAutoSubmitQueue.delete(normalizedKey);
+    if (agentTestPlanningAutoSubmitTimers.get(`${normalizedKey}:last`) === signature) {
+        refreshPlanningEnterWorkspaceButtonState();
+        return Promise.resolve();
+    }
+    agentTestPlanningAutoSubmitTimers.set(`${normalizedKey}:last`, signature);
+    const pending = (async () => {
         try {
             if (typeof submitPlanningQuestionAnswer === "function") {
                 await submitPlanningQuestionAnswer(answer);
@@ -3083,26 +3138,38 @@ function schedulePlanningAutoSubmit(key, answer, immediate = false) {
                 draft.error = error.message || String(error);
             });
             renderCurrentPage();
+            throw error;
+        } finally {
+            agentTestPlanningPendingSubmits.delete(normalizedKey);
+            refreshPlanningEnterWorkspaceButtonState();
         }
-    };
-    if (immediate) {
-        run();
-        return;
-    }
-    agentTestPlanningAutoSubmitTimers.set(
-        normalizedKey,
-        window.setTimeout(run, AGENT_TEST_PLANNING_AUTO_SUBMIT_DELAY_MS)
-    );
+    })();
+    agentTestPlanningPendingSubmits.set(normalizedKey, pending);
+    refreshPlanningEnterWorkspaceButtonState();
+    return pending;
 }
 
-function clearPlanningAutoSubmitTimer(key) {
-    const normalizedKey = String(key || "");
-    const timer = agentTestPlanningAutoSubmitTimers.get(normalizedKey);
-    if (timer) {
-        window.clearTimeout(timer);
-        agentTestPlanningAutoSubmitTimers.delete(normalizedKey);
+function hasPendingPlanningStepWork() {
+    return agentTestPlanningAutoSubmitQueue.size > 0 || agentTestPlanningPendingSubmits.size > 0;
+}
+
+async function flushPlanningAutoSubmits() {
+    const queued = Array.from(agentTestPlanningAutoSubmitQueue.entries());
+    queued.forEach(([key, item]) => {
+        const timer = agentTestPlanningAutoSubmitTimers.get(key);
+        if (timer) {
+            window.clearTimeout(timer);
+            agentTestPlanningAutoSubmitTimers.delete(key);
+        }
+        runPlanningAutoSubmit(key, item.answer, item.signature);
+    });
+    if (agentTestPlanningPendingSubmits.size) {
+        await Promise.all(Array.from(agentTestPlanningPendingSubmits.values()));
     }
 }
+
+window.agentTestFlushPlanningAutoSubmits = flushPlanningAutoSubmits;
+window.agentTestHasPendingPlanningStepWork = hasPendingPlanningStepWork;
 
 function buildPlanningFormAnswerSummary(inputs, fieldValues) {
     const labelsByKey = {};

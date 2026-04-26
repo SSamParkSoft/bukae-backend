@@ -35,6 +35,7 @@ public record GenerationResponse(
         String scriptUrl,
         @Schema(description = """
                 촬영가이드 preview raw surface. 완료 화면은 scenes, production_checklist, qa_surface를 우선 렌더링한다.
+                scene 카드는 scene_no, title, visual, shot_type, duration_sec, narration, caption, props, checklist를 우선 사용한다.
                 원문 다운로드/상세 보기는 artifacts endpoint를 사용한다.
                 """, example = """
                 {
@@ -45,7 +46,11 @@ public record GenerationResponse(
                       "title": "문제 상황",
                       "visual": "소파 위 반려동물 털 클로즈업",
                       "shot_type": "close_up",
-                      "duration_sec": 4
+                      "duration_sec": 4,
+                      "narration": "매일 청소해도 털이 계속 남나요?",
+                      "caption": "반려동물 털, 매일 쌓입니다",
+                      "props": ["소파", "반려동물 털", "로봇청소기"],
+                      "checklist": ["같은 위치에서 before 컷 확보", "털이 잘 보이게 측면 조명 사용"]
                     }
                   ],
                   "production_checklist": ["촬영 전 소파 위 털을 충분히 노출", "동일 구도에서 전후 비교 촬영"],
@@ -55,13 +60,31 @@ public record GenerationResponse(
                 }
                 """)
         Map<String, Object> guidePreview,
-        @Schema(description = "Markdown script preview")
+        @Schema(description = """
+                Markdown script preview. 완료 화면에서는 첫 3~5개 scene/block을 미리 보여주고 전체 보기는 artifact endpoint를 사용한다.
+                """, example = """
+                # 반려동물 털 청소 전후 비교
+
+                ## Scene 1. 문제 상황
+                - Visual: 소파 위 반려동물 털 클로즈업
+                - Narration: 매일 청소해도 털이 계속 남나요?
+                - Caption: 반려동물 털, 매일 쌓입니다
+
+                ## Scene 2. 제품 투입
+                - Visual: 로봇청소기가 소파 아래로 진입
+                - Narration: 이럴 때는 자동 먼지 비움 로봇청소기가 편합니다.
+                """)
         String scriptPreview,
-        @Schema(description = "생성 QA surface. warnings, blockers, score 등을 포함한다.", example = """
+        @Schema(description = "생성 QA surface. warnings, blockers, score, recommended_action을 포함한다.", example = """
                 {
                   "score": 0.86,
                   "warnings": ["CTA가 약하면 마지막 컷에서 제품명을 다시 노출하세요."],
-                  "blockers": []
+                  "blockers": [],
+                  "recommended_action": "approve",
+                  "scene_alignment": {
+                    "guide_script_match": true,
+                    "missing_scene_numbers": []
+                  }
                 }
                 """)
         Map<String, Object> qaSurface,
@@ -69,24 +92,40 @@ public record GenerationResponse(
         Map<String, Object> evaluationTrace,
         @Schema(description = "AI/runtime latency trace")
         Map<String, Object> latencyTrace,
-        @Schema(description = "generation 품질 리뷰 surface. approve/retry 판단에 필요한 summary, issues, recommended_action을 포함한다.", example = """
+        @Schema(description = "generation 품질 리뷰 surface. approve/retry 판단에 필요한 verdict, summary, issues, recommended_action을 포함한다.", example = """
                 {
+                  "verdict": "PASS",
                   "summary": "촬영 가능한 전후 비교 구성이며 스크립트와 가이드가 일치합니다.",
                   "issues": [],
-                  "recommended_action": "approve"
+                  "warnings": ["전후 비교 컷은 동일 조명에서 촬영해야 합니다."],
+                  "recommended_action": "approve",
+                  "retryable": false
                 }
                 """)
         Map<String, Object> generationQualityReview,
-        @Schema(description = "variant bundle surface. 여러 variant 생성 시 variant_id, title, angle, artifact_type을 포함한다.", example = """
+        @Schema(description = "variant bundle surface. 여러 variant 생성 시 selected_variant_id, variants, scorecard, comparison_summary를 우선 렌더링한다.", example = """
                 {
+                  "selected_variant_id": "proof_first",
+                  "comparison_summary": "대표안은 전후 비교 증명 컷을 앞에 배치해 신뢰도를 먼저 확보합니다.",
                   "variants": [
                     {
-                      "variant_id": "main",
+                      "variant_id": "proof_first",
                       "title": "전후 비교 중심",
                       "angle": "proof_first",
-                      "artifact_type": "SCRIPT_MD"
+                      "artifact_type": "SCRIPT_MD",
+                      "overall_score": 0.86,
+                      "scorecard": {
+                        "hook_strength": 0.84,
+                        "proof_strength": 0.91,
+                        "cta_clarity": 0.8
+                      }
                     }
-                  ]
+                  ],
+                  "selected_variant_scorecard": {
+                    "variant_id": "proof_first",
+                    "strengths": ["증명 장면이 빠르게 등장함"],
+                    "weaknesses": ["CTA 문구는 조금 더 직접화 가능"]
+                  }
                 }
                 """)
         Map<String, Object> variantBundle,

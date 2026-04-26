@@ -2003,6 +2003,11 @@ async function submitPlanningAngleSelection() {
         throw new Error("project가 없습니다.");
     }
 
+    if (typeof window.agentTestFlushPlanningAutoSubmits === "function") {
+        await window.agentTestFlushPlanningAutoSubmits();
+        await refreshPlanningBundle();
+    }
+
     if (state.planning?.readyForApproval) {
         updateState((draft) => {
             draft.draft.planningWorkspacePending = false;
@@ -2094,6 +2099,10 @@ async function submitPlanningAngleSelection() {
 async function finalizePlanning() {
     if (!state.projectId) {
         throw new Error("project가 없습니다.");
+    }
+    if (typeof window.agentTestFlushPlanningAutoSubmits === "function") {
+        await window.agentTestFlushPlanningAutoSubmits();
+        await refreshPlanningBundle();
     }
     updateState((draft) => {
         draft.draft.planningWorkspacePending = true;

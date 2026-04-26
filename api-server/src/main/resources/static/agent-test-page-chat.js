@@ -169,7 +169,7 @@
             const responseType = fields.length
                 ? "form"
                 : String(question.responseType || question.response_type || question.questionType || question.question_type || "single_select_with_custom");
-            const allowCustom = question.allowCustom === true || question.allow_custom === true;
+            const rawAllowCustom = question.allowCustom === true || question.allow_custom === true;
             const options = (Array.isArray(question.options) ? question.options : []).filter((option) => {
                 const label = option.label || option.title || option.value || "";
                 return !isPlanningCustomOptionLabel(label);
@@ -185,6 +185,7 @@
                     slotKey,
                 };
             });
+            const allowCustom = rawAllowCustom || (!fields.length && !options.length);
             return {
                 questionId,
                 slotKey,

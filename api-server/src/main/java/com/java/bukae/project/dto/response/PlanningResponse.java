@@ -26,16 +26,45 @@ public record PlanningResponse(
         List<Map<String, Object>> decisionCards,
         @Schema(description = """
                 프론트가 렌더링할 질문 카드/채팅 질문. PT2에서는 첫 번째 질문만 사용한다.
-                핵심 key: question_id, slot_key, question, input_type, options, reference, reason.
+                핵심 key: questionId, slotKey, title, question, responseType, fields, options, allowCustom, referenceInsight, reasonWhyAsked.
+                worker raw surface가 snake_case를 섞어 내려줄 수 있으나 API 예시는 camelCase를 기준으로 한다.
                 """, example = """
                 [
                   {
-                    "question_id": "q_proof_source",
-                    "slot_key": "proof_source",
-                    "question": "전후 비교를 보여줄 수 있는 실제 장면이나 자료가 있나요?",
-                    "input_type": "free_text",
-                    "reference": "흡입 전후 장면",
-                    "reason": "광고 신뢰도를 판단하기 위해 필요합니다."
+                    "questionId": "q_core_subject",
+                    "slotKey": "core_subject",
+                    "title": "홍보할 상품 구체화",
+                    "question": "어떤 로봇청소기인지 기획에 바로 쓸 수 있게 구체적인 정보를 입력해 주세요.",
+                    "responseType": "form",
+                    "fields": [
+                      {
+                        "fieldKey": "product_name",
+                        "label": "상품명/모델명",
+                        "required": true,
+                        "inputType": "text",
+                        "placeholder": "예: 로보락 Q Revo S"
+                      }
+                    ],
+                    "options": [],
+                    "allowCustom": false,
+                    "referenceInsight": "레퍼런스는 제품 특장점을 구체 장면으로 증명합니다.",
+                    "reasonWhyAsked": "상품 정보가 구체적이어야 훅과 데모 컷이 선명해집니다."
+                  },
+                  {
+                    "questionId": "q_proof_source",
+                    "slotKey": "proof_source",
+                    "title": "믿게 만들 근거",
+                    "question": "상품 성능을 증명하기 위해 어떤 장면을 보여줄까요?",
+                    "responseType": "single_select_with_custom",
+                    "fields": [],
+                    "options": [
+                      {
+                        "optionId": "a",
+                        "label": "머리카락이나 먼지가 제거되는 전후 비교",
+                        "value": "머리카락이나 먼지가 제거되는 전후 비교"
+                      }
+                    ],
+                    "allowCustom": true
                   }
                 ]
                 """)
@@ -46,10 +75,22 @@ public record PlanningResponse(
                 """, example = """
                 {
                   "required_slots": ["core_subject", "target_audience", "proof_source"],
-                  "filled_slots": ["core_subject", "target_audience"],
+                  "filled_slots": {
+                    "core_subject": "로보락 Q Revo S 50만원대 로봇청소기",
+                    "target_audience": "반려동물 털 때문에 매일 청소해야 하는 사람"
+                  },
                   "missing_slots": ["proof_source"],
-                  "slot_readiness": {
+                  "blocking_slots": ["proof_source"],
+                  "slot_status": {
+                    "core_subject": "usable",
                     "proof_source": "missing"
+                  },
+                  "slot_readiness": {
+                    "proof_source": {
+                      "score": 1,
+                      "level": "missing",
+                      "reason": "실제 증명 장면이 아직 부족합니다."
+                    }
                   }
                 }
                 """)
@@ -61,13 +102,19 @@ public record PlanningResponse(
                 {
                   "ready_to_finalize": false,
                   "detail_gap_state": {
-                    "sufficient": false,
+                    "is_sufficient": false,
                     "missing_slots": ["proof_source"],
                     "next_question": {
                       "question_id": "q_proof_source",
                       "slot_key": "proof_source",
-                      "question": "전후 비교를 보여줄 수 있는 실제 장면이나 자료가 있나요?"
+                      "title": "증명 장면 보강",
+                      "question": "전후 비교를 보여줄 수 있는 실제 장면이나 자료가 있나요?",
+                      "reason": "촬영가이드와 스크립트에서 신뢰 근거 컷을 만들기 위해 필요합니다."
                     }
+                  },
+                  "evaluation_trace": {
+                    "planning_mode": "detail_interview",
+                    "readiness_level": "DRAFTABLE"
                   }
                 }
                 """)
@@ -80,10 +127,16 @@ public record PlanningResponse(
                 {
                   "ready_to_finalize": true,
                   "detail_gap_state": {
-                    "sufficient": true,
+                    "is_sufficient": true,
                     "answered_slots": ["proof_source", "usage_context"],
                     "missing_slots": [],
                     "next_question": null
+                  },
+                  "slot_readiness": {
+                    "proof_source": {
+                      "score": 3,
+                      "level": "usable"
+                    }
                   }
                 }
                 """)

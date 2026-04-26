@@ -147,6 +147,8 @@
   - `core_subject`가 상품군명 수준으로 vague이면 선택지 대신 상품정보 폼을 렌더링한다. 폼은 상품명/모델명, 상품 URL, 가격대, 핵심 기능, 차별점, 근거/장면을 받는다.
   - 선택/직접 입력/폼 답변은 `POST /projects/{id}/planning/messages`에 `messageType=slot_answer`, `payload.answer_source=planning_pt1`로 즉시 저장한다.
   - 폼 답변은 `payload.answer_type=form`, `payload.field_values`를 포함한다.
+  - 다음 단계 버튼은 PT1 자동 저장 debounce timer와 진행 중인 `slot_answer` 요청이 모두 끝난 뒤에만 활성화한다.
+  - 사용자가 저장 완료 직전에 다음 단계 버튼을 누르는 경우, frontend는 남은 PT1 자동 저장을 즉시 flush/await한 뒤 `planning_workspace_entered`를 보낸다.
   - 필수 슬롯 충족도가 기준선에 도달하면 pt.2로 넘어간다.
   - 현재 하네스 기준선은 `canonicalSlotState.required_slots` 중 최소 3개 이상 충족과 `canonicalSlotState.priority_slots` 상위 2개 충족이다.
 - `candidateAngles`는 pt.1의 핵심 surface가 아니라 보조 surface다.
