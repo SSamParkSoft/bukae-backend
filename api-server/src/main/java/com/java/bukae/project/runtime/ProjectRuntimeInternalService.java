@@ -198,6 +198,20 @@ public class ProjectRuntimeInternalService {
         }
         PlanningSession session = resolvePlanningSession(projectId, request.planningSessionId(), request.planningMode());
         PlanningStatus planningStatus = parsePlanningStatus(request.planningStatus());
+        Map<String, Object> planningArtifacts = copyMap(request.planningArtifacts());
+        Map<String, Object> planningSurface = objectMap(planningArtifacts.get("planning_surface"));
+        Map<String, Object> detailGapState = resolveDetailGapState(planningArtifacts, planningSurface);
+        log.info("planning result upsert 수신: project_id={} planning_session_id={} planning_mode={} planning_status={} ready_for_approval={} question_count={} artifact_keys={} ready_to_finalize={} detail_sufficient={} next_slot={}",
+                projectId,
+                session.getPlanningSessionId(),
+                defaultIfBlank(request.planningMode(), "initial"),
+                planningStatus,
+                request.readyForApproval(),
+                request.clarifyingQuestions() != null ? request.clarifyingQuestions().size() : 0,
+                planningArtifacts.keySet(),
+                booleanTraceValue(planningSurface.get("ready_to_finalize"), planningArtifacts.get("ready_to_finalize")),
+                booleanTraceValue(detailGapState.get("is_sufficient"), detailGapState.get("isSufficient")),
+                traceObjectValue(detailGapState.getOrDefault("next_slot", detailGapState.get("nextSlot"))));
         session.updatePlanningMode(hasText(request.planningMode()) ? request.planningMode().trim() : "initial");
         session.updateStatus(planningStatus);
         session.updateSummary(trimToNull(request.latestSummary()));
@@ -224,7 +238,7 @@ public class ProjectRuntimeInternalService {
                 safeListOfMaps(request.decisionCards()),
                 safeListOfMaps(request.clarifyingQuestions()),
                 copyMap(request.canonicalSlotState()),
-                copyMap(request.planningArtifacts())
+                planningArtifacts
         );
         planningViewRepository.save(planningView);
 
@@ -260,6 +274,14 @@ public class ProjectRuntimeInternalService {
                         "planningStatus", planningStatus.name()
                 )
         ));
+        log.info("planning result 저장 완료: project_id={} planning_session_id={} planning_status={} brief_version_id={} brief_status={} project_status={} current_step={}",
+                projectId,
+                session.getPlanningSessionId(),
+                planningStatus,
+                briefVersion.getBriefVersionId(),
+                briefVersion.getStatus(),
+                project.getStatus(),
+                project.getCurrentStep());
     }
 
     public GenerationExecutionContextResponse getGenerationExecutionContext(UUID projectId, UUID generationRequestId) {
@@ -547,6 +569,58 @@ public class ProjectRuntimeInternalService {
 
     private Map<String, Object> copyMap(Map<String, Object> payload) {
         return payload == null ? Map.of() : new LinkedHashMap<>(payload);
+    }
+
+    private Map<String, Object> objectMap(Object value) {
+        if (!(value instanceof Map<?, ?> rawMap)) {
+            return Map.of();
+        }
+        Map<String, Object> normalized = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
+            if (entry.getKey() != null) {
+                normalized.put(entry.getKey().toString(), entry.getValue());
+            }
+        }
+        return normalized;
+    }
+
+    private Map<String, Object> resolveDetailGapState(
+            Map<String, Object> planningArtifacts,
+            Map<String, Object> planningSurface
+    ) {
+        Map<String, Object> surfaceGap = objectMap(planningSurface.get("detail_gap_state"));
+        if (!surfaceGap.isEmpty()) {
+            return surfaceGap;
+        }
+        surfaceGap = objectMap(planningSurface.get("detailGapState"));
+        if (!surfaceGap.isEmpty()) {
+            return surfaceGap;
+        }
+        Map<String, Object> artifactGap = objectMap(planningArtifacts.get("detail_gap_state"));
+        if (!artifactGap.isEmpty()) {
+            return artifactGap;
+        }
+        return objectMap(planningArtifacts.get("detailGapState"));
+    }
+
+    private boolean booleanTraceValue(Object... values) {
+        for (Object value : values) {
+            if (value instanceof Boolean boolValue) {
+                return boolValue;
+            }
+            if (value instanceof String stringValue && !stringValue.isBlank()) {
+                return Boolean.parseBoolean(stringValue.trim());
+            }
+        }
+        return false;
+    }
+
+    private String traceObjectValue(Object value) {
+        if (value == null) {
+            return "";
+        }
+        String normalized = value.toString().trim();
+        return normalized.length() > 120 ? normalized.substring(0, 120) + "..." : normalized;
     }
 
     private List<String> safeStringList(List<String> values) {

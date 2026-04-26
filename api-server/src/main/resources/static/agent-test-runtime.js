@@ -127,6 +127,7 @@ let state = loadState();
 let activePoller = null;
 let activePollTick = 0;
 let processModalLastFocus = null;
+let lastAgentFlowTraceSignature = "";
 
 window.addEventListener("DOMContentLoaded", () => {
     boot().catch((error) => {
@@ -216,6 +217,151 @@ function setLoadingState(isLoading, message = "", options = {}) {
             startedAt: new Date().toISOString()
         };
     });
+    traceAgentFlow(isLoading ? "loading:start" : "loading:stop", {
+        action: state.loading?.action || "",
+        scope: state.loading?.scope || currentPageName(),
+        message: state.loading?.message || message || ""
+    });
+}
+
+function traceAgentFlow(eventName, details = {}, options = {}) {
+    if (!isAgentFlowTraceEnabled()) {
+        return;
+    }
+    const snapshot = buildAgentFlowTraceSnapshot(details);
+    const signature = JSON.stringify({
+        eventName,
+        snapshot
+    });
+    if (options.dedupe !== false && signature === lastAgentFlowTraceSignature) {
+        return;
+    }
+    lastAgentFlowTraceSignature = signature;
+    console.info(`[AgentTestFlow] ${eventName}`, snapshot);
+}
+window.agentTestTraceFlow = traceAgentFlow;
+
+function isAgentFlowTraceEnabled() {
+    if (window.AGENT_TEST_TRACE === false) {
+        return false;
+    }
+    try {
+        return window.localStorage.getItem("bukae.agent-test.trace") !== "off";
+    } catch (error) {
+        return true;
+    }
+}
+
+function buildAgentFlowTraceSnapshot(details = {}) {
+    const planning = state.planning || {};
+    const project = state.project || {};
+    const currentQuestion = getCurrentPlanningChatQuestion(planning);
+    const planningSurface = planning.planningSurface || {};
+    const planningArtifacts = planning.planningArtifacts || {};
+    const detailGapState = planningArtifacts.detail_gap_state
+        || planningArtifacts.detailGapState
+        || planningSurface.detail_gap_state
+        || planningSurface.detailGapState
+        || {};
+    const briefs = Array.isArray(state.briefs) ? state.briefs : [];
+    const latestBrief = state.briefDetail || briefs[0] || null;
+
+    return {
+        page: currentPageName(),
+        projectId: state.projectId || null,
+        projectStatus: project.status || null,
+        currentStep: project.currentStep || null,
+        activeBriefVersionId: project.activeBriefVersionId || null,
+        planning: {
+            sessionId: planning.planningSessionId || null,
+            mode: planning.planningMode || null,
+            status: planning.planningStatus || null,
+            readyForApproval: Boolean(planning.readyForApproval),
+            readyToFinalize: Boolean(
+                planningSurface.ready_to_finalize
+                || planningSurface.readyToFinalize
+                || planningArtifacts.ready_to_finalize
+                || planningArtifacts.readyToFinalize
+                || detailGapState.is_sufficient
+                || detailGapState.isSufficient
+            ),
+            questionCount: Array.isArray(planning.clarifyingQuestions) ? planning.clarifyingQuestions.length : 0,
+            currentQuestion: summarizePlanningQuestion(currentQuestion),
+            detailGap: {
+                isSufficient: Boolean(detailGapState.is_sufficient || detailGapState.isSufficient),
+                nextSlot: detailGapState.next_slot || detailGapState.nextSlot || currentQuestion?.slotKey || currentQuestion?.slot_key || null,
+                answeredTurns: detailGapState.answer_turns || detailGapState.answerTurns || null
+            },
+            messageCount: Array.isArray(planning.messages) ? planning.messages.length : 0
+        },
+        draft: {
+            pt1AnswerCount: Object.keys(state.draft?.planningPt1Answers || {}).length,
+            workspacePending: Boolean(state.draft?.planningWorkspacePending),
+            workspaceReady: Boolean(state.draft?.planningWorkspaceReady),
+            committedSessionId: state.draft?.committedPlanningSessionId || null,
+            selectedAngleIndex: Number(state.draft?.selectedAngleIndex || 0),
+            planningMessageType: state.draft?.planningMessageType || null,
+            planningMessageLength: String(state.draft?.planningMessage || "").trim().length,
+            generationBriefVersionId: state.draft?.generationBriefVersionId || null
+        },
+        brief: latestBrief ? {
+            id: latestBrief.briefVersionId || null,
+            status: latestBrief.status || null,
+            versionNo: latestBrief.versionNo || null
+        } : null,
+        generation: state.generation ? {
+            id: state.generation.generationRequestId || null,
+            status: state.generation.generationStatus || null,
+            briefVersionId: state.generation.briefVersionId || null,
+            artifactCount: Array.isArray(state.generation.artifacts) ? state.generation.artifacts.length : 0
+        } : null,
+        loading: state.loading?.active ? {
+            action: state.loading.action || null,
+            scope: state.loading.scope || null,
+            message: state.loading.message || null
+        } : null,
+        details: sanitizeTraceDetails(details)
+    };
+}
+
+function summarizePlanningQuestion(question) {
+    if (!question || typeof question !== "object") {
+        return null;
+    }
+    return {
+        id: question.questionId || question.question_id || null,
+        slot: question.slotKey || question.slot_key || question.slot || null,
+        title: question.title || null,
+        question: truncateTraceText(question.question || "", 160),
+        optionCount: Array.isArray(question.options) ? question.options.length : 0
+    };
+}
+
+function sanitizeTraceDetails(details = {}) {
+    if (!details || typeof details !== "object" || Array.isArray(details)) {
+        return {};
+    }
+    return Object.fromEntries(
+        Object.entries(details).map(([key, value]) => {
+            if (typeof value === "string") {
+                return [key, truncateTraceText(value, 220)];
+            }
+            if (Array.isArray(value)) {
+                return [key, value.slice(0, 12).map((item) => (
+                    typeof item === "string" ? truncateTraceText(item, 120) : item
+                ))];
+            }
+            if (value && typeof value === "object") {
+                return [key, sanitizeTraceDetails(value)];
+            }
+            return [key, value];
+        })
+    );
+}
+
+function truncateTraceText(text, maxLength) {
+    const value = String(text || "");
+    return value.length > maxLength ? `${value.slice(0, maxLength)}...` : value;
 }
 
 function cloneState(source) {
@@ -688,6 +834,7 @@ async function refreshPlanningBundle() {
 
     const planning = await apiRequest(`/projects/${state.projectId}/planning`);
     const briefs = await apiRequest(`/projects/${state.projectId}/briefs`);
+    let planningSessionReset = false;
     updateState((draft) => {
         draft.planning = planning;
         draft.briefs = Array.isArray(briefs) ? briefs : [];
@@ -696,6 +843,7 @@ async function refreshPlanningBundle() {
             draft.draft.committedPlanningSessionId
             && String(draft.draft.committedPlanningSessionId) !== activePlanningSessionId
         ) {
+            planningSessionReset = true;
             draft.draft.planningWorkspacePending = false;
             draft.draft.planningWorkspaceReady = false;
             draft.draft.planningPt1Answers = {};
@@ -720,6 +868,10 @@ async function refreshPlanningBundle() {
         });
     }
     refreshDerivedRuntimeSurface();
+    traceAgentFlow("planning:bundle-refreshed", {
+        sessionReset: planningSessionReset,
+        briefCount: Array.isArray(briefs) ? briefs.length : 0
+    });
     return planning;
 }
 
@@ -762,6 +914,11 @@ async function refreshGenerationBundle(generationRequestId) {
         draft.error = null;
     });
     refreshDerivedRuntimeSurface();
+    traceAgentFlow("generation:bundle-refreshed", {
+        generationRequestId,
+        generationStatus: generation?.generationStatus || null,
+        artifactCount: Array.isArray(generation?.artifacts) ? generation.artifacts.length : 0
+    });
     return generation;
 }
 
@@ -1879,6 +2036,11 @@ async function submitPlanningMessage() {
     }
 
     const planningPayload = buildPlanningChatMessagePayload();
+    traceAgentFlow("planning:pt2-answer-submit", {
+        messageType: state.draft.planningMessageType || "free_text",
+        messageLength: message.length,
+        payload: planningPayload
+    }, { dedupe: false });
     const response = await apiRequest(`/projects/${state.projectId}/planning/messages`, {
         method: "POST",
         body: {
@@ -1893,6 +2055,10 @@ async function submitPlanningMessage() {
         draft.draft.planningMessage = "";
         draft.draft.planningMessageType = "free_text";
     });
+    traceAgentFlow("planning:pt2-answer-response", {
+        responseStatus: response?.planningStatus || null,
+        responseMode: response?.planningMode || null
+    }, { dedupe: false });
     await refreshProjectBundle();
     await refreshPlanningBundle();
     renderRuntimePage();
@@ -1951,6 +2117,14 @@ async function submitPlanningQuestionAnswer(answer) {
     });
     try {
         const message = buildPlanningOptionDraft(questionTitle, answerLabel);
+        traceAgentFlow("planning:pt1-answer-submit", {
+            questionId,
+            slotKey,
+            answerType,
+            optionId,
+            answerLength: answerLabel.length,
+            fieldKeys: Object.keys(fieldValues || {})
+        }, { dedupe: false });
         const response = await apiRequest(`/projects/${state.projectId}/planning/messages`, {
             method: "POST",
             body: {
@@ -1989,6 +2163,11 @@ async function submitPlanningQuestionAnswer(answer) {
             }
             draft.error = null;
         });
+        traceAgentFlow("planning:pt1-answer-response", {
+            questionId,
+            responseStatus: response?.planningStatus || null,
+            remainingQuestionCount: Array.isArray(response?.clarifyingQuestions) ? response.clarifyingQuestions.length : 0
+        }, { dedupe: false });
         await refreshProjectBundle();
         await refreshPlanningBundle();
         setLoadingState(false);
@@ -2073,6 +2252,11 @@ async function submitPlanningAngleSelection() {
             draft.draft.committedPlanningSessionId = planningSessionId;
             draft.error = null;
         });
+        traceAgentFlow("planning:workspace-already-entered", {
+            planningSessionId,
+            angleId,
+            chatStarted: hasPlanningChatStarted(state.planning, planningSessionId)
+        });
         renderRuntimePage();
         return;
     }
@@ -2086,6 +2270,11 @@ async function submitPlanningAngleSelection() {
             draft.draft.planningWorkspaceReady = chatStarted;
             draft.draft.planningMessage = "";
             draft.error = null;
+        });
+        traceAgentFlow("planning:workspace-local-pending", {
+            planningSessionId,
+            angleId,
+            reason: "matching committed angle and session"
         });
         renderRuntimePage();
         return;
@@ -2101,6 +2290,12 @@ async function submitPlanningAngleSelection() {
         draft.error = null;
     });
 
+    traceAgentFlow("planning:workspace-enter-submit", {
+        planningSessionId,
+        angleId,
+        answeredQuestionIds: Object.keys(answers),
+        answeredCount: Object.keys(answers).length
+    }, { dedupe: false });
     const response = await apiRequest(`/projects/${state.projectId}/planning/messages`, {
         method: "POST",
         body: {
@@ -2128,6 +2323,11 @@ async function submitPlanningAngleSelection() {
         draft.draft.committedPlanningSessionId = activePlanningSessionId;
         draft.error = null;
     });
+    traceAgentFlow("planning:workspace-enter-response", {
+        responseStatus: response?.planningStatus || null,
+        activePlanningSessionId: response?.planningSessionId || planningSessionId,
+        chatStarted: hasPlanningChatStarted(response, String(response?.planningSessionId || planningSessionId))
+    }, { dedupe: false });
     await refreshProjectBundle();
     await refreshPlanningBundle();
     renderRuntimePage();
@@ -2147,6 +2347,9 @@ async function finalizePlanning() {
         draft.draft.planningMessage = "";
         draft.error = null;
     });
+    traceAgentFlow("planning:finalize-submit", {
+        planningSessionId: state.planning?.planningSessionId || null
+    }, { dedupe: false });
     const response = await apiRequest(`/projects/${state.projectId}/planning/messages`, {
         method: "POST",
         body: {
@@ -2165,6 +2368,10 @@ async function finalizePlanning() {
         draft.draft.planningMessage = "";
         draft.error = null;
     });
+    traceAgentFlow("planning:finalize-response", {
+        responseStatus: response?.planningStatus || null,
+        responseReadyForApproval: Boolean(response?.readyForApproval)
+    }, { dedupe: false });
     await refreshProjectBundle();
     await refreshPlanningBundle();
     await refreshBriefsBundle();
@@ -2273,11 +2480,18 @@ async function approveBrief() {
     if (!state.projectId || !brief?.briefVersionId) {
         throw new Error("확정할 최종 기획안이 없습니다.");
     }
+    traceAgentFlow("planning:final-plan-approve-start", {
+        briefVersionId: brief.briefVersionId || null,
+        briefStatus: brief.status || null
+    }, { dedupe: false });
     if (brief.status === "APPROVED") {
         updateState((draft) => {
             draft.draft.generationBriefVersionId = brief.briefVersionId;
             draft.error = null;
         });
+        traceAgentFlow("planning:final-plan-already-approved", {
+            briefVersionId: brief.briefVersionId || null
+        }, { dedupe: false });
         window.location.href = `/agent-test-guide.html?projectId=${encodeURIComponent(state.projectId)}`;
         return;
     }
@@ -2293,6 +2507,10 @@ async function approveBrief() {
         draft.draft.generationBriefVersionId = approvedBrief.briefVersionId || draft.draft.generationBriefVersionId;
         draft.generation = null;
     });
+    traceAgentFlow("planning:final-plan-approve-response", {
+        briefVersionId: approvedBrief?.briefVersionId || brief.briefVersionId,
+        briefStatus: approvedBrief?.status || null
+    }, { dedupe: false });
     await refreshProjectBundle();
     await refreshBriefsBundle();
     await refreshBriefDetail(approvedBrief.briefVersionId || brief.briefVersionId);
@@ -2450,6 +2668,11 @@ async function createGeneration() {
     const generationMode = (state.draft.generationMode || "single").trim();
     const variantCount = parseIntegerOrNull(state.draft.variantCount) || 1;
 
+    traceAgentFlow("generation:create-submit", {
+        briefVersionId: briefVersionId || null,
+        generationMode,
+        variantCount
+    }, { dedupe: false });
     const response = await apiRequest(`/projects/${state.projectId}/generations`, {
         method: "POST",
         body: {
@@ -2463,6 +2686,11 @@ async function createGeneration() {
         draft.generation = response;
         draft.draft.generationBriefVersionId = response.briefVersionId || draft.draft.generationBriefVersionId;
     });
+    traceAgentFlow("generation:create-response", {
+        generationRequestId: response?.generationRequestId || null,
+        generationStatus: response?.generationStatus || null,
+        briefVersionId: response?.briefVersionId || null
+    }, { dedupe: false });
 
     await refreshProjectBundle();
     renderRuntimePage();

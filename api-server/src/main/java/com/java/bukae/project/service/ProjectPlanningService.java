@@ -78,6 +78,11 @@ public class ProjectPlanningService {
         String messageType = request.messageType().trim();
 
         if (isFinalizePlanningMessage(messageType) && isFinalizeAlreadyDispatched(project, session)) {
+            log.info("planning finalize 중복 요청 무시: project_id={} planning_session_id={} project_status={} session_status={}",
+                    projectId,
+                    session.getPlanningSessionId(),
+                    project.getStatus(),
+                    session.getStatus());
             PlanningView planningView = planningViewRepository.findById(projectId).orElse(null);
             if (planningView != null) {
                 return buildPlanningResponse(project, session, planningView);
@@ -86,6 +91,16 @@ public class ProjectPlanningService {
         }
 
         Map<String, Object> messagePayload = buildPlanningMessagePayload(request);
+        log.info("planning message 접수: project_id={} planning_session_id={} message_type={} message_length={} payload_keys={} event_type={} answer_source={} slot_key={} question_id={}",
+                projectId,
+                session.getPlanningSessionId(),
+                messageType,
+                request.message().trim().length(),
+                messagePayload.keySet(),
+                traceValue(messagePayload.get("event_type")),
+                traceValue(messagePayload.get("answer_source")),
+                traceValue(messagePayload.get("slot_key")),
+                traceValue(messagePayload.get("question_id")));
         planningMessageRepository.save(PlanningMessage.create(
                 session.getPlanningSessionId(),
                 projectId,
@@ -122,6 +137,12 @@ public class ProjectPlanningService {
                 request.message().trim(),
                 messagePayload
         ));
+        log.info("planning workflow signal 전송 완료: project_id={} planning_session_id={} message_type={} planning_mode={} pending_summary={}",
+                projectId,
+                session.getPlanningSessionId(),
+                messageType,
+                planningMode,
+                pendingSummary);
 
         return buildPendingPlanningResponse(project, session, pendingSummary);
     }
@@ -264,6 +285,14 @@ public class ProjectPlanningService {
         }
         payload.putIfAbsent("message_type", request.messageType().trim());
         return payload;
+    }
+
+    private String traceValue(Object value) {
+        if (value == null) {
+            return "";
+        }
+        String normalized = value.toString().trim();
+        return normalized.length() > 120 ? normalized.substring(0, 120) + "..." : normalized;
     }
 
     private boolean isFinalizePlanningMessage(String messageType) {

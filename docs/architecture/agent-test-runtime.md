@@ -194,6 +194,26 @@
   - MVP에서는 유저에게 별도의 브리프 승인/수정 선택지를 노출하지 않는다. 내부 `BriefVersion`/approve API는 generation 전제 조건을 만족시키기 위한 시스템 구현 디테일이다.
   - guide 화면은 generation preview가 없을 때 placeholder scene을 만들지 않고 pre-generation empty state를 표시한다.
 
+## AgentTestFlow trace contract
+
+- agent-test runtime은 비동기 planning/generation 흐름을 브라우저 콘솔에 `[AgentTestFlow]` prefix로 구조화 로깅한다.
+- trace는 기본 활성화이며, 필요 시 브라우저 콘솔에서 `localStorage.setItem("bukae.agent-test.trace", "off")`로 끌 수 있다.
+- trace payload에는 토큰/JWT/원본 URL/긴 자유 입력 전문을 남기지 않고, 아래 진단용 요약만 남긴다.
+  - page, projectId, projectStatus, currentStep
+  - planning sessionId, mode, status, readyToFinalize, questionCount, currentQuestion id/slot/title
+  - draft PT1 답변 수, PT2 workspace pending/ready, 현재 입력 길이
+  - 최신 최종 기획안 status/id, generation status/id, loading action
+- 주요 event는 아래와 같다.
+  - `planning:bundle-refreshed`: planning/brief projection 조회 후 UI가 어떤 상태를 볼 수 있는지 확인한다.
+  - `planning:render-decision`: pt.1/pt.2/finalize/최종 기획안 카드 중 어떤 화면 분기로 렌더링했는지 확인한다.
+  - `planning:pt1-answer-submit`, `planning:pt1-answer-response`: PT1 카드 답변 저장 전후 payload slot/question 매핑을 확인한다.
+  - `planning:workspace-enter-submit`, `planning:workspace-enter-response`: PT1 완료 후 PT2 workspace 진입 signal 전후를 확인한다.
+  - `planning:pt2-answer-submit`, `planning:pt2-answer-response`: PT2 채팅 답변이 `answer_source=planning_pt2`, `slot_key`, `question_id`를 포함하는지 확인한다.
+  - `planning:finalize-submit`, `planning:finalize-response`: 충분성 충족 후 최종 기획안 생성 요청/응답을 확인한다.
+  - `planning:final-plan-approve-start`, `planning:final-plan-approve-response`: 내부 최종 기획안 확정 API 통과 여부를 확인한다.
+  - `generation:create-submit`, `generation:create-response`, `generation:bundle-refreshed`: 촬영가이드/스크립트 생성 요청과 polling 결과를 확인한다.
+- 화면이 의도와 다르게 멈췄을 때는 같은 projectId 기준으로 가장 마지막 `planning:*` event의 `readyToFinalize`, `currentQuestion`, `brief.status`, `loading.action`을 먼저 본다.
+
 ## 현재 intake surface 메모
 
 - `agent-test-intake`는 이제 `기획 프리세팅` 전용 화면으로 동작한다.

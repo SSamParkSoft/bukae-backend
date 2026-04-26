@@ -40,6 +40,20 @@
         const finalPlanningBrief = getFinalPlanningBrief(brief);
         const title = isWorkspace ? "AI 기획 pt.2" : "AI 기획 pt.1";
         const subtitle = "레퍼런스 영상분석을 바탕으로 질문에 답해주세요. AI가 다음 영상의 기획 방향을 제안해 드릴게요.";
+        if (typeof window.agentTestTraceFlow === "function") {
+            window.agentTestTraceFlow("planning:render-decision", {
+                showWorkspace: Boolean(showWorkspace),
+                isWorkspace,
+                isEnteringWorkspace,
+                pt1QuestionCount: pt1Questions.length,
+                canEnterWorkspace,
+                canFinalizePlanning,
+                incomingBriefStatus: brief?.status || null,
+                finalPlanningBriefStatus: finalPlanningBrief?.status || null,
+                messageCount: Array.isArray(messages) ? messages.length : 0,
+                loadingAction
+            });
+        }
         const contentHTML = isWorkspace
             ? buildPlanningChatExperience({ planning, selectedAngle, messages, brief: finalPlanningBrief, draft, canFinalizePlanning })
             : buildPlanningPresetBridge({ questions: pt1Questions, canEnterWorkspace, canFinalizePlanning, readyForApproval: planning?.readyForApproval === true });
