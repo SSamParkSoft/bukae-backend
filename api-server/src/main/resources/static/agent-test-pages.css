@@ -287,6 +287,45 @@
     letter-spacing: -0.02em;
 }
 
+.agent-analysis-loading-meta {
+    width: min(100%, 620px);
+    display: grid;
+    gap: 10px;
+    padding: 18px 20px;
+    border-radius: 18px;
+    border: 1px solid var(--agent-analysis-line-soft);
+    background: rgba(255, 255, 255, 0.06);
+    text-align: left;
+}
+
+.agent-analysis-loading-meta__row {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: 16px;
+    align-items: baseline;
+}
+
+.agent-analysis-loading-meta__row strong {
+    color: var(--agent-analysis-copy-muted);
+    font-size: 12px;
+    line-height: 1.45;
+    font-weight: 700;
+}
+
+.agent-analysis-loading-meta__row span {
+    color: var(--agent-analysis-copy-emphasis);
+    font-size: 14px;
+    line-height: 1.45;
+    font-weight: 600;
+}
+
+.agent-analysis-loading-meta p {
+    margin: 4px 0 0;
+    color: var(--agent-analysis-copy-soft);
+    font-size: 12px;
+    line-height: 1.5;
+}
+
 .agent-analysis-loading-skeleton {
     width: min(100%, 720px);
     display: grid;

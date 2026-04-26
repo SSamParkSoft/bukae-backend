@@ -84,6 +84,10 @@
         referenceUrl,
         statusLabel,
         currentStepLabel,
+        etaLabel = "",
+        elapsedLabel = "",
+        stageDetailLabel = "",
+        queueHintLabel = "",
         analysisFailureHTML = "",
         loadingSkeletonHTML = ""
     }) {
@@ -129,6 +133,21 @@
                             <h1>AI 분석 중...</h1>
                             <p>${escapeHTML(statusLabel)}</p>
                             <span>${escapeHTML(currentStepLabel)}</span>
+                        </div>
+                        <div class="agent-analysis-loading-meta" aria-label="분석 예상 시간">
+                            <div class="agent-analysis-loading-meta__row">
+                                <strong>예상 소요</strong>
+                                <span>${escapeHTML(etaLabel || "보통 1~3분")}</span>
+                            </div>
+                            <div class="agent-analysis-loading-meta__row">
+                                <strong>경과 시간</strong>
+                                <span>${escapeHTML(elapsedLabel || "방금 시작됨")}</span>
+                            </div>
+                            <div class="agent-analysis-loading-meta__row">
+                                <strong>현재 처리</strong>
+                                <span>${escapeHTML(stageDetailLabel || "영상 구조와 장면 근거를 확인하는 중")}</span>
+                            </div>
+                            <p>${escapeHTML(queueHintLabel || "영상 길이, 다운로드 대기, 고해상도 여부에 따라 시간이 달라질 수 있습니다.")}</p>
                         </div>
                         ${loadingSkeletonHTML}
                     </section>

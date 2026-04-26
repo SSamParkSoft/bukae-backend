@@ -294,15 +294,97 @@ function buildAnalysisLoadingExperiencePage({ benchmark, submission, analysisFai
     const statusLabel = processing
         ? "AI가 레퍼런스 영상을 분석하는 중입니다"
         : "분석 결과 화면을 정리하는 중입니다";
+    const timing = buildBenchmarkAnalysisTiming(submission, benchmark, processing);
 
     return window.AgentTestAnalysisPage.buildAnalysisLoadingExperiencePage({
         urlHref,
         referenceUrl,
         statusLabel,
         currentStepLabel: humanizeStep(currentStep || "BENCHMARK_ANALYSIS"),
+        etaLabel: timing.etaLabel,
+        elapsedLabel: timing.elapsedLabel,
+        stageDetailLabel: timing.stageDetailLabel,
+        queueHintLabel: timing.queueHintLabel,
         analysisFailureHTML: analysisFailure ? `<div class="agent-analysis-experience-banner">${buildFailurePanel(analysisFailure, { title: "분석 처리 중 오류가 발생했습니다." })}</div>` : "",
         loadingSkeletonHTML: buildAnalysisLoadingSkeleton()
     });
+}
+
+function buildBenchmarkAnalysisTiming(submission = {}, benchmark = {}, processing = false) {
+    const submittedAt = parseDateMillis(submission?.submittedAt)
+        || parseDateMillis(benchmark?.submittedAt)
+        || parseDateMillis(state.loading?.startedAt);
+    const elapsedSec = submittedAt ? Math.max(0, Math.floor((Date.now() - submittedAt) / 1000)) : 0;
+    const elapsedLabel = elapsedSec > 0 ? formatDurationLabel(elapsedSec) : "방금 시작됨";
+    const estimateRange = estimateBenchmarkDurationRange(submission, benchmark);
+    const etaLabel = elapsedSec > 0
+        ? `${estimateRange.label} · ${formatEtaRemainder(elapsedSec, estimateRange.highSec)}`
+        : estimateRange.label;
+    const stageDetailLabel = resolveBenchmarkStageDetail(elapsedSec, processing, benchmark);
+    const queueHintLabel = elapsedSec >= estimateRange.highSec
+        ? "예상보다 오래 걸리고 있습니다. 긴 영상, 다운로드 지연, 분석 큐 대기가 있으면 몇 분 더 걸릴 수 있습니다."
+        : "정확한 카운트다운보다 단계 기준으로 안내합니다. 완료되면 자동으로 결과 화면으로 전환됩니다.";
+    return {
+        etaLabel,
+        elapsedLabel,
+        stageDetailLabel,
+        queueHintLabel
+    };
+}
+
+function estimateBenchmarkDurationRange(submission = {}, benchmark = {}) {
+    const sourceUrl = String(submission?.normalizedSourceUrl || submission?.sourceUrl || state.draft?.sourceUrl || "");
+    const platform = String(submission?.platformType || benchmark?.platformType || "").toUpperCase();
+    if (sourceUrl.startsWith("fixture://") || platform === "FIXTURE") {
+        return { lowSec: 10, highSec: 30, label: "보통 10~30초" };
+    }
+    return { lowSec: 60, highSec: 180, label: "보통 1~3분" };
+}
+
+function resolveBenchmarkStageDetail(elapsedSec, processing, benchmark = {}) {
+    const status = String(benchmark?.analysisStatus || "").toUpperCase();
+    if (!processing && status && status !== "PENDING") {
+        return "분석 결과 화면을 구성하는 중";
+    }
+    if (elapsedSec < 20) {
+        return "영상 URL과 원본 메타데이터를 확인하는 중";
+    }
+    if (elapsedSec < 70) {
+        return "프레임, 장면 전환, 화면 구성을 추출하는 중";
+    }
+    if (elapsedSec < 140) {
+        return "훅, 스토리 구조, 편집 리듬을 분석하는 중";
+    }
+    return "분석 근거를 정리하고 화면용 리포트로 변환하는 중";
+}
+
+function formatEtaRemainder(elapsedSec, highSec) {
+    const remainingSec = Math.max(0, highSec - elapsedSec);
+    if (remainingSec <= 0) {
+        return "마무리 단계일 수 있음";
+    }
+    return `대략 ${formatDurationLabel(remainingSec)} 이내`;
+}
+
+function formatDurationLabel(totalSec) {
+    const seconds = Math.max(0, Math.floor(Number(totalSec) || 0));
+    const minutes = Math.floor(seconds / 60);
+    const remainder = seconds % 60;
+    if (minutes <= 0) {
+        return `${remainder}초`;
+    }
+    if (remainder === 0) {
+        return `${minutes}분`;
+    }
+    return `${minutes}분 ${remainder}초`;
+}
+
+function parseDateMillis(value) {
+    if (!value) {
+        return 0;
+    }
+    const millis = Date.parse(value);
+    return Number.isFinite(millis) ? millis : 0;
 }
 
 function buildAnalysisLoadingSkeleton() {

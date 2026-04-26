@@ -232,7 +232,9 @@ function normalizeState(candidate) {
         timeline: Array.isArray(draft.timeline) ? draft.timeline : [],
         benchmark: {
             ...cloneState(DEFAULT_STATE.benchmark),
-            ...(draft.benchmark ?? {})
+            ...(draft.benchmark ?? {}),
+            submission: draft.benchmark?.submission ?? null,
+            analysis: draft.benchmark?.analysis ?? null,
         },
         planning: draft.planning ?? null,
         briefs: Array.isArray(draft.briefs) ? draft.briefs : [],
@@ -660,6 +662,19 @@ async function refreshBenchmarkBundle() {
     const benchmark = await apiRequest(`/projects/${state.projectId}/benchmark-analysis`);
     updateState((draft) => {
         draft.benchmark.analysis = benchmark;
+        if (!draft.benchmark.submission && benchmark?.benchmarkSubmissionId) {
+            draft.benchmark.submission = {
+                projectId: benchmark.projectId,
+                benchmarkSubmissionId: benchmark.benchmarkSubmissionId,
+                sourceUrl: state.draft.sourceUrl || state.project?.benchmarkUrl || "",
+                normalizedSourceUrl: state.project?.benchmarkUrl || state.draft.sourceUrl || "",
+                platformType: null,
+                submissionStatus: benchmark.submissionStatus || "ANALYZING",
+                projectStatus: benchmark.projectStatus || state.project?.status || "",
+                currentStep: benchmark.currentStep || state.project?.currentStep || "",
+                submittedAt: state.loading?.startedAt || new Date().toISOString()
+            };
+        }
         draft.error = null;
     });
     refreshDerivedRuntimeSurface();

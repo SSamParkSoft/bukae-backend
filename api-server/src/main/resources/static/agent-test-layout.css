@@ -272,7 +272,6 @@
     left: 0;
     bottom: 0;
     width: 280px;
-    backdrop-filter: blur(100px);
     background: transparent;
 }
 

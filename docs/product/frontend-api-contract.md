@@ -5,12 +5,27 @@
 
 ## 전체 단계
 
-1. `GET /api/v1/projects/{projectId}/planning`
-2. `POST /api/v1/projects/{projectId}/planning/messages`
-3. `GET /api/v1/projects/{projectId}/briefs`
-4. `POST /api/v1/projects/{projectId}/briefs/{briefVersionId}/approve`
-5. `POST /api/v1/projects/{projectId}/generations`
-6. `GET /api/v1/projects/{projectId}/generations/{generationRequestId}`
+1. `POST /api/v1/projects/{projectId}/benchmark`
+2. `GET /api/v1/projects/{projectId}/benchmark-analysis`
+3. `GET /api/v1/projects/{projectId}/planning`
+4. `POST /api/v1/projects/{projectId}/planning/messages`
+5. `GET /api/v1/projects/{projectId}/briefs`
+6. `POST /api/v1/projects/{projectId}/briefs/{briefVersionId}/approve`
+7. `POST /api/v1/projects/{projectId}/generations`
+8. `GET /api/v1/projects/{projectId}/generations/{generationRequestId}`
+
+## Benchmark 화면
+
+`POST /benchmark`는 benchmark URL을 제출하고 분석을 시작한다.
+
+같은 `normalizedSourceUrl`의 완료된 분석이 있고, backend의 현재 benchmark `analysisVersion`과 7일 TTL 조건까지 맞으면 backend가 기존 분석 결과를 project별 새 analysis row로 복제한다.
+이 경우 Temporal AI 분석 signal을 새로 보내지 않고 응답의 `submissionStatus=COMPLETED`, `projectStatus=INTAKE_READY`, `currentStep=INTAKE_FORM`으로 바로 수렴할 수 있다.
+
+프론트 처리 기준:
+
+- `submissionStatus=ANALYZING` 또는 `projectStatus=BENCHMARK_ANALYZING`: analysis 화면에서 polling 유지
+- `submissionStatus=COMPLETED` 또는 `currentStep=INTAKE_FORM`: `GET /benchmark-analysis`를 조회한 뒤 결과 화면 또는 intake 화면으로 이동 가능
+- 대기 화면 ETA는 정확한 countdown이 아니라 `submittedAt` 기준 경과 시간과 단계 안내로 표시한다.
 
 ## Planning 화면
 

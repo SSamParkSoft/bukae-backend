@@ -7,8 +7,10 @@ import com.java.bukae.project.dto.response.BenchmarkAnalysisResponse;
 import com.java.bukae.project.dto.response.BenchmarkSubmissionResponse;
 import com.java.bukae.project.entity.BenchmarkAnalysis;
 import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
+import com.java.bukae.project.entity.BenchmarkAnalysisView;
 import com.java.bukae.project.entity.BenchmarkPlatformType;
 import com.java.bukae.project.entity.BenchmarkSubmission;
+import com.java.bukae.project.entity.BenchmarkSubmissionStatus;
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectCurrentStep;
 import com.java.bukae.project.entity.ProjectEvent;
@@ -16,6 +18,7 @@ import com.java.bukae.project.entity.ProjectEventType;
 import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectView;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
+import com.java.bukae.project.repository.BenchmarkAnalysisViewRepository;
 import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
 import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.ProjectRepository;
@@ -24,16 +27,19 @@ import com.java.bukae.project.workflow.TemporalWorkflowGateway;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitBenchmarkSignal;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -42,6 +48,9 @@ import java.util.UUID;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class ProjectBenchmarkService {
+
+    private static final String CURRENT_BENCHMARK_ANALYSIS_VERSION = "temporal.benchmark.v1";
+    private static final Duration BENCHMARK_CACHE_TTL = Duration.ofDays(7);
 
     private static final Set<String> ALLOWED_BENCHMARK_FIXTURES = Set.of(
             "product-hook-proof-fastcut",
@@ -58,6 +67,7 @@ public class ProjectBenchmarkService {
     private final ProjectEventRepository projectEventRepository;
     private final BenchmarkSubmissionRepository benchmarkSubmissionRepository;
     private final BenchmarkAnalysisRepository benchmarkAnalysisRepository;
+    private final BenchmarkAnalysisViewRepository benchmarkAnalysisViewRepository;
     private final TemporalWorkflowGateway temporalWorkflowGateway;
 
     @Transactional
@@ -83,6 +93,59 @@ public class ProjectBenchmarkService {
                 platformType
         );
         benchmarkSubmissionRepository.save(submission);
+
+        BenchmarkAnalysis reusableAnalysis = findReusableAnalysis(normalizedSourceUrl).orElse(null);
+        if (reusableAnalysis != null) {
+            BenchmarkAnalysis clonedAnalysis = cloneCachedBenchmarkAnalysis(projectId, submission, reusableAnalysis);
+            benchmarkAnalysisRepository.save(clonedAnalysis);
+
+            BenchmarkAnalysisView benchmarkAnalysisView = benchmarkAnalysisViewRepository.findById(projectId)
+                    .orElseGet(() -> BenchmarkAnalysisView.create(projectId));
+            benchmarkAnalysisView.update(clonedAnalysis);
+            benchmarkAnalysisViewRepository.save(benchmarkAnalysisView);
+
+            submission.updateStatus(BenchmarkSubmissionStatus.COMPLETED);
+            benchmarkSubmissionRepository.save(submission);
+
+            project.cacheBenchmarkUrl(normalizedSourceUrl);
+            project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.INTAKE_FORM);
+            projectRepository.save(project);
+
+            ProjectView cachedProjectView = projectViewRepository.findById(projectId)
+                    .orElseGet(() -> ProjectView.from(project));
+            cachedProjectView.syncFromProject(project);
+            cachedProjectView.clearFailure();
+            cachedProjectView.updateSummaries(null, null, "동일 URL의 기존 분석 결과를 불러왔습니다. 기획 프리세팅을 입력해 주세요.");
+            projectViewRepository.save(cachedProjectView);
+
+            projectEventRepository.save(ProjectEvent.create(
+                    projectId,
+                    ProjectEventType.BENCHMARK_ANALYSIS_COMPLETED,
+                    "기존 벤치마크 분석 결과를 재사용했습니다.",
+                    Map.of(
+                            "benchmarkAnalysisId", clonedAnalysis.getBenchmarkAnalysisId().toString(),
+                            "sourceBenchmarkAnalysisId", reusableAnalysis.getBenchmarkAnalysisId().toString(),
+                            "analysisVersion", clonedAnalysis.getAnalysisVersion(),
+                            "cacheTtlDays", BENCHMARK_CACHE_TTL.toDays(),
+                            "cacheHit", true
+                    )
+            ));
+
+            log.info("벤치마크 캐시 재사용 완료: project_id={} benchmark_submission_id={} analysis_version={} ttl_days={} source_analysis_id={} cloned_analysis_id={}",
+                    projectId,
+                    submission.getBenchmarkSubmissionId(),
+                    reusableAnalysis.getAnalysisVersion(),
+                    BENCHMARK_CACHE_TTL.toDays(),
+                    reusableAnalysis.getBenchmarkAnalysisId(),
+                    clonedAnalysis.getBenchmarkAnalysisId());
+
+            return BenchmarkSubmissionResponse.from(
+                    projectId,
+                    project.getStatus().name(),
+                    project.getCurrentStep().name(),
+                    submission
+            );
+        }
 
         project.cacheBenchmarkUrl(normalizedSourceUrl);
         project.updateStatus(ProjectStatus.BENCHMARK_ANALYZING, ProjectCurrentStep.BENCHMARK_ANALYSIS);
@@ -193,6 +256,56 @@ public class ProjectBenchmarkService {
         }
 
         return project;
+    }
+
+    private Optional<BenchmarkAnalysis> findReusableAnalysis(String normalizedSourceUrl) {
+        if (normalizedSourceUrl == null || normalizedSourceUrl.isBlank()) {
+            return Optional.empty();
+        }
+        return benchmarkAnalysisRepository.findReusableAnalysesByCacheKey(
+                normalizedSourceUrl,
+                BenchmarkAnalysisStatus.COMPLETED,
+                CURRENT_BENCHMARK_ANALYSIS_VERSION,
+                LocalDateTime.now().minus(BENCHMARK_CACHE_TTL),
+                PageRequest.of(0, 1)
+        ).stream().findFirst();
+    }
+
+    private BenchmarkAnalysis cloneCachedBenchmarkAnalysis(
+            UUID projectId,
+            BenchmarkSubmission submission,
+            BenchmarkAnalysis source
+    ) {
+        Map<String, Object> rawPayload = copyMap(source.getAnalysisRawPayload());
+        rawPayload.put("benchmark_cache", Map.of(
+                "cache_hit", true,
+                "cache_key_version", CURRENT_BENCHMARK_ANALYSIS_VERSION,
+                "cache_ttl_days", BENCHMARK_CACHE_TTL.toDays(),
+                "source_project_id", source.getProjectId().toString(),
+                "source_benchmark_analysis_id", source.getBenchmarkAnalysisId().toString()
+        ));
+        return BenchmarkAnalysis.builder()
+                .benchmarkAnalysisId(UUID.randomUUID())
+                .projectId(projectId)
+                .benchmarkSubmissionId(submission.getBenchmarkSubmissionId())
+                .benchmarkAssetId(source.getBenchmarkAssetId())
+                .analysisVersion(source.getAnalysisVersion())
+                .status(BenchmarkAnalysisStatus.COMPLETED)
+                .videoTypeGuess(source.getVideoTypeGuess())
+                .hookSummary(source.getHookSummary())
+                .editPace(source.getEditPace())
+                .subtitleStyleSummary(source.getSubtitleStyleSummary())
+                .narrationStyleSummary(source.getNarrationStyleSummary())
+                .persuasionStructureSummary(source.getPersuasionStructureSummary())
+                .targetAudienceGuess(source.getTargetAudienceGuess())
+                .adaptableElements(normalizeStringList(source.getAdaptableElements()))
+                .doNotCopyElements(normalizeStringList(source.getDoNotCopyElements()))
+                .benchmarkProfile(copyMap(source.getBenchmarkProfile()))
+                .benchmarkDna(copyMap(source.getBenchmarkDna()))
+                .riskReport(copyMap(source.getRiskReport()))
+                .analysisRawPayload(rawPayload)
+                .completedAt(LocalDateTime.now())
+                .build();
     }
 
     private void validateBenchmarkSubmissionAllowed(Project project) {

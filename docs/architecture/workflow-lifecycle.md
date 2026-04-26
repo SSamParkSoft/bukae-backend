@@ -15,6 +15,8 @@
   - 초기 엔티티와 projection을 만든다.
 2. benchmark 제출 / 분석 조회
   - 레퍼런스 영상 분석 상태를 노출한다.
+  - 동일 `normalizedSourceUrl`, 현재 `analysisVersion`, 7일 TTL 조건을 모두 만족하는 완료 benchmark 분석이 있으면 새 AI 분석 signal을 보내지 않고 기존 분석 payload를 project별 새 analysis row로 복제한다.
+  - cache hit 시 project는 `BENCHMARK_ANALYZING`을 거치지 않고 `INTAKE_READY` / `INTAKE_FORM`으로 전이된다.
 3. reference / category / intake 제출
   - 고정 입력과 라우팅 키를 저장한다.
 4. pt.1 fast 질문 생성

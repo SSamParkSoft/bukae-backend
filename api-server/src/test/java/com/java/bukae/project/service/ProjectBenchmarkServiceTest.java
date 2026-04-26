@@ -5,6 +5,9 @@ import com.java.bukae.project.dto.request.SubmitBenchmarkRequest;
 import com.java.bukae.project.dto.response.BenchmarkAnalysisResponse;
 import com.java.bukae.project.dto.response.BenchmarkSubmissionResponse;
 import com.java.bukae.project.entity.BenchmarkAnalysis;
+import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
+import com.java.bukae.project.entity.BenchmarkAnalysisView;
+import com.java.bukae.project.entity.ContentCategory;
 import com.java.bukae.project.entity.BenchmarkPlatformType;
 import com.java.bukae.project.entity.BenchmarkSubmission;
 import com.java.bukae.project.entity.Project;
@@ -12,6 +15,7 @@ import com.java.bukae.project.entity.ProjectCurrentStep;
 import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectView;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
+import com.java.bukae.project.repository.BenchmarkAnalysisViewRepository;
 import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
 import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.ProjectRepository;
@@ -27,6 +31,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -35,6 +40,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -50,6 +56,8 @@ class ProjectBenchmarkServiceTest {
     private BenchmarkSubmissionRepository benchmarkSubmissionRepository;
     @Mock
     private BenchmarkAnalysisRepository benchmarkAnalysisRepository;
+    @Mock
+    private BenchmarkAnalysisViewRepository benchmarkAnalysisViewRepository;
 
     @Mock
     private TemporalWorkflowGateway temporalWorkflowGateway;
@@ -73,6 +81,8 @@ class ProjectBenchmarkServiceTest {
         });
         given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(ProjectView.from(project)));
         given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(benchmarkAnalysisRepository.findReusableAnalysesByCacheKey(any(), any(), any(), any(), any()))
+                .willReturn(List.of());
 
         BenchmarkSubmissionResponse response = projectBenchmarkService.submitBenchmark(project.getProjectId(), userId, request);
 
@@ -86,6 +96,89 @@ class ProjectBenchmarkServiceTest {
         assertThat(response.currentStep()).isEqualTo(ProjectCurrentStep.BENCHMARK_ANALYSIS.name());
         assertThat(response.normalizedSourceUrl()).isEqualTo("https://www.youtube.com/shorts/abcd1234?feature=share");
         assertThat(signalCaptor.getValue().platformType()).isEqualTo(BenchmarkPlatformType.YOUTUBE.name());
+    }
+
+    @Test
+    @DisplayName("동일 normalized URL의 완료 분석이 있으면 Temporal signal 없이 분석 결과를 재사용해야 한다")
+    void submitBenchmark_shouldReuseCompletedAnalysisForSameNormalizedUrl() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+        SubmitBenchmarkRequest request = new SubmitBenchmarkRequest("https://www.youtube.com/shorts/cached");
+        BenchmarkAnalysis cachedAnalysis = BenchmarkAnalysis.builder()
+                .benchmarkAnalysisId(UUID.randomUUID())
+                .projectId(UUID.randomUUID())
+                .benchmarkSubmissionId(UUID.randomUUID())
+                .analysisVersion("temporal.benchmark.v1")
+                .status(BenchmarkAnalysisStatus.COMPLETED)
+                .videoTypeGuess(ContentCategory.PRODUCT_PROMOTION)
+                .hookSummary("초반 문제 제기")
+                .editPace("fast")
+                .subtitleStyleSummary("큰 자막")
+                .narrationStyleSummary("명확한 설명")
+                .persuasionStructureSummary("문제-해결-CTA")
+                .targetAudienceGuess("1인 가구")
+                .adaptableElements(List.of("전후 비교"))
+                .doNotCopyElements(List.of("과장 표현"))
+                .benchmarkProfile(Map.of("title", "cached benchmark"))
+                .benchmarkDna(Map.of("hook_model", "problem_first"))
+                .riskReport(Map.of("risk", "low"))
+                .analysisRawPayload(Map.of("normalized_analysis_tabs", Map.of("source", Map.of())))
+                .completedAt(LocalDateTime.now().minusMinutes(3))
+                .build();
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkSubmissionRepository.save(any(BenchmarkSubmission.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(benchmarkAnalysisRepository.findReusableAnalysesByCacheKey(any(), any(), any(), any(), any()))
+                .willReturn(List.of(cachedAnalysis));
+        given(benchmarkAnalysisRepository.save(any(BenchmarkAnalysis.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(benchmarkAnalysisViewRepository.findById(project.getProjectId())).willReturn(Optional.of(BenchmarkAnalysisView.create(project.getProjectId())));
+        given(benchmarkAnalysisViewRepository.save(any(BenchmarkAnalysisView.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> {
+            Project saved = invocation.getArgument(0);
+            setAuditFields(saved);
+            return saved;
+        });
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(ProjectView.from(project)));
+        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
+
+        BenchmarkSubmissionResponse response = projectBenchmarkService.submitBenchmark(project.getProjectId(), userId, request);
+
+        verify(temporalWorkflowGateway, never()).submitBenchmark(any(ProjectWorkflowSubmitBenchmarkSignal.class));
+        ArgumentCaptor<BenchmarkAnalysis> analysisCaptor = ArgumentCaptor.forClass(BenchmarkAnalysis.class);
+        verify(benchmarkAnalysisRepository).save(analysisCaptor.capture());
+
+        assertThat(response.submissionStatus()).isEqualTo("COMPLETED");
+        assertThat(response.projectStatus()).isEqualTo(ProjectStatus.INTAKE_READY.name());
+        assertThat(response.currentStep()).isEqualTo(ProjectCurrentStep.INTAKE_FORM.name());
+        assertThat(analysisCaptor.getValue().getProjectId()).isEqualTo(project.getProjectId());
+        assertThat(analysisCaptor.getValue().getBenchmarkAnalysisId()).isNotEqualTo(cachedAnalysis.getBenchmarkAnalysisId());
+        assertThat(analysisCaptor.getValue().getAnalysisRawPayload()).containsKey("benchmark_cache");
+    }
+
+    @Test
+    @DisplayName("완료 분석이 있어도 캐시 키 조건에 맞지 않으면 새 분석을 요청해야 한다")
+    void submitBenchmark_shouldRequestAnalysisWhenReusableCacheMissing() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+        SubmitBenchmarkRequest request = new SubmitBenchmarkRequest("https://www.youtube.com/shorts/stale");
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkSubmissionRepository.save(any(BenchmarkSubmission.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(benchmarkAnalysisRepository.findReusableAnalysesByCacheKey(any(), any(), any(), any(), any()))
+                .willReturn(List.of());
+        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> {
+            Project saved = invocation.getArgument(0);
+            setAuditFields(saved);
+            return saved;
+        });
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(ProjectView.from(project)));
+        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
+
+        BenchmarkSubmissionResponse response = projectBenchmarkService.submitBenchmark(project.getProjectId(), userId, request);
+
+        verify(temporalWorkflowGateway).submitBenchmark(any(ProjectWorkflowSubmitBenchmarkSignal.class));
+        assertThat(response.submissionStatus()).isEqualTo("ANALYZING");
+        assertThat(response.projectStatus()).isEqualTo(ProjectStatus.BENCHMARK_ANALYZING.name());
     }
 
     @Test
@@ -104,6 +197,8 @@ class ProjectBenchmarkServiceTest {
         });
         given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(ProjectView.from(project)));
         given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(benchmarkAnalysisRepository.findReusableAnalysesByCacheKey(any(), any(), any(), any(), any()))
+                .willReturn(List.of());
 
         BenchmarkSubmissionResponse response = projectBenchmarkService.submitBenchmark(project.getProjectId(), userId, request);
 
