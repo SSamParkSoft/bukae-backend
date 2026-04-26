@@ -22,6 +22,8 @@
         briefs = [],
         showWorkspace = false,
         processing = false,
+        processingTitle = "",
+        processingDescription = "",
         loadingActive = false,
         loadingAction = "",
         planningFailureHTML = "",
@@ -40,7 +42,11 @@
         const contentHTML = isWorkspace
             ? buildPlanningChatExperience({ planning, selectedAngle, messages, brief, draft })
             : buildPlanningPresetBridge({ questions: pt1Questions, canEnterWorkspace, canFinalizePlanning, readyForApproval: planning?.readyForApproval === true });
-        const overlayHTML = processing ? buildPlanningExperienceLoadingOverlay() : "";
+        const overlayHTML = processing ? buildPlanningExperienceLoadingOverlay({
+            title: processingTitle,
+            description: processingDescription,
+            loadingAction
+        }) : "";
 
         return `
             <div class="agent-planning-experience-page ${processing ? "is-processing" : ""}">
@@ -397,13 +403,28 @@
         return `agent-planning-pt1-${safeQuestion}-${safeField}`;
     }
 
-    function buildPlanningExperienceLoadingOverlay() {
+    function buildPlanningExperienceLoadingOverlay({ title = "", description = "", loadingAction = "" } = {}) {
+        const resolvedTitle = title || (
+            loadingAction === "planning-finalize"
+                ? "최종 기획안 생성 중..."
+                : "AI 기획 pt.2 준비 중..."
+        );
+        const resolvedDescription = description || (
+            loadingAction === "planning-finalize"
+                ? "수집된 답변을 바탕으로 기획안과 브리프 초안을 정리하고 있습니다."
+                : "PT1 답변을 정리하고 다음 질문 화면을 준비하고 있습니다."
+        );
         return `
             <div class="agent-planning-loading-overlay" role="status" aria-live="polite">
-                <div class="agent-planning-loading-mark" aria-hidden="true">
-                    <img class="agent-planning-loading-mark__icon" src="${escapeAttribute(AGENT_TEST_LOGO_IMAGE)}" alt="">
+                <div class="agent-planning-loading-card">
+                    <div class="agent-planning-loading-mark" aria-hidden="true">
+                        <img class="agent-planning-loading-mark__icon" src="${escapeAttribute(AGENT_TEST_LOGO_IMAGE)}" alt="">
+                    </div>
+                    <div class="agent-planning-loading-copy">
+                        <strong>${escapeHTML(resolvedTitle)}</strong>
+                        <p>${escapeHTML(resolvedDescription)}</p>
+                    </div>
                 </div>
-                <p>AI 분석 중...</p>
             </div>
         `;
     }

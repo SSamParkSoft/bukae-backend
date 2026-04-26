@@ -1281,27 +1281,59 @@ input.agent-planning-bridge-form__control {
     inset: 0;
     display: grid;
     place-items: center;
-    align-content: center;
-    gap: 32px;
     pointer-events: none;
 }
 
+.agent-planning-loading-card {
+    width: min(520px, calc(100vw - 48px));
+    min-height: 420px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    align-content: center;
+    gap: 28px;
+    padding: 48px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.42);
+    backdrop-filter: blur(24px);
+}
+
 .agent-planning-loading-mark {
-    width: 240px;
-    height: 240px;
+    width: 184px;
+    height: 184px;
     border-radius: 999px;
     position: relative;
     animation: agent-planning-spin 1.35s linear infinite;
     filter: drop-shadow(0 0 28px rgba(255, 255, 255, 0.18));
 }
 
-.agent-planning-loading-overlay p {
-    margin: 0;
+.agent-planning-loading-mark__icon {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.agent-planning-loading-copy {
+    display: grid;
+    gap: 10px;
+    max-width: 360px;
+    text-align: center;
+}
+
+.agent-planning-loading-copy strong {
     color: #fff;
     font-size: 24px;
-    font-weight: 500;
+    font-weight: 600;
     line-height: 1.4;
-    letter-spacing: -0.04em;
+}
+
+.agent-planning-loading-copy p {
+    margin: 0;
+    color: rgba(255, 255, 255, 0.68);
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1.6;
 }
 
 @keyframes agent-planning-spin {
@@ -1829,8 +1861,8 @@ input.agent-planning-bridge-form__control {
 }
 
 .agent-planning-loading-mark__icon {
-    width: 240px;
-    height: 240px;
+    width: 100%;
+    height: 100%;
     object-fit: contain;
     opacity: 0.9;
 }

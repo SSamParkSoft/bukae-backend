@@ -683,6 +683,8 @@ function renderChatPage(initial = false) {
         briefs,
         showWorkspace,
         processing: processing || state.loading?.action === "planning-enter-workspace",
+        processingTitle: resolvePlanningProcessingTitle({ workspacePending, planning }),
+        processingDescription: resolvePlanningProcessingDescription({ workspacePending, planning }),
         loadingActive: Boolean(state.loading?.active),
         loadingAction: state.loading?.action || "",
         planningFailureHTML: planningFailure ? `<div class="agent-planning-experience-banner">${buildFailurePanel(planningFailure, { title: "기획 생성 중 오류가 발생했습니다.", actionName: "planning-refresh-options", actionLabel: "기획안 다시 받기" })}</div>` : "",
@@ -696,6 +698,26 @@ function renderChatPage(initial = false) {
 }
 
 window.agentTestModernRenderChatPage = renderChatPage;
+
+function resolvePlanningProcessingTitle({ workspacePending = false, planning = {} } = {}) {
+    if (state.loading?.action === "planning-finalize" || planning?.planningMode === "finalize") {
+        return "최종 기획안 생성 중...";
+    }
+    if (workspacePending) {
+        return "AI 기획 pt.2 준비 중...";
+    }
+    return state.runtimeStatus?.processingLabel || "AI 기획 상태 확인 중...";
+}
+
+function resolvePlanningProcessingDescription({ workspacePending = false, planning = {} } = {}) {
+    if (state.loading?.action === "planning-finalize" || planning?.planningMode === "finalize") {
+        return "수집된 답변을 바탕으로 기획안과 브리프 초안을 정리하고 있습니다.";
+    }
+    if (workspacePending) {
+        return "PT1 답변을 정리하고 다음 질문 화면을 준비하고 있습니다. 준비되면 자동으로 전환됩니다.";
+    }
+    return "서버에서 기획 상태를 확인하는 중입니다. 완료되면 화면이 자동으로 갱신됩니다.";
+}
 
 function hasPlanningPt2SurfaceReady(planning = {}) {
     const clarifyingQuestions = Array.isArray(planning?.clarifyingQuestions) ? planning.clarifyingQuestions : [];
