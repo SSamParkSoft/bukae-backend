@@ -191,6 +191,8 @@ GET /api/v1/projects/{projectId}/generations/{generationRequestId}/artifacts/SCR
 
 - pt.2 진입: `planning_workspace_entered`
 - pt.2 답변: `free_text` 또는 `revision_note`
+- pt.2 답변 payload: `event_type=pt2_answer`, `answer_source=planning_pt2`, `slot_key`, `question_id`, `question_text`, `raw_answer`
+- 답변 점수/충분성: rule 기반이 아니라 AI worker의 LLM readiness evaluator가 판단
 - 다음 질문: `clarifyingQuestions[0]`
 - 충분성: `planningArtifacts.ready_to_finalize` 또는 `planningSurface.ready_to_finalize`
 - 최종 브리프 생성: `finalize_planning`

@@ -110,10 +110,17 @@ PT2 답변:
     "answer_source": "planning_pt2",
     "planning_session_id": "uuid",
     "question_id": "q_proof_source",
-    "slot_key": "proof_source"
+    "slot_key": "proof_source",
+    "question_text": "반려동물 털을 흡입하는 전후 비교 장면을 촬영할 수 있나요?",
+    "reference_insight": "근거 장면이 있어야 광고처럼 보이지 않습니다.",
+    "reason_why_asked": "촬영가이드의 증명 컷과 스크립트 근거 문장에 사용됩니다.",
+    "raw_answer": "반려동물 털 흡입 전후 장면을 촬영할 수 있어요."
   }
 }
 ```
+
+PT2 답변의 점수/충분성 평가는 프론트나 backend rule이 아니라 AI worker의 LLM readiness evaluator가 수행한다.
+프론트는 짧은 답변(`네 가능`, `흡입 테스트`)도 LLM이 질문 맥락과 함께 평가할 수 있도록 `question_text`와 `raw_answer`를 함께 보낸다.
 
 ## Finalize
 

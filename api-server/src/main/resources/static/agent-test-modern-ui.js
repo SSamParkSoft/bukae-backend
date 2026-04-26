@@ -649,7 +649,16 @@ function renderChatPage(initial = false) {
     const workspaceEntered = typeof hasPlanningWorkspaceEntered === "function"
         ? hasPlanningWorkspaceEntered(planning, planning.planningSessionId)
         : false;
-    const shouldReturnToPt1 = Boolean(workspaceEntered && hasPlanningPt1QuestionsReady(planning));
+    const localWorkspaceTransitionPending = Boolean(
+        state.draft.planningWorkspacePending
+        && state.draft.committedPlanningSessionId
+        && String(state.draft.committedPlanningSessionId) === String(planning.planningSessionId || "")
+    );
+    const shouldReturnToPt1 = Boolean(
+        workspaceEntered
+        && hasPlanningPt1QuestionsReady(planning)
+        && !localWorkspaceTransitionPending
+    );
     const serverWorkspaceReady = Boolean(
         (typeof hasPlanningChatStarted === "function" && hasPlanningChatStarted(planning, planning.planningSessionId))
         || (workspaceEntered && !shouldReturnToPt1 && hasPlanningPt2SurfaceReady(planning))
@@ -660,11 +669,7 @@ function renderChatPage(initial = false) {
         !serverWorkspaceReady
         && (
             workspaceEntered
-            || (
-                state.draft.planningWorkspacePending
-                && state.draft.committedPlanningSessionId
-                && String(state.draft.committedPlanningSessionId) === String(planning.planningSessionId || "")
-            )
+            || localWorkspaceTransitionPending
         )
     );
     const showWorkspace = Boolean(
@@ -726,6 +731,9 @@ function resolvePlanningProcessingDescription({ workspacePending = false, planni
 }
 
 function hasPlanningPt2SurfaceReady(planning = {}) {
+    if (hasPlanningPt1QuestionsReady(planning)) {
+        return false;
+    }
     const clarifyingQuestions = Array.isArray(planning?.clarifyingQuestions) ? planning.clarifyingQuestions : [];
     if (clarifyingQuestions.length > 0) {
         return true;

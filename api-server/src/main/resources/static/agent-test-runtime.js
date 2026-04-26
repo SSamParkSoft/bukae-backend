@@ -2035,7 +2035,7 @@ async function submitPlanningMessage() {
         throw new Error("planning 메시지를 입력해 주세요.");
     }
 
-    const planningPayload = buildPlanningChatMessagePayload();
+    const planningPayload = buildPlanningChatMessagePayload(message);
     traceAgentFlow("planning:pt2-answer-submit", {
         messageType: state.draft.planningMessageType || "free_text",
         messageLength: message.length,
@@ -2064,19 +2064,24 @@ async function submitPlanningMessage() {
     renderRuntimePage();
 }
 
-function buildPlanningChatMessagePayload() {
+function buildPlanningChatMessagePayload(rawAnswer = "") {
     const question = getCurrentPlanningChatQuestion(state.planning || {});
     if (!question) {
         return {};
     }
     const slotKey = String(question.slotKey || question.slot_key || question.slot || "").trim();
     const questionId = String(question.questionId || question.question_id || slotKey || "").trim();
+    const questionText = String(question.question || "").trim();
     return {
         event_type: "pt2_answer",
         answer_source: "planning_pt2",
         question_id: questionId || null,
         question_title: String(question.title || question.question || "PT2 질문").trim(),
+        question_text: questionText || null,
+        reference_insight: String(question.referenceInsight || question.reference_insight || "").trim() || null,
+        reason_why_asked: String(question.reasonWhyAsked || question.reason_why_asked || question.reason || "").trim() || null,
         slot_key: slotKey || questionId || null,
+        raw_answer: String(rawAnswer || "").trim() || null,
     };
 }
 

@@ -180,8 +180,9 @@
   - payload에는 `planning_session_id`, `answered_question_ids`, `answered_count`, `selected_angle_id`를 담는다.
   - 프론트는 현재 planning session의 `planning_workspace_entered` 메시지가 있으면 pt.2 workspace로 렌더링한다.
   - AI runtime은 `planning_workspace_entered`를 detail interview mode 진입 기록으로 해석한다.
-- pt.2 사용자 답변은 `messageType=free_text`를 유지하되 payload에 `event_type=pt2_answer`, `answer_source=planning_pt2`, `slot_key`, `question_id`를 포함한다.
-  - AI runtime은 이 payload를 기준으로 답변을 canonical slot에 병합하고 같은 슬롯의 추가 질문 횟수를 계산한다.
+- pt.2 사용자 답변은 `messageType=free_text`를 유지하되 payload에 `event_type=pt2_answer`, `answer_source=planning_pt2`, `slot_key`, `question_id`, `question_text`, `raw_answer`를 포함한다.
+  - AI runtime은 이 payload를 기준으로 질문 맥락과 답변을 함께 canonical slot에 병합하고 같은 슬롯의 추가 질문 횟수를 계산한다.
+  - 답변 점수와 충분성 평가는 frontend/backend rule이 아니라 AI worker의 LLM readiness evaluator가 수행한다.
   - 프론트는 transcript가 이미 있더라도 최신 `clarifyingQuestions[0]`를 마지막 assistant 말풍선으로 렌더링한다.
 - `slot_answer`는 pt.1 슬롯 저장 / 경량 병합만 수행하고, 답변마다 heavy planning pipeline을 실행하지 않는다.
 - pt.2는 Figma `AI기획2` 시안을 기준으로 채팅형 workspace를 렌더링한다.
