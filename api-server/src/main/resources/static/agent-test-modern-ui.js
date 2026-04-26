@@ -644,13 +644,17 @@ function renderChatPage(initial = false) {
     const messages = Array.isArray(planning.messages) ? planning.messages : [];
     const briefs = Array.isArray(state.briefs) ? state.briefs : [];
     const brief = state.briefDetail || briefs.find((item) => item.briefVersionId === state.project?.activeBriefVersionId) || briefs[0] || null;
-    const serverWorkspaceReady = typeof hasPlanningChatStarted === "function"
-        ? hasPlanningChatStarted(planning, planning.planningSessionId)
+    const workspaceEntered = typeof hasPlanningWorkspaceEntered === "function"
+        ? hasPlanningWorkspaceEntered(planning, planning.planningSessionId)
         : false;
+    const serverWorkspaceReady = Boolean(
+        (typeof hasPlanningChatStarted === "function" && hasPlanningChatStarted(planning, planning.planningSessionId))
+        || (workspaceEntered && hasPlanningPt2SurfaceReady(planning))
+    );
     const workspacePending = Boolean(
         !serverWorkspaceReady
         && (
-            (typeof hasPlanningWorkspaceEntered === "function" && hasPlanningWorkspaceEntered(planning, planning.planningSessionId))
+            workspaceEntered
             || (
                 state.draft.planningWorkspacePending
                 && state.draft.committedPlanningSessionId
@@ -692,6 +696,20 @@ function renderChatPage(initial = false) {
 }
 
 window.agentTestModernRenderChatPage = renderChatPage;
+
+function hasPlanningPt2SurfaceReady(planning = {}) {
+    const clarifyingQuestions = Array.isArray(planning?.clarifyingQuestions) ? planning.clarifyingQuestions : [];
+    if (clarifyingQuestions.length > 0) {
+        return true;
+    }
+    const surface = planning?.planningSurface || {};
+    const artifacts = planning?.planningArtifacts || {};
+    const detailGapState = artifacts.detail_gap_state || artifacts.detailGapState || surface.detail_gap_state || surface.detailGapState || {};
+    if (detailGapState?.next_question || detailGapState?.nextQuestion) {
+        return true;
+    }
+    return false;
+}
 
 function renderGuidePage(initial = false) {
     const root = document.querySelector("#agent-test-root") || document.body;
