@@ -37,10 +37,11 @@
         const pt1Questions = buildPlanningBridgeQuestions(planning, draft);
         const canEnterWorkspace = getPlanningPt1CanProceed(planning, pt1Questions, draft);
         const canFinalizePlanning = getPlanningCanFinalize(planning, pt1Questions, draft);
+        const finalPlanningBrief = getFinalPlanningBrief(brief);
         const title = isWorkspace ? "AI 기획 pt.2" : "AI 기획 pt.1";
         const subtitle = "레퍼런스 영상분석을 바탕으로 질문에 답해주세요. AI가 다음 영상의 기획 방향을 제안해 드릴게요.";
         const contentHTML = isWorkspace
-            ? buildPlanningChatExperience({ planning, selectedAngle, messages, brief, draft, canFinalizePlanning })
+            ? buildPlanningChatExperience({ planning, selectedAngle, messages, brief: finalPlanningBrief, draft, canFinalizePlanning })
             : buildPlanningPresetBridge({ questions: pt1Questions, canEnterWorkspace, canFinalizePlanning, readyForApproval: planning?.readyForApproval === true });
         const overlayHTML = processing ? buildPlanningExperienceLoadingOverlay({
             title: processingTitle,
@@ -59,7 +60,7 @@
                 ${buildPlanningExperienceNextRail({
                     isWorkspace,
                     guideHref,
-                    brief,
+                    brief: finalPlanningBrief,
                     canEnterWorkspace,
                     canFinalizePlanning,
                     loadingActive
@@ -78,6 +79,11 @@
                 ${overlayHTML}
             </div>
         `;
+    }
+
+    function getFinalPlanningBrief(brief) {
+        const status = String(brief?.status || "");
+        return status === "REVIEW_READY" || status === "APPROVED" ? brief : null;
     }
 
     function buildPlanningExperienceHeader() {
@@ -457,13 +463,7 @@
         const baseMessages = [];
         const nextQuestion = Array.isArray(planning?.clarifyingQuestions) ? planning.clarifyingQuestions[0] : null;
         if (!transcriptMessages.length && nextQuestion?.question) {
-            const reference = nextQuestion.referenceInsight
-                ? `<p class="agent-planning-chat-meta">${escapeHTML(nextQuestion.referenceInsight)}</p>`
-                : "";
-            baseMessages.push({
-                role: "assistant",
-                html: `${reference}<p>${escapeHTML(nextQuestion.question)}</p>`,
-            });
+            baseMessages.push(buildPlanningQuestionMessage(nextQuestion));
         }
         if (transcriptMessages.length) {
             transcriptMessages.forEach((message) => {
@@ -472,6 +472,9 @@
                     html: `<p>${escapeHTML(message.content || "")}</p>`,
                 });
             });
+        }
+        if (transcriptMessages.length && nextQuestion?.question && !brief && !canFinalizePlanning) {
+            baseMessages.push(buildPlanningQuestionMessage(nextQuestion));
         }
         if (brief) {
             baseMessages.push({
@@ -485,6 +488,16 @@
             });
         }
         return baseMessages;
+    }
+
+    function buildPlanningQuestionMessage(question) {
+        const reference = question.referenceInsight || question.reference_insight
+            ? `<p class="agent-planning-chat-meta">${escapeHTML(question.referenceInsight || question.reference_insight)}</p>`
+            : "";
+        return {
+            role: "assistant",
+            html: `${reference}<p>${escapeHTML(question.question || "")}</p>`,
+        };
     }
 
     function buildPlanningBriefPreview(brief) {

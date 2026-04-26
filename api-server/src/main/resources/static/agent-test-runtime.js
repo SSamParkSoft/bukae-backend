@@ -1878,20 +1878,52 @@ async function submitPlanningMessage() {
         throw new Error("planning 메시지를 입력해 주세요.");
     }
 
+    const planningPayload = buildPlanningChatMessagePayload();
     const response = await apiRequest(`/projects/${state.projectId}/planning/messages`, {
         method: "POST",
         body: {
             message,
-            messageType: state.draft.planningMessageType || "free_text"
+            messageType: state.draft.planningMessageType || "free_text",
+            payload: planningPayload
         }
     });
 
     updateState((draft) => {
         draft.planning = response;
+        draft.draft.planningMessage = "";
+        draft.draft.planningMessageType = "free_text";
     });
     await refreshProjectBundle();
     await refreshPlanningBundle();
     renderRuntimePage();
+}
+
+function buildPlanningChatMessagePayload() {
+    const question = getCurrentPlanningChatQuestion(state.planning || {});
+    if (!question) {
+        return {};
+    }
+    const slotKey = String(question.slotKey || question.slot_key || question.slot || "").trim();
+    const questionId = String(question.questionId || question.question_id || slotKey || "").trim();
+    return {
+        event_type: "pt2_answer",
+        answer_source: "planning_pt2",
+        question_id: questionId || null,
+        question_title: String(question.title || question.question || "PT2 질문").trim(),
+        slot_key: slotKey || questionId || null,
+    };
+}
+
+function getCurrentPlanningChatQuestion(planning = {}) {
+    const clarifyingQuestions = Array.isArray(planning?.clarifyingQuestions) ? planning.clarifyingQuestions : [];
+    if (clarifyingQuestions[0]?.question) {
+        return clarifyingQuestions[0];
+    }
+    const artifacts = planning?.planningArtifacts || {};
+    const surface = planning?.planningSurface || {};
+    const detailGapState = artifacts.detail_gap_state || artifacts.detailGapState || surface.detail_gap_state || surface.detailGapState || {};
+    const nextQuestion = detailGapState.next_question || detailGapState.nextQuestion || null;
+    return nextQuestion && typeof nextQuestion === "object" ? nextQuestion : null;
 }
 
 async function submitPlanningQuestionAnswer(answer) {
