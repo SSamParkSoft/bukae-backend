@@ -585,7 +585,10 @@ public class ProjectRuntimeInternalService {
         }
         Map<String, Object> question = copyMap(request.clarifyingQuestions().get(0));
         Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("event_type", "pt2_question");
+        payload.put("event_type", resolveClarifyingQuestionEventType(request));
+        payload.put("planning_mode", defaultIfBlank(request.planningMode(), "initial"));
+        payload.put("question_scope", request.clarifyingQuestions().size() > 1 ? "batch" : "single");
+        payload.put("question_count", request.clarifyingQuestions().size());
         payload.put("question", question);
         payload.put("question_id", traceObjectValue(
                 question.getOrDefault("questionId", question.get("question_id"))
@@ -593,7 +596,23 @@ public class ProjectRuntimeInternalService {
         payload.put("slot_key", traceObjectValue(
                 question.getOrDefault("slotKey", question.getOrDefault("slot_key", question.get("slot")))
         ));
+        payload.put("question_ids", request.clarifyingQuestions().stream()
+                .map(item -> traceObjectValue(item.getOrDefault("questionId", item.get("question_id"))))
+                .filter(this::hasText)
+                .toList());
         return payload;
+    }
+
+    private String resolveClarifyingQuestionEventType(PlanningResultUpsertRequest request) {
+        String planningMode = defaultIfBlank(request.planningMode(), "initial");
+        if ("pt1_fast".equalsIgnoreCase(planningMode.trim())) {
+            return "pt1_question_batch";
+        }
+        if ("revise".equalsIgnoreCase(planningMode.trim())
+                || "detail_interview".equalsIgnoreCase(planningMode.trim())) {
+            return "pt2_question";
+        }
+        return "planning_question";
     }
 
     private Map<String, Object> objectMap(Object value) {

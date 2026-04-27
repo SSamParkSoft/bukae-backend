@@ -58,6 +58,12 @@ pt.1 질문을 모두 답변했고, 아직 바로 finalize 할 수 없으면 pt.
 - `planningSurface.detail_gap_state`: UI surface에 가까운 동일 정보
 - `messages`: 저장된 대화 transcript
 
+PT1/ PT2 질문 이벤트 구분:
+
+- `planningMode=pt1_fast`에서는 `clarifyingQuestions` 전체가 질문 배치이며, assistant message payload는 `event_type=pt1_question_batch`, `question_scope=batch`, `question_count=N`으로 저장된다.
+- `planningMode=revise` 또는 `detail_interview`에서는 현재 질문 1개만 `clarifyingQuestions[0]`로 내려가며, assistant message payload는 `event_type=pt2_question`, `question_scope=single`로 저장된다.
+- `messages[].payload.question`은 transcript용 첫 질문 preview다. PT1 카드 목록을 렌더링할 때는 반드시 top-level `clarifyingQuestions`를 기준으로 삼는다.
+
 질문이 생성되기 전에는 빈 채팅 화면을 먼저 보여주지 말고 큰 로고 인디케이터를 보여준다.
 
 ## 5. PT2 답변 제출
@@ -194,6 +200,7 @@ GET /api/v1/projects/{projectId}/generations/{generationRequestId}/artifacts/SCR
 - pt.2 답변 payload: `event_type=pt2_answer`, `answer_source=planning_pt2`, `slot_key`, `question_id`, `question_text`, `raw_answer`
 - 답변 점수/충분성: rule 기반이 아니라 AI worker의 LLM readiness evaluator가 판단
 - 다음 질문: `clarifyingQuestions[0]`
+- transcript 질문 이벤트: PT1은 `pt1_question_batch`, PT2는 `pt2_question`
 - 충분성: `planningArtifacts.ready_to_finalize` 또는 `planningSurface.ready_to_finalize`
 - 최종 브리프 생성: `finalize_planning`
 - 브리프 조회: `GET /briefs`

@@ -1,6 +1,7 @@
 package com.java.bukae.project.runtime;
 
 import com.java.bukae.project.dto.internal.request.BenchmarkAnalysisCompleteRequest;
+import com.java.bukae.project.dto.internal.request.PlanningResultUpsertRequest;
 import com.java.bukae.project.dto.internal.response.PlanningExecutionContextResponse;
 import com.java.bukae.project.entity.BenchmarkAnalysis;
 import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
@@ -38,6 +39,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -47,7 +49,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
@@ -120,6 +124,127 @@ class ProjectRuntimeInternalServiceTest {
                 planningExecutionContextAssembler,
                 generationExecutionContextAssembler
         );
+    }
+
+    @Test
+    @DisplayName("pt1_fast 질문 저장 메시지는 PT1 배치 이벤트로 구분되어야 한다")
+    void upsertPlanningResult_shouldStorePt1QuestionBatchPayload() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "자전거 홍보");
+        PlanningSession planningSession = PlanningSession.create(project.getProjectId(), "pt1_fast");
+        PlanningResultUpsertRequest request = new PlanningResultUpsertRequest(
+                planningSession.getPlanningSessionId(),
+                "pt1_fast",
+                "WAITING_FOR_USER",
+                "기획 질문이 준비되었습니다.",
+                List.of(),
+                List.of(),
+                List.of(
+                        Map.of(
+                                "questionId", "q_core_subject",
+                                "slotKey", "core_subject",
+                                "question", "홍보할 자전거의 구체적인 모델명과 핵심 특징을 알려주세요."
+                        ),
+                        Map.of(
+                                "questionId", "q_target_audience",
+                                "slotKey", "target_audience",
+                                "question", "이 자전거를 가장 먼저 설득해야 할 사람은 누구인가요?"
+                        )
+                ),
+                Map.of(),
+                Map.of("planning_surface", Map.of("mode", "pt1_fast")),
+                "Planning Brief",
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                "pt1 질문 수집",
+                false,
+                "temporal_planning",
+                "상품홍보 기획에 필요한 핵심 질문을 준비했습니다."
+        );
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(planningSessionRepository.findById(planningSession.getPlanningSessionId()))
+                .willReturn(Optional.of(planningSession));
+        given(planningViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+        given(briefVersionRepository.findTopByProjectIdOrderByVersionNoDesc(project.getProjectId()))
+                .willReturn(Optional.empty());
+        given(briefVersionRepository.save(any(BriefVersion.class)))
+                .willAnswer(invocation -> invocation.getArgument(0));
+        given(briefViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+
+        projectRuntimeInternalService.upsertPlanningResult(project.getProjectId(), request);
+
+        ArgumentCaptor<PlanningMessage> messageCaptor = ArgumentCaptor.forClass(PlanningMessage.class);
+        verify(planningMessageRepository).save(messageCaptor.capture());
+
+        Map<String, Object> payload = messageCaptor.getValue().getPayload();
+        assertThat(messageCaptor.getValue().getMessageType()).isEqualTo("clarifying_question");
+        assertThat(payload)
+                .containsEntry("event_type", "pt1_question_batch")
+                .containsEntry("planning_mode", "pt1_fast")
+                .containsEntry("question_scope", "batch")
+                .containsEntry("question_count", 2)
+                .containsEntry("question_id", "q_core_subject")
+                .containsEntry("slot_key", "core_subject");
+        assertThat((List<String>) payload.get("question_ids"))
+                .containsExactly("q_core_subject", "q_target_audience");
+    }
+
+    @Test
+    @DisplayName("revise 질문 저장 메시지는 PT2 단일 질문 이벤트로 구분되어야 한다")
+    void upsertPlanningResult_shouldStorePt2QuestionPayload() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "자전거 홍보");
+        PlanningSession planningSession = PlanningSession.create(project.getProjectId(), "revise");
+        PlanningResultUpsertRequest request = new PlanningResultUpsertRequest(
+                planningSession.getPlanningSessionId(),
+                "revise",
+                "WAITING_FOR_USER",
+                "추가 질문이 준비되었습니다.",
+                List.of(),
+                List.of(),
+                List.of(Map.of(
+                        "questionId", "q_core_subject",
+                        "slotKey", "core_subject",
+                        "question", "홍보하실 자전거의 정확한 모델명과 핵심 기능 2가지를 알려주세요."
+                )),
+                Map.of(),
+                Map.of("planning_surface", Map.of("mode", "revise")),
+                "Planning Brief",
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                "pt2 질문 수집",
+                false,
+                "temporal_planning",
+                "추가로 확인할 질문이 있습니다."
+        );
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(planningSessionRepository.findById(planningSession.getPlanningSessionId()))
+                .willReturn(Optional.of(planningSession));
+        given(planningViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+        given(briefVersionRepository.findTopByProjectIdOrderByVersionNoDesc(project.getProjectId()))
+                .willReturn(Optional.empty());
+        given(briefVersionRepository.save(any(BriefVersion.class)))
+                .willAnswer(invocation -> invocation.getArgument(0));
+        given(briefViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+
+        projectRuntimeInternalService.upsertPlanningResult(project.getProjectId(), request);
+
+        ArgumentCaptor<PlanningMessage> messageCaptor = ArgumentCaptor.forClass(PlanningMessage.class);
+        verify(planningMessageRepository).save(messageCaptor.capture());
+
+        Map<String, Object> payload = messageCaptor.getValue().getPayload();
+        assertThat(payload)
+                .containsEntry("event_type", "pt2_question")
+                .containsEntry("planning_mode", "revise")
+                .containsEntry("question_scope", "single")
+                .containsEntry("question_count", 1)
+                .containsEntry("question_id", "q_core_subject");
     }
 
     @Test

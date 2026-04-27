@@ -51,6 +51,13 @@ Polling 종료 기준:
 - 브리프 검토 가능: `readyForApproval === true` 또는 `planningStatus === "READY_FOR_APPROVAL"`
 - 장애 표시: `failure != null`
 
+질문 렌더링 기준:
+
+- `planningMode=pt1_fast`: `clarifyingQuestions` 전체가 PT1 질문 배치다. 폼/선택형 카드를 모두 렌더링하고 답변은 `messageType=slot_answer`, `payload.answer_source=planning_pt1`로 저장한다.
+- `planningMode=revise` 또는 `detail_interview`: `clarifyingQuestions[0]`만 현재 PT2 질문이다. 답변 후 polling 결과로 다음 `clarifyingQuestions[0]`를 교체한다.
+- `messages[].payload.event_type=pt1_question_batch`: assistant transcript에 남은 PT1 질문 배치 안내다. 화면의 실제 PT1 질문 목록은 `clarifyingQuestions`를 기준으로 한다.
+- `messages[].payload.event_type=pt2_question`: assistant transcript에 남은 PT2 단일 질문이다. 중복 렌더링을 피하려면 `clarifyingQuestions[0].questionId`와 같은 message payload는 하나만 보여준다.
+
 채팅 transcript는 `messages`에서 아래 control message를 숨긴다.
 
 - `slot_answer`
