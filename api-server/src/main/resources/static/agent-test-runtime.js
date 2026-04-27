@@ -129,6 +129,7 @@ let activePollTick = 0;
 let processModalLastFocus = null;
 let lastAgentFlowTraceSignature = "";
 let guideAutoGenerationStarted = false;
+let planningAutoFinalizeSessionId = "";
 
 window.addEventListener("DOMContentLoaded", () => {
     boot().catch((error) => {
@@ -834,11 +835,9 @@ async function refreshPlanningBundle() {
     }
 
     const planning = await apiRequest(`/projects/${state.projectId}/planning`);
-    const briefs = await apiRequest(`/projects/${state.projectId}/briefs`);
     let planningSessionReset = false;
     updateState((draft) => {
         draft.planning = planning;
-        draft.briefs = Array.isArray(briefs) ? briefs : [];
         const activePlanningSessionId = String(planning?.planningSessionId || "");
         if (
             draft.draft.committedPlanningSessionId
@@ -853,6 +852,7 @@ async function refreshPlanningBundle() {
             draft.draft.selectedAngleIndex = 0;
             draft.draft.committedPlanningAngleId = "";
             draft.draft.committedPlanningSessionId = "";
+            draft.briefs = [];
             draft.briefDetail = null;
             draft.draft.generationBriefVersionId = "";
         }
@@ -871,7 +871,8 @@ async function refreshPlanningBundle() {
     refreshDerivedRuntimeSurface();
     traceAgentFlow("planning:bundle-refreshed", {
         sessionReset: planningSessionReset,
-        briefCount: Array.isArray(briefs) ? briefs.length : 0
+        readyToFinalize: getPlanningReadyToFinalize(planning),
+        briefCount: Array.isArray(state.briefs) ? state.briefs.length : 0
     });
     return planning;
 }
@@ -1342,6 +1343,9 @@ function startPagePolling() {
                     return;
                 }
                 await refreshPlanningBundle();
+                if (await maybeAutoFinalizePlanning()) {
+                    return;
+                }
                 if (previousSignature !== buildPollRenderSignature()) {
                     renderRuntimePage();
                 }
@@ -1916,6 +1920,9 @@ async function submitIntake() {
         draft.draft.selectedAngleIndex = 0;
         draft.draft.committedPlanningAngleId = "";
         draft.draft.committedPlanningSessionId = "";
+        draft.briefs = [];
+        draft.briefDetail = null;
+        draft.draft.generationBriefVersionId = "";
         draft.error = null;
     });
 
@@ -2068,6 +2075,9 @@ async function submitPlanningMessage() {
     }, { dedupe: false });
     await refreshProjectBundle();
     await refreshPlanningBundle();
+    if (await maybeAutoFinalizePlanning({ ignoreLoading: true })) {
+        return;
+    }
     renderRuntimePage();
 }
 
@@ -2102,6 +2112,82 @@ function getCurrentPlanningChatQuestion(planning = {}) {
     const detailGapState = artifacts.detail_gap_state || artifacts.detailGapState || surface.detail_gap_state || surface.detailGapState || {};
     const nextQuestion = detailGapState.next_question || detailGapState.nextQuestion || null;
     return nextQuestion && typeof nextQuestion === "object" ? nextQuestion : null;
+}
+
+function getPlanningReadyToFinalize(planning = {}) {
+    if (!planning || typeof planning !== "object") {
+        return false;
+    }
+    const questions = Array.isArray(planning?.clarifyingQuestions) ? planning.clarifyingQuestions : [];
+    if (questions.length) {
+        return false;
+    }
+    if (planning?.readyForApproval === true) {
+        return false;
+    }
+    if (planning?.ready_to_finalize === true || planning?.readyToFinalize === true) {
+        return true;
+    }
+    const artifacts = planning?.planningArtifacts || {};
+    const surface = planning?.planningSurface || {};
+    const pt1Context = artifacts.pt1_question_context || artifacts.pt1QuestionContext || {};
+    const detailGapState = artifacts.detail_gap_state
+        || artifacts.detailGapState
+        || surface.detail_gap_state
+        || surface.detailGapState
+        || {};
+    return Boolean(
+        surface.ready_to_finalize
+        || surface.readyToFinalize
+        || artifacts.ready_to_finalize
+        || artifacts.readyToFinalize
+        || pt1Context.ready_to_finalize
+        || pt1Context.readyToFinalize
+        || detailGapState.is_sufficient
+        || detailGapState.isSufficient
+    );
+}
+
+function isProjectReadyForGeneration(project = state.project || {}) {
+    const projectStatus = String(project?.status || "");
+    const currentStep = String(project?.currentStep || "");
+    const activeBriefVersionId = String(project?.activeBriefVersionId || "").trim();
+    return projectStatus === "BRIEF_APPROVED" && currentStep === "GENERATION" && Boolean(activeBriefVersionId);
+}
+
+function shouldAutoFinalizePlanning({ ignoreLoading = false } = {}) {
+    if (!isPage("chat") || !state.projectId) {
+        return false;
+    }
+    if (!ignoreLoading && state.loading?.active) {
+        return false;
+    }
+    if (isProjectReadyForGeneration(state.project)) {
+        return false;
+    }
+    if (!getPlanningReadyToFinalize(state.planning)) {
+        return false;
+    }
+    const planningSessionId = String(state.planning?.planningSessionId || "");
+    return Boolean(planningSessionId && planningAutoFinalizeSessionId !== planningSessionId);
+}
+
+async function maybeAutoFinalizePlanning(options = {}) {
+    if (!shouldAutoFinalizePlanning(options)) {
+        return false;
+    }
+    planningAutoFinalizeSessionId = String(state.planning?.planningSessionId || "");
+    traceAgentFlow("planning:auto-finalize-ready", {
+        planningSessionId: planningAutoFinalizeSessionId,
+        reason: "ready_to_finalize"
+    }, { dedupe: false });
+    try {
+        await finalizePlanning({ skipFlush: true });
+    } catch (error) {
+        planningAutoFinalizeSessionId = "";
+        throw error;
+    }
+    return true;
 }
 
 async function submitPlanningQuestionAnswer(answer) {
@@ -2345,11 +2431,11 @@ async function submitPlanningAngleSelection() {
     renderRuntimePage();
 }
 
-async function finalizePlanning() {
+async function finalizePlanning({ skipFlush = false } = {}) {
     if (!state.projectId) {
         throw new Error("project가 없습니다.");
     }
-    if (typeof window.agentTestFlushPlanningAutoSubmits === "function") {
+    if (!skipFlush && typeof window.agentTestFlushPlanningAutoSubmits === "function") {
         await window.agentTestFlushPlanningAutoSubmits();
         await refreshPlanningBundle();
     }
@@ -2386,10 +2472,10 @@ async function finalizePlanning() {
     }, { dedupe: false });
     await refreshProjectBundle();
     await refreshPlanningBundle();
-    await refreshBriefsBundle();
-    const latestBrief = state.briefs?.[0];
-    if (latestBrief?.briefVersionId) {
-        await refreshBriefDetail(latestBrief.briefVersionId).catch(() => null);
+    if (state.project?.activeBriefVersionId) {
+        updateState((draft) => {
+            draft.draft.generationBriefVersionId = state.project.activeBriefVersionId;
+        });
     }
     startPagePolling();
     renderRuntimePage();
@@ -2535,31 +2621,31 @@ async function approveBrief() {
 }
 
 async function openGenerationGuide() {
-    const brief = state.briefDetail || state.briefs[0];
-    if (!state.projectId || !brief?.briefVersionId) {
-        throw new Error("촬영가이드로 이동할 최종 기획안이 없습니다.");
+    if (!state.projectId) {
+        throw new Error("project가 없습니다.");
     }
+    await refreshProjectBundle();
     traceAgentFlow("planning:open-guide-start", {
-        briefVersionId: brief.briefVersionId || null,
-        briefStatus: brief.status || null
+        projectStatus: state.project?.status || null,
+        currentStep: state.project?.currentStep || null,
+        activeBriefVersionId: state.project?.activeBriefVersionId || null
     }, { dedupe: false });
-    if (brief.status === "REVIEW_READY") {
-        const approvedBrief = await apiRequest(`/projects/${state.projectId}/briefs/${brief.briefVersionId}/approve`, {
-            method: "POST"
-        });
+
+    if (isProjectReadyForGeneration(state.project)) {
         updateState((draft) => {
-            draft.briefDetail = approvedBrief;
-            draft.draft.generationBriefVersionId = approvedBrief.briefVersionId || draft.draft.generationBriefVersionId;
-            draft.generation = null;
+            draft.draft.generationBriefVersionId = state.project.activeBriefVersionId || draft.draft.generationBriefVersionId;
             draft.error = null;
         });
-        await refreshProjectBundle();
-        await refreshBriefsBundle();
-        await refreshBriefDetail(approvedBrief.briefVersionId || brief.briefVersionId);
-    } else if (brief.status !== "APPROVED") {
-        throw new Error("최종 기획안 생성이 끝난 뒤 촬영가이드로 이동할 수 있습니다.");
+        window.location.href = `/agent-test-guide.html?projectId=${encodeURIComponent(state.projectId)}`;
+        return;
     }
-    window.location.href = `/agent-test-guide.html?projectId=${encodeURIComponent(state.projectId)}`;
+
+    await refreshPlanningBundle().catch(() => null);
+    if (await maybeAutoFinalizePlanning({ ignoreLoading: true })) {
+        return;
+    }
+    startPagePolling();
+    throw new Error("최종 기획안 내부 승인과 촬영가이드 진입 준비가 끝나면 자동으로 이동합니다.");
 }
 
 async function requestBriefRevision() {
@@ -2677,7 +2763,7 @@ async function renderRuntimeGuidePage(initial = false) {
         renderRuntimeMissingProjectPage("현재 project는 취소되었습니다. Hub에서 상태를 확인하거나 새 project로 다시 시작해 주세요.");
         return;
     }
-    if (!state.briefs.length) {
+    if (!state.briefs.length && state.project?.activeBriefVersionId) {
         await refreshBriefsBundle().catch(() => null);
     }
     if (state.generation?.generationRequestId) {
@@ -2726,11 +2812,10 @@ function shouldAutoStartGuideGeneration() {
         return false;
     }
     const projectStatus = String(state.project?.status || "");
-    const currentStep = String(state.project?.currentStep || "");
     if (isTerminalProjectStatus(projectStatus)) {
         return false;
     }
-    return projectStatus === "BRIEF_APPROVED" || (currentStep === "GENERATION" && projectStatus !== "GENERATION_IN_PROGRESS");
+    return isProjectReadyForGeneration(state.project);
 }
 
 async function autoStartGuideGeneration() {

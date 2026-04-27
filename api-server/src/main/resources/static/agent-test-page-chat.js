@@ -75,6 +75,7 @@
                     isWorkspace,
                     guideHref,
                     brief: finalPlanningBrief,
+                    project,
                     canEnterWorkspace,
                     canFinalizePlanning,
                     loadingActive
@@ -123,18 +124,14 @@
         ], previousHref);
     }
 
-    function buildPlanningExperienceNextRail({ isWorkspace, guideHref, brief = null, canEnterWorkspace = false, canFinalizePlanning = false, loadingActive = false } = {}) {
-        const briefStatus = String(brief?.status || "");
-        const canOpenGuideAfterInternalApproval = briefStatus === "REVIEW_READY";
-        const canOpenGuide = briefStatus === "APPROVED";
+    function buildPlanningExperienceNextRail({ isWorkspace, guideHref, brief = null, project = {}, canEnterWorkspace = false, canFinalizePlanning = false, loadingActive = false } = {}) {
+        const canOpenGuide = isProjectReadyForGeneration(project);
         const nextBody = canFinalizePlanning
             ? buildExperienceNextButton("agent-planning-experience", "planning-finalize", "다음 단계", "", !loadingActive ? "" : " disabled")
             : isWorkspace
-            ? canOpenGuideAfterInternalApproval
-                ? buildExperienceNextButton("agent-planning-experience", "planning-open-guide", "촬영가이드로 이동", "", !loadingActive ? "" : " disabled")
-                : canOpenGuide
-                    ? buildExperienceNextLink("agent-planning-experience", guideHref, "촬영가이드로 이동")
-                    : buildExperienceNextButton("agent-planning-experience", "planning-finalize", "다음 단계", "", " disabled")
+            ? canOpenGuide
+                ? buildExperienceNextLink("agent-planning-experience", guideHref, "촬영가이드로 이동")
+                : buildExperienceNextButton("agent-planning-experience", "planning-finalize", "다음 단계", "", " disabled")
             : buildExperienceNextButton("agent-planning-experience", "planning-enter-workspace", "다음 단계", "", canEnterWorkspace && !loadingActive ? "" : " disabled");
         return `
             <aside class="agent-planning-experience-next">
@@ -269,10 +266,21 @@
         if (items.length) {
             return false;
         }
+        if (planning?.ready_to_finalize === true || planning?.readyToFinalize === true) {
+            return true;
+        }
         const artifacts = planning?.planningArtifacts || {};
         const surface = planning?.planningSurface || {};
         const pt1Context = artifacts.pt1_question_context || artifacts.pt1QuestionContext || {};
         const detailGapState = artifacts.detail_gap_state || artifacts.detailGapState || surface.detail_gap_state || surface.detailGapState || {};
+        if (
+            surface.ready_to_finalize === true
+            || surface.readyToFinalize === true
+            || artifacts.ready_to_finalize === true
+            || artifacts.readyToFinalize === true
+        ) {
+            return true;
+        }
         if (pt1Context.ready_to_finalize === true || pt1Context.readyToFinalize === true) {
             return true;
         }
@@ -280,6 +288,12 @@
             return true;
         }
         return false;
+    }
+
+    function isProjectReadyForGeneration(project = {}) {
+        return String(project?.status || "") === "BRIEF_APPROVED"
+            && String(project?.currentStep || "") === "GENERATION"
+            && Boolean(String(project?.activeBriefVersionId || "").trim());
     }
 
     function isPlanningReadinessAtLeastDraftable(readinessLevel) {

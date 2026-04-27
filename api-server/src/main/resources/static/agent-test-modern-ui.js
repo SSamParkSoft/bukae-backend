@@ -729,7 +729,7 @@ function resolvePlanningProcessingTitle({ workspacePending = false, planning = {
 
 function resolvePlanningProcessingDescription({ workspacePending = false, planning = {} } = {}) {
     if (state.loading?.action === "planning-finalize" || planning?.planningMode === "finalize") {
-        return "수집된 답변을 바탕으로 기획안과 브리프 초안을 정리하고 있습니다.";
+        return "수집된 답변을 바탕으로 최종 기획안과 촬영가이드 생성 준비 정보를 정리하고 있습니다.";
     }
     if (workspacePending) {
         return "PT1 답변을 정리하고 다음 질문 화면을 준비하고 있습니다. 준비되면 자동으로 전환됩니다.";
@@ -783,7 +783,10 @@ function renderGuidePage(initial = false) {
     const selectedArtifactType = guide.selectedArtifactType || "GUIDE_JSON";
     const currentStep = state.project?.currentStep || "GENERATION";
     const artifacts = Array.isArray(guide.artifacts) ? guide.artifacts : [];
-    const processing = !state.generation?.generationRequestId && (state.project?.status === "GENERATION_IN_PROGRESS" || currentStep === "GENERATION");
+    const generationStatus = String(guide.generationStatus || "");
+    const processingStatuses = new Set(["QUEUED", "PREPARING", "GENERATING_GUIDE", "GENERATING_SCRIPT", "REVIEWING"]);
+    const processing = processingStatuses.has(generationStatus)
+        || (!state.generation?.generationRequestId && (state.project?.status === "GENERATION_IN_PROGRESS" || currentStep === "GENERATION"));
     const generationFailure = resolvePageFailure("generation");
 
     root.innerHTML = window.AgentTestGuidePage.buildGuideExperiencePage({

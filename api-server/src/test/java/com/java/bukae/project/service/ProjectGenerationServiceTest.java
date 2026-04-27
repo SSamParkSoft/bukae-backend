@@ -1,5 +1,6 @@
 package com.java.bukae.project.service;
 
+import com.java.bukae.exception.BusinessException;
 import com.java.bukae.project.dto.request.CreateGenerationRequest;
 import com.java.bukae.project.dto.response.GenerationResponse;
 import com.java.bukae.project.entity.BriefStatus;
@@ -37,6 +38,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
@@ -97,6 +99,23 @@ class ProjectGenerationServiceTest {
         assertThat(response.generationStatus()).isEqualTo(GenerationStatus.PREPARING.name());
         assertThat(response.projectStatus()).isEqualTo(ProjectStatus.GENERATION_IN_PROGRESS.name());
         assertThat(signalCaptor.getValue().briefVersionId()).isEqualTo(fixture.briefVersion.getBriefVersionId());
+    }
+
+    @Test
+    @DisplayName("generation 생성은 최종 기획안 확정 전 단계에서는 시작하지 않아야 한다")
+    void createGeneration_shouldRejectBeforeBriefIsReady() {
+        Fixture fixture = Fixture.create();
+        fixture.project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
+
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+
+        assertThatThrownBy(() -> projectGenerationService.createGeneration(
+                fixture.project.getProjectId(),
+                fixture.userId,
+                new CreateGenerationRequest(fixture.briefVersion.getBriefVersionId(), "single", 1)
+        ))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("최종 기획안 확정이 완료된 뒤");
     }
 
     @Test

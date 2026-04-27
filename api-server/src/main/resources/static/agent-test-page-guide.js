@@ -92,11 +92,12 @@
 
     function buildGuideSceneList(guidePreview, status = "READY") {
         const scenes = deriveGuideScenes(guidePreview);
+        const processing = isGuideGenerationProcessing(status);
         if (!scenes.length) {
             return `
                 <section class="agent-guide-scenes">
                     <div class="agent-empty-state">
-                        ${escapeHTML(status === "GENERATION_IN_PROGRESS"
+                        ${escapeHTML(processing
                             ? "생성 결과를 준비하는 중입니다."
                             : "최종 기획안을 바탕으로 촬영 가이드와 스크립트 생성을 자동으로 시작합니다.")}
                     </div>
@@ -108,6 +109,17 @@
                 ${scenes.map((scene, index) => buildGuideSceneRow(scene, index)).join("")}
             </section>
         `;
+    }
+
+    function isGuideGenerationProcessing(status = "") {
+        return [
+            "QUEUED",
+            "PREPARING",
+            "GENERATING_GUIDE",
+            "GENERATING_SCRIPT",
+            "REVIEWING",
+            "GENERATION_IN_PROGRESS",
+        ].includes(String(status || "").toUpperCase());
     }
 
     function deriveGuideScenes(guidePreview) {

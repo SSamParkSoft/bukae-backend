@@ -62,6 +62,7 @@ public class ProjectGenerationService {
         if (project.getStatus() == ProjectStatus.GENERATION_IN_PROGRESS) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "이미 생성이 진행 중입니다.");
         }
+        assertGenerationEntryReady(project);
 
         BriefVersion briefVersion = resolveApprovedBrief(project, request.briefVersionId(), userId);
 
@@ -134,6 +135,22 @@ public class ProjectGenerationService {
                 null,
                 project.getStatus().name(),
                 project.getCurrentStep().name()
+        );
+    }
+
+    private void assertGenerationEntryReady(Project project) {
+        ProjectStatus status = project.getStatus();
+        ProjectCurrentStep currentStep = project.getCurrentStep();
+        boolean readyForGeneration = status == ProjectStatus.BRIEF_APPROVED && currentStep == ProjectCurrentStep.GENERATION;
+        boolean legacyReviewReady = status == ProjectStatus.BRIEF_REVIEW_READY && currentStep == ProjectCurrentStep.BRIEF_REVIEW;
+        if (readyForGeneration || legacyReviewReady) {
+            return;
+        }
+        throw new BusinessException(
+                ErrorCode.INVALID_INPUT_VALUE,
+                "최종 기획안 확정이 완료된 뒤 촬영가이드와 스크립트를 생성할 수 있습니다. "
+                        + "현재 상태: status=" + (status != null ? status.name() : "UNKNOWN")
+                        + ", currentStep=" + (currentStep != null ? currentStep.name() : "UNKNOWN")
         );
     }
 
