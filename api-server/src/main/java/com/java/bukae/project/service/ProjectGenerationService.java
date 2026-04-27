@@ -63,7 +63,7 @@ public class ProjectGenerationService {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "이미 생성이 진행 중입니다.");
         }
 
-        BriefVersion briefVersion = resolveApprovedBrief(projectId, request.briefVersionId(), project.getActiveBriefVersionId());
+        BriefVersion briefVersion = resolveApprovedBrief(project, request.briefVersionId(), userId);
 
         int variantCount = request.variantCount() != null ? request.variantCount() : 1;
         String generationMode = hasText(request.generationMode()) ? request.generationMode().trim() : "single";
@@ -75,7 +75,7 @@ public class ProjectGenerationService {
                 .orElseGet(() -> ProjectView.from(project));
         projectView.syncFromProject(project);
         projectView.clearFailure();
-        projectView.updateSummaries(null, GenerationStatus.PREPARING, "승인된 브리프 기준으로 생성을 시작했습니다.");
+        projectView.updateSummaries(null, GenerationStatus.PREPARING, "최종 기획안 기준으로 생성을 시작했습니다.");
         projectViewRepository.save(projectView);
 
         GenerationRequest generationRequest = GenerationRequest.create(
@@ -121,7 +121,7 @@ public class ProjectGenerationService {
 
         projectView.syncFromProject(project);
         projectView.clearFailure();
-        projectView.updateSummaries(null, GenerationStatus.PREPARING, "승인된 브리프 기준으로 생성을 준비 중입니다.");
+        projectView.updateSummaries(null, GenerationStatus.PREPARING, "최종 기획안 기준으로 생성을 준비 중입니다.");
         projectViewRepository.save(projectView);
 
         return GenerationResponse.from(
@@ -182,15 +182,25 @@ public class ProjectGenerationService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "산출물 아티팩트를 찾을 수 없습니다."));
     }
 
-    private BriefVersion resolveApprovedBrief(UUID projectId, UUID requestedBriefVersionId, UUID activeBriefVersionId) {
-        UUID briefVersionId = requestedBriefVersionId != null ? requestedBriefVersionId : activeBriefVersionId;
+    private BriefVersion resolveApprovedBrief(Project project, UUID requestedBriefVersionId, UUID userId) {
+        UUID projectId = project.getProjectId();
+        UUID briefVersionId = requestedBriefVersionId != null ? requestedBriefVersionId : project.getActiveBriefVersionId();
+        BriefVersion briefVersion;
         if (briefVersionId == null) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "승인된 브리프가 없습니다.");
+            briefVersion = briefVersionRepository.findTopByProjectIdOrderByVersionNoDesc(projectId)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "생성 가능한 최종 기획안이 없습니다."));
+        } else {
+            briefVersion = briefVersionRepository.findByBriefVersionIdAndProjectId(briefVersionId, projectId)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "브리프 버전을 찾을 수 없습니다."));
         }
-        BriefVersion briefVersion = briefVersionRepository.findByBriefVersionIdAndProjectId(briefVersionId, projectId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "브리프 버전을 찾을 수 없습니다."));
+        if (briefVersion.getStatus() == BriefStatus.REVIEW_READY) {
+            briefVersion.markApproved(userId);
+            briefVersionRepository.save(briefVersion);
+            project.updateActiveBriefVersion(briefVersion.getBriefVersionId());
+            project.updateStatus(ProjectStatus.BRIEF_APPROVED, ProjectCurrentStep.GENERATION);
+        }
         if (briefVersion.getStatus() != BriefStatus.APPROVED) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "승인된 브리프에서만 생성할 수 있습니다.");
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "최종 기획안 생성이 완료된 뒤 촬영가이드와 스크립트를 생성할 수 있습니다.");
         }
         return briefVersion;
     }

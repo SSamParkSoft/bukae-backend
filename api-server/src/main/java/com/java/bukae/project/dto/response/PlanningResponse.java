@@ -147,7 +147,7 @@ public record PlanningResponse(
         Map<String, Object> latencyTrace,
         @Schema(description = "planning transcript. control message가 포함될 수 있으므로 프론트에서 숨김 처리한다.")
         List<PlanningMessageResponse> messages,
-        @Schema(description = "브리프 승인 화면으로 넘어갈 수 있는지 여부", example = "false")
+        @Schema(description = "최종 기획안 생성이 완료되어 generation 단계로 넘어갈 수 있는지 여부. MVP에서는 별도 사용자 승인 화면을 노출하지 않는다.", example = "false")
         boolean readyForApproval,
         @Schema(description = "planning failure surface. null이면 현재 표시할 장애 없음")
         FailureSurfaceResponse failure,

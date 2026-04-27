@@ -48,7 +48,7 @@ Polling 종료 기준:
 
 - PT1/PT2 질문 표시: `clarifyingQuestions.length > 0`
 - PT2 finalize 가능: `clarifyingQuestions.length === 0` 그리고 `planningSurface.ready_to_finalize === true`
-- 브리프 검토 가능: `readyForApproval === true` 또는 `planningStatus === "READY_FOR_APPROVAL"`
+- 최종 기획안 생성 완료: `readyForApproval === true` 또는 `planningStatus === "READY_FOR_APPROVAL"`
 - 장애 표시: `failure != null`
 
 질문 렌더링 기준:
@@ -147,14 +147,17 @@ PT2가 충분하면 아래 메시지를 보낸다.
 `finalize_planning`은 guide/script artifact를 만들지 않는다.
 이 단계는 승인 가능한 브리프와 generation blueprint만 만든다.
 
-## Brief 화면
+## Final Planning 화면
 
 `GET /planning`이 `readyForApproval=true`가 되면:
 
 1. `GET /api/v1/projects/{projectId}/briefs`
-2. 최신 `status=REVIEW_READY` brief 선택
+2. 최신 `status=APPROVED` 또는 `REVIEW_READY` final planning 선택
 3. `GET /api/v1/projects/{projectId}/briefs/{briefVersionId}`
-4. 승인 시 `POST /api/v1/projects/{projectId}/briefs/{briefVersionId}/approve`
+
+MVP에서는 사용자에게 별도 승인 UI를 노출하지 않는다.
+정상 신규 흐름은 finalize persistence 시 내부 승인되어 `APPROVED`가 되며,
+과거 `REVIEW_READY` 상태 데이터는 generation 진입 시 서버가 내부 승인 처리한다.
 
 수정 요청:
 
@@ -164,7 +167,7 @@ PT2가 충분하면 아래 메시지를 보낸다.
 
 ## Generation 화면
 
-브리프 승인 후:
+최종 기획안 생성 후:
 
 ```http
 POST /api/v1/projects/{projectId}/generations

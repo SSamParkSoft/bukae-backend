@@ -663,6 +663,13 @@ function renderChatPage(initial = false) {
         (typeof hasPlanningChatStarted === "function" && hasPlanningChatStarted(planning, planning.planningSessionId))
         || (workspaceEntered && !shouldReturnToPt1 && hasPlanningPt2SurfaceReady(planning))
     );
+    const planningMode = String(planning?.planningMode || "").toLowerCase();
+    const planningStatus = String(planning?.planningStatus || "").toUpperCase();
+    const finalizePending = Boolean(
+        planningMode === "finalize"
+        && planning?.readyForApproval !== true
+        && !["READY_FOR_APPROVAL", "APPROVED", "FAILED", "CANCELLED"].includes(planningStatus)
+    );
     const workspacePending = Boolean(
         !shouldReturnToPt1
         &&
@@ -680,7 +687,7 @@ function renderChatPage(initial = false) {
             && String(state.draft.committedPlanningSessionId) === String(planning.planningSessionId || "")
         )
     );
-    const processing = workspacePending || (!state.planning && (state.project?.status === "PLANNING_IN_PROGRESS" || state.project?.currentStep === "PLANNING"));
+    const processing = finalizePending || workspacePending || (!state.planning && (state.project?.status === "PLANNING_IN_PROGRESS" || state.project?.currentStep === "PLANNING"));
     const planningFailure = resolvePageFailure("planning");
 
     root.innerHTML = window.AgentTestChatPage.buildPlanningExperiencePage({
@@ -793,6 +800,9 @@ function renderGuidePage(initial = false) {
 
     bindGenerationForms(initial);
     bindGuidePreviewDrawer();
+    if (typeof window.agentTestEnsureGuideGenerationStarted === "function") {
+        window.agentTestEnsureGuideGenerationStarted();
+    }
 }
 
 window.agentTestModernRenderGuidePage = renderGuidePage;
@@ -1140,7 +1150,7 @@ function pendingButtonText(actionName, fallback) {
         "planning-submit-message": "메시지 전송 중",
         "planning-refresh-options": "기획안 다시 받는 중",
         "planning-enter-workspace": "기획안 반영 중",
-        "brief-approve": "브리프 승인 중",
+        "planning-open-guide": "촬영가이드로 이동 중",
         "brief-revise": "수정 요청 전송 중",
         "generation-create": "생성 시작 중",
         "generation-refresh": "생성 상태 확인 중",
@@ -1567,8 +1577,8 @@ function buildBriefReviewPanel(selectedBrief, briefs) {
 
     return buildPanel({
         eyebrow: "Brief Review",
-        title: "브리프 검토",
-        leadHTML: "planning 결과로 만들어진 brief를 승인하거나 수정 요청할 수 있습니다.",
+        title: "최종 기획안",
+        leadHTML: "planning 결과로 만들어진 최종 기획안을 확인합니다. MVP에서는 별도 사용자 승인 없이 내부 승인됩니다.",
         bodyHTML: `
             <div class="agent-workbench-grid">
                 <div class="agent-workbench-card">
@@ -1589,8 +1599,7 @@ function buildBriefReviewPanel(selectedBrief, briefs) {
             </div>
         `,
         footerHTML: `
-            <button class="agent-button agent-button--primary" type="button" data-agent-action="brief-approve">brief 승인</button>
-            <button class="agent-button agent-button--secondary" type="button" data-agent-action="brief-revise">브리프 수정 요청</button>
+            <button class="agent-button agent-button--primary" type="button" data-agent-action="planning-open-guide">촬영가이드로 이동</button>
         `
     });
 }
@@ -3469,8 +3478,8 @@ function humanizeStatus(value) {
         INTAKE_READY: "추가 정보 준비됨",
         PLANNING_READY: "기획 준비됨",
         PLANNING_IN_PROGRESS: "기획 중",
-        BRIEF_REVIEW_READY: "브리프 검토 가능",
-        BRIEF_APPROVED: "브리프 승인됨",
+        BRIEF_REVIEW_READY: "최종 기획안 준비됨",
+        BRIEF_APPROVED: "최종 기획안 확정됨",
         GENERATION_IN_PROGRESS: "생성 중",
         COMPLETED: "완료",
         FAILED: "실패",
@@ -3501,7 +3510,7 @@ function humanizeStep(value) {
         BENCHMARK_ANALYSIS: "벤치마크 분석",
         INTAKE_FORM: "기획 설정",
         PLANNING: "기획",
-        BRIEF_REVIEW: "브리프 검토",
+        BRIEF_REVIEW: "내부 기획 확정",
         GENERATION: "생성",
         RESULT: "결과"
     };

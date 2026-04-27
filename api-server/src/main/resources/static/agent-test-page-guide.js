@@ -30,7 +30,7 @@
                 <div class="agent-guide-experience-page__veil" aria-hidden="true"></div>
                 ${buildGuideExperienceHeader()}
                 ${buildGuideExperienceSidebar(chatHref)}
-                ${buildGuideExperienceNextRail(status)}
+                ${buildGuideExperienceNextRail(status, artifacts)}
                 <main class="agent-guide-experience-main">
                     <div class="agent-guide-experience-titlebar">
                         <div class="agent-guide-experience-heading">
@@ -79,11 +79,13 @@
         ], previousHref);
     }
 
-    function buildGuideExperienceNextRail(status) {
+    function buildGuideExperienceNextRail(status, artifacts = []) {
         const isCompleted = status === "COMPLETED";
+        const hasArtifacts = Array.isArray(artifacts) && artifacts.length > 0;
+        const label = isCompleted && hasArtifacts ? "생성 완료" : "자동 생성 중";
         return `
             <aside class="agent-guide-experience-next">
-                ${buildExperienceNextButton("agent-guide-experience", "generation-create", isCompleted ? "최종 생성" : "생성 실행")}
+                <span class="agent-chip ${isCompleted && hasArtifacts ? "is-success" : "is-warning"}">${escapeHTML(label)}</span>
             </aside>
         `;
     }
@@ -96,7 +98,7 @@
                     <div class="agent-empty-state">
                         ${escapeHTML(status === "GENERATION_IN_PROGRESS"
                             ? "생성 결과를 준비하는 중입니다."
-                            : "아직 생성된 촬영 가이드와 스크립트가 없습니다. 최종 기획안 확정 후 생성 실행을 눌러 주세요.")}
+                            : "최종 기획안을 바탕으로 촬영 가이드와 스크립트 생성을 자동으로 시작합니다.")}
                     </div>
                 </section>
             `;
@@ -239,11 +241,8 @@
                     </article>
                     <article class="agent-command-card">
                         <span>03</span>
-                        <strong>재생성</strong>
-                        <p>같은 최종 기획안으로 다른 변형이 필요하면 다시 생성합니다.</p>
-                        <div class="agent-actions">
-                            <button class="agent-button agent-button--secondary" type="button" data-agent-action="generation-create">다시 생성</button>
-                        </div>
+                        <strong>생성 흐름</strong>
+                        <p>최종 기획안이 확정되면 촬영가이드와 스크립트 생성은 자동으로 시작됩니다.</p>
                     </article>
                 </div>
                 ${buildGenerationReviewActionItems(generationReview, auditReport)}

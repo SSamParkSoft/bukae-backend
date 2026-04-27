@@ -58,7 +58,7 @@
   - `allowCustom`
   - `required`
 - `candidateAngles`는 고정 3개가 아니라 기획 방향 제안 집합으로 해석한다.
-- brief 승인 가능 상태와 보정 필요 상태가 구분돼야 한다.
+- 최종 기획안 생성 완료 상태와 보정 필요 상태가 구분돼야 한다.
 - `clarifyingQuestions`는 분석 근거 기반 질문과 선택지를 함께 담아야 한다. AI worker는 pt.1 fast question engine으로 `PRODUCT_PROMOTION` 기준표, intake fixed inputs, benchmark compact context만 사용해 질문을 만든다.
 - 전체 benchmark raw payload는 pt.1 질문 prompt에 넣지 않는다.
 - pt.1 질문 LLM은 질문 문구와 선택지 개인화를 담당한다.
@@ -97,8 +97,9 @@
 - `weak_slots`는 optional improvement로만 취급한다. MVP에서는 weak slot 때문에 최종 기획안/촬영가이드 생성을 지연하지 않는다.
 - pt.2에서 추가 질문이 없고 `planningArtifacts.ready_to_finalize=true` 또는 `planningSurface.ready_to_finalize=true`이면 `finalize_planning`을 보낼 수 있다.
 - 최종 기획안/브리프/blueprint 생성을 시작할 때만 `messageType=finalize_planning`을 보낸다.
-- `finalize_planning`만 planning heavy pipeline을 1회 실행하며, 완료 후 `planningStatus=READY_FOR_APPROVAL`, `readyForApproval=true`, `projectStatus=BRIEF_REVIEW_READY`가 될 수 있다.
-- 촬영가이드/스크립트 artifact는 finalize 완료 후 브리프 승인, `POST /api/v1/projects/{projectId}/generations` 순서로 생성한다.
+- `finalize_planning`만 planning heavy pipeline을 1회 실행한다.
+- MVP에서는 finalize 완료 시 최종 기획안을 내부 승인 처리하고 `projectStatus=BRIEF_APPROVED`, `currentStep=GENERATION`으로 전환한다.
+- 사용자는 별도 브리프 승인/수정 화면을 거치지 않는다. 촬영가이드/스크립트 artifact는 finalize 완료 후 `POST /api/v1/projects/{projectId}/generations`로 생성한다.
 - pt.2 채팅 transcript는 사용자/assistant 대화만 보여준다.
 - `planning_summary`, `candidate_angles`, `system_summary`, `refresh_request`, `planning_workspace_entered`, `finalize_planning`는 내부 control message로 보고 숨긴다.
 
@@ -111,6 +112,6 @@
 - 메시지를 화면에 맞추기 위해 최근 N개로 자르지 않고 전체 transcript를 렌더링한 뒤 스크롤로 탐색한다.
 - pt.2는 heavy planning 결과 화면이 아니라 detail 질문 대화 화면이다.
 - 한 번에 질문 1개만 보여주고, 답변을 반영한 뒤 다음 질문을 계산한다.
-- heavy planning은 pt.2 대화 중 실행하지 않고, 최종 생성 직전에 1회만 실행한다.
-- `planningArtifacts.ready_to_finalize=true` 또는 `planningSurface.ready_to_finalize=true`이고 `clarifyingQuestions`가 비어 있으면 frontend는 최종 생성 버튼을 노출한다.
+- heavy planning은 pt.2 대화 중 실행하지 않고, 최종 기획안 생성 직전에 1회만 실행한다.
+- `planningArtifacts.ready_to_finalize=true` 또는 `planningSurface.ready_to_finalize=true`이고 `clarifyingQuestions`가 비어 있으면 frontend는 최종 기획안 생성 버튼을 노출한다.
 - `planning_readiness.can_generate_filming_guide=true`와 `planning_readiness.blocking_slots=[]`가 동시에 성립하면 frontend는 weak slot 잔존 여부와 관계없이 완료/생성 대기 상태로 전환할 수 있다.

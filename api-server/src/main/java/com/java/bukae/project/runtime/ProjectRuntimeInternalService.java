@@ -246,18 +246,22 @@ public class ProjectRuntimeInternalService {
         planningViewRepository.save(planningView);
 
         BriefVersion briefVersion = upsertBriefVersion(projectId, session, request, planningStatus);
-        BriefView briefView = briefViewRepository.findById(projectId)
-                .orElseGet(() -> BriefView.create(projectId));
-        briefView.update(briefVersion);
-        briefViewRepository.save(briefView);
-
         boolean finalizedPlanning = hasText(request.planningMode())
                 && "finalize".equalsIgnoreCase(request.planningMode().trim());
-        if (finalizedPlanning && (request.readyForApproval() || planningStatus == PlanningStatus.READY_FOR_APPROVAL)) {
+        boolean internallyApprovedFinalBrief = finalizedPlanning
+                && (request.readyForApproval() || planningStatus == PlanningStatus.READY_FOR_APPROVAL)
+                && approveFinalBriefInternally(project, session, briefVersion);
+        if (internallyApprovedFinalBrief) {
+            project.updateStatus(ProjectStatus.BRIEF_APPROVED, ProjectCurrentStep.GENERATION);
+        } else if (finalizedPlanning && (request.readyForApproval() || planningStatus == PlanningStatus.READY_FOR_APPROVAL)) {
             project.updateStatus(ProjectStatus.BRIEF_REVIEW_READY, ProjectCurrentStep.BRIEF_REVIEW);
         } else {
             project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
         }
+        BriefView briefView = briefViewRepository.findById(projectId)
+                .orElseGet(() -> BriefView.create(projectId));
+        briefView.update(briefVersion);
+        briefViewRepository.save(briefView);
         projectRepository.save(project);
 
         ProjectView projectView = projectViewRepository.findById(projectId)
@@ -277,6 +281,18 @@ public class ProjectRuntimeInternalService {
                         "planningStatus", planningStatus.name()
                 )
         ));
+        if (internallyApprovedFinalBrief) {
+            projectEventRepository.save(ProjectEvent.create(
+                    projectId,
+                    ProjectEventType.BRIEF_APPROVED,
+                    "최종 기획안이 내부 승인되었습니다.",
+                    Map.of(
+                            "briefVersionId", briefVersion.getBriefVersionId().toString(),
+                            "approvedBy", "internal",
+                            "approvalMode", "auto"
+                    )
+            ));
+        }
         log.info("planning result 저장 완료: project_id={} planning_session_id={} planning_status={} brief_version_id={} brief_status={} project_status={} current_step={}",
                 projectId,
                 session.getPlanningSessionId(),
@@ -285,6 +301,35 @@ public class ProjectRuntimeInternalService {
                 briefVersion.getStatus(),
                 project.getStatus(),
                 project.getCurrentStep());
+    }
+
+    private boolean approveFinalBriefInternally(Project project, PlanningSession session, BriefVersion briefVersion) {
+        if (briefVersion.getStatus() == BriefStatus.APPROVED) {
+            project.updateActiveBriefVersion(briefVersion.getBriefVersionId());
+            return true;
+        }
+        if (briefVersion.getStatus() != BriefStatus.REVIEW_READY) {
+            return false;
+        }
+
+        List<BriefVersion> allBriefs = briefVersionRepository.findByProjectIdOrderByVersionNoDesc(project.getProjectId());
+        for (BriefVersion candidate : allBriefs) {
+            if (candidate.getBriefVersionId().equals(briefVersion.getBriefVersionId())) {
+                continue;
+            }
+            if (candidate.getStatus() == BriefStatus.APPROVED || candidate.getStatus() == BriefStatus.REVIEW_READY) {
+                candidate.markSuperseded(briefVersion.getBriefVersionId());
+                briefVersionRepository.save(candidate);
+            }
+        }
+
+        briefVersion.markApproved(project.getUserId());
+        briefVersionRepository.save(briefVersion);
+        session.updateStatus(PlanningStatus.APPROVED);
+        session.updateSummary("최종 기획안이 내부 승인되었습니다. 촬영가이드와 스크립트 생성 단계로 이동할 수 있습니다.");
+        planningSessionRepository.save(session);
+        project.updateActiveBriefVersion(briefVersion.getBriefVersionId());
+        return true;
     }
 
     public GenerationExecutionContextResponse getGenerationExecutionContext(UUID projectId, UUID generationRequestId) {

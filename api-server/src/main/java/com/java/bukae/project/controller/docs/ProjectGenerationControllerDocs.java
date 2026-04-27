@@ -21,14 +21,15 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 import java.util.UUID;
 
-@Tag(name = "Project - Generation", description = "승인된 브리프 기준 촬영가이드/스크립트 생성, 조회, artifact API")
+@Tag(name = "Project - Generation", description = "최종 기획안 기준 촬영가이드/스크립트 생성, 조회, artifact API")
 public interface ProjectGenerationControllerDocs {
 
     @Operation(summary = "Generation 시작", description = """
-            승인된 브리프를 기준으로 촬영가이드와 스크립트 생성을 시작합니다.
+            최종 기획안을 기준으로 촬영가이드와 스크립트 생성을 시작합니다.
 
             **전제 조건**
-            - 프로젝트에 `APPROVED` 브리프가 있어야 합니다.
+            - `finalize_planning` 완료 후 생성된 최종 기획안이 있어야 합니다.
+            - MVP에서는 별도 사용자 승인 화면을 노출하지 않습니다. `REVIEW_READY` 기획안은 이 API 진입 시 내부 승인 처리됩니다.
             - request body를 생략하면 active brief, `generationMode=single`, `variantCount=1`로 시작합니다.
 
             **응답 처리**
@@ -37,7 +38,7 @@ public interface ProjectGenerationControllerDocs {
             """, security = @SecurityRequirement(name = "bearerAuth"))
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "generation 요청 큐잉 성공", content = @Content(schema = @Schema(implementation = GenerationResponse.class))),
-            @ApiResponse(responseCode = "400", description = "승인된 브리프 없음, 이미 생성 중, 잘못된 variant count", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "400", description = "생성 가능한 최종 기획안 없음, 이미 생성 중, 잘못된 variant count", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "프로젝트 소유자가 아님", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "프로젝트 또는 브리프 버전을 찾을 수 없음", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })

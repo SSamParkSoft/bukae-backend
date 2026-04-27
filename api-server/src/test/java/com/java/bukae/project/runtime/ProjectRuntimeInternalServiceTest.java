@@ -51,6 +51,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -245,6 +246,60 @@ class ProjectRuntimeInternalServiceTest {
                 .containsEntry("question_scope", "single")
                 .containsEntry("question_count", 1)
                 .containsEntry("question_id", "q_core_subject");
+    }
+
+    @Test
+    @DisplayName("finalize planning 결과는 사용자 승인 없이 내부 승인되어 generation 단계로 전환되어야 한다")
+    void upsertPlanningResult_shouldAutoApproveFinalBriefForMvpFlow() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "자전거 홍보");
+        PlanningSession planningSession = PlanningSession.create(project.getProjectId(), "finalize");
+        PlanningResultUpsertRequest request = new PlanningResultUpsertRequest(
+                planningSession.getPlanningSessionId(),
+                "finalize",
+                "READY_FOR_APPROVAL",
+                "최종 기획안이 준비되었습니다.",
+                List.of(),
+                List.of(),
+                List.of(),
+                Map.of(),
+                Map.of("planning_surface", Map.of("ready_to_finalize", true)),
+                "최종 기획안",
+                Map.of("target_audience", "바쁜 직장인"),
+                Map.of("script_blueprint", Map.of("cta", "구매페이지")),
+                Map.of(),
+                "바쁜 직장인 대상 상품홍보 기획안",
+                true,
+                "temporal_planning",
+                "최종 기획안이 준비되었습니다."
+        );
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(planningSessionRepository.findById(planningSession.getPlanningSessionId()))
+                .willReturn(Optional.of(planningSession));
+        given(planningViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+        given(briefVersionRepository.findTopByProjectIdOrderByVersionNoDesc(project.getProjectId()))
+                .willReturn(Optional.empty());
+        given(briefVersionRepository.save(any(BriefVersion.class)))
+                .willAnswer(invocation -> invocation.getArgument(0));
+        given(briefVersionRepository.findByProjectIdOrderByVersionNoDesc(project.getProjectId()))
+                .willReturn(List.of());
+        given(briefViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+
+        projectRuntimeInternalService.upsertPlanningResult(project.getProjectId(), request);
+
+        ArgumentCaptor<BriefVersion> briefCaptor = ArgumentCaptor.forClass(BriefVersion.class);
+        verify(briefVersionRepository, times(2)).save(briefCaptor.capture());
+        BriefVersion approvedBrief = briefCaptor.getAllValues().get(1);
+
+        assertThat(approvedBrief.getStatus()).isEqualTo(BriefStatus.APPROVED);
+        assertThat(approvedBrief.getApprovedBy()).isEqualTo(userId);
+        assertThat(project.getStatus()).isEqualTo(ProjectStatus.BRIEF_APPROVED);
+        assertThat(project.getCurrentStep()).isEqualTo(ProjectCurrentStep.GENERATION);
+        assertThat(project.getActiveBriefVersionId()).isEqualTo(approvedBrief.getBriefVersionId());
+        assertThat(planningSession.getStatus()).isEqualTo(com.java.bukae.project.entity.PlanningStatus.APPROVED);
+        verify(projectEventRepository, times(2)).save(any());
     }
 
     @Test

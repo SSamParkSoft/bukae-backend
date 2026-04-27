@@ -8,7 +8,7 @@
 - pt.2는 이미 채운 field의 디테일이 약할 때만 1문항씩 보강하는 채팅 단계다.
 - heavy planning은 pt.2 대화 중 실행하지 않는다.
 - 최종 기획안/브리프/blueprint 생성은 `finalize_planning`에서만 heavy planning 1회로 실행한다.
-- 촬영 가이드/스크립트 artifact 생성은 브리프 승인 후 generation API에서 실행한다.
+- 촬영 가이드/스크립트 artifact 생성은 finalize 완료 후 generation API에서 실행한다. 별도 사용자 승인 화면은 없다.
 
 ## 2. 공통 엔드포인트
 
@@ -110,7 +110,7 @@ PT2가 충분하면 응답은 아래 형태가 된다.
 }
 ```
 
-frontend는 아래 조건이면 최종 생성 버튼을 노출한다.
+frontend는 아래 조건이면 최종 기획안 생성 버튼을 노출한다.
 
 - `clarifyingQuestions.length === 0`
 - `planningArtifacts.ready_to_finalize === true` 또는 `planningSurface.ready_to_finalize === true`
@@ -118,7 +118,7 @@ frontend는 아래 조건이면 최종 생성 버튼을 노출한다.
 
 ## 7. Finalize 요청
 
-최종 생성 버튼을 누르면 아래 메시지를 보낸다.
+최종 기획안 생성 버튼을 누르면 아래 메시지를 보낸다.
 
 ```json
 {
@@ -134,7 +134,7 @@ frontend는 아래 조건이면 최종 생성 버튼을 노출한다.
 규칙:
 
 - 이 요청만 planning heavy pipeline을 1회 실행해 승인 가능한 브리프와 generation blueprint를 만든다.
-- 이 단계는 최종 guide/script artifact를 생성하지 않는다. script/guide는 브리프 승인 후 generation API에서 생성한다.
+- 이 단계는 최종 guide/script artifact를 생성하지 않는다. script/guide는 finalize 완료 후 generation API에서 생성한다.
 - 중복 클릭으로 같은 finalize가 반복 디스패치되지 않도록 frontend도 버튼을 잠근다.
 - backend도 `planningMode=finalize`가 이미 `DRAFTING` 또는 `READY_FOR_APPROVAL`이면 재디스패치하지 않는다.
 
@@ -160,8 +160,8 @@ frontend는 `GET /planning`을 polling한다. 완료 상태:
   "planningStatus": "READY_FOR_APPROVAL",
   "planningMode": "finalize",
   "readyForApproval": true,
-  "projectStatus": "BRIEF_REVIEW_READY",
-  "currentStep": "BRIEF_REVIEW"
+  "projectStatus": "BRIEF_APPROVED",
+  "currentStep": "GENERATION"
 }
 ```
 
@@ -171,10 +171,10 @@ frontend는 `GET /planning`을 polling한다. 완료 상태:
 GET /api/v1/projects/{projectId}/briefs
 ```
 
-브리프 승인 후 촬영 가이드와 스크립트 artifact는 아래 순서로 생성/조회한다.
+MVP에서는 별도 사용자 승인 화면을 노출하지 않는다.
+finalize 완료 후 촬영 가이드와 스크립트 artifact는 아래 순서로 생성/조회한다.
 
 ```http
-POST /api/v1/projects/{projectId}/briefs/{briefVersionId}/approve
 POST /api/v1/projects/{projectId}/generations
 GET /api/v1/projects/{projectId}/generations/{generationRequestId}
 GET /api/v1/projects/{projectId}/generations/{generationRequestId}/artifacts/GUIDE_JSON
@@ -204,4 +204,4 @@ GET /api/v1/projects/{projectId}/generations/{generationRequestId}/artifacts/SCR
 - 충분성: `planningArtifacts.ready_to_finalize` 또는 `planningSurface.ready_to_finalize`
 - 최종 브리프 생성: `finalize_planning`
 - 브리프 조회: `GET /briefs`
-- guide/script 생성: brief 승인 후 `POST /generations`
+- guide/script 생성: finalize 완료 후 `POST /generations`

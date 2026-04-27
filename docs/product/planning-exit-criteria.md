@@ -31,7 +31,7 @@
 ## 최종 생성 조건
 
 - `messageType=finalize_planning`만 heavy planning pipeline을 실행한다.
-- finalize 완료 후에만 `planning.readyForApproval=true`를 브리프 승인 준비 신호로 사용한다.
+- finalize 완료 후에만 `planning.readyForApproval=true`를 최종 기획안 생성 완료 신호로 사용한다. MVP에서는 별도 사용자 승인 화면 없이 내부 승인 처리한다.
 
 ## 권장 상한
 

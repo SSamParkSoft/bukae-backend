@@ -128,6 +128,7 @@ let activePoller = null;
 let activePollTick = 0;
 let processModalLastFocus = null;
 let lastAgentFlowTraceSignature = "";
+let guideAutoGenerationStarted = false;
 
 window.addEventListener("DOMContentLoaded", () => {
     boot().catch((error) => {
@@ -1081,6 +1082,9 @@ async function handleActionClick(name, element) {
             case "planning-finalize":
                 await finalizePlanning();
                 break;
+            case "planning-open-guide":
+                await openGenerationGuide();
+                break;
             case "brief-approve":
                 await approveBrief();
                 break;
@@ -1136,9 +1140,12 @@ function actionLoadingMessage(name) {
         "planning-refresh-options": "새 기획안을 다시 요청하는 중입니다.",
         "planning-refresh": "기획 결과를 새로 불러오는 중입니다.",
         "planning-enter-workspace": "선택한 기획안을 작업 흐름에 반영하는 중입니다.",
+        "planning-finalize": "최종 기획안을 생성하는 중입니다.",
+        "planning-open-guide": "촬영가이드 화면으로 이동하는 중입니다.",
         "brief-approve": "최종 기획안을 확정하는 중입니다.",
         "brief-revise": "최종 기획안 수정 요청을 전달하는 중입니다.",
         "generation-create": "생성 요청을 시작하는 중입니다.",
+        "generation-auto-create": "촬영가이드와 스크립트를 자동 생성하는 중입니다.",
         "generation-refresh": "생성 결과를 새로 불러오는 중입니다.",
         "generation-fetch-artifact": "산출물 미리보기를 불러오는 중입니다.",
     };
@@ -2384,6 +2391,7 @@ async function finalizePlanning() {
     if (latestBrief?.briefVersionId) {
         await refreshBriefDetail(latestBrief.briefVersionId).catch(() => null);
     }
+    startPagePolling();
     renderRuntimePage();
 }
 
@@ -2526,6 +2534,34 @@ async function approveBrief() {
     renderRuntimePage();
 }
 
+async function openGenerationGuide() {
+    const brief = state.briefDetail || state.briefs[0];
+    if (!state.projectId || !brief?.briefVersionId) {
+        throw new Error("촬영가이드로 이동할 최종 기획안이 없습니다.");
+    }
+    traceAgentFlow("planning:open-guide-start", {
+        briefVersionId: brief.briefVersionId || null,
+        briefStatus: brief.status || null
+    }, { dedupe: false });
+    if (brief.status === "REVIEW_READY") {
+        const approvedBrief = await apiRequest(`/projects/${state.projectId}/briefs/${brief.briefVersionId}/approve`, {
+            method: "POST"
+        });
+        updateState((draft) => {
+            draft.briefDetail = approvedBrief;
+            draft.draft.generationBriefVersionId = approvedBrief.briefVersionId || draft.draft.generationBriefVersionId;
+            draft.generation = null;
+            draft.error = null;
+        });
+        await refreshProjectBundle();
+        await refreshBriefsBundle();
+        await refreshBriefDetail(approvedBrief.briefVersionId || brief.briefVersionId);
+    } else if (brief.status !== "APPROVED") {
+        throw new Error("최종 기획안 생성이 끝난 뒤 촬영가이드로 이동할 수 있습니다.");
+    }
+    window.location.href = `/agent-test-guide.html?projectId=${encodeURIComponent(state.projectId)}`;
+}
+
 async function requestBriefRevision() {
     const brief = resolveRevisionTargetBrief();
     if (!state.projectId || !brief?.briefVersionId) {
@@ -2647,6 +2683,7 @@ async function renderRuntimeGuidePage(initial = false) {
     if (state.generation?.generationRequestId) {
         await refreshGenerationBundle(state.generation.generationRequestId).catch(() => null);
     }
+    ensureGuideGenerationStarted();
     renderRuntimeFallbackPage({
         eyebrow: "Generation Fallback",
         title: "generation fallback 화면",
@@ -2663,6 +2700,54 @@ async function renderRuntimeGuidePage(initial = false) {
         ]
     });
 }
+
+function ensureGuideGenerationStarted() {
+    if (!shouldAutoStartGuideGeneration()) {
+        return;
+    }
+    guideAutoGenerationStarted = true;
+    window.setTimeout(() => {
+        autoStartGuideGeneration().catch((error) => {
+            console.error(error);
+            updateState((draft) => {
+                draft.error = error.message || String(error);
+            });
+            setLoadingState(false);
+            renderRuntimePage();
+        });
+    }, 0);
+}
+
+function shouldAutoStartGuideGeneration() {
+    if (!isPage("guide") || !state.projectId || guideAutoGenerationStarted || state.loading?.active) {
+        return false;
+    }
+    if (state.generation?.generationRequestId) {
+        return false;
+    }
+    const projectStatus = String(state.project?.status || "");
+    const currentStep = String(state.project?.currentStep || "");
+    if (isTerminalProjectStatus(projectStatus)) {
+        return false;
+    }
+    return projectStatus === "BRIEF_APPROVED" || (currentStep === "GENERATION" && projectStatus !== "GENERATION_IN_PROGRESS");
+}
+
+async function autoStartGuideGeneration() {
+    setLoadingState(true, actionLoadingMessage("generation-auto-create"), {
+        action: "generation-auto-create",
+        scope: "guide"
+    });
+    renderRuntimePage();
+    try {
+        await createGeneration();
+    } finally {
+        setLoadingState(false);
+        renderRuntimePage();
+    }
+}
+
+window.agentTestEnsureGuideGenerationStarted = ensureGuideGenerationStarted;
 
 async function createGeneration() {
     if (!state.projectId) {

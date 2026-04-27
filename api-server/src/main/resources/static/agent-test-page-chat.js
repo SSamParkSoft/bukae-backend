@@ -125,13 +125,13 @@
 
     function buildPlanningExperienceNextRail({ isWorkspace, guideHref, brief = null, canEnterWorkspace = false, canFinalizePlanning = false, loadingActive = false } = {}) {
         const briefStatus = String(brief?.status || "");
-        const canApproveBrief = briefStatus === "REVIEW_READY";
+        const canOpenGuideAfterInternalApproval = briefStatus === "REVIEW_READY";
         const canOpenGuide = briefStatus === "APPROVED";
         const nextBody = canFinalizePlanning
             ? buildExperienceNextButton("agent-planning-experience", "planning-finalize", "다음 단계", "", !loadingActive ? "" : " disabled")
             : isWorkspace
-            ? canApproveBrief
-                ? buildExperienceNextButton("agent-planning-experience", "brief-approve", "촬영가이드로 이동", "", !loadingActive ? "" : " disabled")
+            ? canOpenGuideAfterInternalApproval
+                ? buildExperienceNextButton("agent-planning-experience", "planning-open-guide", "촬영가이드로 이동", "", !loadingActive ? "" : " disabled")
                 : canOpenGuide
                     ? buildExperienceNextLink("agent-planning-experience", guideHref, "촬영가이드로 이동")
                     : buildExperienceNextButton("agent-planning-experience", "planning-finalize", "다음 단계", "", " disabled")
@@ -536,7 +536,7 @@
                         <h2>${escapeHTML(brief.title || "최종 기획안")}</h2>
                     </div>
                 </div>
-                ${brief.planningSummary ? `<p>${escapeHTML(brief.planningSummary)}</p>` : ""}
+                ${brief.planningSummary ? `<p>${escapeHTML(sanitizeBriefDisplayValue(brief.planningSummary, { maxLength: 220 }))}</p>` : ""}
                 ${briefRows.length ? `
                     <div class="agent-planning-brief-preview__grid">
                         ${briefRows.map(([label, value]) => `
@@ -565,7 +565,7 @@
         for (const key of keys) {
             const value = source?.[key];
             if (Array.isArray(value)) {
-                const compact = value.map((item) => String(item || "").trim()).filter(Boolean).slice(0, 3).join(", ");
+                const compact = value.map((item) => sanitizeBriefDisplayValue(item)).filter(Boolean).slice(0, 3).join(", ");
                 if (compact) {
                     return compact;
                 }
@@ -573,15 +573,42 @@
             if (value && typeof value === "object") {
                 const title = value.title || value.name || value.summary || value.description;
                 if (title) {
-                    return String(title);
+                    return sanitizeBriefDisplayValue(title);
                 }
             }
-            const text = String(value || "").trim();
+            const text = sanitizeBriefDisplayValue(value);
             if (text) {
                 return text;
             }
         }
         return "";
+    }
+
+    function sanitizeBriefDisplayValue(value, { maxLength = 140 } = {}) {
+        let text = String(value || "").trim();
+        if (!text) {
+            return "";
+        }
+        if (text.includes("사용자 답변:")) {
+            text = text.split("사용자 답변:", 2)[1] || text;
+            text = text.split(" / 질문 의도:", 1)[0];
+            text = text.split(" / 대상 슬롯:", 1)[0];
+            text = text.split(" / 질문 맥락:", 1)[0];
+        }
+        text = text
+            .replaceAll("질문 맥락:", "")
+            .replaceAll("질문 의도:", "")
+            .replaceAll("대상 슬롯:", "")
+            .replace(/\s+/g, " ")
+            .trim();
+        if (text.includes(" / ")) {
+            const parts = text.split(" / ").map((part) => part.trim()).filter(Boolean);
+            text = parts[parts.length - 1] || parts[0] || text;
+        }
+        if (text.length > maxLength) {
+            return `${text.slice(0, maxLength - 1).trim()}…`;
+        }
+        return text;
     }
 
     function buildPlanningExperienceBubble(message) {

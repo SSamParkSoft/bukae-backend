@@ -87,13 +87,13 @@
             },
             chat: {
                 eyebrow: "기획 작업실",
-                title: "기획 각도를 비교하고 브리프를 정제",
-                subtitle: "후보 각도를 빠르게 비교하고, 기획 메시지와 브리프 검토를 한 화면에서 처리합니다.",
-                footer: "Enter 키로 기획 메시지를 보내고, 브리프는 승인 또는 수정 요청으로 마무리합니다."
+                title: "기획 질문에 답하고 최종 기획안을 생성",
+                subtitle: "PT.1 핵심 질문과 PT.2 보강 대화를 거쳐 촬영가이드 생성에 필요한 정보를 정리합니다.",
+                footer: "필수 정보가 충분하면 최종 기획안 생성 후 곧바로 촬영가이드 단계로 이동합니다."
             },
             guide: {
                 eyebrow: "생성 제어",
-                title: "승인된 브리프로 생성하고 산출물을 미리보기",
+                title: "최종 기획안 기준으로 생성하고 산출물을 미리보기",
                 subtitle: "생성 설정, 품질 검증, 산출물 미리보기를 한 화면에 묶어 운영 콘솔처럼 다룹니다.",
                 footer: "산출물 미리보기는 서랍 패널로 열리고, 실제 생성 결과를 그대로 확인합니다."
             }
@@ -143,8 +143,8 @@
             { step: "BENCHMARK_INPUT", title: "벤치마크 입력", description: "실제 URL을 제출하고 분석을 시작" },
             { step: "BENCHMARK_ANALYSIS", title: "벤치마크 분석", description: "훅, 구조, 편집, CTA 근거 확인" },
             { step: "INTAKE_FORM", title: "기획 설정", description: "카테고리 포함 고정 입력과 초기 아이디어 seed 수집" },
-            { step: "PLANNING", title: "기획", description: "각도 비교, 기획 메시지, 브리프 검토" },
-            { step: "BRIEF_REVIEW", title: "브리프 검토", description: "승인 또는 수정 요청" },
+            { step: "PLANNING", title: "기획", description: "질문 답변, 보강 대화, 최종 기획안 생성" },
+            { step: "BRIEF_REVIEW", title: "내부 기획 확정", description: "MVP에서는 사용자 승인 없이 자동 처리" },
             { step: "GENERATION", title: "생성", description: "가이드, 스크립트, 산출물을 생성" },
             { step: "RESULT", title: "결과", description: "생성 완료와 산출물 미리보기 확인" }
         ]
