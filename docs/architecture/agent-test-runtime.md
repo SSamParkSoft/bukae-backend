@@ -139,7 +139,9 @@
   - AI worker는 intake와 pt.1 직접입력/폼 답변을 모아 `pt1_text_field_classifier_prompt` LLM 분류를 먼저 수행하고, 그 결과를 `canonicalSlotState.source_prefill`에 반영한다.
   - 텍스트 분류는 LLM-only이며, 실패 시 rule-based fallback으로 채우지 않는다.
   - 텍스트 분류가 `generic_product_category`이면 상품정보 form을 유지하고, `concrete_product_info`이면 다음 부족 슬롯으로 넘어갈 수 있다.
-  - 질문 생성은 LLM 기반 fast PT1 engine이 수행하며, 낮은 품질의 rule-based fallback 질문은 사용하지 않는다.
+  - 질문 생성은 LLM 기반 fast PT1 engine이 수행한다.
+  - LLM 응답이 target slot 일부를 누락하면 누락 slot만 `PRODUCT_PROMOTION_FALLBACK_QUESTIONS`로 보강한다. 이는 질문 surface 복구용이며, 점수/충분성 판단에는 사용하지 않는다.
+  - LLM 호출 실패, timeout, 텍스트 분류 실패는 fallback 질문으로 덮지 않고 activity 실패로 남긴다.
   - 후보 기획안 생성, blueprint 생성, critic bundle, repair loop는 pt.1에서 실행하지 않는다.
   - 우선순위가 높은 질문 카드 최대 6개를 동시에 보여줄 수 있다.
   - 각 카드에는 질문 번호, 질문 본문, 분석 근거 텍스트, 응답 UI가 함께 있다.
@@ -182,6 +184,8 @@
   - AI runtime은 `planning_workspace_entered`를 detail interview mode 진입 기록으로 해석한다.
 - pt.2 사용자 답변은 `messageType=free_text`를 유지하되 payload에 `event_type=pt2_answer`, `answer_source=planning_pt2`, `slot_key`, `question_id`, `question_text`, `raw_answer`를 포함한다.
   - AI runtime은 이 payload를 기준으로 질문 맥락과 답변을 함께 canonical slot에 병합하고 같은 슬롯의 추가 질문 횟수를 계산한다.
+  - AI runtime은 pt.2 질문/답변 묶음을 `pt2_context_evidence`로 보존해 LLM readiness evaluator에 전달한다.
+  - selector는 LLM evaluator가 score=2 usable 이상으로 판정한 pt.2 답변 슬롯을 반복 질문하지 않는다. blocking 목록에 남아 있더라도 사용자가 기획자/감독 역할의 디테일을 더 쓰게 만들지 않는다.
   - 답변 점수와 충분성 평가는 frontend/backend rule이 아니라 AI worker의 LLM readiness evaluator가 수행한다.
   - 프론트는 transcript가 이미 있더라도 최신 `clarifyingQuestions[0]`를 마지막 assistant 말풍선으로 렌더링한다.
 - pt.2 운영 정책은 `docs/product/planning-exit-criteria.md`의 정책 문장을 따른다.

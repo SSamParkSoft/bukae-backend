@@ -127,6 +127,12 @@ MVP에서 `PRODUCT_PROMOTION`은 아래 조건을 만족해야 `DRAFTABLE`로 �
 
 이미 intake, benchmark compact context, `source_prefill`, 이전 PT1 답변으로 채워진 슬롯은 다시 묻지 않는다.
 
+LLM 질문 생성이 정상 응답을 반환했지만 target slot 일부를 빠뜨리면 AI worker는 누락 slot만 fallback 질문으로 보강한다.
+
+- fallback은 질문 surface 복구 전용이며 readiness/slot score를 규칙으로 올리지 않는다.
+- fallback 질문은 `source=fallback`으로 남겨 frontend QA와 운영 로그에서 LLM 누락을 식별한다.
+- LLM 호출 실패, timeout, 자유서술 classifier 실패는 fallback으로 숨기지 않고 activity 실패로 남긴다.
+
 ## MVP 이후 확장
 
 아래 카테고리는 같은 문서 구조로 확장한다.

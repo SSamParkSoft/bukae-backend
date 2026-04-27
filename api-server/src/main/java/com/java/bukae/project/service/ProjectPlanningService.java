@@ -322,7 +322,15 @@ public class ProjectPlanningService {
 
     private void ensurePlanningEligible(UUID projectId, Project project) {
         if (intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(projectId).isEmpty()) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "intake 제출 이후에만 planning을 시작할 수 있습니다.");
+            throw new BusinessException(
+                    ErrorCode.INVALID_INPUT_VALUE,
+                    "planning 접근 불가: intake 제출이 아직 없습니다. "
+                            + "project_id=" + projectId
+                            + ", current_status=" + project.getStatus()
+                            + ", current_step=" + project.getCurrentStep()
+                            + ", required_before_planning=latest intake submission exists"
+                            + ", next_action=프론트는 intake 제출 완료 후 GET /planning 또는 POST /planning/messages를 호출해야 합니다."
+            );
         }
         if (project.getStatus() == ProjectStatus.FAILED && isRetryablePlanningFailure(projectId, project)) {
             return;
@@ -330,8 +338,48 @@ public class ProjectPlanningService {
         if (project.getStatus() != ProjectStatus.PLANNING_READY
                 && project.getStatus() != ProjectStatus.PLANNING_IN_PROGRESS
                 && project.getStatus() != ProjectStatus.BRIEF_REVIEW_READY) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "현재 단계에서는 planning을 진행할 수 없습니다.");
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, buildPlanningIneligibleMessage(projectId, project));
         }
+    }
+
+    private String buildPlanningIneligibleMessage(UUID projectId, Project project) {
+        return "planning 접근 불가: 현재 프로젝트 단계에서는 planning API를 사용할 수 없습니다."
+                + " project_id=" + projectId
+                + ", current_status=" + project.getStatus()
+                + ", current_step=" + project.getCurrentStep()
+                + ", allowed_statuses=[PLANNING_READY, PLANNING_IN_PROGRESS, BRIEF_REVIEW_READY]"
+                + ", retryable_failed_planning_allowed=true"
+                + ", next_action=" + planningNextAction(project);
+    }
+
+    private String planningNextAction(Project project) {
+        ProjectStatus status = project.getStatus();
+        ProjectCurrentStep currentStep = project.getCurrentStep();
+        if (status == ProjectStatus.CREATED || currentStep == ProjectCurrentStep.PROJECT_CREATED) {
+            return "프로젝트 생성 직후입니다. benchmark URL 제출부터 진행해야 합니다.";
+        }
+        if (status == ProjectStatus.BENCHMARK_SUBMITTED || status == ProjectStatus.BENCHMARK_ANALYZING
+                || currentStep == ProjectCurrentStep.BENCHMARK_ANALYSIS) {
+            return "벤치마크 분석이 아직 완료되지 않았습니다. 분석 완료 후 intake 단계로 이동해야 합니다.";
+        }
+        if (status == ProjectStatus.BENCHMARK_READY || status == ProjectStatus.INTAKE_READY
+                || currentStep == ProjectCurrentStep.INTAKE_FORM) {
+            return "intake 제출을 완료해 프로젝트를 PLANNING_READY 상태로 전환해야 합니다.";
+        }
+        if (status == ProjectStatus.BRIEF_APPROVED || status == ProjectStatus.GENERATION_IN_PROGRESS
+                || currentStep == ProjectCurrentStep.GENERATION) {
+            return "이미 planning 이후 단계입니다. generation/brief API를 사용하거나 revision 진입 API를 통해 planning으로 되돌려야 합니다.";
+        }
+        if (status == ProjectStatus.COMPLETED || currentStep == ProjectCurrentStep.RESULT) {
+            return "이미 완료된 프로젝트입니다. 결과 조회 또는 새 프로젝트 생성을 사용해야 합니다.";
+        }
+        if (status == ProjectStatus.CANCELLED) {
+            return "취소된 프로젝트입니다. planning을 재개할 수 없습니다.";
+        }
+        if (status == ProjectStatus.FAILED) {
+            return "실패한 프로젝트입니다. retryable planning failure가 아니면 해당 단계의 재시도 API 또는 새 프로젝트 생성이 필요합니다.";
+        }
+        return "현재 status/current_step에 맞는 선행 단계를 완료한 뒤 planning API를 호출해야 합니다.";
     }
 
     private boolean isRetryablePlanningFailure(UUID projectId, Project project) {

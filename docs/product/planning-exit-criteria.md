@@ -17,11 +17,14 @@
 > PT2의 목표는 완성된 전략 문서를 사용자에게서 받아내는 것이 아니라, AI가 최종 기획안과 촬영가이드를 생성할 수 있는 최소 충분 단서를 확보하는 것이다. 사용자가 촬영 가능한 장면, 강조할 혜택, 타겟, CTA 중 핵심 정보를 제공했다면 구도, 연출, 감정 표현, 장면 순서는 AI가 추론한다. LLM evaluator는 점수와 blocking 여부를 판단하되, selector는 usable 이상의 슬롯을 반복 질문하지 않는다.
 
 - canonical 필드는 모두 존재한다.
+- `planning_readiness.can_generate_filming_guide=true`이고 `planning_readiness.blocking_slots=[]`이면 즉시 종료한다.
 - detail gap evaluator 기준으로 blocking gap이 없다.
 - `planningArtifacts.ready_to_finalize=true` 또는 `planningSurface.ready_to_finalize=true`이고 `clarifyingQuestions`가 비어 있으면 `finalize_planning`을 보낸다.
 - 구버전 payload는 `detail_gap_state.is_sufficient=true`를 fallback으로 볼 수 있다.
 - 같은 field에 대한 추가 질문 2회 이후에도 개선이 없으면 현재 정보로 종료한다.
-- score=2 usable 이상인 슬롯은 MVP 기준으로 원칙적으로 재질문하지 않는다. 단, LLM evaluator가 해당 슬롯을 blocking gap으로 명시한 경우는 예외다.
+- `weak_slots`는 보강하면 품질이 좋아지는 정보일 뿐 MVP 진행 차단 사유가 아니다. 촬영가이드 생성 가능 상태에서는 weak slot 질문을 계속 만들지 않는다.
+- score=2 usable 이상인 슬롯에 pt.2 답변이 1회 이상 있으면 MVP 기준으로 재질문하지 않는다. selector는 LLM evaluator의 점수를 신뢰하되, blocking 목록에 남아 있더라도 usable 이상 슬롯을 반복 질문하지 않는다.
+- pt.2 답변의 `question_text`와 `raw_answer`는 `pt2_context_evidence`로 LLM evaluator에 전달한다. 한 답변이 `proof_source`, `viewer_problem`, `main_benefit`, `production_constraints`를 동시에 보강할 수 있음을 평가해야 한다.
 - `viewer_problem`, `production_constraints`, `benchmark_transfer_intent`는 다른 핵심 슬롯에서 충분히 추론 가능하면 직접 답변이 없어도 종료 후보로 볼 수 있다.
 - 촬영 구도, 컷 구성, 감정 표현, 장면 순서처럼 기획자가 결정할 수 있는 실행 디테일은 PT2 추가 질문 사유가 아니다.
 

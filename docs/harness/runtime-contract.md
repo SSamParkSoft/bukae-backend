@@ -81,7 +81,10 @@
 - DTO surface target
   - `agent-test-chat`의 pt.1은 질문 카드형 인터뷰 캔버스여야 한다.
   - MVP에서는 `PRODUCT_PROMOTION` only fast question profile을 우선 지원한다.
-  - pt.1 질문 생성은 LLM 기반 fast PT1 engine이 수행하며, 낮은 품질의 rule-based fallback 질문은 사용하지 않는다.
+  - pt.1 질문 생성은 LLM 기반 fast PT1 engine이 수행한다.
+  - LLM 호출 실패, timeout, invalid JSON은 낮은 품질 fallback으로 숨기지 않고 planning activity 실패로 남긴다.
+  - 단, LLM이 정상 JSON을 반환했지만 target slot 일부를 누락하면 AI worker가 누락 slot만 `source=fallback` 질문으로 보강할 수 있다.
+  - 이 fallback은 질문 surface 복구 전용이며 readiness/slot score를 규칙으로 올리지 않는다.
   - 사용자 자유서술 분류도 LLM-only이며, 실패 시 planning activity를 실패 처리한다.
   - pt.1에서는 후보 기획안 생성, blueprint 생성, critic bundle, repair loop를 실행하지 않는다.
   - pt.1에서 backend는 부족 슬롯 중 우선순위가 높은 최대 6개 질문을 안정적으로 surface 할 수 있어야 한다.

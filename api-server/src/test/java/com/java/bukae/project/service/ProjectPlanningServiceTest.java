@@ -21,6 +21,7 @@ import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
 import com.java.bukae.project.workflow.TemporalWorkflowGateway;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitPlanningMessageSignal;
+import com.java.bukae.exception.BusinessException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,6 +35,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
@@ -215,6 +217,26 @@ class ProjectPlanningServiceTest {
         assertThat(response.planningMode()).isEqualTo("more_options");
         assertThat(signalCaptor.getValue().messageType()).isEqualTo("refresh_request");
         assertThat(signalCaptor.getValue().message()).isEqualTo("refresh_mode=more_options");
+    }
+
+    @Test
+    @DisplayName("planning 불가 상태 예외는 Slack Why에 쓸 수 있는 상세 상태와 다음 액션을 포함해야 한다")
+    void getPlanning_shouldThrowDetailedBusinessExceptionWhenProjectStepIsNotEligible() {
+        Fixture fixture = Fixture.create();
+        fixture.project.updateStatus(ProjectStatus.BENCHMARK_ANALYZING, ProjectCurrentStep.BENCHMARK_ANALYSIS);
+
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(fixture.intakeSubmission));
+
+        assertThatThrownBy(() -> projectPlanningService.getPlanning(fixture.project.getProjectId(), fixture.userId))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("planning 접근 불가")
+                .hasMessageContaining("project_id=" + fixture.project.getProjectId())
+                .hasMessageContaining("current_status=BENCHMARK_ANALYZING")
+                .hasMessageContaining("current_step=BENCHMARK_ANALYSIS")
+                .hasMessageContaining("allowed_statuses=[PLANNING_READY, PLANNING_IN_PROGRESS, BRIEF_REVIEW_READY]")
+                .hasMessageContaining("벤치마크 분석이 아직 완료되지 않았습니다");
     }
 
     private static class Fixture {

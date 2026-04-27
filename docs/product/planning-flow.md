@@ -34,6 +34,9 @@
   - 자유서술 분류는 `bukae-ai`의 `pt1_text_field_classifier_prompt` LLM 호출만 canonical source이며, 실패 시 부족 슬롯 질문으로 회수한다.
   - pt.1에서는 후보 기획안 생성, blueprint 생성, critic bundle, repair loop를 실행하지 않는다.
   - 부족 슬롯 중 우선순위가 높은 질문 카드를 동시에 노출한다.
+  - LLM 질문 생성 결과가 target slot 일부를 누락하면 전체 activity를 실패시키지 않고, 누락 slot만 `PRODUCT_PROMOTION_FALLBACK_QUESTIONS`의 안전 질문으로 보강한다.
+    - 이 fallback은 점수/충분성 판단이 아니라 질문 surface 복구 전용이다.
+    - LLM 호출 실패, timeout, 텍스트 분류 실패는 낮은 품질 기본값으로 대체하지 않고 실패 surface로 남긴다.
   - 각 카드에는 질문 번호, 질문 본문, 분석 근거 요약, 선택지 버튼이 함께 있어야 한다.
   - 사용자는 카드형 선택지 또는 폼으로 빠르게 응답하고, 모든 pt.1 질문이 끝나면 pt.2 또는 다음 단계로 넘어간다.
 - MVP 상품홍보 기준 질문 우선순위는 `target_audience -> viewer_problem -> main_benefit -> cta_goal -> benchmark_transfer_intent -> proof_source`다.
@@ -62,6 +65,7 @@
 - 자유서술 선분류는 별도 LLM classifier가 담당하고, 필드 충분성 / readiness 평가는 `slot_readiness_evaluator_prompt` LLM 평가를 canonical 기준으로 사용한다.
 - deterministic code는 schema validation, 허용 slot 필터링, 질문 중복 제거에만 사용한다.
 - LLM 질문 보정 결과는 너무 짧은 질문, 중복 선택지, 허용되지 않은 slot, 슬롯 중복을 제거한 뒤 안전한 값만 overlay한다.
+- normalize 이후 target slot 질문이 빠진 경우에는 누락 slot만 fallback 질문으로 채운다. 이때 `source=fallback`을 남겨 운영 로그와 QA에서 LLM 누락을 식별할 수 있어야 한다.
 - 질문 생성 중에는 pt.1 질문 대기 텍스트 카드를 노출하지 않고, 큰 `bukae.svg` 로고 인디케이터를 보여준다.
 - pt.1 답변은 `POST /planning/messages`에 `messageType=slot_answer`와 `payload.answer_source=planning_pt1`로 제출한다.
 - 답변 payload는 `question_id`, `slot_key`, `selected_option_id`, `selected_option_label`, `selected_option_value`를 포함해야 하며, backend는 이를 `planning_messages.payload`에 저장해 AI context로 넘긴다.
@@ -86,6 +90,11 @@
 - `planning_workspace_entered`는 heavy planning 시작 트리거가 아니라 `detail interview mode entered` 기록이다.
 - `slot_answer`는 pt.1 슬롯 저장 / 경량 병합만 수행하고, 답변마다 heavy planning pipeline을 실행하지 않는다.
 - pt.2의 `free_text` / `revision_note`는 detail-gap 질문 1개를 갱신하는 경량 루프만 실행한다.
+- pt.2 답변 payload의 `question_text`와 `raw_answer`는 AI worker가 `pt2_context_evidence`로 보존한다.
+  - LLM readiness evaluator는 이 evidence를 교차 슬롯 근거로 참고한다.
+  - 예: `proof_source` 질문의 "소파 아래 먼지"와 `main_benefit` 질문의 "손도 잘 안 닿아서 편하다"는 `viewer_problem`, `production_constraints` 판단에도 참고될 수 있다.
+- LLM evaluator가 `can_generate_filming_guide=true`와 `blocking_slots=[]`를 반환하면 detail-gap selector는 추가 질문을 만들지 않고 `detail_gap_state.is_sufficient=true`, `remaining_gap_count=0`, `next_question=null`을 반환한다.
+- `weak_slots`는 optional improvement로만 취급한다. MVP에서는 weak slot 때문에 최종 기획안/촬영가이드 생성을 지연하지 않는다.
 - pt.2에서 추가 질문이 없고 `planningArtifacts.ready_to_finalize=true` 또는 `planningSurface.ready_to_finalize=true`이면 `finalize_planning`을 보낼 수 있다.
 - 최종 기획안/브리프/blueprint 생성을 시작할 때만 `messageType=finalize_planning`을 보낸다.
 - `finalize_planning`만 planning heavy pipeline을 1회 실행하며, 완료 후 `planningStatus=READY_FOR_APPROVAL`, `readyForApproval=true`, `projectStatus=BRIEF_REVIEW_READY`가 될 수 있다.
@@ -104,3 +113,4 @@
 - 한 번에 질문 1개만 보여주고, 답변을 반영한 뒤 다음 질문을 계산한다.
 - heavy planning은 pt.2 대화 중 실행하지 않고, 최종 생성 직전에 1회만 실행한다.
 - `planningArtifacts.ready_to_finalize=true` 또는 `planningSurface.ready_to_finalize=true`이고 `clarifyingQuestions`가 비어 있으면 frontend는 최종 생성 버튼을 노출한다.
+- `planning_readiness.can_generate_filming_guide=true`와 `planning_readiness.blocking_slots=[]`가 동시에 성립하면 frontend는 weak slot 잔존 여부와 관계없이 완료/생성 대기 상태로 전환할 수 있다.
