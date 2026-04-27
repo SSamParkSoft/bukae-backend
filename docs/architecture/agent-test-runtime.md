@@ -184,6 +184,9 @@
   - AI runtime은 이 payload를 기준으로 질문 맥락과 답변을 함께 canonical slot에 병합하고 같은 슬롯의 추가 질문 횟수를 계산한다.
   - 답변 점수와 충분성 평가는 frontend/backend rule이 아니라 AI worker의 LLM readiness evaluator가 수행한다.
   - 프론트는 transcript가 이미 있더라도 최신 `clarifyingQuestions[0]`를 마지막 assistant 말풍선으로 렌더링한다.
+- pt.2 운영 정책은 `docs/product/planning-exit-criteria.md`의 정책 문장을 따른다.
+  - PT2는 사용자를 전략기획자로 만드는 단계가 아니라, AI가 최종 기획안과 촬영가이드를 만들 최소 충분 단서를 확보하는 단계다.
+  - 촬영 구도, 연출, 감정 표현, 장면 순서는 AI가 추론할 수 있는 실행 디테일로 본다.
 - `slot_answer`는 pt.1 슬롯 저장 / 경량 병합만 수행하고, 답변마다 heavy planning pipeline을 실행하지 않는다.
 - pt.2는 Figma `AI기획2` 시안을 기준으로 채팅형 workspace를 렌더링한다.
   - assistant avatar는 `material-symbols-light_computer-outline.svg`를 사용한다.

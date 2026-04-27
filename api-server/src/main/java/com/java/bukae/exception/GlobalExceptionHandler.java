@@ -19,12 +19,17 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import org.springframework.web.util.ContentCachingRequestWrapper;
 
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import com.java.bukae.common.notification.SlackWebhookService;
 import com.java.bukae.common.constants.MdcConstants;
@@ -52,6 +57,9 @@ import com.java.bukae.common.constants.MdcConstants;
 public class GlobalExceptionHandler {
 
         private final SlackWebhookService slackWebhookService;
+        private static final int SLACK_PAYLOAD_SNIPPET_LIMIT = 1500;
+        private static final Pattern SENSITIVE_JSON_FIELD_PATTERN = Pattern.compile(
+                        "(?i)(\"(?:password|accessToken|refreshToken|token|authorization|secret|apiKey)\"\\s*:\\s*\")([^\"]*)(\")");
 
         /**
          * [Custom Business Exception]
@@ -60,7 +68,9 @@ public class GlobalExceptionHandler {
         @ExceptionHandler(BusinessException.class)
         public ResponseEntity<ErrorResponse> handleBusinessException(BusinessException ex, HttpServletRequest request) {
                 ErrorCode errorCode = ex.getErrorCode();
-                log.warn("[비즈니스 예외] TraceId: {}, 코드: {}, 메시지: {}", getTraceId(), errorCode.getCode(), ex.getMessage());
+                log.warn("[비즈니스 예외] TraceId: {}, URL: {}, 코드: {}, 메시지: {}", getTraceId(),
+                                request.getRequestURI(), errorCode.getCode(), ex.getMessage());
+                sendBusinessExceptionSlackAlert(ex, request);
                 return createErrorResponseEntity(Objects.requireNonNull(errorCode.getStatus()), errorCode.getCode(),
                                 errorCode.getMessage(),
                                 request);
@@ -201,6 +211,74 @@ public class GlobalExceptionHandler {
         // =================================================================================
         // Helper Methods
         // =================================================================================
+
+        private void sendBusinessExceptionSlackAlert(BusinessException ex, HttpServletRequest request) {
+                try {
+                        ErrorCode errorCode = ex.getErrorCode();
+                        Map<String, String> context = new LinkedHashMap<>();
+                        context.put("TraceId", getTraceId());
+                        context.put("User", safeValue(MDC.get(MdcConstants.USER_EMAIL), "ANONYMOUS"));
+                        context.put("API", buildRequestLine(request));
+                        context.put("Status", String.valueOf(errorCode.getStatus().value()));
+                        context.put("Error Code", errorCode.getCode());
+                        context.put("Client IP", safeValue(request.getRemoteAddr(), "unknown"));
+                        context.put("Why", safeValue(ex.getMessage(), errorCode.getMessage()));
+                        context.put("Request Payload", requestPayloadSnippet(request));
+
+                        slackWebhookService.sendWarningAlert(
+                                        "비즈니스 예외 발생",
+                                        "프론트에서 놓치기 쉬운 4xx 비즈니스 예외가 발생했습니다.",
+                                        context);
+                } catch (Exception slackEx) {
+                        log.error("Failed to send Slack alert for business exception", slackEx);
+                }
+        }
+
+        private String buildRequestLine(HttpServletRequest request) {
+                String queryString = request.getQueryString();
+                String path = request.getRequestURI() + (queryString == null || queryString.isBlank() ? ""
+                                : "?" + queryString);
+                return request.getMethod() + " " + path;
+        }
+
+        private String requestPayloadSnippet(HttpServletRequest request) {
+                if (!(request instanceof ContentCachingRequestWrapper wrapper)) {
+                        return "(request body is not cached)";
+                }
+                byte[] content = wrapper.getContentAsByteArray();
+                if (content.length == 0) {
+                        return "(empty)";
+                }
+                Charset charset = safeCharset(wrapper.getCharacterEncoding());
+                String rawPayload = new String(content, charset);
+                String maskedPayload = maskSensitiveJsonFields(rawPayload);
+                if (maskedPayload.length() <= SLACK_PAYLOAD_SNIPPET_LIMIT) {
+                        return maskedPayload;
+                }
+                return maskedPayload.substring(0, SLACK_PAYLOAD_SNIPPET_LIMIT) + "...(truncated)";
+        }
+
+        private Charset safeCharset(String encoding) {
+                if (encoding == null || encoding.isBlank()) {
+                        return StandardCharsets.UTF_8;
+                }
+                try {
+                        return Charset.forName(encoding);
+                } catch (Exception ignored) {
+                        return StandardCharsets.UTF_8;
+                }
+        }
+
+        private String maskSensitiveJsonFields(String payload) {
+                if (payload == null || payload.isBlank()) {
+                        return "";
+                }
+                return SENSITIVE_JSON_FIELD_PATTERN.matcher(payload).replaceAll("$1***$3");
+        }
+
+        private String safeValue(String value, String fallback) {
+                return value == null || value.isBlank() ? fallback : value;
+        }
 
         private ResponseEntity<ErrorResponse> createErrorResponseEntity(@NonNull HttpStatus status, String code,
                         String message,

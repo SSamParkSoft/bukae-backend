@@ -3,6 +3,7 @@ package com.java.bukae.product.controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.config.RateLimitConfig;
 import com.java.bukae.config.SecurityConfig;
+import com.java.bukae.config.WebConfig;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.product.application.ProductSearchFacade;
@@ -24,6 +25,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -37,11 +39,13 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
@@ -57,7 +61,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * </p>
  */
 @WebMvcTest(ProductSearchController.class)
-@Import({ SecurityConfig.class, JwtAuthenticationFilter.class })
+@Import({ SecurityConfig.class, JwtAuthenticationFilter.class, WebConfig.class })
 @TestPropertySource(properties = {
                 "spring.security.oauth2.client.registration.google.client-id=dummy",
                 "spring.security.oauth2.client.registration.google.client-secret=dummy",
@@ -171,6 +175,20 @@ class ProductSearchControllerTest {
                                         .andExpect(status().isBadRequest())
                                         .andExpect(jsonPath("$.code").value("C001"))
                                         .andExpect(jsonPath("$.message").exists());
+
+                        ArgumentCaptor<Map<String, String>> contextCaptor = ArgumentCaptor.forClass(Map.class);
+                        verify(slackWebhookService).sendWarningAlert(
+                                        eq("비즈니스 예외 발생"),
+                                        eq("프론트에서 놓치기 쉬운 4xx 비즈니스 예외가 발생했습니다."),
+                                        contextCaptor.capture());
+
+                        Map<String, String> context = contextCaptor.getValue();
+                        org.assertj.core.api.Assertions.assertThat(context.get("API"))
+                                        .isEqualTo("POST /api/v1/products/search");
+                        org.assertj.core.api.Assertions.assertThat(context.get("Status")).isEqualTo("400");
+                        org.assertj.core.api.Assertions.assertThat(context.get("Error Code")).isEqualTo("C001");
+                        org.assertj.core.api.Assertions.assertThat(context.get("Why")).isEqualTo("Invalid Query");
+                        org.assertj.core.api.Assertions.assertThat(context.get("Request Payload")).contains("error");
                 }
         }
 }
