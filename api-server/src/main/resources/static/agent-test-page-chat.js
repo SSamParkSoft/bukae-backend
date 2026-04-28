@@ -665,8 +665,22 @@
         const source = Array.isArray(messages) ? messages : [];
         const hiddenTypes = new Set(["planning_summary", "candidate_angles", "system_summary", "refresh_request", "planning_workspace_entered", "slot_answer"]);
         return source
-            .filter((message) => !hiddenTypes.has(String(message?.messageType || message?.message_type || "").toLowerCase()))
+            .filter((message) => !shouldHidePlanningTranscriptMessage(message, hiddenTypes))
             .sort(comparePlanningMessageCreatedAt);
+    }
+
+    function shouldHidePlanningTranscriptMessage(message, hiddenTypes) {
+        const type = String(message?.messageType || message?.message_type || "").toLowerCase();
+        if (hiddenTypes.has(type)) {
+            return true;
+        }
+        if (type !== "clarifying_question") {
+            return false;
+        }
+        const payload = message?.payload || {};
+        const eventType = String(payload.event_type || payload.eventType || "").toLowerCase();
+        const planningMode = String(payload.planning_mode || payload.planningMode || "").toLowerCase();
+        return eventType === "pt1_question_batch" || planningMode === "pt1_fast";
     }
 
     function transcriptHasQuestion(messages, question) {

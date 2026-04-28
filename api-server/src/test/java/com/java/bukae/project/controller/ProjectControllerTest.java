@@ -132,6 +132,7 @@ class ProjectControllerTest {
                         null,
                         null,
                         null,
+                        null,
                         LocalDateTime.now(),
                         LocalDateTime.now()
                 ));
@@ -203,6 +204,7 @@ class ProjectControllerTest {
                         null,
                         "project-workflow-id",
                         "run-1",
+                        null,
                         "PROJECT_CANCELLED",
                         "사용자가 프로젝트를 취소했습니다.",
                         null,

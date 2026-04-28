@@ -398,6 +398,7 @@ class ProjectAgentTestJourneyControllerTest {
                     null,
                     null,
                     null,
+                    null,
                     LocalDateTime.now(),
                     LocalDateTime.now()
             );
@@ -415,6 +416,7 @@ class ProjectAgentTestJourneyControllerTest {
                     briefVersionId,
                     "project-workflow-id",
                     "run-1",
+                    null,
                     "PLANNING_SLOT_OPEN",
                     "CTA 슬롯이 비어 있습니다.",
                     "REVIEW_READY",

@@ -784,9 +784,12 @@ function renderGuidePage(initial = false) {
     const currentStep = state.project?.currentStep || "GENERATION";
     const artifacts = Array.isArray(guide.artifacts) ? guide.artifacts : [];
     const generationStatus = String(guide.generationStatus || "");
+    const knownGenerationRequestId = typeof window.agentTestResolveKnownGenerationRequestId === "function"
+        ? window.agentTestResolveKnownGenerationRequestId()
+        : (state.generation?.generationRequestId || state.project?.activeGenerationRequestId || state.draft?.generationRequestId || null);
     const processingStatuses = new Set(["QUEUED", "PREPARING", "GENERATING_GUIDE", "GENERATING_SCRIPT", "REVIEWING"]);
     const processing = processingStatuses.has(generationStatus)
-        || (!state.generation?.generationRequestId && (state.project?.status === "GENERATION_IN_PROGRESS" || currentStep === "GENERATION"));
+        || (!knownGenerationRequestId && (state.project?.status === "GENERATION_IN_PROGRESS" || currentStep === "GENERATION"));
     const generationFailure = resolvePageFailure("generation");
 
     root.innerHTML = window.AgentTestGuidePage.buildGuideExperiencePage({
@@ -3363,7 +3366,9 @@ function fetchArtifact(artifactType) {
             throw new Error("project가 없습니다.");
         }
 
-        const generationRequestId = state.generation?.generationRequestId || state.project?.activeRunId || state.draft.generationRequestId;
+        const generationRequestId = typeof window.agentTestResolveKnownGenerationRequestId === "function"
+            ? window.agentTestResolveKnownGenerationRequestId()
+            : (state.generation?.generationRequestId || state.project?.activeGenerationRequestId || state.draft?.generationRequestId || null);
         if (!generationRequestId) {
             throw new Error("산출물을 불러올 generationRequestId가 없습니다.");
         }

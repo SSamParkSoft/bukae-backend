@@ -11,17 +11,17 @@ import com.java.bukae.project.entity.ProjectEventType;
 import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectView;
 import com.java.bukae.project.repository.ProjectEventRepository;
+import com.java.bukae.project.repository.GenerationViewRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
 import com.java.bukae.project.workflow.ProjectWorkflowStartResult;
 import com.java.bukae.project.workflow.TemporalWorkflowGateway;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
@@ -50,11 +50,25 @@ class ProjectServiceTest {
 
     @Mock
     private TemporalWorkflowGateway temporalWorkflowGateway;
-    @Spy
-    private ProjectResponseAssembler projectResponseAssembler = new ProjectResponseAssembler();
 
-    @InjectMocks
+    @Mock
+    private GenerationViewRepository generationViewRepository;
+
+    private ProjectResponseAssembler projectResponseAssembler;
+
     private ProjectService projectService;
+
+    @BeforeEach
+    void setUp() {
+        projectResponseAssembler = new ProjectResponseAssembler(generationViewRepository);
+        projectService = new ProjectService(
+                projectRepository,
+                projectViewRepository,
+                projectEventRepository,
+                temporalWorkflowGateway,
+                projectResponseAssembler
+        );
+    }
 
     @Test
     @DisplayName("프로젝트 생성 시 project, projection, audit event를 함께 기록해야 한다")

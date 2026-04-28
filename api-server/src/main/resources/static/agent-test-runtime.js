@@ -924,6 +924,16 @@ async function refreshGenerationBundle(generationRequestId) {
     return generation;
 }
 
+function resolveKnownGenerationRequestId() {
+    return state.generation?.generationRequestId
+        || state.project?.activeGenerationRequestId
+        || state.project?.generationRequestId
+        || state.draft?.generationRequestId
+        || null;
+}
+
+window.agentTestResolveKnownGenerationRequestId = resolveKnownGenerationRequestId;
+
 async function refreshStorageAssets() {
     if (!state.projectId) {
         throw new Error("storage asset을 조회하려면 먼저 project가 필요합니다.");
@@ -1100,8 +1110,11 @@ async function handleActionClick(name, element) {
                 await createGeneration();
                 break;
             case "generation-refresh":
-                if (state.generation?.generationRequestId) {
-                    await refreshGenerationBundle(state.generation.generationRequestId);
+                {
+                    const generationRequestId = resolveKnownGenerationRequestId();
+                    if (generationRequestId) {
+                        await refreshGenerationBundle(generationRequestId);
+                    }
                 }
                 renderRuntimePage();
                 break;
@@ -1351,18 +1364,19 @@ function startPagePolling() {
                 }
             } else if (isPage("guide")) {
                 await refreshProjectOnly();
+                const generationRequestId = resolveKnownGenerationRequestId();
+                if (generationRequestId) {
+                    const generation = await refreshGenerationBundle(generationRequestId);
+                    if (generation && generation.generationStatus === "COMPLETED") {
+                        stopPagePolling();
+                    }
+                }
                 if (isTerminalProjectStatus(state.project?.status)) {
                     stopPagePolling();
                     if (previousSignature !== buildPollRenderSignature()) {
                         renderRuntimePage();
                     }
                     return;
-                }
-                if (state.generation?.generationRequestId) {
-                    const generation = await refreshGenerationBundle(state.generation.generationRequestId);
-                    if (generation && generation.generationStatus === "COMPLETED") {
-                        stopPagePolling();
-                    }
                 }
                 if (previousSignature !== buildPollRenderSignature()) {
                     renderRuntimePage();
@@ -2766,8 +2780,9 @@ async function renderRuntimeGuidePage(initial = false) {
     if (!state.briefs.length && state.project?.activeBriefVersionId) {
         await refreshBriefsBundle().catch(() => null);
     }
-    if (state.generation?.generationRequestId) {
-        await refreshGenerationBundle(state.generation.generationRequestId).catch(() => null);
+    const generationRequestId = resolveKnownGenerationRequestId();
+    if (generationRequestId) {
+        await refreshGenerationBundle(generationRequestId).catch(() => null);
     }
     ensureGuideGenerationStarted();
     renderRuntimeFallbackPage({
@@ -2808,7 +2823,7 @@ function shouldAutoStartGuideGeneration() {
     if (!isPage("guide") || !state.projectId || guideAutoGenerationStarted || state.loading?.active) {
         return false;
     }
-    if (state.generation?.generationRequestId) {
+    if (resolveKnownGenerationRequestId()) {
         return false;
     }
     const projectStatus = String(state.project?.status || "");
@@ -2860,6 +2875,7 @@ async function createGeneration() {
     updateState((draft) => {
         draft.generation = response;
         draft.draft.generationBriefVersionId = response.briefVersionId || draft.draft.generationBriefVersionId;
+        draft.draft.generationRequestId = response.generationRequestId || draft.draft.generationRequestId;
     });
     traceAgentFlow("generation:create-response", {
         generationRequestId: response?.generationRequestId || null,
@@ -2880,7 +2896,7 @@ async function fetchArtifact(artifactType) {
     if (!state.projectId) {
         throw new Error("project가 없습니다.");
     }
-    const generationRequestId = state.generation?.generationRequestId || state.project?.activeRunId || state.draft.generationRequestId;
+    const generationRequestId = resolveKnownGenerationRequestId();
     if (!generationRequestId) {
         throw new Error("artifact를 불러올 generationRequestId가 없습니다.");
     }
@@ -3253,8 +3269,9 @@ async function submitPlanningRefreshIfNeeded() {
 }
 
 async function submitGenerationRefreshIfNeeded() {
-    if (isPage("guide") && state.generation?.generationRequestId) {
-        await refreshGenerationBundle(state.generation.generationRequestId).catch(() => null);
+    const generationRequestId = resolveKnownGenerationRequestId();
+    if (isPage("guide") && generationRequestId) {
+        await refreshGenerationBundle(generationRequestId).catch(() => null);
     }
 }
 
