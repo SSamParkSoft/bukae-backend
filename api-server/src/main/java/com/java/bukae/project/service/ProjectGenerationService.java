@@ -161,7 +161,7 @@ public class ProjectGenerationService {
 
         List<GeneratedArtifact> artifacts = generatedArtifactRepository.findByGenerationRequestIdOrderByCreatedAtAsc(generationRequestId);
         Map<String, Object> guidePreview = extractGuidePreview(artifacts);
-        String scriptPreview = extractScriptPreview(artifacts);
+        String scriptPreview = extractScriptPreview(artifacts, guidePreview);
         GenerationView generationView = generationViewRepository.findById(projectId).orElse(null);
 
         return GenerationResponse.from(
@@ -239,15 +239,44 @@ public class ProjectGenerationService {
         return Map.of();
     }
 
-    private String extractScriptPreview(List<GeneratedArtifact> artifacts) {
+    private String extractScriptPreview(List<GeneratedArtifact> artifacts, Map<String, Object> guidePreview) {
         for (GeneratedArtifact artifact : artifacts) {
             if (artifact.getArtifactType() == GeneratedArtifactType.SCRIPT_MD
                     && artifact.getMetadata() != null
                     && artifact.getMetadata().get("content") != null) {
-                return artifact.getMetadata().get("content").toString();
+                String content = artifact.getMetadata().get("content").toString();
+                if (!content.isBlank()) {
+                    return content;
+                }
             }
         }
-        return "";
+        String guideMarkdown = stringValue(guidePreview.get("script_markdown"));
+        if (!guideMarkdown.isBlank()) {
+            return guideMarkdown;
+        }
+        Map<String, Object> scriptPayload = copyObjectMap(guidePreview.get("script_payload"));
+        return stringValue(scriptPayload.get("markdown_table"));
+    }
+
+    private Map<String, Object> copyObjectMap(Object value) {
+        if (!(value instanceof Map<?, ?> rawMap)) {
+            return Map.of();
+        }
+        Map<String, Object> normalized = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
+            if (entry.getKey() != null) {
+                normalized.put(entry.getKey().toString(), entry.getValue());
+            }
+        }
+        return normalized;
+    }
+
+    private String stringValue(Object value) {
+        if (value == null) {
+            return "";
+        }
+        String normalized = value.toString().trim();
+        return normalized;
     }
 
     private String findArtifactUrl(List<GeneratedArtifact> artifacts, GeneratedArtifactType artifactType) {

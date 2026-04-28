@@ -371,7 +371,7 @@ public class ProjectRuntimeInternalService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "generation request를 찾을 수 없습니다."));
 
         Map<String, Object> guideContent = copyMap(request.guideContent());
-        String scriptContent = request.scriptContent() != null ? request.scriptContent() : "";
+        String scriptContent = resolveScriptContent(request.scriptContent(), guideContent);
 
         GeneratedArtifact guideArtifact = GeneratedArtifact.create(
                 generationRequestId,
@@ -671,6 +671,31 @@ public class ProjectRuntimeInternalService {
             }
         }
         return normalized;
+    }
+
+    private String resolveScriptContent(String requestedScriptContent, Map<String, Object> guideContent) {
+        if (hasText(requestedScriptContent)) {
+            return requestedScriptContent.trim();
+        }
+        String guideMarkdown = stringValue(guideContent.get("script_markdown"), "");
+        if (hasText(guideMarkdown)) {
+            log.warn(
+                    "generation scriptContent 누락, guideContent.script_markdown으로 복구합니다: guide_keys={}",
+                    guideContent.keySet()
+            );
+            return guideMarkdown;
+        }
+        Map<String, Object> scriptPayload = objectMap(guideContent.get("script_payload"));
+        String markdownTable = stringValue(scriptPayload.get("markdown_table"), "");
+        if (hasText(markdownTable)) {
+            log.warn(
+                    "generation scriptContent 누락, guideContent.script_payload.markdown_table로 복구합니다: guide_keys={} script_payload_keys={}",
+                    guideContent.keySet(),
+                    scriptPayload.keySet()
+            );
+            return markdownTable;
+        }
+        return "";
     }
 
     private Map<String, Object> resolveDetailGapState(

@@ -1,6 +1,7 @@
 package com.java.bukae.project.runtime;
 
 import com.java.bukae.project.dto.internal.request.BenchmarkAnalysisCompleteRequest;
+import com.java.bukae.project.dto.internal.request.GenerationCompleteRequest;
 import com.java.bukae.project.dto.internal.request.PlanningResultUpsertRequest;
 import com.java.bukae.project.dto.internal.response.PlanningExecutionContextResponse;
 import com.java.bukae.project.entity.BenchmarkAnalysis;
@@ -476,6 +477,57 @@ class ProjectRuntimeInternalServiceTest {
                 .isEqualTo("proof-forward");
         assertThat(((Map<?, ?>) response.latestGenerationFeedback().get("generation_quality_review")).get("verdict"))
                 .isEqualTo("CTA가 약하고 proof가 너무 늦습니다.");
+    }
+
+    @Test
+    @DisplayName("generation 완료 저장은 scriptContent가 비어도 guide payload의 markdown으로 script.md를 복구해야 한다")
+    void completeGeneration_shouldRecoverScriptArtifactFromGuidePayloadWhenScriptContentMissing() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "로봇청소기 홍보");
+        project.updateStatus(ProjectStatus.GENERATION_IN_PROGRESS, ProjectCurrentStep.GENERATION);
+        GenerationRequest generationRequest = GenerationRequest.create(
+                project.getProjectId(),
+                UUID.randomUUID(),
+                "single",
+                1,
+                "mvp.prompt.v1",
+                "template.route.v1"
+        );
+        generationRequest.updateStatus(com.java.bukae.project.entity.GenerationStatus.PREPARING);
+        String fallbackScript = "| 타임라인 | 화면/피사체 | 자막 | 나레이션 | 감독 지시 |\n"
+                + "| :--- | :--- | :--- | :--- | :--- |";
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(generationRequestRepository.findByGenerationRequestIdAndProjectId(
+                generationRequest.getGenerationRequestId(),
+                project.getProjectId()
+        )).willReturn(Optional.of(generationRequest));
+        given(generationViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+
+        projectRuntimeInternalService.completeGeneration(
+                project.getProjectId(),
+                generationRequest.getGenerationRequestId(),
+                new GenerationCompleteRequest(
+                        Map.of(
+                                "filming_guide", Map.of("title", "로봇청소기 촬영 가이드"),
+                                "script_payload", Map.of("markdown_table", fallbackScript)
+                        ),
+                        ""
+                )
+        );
+
+        ArgumentCaptor<GeneratedArtifact> artifactCaptor = ArgumentCaptor.forClass(GeneratedArtifact.class);
+        verify(generatedArtifactRepository, times(2)).save(artifactCaptor.capture());
+
+        GeneratedArtifact scriptArtifact = artifactCaptor.getAllValues().stream()
+                .filter(artifact -> artifact.getArtifactType() == GeneratedArtifactType.SCRIPT_MD)
+                .findFirst()
+                .orElseThrow();
+        assertThat(scriptArtifact.getMetadata()).containsEntry("content", fallbackScript);
+        assertThat(generationRequest.getStatus()).isEqualTo(com.java.bukae.project.entity.GenerationStatus.COMPLETED);
+        assertThat(project.getStatus()).isEqualTo(ProjectStatus.COMPLETED);
+        assertThat(project.getCurrentStep()).isEqualTo(ProjectCurrentStep.RESULT);
     }
 
     @Test

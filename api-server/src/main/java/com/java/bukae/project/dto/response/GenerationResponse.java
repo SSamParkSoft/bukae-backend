@@ -160,6 +160,9 @@ public record GenerationResponse(
             String projectStatus,
             String currentStep
     ) {
+        Map<String, Object> safeGuidePreview = guidePreview != null ? guidePreview : Map.of();
+        String safeScriptPreview = scriptPreview != null ? scriptPreview : "";
+        List<GeneratedArtifactResponse> safeArtifacts = artifacts != null ? artifacts : List.of();
         return new GenerationResponse(
                 generationRequest.getProjectId(),
                 generationRequest.getGenerationRequestId(),
@@ -171,14 +174,14 @@ public record GenerationResponse(
                 generationRequest.getModelRouteVersion(),
                 guideUrl,
                 scriptUrl,
-                guidePreview,
-                scriptPreview,
-                copyObjectMap(guidePreview.get("qa_surface")),
-                copyObjectMap(guidePreview.get("evaluation_trace")),
-                copyObjectMap(guidePreview.get("latency_trace")),
-                copyObjectMap(guidePreview.get("generation_quality_review")),
-                copyObjectMap(guidePreview.get("variant_bundle")),
-                artifacts,
+                safeGuidePreview,
+                safeScriptPreview,
+                copyObjectMap(safeGuidePreview.get("qa_surface")),
+                copyObjectMap(safeGuidePreview.get("evaluation_trace")),
+                copyObjectMap(safeGuidePreview.get("latency_trace")),
+                copyObjectMap(safeGuidePreview.get("generation_quality_review")),
+                copyObjectMap(safeGuidePreview.get("variant_bundle")),
+                safeArtifacts,
                 generationRequest.getLastErrorCode(),
                 generationRequest.getLastErrorMessage(),
                 failure,

@@ -145,6 +145,7 @@ class ProjectGenerationServiceTest {
                         "content",
                         Map.of(
                                 "hook_strategy", "문제 제기형",
+                                "script_markdown", "# script fallback",
                                 "script_payload", Map.of("scene_count", 3),
                                 "qa_surface", Map.of(
                                         "quality_gate", Map.of("passed", true),
@@ -169,7 +170,7 @@ class ProjectGenerationServiceTest {
                 "script.md",
                 "/script",
                 "checksum-script",
-                Map.of("content", "# script")
+                Map.of("content", "")
         );
         setAuditFields(guideArtifact);
         setAuditFields(scriptArtifact);
@@ -189,7 +190,7 @@ class ProjectGenerationServiceTest {
         );
 
         assertThat(response.guidePreview()).containsEntry("hook_strategy", "문제 제기형");
-        assertThat(response.scriptPreview()).isEqualTo("# script");
+        assertThat(response.scriptPreview()).isEqualTo("# script fallback");
         assertThat(response.guideUrl()).isEqualTo("/guide");
         assertThat(response.scriptUrl()).isEqualTo("/script");
         assertThat(response.guidePreview()).containsKey("script_payload");
