@@ -31,6 +31,8 @@ import com.java.bukae.project.workflow.dto.ProjectWorkflowCreateGenerationSignal
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.LinkedHashMap;
@@ -100,14 +102,6 @@ public class ProjectGenerationService {
                 )
         ));
 
-        temporalWorkflowGateway.requestGeneration(new ProjectWorkflowCreateGenerationSignal(
-                projectId,
-                generationRequest.getGenerationRequestId(),
-                briefVersion.getBriefVersionId(),
-                generationMode,
-                variantCount
-        ));
-
         GenerationView generationView = generationViewRepository.findById(projectId)
                 .orElseGet(() -> GenerationView.create(projectId));
         generationView.update(
@@ -125,6 +119,15 @@ public class ProjectGenerationService {
         projectView.updateSummaries(null, GenerationStatus.PREPARING, "최종 기획안 기준으로 생성을 준비 중입니다.");
         projectViewRepository.save(projectView);
 
+        ProjectWorkflowCreateGenerationSignal generationSignal = new ProjectWorkflowCreateGenerationSignal(
+                projectId,
+                generationRequest.getGenerationRequestId(),
+                briefVersion.getBriefVersionId(),
+                generationMode,
+                variantCount
+        );
+        dispatchGenerationSignalAfterCommit(generationSignal);
+
         return GenerationResponse.from(
                 generationRequest,
                 null,
@@ -136,6 +139,47 @@ public class ProjectGenerationService {
                 project.getStatus().name(),
                 project.getCurrentStep().name()
         );
+    }
+
+    private void dispatchGenerationSignalAfterCommit(ProjectWorkflowCreateGenerationSignal signal) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            dispatchGenerationSignal(signal, true);
+            return;
+        }
+
+        log.info(
+                "generation Temporal signal after-commit 등록: project_id={} generation_request_id={} brief_version_id={} generation_mode={} variant_count={}",
+                signal.projectId(),
+                signal.generationRequestId(),
+                signal.briefVersionId(),
+                signal.generationMode(),
+                signal.variantCount()
+        );
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                dispatchGenerationSignal(signal, false);
+            }
+        });
+    }
+
+    private void dispatchGenerationSignal(ProjectWorkflowCreateGenerationSignal signal, boolean rethrow) {
+        try {
+            temporalWorkflowGateway.requestGeneration(signal);
+        } catch (RuntimeException exception) {
+            log.error(
+                    "generation Temporal signal 전송 실패: project_id={} generation_request_id={} brief_version_id={} generation_mode={} variant_count={}",
+                    signal.projectId(),
+                    signal.generationRequestId(),
+                    signal.briefVersionId(),
+                    signal.generationMode(),
+                    signal.variantCount(),
+                    exception
+            );
+            if (rethrow) {
+                throw exception;
+            }
+        }
     }
 
     private void assertGenerationEntryReady(Project project) {

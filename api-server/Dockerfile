@@ -22,7 +22,8 @@ WORKDIR /app
 # 컨테이너 타임존 및 인코딩 설정
 ENV TZ=Asia/Seoul \
   LANG=C.UTF-8 \
-  LC_ALL=C.UTF-8
+  LC_ALL=C.UTF-8 \
+  SPRING_OUTPUT_ANSI_ENABLED=ALWAYS
 
 # 1번 프로세스 관리(dumb-init) 및 시간대 데이터(tzdata) 설치
 # 레이어 최소화를 위해 유저 생성까지 하나의 RUN 명령으로 처리

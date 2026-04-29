@@ -66,6 +66,7 @@ services:
     <<: *common-env
     environment:
       TZ: Asia/Seoul
+      SPRING_OUTPUT_ANSI_ENABLED: ALWAYS
 
       # [Database Configuration] application.properties 매핑
       POSTGRES_HOST: ${POSTGRES_HOST}

@@ -28,8 +28,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -41,6 +44,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -95,10 +100,59 @@ class ProjectGenerationServiceTest {
         ArgumentCaptor<ProjectWorkflowCreateGenerationSignal> signalCaptor =
                 ArgumentCaptor.forClass(ProjectWorkflowCreateGenerationSignal.class);
         verify(temporalWorkflowGateway).requestGeneration(signalCaptor.capture());
+        InOrder inOrder = inOrder(generationRequestRepository, generationViewRepository, projectViewRepository, temporalWorkflowGateway);
+        inOrder.verify(generationRequestRepository).save(any(GenerationRequest.class));
+        inOrder.verify(generationViewRepository).save(any(GenerationView.class));
+        inOrder.verify(projectViewRepository, org.mockito.Mockito.atLeastOnce()).save(any(ProjectView.class));
+        inOrder.verify(temporalWorkflowGateway).requestGeneration(any(ProjectWorkflowCreateGenerationSignal.class));
 
         assertThat(response.generationStatus()).isEqualTo(GenerationStatus.PREPARING.name());
         assertThat(response.projectStatus()).isEqualTo(ProjectStatus.GENERATION_IN_PROGRESS.name());
         assertThat(signalCaptor.getValue().briefVersionId()).isEqualTo(fixture.briefVersion.getBriefVersionId());
+    }
+
+    @Test
+    @DisplayName("generation Temporal signal은 트랜잭션 커밋 이후에만 발행해야 한다")
+    void createGeneration_shouldDispatchTemporalSignalAfterCommit() {
+        Fixture fixture = Fixture.create();
+        fixture.project.updateStatus(ProjectStatus.BRIEF_APPROVED, ProjectCurrentStep.GENERATION);
+        fixture.project.updateActiveBriefVersion(fixture.briefVersion.getBriefVersionId());
+
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(briefVersionRepository.findByBriefVersionIdAndProjectId(
+                fixture.briefVersion.getBriefVersionId(),
+                fixture.project.getProjectId()
+        )).willReturn(Optional.of(fixture.briefVersion));
+        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(ProjectView.from(fixture.project)));
+        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(generationRequestRepository.save(any(GenerationRequest.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectEventRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        given(generationViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(GenerationView.create(fixture.project.getProjectId())));
+        given(generationViewRepository.save(any(GenerationView.class))).willAnswer(invocation -> invocation.getArgument(0));
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            projectGenerationService.createGeneration(
+                    fixture.project.getProjectId(),
+                    fixture.userId,
+                    new CreateGenerationRequest(fixture.briefVersion.getBriefVersionId(), "single", 1)
+            );
+
+            verify(temporalWorkflowGateway, never()).requestGeneration(any(ProjectWorkflowCreateGenerationSignal.class));
+
+            List<TransactionSynchronization> synchronizations = TransactionSynchronizationManager.getSynchronizations();
+            assertThat(synchronizations).hasSize(1);
+            synchronizations.get(0).afterCommit();
+
+            ArgumentCaptor<ProjectWorkflowCreateGenerationSignal> signalCaptor =
+                    ArgumentCaptor.forClass(ProjectWorkflowCreateGenerationSignal.class);
+            verify(temporalWorkflowGateway).requestGeneration(signalCaptor.capture());
+            assertThat(signalCaptor.getValue().generationRequestId()).isNotNull();
+            assertThat(signalCaptor.getValue().briefVersionId()).isEqualTo(fixture.briefVersion.getBriefVersionId());
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
     }
 
     @Test
