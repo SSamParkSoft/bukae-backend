@@ -139,7 +139,10 @@ public class JwtAuthenticationEntryPoint implements AuthenticationEntryPoint {
 
         private boolean isIgnoredTarget(String uri) {
                 for (String ignored : IGNORED_STATIC_RESOURCES) {
-                        if (uri.equals(ignored) || (ignored.endsWith("/") && uri.startsWith(ignored))) {
+                        if (uri.equals(ignored)) {
+                                return true;
+                        }
+                        if (!"/".equals(ignored) && ignored.endsWith("/") && uri.startsWith(ignored)) {
                                 return true;
                         }
                 }
