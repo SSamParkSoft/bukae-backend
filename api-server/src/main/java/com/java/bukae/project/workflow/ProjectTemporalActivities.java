@@ -14,6 +14,9 @@ public interface ProjectTemporalActivities {
     @ActivityMethod(name = "persistBenchmarkAnalysis")
     void persistBenchmarkAnalysis(Map<String, Object> request);
 
+    @ActivityMethod(name = "updateBenchmarkProgress")
+    void updateBenchmarkProgress(Map<String, Object> request);
+
     @ActivityMethod(name = "fetchPlanningContext")
     Map<String, Object> fetchPlanningContext(Map<String, Object> request);
 

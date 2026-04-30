@@ -177,6 +177,9 @@ public class SecurityConfig {
                                                 // 헬스체크
                                                 .requestMatchers("/actuator/health").permitAll()
 
+                                                // AI worker 내부 progress ingest API. 실제 접근 제어는 전용 토큰 헤더로 한 번 더 수행한다.
+                                                .requestMatchers("/api/internal/project-runtime/**").permitAll()
+
                                                 // 관리자 API
                                                 .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
 

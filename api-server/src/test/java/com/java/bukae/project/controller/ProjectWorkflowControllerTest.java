@@ -173,6 +173,7 @@ class ProjectWorkflowControllerTest {
                         null,
                         null,
                         null,
+                        Collections.emptyMap(),
                         "BENCHMARK_ANALYZING",
                         "BENCHMARK_ANALYSIS",
                         null
@@ -184,6 +185,7 @@ class ProjectWorkflowControllerTest {
                 .andDo(print())
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.analysisStatus").value("PENDING"))
+                .andExpect(jsonPath("$.analysisProgress").isMap())
                 .andExpect(jsonPath("$.readyForIntake").value(false));
     }
 }

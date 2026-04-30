@@ -9,4 +9,6 @@ import java.util.UUID;
 public interface BenchmarkSubmissionRepository extends JpaRepository<BenchmarkSubmission, UUID> {
 
     Optional<BenchmarkSubmission> findTopByProjectIdOrderBySubmittedAtDesc(UUID projectId);
+
+    Optional<BenchmarkSubmission> findByBenchmarkSubmissionIdAndProjectId(UUID benchmarkSubmissionId, UUID projectId);
 }

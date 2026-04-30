@@ -434,6 +434,20 @@ public class ProjectRuntimeInternalService {
     }
 
     @Transactional
+    public void updateBenchmarkProgress(UUID projectId, UUID benchmarkSubmissionId, Map<String, Object> progressDetail) {
+        BenchmarkSubmission submission = benchmarkSubmissionRepository.findByBenchmarkSubmissionIdAndProjectId(
+                        benchmarkSubmissionId,
+                        projectId
+                )
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark submission을 찾을 수 없습니다."));
+        Map<String, Object> progress = new LinkedHashMap<>(progressDetail == null ? Map.of() : progressDetail);
+        progress.putIfAbsent("stageTotal", 14);
+        progress.put("updatedAt", LocalDateTime.now().toString());
+        submission.updateProgress(progress);
+        benchmarkSubmissionRepository.save(submission);
+    }
+
+    @Transactional
     public void recordProjectFailure(UUID projectId, ProjectFailureRecordRequest request) {
         Project project = findProject(projectId);
         LocalDateTime occurredAt = parseOccurredAt(request.occurredAt());
@@ -495,6 +509,19 @@ public class ProjectRuntimeInternalService {
             generationViewRepository.save(generationView);
         }
 
+        if ("benchmark".equalsIgnoreCase(failureSource)) {
+            BenchmarkSubmission submission = benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(projectId)
+                    .orElse(null);
+            if (submission != null) {
+                submission.markFailed(
+                        failureCategory,
+                        failureSummary,
+                        benchmarkFailureProgress(request, failureCategory, failureSummary, occurredAt)
+                );
+                benchmarkSubmissionRepository.save(submission);
+            }
+        }
+
         ProjectView projectView = projectViewRepository.findById(projectId)
                 .orElseGet(() -> ProjectView.from(project));
         projectView.syncFromProject(project);
@@ -530,6 +557,24 @@ public class ProjectRuntimeInternalService {
                         "source", failureSource
                 )
         ));
+    }
+
+    private Map<String, Object> benchmarkFailureProgress(
+            ProjectFailureRecordRequest request,
+            String failureCategory,
+            String failureSummary,
+            LocalDateTime occurredAt
+    ) {
+        Map<String, Object> progress = new LinkedHashMap<>();
+        progress.put("stage", defaultIfBlank(request.failureStage(), "benchmark_analysis"));
+        progress.put("stageLabel", "벤치마크 분석 중 오류가 발생했습니다.");
+        progress.put("stageIndex", 0);
+        progress.put("stageTotal", 14);
+        progress.put("percent", 0);
+        progress.put("failureCategory", failureCategory);
+        progress.put("userMessage", failureSummary);
+        progress.put("updatedAt", occurredAt.toString());
+        return progress;
     }
 
     private Project findProject(UUID projectId) {

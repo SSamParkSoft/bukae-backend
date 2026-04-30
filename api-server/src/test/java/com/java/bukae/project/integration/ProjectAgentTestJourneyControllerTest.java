@@ -474,6 +474,7 @@ class ProjectAgentTestJourneyControllerTest {
                     Map.of("story_arc", "problem-solution"),
                     Map.of("risk_level", "low"),
                     Map.of("analysis_source", "fixture"),
+                    Map.of(),
                     "INTAKE_READY",
                     "INTAKE_FORM",
                     LocalDateTime.now()

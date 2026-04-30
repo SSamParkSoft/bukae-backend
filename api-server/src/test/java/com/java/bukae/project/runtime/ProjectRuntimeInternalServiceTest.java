@@ -3,9 +3,13 @@ package com.java.bukae.project.runtime;
 import com.java.bukae.project.dto.internal.request.BenchmarkAnalysisCompleteRequest;
 import com.java.bukae.project.dto.internal.request.GenerationCompleteRequest;
 import com.java.bukae.project.dto.internal.request.PlanningResultUpsertRequest;
+import com.java.bukae.project.dto.internal.request.ProjectFailureRecordRequest;
 import com.java.bukae.project.dto.internal.response.PlanningExecutionContextResponse;
 import com.java.bukae.project.entity.BenchmarkAnalysis;
 import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
+import com.java.bukae.project.entity.BenchmarkPlatformType;
+import com.java.bukae.project.entity.BenchmarkSubmission;
+import com.java.bukae.project.entity.BenchmarkSubmissionStatus;
 import com.java.bukae.project.entity.BriefStatus;
 import com.java.bukae.project.entity.BriefVersion;
 import com.java.bukae.project.entity.ContentCategory;
@@ -19,6 +23,8 @@ import com.java.bukae.project.entity.PlanningSession;
 import com.java.bukae.project.entity.ProductFactSheet;
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectCurrentStep;
+import com.java.bukae.project.entity.ProjectEvent;
+import com.java.bukae.project.entity.ProjectEventType;
 import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.BenchmarkAnalysisViewRepository;
@@ -528,6 +534,98 @@ class ProjectRuntimeInternalServiceTest {
         assertThat(generationRequest.getStatus()).isEqualTo(com.java.bukae.project.entity.GenerationStatus.COMPLETED);
         assertThat(project.getStatus()).isEqualTo(ProjectStatus.COMPLETED);
         assertThat(project.getCurrentStep()).isEqualTo(ProjectCurrentStep.RESULT);
+    }
+
+    @Test
+    @DisplayName("benchmark progress 업데이트는 submission progress_detail에 저장되어야 한다")
+    void updateBenchmarkProgress_shouldPersistSubmissionProgressDetail() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "벤치마크 진행상태 프로젝트");
+        BenchmarkSubmission submission = BenchmarkSubmission.create(
+                project.getProjectId(),
+                "https://example.com/video",
+                "https://example.com/video",
+                BenchmarkPlatformType.YOUTUBE
+        );
+        Map<String, Object> progress = Map.of(
+                "stage", "analysis_running",
+                "stageLabel", "벤치마크 영상을 분석하고 있습니다.",
+                "stageIndex", 2,
+                "stageTotal", 14,
+                "percent", 10
+        );
+
+        given(benchmarkSubmissionRepository.findByBenchmarkSubmissionIdAndProjectId(
+                submission.getBenchmarkSubmissionId(),
+                project.getProjectId()
+        )).willReturn(Optional.of(submission));
+
+        projectRuntimeInternalService.updateBenchmarkProgress(
+                project.getProjectId(),
+                submission.getBenchmarkSubmissionId(),
+                progress
+        );
+
+        ArgumentCaptor<BenchmarkSubmission> captor = ArgumentCaptor.forClass(BenchmarkSubmission.class);
+        verify(benchmarkSubmissionRepository).save(captor.capture());
+        Map<String, Object> savedProgress = captor.getValue().getProgressDetail();
+        assertThat(savedProgress).containsEntry("stage", "analysis_running");
+        assertThat(savedProgress).containsEntry("percent", 10);
+        assertThat(savedProgress).containsKey("updatedAt");
+    }
+
+    @Test
+    @DisplayName("benchmark 실패 기록은 submission 실패 상태와 progress_detail에 저장되어야 한다")
+    void recordProjectFailure_shouldPersistBenchmarkFailureOnLatestSubmission() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "벤치마크 실패 프로젝트");
+        project.updateStatus(ProjectStatus.BENCHMARK_ANALYZING, ProjectCurrentStep.BENCHMARK_ANALYSIS);
+        BenchmarkSubmission submission = BenchmarkSubmission.create(
+                project.getProjectId(),
+                "https://example.com/video",
+                "https://example.com/video",
+                BenchmarkPlatformType.YOUTUBE
+        );
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(submission));
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+
+        projectRuntimeInternalService.recordProjectFailure(
+                project.getProjectId(),
+                new ProjectFailureRecordRequest(
+                        "submitBenchmark",
+                        "handle_benchmark_submission",
+                        "scene_summary",
+                        "benchmark_quality_failed",
+                        "분석 생성에 실패했습니다. 다시 시도해 주세요.",
+                        false,
+                        "다시 시도해 주세요.",
+                        "benchmark",
+                        "2026-04-30T10:15:30",
+                        "benchmark_quality_failed",
+                        "scene summary fallback",
+                        null,
+                        null
+                )
+        );
+
+        assertThat(project.getStatus()).isEqualTo(ProjectStatus.FAILED);
+        assertThat(submission.getStatus()).isEqualTo(BenchmarkSubmissionStatus.FAILED);
+        assertThat(submission.getFailureCategory()).isEqualTo("benchmark_quality_failed");
+        assertThat(submission.getFailureSummary()).isEqualTo("분석 생성에 실패했습니다. 다시 시도해 주세요.");
+        assertThat(submission.getProgressDetail())
+                .containsEntry("stage", "scene_summary")
+                .containsEntry("stageLabel", "벤치마크 분석 중 오류가 발생했습니다.")
+                .containsEntry("failureCategory", "benchmark_quality_failed")
+                .containsEntry("userMessage", "분석 생성에 실패했습니다. 다시 시도해 주세요.");
+
+        verify(projectRepository).save(project);
+        verify(benchmarkSubmissionRepository).save(submission);
+        ArgumentCaptor<ProjectEvent> eventCaptor = ArgumentCaptor.forClass(ProjectEvent.class);
+        verify(projectEventRepository).save(eventCaptor.capture());
+        assertThat(eventCaptor.getValue().getEventType()).isEqualTo(ProjectEventType.BENCHMARK_ANALYSIS_FAILED);
     }
 
     @Test

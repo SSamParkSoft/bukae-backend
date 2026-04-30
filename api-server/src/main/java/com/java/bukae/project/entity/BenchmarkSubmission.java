@@ -15,8 +15,12 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 
 @Entity
@@ -56,6 +60,16 @@ public class BenchmarkSubmission extends BaseTimeEntity {
     @Column(name = "submitted_at", nullable = false)
     private LocalDateTime submittedAt;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "progress_detail", columnDefinition = "jsonb")
+    private Map<String, Object> progressDetail;
+
+    @Column(name = "failure_category", length = 100)
+    private String failureCategory;
+
+    @Column(name = "failure_summary", columnDefinition = "TEXT")
+    private String failureSummary;
+
     public static BenchmarkSubmission create(
             UUID projectId,
             String sourceUrl,
@@ -70,10 +84,34 @@ public class BenchmarkSubmission extends BaseTimeEntity {
                 .platformType(platformType)
                 .status(BenchmarkSubmissionStatus.ANALYZING)
                 .submittedAt(LocalDateTime.now())
+                .progressDetail(initialProgressDetail())
                 .build();
     }
 
     public void updateStatus(BenchmarkSubmissionStatus status) {
         this.status = status;
+    }
+
+    public void updateProgress(Map<String, Object> progressDetail) {
+        this.progressDetail = progressDetail == null ? Map.of() : new LinkedHashMap<>(progressDetail);
+    }
+
+    public void markFailed(String failureCategory, String failureSummary, Map<String, Object> progressDetail) {
+        this.status = BenchmarkSubmissionStatus.FAILED;
+        this.failureCategory = failureCategory;
+        this.failureSummary = failureSummary;
+        updateProgress(progressDetail);
+    }
+
+    private static Map<String, Object> initialProgressDetail() {
+        Map<String, Object> progress = new LinkedHashMap<>();
+        progress.put("stage", "queued");
+        progress.put("stageLabel", "벤치마크 분석을 준비하고 있습니다.");
+        progress.put("stageIndex", 0);
+        progress.put("stageTotal", 14);
+        progress.put("percent", 0);
+        progress.put("startedAt", LocalDateTime.now().toString());
+        progress.put("updatedAt", LocalDateTime.now().toString());
+        return progress;
     }
 }

@@ -80,6 +80,29 @@ public class ProjectTemporalActivitiesImpl implements ProjectTemporalActivities 
     }
 
     @Override
+    public void updateBenchmarkProgress(Map<String, Object> request) {
+        UUID projectId = parseUuid(request, "projectId");
+        UUID benchmarkSubmissionId = parseUuid(request, "benchmarkSubmissionId");
+        Map<String, Object> progress = nestedMap(request.get("progress"));
+        log.info(
+                "Temporal persistence activity 시작: updateBenchmarkProgress project_id={} benchmark_submission_id={} stage={} percent={} request_keys={}",
+                projectId,
+                benchmarkSubmissionId,
+                progress.get("stage"),
+                progress.get("percent"),
+                request.keySet()
+        );
+        projectRuntimeInternalService.updateBenchmarkProgress(projectId, benchmarkSubmissionId, progress);
+        log.info(
+                "Temporal persistence activity 완료: updateBenchmarkProgress project_id={} benchmark_submission_id={} stage={} percent={}",
+                projectId,
+                benchmarkSubmissionId,
+                progress.get("stage"),
+                progress.get("percent")
+        );
+    }
+
+    @Override
     public Map<String, Object> fetchPlanningContext(Map<String, Object> request) {
         UUID projectId = parseUuid(request, "projectId");
         log.info("Temporal persistence activity 시작: fetchPlanningContext project_id={} request_keys={}", projectId, request.keySet());

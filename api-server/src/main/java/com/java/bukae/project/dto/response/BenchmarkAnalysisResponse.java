@@ -29,6 +29,7 @@ public record BenchmarkAnalysisResponse(
         Map<String, Object> benchmarkDna,
         Map<String, Object> riskReport,
         Map<String, Object> analysisRawPayload,
+        Map<String, Object> analysisProgress,
         String projectStatus,
         String currentStep,
         LocalDateTime completedAt
@@ -45,7 +46,7 @@ public record BenchmarkAnalysisResponse(
                 submission.getBenchmarkSubmissionId(),
                 null,
                 submission.getStatus().name(),
-                "PENDING",
+                analysisStatusFromSubmission(submission),
                 false,
                 null,
                 null,
@@ -61,6 +62,7 @@ public record BenchmarkAnalysisResponse(
                 null,
                 null,
                 null,
+                progressFromSubmission(submission),
                 projectStatus,
                 currentStep,
                 null
@@ -95,9 +97,54 @@ public record BenchmarkAnalysisResponse(
                 analysis.getBenchmarkDna(),
                 analysis.getRiskReport(),
                 analysis.getAnalysisRawPayload(),
+                progressFromSubmission(submission, analysis),
                 projectStatus,
                 currentStep,
                 analysis.getCompletedAt()
         );
+    }
+
+    private static String analysisStatusFromSubmission(BenchmarkSubmission submission) {
+        return switch (submission.getStatus()) {
+            case COMPLETED -> "COMPLETED";
+            case FAILED -> "FAILED";
+            case ANALYZING -> "PROCESSING";
+            default -> "PENDING";
+        };
+    }
+
+    private static Map<String, Object> progressFromSubmission(BenchmarkSubmission submission) {
+        if (submission == null) {
+            return Map.of();
+        }
+        Map<String, Object> progress = submission.getProgressDetail() != null
+                ? submission.getProgressDetail()
+                : Map.of();
+        if (!"FAILED".equals(submission.getStatus().name())) {
+            return progress;
+        }
+        return withFailure(progress, submission.getFailureCategory(), submission.getFailureSummary());
+    }
+
+    private static Map<String, Object> progressFromSubmission(
+            BenchmarkSubmission submission,
+            BenchmarkAnalysis analysis
+    ) {
+        if (analysis != null && "COMPLETED".equals(analysis.getStatus().name())) {
+            return Map.of();
+        }
+        return progressFromSubmission(submission);
+    }
+
+    private static Map<String, Object> withFailure(
+            Map<String, Object> progress,
+            String failureCategory,
+            String failureSummary
+    ) {
+        java.util.LinkedHashMap<String, Object> enriched = new java.util.LinkedHashMap<>(progress);
+        enriched.put("stage", enriched.getOrDefault("stage", "failed"));
+        enriched.put("failureCategory", failureCategory != null ? failureCategory : "benchmark_analysis_failed");
+        enriched.put("userMessage", failureSummary != null ? failureSummary : "분석 생성에 실패했습니다. 다시 시도해 주세요.");
+        return enriched;
     }
 }

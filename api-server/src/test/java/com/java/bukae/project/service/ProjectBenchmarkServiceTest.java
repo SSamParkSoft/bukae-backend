@@ -250,7 +250,8 @@ class ProjectBenchmarkServiceTest {
 
         BenchmarkAnalysisResponse response = projectBenchmarkService.getBenchmarkAnalysis(project.getProjectId(), userId);
 
-        assertThat(response.analysisStatus()).isEqualTo("PENDING");
+        assertThat(response.analysisStatus()).isEqualTo("PROCESSING");
+        assertThat(response.analysisProgress()).containsEntry("stage", "queued");
         assertThat(response.readyForIntake()).isFalse();
     }
 
