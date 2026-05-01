@@ -38,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -181,6 +182,65 @@ class ProjectPlanningServiceTest {
         assertThat(response.readyForApproval()).isFalse();
         assertThat(signalCaptor.getValue().messageType()).isEqualTo("free_text");
         assertThat(signalCaptor.getValue().message()).isEqualTo("CTA를 더 직접적으로 바꿔줘");
+    }
+
+    @Test
+    @DisplayName("PT1 slot_answer는 메시지만 저장하고 Temporal signal을 보내지 않아야 한다")
+    void submitPlanningMessage_shouldPersistPt1SlotAnswerWithoutTemporalSignal() {
+        Fixture fixture = Fixture.create();
+        fixture.project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
+        PlanningSession session = PlanningSession.create(fixture.project.getProjectId(), "pt1_fast");
+        PlanningView planningView = PlanningView.create(fixture.project.getProjectId(), session.getPlanningSessionId());
+        planningView.update(
+                session.getPlanningSessionId(),
+                PlanningStatus.WAITING_FOR_USER,
+                "PT1 질문이 준비되었습니다.",
+                List.of(),
+                List.of(),
+                List.of(Map.of(
+                        "questionId", "q_core_subject",
+                        "slotKey", "core_subject",
+                        "title", "상품 정보 구체화",
+                        "question", "상품 정보를 알려주세요."
+                )),
+                Map.of("missing_slots", List.of("core_subject")),
+                Map.of("pt1_question_context", Map.of("mode", "pt1_fast"))
+        );
+
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(fixture.intakeSubmission));
+        given(planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(session));
+        given(planningMessageRepository.save(any(PlanningMessage.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(planningSessionRepository.save(any(PlanningSession.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(planningViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(planningView));
+        given(planningMessageRepository.findByPlanningSessionIdOrderByCreatedAtAsc(session.getPlanningSessionId()))
+                .willReturn(List.of());
+
+        PlanningResponse response = projectPlanningService.submitPlanningMessage(
+                fixture.project.getProjectId(),
+                fixture.userId,
+                new SubmitPlanningMessageRequest(
+                        "상품명: 에리카로봇청소기",
+                        "slot_answer",
+                        Map.of(
+                                "answer_source", "planning_pt1",
+                                "question_id", "q_core_subject",
+                                "slot_key", "core_subject",
+                                "answer_type", "form",
+                                "field_values", Map.of(
+                                        "product_name", "에리카로봇청소기",
+                                        "key_features", "자동청소 자동세척"
+                                )
+                        )
+                )
+        );
+
+        verify(temporalWorkflowGateway, never()).submitPlanningMessage(any());
+        assertThat(response.planningStatus()).isEqualTo(PlanningStatus.WAITING_FOR_USER.name());
+        assertThat(response.projectStatus()).isEqualTo(ProjectStatus.PLANNING_IN_PROGRESS.name());
+        assertThat(response.clarifyingQuestions()).hasSize(1);
     }
 
     @Test

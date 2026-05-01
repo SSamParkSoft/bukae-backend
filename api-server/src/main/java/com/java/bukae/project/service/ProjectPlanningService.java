@@ -110,6 +110,21 @@ public class ProjectPlanningService {
                 messagePayload.isEmpty() ? null : messagePayload
         ));
 
+        if (isPlanningPt1SlotAnswer(messageType, messagePayload)) {
+            session.incrementTurnCount();
+            planningSessionRepository.save(session);
+            PlanningView planningView = planningViewRepository.findById(projectId).orElse(null);
+            log.info("planning PT1 slot_answer 저장 완료 - Temporal signal 생략: project_id={} planning_session_id={} slot_key={} question_id={}",
+                    projectId,
+                    session.getPlanningSessionId(),
+                    traceValue(messagePayload.get("slot_key")),
+                    traceValue(messagePayload.get("question_id")));
+            if (planningView != null) {
+                return buildPlanningResponse(project, session, planningView);
+            }
+            return buildPendingPlanningResponse(project, session, "PT1 답변을 저장했습니다.");
+        }
+
         session.incrementTurnCount();
         String planningMode = isFinalizePlanningMessage(messageType) ? "finalize" : "revise";
         String pendingSummary = isFinalizePlanningMessage(messageType)
@@ -297,6 +312,17 @@ public class ProjectPlanningService {
 
     private boolean isFinalizePlanningMessage(String messageType) {
         return FINALIZE_PLANNING_MESSAGE_TYPE.equals(messageType);
+    }
+
+    private boolean isPlanningPt1SlotAnswer(String messageType, Map<String, Object> payload) {
+        if (!"slot_answer".equals(messageType)) {
+            return false;
+        }
+        Object answerSource = payload.get("answer_source");
+        if (answerSource == null) {
+            answerSource = payload.get("answerSource");
+        }
+        return "planning_pt1".equals(String.valueOf(answerSource).trim());
     }
 
     private boolean isFinalizeAlreadyDispatched(Project project, PlanningSession session) {

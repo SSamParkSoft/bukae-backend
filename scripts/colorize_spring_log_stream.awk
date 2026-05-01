@@ -23,8 +23,6 @@ BEGIN {
     color = bold_yellow
   } else if (line ~ /(DEBUG)/) {
     color = blue
-  } else if (line ~ /(INFO)/) {
-    color = green
   }
 
   gsub(/Temporal workflow signal dispatch 시도/, cyan "&" reset color, line)

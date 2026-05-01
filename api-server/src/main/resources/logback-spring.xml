@@ -6,9 +6,8 @@
     <conversionRule conversionWord="wEx" class="org.springframework.boot.logging.logback.ExtendedWhitespaceThrowableProxyConverter" />
 
     <!-- [Log Pattern] -->
-    <!-- Console: 개발 편의성을 위해 색상 및 중요 정보(Thread, TraceId) 강조 -->
-    <!-- Console: 가독성 극대화 (날짜=Faint, 레벨=Color, 스레드=Magenta, Trace=Yellow, User=Blue, Logger=Cyan) -->
-    <property name="CONSOLE_LOG_PATTERN" value="%clr(%d{yyyy-MM-dd HH:mm:ss.SSS}){faint} %clr(%-5level) %clr([%thread]){magenta} %clr([%X{traceId:-NO_TRACE_ID}]){yellow} %clr([%X{userEmail:-ANONYMOUS}]){blue} %clr(%logger{36}){cyan} - %msg%n" />
+    <!-- Console: docker logs 기준으로 INFO 녹색 과다를 피하고 메타데이터만 은은하게 구분한다. -->
+    <property name="CONSOLE_LOG_PATTERN" value="%clr(%d{yyyy-MM-dd HH:mm:ss.SSS}){faint} %-5level %clr([%thread]){faint} %clr([%X{traceId:-NO_TRACE_ID}]){faint} %clr([%X{userEmail:-ANONYMOUS}]){faint} %clr(%logger{36}){faint} - %msg%n" />
     <!-- File: 기계적 파싱 용이성을 위해 색상 제거 및 정형화 -->
     <property name="FILE_LOG_PATTERN" value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [%X{traceId:-NO_TRACE_ID}] [%X{userEmail:-ANONYMOUS}] %logger{36} - %msg%n" />
 
