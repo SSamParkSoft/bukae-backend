@@ -30,6 +30,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -169,13 +171,14 @@ public class ProjectBenchmarkService {
                 )
         ));
 
-        temporalWorkflowGateway.submitBenchmark(new ProjectWorkflowSubmitBenchmarkSignal(
+        ProjectWorkflowSubmitBenchmarkSignal benchmarkSignal = new ProjectWorkflowSubmitBenchmarkSignal(
                 projectId,
                 submission.getBenchmarkSubmissionId(),
                 request.sourceUrl().trim(),
                 normalizedSourceUrl,
                 platformType.name()
-        ));
+        );
+        submitBenchmarkAfterCommit(benchmarkSignal);
 
         log.info("벤치마크 제출 완료: project_id={}, benchmark_submission_id={}, platform={}",
                 projectId, submission.getBenchmarkSubmissionId(), platformType);
@@ -327,6 +330,19 @@ public class ProjectBenchmarkService {
                     "현재 단계에서는 벤치마크를 다시 제출할 수 없습니다."
             );
         }
+    }
+
+    private void submitBenchmarkAfterCommit(ProjectWorkflowSubmitBenchmarkSignal signal) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            temporalWorkflowGateway.submitBenchmark(signal);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                temporalWorkflowGateway.submitBenchmark(signal);
+            }
+        });
     }
 
     private String normalizeUrl(String rawUrl) {
