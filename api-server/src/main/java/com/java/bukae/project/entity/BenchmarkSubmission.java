@@ -35,6 +35,7 @@ import java.util.UUID;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 public class BenchmarkSubmission extends BaseTimeEntity {
+    public static final int BENCHMARK_PROGRESS_STAGE_TOTAL = 16;
 
     @Id
     @Column(name = "benchmark_submission_id", nullable = false, columnDefinition = "uuid")
@@ -108,7 +109,7 @@ public class BenchmarkSubmission extends BaseTimeEntity {
         progress.put("stage", "queued");
         progress.put("stageLabel", "벤치마크 분석을 준비하고 있습니다.");
         progress.put("stageIndex", 0);
-        progress.put("stageTotal", 14);
+        progress.put("stageTotal", BENCHMARK_PROGRESS_STAGE_TOTAL);
         progress.put("percent", 0);
         progress.put("startedAt", LocalDateTime.now().toString());
         progress.put("updatedAt", LocalDateTime.now().toString());

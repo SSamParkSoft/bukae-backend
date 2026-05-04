@@ -252,6 +252,7 @@ class ProjectBenchmarkServiceTest {
 
         assertThat(response.analysisStatus()).isEqualTo("PROCESSING");
         assertThat(response.analysisProgress()).containsEntry("stage", "queued");
+        assertThat(response.analysisProgress()).containsEntry("stageTotal", 16);
         assertThat(response.readyForIntake()).isFalse();
     }
 

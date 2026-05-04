@@ -441,7 +441,7 @@ public class ProjectRuntimeInternalService {
                 )
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark submission을 찾을 수 없습니다."));
         Map<String, Object> progress = new LinkedHashMap<>(progressDetail == null ? Map.of() : progressDetail);
-        progress.putIfAbsent("stageTotal", 14);
+        progress.putIfAbsent("stageTotal", BenchmarkSubmission.BENCHMARK_PROGRESS_STAGE_TOTAL);
         progress.put("updatedAt", LocalDateTime.now().toString());
         submission.updateProgress(progress);
         benchmarkSubmissionRepository.save(submission);
@@ -569,7 +569,7 @@ public class ProjectRuntimeInternalService {
         progress.put("stage", defaultIfBlank(request.failureStage(), "benchmark_analysis"));
         progress.put("stageLabel", "벤치마크 분석 중 오류가 발생했습니다.");
         progress.put("stageIndex", 0);
-        progress.put("stageTotal", 14);
+        progress.put("stageTotal", BenchmarkSubmission.BENCHMARK_PROGRESS_STAGE_TOTAL);
         progress.put("percent", 0);
         progress.put("failureCategory", failureCategory);
         progress.put("userMessage", failureSummary);
