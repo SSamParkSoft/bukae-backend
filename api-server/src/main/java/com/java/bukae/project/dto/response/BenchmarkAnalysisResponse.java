@@ -1,8 +1,10 @@
 package com.java.bukae.project.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.java.bukae.project.entity.BenchmarkAnalysis;
 import com.java.bukae.project.entity.BenchmarkSubmission;
 
+import java.util.LinkedHashMap;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +30,8 @@ public record BenchmarkAnalysisResponse(
         Map<String, Object> benchmarkProfile,
         Map<String, Object> benchmarkDna,
         Map<String, Object> riskReport,
+        @JsonProperty("normalized_analysis_tabs")
+        Map<String, Object> normalizedAnalysisTabs,
         Map<String, Object> analysisRawPayload,
         Map<String, Object> analysisProgress,
         String projectStatus,
@@ -48,6 +52,7 @@ public record BenchmarkAnalysisResponse(
                 submission.getStatus().name(),
                 analysisStatusFromSubmission(submission),
                 false,
+                null,
                 null,
                 null,
                 null,
@@ -96,12 +101,45 @@ public record BenchmarkAnalysisResponse(
                 analysis.getBenchmarkProfile(),
                 analysis.getBenchmarkDna(),
                 analysis.getRiskReport(),
-                analysis.getAnalysisRawPayload(),
+                normalizedAnalysisTabs(analysis.getAnalysisRawPayload()),
+                publicAnalysisRawPayload(analysis.getAnalysisRawPayload()),
                 progressFromSubmission(submission, analysis),
                 projectStatus,
                 currentStep,
                 analysis.getCompletedAt()
         );
+    }
+
+    private static Map<String, Object> normalizedAnalysisTabs(Map<String, Object> analysisRawPayload) {
+        Object value = analysisRawPayload != null ? analysisRawPayload.get("normalized_analysis_tabs") : null;
+        if (value instanceof Map<?, ?> map) {
+            LinkedHashMap<String, Object> result = new LinkedHashMap<>();
+            map.forEach((key, item) -> result.put(String.valueOf(key), item));
+            return result;
+        }
+        return null;
+    }
+
+    private static Map<String, Object> publicAnalysisRawPayload(Map<String, Object> analysisRawPayload) {
+        if (analysisRawPayload == null || analysisRawPayload.isEmpty()) {
+            return Map.of();
+        }
+        LinkedHashMap<String, Object> result = new LinkedHashMap<>();
+        copyIfPresent(analysisRawPayload, result, "source_url");
+        copyIfPresent(analysisRawPayload, result, "normalized_source_url");
+        copyIfPresent(analysisRawPayload, result, "platform_type");
+        copyIfPresent(analysisRawPayload, result, "scene_pacing_metrics");
+        return result;
+    }
+
+    private static void copyIfPresent(
+            Map<String, Object> source,
+            LinkedHashMap<String, Object> target,
+            String key
+    ) {
+        if (source.containsKey(key)) {
+            target.put(key, source.get(key));
+        }
     }
 
     private static String analysisStatusFromSubmission(BenchmarkSubmission submission) {

@@ -256,6 +256,62 @@ class ProjectBenchmarkServiceTest {
         assertThat(response.readyForIntake()).isFalse();
     }
 
+    @Test
+    @DisplayName("분석 조회 응답은 normalized tabs를 top-level로 제공하고 public raw payload는 축소해야 한다")
+    void getBenchmarkAnalysis_shouldExposeNormalizedTabsAndSlimPublicRawPayload() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+        project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.INTAKE_FORM);
+        BenchmarkSubmission submission = BenchmarkSubmission.create(
+                project.getProjectId(),
+                "https://www.youtube.com/shorts/demo",
+                "https://www.youtube.com/shorts/demo",
+                BenchmarkPlatformType.YOUTUBE
+        );
+        BenchmarkAnalysis analysis = BenchmarkAnalysis.builder()
+                .benchmarkAnalysisId(UUID.randomUUID())
+                .projectId(project.getProjectId())
+                .benchmarkSubmissionId(submission.getBenchmarkSubmissionId())
+                .analysisVersion("gemini_direct_frontend_analysis.v1")
+                .status(BenchmarkAnalysisStatus.COMPLETED)
+                .videoTypeGuess(ContentCategory.PRODUCT_PROMOTION)
+                .benchmarkProfile(Map.of("profile_summary", "빠른 데모형"))
+                .benchmarkDna(Map.of("hook_model", "result_first"))
+                .riskReport(Map.of("risk", "low"))
+                .analysisRawPayload(Map.of(
+                        "source_url", "https://www.youtube.com/shorts/demo",
+                        "normalized_source_url", "https://www.youtube.com/shorts/demo",
+                        "platform_type", "YOUTUBE",
+                        "normalized_analysis_tabs", Map.of("structure", Map.of("scenes", List.of())),
+                        "analysis_evidence_summary", Map.of("headline", "훅"),
+                        "benchmark_breakdown", Map.of("scenes", List.of()),
+                        "scene_pacing_metrics", Map.of("cut_count", 4),
+                        "generation_validation_context", Map.of("total_cuts", 4),
+                        "benchmark_stage_timings", List.of(Map.of("name", "benchmark_analysis_total"))
+                ))
+                .completedAt(LocalDateTime.now())
+                .build();
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(submission));
+        given(benchmarkAnalysisRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(analysis));
+
+        BenchmarkAnalysisResponse response = projectBenchmarkService.getBenchmarkAnalysis(project.getProjectId(), userId);
+
+        assertThat(response.normalizedAnalysisTabs()).containsKey("structure");
+        assertThat(response.analysisRawPayload()).containsEntry("platform_type", "YOUTUBE");
+        assertThat(response.analysisRawPayload()).containsKey("scene_pacing_metrics");
+        assertThat(response.analysisRawPayload()).doesNotContainKeys(
+                "normalized_analysis_tabs",
+                "analysis_evidence_summary",
+                "benchmark_breakdown",
+                "generation_validation_context",
+                "benchmark_stage_timings"
+        );
+    }
+
     private void setAuditFields(Object entity) {
         org.springframework.test.util.ReflectionTestUtils.setField(entity, "createdAt", LocalDateTime.now());
         org.springframework.test.util.ReflectionTestUtils.setField(entity, "updatedAt", LocalDateTime.now());

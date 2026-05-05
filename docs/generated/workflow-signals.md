@@ -32,7 +32,7 @@
   - MVP에서는 heavy planning이 아니라 fast pt.1 질문 생성만 시작
 - planning message 제출
   - `slot_answer`: pt.1 질문 카드 응답 저장 / 경량 병합
-  - `planning_workspace_entered`: pt.2 진입 기록. heavy planning 시작 트리거가 아니다.
+  - `planning_workspace_entered`: pt.2 진입 기록. heavy planning 시작 트리거가 아니며 Temporal signal을 보내지 않는다.
   - `free_text`, `revision_note`, `refresh_request`: pt.2 detail-gap 대화 응답, 기획 방향 재제안 요청
   - `finalize_planning`: pt.1/pt.2에서 수집한 정보를 바탕으로 승인 가능한 브리프와 generation blueprint를 만드는 heavy planning 트리거
   - pt.1 질문 LLM이 target slot 일부를 빠뜨린 경우 fallback 질문은 signal이 아니라 AI activity 결과 surface에서 `source=fallback`으로 보강된다.

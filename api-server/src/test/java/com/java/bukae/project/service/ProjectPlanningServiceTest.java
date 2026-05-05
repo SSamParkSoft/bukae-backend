@@ -244,6 +244,63 @@ class ProjectPlanningServiceTest {
     }
 
     @Test
+    @DisplayName("planning_workspace_entered는 PT2 진입 기록만 저장하고 finalize-ready surface로 정리해야 한다")
+    void submitPlanningMessage_shouldPersistWorkspaceEnteredWithoutTemporalSignal() {
+        Fixture fixture = Fixture.create();
+        fixture.project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
+        PlanningSession session = PlanningSession.create(fixture.project.getProjectId(), "pt1_fast");
+        PlanningView planningView = PlanningView.create(fixture.project.getProjectId(), session.getPlanningSessionId());
+        planningView.update(
+                session.getPlanningSessionId(),
+                PlanningStatus.WAITING_FOR_USER,
+                "PT1 질문이 준비되었습니다.",
+                List.of(),
+                List.of(),
+                List.of(Map.of(
+                        "questionId", "q_core_subject",
+                        "slotKey", "core_subject",
+                        "title", "상품 정보 구체화",
+                        "question", "상품 정보를 알려주세요."
+                )),
+                Map.of("missing_slots", List.of("core_subject")),
+                Map.of("pt1_question_context", Map.of("mode", "pt1_fast"))
+        );
+
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(fixture.intakeSubmission));
+        given(planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(session));
+        given(planningMessageRepository.save(any(PlanningMessage.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(planningSessionRepository.save(any(PlanningSession.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(planningViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(planningView));
+        given(planningViewRepository.save(any(PlanningView.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(planningMessageRepository.findByPlanningSessionIdOrderByCreatedAtAsc(session.getPlanningSessionId()))
+                .willReturn(List.of());
+
+        PlanningResponse response = projectPlanningService.submitPlanningMessage(
+                fixture.project.getProjectId(),
+                fixture.userId,
+                new SubmitPlanningMessageRequest(
+                        "AI 기획 pt.1 질문 답변을 마치고 pt.2 대화 단계로 진입합니다.",
+                        "planning_workspace_entered",
+                        Map.of(
+                                "event_type", "planning_workspace_entered",
+                                "answer_source", "planning_pt1",
+                                "answered_count", 6
+                        )
+                )
+        );
+
+        verify(temporalWorkflowGateway, never()).submitPlanningMessage(any());
+        assertThat(response.planningStatus()).isEqualTo(PlanningStatus.WAITING_FOR_USER.name());
+        assertThat(response.planningMode()).isEqualTo("detail_interview");
+        assertThat(response.clarifyingQuestions()).isEmpty();
+        assertThat(response.planningArtifacts()).containsEntry("ready_to_finalize", true);
+        assertThat(response.planningSurface()).containsEntry("ready_to_finalize", true);
+    }
+
+    @Test
     @DisplayName("planning refresh는 refresh_request signal로 수렴하고 pending 응답을 반환해야 한다")
     void refreshPlanningOptions_shouldQueueRefreshSignal() {
         Fixture fixture = Fixture.create();

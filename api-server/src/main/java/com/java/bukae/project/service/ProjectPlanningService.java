@@ -48,6 +48,7 @@ public class ProjectPlanningService {
     private final TemporalWorkflowGateway temporalWorkflowGateway;
 
     private static final String FINALIZE_PLANNING_MESSAGE_TYPE = "finalize_planning";
+    private static final String PLANNING_WORKSPACE_ENTERED_MESSAGE_TYPE = "planning_workspace_entered";
 
     public PlanningResponse getPlanning(UUID projectId, UUID userId) {
         Project project = findOwnedProjectOrThrow(projectId, userId);
@@ -123,6 +124,29 @@ public class ProjectPlanningService {
                 return buildPlanningResponse(project, session, planningView);
             }
             return buildPendingPlanningResponse(project, session, "PT1 답변을 저장했습니다.");
+        }
+
+        if (isPlanningWorkspaceEnteredMessage(messageType, messagePayload)) {
+            session.incrementTurnCount();
+            session.updatePlanningMode("detail_interview");
+            session.updateSummary("최종 기획안 생성 준비가 완료되었습니다.");
+            session.updateStatus(PlanningStatus.WAITING_FOR_USER);
+            planningSessionRepository.save(session);
+
+            PlanningView planningView = planningViewRepository.findById(projectId).orElse(null);
+            if (planningView != null) {
+                markPlanningWorkspaceReadyToFinalize(session, planningView);
+                planningViewRepository.save(planningView);
+            }
+
+            log.info("planning workspace entered 저장 완료 - Temporal signal 생략: project_id={} planning_session_id={} answered_count={}",
+                    projectId,
+                    session.getPlanningSessionId(),
+                    traceValue(messagePayload.get("answered_count")));
+            if (planningView != null) {
+                return buildPlanningResponse(project, session, planningView);
+            }
+            return buildPendingPlanningResponse(project, session, "최종 기획안 생성 준비가 완료되었습니다.");
         }
 
         session.incrementTurnCount();
@@ -314,15 +338,54 @@ public class ProjectPlanningService {
         return FINALIZE_PLANNING_MESSAGE_TYPE.equals(messageType);
     }
 
+    private boolean isPlanningWorkspaceEnteredMessage(String messageType, Map<String, Object> payload) {
+        if (PLANNING_WORKSPACE_ENTERED_MESSAGE_TYPE.equals(messageType)) {
+            return true;
+        }
+        return PLANNING_WORKSPACE_ENTERED_MESSAGE_TYPE.equals(stringPayloadValue(payload, "event_type"))
+                || PLANNING_WORKSPACE_ENTERED_MESSAGE_TYPE.equals(stringPayloadValue(payload, "eventType"));
+    }
+
     private boolean isPlanningPt1SlotAnswer(String messageType, Map<String, Object> payload) {
         if (!"slot_answer".equals(messageType)) {
             return false;
         }
-        Object answerSource = payload.get("answer_source");
-        if (answerSource == null) {
-            answerSource = payload.get("answerSource");
-        }
-        return "planning_pt1".equals(String.valueOf(answerSource).trim());
+        return "planning_pt1".equals(stringPayloadValue(payload, "answer_source"))
+                || "planning_pt1".equals(stringPayloadValue(payload, "answerSource"));
+    }
+
+    private String stringPayloadValue(Map<String, Object> payload, String key) {
+        Object value = payload.get(key);
+        return value != null ? String.valueOf(value).trim() : "";
+    }
+
+    private void markPlanningWorkspaceReadyToFinalize(PlanningSession session, PlanningView planningView) {
+        Map<String, Object> planningArtifacts = copyObjectMap(planningView.getPlanningArtifacts());
+        Map<String, Object> planningSurface = copyObjectMap(planningArtifacts.get("planning_surface"));
+        Map<String, Object> detailGapState = copyObjectMap(planningArtifacts.get("detail_gap_state"));
+
+        detailGapState.put("is_sufficient", true);
+        detailGapState.put("remaining_gap_count", 0);
+        detailGapState.put("gaps", List.of());
+        detailGapState.put("next_question", Map.of());
+
+        planningSurface.put("ready_to_finalize", true);
+        planningSurface.put("detail_gap_state", detailGapState);
+
+        planningArtifacts.put("ready_to_finalize", true);
+        planningArtifacts.put("detail_gap_state", detailGapState);
+        planningArtifacts.put("planning_surface", planningSurface);
+
+        planningView.update(
+                session.getPlanningSessionId(),
+                PlanningStatus.WAITING_FOR_USER,
+                "최종 기획안 생성 준비가 완료되었습니다.",
+                planningView.getCandidateAngles() != null ? planningView.getCandidateAngles() : List.of(),
+                planningView.getDecisionCards() != null ? planningView.getDecisionCards() : List.of(),
+                List.of(),
+                planningView.getCanonicalSlotState() != null ? planningView.getCanonicalSlotState() : Map.of(),
+                planningArtifacts
+        );
     }
 
     private boolean isFinalizeAlreadyDispatched(Project project, PlanningSession session) {
@@ -333,11 +396,11 @@ public class ProjectPlanningService {
     }
 
     private Map<String, Object> copyObjectMap(Object rawValue) {
+        Map<String, Object> normalized = new java.util.LinkedHashMap<>();
         if (!(rawValue instanceof Map<?, ?> source)) {
-            return Map.of();
+            return normalized;
         }
 
-        Map<String, Object> normalized = new java.util.LinkedHashMap<>();
         for (Map.Entry<?, ?> entry : source.entrySet()) {
             if (entry.getKey() != null) {
                 normalized.put(entry.getKey().toString(), entry.getValue());

@@ -473,6 +473,7 @@ class ProjectAgentTestJourneyControllerTest {
                     Map.of("hook_density", "high"),
                     Map.of("story_arc", "problem-solution"),
                     Map.of("risk_level", "low"),
+                    Map.of("structure", Map.of("scenes", List.of())),
                     Map.of("analysis_source", "fixture"),
                     Map.of(),
                     "INTAKE_READY",

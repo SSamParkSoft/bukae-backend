@@ -44,8 +44,9 @@ pt.1 질문을 모두 답변했고, 아직 바로 finalize 할 수 없으면 pt.
 규칙:
 
 - 이 메시지는 heavy planning 시작 트리거가 아니다.
-- backend는 메시지를 저장하고 Temporal에 signal을 보낸다.
-- AI worker는 detail-gap 질문 1개를 계산해 `clarifyingQuestions[0]`로 내려준다.
+- backend는 메시지를 저장하고 Temporal에 signal을 보내지 않는다.
+- backend는 기존 pt.1 질문 surface를 비우고 `ready_to_finalize=true` projection을 내려준다.
+- detail-gap 질문 생성은 추후 별도 lightweight executor로 분리한다.
 
 ## 4. PT2 질문 렌더링
 

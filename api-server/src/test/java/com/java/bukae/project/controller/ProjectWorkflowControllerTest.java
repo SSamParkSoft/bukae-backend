@@ -174,6 +174,7 @@ class ProjectWorkflowControllerTest {
                         null,
                         null,
                         Collections.emptyMap(),
+                        Collections.emptyMap(),
                         "BENCHMARK_ANALYZING",
                         "BENCHMARK_ANALYSIS",
                         null

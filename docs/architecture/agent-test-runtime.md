@@ -181,7 +181,8 @@
 - pt.2 진입은 `messageType=planning_workspace_entered` planning message로 기록한다.
   - payload에는 `planning_session_id`, `answered_question_ids`, `answered_count`, `selected_angle_id`를 담는다.
   - 프론트는 현재 planning session의 `planning_workspace_entered` 메시지가 있으면 pt.2 workspace로 렌더링한다.
-  - AI runtime은 `planning_workspace_entered`를 detail interview mode 진입 기록으로 해석한다.
+  - backend는 `planning_workspace_entered`에서 Temporal signal을 보내지 않고 기존 PT1 질문 surface를 비운다.
+  - backend는 `planningArtifacts.ready_to_finalize=true`와 `planningSurface.ready_to_finalize=true`를 내려 finalize 버튼 조건을 만든다.
 - pt.2 사용자 답변은 `messageType=free_text`를 유지하되 payload에 `event_type=pt2_answer`, `answer_source=planning_pt2`, `slot_key`, `question_id`, `question_text`, `raw_answer`를 포함한다.
   - AI runtime은 이 payload를 기준으로 질문 맥락과 답변을 함께 canonical slot에 병합하고 같은 슬롯의 추가 질문 횟수를 계산한다.
   - AI runtime은 pt.2 질문/답변 묶음을 `pt2_context_evidence`로 보존해 LLM readiness evaluator에 전달한다.

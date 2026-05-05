@@ -6,12 +6,14 @@
   - 현재 단계, failure surface, 최신 기획안 / generation 상태를 담는다.
 - `BenchmarkAnalysisResponse`
   - 훅, 스토리 구조, CTA, 자막 밀도, 컷 리듬, fallback 상태 같은 레퍼런스 분석 결과를 담는다.
+  - `normalized_analysis_tabs`를 public 분석 화면의 primary surface로 제공한다.
   - target normalized sections
     - `thumbnail`
     - `hook`
     - `structure`
   - 위 section은 frontend card rendering을 위한 안정 surface이며, `analysisRawPayload` path 추측을 대체한다.
-  - `analysisRawPayload`는 debug / fallback source로 유지한다.
+  - public `analysisRawPayload`는 소스/플랫폼/페이싱 같은 최소 호환 필드만 담는다.
+  - DB 저장본과 AI execution context의 raw payload는 planning/generation 내부 근거를 위해 별도로 유지한다.
 - `IntakeResponse`
   - `normalizedFormPayload.fixed_inputs`
     - `category_custom`, `face_exposure_plan`, `face_exposure_custom`, `target_duration_sec`, `shoot_environment`, `core_material`를 핵심으로 담는다.

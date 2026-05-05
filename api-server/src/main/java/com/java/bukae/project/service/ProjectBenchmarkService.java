@@ -225,7 +225,7 @@ public class ProjectBenchmarkService {
                 project.getCurrentStep().name()
         );
         Map<String, Object> analysisRawPayload = copyMap(response.analysisRawPayload());
-        Map<String, Object> normalizedTabs = nestedMap(analysisRawPayload.get("normalized_analysis_tabs"));
+        Map<String, Object> normalizedTabs = nestedMap(response.normalizedAnalysisTabs());
         Map<String, Object> benchmarkBreakdown = nestedMap(analysisRawPayload.get("benchmark_breakdown"));
         Map<String, Object> frameBankSummary = nestedMap(analysisRawPayload.get("frame_bank_summary"));
         Map<String, Object> deepDiveAnalysis = nestedMap(analysisRawPayload.get("deep_dive_analysis"));
