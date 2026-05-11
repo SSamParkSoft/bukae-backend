@@ -11,7 +11,7 @@ Follow-up plan: `docs/plans/active/2026-04-21-frontend-dto-alignment-followup.md
 
 ## 문서 목적
 
-- frontend가 공유한 화면 요구사항을 project runtime 하네스에 반영할 작업 목록으로 관리한다.
+- frontend가 공유한 화면 요구사항을 backend project runtime DTO에 반영할 작업 목록으로 관리한다.
 - endpoint와 workflow는 backend project system을 canonical source로 유지한다.
 - frontend JSON 예시는 확정 DTO가 아니라 UI가 필요로 하는 field 후보로 해석한다.
 
@@ -26,20 +26,19 @@ Follow-up plan: `docs/plans/active/2026-04-21-frontend-dto-alignment-followup.md
 
 ## 현재 UI 기준 메모
 
-- `agent-test.html`은 JWT 상태에 따라 Google 로그인 또는 프로젝트 생성만 노출한다.
-- `agent-test-url.html`은 benchmark URL 단일 입력만 받는다.
-- `agent-test-analysis.html`은 normalized section이 준비되면 3개 탭 결과를, 아니면 loading skeleton을 노출한다.
-- `agent-test-intake.html`은 `category`, `faceExposurePlan`, `targetDurationSec`, `shootPlanned`, `shootEnvironment`, `coreMaterial`을 하나의 intake submit으로 수집한다.
+- 제품 프론트엔드는 로그인/JWT 상태에 따라 Google 로그인 또는 프로젝트 생성을 노출한다.
+- benchmark 시작 화면은 URL 단일 입력을 받는다.
+- 분석 화면은 normalized section이 준비되면 탭/섹션 결과를, 아니면 loading skeleton을 노출한다.
+- intake 화면은 `category`, `faceExposurePlan`, `targetDurationSec`, `shootPlanned`, `shootEnvironment`, `coreMaterial`을 하나의 intake submit으로 수집한다.
 - `shootPlanned`는 UI 토글이면서 backend 저장 필드다.
 - `coreMaterial`은 상품 정보, 보유 소스, 촬영 가능 장면, 근거 메모를 담는 자유서술 seed다.
 - Spring/backend는 `coreMaterial`을 상품명/타겟/CTA 등으로 선분류하지 않는다.
 - 자유서술 선분류는 `bukae-ai`의 LLM classifier가 `source_prefill`로 생성하고, backend는 projection / execution context로 전달한다.
-- `agent-test-chat.html`과 `agent-test-guide.html`는 현재 Figma 스타일 workspace UI로 통합돼 있다.
-- `agent-test-chat.html`은 pt.1과 pt.2를 같은 라우트에서 상태 기반으로 나눠 렌더링한다.
+- planning 화면은 pt.1과 pt.2를 상태 기반으로 나눠 렌더링한다.
   - pt.1: 부족 슬롯 질문 카드 캔버스
   - pt.2: 채팅형 워크스페이스 + 브리프 검토
 - pt.1 질문이 아직 준비되지 않은 동안에는 텍스트형 대기 카드 대신 큰 `bukae.svg` 로고 인디케이터를 보여준다.
-- pt.2 채팅은 assets 아이콘 기반 avatar와 스크롤 가능한 thread를 사용한다.
+- pt.2 채팅은 avatar와 스크롤 가능한 thread를 사용한다.
 
 ## Backend Endpoint Mapping
 
@@ -126,14 +125,14 @@ Follow-up plan: `docs/plans/active/2026-04-21-frontend-dto-alignment-followup.md
   - Current guide UI should keep reading `guidePreview` preview data and artifact endpoints.
   - If typed scenes are introduced later, document the promotion path from `guidePreview.scenes` to the new primary surface.
 - [x] Contract docs update
-  - Keep `docs/harness/runtime-contract.md`, `docs/architecture/agent-test-runtime.md`, `docs/product/fixed-input-schema.md`, and `docs/product/planning-flow.md` aligned.
+  - Keep `docs/harness/runtime-contract.md`, `docs/product/fixed-input-schema.md`, and `docs/product/planning-flow.md` aligned.
 - [ ] Swagger / API docs
   - Document current category keys, normalized analysis sections, planning question shape, and scene DTO.
 - [ ] Backend tests
   - Add tests for current category keys, analysis mapper, intake normalization, planning question shape, and generation scene DTO.
-- [x] Agent-test UI smoke tests
-  - `npm run ui:smoke` currently runs the single Playwright project `desktop-chrome` for hub, URL, analysis, intake, planning, and guide pages.
-  - mobile/tablet Playwright projects are not currently configured.
+- [x] Static harness retired
+  - Spring `static/agent-test*` pages and the Playwright `ui:smoke` harness were removed after the product frontend became the primary surface.
+  - Frontend DTO alignment now relies on backend contract checks, API tests, and the separate product frontend test suite.
 - [x] Frontend collaboration table
   - Maintain a mapping table: frontend field -> backend endpoint -> backend DTO -> UI usage.
 - [x] Category payload check

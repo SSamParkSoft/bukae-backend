@@ -2,7 +2,7 @@
 
 ## 목적
 
-`bukae-backend`는 크리에이터용 인터뷰형 숏폼 기획 서비스의 API, 상태 저장, projection, QA UI를 제공한다. 사용자 관점의 6단계 경험을 workflow start / signal / projection 갱신으로 연결하는 제어 평면이다.
+`bukae-backend`는 크리에이터용 인터뷰형 숏폼 기획 서비스의 API, 상태 저장, projection을 제공한다. 사용자 관점의 6단계 경험을 workflow start / signal / projection 갱신으로 연결하는 제어 평면이다.
 
 ## 사용자 기준 6단계
 
@@ -38,4 +38,3 @@
 - `api-server/src/main/java/com/java/bukae/project/runtime/ProjectRuntimeInternalService.java`
 - `api-server/src/main/java/com/java/bukae/project/workflow/TemporalWorkflowConfig.java`
 - `api-server/src/main/java/com/java/bukae/project/workflow/ProjectTemporalActivitiesImpl.java`
-- `api-server/src/main/resources/static/agent-test-runtime.js`

@@ -139,31 +139,7 @@ public class SecurityConfig {
                                                 .permitAll()
                                                 .requestMatchers(
                                                                 "/favicon.ico",
-                                                                "/agent-test-favicon.png",
-                                                                "/error",
-                                                                "/test-studio.html",
-                                                                "/agent-test.html",
-                                                                "/agent-test-url.html",
-                                                                "/agent-test-analysis.html",
-                                                                "/agent-test-intake.html",
-                                                                "/agent-test-chat.html",
-                                                                "/agent-test-guide.html",
-                                                                "/agent-test-foundation.css",
-                                                                "/agent-test-layout.css",
-                                                                "/agent-test-components.css",
-                                                                "/agent-test-pages.css",
-                                                                "/agent-test-modern-ui.css",
-                                                                "/agent-test-modern-ui.js",
-                                                                "/agent-test-runtime.css",
-                                                                "/agent-test-runtime.js",
-                                                                "/agent-test-config.js",
-                                                                "/agent-test-view-common.js",
-                                                                "/agent-test-analysis-tabs.js",
-                                                                "/agent-test-page-start.js",
-                                                                "/agent-test-page-analysis.js",
-                                                                "/agent-test-page-chat.js",
-                                                                "/agent-test-page-guide.js",
-                                                                "/assets/agent-test/**")
+                                                                "/error")
                                                 .permitAll()
 
                                                 // API 문서

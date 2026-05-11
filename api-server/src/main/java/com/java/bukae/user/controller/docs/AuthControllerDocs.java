@@ -58,7 +58,7 @@ public interface AuthControllerDocs {
                                         """))),
                         @ApiResponse(responseCode = "404", description = "사용자 정보 불일치 (토큰은 유효하나 회원이 DB에 없음)", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
         })
-        ResponseEntity<TokenResponse> refreshToken(HttpServletRequest request);
+        ResponseEntity<TokenResponse> refreshToken(HttpServletRequest request, HttpServletResponse response);
 
         @Operation(summary = "로그아웃 (토큰 폐기)", description = """
                         서버 DB에 저장된 **Refresh Token을 삭제**하여 세션을 무효화하고, 브라우저의 쿠키를 정리합니다.

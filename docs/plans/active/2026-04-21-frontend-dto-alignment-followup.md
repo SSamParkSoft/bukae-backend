@@ -37,4 +37,4 @@ Figma 기반 하네스 UI가 거의 최신화된 상태에서, 남은 DTO / norm
 
 - `docs/harness/frontend-dto-alignment.md`의 미완료 체크리스트가 active plan 또는 completed 항목으로 분류된다.
 - Swagger/API docs가 category alias, PT1 question shape, generation scene DTO 정책을 설명한다.
-- `python3 scripts/check_project_contracts.py`와 `npm run ui:smoke`가 통과한다.
+- `python3 scripts/check_project_contracts.py`가 통과한다.

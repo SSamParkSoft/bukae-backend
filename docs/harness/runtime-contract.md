@@ -2,7 +2,7 @@
 
 ## 문서 목적
 
-- backend가 하네스에 대해 어떤 API, projection, artifact contract를 제공해야 하는지 정의한다.
+- backend가 제품 프론트엔드와 내부 검증에 대해 어떤 API, projection, artifact contract를 제공해야 하는지 정의한다.
 
 ## 검증 대상
 
@@ -18,15 +18,15 @@
   - controller -> service -> workflow signal
 - read path
   - projection / response DTO
-- test surface
-  - `agent-test-*` 정적 페이지
+- UI surface
+  - 제품 프론트엔드가 backend API와 projection DTO를 읽는다.
 
 ## contract ownership
 
 - project runtime의 canonical contract는 backend endpoint와 workflow state를 기준으로 한다.
 - frontend 문서의 `/analyze`, `/ai-planning`, `/shooting-guide/{analysisId}` 같은 예시는 화면 요구를 설명하는 참고안이며, runtime 하네스의 canonical endpoint가 아니다.
 - frontend가 요구한 JSON shape는 확정 DTO가 아니라 normalized view 후보로 취급한다.
-- 하네스는 기존 projectId 중심 흐름을 유지하면서, frontend가 raw payload를 직접 파지 않도록 response DTO surface를 점진적으로 typed / normalized 하게 만든다.
+- backend는 기존 projectId 중심 흐름을 유지하면서, frontend가 raw payload를 직접 파지 않도록 response DTO surface를 점진적으로 typed / normalized 하게 만든다.
 - `analysisId`가 필요한 화면 맥락은 현재 `benchmarkAnalysisId`를 보조 식별자로 노출하되, lifecycle 라우팅은 `projectId`를 기준으로 검증한다.
 
 ## 단계별 contract
@@ -79,7 +79,7 @@
   - `PlanningResponse.clarifyingQuestions`
   - `PlanningResponse.readyForApproval`
 - DTO surface target
-  - `agent-test-chat`의 pt.1은 질문 카드형 인터뷰 캔버스여야 한다.
+  - 제품 프론트엔드의 pt.1은 질문 카드형 인터뷰 캔버스여야 한다.
   - 프론트 8개 카테고리는 Spring에서 각각 다른 category로 보존하고, AI worker가 category별 fast question profile을 선택한다.
   - pt.1 질문 생성은 LLM 기반 fast PT1 engine이 수행한다.
   - LLM 호출 실패, timeout, invalid JSON은 낮은 품질 fallback으로 숨기지 않고 planning activity 실패로 남긴다.

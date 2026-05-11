@@ -28,7 +28,7 @@ public class AuthController implements AuthControllerDocs {
 
     @Override
     @PostMapping("/refresh")
-    public ResponseEntity<TokenResponse> refreshToken(HttpServletRequest request) {
+    public ResponseEntity<TokenResponse> refreshToken(HttpServletRequest request, HttpServletResponse response) {
         log.info("🔑 [API] 토큰 재발급 요청 시작");
 
         String refreshToken = CookieUtils.getCookie(request, "refresh_token")
@@ -36,6 +36,8 @@ public class AuthController implements AuthControllerDocs {
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN));
 
         TokenResponse tokenResponse = authService.reissue(refreshToken);
+        CookieUtils.addCookie(request, response, "refresh_token", tokenResponse.refreshToken(),
+                tokenResponse.refreshExpiresIn());
 
         return ResponseEntity.ok(tokenResponse);
     }

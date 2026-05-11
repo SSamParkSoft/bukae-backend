@@ -7,15 +7,12 @@
 - `architecture/system-overview.md`
 - `architecture/ai-backend-contracts.md`
 - `architecture/workflow-lifecycle.md`
-- `architecture/agent-test-runtime.md`
 - `architecture/project-backend-structure.md`
 - `architecture/naming-conventions.md`
 
 ## Harness
 
-- `harness/naming-decision.md`
 - `harness/runtime-contract.md`
-- `harness/ui-smoke-scope.md`
 - `harness/frontend-dto-alignment.md`
 - `harness/fixture-strategy.md`
 - `harness/scenario-matrix.md`
@@ -55,7 +52,6 @@
 
 - `generated/api-shapes.md`
 - `generated/workflow-signals.md`
-- `generated/agent-test-scenarios.yaml`
 
 ## References
 

@@ -30,9 +30,9 @@
 - 위치: `api-server/src/test/java/com/java/bukae/project/integration`
 - 목적:
   - 여러 controller endpoint를 이어 호출했을 때 API sequence가 끊기지 않는지 검증
-  - agent-test happy path / revise loop / failure surface 검증
+  - project happy path / revise loop / failure surface 검증
 
-현재 `ProjectAgentTestJourneyControllerTest`는 controller 테스트가 아니라 journey/integration 테스트로 분류한다.
+현재 `ProjectJourneyControllerTest`는 controller 테스트가 아니라 journey/integration 테스트로 분류한다.
 
 ## AI 테스트 분류
 
@@ -61,26 +61,11 @@
 - prompt budgeting, planning LLM pipeline, PT1 question generation
 - 예: `test_prompt_budgeting.py`, `test_planning_llm_engine.py`, `test_pt1_question_engine.py`
 
-## UI smoke 테스트 기준
+## Static harness UI
 
-- 위치: `tests/ui`
-- 기준 정적 파일:
-  - `/`
-  - `agent-test.html`
-  - `agent-test-url.html`
-  - `agent-test-analysis.html`
-  - `agent-test-intake.html`
-  - `agent-test-chat.html`
-  - `agent-test-guide.html`
-- 실행:
-  - `npm run ui:smoke`
-- 범위:
-  - desktop Chrome 기준 정적 렌더링 smoke
-  - layout regression, 필수 텍스트/컨테이너 존재, JS runtime boot 확인
-- 범위 밖:
-  - backend API integration
-  - Temporal workflow correctness
-  - 모바일/태블릿 layout
+- Spring `api-server/src/main/resources/static`에 있던 `agent-test*` 정적 QA 페이지는 제거됐다.
+- 이 저장소는 더 이상 `tests/ui`, Playwright static server, `npm run ui:smoke`를 운영하지 않는다.
+- 제품 화면 검증은 별도 프론트엔드 저장소의 테스트 세트에서 담당한다.
 
 ## 계약 변경 시 최소 테스트 세트
 
@@ -89,14 +74,7 @@
 ```bash
 python3 scripts/check_agent_docs.py
 cd api-server
-./gradlew test --tests com.java.bukae.project.controller.ProjectWorkflowControllerTest --tests com.java.bukae.project.controller.ProjectIntakeWorkflowControllerTest --tests com.java.bukae.project.controller.ProjectPlanningWorkflowControllerTest --tests com.java.bukae.project.integration.ProjectAgentTestJourneyControllerTest
-```
-
-### Static harness UI 변경
-
-```bash
-npm run ui:smoke
-python3 scripts/check_agent_docs.py
+./gradlew test --tests com.java.bukae.project.controller.ProjectWorkflowControllerTest --tests com.java.bukae.project.controller.ProjectIntakeWorkflowControllerTest --tests com.java.bukae.project.controller.ProjectPlanningWorkflowControllerTest --tests com.java.bukae.project.integration.ProjectJourneyControllerTest
 ```
 
 ### AI worker planning / prompt / workflow contract 변경

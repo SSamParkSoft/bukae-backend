@@ -7,18 +7,6 @@
 
 ## 용어 정의
 
-### `agent-test`
-
-- 의미: backend workflow와 정적 UI를 점검하는 QA harness 이름
-- 사용 허용 범위:
-  - static harness 파일명
-  - harness 문서
-  - UI smoke 테스트
-- 사용 금지 범위:
-  - 제품 화면 라벨
-  - public API 필드명
-  - 제품 문서의 사용자 노출 명칭
-
 ### `harness`
 
 - 의미: 제품 플로우를 검증하기 위한 내부 테스트 환경, 시나리오, smoke/journey 도구 모음
@@ -57,7 +45,6 @@
 
 ### 내부 QA 용어
 
-- agent-test
 - harness
 - fixture
 - smoke
@@ -67,7 +54,7 @@
 원칙:
 
 - controller route, public DTO, frontend surface 텍스트에는 내부 QA 용어를 넣지 않는다.
-- QA 용어는 `docs/harness`, `tests`, `static/agent-test*` 같은 내부 자산에만 남긴다.
+- QA 용어는 `docs/harness`와 테스트 코드 같은 내부 자산에만 남긴다.
 
 ## Java 패키지명
 
@@ -86,8 +73,6 @@
 
 ### 유지 허용
 
-- `agent-test-*`
-  - 하네스 전용 파일이므로 유지
 - `evaluation_*`
   - 품질/회귀 의미가 명확하면 유지
 - `*runtime*`

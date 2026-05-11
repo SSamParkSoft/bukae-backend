@@ -110,11 +110,21 @@ class AuthControllerTest {
                         // when & then
                         mockMvc.perform(post("/api/v1/auth/refresh")
                                         .with(csrf()) // POST Essential
+                                        .header("X-Forwarded-Proto", "https")
                                         .cookie(new Cookie("refresh_token", oldRefreshToken)))
                                         .andDo(print())
                                         .andExpect(status().isOk())
                                         .andExpect(jsonPath("$.accessToken").value("new-access-token"))
-                                        .andExpect(jsonPath("$.refreshToken").value("new-refresh-token"));
+                                        .andExpect(jsonPath("$.refreshToken").value("new-refresh-token"))
+                                        .andExpect(cookie().value("refresh_token", "new-refresh-token"))
+                                        .andExpect(header().stringValues("Set-Cookie",
+                                                        org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.allOf(
+                                                                        org.hamcrest.Matchers.containsString("refresh_token=new-refresh-token"),
+                                                                        org.hamcrest.Matchers.containsString("Path=/"),
+                                                                        org.hamcrest.Matchers.containsString("Max-Age=604800"),
+                                                                        org.hamcrest.Matchers.containsString("Secure"),
+                                                                        org.hamcrest.Matchers.containsString("HttpOnly"),
+                                                                        org.hamcrest.Matchers.containsString("SameSite=Lax")))));
                 }
         }
 

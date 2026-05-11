@@ -56,7 +56,7 @@
 
 ### 2.5 `project` 런타임은 Temporal-only인데 비활성화 fallback이 너무 조용했다
 
-현재 `project` API와 `agent-test`는 Temporal workflow를 전제로 동작한다.
+현재 `project` API는 Temporal workflow를 전제로 동작한다.
 
 이 상태에서 `NoopTemporalWorkflowGateway`가 start/signal을 조용히 건너뛰면, 운영 설정 누락이 늦게 드러난다.
 

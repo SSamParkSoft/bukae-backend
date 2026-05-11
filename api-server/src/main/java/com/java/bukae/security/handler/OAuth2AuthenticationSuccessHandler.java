@@ -6,6 +6,7 @@ import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.exception.ErrorResponse;
 import com.java.bukae.security.jwt.JwtTokenProvider;
+import com.java.bukae.security.oauth.OAuthRedirectValidator;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
 import com.java.bukae.security.util.CookieUtils;
@@ -25,10 +26,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.io.IOException;
-import java.net.URI;
 import java.util.Objects;
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -41,8 +40,7 @@ import static com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRe
  * <ol>
  * <li><b>보안 검증 (Security):</b> Open Redirect 취약점을 막기 위해 허용된 URI 로만 리다이렉트 되는지
  * 검사합니다.</li>
- * <li><b>토큰 발급 (Issuance):</b> Access Token(Query Param)과 Refresh
- * Token(HttpOnly Cookie)을 생성합니다.</li>
+ * <li><b>토큰 발급 (Issuance):</b> Refresh Token(HttpOnly Cookie)을 생성하고 저장합니다.</li>
  * <li><b>예외 처리 (Error Handling):</b> 필터 레벨에서 발생하는 예외를 잡아 표준 API 응답
  * 포맷(ErrorResponse)으로 반환합니다.</li>
  * </ol>
@@ -58,12 +56,13 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
     private final HttpCookieOAuth2AuthorizationRequestRepository httpCookieOAuth2AuthorizationRequestRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final ObjectMapper objectMapper; // JSON 응답 변환용
-
-    @Value("${app.oauth2.authorized-redirect-uris}")
-    private List<String> authorizedRedirectUris;
+    private final OAuthRedirectValidator redirectValidator;
 
     @Value("${app.jwt.refresh-token-expiration-ms}")
     private long refreshTokenExpirationMs;
+
+    @Value("${app.oauth2.access-token-query-enabled:false}")
+    private boolean accessTokenQueryEnabled;
 
     /**
      * 인증 성공 시 호출되는 메인 메서드.
@@ -86,7 +85,7 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
             // 인증 과정에서 사용된 임시 쿠키(state 등) 정리
             clearAuthenticationAttributes(request, response);
 
-            // 프론트엔드로 리다이렉트 (Access Token 포함)
+            // 프론트엔드로 리다이렉트한다. Access Token은 기본적으로 URL에 노출하지 않는다.
             getRedirectStrategy().sendRedirect(request, response, targetUrl);
 
         } catch (BusinessException e) {
@@ -104,18 +103,12 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
             Authentication authentication) {
         Optional<String> redirectUri = CookieUtils.getCookie(request, REDIRECT_URI_PARAM_COOKIE_NAME)
                 .map(Cookie::getValue);
+        String targetUrl = redirectValidator.resolveAuthorizedRedirectUri(redirectUri);
 
-        if (redirectUri.isPresent() && !isAuthorizedRedirectUri(redirectUri.get())) {
-            throw new BusinessException(ErrorCode.INVALID_REDIRECT_URI);
-        }
-
-        String targetUrl = redirectUri.orElse(fetchDefaultRedirectUri());
-
-        // 1. 토큰 생성
-        String accessToken = jwtTokenProvider.generateAccessToken(authentication);
+        // 1. Refresh Token 생성
         String refreshToken = jwtTokenProvider.generateRefreshToken(authentication);
 
-        // 2. ✅ [DB 저장] 리프레시 토큰 상태 저장 (Upsert)
+        // 2. [DB 저장] 리프레시 토큰 상태 저장 (Upsert)
         UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
         saveOrUpdateRefreshToken(principal.getId(), refreshToken);
 
@@ -124,6 +117,11 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
 
         log.info("✅ [OAuth2-SUCCESS] 로그인 성공 및 DB 토큰 저장 완료 - User: {}", principal.getEmail());
 
+        if (!accessTokenQueryEnabled) {
+            return Objects.requireNonNull(targetUrl);
+        }
+
+        String accessToken = jwtTokenProvider.generateAccessToken(authentication);
         return UriComponentsBuilder.fromUriString(Objects.requireNonNull(targetUrl))
                 .queryParam("accessToken", accessToken)
                 .build().toUriString();
@@ -151,50 +149,11 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
     }
 
     /**
-     * 인가된 리다이렉트 URI 인지 검증 (Scheme, Host, Port 완전 일치 여부 확인)
-     */
-    private boolean isAuthorizedRedirectUri(String uri) {
-        if (isSafeRelativeRedirectUri(uri)) {
-            return true;
-        }
-        URI clientRedirectUri = URI.create(uri);
-        return authorizedRedirectUris.stream()
-                .anyMatch(authorizedRedirectUri -> {
-                    URI authorizedURI = URI.create(authorizedRedirectUri);
-                    return authorizedURI.getHost() != null
-                            && clientRedirectUri.getHost() != null
-                            && authorizedURI.getHost().equalsIgnoreCase(clientRedirectUri.getHost())
-                            && authorizedURI.getPort() == clientRedirectUri.getPort();
-                });
-    }
-
-    private boolean isSafeRelativeRedirectUri(String uri) {
-        return uri != null
-                && uri.startsWith("/")
-                && !uri.startsWith("//")
-                && !uri.startsWith("/\\");
-    }
-
-    /**
      * Refresh Token 쿠키 설정 (HttpOnly, Secure)
      */
     private void addRefreshTokenCookie(HttpServletRequest request, HttpServletResponse response, String refreshToken) {
         // CookieUtils 내부에서 setHttpOnly(true)가 적용되어 있어야 함 (XSS 방지)
         CookieUtils.addCookie(request, response, REFRESH_TOKEN_COOKIE_NAME, refreshToken, refreshTokenExpirationMs / 1000);
-    }
-
-    /**
-     * 기본 리다이렉트 URI 조회 (설정 파일)
-     * <p>
-     * 부모 클래스의 메서드와 이름 충돌 방지를 위해 별도 명명
-     * </p>
-     */
-    private String fetchDefaultRedirectUri() {
-        if (authorizedRedirectUris.isEmpty()) {
-            log.error("❌ [서버설정오류] application.yml에 OAuth2 리다이렉트 URI가 설정되지 않았습니다.");
-            throw new BusinessException(ErrorCode.SERVER_CONFIG_ERROR);
-        }
-        return authorizedRedirectUris.get(0);
     }
 
     /**

@@ -11,7 +11,6 @@ REQUIRED_DOCS = [
     "docs/architecture/system-overview.md",
     "docs/architecture/ai-backend-contracts.md",
     "docs/architecture/workflow-lifecycle.md",
-    "docs/architecture/agent-test-runtime.md",
     "docs/product/planning-flow.md",
     "docs/product/generation-flow.md",
     "docs/product/failure-surfaces.md",
@@ -25,7 +24,6 @@ REQUIRED_DOCS = [
     "docs/plans/tech-debt.md",
     "docs/generated/api-shapes.md",
     "docs/generated/workflow-signals.md",
-    "docs/generated/agent-test-scenarios.yaml",
     "docs/references/harness-engineering.md",
 ]
 
@@ -34,8 +32,6 @@ REQUIRED_CODE = [
     "api-server/src/main/java/com/java/bukae/project/runtime/ProjectRuntimeInternalService.java",
     "api-server/src/main/java/com/java/bukae/project/service/ProjectPlanningService.java",
     "api-server/src/main/java/com/java/bukae/project/service/ProjectGenerationService.java",
-    "api-server/src/main/resources/static/agent-test-runtime.js",
-    "api-server/src/main/resources/static/agent-test-modern-ui.js",
 ]
 
 
@@ -60,7 +56,6 @@ def main() -> int:
         "architecture/system-overview.md",
         "product/planning-flow.md",
         "quality/quality-score.md",
-        "generated/agent-test-scenarios.yaml",
         "references/harness-engineering.md",
     ):
         if required_ref not in index_lines:

@@ -167,45 +167,6 @@ EXPECTED_DOC_SNIPPETS = {
         "faceExposureCustom",
         "categoryCustom",
     },
-    "docs/architecture/agent-test-runtime.md": {
-        "agent-test-analysis.html",
-        "agent-test-intake.html",
-        "agent-test-chat.html",
-        "agent-test-guide.html",
-        "canonicalSlotState",
-        "reopened_slots",
-        "productionSurface.revision_focus",
-    },
-}
-
-EXPECTED_AGENT_TEST_RUNTIME_SNIPPETS = {
-    "agent-test.html",
-    "agent-test-url.html",
-    "agent-test-analysis.html",
-    "agent-test-intake.html",
-    "agent-test-chat.html",
-    "agent-test-guide.html",
-    "/projects/${state.projectId}/benchmark-analysis",
-    "/projects/${state.projectId}/planning/messages",
-    "/projects/${state.projectId}/planning/refresh-options",
-    "/projects/${state.projectId}/briefs",
-    "/projects/${state.projectId}/generations",
-}
-
-EXPECTED_AGENT_TEST_UI_SNIPPETS = {
-    "hookSummary",
-    "persuasionStructureSummary",
-    "editPace",
-    "subtitleStyleSummary",
-    "narrationStyleSummary",
-    "adaptableElements",
-    "canonicalSlotState",
-    "reopened_slots",
-    "requested_values",
-    "productionSurface.revision_focus",
-    "generation-prepare-brief-revision",
-    "brief-revise",
-    "briefRevisionNote",
 }
 
 
@@ -302,44 +263,6 @@ def _check_docs(failures: list[str]) -> None:
             failures.append(f"{relative_path} missing snippets: {', '.join(missing)}")
 
 
-def _check_agent_test_runtime(failures: list[str]) -> None:
-    runtime_path = REPO / "api-server/src/main/resources/static/agent-test-runtime.js"
-    if not runtime_path.exists():
-        failures.append(f"missing runtime file: {runtime_path.relative_to(REPO)}")
-        return
-    text = _read_text(runtime_path)
-    missing = sorted(snippet for snippet in EXPECTED_AGENT_TEST_RUNTIME_SNIPPETS if snippet not in text)
-    if missing:
-        failures.append(
-            "agent-test runtime missing flow snippets: " + ", ".join(missing)
-        )
-
-    modern_ui_sources = [
-        REPO / "api-server/src/main/resources/static/agent-test-modern-ui.js",
-        REPO / "api-server/src/main/resources/static/agent-test-page-chat.js",
-        REPO / "api-server/src/main/resources/static/agent-test-page-guide.js",
-        REPO / "api-server/src/main/resources/static/agent-test-page-analysis.js",
-        REPO / "api-server/src/main/resources/static/agent-test-view-common.js",
-    ]
-    missing_sources = [
-        str(path.relative_to(REPO))
-        for path in modern_ui_sources
-        if not path.exists()
-    ]
-    if missing_sources:
-        failures.append("missing runtime file: " + ", ".join(missing_sources))
-        return
-    modern_ui_text = "\n".join(_read_text(path) for path in modern_ui_sources)
-    missing_ui = sorted(
-        snippet for snippet in EXPECTED_AGENT_TEST_UI_SNIPPETS
-        if snippet not in text and snippet not in modern_ui_text
-    )
-    if missing_ui:
-        failures.append(
-            "agent-test ui missing handoff snippets: " + ", ".join(missing_ui)
-        )
-
-
 def main() -> int:
     failures: list[str] = []
 
@@ -368,15 +291,13 @@ def main() -> int:
 
     _check_record_fields(failures)
     _check_docs(failures)
-    _check_agent_test_runtime(failures)
-
     if failures:
         print("FAIL: project contract drift detected")
         for failure in failures:
             print(f"- {failure}")
         return 1
 
-    print("PASS: project contracts, DTO surfaces, and agent-test runtime are aligned")
+    print("PASS: project contracts and DTO surfaces are aligned")
     return 0
 
 

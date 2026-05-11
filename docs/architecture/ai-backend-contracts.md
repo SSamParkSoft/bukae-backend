@@ -6,7 +6,7 @@
   - 프로젝트 생성과 단계별 입력 API를 제공한다.
   - workflow start / signal을 보낸다.
   - `project-persistence` worker로 projection을 갱신한다.
-  - DTO surface와 agent-test UX를 제공한다.
+  - 제품 프론트엔드가 사용하는 DTO surface를 제공한다.
 - ai
   - 레퍼런스 영상 분석, fast pt.1 질문 생성, pt.2 대화형 기획안 생성, 산출물 생성 activity를 실행한다.
   - fallback 분석과 failure 분류를 수행한다.

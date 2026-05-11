@@ -1,6 +1,7 @@
 package com.java.bukae.security.handler;
 
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
+import com.java.bukae.security.oauth.OAuthRedirectValidator;
 import com.java.bukae.security.util.CookieUtils;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -42,6 +43,7 @@ public class OAuth2AuthenticationFailureHandler extends SimpleUrlAuthenticationF
 
         // 쿠키 생성/삭제 로직이 캡슐화된 저장소 (Authorization Request Repository)
         private final HttpCookieOAuth2AuthorizationRequestRepository httpCookieOAuth2AuthorizationRequestRepository;
+        private final OAuthRedirectValidator redirectValidator;
 
         /**
          * 인증 실패 시 호출되는 메인 메서드
@@ -59,10 +61,10 @@ public class OAuth2AuthenticationFailureHandler extends SimpleUrlAuthenticationF
                 // 1. Target URL 결정 (Failover Strategy)
                 // =================================================================================
                 // 프론트엔드에서 로그인 요청 시 'redirect_uri' 파라미터로 보낸 주소를 쿠키에서 꺼냅니다.
-                // 만약 쿠키가 없거나(세션 만료), 공격자에 의한 요청일 경우 안전하게 메인 페이지('/')로 보냅니다.
-                String targetUrl = CookieUtils.getCookie(request, REDIRECT_URI_PARAM_COOKIE_NAME)
-                                .map(Cookie::getValue)
-                                .orElse(("/"));
+                // 쿠키가 없거나 허용되지 않은 값이면 서버 allowlist의 기본 URI로 대체합니다.
+                String targetUrl = redirectValidator.resolveAuthorizedRedirectUriOrDefault(
+                                CookieUtils.getCookie(request, REDIRECT_URI_PARAM_COOKIE_NAME)
+                                                .map(Cookie::getValue));
 
                 // =================================================================================
                 // 2. 에러 전파 (Error Propagation)

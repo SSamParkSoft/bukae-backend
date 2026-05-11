@@ -87,7 +87,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.security.oauth2.client.registration.google.client-secret=dummy",
         "app.cors.allowed-origins=http://localhost:3000"
 })
-class ProjectAgentTestJourneyControllerTest {
+class ProjectJourneyControllerTest {
 
     @Autowired
     private MockMvc mockMvc;
@@ -154,7 +154,7 @@ class ProjectAgentTestJourneyControllerTest {
     }
 
     @Test
-    @DisplayName("agent-test happy path API 여정은 benchmark부터 generation preview까지 끊기지 않아야 한다")
+    @DisplayName("project happy path API 여정은 benchmark부터 generation preview까지 끊기지 않아야 한다")
     void agentTestHappyPathJourney_shouldStayConnectedAcrossApiSequence() throws Exception {
         JourneyFixture fixture = JourneyFixture.create();
         UserPrincipal principal = fixture.principal();
@@ -278,7 +278,7 @@ class ProjectAgentTestJourneyControllerTest {
     }
 
     @Test
-    @DisplayName("agent-test revise loop API 여정은 generation 포커스와 brief revise를 planning으로 다시 연결해야 한다")
+    @DisplayName("project revise loop API 여정은 generation 포커스와 brief revise를 planning으로 다시 연결해야 한다")
     void agentTestRevisionJourney_shouldExposeRevisionFocusAndReturnToPlanning() throws Exception {
         JourneyFixture fixture = JourneyFixture.create();
         UserPrincipal principal = fixture.principal();
@@ -317,7 +317,7 @@ class ProjectAgentTestJourneyControllerTest {
     }
 
     @Test
-    @DisplayName("agent-test failure surface는 hub와 generation 화면이 바로 쓸 수 있는 힌트를 반환해야 한다")
+    @DisplayName("project failure surface는 hub와 generation 화면이 바로 쓸 수 있는 힌트를 반환해야 한다")
     void agentTestFailureSurfaceJourney_shouldExposeHubAndGenerationHints() throws Exception {
         JourneyFixture fixture = JourneyFixture.create();
         UserPrincipal principal = fixture.principal();

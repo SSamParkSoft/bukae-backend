@@ -28,6 +28,9 @@ import java.util.Optional;
  */
 public class CookieUtils {
 
+    private static final String COOKIE_PATH = "/";
+    private static final String SAME_SITE_POLICY = "Lax";
+
     /**
      * HTTP 요청(Request)에서 특정 이름의 쿠키를 조회합니다.
      *
@@ -70,11 +73,11 @@ public class CookieUtils {
         // 기존 new Cookie() 방식은 SameSite 설정을 지원하지 않아 크롬 등 최신 브라우저에서 이슈가 발생할 수 있습니다.
         boolean secure = shouldUseSecureCookies(request);
         ResponseCookie cookie = ResponseCookie.from(Objects.requireNonNull(name), value)
-                .path("/")
+                .path(COOKIE_PATH)
                 .httpOnly(true)
                 .secure(secure)
                 .maxAge(maxAge)
-                .sameSite("Lax") // OAuth2 리다이렉트 시 쿠키 유지를 위해 Lax 또는 None(Secure 필수) 사용
+                .sameSite(SAME_SITE_POLICY) // OAuth2 리다이렉트 시 쿠키 유지를 위해 Lax 또는 None(Secure 필수) 사용
                 .build();
 
         response.addHeader("Set-Cookie", cookie.toString());
@@ -92,23 +95,17 @@ public class CookieUtils {
      * @param name     삭제할 쿠키 이름
      */
     public static void deleteCookie(HttpServletRequest request, HttpServletResponse response, String name) {
-        Cookie[] cookies = request.getCookies();
-        if (cookies != null && cookies.length > 0) {
-            for (Cookie cookie : cookies) {
-                if (cookie.getName().equals(name)) {
-                    // 삭제 시에도 생성 시와 동일한 속성(Path, Domain 등)을 가져야 정상적으로 덮어씌워집니다.
-                    boolean secure = shouldUseSecureCookies(request);
-                    ResponseCookie deleteCookie = ResponseCookie.from(Objects.requireNonNull(name), "")
-                            .path("/")
-                            .maxAge(0) // 즉시 만료
-                            .httpOnly(true)
-                            .secure(secure)
-                            .build();
+        // 삭제 시에도 생성 시와 동일한 속성(Path, Secure, SameSite 등)을 가져야 정상적으로 덮어씌워집니다.
+        boolean secure = shouldUseSecureCookies(request);
+        ResponseCookie deleteCookie = ResponseCookie.from(Objects.requireNonNull(name), "")
+                .path(COOKIE_PATH)
+                .maxAge(0) // 즉시 만료
+                .httpOnly(true)
+                .secure(secure)
+                .sameSite(SAME_SITE_POLICY)
+                .build();
 
-                    response.addHeader("Set-Cookie", deleteCookie.toString());
-                }
-            }
-        }
+        response.addHeader("Set-Cookie", deleteCookie.toString());
     }
 
     private static boolean shouldUseSecureCookies(HttpServletRequest request) {

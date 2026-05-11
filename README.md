@@ -82,5 +82,4 @@ pytest
 - 아키텍처 진입점: `ARCHITECTURE.md`
 - workflow lifecycle: `docs/architecture/workflow-lifecycle.md`
 - backend-AI 계약: `docs/architecture/ai-backend-contracts.md`
-- 하네스 기준: `docs/architecture/agent-test-runtime.md`
 - 코딩/작업 규칙: `AGENTS.md`

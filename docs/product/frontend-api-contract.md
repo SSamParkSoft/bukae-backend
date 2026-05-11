@@ -14,6 +14,24 @@
 7. `POST /api/v1/projects/{projectId}/generations`
 8. `GET /api/v1/projects/{projectId}/generations/{generationRequestId}`
 
+## OAuth 로그인
+
+OAuth 성공 리다이렉트는 기본적으로 URL query에 access token을 싣지 않는다.
+서버는 성공 시 `refresh_token`을 `HttpOnly`, `Path=/`, `SameSite=Lax` cookie로 내려주고, 프론트는 리다이렉트 페이지 진입 후 credential 포함 요청으로 access token을 재발급받는다.
+
+프론트 처리 기준:
+
+- OAuth redirect page는 `window.location.search`의 `accessToken`에 의존하지 않는다.
+- 성공 리다이렉트 후 `POST /api/v1/auth/refresh`를 `credentials: "include"`로 호출한다.
+- refresh 성공 응답의 access token을 기존 클라이언트 저장/인증 흐름에 연결한다. 새 refresh token은 서버가 `Set-Cookie`로 갱신한다.
+- 실패 시 로그인 화면으로 돌리고, URL에 남은 `error` query가 있으면 사용자 안내에 사용한다.
+
+운영 호환 플래그:
+
+- `APP_OAUTH_ACCESS_TOKEN_QUERY_ENABLED=false`가 기본값이다.
+- 구 프론트 호환이 급하면 GitHub Secret 또는 실행 환경에서 `APP_OAUTH_ACCESS_TOKEN_QUERY_ENABLED=true`로 임시 복구할 수 있다.
+- 이 플래그는 임시 호환 장치이며 장기 기본값은 cookie refresh flow다.
+
 ## Benchmark 화면
 
 `POST /benchmark`는 benchmark URL을 제출하고 분석을 시작한다.

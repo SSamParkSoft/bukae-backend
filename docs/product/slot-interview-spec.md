@@ -52,4 +52,4 @@ planning 화면은 자유채팅이 아니라 필수 기획 슬롯을 채우는 �
 - 각 질문 카드는 "이 질문을 왜 묻는지"와 "레퍼런스/분석에서 연결되는 근거"를 함께 보여줘야 한다.
 - `GenerationResponse.productionSurface.revision_focus`
   - `reopened_slots`, `scene_rewrite_targets`, `script_rewrite_targets`, `requested_values`를 통해 generation에서 다시 열어야 할 인터뷰 슬롯을 추적한다.
-  - `agent-test-guide`는 이 값을 바탕으로 `briefRevisionNote`를 빠르게 구성할 수 있어야 한다.
+  - 제품 프론트엔드는 이 값을 바탕으로 `briefRevisionNote`를 빠르게 구성할 수 있어야 한다.

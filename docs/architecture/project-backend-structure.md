@@ -24,12 +24,10 @@
 - `project/workflow/dto`
   - workflow signal/start contract
 
-## 즉시 정리 섹션 상태 메모
+## 정적 QA 하네스 상태
 
-- 구조 개선 체크리스트의 1-4 `제품 UI로 쓸 경우 agent-test 대신 제품성 있는 이름으로 변경한다`는 현재 결정 기준상 보류다.
-- 이유:
-  - `agent-test`는 제품 브랜딩이 아니라 하네스 이름으로 유지하기로 결정했다.
-  - 따라서 rename 작업은 지금 당장 수행할 항목이 아니라 제품 전용 frontend module이 생길 때 다시 판단할 항목이다.
+- Spring `api-server/src/main/resources/static`에 있던 정적 QA 하네스는 제거됐다.
+- 제품 화면은 별도 프론트엔드 surface에서 관리하고, backend 저장소는 API / projection / workflow contract를 담당한다.
 
 ## ProjectRuntimeInternalService 책임 목록
 
