@@ -3,7 +3,9 @@ package com.java.bukae.security.util;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseCookie;
+import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -26,10 +28,17 @@ import java.util.Optional;
  * <li>객체 직렬화/역직렬화를 통해 복잡한 객체를 쿠키 값으로 변환합니다.</li>
  * </ul>
  */
+@Component
 public class CookieUtils {
 
     private static final String COOKIE_PATH = "/";
-    private static final String SAME_SITE_POLICY = "Lax";
+    private static final String DEFAULT_SAME_SITE_POLICY = "Lax";
+    private static final String COOKIE_SAME_SITE_ENV = "APP_COOKIE_SAME_SITE";
+    private static final String COOKIE_SECURE_ENV = "APP_COOKIE_SECURE";
+    private static volatile String configuredSameSitePolicy;
+    private static volatile String configuredSecurePolicy;
+    private static volatile String sameSiteOverrideForTest;
+    private static volatile Boolean secureOverrideForTest;
 
     /**
      * HTTP 요청(Request)에서 특정 이름의 쿠키를 조회합니다.
@@ -58,7 +67,7 @@ public class CookieUtils {
      * <li><b>HttpOnly:</b> true (자바스크립트를 통한 접근 차단, XSS 방지)</li>
      * <li><b>Secure:</b> true (HTTPS 연결에서만 전송, 로컬 개발 시 주의 필요)</li>
      * <li><b>Path:</b> "/" (도메인 전역에서 접근 가능)</li>
-     * <li><b>SameSite:</b> Lax (CSRF 방지 및 OAuth2 리다이렉트 흐름 허용)</li>
+     * <li><b>SameSite:</b> 기본 Lax, cross-site 개발 환경은 APP_COOKIE_SAME_SITE=None으로 전환 가능</li>
      * </ul>
      * </p>
      *
@@ -71,13 +80,14 @@ public class CookieUtils {
             long maxAge) {
         // Spring의 ResponseCookie 빌더를 사용하여 SameSite 속성 등 최신 보안 표준을 준수합니다.
         // 기존 new Cookie() 방식은 SameSite 설정을 지원하지 않아 크롬 등 최신 브라우저에서 이슈가 발생할 수 있습니다.
-        boolean secure = shouldUseSecureCookies(request);
+        String sameSite = resolveSameSitePolicy();
+        boolean secure = shouldUseSecureCookies(request, sameSite);
         ResponseCookie cookie = ResponseCookie.from(Objects.requireNonNull(name), value)
                 .path(COOKIE_PATH)
                 .httpOnly(true)
                 .secure(secure)
                 .maxAge(maxAge)
-                .sameSite(SAME_SITE_POLICY) // OAuth2 리다이렉트 시 쿠키 유지를 위해 Lax 또는 None(Secure 필수) 사용
+                .sameSite(sameSite) // OAuth2 리다이렉트 시 쿠키 유지를 위해 Lax 또는 None(Secure 필수) 사용
                 .build();
 
         response.addHeader("Set-Cookie", cookie.toString());
@@ -96,19 +106,27 @@ public class CookieUtils {
      */
     public static void deleteCookie(HttpServletRequest request, HttpServletResponse response, String name) {
         // 삭제 시에도 생성 시와 동일한 속성(Path, Secure, SameSite 등)을 가져야 정상적으로 덮어씌워집니다.
-        boolean secure = shouldUseSecureCookies(request);
+        String sameSite = resolveSameSitePolicy();
+        boolean secure = shouldUseSecureCookies(request, sameSite);
         ResponseCookie deleteCookie = ResponseCookie.from(Objects.requireNonNull(name), "")
                 .path(COOKIE_PATH)
                 .maxAge(0) // 즉시 만료
                 .httpOnly(true)
                 .secure(secure)
-                .sameSite(SAME_SITE_POLICY)
+                .sameSite(sameSite)
                 .build();
 
         response.addHeader("Set-Cookie", deleteCookie.toString());
     }
 
-    private static boolean shouldUseSecureCookies(HttpServletRequest request) {
+    private static boolean shouldUseSecureCookies(HttpServletRequest request, String sameSite) {
+        if ("None".equalsIgnoreCase(sameSite)) {
+            return true;
+        }
+        Boolean configuredSecure = resolveConfiguredSecure();
+        if (configuredSecure != null) {
+            return configuredSecure;
+        }
         if (request == null) {
             return true;
         }
@@ -117,6 +135,69 @@ public class CookieUtils {
         }
         String forwardedProto = request.getHeader("X-Forwarded-Proto");
         return forwardedProto != null && forwardedProto.equalsIgnoreCase("https");
+    }
+
+    private static String resolveSameSitePolicy() {
+        String configured = firstText(
+                sameSiteOverrideForTest,
+                configuredSameSitePolicy,
+                System.getProperty("app.cookie.same-site"),
+                System.getenv(COOKIE_SAME_SITE_ENV));
+        if (configured == null) {
+            return DEFAULT_SAME_SITE_POLICY;
+        }
+        return switch (configured.trim().toLowerCase()) {
+            case "strict" -> "Strict";
+            case "none" -> "None";
+            default -> DEFAULT_SAME_SITE_POLICY;
+        };
+    }
+
+    private static Boolean resolveConfiguredSecure() {
+        if (secureOverrideForTest != null) {
+            return secureOverrideForTest;
+        }
+        String configured = firstText(
+                configuredSecurePolicy,
+                System.getProperty("app.cookie.secure"),
+                System.getenv(COOKIE_SECURE_ENV));
+        if (configured == null || configured.equalsIgnoreCase("auto")) {
+            return null;
+        }
+        return Boolean.parseBoolean(configured);
+    }
+
+    private static String firstText(String... values) {
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    static void configureForTest(String sameSite, Boolean secure) {
+        sameSiteOverrideForTest = sameSite;
+        secureOverrideForTest = secure;
+    }
+
+    static void resetConfigurationForTest() {
+        sameSiteOverrideForTest = null;
+        secureOverrideForTest = null;
+        configuredSameSitePolicy = null;
+        configuredSecurePolicy = null;
+        System.clearProperty("app.cookie.same-site");
+        System.clearProperty("app.cookie.secure");
+    }
+
+    @Value("${app.cookie.same-site:Lax}")
+    void setConfiguredSameSitePolicy(String sameSitePolicy) {
+        configuredSameSitePolicy = sameSitePolicy;
+    }
+
+    @Value("${app.cookie.secure:auto}")
+    void setConfiguredSecurePolicy(String securePolicy) {
+        configuredSecurePolicy = securePolicy;
     }
 
     /**

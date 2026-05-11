@@ -17,7 +17,8 @@
 ## OAuth 로그인
 
 OAuth 성공 리다이렉트는 기본적으로 URL query에 access token을 싣지 않는다.
-서버는 성공 시 `refresh_token`을 `HttpOnly`, `Path=/`, `SameSite=Lax` cookie로 내려주고, 프론트는 리다이렉트 페이지 진입 후 credential 포함 요청으로 access token을 재발급받는다.
+서버는 성공 시 `refresh_token`을 `HttpOnly`, `Path=/` cookie로 내려주고, 프론트는 리다이렉트 페이지 진입 후 credential 포함 요청으로 access token을 재발급받는다.
+기본 cookie 정책은 `SameSite=Lax`다. `localhost` 프론트에서 운영 API를 붙이는 것처럼 cross-site refresh가 필요한 환경은 `APP_COOKIE_SAME_SITE=None`, `APP_COOKIE_SECURE=true`로 실행한다.
 
 프론트 처리 기준:
 
@@ -31,6 +32,7 @@ OAuth 성공 리다이렉트는 기본적으로 URL query에 access token을 싣
 - `APP_OAUTH_ACCESS_TOKEN_QUERY_ENABLED=false`가 기본값이다.
 - 구 프론트 호환이 급하면 GitHub Secret 또는 실행 환경에서 `APP_OAUTH_ACCESS_TOKEN_QUERY_ENABLED=true`로 임시 복구할 수 있다.
 - 이 플래그는 임시 호환 장치이며 장기 기본값은 cookie refresh flow다.
+- localhost 프론트 테스트는 URL 토큰을 되살리지 말고 `APP_COOKIE_SAME_SITE=None`, `APP_COOKIE_SECURE=true` cookie 정책을 사용한다.
 
 ## Benchmark 화면
 
