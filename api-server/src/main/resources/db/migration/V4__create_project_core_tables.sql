@@ -39,12 +39,13 @@ CREATE TABLE IF NOT EXISTS projects (
     CONSTRAINT projects_category_check CHECK (
         category IS NULL OR category IN (
             'PRODUCT_PROMOTION',
+            'INFORMATION',
             'REVIEW',
             'TUTORIAL',
             'VLOG',
-            'PERSONAL_BRANDING',
-            'VENUE_PROMOTION',
-            'ENTERTAINMENT'
+            'SELF_NARRATIVE',
+            'CHALLENGE_MEME',
+            'INTERVIEW_TALK'
         )
     )
 );
@@ -181,12 +182,13 @@ CREATE TABLE IF NOT EXISTS benchmark_analyses (
     CONSTRAINT benchmark_analyses_video_type_guess_check CHECK (
         video_type_guess IS NULL OR video_type_guess IN (
             'PRODUCT_PROMOTION',
+            'INFORMATION',
             'REVIEW',
             'TUTORIAL',
             'VLOG',
-            'PERSONAL_BRANDING',
-            'VENUE_PROMOTION',
-            'ENTERTAINMENT'
+            'SELF_NARRATIVE',
+            'CHALLENGE_MEME',
+            'INTERVIEW_TALK'
         )
     )
 );
@@ -249,12 +251,13 @@ CREATE TABLE IF NOT EXISTS intake_submissions (
     CONSTRAINT intake_submissions_category_check CHECK (
         category IN (
             'PRODUCT_PROMOTION',
+            'INFORMATION',
             'REVIEW',
             'TUTORIAL',
             'VLOG',
-            'PERSONAL_BRANDING',
-            'VENUE_PROMOTION',
-            'ENTERTAINMENT'
+            'SELF_NARRATIVE',
+            'CHALLENGE_MEME',
+            'INTERVIEW_TALK'
         )
     ),
     CONSTRAINT intake_submissions_version_no_check CHECK (version_no > 0),
