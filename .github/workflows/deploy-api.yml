@@ -30,6 +30,8 @@ jobs:
           context: ./api-server
           file: ./api-server/Dockerfile
           push: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
           tags: |
             ${{ env.API_IMAGE }}:latest
             ${{ env.API_IMAGE }}:${{ env.API_IMAGE_TAG }}
