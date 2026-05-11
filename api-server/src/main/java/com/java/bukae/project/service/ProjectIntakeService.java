@@ -66,11 +66,15 @@ public class ProjectIntakeService {
                     projectId,
                     ProjectEventType.CATEGORY_SELECTED,
                     "기획 프리세팅 제출과 함께 카테고리가 확정되었습니다.",
-                    Map.of("category", category.canonicalName())
+                    Map.of(
+                            "category", category.canonicalName(),
+                            "frontendCategoryKey", category.frontendCategoryKey(),
+                            "categoryVariant", category.planningVariantKey()
+                    )
             ));
         }
         SubmitIntakeRequest.IntakePayload payload = request.payload();
-        Map<String, Object> rawPayload = buildRawPayload(payload);
+        Map<String, Object> rawPayload = buildRawPayload(category, payload);
         Map<String, Object> normalizedPayload = buildNormalizedPayload(category, payload, projectId);
         Map<String, Object> factSheetPayload = buildProductFactSheetPayload(category, payload);
 
@@ -111,6 +115,8 @@ public class ProjectIntakeService {
                 "intake 폼이 제출되었습니다.",
                 Map.of(
                         "category", category.canonicalName(),
+                        "frontendCategoryKey", category.frontendCategoryKey(),
+                        "categoryVariant", category.planningVariantKey(),
                         "intakeSubmissionId", intakeSubmission.getIntakeSubmissionId().toString(),
                         "versionNo", nextVersionNo
                 )
@@ -189,8 +195,12 @@ public class ProjectIntakeService {
         }
     }
 
-    private Map<String, Object> buildRawPayload(SubmitIntakeRequest.IntakePayload payload) {
+    private Map<String, Object> buildRawPayload(
+            ContentCategory category,
+            SubmitIntakeRequest.IntakePayload payload
+    ) {
         Map<String, Object> raw = new LinkedHashMap<>();
+        putCategoryMetadata(raw, category);
         raw.put("category_custom", trimToNull(payload.categoryCustom()));
         raw.put("face_exposure_plan", trimToNull(payload.faceExposurePlan()));
         raw.put("face_exposure_custom", trimToNull(payload.faceExposureCustom()));
@@ -212,13 +222,14 @@ public class ProjectIntakeService {
 
         Map<String, Object> normalized = new LinkedHashMap<>();
         List<String> missingFields = determineStrategicMissingFields(payload);
+        putCategoryMetadata(normalized, category);
         normalized.put("category", category.canonicalName());
         normalized.put("intake_version_no", intakeVersionNo);
         normalized.put("required_fields_completed", missingFields.isEmpty());
         normalized.put("missing_fields", missingFields);
         normalized.put("raw_input_summary", buildRawInputSummary(payload));
         normalized.put("input_quality", buildInputQualityPayload(payload, missingFields));
-        normalized.put("fixed_inputs", buildFixedInputPayload(payload));
+        normalized.put("fixed_inputs", buildFixedInputPayload(category, payload));
         return normalized;
     }
 
@@ -228,6 +239,7 @@ public class ProjectIntakeService {
     ) {
         Map<String, Object> factSheet = new LinkedHashMap<>();
         List<String> missingFields = determineStrategicMissingFields(payload);
+        putCategoryMetadata(factSheet, category);
         factSheet.put("category_custom", trimToNull(payload.categoryCustom()));
         factSheet.put("product_name", null);
         factSheet.put("product_url", null);
@@ -322,8 +334,12 @@ public class ProjectIntakeService {
         return quality;
     }
 
-    private Map<String, Object> buildFixedInputPayload(SubmitIntakeRequest.IntakePayload payload) {
+    private Map<String, Object> buildFixedInputPayload(
+            ContentCategory category,
+            SubmitIntakeRequest.IntakePayload payload
+    ) {
         Map<String, Object> fixedInputs = new LinkedHashMap<>();
+        putCategoryMetadata(fixedInputs, category);
         fixedInputs.put("category_custom", trimToNull(payload.categoryCustom()));
         fixedInputs.put("face_exposure_plan", trimToNull(payload.faceExposurePlan()));
         fixedInputs.put("face_exposure_custom", trimToNull(payload.faceExposureCustom()));
@@ -332,6 +348,14 @@ public class ProjectIntakeService {
         fixedInputs.put("core_material", trimToNull(payload.coreMaterial()));
         fixedInputs.put("shoot_environment", trimToNull(payload.shootEnvironment()));
         return fixedInputs;
+    }
+
+    private void putCategoryMetadata(Map<String, Object> payload, ContentCategory category) {
+        payload.put("category", category.canonicalName());
+        payload.put("frontendCategoryKey", category.frontendCategoryKey());
+        payload.put("frontend_category_key", category.frontendCategoryKey());
+        payload.put("categoryVariant", category.planningVariantKey());
+        payload.put("category_variant", category.planningVariantKey());
     }
 
     private List<String> normalizeStringList(List<String> values) {

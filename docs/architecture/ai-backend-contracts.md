@@ -34,7 +34,18 @@
 - persistence queue: `project-persistence`
 - `POST /planning/refresh-options`는 별도 signal이 아니라 `refresh_request` 타입의 planning message로 변환된다.
 - MVP에서 `submitIntake`는 heavy planning engine을 바로 실행하지 않는다.
-  - `submitIntake` 이후 AI worker는 `PRODUCT_PROMOTION` fast pt.1 질문 생성만 수행한다.
+  - `submitIntake` 이후 AI worker는 선택된 카테고리 variant에 맞는 fast pt.1 질문 생성을 수행한다.
+  - 프론트 8개 카테고리는 Spring에서 서로 다른 category로 보존한다.
+    - `product-promo` -> `PRODUCT_PROMOTION`
+    - `information` -> `INFORMATION`
+    - `review` -> `REVIEW`
+    - `vlog` -> `VLOG`
+    - `self-narrative` -> `SELF_NARRATIVE`
+    - `challenge-meme` -> `CHALLENGE_MEME`
+    - `interview-talk` -> `INTERVIEW_TALK`
+    - `tutorial` -> `TUTORIAL`
+  - 입력 필드 구조는 카테고리별로 늘리지 않고 공통 fixed input으로 유지한다.
+  - AI worker 프롬프트 선택을 위해 intake normalized payload에는 `frontendCategoryKey`와 `categoryVariant`를 함께 담는다.
   - `planning_workspace_entered` planning message는 pt.2 detail mode 진입 기록이다.
   - `slot_answer`는 pt.1 슬롯 저장 / 경량 병합 대상으로 보고, 답변마다 blueprint / critic / repair pipeline을 실행하지 않는다.
   - pt.2의 `free_text`, `revision_note`, `refresh_request`도 heavy planning을 즉시 실행하지 않는다.
@@ -52,7 +63,7 @@
   - intake UI는 `analysis -> fixed input` handoff surface여야 하며, 분석 요약 재노출 후 선택형-first로 고정 입력을 잠근다.
   - planning bridge는 이 값을 `filled_slots`와 generation context로 전달한다.
 - planning response는 `canonicalSlotState`를 함께 노출한다.
-  - MVP 상품홍보 필수 슬롯: `core_subject`, `target_audience`, `viewer_problem`, `main_benefit`, `proof_source`, `cta_goal`, `benchmark_transfer_intent`, `production_constraints`
+  - 상품홍보 필수 슬롯: `core_subject`, `target_audience`, `hook_point`, `story_direction`, `core_message`, `target_reaction`, `proof_source`, `cta_goal`, `production_constraints`
   - supporting slot: `target_duration_sec`, `face_plan`, `shoot_environment`, `core_material`
   - `readiness_level`: `BLOCKED | INSUFFICIENT | DRAFTABLE | ACTIONABLE | HIGH_CONFIDENCE`
   - pt.1 질문 카드 surface는 `clarifyingQuestions` 또는 동등한 typed question list로 제공하며, 필요한 필드 수만큼 모두 노출할 수 있어야 한다.
@@ -65,7 +76,7 @@
   - pt.2 질문 문장은 `clarifyingQuestions[0].question`과 `assistantMessage`에 같은 의미로 노출된다.
   - pt.2 사용자 답변은 `question_text`, `raw_answer`, `slot_key`, `question_id`를 포함해 저장되어야 하며 AI worker는 이를 `pt2_context_evidence`로 `canonicalSlotState`에 반영할 수 있다.
     - LLM readiness evaluator는 `pt2_context_evidence`를 교차 슬롯 근거로 사용한다.
-    - 예: `proof_source` 질문 답변의 "소파 아래 먼지"와 `main_benefit` 질문 답변의 "손이 안 닿아서 편하다"는 `viewer_problem`, `production_constraints` 판단에도 쓰일 수 있다.
+    - 예: `proof_source` 질문 답변의 "소파 아래 먼지"와 `core_message` 질문 답변의 "손이 닿지 않는 곳까지 관리된다"는 `hook_point`, `production_constraints` 판단에도 쓰일 수 있다.
     - `planning_readiness.can_generate_filming_guide=true`이고 `planning_readiness.blocking_slots=[]`이면 detail-gap loop는 `detail_gap_state.is_sufficient=true`, `remaining_gap_count=0`, `next_question=null`로 종료한다.
     - `weak_slots`는 optional improvement로 취급하며, MVP에서는 weak slot만 남았다는 이유로 다음 질문을 생성하지 않는다.
     - 특정 slot이 LLM score 2 이상이고 pt.2 답변이 1회 이상 있으면, selector는 blocking list에 남아 있어도 같은 slot을 반복 질문하지 않는다.

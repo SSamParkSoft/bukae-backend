@@ -88,6 +88,14 @@ public class PlanningExecutionContextAssembler {
                 ? intakeSubmission.getNormalizedFormPayload()
                 : Map.of();
         intakeContext.put("category", intakeSubmission.getCategory().canonicalName());
+        intakeContext.put(
+                "frontendCategoryKey",
+                stringValue(normalizedFormPayload.get("frontendCategoryKey"), intakeSubmission.getCategory().frontendCategoryKey())
+        );
+        intakeContext.put(
+                "categoryVariant",
+                stringValue(normalizedFormPayload.get("categoryVariant"), intakeSubmission.getCategory().planningVariantKey())
+        );
         intakeContext.put("intake_version_no", intakeSubmission.getVersionNo());
         intakeContext.put("required_fields_completed", normalizedFormPayload.getOrDefault("required_fields_completed", true));
         intakeContext.put("missing_fields", normalizedFormPayload.getOrDefault("missing_fields", List.of()));

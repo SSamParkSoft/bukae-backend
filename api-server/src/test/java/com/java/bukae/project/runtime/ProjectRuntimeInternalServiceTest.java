@@ -328,20 +328,28 @@ class ProjectRuntimeInternalServiceTest {
                 .build();
         IntakeSubmission intakeSubmission = IntakeSubmission.create(
                 project.getProjectId(),
-                ContentCategory.PRODUCT_PROMOTION,
+                ContentCategory.SELF_NARRATIVE,
                 1,
                 Map.of("product_name", "테스트 상품"),
                 Map.of(
+                        "category", "SELF_NARRATIVE",
+                        "frontendCategoryKey", "self-narrative",
+                        "categoryVariant", "self_narrative",
                         "raw_input_summary", "상품 홍보 영상",
                         "required_fields_completed", false,
                         "missing_fields", List.of("one_line_intro", "proof_points"),
-                        "input_quality", Map.of("completeness_score", 0.33)
+                        "input_quality", Map.of("completeness_score", 0.33),
+                        "fixed_inputs", Map.of(
+                                "frontendCategoryKey", "self-narrative",
+                                "categoryVariant", "self_narrative",
+                                "core_material", "상품 홍보 영상"
+                        )
                 )
         );
         ProductFactSheet factSheet = ProductFactSheet.create(
                 project.getProjectId(),
                 intakeSubmission.getIntakeSubmissionId(),
-                ContentCategory.PRODUCT_PROMOTION,
+                ContentCategory.SELF_NARRATIVE,
                 Map.of(
                         "product_name", "테스트 상품",
                         "target_customer", "1인가구",
@@ -478,6 +486,10 @@ class ProjectRuntimeInternalServiceTest {
         assertThat(response.latestGenerationFeedback()).containsEntry("comparison_summary", "대표안은 근거 선행형입니다.");
         assertThat(((Map<?, ?>) response.latestGenerationFeedback().get("script_payload")).get("scene_count")).isEqualTo(3);
         assertThat(response.intakeContext()).containsEntry("required_fields_completed", false);
+        assertThat(response.intakeContext()).containsEntry("frontendCategoryKey", "self-narrative");
+        assertThat(response.intakeContext()).containsEntry("categoryVariant", "self_narrative");
+        assertThat(((Map<?, ?>) response.intakeContext().get("fixed_inputs")).get("categoryVariant"))
+                .isEqualTo("self_narrative");
         assertThat((List<String>) response.intakeContext().get("missing_fields")).contains("one_line_intro", "proof_points");
         assertThat(((Map<?, ?>) response.latestGenerationFeedback().get("selected_variant_summary")).get("focus"))
                 .isEqualTo("proof-forward");

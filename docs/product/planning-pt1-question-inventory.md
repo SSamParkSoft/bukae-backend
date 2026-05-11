@@ -21,8 +21,7 @@ AI runtime의 실제 질문 생성 우선순위와 실패 처리 기준은 `buka
 
 ## 기본 규칙
 
-- MVP에서는 `PRODUCT_PROMOTION` 질문 카드만 우선 구현한다.
-- pt.1 질문 생성은 `PRODUCT_PROMOTION` 기준표, intake fixed inputs, benchmark compact context를 사용한 LLM 1회 호출을 목표로 한다.
+- pt.1 질문 생성은 frontend가 보낸 category에 맞는 기준표, intake fixed inputs, benchmark compact context를 사용한 LLM 1회 호출을 목표로 한다.
 - 전체 benchmark raw payload를 질문 prompt에 넣지 않는다.
 - LLM 실패 / timeout 시 낮은 품질의 rule-based fallback 질문으로 대체하지 않고 planning activity를 실패 처리한다.
 - 단, LLM이 정상 JSON을 반환했지만 target slot 일부를 누락한 경우에는 AI worker가 누락 slot만 fallback 질문으로 보강한다.
@@ -129,22 +128,24 @@ type Pt1QuestionCard = {
 ### 최우선 슬롯
 
 1. `target_audience`
-2. `viewer_problem`
-3. `main_benefit`
-4. `cta_goal`
-5. `benchmark_transfer_intent`
+2. `hook_point`
+3. `story_direction`
+4. `core_message`
+5. `target_reaction`
 6. `proof_source`
+7. `cta_goal`
 
 ### 필수 슬롯 전체
 
 1. `core_subject`
 2. `target_audience`
-3. `viewer_problem`
-4. `main_benefit`
-5. `proof_source`
-6. `cta_goal`
-7. `benchmark_transfer_intent`
-8. `production_constraints`
+3. `hook_point`
+4. `story_direction`
+5. `core_message`
+6. `target_reaction`
+7. `proof_source`
+8. `cta_goal`
+9. `production_constraints`
 
 ### 표준 질문 카드
 

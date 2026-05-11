@@ -7,14 +7,13 @@ Role: frontend/API-facing product index
 
 이 문서는 PT1 카테고리 문서의 진입점이다.
 
-상세 질문 기준, 슬롯 충분성, form 질문 정책은 각 카테고리 문서를 canonical로 본다. MVP에서는 `PRODUCT_PROMOTION`만 출시 기준으로 고정한다.
+상세 질문 기준, 슬롯 충분성, form 질문 정책은 각 카테고리 문서를 기준으로 본다.
 
 ## MVP 정책
 
 - PT1은 `추천 기획안 선택 화면`이 아니라 `부족 슬롯 질문 캔버스`다.
-- MVP에서는 `PRODUCT_PROMOTION`만 우선 구현한다.
-- 다른 카테고리는 추후 확장 대상이며, 필요하면 상품홍보 fast profile로 fallback 할 수 있다.
-- 한 화면에는 기본 4개, 최대 6개 질문 카드를 노출할 수 있다.
+- 프론트 8개 카테고리는 Spring에서 각각 다른 category로 보존한다.
+- 질문 수는 고정 상한으로 자르지 않는다. PT1에서 부족한 정보가 많으면 필요한 질문을 모두 surface할 수 있다.
 - 질문 생성은 LLM 기반으로 수행하되, 질문 fallback은 허용한다.
 - frontend는 질문을 생성하지 않고 내려온 contract를 그대로 렌더링한다.
 
@@ -22,19 +21,20 @@ Role: frontend/API-facing product index
 
 - `PRODUCT_PROMOTION`
   - canonical doc: `docs/product/categories/product-promotion-pt1.md`
-  - MVP 출시 기준 카테고리
+- `INFORMATION`
+  - status: active
 - `REVIEW`
-  - status: planned
+  - status: active
 - `TUTORIAL`
-  - status: planned
+  - status: active
 - `VLOG`
-  - status: planned
-- `PERSONAL_BRANDING`
-  - status: planned
-- `VENUE_PROMOTION`
-  - status: planned
-- `ENTERTAINMENT`
-  - status: planned
+  - status: active
+- `SELF_NARRATIVE`
+  - status: active
+- `CHALLENGE_MEME`
+  - status: active
+- `INTERVIEW_TALK`
+  - status: active
 
 ## 공통 질문 카드 Contract
 

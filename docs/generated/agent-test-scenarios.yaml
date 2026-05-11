@@ -102,7 +102,7 @@ scenarios:
       next_state: waiting_for_user
       failure_surface: planning
       pt1_surface:
-        - question_cards_max_4
+        - question_cards_for_current_missing_slots
         - option_grid
         - next_button_gated_by_slot_completeness
       question_contract:

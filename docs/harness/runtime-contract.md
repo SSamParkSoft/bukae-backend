@@ -80,14 +80,14 @@
   - `PlanningResponse.readyForApproval`
 - DTO surface target
   - `agent-test-chat`의 pt.1은 질문 카드형 인터뷰 캔버스여야 한다.
-  - MVP에서는 `PRODUCT_PROMOTION` only fast question profile을 우선 지원한다.
+  - 프론트 8개 카테고리는 Spring에서 각각 다른 category로 보존하고, AI worker가 category별 fast question profile을 선택한다.
   - pt.1 질문 생성은 LLM 기반 fast PT1 engine이 수행한다.
   - LLM 호출 실패, timeout, invalid JSON은 낮은 품질 fallback으로 숨기지 않고 planning activity 실패로 남긴다.
   - 단, LLM이 정상 JSON을 반환했지만 target slot 일부를 누락하면 AI worker가 누락 slot만 `source=fallback` 질문으로 보강할 수 있다.
   - 이 fallback은 질문 surface 복구 전용이며 readiness/slot score를 규칙으로 올리지 않는다.
   - 사용자 자유서술 분류도 LLM-only이며, 실패 시 planning activity를 실패 처리한다.
   - pt.1에서는 후보 기획안 생성, blueprint 생성, critic bundle, repair loop를 실행하지 않는다.
-  - pt.1에서 backend는 부족 슬롯 중 우선순위가 높은 최대 6개 질문을 안정적으로 surface 할 수 있어야 한다.
+  - pt.1에서 backend는 현재 부족 슬롯/필드에 해당하는 질문 batch를 안정적으로 surface 할 수 있어야 한다.
   - 질문 카드가 아직 준비되지 않았으면 frontend는 질문 대기 문구 카드를 노출하지 않고, 로고 인디케이터만 표시하며 다음 단계 진입을 막아야 한다.
   - `clarifyingQuestions`는 Map 기반 payload를 유지하더라도 typed question contract를 만족해야 한다.
   - 필수 question field
@@ -100,7 +100,7 @@
     - `allowCustom`
     - `required`
     - `reasonWhyAsked`
-  - MVP 상품홍보 슬롯은 `core_subject`, `target_audience`, `viewer_problem`, `main_benefit`, `proof_source`, `cta_goal`, `benchmark_transfer_intent`, `production_constraints`를 기준으로 검증한다.
+  - 상품홍보 슬롯은 `core_subject`, `target_audience`, `hook_point`, `story_direction`, `core_message`, `target_reaction`, `proof_source`, `cta_goal`, `production_constraints`를 기준으로 검증한다.
   - 선택형 답변은 기존 `planning/messages` 경로로 보내며 `messageType=slot_answer`, `payload.answer_source=planning_pt1`를 사용한다.
   - slot answer payload는 `question_id`, `slot_key`, `selected_option_id`, `selected_option_label`, `selected_option_value`, 선택적으로 `custom_value`를 포함한다.
   - AI runtime은 `messageType=slot_answer`이고 `payload.answer_source=planning_pt1`인 메시지만 pt.1 slot answer로 흡수해야 한다.

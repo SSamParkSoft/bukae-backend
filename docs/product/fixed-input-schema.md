@@ -17,24 +17,23 @@
 - 카테고리
   - backend canonical enum
     - `PRODUCT_PROMOTION`
+    - `INFORMATION`
     - `REVIEW`
     - `TUTORIAL`
     - `VLOG`
-    - `PERSONAL_BRANDING`
-    - `VENUE_PROMOTION`
-    - `ENTERTAINMENT`
+    - `SELF_NARRATIVE`
+    - `CHALLENGE_MEME`
+    - `INTERVIEW_TALK`
   - 사용자 라벨 예시
     - 상품 홍보형
+    - 정보 전달형
     - 후기/리뷰형
-    - 정보 전달형 / 튜토리얼형
     - 브이로그형
     - 자기서사형
-    - 공간/이벤트 홍보형
     - 챌린지/밈 활용형
-  - AI runtime은 legacy alias를 정규화해 사용할 수 있다.
-    - `TUTORIAL` -> `INFORMATION_TUTORIAL`
-    - `VLOG` -> `DAILY_VLOG`
-    - `VENUE_PROMOTION` -> `EVENT_PROMOTION`
+    - 인터뷰/토크형
+    - 튜토리얼형
+  - `frontendCategoryKey`와 `categoryVariant`를 함께 저장해 AI prompt bundle 선택에 사용한다.
 - 얼굴 노출 여부
   - canonical value
     - `face-cam`

@@ -132,7 +132,7 @@
 - `AI 기획 pt.1`은 추천 기획안 선택 화면이 아니라, 부족한 정보를 AI가 질문 카드로 꺼내는 인터뷰 시작 화면이어야 한다.
 - 질문 카드가 아직 준비되지 않은 동안 pt.1은 텍스트형 "질문 생성 대기" 카드를 보여주지 않고, 큰 `bukae.svg` 로고 인디케이터만 중앙에 표시한다.
 - pt.1은 아래 규칙을 따른다.
-  - MVP에서는 `PRODUCT_PROMOTION` only fast question profile을 우선 지원한다.
+  - frontend가 보낸 8개 카테고리 중 하나를 기준으로 category별 fast question profile을 선택한다.
   - 분석 + intake만으로 부족한 슬롯을 계산한다.
   - 전체 benchmark raw payload가 아니라 benchmark compact context만 질문 생성에 사용한다.
   - 사용자가 직접 텍스트필드에 적은 값은 frontend/backend rule로 판정하지 않는다.
@@ -140,10 +140,10 @@
   - 텍스트 분류는 LLM-only이며, 실패 시 rule-based fallback으로 채우지 않는다.
   - 텍스트 분류가 `generic_product_category`이면 상품정보 form을 유지하고, `concrete_product_info`이면 다음 부족 슬롯으로 넘어갈 수 있다.
   - 질문 생성은 LLM 기반 fast PT1 engine이 수행한다.
-  - LLM 응답이 target slot 일부를 누락하면 누락 slot만 `PRODUCT_PROMOTION_FALLBACK_QUESTIONS`로 보강한다. 이는 질문 surface 복구용이며, 점수/충분성 판단에는 사용하지 않는다.
+  - LLM 응답이 target slot 일부를 누락하면 누락 slot만 category별 안전 질문으로 보강한다. 이는 질문 surface 복구용이며, 점수/충분성 판단에는 사용하지 않는다.
   - LLM 호출 실패, timeout, 텍스트 분류 실패는 fallback 질문으로 덮지 않고 activity 실패로 남긴다.
   - 후보 기획안 생성, blueprint 생성, critic bundle, repair loop는 pt.1에서 실행하지 않는다.
-  - 우선순위가 높은 질문 카드 최대 6개를 동시에 보여줄 수 있다.
+  - 질문 카드는 고정 개수로 자르지 않고 현재 부족한 슬롯/필드에 필요한 만큼 보여준다.
   - 각 카드에는 질문 번호, 질문 본문, 분석 근거 텍스트, 응답 UI가 함께 있다.
   - 기본 응답 UI는 카드형 선택지 + 직접 입력이다.
   - `core_subject`가 상품군명 수준으로 vague이면 선택지 대신 상품정보 폼을 렌더링한다. 폼은 상품명/모델명, 상품 URL, 가격대, 핵심 기능, 차별점, 근거/장면을 받는다.
@@ -154,13 +154,16 @@
   - 필수 슬롯 충족도가 기준선에 도달하면 pt.2로 넘어간다.
   - 현재 하네스 기준선은 `canonicalSlotState.required_slots` 중 최소 3개 이상 충족과 `canonicalSlotState.priority_slots` 상위 2개 충족이다.
 - `candidateAngles`는 pt.1의 핵심 surface가 아니라 보조 surface다.
-- MVP 상품홍보 질문 우선순위는 아래 필수 슬롯을 따른다.
-  1. `target_audience`
-  2. `viewer_problem`
-  3. `main_benefit`
-  4. `cta_goal`
-  5. `benchmark_transfer_intent`
-  6. `proof_source`
+- 상품홍보 질문 우선순위는 아래 필수 슬롯을 따른다.
+  1. `core_subject`
+  2. `target_audience`
+  3. `hook_point`
+  4. `story_direction`
+  5. `core_message`
+  6. `target_reaction`
+  7. `proof_source`
+  8. `cta_goal`
+  9. `production_constraints`
 - 각 질문은 가능하면 분석 근거를 먼저 보여주고, 선택지형 응답을 우선 제시해야 한다. 단, 사용자가 직접 식별 정보를 적어야 하는 상품 구체화 슬롯은 form을 우선한다.
 - 각 질문은 typed contract를 지향한다.
   - `questionId`

@@ -115,13 +115,74 @@ class ProjectIntakeServiceTest {
         assertThat(factSheetCaptor.getValue().getFactSheetPayload()).containsEntry("shoot_environment", "집 거실에서 제품 사용 장면 촬영 가능");
         assertThat(factSheetCaptor.getValue().getFactSheetPayload()).doesNotContainKey("shoot_planned");
         assertThat(response.normalizedFormPayload()).containsEntry("required_fields_completed", true);
+        assertThat(response.normalizedFormPayload()).containsEntry("frontendCategoryKey", "product-promo");
+        assertThat(response.normalizedFormPayload()).containsEntry("categoryVariant", "product_promotion");
         assertThat(((Map<?, ?>) response.normalizedFormPayload().get("fixed_inputs")).get("shoot_planned")).isEqualTo(true);
+        assertThat(((Map<?, ?>) response.normalizedFormPayload().get("fixed_inputs")).get("frontendCategoryKey"))
+                .isEqualTo("product-promo");
+        assertThat(((Map<?, ?>) response.normalizedFormPayload().get("fixed_inputs")).get("categoryVariant"))
+                .isEqualTo("product_promotion");
         assertThat(((Map<?, ?>) response.normalizedFormPayload().get("fixed_inputs")).get("core_material"))
                 .isEqualTo("집에서 제품 사용 장면과 패키지 컷");
         assertThat(((Map<?, ?>) response.normalizedFormPayload().get("fixed_inputs")).get("shoot_environment"))
                 .isEqualTo("집 거실에서 제품 사용 장면 촬영 가능");
         assertThat(((Map<?, ?>) response.normalizedFormPayload().get("input_quality")).get("completeness_score")).isEqualTo(1.0);
         assertThat(signalCaptor.getValue().category()).isEqualTo("PRODUCT_PROMOTION");
+    }
+
+    @Test
+    @DisplayName("프론트 카테고리 key는 Spring에서 개별 카테고리로 보존하고 필드는 공통 구조로 정규화한다")
+    void submitIntake_shouldPreserveFrontendCategoryVariantWithUnifiedFields() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+        project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.INTAKE_FORM);
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(project.getProjectId()))
+                .willReturn(Optional.empty());
+        given(intakeSubmissionRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        given(productFactSheetRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(ProjectView.from(project)));
+        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
+
+        IntakeResponse response = projectIntakeService.submitIntake(
+                project.getProjectId(),
+                userId,
+                new SubmitIntakeRequest(
+                        "self-narrative",
+                        new SubmitIntakeRequest.IntakePayload(
+                                null,
+                                "face-cam",
+                                null,
+                                30,
+                                true,
+                                "책상 앞에서 직접 이야기 가능",
+                                "대학생 창업 실패 후 첫 매출 경험"
+                        )
+                )
+        );
+
+        ArgumentCaptor<ProjectWorkflowSubmitIntakeSignal> signalCaptor =
+                ArgumentCaptor.forClass(ProjectWorkflowSubmitIntakeSignal.class);
+        verify(temporalWorkflowGateway).submitIntake(signalCaptor.capture());
+
+        assertThat(project.getCategory()).isEqualTo(ContentCategory.SELF_NARRATIVE);
+        assertThat(response.category()).isEqualTo("SELF_NARRATIVE");
+        assertThat(response.normalizedFormPayload()).containsEntry("category", "SELF_NARRATIVE");
+        assertThat(response.normalizedFormPayload()).containsEntry("frontendCategoryKey", "self-narrative");
+        assertThat(response.normalizedFormPayload()).containsEntry("categoryVariant", "self_narrative");
+        assertThat(response.normalizedFormPayload()).containsKeys(
+                "required_fields_completed",
+                "missing_fields",
+                "raw_input_summary",
+                "input_quality",
+                "fixed_inputs"
+        );
+        assertThat(response.productFactSheet()).containsEntry("frontendCategoryKey", "self-narrative");
+        assertThat(response.productFactSheet()).containsEntry("categoryVariant", "self_narrative");
+        assertThat(signalCaptor.getValue().category()).isEqualTo("SELF_NARRATIVE");
+        assertThat(signalCaptor.getValue().normalizedPayload()).containsEntry("frontendCategoryKey", "self-narrative");
     }
 
     @Test

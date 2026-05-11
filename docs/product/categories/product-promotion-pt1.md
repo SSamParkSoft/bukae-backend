@@ -6,9 +6,9 @@ Status: MVP canonical
 
 ## 목적
 
-`PRODUCT_PROMOTION`은 MVP에서 유일하게 품질을 고정하는 PT1 카테고리다.
+`PRODUCT_PROMOTION`은 홍보/전환형 PT1 카테고리다.
 
-다른 카테고리는 MVP 이후 확장 대상이며, 현재 구현과 QA는 이 문서를 기준으로 판단한다.
+다른 카테고리도 같은 question contract를 공유하되, category별 prompt variant와 slot profile을 따른다.
 
 PT1의 목적은 상품홍보 촬영가이드 초안을 만들 수 있을 만큼의 핵심 정보를 빠르게 확보하는 것이다. PT1은 상세 기획안 작성 단계가 아니며, PT2 대화형 refinement는 이후 보완 단계로 둔다.
 
@@ -33,22 +33,23 @@ PT1이 초안 작성 가능 상태가 되려면 아래 슬롯이 필요하다.
 
 - `core_subject`: 정확히 무엇을 홍보하는가
 - `target_audience`: 누구에게 말하는가
-- `viewer_problem`: 그 사람이 이미 겪는 불편/욕구는 무엇인가
-- `main_benefit`: 이 제품을 선택해야 하는 핵심 이유는 무엇인가
+- `hook_point`: 초반에 어떤 문제/욕구/장면으로 붙잡을 것인가
+- `story_direction`: 레퍼런스 구조를 어떤 흐름으로 적용할 것인가
+- `core_message`: 영상이 끝난 뒤 남길 핵심 인식은 무엇인가
+- `target_reaction`: 시청자가 어떤 반응을 하게 만들 것인가
 - `proof_source`: 믿게 만들 근거/장면/자료는 무엇인가
 - `cta_goal`: 보고 나서 어떤 행동을 하게 만들 것인가
-- `benchmark_transfer_intent`: 레퍼런스 구조를 어떤 방식으로 우리 영상에 적용할 것인가
 - `production_constraints`: 실제 촬영 가능 환경/제약/사용 가능한 소스는 무엇인가
 
 ## Draftable 기준
 
 `canonicalSlotState.readiness_level >= DRAFTABLE`을 PT1 완료 기준으로 사용한다.
 
-MVP에서 `PRODUCT_PROMOTION`은 아래 조건을 만족해야 `DRAFTABLE`로 본다.
+`PRODUCT_PROMOTION`은 아래 조건을 만족해야 `DRAFTABLE`로 본다.
 
 - `core_subject`는 반드시 충분해야 한다.
-- 8개 필수 슬롯 중 핵심 6개(`core_subject`, `target_audience`, `viewer_problem`, `main_benefit`, `proof_source`, `cta_goal`)가 먼저 채워져야 한다.
-- `benchmark_transfer_intent`, `production_constraints`는 기획 정교화 품질을 끌어올리는 canonical 슬롯으로 함께 수집한다.
+- 9개 필수 슬롯 중 핵심 슬롯(`core_subject`, `target_audience`, `hook_point`, `story_direction`, `core_message`, `target_reaction`, `proof_source`, `cta_goal`)이 먼저 채워져야 한다.
+- `production_constraints`는 기획 정교화 품질을 끌어올리는 canonical 슬롯으로 함께 수집한다.
 - `proof_source`가 비어 있으면 신뢰 기반 촬영가이드 품질이 낮아지므로 follow-up 우선순위를 높인다.
 - 답변 개수만으로 완료 판단하지 않는다.
 
@@ -116,12 +117,13 @@ MVP에서 `PRODUCT_PROMOTION`은 아래 조건을 만족해야 `DRAFTABLE`로 �
 
 1. `core_subject`
 2. `target_audience`
-3. `viewer_problem`
-4. `main_benefit`
-5. `proof_source`
-6. `cta_goal`
-7. `benchmark_transfer_intent`
-8. `production_constraints`
+3. `hook_point`
+4. `story_direction`
+5. `core_message`
+6. `target_reaction`
+7. `proof_source`
+8. `cta_goal`
+9. `production_constraints`
 
 질문 수는 더 이상 6개로 자르지 않는다. 필수 정보가 비어 있으면 필요한 슬롯을 모두 surface할 수 있다.
 
@@ -137,11 +139,10 @@ LLM 질문 생성이 정상 응답을 반환했지만 target slot 일부를 빠�
 
 아래 카테고리는 같은 문서 구조로 확장한다.
 
+- `INFORMATION`
 - `REVIEW`
 - `TUTORIAL`
 - `VLOG`
-- `PERSONAL_BRANDING`
-- `VENUE_PROMOTION`
-- `ENTERTAINMENT`
-
-MVP에서는 위 카테고리의 품질을 출시 기준으로 평가하지 않는다.
+- `SELF_NARRATIVE`
+- `CHALLENGE_MEME`
+- `INTERVIEW_TALK`

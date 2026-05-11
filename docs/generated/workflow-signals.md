@@ -4,7 +4,18 @@
 
 - benchmark 제출
 - intake 제출
+  - `category`: Spring이 보존하는 개별 카테고리명
+    - `PRODUCT_PROMOTION`
+    - `INFORMATION`
+    - `REVIEW`
+    - `VLOG`
+    - `SELF_NARRATIVE`
+    - `CHALLENGE_MEME`
+    - `INTERVIEW_TALK`
+    - `TUTORIAL`
   - payload 주요 필드
+    - `frontendCategoryKey`
+    - `categoryVariant`
     - `categoryCustom`
     - `faceExposurePlan`
     - `faceExposureCustom`

@@ -15,8 +15,15 @@
   - public `analysisRawPayload`는 소스/플랫폼/페이싱 같은 최소 호환 필드만 담는다.
   - DB 저장본과 AI execution context의 raw payload는 planning/generation 내부 근거를 위해 별도로 유지한다.
 - `IntakeResponse`
+  - `category`
+    - 프론트 8개 카테고리를 Spring category로 각각 보존한다.
+    - 예: `information`은 `INFORMATION`, `tutorial`은 `TUTORIAL`로 분리한다.
+  - `normalizedFormPayload`
+    - `frontendCategoryKey`: 프론트 선택값 기반 key. 예: `self-narrative`
+    - `categoryVariant`: AI prompt bundle 선택 key. 예: `self_narrative`
   - `normalizedFormPayload.fixed_inputs`
-    - `category_custom`, `face_exposure_plan`, `face_exposure_custom`, `target_duration_sec`, `shoot_environment`, `core_material`를 핵심으로 담는다.
+    - 카테고리별로 필드를 늘리지 않고 공통 fixed input을 유지한다.
+    - `frontendCategoryKey`, `categoryVariant`, `category_custom`, `face_exposure_plan`, `face_exposure_custom`, `target_duration_sec`, `shoot_environment`, `core_material`를 핵심으로 담는다.
   - `normalizedFormPayload.missing_fields`
     - planning 전에 다시 확인해야 할 프리세팅 빈값을 담는다.
   - `normalizedFormPayload.input_quality`
@@ -44,7 +51,7 @@
   - `canonicalSlotState`
     - 상품홍보 MVP 기준 canonical 8개 슬롯 상태를 담는다.
     - `required_slots`, `filled_slots`, `missing_slots`, `supporting_slots`, `slot_status`를 기준으로 읽는다.
-    - 핵심 슬롯은 `core_subject`, `target_audience`, `viewer_problem`, `main_benefit`, `proof_source`, `cta_goal`, `benchmark_transfer_intent`, `production_constraints`다.
+    - 핵심 슬롯은 `core_subject`, `target_audience`, `hook_point`, `story_direction`, `core_message`, `target_reaction`, `proof_source`, `cta_goal`, `production_constraints`다.
     - revise 흐름에서는 `reopened_slots`, `priority_slots`, `revision_target_slots`, `requested_values`, `revision_summary`를 함께 읽는다.
   - `planningSurface`
     - PT2에서는 `detail_gap_state`, `ready_to_finalize`를 노출한다.
@@ -56,17 +63,17 @@
   - 승인 가능한 기획안 버전과 보정 메모를 담는다.
 - `GenerationResponse`
   - Scene별 산출물, quality surface, artifact metadata를 담는다.
-  - target typed `scenes[]`
-    - `sceneNumber`
-    - `sceneType`
-    - `sceneTypeLabel`
-    - `startTimeSec`
-    - `endTimeSec`
-    - `durationSec`
-    - `badgeLabel`
-    - `visualGuide`
-    - `subtitleScript`
-    - `audioScript`
+  - 현재 scene preview는 top-level typed `scenes[]`가 아니라 `guidePreview.scenes` raw surface에 들어 있다.
+  - `guidePreview.scenes[]`
+    - `scene_no`
+    - `title`
+    - `visual`
+    - `shot_type`
+    - `duration_sec`
+    - `narration`
+    - `caption`
+    - `props`
+    - `checklist`
   - `generationQualityReview`
     - generation 품질 평가 surface를 담는다.
   - `variantBundle`
