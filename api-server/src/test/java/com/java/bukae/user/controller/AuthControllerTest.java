@@ -11,7 +11,7 @@ import com.java.bukae.security.jwt.JwtTokenProvider;
 import com.java.bukae.security.oauth.CustomOAuth2UserService;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
-import com.java.bukae.user.dto.auth.TokenResponse;
+import com.java.bukae.user.dto.auth.TokenReissueResult;
 import com.java.bukae.user.service.auth.AuthService;
 import io.github.bucket4j.Bucket;
 import jakarta.servlet.http.Cookie;
@@ -98,12 +98,15 @@ class AuthControllerTest {
         class ReissueTest {
 
                 @Test
-                @DisplayName("refreshToken_shouldReturn200_whenValid: 유효한 RefreshToken 요청 시 200 OK와 신규 토큰을 반환한다")
+                @DisplayName("refreshToken_shouldReturn200_whenValid: 유효한 RefreshToken 요청 시 200 OK와 신규 access token만 본문에 반환한다")
                 void refreshToken_shouldReturn200_whenValid() throws Exception {
                         // given
                         String oldRefreshToken = "old-refresh-token";
 
-                        TokenResponse mockResponse = TokenResponse.of("new-access-token", 1800L, "new-refresh-token",
+                        TokenReissueResult mockResponse = TokenReissueResult.of(
+                                        "new-access-token",
+                                        1800L,
+                                        "new-refresh-token",
                                         604800L);
                         given(authService.reissue(anyString())).willReturn(mockResponse);
 
@@ -115,7 +118,8 @@ class AuthControllerTest {
                                         .andDo(print())
                                         .andExpect(status().isOk())
                                         .andExpect(jsonPath("$.accessToken").value("new-access-token"))
-                                        .andExpect(jsonPath("$.refreshToken").value("new-refresh-token"))
+                                        .andExpect(jsonPath("$.refreshToken").doesNotExist())
+                                        .andExpect(jsonPath("$.refreshExpiresIn").doesNotExist())
                                         .andExpect(cookie().value("refresh_token", "new-refresh-token"))
                                         .andExpect(header().stringValues("Set-Cookie",
                                                         org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.allOf(

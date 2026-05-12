@@ -3,7 +3,7 @@ package com.java.bukae.user.service;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.security.jwt.JwtTokenProvider;
-import com.java.bukae.user.dto.auth.TokenResponse;
+import com.java.bukae.user.dto.auth.TokenReissueResult;
 import com.java.bukae.user.entity.auth.RefreshToken;
 import com.java.bukae.user.entity.account.User;
 import com.java.bukae.user.entity.account.UserStatus;
@@ -75,7 +75,7 @@ class AuthServiceTest {
             given(tokenProvider.generateRefreshToken(nullable(Authentication.class))).willReturn("new_refresh_token");
 
             // when
-            TokenResponse response = authService.reissue(originalRefreshToken);
+            TokenReissueResult response = authService.reissue(originalRefreshToken);
 
             // then
             assertThat(response.accessToken()).isEqualTo("new_access_token");

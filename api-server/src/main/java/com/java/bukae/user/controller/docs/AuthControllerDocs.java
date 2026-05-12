@@ -24,11 +24,11 @@ import org.springframework.http.ResponseEntity;
 public interface AuthControllerDocs {
 
         @Operation(summary = "액세스 토큰 재발급 (RTR 적용)", description = """
-                        기존 Access Token이 만료되었을 때, **Refresh Token**을 검증하여 새로운 토큰 쌍을 발급합니다.
+                        기존 Access Token이 만료되었을 때, **Refresh Token**을 검증하여 새 Access Token을 발급합니다.
 
                         ### 🛡️ 보안 정책: RTR (Refresh Token Rotation)
                         1. **일회용 원칙:** 사용된 Refresh Token은 즉시 **폐기**됩니다.
-                        2. **재발급:** 응답으로 **새 Access Token**과 **새 Refresh Token**이 모두 내려갑니다.
+                        2. **재발급:** 응답 Body에는 **새 Access Token**만 내려가고, 새 Refresh Token은 Cookie로만 갱신됩니다.
                         3. **클라이언트 조치:**
                            - Access Token: 응답 Body의 `accessToken` 사용
                            - Refresh Token: 응답 **Set-Cookie** 헤더를 통해 브라우저 쿠키(HttpOnly) 자동 갱신

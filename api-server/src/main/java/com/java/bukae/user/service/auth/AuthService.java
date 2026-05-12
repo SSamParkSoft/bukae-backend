@@ -4,7 +4,7 @@ import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.security.jwt.JwtTokenProvider;
 import com.java.bukae.security.principal.UserPrincipal;
-import com.java.bukae.user.dto.auth.TokenResponse;
+import com.java.bukae.user.dto.auth.TokenReissueResult;
 import com.java.bukae.user.entity.auth.RefreshToken;
 import com.java.bukae.user.entity.account.User;
 import com.java.bukae.user.entity.account.UserStatus;
@@ -52,11 +52,11 @@ public class AuthService {
      * </p>
      * 
      * @param refreshToken 클라이언트로부터 전달받은 리프레시 토큰 (Raw String)
-     * @return TokenResponse (신규 AccessToken, RefreshToken 포함)
+     * @return TokenReissueResult (신규 AccessToken, RefreshToken 포함)
      * @throws BusinessException 유효하지 않거나 만료된 토큰인 경우
      */
     @Transactional
-    public TokenResponse reissue(String refreshToken) {
+    public TokenReissueResult reissue(String refreshToken) {
         // 1. [Stateless] 토큰 자체의 서명 및 구조 유효성 검증
         validateTokenStateless(refreshToken);
 
@@ -154,7 +154,7 @@ public class AuthService {
      * [토큰 교체 (Rotation)]
      * RTR 정책에 따라 기존 토큰을 무효화(값 교체)하고 새 토큰을 발급합니다.
      */
-    private TokenResponse rotateTokens(User user, RefreshToken existingToken) {
+    private TokenReissueResult rotateTokens(User user, RefreshToken existingToken) {
         // 1. 인증 객체 생성
         Authentication authentication = createAuthentication(user);
 
@@ -167,7 +167,7 @@ public class AuthService {
 
         log.info("✅ [AUTH] 토큰 재발급 완료 - User: {}", user.getEmail());
 
-        return TokenResponse.of(
+        return TokenReissueResult.of(
                 newAccessToken,
                 accessTokenExpirationMs / 1000,
                 newRefreshToken,

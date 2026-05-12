@@ -52,7 +52,7 @@ public class ProjectPlanningService {
 
     public PlanningResponse getPlanning(UUID projectId, UUID userId) {
         Project project = findOwnedProjectOrThrow(projectId, userId);
-        ensurePlanningEligible(projectId, project);
+        ensurePlanningReadable(projectId, project);
 
         PlanningSession session = planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
                 .orElse(null);
@@ -72,7 +72,7 @@ public class ProjectPlanningService {
             SubmitPlanningMessageRequest request
     ) {
         Project project = findOwnedProjectOrThrow(projectId, userId);
-        ensurePlanningEligible(projectId, project);
+        ensurePlanningMutable(projectId, project);
 
         PlanningSession session = planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
                 .orElseGet(() -> planningSessionRepository.save(PlanningSession.create(projectId, "revise")));
@@ -193,7 +193,7 @@ public class ProjectPlanningService {
             RequestPlanningRefreshRequest request
     ) {
         Project project = findOwnedProjectOrThrow(projectId, userId);
-        ensurePlanningEligible(projectId, project);
+        ensurePlanningMutable(projectId, project);
 
         PlanningSession session = planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
                 .orElseGet(() -> planningSessionRepository.save(PlanningSession.create(projectId, request.refreshMode().trim())));
@@ -409,7 +409,23 @@ public class ProjectPlanningService {
         return normalized;
     }
 
-    private void ensurePlanningEligible(UUID projectId, Project project) {
+    private void ensurePlanningReadable(UUID projectId, Project project) {
+        ensureLatestIntakeExists(projectId, project);
+        if (isFailedPlanningProject(project)) {
+            return;
+        }
+        ensureActivePlanningStatus(projectId, project);
+    }
+
+    private void ensurePlanningMutable(UUID projectId, Project project) {
+        ensureLatestIntakeExists(projectId, project);
+        if (project.getStatus() == ProjectStatus.FAILED && isRetryablePlanningFailure(projectId, project)) {
+            return;
+        }
+        ensureActivePlanningStatus(projectId, project);
+    }
+
+    private void ensureLatestIntakeExists(UUID projectId, Project project) {
         if (intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(projectId).isEmpty()) {
             throw new BusinessException(
                     ErrorCode.INVALID_INPUT_VALUE,
@@ -421,9 +437,9 @@ public class ProjectPlanningService {
                             + ", next_action=프론트는 intake 제출 완료 후 GET /planning 또는 POST /planning/messages를 호출해야 합니다."
             );
         }
-        if (project.getStatus() == ProjectStatus.FAILED && isRetryablePlanningFailure(projectId, project)) {
-            return;
-        }
+    }
+
+    private void ensureActivePlanningStatus(UUID projectId, Project project) {
         if (project.getStatus() != ProjectStatus.PLANNING_READY
                 && project.getStatus() != ProjectStatus.PLANNING_IN_PROGRESS
                 && project.getStatus() != ProjectStatus.BRIEF_REVIEW_READY) {
@@ -439,6 +455,11 @@ public class ProjectPlanningService {
                 + ", allowed_statuses=[PLANNING_READY, PLANNING_IN_PROGRESS, BRIEF_REVIEW_READY]"
                 + ", retryable_failed_planning_allowed=true"
                 + ", next_action=" + planningNextAction(project);
+    }
+
+    private boolean isFailedPlanningProject(Project project) {
+        return project.getStatus() == ProjectStatus.FAILED
+                && project.getCurrentStep() == ProjectCurrentStep.PLANNING;
     }
 
     private String planningNextAction(Project project) {

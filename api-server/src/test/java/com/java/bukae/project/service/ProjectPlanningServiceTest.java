@@ -29,6 +29,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -145,6 +146,51 @@ class ProjectPlanningServiceTest {
         assertThat(response.evaluationTrace()).containsEntry("slot_coverage", 0.8);
         assertThat(response.latencyTrace()).containsEntry("total_latency_ms", 1432);
         assertThat(response.messages()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("planning 조회는 PT1 실패 상태에서도 200 응답으로 failure surface를 반환해야 한다")
+    void getPlanning_shouldReturnFailureSurfaceWhenPlanningFailed() {
+        Fixture fixture = Fixture.create();
+        fixture.project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
+        fixture.project.markFailed("planning_pt1_failed", "PT1 질문 생성 중 오류가 발생했습니다.");
+
+        PlanningSession session = PlanningSession.create(fixture.project.getProjectId(), "pt1_fast");
+        session.updateStatus(PlanningStatus.FAILED);
+        session.updateSummary("PT1 질문 생성 중 오류가 발생했습니다.");
+
+        PlanningView planningView = PlanningView.create(fixture.project.getProjectId(), session.getPlanningSessionId());
+        planningView.updateFailure(
+                session.getPlanningSessionId(),
+                PlanningStatus.FAILED,
+                "PT1 질문 생성 중 오류가 발생했습니다.",
+                "planning_pt1_failed",
+                "PT1 질문 생성 중 오류가 발생했습니다.",
+                false,
+                "잠시 후 다시 시도해 주세요.",
+                "intake",
+                LocalDateTime.parse("2026-05-12T10:15:30")
+        );
+
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(fixture.intakeSubmission));
+        given(planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(session));
+        given(planningViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(planningView));
+        given(planningMessageRepository.findByPlanningSessionIdOrderByCreatedAtAsc(session.getPlanningSessionId()))
+                .willReturn(List.of());
+
+        PlanningResponse response = projectPlanningService.getPlanning(fixture.project.getProjectId(), fixture.userId);
+
+        assertThat(response.projectStatus()).isEqualTo(ProjectStatus.FAILED.name());
+        assertThat(response.currentStep()).isEqualTo(ProjectCurrentStep.PLANNING.name());
+        assertThat(response.planningStatus()).isEqualTo(PlanningStatus.FAILED.name());
+        assertThat(response.failure()).isNotNull();
+        assertThat(response.failure().category()).isEqualTo("planning_pt1_failed");
+        assertThat(response.failure().summary()).isEqualTo("PT1 질문 생성 중 오류가 발생했습니다.");
+        assertThat(response.failure().retryable()).isFalse();
+        assertThat(response.failure().code()).isEqualTo("planning_pt1_failed");
     }
 
     @Test
@@ -334,6 +380,45 @@ class ProjectPlanningServiceTest {
         assertThat(response.planningMode()).isEqualTo("more_options");
         assertThat(signalCaptor.getValue().messageType()).isEqualTo("refresh_request");
         assertThat(signalCaptor.getValue().message()).isEqualTo("refresh_mode=more_options");
+    }
+
+    @Test
+    @DisplayName("planning 메시지 제출은 실패한 non-retryable planning 프로젝트에서는 차단해야 한다")
+    void submitPlanningMessage_shouldRejectNonRetryableFailedPlanning() {
+        Fixture fixture = Fixture.create();
+        fixture.project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
+        fixture.project.markFailed("planning_pt1_failed", "PT1 질문 생성 중 오류가 발생했습니다.");
+
+        PlanningSession session = PlanningSession.create(fixture.project.getProjectId(), "pt1_fast");
+        PlanningView planningView = PlanningView.create(fixture.project.getProjectId(), session.getPlanningSessionId());
+        planningView.updateFailure(
+                session.getPlanningSessionId(),
+                PlanningStatus.FAILED,
+                "PT1 질문 생성 중 오류가 발생했습니다.",
+                "planning_pt1_failed",
+                "PT1 질문 생성 중 오류가 발생했습니다.",
+                false,
+                "잠시 후 다시 시도해 주세요.",
+                "intake",
+                LocalDateTime.parse("2026-05-12T10:15:30")
+        );
+
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(fixture.intakeSubmission));
+        given(planningViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(planningView));
+
+        assertThatThrownBy(() -> projectPlanningService.submitPlanningMessage(
+                fixture.project.getProjectId(),
+                fixture.userId,
+                new SubmitPlanningMessageRequest("다시 진행해줘", "free_text")
+        ))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("planning 접근 불가")
+                .hasMessageContaining("current_status=FAILED")
+                .hasMessageContaining("retryable planning failure가 아니면");
+
+        verify(temporalWorkflowGateway, never()).submitPlanningMessage(any());
     }
 
     @Test

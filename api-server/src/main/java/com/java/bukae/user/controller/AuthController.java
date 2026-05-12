@@ -5,6 +5,7 @@ import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.security.util.CookieUtils;
 import com.java.bukae.user.controller.docs.AuthControllerDocs;
+import com.java.bukae.user.dto.auth.TokenReissueResult;
 import com.java.bukae.user.dto.auth.TokenResponse;
 import com.java.bukae.user.service.auth.AuthService;
 import jakarta.servlet.http.Cookie;
@@ -35,11 +36,11 @@ public class AuthController implements AuthControllerDocs {
                 .map(Cookie::getValue)
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN));
 
-        TokenResponse tokenResponse = authService.reissue(refreshToken);
-        CookieUtils.addCookie(request, response, "refresh_token", tokenResponse.refreshToken(),
-                tokenResponse.refreshExpiresIn());
+        TokenReissueResult tokenReissueResult = authService.reissue(refreshToken);
+        CookieUtils.addCookie(request, response, "refresh_token", tokenReissueResult.refreshToken(),
+                tokenReissueResult.refreshExpiresIn());
 
-        return ResponseEntity.ok(tokenResponse);
+        return ResponseEntity.ok(tokenReissueResult.toTokenResponse());
     }
 
     @Override

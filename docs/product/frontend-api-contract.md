@@ -63,6 +63,8 @@ OAuth 성공 리다이렉트는 기본적으로 URL query에 access token을 싣
 
 `POST /planning/messages`는 비동기 workflow signal을 큐잉한다.
 응답은 pending surface일 수 있으므로 다음 질문이나 finalize 완료 여부는 `GET /planning` polling으로 확정한다.
+`GET /planning`은 planning 단계에서 실패한 프로젝트도 200으로 `failure` surface를 반환한다.
+단, 실패한 non-retryable 프로젝트의 `POST /planning/messages`, `POST /planning/refresh-options`는 상태 복구 API가 아니므로 차단된다.
 
 Polling 종료 기준:
 
