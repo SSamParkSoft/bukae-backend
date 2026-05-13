@@ -1,125 +1,68 @@
 # ==============================================================================
-# [BUKAE] Local Development & Production Sync Environment
+# [BUKAE] Local API Server Stack
 # ==============================================================================
 #
-# * Expert Refactoring:
-#   1. RabbitMQ: 로컬 개발 전용 (guest/guest 고정) - AWS/Prod 환경변수 간섭 방지
-#   2. PostgreSQL: .env의 정보를 그대로 투영하여 Supabase 등 외부 DB 접속 보장
-#   3. Environment: application.properties 및 Workflow 환경 변수 동기화
+# The active runtime is project-only:
+# Frontend -> Spring API -> Temporal -> bukae-ai worker -> Spring projections.
+# Legacy RabbitMQ/Celery studio workers are intentionally not part of this stack.
 #
 # ==============================================================================
 
-# [1] 공통 설정 (Anchors)
 x-common-env: &common-env
   env_file:
     - ./.env
   environment:
     TZ: Asia/Seoul
 
-x-worker-base: &worker-base
-  build: ./worker
-  restart: on-failure
-  depends_on:
-    rabbitmq:
-      condition: service_healthy
-  volumes:
-    - shared-workspace:/workspace
-  <<: *common-env
-
 services:
-  # ============================================================================
-  # 1. 메시지 큐 (RabbitMQ) - Local Only
-  # ============================================================================
-  rabbitmq:
-    image: rabbitmq:4.2.1
-    container_name: bukae-rabbitmq
-    ports:
-      - "5672:5672" # AMQP
-      - "15672:15672" # Management UI
-      - "61613:61613" # STOMP
-    environment:
-      TZ: Asia/Seoul
-      # [Local Hardcoded] 로컬은 무조건 guest/guest 사용
-      RABBITMQ_DEFAULT_USER: guest
-      RABBITMQ_DEFAULT_PASS: guest
-    command: >
-      bash -lc "rabbitmq-plugins enable --offline rabbitmq_stomp rabbitmq_management && rabbitmq-server"
-    healthcheck:
-      test: [ "CMD", "rabbitmq-diagnostics", "ping" ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  # ============================================================================
-  # 2. API Server (Spring Boot)
-  # ============================================================================
   api-server:
     build: ./api-server
     container_name: bukae-api-server
     ports:
       - "8080:8080"
-    depends_on:
-      rabbitmq:
-        condition: service_healthy
-    volumes:
-      - api-category-vector-cache:/workspace/cache
     <<: *common-env
     environment:
       TZ: Asia/Seoul
       SPRING_OUTPUT_ANSI_ENABLED: ALWAYS
 
-      # [Database Configuration] application.properties 매핑
       POSTGRES_HOST: ${POSTGRES_HOST}
       POSTGRES_PORT: ${POSTGRES_PORT:-5432}
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      SPRING_JPA_HIBERNATE_DDL_AUTO: ${SPRING_JPA_HIBERNATE_DDL_AUTO:-create}
+      SPRING_FLYWAY_ENABLED: ${SPRING_FLYWAY_ENABLED:-false}
 
-      # [RabbitMQ Connection] 내부 통신용 (Local Hardcoded)
-      RABBITMQ_HOST: rabbitmq
-      RABBITMQ_PORT: 5672
-      # application.properties가 참조하는 변수
-      RABBITMQ_DEFAULT_USER: guest
-      RABBITMQ_DEFAULT_PASS: guest
+      APP_TEMPORAL_ENABLED: ${APP_TEMPORAL_ENABLED:-true}
+      APP_TEMPORAL_TARGET: ${APP_TEMPORAL_TARGET:-127.0.0.1:7233}
+      APP_TEMPORAL_NAMESPACE: ${APP_TEMPORAL_NAMESPACE:-default}
+      APP_TEMPORAL_PROJECT_TASK_QUEUE: ${APP_TEMPORAL_PROJECT_TASK_QUEUE:-project-lifecycle}
+      APP_TEMPORAL_PROJECT_PERSISTENCE_TASK_QUEUE: ${APP_TEMPORAL_PROJECT_PERSISTENCE_TASK_QUEUE:-project-persistence}
+      APP_TEMPORAL_PROJECT_WORKFLOW_ID_PREFIX: ${APP_TEMPORAL_PROJECT_WORKFLOW_ID_PREFIX:-project}
+      APP_INTERNAL_WORKER_PROGRESS_TOKEN: ${APP_INTERNAL_WORKER_PROGRESS_TOKEN:-}
 
-      SPRING_RABBITMQ_HOST: rabbitmq
-      SPRING_RABBITMQ_PORT: 5672
-      SPRING_RABBITMQ_USERNAME: guest
-      SPRING_RABBITMQ_PASSWORD: guest
-      SPRING_RABBITMQ_VIRTUAL_HOST: /
-
-      # [RabbitMQ Routing] Production Identical
-      RABBITMQ_EXCHANGE_NAME: studio.exchange
-      RABBITMQ_WORK_QUEUE_NAME: studio.work.queue
-      RABBITMQ_WORK_ROUTING_KEY: studio.work.create
-      RABBITMQ_STATUS_QUEUE_NAME: studio.status.queue
-      RABBITMQ_STATUS_ROUTING_KEY: studio.status.update
-
-      # [Secrets & Keys] .env Pass-through
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:3002,https://bukae.co.kr,https://www.bukae.co.kr}
       APP_JWT_SECRET: ${APP_JWT_SECRET}
+      APP_JWT_ISSUER: ${APP_JWT_ISSUER:-https://api.bukae.app}
+      APP_JWT_AUDIENCE: ${APP_JWT_AUDIENCE:-bukae-api}
+      APP_JWT_CLOCK_SKEW_SECONDS: ${APP_JWT_CLOCK_SKEW_SECONDS:-60}
+      APP_SECURITY_REFRESH_ORIGIN_CHECK_ENABLED: ${APP_SECURITY_REFRESH_ORIGIN_CHECK_ENABLED:-true}
+      APP_SECURITY_REFRESH_ORIGIN_CHECK_ALLOW_MISSING: ${APP_SECURITY_REFRESH_ORIGIN_CHECK_ALLOW_MISSING:-false}
       APP_JWT_ACCESS_TOKEN_EXPIRATION_MS: ${APP_JWT_ACCESS_TOKEN_EXPIRATION_MS:-3600000}
       APP_JWT_REFRESH_TOKEN_EXPIRATION_MS: ${APP_JWT_REFRESH_TOKEN_EXPIRATION_MS:-604800000}
-
-      GOOGLE_API_KEY: ${GOOGLE_API_KEY}
-      GEMINI_MODEL_NAME: ${GEMINI_MODEL_NAME:-gemini-2.5-flash}
-      GEMINI_SEARCH_MODEL_NAME: ${GEMINI_SEARCH_MODEL_NAME:-gemini-2.5-flash}
-
-      ALIEXPRESS_APP_KEY: ${ALIEXPRESS_APP_KEY}
-      ALIEXPRESS_APP_SECRET: ${ALIEXPRESS_APP_SECRET}
-      ALI_CATEGORY_CACHE_PATH: ${ALI_CATEGORY_CACHE_PATH:-/workspace/cache/ali-categories.json}
-      ALI_CATEGORY_VECTOR_CACHE_PATH: ${ALI_CATEGORY_VECTOR_CACHE_PATH:-/workspace/cache/ali-category-vectors.json}
-
-      COUPANG_ACCESS_KEY: ${COUPANG_ACCESS_KEY}
-      COUPANG_SECRET_KEY: ${COUPANG_SECRET_KEY}
+      APP_COOKIE_SAME_SITE: ${APP_COOKIE_SAME_SITE:-Lax}
+      APP_COOKIE_SECURE: ${APP_COOKIE_SECURE:-auto}
 
       GOOGLE_LOGIN_CLIENT_ID: ${GOOGLE_LOGIN_CLIENT_ID}
       GOOGLE_LOGIN_CLIENT_SECRET: ${GOOGLE_LOGIN_CLIENT_SECRET}
       OAUTH_REDIRECT_URIS: ${OAUTH_REDIRECT_URIS}
       APP_OAUTH_ACCESS_TOKEN_QUERY_ENABLED: ${APP_OAUTH_ACCESS_TOKEN_QUERY_ENABLED:-false}
-      APP_COOKIE_SAME_SITE: ${APP_COOKIE_SAME_SITE:-Lax}
-      APP_COOKIE_SECURE: ${APP_COOKIE_SECURE:-auto}
 
-      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL}
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-${SUPABASE_KEY:-}}
+      SUPABASE_BUCKET_NAME: ${SUPABASE_BUCKET_NAME:-bukae-project-artifacts}
+      SUPABASE_SIGNED_URL_TTL_SECONDS: ${SUPABASE_SIGNED_URL_TTL_SECONDS:-900}
 
     healthcheck:
       test: [ "CMD", "curl", "-f", "http://localhost:8080/actuator/health || exit 1" ]
@@ -127,72 +70,3 @@ services:
       timeout: 5s
       retries: 10
       start_period: 30s
-
-  # ============================================================================
-  # 3. Worker - Heavy (Video Processing)
-  # ============================================================================
-  worker-heavy:
-    container_name: bukae-worker-heavy
-    # Workflow와 동일한 큐 구독 설정
-    command: [ "celery", "-A", "src.celery_app", "worker", "-Q", "studio.work.queue", "-c", "1", "-n", "heavy@%h", "--loglevel=info" ]
-    <<: *worker-base
-    environment:
-      TZ: Asia/Seoul
-      # [RabbitMQ] guest/guest Hardcoded
-      AMQP_URL: "amqp://guest:guest@rabbitmq:5672"
-
-      WORKER_CONCURRENCY: 1
-      RABBITMQ_EXCHANGE_NAME: studio.exchange
-      RABBITMQ_WORK_QUEUE_NAME: studio.work.queue
-      RABBITMQ_WORK_ROUTING_KEY: studio.work.create
-
-      # [Directories]
-      TEMP_DIR: /workspace/temp
-      ASSET_CACHE_DIR: /workspace/cache
-
-      # [Secrets]
-      GOOGLE_API_KEY: ${GOOGLE_API_KEY}
-      SUPABASE_URL: ${SUPABASE_URL}
-      SUPABASE_KEY: ${SUPABASE_KEY}
-      SUPABASE_BUCKET_NAME: ${SUPABASE_BUCKET_NAME}
-
-    healthcheck:
-      test: [ "CMD", "celery", "-A", "src.celery_app", "inspect", "ping", "-d", "heavy@localhost" ]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-
-  # ============================================================================
-  # 4. Worker - Light (Notification)
-  # ============================================================================
-  worker-light:
-    container_name: bukae-worker-light
-    # Workflow와 동일한 큐 구독 설정 (python.internal.status.queue)
-    command: [ "celery", "-A", "src.celery_app", "worker", "-Q", "python.internal.status.queue", "-P", "gevent", "-c", "10", "-n", "light@%h", "--loglevel=info" ]
-    <<: *worker-base
-    environment:
-      TZ: Asia/Seoul
-      # [RabbitMQ] guest/guest Hardcoded
-      AMQP_URL: "amqp://guest:guest@rabbitmq:5672"
-
-      WORKER_CONCURRENCY: 10
-      RABBITMQ_EXCHANGE_NAME: studio.exchange
-
-      # [Directories]
-      TEMP_DIR: /workspace/temp
-      ASSET_CACHE_DIR: /workspace/cache
-
-      GOOGLE_API_KEY: ${GOOGLE_API_KEY}
-      SUPABASE_URL: ${SUPABASE_URL}
-      SUPABASE_KEY: ${SUPABASE_KEY}
-      SUPABASE_BUCKET_NAME: ${SUPABASE_BUCKET_NAME}
-
-    healthcheck:
-      test: [ "CMD", "celery", "-A", "src.celery_app", "inspect", "ping", "-d", "light@localhost" ]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-
-volumes:
-  shared-workspace:
-  api-category-vector-cache:

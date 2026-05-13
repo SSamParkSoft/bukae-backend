@@ -7,7 +7,6 @@ import com.java.bukae.project.dto.response.StorageAssetListResponse;
 import com.java.bukae.project.dto.response.StorageAssetResponse;
 import com.java.bukae.project.repository.ProjectRepository;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpEntity;
@@ -49,12 +48,15 @@ public class ProjectStorageAssetService {
     @Value("${app.supabase.service-key:}")
     private String supabaseServiceKey;
 
-    @Value("${app.supabase.storage-bucket:videos}")
+    @Value("${app.supabase.storage-bucket:bukae-project-artifacts}")
     private String bucket;
+
+    @Value("${app.supabase.signed-url-ttl-seconds:900}")
+    private int signedUrlTtlSeconds;
 
     public ProjectStorageAssetService(
             ProjectRepository projectRepository,
-            @Qualifier("apiRestTemplate") RestTemplate restTemplate
+            RestTemplate restTemplate
     ) {
         this.projectRepository = projectRepository;
         this.restTemplate = restTemplate;
@@ -64,17 +66,18 @@ public class ProjectStorageAssetService {
         ensureOwnedProject(projectId, userId);
 
         if (!isConfigured()) {
-            return new StorageAssetListResponse(projectId, false, bucket, "", List.of());
+            return new StorageAssetListResponse(projectId, false, bucket, projectPrefix(userId, projectId), List.of());
         }
 
+        String sourcePrefix = projectPrefix(userId, projectId);
         Map<String, StorageAssetResponse> assetsByPath = new LinkedHashMap<>();
-        listAllAssetsInBucket().forEach(asset -> assetsByPath.put(asset.path(), asset));
+        listAllAssetsInBucket(sourcePrefix).forEach(asset -> assetsByPath.put(asset.path(), asset));
 
         return new StorageAssetListResponse(
                 projectId,
                 true,
                 bucket,
-                "",
+                sourcePrefix,
                 assetsByPath.values().stream()
                         .sorted(Comparator.comparing(StorageAssetResponse::path))
                         .toList()
@@ -88,7 +91,8 @@ public class ProjectStorageAssetService {
             throw new BusinessException(ErrorCode.SERVER_CONFIG_ERROR, "Supabase Storage 설정이 없어 삭제할 수 없습니다.");
         }
 
-        List<String> paths = normalizeRequestedPaths(rawPaths, "");
+        String sourcePrefix = projectPrefix(userId, projectId);
+        List<String> paths = normalizeRequestedPaths(rawPaths, sourcePrefix);
         if (paths.isEmpty()) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "삭제할 storage path를 선택해야 합니다.");
         }
@@ -102,13 +106,17 @@ public class ProjectStorageAssetService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "project를 찾을 수 없습니다."));
     }
 
-    private List<StorageAssetResponse> listAllAssetsInBucket() {
+    private String projectPrefix(UUID userId, UUID projectId) {
+        return "users/" + userId + "/projects/" + projectId;
+    }
+
+    private List<StorageAssetResponse> listAllAssetsInBucket(String sourcePrefix) {
         Map<String, StorageAssetResponse> assetsByPath = new LinkedHashMap<>();
         ArrayDeque<String> prefixes = new ArrayDeque<>();
         Set<String> visitedPrefixes = new LinkedHashSet<>();
 
-        prefixes.add("");
-        visitedPrefixes.add("");
+        prefixes.add(sourcePrefix);
+        visitedPrefixes.add(sourcePrefix);
 
         while (!prefixes.isEmpty()) {
             String prefix = prefixes.removeFirst();
@@ -243,11 +251,15 @@ public class ProjectStorageAssetService {
         Set<String> normalized = new LinkedHashSet<>();
         for (String rawPath : rawPaths) {
             String path = normalizeObjectPath(sourcePrefix, rawPath);
-            if (StringUtils.hasText(path)) {
+            if (StringUtils.hasText(path) && isPathUnderPrefix(path, sourcePrefix)) {
                 normalized.add(path);
             }
         }
         return new ArrayList<>(normalized);
+    }
+
+    private boolean isPathUnderPrefix(String path, String sourcePrefix) {
+        return path.equals(sourcePrefix) || path.startsWith(sourcePrefix + "/");
     }
 
     private String normalizeObjectPath(String prefix, String rawPath) {
@@ -282,11 +294,34 @@ public class ProjectStorageAssetService {
     }
 
     private String publicUrl(String path) {
-        return stripTrailingSlash(supabaseUrl)
-                + "/storage/v1/object/public/"
-                + encodePathSegment(bucket)
-                + "/"
-                + UriUtils.encodePath(path, StandardCharsets.UTF_8);
+        return signedUrl(path);
+    }
+
+    private String signedUrl(String path) {
+        try {
+            ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
+                    storageApiUrl("/object/sign/" + encodePathSegment(bucket) + "/" + UriUtils.encodePath(path, StandardCharsets.UTF_8)),
+                    HttpMethod.POST,
+                    new HttpEntity<>(Map.of("expiresIn", Math.max(60, signedUrlTtlSeconds)), storageHeaders()),
+                    new ParameterizedTypeReference<>() {
+                    }
+            );
+            Map<String, Object> body = response.getBody() != null ? response.getBody() : Map.of();
+            String signedUrl = stringValue(body.get("signedURL"));
+            if (!StringUtils.hasText(signedUrl)) {
+                signedUrl = stringValue(body.get("signedUrl"));
+            }
+            if (!StringUtils.hasText(signedUrl)) {
+                return "";
+            }
+            if (signedUrl.startsWith("http://") || signedUrl.startsWith("https://")) {
+                return signedUrl;
+            }
+            return stripTrailingSlash(supabaseUrl) + "/storage/v1" + signedUrl;
+        } catch (RestClientException error) {
+            log.warn("Supabase signed URL creation failed. path={}", path, error);
+            return "";
+        }
     }
 
     private static String stripTrailingSlash(String value) {

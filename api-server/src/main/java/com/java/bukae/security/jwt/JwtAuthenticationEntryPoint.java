@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.stereotype.Component;
 
@@ -81,11 +82,12 @@ public class JwtAuthenticationEntryPoint implements AuthenticationEntryPoint {
                 Object exceptionObj = request.getAttribute("exception");
                 ErrorCode errorCode;
 
-                if (exceptionObj instanceof io.jsonwebtoken.ExpiredJwtException) {
+                if (exceptionObj instanceof io.jsonwebtoken.ExpiredJwtException || isExpiredBearer(authException)) {
                         errorCode = ErrorCode.TOKEN_EXPIRED;
-                } else if (exceptionObj instanceof io.jsonwebtoken.JwtException) {
+                } else if (exceptionObj instanceof io.jsonwebtoken.JwtException
+                                || authException instanceof InvalidBearerTokenException) {
                         // 서명 불일치, 손상된 토큰 등 유효하지 않은 토큰
-                        errorCode = ErrorCode.ACCESS_DENIED;
+                        errorCode = ErrorCode.LOGIN_REQUIRED;
                 } else {
                         // 토큰이 없는 경우 등
                         errorCode = ErrorCode.LOGIN_REQUIRED;
@@ -112,6 +114,11 @@ public class JwtAuthenticationEntryPoint implements AuthenticationEntryPoint {
 
                 // flush()는 컨테이너가 처리하므로 필수는 아니지만, 명시적으로 작성하기도 함
                 // response.getWriter().flush();
+        }
+
+        private boolean isExpiredBearer(AuthenticationException authException) {
+                String message = authException.getMessage();
+                return message != null && message.toLowerCase().contains("expired");
         }
 
         private boolean isIgnoredTarget(String uri) {

@@ -47,39 +47,6 @@ public class AppConfig {
         return createRestTemplate(builder, Duration.ofSeconds(10), "Default");
     }
 
-    /**
-     * <h3>[고속] 쇼핑몰 검색 API용 RestTemplate</h3>
-     * <p>
-     * <b>전략: Fail-Fast (빠른 실패)</b><br>
-     * 사용자 경험(UX) 최적화를 위해 외부 쇼핑몰의 응답 지연을 허용하지 않습니다.
-     * 3초 이내에 응답이 없으면 즉시 연결을 끊고 예외를 발생시켜, 시스템 자원 고갈을 방지합니다.
-     * </p>
-     *
-     * @param builder Spring Boot가 제공하는 빌더
-     * @return 타임아웃 3초(Connect/Read)가 설정된 RestTemplate
-     */
-    @Bean("apiRestTemplate")
-    public RestTemplate apiRestTemplate(RestTemplateBuilder builder) {
-        return createRestTemplate(builder, Duration.ofSeconds(3), "FastAPI(Shopping)");
-    }
-
-    /**
-     * <h3>[AI] Gemini 연동용 RestTemplate</h3>
-     * <p>
-     * <b>전략: Sufficient Wait (충분한 대기)</b><br>
-     * LLM(Large Language Model)의 추론 및 텍스트 생성 시간을 고려하여
-     * 일반적인 API보다 긴 대기 시간을 허용합니다. 단, 15초를 임계치로 두어
-     * 무한 대기 상태(Hanging)를 방지합니다.
-     * </p>
-     *
-     * @param builder Spring Boot가 제공하는 빌더
-     * @return 타임아웃 15초가 설정된 RestTemplate
-     */
-    @Bean("geminiRestTemplate")
-    public RestTemplate geminiRestTemplate(RestTemplateBuilder builder) {
-        return createRestTemplate(builder, Duration.ofSeconds(80), "Gemini(AI)");
-    }
-
     private RestTemplate createRestTemplate(RestTemplateBuilder builder, Duration readTimeout, String name) {
         log.info("🌐 [인프라] RestTemplate({}) 초기화 | ReadTimeout: {}초", name, readTimeout.getSeconds());
 

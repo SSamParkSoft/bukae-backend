@@ -33,8 +33,7 @@ public class TokenCleanupScheduler {
         try {
             LocalDateTime now = LocalDateTime.now();
 
-            // 리포지토리에서 만든 @Modifying 쿼리 호출
-            refreshTokenRepository.deleteAllByExpiryDateBefore(now);
+            refreshTokenRepository.deleteAllByExpiresAtBefore(now);
 
             log.info("✅ [Cleanup] 만료된 리프레시 토큰 정리가 완료되었습니다.");
         } catch (Exception e) {

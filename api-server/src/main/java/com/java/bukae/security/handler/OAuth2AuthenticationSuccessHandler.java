@@ -10,15 +10,13 @@ import com.java.bukae.security.oauth.OAuthRedirectValidator;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
 import com.java.bukae.security.util.CookieUtils;
-import com.java.bukae.user.entity.auth.RefreshToken;
-import com.java.bukae.user.repository.auth.RefreshTokenRepository;
+import com.java.bukae.user.service.auth.RefreshSessionService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.authentication.SimpleUrlAuthenticationSuccessHandler;
@@ -54,14 +52,11 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
 
     private final JwtTokenProvider jwtTokenProvider;
     private final HttpCookieOAuth2AuthorizationRequestRepository httpCookieOAuth2AuthorizationRequestRepository;
-    private final RefreshTokenRepository refreshTokenRepository;
+    private final RefreshSessionService refreshSessionService;
     private final ObjectMapper objectMapper; // JSON 응답 변환용
     private final OAuthRedirectValidator redirectValidator;
 
-    @Value("${app.jwt.refresh-token-expiration-ms}")
-    private long refreshTokenExpirationMs;
-
-    @Value("${app.oauth2.access-token-query-enabled:false}")
+    @org.springframework.beans.factory.annotation.Value("${app.oauth2.access-token-query-enabled:false}")
     private boolean accessTokenQueryEnabled;
 
     /**
@@ -105,39 +100,22 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
                 .map(Cookie::getValue);
         String targetUrl = redirectValidator.resolveAuthorizedRedirectUri(redirectUri);
 
-        // 1. Refresh Token 생성
-        String refreshToken = jwtTokenProvider.generateRefreshToken(authentication);
-
-        // 2. [DB 저장] 리프레시 토큰 상태 저장 (Upsert)
         UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
-        saveOrUpdateRefreshToken(principal.getId(), refreshToken);
+        String resolvedTargetUrl = Objects.requireNonNull(targetUrl);
 
-        // 3. 쿠키 및 리다이렉트 처리
-        addRefreshTokenCookie(request, response, refreshToken);
-
-        log.info("✅ [OAuth2-SUCCESS] 로그인 성공 및 DB 토큰 저장 완료 - User: {}", principal.getEmail());
-
-        if (!accessTokenQueryEnabled) {
-            return Objects.requireNonNull(targetUrl);
+        if (accessTokenQueryEnabled) {
+            // Legacy compatibility only. Generate this before issuing refresh state so a failure cannot leak a session.
+            String accessToken = jwtTokenProvider.generateAccessToken(authentication);
+            resolvedTargetUrl = UriComponentsBuilder.fromUriString(resolvedTargetUrl)
+                    .queryParam("accessToken", accessToken)
+                    .build().toUriString();
         }
 
-        String accessToken = jwtTokenProvider.generateAccessToken(authentication);
-        return UriComponentsBuilder.fromUriString(Objects.requireNonNull(targetUrl))
-                .queryParam("accessToken", accessToken)
-                .build().toUriString();
-    }
+        RefreshSessionService.IssuedRefreshToken issuedRefreshToken = refreshSessionService.issueForLogin(principal.getId(), request);
+        addRefreshTokenCookie(request, response, issuedRefreshToken.rawToken(), issuedRefreshToken.expiresInSeconds());
 
-    /**
-     * ✅ 사용자의 기존 리프레시 토큰이 있으면 갱신, 없으면 신규 생성
-     */
-    private void saveOrUpdateRefreshToken(UUID userId, String tokenValue) {
-        RefreshToken token = refreshTokenRepository.findByUserId(userId)
-                .orElse(RefreshToken.builder()
-                        .userId(userId)
-                        .build());
-
-        token.updateToken(tokenValue, refreshTokenExpirationMs);
-        refreshTokenRepository.save(token);
+        log.info("✅ [OAuth2-SUCCESS] 로그인 성공 및 DB 토큰 저장 완료 - User: {}", principal.getEmail());
+        return resolvedTargetUrl;
     }
 
     /**
@@ -151,9 +129,13 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
     /**
      * Refresh Token 쿠키 설정 (HttpOnly, Secure)
      */
-    private void addRefreshTokenCookie(HttpServletRequest request, HttpServletResponse response, String refreshToken) {
+    private void addRefreshTokenCookie(
+            HttpServletRequest request,
+            HttpServletResponse response,
+            String refreshToken,
+            long expiresInSeconds) {
         // CookieUtils 내부에서 setHttpOnly(true)가 적용되어 있어야 함 (XSS 방지)
-        CookieUtils.addCookie(request, response, REFRESH_TOKEN_COOKIE_NAME, refreshToken, refreshTokenExpirationMs / 1000);
+        CookieUtils.addCookie(request, response, REFRESH_TOKEN_COOKIE_NAME, refreshToken, expiresInSeconds);
     }
 
     /**

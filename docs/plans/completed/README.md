@@ -10,3 +10,4 @@
 - `2026-04-21-pt1-completeness-hardening.md`
 - `2026-04-21-pt1-pt2-contract-cleanup.md`
 - `2026-04-23-pt2-detail-loop-redesign.md`
+- `2026-05-12-auth-resource-server-hardening.md`

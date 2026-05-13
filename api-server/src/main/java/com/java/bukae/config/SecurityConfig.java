@@ -2,17 +2,31 @@ package com.java.bukae.config;
 
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
 import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
+import com.java.bukae.security.filter.RequestMdcFilter;
 import com.java.bukae.security.jwt.JwtAccessDeniedHandler;
 import com.java.bukae.security.jwt.JwtAuthenticationEntryPoint;
-import com.java.bukae.security.jwt.JwtAuthenticationFilter;
+import com.java.bukae.security.jwt.JwtPrincipalAuthenticationConverter;
+import com.java.bukae.security.jwt.RefreshAwareBearerTokenResolver;
 import com.java.bukae.security.oauth.CustomOAuth2UserService;
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
+import io.jsonwebtoken.io.Decoders;
+import io.jsonwebtoken.security.Keys;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.security.servlet.PathRequest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -28,6 +42,9 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 
@@ -56,7 +73,6 @@ public class SecurityConfig {
 
         private final JwtAuthenticationEntryPoint authenticationEntryPoint;
         private final JwtAccessDeniedHandler accessDeniedHandler;
-        private final JwtAuthenticationFilter jwtAuthenticationFilter;
 
         private final CustomOAuth2UserService customOAuth2UserService;
         private final OAuth2AuthenticationSuccessHandler oAuth2SuccessHandler;
@@ -65,6 +81,18 @@ public class SecurityConfig {
 
         @Value("${app.cors.allowed-origins}")
         private List<String> allowedOrigins;
+
+        @Value("${app.jwt.secret}")
+        private String jwtSecret;
+
+        @Value("${app.jwt.issuer}")
+        private String jwtIssuer;
+
+        @Value("${app.jwt.audience}")
+        private String jwtAudience;
+
+        @Value("${app.jwt.clock-skew-seconds:60}")
+        private long jwtClockSkewSeconds;
 
         /**
          * 악성 봇 스캔 차단 패턴 목록
@@ -176,7 +204,19 @@ public class SecurityConfig {
                                                 .failureHandler(oAuth2FailureHandler))
 
                                 // ------------------------------------------------------------------
-                                // 6️⃣ JWT 인증 필터 등록
+                                // 6️⃣ Spring 표준 Resource Server JWT 검증
+                                // ------------------------------------------------------------------
+                                .oauth2ResourceServer(oauth2 -> oauth2
+                                                .bearerTokenResolver(refreshAwareBearerTokenResolver())
+                                                .authenticationEntryPoint(authenticationEntryPoint)
+                                                .accessDeniedHandler(accessDeniedHandler)
+                                                .jwt(jwt -> jwt
+                                                                .decoder(jwtDecoder())
+                                                                .jwtAuthenticationConverter(
+                                                                                jwtPrincipalAuthenticationConverter())))
+
+                                // ------------------------------------------------------------------
+                                // 7️⃣ 요청 추적 및 악성 패턴 차단 필터 등록
                                 // ------------------------------------------------------------------
                                 .addFilterBefore((request, response, chain) -> {
                                         HttpServletRequest req = (HttpServletRequest) request;
@@ -206,7 +246,7 @@ public class SecurityConfig {
                                         }
                                         chain.doFilter(request, response);
                                 }, UsernamePasswordAuthenticationFilter.class)
-                                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                                .addFilterBefore(requestMdcFilter(), UsernamePasswordAuthenticationFilter.class);
 
                 return http.build();
         }
@@ -229,5 +269,62 @@ public class SecurityConfig {
                 UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
                 source.registerCorsConfiguration("/**", configuration);
                 return source;
+        }
+
+        /**
+         * Resource Server 표준 JWT 검증기.
+         * <p>
+         * 서명, exp/nbf, issuer, audience를 Spring Security 검증 체인에서 처리한다.
+         * </p>
+         */
+        @Bean
+        public RequestMdcFilter requestMdcFilter() {
+                return new RequestMdcFilter();
+        }
+
+        @Bean
+        public RefreshAwareBearerTokenResolver refreshAwareBearerTokenResolver() {
+                return new RefreshAwareBearerTokenResolver();
+        }
+
+        @Bean
+        public JwtPrincipalAuthenticationConverter jwtPrincipalAuthenticationConverter() {
+                return new JwtPrincipalAuthenticationConverter();
+        }
+
+        @Bean
+        public JwtDecoder jwtDecoder() {
+                SecretKey key = resolveSecretKey(jwtSecret);
+                NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key)
+                                .macAlgorithm(MacAlgorithm.HS256)
+                                .build();
+
+                JwtTimestampValidator timestampValidator = new JwtTimestampValidator(
+                                Duration.ofSeconds(jwtClockSkewSeconds));
+                OAuth2TokenValidator<Jwt> audienceValidator = jwt -> jwt.getAudience().contains(jwtAudience)
+                                ? OAuth2TokenValidatorResult.success()
+                                : OAuth2TokenValidatorResult.failure(new OAuth2Error(
+                                                "invalid_token",
+                                                "JWT audience does not include expected audience",
+                                                null));
+
+                decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(List.of(
+                                JwtValidators.createDefaultWithIssuer(jwtIssuer),
+                                timestampValidator,
+                                audienceValidator)));
+                return decoder;
+        }
+
+        private SecretKey resolveSecretKey(String secret) {
+                byte[] keyBytes;
+                try {
+                        keyBytes = Decoders.BASE64.decode(secret);
+                        if (keyBytes.length < 32) {
+                                keyBytes = secret.getBytes(StandardCharsets.UTF_8);
+                        }
+                } catch (RuntimeException ignored) {
+                        keyBytes = secret.getBytes(StandardCharsets.UTF_8);
+                }
+                return Keys.hmacShaKeyFor(keyBytes);
         }
 }

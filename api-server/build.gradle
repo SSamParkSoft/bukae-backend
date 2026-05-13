@@ -45,7 +45,7 @@ dependencies {
 
 
     // ======================================================
-    // 2. Database & Messaging
+    // 2. Database & Workflow Orchestration
     // ======================================================
 
     // ✔ JPA 기반 데이터 접근 계층
@@ -56,10 +56,6 @@ dependencies {
     runtimeOnly 'org.postgresql:postgresql'
     implementation 'org.flywaydb:flyway-core'
     runtimeOnly 'org.flywaydb:flyway-database-postgresql'
-
-    // ✔ 비동기 워커 연동 (영상 생성, 외부 API 처리 등)
-    // - API 서버 부하 분산 목적
-    implementation 'org.springframework.boot:spring-boot-starter-amqp'
 
     // ✔ Durable execution orchestration
     implementation 'io.temporal:temporal-sdk:1.28.1'

@@ -2,12 +2,11 @@ package com.java.bukae.user.controller;
 
 import com.java.bukae.config.RateLimitConfig;
 import com.java.bukae.config.SecurityConfig;
+import com.java.bukae.security.csrf.RefreshOriginValidator;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
 import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
 import com.java.bukae.security.jwt.JwtAccessDeniedHandler;
 import com.java.bukae.security.jwt.JwtAuthenticationEntryPoint;
-import com.java.bukae.security.jwt.JwtAuthenticationFilter;
-import com.java.bukae.security.jwt.JwtTokenProvider;
 import com.java.bukae.security.oauth.CustomOAuth2UserService;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
@@ -23,6 +22,7 @@ import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
 import org.springframework.test.context.TestPropertySource;
@@ -48,7 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * </p>
  */
 @WebMvcTest(AuthController.class)
-@Import({ SecurityConfig.class, JwtAuthenticationFilter.class })
+@Import(SecurityConfig.class)
 @TestPropertySource(properties = {
                 "spring.security.oauth2.client.registration.google.client-id=dummy",
                 "spring.security.oauth2.client.registration.google.client-secret=dummy",
@@ -76,7 +76,9 @@ class AuthControllerTest {
         @MockitoBean
         private HttpCookieOAuth2AuthorizationRequestRepository httpCookieOAuth2AuthorizationRequestRepository;
         @MockitoBean
-        private JwtTokenProvider jwtTokenProvider;
+        private JwtDecoder jwtDecoder;
+        @MockitoBean
+        private RefreshOriginValidator refreshOriginValidator;
 
         @MockitoBean
         private com.java.bukae.common.notification.SlackWebhookService slackWebhookService;
@@ -108,7 +110,7 @@ class AuthControllerTest {
                                         1800L,
                                         "new-refresh-token",
                                         604800L);
-                        given(authService.reissue(anyString())).willReturn(mockResponse);
+                        given(authService.reissue(anyString(), org.mockito.ArgumentMatchers.any())).willReturn(mockResponse);
 
                         // when & then
                         mockMvc.perform(post("/api/v1/auth/refresh")

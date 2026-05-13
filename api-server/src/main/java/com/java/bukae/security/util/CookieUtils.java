@@ -7,11 +7,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseCookie;
 import org.springframework.stereotype.Component;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.ObjectInputStream;
-import java.io.ObjectOutputStream;
-import java.util.Base64;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -200,47 +195,4 @@ public class CookieUtils {
         configuredSecurePolicy = securePolicy;
     }
 
-    /**
-     * 객체를 직렬화(Serialization)하여 쿠키 값으로 사용할 수 있는 Base64 문자열로 변환합니다.
-     * <p>
-     * <b>[Refactoring]</b><br>
-     * Spring의 SerializationUtils(Deprecated) 대신 표준 Java IO를 사용합니다.
-     * </p>
-     *
-     * @param object 직렬화할 객체
-     * @return URL Safe Base64로 인코딩된 직렬화 문자열
-     */
-    public static String serialize(Object object) {
-        if (object == null) {
-            return null;
-        }
-        try (ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                ObjectOutputStream oos = new ObjectOutputStream(bos)) {
-            oos.writeObject(object);
-            return Base64.getUrlEncoder().encodeToString(bos.toByteArray());
-        } catch (Exception e) {
-            throw new IllegalArgumentException("객체 직렬화 중 오류 발생: " + e.getMessage(), e);
-        }
-    }
-
-    /**
-     * 쿠키에 저장된 Base64 문자열을 읽어 원본 객체로 역직렬화(Deserialization)합니다.
-     *
-     * @param cookie 값을 읽을 쿠키 객체
-     * @param cls    반환할 객체의 클래스 타입
-     * @param <T>    제네릭 타입
-     * @return 역직렬화된 객체
-     */
-    public static <T> T deserialize(Cookie cookie, Class<T> cls) {
-        if (cookie == null || cookie.getValue() == null) {
-            return null;
-        }
-        try (ByteArrayInputStream bis = new ByteArrayInputStream(
-                Base64.getUrlDecoder().decode(cookie.getValue()));
-                ObjectInputStream ois = new ObjectInputStream(bis)) {
-            return cls.cast(ois.readObject());
-        } catch (Exception e) {
-            throw new IllegalArgumentException("객체 역직렬화 중 오류 발생: " + e.getMessage(), e);
-        }
-    }
 }

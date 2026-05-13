@@ -8,13 +8,14 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 /**
- * [리프레시 토큰 엔티티]
- * 역할: Stateless JWT 환경에서 세션 무효화 및 RTR 정책을 위한 상태 저장소
+ * Server-side refresh session state.
  */
 @Entity
 @Table(name = "refresh_tokens", indexes = {
-        @Index(name = "idx_rt_token_value", columnList = "tokenValue"), // 토큰 검증 시 고속 조회
-        @Index(name = "idx_rt_user_id", columnList = "userId") // 특정 유저의 세션 제어용
+        @Index(name = "ux_refresh_tokens_token_hash", columnList = "token_hash", unique = true),
+        @Index(name = "idx_refresh_tokens_user_id", columnList = "user_id"),
+        @Index(name = "idx_refresh_tokens_family_id", columnList = "family_id"),
+        @Index(name = "idx_refresh_tokens_expires_at", columnList = "expires_at")
 })
 @Getter
 @Builder
@@ -26,30 +27,78 @@ public class RefreshToken extends BaseTimeEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true, length = 500) // JWT 길이를 고려한 넉넉한 길이
-    private String tokenValue;
+    @Column(name = "token_hash", nullable = false, unique = true, length = 128)
+    private String tokenHash;
 
-    @Column(nullable = false, columnDefinition = "uuid")
+    @Column(name = "user_id", nullable = false, columnDefinition = "uuid")
     private UUID userId;
 
-    @Column(nullable = false)
-    private LocalDateTime expiryDate;
+    @Column(name = "family_id", nullable = false, columnDefinition = "uuid")
+    private UUID familyId;
 
-    // ================= [Business Logic] =================
+    @Column(name = "expires_at", nullable = false)
+    private LocalDateTime expiresAt;
 
-    /**
-     * 토큰 값과 만료 시간을 갱신합니다. (RTR 정책 반영)
-     */
-    public void updateToken(String newToken, long expirationMs) {
-        this.tokenValue = newToken;
-        // 밀리초(ms) 단위를 LocalDateTime 으로 변환하여 저장
-        this.expiryDate = LocalDateTime.now().plusNanos(expirationMs * 1_000_000L);
+    @Column(name = "revoked_at")
+    private LocalDateTime revokedAt;
+
+    @Column(name = "rotated_at")
+    private LocalDateTime rotatedAt;
+
+    @Column(name = "replaced_by_token_id")
+    private Long replacedByTokenId;
+
+    @Column(name = "last_used_at")
+    private LocalDateTime lastUsedAt;
+
+    @Column(name = "user_agent_hash", length = 128)
+    private String userAgentHash;
+
+    @Column(name = "ip_hash", length = 128)
+    private String ipHash;
+
+    public static RefreshToken issue(
+            UUID userId,
+            String tokenHash,
+            UUID familyId,
+            LocalDateTime expiresAt,
+            String userAgentHash,
+            String ipHash) {
+        return RefreshToken.builder()
+                .userId(userId)
+                .tokenHash(tokenHash)
+                .familyId(familyId)
+                .expiresAt(expiresAt)
+                .lastUsedAt(LocalDateTime.now())
+                .userAgentHash(userAgentHash)
+                .ipHash(ipHash)
+                .build();
     }
 
-    /**
-     * 토큰이 만료되었는지 확인합니다.
-     */
     public boolean isExpired() {
-        return expiryDate.isBefore(LocalDateTime.now());
+        return expiresAt.isBefore(LocalDateTime.now());
+    }
+
+    public boolean isActive() {
+        return revokedAt == null && rotatedAt == null && !isExpired();
+    }
+
+    public boolean wasConsumed() {
+        return revokedAt != null || rotatedAt != null;
+    }
+
+    public void markUsed() {
+        this.lastUsedAt = LocalDateTime.now();
+    }
+
+    public void markRotated(Long replacementTokenId) {
+        this.rotatedAt = LocalDateTime.now();
+        this.replacedByTokenId = replacementTokenId;
+    }
+
+    public void revoke() {
+        if (this.revokedAt == null) {
+            this.revokedAt = LocalDateTime.now();
+        }
     }
 }

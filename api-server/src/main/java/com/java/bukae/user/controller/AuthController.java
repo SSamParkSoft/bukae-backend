@@ -2,6 +2,7 @@ package com.java.bukae.user.controller;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.security.csrf.RefreshOriginValidator;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.security.util.CookieUtils;
 import com.java.bukae.user.controller.docs.AuthControllerDocs;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController implements AuthControllerDocs {
 
     private final AuthService authService;
+    private final RefreshOriginValidator refreshOriginValidator;
 
     @Override
     @PostMapping("/refresh")
@@ -36,7 +38,10 @@ public class AuthController implements AuthControllerDocs {
                 .map(Cookie::getValue)
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN));
 
-        TokenReissueResult tokenReissueResult = authService.reissue(refreshToken);
+        // Refresh is cookie-authenticated; validate the browser origin before rotating server-side session state.
+        refreshOriginValidator.validate(request);
+
+        TokenReissueResult tokenReissueResult = authService.reissue(refreshToken, request);
         CookieUtils.addCookie(request, response, "refresh_token", tokenReissueResult.refreshToken(),
                 tokenReissueResult.refreshExpiresIn());
 

@@ -3,6 +3,7 @@ package com.java.bukae.security.repository;
 import com.java.bukae.security.util.CookieUtils;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.oauth2.client.web.AuthorizationRequestRepository;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 import org.springframework.stereotype.Component;
@@ -27,12 +28,15 @@ import org.springframework.util.StringUtils;
  * </p>
  */
 @Component
+@RequiredArgsConstructor
 public class HttpCookieOAuth2AuthorizationRequestRepository
         implements AuthorizationRequestRepository<OAuth2AuthorizationRequest> {
 
     public static final String OAUTH2_AUTHORIZATION_REQUEST_COOKIE_NAME = "oauth2_auth_request";
     public static final String REDIRECT_URI_PARAM_COOKIE_NAME = "redirect_uri";
     private static final int COOKIE_EXPIRE_SECONDS = 180; // 3분 (인증 프로세스는 짧은 시간 내에 완료되어야 함)
+
+    private final OAuth2AuthorizationRequestCookieCodec authorizationRequestCookieCodec;
 
     /**
      * 쿠키에서 OAuth2 인증 요청 정보를 로드합니다.
@@ -43,7 +47,7 @@ public class HttpCookieOAuth2AuthorizationRequestRepository
     @Override
     public OAuth2AuthorizationRequest loadAuthorizationRequest(HttpServletRequest request) {
         return CookieUtils.getCookie(request, OAUTH2_AUTHORIZATION_REQUEST_COOKIE_NAME)
-                .map(cookie -> CookieUtils.deserialize(cookie, OAuth2AuthorizationRequest.class))
+                .map(cookie -> authorizationRequestCookieCodec.decode(cookie.getValue()))
                 .orElse(null);
     }
 
@@ -63,9 +67,10 @@ public class HttpCookieOAuth2AuthorizationRequestRepository
             return;
         }
 
-        // 1. OAuth2 인증 요청 객체(state, nonce 등 포함)를 직렬화하여 쿠키에 저장
+        // Store a signed JSON DTO, not Java native serialization.
+        // Client-provided serialized objects must never be deserialized from cookies.
         CookieUtils.addCookie(request, response, OAUTH2_AUTHORIZATION_REQUEST_COOKIE_NAME,
-                CookieUtils.serialize(authorizationRequest), COOKIE_EXPIRE_SECONDS);
+                authorizationRequestCookieCodec.encode(authorizationRequest), COOKIE_EXPIRE_SECONDS);
 
         // 2. 로그인 성공 후 리다이렉트할 URI가 요청 파라미터에 있다면 쿠키에 임시 저장
         // (로그인 성공 핸들러에서 이 쿠키를 읽어 프론트엔드의 원래 페이지로 이동시킴)

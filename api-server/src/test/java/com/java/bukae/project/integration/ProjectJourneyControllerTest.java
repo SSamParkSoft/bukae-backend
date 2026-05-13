@@ -35,8 +35,6 @@ import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
 import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
 import com.java.bukae.security.jwt.JwtAccessDeniedHandler;
 import com.java.bukae.security.jwt.JwtAuthenticationEntryPoint;
-import com.java.bukae.security.jwt.JwtAuthenticationFilter;
-import com.java.bukae.security.jwt.JwtTokenProvider;
 import com.java.bukae.security.oauth.CustomOAuth2UserService;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
@@ -81,7 +79,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         ProjectBriefController.class,
         ProjectGenerationController.class
 })
-@Import({ SecurityConfig.class, JwtAuthenticationFilter.class })
+@Import(SecurityConfig.class)
 @TestPropertySource(properties = {
         "spring.security.oauth2.client.registration.google.client-id=dummy",
         "spring.security.oauth2.client.registration.google.client-secret=dummy",
@@ -125,8 +123,6 @@ class ProjectJourneyControllerTest {
     private OAuth2AuthenticationFailureHandler oAuth2FailureHandler;
     @MockitoBean
     private HttpCookieOAuth2AuthorizationRequestRepository httpCookieOAuth2AuthorizationRequestRepository;
-    @MockitoBean
-    private JwtTokenProvider jwtTokenProvider;
     @MockitoBean
     private org.springframework.security.oauth2.client.registration.ClientRegistrationRepository clientRegistrationRepository;
     @MockitoBean

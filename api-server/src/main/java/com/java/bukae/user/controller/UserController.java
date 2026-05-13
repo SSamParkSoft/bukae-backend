@@ -2,20 +2,16 @@ package com.java.bukae.user.controller;
 
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.user.controller.docs.UserControllerDocs;
-import com.java.bukae.user.dto.mall.MallConfigRequest;
-import com.java.bukae.user.dto.mall.MallConfigResponse;
 import com.java.bukae.user.dto.account.UserResponse;
 import com.java.bukae.user.entity.account.User;
-import com.java.bukae.user.service.mall.UserMallConfigService;
 import com.java.bukae.user.service.account.UserService;
-import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.web.bind.annotation.*;
-
-import java.util.List;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 @Slf4j
 @RestController
@@ -24,7 +20,6 @@ import java.util.List;
 public class UserController implements UserControllerDocs {
 
     private final UserService userService;
-    private final UserMallConfigService userMallConfigService;
 
     @Override
     @GetMapping("/me")
@@ -32,23 +27,5 @@ public class UserController implements UserControllerDocs {
         log.info("👤 [API] 내 정보 조회 요청 - ID: {}", principal.getId());
         User user = userService.getById(principal.getId());
         return ResponseEntity.ok(UserResponse.from(user));
-    }
-
-    @Override
-    @GetMapping("/me/mall-configs")
-    public ResponseEntity<List<MallConfigResponse>> getMyMallConfigs(@AuthenticationPrincipal UserPrincipal principal) {
-        log.info("🛒 [API] 내 쇼핑몰 설정 조회 - ID: {}", principal.getId());
-        return ResponseEntity.ok(userMallConfigService.getConfigsByUserId(principal.getId()));
-    }
-
-    @Override
-    @PostMapping("/me/mall-configs")
-    public ResponseEntity<MallConfigResponse> saveMallConfig(
-            @AuthenticationPrincipal UserPrincipal principal,
-            @RequestBody @Valid MallConfigRequest request) {
-
-        log.info("💾 [API] 쇼핑몰 설정 저장/수정 요청 - ID: {}, Mall: {}", principal.getId(), request.mallType());
-
-        return ResponseEntity.ok(userMallConfigService.saveOrUpdateConfig(principal.getId(), request));
     }
 }
