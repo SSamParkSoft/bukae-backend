@@ -95,9 +95,10 @@ public class ProjectRuntimeInternalService {
     private final GenerationExecutionContextAssembler generationExecutionContextAssembler;
 
     public BenchmarkExecutionContextResponse getBenchmarkExecutionContext(UUID projectId) {
+        Project project = findProject(projectId);
         BenchmarkSubmission submission = benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark submission을 찾을 수 없습니다."));
-        return benchmarkExecutionContextAssembler.assemble(projectId, submission);
+        return benchmarkExecutionContextAssembler.assemble(project, submission);
     }
 
     @Transactional

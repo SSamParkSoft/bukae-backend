@@ -71,6 +71,7 @@ public class ProjectBenchmarkService {
     private final BenchmarkAnalysisRepository benchmarkAnalysisRepository;
     private final BenchmarkAnalysisViewRepository benchmarkAnalysisViewRepository;
     private final TemporalWorkflowGateway temporalWorkflowGateway;
+    private final ProjectStorageAssetService projectStorageAssetService;
 
     @Transactional
     public BenchmarkSubmissionResponse submitBenchmark(
@@ -217,12 +218,18 @@ public class ProjectBenchmarkService {
             return pendingResponse;
         }
 
+        Map<String, Object> enrichedAnalysisRawPayload = enrichBenchmarkAssetUrls(
+                analysis.getAnalysisRawPayload(),
+                project.getUserId(),
+                projectId
+        );
         BenchmarkAnalysisResponse response = BenchmarkAnalysisResponse.from(
                 projectId,
                 submission,
                 analysis,
                 project.getStatus().name(),
-                project.getCurrentStep().name()
+                project.getCurrentStep().name(),
+                enrichedAnalysisRawPayload
         );
         Map<String, Object> analysisRawPayload = copyMap(response.analysisRawPayload());
         Map<String, Object> normalizedTabs = nestedMap(response.normalizedAnalysisTabs());
@@ -246,6 +253,60 @@ public class ProjectBenchmarkService {
                 evidenceSummary.keySet()
         );
         return response;
+    }
+
+    private Map<String, Object> enrichBenchmarkAssetUrls(
+            Map<String, Object> analysisRawPayload,
+            UUID userId,
+            UUID projectId
+    ) {
+        Map<String, Object> result = copyMap(analysisRawPayload);
+        Map<String, Object> normalizedTabs = copyMap(result.get("normalized_analysis_tabs"));
+        if (normalizedTabs.isEmpty()) {
+            return result;
+        }
+
+        Map<String, Object> thumbnail = copyMap(normalizedTabs.get("thumbnail"));
+        Map<String, Object> source = copyMap(normalizedTabs.get("source"));
+        Map<String, Object> metadata = copyMap(source.get("metadata"));
+        String storageKey = firstText(
+                thumbnail.get("storageKey"),
+                thumbnail.get("storage_key"),
+                metadata.get("thumbnail_storage_key"),
+                nestedValue(result, "benchmark_assets", "thumbnail", "storage_key"),
+                nestedValue(result, "benchmark_assets", "thumbnail", "storageKey")
+        );
+
+        if (!isAllowedProjectStorageKey(storageKey, userId, projectId)) {
+            return result;
+        }
+
+        String signedUrl = projectStorageAssetService.createSignedAssetUrl(storageKey);
+        if (!hasText(signedUrl)) {
+            return result;
+        }
+
+        thumbnail.put("storageKey", storageKey);
+        thumbnail.put("imageUrl", signedUrl);
+        metadata.put("thumbnail_storage_key", storageKey);
+        metadata.put("thumbnail_url", signedUrl);
+        source.put("metadata", metadata);
+        normalizedTabs.put("source", source);
+        normalizedTabs.put("thumbnail", thumbnail);
+        result.put("normalized_analysis_tabs", normalizedTabs);
+        return result;
+    }
+
+    private boolean isAllowedProjectStorageKey(String storageKey, UUID userId, UUID projectId) {
+        if (!hasText(storageKey)) {
+            return false;
+        }
+        String normalized = storageKey.trim().replace('\\', '/');
+        if (normalized.startsWith("/") || normalized.contains("..")) {
+            return false;
+        }
+        String projectPrefix = "users/" + userId + "/projects/" + projectId + "/";
+        return normalized.startsWith(projectPrefix);
     }
 
     private Project findOwnedProjectOrThrow(UUID projectId, UUID userId) {
@@ -280,6 +341,7 @@ public class ProjectBenchmarkService {
             BenchmarkAnalysis source
     ) {
         Map<String, Object> rawPayload = copyMap(source.getAnalysisRawPayload());
+        removeCachedProjectScopedThumbnailPointers(rawPayload);
         rawPayload.put("benchmark_cache", Map.of(
                 "cache_hit", true,
                 "cache_key_version", CURRENT_BENCHMARK_ANALYSIS_VERSION,
@@ -309,6 +371,28 @@ public class ProjectBenchmarkService {
                 .analysisRawPayload(rawPayload)
                 .completedAt(LocalDateTime.now())
                 .build();
+    }
+
+    private void removeCachedProjectScopedThumbnailPointers(Map<String, Object> rawPayload) {
+        Map<String, Object> normalizedTabs = copyMap(rawPayload.get("normalized_analysis_tabs"));
+        if (normalizedTabs.isEmpty()) {
+            return;
+        }
+
+        Map<String, Object> thumbnail = copyMap(normalizedTabs.get("thumbnail"));
+        Map<String, Object> source = copyMap(normalizedTabs.get("source"));
+        Map<String, Object> metadata = copyMap(source.get("metadata"));
+
+        thumbnail.remove("imageUrl");
+        thumbnail.remove("storageKey");
+        thumbnail.remove("storage_key");
+        metadata.remove("thumbnail_url");
+        metadata.remove("thumbnail_storage_key");
+        source.put("metadata", metadata);
+        normalizedTabs.put("source", source);
+        normalizedTabs.put("thumbnail", thumbnail);
+        rawPayload.put("normalized_analysis_tabs", normalizedTabs);
+        rawPayload.remove("benchmark_assets");
     }
 
     private void validateBenchmarkSubmissionAllowed(Project project) {
@@ -432,8 +516,41 @@ public class ProjectBenchmarkService {
         return value == null || value.isBlank() ? null : value.trim();
     }
 
-    private Map<String, Object> copyMap(Map<String, Object> source) {
-        return source != null ? new LinkedHashMap<>(source) : Map.of();
+    private Map<String, Object> copyMap(Object source) {
+        if (!(source instanceof Map<?, ?> sourceMap)) {
+            return new LinkedHashMap<>();
+        }
+        Map<String, Object> copy = new LinkedHashMap<>();
+        sourceMap.forEach((key, value) -> {
+            if (key != null) {
+                copy.put(key.toString(), value);
+            }
+        });
+        return copy;
+    }
+
+    private String firstText(Object... values) {
+        for (Object value : values) {
+            if (hasText(value)) {
+                return value.toString().trim();
+            }
+        }
+        return "";
+    }
+
+    private Object nestedValue(Map<String, Object> source, String... path) {
+        Object current = source;
+        for (String key : path) {
+            if (!(current instanceof Map<?, ?> map)) {
+                return null;
+            }
+            current = map.get(key);
+        }
+        return current;
+    }
+
+    private boolean hasText(Object value) {
+        return value != null && !value.toString().trim().isEmpty();
     }
 
     private Map<String, Object> nestedMap(Object raw) {

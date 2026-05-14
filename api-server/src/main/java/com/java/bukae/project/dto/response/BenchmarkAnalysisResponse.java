@@ -81,6 +81,17 @@ public record BenchmarkAnalysisResponse(
             String projectStatus,
             String currentStep
     ) {
+        return from(projectId, submission, analysis, projectStatus, currentStep, analysis.getAnalysisRawPayload());
+    }
+
+    public static BenchmarkAnalysisResponse from(
+            UUID projectId,
+            BenchmarkSubmission submission,
+            BenchmarkAnalysis analysis,
+            String projectStatus,
+            String currentStep,
+            Map<String, Object> analysisRawPayload
+    ) {
         return new BenchmarkAnalysisResponse(
                 projectId,
                 submission != null ? submission.getBenchmarkSubmissionId() : analysis.getBenchmarkSubmissionId(),
@@ -101,8 +112,8 @@ public record BenchmarkAnalysisResponse(
                 analysis.getBenchmarkProfile(),
                 analysis.getBenchmarkDna(),
                 analysis.getRiskReport(),
-                normalizedAnalysisTabs(analysis.getAnalysisRawPayload()),
-                publicAnalysisRawPayload(analysis.getAnalysisRawPayload()),
+                normalizedAnalysisTabs(analysisRawPayload),
+                publicAnalysisRawPayload(analysisRawPayload),
                 progressFromSubmission(submission, analysis),
                 projectStatus,
                 currentStep,

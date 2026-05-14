@@ -2,6 +2,7 @@ package com.java.bukae.project.runtime;
 
 import com.java.bukae.project.dto.internal.response.BenchmarkExecutionContextResponse;
 import com.java.bukae.project.entity.BenchmarkSubmission;
+import com.java.bukae.project.entity.Project;
 import org.springframework.stereotype.Component;
 
 import java.util.UUID;
@@ -9,9 +10,10 @@ import java.util.UUID;
 @Component
 public class BenchmarkExecutionContextAssembler {
 
-    public BenchmarkExecutionContextResponse assemble(UUID projectId, BenchmarkSubmission submission) {
+    public BenchmarkExecutionContextResponse assemble(Project project, BenchmarkSubmission submission) {
         return new BenchmarkExecutionContextResponse(
-                projectId,
+                project.getProjectId(),
+                project.getUserId(),
                 submission.getBenchmarkSubmissionId(),
                 submission.getSourceUrl(),
                 submission.getNormalizedSourceUrl(),

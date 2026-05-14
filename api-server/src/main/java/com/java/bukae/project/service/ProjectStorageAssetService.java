@@ -101,6 +101,17 @@ public class ProjectStorageAssetService {
         return new DeleteStorageAssetsResponse(projectId, bucket, paths, paths.size(), deletedAssets);
     }
 
+    public String createSignedAssetUrl(String rawPath) {
+        if (!isConfigured()) {
+            return "";
+        }
+        String path = normalizeObjectPath("", rawPath);
+        if (!StringUtils.hasText(path)) {
+            return "";
+        }
+        return signedUrl(path);
+    }
+
     private void ensureOwnedProject(UUID projectId, UUID userId) {
         projectRepository.findByProjectIdAndUserId(projectId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "project를 찾을 수 없습니다."));
@@ -345,7 +356,7 @@ public class ProjectStorageAssetService {
         if (path.contains("/scene_captures/")) {
             return "scene_capture";
         }
-        if (path.endsWith("/thumbnail.jpg")) {
+        if (path.matches(".*/thumbnail\\.[A-Za-z0-9]+$")) {
             return "thumbnail";
         }
         if (path.endsWith("/source_video.mp4")) {

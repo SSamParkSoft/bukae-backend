@@ -61,6 +61,8 @@ class ProjectBenchmarkServiceTest {
 
     @Mock
     private TemporalWorkflowGateway temporalWorkflowGateway;
+    @Mock
+    private ProjectStorageAssetService projectStorageAssetService;
 
     @InjectMocks
     private ProjectBenchmarkService projectBenchmarkService;
@@ -104,6 +106,8 @@ class ProjectBenchmarkServiceTest {
         UUID userId = UUID.randomUUID();
         Project project = Project.create(userId, "테스트");
         SubmitBenchmarkRequest request = new SubmitBenchmarkRequest("https://www.youtube.com/shorts/cached");
+        String cachedThumbnailStorageKey = "users/" + UUID.randomUUID() + "/projects/" + UUID.randomUUID()
+                + "/benchmark/submissions/" + UUID.randomUUID() + "/thumbnail.jpg";
         BenchmarkAnalysis cachedAnalysis = BenchmarkAnalysis.builder()
                 .benchmarkAnalysisId(UUID.randomUUID())
                 .projectId(UUID.randomUUID())
@@ -122,7 +126,19 @@ class ProjectBenchmarkServiceTest {
                 .benchmarkProfile(Map.of("title", "cached benchmark"))
                 .benchmarkDna(Map.of("hook_model", "problem_first"))
                 .riskReport(Map.of("risk", "low"))
-                .analysisRawPayload(Map.of("normalized_analysis_tabs", Map.of("source", Map.of())))
+                .analysisRawPayload(Map.of(
+                        "normalized_analysis_tabs", Map.of(
+                                "source", Map.of("metadata", Map.of(
+                                        "thumbnail_url", "https://expired.example/thumbnail.jpg",
+                                        "thumbnail_storage_key", cachedThumbnailStorageKey
+                                )),
+                                "thumbnail", Map.of(
+                                        "imageUrl", "https://expired.example/thumbnail.jpg",
+                                        "storageKey", cachedThumbnailStorageKey
+                                )
+                        ),
+                        "benchmark_assets", Map.of("thumbnail", Map.of("storage_key", cachedThumbnailStorageKey))
+                ))
                 .completedAt(LocalDateTime.now().minusMinutes(3))
                 .build();
 
@@ -153,6 +169,13 @@ class ProjectBenchmarkServiceTest {
         assertThat(analysisCaptor.getValue().getProjectId()).isEqualTo(project.getProjectId());
         assertThat(analysisCaptor.getValue().getBenchmarkAnalysisId()).isNotEqualTo(cachedAnalysis.getBenchmarkAnalysisId());
         assertThat(analysisCaptor.getValue().getAnalysisRawPayload()).containsKey("benchmark_cache");
+        assertThat(analysisCaptor.getValue().getAnalysisRawPayload()).doesNotContainKey("benchmark_assets");
+        Map<String, Object> clonedTabs = castMap(analysisCaptor.getValue().getAnalysisRawPayload().get("normalized_analysis_tabs"));
+        Map<String, Object> clonedThumbnail = castMap(clonedTabs.get("thumbnail"));
+        Map<String, Object> clonedSource = castMap(clonedTabs.get("source"));
+        Map<String, Object> clonedMetadata = castMap(clonedSource.get("metadata"));
+        assertThat(clonedThumbnail).doesNotContainKeys("imageUrl", "storageKey");
+        assertThat(clonedMetadata).doesNotContainKeys("thumbnail_url", "thumbnail_storage_key");
     }
 
     @Test
@@ -268,6 +291,9 @@ class ProjectBenchmarkServiceTest {
                 "https://www.youtube.com/shorts/demo",
                 BenchmarkPlatformType.YOUTUBE
         );
+        String thumbnailStorageKey = "users/" + userId + "/projects/" + project.getProjectId()
+                + "/benchmark/submissions/" + submission.getBenchmarkSubmissionId() + "/thumbnail.jpg";
+        String signedThumbnailUrl = "https://supabase.example/storage/v1/signed/thumbnail.jpg";
         BenchmarkAnalysis analysis = BenchmarkAnalysis.builder()
                 .benchmarkAnalysisId(UUID.randomUUID())
                 .projectId(project.getProjectId())
@@ -282,7 +308,16 @@ class ProjectBenchmarkServiceTest {
                         "source_url", "https://www.youtube.com/shorts/demo",
                         "normalized_source_url", "https://www.youtube.com/shorts/demo",
                         "platform_type", "YOUTUBE",
-                        "normalized_analysis_tabs", Map.of("structure", Map.of("scenes", List.of())),
+                        "normalized_analysis_tabs", Map.of(
+                                "source", Map.of(
+                                        "metadata", Map.of("thumbnail_storage_key", thumbnailStorageKey)
+                                ),
+                                "thumbnail", Map.of(
+                                        "storageKey", thumbnailStorageKey,
+                                        "imageUrl", "https://expired.example/thumbnail.jpg"
+                                ),
+                                "structure", Map.of("scenes", List.of())
+                        ),
                         "analysis_evidence_summary", Map.of("headline", "훅"),
                         "benchmark_breakdown", Map.of("scenes", List.of()),
                         "scene_pacing_metrics", Map.of("cut_count", 4),
@@ -297,10 +332,20 @@ class ProjectBenchmarkServiceTest {
                 .willReturn(Optional.of(submission));
         given(benchmarkAnalysisRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId()))
                 .willReturn(Optional.of(analysis));
+        given(projectStorageAssetService.createSignedAssetUrl(thumbnailStorageKey)).willReturn(signedThumbnailUrl);
 
         BenchmarkAnalysisResponse response = projectBenchmarkService.getBenchmarkAnalysis(project.getProjectId(), userId);
 
         assertThat(response.normalizedAnalysisTabs()).containsKey("structure");
+        Map<String, Object> thumbnail = castMap(response.normalizedAnalysisTabs().get("thumbnail"));
+        Map<String, Object> source = castMap(response.normalizedAnalysisTabs().get("source"));
+        Map<String, Object> metadata = castMap(source.get("metadata"));
+        assertThat(thumbnail)
+                .containsEntry("imageUrl", signedThumbnailUrl)
+                .containsEntry("storageKey", thumbnailStorageKey);
+        assertThat(metadata)
+                .containsEntry("thumbnail_url", signedThumbnailUrl)
+                .containsEntry("thumbnail_storage_key", thumbnailStorageKey);
         assertThat(response.analysisRawPayload()).containsEntry("platform_type", "YOUTUBE");
         assertThat(response.analysisRawPayload()).containsKey("scene_pacing_metrics");
         assertThat(response.analysisRawPayload()).doesNotContainKeys(
@@ -315,5 +360,10 @@ class ProjectBenchmarkServiceTest {
     private void setAuditFields(Object entity) {
         org.springframework.test.util.ReflectionTestUtils.setField(entity, "createdAt", LocalDateTime.now());
         org.springframework.test.util.ReflectionTestUtils.setField(entity, "updatedAt", LocalDateTime.now());
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> castMap(Object value) {
+        return (Map<String, Object>) value;
     }
 }
