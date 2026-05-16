@@ -42,6 +42,7 @@ dependencies {
     // ✔ 헬스체크, 메트릭, readiness/liveness probe
     // - AWS / Docker / Kubernetes 대응
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'io.micrometer:micrometer-registry-prometheus'
 
 
     // ======================================================

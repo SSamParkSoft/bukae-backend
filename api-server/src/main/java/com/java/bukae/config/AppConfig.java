@@ -56,6 +56,15 @@ public class AppConfig {
         return createRestTemplate(builder, Duration.ofSeconds(timeoutSeconds), "Slack");
     }
 
+    @Bean(name = "prometheusRestTemplate")
+    public RestTemplate prometheusRestTemplate(
+            RestTemplateBuilder builder,
+            @Value("${app.monitoring.prometheus.timeout-millis:1500}") long timeoutMillis
+    ) {
+        long boundedTimeoutMillis = Math.max(timeoutMillis, 250L);
+        return createRestTemplate(builder, Duration.ofMillis(boundedTimeoutMillis), "Prometheus");
+    }
+
     private RestTemplate createRestTemplate(RestTemplateBuilder builder, Duration readTimeout, String name) {
         log.info("🌐 [인프라] RestTemplate({}) 초기화 | ReadTimeout: {}초", name, readTimeout.getSeconds());
 

@@ -1,0 +1,119 @@
+groups:
+  - name: bukae-api
+    rules:
+      - alert: BukaeApiDown
+        expr: up{job="api-server"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: bukae-api
+        annotations:
+          summary: "Bukae API server is down"
+          description: "Prometheus cannot scrape the API server for more than 1 minute."
+
+      - alert: BukaeApiHigh5xxRate
+        expr: |
+          (
+            sum(rate(http_server_requests_seconds_count{job="api-server",status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(http_server_requests_seconds_count{job="api-server"}[5m])), 0.001)
+          ) * 100 > 5
+        for: 5m
+        labels:
+          severity: critical
+          service: bukae-api
+        annotations:
+          summary: "Bukae API 5xx rate is high"
+          description: "5xx responses are above 5% for 5 minutes."
+
+      - alert: BukaeApiHighLatency
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(http_server_requests_seconds_bucket{job="api-server"}[5m])) by (le)
+          ) > 3
+        for: 5m
+        labels:
+          severity: warning
+          service: bukae-api
+        annotations:
+          summary: "Bukae API p95 latency is high"
+          description: "API p95 latency is above 3 seconds for 5 minutes."
+
+  - name: bukae-gpu
+    rules:
+      - alert: BukaeGpuNodeDown
+        expr: up{job="gpu-node"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: gpu-host
+        annotations:
+          summary: "GPU server node exporter is down"
+          description: "GPU host metrics are unavailable for more than 2 minutes."
+
+      - alert: BukaeGpuDcgmDown
+        expr: up{job="gpu-dcgm"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: gpu-device
+        annotations:
+          summary: "GPU DCGM exporter is down"
+          description: "GPU device metrics are unavailable for more than 2 minutes."
+
+      - alert: BukaeGpuVramHigh
+        expr: |
+          100 * DCGM_FI_DEV_FB_USED / clamp_min(DCGM_FI_DEV_FB_USED + DCGM_FI_DEV_FB_FREE, 1) > 90
+        for: 5m
+        labels:
+          severity: warning
+          service: gpu-device
+        annotations:
+          summary: "GPU VRAM usage is high"
+          description: "GPU framebuffer memory usage is above 90% for 5 minutes."
+
+      - alert: BukaeGpuTemperatureHigh
+        expr: DCGM_FI_DEV_GPU_TEMP > 85
+        for: 5m
+        labels:
+          severity: critical
+          service: gpu-device
+        annotations:
+          summary: "GPU temperature is high"
+          description: "GPU temperature is above 85C for 5 minutes."
+
+  - name: bukae-worker
+    rules:
+      - alert: BukaeAiWorkerMetricsDown
+        expr: up{job="bukae-ai-worker"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: bukae-ai-worker
+        annotations:
+          summary: "Bukae AI worker metrics are down"
+          description: "The worker metrics endpoint is unavailable for more than 2 minutes."
+
+      - alert: BukaeAiWorkerHeartbeatStale
+        expr: time() - bukae_worker_last_heartbeat_timestamp_seconds > 120
+        for: 1m
+        labels:
+          severity: critical
+          service: bukae-ai-worker
+        annotations:
+          summary: "Bukae AI worker heartbeat is stale"
+          description: "The worker has not emitted a heartbeat for more than 120 seconds."
+
+      - alert: BukaeHostDiskHigh
+        expr: |
+          100 * (
+            1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs"}
+            / clamp_min(node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs"}, 1)
+          ) > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Host disk usage is high"
+          description: "A monitored host filesystem is above 85% usage for 10 minutes."

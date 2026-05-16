@@ -34,6 +34,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.access.expression.WebExpressionAuthorizationManager;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
@@ -107,6 +108,13 @@ public class SecurityConfig {
                         "/phpunit", "/php", "/eval-stdin",
                         "/wp-admin", "/cgi-bin", "/.env",
                         "/access_log", "/web-inf", "/actuator/gateway");
+
+        private static final WebExpressionAuthorizationManager INTERNAL_NETWORK_ONLY =
+                        new WebExpressionAuthorizationManager(
+                                        "hasIpAddress('127.0.0.1')"
+                                                        + " or hasIpAddress('10.0.0.0/8')"
+                                                        + " or hasIpAddress('172.16.0.0/12')"
+                                                        + " or hasIpAddress('192.168.0.0/16')");
 
         /**
          * 비밀번호 해싱을 위한 표준 인코더
@@ -183,6 +191,7 @@ public class SecurityConfig {
 
                                                 // 헬스체크
                                                 .requestMatchers("/actuator/health/**").permitAll()
+                                                .requestMatchers("/actuator/prometheus").access(INTERNAL_NETWORK_ONLY)
 
                                                 // AI worker 내부 progress ingest API. 실제 접근 제어는 전용 토큰 헤더로 한 번 더 수행한다.
                                                 .requestMatchers("/api/internal/project-runtime/**").permitAll()
