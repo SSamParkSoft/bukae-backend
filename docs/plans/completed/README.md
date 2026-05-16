@@ -18,3 +18,4 @@
 - `2026-05-16-spring-risk-remediation-plan.md`
 - `2026-05-16-admin-observability-dashboard.md`
 - `2026-05-16-centralized-log-observability.md`
+- `2026-05-16-observability-hardening-without-domain.md`

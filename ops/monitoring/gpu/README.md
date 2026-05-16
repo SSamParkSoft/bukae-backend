@@ -38,11 +38,18 @@ http://127.0.0.1:13100/loki/api/v1/push
 That local port should be backed by a reverse SSH tunnel to Loki on API EC2.
 Do not expose Loki publicly.
 
-`start-metrics-stack.sh` maintains both the existing GPU metrics tunnels and
-the local Loki push tunnel:
+`start-metrics-stack.sh` maintains the local GPU exporters, reverse metrics
+tunnels, and the local Loki push tunnel. It runs `node_exporter` as a user-space
+process under `/home/bukae/monitoring/bin` and uses the existing Python
+`bukae_gpu_metrics_exporter.py` for NVIDIA metrics:
 
 ```text
+127.0.0.1:9100  -> node_exporter
+127.0.0.1:9400  -> bukae_gpu_metrics_exporter
 127.0.0.1:13100 -> API EC2 127.0.0.1:3100
+API EC2 0.0.0.0:19100 -> GPU 127.0.0.1:9100
+API EC2 0.0.0.0:19400 -> GPU 127.0.0.1:9400
+API EC2 0.0.0.0:19808 -> GPU 127.0.0.1:9808
 ```
 
 ## Start
@@ -67,6 +74,25 @@ tail -n 80 /home/bukae/monitoring/logs/alloy.log
 curl -fsS http://127.0.0.1:12345/-/ready
 curl -fsS http://127.0.0.1:13100/ready
 ```
+
+Run the bundled runtime check after starting the metrics and log collector:
+
+```bash
+cd /home/bukae/monitoring
+./check-runtime.sh
+```
+
+The script verifies:
+
+- Worker and Temporal log files exist.
+- Alloy is running.
+- The local Loki push tunnel is ready.
+- Worker, node exporter, and DCGM exporter metrics endpoints return expected metrics.
+
+If one of the exporter endpoints is intentionally disabled, override that URL to the
+actual local endpoint before running the check. A failure is expected to be treated as
+a concrete runtime blocker because Prometheus on the API host depends on these local
+GPU endpoints through reverse tunnels.
 
 Grafana Loki queries:
 

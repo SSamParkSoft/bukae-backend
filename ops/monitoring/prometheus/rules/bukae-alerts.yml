@@ -18,13 +18,15 @@ groups:
             /
             clamp_min(sum(rate(http_server_requests_seconds_count{job="api-server"}[5m])), 0.001)
           ) * 100 > 5
+          and
+          sum(rate(http_server_requests_seconds_count{job="api-server"}[5m])) > 0.1
         for: 5m
         labels:
           severity: critical
           service: bukae-api
         annotations:
           summary: "Bukae API 5xx rate is high"
-          description: "5xx responses are above 5% for 5 minutes."
+          description: "5xx responses are above 5% for 5 minutes while request volume is meaningful."
 
       - alert: BukaeApiHighLatency
         expr: |

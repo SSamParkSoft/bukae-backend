@@ -70,6 +70,55 @@ class MonitoringLogAlertServiceTest {
         verify(slackWebhookService, never()).sendWarningAlert(contains("로그"), contains("Loki"), anyMap());
     }
 
+    @Test
+    @DisplayName("warning 규칙이 기준치를 넘으면 Slack warning alert를 전송한다")
+    void evaluateScheduledAlerts_shouldSendWarningAlertForPlanningPt1Failure() {
+        LokiQueryClient lokiQueryClient = mock(LokiQueryClient.class);
+        SlackWebhookService slackWebhookService = mock(SlackWebhookService.class);
+        MonitoringLogAlertService service = newService(lokiQueryClient, slackWebhookService, true);
+        when(lokiQueryClient.isConfigured()).thenReturn(true);
+        when(lokiQueryClient.queryScalar(contains("api-server")))
+                .thenReturn(LokiMetricSample.available(0.0d));
+        when(lokiQueryClient.queryScalar(contains("\"실패\"")))
+                .thenReturn(LokiMetricSample.available(0.0d));
+        when(lokiQueryClient.queryScalar(contains("planning_pt1_failed")))
+                .thenReturn(LokiMetricSample.available(1.0d));
+        when(lokiQueryClient.queryScalar(contains("느린 Gemini 호출")))
+                .thenReturn(LokiMetricSample.available(0.0d));
+        when(lokiQueryClient.queryScalar(contains("temporal-server")))
+                .thenReturn(LokiMetricSample.available(0.0d));
+
+        service.evaluateScheduledAlerts();
+
+        verify(slackWebhookService).sendWarningAlert(
+                eq("PT1 planning 실패 로그 감지"),
+                eq("Loki 로그 기준치 초과가 감지되었습니다."),
+                anyMap());
+    }
+
+    @Test
+    @DisplayName("동일 규칙은 cooldown 동안 Slack alert를 중복 전송하지 않는다")
+    void evaluateScheduledAlerts_shouldSuppressDuplicateAlertDuringCooldown() {
+        LokiQueryClient lokiQueryClient = mock(LokiQueryClient.class);
+        SlackWebhookService slackWebhookService = mock(SlackWebhookService.class);
+        MonitoringLogAlertService service = newService(lokiQueryClient, slackWebhookService, true);
+        when(lokiQueryClient.isConfigured()).thenReturn(true);
+        when(lokiQueryClient.queryScalar(contains("api-server")))
+                .thenReturn(LokiMetricSample.available(3.0d));
+        when(lokiQueryClient.queryScalar(contains("bukae-ai-worker")))
+                .thenReturn(LokiMetricSample.available(0.0d));
+        when(lokiQueryClient.queryScalar(contains("temporal-server")))
+                .thenReturn(LokiMetricSample.available(0.0d));
+
+        service.evaluateScheduledAlerts();
+        service.evaluateScheduledAlerts();
+
+        verify(slackWebhookService).sendCriticalAlert(
+                eq("API ERROR 로그 급증"),
+                eq("Loki 로그 기준치 초과가 감지되었습니다."),
+                anyMap());
+    }
+
     private MonitoringLogAlertService newService(
             LokiQueryClient lokiQueryClient,
             SlackWebhookService slackWebhookService,

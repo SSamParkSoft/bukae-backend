@@ -76,6 +76,32 @@ curl http://127.0.0.1:3000/api/health
 curl http://127.0.0.1:3100/ready
 ```
 
+Run the bundled smoke check on the API EC2 host after deployment or after changing
+the GPU tunnels:
+
+```bash
+cd /home/ubuntu/monitoring
+./smoke-check.sh
+```
+
+The script verifies:
+
+- Spring API health is reachable.
+- `/admin/monitoring` is not publicly readable without authentication.
+- Prometheus, Grafana, and Loki local endpoints are up.
+- Prometheus has samples for API, GPU, and worker scrape targets.
+- Loki query API can read at least the API log stream.
+
+Override endpoints only when the stack is installed somewhere else:
+
+```bash
+API_BASE_URL=http://127.0.0.1:8080 \
+PROMETHEUS_URL=http://127.0.0.1:9090 \
+GRAFANA_URL=http://127.0.0.1:3000 \
+LOKI_URL=http://127.0.0.1:3100 \
+./smoke-check.sh
+```
+
 For local access from your machine:
 
 ```bash
@@ -188,7 +214,7 @@ The Prometheus config assumes a reverse tunnel from API EC2 port `19808` to GPU
 
 ## Next Steps
 
-1. Run GPU `node_exporter`, `dcgm-exporter`, and enable the `bukae-ai` worker metrics exporter.
+1. Run GPU `start-metrics-stack.sh` so `node_exporter`, the GPU exporter, and reverse tunnels are up.
 2. Maintain the reverse SSH tunnels or replace the targets with private-network exporter addresses.
 3. Maintain the GPU Loki push tunnel from `127.0.0.1:13100` to API EC2 Loki.
 4. Optionally migrate Spring-managed log alerts to Grafana-managed alerting once a stable contact point secret policy exists.
