@@ -2,6 +2,7 @@ package com.java.bukae.monitoring.controller;
 
 import com.java.bukae.monitoring.dto.response.MonitoringSummaryResponse;
 import com.java.bukae.monitoring.service.AdminMonitoringPageAccessService;
+import com.java.bukae.monitoring.service.MonitoringGrafanaLinkBuilder;
 import com.java.bukae.monitoring.service.MonitoringSummaryService;
 import com.java.bukae.security.util.CookieUtils;
 import jakarta.servlet.http.Cookie;
@@ -15,7 +16,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.net.URI;
+import java.util.Optional;
 
 @Slf4j
 @RestController
@@ -26,6 +31,7 @@ public class AdminMonitoringPageController {
 
     private final AdminMonitoringPageAccessService accessService;
     private final MonitoringSummaryService monitoringSummaryService;
+    private final MonitoringGrafanaLinkBuilder grafanaLinkBuilder;
 
     @GetMapping(value = "/admin/monitoring", produces = MediaType.TEXT_HTML_VALUE)
     public ResponseEntity<?> getMonitoringPage(HttpServletRequest request) {
@@ -62,6 +68,29 @@ public class AdminMonitoringPageController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(response);
+    }
+
+    @GetMapping("/admin/monitoring/grafana/{preset}")
+    public ResponseEntity<?> redirectToGrafana(
+            @PathVariable String preset,
+            HttpServletRequest request
+    ) {
+        AdminMonitoringPageAccessService.AdminMonitoringPageAccess access = verifyAccess(request);
+        if (!access.authenticated()) {
+            return simpleHtml(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다.");
+        }
+        if (!access.admin()) {
+            return simpleHtml(HttpStatus.FORBIDDEN, "관리자 권한이 필요합니다.");
+        }
+
+        Optional<URI> redirectUri = grafanaLinkBuilder.uriForPreset(preset);
+        if (redirectUri.isEmpty()) {
+            return simpleHtml(HttpStatus.NOT_FOUND, "지원하지 않는 Grafana 링크입니다.");
+        }
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .location(redirectUri.get())
+                .cacheControl(CacheControl.noStore())
+                .build();
     }
 
     private AdminMonitoringPageAccessService.AdminMonitoringPageAccess verifyAccess(HttpServletRequest request) {

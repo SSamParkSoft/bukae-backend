@@ -11,6 +11,7 @@ import com.java.bukae.monitoring.dto.response.PrometheusStatusResponse;
 import com.java.bukae.monitoring.dto.response.TemporalMonitoringStatusResponse;
 import com.java.bukae.monitoring.dto.response.WorkerMonitoringStatusResponse;
 import com.java.bukae.monitoring.service.AdminMonitoringPageAccessService;
+import com.java.bukae.monitoring.service.MonitoringGrafanaLinkBuilder;
 import com.java.bukae.monitoring.service.MonitoringSummaryService;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
 import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
@@ -33,7 +34,9 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.net.URI;
 import java.time.OffsetDateTime;
+import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
@@ -59,6 +62,8 @@ class AdminMonitoringPageSecurityTest {
     private AdminMonitoringPageAccessService accessService;
     @MockitoBean
     private MonitoringSummaryService monitoringSummaryService;
+    @MockitoBean
+    private MonitoringGrafanaLinkBuilder grafanaLinkBuilder;
     @MockitoBean
     private JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
     @MockitoBean
@@ -121,6 +126,19 @@ class AdminMonitoringPageSecurityTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.overallStatus").value("HEALTHY"))
                 .andExpect(jsonPath("$.api.status").value("HEALTHY"));
+    }
+
+    @Test
+    @DisplayName("Grafana deep link도 SecurityFilterChain 통과 후 컨트롤러에서 관리자 세션을 검증한다")
+    void grafanaDeepLink_shouldPassSecurityFilterAndReturnRedirectForAdminCookie() throws Exception {
+        given(accessService.verifyRefreshSession("refresh-token"))
+                .willReturn(AdminMonitoringPageAccessService.AdminMonitoringPageAccess.allowed());
+        given(grafanaLinkBuilder.uriForPreset("api-errors"))
+                .willReturn(Optional.of(URI.create("http://127.0.0.1:3000/explore")));
+
+        mockMvc.perform(get("/admin/monitoring/grafana/api-errors")
+                        .cookie(new Cookie("refresh_token", "refresh-token")))
+                .andExpect(status().isFound());
     }
 
     @Test

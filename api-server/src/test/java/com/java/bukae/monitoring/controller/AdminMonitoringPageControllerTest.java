@@ -8,6 +8,7 @@ import com.java.bukae.monitoring.dto.response.PrometheusStatusResponse;
 import com.java.bukae.monitoring.dto.response.TemporalMonitoringStatusResponse;
 import com.java.bukae.monitoring.dto.response.WorkerMonitoringStatusResponse;
 import com.java.bukae.monitoring.service.AdminMonitoringPageAccessService;
+import com.java.bukae.monitoring.service.MonitoringGrafanaLinkBuilder;
 import com.java.bukae.monitoring.service.MonitoringSummaryService;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.DisplayName;
@@ -17,7 +18,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 
+import java.net.URI;
 import java.time.OffsetDateTime;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
@@ -30,11 +33,13 @@ class AdminMonitoringPageControllerTest {
     void getMonitoringPage_shouldReturnPageForAdminRefreshSession() {
         AdminMonitoringPageAccessService accessService = mock(AdminMonitoringPageAccessService.class);
         MonitoringSummaryService monitoringSummaryService = mock(MonitoringSummaryService.class);
+        MonitoringGrafanaLinkBuilder grafanaLinkBuilder = mock(MonitoringGrafanaLinkBuilder.class);
         given(accessService.verifyRefreshSession("refresh-token"))
                 .willReturn(AdminMonitoringPageAccessService.AdminMonitoringPageAccess.allowed());
         AdminMonitoringPageController controller = new AdminMonitoringPageController(
                 accessService,
-                monitoringSummaryService);
+                monitoringSummaryService,
+                grafanaLinkBuilder);
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setCookies(new Cookie("refresh_token", "refresh-token"));
 
@@ -49,11 +54,13 @@ class AdminMonitoringPageControllerTest {
     void getMonitoringPage_shouldReturn401WhenUnauthenticated() {
         AdminMonitoringPageAccessService accessService = mock(AdminMonitoringPageAccessService.class);
         MonitoringSummaryService monitoringSummaryService = mock(MonitoringSummaryService.class);
+        MonitoringGrafanaLinkBuilder grafanaLinkBuilder = mock(MonitoringGrafanaLinkBuilder.class);
         given(accessService.verifyRefreshSession(""))
                 .willReturn(AdminMonitoringPageAccessService.AdminMonitoringPageAccess.unauthenticated());
         AdminMonitoringPageController controller = new AdminMonitoringPageController(
                 accessService,
-                monitoringSummaryService);
+                monitoringSummaryService,
+                grafanaLinkBuilder);
 
         ResponseEntity<?> response = controller.getMonitoringPage(new MockHttpServletRequest());
 
@@ -65,11 +72,13 @@ class AdminMonitoringPageControllerTest {
     void getMonitoringPage_shouldReturn403WhenNonAdmin() {
         AdminMonitoringPageAccessService accessService = mock(AdminMonitoringPageAccessService.class);
         MonitoringSummaryService monitoringSummaryService = mock(MonitoringSummaryService.class);
+        MonitoringGrafanaLinkBuilder grafanaLinkBuilder = mock(MonitoringGrafanaLinkBuilder.class);
         given(accessService.verifyRefreshSession("refresh-token"))
                 .willReturn(AdminMonitoringPageAccessService.AdminMonitoringPageAccess.forbidden());
         AdminMonitoringPageController controller = new AdminMonitoringPageController(
                 accessService,
-                monitoringSummaryService);
+                monitoringSummaryService,
+                grafanaLinkBuilder);
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setCookies(new Cookie("refresh_token", "refresh-token"));
 
@@ -83,13 +92,15 @@ class AdminMonitoringPageControllerTest {
     void getMonitoringSummary_shouldReturnSummaryForAdminRefreshSession() {
         AdminMonitoringPageAccessService accessService = mock(AdminMonitoringPageAccessService.class);
         MonitoringSummaryService monitoringSummaryService = mock(MonitoringSummaryService.class);
+        MonitoringGrafanaLinkBuilder grafanaLinkBuilder = mock(MonitoringGrafanaLinkBuilder.class);
         MonitoringSummaryResponse summary = summary();
         given(accessService.verifyRefreshSession("refresh-token"))
                 .willReturn(AdminMonitoringPageAccessService.AdminMonitoringPageAccess.allowed());
         given(monitoringSummaryService.getSummary()).willReturn(summary);
         AdminMonitoringPageController controller = new AdminMonitoringPageController(
                 accessService,
-                monitoringSummaryService);
+                monitoringSummaryService,
+                grafanaLinkBuilder);
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setCookies(new Cookie("refresh_token", "refresh-token"));
 
@@ -97,6 +108,29 @@ class AdminMonitoringPageControllerTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isSameAs(summary);
+    }
+
+    @Test
+    @DisplayName("관리자 refresh session이면 Grafana preset 링크로 리다이렉트한다")
+    void redirectToGrafana_shouldReturnRedirectForAdminRefreshSession() {
+        AdminMonitoringPageAccessService accessService = mock(AdminMonitoringPageAccessService.class);
+        MonitoringSummaryService monitoringSummaryService = mock(MonitoringSummaryService.class);
+        MonitoringGrafanaLinkBuilder grafanaLinkBuilder = mock(MonitoringGrafanaLinkBuilder.class);
+        URI grafanaUri = URI.create("http://127.0.0.1:3000/explore");
+        given(accessService.verifyRefreshSession("refresh-token"))
+                .willReturn(AdminMonitoringPageAccessService.AdminMonitoringPageAccess.allowed());
+        given(grafanaLinkBuilder.uriForPreset("api-errors")).willReturn(Optional.of(grafanaUri));
+        AdminMonitoringPageController controller = new AdminMonitoringPageController(
+                accessService,
+                monitoringSummaryService,
+                grafanaLinkBuilder);
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setCookies(new Cookie("refresh_token", "refresh-token"));
+
+        ResponseEntity<?> response = controller.redirectToGrafana("api-errors", request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FOUND);
+        assertThat(response.getHeaders().getLocation()).isEqualTo(grafanaUri);
     }
 
     private MonitoringSummaryResponse summary() {

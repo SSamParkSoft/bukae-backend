@@ -67,6 +67,28 @@
       cursor: pointer;
     }
 
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .link-button {
+      display: inline-flex;
+      align-items: center;
+      min-height: 38px;
+      border: 1px solid var(--border);
+      background: #ffffff;
+      color: var(--text);
+      border-radius: 6px;
+      padding: 0 12px;
+      font-size: 13px;
+      font-weight: 800;
+      text-decoration: none;
+    }
+
     .grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -145,6 +167,27 @@
       text-align: right;
     }
 
+    .card-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 14px;
+    }
+
+    .card-links a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 28px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0 8px;
+      color: var(--text);
+      background: #fbfcfe;
+      font-size: 12px;
+      font-weight: 800;
+      text-decoration: none;
+    }
+
     .error {
       border-color: #f1b7b0;
       background: #fff7f5;
@@ -174,6 +217,10 @@
       .wide {
         grid-column: span 1;
       }
+
+      .toolbar {
+        justify-content: flex-start;
+      }
     }
   </style>
 </head>
@@ -184,7 +231,12 @@
       <h1>Bukae Monitoring</h1>
       <div class="sub" id="generatedAt">Loading...</div>
     </div>
-    <button type="button" id="refreshButton">새로고침</button>
+    <div class="toolbar">
+      <a class="link-button" href="/admin/monitoring/grafana/logs" target="_blank" rel="noopener">Grafana Logs</a>
+      <a class="link-button" href="/admin/monitoring/grafana/api-errors" target="_blank" rel="noopener">API Errors</a>
+      <a class="link-button" href="/admin/monitoring/grafana/worker-failures" target="_blank" rel="noopener">Worker Failures</a>
+      <button type="button" id="refreshButton">새로고침</button>
+    </div>
   </header>
 
   <section class="grid">
@@ -201,6 +253,10 @@
       <div class="metric"><span>요청/분</span><span id="apiRequestRate">-</span></div>
       <div class="metric"><span>5xx</span><span id="apiErrorRate">-</span></div>
       <div class="metric"><span>p95</span><span id="apiLatency">-</span></div>
+      <div class="card-links">
+        <a href="/admin/monitoring/grafana/api-errors" target="_blank" rel="noopener">Errors</a>
+        <a href="/admin/monitoring/grafana/api-warnings" target="_blank" rel="noopener">Warnings</a>
+      </div>
     </article>
 
     <article class="card">
@@ -218,6 +274,11 @@
       <div class="message" id="workerMessage">-</div>
       <div class="metric"><span>Worker</span><span id="workerUp">-</span></div>
       <div class="metric"><span>Heartbeat</span><span id="workerHeartbeat">-</span></div>
+      <div class="card-links">
+        <a href="/admin/monitoring/grafana/worker-failures" target="_blank" rel="noopener">Failures</a>
+        <a href="/admin/monitoring/grafana/gemini" target="_blank" rel="noopener">Gemini</a>
+        <a href="/admin/monitoring/grafana/pt1" target="_blank" rel="noopener">PT1</a>
+      </div>
     </article>
 
     <article class="card">
@@ -225,6 +286,9 @@
       <div class="status UNKNOWN" id="temporalStatus">UNKNOWN</div>
       <div class="message" id="temporalMessage">-</div>
       <div class="metric"><span>Client</span><span id="temporalClient">-</span></div>
+      <div class="card-links">
+        <a href="/admin/monitoring/grafana/temporal" target="_blank" rel="noopener">Logs</a>
+      </div>
     </article>
   </section>
 </main>

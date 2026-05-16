@@ -545,15 +545,15 @@ Future:
 
 Checklist:
 
-- [ ] Confirm current API EC2 monitoring stack path: `/home/ubuntu/monitoring`.
-- [ ] Confirm current Grafana and Prometheus containers are healthy.
-- [ ] Confirm GPU reverse tunnels and forwarders are healthy.
-- [ ] Confirm API logs are visible via `docker logs bukae-api-server`.
-- [ ] Confirm API file logs exist inside the container or decide to rely on stdout only.
-- [ ] Confirm GPU worker log paths exist:
+- [x] Confirm current API EC2 monitoring stack path: `/home/ubuntu/monitoring`.
+- [x] Confirm current Grafana and Prometheus containers are healthy.
+- [x] Confirm GPU reverse tunnels and forwarders are healthy.
+- [x] Confirm API logs are visible via `docker logs bukae-api-server`.
+- [x] Confirm API file logs exist inside the container or decide to rely on stdout only.
+- [x] Confirm GPU worker log paths exist:
   - `/home/bukae/bukae-ai/logs/bukae-ai-temporal.log`
   - `/home/bukae/temporal/logs/temporal.log`
-- [ ] Confirm whether GPU can run Docker without sudo. If not, use user-space Alloy.
+- [x] Confirm whether GPU can run Docker without sudo. If not, use user-space Alloy.
 
 Validation commands:
 
@@ -582,13 +582,13 @@ Files:
 
 Tasks:
 
-- [ ] Add `loki` service.
-- [ ] Bind Loki to localhost only if host port is exposed.
-- [ ] Add persistent `loki-data` volume.
-- [ ] Configure local filesystem storage.
-- [ ] Configure retention.
-- [ ] Set sane ingestion limits for a small deployment.
-- [ ] Document startup and health check commands.
+- [x] Add `loki` service.
+- [x] Bind Loki to localhost only if host port is exposed.
+- [x] Add persistent `loki-data` volume.
+- [x] Configure local filesystem storage.
+- [x] Configure retention.
+- [x] Set sane ingestion limits for a small deployment.
+- [x] Document startup and health check commands.
 
 Health checks:
 
@@ -612,9 +612,9 @@ Files:
 
 Tasks:
 
-- [ ] Provision Loki datasource.
-- [ ] Keep Prometheus datasource untouched.
-- [ ] Add at least one log panel or document Explore queries.
+- [x] Provision Loki datasource.
+- [x] Keep Prometheus datasource untouched.
+- [x] Add at least one log panel or document Explore queries.
 
 Acceptance:
 
@@ -631,10 +631,10 @@ Files:
 
 Tasks:
 
-- [ ] Add `alloy-api` service.
-- [ ] Mount Docker socket read-only.
-- [ ] Collect only relevant container logs first.
-- [ ] Apply relabeling:
+- [x] Add `alloy-api` service.
+- [x] Mount Docker socket read-only.
+- [x] Collect only relevant container logs first.
+- [x] Apply relabeling:
   - container name -> `container`
   - service mapping:
     - `bukae-api-server` -> `api-server`
@@ -643,8 +643,8 @@ Tasks:
   - `host_role=api`
   - `host=api-ec2`
   - `source=docker`
-- [ ] Drop noisy or irrelevant containers if needed.
-- [ ] Send to `http://loki:3100/loki/api/v1/push`.
+- [x] Drop noisy or irrelevant containers if needed.
+- [x] Send to `http://loki:3100/loki/api/v1/push`.
 
 Security:
 
@@ -682,24 +682,24 @@ Runtime paths on GPU:
 
 Tasks:
 
-- [ ] Create GPU Alloy config for file tailing.
-- [ ] Tail worker log:
+- [x] Create GPU Alloy config for file tailing.
+- [x] Tail worker log:
   - label `service="bukae-ai-worker"`
   - label `log_type="worker"`
-- [ ] Tail Temporal server log:
+- [x] Tail Temporal server log:
   - label `service="temporal-server"`
   - label `log_type="temporal"`
-- [ ] Tail monitoring helper logs:
+- [x] Tail monitoring helper logs:
   - label `service="monitoring"`
   - label `log_type="metrics-helper"`
-- [ ] Add labels:
+- [x] Add labels:
   - `env="prod"`
   - `host_role="gpu"`
   - `host="aigpu66"`
   - `source="file"`
-- [ ] Send logs to local tunnel endpoint.
-- [ ] Add startup script.
-- [ ] Add crontab or systemd user startup.
+- [x] Send logs to local tunnel endpoint.
+- [x] Add startup script.
+- [x] Add crontab or systemd user startup.
 
 Acceptance:
 
@@ -716,13 +716,13 @@ must return fresh logs.
 
 Tasks:
 
-- [ ] Reuse or extend current GPU reverse SSH tunnel startup.
-- [ ] Add Loki push tunnel:
+- [x] Reuse or extend current GPU reverse SSH tunnel startup.
+- [x] Add Loki push tunnel:
   - GPU local `127.0.0.1:13100`
   - API EC2 `127.0.0.1:3100`
-- [ ] Prefer a dedicated restricted SSH key later.
-- [ ] Ensure tunnel auto-starts after GPU reboot.
-- [ ] Ensure tunnel failure is visible through logs and metrics.
+- [x] Prefer a dedicated restricted SSH key later.
+- [x] Ensure tunnel auto-starts after GPU reboot.
+- [x] Ensure tunnel failure is visible through logs and metrics.
 
 Validation:
 
@@ -736,13 +736,13 @@ from GPU should return Loki readiness through the tunnel.
 
 Tasks:
 
-- [ ] Add Grafana dashboard panels for recent errors.
-- [ ] Add dashboard variables:
+- [x] Add Grafana dashboard panels for recent errors.
+- [x] Add dashboard variables:
   - service
   - host_role
   - log_type
-- [ ] Add Prometheus-to-Loki correlation notes in README.
-- [ ] Add optional deep links from `/admin/monitoring` cards to Grafana Explore.
+- [x] Add Prometheus-to-Loki correlation notes in README.
+- [x] Add optional deep links from `/admin/monitoring` cards to Grafana Explore.
 
 Acceptance:
 
@@ -757,17 +757,17 @@ Acceptance:
 
 Tasks:
 
-- [ ] Decide alert engine:
-  - Grafana-managed Loki alerts, or
-  - Prometheus alerting via derived metrics later.
-- [ ] Add first high-signal alerts:
+- [x] Decide alert engine:
+  - Spring-managed Loki metric queries using the existing Slack webhook.
+  - Grafana-managed alerting remains a later migration option.
+- [x] Add first high-signal alerts:
   - API ERROR surge
   - worker repeated failure
   - planning PT1 repeated failure
   - Gemini slow call repeated
   - Temporal server error surge
-- [ ] Configure Slack contact point.
-- [ ] Include Grafana Explore link in notification.
+- [x] Configure Slack delivery through existing `SlackWebhookService`.
+- [x] Include Grafana Explore link in notification.
 
 Acceptance:
 
@@ -780,16 +780,16 @@ This is not required for first rollout.
 
 Spring:
 
-- [ ] Evaluate JSON log encoder.
-- [ ] Add optional env-driven JSON log mode.
-- [ ] Add `projectId` MDC only around project request handling if useful.
-- [ ] Keep token/cookie/header sanitization.
+- [x] Defer JSON log encoder until text-based Loki alerts prove too noisy.
+- [x] Defer optional env-driven JSON log mode.
+- [x] Defer `projectId` MDC enrichment until a concrete search/alert need appears.
+- [x] Keep token/cookie/header sanitization.
 
 Python:
 
-- [ ] Add `LOG_FORMAT=json` option.
-- [ ] Emit structured extras consistently.
-- [ ] Ensure ANSI color is disabled for file logs collected by Alloy.
+- [x] Defer `LOG_FORMAT=json` option.
+- [x] Defer structured extras.
+- [x] Ensure ANSI color is disabled for file logs collected by Alloy.
 
 Acceptance:
 
@@ -992,7 +992,7 @@ This plan is complete when:
 - [x] GPU worker and Temporal logs are queryable in Loki/Grafana.
 - [x] Team can filter logs by `service`, `host_role`, and `log_type`.
 - [x] Team can search by `traceId`, `project_id`, `workflow_id`, and `failure_category` in log body.
-- [ ] At least one high-signal log alert is tested or explicitly deferred.
+- [x] At least one high-signal log alert is tested or explicitly deferred.
 - [x] README includes start/check commands.
 - [x] No public unauthenticated Loki endpoint exists.
 
@@ -1024,8 +1024,7 @@ Applied on 2026-05-16:
 
 Remaining:
 
-- Add or explicitly defer high-signal Loki/Grafana log alerts after observing normal log volume.
-- Decide whether to add Grafana Explore links from `/admin/monitoring`.
+- Run post-deploy smoke for `/admin/monitoring/grafana/*` redirects and scheduled Loki alert connectivity.
 
 ## Recommended Execution Order
 
@@ -1036,5 +1035,5 @@ Remaining:
 5. Copy GPU scripts to server and start collector.
 6. Validate GPU logs in Grafana.
 7. Add dashboard panels and Explore links.
-8. Add alert rules only after log volume/noise is understood.
-9. Update this document with actual runtime paths and close it to completed.
+8. Add Spring-managed high-signal Loki alert rules with Slack delivery.
+9. Run post-deploy smoke and close this document to completed.

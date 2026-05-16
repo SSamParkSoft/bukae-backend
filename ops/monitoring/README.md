@@ -37,6 +37,10 @@ ops/monitoring/
 - API server is reachable from the monitoring container at `host.docker.internal:8080`.
 - Spring API should receive `APP_MONITORING_PROMETHEUS_BASE_URL=http://127.0.0.1:9090` so
   `/api/v1/admin/monitoring/summary` can read Prometheus locally.
+- Spring API should receive `APP_MONITORING_LOKI_BASE_URL=http://127.0.0.1:3100` when
+  scheduled log alerts are enabled.
+- `/admin/monitoring` Grafana links use `APP_MONITORING_GRAFANA_BASE_URL`. Keep it
+  as `http://127.0.0.1:3000` for SSH-tunnel access, or set it to a protected Grafana URL later.
 - GPU metrics are initially expected through reverse SSH tunnels into the API EC2 host:
   - `host.docker.internal:19100` -> GPU `node_exporter`
   - `host.docker.internal:19400` -> GPU `dcgm-exporter`
@@ -83,6 +87,11 @@ Then open:
 - Grafana: `http://127.0.0.1:3000`
 - Prometheus targets: `http://127.0.0.1:9090/targets`
 - Loki readiness: `http://127.0.0.1:3100/ready`
+- Spring admin summary: `/admin/monitoring`
+
+`/admin/monitoring` contains guarded redirect links for the main Grafana log dashboard
+and high-signal Explore filters. The Spring controller checks the admin refresh session
+before redirecting to Grafana.
 
 ## Log Collection
 
@@ -133,6 +142,35 @@ curl -G 'http://127.0.0.1:3100/loki/api/v1/query' \
   --data-urlencode 'query={service="api-server"}'
 ```
 
+## Log Alerting
+
+The API server can evaluate high-signal Loki metric queries and send Slack alerts through
+the existing `SlackWebhookService`.
+
+Runtime variables:
+
+```bash
+APP_MONITORING_LOKI_BASE_URL=http://127.0.0.1:3100
+APP_MONITORING_LOKI_TIMEOUT_MILLIS=1500
+APP_MONITORING_GRAFANA_BASE_URL=http://127.0.0.1:3000
+APP_MONITORING_LOG_ALERT_ENABLED=true
+APP_MONITORING_LOG_ALERT_INTERVAL_MS=300000
+APP_MONITORING_LOG_ALERT_COOLDOWN_MINUTES=30
+```
+
+Initial alert rules:
+
+```logql
+sum(count_over_time(({service="api-server"} |= "ERROR")[5m]))
+sum(count_over_time(({service="bukae-ai-worker"} |= "실패")[10m]))
+sum(count_over_time(({service="bukae-ai-worker"} |= "planning_pt1_failed")[10m]))
+sum(count_over_time(({service="bukae-ai-worker"} |= "느린 Gemini 호출")[10m]))
+sum(count_over_time(({service="temporal-server"} |~ "(?i)(error|failed|failure)")[10m]))
+```
+
+Keep thresholds conservative. If alert volume is noisy, raise the threshold or extend
+`APP_MONITORING_LOG_ALERT_COOLDOWN_MINUTES` before adding broader text filters.
+
 ## GPU Worker Metrics
 
 On the GPU server, enable the embedded `bukae-ai` worker exporter:
@@ -153,5 +191,4 @@ The Prometheus config assumes a reverse tunnel from API EC2 port `19808` to GPU
 1. Run GPU `node_exporter`, `dcgm-exporter`, and enable the `bukae-ai` worker metrics exporter.
 2. Maintain the reverse SSH tunnels or replace the targets with private-network exporter addresses.
 3. Maintain the GPU Loki push tunnel from `127.0.0.1:13100` to API EC2 Loki.
-4. Wire Grafana Slack contact point.
-5. Add Grafana Explore links from the Spring-served `/admin/monitoring` page if the team needs one-click drilldown.
+4. Optionally migrate Spring-managed log alerts to Grafana-managed alerting once a stable contact point secret policy exists.
