@@ -9,6 +9,14 @@ NODE_EXPORTER_VERSION="${NODE_EXPORTER_VERSION:-1.8.2}"
 NODE_EXPORTER_PORT="${NODE_EXPORTER_PORT:-9100}"
 NODE_EXPORTER_BIN="${NODE_EXPORTER_BIN:-${BASE_DIR}/bin/node_exporter}"
 NODE_EXPORTER_LOG="${NODE_EXPORTER_LOG:-${BASE_DIR}/logs/node-exporter.log}"
+GPU_EXPORTER_LOG="${GPU_EXPORTER_LOG:-${BASE_DIR}/gpu-metrics.log}"
+ROTATE_LOGS_SCRIPT="${ROTATE_LOGS_SCRIPT:-${BASE_DIR}/rotate-logs.sh}"
+
+mkdir -p "${BASE_DIR}/bin" "${BASE_DIR}/logs"
+
+if [ -x "${ROTATE_LOGS_SCRIPT}" ]; then
+  "${ROTATE_LOGS_SCRIPT}" "${NODE_EXPORTER_LOG}" "${GPU_EXPORTER_LOG}"
+fi
 
 if [ ! -x "${NODE_EXPORTER_BIN}" ]; then
   tmp_dir="$(mktemp -d)"
@@ -34,7 +42,7 @@ if ! ss -ltn | grep -q "127.0.0.1:9400"; then
   nohup "${PYTHON}" "${BASE_DIR}/bin/bukae_gpu_metrics_exporter.py" \
     --host 127.0.0.1 \
     --port 9400 \
-    >"${BASE_DIR}/gpu-metrics.log" 2>&1 < /dev/null &
+    >"${GPU_EXPORTER_LOG}" 2>&1 < /dev/null &
 fi
 
 if ! pgrep -f "ssh .*-R 0.0.0.0:19100:127.0.0.1:9100.*19400.*19808.*13100.*${API_HOST}" >/dev/null; then

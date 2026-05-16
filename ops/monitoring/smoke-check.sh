@@ -89,6 +89,27 @@ query_loki() {
   fi
 }
 
+check_api_docker_log_rotation() {
+  if ! command -v docker >/dev/null 2>&1; then
+    warn "docker command missing; skipping API Docker log rotation check"
+    return
+  fi
+  if ! sudo -n true >/dev/null 2>&1; then
+    warn "passwordless sudo unavailable; skipping API Docker log rotation check"
+    return
+  fi
+
+  local log_config
+  log_config="$(sudo docker inspect \
+    --format '{{.HostConfig.LogConfig.Type}} {{index .HostConfig.LogConfig.Config "max-size"}} {{index .HostConfig.LogConfig.Config "max-file"}}' \
+    bukae-api-server 2>/dev/null || true)"
+  if [[ "$log_config" == "json-file "* ]] && [[ "$log_config" != "json-file <no value> <no value>" ]]; then
+    ok "API Docker log rotation configured: $log_config"
+  else
+    fail "API Docker log rotation is not configured: ${log_config:-container not found}"
+  fi
+}
+
 require_command curl
 
 if (( failures > 0 )); then
@@ -105,6 +126,7 @@ query_prometheus 'up{job="api-server"}'
 query_prometheus 'up{job="gpu-node"}'
 query_prometheus 'up{job="bukae-ai-worker"}'
 query_loki 'sum(count_over_time({service="api-server"}[5m]))'
+check_api_docker_log_rotation
 
 if (( failures > 0 )); then
   printf '[RESULT] monitoring smoke failed: failures=%s\n' "$failures"

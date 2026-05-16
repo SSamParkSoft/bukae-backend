@@ -1,8 +1,15 @@
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "${DOCKER_LOG_MAX_SIZE:-50m}"
+    max-file: "${DOCKER_LOG_MAX_FILE:-5}"
+
 services:
   prometheus:
     image: prom/prometheus:v2.55.1
     container_name: bukae-prometheus
     restart: unless-stopped
+    logging: *default-logging
     extra_hosts:
       - "host.docker.internal:host-gateway"
     command:
@@ -23,6 +30,7 @@ services:
     image: grafana/loki:3.3.2
     container_name: bukae-loki
     restart: unless-stopped
+    logging: *default-logging
     command:
       - "-config.file=/etc/loki/loki.yml"
     ports:
@@ -37,6 +45,7 @@ services:
     image: grafana/alloy:v1.6.1
     container_name: bukae-alloy-api
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       - loki
     command:
@@ -55,6 +64,7 @@ services:
     image: grafana/grafana:11.4.0
     container_name: bukae-grafana
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       - prometheus
       - loki
@@ -77,6 +87,7 @@ services:
     image: prom/node-exporter:v1.8.2
     container_name: bukae-node-exporter
     restart: unless-stopped
+    logging: *default-logging
     command:
       - "--path.rootfs=/host"
     pid: host
@@ -89,6 +100,7 @@ services:
     image: gcr.io/cadvisor/cadvisor:v0.49.2
     container_name: bukae-cadvisor
     restart: unless-stopped
+    logging: *default-logging
     privileged: true
     devices:
       - /dev/kmsg:/dev/kmsg

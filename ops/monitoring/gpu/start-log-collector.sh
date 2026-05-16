@@ -9,6 +9,7 @@ ALLOY_LOG_DIR="${ALLOY_LOG_DIR:-$MONITORING_HOME/logs}"
 ALLOY_LOG_FILE="${ALLOY_LOG_FILE:-$ALLOY_LOG_DIR/alloy.log}"
 ALLOY_PID_FILE="${ALLOY_PID_FILE:-$MONITORING_HOME/run/alloy.pid}"
 ALLOY_LISTEN_ADDR="${ALLOY_LISTEN_ADDR:-127.0.0.1:12345}"
+ROTATE_LOGS_SCRIPT="${ROTATE_LOGS_SCRIPT:-$MONITORING_HOME/rotate-logs.sh}"
 
 mkdir -p "$ALLOY_STORAGE" "$ALLOY_LOG_DIR" "$(dirname "$ALLOY_PID_FILE")"
 
@@ -20,6 +21,10 @@ fi
 if [[ ! -f "$ALLOY_CONFIG" ]]; then
   echo "alloy config does not exist: $ALLOY_CONFIG" >&2
   exit 1
+fi
+
+if [[ -x "$ROTATE_LOGS_SCRIPT" ]]; then
+  "$ROTATE_LOGS_SCRIPT" "$ALLOY_LOG_FILE"
 fi
 
 if [[ -f "$ALLOY_PID_FILE" ]]; then

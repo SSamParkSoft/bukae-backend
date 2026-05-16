@@ -11,6 +11,7 @@ Copy the files to the GPU server:
 /home/bukae/monitoring/alloy/config.alloy
 /home/bukae/monitoring/start-metrics-stack.sh
 /home/bukae/monitoring/start-log-collector.sh
+/home/bukae/monitoring/rotate-logs.sh
 ```
 
 Install the Alloy binary at:
@@ -24,6 +25,8 @@ The startup script writes runtime state under:
 ```text
 /home/bukae/monitoring/alloy/data
 /home/bukae/monitoring/logs/alloy.log
+/home/bukae/monitoring/logs/node-exporter.log
+/home/bukae/monitoring/gpu-metrics.log
 /home/bukae/monitoring/run/alloy.pid
 ```
 
@@ -101,3 +104,31 @@ Grafana Loki queries:
 {service="temporal-server", host_role="gpu"}
 {service="monitoring", host_role="gpu"}
 ```
+
+## Local Log Rotation
+
+GPU-side helper logs are plain files because these processes run in user space
+instead of Docker:
+
+```text
+/home/bukae/monitoring/logs/alloy.log
+/home/bukae/monitoring/logs/node-exporter.log
+/home/bukae/monitoring/gpu-metrics.log
+```
+
+Run rotation manually or from cron:
+
+```bash
+/home/bukae/monitoring/rotate-logs.sh
+```
+
+Defaults:
+
+```text
+GPU_MONITORING_LOG_MAX_BYTES=52428800
+GPU_MONITORING_LOG_MAX_FILES=5
+```
+
+The script uses a copytruncate-style rotation so long-running exporters keep
+writing to the same file path. Loki remains the search layer; these files are
+only short local buffers for immediate diagnostics.

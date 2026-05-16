@@ -14,10 +14,17 @@ x-common-env: &common-env
   environment:
     TZ: Asia/Seoul
 
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "${DOCKER_LOG_MAX_SIZE:-50m}"
+    max-file: "${DOCKER_LOG_MAX_FILE:-5}"
+
 services:
   api-server:
     build: ./api-server
     container_name: bukae-api-server
+    logging: *default-logging
     ports:
       - "8080:8080"
     <<: *common-env

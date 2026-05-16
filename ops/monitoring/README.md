@@ -91,6 +91,7 @@ The script verifies:
 - Prometheus, Grafana, and Loki local endpoints are up.
 - Prometheus has samples for API, GPU, and worker scrape targets.
 - Loki query API can read at least the API log stream.
+- `bukae-api-server` Docker logs have a bounded `json-file` rotation policy.
 
 Override endpoints only when the stack is installed somewhere else:
 
@@ -122,6 +123,25 @@ before redirecting to Grafana.
 ## Log Collection
 
 API EC2 logs are collected by `bukae-alloy-api` from Docker container logs.
+All API and monitoring containers should keep Docker logs bounded with
+`json-file` rotation. The API deploy workflow sets:
+
+```text
+--log-driver json-file
+--log-opt max-size=50m
+--log-opt max-file=5
+```
+
+The monitoring compose stack applies the same default through:
+
+```text
+DOCKER_LOG_MAX_SIZE=50m
+DOCKER_LOG_MAX_FILE=5
+```
+
+This protects the EC2 root volume while preserving enough recent local context
+for `docker logs --tail ...`. Longer-term log search belongs in Loki, not in
+unbounded Docker log files.
 
 Primary labels:
 
