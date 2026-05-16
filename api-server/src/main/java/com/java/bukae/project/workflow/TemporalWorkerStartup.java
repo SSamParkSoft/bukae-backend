@@ -2,7 +2,6 @@ package com.java.bukae.project.workflow;
 
 import io.temporal.worker.WorkerFactory;
 import jakarta.annotation.PreDestroy;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -13,18 +12,34 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @Slf4j
-@RequiredArgsConstructor
 public class TemporalWorkerStartup {
 
     private final WorkerFactory workerFactory;
     private final TemporalWorkflowProperties properties;
+    private final ExecutorService executor;
     private final AtomicBoolean started = new AtomicBoolean(false);
     private final AtomicBoolean stopped = new AtomicBoolean(false);
-    private final ExecutorService executor = Executors.newSingleThreadExecutor((task) -> {
-        Thread thread = new Thread(task, "temporal-worker-startup");
-        thread.setDaemon(true);
-        return thread;
-    });
+
+    public TemporalWorkerStartup(
+            WorkerFactory workerFactory,
+            TemporalWorkflowProperties properties
+    ) {
+        this(workerFactory, properties, Executors.newSingleThreadExecutor((task) -> {
+            Thread thread = new Thread(task, "temporal-worker-startup");
+            thread.setDaemon(true);
+            return thread;
+        }));
+    }
+
+    TemporalWorkerStartup(
+            WorkerFactory workerFactory,
+            TemporalWorkflowProperties properties,
+            ExecutorService executor
+    ) {
+        this.workerFactory = workerFactory;
+        this.properties = properties;
+        this.executor = executor;
+    }
 
     @EventListener(ApplicationReadyEvent.class)
     public void startAsync() {
