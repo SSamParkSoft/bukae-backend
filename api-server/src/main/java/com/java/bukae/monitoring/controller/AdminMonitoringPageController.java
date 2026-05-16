@@ -17,8 +17,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.concurrent.TimeUnit;
-
 @Slf4j
 @RestController
 @RequiredArgsConstructor
@@ -76,17 +74,17 @@ public class AdminMonitoringPageController {
     private ResponseEntity<String> simpleHtml(HttpStatus status, String message) {
         return ResponseEntity.status(status)
                 .contentType(MediaType.TEXT_HTML)
-                .cacheControl(CacheControl.maxAge(30, TimeUnit.SECONDS))
+                .cacheControl(CacheControl.noStore())
                 .body("""
                         <!doctype html>
                         <html lang="ko">
                         <head>
                           <meta charset="utf-8">
                           <meta name="viewport" content="width=device-width, initial-scale=1">
-                          <title>Bukae Monitoring</title>
+                          <title>Access Required</title>
                         </head>
                         <body style="font-family: system-ui, sans-serif; padding: 32px;">
-                          <h1>Bukae Monitoring</h1>
+                          <h1>Access Required</h1>
                           <p>%s</p>
                         </body>
                         </html>
