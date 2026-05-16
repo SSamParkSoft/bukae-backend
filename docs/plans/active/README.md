@@ -2,4 +2,4 @@
 
 진행 중인 계획을 이 디렉터리에 둔다.
 
-현재 진행 중인 계획 없음.
+- `2026-05-16-monitoring-domain-exposure.md`
