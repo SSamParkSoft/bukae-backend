@@ -1,5 +1,8 @@
 package com.java.bukae.project.runtime;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.project.dto.internal.request.BenchmarkAnalysisCompleteRequest;
@@ -34,6 +37,7 @@ import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectCurrentStep;
 import com.java.bukae.project.entity.ProjectEvent;
 import com.java.bukae.project.entity.ProjectEventType;
+import com.java.bukae.project.entity.ProjectRuntimeCallbackReceipt;
 import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectView;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
@@ -51,9 +55,11 @@ import com.java.bukae.project.repository.PlanningViewRepository;
 import com.java.bukae.project.repository.ProductFactSheetRepository;
 import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.ProjectRepository;
+import com.java.bukae.project.repository.ProjectRuntimeCallbackReceiptRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -66,6 +72,7 @@ import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 @Slf4j
@@ -74,9 +81,14 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class ProjectRuntimeInternalService {
 
+    private static final ObjectMapper CANONICAL_OBJECT_MAPPER = JsonMapper.builder()
+            .configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true)
+            .build();
+
     private final ProjectRepository projectRepository;
     private final ProjectViewRepository projectViewRepository;
     private final ProjectEventRepository projectEventRepository;
+    private final ProjectRuntimeCallbackReceiptRepository callbackReceiptRepository;
     private final BenchmarkSubmissionRepository benchmarkSubmissionRepository;
     private final BenchmarkAnalysisRepository benchmarkAnalysisRepository;
     private final BenchmarkAnalysisViewRepository benchmarkAnalysisViewRepository;
@@ -110,6 +122,27 @@ public class ProjectRuntimeInternalService {
         }
         BenchmarkSubmission submission = benchmarkSubmissionRepository.findById(request.benchmarkSubmissionId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark submission을 찾을 수 없습니다."));
+        if (!Objects.equals(submission.getProjectId(), projectId)) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED, "다른 프로젝트의 benchmark submission입니다.");
+        }
+        if (!claimRuntimeCallback(
+                projectId,
+                "benchmark_complete",
+                benchmarkCompleteIdempotencyKey(projectId, request),
+                Map.of(
+                        "benchmarkSubmissionId", request.benchmarkSubmissionId().toString(),
+                        "analysisVersion", defaultIfBlank(request.analysisVersion(), "temporal.benchmark.v1")
+                )
+        )) {
+            log.info("중복 benchmark analysis 완료 receipt를 무시합니다: project_id={} benchmark_submission_id={}",
+                    projectId, request.benchmarkSubmissionId());
+            return;
+        }
+        if (isDuplicateBenchmarkCompletion(project, submission)) {
+            log.info("중복 benchmark analysis 완료 콜백을 무시합니다: project_id={} benchmark_submission_id={}",
+                    projectId, submission.getBenchmarkSubmissionId());
+            return;
+        }
 
         BenchmarkAnalysis analysis = BenchmarkAnalysis.builder()
                 .benchmarkAnalysisId(UUID.randomUUID())
@@ -202,6 +235,22 @@ public class ProjectRuntimeInternalService {
         Map<String, Object> planningArtifacts = copyMap(request.planningArtifacts());
         Map<String, Object> planningSurface = objectMap(planningArtifacts.get("planning_surface"));
         Map<String, Object> detailGapState = resolveDetailGapState(planningArtifacts, planningSurface);
+        if (!claimRuntimeCallback(
+                projectId,
+                "planning_result",
+                planningResultIdempotencyKey(projectId, session, planningStatus, request, planningArtifacts),
+                Map.of(
+                        "planningSessionId", session.getPlanningSessionId().toString(),
+                        "planningMode", defaultIfBlank(request.planningMode(), "initial"),
+                        "planningStatus", planningStatus.name()
+                )
+        )) {
+            log.info("중복 planning result receipt를 무시합니다: project_id={} planning_session_id={} planning_status={}",
+                    projectId, session.getPlanningSessionId(), planningStatus);
+            return;
+        }
+        PlanningView existingPlanningView = planningViewRepository.findById(projectId).orElse(null);
+        BriefVersion latestBrief = briefVersionRepository.findTopByProjectIdOrderByVersionNoDesc(projectId).orElse(null);
         log.info("planning result upsert 수신: project_id={} planning_session_id={} planning_mode={} planning_status={} ready_for_approval={} question_count={} artifact_keys={} ready_to_finalize={} detail_sufficient={} next_slot={}",
                 projectId,
                 session.getPlanningSessionId(),
@@ -213,6 +262,11 @@ public class ProjectRuntimeInternalService {
                 booleanTraceValue(planningSurface.get("ready_to_finalize"), planningArtifacts.get("ready_to_finalize")),
                 booleanTraceValue(detailGapState.get("is_sufficient"), detailGapState.get("isSufficient")),
                 traceObjectValue(detailGapState.getOrDefault("next_slot", detailGapState.get("nextSlot"))));
+        if (isDuplicatePlanningResult(project, session, planningStatus, request, planningArtifacts, existingPlanningView, latestBrief)) {
+            log.info("중복 planning result upsert를 무시합니다: project_id={} planning_session_id={} planning_status={}",
+                    projectId, session.getPlanningSessionId(), planningStatus);
+            return;
+        }
         session.updatePlanningMode(hasText(request.planningMode()) ? request.planningMode().trim() : "initial");
         session.updateStatus(planningStatus);
         session.updateSummary(trimToNull(request.latestSummary()));
@@ -232,8 +286,9 @@ public class ProjectRuntimeInternalService {
             ));
         }
 
-        PlanningView planningView = planningViewRepository.findById(projectId)
-                .orElseGet(() -> PlanningView.create(projectId, session.getPlanningSessionId()));
+        PlanningView planningView = existingPlanningView != null
+                ? existingPlanningView
+                : PlanningView.create(projectId, session.getPlanningSessionId());
         planningView.update(
                 session.getPlanningSessionId(),
                 planningStatus,
@@ -333,6 +388,110 @@ public class ProjectRuntimeInternalService {
         return true;
     }
 
+    private boolean isDuplicatePlanningResult(
+            Project project,
+            PlanningSession session,
+            PlanningStatus planningStatus,
+            PlanningResultUpsertRequest request,
+            Map<String, Object> planningArtifacts,
+            PlanningView existingPlanningView,
+            BriefVersion latestBrief
+    ) {
+        if (existingPlanningView == null || latestBrief == null) {
+            return false;
+        }
+        if (!Objects.equals(existingPlanningView.getPlanningSessionId(), session.getPlanningSessionId())) {
+            return false;
+        }
+        if (existingPlanningView.getPlanningStatus() != planningStatus) {
+            return false;
+        }
+        if (!Objects.equals(existingPlanningView.getLatestSummary(), trimToNull(request.latestSummary()))) {
+            return false;
+        }
+        if (!Objects.equals(existingPlanningView.getCandidateAngles(), safeListOfMaps(request.candidateAngles()))) {
+            return false;
+        }
+        if (!Objects.equals(existingPlanningView.getDecisionCards(), safeListOfMaps(request.decisionCards()))) {
+            return false;
+        }
+        if (!Objects.equals(existingPlanningView.getClarifyingQuestions(), safeListOfMaps(request.clarifyingQuestions()))) {
+            return false;
+        }
+        if (!Objects.equals(existingPlanningView.getCanonicalSlotState(), copyMap(request.canonicalSlotState()))) {
+            return false;
+        }
+        if (!Objects.equals(existingPlanningView.getPlanningArtifacts(), planningArtifacts)) {
+            return false;
+        }
+        if (!isSameBriefResult(session, planningStatus, request, latestBrief)) {
+            return false;
+        }
+        return isSameProjectPlanningState(project, request, planningStatus, latestBrief);
+    }
+
+    private boolean isSameBriefResult(
+            PlanningSession session,
+            PlanningStatus planningStatus,
+            PlanningResultUpsertRequest request,
+            BriefVersion latestBrief
+    ) {
+        if (!Objects.equals(latestBrief.getPlanningSessionId(), session.getPlanningSessionId())) {
+            return false;
+        }
+        if (!Objects.equals(latestBrief.getTitle(), defaultIfBlank(request.briefTitle(), "Planning Brief"))) {
+            return false;
+        }
+        if (!Objects.equals(latestBrief.getProjectBrief(), copyMap(request.projectBrief()))) {
+            return false;
+        }
+        if (!Objects.equals(latestBrief.getAdaptationRules(), copyMap(request.adaptationRules()))) {
+            return false;
+        }
+        if (!Objects.equals(latestBrief.getRiskReport(), copyMap(request.riskReport()))) {
+            return false;
+        }
+        if (!Objects.equals(latestBrief.getPlanningSummary(), defaultIfBlank(request.planningSummary(), request.latestSummary()))) {
+            return false;
+        }
+        if (!Objects.equals(latestBrief.getSourceType(), defaultIfBlank(request.sourceType(), "temporal_planning"))) {
+            return false;
+        }
+        BriefStatus expectedStatus = planningStatus == PlanningStatus.READY_FOR_APPROVAL
+                ? BriefStatus.REVIEW_READY
+                : BriefStatus.DRAFT;
+        boolean finalizedAndReady = isFinalizeReady(request, planningStatus);
+        if (finalizedAndReady && latestBrief.getStatus() == BriefStatus.APPROVED) {
+            return true;
+        }
+        return latestBrief.getStatus() == expectedStatus;
+    }
+
+    private boolean isSameProjectPlanningState(
+            Project project,
+            PlanningResultUpsertRequest request,
+            PlanningStatus planningStatus,
+            BriefVersion latestBrief
+    ) {
+        if (isFinalizeReady(request, planningStatus) && latestBrief.getStatus() == BriefStatus.APPROVED) {
+            return project.getStatus() == ProjectStatus.BRIEF_APPROVED
+                    && project.getCurrentStep() == ProjectCurrentStep.GENERATION
+                    && Objects.equals(project.getActiveBriefVersionId(), latestBrief.getBriefVersionId());
+        }
+        if (isFinalizeReady(request, planningStatus)) {
+            return project.getStatus() == ProjectStatus.BRIEF_REVIEW_READY
+                    && project.getCurrentStep() == ProjectCurrentStep.BRIEF_REVIEW;
+        }
+        return project.getStatus() == ProjectStatus.PLANNING_IN_PROGRESS
+                && project.getCurrentStep() == ProjectCurrentStep.PLANNING;
+    }
+
+    private boolean isFinalizeReady(PlanningResultUpsertRequest request, PlanningStatus planningStatus) {
+        return hasText(request.planningMode())
+                && "finalize".equalsIgnoreCase(request.planningMode().trim())
+                && (request.readyForApproval() || planningStatus == PlanningStatus.READY_FOR_APPROVAL);
+    }
+
     public GenerationExecutionContextResponse getGenerationExecutionContext(UUID projectId, UUID generationRequestId) {
         GenerationRequest generationRequest = generationRequestRepository.findByGenerationRequestIdAndProjectId(generationRequestId, projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "generation request를 찾을 수 없습니다."));
@@ -370,6 +529,24 @@ public class ProjectRuntimeInternalService {
         }
         GenerationRequest generationRequest = generationRequestRepository.findByGenerationRequestIdAndProjectId(generationRequestId, projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "generation request를 찾을 수 없습니다."));
+        if (!claimRuntimeCallback(
+                projectId,
+                "generation_complete",
+                generationCompleteIdempotencyKey(projectId, generationRequestId, request),
+                Map.of(
+                        "generationRequestId", generationRequestId.toString(),
+                        "artifactVersion", 1
+                )
+        )) {
+            log.info("중복 generation 완료 receipt를 무시합니다: project_id={} generation_request_id={}",
+                    projectId, generationRequestId);
+            return;
+        }
+        if (isDuplicateGenerationCompletion(project, generationRequest, generationRequestId)) {
+            log.info("중복 generation 완료 콜백을 무시합니다: project_id={} generation_request_id={}",
+                    projectId, generationRequestId);
+            return;
+        }
 
         Map<String, Object> guideContent = copyMap(request.guideContent());
         String scriptContent = resolveScriptContent(request.scriptContent(), guideContent);
@@ -458,18 +635,114 @@ public class ProjectRuntimeInternalService {
         String suggestedAction = defaultIfBlank(request.suggestedAction(), "설정과 입력값을 확인한 뒤 다시 시도해 주세요.");
         String errorCode = defaultIfBlank(request.errorCode(), failureCategory);
         String errorMessage = defaultIfBlank(request.errorMessage(), failureSummary);
+        GenerationRequest requestedGenerationRequest = resolveRequestedGenerationFailureRequest(projectId, request, failureSource);
+        if (!claimRuntimeCallback(
+                projectId,
+                "project_failure",
+                failureIdempotencyKey(projectId, request, failureSource, failureCategory, occurredAt),
+                Map.of(
+                        "source", failureSource,
+                        "failureCategory", failureCategory,
+                        "occurredAt", occurredAt.toString()
+                )
+        )) {
+            log.info("중복 project failure receipt를 무시합니다: project_id={} source={} failure_category={}",
+                    projectId, failureSource, failureCategory);
+            return;
+        }
+        PlanningSession failurePlanningSession = null;
+        PlanningView failurePlanningView = null;
+        GenerationRequest failureGenerationRequest = null;
+        GenerationView failureGenerationView = null;
+        BenchmarkSubmission failureBenchmarkSubmission = null;
+        ProjectView failureProjectView = null;
+
+        if ("planning".equalsIgnoreCase(failureSource)) {
+            failurePlanningSession = resolvePlanningSession(projectId, request.planningSessionId(), "revise");
+            failurePlanningView = planningViewRepository.findById(projectId).orElse(null);
+            if (isDuplicatePlanningFailure(
+                    project,
+                    failurePlanningSession,
+                    failurePlanningView,
+                    failureCategory,
+                    failureSummary,
+                    request.retryable(),
+                    suggestedAction,
+                    failureSource,
+                    occurredAt,
+                    errorCode,
+                    errorMessage
+            )) {
+                log.info("중복 planning failure record를 무시합니다: project_id={} planning_session_id={} failure_category={}",
+                        projectId, failurePlanningSession.getPlanningSessionId(), failureCategory);
+                return;
+            }
+        }
+
+        if ("generation".equalsIgnoreCase(failureSource)) {
+            failureGenerationRequest = requestedGenerationRequest != null
+                    ? requestedGenerationRequest
+                    : generationRequestRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId).orElse(null);
+            failureGenerationView = generationViewRepository.findById(projectId).orElse(null);
+            failureProjectView = projectViewRepository.findById(projectId).orElse(null);
+            if (isDuplicateGenerationFailure(
+                    project,
+                    failureGenerationRequest,
+                    failureGenerationView,
+                    failureProjectView,
+                    failureCategory,
+                    failureSummary,
+                    request.retryable(),
+                    suggestedAction,
+                    failureSource,
+                    occurredAt,
+                    errorCode,
+                    errorMessage
+            )) {
+                UUID generationRequestId = failureGenerationRequest != null
+                        ? failureGenerationRequest.getGenerationRequestId()
+                        : request.generationRequestId();
+                log.info("중복 generation failure record를 무시합니다: project_id={} generation_request_id={} failure_category={}",
+                        projectId, generationRequestId, failureCategory);
+                return;
+            }
+        }
+
+        if ("benchmark".equalsIgnoreCase(failureSource)) {
+            failureBenchmarkSubmission = benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(projectId)
+                    .orElse(null);
+            failureProjectView = projectViewRepository.findById(projectId).orElse(null);
+            if (isDuplicateBenchmarkFailure(
+                    project,
+                    failureBenchmarkSubmission,
+                    failureProjectView,
+                    failureCategory,
+                    failureSummary,
+                    request.retryable(),
+                    suggestedAction,
+                    failureSource,
+                    occurredAt,
+                    errorCode,
+                    errorMessage
+            )) {
+                log.info("중복 benchmark failure record를 무시합니다: project_id={} benchmark_submission_id={} failure_category={}",
+                        projectId, failureBenchmarkSubmission.getBenchmarkSubmissionId(), failureCategory);
+                return;
+            }
+        }
 
         project.markFailed(errorCode, errorMessage);
         projectRepository.save(project);
 
         if ("planning".equalsIgnoreCase(failureSource)) {
-            PlanningSession session = resolvePlanningSession(projectId, request.planningSessionId(), "revise");
+            PlanningSession session = failurePlanningSession;
             session.updateStatus(PlanningStatus.FAILED);
             session.updateSummary(failureSummary);
             planningSessionRepository.save(session);
 
-            PlanningView planningView = planningViewRepository.findById(projectId)
-                    .orElseGet(() -> PlanningView.create(projectId, session.getPlanningSessionId()));
+            PlanningView planningView = failurePlanningView != null
+                    ? failurePlanningView
+                    : PlanningView.create(projectId, session.getPlanningSessionId());
             planningView.updateFailure(
                     session.getPlanningSessionId(),
                     PlanningStatus.FAILED,
@@ -485,17 +758,16 @@ public class ProjectRuntimeInternalService {
         }
 
         if ("generation".equalsIgnoreCase(failureSource)) {
-            GenerationRequest generationRequest = request.generationRequestId() != null
-                    ? generationRequestRepository.findByGenerationRequestIdAndProjectId(request.generationRequestId(), projectId).orElse(null)
-                    : generationRequestRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId).orElse(null);
+            GenerationRequest generationRequest = failureGenerationRequest;
             UUID generationRequestId = generationRequest != null ? generationRequest.getGenerationRequestId() : request.generationRequestId();
             if (generationRequest != null) {
                 generationRequest.markFailed(errorCode, errorMessage);
                 generationRequestRepository.save(generationRequest);
             }
 
-            GenerationView generationView = generationViewRepository.findById(projectId)
-                    .orElseGet(() -> GenerationView.create(projectId));
+            GenerationView generationView = failureGenerationView != null
+                    ? failureGenerationView
+                    : GenerationView.create(projectId);
             generationView.updateFailure(
                     generationRequestId,
                     GenerationStatus.FAILED,
@@ -511,8 +783,7 @@ public class ProjectRuntimeInternalService {
         }
 
         if ("benchmark".equalsIgnoreCase(failureSource)) {
-            BenchmarkSubmission submission = benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(projectId)
-                    .orElse(null);
+            BenchmarkSubmission submission = failureBenchmarkSubmission;
             if (submission != null) {
                 submission.markFailed(
                         failureCategory,
@@ -523,8 +794,9 @@ public class ProjectRuntimeInternalService {
             }
         }
 
-        ProjectView projectView = projectViewRepository.findById(projectId)
-                .orElseGet(() -> ProjectView.from(project));
+        ProjectView projectView = failureProjectView != null
+                ? failureProjectView
+                : projectViewRepository.findById(projectId).orElseGet(() -> ProjectView.from(project));
         projectView.syncFromProject(project);
         projectView.updateSummaries(null, "generation".equalsIgnoreCase(failureSource) ? GenerationStatus.FAILED : null, failureSummary);
         projectView.updateFailure(
@@ -560,6 +832,241 @@ public class ProjectRuntimeInternalService {
         ));
     }
 
+    private boolean isDuplicatePlanningFailure(
+            Project project,
+            PlanningSession session,
+            PlanningView planningView,
+            String failureCategory,
+            String failureSummary,
+            boolean retryable,
+            String suggestedAction,
+            String failureSource,
+            LocalDateTime occurredAt,
+            String errorCode,
+            String errorMessage
+    ) {
+        if (planningView == null || project.getStatus() != ProjectStatus.FAILED) {
+            return false;
+        }
+        return Objects.equals(project.getLastErrorCode(), errorCode)
+                && Objects.equals(project.getLastErrorMessage(), errorMessage)
+                && Objects.equals(planningView.getPlanningSessionId(), session.getPlanningSessionId())
+                && planningView.getPlanningStatus() == PlanningStatus.FAILED
+                && Objects.equals(planningView.getLatestSummary(), failureSummary)
+                && Objects.equals(planningView.getFailureCategory(), failureCategory)
+                && Objects.equals(planningView.getFailureSummary(), failureSummary)
+                && Objects.equals(planningView.getFailureRetryable(), retryable)
+                && Objects.equals(planningView.getFailureSuggestedAction(), suggestedAction)
+                && Objects.equals(planningView.getFailureSource(), failureSource)
+                && Objects.equals(planningView.getFailureOccurredAt(), occurredAt);
+    }
+
+    private boolean isDuplicateGenerationFailure(
+            Project project,
+            GenerationRequest generationRequest,
+            GenerationView generationView,
+            ProjectView projectView,
+            String failureCategory,
+            String failureSummary,
+            boolean retryable,
+            String suggestedAction,
+            String failureSource,
+            LocalDateTime occurredAt,
+            String errorCode,
+            String errorMessage
+    ) {
+        if (generationRequest == null
+                || generationView == null
+                || generationRequest.getStatus() != GenerationStatus.FAILED
+                || generationView.getGenerationStatus() != GenerationStatus.FAILED
+                || !Objects.equals(generationView.getGenerationRequestId(), generationRequest.getGenerationRequestId())) {
+            return false;
+        }
+        return isDuplicateProjectFailure(
+                project,
+                projectView,
+                failureCategory,
+                failureSummary,
+                retryable,
+                suggestedAction,
+                failureSource,
+                occurredAt,
+                errorCode,
+                errorMessage
+        )
+                && Objects.equals(generationRequest.getLastErrorCode(), errorCode)
+                && Objects.equals(generationRequest.getLastErrorMessage(), errorMessage)
+                && Objects.equals(generationView.getFailureCategory(), failureCategory)
+                && Objects.equals(generationView.getFailureSummary(), failureSummary)
+                && Objects.equals(generationView.getFailureRetryable(), retryable)
+                && Objects.equals(generationView.getFailureSuggestedAction(), suggestedAction)
+                && Objects.equals(generationView.getFailureSource(), failureSource)
+                && Objects.equals(generationView.getFailureOccurredAt(), occurredAt)
+                && Objects.equals(generationView.getLastErrorMessage(), errorMessage);
+    }
+
+    private boolean isDuplicateBenchmarkFailure(
+            Project project,
+            BenchmarkSubmission submission,
+            ProjectView projectView,
+            String failureCategory,
+            String failureSummary,
+            boolean retryable,
+            String suggestedAction,
+            String failureSource,
+            LocalDateTime occurredAt,
+            String errorCode,
+            String errorMessage
+    ) {
+        if (submission == null || submission.getStatus() != BenchmarkSubmissionStatus.FAILED) {
+            return false;
+        }
+        return isDuplicateProjectFailure(
+                project,
+                projectView,
+                failureCategory,
+                failureSummary,
+                retryable,
+                suggestedAction,
+                failureSource,
+                occurredAt,
+                errorCode,
+                errorMessage
+        )
+                && Objects.equals(submission.getFailureCategory(), failureCategory)
+                && Objects.equals(submission.getFailureSummary(), failureSummary);
+    }
+
+    private boolean isDuplicateProjectFailure(
+            Project project,
+            ProjectView projectView,
+            String failureCategory,
+            String failureSummary,
+            boolean retryable,
+            String suggestedAction,
+            String failureSource,
+            LocalDateTime occurredAt,
+            String errorCode,
+            String errorMessage
+    ) {
+        if (projectView == null || project.getStatus() != ProjectStatus.FAILED) {
+            return false;
+        }
+        return Objects.equals(project.getLastErrorCode(), errorCode)
+                && Objects.equals(project.getLastErrorMessage(), errorMessage)
+                && projectView.getStatus() == ProjectStatus.FAILED
+                && Objects.equals(projectView.getLastFailureCategory(), failureCategory)
+                && Objects.equals(projectView.getLastFailureSummary(), failureSummary)
+                && Objects.equals(projectView.getLastFailureRetryable(), retryable)
+                && Objects.equals(projectView.getLastFailureSuggestedAction(), suggestedAction)
+                && Objects.equals(projectView.getLastFailureSource(), failureSource)
+                && Objects.equals(projectView.getLastFailureOccurredAt(), occurredAt);
+    }
+
+    private boolean claimRuntimeCallback(
+            UUID projectId,
+            String callbackType,
+            String idempotencyKey,
+            Map<String, Object> metadata
+    ) {
+        if (callbackReceiptRepository.existsByIdempotencyKey(idempotencyKey)) {
+            return false;
+        }
+        try {
+            callbackReceiptRepository.saveAndFlush(ProjectRuntimeCallbackReceipt.received(
+                    projectId,
+                    callbackType,
+                    idempotencyKey,
+                    checksumCanonical(metadata),
+                    metadata
+            ));
+            return true;
+        } catch (DataIntegrityViolationException duplicate) {
+            return false;
+        }
+    }
+
+    private String benchmarkCompleteIdempotencyKey(UUID projectId, BenchmarkAnalysisCompleteRequest request) {
+        return callbackKey(
+                "benchmark_complete",
+                projectId.toString(),
+                request.benchmarkSubmissionId() != null ? request.benchmarkSubmissionId().toString() : "",
+                defaultIfBlank(request.analysisVersion(), "temporal.benchmark.v1")
+        );
+    }
+
+    private String planningResultIdempotencyKey(
+            UUID projectId,
+            PlanningSession session,
+            PlanningStatus planningStatus,
+            PlanningResultUpsertRequest request,
+            Map<String, Object> planningArtifacts
+    ) {
+        return callbackKey(
+                "planning_result",
+                projectId.toString(),
+                session.getPlanningSessionId().toString(),
+                defaultIfBlank(request.planningMode(), "initial"),
+                planningStatus.name(),
+                checksumCanonical(planningArtifacts),
+                checksumCanonical(request.canonicalSlotState()),
+                checksumCanonical(request.clarifyingQuestions())
+        );
+    }
+
+    private String generationCompleteIdempotencyKey(
+            UUID projectId,
+            UUID generationRequestId,
+            GenerationCompleteRequest request
+    ) {
+        return callbackKey(
+                "generation_complete",
+                projectId.toString(),
+                generationRequestId.toString(),
+                checksumCanonical(request.guideContent()),
+                checksum(defaultIfBlank(request.scriptContent(), ""))
+        );
+    }
+
+    private String failureIdempotencyKey(
+            UUID projectId,
+            ProjectFailureRecordRequest request,
+            String failureSource,
+            String failureCategory,
+            LocalDateTime occurredAt
+    ) {
+        return callbackKey(
+                "project_failure",
+                projectId.toString(),
+                failureSource,
+                defaultIfBlank(request.signalName(), ""),
+                defaultIfBlank(request.operationName(), ""),
+                request.planningSessionId() != null ? request.planningSessionId().toString() : "",
+                request.generationRequestId() != null ? request.generationRequestId().toString() : "",
+                failureCategory,
+                occurredAt.toString()
+        );
+    }
+
+    private GenerationRequest resolveRequestedGenerationFailureRequest(
+            UUID projectId,
+            ProjectFailureRecordRequest request,
+            String failureSource
+    ) {
+        if (!"generation".equalsIgnoreCase(failureSource) || request.generationRequestId() == null) {
+            return null;
+        }
+        return generationRequestRepository.findByGenerationRequestIdAndProjectId(request.generationRequestId(), projectId)
+                .orElseThrow(() -> new BusinessException(
+                        ErrorCode.NOT_FOUND,
+                        "generation failure 대상 generation request를 찾을 수 없습니다."
+                ));
+    }
+
+    private String callbackKey(String callbackType, String... parts) {
+        return callbackType + ":" + checksum(String.join("|", parts)).substring(0, 32);
+    }
+
     private Map<String, Object> benchmarkFailureProgress(
             ProjectFailureRecordRequest request,
             String failureCategory,
@@ -587,10 +1094,63 @@ public class ProjectRuntimeInternalService {
         return project.getStatus() == ProjectStatus.CANCELLED;
     }
 
+    private boolean isDuplicateBenchmarkCompletion(Project project, BenchmarkSubmission submission) {
+        if (submission.getStatus() != BenchmarkSubmissionStatus.COMPLETED
+                || project.getStatus() != ProjectStatus.INTAKE_READY
+                || project.getCurrentStep() != ProjectCurrentStep.INTAKE_FORM) {
+            return false;
+        }
+        return benchmarkAnalysisRepository
+                .findTopByProjectIdAndBenchmarkSubmissionIdAndStatusOrderByCompletedAtDesc(
+                        project.getProjectId(),
+                        submission.getBenchmarkSubmissionId(),
+                        BenchmarkAnalysisStatus.COMPLETED
+                )
+                .isPresent();
+    }
+
+    private boolean isDuplicateGenerationCompletion(
+            Project project,
+            GenerationRequest generationRequest,
+            UUID generationRequestId
+    ) {
+        if (generationRequest.getStatus() != GenerationStatus.COMPLETED
+                || project.getStatus() != ProjectStatus.COMPLETED
+                || project.getCurrentStep() != ProjectCurrentStep.RESULT) {
+            return false;
+        }
+
+        GenerationView generationView = generationViewRepository.findById(project.getProjectId()).orElse(null);
+        if (generationView == null
+                || generationView.getGenerationStatus() != GenerationStatus.COMPLETED
+                || !Objects.equals(generationView.getGenerationRequestId(), generationRequestId)) {
+            return false;
+        }
+
+        boolean hasGuide = generatedArtifactRepository
+                .findByGenerationRequestIdAndProjectIdAndArtifactType(
+                        generationRequestId,
+                        project.getProjectId(),
+                        GeneratedArtifactType.GUIDE_JSON
+                )
+                .isPresent();
+        boolean hasScript = generatedArtifactRepository
+                .findByGenerationRequestIdAndProjectIdAndArtifactType(
+                        generationRequestId,
+                        project.getProjectId(),
+                        GeneratedArtifactType.SCRIPT_MD
+                )
+                .isPresent();
+        return hasGuide && hasScript;
+    }
+
     private PlanningSession resolvePlanningSession(UUID projectId, UUID requestedSessionId, String planningMode) {
         if (requestedSessionId != null) {
-            return planningSessionRepository.findById(requestedSessionId)
-                    .orElseGet(() -> planningSessionRepository.save(PlanningSession.create(projectId, defaultIfBlank(planningMode, "initial"))));
+            return planningSessionRepository.findByPlanningSessionIdAndProjectId(requestedSessionId, projectId)
+                    .orElseThrow(() -> new BusinessException(
+                            ErrorCode.INVALID_INPUT_VALUE,
+                            "planning session이 프로젝트에 속하지 않습니다."
+                    ));
         }
         return planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
                 .orElseGet(() -> planningSessionRepository.save(PlanningSession.create(projectId, defaultIfBlank(planningMode, "initial"))));
@@ -848,6 +1408,14 @@ public class ProjectRuntimeInternalService {
                     return manifest;
                 })
                 .toList();
+    }
+
+    private String checksumCanonical(Object value) {
+        try {
+            return checksum(CANONICAL_OBJECT_MAPPER.writeValueAsString(value));
+        } catch (Exception exception) {
+            return checksum(String.valueOf(value));
+        }
     }
 
     private String checksum(String raw) {

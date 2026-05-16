@@ -126,24 +126,28 @@
   - `GET /projects/{id}/generations/{generationRequestId}/artifacts/{artifactType}`
 - DTO surface target
   - `guidePreview` / artifacts는 유지한다.
-  - scene card UI가 안정적으로 읽을 수 있도록 typed `scenes[]` surface를 추가한다.
-  - 최소 scene field
-    - `sceneNumber`
-    - `sceneType`
-    - `sceneTypeLabel`
-    - `startTimeSec`
-    - `endTimeSec`
-    - `durationSec`
-    - `badgeLabel`
-    - `visualGuide`
-    - `subtitleScript`
-    - `audioScript`
+  - 현재 scene card preview의 primary surface는 `guidePreview.scenes[]`다.
+  - `GenerationResponse.scenes[]` 같은 top-level typed scene DTO는 현재 계약에 추가하지 않는다.
+  - scene card field는 AI guide payload의 raw snake_case key를 기준으로 한다.
+    - `scene_no`
+    - `title`
+    - `visual`
+    - `shot_type`
+    - `duration_sec`
+    - `narration`
+    - `caption`
+    - `props`
+    - `checklist`
+  - 더 강한 typed scene DTO가 필요해지면 frontend mapper와 backward compatibility window를 포함한 별도 API migration으로 진행한다.
 
 ## 현재 구현 주의점
 
 - generation direct edit API는 없고 revision + regenerate 경로가 표준이다.
 - planning 응답은 새 문서 용어보다 현재 DTO 필드명을 유지하고 있다.
 - frontend DTO alignment는 endpoint 교체가 아니라 response/request surface 보강으로 진행한다.
+- worker callback은 `project_runtime_callback_receipts.idempotency_key` unique ledger로 먼저 수신 처리한 뒤 side effect를 수행한다.
+- 현재 callback idempotency key는 worker가 별도 key를 보내지 않아도 Spring이 project id, submission/session/request id, 상태, canonical JSON checksum으로 파생한다.
+- generation failure callback에 `generationRequestId`가 포함된 경우 Spring은 반드시 해당 project의 request만 대상으로 삼으며, 찾지 못하면 최신 generation request로 대체하지 않는다.
 
 ## startup / infrastructure boundary
 

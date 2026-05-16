@@ -66,21 +66,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
 
     /**
-     * 클라이언트의 실제 IP 주소를 추출합니다.
-     * 프록시(Nginx 등)를 거친 경우 X-Forwarded-For 헤더를 우선 확인합니다.
+     * 클라이언트 식별에 사용할 원격 주소를 추출합니다.
+     * 프록시 헤더 신뢰 여부는 애플리케이션 코드가 아니라 컨테이너의 forward-header 처리 설정에 맡깁니다.
      */
     private String getClientIp(HttpServletRequest request) {
-        String ip = request.getHeader("X-Forwarded-For");
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getHeader("Proxy-Client-IP");
-        }
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getHeader("WL-Proxy-Client-IP");
-        }
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getRemoteAddr();
-        }
-        return ip;
+        return request.getRemoteAddr();
     }
 
     private void sendErrorResponse(HttpServletResponse response) throws IOException {

@@ -20,7 +20,7 @@ import com.java.bukae.project.repository.ProductFactSheetRepository;
 import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
-import com.java.bukae.project.workflow.TemporalWorkflowGateway;
+import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitIntakeSignal;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -45,7 +45,7 @@ public class ProjectIntakeService {
     private final BenchmarkAnalysisRepository benchmarkAnalysisRepository;
     private final IntakeSubmissionRepository intakeSubmissionRepository;
     private final ProductFactSheetRepository productFactSheetRepository;
-    private final TemporalWorkflowGateway temporalWorkflowGateway;
+    private final ProjectWorkflowOutboxService projectWorkflowOutboxService;
 
     @Transactional
     public IntakeResponse submitIntake(
@@ -122,7 +122,7 @@ public class ProjectIntakeService {
                 )
         ));
 
-        temporalWorkflowGateway.submitIntake(new ProjectWorkflowSubmitIntakeSignal(
+        projectWorkflowOutboxService.enqueue(new ProjectWorkflowSubmitIntakeSignal(
                 projectId,
                 intakeSubmission.getIntakeSubmissionId(),
                 category.canonicalName(),

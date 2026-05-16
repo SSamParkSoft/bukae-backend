@@ -20,7 +20,7 @@ import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
 import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
-import com.java.bukae.project.workflow.TemporalWorkflowGateway;
+import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitBenchmarkSignal;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -60,7 +60,7 @@ class ProjectBenchmarkServiceTest {
     private BenchmarkAnalysisViewRepository benchmarkAnalysisViewRepository;
 
     @Mock
-    private TemporalWorkflowGateway temporalWorkflowGateway;
+    private ProjectWorkflowOutboxService projectWorkflowOutboxService;
     @Mock
     private ProjectStorageAssetService projectStorageAssetService;
 
@@ -90,7 +90,7 @@ class ProjectBenchmarkServiceTest {
 
         ArgumentCaptor<ProjectWorkflowSubmitBenchmarkSignal> signalCaptor =
                 ArgumentCaptor.forClass(ProjectWorkflowSubmitBenchmarkSignal.class);
-        verify(temporalWorkflowGateway).submitBenchmark(signalCaptor.capture());
+        verify(projectWorkflowOutboxService).enqueue(signalCaptor.capture());
 
         assertThat(response.platformType()).isEqualTo(BenchmarkPlatformType.YOUTUBE.name());
         assertThat(response.submissionStatus()).isEqualTo("ANALYZING");
@@ -159,7 +159,7 @@ class ProjectBenchmarkServiceTest {
 
         BenchmarkSubmissionResponse response = projectBenchmarkService.submitBenchmark(project.getProjectId(), userId, request);
 
-        verify(temporalWorkflowGateway, never()).submitBenchmark(any(ProjectWorkflowSubmitBenchmarkSignal.class));
+        verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowSubmitBenchmarkSignal.class));
         ArgumentCaptor<BenchmarkAnalysis> analysisCaptor = ArgumentCaptor.forClass(BenchmarkAnalysis.class);
         verify(benchmarkAnalysisRepository).save(analysisCaptor.capture());
 
@@ -199,7 +199,7 @@ class ProjectBenchmarkServiceTest {
 
         BenchmarkSubmissionResponse response = projectBenchmarkService.submitBenchmark(project.getProjectId(), userId, request);
 
-        verify(temporalWorkflowGateway).submitBenchmark(any(ProjectWorkflowSubmitBenchmarkSignal.class));
+        verify(projectWorkflowOutboxService).enqueue(any(ProjectWorkflowSubmitBenchmarkSignal.class));
         assertThat(response.submissionStatus()).isEqualTo("ANALYZING");
         assertThat(response.projectStatus()).isEqualTo(ProjectStatus.BENCHMARK_ANALYZING.name());
     }
@@ -227,7 +227,7 @@ class ProjectBenchmarkServiceTest {
 
         ArgumentCaptor<ProjectWorkflowSubmitBenchmarkSignal> signalCaptor =
                 ArgumentCaptor.forClass(ProjectWorkflowSubmitBenchmarkSignal.class);
-        verify(temporalWorkflowGateway).submitBenchmark(signalCaptor.capture());
+        verify(projectWorkflowOutboxService).enqueue(signalCaptor.capture());
 
         assertThat(response.platformType()).isEqualTo(BenchmarkPlatformType.FIXTURE.name());
         assertThat(response.normalizedSourceUrl()).isEqualTo("fixture://product-hook-proof-fastcut");

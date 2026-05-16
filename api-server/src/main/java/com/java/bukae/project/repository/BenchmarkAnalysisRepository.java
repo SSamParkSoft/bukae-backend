@@ -21,6 +21,12 @@ public interface BenchmarkAnalysisRepository extends JpaRepository<BenchmarkAnal
             BenchmarkAnalysisStatus status
     );
 
+    Optional<BenchmarkAnalysis> findTopByProjectIdAndBenchmarkSubmissionIdAndStatusOrderByCompletedAtDesc(
+            UUID projectId,
+            UUID benchmarkSubmissionId,
+            BenchmarkAnalysisStatus status
+    );
+
     @Query("""
             select analysis
             from BenchmarkAnalysis analysis

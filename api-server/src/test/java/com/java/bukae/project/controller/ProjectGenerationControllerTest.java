@@ -176,6 +176,20 @@ class ProjectGenerationControllerTest {
                         "/script",
                         Map.of(
                                 "hook_strategy", "문제 제기형",
+                                "scenes", List.of(
+                                        Map.of(
+                                                "scene_no", 1,
+                                                "title", "문제 장면",
+                                                "visual", "소파 위 반려동물 털 클로즈업",
+                                                "duration_sec", 4
+                                        ),
+                                        Map.of(
+                                                "scene_no", 2,
+                                                "title", "해결 장면",
+                                                "visual", "청소기가 털을 흡입하는 장면",
+                                                "duration_sec", 5
+                                        )
+                                ),
                                 "qa_surface", Map.of("quality_gate", Map.of("passed", true)),
                                 "evaluation_trace", Map.of("prompt_contract", "aligned"),
                                 "latency_trace", Map.of("total_latency_ms", 2450)
@@ -205,6 +219,13 @@ class ProjectGenerationControllerTest {
                 .andExpect(jsonPath("$.guideUrl").value("/guide"))
                 .andExpect(jsonPath("$.scriptPreview").value("# script"))
                 .andExpect(jsonPath("$.guidePreview.hook_strategy").value("문제 제기형"))
+                .andExpect(jsonPath("$.guidePreview.scenes[0].scene_no").value(1))
+                .andExpect(jsonPath("$.guidePreview.scenes[0].title").value("문제 장면"))
+                .andExpect(jsonPath("$.guidePreview.scenes[0].visual").value("소파 위 반려동물 털 클로즈업"))
+                .andExpect(jsonPath("$.guidePreview.scenes[0].duration_sec").value(4))
+                .andExpect(jsonPath("$.guidePreview.scenes[0].sceneNo").doesNotExist())
+                .andExpect(jsonPath("$.guidePreview.scenes[0].durationSec").doesNotExist())
+                .andExpect(jsonPath("$.scenes").doesNotExist())
                 .andExpect(jsonPath("$.qaSurface.quality_gate.passed").value(true))
                 .andExpect(jsonPath("$.evaluationTrace.prompt_contract").value("aligned"))
                 .andExpect(jsonPath("$.latencyTrace.total_latency_ms").value(2450))

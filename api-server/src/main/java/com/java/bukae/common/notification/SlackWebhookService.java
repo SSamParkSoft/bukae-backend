@@ -1,14 +1,16 @@
 package com.java.bukae.common.notification;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestTemplate;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -21,13 +23,16 @@ import java.util.Map;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class SlackWebhookService {
 
     private final RestTemplate restTemplate;
 
     @Value("${app.slack.webhook-url:}")
     private String webhookUrl;
+
+    public SlackWebhookService(@Qualifier("slackRestTemplate") RestTemplate restTemplate) {
+        this.restTemplate = restTemplate;
+    }
 
     /**
      * [치명적 에러 알림 전송]
@@ -37,6 +42,7 @@ public class SlackWebhookService {
      * @param message     상세 에러 메시지
      * @param contextInfo 추가 컨텍스트 정보 (Job ID 등)
      */
+    @Async("apiExecutor")
     public void sendCriticalAlert(String title, String message, Map<String, String> contextInfo) {
         sendAlert("DANGER", title, message, contextInfo);
     }
@@ -49,13 +55,14 @@ public class SlackWebhookService {
      * @param message     상세 내용
      * @param contextInfo 추가 컨텍스트 정보
      */
+    @Async("apiExecutor")
     public void sendWarningAlert(String title, String message, Map<String, String> contextInfo) {
         sendAlert("WARNING", title, message, contextInfo);
     }
 
     private void sendAlert(String level, String title, String message, Map<String, String> contextInfo) {
         if (!StringUtils.hasText(webhookUrl)) {
-            log.warn("⚠️ [Slack] Webhook URL이 설정되지 않아 알림을 건너뜁니다. (Level: {}, Title: {})", level, title);
+            log.warn("[Slack] Webhook URL이 설정되지 않아 알림을 건너뜁니다. level={} title={}", level, title);
             return;
         }
 
@@ -67,7 +74,7 @@ public class SlackWebhookService {
             log.info("📢 [Slack] 알림 전송 성공 ({})", title);
 
         } catch (Exception e) {
-            log.error("❌ [Slack] 알림 전송 실패", e);
+            log.warn("[Slack] 알림 전송 실패: title={} level={} reason={}", title, level, e.getMessage());
         }
     }
 
@@ -75,23 +82,33 @@ public class SlackWebhookService {
         String color = "DANGER".equals(level) ? "#FF0000" : "#FFA500"; // Red or Orange
         String emoji = "DANGER".equals(level) ? "🚨" : "⚠️";
 
-        // Context 정보를 문자열로 변환
         StringBuilder fieldsBuilder = new StringBuilder();
-        contextInfo.forEach((k, v) -> fieldsBuilder.append(String.format("- *%s*: %s\n", k, v)));
+        if (contextInfo != null) {
+            contextInfo.forEach((key, value) -> fieldsBuilder.append(String.format(
+                    "- *%s*: %s\n",
+                    safeText(key, "unknown"),
+                    safeText(value, "(empty)")
+            )));
+        }
 
-        // 현재 시간
         String time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+        String safeTitle = safeText(title, "(no title)");
+        String safeBody = safeText(text, "(no message)");
+        String safeContext = fieldsBuilder.isEmpty() ? "(no context)" : fieldsBuilder.toString();
 
-        // Slack Block Kit 과 호환되는 Attachment 포맷 사용 (심플 버전)
-        return Map.of(
-                "attachments", List.of(
-                        Map.of(
-                                "color", color,
-                                "pretext", String.format("%s *[%s] %s*", emoji, level, title),
-                                "fields", List.of(
-                                        Map.of("title", "발생 시간", "value", time, "short", false),
-                                        Map.of("title", "내용", "value", text, "short", false),
-                                        Map.of("title", "상세 정보", "value", fieldsBuilder.toString(), "short", false)),
-                                "footer", "Bukae Backend System")));
+        Map<String, Object> attachment = new LinkedHashMap<>();
+        attachment.put("color", color);
+        attachment.put("pretext", String.format("%s *[%s] %s*", emoji, level, safeTitle));
+        attachment.put("fields", List.of(
+                Map.of("title", "발생 시간", "value", time, "short", false),
+                Map.of("title", "내용", "value", safeBody, "short", false),
+                Map.of("title", "상세 정보", "value", safeContext, "short", false)));
+        attachment.put("footer", "Bukae Backend System");
+
+        return Map.of("attachments", List.of(attachment));
+    }
+
+    private String safeText(String value, String fallback) {
+        return StringUtils.hasText(value) ? value : fallback;
     }
 }

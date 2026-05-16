@@ -1,6 +1,6 @@
 # Bukae AI Only Backend Refactor
 
-Status: implemented locally; pending deployment/smoke confirmation
+Status: completed
 Started at: 2026-05-13
 
 ## 목표
@@ -10,8 +10,8 @@ Started at: 2026-05-13
 ## 이번 계획의 원칙
 
 - 다른 사람이 작업 중일 수 있으므로 관련 없는 변경은 되돌리지 않는다.
-- 삭제는 `project` 경로 무영향 확인 -> legacy code 제거 -> 배포 설정 정리 -> DB cleanup migration -> 검증 순서로 진행한다.
-- 현재 DB는 운영 전 단계이며 초기화 가능하다는 전제에 따라 legacy table drop migration을 같은 change set에 포함한다.
+- 삭제는 `project` 경로 무영향 확인 -> legacy code 제거 -> 배포 설정 정리 -> 검증 순서로 진행한다.
+- 현재 DB는 운영 전 단계이며 초기화 가능하다는 전제에 따라 Flyway migration 파일은 제거하고 Hibernate schema management로 수렴한다.
 - frontend 코드는 수정하지 않고, retired endpoint 목록을 문서와 최종 보고에 명시한다.
 
 ## 적용 결과 요약
@@ -22,7 +22,7 @@ Started at: 2026-05-13
 - `docker-compose.yml`을 API 서버 단독 project-only stack으로 재구성했다.
 - `UserController`는 `/api/v1/users/me`만 유지하고 `/api/v1/users/me/mall-configs`를 제거했다.
 - `ProjectStorageAssetService`는 named legacy `apiRestTemplate` 대신 기본 `RestTemplate`을 사용한다.
-- `V14__drop_legacy_worker_studio_commerce_tables.sql`을 추가해 legacy table을 정리한다.
+- Flyway migration 파일을 제거하고 disposable DB에서 `SPRING_JPA_HIBERNATE_DDL_AUTO=update` 정책으로 현재 엔티티 스키마에 수렴하게 정리했다.
 - `README.md`와 `docs/harness/runtime-contract.md`를 project-only / `bukae-ai` Temporal runtime 기준으로 갱신했다.
 
 ## 검증 결과
@@ -71,15 +71,7 @@ Started at: 2026-05-13
 - `api-server/src/main/java/com/java/bukae/security/**`
 - `api-server/src/main/java/com/java/bukae/user/**` 중 account/auth/credit 본체
 - `api-server/src/main/java/com/java/bukae/common/**` 중 project runtime과 직접 관련된 공통 infra
-- `api-server/src/main/resources/db/migration/V4__create_project_core_tables.sql`
-- `api-server/src/main/resources/db/migration/V5__create_project_projection_tables.sql`
-- `api-server/src/main/resources/db/migration/V6__create_project_audit_tables.sql`
-- `api-server/src/main/resources/db/migration/V8__add_planning_artifacts_to_planning_views.sql`
-- `api-server/src/main/resources/db/migration/V9__drop_requested_reference_points_from_benchmark_submissions.sql`
-- `api-server/src/main/resources/db/migration/V10__remove_reference_selection_legacy_flow.sql`
-- `api-server/src/main/resources/db/migration/V11__add_benchmark_submission_progress.sql`
-- `api-server/src/main/resources/db/migration/V12__align_project_category_constraints.sql`
-- `api-server/src/main/resources/db/migration/V13__recreate_refresh_tokens_for_hashed_sessions.sql`
+- 현재 엔티티 기반 schema management. 운영 전 DB는 disposable하므로 Flyway migration 파일은 유지하지 않는다.
 - `scripts/check_agent_docs.py`
 - `scripts/check_project_contracts.py`
 
@@ -222,12 +214,11 @@ Started at: 2026-05-13
 - 신규 배포 문서가 project-only runtime을 설명한다.
 - local/dev/prod env 표가 Temporal 중심으로 단순화된다.
 
-### Phase 5. DB migration과 데이터 정리
+### Phase 5. DB schema와 데이터 정리
 
-- 기존 `V1`-`V13` 파일은 수정하지 않는다.
-- 운영 전 DB 초기화 가능 전제에 따라 단일 forward-only migration으로 legacy table drop을 수행한다.
-- 추가 migration:
-  - `V14__drop_legacy_worker_studio_commerce_tables.sql`
+- 운영 전 DB 초기화 가능 전제에 따라 Flyway migration 파일을 제거한다.
+- 현재 schema는 JPA entity와 Hibernate schema management로 생성/갱신한다.
+- 운영 데이터 보존이 필요한 단계로 전환되기 전까지는 `SPRING_JPA_HIBERNATE_DDL_AUTO=update`를 허용한다.
 
 우선 보존 대상:
 
@@ -265,14 +256,14 @@ Started at: 2026-05-13
 DB 절차:
 
 1. code deploy에서 legacy write path를 제거한다.
-2. `V14`가 `IF EXISTS ... CASCADE`로 old schema residue를 정리한다.
-3. 운영 전 환경에서는 필요 시 DB를 drop/create 해도 동일한 최종 schema로 수렴한다.
+2. 운영 전 환경에서는 필요 시 DB를 drop/create 해도 동일한 최종 schema로 수렴한다.
+3. 운영 데이터 보존 단계에 들어가면 Flyway 또는 별도 schema migration 정책을 다시 도입한다.
 
 ### Phase 6. Docs / contract / release cleanup
 
 - project-only runtime 기준으로 `README.md`, `ARCHITECTURE.md`, `docs/index.md`, relevant product docs를 정리한다.
 - Swagger와 generated docs에서 retire된 endpoint를 제거한다.
-- completed plan 또는 changelog에 제거 범위와 migration sequence를 기록한다.
+- completed plan 또는 changelog에 제거 범위와 schema management 정책을 기록한다.
 
 완료 기준:
 
@@ -303,14 +294,12 @@ DB 절차:
 - legacy endpoint를 project frontend가 우회적으로 호출하고 있으면, 이번 refactor는 backend compile 성공과 별개로 사용자 흐름을 깨뜨릴 수 있다.
 - 따라서 route inventory와 frontend grep 결과가 없으면 삭제 phase로 넘어가지 않는다.
 
-## DB Migration Approach
+## DB Schema Approach
 
-- Flyway migration은 forward-only로 추가한다. 기존 migration 수정 금지.
-- destructive drop은 code path 제거와 같은 배포에 넣지 않는다.
-- 정확한 table 목록은 source + live DB 둘 다 맞춰본 뒤 확정한다.
-- `project_*`, planning/brief/generation projection, audit, auth/session 테이블은 keep 대상으로 분리한다.
-- `studio_jobs`, `videos`, `video_posts`, `video_counters`, mall/commerce 보조 테이블은 archive 후 drop 후보로 묶는다.
-- data export가 필요한 경우 SQL dump 또는 storage snapshot을 남기고 migration ticket에 artifact 경로를 기록한다.
+- 현재 단계에서는 운영 데이터 보존 요구가 없으므로 Flyway migration 파일을 제거한다.
+- `SPRING_JPA_HIBERNATE_DDL_AUTO=update`로 disposable DB를 현재 entity schema에 맞춘다.
+- 운영 데이터 보존 단계로 전환되면 `ddl-auto=validate`와 migration tool을 다시 도입한다.
+- legacy table 데이터 보존이 필요해지는 순간에는 배포 전 SQL dump 또는 storage snapshot을 남긴다.
 
 ## Env / Deploy Cleanup
 
@@ -391,7 +380,7 @@ rg -n "ProjectWorkflow|project-lifecycle|project-persistence|TemporalWorkflowGat
 ## Rollback Notes
 
 - 이번 작업은 운영 전 DB 초기화 가능 전제로 설계했다.
-- 배포 실패 시 source rollback은 가능하지만, `V14`가 적용된 DB는 legacy table을 복원하지 않는다.
+- 배포 실패 시 source rollback은 가능하지만, disposable DB reset이 필요할 수 있다.
 - legacy table 데이터 보존이 필요해지는 순간에는 배포 전 snapshot을 먼저 남겨야 한다.
 - safest rollout 순서:
   1. project workflow 회귀 검증

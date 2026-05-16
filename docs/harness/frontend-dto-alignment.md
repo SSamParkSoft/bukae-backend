@@ -2,7 +2,7 @@
 
 Status: reference
 Owner: `bukae-backend`
-Follow-up plan: `docs/plans/active/2026-04-21-frontend-dto-alignment-followup.md`
+Follow-up plan: `docs/plans/completed/2026-04-21-frontend-dto-alignment-followup.md`
 
 ## 현재 역할
 
@@ -115,21 +115,22 @@ Follow-up plan: `docs/plans/active/2026-04-21-frontend-dto-alignment-followup.md
 - [x] Follow-up branch
   - Model insufficiency with `canonicalSlotState.missing_slots` and `clarifyingQuestions`.
   - Allow repeated follow-up until enough slots are filled.
-- [ ] Generation scene DTO
-  - Current `GenerationResponse` has no top-level typed `scenes[]`; scene preview lives in `guidePreview.scenes`.
-  - Decide whether to add a new typed `scenes[]` surface or to type `guidePreview.scenes` directly.
-  - Keep artifact endpoints for raw guide/script output.
-- [ ] Scene card field contract
-  - Candidate fields: `sceneNumber`, `sceneType`, `sceneTypeLabel`, `startTimeSec`, `endTimeSec`, `durationSec`, `badgeLabel`, `visualGuide`, `subtitleScript`, `audioScript`.
-- [ ] Guide UI data source update
-  - Current guide UI should keep reading `guidePreview` preview data and artifact endpoints.
-  - If typed scenes are introduced later, document the promotion path from `guidePreview.scenes` to the new primary surface.
+- [x] Generation scene DTO
+  - Current `GenerationResponse` has no top-level typed `scenes[]`.
+  - Scene preview lives in `guidePreview.scenes[]` and remains the primary public preview surface.
+  - Artifact endpoints remain the raw guide/script source of truth.
+- [x] Scene card field contract
+  - Current scene cards use raw guide snake_case fields: `scene_no`, `title`, `visual`, `shot_type`, `duration_sec`, `narration`, `caption`, `props`, `checklist`.
+  - Do not assume camelCase scene fields unless a future API migration adds an explicit top-level typed scene DTO.
+- [x] Guide UI data source update
+  - Current guide UI should keep reading `guidePreview.scenes[]`, `guidePreview` preview data, and artifact endpoints.
+  - If typed top-level scenes are introduced later, document the promotion path from `guidePreview.scenes[]` to the new primary surface with a compatibility window.
 - [x] Contract docs update
   - Keep `docs/harness/runtime-contract.md`, `docs/product/fixed-input-schema.md`, and `docs/product/planning-flow.md` aligned.
-- [ ] Swagger / API docs
-  - Document current category keys, normalized analysis sections, planning question shape, and scene DTO.
-- [ ] Backend tests
-  - Add tests for current category keys, analysis mapper, intake normalization, planning question shape, and generation scene DTO.
+- [x] Swagger / API docs
+  - Current category keys, normalized analysis sections, planning question shape, and `guidePreview.scenes[]` scene policy are documented.
+- [x] Backend tests
+  - Tests cover current category keys, analysis mapper, intake normalization, planning question shape, and `guidePreview.scenes[]` pass-through/exposure.
 - [x] Static harness retired
   - Spring `static/agent-test*` pages and the Playwright `ui:smoke` harness were removed after the product frontend became the primary surface.
   - Frontend DTO alignment now relies on backend contract checks, API tests, and the separate product frontend test suite.
@@ -146,9 +147,8 @@ Follow-up plan: `docs/plans/active/2026-04-21-frontend-dto-alignment-followup.md
   - intake DTO and planning seed normalization
   - typed planning question contract
 - medium
-  - generation scene DTO
   - planning answer submission facade
-  - Swagger and automated contract tests
+  - future top-level generation scene DTO migration, if frontend needs camelCase typed scenes
 - low
   - optional facade endpoints that mirror frontend memo names
   - cleanup of legacy field names after migration

@@ -21,7 +21,7 @@ import com.java.bukae.project.repository.PlanningSessionRepository;
 import com.java.bukae.project.repository.PlanningViewRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
-import com.java.bukae.project.workflow.TemporalWorkflowGateway;
+import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitPlanningMessageSignal;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -45,7 +45,7 @@ public class ProjectPlanningService {
     private final PlanningSessionRepository planningSessionRepository;
     private final PlanningMessageRepository planningMessageRepository;
     private final PlanningViewRepository planningViewRepository;
-    private final TemporalWorkflowGateway temporalWorkflowGateway;
+    private final ProjectWorkflowOutboxService projectWorkflowOutboxService;
 
     private static final String FINALIZE_PLANNING_MESSAGE_TYPE = "finalize_planning";
     private static final String PLANNING_WORKSPACE_ENTERED_MESSAGE_TYPE = "planning_workspace_entered";
@@ -169,7 +169,7 @@ public class ProjectPlanningService {
         projectView.updateSummaries(null, null, pendingSummary);
         projectViewRepository.save(projectView);
 
-        temporalWorkflowGateway.submitPlanningMessage(new ProjectWorkflowSubmitPlanningMessageSignal(
+        projectWorkflowOutboxService.enqueue(new ProjectWorkflowSubmitPlanningMessageSignal(
                 projectId,
                 session.getPlanningSessionId(),
                 messageType,
@@ -222,7 +222,7 @@ public class ProjectPlanningService {
         projectView.updateSummaries(null, null, "새 planning 옵션 세트를 생성 중입니다.");
         projectViewRepository.save(projectView);
 
-        temporalWorkflowGateway.submitPlanningMessage(new ProjectWorkflowSubmitPlanningMessageSignal(
+        projectWorkflowOutboxService.enqueue(new ProjectWorkflowSubmitPlanningMessageSignal(
                 projectId,
                 session.getPlanningSessionId(),
                 "refresh_request",

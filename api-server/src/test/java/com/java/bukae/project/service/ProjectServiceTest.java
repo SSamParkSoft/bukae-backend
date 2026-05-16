@@ -14,8 +14,10 @@ import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.GenerationViewRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
-import com.java.bukae.project.workflow.ProjectWorkflowStartResult;
+import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
+import com.java.bukae.project.workflow.TemporalWorkflowProperties;
 import com.java.bukae.project.workflow.TemporalWorkflowGateway;
+import com.java.bukae.project.workflow.dto.ProjectWorkflowStartRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -52,7 +54,12 @@ class ProjectServiceTest {
     private TemporalWorkflowGateway temporalWorkflowGateway;
 
     @Mock
+    private ProjectWorkflowOutboxService projectWorkflowOutboxService;
+
+    @Mock
     private GenerationViewRepository generationViewRepository;
+
+    private TemporalWorkflowProperties temporalWorkflowProperties;
 
     private ProjectResponseAssembler projectResponseAssembler;
 
@@ -60,11 +67,14 @@ class ProjectServiceTest {
 
     @BeforeEach
     void setUp() {
+        temporalWorkflowProperties = new TemporalWorkflowProperties();
         projectResponseAssembler = new ProjectResponseAssembler(generationViewRepository);
         projectService = new ProjectService(
                 projectRepository,
                 projectViewRepository,
                 projectEventRepository,
+                projectWorkflowOutboxService,
+                temporalWorkflowProperties,
                 temporalWorkflowGateway,
                 projectResponseAssembler
         );
@@ -83,24 +93,27 @@ class ProjectServiceTest {
         });
         given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
         given(projectEventRepository.save(any(ProjectEvent.class))).willAnswer(invocation -> invocation.getArgument(0));
-        given(temporalWorkflowGateway.startProjectWorkflow(any()))
-                .willReturn(ProjectWorkflowStartResult.started("project-workflow-id", "run-1"));
+        given(projectWorkflowOutboxService.enqueue(any(ProjectWorkflowStartRequest.class)))
+                .willReturn(UUID.randomUUID());
 
         ProjectDetailResponse response = projectService.createProject(userId, request);
 
         ArgumentCaptor<ProjectEvent> eventCaptor = ArgumentCaptor.forClass(ProjectEvent.class);
+        ArgumentCaptor<ProjectWorkflowStartRequest> workflowStartCaptor = ArgumentCaptor.forClass(ProjectWorkflowStartRequest.class);
         verify(projectEventRepository).save(eventCaptor.capture());
+        verify(projectWorkflowOutboxService).enqueue(workflowStartCaptor.capture());
 
         assertThat(response.projectId()).isNotNull();
         assertThat(response.status()).isEqualTo(ProjectStatus.CREATED.name());
         assertThat(response.currentStep()).isEqualTo(ProjectCurrentStep.PROJECT_CREATED.name());
         assertThat(response.title()).isEqualTo("새 프로젝트");
-        assertThat(response.activeWorkflowId()).isEqualTo("project-workflow-id");
-        assertThat(response.activeRunId()).isEqualTo("run-1");
+        assertThat(response.activeWorkflowId()).isEqualTo("project-" + response.projectId());
+        assertThat(response.activeRunId()).isNull();
+        assertThat(workflowStartCaptor.getValue().projectId()).isEqualTo(response.projectId());
+        assertThat(workflowStartCaptor.getValue().userId()).isEqualTo(userId);
         assertThat(eventCaptor.getValue().getEventType()).isEqualTo(ProjectEventType.PROJECT_CREATED);
         assertThat(eventCaptor.getValue().getPayload()).containsEntry("memo", "상품홍보 MVP 검증");
-        assertThat(eventCaptor.getValue().getPayload()).containsEntry("activeWorkflowId", "project-workflow-id");
-        assertThat(eventCaptor.getValue().getPayload()).containsEntry("activeRunId", "run-1");
+        assertThat(eventCaptor.getValue().getPayload()).containsEntry("activeWorkflowId", "project-" + response.projectId());
     }
 
     @Test

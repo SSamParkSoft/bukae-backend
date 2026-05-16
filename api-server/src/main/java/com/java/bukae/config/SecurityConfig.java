@@ -2,6 +2,8 @@ package com.java.bukae.config;
 
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
 import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
+import com.java.bukae.security.filter.AuthenticatedUserMdcFilter;
+import com.java.bukae.security.filter.RequestBodyCachingFilter;
 import com.java.bukae.security.filter.RequestMdcFilter;
 import com.java.bukae.security.jwt.JwtAccessDeniedHandler;
 import com.java.bukae.security.jwt.JwtAuthenticationEntryPoint;
@@ -36,6 +38,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -179,7 +182,7 @@ public class SecurityConfig {
                                                 .requestMatchers("/oauth2/**", "/").permitAll()
 
                                                 // 헬스체크
-                                                .requestMatchers("/actuator/health").permitAll()
+                                                .requestMatchers("/actuator/health/**").permitAll()
 
                                                 // AI worker 내부 progress ingest API. 실제 접근 제어는 전용 토큰 헤더로 한 번 더 수행한다.
                                                 .requestMatchers("/api/internal/project-runtime/**").permitAll()
@@ -229,14 +232,10 @@ public class SecurityConfig {
                                                                         .contains(pattern.toLowerCase()));
 
                                         if (isMalicious) {
-                                                String remoteAddr = req.getHeader("X-Forwarded-For");
-                                                if (remoteAddr == null) {
-                                                        remoteAddr = req.getRemoteAddr();
-                                                }
+                                                String remoteAddr = req.getRemoteAddr();
                                                 // 로그 다이어트: 경고 로그는 남기되, 스택 트레이스는 없음
                                                 log.warn("🚫 [블랙리스트 차단] 악성 봇 스캔 차단 - IP: {}, URI: {}", remoteAddr, uri);
 
-                                                // 봇에게 혼란을 주기 위해 400 Bad Request 또는 404 Not Found 리턴
                                                 res.setStatus(HttpServletResponse.SC_BAD_REQUEST);
                                                 res.setContentType("application/json");
                                                 res.setCharacterEncoding("UTF-8");
@@ -246,7 +245,9 @@ public class SecurityConfig {
                                         }
                                         chain.doFilter(request, response);
                                 }, UsernamePasswordAuthenticationFilter.class)
-                                .addFilterBefore(requestMdcFilter(), UsernamePasswordAuthenticationFilter.class);
+                                .addFilterBefore(requestBodyCachingFilter(), UsernamePasswordAuthenticationFilter.class)
+                                .addFilterBefore(requestMdcFilter(), UsernamePasswordAuthenticationFilter.class)
+                                .addFilterAfter(authenticatedUserMdcFilter(), BearerTokenAuthenticationFilter.class);
 
                 return http.build();
         }
@@ -277,9 +278,16 @@ public class SecurityConfig {
          * 서명, exp/nbf, issuer, audience를 Spring Security 검증 체인에서 처리한다.
          * </p>
          */
-        @Bean
         public RequestMdcFilter requestMdcFilter() {
                 return new RequestMdcFilter();
+        }
+
+        public RequestBodyCachingFilter requestBodyCachingFilter() {
+                return new RequestBodyCachingFilter();
+        }
+
+        public AuthenticatedUserMdcFilter authenticatedUserMdcFilter() {
+                return new AuthenticatedUserMdcFilter();
         }
 
         @Bean

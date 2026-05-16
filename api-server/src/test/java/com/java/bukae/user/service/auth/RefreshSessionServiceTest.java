@@ -50,7 +50,7 @@ class RefreshSessionServiceTest {
     void issueForLogin_shouldRevokeOldSessionsAndStoreOnlyTokenHash() {
         UUID userId = UUID.randomUUID();
         given(request.getHeader("User-Agent")).willReturn("Chrome");
-        given(request.getHeader("X-Forwarded-For")).willReturn("203.0.113.10, 10.0.0.2");
+        given(request.getRemoteAddr()).willReturn("203.0.113.10");
         given(refreshTokenRepository.save(any(RefreshToken.class))).willAnswer(invocation -> {
             RefreshToken token = invocation.getArgument(0);
             ReflectionTestUtils.setField(token, "id", 10L);

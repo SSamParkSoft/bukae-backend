@@ -1,0 +1,34 @@
+package com.java.bukae.project.repository;
+
+import com.java.bukae.project.entity.ProjectWorkflowOutbox;
+import com.java.bukae.project.entity.ProjectWorkflowOutboxStatus;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+public interface ProjectWorkflowOutboxRepository extends JpaRepository<ProjectWorkflowOutbox, UUID> {
+
+    Optional<ProjectWorkflowOutbox> findByDedupeKey(String dedupeKey);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select outbox from ProjectWorkflowOutbox outbox where outbox.outboxId = :outboxId")
+    Optional<ProjectWorkflowOutbox> findByIdForUpdate(@Param("outboxId") UUID outboxId);
+
+    List<ProjectWorkflowOutbox> findTop20ByStatusInAndNextAttemptAtLessThanEqualOrderByCreatedAtAsc(
+            Collection<ProjectWorkflowOutboxStatus> statuses,
+            LocalDateTime nextAttemptAt
+    );
+
+    List<ProjectWorkflowOutbox> findTop20ByStatusAndUpdatedAtLessThanEqualOrderByUpdatedAtAsc(
+            ProjectWorkflowOutboxStatus status,
+            LocalDateTime updatedAt
+    );
+}

@@ -20,7 +20,7 @@ class CookieUtilsTest {
     @DisplayName("쿠키 생성 시 HttpOnly, Secure, SameSite=Lax 속성을 함께 설정한다")
     void addCookie_shouldApplySecurityAttributes() {
         MockHttpServletRequest request = new MockHttpServletRequest();
-        request.addHeader("X-Forwarded-Proto", "https");
+        request.setSecure(true);
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         CookieUtils.addCookie(request, response, "refresh_token", "token-value", 60);
@@ -38,7 +38,7 @@ class CookieUtilsTest {
     @DisplayName("쿠키 삭제 시에도 생성 시와 동일한 보안 속성을 설정한다")
     void deleteCookie_shouldApplySameSecurityAttributes() {
         MockHttpServletRequest request = new MockHttpServletRequest();
-        request.addHeader("X-Forwarded-Proto", "https");
+        request.setSecure(true);
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         CookieUtils.deleteCookie(request, response, "refresh_token");

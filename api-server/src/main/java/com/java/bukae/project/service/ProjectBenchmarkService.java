@@ -23,15 +23,13 @@ import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
 import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
-import com.java.bukae.project.workflow.TemporalWorkflowGateway;
+import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitBenchmarkSignal;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -70,7 +68,7 @@ public class ProjectBenchmarkService {
     private final BenchmarkSubmissionRepository benchmarkSubmissionRepository;
     private final BenchmarkAnalysisRepository benchmarkAnalysisRepository;
     private final BenchmarkAnalysisViewRepository benchmarkAnalysisViewRepository;
-    private final TemporalWorkflowGateway temporalWorkflowGateway;
+    private final ProjectWorkflowOutboxService projectWorkflowOutboxService;
     private final ProjectStorageAssetService projectStorageAssetService;
 
     @Transactional
@@ -179,7 +177,7 @@ public class ProjectBenchmarkService {
                 normalizedSourceUrl,
                 platformType.name()
         );
-        submitBenchmarkAfterCommit(benchmarkSignal);
+        projectWorkflowOutboxService.enqueue(benchmarkSignal);
 
         log.info("벤치마크 제출 완료: project_id={}, benchmark_submission_id={}, platform={}",
                 projectId, submission.getBenchmarkSubmissionId(), platformType);
@@ -414,19 +412,6 @@ public class ProjectBenchmarkService {
                     "현재 단계에서는 벤치마크를 다시 제출할 수 없습니다."
             );
         }
-    }
-
-    private void submitBenchmarkAfterCommit(ProjectWorkflowSubmitBenchmarkSignal signal) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            temporalWorkflowGateway.submitBenchmark(signal);
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                temporalWorkflowGateway.submitBenchmark(signal);
-            }
-        });
     }
 
     private String normalizeUrl(String rawUrl) {

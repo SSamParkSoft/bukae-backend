@@ -23,6 +23,7 @@ services:
     <<: *common-env
     environment:
       TZ: Asia/Seoul
+      SPRING_PROFILES_ACTIVE: local
       SPRING_OUTPUT_ANSI_ENABLED: ALWAYS
 
       POSTGRES_HOST: ${POSTGRES_HOST}
@@ -30,8 +31,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      SPRING_JPA_HIBERNATE_DDL_AUTO: ${SPRING_JPA_HIBERNATE_DDL_AUTO:-create}
-      SPRING_FLYWAY_ENABLED: ${SPRING_FLYWAY_ENABLED:-false}
+      SPRING_JPA_HIBERNATE_DDL_AUTO: ${SPRING_JPA_HIBERNATE_DDL_AUTO:-update}
 
       APP_TEMPORAL_ENABLED: ${APP_TEMPORAL_ENABLED:-true}
       APP_TEMPORAL_TARGET: ${APP_TEMPORAL_TARGET:-127.0.0.1:7233}
@@ -65,7 +65,7 @@ services:
       SUPABASE_SIGNED_URL_TTL_SECONDS: ${SUPABASE_SIGNED_URL_TTL_SECONDS:-900}
 
     healthcheck:
-      test: [ "CMD", "curl", "-f", "http://localhost:8080/actuator/health || exit 1" ]
+      test: [ "CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep -q '\"status\":\"UP\"' || exit 1" ]
       interval: 10s
       timeout: 5s
       retries: 10

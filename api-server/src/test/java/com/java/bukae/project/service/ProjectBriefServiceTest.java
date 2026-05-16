@@ -19,7 +19,7 @@ import com.java.bukae.project.repository.PlanningSessionRepository;
 import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
-import com.java.bukae.project.workflow.TemporalWorkflowGateway;
+import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowApproveBriefSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowRequestBriefRevisionSignal;
 import org.junit.jupiter.api.DisplayName;
@@ -59,7 +59,7 @@ class ProjectBriefServiceTest {
     @Mock
     private BriefViewRepository briefViewRepository;
     @Mock
-    private TemporalWorkflowGateway temporalWorkflowGateway;
+    private ProjectWorkflowOutboxService projectWorkflowOutboxService;
 
     @InjectMocks
     private ProjectBriefService projectBriefService;
@@ -78,7 +78,10 @@ class ProjectBriefServiceTest {
         given(briefVersionRepository.findByProjectIdOrderByVersionNoDesc(fixture.project.getProjectId()))
                 .willReturn(List.of(fixture.briefVersion));
         given(briefVersionRepository.save(any(BriefVersion.class))).willAnswer(invocation -> invocation.getArgument(0));
-        given(planningSessionRepository.findById(fixture.planningSession.getPlanningSessionId()))
+        given(planningSessionRepository.findByPlanningSessionIdAndProjectId(
+                fixture.planningSession.getPlanningSessionId(),
+                fixture.project.getProjectId()
+        ))
                 .willReturn(Optional.of(fixture.planningSession));
         given(planningSessionRepository.save(any(PlanningSession.class))).willAnswer(invocation -> invocation.getArgument(0));
         given(projectRepository.save(any(Project.class))).willAnswer(invocation -> invocation.getArgument(0));
@@ -96,7 +99,7 @@ class ProjectBriefServiceTest {
 
         ArgumentCaptor<ProjectWorkflowApproveBriefSignal> signalCaptor =
                 ArgumentCaptor.forClass(ProjectWorkflowApproveBriefSignal.class);
-        verify(temporalWorkflowGateway).approveBrief(signalCaptor.capture());
+        verify(projectWorkflowOutboxService).enqueue(signalCaptor.capture());
 
         assertThat(response.status()).isEqualTo(BriefStatus.APPROVED.name());
         assertThat(response.projectStatus()).isEqualTo(ProjectStatus.BRIEF_APPROVED.name());
@@ -115,7 +118,10 @@ class ProjectBriefServiceTest {
                 fixture.briefVersion.getBriefVersionId(),
                 fixture.project.getProjectId()
         )).willReturn(Optional.of(fixture.briefVersion));
-        given(planningSessionRepository.findById(fixture.planningSession.getPlanningSessionId()))
+        given(planningSessionRepository.findByPlanningSessionIdAndProjectId(
+                fixture.planningSession.getPlanningSessionId(),
+                fixture.project.getProjectId()
+        ))
                 .willReturn(Optional.of(fixture.planningSession));
         given(planningSessionRepository.save(any(PlanningSession.class))).willAnswer(invocation -> invocation.getArgument(0));
         given(planningMessageRepository.save(any(PlanningMessage.class))).willAnswer(invocation -> invocation.getArgument(0));
@@ -133,7 +139,7 @@ class ProjectBriefServiceTest {
 
         ArgumentCaptor<ProjectWorkflowRequestBriefRevisionSignal> signalCaptor =
                 ArgumentCaptor.forClass(ProjectWorkflowRequestBriefRevisionSignal.class);
-        verify(temporalWorkflowGateway).requestBriefRevision(signalCaptor.capture());
+        verify(projectWorkflowOutboxService).enqueue(signalCaptor.capture());
 
         assertThat(response.briefVersionId()).isEqualTo(fixture.briefVersion.getBriefVersionId());
         assertThat(response.projectStatus()).isEqualTo(ProjectStatus.PLANNING_IN_PROGRESS.name());

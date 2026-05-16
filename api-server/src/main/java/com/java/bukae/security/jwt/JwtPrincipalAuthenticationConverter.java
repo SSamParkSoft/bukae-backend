@@ -4,6 +4,7 @@ import com.java.bukae.security.principal.UserPrincipal;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.lang.NonNull;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 
@@ -19,7 +20,7 @@ public class JwtPrincipalAuthenticationConverter implements Converter<Jwt, Usern
 
     @Override
     public UsernamePasswordAuthenticationToken convert(@NonNull Jwt jwt) {
-        UUID userId = UUID.fromString(jwt.getSubject());
+        UUID userId = parseUserId(jwt);
         String email = jwt.getClaimAsString("email");
         Collection<SimpleGrantedAuthority> authorities = extractAuthorities(jwt);
 
@@ -27,6 +28,14 @@ public class JwtPrincipalAuthenticationConverter implements Converter<Jwt, Usern
         // Controllers already depend on @AuthenticationPrincipal UserPrincipal; changing that surface is a separate refactor.
         UserPrincipal principal = UserPrincipal.createFromToken(userId, email, authorities);
         return new UsernamePasswordAuthenticationToken(principal, jwt, authorities);
+    }
+
+    private UUID parseUserId(Jwt jwt) {
+        try {
+            return UUID.fromString(jwt.getSubject());
+        } catch (RuntimeException exception) {
+            throw new BadJwtException("JWT subject must be a user UUID");
+        }
     }
 
     private Collection<SimpleGrantedAuthority> extractAuthorities(Jwt jwt) {

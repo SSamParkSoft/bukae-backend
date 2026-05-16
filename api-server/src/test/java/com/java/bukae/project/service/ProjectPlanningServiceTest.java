@@ -19,7 +19,7 @@ import com.java.bukae.project.repository.PlanningSessionRepository;
 import com.java.bukae.project.repository.PlanningViewRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
-import com.java.bukae.project.workflow.TemporalWorkflowGateway;
+import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitPlanningMessageSignal;
 import com.java.bukae.exception.BusinessException;
 import org.junit.jupiter.api.DisplayName;
@@ -58,7 +58,7 @@ class ProjectPlanningServiceTest {
     @Mock
     private PlanningViewRepository planningViewRepository;
     @Mock
-    private TemporalWorkflowGateway temporalWorkflowGateway;
+    private ProjectWorkflowOutboxService projectWorkflowOutboxService;
 
     @InjectMocks
     private ProjectPlanningService projectPlanningService;
@@ -221,7 +221,7 @@ class ProjectPlanningServiceTest {
 
         ArgumentCaptor<ProjectWorkflowSubmitPlanningMessageSignal> signalCaptor =
                 ArgumentCaptor.forClass(ProjectWorkflowSubmitPlanningMessageSignal.class);
-        verify(temporalWorkflowGateway).submitPlanningMessage(signalCaptor.capture());
+        verify(projectWorkflowOutboxService).enqueue(signalCaptor.capture());
 
         assertThat(response.planningStatus()).isEqualTo(PlanningStatus.DRAFTING.name());
         assertThat(response.projectStatus()).isEqualTo(ProjectStatus.PLANNING_IN_PROGRESS.name());
@@ -283,7 +283,7 @@ class ProjectPlanningServiceTest {
                 )
         );
 
-        verify(temporalWorkflowGateway, never()).submitPlanningMessage(any());
+        verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowSubmitPlanningMessageSignal.class));
         assertThat(response.planningStatus()).isEqualTo(PlanningStatus.WAITING_FOR_USER.name());
         assertThat(response.projectStatus()).isEqualTo(ProjectStatus.PLANNING_IN_PROGRESS.name());
         assertThat(response.clarifyingQuestions()).hasSize(1);
@@ -338,7 +338,7 @@ class ProjectPlanningServiceTest {
                 )
         );
 
-        verify(temporalWorkflowGateway, never()).submitPlanningMessage(any());
+        verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowSubmitPlanningMessageSignal.class));
         assertThat(response.planningStatus()).isEqualTo(PlanningStatus.WAITING_FOR_USER.name());
         assertThat(response.planningMode()).isEqualTo("detail_interview");
         assertThat(response.clarifyingQuestions()).isEmpty();
@@ -374,7 +374,7 @@ class ProjectPlanningServiceTest {
 
         ArgumentCaptor<ProjectWorkflowSubmitPlanningMessageSignal> signalCaptor =
                 ArgumentCaptor.forClass(ProjectWorkflowSubmitPlanningMessageSignal.class);
-        verify(temporalWorkflowGateway).submitPlanningMessage(signalCaptor.capture());
+        verify(projectWorkflowOutboxService).enqueue(signalCaptor.capture());
 
         assertThat(response.planningStatus()).isEqualTo(PlanningStatus.DRAFTING.name());
         assertThat(response.planningMode()).isEqualTo("more_options");
@@ -418,7 +418,7 @@ class ProjectPlanningServiceTest {
                 .hasMessageContaining("current_status=FAILED")
                 .hasMessageContaining("retryable planning failure가 아니면");
 
-        verify(temporalWorkflowGateway, never()).submitPlanningMessage(any());
+        verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowSubmitPlanningMessageSignal.class));
     }
 
     @Test

@@ -13,6 +13,8 @@ import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
 import com.java.bukae.project.workflow.ProjectWorkflowStartResult;
+import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
+import com.java.bukae.project.workflow.TemporalWorkflowProperties;
 import com.java.bukae.project.workflow.TemporalWorkflowGateway;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowStartRequest;
 import lombok.RequiredArgsConstructor;
@@ -34,6 +36,8 @@ public class ProjectService {
     private final ProjectRepository projectRepository;
     private final ProjectViewRepository projectViewRepository;
     private final ProjectEventRepository projectEventRepository;
+    private final ProjectWorkflowOutboxService projectWorkflowOutboxService;
+    private final TemporalWorkflowProperties temporalWorkflowProperties;
     private final TemporalWorkflowGateway temporalWorkflowGateway;
     private final ProjectResponseAssembler projectResponseAssembler;
 
@@ -43,22 +47,20 @@ public class ProjectService {
 
         Project project = projectRepository.save(Project.create(userId, title));
 
+        ProjectWorkflowStartRequest workflowStartRequest = new ProjectWorkflowStartRequest(
+                project.getProjectId(),
+                userId,
+                title,
+                trimToNull(request.memo())
+        );
+        String workflowId = temporalWorkflowProperties.buildProjectWorkflowId(project.getProjectId().toString());
+        project.updateWorkflowBinding(workflowId, null);
+        projectWorkflowOutboxService.enqueue(workflowStartRequest);
+        ProjectWorkflowStartResult workflowStartResult = ProjectWorkflowStartResult.started(workflowId, null);
+
         // 초기 단계에서는 별도 consumer 없이 서비스 레이어에서 projection을 즉시 동기화한다.
         ProjectView projectView = ProjectView.from(project);
         projectViewRepository.save(projectView);
-
-        ProjectWorkflowStartResult workflowStartResult = temporalWorkflowGateway.startProjectWorkflow(
-                new ProjectWorkflowStartRequest(
-                        project.getProjectId(),
-                        userId,
-                        title,
-                        trimToNull(request.memo())
-                )
-        );
-
-        if (workflowStartResult.started()) {
-            project.updateWorkflowBinding(workflowStartResult.workflowId(), workflowStartResult.runId());
-        }
 
         projectEventRepository.save(ProjectEvent.create(
                 project.getProjectId(),

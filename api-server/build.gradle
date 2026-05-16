@@ -1,6 +1,6 @@
 plugins {
     id 'java'
-    id 'org.springframework.boot' version '3.5.8'
+    id 'org.springframework.boot' version '3.5.14'
     id 'io.spring.dependency-management' version '1.1.7'
 }
 
@@ -54,8 +54,6 @@ dependencies {
 
     // ✔ 운영 DB (PostgreSQL)
     runtimeOnly 'org.postgresql:postgresql'
-    implementation 'org.flywaydb:flyway-core'
-    runtimeOnly 'org.flywaydb:flyway-database-postgresql'
 
     // ✔ Durable execution orchestration
     implementation 'io.temporal:temporal-sdk:1.28.1'
@@ -108,6 +106,10 @@ dependencies {
     // ✔ Security Filter / 인증 테스트
     testImplementation 'org.springframework.security:spring-security-test'
 
+    // ✔ PostgreSQL production-path smoke tests (run via postgresTest)
+    testImplementation 'org.testcontainers:junit-jupiter'
+    testImplementation 'org.testcontainers:postgresql'
+
     // ✔ JUnit 플랫폼 런처
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 
@@ -132,20 +134,13 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-cache'
     implementation 'com.github.ben-manes.caffeine:caffeine'
 
-    // ======================================================
-    // 8. Logging
-    // ======================================================
-
-    // ✔ Logback (Spring Boot 기본 로깅)
-    // - 운영 로깅 포맷 구성
-    implementation 'org.springframework.boot:spring-boot-starter-logging'
-
-
-
-
 }
 tasks.named('test') {
-    useJUnitPlatform()
+    systemProperty 'spring.profiles.active', 'test'
+
+    useJUnitPlatform {
+        excludeTags 'postgres'
+    }
 
     testLogging {
         // ✔ 테스트 실행 시 "통과/실패/스킵" 이벤트 출력
@@ -155,6 +150,26 @@ tasks.named('test') {
         exceptionFormat "full"
 
         // ✔ 표준 출력(System.out)과 에러(System.err)도 함께 표시
+        showStandardStreams = true
+    }
+}
+
+tasks.register('postgresTest', Test) {
+    description = 'Runs PostgreSQL/Testcontainers production-path smoke tests.'
+    group = 'verification'
+    systemProperty 'spring.profiles.active', 'test'
+
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    shouldRunAfter tasks.named('test')
+
+    useJUnitPlatform {
+        includeTags 'postgres'
+    }
+
+    testLogging {
+        events "passed", "skipped", "failed"
+        exceptionFormat "full"
         showStandardStreams = true
     }
 }

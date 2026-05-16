@@ -11,7 +11,7 @@ BUKAE Backend는 `project` 제작 플로우와 공통 API 인프라를 관리합
 ## 구성
 
 - `api-server`
-  - Spring Boot 3.5 / Java 21
+  - Spring Boot 3.5.14 / Java 21
   - 인증, project lifecycle, Temporal signal dispatch, 상태 조회, projection, 운영 지표 담당
 - `docker-compose.yml`
   - 로컬 API 서버 실행용

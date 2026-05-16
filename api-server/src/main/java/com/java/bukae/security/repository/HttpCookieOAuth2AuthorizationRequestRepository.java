@@ -4,29 +4,16 @@ import com.java.bukae.security.util.CookieUtils;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.oauth2.client.web.AuthorizationRequestRepository;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 /**
- * [쿠키 기반 OAuth2 인증 요청 저장소]
- * <p>
- * OIDC/OAuth2 인증 과정 중 인증 요청 정보(Authorization Request)를 세션이 아닌 <b>쿠키</b>에 저장하고
- * 검색합니다.
- * </p>
- * <p>
- * <b>역할 및 필요성:</b>
- * <ul>
- * <li>Spring Security OAuth2의 기본 구현은 `HttpSession`을 사용하여
- * `OAuth2AuthorizationRequest`를 저장합니다.</li>
- * <li>하지만 JWT 기반의 Stateless 아키텍처(REST API)에서는 세션을 유지하지 않으므로, 세션 대신 <b>쿠키</b>를
- * 저장소로 사용해야 합니다.</li>
- * <li>인증 요청 시 생성된 state, nonce, redirect_uri 등의 정보를 쿠키에 암호화/직렬화하여 저장했다가,
- * 인증 제공자(구글, 카카오 등)로부터 콜백이 오면 쿠키에서 해당 정보를 복원하여 검증합니다.</li>
- * </ul>
- * </p>
+ * Stores OAuth2 authorization requests in a short-lived signed cookie for stateless login.
  */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class HttpCookieOAuth2AuthorizationRequestRepository
@@ -47,7 +34,7 @@ public class HttpCookieOAuth2AuthorizationRequestRepository
     @Override
     public OAuth2AuthorizationRequest loadAuthorizationRequest(HttpServletRequest request) {
         return CookieUtils.getCookie(request, OAUTH2_AUTHORIZATION_REQUEST_COOKIE_NAME)
-                .map(cookie -> authorizationRequestCookieCodec.decode(cookie.getValue()))
+                .map(cookie -> decodeOrNull(cookie.getValue(), request))
                 .orElse(null);
     }
 
@@ -111,5 +98,15 @@ public class HttpCookieOAuth2AuthorizationRequestRepository
     public void removeAuthorizationRequestCookies(HttpServletRequest request, HttpServletResponse response) {
         CookieUtils.deleteCookie(request, response, OAUTH2_AUTHORIZATION_REQUEST_COOKIE_NAME);
         CookieUtils.deleteCookie(request, response, REDIRECT_URI_PARAM_COOKIE_NAME);
+    }
+
+    private OAuth2AuthorizationRequest decodeOrNull(String cookieValue, HttpServletRequest request) {
+        try {
+            return authorizationRequestCookieCodec.decode(cookieValue);
+        } catch (IllegalArgumentException exception) {
+            log.warn("OAuth2 authorization request cookie rejected: uri={} reason={}",
+                    request.getRequestURI(), exception.getMessage());
+            return null;
+        }
     }
 }

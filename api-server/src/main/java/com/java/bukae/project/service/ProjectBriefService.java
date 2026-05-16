@@ -24,7 +24,7 @@ import com.java.bukae.project.repository.PlanningSessionRepository;
 import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
-import com.java.bukae.project.workflow.TemporalWorkflowGateway;
+import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowApproveBriefSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowRequestBriefRevisionSignal;
 import lombok.RequiredArgsConstructor;
@@ -49,7 +49,7 @@ public class ProjectBriefService {
     private final PlanningMessageRepository planningMessageRepository;
     private final BriefVersionRepository briefVersionRepository;
     private final BriefViewRepository briefViewRepository;
-    private final TemporalWorkflowGateway temporalWorkflowGateway;
+    private final ProjectWorkflowOutboxService projectWorkflowOutboxService;
 
     public List<BriefSummaryResponse> getBriefs(UUID projectId, UUID userId) {
         findOwnedProjectOrThrow(projectId, userId);
@@ -89,7 +89,10 @@ public class ProjectBriefService {
         briefVersionRepository.save(briefVersion);
 
         if (briefVersion.getPlanningSessionId() != null) {
-            planningSessionRepository.findById(briefVersion.getPlanningSessionId()).ifPresent(session -> {
+            planningSessionRepository.findByPlanningSessionIdAndProjectId(
+                    briefVersion.getPlanningSessionId(),
+                    projectId
+            ).ifPresent(session -> {
                 session.updateStatus(PlanningStatus.APPROVED);
                 session.updateSummary("브리프가 승인되었습니다. 생성 단계로 이동할 수 있습니다.");
                 planningSessionRepository.save(session);
@@ -122,7 +125,7 @@ public class ProjectBriefService {
                 )
         ));
 
-        temporalWorkflowGateway.approveBrief(new ProjectWorkflowApproveBriefSignal(
+        projectWorkflowOutboxService.enqueue(new ProjectWorkflowApproveBriefSignal(
                 projectId,
                 briefVersionId,
                 userId
@@ -185,7 +188,7 @@ public class ProjectBriefService {
                 )
         ));
 
-        temporalWorkflowGateway.requestBriefRevision(new ProjectWorkflowRequestBriefRevisionSignal(
+        projectWorkflowOutboxService.enqueue(new ProjectWorkflowRequestBriefRevisionSignal(
                 projectId,
                 briefVersionId,
                 request.revisionNote().trim()
@@ -199,8 +202,11 @@ public class ProjectBriefService {
 
     private PlanningSession resolvePlanningSession(UUID projectId, UUID planningSessionId) {
         if (planningSessionId != null) {
-            return planningSessionRepository.findById(planningSessionId)
-                    .orElseGet(() -> planningSessionRepository.save(PlanningSession.create(projectId, "revise")));
+            return planningSessionRepository.findByPlanningSessionIdAndProjectId(planningSessionId, projectId)
+                    .orElseThrow(() -> new BusinessException(
+                            ErrorCode.INVALID_INPUT_VALUE,
+                            "브리프의 planning session이 프로젝트에 속하지 않습니다."
+                    ));
         }
         return planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
                 .orElseGet(() -> planningSessionRepository.save(PlanningSession.create(projectId, "revise")));

@@ -30,7 +30,7 @@
   - success
   - retryable failure
   - artifact fetch
-  - typed scenes render
+  - `guidePreview.scenes[]` render
   - re-entry after revision
 
 ## 자동화 우선순위
@@ -42,7 +42,7 @@
 5. planning PT1 slot branch
 6. planning refresh branch
 7. brief revise branch
-8. generation typed scenes
+8. generation `guidePreview.scenes[]`
 9. generation failure branch
 10. generation feedback -> planning revision branch
 
@@ -51,4 +51,4 @@
 - fallback mode가 benchmark DTO top-level contract로 노출되지 않는다.
 - category별 planning 차이를 assertion하는 시나리오가 부족하다.
 - frontend memo field와 backend DTO surface의 mapping assertion이 없다.
-- generation scene card가 typed DTO 없이 raw `guidePreview` shape에 의존할 수 있다.
+- generation scene card는 현재 계약상 raw `guidePreview.scenes[]` shape를 사용한다. top-level typed scene DTO가 필요해지면 별도 API migration으로 다룬다.

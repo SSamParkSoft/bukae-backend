@@ -46,7 +46,9 @@
 
 ## business exception alert observability
 
-- Controller 레벨 `BusinessException`은 frontend가 화면에서 놓치기 쉬운 4xx 상태 전이 오류를 운영자가 바로 볼 수 있도록 warning alert를 보낸다.
+- Controller 레벨 `BusinessException`은 frontend가 받은 `ErrorResponse.traceId`로 추적한다.
+- 기본값에서는 4xx `BusinessException`을 Slack으로 보내지 않는다. `app.alert.business-4xx.enabled=true`가 켜진 임시 진단 구간에만 warning alert를 보낸다.
+- 5xx 성격의 `BusinessException`은 critical alert를 보낸다.
 - Slack alert context 필수 항목
   - `TraceId`
   - `User`

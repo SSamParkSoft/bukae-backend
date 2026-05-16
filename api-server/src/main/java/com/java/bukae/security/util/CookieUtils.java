@@ -125,11 +125,7 @@ public class CookieUtils {
         if (request == null) {
             return true;
         }
-        if (request.isSecure()) {
-            return true;
-        }
-        String forwardedProto = request.getHeader("X-Forwarded-Proto");
-        return forwardedProto != null && forwardedProto.equalsIgnoreCase("https");
+        return request.isSecure();
     }
 
     private static String resolveSameSitePolicy() {

@@ -9,28 +9,18 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.jwt.JwtValidationException;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.time.LocalDateTime;
+import java.util.Locale;
 
 /**
- * 인증되지 않은 사용자(Unauthenticated)가 보호된 리소스에 접근할 때 호출되는 핸들러.
- * <p>
- * <b>역할:</b>
- * <ul>
- * <li>Spring Security 필터 체인에서 인증 실패(예: 토큰 없음, 유효하지 않은 서명 등)가 발생하면 실행됩니다.</li>
- * <li>기본 동작은 로그인 페이지로 리다이렉트하거나 403을 주지만, REST API 에서는 <b>401 Unauthorized</b>
- * 상태 코드와
- * <b>JSON 에러 응답</b>을 반환해야 하므로 이 클래스를 커스텀 구현합니다.</li>
- * </ul>
- * </p>
- * <p>
- * <b>주의:</b> 권한 부족(Forbidden, 403)은 {@code AccessDeniedHandler}에서 처리합니다. 이 클래스는
- * 오직 '로그인 안 됨' 상황만 처리합니다.
- * </p>
+ * Converts Resource Server authentication failures into the API error envelope.
  */
 @Slf4j
 @Component
@@ -72,24 +62,16 @@ public class JwtAuthenticationEntryPoint implements AuthenticationEntryPoint {
                         return;
                 }
 
-                // 1. 에러 로그 기록 (운영 모니터링용)
-                // 불필요한 알람을 방지하기 위해 ERROR 레벨보다는 WARN 이나 INFO가 적절할 수 있음
                 log.warn("[Authentication Error] 인증 실패 - URI: {}, Message: {}",
                                 requestUri, authException.getMessage());
 
-                // 2. 응답 설정
-                // request 속성에 저장된 예외 정보를 확인하여 구체적인 에러 코드 결정
-                Object exceptionObj = request.getAttribute("exception");
                 ErrorCode errorCode;
 
-                if (exceptionObj instanceof io.jsonwebtoken.ExpiredJwtException || isExpiredBearer(authException)) {
+                if (isExpiredBearer(authException)) {
                         errorCode = ErrorCode.TOKEN_EXPIRED;
-                } else if (exceptionObj instanceof io.jsonwebtoken.JwtException
-                                || authException instanceof InvalidBearerTokenException) {
-                        // 서명 불일치, 손상된 토큰 등 유효하지 않은 토큰
+                } else if (authException instanceof InvalidBearerTokenException) {
                         errorCode = ErrorCode.LOGIN_REQUIRED;
                 } else {
-                        // 토큰이 없는 경우 등
                         errorCode = ErrorCode.LOGIN_REQUIRED;
                 }
 
@@ -97,28 +79,25 @@ public class JwtAuthenticationEntryPoint implements AuthenticationEntryPoint {
                 response.setContentType(MediaType.APPLICATION_JSON_VALUE);
                 response.setCharacterEncoding("UTF-8");
 
-                // 3. 에러 응답 객체 생성
-                // 프론트엔드 개발자와 약속된 공통 에러 포맷(ErrorResponse)을 사용합니다.
                 ErrorResponse errorResponse = ErrorResponse.builder()
                                 .timestamp(LocalDateTime.now())
                                 .status(errorCode.getStatus().value())
                                 .error(errorCode.getStatus().getReasonPhrase()) // "Unauthorized"
-                                .message("인증이 필요합니다. (토큰이 없거나 만료되었습니다.)") // 사용자에게 보여줄 메시지
+                                .message(errorCode.getMessage())
                                 .path(requestUri)
                                 .build();
 
-                // 4. JSON 변환 및 출력
-                // ObjectMapper를 사용하여 DTO를 JSON 문자열로 직렬화
                 String jsonResponse = objectMapper.writeValueAsString(errorResponse);
                 response.getWriter().write(jsonResponse);
-
-                // flush()는 컨테이너가 처리하므로 필수는 아니지만, 명시적으로 작성하기도 함
-                // response.getWriter().flush();
         }
 
         private boolean isExpiredBearer(AuthenticationException authException) {
-                String message = authException.getMessage();
-                return message != null && message.toLowerCase().contains("expired");
+                JwtValidationException jwtValidationException = findCause(authException, JwtValidationException.class);
+                if (jwtValidationException != null) {
+                        return jwtValidationException.getErrors().stream().anyMatch(this::isExpiredValidationError);
+                }
+                return containsExpiredKeyword(authException.getMessage())
+                                || containsExpiredKeyword(rootCauseMessage(authException));
         }
 
         private boolean isIgnoredTarget(String uri) {
@@ -131,5 +110,41 @@ public class JwtAuthenticationEntryPoint implements AuthenticationEntryPoint {
                         }
                 }
                 return false;
+        }
+
+        private boolean isExpiredValidationError(OAuth2Error error) {
+                if (error == null || error.getDescription() == null) {
+                        return false;
+                }
+                String normalizedDescription = error.getDescription().toLowerCase(Locale.ROOT);
+                return normalizedDescription.startsWith("jwt expired at")
+                                || normalizedDescription.contains("token expired");
+        }
+
+        private String rootCauseMessage(Throwable throwable) {
+                Throwable current = throwable;
+                while (current != null && current.getCause() != null && current.getCause() != current) {
+                        current = current.getCause();
+                }
+                return current == null ? null : current.getMessage();
+        }
+
+        private boolean containsExpiredKeyword(String message) {
+                return message != null && message.toLowerCase(Locale.ROOT).contains("expired");
+        }
+
+        private <T extends Throwable> T findCause(Throwable throwable, Class<T> targetType) {
+                Throwable current = throwable;
+                while (current != null) {
+                        if (targetType.isInstance(current)) {
+                                return targetType.cast(current);
+                        }
+                        Throwable next = current.getCause();
+                        if (next == current) {
+                                break;
+                        }
+                        current = next;
+                }
+                return null;
         }
 }

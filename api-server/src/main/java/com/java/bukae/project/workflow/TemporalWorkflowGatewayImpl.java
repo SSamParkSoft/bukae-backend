@@ -9,6 +9,7 @@ import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitIntakeSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitPlanningMessageSignal;
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.client.WorkflowClient;
+import io.temporal.client.WorkflowExecutionAlreadyStarted;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.client.WorkflowStub;
 import lombok.RequiredArgsConstructor;
@@ -44,7 +45,12 @@ public class TemporalWorkflowGatewayImpl implements TemporalWorkflowGateway {
                 request.userId()
         );
         ProjectWorkflow workflow = workflowClient.newWorkflowStub(ProjectWorkflow.class, options);
-        WorkflowClient.start(workflow::run, request);
+        try {
+            WorkflowClient.start(workflow::run, request);
+        } catch (WorkflowExecutionAlreadyStarted alreadyStarted) {
+            log.info("Temporal project workflow 이미 시작됨: workflow_id={} project_id={}", workflowId, request.projectId());
+            return ProjectWorkflowStartResult.started(workflowId, null);
+        }
 
         WorkflowExecution execution = WorkflowStub.fromTyped(workflow).getExecution();
         String runId = execution != null ? execution.getRunId() : null;

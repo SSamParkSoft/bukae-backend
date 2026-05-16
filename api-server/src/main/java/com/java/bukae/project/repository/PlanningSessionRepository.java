@@ -9,4 +9,6 @@ import java.util.UUID;
 public interface PlanningSessionRepository extends JpaRepository<PlanningSession, UUID> {
 
     Optional<PlanningSession> findTopByProjectIdOrderByCreatedAtDesc(UUID projectId);
+
+    Optional<PlanningSession> findByPlanningSessionIdAndProjectId(UUID planningSessionId, UUID projectId);
 }

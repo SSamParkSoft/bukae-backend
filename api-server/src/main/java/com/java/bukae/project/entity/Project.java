@@ -107,6 +107,13 @@ public class Project extends BaseTimeEntity {
         this.activeRunId = activeRunId;
     }
 
+    public void updateWorkflowBindingPreservingRunId(String activeWorkflowId, String activeRunId) {
+        this.activeWorkflowId = activeWorkflowId;
+        if (activeRunId != null && !activeRunId.isBlank()) {
+            this.activeRunId = activeRunId;
+        }
+    }
+
     public void updateActiveBriefVersion(UUID activeBriefVersionId) {
         this.activeBriefVersionId = activeBriefVersionId;
     }

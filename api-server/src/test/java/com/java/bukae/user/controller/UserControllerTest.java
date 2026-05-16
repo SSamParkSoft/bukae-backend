@@ -36,10 +36,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * <h2>UserController 통합 테스트 (WebMvcTest)</h2>
+ * <h2>UserController web slice test</h2>
  * <p>
- * 사용자 본인 정보 조회 및 쇼핑몰 설정 관리 API를 검증합니다.<br>
- * SecurityConfig 로드를 위해 필요한 의존성을 Mocking 하고, 입력값 유효성 검사 및 응답 포맷을 확인합니다.
+ * 사용자 본인 정보 조회 API의 security wiring과 응답 포맷을 검증합니다.
  * </p>
  */
 @WebMvcTest(UserController.class)

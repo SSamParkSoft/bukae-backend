@@ -20,12 +20,15 @@ import com.java.bukae.project.entity.GenerationView;
 import com.java.bukae.project.entity.IntakeSubmission;
 import com.java.bukae.project.entity.PlanningMessage;
 import com.java.bukae.project.entity.PlanningSession;
+import com.java.bukae.project.entity.PlanningStatus;
+import com.java.bukae.project.entity.PlanningView;
 import com.java.bukae.project.entity.ProductFactSheet;
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectCurrentStep;
 import com.java.bukae.project.entity.ProjectEvent;
 import com.java.bukae.project.entity.ProjectEventType;
 import com.java.bukae.project.entity.ProjectStatus;
+import com.java.bukae.project.entity.ProjectView;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.BenchmarkAnalysisViewRepository;
 import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
@@ -41,6 +44,7 @@ import com.java.bukae.project.repository.PlanningViewRepository;
 import com.java.bukae.project.repository.ProductFactSheetRepository;
 import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.ProjectRepository;
+import com.java.bukae.project.repository.ProjectRuntimeCallbackReceiptRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,14 +54,18 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -71,6 +79,8 @@ class ProjectRuntimeInternalServiceTest {
     private ProjectViewRepository projectViewRepository;
     @Mock
     private ProjectEventRepository projectEventRepository;
+    @Mock
+    private ProjectRuntimeCallbackReceiptRepository callbackReceiptRepository;
     @Mock
     private BenchmarkSubmissionRepository benchmarkSubmissionRepository;
     @Mock
@@ -115,6 +125,7 @@ class ProjectRuntimeInternalServiceTest {
                 projectRepository,
                 projectViewRepository,
                 projectEventRepository,
+                callbackReceiptRepository,
                 benchmarkSubmissionRepository,
                 benchmarkAnalysisRepository,
                 benchmarkAnalysisViewRepository,
@@ -172,7 +183,10 @@ class ProjectRuntimeInternalServiceTest {
         );
 
         given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
-        given(planningSessionRepository.findById(planningSession.getPlanningSessionId()))
+        given(planningSessionRepository.findByPlanningSessionIdAndProjectId(
+                planningSession.getPlanningSessionId(),
+                project.getProjectId()
+        ))
                 .willReturn(Optional.of(planningSession));
         given(planningViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
         given(briefVersionRepository.findTopByProjectIdOrderByVersionNoDesc(project.getProjectId()))
@@ -231,7 +245,10 @@ class ProjectRuntimeInternalServiceTest {
         );
 
         given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
-        given(planningSessionRepository.findById(planningSession.getPlanningSessionId()))
+        given(planningSessionRepository.findByPlanningSessionIdAndProjectId(
+                planningSession.getPlanningSessionId(),
+                project.getProjectId()
+        ))
                 .willReturn(Optional.of(planningSession));
         given(planningViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
         given(briefVersionRepository.findTopByProjectIdOrderByVersionNoDesc(project.getProjectId()))
@@ -282,7 +299,10 @@ class ProjectRuntimeInternalServiceTest {
         );
 
         given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
-        given(planningSessionRepository.findById(planningSession.getPlanningSessionId()))
+        given(planningSessionRepository.findByPlanningSessionIdAndProjectId(
+                planningSession.getPlanningSessionId(),
+                project.getProjectId()
+        ))
                 .willReturn(Optional.of(planningSession));
         given(planningViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
         given(briefVersionRepository.findTopByProjectIdOrderByVersionNoDesc(project.getProjectId()))
@@ -307,6 +327,256 @@ class ProjectRuntimeInternalServiceTest {
         assertThat(project.getActiveBriefVersionId()).isEqualTo(approvedBrief.getBriefVersionId());
         assertThat(planningSession.getStatus()).isEqualTo(com.java.bukae.project.entity.PlanningStatus.APPROVED);
         verify(projectEventRepository, times(2)).save(any());
+    }
+
+    @Test
+    @DisplayName("동일 planning result 재전송은 중복 저장 없이 no-op 처리해야 한다")
+    void upsertPlanningResult_shouldIgnoreDuplicatePayloadForSameSession() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "자전거 홍보");
+        project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
+        PlanningSession planningSession = PlanningSession.create(project.getProjectId(), "pt1_fast");
+        List<Map<String, Object>> questions = List.of(Map.of(
+                "questionId", "q_core_subject",
+                "slotKey", "core_subject",
+                "question", "홍보할 자전거의 구체적인 모델명과 핵심 특징을 알려주세요."
+        ));
+        Map<String, Object> artifacts = Map.of("planning_surface", Map.of("mode", "pt1_fast"));
+        PlanningResultUpsertRequest request = new PlanningResultUpsertRequest(
+                planningSession.getPlanningSessionId(),
+                "pt1_fast",
+                "WAITING_FOR_USER",
+                "기획 질문이 준비되었습니다.",
+                List.of(),
+                List.of(),
+                questions,
+                Map.of(),
+                artifacts,
+                "Planning Brief",
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                "pt1 질문 수집",
+                false,
+                "temporal_planning",
+                "상품홍보 기획에 필요한 핵심 질문을 준비했습니다."
+        );
+        com.java.bukae.project.entity.PlanningView planningView =
+                com.java.bukae.project.entity.PlanningView.create(
+                        project.getProjectId(),
+                        planningSession.getPlanningSessionId()
+                );
+        planningView.update(
+                planningSession.getPlanningSessionId(),
+                com.java.bukae.project.entity.PlanningStatus.WAITING_FOR_USER,
+                "기획 질문이 준비되었습니다.",
+                List.of(),
+                List.of(),
+                questions,
+                Map.of(),
+                artifacts
+        );
+        BriefVersion briefVersion = BriefVersion.create(
+                project.getProjectId(),
+                planningSession.getPlanningSessionId(),
+                1,
+                BriefStatus.DRAFT,
+                "temporal_planning",
+                "Planning Brief",
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                "pt1 질문 수집"
+        );
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(planningSessionRepository.findByPlanningSessionIdAndProjectId(
+                planningSession.getPlanningSessionId(),
+                project.getProjectId()
+        )).willReturn(Optional.of(planningSession));
+        given(planningViewRepository.findById(project.getProjectId())).willReturn(Optional.of(planningView));
+        given(briefVersionRepository.findTopByProjectIdOrderByVersionNoDesc(project.getProjectId()))
+                .willReturn(Optional.of(briefVersion));
+
+        projectRuntimeInternalService.upsertPlanningResult(project.getProjectId(), request);
+
+        verify(planningSessionRepository, never()).save(any(PlanningSession.class));
+        verify(planningMessageRepository, never()).save(any(PlanningMessage.class));
+        verify(planningViewRepository, never()).save(any());
+        verify(briefVersionRepository, never()).save(any(BriefVersion.class));
+        verify(briefViewRepository, never()).save(any());
+        verify(projectRepository, never()).save(any(Project.class));
+        verify(projectViewRepository, never()).save(any());
+        verify(projectEventRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("planning result 콜백의 planningSessionId가 프로젝트에 속하지 않으면 저장을 차단해야 한다")
+    void upsertPlanningResult_shouldRejectForeignPlanningSession() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "자전거 홍보");
+        UUID foreignSessionId = UUID.randomUUID();
+        PlanningResultUpsertRequest request = new PlanningResultUpsertRequest(
+                foreignSessionId,
+                "pt1_fast",
+                "WAITING_FOR_USER",
+                "기획 질문이 준비되었습니다.",
+                List.of(),
+                List.of(),
+                List.of(),
+                Map.of(),
+                Map.of(),
+                "Planning Brief",
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                "pt1 질문 수집",
+                false,
+                "temporal_planning",
+                "기획 질문이 준비되었습니다."
+        );
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(planningSessionRepository.findByPlanningSessionIdAndProjectId(foreignSessionId, project.getProjectId()))
+                .willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> projectRuntimeInternalService.upsertPlanningResult(project.getProjectId(), request))
+                .isInstanceOf(com.java.bukae.exception.BusinessException.class)
+                .hasMessageContaining("planning session이 프로젝트에 속하지 않습니다");
+
+        verifyNoInteractions(planningMessageRepository);
+        verifyNoInteractions(planningViewRepository);
+        verifyNoInteractions(briefVersionRepository);
+        verifyNoInteractions(projectEventRepository);
+    }
+
+    @Test
+    @DisplayName("내부 승인까지 끝난 finalize planning result 재전송은 승인 이벤트를 다시 만들지 않아야 한다")
+    void upsertPlanningResult_shouldIgnoreDuplicateFinalizeApprovedReplay() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "자전거 홍보");
+        PlanningSession planningSession = PlanningSession.create(project.getProjectId(), "finalize");
+        BriefVersion approvedBrief = BriefVersion.create(
+                project.getProjectId(),
+                planningSession.getPlanningSessionId(),
+                1,
+                BriefStatus.REVIEW_READY,
+                "temporal_planning",
+                "최종 기획안",
+                Map.of("target_audience", "바쁜 직장인"),
+                Map.of("script_blueprint", Map.of("cta", "구매페이지")),
+                Map.of(),
+                "바쁜 직장인 대상 상품홍보 기획안"
+        );
+        approvedBrief.markApproved(userId);
+        project.updateStatus(ProjectStatus.BRIEF_APPROVED, ProjectCurrentStep.GENERATION);
+        project.updateActiveBriefVersion(approvedBrief.getBriefVersionId());
+        Map<String, Object> artifacts = Map.of("planning_surface", Map.of("ready_to_finalize", true));
+        PlanningView planningView = PlanningView.create(project.getProjectId(), planningSession.getPlanningSessionId());
+        planningView.update(
+                planningSession.getPlanningSessionId(),
+                PlanningStatus.READY_FOR_APPROVAL,
+                "최종 기획안이 준비되었습니다.",
+                List.of(),
+                List.of(),
+                List.of(),
+                Map.of(),
+                artifacts
+        );
+        PlanningResultUpsertRequest request = new PlanningResultUpsertRequest(
+                planningSession.getPlanningSessionId(),
+                "finalize",
+                "READY_FOR_APPROVAL",
+                "최종 기획안이 준비되었습니다.",
+                List.of(),
+                List.of(),
+                List.of(),
+                Map.of(),
+                artifacts,
+                "최종 기획안",
+                Map.of("target_audience", "바쁜 직장인"),
+                Map.of("script_blueprint", Map.of("cta", "구매페이지")),
+                Map.of(),
+                "바쁜 직장인 대상 상품홍보 기획안",
+                true,
+                "temporal_planning",
+                "최종 기획안이 준비되었습니다."
+        );
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(planningSessionRepository.findByPlanningSessionIdAndProjectId(
+                planningSession.getPlanningSessionId(),
+                project.getProjectId()
+        )).willReturn(Optional.of(planningSession));
+        given(planningViewRepository.findById(project.getProjectId())).willReturn(Optional.of(planningView));
+        given(briefVersionRepository.findTopByProjectIdOrderByVersionNoDesc(project.getProjectId()))
+                .willReturn(Optional.of(approvedBrief));
+
+        projectRuntimeInternalService.upsertPlanningResult(project.getProjectId(), request);
+
+        verify(planningSessionRepository, never()).save(any(PlanningSession.class));
+        verify(planningMessageRepository, never()).save(any(PlanningMessage.class));
+        verify(planningViewRepository, never()).save(any());
+        verify(briefVersionRepository, never()).save(any(BriefVersion.class));
+        verify(briefViewRepository, never()).save(any());
+        verify(projectRepository, never()).save(any(Project.class));
+        verify(projectViewRepository, never()).save(any());
+        verify(projectEventRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("동일 planning failure record 재전송은 실패 이벤트를 다시 만들지 않아야 한다")
+    void recordProjectFailure_shouldIgnoreDuplicatePlanningFailure() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "자전거 홍보");
+        project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
+        PlanningSession planningSession = PlanningSession.create(project.getProjectId(), "revise");
+        LocalDateTime occurredAt = LocalDateTime.parse("2026-05-14T12:00:00");
+        project.markFailed("planning_pt1_failed", "PT1 질문 생성 중 오류가 발생했습니다.");
+        PlanningView planningView = PlanningView.create(project.getProjectId(), planningSession.getPlanningSessionId());
+        planningView.updateFailure(
+                planningSession.getPlanningSessionId(),
+                PlanningStatus.FAILED,
+                "PT1 질문 생성 중 오류가 발생했습니다.",
+                "planning_pt1_failed",
+                "PT1 질문 생성 중 오류가 발생했습니다.",
+                false,
+                "잠시 후 다시 시도해 주세요.",
+                "planning",
+                occurredAt
+        );
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(planningSessionRepository.findByPlanningSessionIdAndProjectId(
+                planningSession.getPlanningSessionId(),
+                project.getProjectId()
+        )).willReturn(Optional.of(planningSession));
+        given(planningViewRepository.findById(project.getProjectId())).willReturn(Optional.of(planningView));
+
+        projectRuntimeInternalService.recordProjectFailure(
+                project.getProjectId(),
+                new ProjectFailureRecordRequest(
+                        "submitIntake",
+                        "handle_intake_submission",
+                        "planning",
+                        "planning_pt1_failed",
+                        "PT1 질문 생성 중 오류가 발생했습니다.",
+                        false,
+                        "잠시 후 다시 시도해 주세요.",
+                        "planning",
+                        "2026-05-14T12:00:00",
+                        "planning_pt1_failed",
+                        "PT1 질문 생성 중 오류가 발생했습니다.",
+                        planningSession.getPlanningSessionId(),
+                        null
+                )
+        );
+
+        verify(projectRepository, never()).save(any(Project.class));
+        verify(planningSessionRepository, never()).save(any(PlanningSession.class));
+        verify(planningViewRepository, never()).save(any());
+        verify(projectViewRepository, never()).save(any());
+        verify(projectEventRepository, never()).save(any());
     }
 
     @Test
@@ -549,6 +819,82 @@ class ProjectRuntimeInternalServiceTest {
     }
 
     @Test
+    @DisplayName("generation 완료 콜백 재전송은 artifact와 완료 이벤트를 다시 저장하지 않아야 한다")
+    void completeGeneration_shouldIgnoreDuplicateCompletionReplay() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "중복 generation 완료 프로젝트");
+        project.updateStatus(ProjectStatus.COMPLETED, ProjectCurrentStep.RESULT);
+        GenerationRequest generationRequest = GenerationRequest.create(
+                project.getProjectId(),
+                UUID.randomUUID(),
+                "single",
+                1,
+                "mvp.prompt.v1",
+                "template.route.v1"
+        );
+        generationRequest.updateStatus(com.java.bukae.project.entity.GenerationStatus.COMPLETED);
+        GeneratedArtifact guideArtifact = GeneratedArtifact.create(
+                generationRequest.getGenerationRequestId(),
+                project.getProjectId(),
+                GeneratedArtifactType.GUIDE_JSON,
+                1,
+                "guide.json",
+                "/guide.json",
+                "guide-checksum",
+                Map.of("content", Map.of("guide", "content"))
+        );
+        GeneratedArtifact scriptArtifact = GeneratedArtifact.create(
+                generationRequest.getGenerationRequestId(),
+                project.getProjectId(),
+                GeneratedArtifactType.SCRIPT_MD,
+                1,
+                "script.md",
+                "/script.md",
+                "script-checksum",
+                Map.of("content", "script")
+        );
+        GenerationView generationView = GenerationView.create(project.getProjectId());
+        generationView.update(
+                generationRequest.getGenerationRequestId(),
+                com.java.bukae.project.entity.GenerationStatus.COMPLETED,
+                guideArtifact.getPublicUrl(),
+                scriptArtifact.getPublicUrl(),
+                List.of(Map.of("artifactType", "GUIDE_JSON"), Map.of("artifactType", "SCRIPT_MD")),
+                null
+        );
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(generationRequestRepository.findByGenerationRequestIdAndProjectId(
+                generationRequest.getGenerationRequestId(),
+                project.getProjectId()
+        )).willReturn(Optional.of(generationRequest));
+        given(generationViewRepository.findById(project.getProjectId())).willReturn(Optional.of(generationView));
+        given(generatedArtifactRepository.findByGenerationRequestIdAndProjectIdAndArtifactType(
+                generationRequest.getGenerationRequestId(),
+                project.getProjectId(),
+                GeneratedArtifactType.GUIDE_JSON
+        )).willReturn(Optional.of(guideArtifact));
+        given(generatedArtifactRepository.findByGenerationRequestIdAndProjectIdAndArtifactType(
+                generationRequest.getGenerationRequestId(),
+                project.getProjectId(),
+                GeneratedArtifactType.SCRIPT_MD
+        )).willReturn(Optional.of(scriptArtifact));
+
+        projectRuntimeInternalService.completeGeneration(
+                project.getProjectId(),
+                generationRequest.getGenerationRequestId(),
+                new GenerationCompleteRequest(Map.of("filming_guide", Map.of("title", "가이드")), "script")
+        );
+
+        verify(generatedArtifactRepository, never()).save(any());
+        verify(generationRequestRepository, never()).save(any());
+        verify(generationViewRepository, never()).save(any());
+        verify(projectRepository, never()).save(any());
+        verify(projectViewRepository, never()).save(any());
+        verify(projectEventRepository, never()).save(any());
+    }
+
+    @Test
     @DisplayName("benchmark progress 업데이트는 submission progress_detail에 저장되어야 한다")
     void updateBenchmarkProgress_shouldPersistSubmissionProgressDetail() {
         UUID userId = UUID.randomUUID();
@@ -584,6 +930,69 @@ class ProjectRuntimeInternalServiceTest {
         assertThat(savedProgress).containsEntry("stage", "analysis_running");
         assertThat(savedProgress).containsEntry("percent", 10);
         assertThat(savedProgress).containsKey("updatedAt");
+    }
+
+    @Test
+    @DisplayName("benchmark 완료 콜백 재전송은 analysis와 완료 이벤트를 다시 저장하지 않아야 한다")
+    void completeBenchmarkAnalysis_shouldIgnoreDuplicateCompletionReplay() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "중복 벤치마크 완료 프로젝트");
+        project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.INTAKE_FORM);
+        BenchmarkSubmission submission = BenchmarkSubmission.create(
+                project.getProjectId(),
+                "https://example.com/video",
+                "https://example.com/video",
+                BenchmarkPlatformType.YOUTUBE
+        );
+        submission.updateStatus(BenchmarkSubmissionStatus.COMPLETED);
+        BenchmarkAnalysis analysis = BenchmarkAnalysis.builder()
+                .benchmarkAnalysisId(UUID.randomUUID())
+                .projectId(project.getProjectId())
+                .benchmarkSubmissionId(submission.getBenchmarkSubmissionId())
+                .analysisVersion("temporal.benchmark.v1")
+                .status(BenchmarkAnalysisStatus.COMPLETED)
+                .benchmarkProfile(Map.of())
+                .benchmarkDna(Map.of())
+                .riskReport(Map.of())
+                .completedAt(LocalDateTime.now())
+                .build();
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkSubmissionRepository.findById(submission.getBenchmarkSubmissionId()))
+                .willReturn(Optional.of(submission));
+        given(benchmarkAnalysisRepository.findTopByProjectIdAndBenchmarkSubmissionIdAndStatusOrderByCompletedAtDesc(
+                project.getProjectId(),
+                submission.getBenchmarkSubmissionId(),
+                BenchmarkAnalysisStatus.COMPLETED
+        )).willReturn(Optional.of(analysis));
+
+        projectRuntimeInternalService.completeBenchmarkAnalysis(
+                project.getProjectId(),
+                new BenchmarkAnalysisCompleteRequest(
+                        submission.getBenchmarkSubmissionId(),
+                        "temporal.benchmark.v1",
+                        "PRODUCT_PROMOTION",
+                        "hook",
+                        "fast",
+                        "subtitle",
+                        "narration",
+                        "problem-solution",
+                        "20대",
+                        List.of("hook"),
+                        List.of("brand"),
+                        Map.of(),
+                        Map.of(),
+                        Map.of(),
+                        Map.of()
+                )
+        );
+
+        verify(benchmarkAnalysisRepository, never()).save(any());
+        verify(benchmarkAnalysisViewRepository, never()).save(any());
+        verify(benchmarkSubmissionRepository, never()).save(any());
+        verify(projectRepository, never()).save(any());
+        verify(projectViewRepository, never()).save(any());
+        verify(projectEventRepository, never()).save(any());
     }
 
     @Test
@@ -638,6 +1047,231 @@ class ProjectRuntimeInternalServiceTest {
         ArgumentCaptor<ProjectEvent> eventCaptor = ArgumentCaptor.forClass(ProjectEvent.class);
         verify(projectEventRepository).save(eventCaptor.capture());
         assertThat(eventCaptor.getValue().getEventType()).isEqualTo(ProjectEventType.BENCHMARK_ANALYSIS_FAILED);
+    }
+
+    @Test
+    @DisplayName("generation 실패 기록 재전송은 실패 이벤트를 다시 저장하지 않아야 한다")
+    void recordProjectFailure_shouldIgnoreDuplicateGenerationFailure() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "중복 generation 실패 프로젝트");
+        project.markFailed("generation_quality_failed", "script generation failed");
+        GenerationRequest generationRequest = GenerationRequest.create(
+                project.getProjectId(),
+                UUID.randomUUID(),
+                "single",
+                1,
+                "mvp.prompt.v1",
+                "template.route.v1"
+        );
+        generationRequest.markFailed("generation_quality_failed", "script generation failed");
+        LocalDateTime occurredAt = LocalDateTime.parse("2026-04-30T10:15:30");
+        GenerationView generationView = GenerationView.create(project.getProjectId());
+        generationView.updateFailure(
+                generationRequest.getGenerationRequestId(),
+                com.java.bukae.project.entity.GenerationStatus.FAILED,
+                "generation_quality_failed",
+                "생성에 실패했습니다. 다시 시도해 주세요.",
+                false,
+                "다시 시도해 주세요.",
+                "generation",
+                occurredAt,
+                "script generation failed"
+        );
+        ProjectView projectView = ProjectView.from(project);
+        projectView.updateFailure(
+                "generation_quality_failed",
+                "생성에 실패했습니다. 다시 시도해 주세요.",
+                false,
+                "다시 시도해 주세요.",
+                "generation",
+                occurredAt
+        );
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(generationRequestRepository.findByGenerationRequestIdAndProjectId(
+                generationRequest.getGenerationRequestId(),
+                project.getProjectId()
+        )).willReturn(Optional.of(generationRequest));
+        given(generationViewRepository.findById(project.getProjectId())).willReturn(Optional.of(generationView));
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(projectView));
+
+        projectRuntimeInternalService.recordProjectFailure(
+                project.getProjectId(),
+                new ProjectFailureRecordRequest(
+                        "requestGeneration",
+                        "handle_generation",
+                        "script_generation",
+                        "generation_quality_failed",
+                        "생성에 실패했습니다. 다시 시도해 주세요.",
+                        false,
+                        "다시 시도해 주세요.",
+                        "generation",
+                        "2026-04-30T10:15:30",
+                        "generation_quality_failed",
+                        "script generation failed",
+                        null,
+                        generationRequest.getGenerationRequestId()
+                )
+        );
+
+        verify(projectRepository, never()).save(any());
+        verify(generationRequestRepository, never()).save(any());
+        verify(generationViewRepository, never()).save(any());
+        verify(projectViewRepository, never()).save(any());
+        verify(projectEventRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("generation failure 대상 request id가 프로젝트에 없으면 최신 request로 대체하지 않아야 한다")
+    void recordProjectFailure_shouldRejectUnknownGenerationRequestId() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "stale generation failure 프로젝트");
+        UUID staleGenerationRequestId = UUID.randomUUID();
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(generationRequestRepository.findByGenerationRequestIdAndProjectId(
+                staleGenerationRequestId,
+                project.getProjectId()
+        )).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> projectRuntimeInternalService.recordProjectFailure(
+                project.getProjectId(),
+                new ProjectFailureRecordRequest(
+                        "requestGeneration",
+                        "handle_generation",
+                        "script_generation",
+                        "generation_quality_failed",
+                        "생성에 실패했습니다. 다시 시도해 주세요.",
+                        false,
+                        "다시 시도해 주세요.",
+                        "generation",
+                        "2026-04-30T10:15:30",
+                        "generation_quality_failed",
+                        "script generation failed",
+                        null,
+                        staleGenerationRequestId
+                )
+        )).hasMessageContaining("generation failure 대상 generation request를 찾을 수 없습니다.");
+
+        verify(generationRequestRepository, never()).findTopByProjectIdOrderByCreatedAtDesc(any());
+        verify(callbackReceiptRepository, never()).saveAndFlush(any());
+        verify(projectRepository, never()).save(any());
+        verify(projectEventRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("generation 완료 receipt key는 guideContent map 순서가 달라도 동일해야 한다")
+    void completeGeneration_shouldUseCanonicalReceiptKeyForGuideContent() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "canonical generation 프로젝트");
+        GenerationRequest generationRequest = GenerationRequest.create(
+                project.getProjectId(),
+                UUID.randomUUID(),
+                "single",
+                1,
+                "mvp.prompt.v1",
+                "template.route.v1"
+        );
+        Map<String, Object> orderedGuide = linkedMap(
+                "script_payload", linkedMap("tone", "calm", "hook", "before-after"),
+                "filming_guide", linkedMap("shot", "closeup", "duration", 15)
+        );
+        Map<String, Object> reorderedGuide = linkedMap(
+                "filming_guide", linkedMap("duration", 15, "shot", "closeup"),
+                "script_payload", linkedMap("hook", "before-after", "tone", "calm")
+        );
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(generationRequestRepository.findByGenerationRequestIdAndProjectId(
+                generationRequest.getGenerationRequestId(),
+                project.getProjectId()
+        )).willReturn(Optional.of(generationRequest));
+        given(generationViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+
+        projectRuntimeInternalService.completeGeneration(
+                project.getProjectId(),
+                generationRequest.getGenerationRequestId(),
+                new GenerationCompleteRequest(orderedGuide, "script")
+        );
+        projectRuntimeInternalService.completeGeneration(
+                project.getProjectId(),
+                generationRequest.getGenerationRequestId(),
+                new GenerationCompleteRequest(reorderedGuide, "script")
+        );
+
+        ArgumentCaptor<com.java.bukae.project.entity.ProjectRuntimeCallbackReceipt> receiptCaptor =
+                ArgumentCaptor.forClass(com.java.bukae.project.entity.ProjectRuntimeCallbackReceipt.class);
+        verify(callbackReceiptRepository, times(2)).saveAndFlush(receiptCaptor.capture());
+        assertThat(receiptCaptor.getAllValues())
+                .extracting(com.java.bukae.project.entity.ProjectRuntimeCallbackReceipt::getIdempotencyKey)
+                .containsOnly(receiptCaptor.getAllValues().getFirst().getIdempotencyKey());
+    }
+
+    @Test
+    @DisplayName("benchmark 실패 기록 재전송은 실패 이벤트를 다시 저장하지 않아야 한다")
+    void recordProjectFailure_shouldIgnoreDuplicateBenchmarkFailure() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "중복 benchmark 실패 프로젝트");
+        project.markFailed("benchmark_quality_failed", "scene summary failed");
+        BenchmarkSubmission submission = BenchmarkSubmission.create(
+                project.getProjectId(),
+                "https://example.com/video",
+                "https://example.com/video",
+                BenchmarkPlatformType.YOUTUBE
+        );
+        LocalDateTime occurredAt = LocalDateTime.parse("2026-04-30T10:15:30");
+        submission.markFailed(
+                "benchmark_quality_failed",
+                "분석 생성에 실패했습니다. 다시 시도해 주세요.",
+                Map.of("stage", "scene_summary", "updatedAt", occurredAt.toString())
+        );
+        ProjectView projectView = ProjectView.from(project);
+        projectView.updateFailure(
+                "benchmark_quality_failed",
+                "분석 생성에 실패했습니다. 다시 시도해 주세요.",
+                false,
+                "다시 시도해 주세요.",
+                "benchmark",
+                occurredAt
+        );
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(submission));
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(projectView));
+
+        projectRuntimeInternalService.recordProjectFailure(
+                project.getProjectId(),
+                new ProjectFailureRecordRequest(
+                        "submitBenchmark",
+                        "handle_benchmark_submission",
+                        "scene_summary",
+                        "benchmark_quality_failed",
+                        "분석 생성에 실패했습니다. 다시 시도해 주세요.",
+                        false,
+                        "다시 시도해 주세요.",
+                        "benchmark",
+                        "2026-04-30T10:15:30",
+                        "benchmark_quality_failed",
+                        "scene summary failed",
+                        null,
+                        null
+                )
+        );
+
+        verify(projectRepository, never()).save(any());
+        verify(benchmarkSubmissionRepository, never()).save(any());
+        verify(projectViewRepository, never()).save(any());
+        verify(projectEventRepository, never()).save(any());
+    }
+
+    private static Map<String, Object> linkedMap(Object... keyValues) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        for (int i = 0; i < keyValues.length; i += 2) {
+            map.put((String) keyValues[i], keyValues[i + 1]);
+        }
+        return map;
     }
 
     @Test

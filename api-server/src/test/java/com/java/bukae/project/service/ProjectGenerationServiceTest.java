@@ -21,7 +21,7 @@ import com.java.bukae.project.repository.GenerationViewRepository;
 import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
-import com.java.bukae.project.workflow.TemporalWorkflowGateway;
+import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowCreateGenerationSignal;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,8 +31,6 @@ import org.mockito.InjectMocks;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -45,7 +43,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -66,7 +63,7 @@ class ProjectGenerationServiceTest {
     @Mock
     private GenerationViewRepository generationViewRepository;
     @Mock
-    private TemporalWorkflowGateway temporalWorkflowGateway;
+    private ProjectWorkflowOutboxService projectWorkflowOutboxService;
 
     @InjectMocks
     private ProjectGenerationService projectGenerationService;
@@ -99,60 +96,16 @@ class ProjectGenerationServiceTest {
 
         ArgumentCaptor<ProjectWorkflowCreateGenerationSignal> signalCaptor =
                 ArgumentCaptor.forClass(ProjectWorkflowCreateGenerationSignal.class);
-        verify(temporalWorkflowGateway).requestGeneration(signalCaptor.capture());
-        InOrder inOrder = inOrder(generationRequestRepository, generationViewRepository, projectViewRepository, temporalWorkflowGateway);
+        verify(projectWorkflowOutboxService).enqueue(signalCaptor.capture());
+        InOrder inOrder = inOrder(generationRequestRepository, generationViewRepository, projectViewRepository, projectWorkflowOutboxService);
         inOrder.verify(generationRequestRepository).save(any(GenerationRequest.class));
         inOrder.verify(generationViewRepository).save(any(GenerationView.class));
         inOrder.verify(projectViewRepository, org.mockito.Mockito.atLeastOnce()).save(any(ProjectView.class));
-        inOrder.verify(temporalWorkflowGateway).requestGeneration(any(ProjectWorkflowCreateGenerationSignal.class));
+        inOrder.verify(projectWorkflowOutboxService).enqueue(any(ProjectWorkflowCreateGenerationSignal.class));
 
         assertThat(response.generationStatus()).isEqualTo(GenerationStatus.PREPARING.name());
         assertThat(response.projectStatus()).isEqualTo(ProjectStatus.GENERATION_IN_PROGRESS.name());
         assertThat(signalCaptor.getValue().briefVersionId()).isEqualTo(fixture.briefVersion.getBriefVersionId());
-    }
-
-    @Test
-    @DisplayName("generation Temporal signal은 트랜잭션 커밋 이후에만 발행해야 한다")
-    void createGeneration_shouldDispatchTemporalSignalAfterCommit() {
-        Fixture fixture = Fixture.create();
-        fixture.project.updateStatus(ProjectStatus.BRIEF_APPROVED, ProjectCurrentStep.GENERATION);
-        fixture.project.updateActiveBriefVersion(fixture.briefVersion.getBriefVersionId());
-
-        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
-        given(briefVersionRepository.findByBriefVersionIdAndProjectId(
-                fixture.briefVersion.getBriefVersionId(),
-                fixture.project.getProjectId()
-        )).willReturn(Optional.of(fixture.briefVersion));
-        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> invocation.getArgument(0));
-        given(projectViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(ProjectView.from(fixture.project)));
-        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
-        given(generationRequestRepository.save(any(GenerationRequest.class))).willAnswer(invocation -> invocation.getArgument(0));
-        given(projectEventRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
-        given(generationViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(GenerationView.create(fixture.project.getProjectId())));
-        given(generationViewRepository.save(any(GenerationView.class))).willAnswer(invocation -> invocation.getArgument(0));
-
-        TransactionSynchronizationManager.initSynchronization();
-        try {
-            projectGenerationService.createGeneration(
-                    fixture.project.getProjectId(),
-                    fixture.userId,
-                    new CreateGenerationRequest(fixture.briefVersion.getBriefVersionId(), "single", 1)
-            );
-
-            verify(temporalWorkflowGateway, never()).requestGeneration(any(ProjectWorkflowCreateGenerationSignal.class));
-
-            List<TransactionSynchronization> synchronizations = TransactionSynchronizationManager.getSynchronizations();
-            assertThat(synchronizations).hasSize(1);
-            synchronizations.get(0).afterCommit();
-
-            ArgumentCaptor<ProjectWorkflowCreateGenerationSignal> signalCaptor =
-                    ArgumentCaptor.forClass(ProjectWorkflowCreateGenerationSignal.class);
-            verify(temporalWorkflowGateway).requestGeneration(signalCaptor.capture());
-            assertThat(signalCaptor.getValue().generationRequestId()).isNotNull();
-            assertThat(signalCaptor.getValue().briefVersionId()).isEqualTo(fixture.briefVersion.getBriefVersionId());
-        } finally {
-            TransactionSynchronizationManager.clearSynchronization();
-        }
     }
 
     @Test
@@ -199,6 +152,20 @@ class ProjectGenerationServiceTest {
                         "content",
                         Map.of(
                                 "hook_strategy", "문제 제기형",
+                                "scenes", List.of(
+                                        Map.of(
+                                                "scene_no", 1,
+                                                "title", "문제 장면",
+                                                "visual", "소파 위 반려동물 털 클로즈업",
+                                                "duration_sec", 4
+                                        ),
+                                        Map.of(
+                                                "scene_no", 2,
+                                                "title", "해결 장면",
+                                                "visual", "청소기가 털을 흡입하는 장면",
+                                                "duration_sec", 5
+                                        )
+                                ),
                                 "script_markdown", "# script fallback",
                                 "script_payload", Map.of("scene_count", 3),
                                 "qa_surface", Map.of(
@@ -244,6 +211,19 @@ class ProjectGenerationServiceTest {
         );
 
         assertThat(response.guidePreview()).containsEntry("hook_strategy", "문제 제기형");
+        assertThat(response.guidePreview()).containsKey("scenes");
+        assertThat(response.guidePreview().get("scenes")).isInstanceOf(List.class);
+        List<?> scenes = (List<?>) response.guidePreview().get("scenes");
+        assertThat(scenes).hasSize(2);
+        assertThat(scenes.get(0)).isInstanceOf(Map.class);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> firstScene = (Map<String, Object>) scenes.get(0);
+        assertThat(firstScene)
+                .containsEntry("scene_no", 1)
+                .containsEntry("title", "문제 장면")
+                .containsEntry("visual", "소파 위 반려동물 털 클로즈업")
+                .containsEntry("duration_sec", 4)
+                .doesNotContainKeys("sceneNo", "durationSec");
         assertThat(response.scriptPreview()).isEqualTo("# script fallback");
         assertThat(response.guideUrl()).isEqualTo("/guide");
         assertThat(response.scriptUrl()).isEqualTo("/script");

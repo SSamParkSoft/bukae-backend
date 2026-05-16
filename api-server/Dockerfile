@@ -1,7 +1,7 @@
 # ---------------------------------------------------------
 # 1. 빌드 단계 (Build Stage)
 # ---------------------------------------------------------
-FROM gradle:8.5-jdk21 AS build
+FROM gradle:8.14.3-jdk21 AS build
 WORKDIR /home/gradle/project
 
 # Gradle 설정 파일만 복사하여 의존성 레이어 캐싱
@@ -34,7 +34,7 @@ RUN apk add --no-cache dumb-init tzdata && \
 COPY --from=build /home/gradle/project/build/libs/*.jar app.jar
 
 # 소유권 변경 후 비권한 유저로 전환 (보안)
-RUN chown spring:spring app.jar
+RUN mkdir -p /app/logs/archived && chown -R spring:spring /app
 USER spring
 
 # 서비스 포트 노출
@@ -52,6 +52,4 @@ ENTRYPOINT ["/usr/bin/dumb-init", "--", \
 
 # 애플리케이션 헬스체크 (Actuator 사용)
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
-  CMD wget -qO- http://localhost:8080/actuator/health | grep UP || exit 1
-
-#test
+  CMD wget -qO- http://127.0.0.1:8080/actuator/health | grep -q '"status":"UP"' || exit 1

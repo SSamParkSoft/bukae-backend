@@ -17,8 +17,9 @@
   - PT1 slot answer fixture
   - category-specific option fixture
 - brief revision fixture
-- generation retry fixture
-  - typed scene fixture
+- generation fixture
+  - `guidePreview.scenes[]` fixture
+  - retryable failure fixture
 - generation feedback re-entry fixture
 
 ## 최소 검증 세트
@@ -30,7 +31,7 @@
 5. planning PT1 slot answer
 6. planning refresh as message
 7. brief revise -> planning 복귀
-8. generation success with typed scenes
+8. generation success with `guidePreview.scenes[]`
 9. generation retryable failure
 
 ## fixture 설계 원칙

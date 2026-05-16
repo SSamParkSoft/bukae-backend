@@ -41,10 +41,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /**
- * <h2>AuthController 통합 테스트 (WebMvcTest)</h2>
+ * <h2>AuthController web slice test</h2>
  * <p>
  * 인증/인가 API의 핵심인 토큰 재발급 및 로그아웃 기능을 검증합니다.
- * SecurityConfig 로드를 위해 필요한 모든 의존성을 Mocking 하여 환경 격리를 보장합니다.
  * </p>
  */
 @WebMvcTest(AuthController.class)
@@ -114,8 +113,8 @@ class AuthControllerTest {
 
                         // when & then
                         mockMvc.perform(post("/api/v1/auth/refresh")
+                                        .secure(true)
                                         .with(csrf()) // POST Essential
-                                        .header("X-Forwarded-Proto", "https")
                                         .cookie(new Cookie("refresh_token", oldRefreshToken)))
                                         .andDo(print())
                                         .andExpect(status().isOk())

@@ -15,7 +15,7 @@ import com.java.bukae.project.repository.ProductFactSheetRepository;
 import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
-import com.java.bukae.project.workflow.TemporalWorkflowGateway;
+import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitIntakeSignal;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -52,7 +52,7 @@ class ProjectIntakeServiceTest {
     private ProductFactSheetRepository productFactSheetRepository;
 
     @Mock
-    private TemporalWorkflowGateway temporalWorkflowGateway;
+    private ProjectWorkflowOutboxService projectWorkflowOutboxService;
 
     @InjectMocks
     private ProjectIntakeService projectIntakeService;
@@ -107,7 +107,7 @@ class ProjectIntakeServiceTest {
                 ArgumentCaptor.forClass(ProjectWorkflowSubmitIntakeSignal.class);
         ArgumentCaptor<ProductFactSheet> factSheetCaptor = ArgumentCaptor.forClass(ProductFactSheet.class);
         verify(productFactSheetRepository).save(factSheetCaptor.capture());
-        verify(temporalWorkflowGateway).submitIntake(signalCaptor.capture());
+        verify(projectWorkflowOutboxService).enqueue(signalCaptor.capture());
 
         assertThat(response.projectStatus()).isEqualTo(ProjectStatus.PLANNING_READY.name());
         assertThat(response.currentStep()).isEqualTo(ProjectCurrentStep.PLANNING.name());
@@ -165,7 +165,7 @@ class ProjectIntakeServiceTest {
 
         ArgumentCaptor<ProjectWorkflowSubmitIntakeSignal> signalCaptor =
                 ArgumentCaptor.forClass(ProjectWorkflowSubmitIntakeSignal.class);
-        verify(temporalWorkflowGateway).submitIntake(signalCaptor.capture());
+        verify(projectWorkflowOutboxService).enqueue(signalCaptor.capture());
 
         assertThat(project.getCategory()).isEqualTo(ContentCategory.SELF_NARRATIVE);
         assertThat(response.category()).isEqualTo("SELF_NARRATIVE");

@@ -1,6 +1,7 @@
 package com.java.bukae.config;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -18,7 +19,7 @@ import java.util.Objects;
  * <h2>애플리케이션 인프라 설정 (AppConfig)</h2>
  * <p>
  * HTTP 클라이언트(RestTemplate) 등 전사 공통으로 사용되는 인프라 빈을 정의합니다.<br>
- * Java 17의 {@link HttpClient} (HTTP/2 지원)를 팩토리로 사용하여 성능을 최적화했습니다.
+ * Java 표준 {@link HttpClient} (HTTP/2 지원)를 팩토리로 사용하여 성능을 최적화했습니다.
  * </p>
  * <p>
  * <b>주요 전략: 타임아웃 세분화 (Timeout Segmentation)</b><br>
@@ -45,6 +46,14 @@ public class AppConfig {
     @Primary
     public RestTemplate restTemplate(RestTemplateBuilder builder) {
         return createRestTemplate(builder, Duration.ofSeconds(10), "Default");
+    }
+
+    @Bean(name = "slackRestTemplate")
+    public RestTemplate slackRestTemplate(
+            RestTemplateBuilder builder,
+            @Value("${app.slack.timeout-seconds:2}") long timeoutSeconds
+    ) {
+        return createRestTemplate(builder, Duration.ofSeconds(timeoutSeconds), "Slack");
     }
 
     private RestTemplate createRestTemplate(RestTemplateBuilder builder, Duration readTimeout, String name) {

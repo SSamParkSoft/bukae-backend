@@ -11,7 +11,7 @@ import java.util.Map;
  * <p>
  * <b>기술적 특징:</b>
  * <ul>
- * <li><b>Java 17 Record:</b> 데이터 불변성(Immutability) 보장 및 보일러플레이트 코드 감소.</li>
+ * <li><b>Java Record:</b> 데이터 불변성(Immutability) 보장 및 보일러플레이트 코드 감소.</li>
  * <li><b>Static Factory Method:</b> 인스턴스 생성을 캡슐화하고 소셜 타입별 로직 분리.</li>
  * </ul>
  */
