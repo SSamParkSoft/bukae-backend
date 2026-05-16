@@ -7,9 +7,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
-import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
@@ -38,12 +39,9 @@ public class PrometheusQueryClient {
         }
 
         try {
-            URI uri = UriComponentsBuilder.fromUriString(baseUrl)
-                    .path("/api/v1/query")
-                    .queryParam("query", promQl)
-                    .build()
-                    .encode()
-                    .toUri();
+            URI uri = URI.create(baseUrl
+                    + "/api/v1/query?query="
+                    + URLEncoder.encode(promQl, StandardCharsets.UTF_8));
 
             PrometheusQueryResponse response = restTemplate.getForObject(uri, PrometheusQueryResponse.class);
             if (response == null) {

@@ -281,15 +281,16 @@ public class MonitoringSummaryService {
     }
 
     private String requestRateQuery() {
-        return "sum(rate(http_server_requests_seconds_count{application=\"" + applicationName + "\"}[1m])) * 60";
+        return "(sum(rate(http_server_requests_seconds_count{application=\"" + applicationName + "\"}[1m]))"
+                + " or vector(0)) * 60";
     }
 
     private String errorRateQuery() {
         return "("
-                + "sum(rate(http_server_requests_seconds_count{application=\"" + applicationName
-                + "\",status=~\"5..\"}[5m]))"
-                + " / clamp_min(sum(rate(http_server_requests_seconds_count{application=\"" + applicationName
-                + "\"}[5m])), 0.0001)"
+                + "(sum(rate(http_server_requests_seconds_count{application=\"" + applicationName
+                + "\",status=~\"5..\"}[5m])) or vector(0))"
+                + " / clamp_min((sum(rate(http_server_requests_seconds_count{application=\"" + applicationName
+                + "\"}[5m])) or vector(0)), 0.0001)"
                 + ") * 100";
     }
 
