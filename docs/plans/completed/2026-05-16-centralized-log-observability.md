@@ -1024,7 +1024,13 @@ Applied on 2026-05-16:
 
 Remaining:
 
-- Run post-deploy smoke for `/admin/monitoring/grafana/*` redirects and scheduled Loki alert connectivity.
+- Post-deploy smoke completed:
+  - deployed image tag: `92ea23afc62e6a1a49e5a0e1550ff8545e8dc69c`
+  - API container health: healthy
+  - `/admin/monitoring` unauthenticated access: `401`
+  - `APP_MONITORING_LOKI_BASE_URL=http://127.0.0.1:3100`
+  - `APP_MONITORING_LOG_ALERT_ENABLED=true`
+  - Loki alert query API returned `success`
 
 ## Recommended Execution Order
 

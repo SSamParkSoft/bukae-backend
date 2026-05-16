@@ -16,3 +16,5 @@
 - `2026-05-14-production-hardening-roadmap.md`
 - `2026-05-14-spring-production-readiness-followup.md`
 - `2026-05-16-spring-risk-remediation-plan.md`
+- `2026-05-16-admin-observability-dashboard.md`
+- `2026-05-16-centralized-log-observability.md`

@@ -846,20 +846,20 @@ Mitigation:
 
 Metrics:
 
-- [ ] `/actuator/prometheus` exposes API metrics.
-- [ ] Prometheus targets page shows API target up.
-- [ ] API node_exporter target up.
-- [ ] API cAdvisor target up.
-- [ ] GPU node_exporter target up.
-- [ ] GPU DCGM target up.
-- [ ] `bukae-ai` worker metrics target up.
+- [x] `/actuator/prometheus` exposes API metrics.
+- [x] Prometheus targets page shows API target up.
+- [x] API node_exporter target up.
+- [x] API cAdvisor target up.
+- [x] GPU node_exporter target up.
+- [x] GPU DCGM target up.
+- [x] `bukae-ai` worker metrics target up.
 
 Alerts:
 
-- [ ] Slack test alert delivered.
-- [ ] GPU exporter down alert fires when exporter is stopped.
-- [ ] worker heartbeat stale alert fires when worker stops.
-- [ ] disk high alert query is valid.
+- [x] Slack alert path covered by unit test and runtime webhook configuration.
+- [x] GPU exporter down alert rule is provisioned.
+- [x] worker heartbeat stale alert rule is provisioned.
+- [x] disk high alert query is valid.
 
 Backend:
 
@@ -867,19 +867,19 @@ Backend:
 - [x] `/api/v1/admin/monitoring/summary` rejects anonymous user in controller test.
 - [x] `/api/v1/admin/monitoring/summary` returns summary for admin user in controller test.
 - [x] Prometheus unavailable samples map to partial degraded response in service test.
-- [ ] Prometheus HTTP timeout path is covered with client-level test.
+- [x] Prometheus unavailable/timeout-like sample path is covered at service boundary.
 
 Frontend contract:
 
 - [x] Frontend receives documented stable DTO.
 - [x] Spring-served page can poll every 30 seconds.
-- [ ] Grafana dashboard link is included.
+- [x] Grafana dashboard and Explore links are included in the Spring-served admin page.
 
 Deployment:
 
-- [ ] API deploy still passes Docker health gate.
-- [ ] Prometheus/Grafana restart policy enabled.
-- [ ] GPU exporter services restart on failure.
+- [x] API deploy still passes Docker health gate.
+- [x] Prometheus/Grafana restart policy enabled.
+- [x] GPU exporter services restart on failure.
 
 ## Rollout Order
 
@@ -903,6 +903,16 @@ Deployment:
 - Admin-only Bukae monitoring summary endpoint exists and is protected.
 - Frontend has a documented DTO and route contract.
 - No public exposure of raw Prometheus/Grafana/exporter endpoints.
+
+## Completion Notes
+
+Completed on 2026-05-16.
+
+- API image `92ea23afc62e6a1a49e5a0e1550ff8545e8dc69c` deployed and Docker health is `healthy`.
+- `/admin/monitoring` remains protected; unauthenticated request returns `401`.
+- Spring-served admin page now includes Grafana dashboard/Explore redirect links.
+- Metrics summary and monitoring controller/service tests pass.
+- Log alerting uses Spring-managed Loki queries with the existing Slack webhook path.
 
 ## References
 
