@@ -1,0 +1,68 @@
+loki.source.file "worker" {
+  targets = [
+    {
+      __path__  = "/home/bukae/bukae-ai/logs/bukae-ai-temporal.log",
+      env       = "prod",
+      service   = "bukae-ai-worker",
+      host_role = "gpu",
+      host      = "aigpu66",
+      source    = "file",
+      log_type  = "worker",
+    },
+  ]
+  tail_from_end = true
+  forward_to    = [loki.process.gpu_files.receiver]
+}
+
+loki.source.file "temporal" {
+  targets = [
+    {
+      __path__  = "/home/bukae/temporal/logs/temporal.log",
+      env       = "prod",
+      service   = "temporal-server",
+      host_role = "gpu",
+      host      = "aigpu66",
+      source    = "file",
+      log_type  = "temporal",
+    },
+  ]
+  tail_from_end = true
+  forward_to    = [loki.process.gpu_files.receiver]
+}
+
+loki.source.file "monitoring_helpers" {
+  targets = [
+    {
+      __path__  = "/home/bukae/monitoring/gpu-metrics.log",
+      env       = "prod",
+      service   = "monitoring",
+      host_role = "gpu",
+      host      = "aigpu66",
+      source    = "file",
+      log_type  = "metrics-helper",
+    },
+    {
+      __path__  = "/home/bukae/monitoring/logs/alloy.log",
+      env       = "prod",
+      service   = "monitoring",
+      host_role = "gpu",
+      host      = "aigpu66",
+      source    = "file",
+      log_type  = "metrics-helper",
+    },
+  ]
+  tail_from_end = true
+  forward_to    = [loki.process.gpu_files.receiver]
+}
+
+loki.process "gpu_files" {
+  stage.decolorize {}
+
+  forward_to = [loki.write.api_ec2.receiver]
+}
+
+loki.write "api_ec2" {
+  endpoint {
+    url = "http://127.0.0.1:13100/loki/api/v1/push"
+  }
+}

@@ -19,12 +19,45 @@ services:
     networks:
       - monitoring
 
+  loki:
+    image: grafana/loki:3.3.2
+    container_name: bukae-loki
+    restart: unless-stopped
+    command:
+      - "-config.file=/etc/loki/loki.yml"
+    ports:
+      - "${LOKI_BIND_ADDRESS:-127.0.0.1}:3100:3100"
+    volumes:
+      - ./loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+    networks:
+      - monitoring
+
+  alloy-api:
+    image: grafana/alloy:v1.6.1
+    container_name: bukae-alloy-api
+    restart: unless-stopped
+    depends_on:
+      - loki
+    command:
+      - "run"
+      - "--server.http.listen-addr=0.0.0.0:12345"
+      - "--storage.path=/var/lib/alloy/data"
+      - "/etc/alloy/api.alloy"
+    volumes:
+      - ./alloy/api.alloy:/etc/alloy/api.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-api-data:/var/lib/alloy/data
+    networks:
+      - monitoring
+
   grafana:
     image: grafana/grafana:11.4.0
     container_name: bukae-grafana
     restart: unless-stopped
     depends_on:
       - prometheus
+      - loki
     ports:
       - "${GRAFANA_BIND_ADDRESS:-127.0.0.1}:3000:3000"
     environment:
@@ -75,3 +108,5 @@ networks:
 volumes:
   prometheus-data:
   grafana-data:
+  loki-data:
+  alloy-api-data:

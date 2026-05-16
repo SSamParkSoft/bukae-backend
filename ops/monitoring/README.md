@@ -5,6 +5,8 @@ This stack provides the first operations page for the team:
 - Prometheus collects API, host, container, GPU, and worker metrics.
 - Grafana shows the one-page `Bukae Operations Overview` dashboard.
 - Prometheus alert rules define the first API/GPU/worker alerts.
+- Loki stores recent API/GPU/worker logs for search in Grafana.
+- Grafana Alloy ships API Docker logs to Loki. GPU-side Alloy ships worker and Temporal file logs through a secure tunnel.
 
 ## Layout
 
@@ -14,9 +16,19 @@ ops/monitoring/
   prometheus/
     prometheus.yml
     rules/bukae-alerts.yml
+  loki/
+    loki.yml
+  alloy/
+    api.alloy
   grafana/
     provisioning/
     dashboards/bukae-overview.json
+    dashboards/bukae-logs.json
+  gpu/
+    alloy-gpu.alloy
+    start-log-collector.sh
+    start-metrics-stack.sh
+    README.md
 ```
 
 ## Runtime Assumptions
@@ -30,6 +42,9 @@ ops/monitoring/
   - `host.docker.internal:19400` -> GPU `dcgm-exporter`
   - `host.docker.internal:19808` -> `bukae-ai` worker metrics exporter
 - Prometheus and Grafana bind to `127.0.0.1` by default. Expose them publicly only behind an explicit access-control layer.
+- Loki binds to `127.0.0.1` by default. Do not expose it publicly without authentication or a restricted private network.
+- API-side Alloy reads Docker logs through the local Docker socket and forwards only Bukae monitoring/API containers.
+- GPU-side Alloy is expected to push to Loki through a local tunnel endpoint at `127.0.0.1:13100`.
 
 ## Start
 
@@ -54,18 +69,69 @@ docker compose up -d
 docker compose ps
 curl http://127.0.0.1:9090/-/ready
 curl http://127.0.0.1:3000/api/health
+curl http://127.0.0.1:3100/ready
 ```
 
 For local access from your machine:
 
 ```bash
-ssh -L 3000:127.0.0.1:3000 -L 9090:127.0.0.1:9090 <api-ec2-host>
+ssh -L 3000:127.0.0.1:3000 -L 9090:127.0.0.1:9090 -L 3100:127.0.0.1:3100 <api-ec2-host>
 ```
 
 Then open:
 
 - Grafana: `http://127.0.0.1:3000`
 - Prometheus targets: `http://127.0.0.1:9090/targets`
+- Loki readiness: `http://127.0.0.1:3100/ready`
+
+## Log Collection
+
+API EC2 logs are collected by `bukae-alloy-api` from Docker container logs.
+
+Primary labels:
+
+```text
+env="prod"
+service="api-server" | "monitoring"
+host_role="api"
+host="api-ec2"
+source="docker"
+log_type="application" | "monitoring"
+```
+
+GPU logs are collected by the user-space config under `gpu/`.
+
+Primary labels:
+
+```text
+env="prod"
+service="bukae-ai-worker" | "temporal-server" | "monitoring"
+host_role="gpu"
+host="aigpu66"
+source="file"
+log_type="worker" | "temporal" | "metrics-helper"
+```
+
+Do not promote high-cardinality fields such as `traceId`, `project_id`,
+`workflow_id`, `run_id`, or `userEmail` to Loki labels. Keep them in the log
+body and search with LogQL text filters.
+
+Useful queries:
+
+```logql
+{service="api-server"} |= "ERROR"
+{service="bukae-ai-worker", host_role="gpu"} |= "실패"
+{service="bukae-ai-worker"} |= "planning_pt1_failed"
+{service="bukae-ai-worker"} |= "GeminiClient"
+{service="temporal-server", host_role="gpu"}
+```
+
+Loki API check:
+
+```bash
+curl -G 'http://127.0.0.1:3100/loki/api/v1/query' \
+  --data-urlencode 'query={service="api-server"}'
+```
 
 ## GPU Worker Metrics
 
@@ -86,6 +152,6 @@ The Prometheus config assumes a reverse tunnel from API EC2 port `19808` to GPU
 
 1. Run GPU `node_exporter`, `dcgm-exporter`, and enable the `bukae-ai` worker metrics exporter.
 2. Maintain the reverse SSH tunnels or replace the targets with private-network exporter addresses.
-3. Wire Grafana Slack contact point.
-4. Build the Bukae frontend `/admin/monitoring` page against
-   `/api/v1/admin/monitoring/summary` without reimplementing Grafana panels.
+3. Maintain the GPU Loki push tunnel from `127.0.0.1:13100` to API EC2 Loki.
+4. Wire Grafana Slack contact point.
+5. Add Grafana Explore links from the Spring-served `/admin/monitoring` page if the team needs one-click drilldown.

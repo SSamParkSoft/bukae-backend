@@ -1,0 +1,93 @@
+discovery.docker "local" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "bukae_containers" {
+  targets = discovery.docker.local.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/?(bukae-api-server|bukae-prometheus|bukae-grafana|bukae-node-exporter|bukae-cadvisor|bukae-loki|bukae-alloy-api)"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/?(.+)"
+    target_label  = "container"
+    replacement   = "$1"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_log_stream"]
+    target_label  = "stream"
+  }
+
+  rule {
+    target_label = "env"
+    replacement  = "prod"
+  }
+
+  rule {
+    target_label = "host_role"
+    replacement  = "api"
+  }
+
+  rule {
+    target_label = "host"
+    replacement  = "api-ec2"
+  }
+
+  rule {
+    target_label = "source"
+    replacement  = "docker"
+  }
+
+  rule {
+    source_labels = ["container"]
+    regex         = "bukae-api-server"
+    target_label  = "service"
+    replacement   = "api-server"
+  }
+
+  rule {
+    source_labels = ["container"]
+    regex         = "bukae-(prometheus|grafana|node-exporter|cadvisor|loki|alloy-api)"
+    target_label  = "service"
+    replacement   = "monitoring"
+  }
+
+  rule {
+    source_labels = ["container"]
+    regex         = "bukae-api-server"
+    target_label  = "log_type"
+    replacement   = "application"
+  }
+
+  rule {
+    source_labels = ["container"]
+    regex         = "bukae-(prometheus|grafana|node-exporter|cadvisor|loki|alloy-api)"
+    target_label  = "log_type"
+    replacement   = "monitoring"
+  }
+}
+
+loki.source.docker "bukae_containers" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.bukae_containers.output
+  labels     = {}
+  forward_to = [loki.process.docker.receiver]
+}
+
+loki.process "docker" {
+  stage.docker {}
+  stage.decolorize {}
+
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
