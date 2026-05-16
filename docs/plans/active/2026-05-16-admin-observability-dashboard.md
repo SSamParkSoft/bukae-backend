@@ -59,7 +59,8 @@ Spring Admin API
 
 Bukae Admin Page
   /admin/monitoring
-  shows summary cards, resource gauges, incidents, and links to Grafana
+  Spring-served admin HTML page backed by refresh-cookie admin check
+  shows summary cards from /admin/monitoring/summary
 ```
 
 ### Key Decision
@@ -257,7 +258,26 @@ Frontend target route:
 /admin/monitoring
 ```
 
-This page is admin-only and should be hidden from normal users.
+Initial implementation is a Spring-served HTML page, not a Next.js page. It is
+not placed under the common static resource locations. The controller verifies
+the existing HttpOnly `refresh_token` cookie, checks that the user is active and
+has `Role.ADMIN`, and only then returns the HTML resource.
+
+The page calls:
+
+```http
+GET /admin/monitoring/summary
+Cookie: refresh_token=<HttpOnly cookie>
+```
+
+This page-local summary endpoint repeats the same refresh-cookie admin check and
+delegates to the Prometheus-backed summary service. The Bearer-token API remains
+available for a future frontend-native page:
+
+```http
+GET /api/v1/admin/monitoring/summary
+Authorization: Bearer <access-token-with-ROLE_ADMIN>
+```
 
 ### Summary Cards
 
@@ -671,6 +691,8 @@ Frontend repository:
 - Likely target app: `bukae_client/apps/bukae_analyze`.
 - Route candidate: `apps/bukae_analyze/app/(shell)/admin/monitoring/page.tsx`.
 - Frontend work must be done by frontend owner or in a separate approved task.
+- Current first version is served by Spring at `/admin/monitoring`, so a Next.js
+  route is not required for the initial operations page.
 
 Frontend API integration:
 
@@ -850,7 +872,7 @@ Backend:
 Frontend contract:
 
 - [x] Frontend receives documented stable DTO.
-- [ ] Page can poll every 15-30 seconds.
+- [x] Spring-served page can poll every 30 seconds.
 - [ ] Grafana dashboard link is included.
 
 Deployment:

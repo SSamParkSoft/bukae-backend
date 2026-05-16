@@ -15,6 +15,7 @@ import org.springframework.util.StringUtils;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.Base64;
+import java.util.Optional;
 import java.util.UUID;
 
 @Slf4j
@@ -61,6 +62,17 @@ public class RefreshSessionService {
 
         token.markUsed();
         return token;
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<UUID> findActiveUserId(String rawRefreshToken) {
+        if (!StringUtils.hasText(rawRefreshToken)) {
+            return Optional.empty();
+        }
+
+        return refreshTokenRepository.findByTokenHash(hash(rawRefreshToken))
+                .filter(RefreshToken::isActive)
+                .map(RefreshToken::getUserId);
     }
 
     @Transactional

@@ -193,6 +193,10 @@ public class SecurityConfig {
                                                 .requestMatchers("/actuator/health/**").permitAll()
                                                 .requestMatchers("/actuator/prometheus").access(INTERNAL_NETWORK_ONLY)
 
+                                                // 관리자 모니터링 HTML/JSON은 컨트롤러가 refresh cookie 기반으로 별도 접근 검사를 수행한다.
+                                                .requestMatchers("/admin/monitoring", "/admin/monitoring/summary")
+                                                .permitAll()
+
                                                 // AI worker 내부 progress ingest API. 실제 접근 제어는 전용 토큰 헤더로 한 번 더 수행한다.
                                                 .requestMatchers("/api/internal/project-runtime/**").permitAll()
 
