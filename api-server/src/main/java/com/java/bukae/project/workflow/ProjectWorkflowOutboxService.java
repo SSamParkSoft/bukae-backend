@@ -23,6 +23,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -110,7 +111,7 @@ public class ProjectWorkflowOutboxService {
                         staleBefore
                 );
         for (ProjectWorkflowOutbox staleItem : staleItems) {
-            TransactionTemplate tx = new TransactionTemplate(transactionManager);
+            TransactionTemplate tx = newDispatchTransactionTemplate();
             tx.executeWithoutResult(status -> outboxRepository.findByIdForUpdate(staleItem.getOutboxId())
                     .filter(outbox -> outbox.getStatus() == ProjectWorkflowOutboxStatus.DISPATCHING
                             && outbox.getUpdatedAt().isBefore(staleBefore.plusNanos(1)))
@@ -181,7 +182,7 @@ public class ProjectWorkflowOutboxService {
     }
 
     private DispatchCommand takeForDispatch(UUID outboxId) {
-        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        TransactionTemplate tx = newDispatchTransactionTemplate();
         LocalDateTime now = LocalDateTime.now();
         return tx.execute(status -> outboxRepository.findByIdForUpdate(outboxId)
                 .filter(outbox -> outbox.isDispatchable(now))
@@ -194,7 +195,7 @@ public class ProjectWorkflowOutboxService {
     }
 
     private void markDispatched(UUID outboxId) {
-        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        TransactionTemplate tx = newDispatchTransactionTemplate();
         tx.executeWithoutResult(status -> outboxRepository.findById(outboxId).ifPresent(outbox -> {
             outbox.markDispatched();
             outboxRepository.save(outbox);
@@ -202,7 +203,7 @@ public class ProjectWorkflowOutboxService {
     }
 
     private void markFailed(UUID outboxId, RuntimeException exception) {
-        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        TransactionTemplate tx = newDispatchTransactionTemplate();
         tx.executeWithoutResult(status -> outboxRepository.findById(outboxId).ifPresent(outbox -> {
             if (outbox.getAttemptCount() >= maxAttempts) {
                 outbox.markDeadLettered(rootMessage(exception));
@@ -218,7 +219,7 @@ public class ProjectWorkflowOutboxService {
     }
 
     private void markDeadLettered(UUID outboxId, String reason) {
-        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        TransactionTemplate tx = newDispatchTransactionTemplate();
         tx.executeWithoutResult(status -> outboxRepository.findById(outboxId).ifPresent(outbox -> {
             outbox.markDeadLettered(reason);
             outboxRepository.save(outbox);
@@ -294,11 +295,19 @@ public class ProjectWorkflowOutboxService {
         if (result == null || !result.started()) {
             return;
         }
-        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        TransactionTemplate tx = newDispatchTransactionTemplate();
         tx.executeWithoutResult(status -> projectRepository.findById(projectId).ifPresent(project -> {
             project.updateWorkflowBindingPreservingRunId(result.workflowId(), result.runId());
             projectRepository.save(project);
         }));
+    }
+
+    private TransactionTemplate newDispatchTransactionTemplate() {
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        // afterCommit callbacks run before Spring fully clears the committing transaction resources.
+        // A fresh transaction is required before executing pessimistic locks or status writes.
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return tx;
     }
 
     private String buildDedupeKey(ProjectWorkflowOutboxSignalType signalType, UUID projectId, Map<String, Object> payload) {

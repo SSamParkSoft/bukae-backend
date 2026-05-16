@@ -20,6 +20,7 @@ import org.springframework.transaction.support.AbstractPlatformTransactionManage
 import org.springframework.transaction.support.DefaultTransactionStatus;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -46,15 +47,17 @@ class ProjectWorkflowOutboxServiceTest {
     private TemporalWorkflowGateway temporalWorkflowGateway;
 
     private ProjectWorkflowOutboxService service;
+    private TestTransactionManager transactionManager;
 
     @BeforeEach
     void setUp() {
+        transactionManager = new TestTransactionManager();
         service = new ProjectWorkflowOutboxService(
                 outboxRepository,
                 projectRepository,
                 temporalWorkflowGateway,
                 new ObjectMapper(),
-                new TestTransactionManager()
+                transactionManager
         );
         ReflectionTestUtils.setField(service, "enabled", true);
         ReflectionTestUtils.setField(service, "dispatchLeaseTimeoutSeconds", 120L);
@@ -143,6 +146,25 @@ class ProjectWorkflowOutboxServiceTest {
     }
 
     @Test
+    void dispatchDueOutbox_shouldUseRequiresNewForLockingOutboxRows() {
+        ProjectWorkflowOutbox dispatching = pendingOutbox();
+        dispatching.markDispatching();
+
+        when(outboxRepository.findTop20ByStatusAndUpdatedAtLessThanEqualOrderByUpdatedAtAsc(
+                any(ProjectWorkflowOutboxStatus.class), any(LocalDateTime.class)))
+                .thenReturn(List.of());
+        when(outboxRepository.findTop20ByStatusInAndNextAttemptAtLessThanEqualOrderByCreatedAtAsc(
+                anyCollection(), any(LocalDateTime.class)))
+                .thenReturn(List.of(dispatching));
+        when(outboxRepository.findByIdForUpdate(dispatching.getOutboxId())).thenReturn(Optional.of(dispatching));
+
+        service.dispatchDueOutbox();
+
+        assertThat(transactionManager.propagationBehaviors())
+                .contains(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
+
+    @Test
     void dispatchDueOutbox_shouldDeadLetterStartProjectWhenProjectIsCancelled() {
         UUID projectId = UUID.randomUUID();
         Project project = Project.create(UUID.randomUUID(), "취소된 프로젝트");
@@ -225,6 +247,8 @@ class ProjectWorkflowOutboxServiceTest {
     }
 
     private static class TestTransactionManager extends AbstractPlatformTransactionManager {
+        private final List<Integer> propagationBehaviors = new ArrayList<>();
+
         @Override
         protected Object doGetTransaction() {
             return new Object();
@@ -232,6 +256,7 @@ class ProjectWorkflowOutboxServiceTest {
 
         @Override
         protected void doBegin(Object transaction, TransactionDefinition definition) {
+            propagationBehaviors.add(definition.getPropagationBehavior());
         }
 
         @Override
@@ -240,6 +265,10 @@ class ProjectWorkflowOutboxServiceTest {
 
         @Override
         protected void doRollback(DefaultTransactionStatus status) {
+        }
+
+        private List<Integer> propagationBehaviors() {
+            return propagationBehaviors;
         }
     }
 }
