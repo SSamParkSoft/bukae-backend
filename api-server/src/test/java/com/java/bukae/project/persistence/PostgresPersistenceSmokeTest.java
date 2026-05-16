@@ -23,6 +23,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import java.util.UUID;
 
@@ -83,7 +84,7 @@ class PostgresPersistenceSmokeTest {
         assertThat(locked.getUserId()).isEqualTo(userId);
         assertThat(locked.getFamilyId()).isEqualTo(familyId);
 
-        LocalDateTime revokedAt = LocalDateTime.now();
+        LocalDateTime revokedAt = postgresTimestamp(LocalDateTime.now());
         int revokedCount = refreshTokenRepository.revokeFamily(familyId, revokedAt);
         refreshTokenRepository.flush();
         entityManager.clear();
@@ -154,5 +155,9 @@ class PostgresPersistenceSmokeTest {
 
         assertThatThrownBy(() -> projectRuntimeCallbackReceiptRepository.saveAndFlush(duplicate))
                 .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    private static LocalDateTime postgresTimestamp(LocalDateTime value) {
+        return value.truncatedTo(ChronoUnit.MICROS);
     }
 }
