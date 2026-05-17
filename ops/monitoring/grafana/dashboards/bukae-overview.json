@@ -57,7 +57,7 @@
       },
       "targets": [
         {
-          "expr": "up{job=\"api-server\"}",
+          "expr": "up{job=\"api-server\",instance=\"host.docker.internal:18080\"}",
           "legendFormat": "API",
           "refId": "A"
         }
@@ -229,7 +229,7 @@
       },
       "targets": [
         {
-          "expr": "1000 * histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket{job=\"api-server\"}[5m])) by (le))",
+          "expr": "1000 * histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket{job=\"api-server\",instance=\"host.docker.internal:18080\"}[5m])) by (le))",
           "legendFormat": "p95",
           "refId": "A"
         }
@@ -393,7 +393,7 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(http_server_requests_seconds_count{job=\"api-server\"}[1m]))",
+          "expr": "sum(rate(http_server_requests_seconds_count{job=\"api-server\",instance=\"host.docker.internal:18080\"}[1m]))",
           "legendFormat": "requests/sec",
           "refId": "A"
         }
@@ -676,7 +676,7 @@
       },
       "targets": [
         {
-          "expr": "process_cpu_usage{job=\"api-server\"} * 100",
+          "expr": "process_cpu_usage{job=\"api-server\",instance=\"host.docker.internal:18080\"} * 100",
           "legendFormat": "api process cpu",
           "refId": "A"
         }
@@ -736,7 +736,7 @@
       },
       "targets": [
         {
-          "expr": "100 * sum(jvm_memory_used_bytes{job=\"api-server\",area=\"heap\"}) / clamp_min(sum(jvm_memory_max_bytes{job=\"api-server\",area=\"heap\"}), 1)",
+          "expr": "100 * sum(jvm_memory_used_bytes{job=\"api-server\",instance=\"host.docker.internal:18080\",area=\"heap\"}) / clamp_min(sum(jvm_memory_max_bytes{job=\"api-server\",instance=\"host.docker.internal:18080\",area=\"heap\"}), 1)",
           "legendFormat": "heap used",
           "refId": "A"
         }
@@ -788,7 +788,7 @@
       },
       "targets": [
         {
-          "expr": "sum(jvm_memory_used_bytes{job=\"api-server\"})",
+          "expr": "sum(jvm_memory_used_bytes{job=\"api-server\",instance=\"host.docker.internal:18080\"})",
           "legendFormat": "jvm used",
           "refId": "A"
         }
@@ -840,7 +840,7 @@
       },
       "targets": [
         {
-          "expr": "sum(jvm_memory_committed_bytes{job=\"api-server\"})",
+          "expr": "sum(jvm_memory_committed_bytes{job=\"api-server\",instance=\"host.docker.internal:18080\"})",
           "legendFormat": "jvm committed",
           "refId": "A"
         }
@@ -933,17 +933,17 @@
       },
       "targets": [
         {
-          "expr": "sum(jvm_memory_used_bytes{job=\"api-server\",area=\"heap\"})",
+          "expr": "sum(jvm_memory_used_bytes{job=\"api-server\",instance=\"host.docker.internal:18080\",area=\"heap\"})",
           "legendFormat": "heap used",
           "refId": "A"
         },
         {
-          "expr": "sum(jvm_memory_max_bytes{job=\"api-server\",area=\"heap\"})",
+          "expr": "sum(jvm_memory_max_bytes{job=\"api-server\",instance=\"host.docker.internal:18080\",area=\"heap\"})",
           "legendFormat": "heap max",
           "refId": "B"
         },
         {
-          "expr": "sum(jvm_memory_used_bytes{job=\"api-server\",area=\"nonheap\"})",
+          "expr": "sum(jvm_memory_used_bytes{job=\"api-server\",instance=\"host.docker.internal:18080\",area=\"nonheap\"})",
           "legendFormat": "nonheap used",
           "refId": "C"
         }
@@ -987,12 +987,12 @@
       },
       "targets": [
         {
-          "expr": "process_cpu_usage{job=\"api-server\"} * 100",
+          "expr": "process_cpu_usage{job=\"api-server\",instance=\"host.docker.internal:18080\"} * 100",
           "legendFormat": "process cpu %",
           "refId": "A"
         },
         {
-          "expr": "system_cpu_usage{job=\"api-server\"} * 100",
+          "expr": "system_cpu_usage{job=\"api-server\",instance=\"host.docker.internal:18080\"} * 100",
           "legendFormat": "system cpu %",
           "refId": "B"
         }
