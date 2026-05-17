@@ -38,17 +38,23 @@ ops/monitoring/
 ## Runtime Assumptions
 
 - Run this stack on the API EC2 host, not on the GPU server.
-- API server is reachable from the monitoring container at `host.docker.internal:8080`.
+- API server actuator metrics are reachable from the monitoring container at `host.docker.internal:18080`.
+  The API process itself should stay bound to localhost; the API EC2 host runs a local forwarder from
+  `172.17.0.1:18080` to `127.0.0.1:8080` for Prometheus only.
 - Spring API should receive `APP_MONITORING_PROMETHEUS_BASE_URL=http://127.0.0.1:9090` so
   `/api/v1/admin/monitoring/summary` can read Prometheus locally.
 - Spring API should receive `APP_MONITORING_LOKI_BASE_URL=http://127.0.0.1:3100` when
   scheduled log alerts are enabled.
 - `/admin/monitoring` Grafana links use `APP_MONITORING_GRAFANA_BASE_URL`. Keep it
   as `http://127.0.0.1:3000` for SSH-tunnel access, or set it to a protected Grafana URL later.
-- GPU metrics are initially expected through reverse SSH tunnels into the API EC2 host:
+- API/GPU metrics are initially expected through local forwarders and reverse SSH tunnels into the API EC2 host:
+  - `host.docker.internal:18080` -> API `127.0.0.1:8080/actuator/prometheus`
   - `host.docker.internal:19100` -> GPU `node_exporter`
   - `host.docker.internal:19400` -> GPU `dcgm-exporter`
   - `host.docker.internal:19808` -> `bukae-ai` worker metrics exporter
+- The API metrics forwarder uses `/home/ubuntu/monitoring/forwarder-18080.env`
+  to map external port `18080` to local API port `8080`; the GPU forwarders keep
+  the same source and target port.
 - Prometheus and Grafana bind to `127.0.0.1` by default. Expose them publicly only behind an explicit access-control layer.
 - Loki binds to `127.0.0.1` by default. Do not expose it publicly without authentication or a restricted private network.
 - API-side Alloy reads Docker logs through the local Docker socket and forwards only Bukae monitoring/API containers.

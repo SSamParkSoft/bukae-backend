@@ -7,7 +7,9 @@ Wants=network-online.target
 Type=simple
 User=ubuntu
 WorkingDirectory=/home/ubuntu/monitoring
-ExecStart=/usr/bin/python3 /home/ubuntu/monitoring/bukae_tcp_forwarder.py --bind-host 172.17.0.1 --bind-port %i --target-host 127.0.0.1 --target-port %i
+Environment=TARGET_PORT=%i
+EnvironmentFile=-/home/ubuntu/monitoring/forwarder-%i.env
+ExecStart=/usr/bin/python3 /home/ubuntu/monitoring/bukae_tcp_forwarder.py --bind-host 172.17.0.1 --bind-port %i --target-host 127.0.0.1 --target-port ${TARGET_PORT}
 Restart=always
 RestartSec=3
 StandardOutput=append:/home/ubuntu/monitoring/forwarder-%i.log

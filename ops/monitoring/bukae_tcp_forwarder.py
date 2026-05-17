@@ -3,6 +3,7 @@ import argparse
 import selectors
 import socket
 import sys
+import threading
 import time
 from contextlib import suppress
 
@@ -46,6 +47,17 @@ def bridge(left: socket.socket, right: socket.socket) -> None:
         close_socket(right)
 
 
+def handle_client(client: socket.socket, target_host: str, target_port: int) -> None:
+    try:
+        upstream = socket.create_connection((target_host, target_port), timeout=5)
+    except TRANSIENT_SOCKET_ERRORS as exc:
+        print(f"upstream connect failed: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+        close_socket(client)
+        return
+
+    bridge(client, upstream)
+
+
 def serve(bind_host: str, bind_port: int, target_host: str, target_port: int) -> None:
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -61,14 +73,12 @@ def serve(bind_host: str, bind_port: int, target_host: str, target_port: int) ->
                 time.sleep(1)
                 continue
 
-            try:
-                upstream = socket.create_connection((target_host, target_port), timeout=5)
-            except TRANSIENT_SOCKET_ERRORS as exc:
-                print(f"upstream connect failed: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
-                close_socket(client)
-                continue
-
-            bridge(client, upstream)
+            thread = threading.Thread(
+                target=handle_client,
+                args=(client, target_host, target_port),
+                daemon=True,
+            )
+            thread.start()
     finally:
         close_socket(server)
 
