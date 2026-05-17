@@ -29,6 +29,10 @@ ops/monitoring/
     start-log-collector.sh
     start-metrics-stack.sh
     README.md
+  bukae_tcp_forwarder.py
+  start-forwarders.sh
+  systemd/
+    bukae-tcp-forwarder@.service
 ```
 
 ## Runtime Assumptions
@@ -231,6 +235,28 @@ METRICS_HEARTBEAT_INTERVAL_SECONDS=15
 The Prometheus config assumes a reverse tunnel from API EC2 port `19808` to GPU
 `127.0.0.1:9808`. If direct private networking is used instead, update
 `prometheus/prometheus.yml`.
+
+API EC2 exposes GPU-side tunnel endpoints to Docker containers through lightweight
+systemd-managed TCP forwarders:
+
+```text
+172.17.0.1:19100 -> 127.0.0.1:19100
+172.17.0.1:19400 -> 127.0.0.1:19400
+172.17.0.1:19808 -> 127.0.0.1:19808
+```
+
+Register or repair them on the API EC2 host:
+
+```bash
+cd /home/ubuntu/monitoring
+./start-forwarders.sh
+systemctl status bukae-tcp-forwarder@19100.service
+systemctl status bukae-tcp-forwarder@19400.service
+systemctl status bukae-tcp-forwarder@19808.service
+```
+
+Each forwarder is `Restart=always`, so a connection reset from Prometheus should
+not permanently drop the scrape target.
 
 ## Next Steps
 

@@ -1,0 +1,17 @@
+[Unit]
+Description=Bukae TCP forwarder for Docker host bridge port %i
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/monitoring
+ExecStart=/usr/bin/python3 /home/ubuntu/monitoring/bukae_tcp_forwarder.py --bind-host 172.17.0.1 --bind-port %i --target-host 127.0.0.1 --target-port %i
+Restart=always
+RestartSec=3
+StandardOutput=append:/home/ubuntu/monitoring/forwarder-%i.log
+StandardError=append:/home/ubuntu/monitoring/forwarder-%i.log
+
+[Install]
+WantedBy=multi-user.target
