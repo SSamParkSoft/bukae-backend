@@ -1,5 +1,6 @@
 package com.java.bukae.project.service;
 
+import com.java.bukae.observability.service.ProductEventRecorder;
 import com.java.bukae.project.dto.request.RequestBriefRevisionRequest;
 import com.java.bukae.project.dto.response.BriefDetailResponse;
 import com.java.bukae.project.entity.BriefStatus;
@@ -60,6 +61,8 @@ class ProjectBriefServiceTest {
     private BriefViewRepository briefViewRepository;
     @Mock
     private ProjectWorkflowOutboxService projectWorkflowOutboxService;
+    @Mock
+    private ProductEventRecorder productEventRecorder;
 
     @InjectMocks
     private ProjectBriefService projectBriefService;

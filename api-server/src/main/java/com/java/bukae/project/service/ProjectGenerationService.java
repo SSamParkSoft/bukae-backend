@@ -2,6 +2,7 @@ package com.java.bukae.project.service;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.observability.service.ProductEventRecorder;
 import com.java.bukae.project.dto.request.CreateGenerationRequest;
 import com.java.bukae.project.dto.response.FailureSurfaceResponse;
 import com.java.bukae.project.dto.response.GeneratedArtifactResponse;
@@ -55,6 +56,7 @@ public class ProjectGenerationService {
     private final GeneratedArtifactRepository generatedArtifactRepository;
     private final GenerationViewRepository generationViewRepository;
     private final ProjectWorkflowOutboxService projectWorkflowOutboxService;
+    private final ProductEventRecorder productEventRecorder;
 
     @Transactional
     public GenerationResponse createGeneration(UUID projectId, UUID userId, CreateGenerationRequest request) {
@@ -99,6 +101,19 @@ public class ProjectGenerationService {
                         "briefVersionId", briefVersion.getBriefVersionId().toString()
                 )
         ));
+        productEventRecorder.recordProjectEvent(
+                "generation:start",
+                userId,
+                projectId,
+                project.getCurrentStep().name(),
+                project.getCategory() != null ? project.getCategory().canonicalName() : null,
+                Map.of(
+                        "generation_request_id", generationRequest.getGenerationRequestId().toString(),
+                        "brief_version_id", briefVersion.getBriefVersionId().toString(),
+                        "generation_mode", generationMode,
+                        "variant_count", variantCount
+                )
+        );
 
         GenerationView generationView = generationViewRepository.findById(projectId)
                 .orElseGet(() -> GenerationView.create(projectId));

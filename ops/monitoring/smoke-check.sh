@@ -125,6 +125,7 @@ http_status_in "Spring admin monitoring guard" "$API_BASE_URL/admin/monitoring" 
 query_prometheus 'up{job="api-server"}'
 query_prometheus 'up{job="gpu-node"}'
 query_prometheus 'up{job="bukae-ai-worker"}'
+query_prometheus 'container_memory_working_set_bytes{job="api-cadvisor",name=~".*bukae-api-server.*"} or container_memory_working_set_bytes{job="api-cadvisor",container_label_com_docker_compose_service="bukae-api-server"} or container_memory_working_set_bytes{job="api-cadvisor",container_label_org_label_schema_name="bukae-api-server"}'
 query_loki 'sum(count_over_time({service="api-server"}[5m]))'
 check_api_docker_log_rotation
 

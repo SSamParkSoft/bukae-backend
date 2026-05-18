@@ -1,6 +1,12 @@
 package com.java.bukae.project.persistence;
 
 import com.java.bukae.config.JpaConfig;
+import com.java.bukae.observability.entity.AiObservabilityEvent;
+import com.java.bukae.observability.entity.AuditEvent;
+import com.java.bukae.observability.entity.ProductEvent;
+import com.java.bukae.observability.repository.AiObservabilityEventRepository;
+import com.java.bukae.observability.repository.AuditEventRepository;
+import com.java.bukae.observability.repository.ProductEventRepository;
 import com.java.bukae.project.entity.ProjectRuntimeCallbackReceipt;
 import com.java.bukae.project.entity.ProjectWorkflowOutbox;
 import com.java.bukae.project.entity.ProjectWorkflowOutboxSignalType;
@@ -22,6 +28,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
@@ -59,6 +66,15 @@ class PostgresPersistenceSmokeTest {
 
     @Autowired
     private ProjectRuntimeCallbackReceiptRepository projectRuntimeCallbackReceiptRepository;
+
+    @Autowired
+    private ProductEventRepository productEventRepository;
+
+    @Autowired
+    private AiObservabilityEventRepository aiObservabilityEventRepository;
+
+    @Autowired
+    private AuditEventRepository auditEventRepository;
 
     @Autowired
     private EntityManager entityManager;
@@ -155,6 +171,193 @@ class PostgresPersistenceSmokeTest {
 
         assertThatThrownBy(() -> projectRuntimeCallbackReceiptRepository.saveAndFlush(duplicate))
                 .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void observabilityEvents_shouldRoundTripJsonbAndEnforceAiIdempotencyKey() {
+        UUID userId = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+
+        ProductEvent productEvent = ProductEvent.create(
+                "benchmark:source_submit",
+                userId,
+                projectId,
+                "server",
+                "BENCHMARK_ANALYSIS",
+                "PRODUCT_PROMOTION",
+                Map.of("source_domain", "youtube.com", "platform", "YOUTUBE"),
+                "trace-product"
+        );
+        productEventRepository.saveAndFlush(productEvent);
+
+        AuditEvent auditEvent = AuditEvent.create(
+                "admin:monitoring_view",
+                userId,
+                "ADMIN",
+                null,
+                projectId,
+                "trace-audit",
+                "SUCCESS",
+                null,
+                Map.of("section", "overview")
+        );
+        auditEventRepository.saveAndFlush(auditEvent);
+
+        String idempotencyKey = "ai-event:" + UUID.randomUUID();
+        AiObservabilityEvent aiEvent = AiObservabilityEvent.create(
+                idempotencyKey,
+                "llm:call_complete",
+                projectId,
+                userId,
+                "workflow",
+                "run",
+                "handle_generation_request",
+                1,
+                "generation",
+                "generation_filming_guide_prompt",
+                "v1",
+                "gemini-3.1-flash-lite",
+                "quality",
+                100,
+                50,
+                10,
+                90,
+                50,
+                BigDecimal.valueOf(0.001),
+                1234L,
+                "STOP",
+                "passed",
+                null,
+                null,
+                null,
+                null,
+                null,
+                Map.of("root_keys", "scenes")
+        );
+        aiObservabilityEventRepository.saveAndFlush(aiEvent);
+        entityManager.clear();
+
+        ProductEvent savedProductEvent = productEventRepository.findById(productEvent.getProductEventId()).orElseThrow();
+        AuditEvent savedAuditEvent = auditEventRepository.findById(auditEvent.getAuditEventId()).orElseThrow();
+        AiObservabilityEvent savedAiEvent = aiObservabilityEventRepository.findByIdempotencyKey(idempotencyKey).orElseThrow();
+
+        assertThat(savedProductEvent.getProperties()).containsEntry("source_domain", "youtube.com");
+        assertThat(savedAuditEvent.getProperties()).containsEntry("section", "overview");
+        assertThat(savedAiEvent.getPayloadSummary()).containsEntry("root_keys", "scenes");
+        assertThat(aiObservabilityEventRepository.existsByIdempotencyKey(idempotencyKey)).isTrue();
+
+        AiObservabilityEvent duplicate = AiObservabilityEvent.create(
+                idempotencyKey,
+                "llm:call_complete",
+                projectId,
+                userId,
+                "workflow",
+                "run",
+                "handle_generation_request",
+                1,
+                "generation",
+                "generation_filming_guide_prompt",
+                "v1",
+                "gemini-3.1-flash-lite",
+                "quality",
+                100,
+                50,
+                10,
+                90,
+                50,
+                BigDecimal.valueOf(0.001),
+                1234L,
+                "STOP",
+                "passed",
+                null,
+                null,
+                null,
+                null,
+                null,
+                Map.of("root_keys", "scenes")
+        );
+
+        assertThatThrownBy(() -> aiObservabilityEventRepository.saveAndFlush(duplicate))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void observabilityRetentionDeletes_shouldDeleteRowsOlderThanCutoff() {
+        UUID userId = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        ProductEvent productEvent = ProductEvent.create(
+                "project:create",
+                userId,
+                projectId,
+                "server",
+                "PROJECT_CREATED",
+                null,
+                Map.of("project_id", projectId.toString()),
+                "trace-product-retention"
+        );
+        productEventRepository.saveAndFlush(productEvent);
+
+        AuditEvent auditEvent = AuditEvent.create(
+                "admin:monitoring_view",
+                userId,
+                "ADMIN",
+                null,
+                projectId,
+                "trace-audit-retention",
+                "SUCCESS",
+                null,
+                Map.of("section", "logs")
+        );
+        auditEventRepository.saveAndFlush(auditEvent);
+
+        AiObservabilityEvent aiEvent = AiObservabilityEvent.create(
+                "ai-event-retention:" + UUID.randomUUID(),
+                "llm:call_complete",
+                projectId,
+                userId,
+                "workflow",
+                "run",
+                "handle_generation_request",
+                1,
+                "generation",
+                "generation_filming_guide_prompt",
+                "v1",
+                "gemini-3.1-flash-lite",
+                "quality",
+                100,
+                50,
+                10,
+                90,
+                50,
+                BigDecimal.valueOf(0.001),
+                1234L,
+                "STOP",
+                "passed",
+                null,
+                null,
+                null,
+                null,
+                null,
+                Map.of("root_keys", "scenes")
+        );
+        aiObservabilityEventRepository.saveAndFlush(aiEvent);
+
+        entityManager.createNativeQuery("update product_events set occurred_at = ? where product_event_id = ?")
+                .setParameter(1, LocalDateTime.now().minusDays(181))
+                .setParameter(2, productEvent.getProductEventId())
+                .executeUpdate();
+        entityManager.createNativeQuery("update ai_observability_events set occurred_at = ? where ai_event_id = ?")
+                .setParameter(1, LocalDateTime.now().minusDays(61))
+                .setParameter(2, aiEvent.getAiEventId())
+                .executeUpdate();
+        entityManager.createNativeQuery("update audit_events set occurred_at = ? where audit_event_id = ?")
+                .setParameter(1, LocalDateTime.now().minusDays(366))
+                .setParameter(2, auditEvent.getAuditEventId())
+                .executeUpdate();
+
+        assertThat(productEventRepository.deleteAllOccurredBefore(LocalDateTime.now().minusDays(180))).isEqualTo(1);
+        assertThat(aiObservabilityEventRepository.deleteAllOccurredBefore(LocalDateTime.now().minusDays(60))).isEqualTo(1);
+        assertThat(auditEventRepository.deleteAllOccurredBefore(LocalDateTime.now().minusDays(365))).isEqualTo(1);
     }
 
     private static LocalDateTime postgresTimestamp(LocalDateTime value) {

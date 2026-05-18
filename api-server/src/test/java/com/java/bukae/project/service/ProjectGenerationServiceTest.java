@@ -1,6 +1,7 @@
 package com.java.bukae.project.service;
 
 import com.java.bukae.exception.BusinessException;
+import com.java.bukae.observability.service.ProductEventRecorder;
 import com.java.bukae.project.dto.request.CreateGenerationRequest;
 import com.java.bukae.project.dto.response.GenerationResponse;
 import com.java.bukae.project.entity.BriefStatus;
@@ -64,6 +65,8 @@ class ProjectGenerationServiceTest {
     private GenerationViewRepository generationViewRepository;
     @Mock
     private ProjectWorkflowOutboxService projectWorkflowOutboxService;
+    @Mock
+    private ProductEventRecorder productEventRecorder;
 
     @InjectMocks
     private ProjectGenerationService projectGenerationService;

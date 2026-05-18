@@ -2,6 +2,7 @@ package com.java.bukae.project.service;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.observability.service.ProductEventRecorder;
 import com.java.bukae.project.dto.request.ProjectCreateRequest;
 import com.java.bukae.project.dto.response.ProjectDetailResponse;
 import com.java.bukae.project.dto.response.ProjectTimelineEventResponse;
@@ -40,6 +41,7 @@ public class ProjectService {
     private final TemporalWorkflowProperties temporalWorkflowProperties;
     private final TemporalWorkflowGateway temporalWorkflowGateway;
     private final ProjectResponseAssembler projectResponseAssembler;
+    private final ProductEventRecorder productEventRecorder;
 
     @Transactional
     public ProjectDetailResponse createProject(UUID userId, ProjectCreateRequest request) {
@@ -68,6 +70,18 @@ public class ProjectService {
                 "프로젝트가 생성되었습니다.",
                 buildCreatePayload(request, title, workflowStartResult)
         ));
+        productEventRecorder.recordProjectEvent(
+                "project:created",
+                userId,
+                project.getProjectId(),
+                project.getCurrentStep().name(),
+                null,
+                Map.of(
+                        "title_present", hasText(request.title()),
+                        "memo_present", hasText(request.memo()),
+                        "workflow_id", workflowId
+                )
+        );
 
         log.info("프로젝트 생성 완료: user_id={}, project_id={}, status={}",
                 userId, project.getProjectId(), project.getStatus());
@@ -123,6 +137,14 @@ public class ProjectService {
                         "currentStep", project.getCurrentStep().name()
                 )
         ));
+        productEventRecorder.recordProjectEvent(
+                "project:cancelled",
+                userId,
+                projectId,
+                project.getCurrentStep().name(),
+                project.getCategory() != null ? project.getCategory().canonicalName() : null,
+                Map.of("status", project.getStatus().name())
+        );
 
         log.info("프로젝트 취소 완료: user_id={}, project_id={}", userId, projectId);
 

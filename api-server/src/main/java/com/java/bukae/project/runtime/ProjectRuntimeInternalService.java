@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.observability.service.ProductEventRecorder;
 import com.java.bukae.project.dto.internal.request.BenchmarkAnalysisCompleteRequest;
 import com.java.bukae.project.dto.internal.request.GenerationCompleteRequest;
 import com.java.bukae.project.dto.internal.request.PlanningResultUpsertRequest;
@@ -105,6 +106,7 @@ public class ProjectRuntimeInternalService {
     private final BenchmarkExecutionContextAssembler benchmarkExecutionContextAssembler;
     private final PlanningExecutionContextAssembler planningExecutionContextAssembler;
     private final GenerationExecutionContextAssembler generationExecutionContextAssembler;
+    private final ProductEventRecorder productEventRecorder;
 
     public BenchmarkExecutionContextResponse getBenchmarkExecutionContext(UUID projectId) {
         Project project = findProject(projectId);
@@ -194,6 +196,18 @@ public class ProjectRuntimeInternalService {
                         "analysisVersion", analysis.getAnalysisVersion()
                 )
         ));
+        productEventRecorder.recordProjectEvent(
+                "benchmark:analysis_complete",
+                project.getUserId(),
+                projectId,
+                project.getCurrentStep().name(),
+                project.getCategory() != null ? project.getCategory().canonicalName() : null,
+                Map.of(
+                        "benchmark_analysis_id", analysis.getBenchmarkAnalysisId().toString(),
+                        "analysis_version", analysis.getAnalysisVersion(),
+                        "cache_hit", false
+                )
+        );
     }
 
     public PlanningExecutionContextResponse getPlanningExecutionContext(UUID projectId) {
@@ -337,6 +351,20 @@ public class ProjectRuntimeInternalService {
                         "planningStatus", planningStatus.name()
                 )
         ));
+        productEventRecorder.recordProjectEvent(
+                "planning:options_ready",
+                project.getUserId(),
+                projectId,
+                project.getCurrentStep().name(),
+                project.getCategory() != null ? project.getCategory().canonicalName() : null,
+                Map.of(
+                        "planning_session_id", session.getPlanningSessionId().toString(),
+                        "brief_version_id", briefVersion.getBriefVersionId().toString(),
+                        "planning_status", planningStatus.name(),
+                        "question_count", request.clarifyingQuestions() != null ? request.clarifyingQuestions().size() : 0,
+                        "ready_for_approval", request.readyForApproval()
+                )
+        );
         if (internallyApprovedFinalBrief) {
             projectEventRepository.save(ProjectEvent.create(
                     projectId,
@@ -348,6 +376,17 @@ public class ProjectRuntimeInternalService {
                             "approvalMode", "auto"
                     )
             ));
+            productEventRecorder.recordProjectEvent(
+                    "brief:approve",
+                    project.getUserId(),
+                    projectId,
+                    project.getCurrentStep().name(),
+                    project.getCategory() != null ? project.getCategory().canonicalName() : null,
+                    Map.of(
+                            "brief_version_id", briefVersion.getBriefVersionId().toString(),
+                            "approval_mode", "auto"
+                    )
+            );
         }
         log.info("planning result 저장 완료: project_id={} planning_session_id={} planning_status={} brief_version_id={} brief_status={} project_status={} current_step={}",
                 projectId,
@@ -609,6 +648,17 @@ public class ProjectRuntimeInternalService {
                 "생성이 완료되었습니다.",
                 Map.of("generationRequestId", generationRequestId.toString())
         ));
+        productEventRecorder.recordProjectEvent(
+                "generation:complete",
+                project.getUserId(),
+                projectId,
+                project.getCurrentStep().name(),
+                project.getCategory() != null ? project.getCategory().canonicalName() : null,
+                Map.of(
+                        "generation_request_id", generationRequestId.toString(),
+                        "artifact_count", 2
+                )
+        );
     }
 
     @Transactional
@@ -830,6 +880,23 @@ public class ProjectRuntimeInternalService {
                         "source", failureSource
                 )
         ));
+        productEventRecorder.recordProjectEvent(
+                switch (failureSource.toLowerCase()) {
+                    case "benchmark" -> "benchmark:analysis_fail";
+                    case "planning" -> "planning:fail";
+                    case "generation" -> "generation:fail";
+                    default -> "project:fail";
+                },
+                project.getUserId(),
+                projectId,
+                project.getCurrentStep().name(),
+                project.getCategory() != null ? project.getCategory().canonicalName() : null,
+                Map.of(
+                        "failure_category", failureCategory,
+                        "retryable", request.retryable(),
+                        "source", failureSource
+                )
+        );
     }
 
     private boolean isDuplicatePlanningFailure(

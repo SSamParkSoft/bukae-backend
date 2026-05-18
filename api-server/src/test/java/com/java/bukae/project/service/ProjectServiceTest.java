@@ -1,6 +1,7 @@
 package com.java.bukae.project.service;
 
 import com.java.bukae.exception.BusinessException;
+import com.java.bukae.observability.service.ProductEventRecorder;
 import com.java.bukae.project.dto.request.ProjectCreateRequest;
 import com.java.bukae.project.dto.response.ProjectDetailResponse;
 import com.java.bukae.project.dto.response.ProjectTimelineEventResponse;
@@ -59,6 +60,9 @@ class ProjectServiceTest {
     @Mock
     private GenerationViewRepository generationViewRepository;
 
+    @Mock
+    private ProductEventRecorder productEventRecorder;
+
     private TemporalWorkflowProperties temporalWorkflowProperties;
 
     private ProjectResponseAssembler projectResponseAssembler;
@@ -76,7 +80,8 @@ class ProjectServiceTest {
                 projectWorkflowOutboxService,
                 temporalWorkflowProperties,
                 temporalWorkflowGateway,
-                projectResponseAssembler
+                projectResponseAssembler,
+                productEventRecorder
         );
     }
 

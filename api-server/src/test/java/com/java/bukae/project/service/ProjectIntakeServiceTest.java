@@ -1,6 +1,7 @@
 package com.java.bukae.project.service;
 
 import com.java.bukae.exception.BusinessException;
+import com.java.bukae.observability.service.ProductEventRecorder;
 import com.java.bukae.project.dto.request.SubmitIntakeRequest;
 import com.java.bukae.project.dto.response.IntakeResponse;
 import com.java.bukae.project.entity.ContentCategory;
@@ -53,6 +54,8 @@ class ProjectIntakeServiceTest {
 
     @Mock
     private ProjectWorkflowOutboxService projectWorkflowOutboxService;
+    @Mock
+    private ProductEventRecorder productEventRecorder;
 
     @InjectMocks
     private ProjectIntakeService projectIntakeService;

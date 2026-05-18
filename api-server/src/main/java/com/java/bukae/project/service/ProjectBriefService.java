@@ -2,6 +2,7 @@ package com.java.bukae.project.service;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.observability.service.ProductEventRecorder;
 import com.java.bukae.project.dto.request.RequestBriefRevisionRequest;
 import com.java.bukae.project.dto.response.BriefDetailResponse;
 import com.java.bukae.project.dto.response.BriefSummaryResponse;
@@ -50,6 +51,7 @@ public class ProjectBriefService {
     private final BriefVersionRepository briefVersionRepository;
     private final BriefViewRepository briefViewRepository;
     private final ProjectWorkflowOutboxService projectWorkflowOutboxService;
+    private final ProductEventRecorder productEventRecorder;
 
     public List<BriefSummaryResponse> getBriefs(UUID projectId, UUID userId) {
         findOwnedProjectOrThrow(projectId, userId);
@@ -124,6 +126,17 @@ public class ProjectBriefService {
                         "approvedBy", userId.toString()
                 )
         ));
+        productEventRecorder.recordProjectEvent(
+                "brief:approve",
+                userId,
+                projectId,
+                project.getCurrentStep().name(),
+                project.getCategory() != null ? project.getCategory().canonicalName() : null,
+                Map.of(
+                        "brief_version_id", briefVersionId.toString(),
+                        "version_no", briefVersion.getVersionNo()
+                )
+        );
 
         projectWorkflowOutboxService.enqueue(new ProjectWorkflowApproveBriefSignal(
                 projectId,
@@ -187,6 +200,17 @@ public class ProjectBriefService {
                         "revisionNote", request.revisionNote().trim()
                 )
         ));
+        productEventRecorder.recordProjectEvent(
+                "brief:revision_request",
+                userId,
+                projectId,
+                project.getCurrentStep().name(),
+                project.getCategory() != null ? project.getCategory().canonicalName() : null,
+                Map.of(
+                        "source_brief_version_id", briefVersionId.toString(),
+                        "revision_note_length", request.revisionNote().trim().length()
+                )
+        );
 
         projectWorkflowOutboxService.enqueue(new ProjectWorkflowRequestBriefRevisionSignal(
                 projectId,

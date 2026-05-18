@@ -1,6 +1,7 @@
 package com.java.bukae.project.service;
 
 import com.java.bukae.exception.BusinessException;
+import com.java.bukae.observability.service.ProductEventRecorder;
 import com.java.bukae.project.dto.request.SubmitBenchmarkRequest;
 import com.java.bukae.project.dto.response.BenchmarkAnalysisResponse;
 import com.java.bukae.project.dto.response.BenchmarkSubmissionResponse;
@@ -63,6 +64,8 @@ class ProjectBenchmarkServiceTest {
     private ProjectWorkflowOutboxService projectWorkflowOutboxService;
     @Mock
     private ProjectStorageAssetService projectStorageAssetService;
+    @Mock
+    private ProductEventRecorder productEventRecorder;
 
     @InjectMocks
     private ProjectBenchmarkService projectBenchmarkService;

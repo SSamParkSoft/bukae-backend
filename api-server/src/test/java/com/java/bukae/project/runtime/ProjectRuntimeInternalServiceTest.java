@@ -1,5 +1,6 @@
 package com.java.bukae.project.runtime;
 
+import com.java.bukae.observability.service.ProductEventRecorder;
 import com.java.bukae.project.dto.internal.request.BenchmarkAnalysisCompleteRequest;
 import com.java.bukae.project.dto.internal.request.GenerationCompleteRequest;
 import com.java.bukae.project.dto.internal.request.PlanningResultUpsertRequest;
@@ -111,6 +112,8 @@ class ProjectRuntimeInternalServiceTest {
     private BenchmarkExecutionContextAssembler benchmarkExecutionContextAssembler;
     @Mock
     private GenerationExecutionContextAssembler generationExecutionContextAssembler;
+    @Mock
+    private ProductEventRecorder productEventRecorder;
 
     private ProjectRuntimeInternalService projectRuntimeInternalService;
 
@@ -141,7 +144,8 @@ class ProjectRuntimeInternalServiceTest {
                 generationViewRepository,
                 benchmarkExecutionContextAssembler,
                 planningExecutionContextAssembler,
-                generationExecutionContextAssembler
+                generationExecutionContextAssembler,
+                productEventRecorder
         );
     }
 

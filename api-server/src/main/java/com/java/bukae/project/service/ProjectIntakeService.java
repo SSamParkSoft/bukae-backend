@@ -2,6 +2,7 @@ package com.java.bukae.project.service;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.observability.service.ProductEventRecorder;
 import com.java.bukae.project.dto.request.SubmitIntakeRequest;
 import com.java.bukae.project.dto.response.IntakeResponse;
 import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
@@ -46,6 +47,7 @@ public class ProjectIntakeService {
     private final IntakeSubmissionRepository intakeSubmissionRepository;
     private final ProductFactSheetRepository productFactSheetRepository;
     private final ProjectWorkflowOutboxService projectWorkflowOutboxService;
+    private final ProductEventRecorder productEventRecorder;
 
     @Transactional
     public IntakeResponse submitIntake(
@@ -72,6 +74,17 @@ public class ProjectIntakeService {
                             "categoryVariant", category.planningVariantKey()
                     )
             ));
+            productEventRecorder.recordProjectEvent(
+                    "category:select",
+                    userId,
+                    projectId,
+                    project.getCurrentStep().name(),
+                    category.canonicalName(),
+                    Map.of(
+                            "frontend_category_key", category.frontendCategoryKey(),
+                            "category_variant", category.planningVariantKey()
+                    )
+            );
         }
         SubmitIntakeRequest.IntakePayload payload = request.payload();
         Map<String, Object> rawPayload = buildRawPayload(category, payload);
@@ -121,6 +134,20 @@ public class ProjectIntakeService {
                         "versionNo", nextVersionNo
                 )
         ));
+        productEventRecorder.recordProjectEvent(
+                "intake:form_submit",
+                userId,
+                projectId,
+                project.getCurrentStep().name(),
+                category.canonicalName(),
+                Map.of(
+                        "frontend_category_key", category.frontendCategoryKey(),
+                        "category_variant", category.planningVariantKey(),
+                        "intake_submission_id", intakeSubmission.getIntakeSubmissionId().toString(),
+                        "version_no", nextVersionNo,
+                        "normalized_field_count", normalizedPayload.size()
+                )
+        );
 
         projectWorkflowOutboxService.enqueue(new ProjectWorkflowSubmitIntakeSignal(
                 projectId,

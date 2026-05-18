@@ -2,6 +2,7 @@ package com.java.bukae.project.service;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.observability.service.ProductEventRecorder;
 import com.java.bukae.project.dto.request.SubmitBenchmarkRequest;
 import com.java.bukae.project.dto.response.BenchmarkAnalysisResponse;
 import com.java.bukae.project.dto.response.BenchmarkSubmissionResponse;
@@ -70,6 +71,7 @@ public class ProjectBenchmarkService {
     private final BenchmarkAnalysisViewRepository benchmarkAnalysisViewRepository;
     private final ProjectWorkflowOutboxService projectWorkflowOutboxService;
     private final ProjectStorageAssetService projectStorageAssetService;
+    private final ProductEventRecorder productEventRecorder;
 
     @Transactional
     public BenchmarkSubmissionResponse submitBenchmark(
@@ -131,6 +133,19 @@ public class ProjectBenchmarkService {
                             "cacheHit", true
                     )
             ));
+            productEventRecorder.recordProjectEvent(
+                    "benchmark:analysis_complete",
+                    userId,
+                    projectId,
+                    project.getCurrentStep().name(),
+                    project.getCategory() != null ? project.getCategory().canonicalName() : null,
+                    Map.of(
+                            "source_type", platformType.name(),
+                            "source_domain", safeHost(normalizedSourceUrl),
+                            "cache_hit", true,
+                            "analysis_version", clonedAnalysis.getAnalysisVersion()
+                    )
+            );
 
             log.info("벤치마크 캐시 재사용 완료: project_id={} benchmark_submission_id={} analysis_version={} ttl_days={} source_analysis_id={} cloned_analysis_id={}",
                     projectId,
@@ -169,6 +184,18 @@ public class ProjectBenchmarkService {
                         "platformType", platformType.name()
                 )
         ));
+        productEventRecorder.recordProjectEvent(
+                "benchmark:source_submit",
+                userId,
+                projectId,
+                project.getCurrentStep().name(),
+                project.getCategory() != null ? project.getCategory().canonicalName() : null,
+                Map.of(
+                        "source_type", platformType.name(),
+                        "source_domain", safeHost(normalizedSourceUrl),
+                        "cache_hit", false
+                )
+        );
 
         ProjectWorkflowSubmitBenchmarkSignal benchmarkSignal = new ProjectWorkflowSubmitBenchmarkSignal(
                 projectId,
@@ -460,6 +487,15 @@ public class ProjectBenchmarkService {
             return BenchmarkPlatformType.TIKTOK;
         }
         return BenchmarkPlatformType.OTHER;
+    }
+
+    private String safeHost(String normalizedUrl) {
+        try {
+            String host = URI.create(normalizedUrl).getHost();
+            return host == null ? "" : host.toLowerCase(Locale.ROOT);
+        } catch (RuntimeException ignored) {
+            return "";
+        }
     }
 
     private String normalizeFixtureId(URI uri) {
