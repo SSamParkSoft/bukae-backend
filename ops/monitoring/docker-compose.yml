@@ -33,6 +33,7 @@ services:
     logging: *default-logging
     command:
       - "-config.file=/etc/loki/loki.yml"
+      - "-log.level=warn"
     ports:
       - "${LOKI_BIND_ADDRESS:-127.0.0.1}:3100:3100"
     volumes:
