@@ -40,6 +40,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -63,6 +64,8 @@ class ProjectBriefServiceTest {
     private ProjectWorkflowOutboxService projectWorkflowOutboxService;
     @Mock
     private ProductEventRecorder productEventRecorder;
+    @Mock
+    private ProjectCommandReservationService commandReservationService;
 
     @InjectMocks
     private ProjectBriefService projectBriefService;
@@ -111,6 +114,31 @@ class ProjectBriefServiceTest {
     }
 
     @Test
+    @DisplayName("이미 승인 처리 중인 동일 브리프 승인 재요청은 signal을 다시 보내지 않아야 한다")
+    void approveBrief_shouldReturnCurrentBriefForDuplicateApprovedRequest() {
+        Fixture fixture = Fixture.create();
+        fixture.project.updateStatus(ProjectStatus.BRIEF_APPROVED, ProjectCurrentStep.GENERATION);
+        fixture.project.updateActiveBriefVersion(fixture.briefVersion.getBriefVersionId());
+        fixture.briefVersion.markApproved(fixture.userId);
+
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(briefVersionRepository.findByBriefVersionIdAndProjectId(
+                fixture.briefVersion.getBriefVersionId(),
+                fixture.project.getProjectId()
+        )).willReturn(Optional.of(fixture.briefVersion));
+
+        BriefDetailResponse response = projectBriefService.approveBrief(
+                fixture.project.getProjectId(),
+                fixture.briefVersion.getBriefVersionId(),
+                fixture.userId
+        );
+
+        assertThat(response.status()).isEqualTo(BriefStatus.APPROVED.name());
+        assertThat(response.projectStatus()).isEqualTo(ProjectStatus.BRIEF_APPROVED.name());
+        verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowApproveBriefSignal.class));
+    }
+
+    @Test
     @DisplayName("브리프 수정 요청 시 planning 단계로 되돌리고 revision signal을 발행해야 한다")
     void requestRevision_shouldMoveBackToPlanningAndSignalTemporal() {
         Fixture fixture = Fixture.create();
@@ -146,7 +174,50 @@ class ProjectBriefServiceTest {
 
         assertThat(response.briefVersionId()).isEqualTo(fixture.briefVersion.getBriefVersionId());
         assertThat(response.projectStatus()).isEqualTo(ProjectStatus.PLANNING_IN_PROGRESS.name());
+        assertThat(signalCaptor.getValue().planningSessionId())
+                .isEqualTo(fixture.planningSession.getPlanningSessionId());
+        assertThat(signalCaptor.getValue().attemptId()).isEqualTo(fixture.planningSession.getActiveAttemptId());
         assertThat(signalCaptor.getValue().revisionNote()).isEqualTo("CTA를 더 직접적으로 바꿔줘");
+    }
+
+    @Test
+    @DisplayName("진행 중인 동일 브리프 수정 재요청은 새 메시지와 signal을 만들지 않아야 한다")
+    void requestRevision_shouldReturnCurrentBriefForDuplicateInFlightRevision() {
+        Fixture fixture = Fixture.create();
+        fixture.project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
+        fixture.planningSession.startAttempt(UUID.randomUUID(), PlanningStatus.DRAFTING, "revise", "브리프 수정 요청을 반영 중입니다.");
+        PlanningMessage existingMessage = PlanningMessage.create(
+                fixture.planningSession.getPlanningSessionId(),
+                fixture.project.getProjectId(),
+                "user",
+                "revision_note",
+                "CTA를 더 직접적으로 바꿔줘",
+                null
+        );
+
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(briefVersionRepository.findByBriefVersionIdAndProjectId(
+                fixture.briefVersion.getBriefVersionId(),
+                fixture.project.getProjectId()
+        )).willReturn(Optional.of(fixture.briefVersion));
+        given(planningSessionRepository.findByPlanningSessionIdAndProjectId(
+                fixture.planningSession.getPlanningSessionId(),
+                fixture.project.getProjectId()
+        ))
+                .willReturn(Optional.of(fixture.planningSession));
+        given(planningMessageRepository.findByPlanningSessionIdOrderByCreatedAtAsc(fixture.planningSession.getPlanningSessionId()))
+                .willReturn(List.of(existingMessage));
+
+        BriefDetailResponse response = projectBriefService.requestRevision(
+                fixture.project.getProjectId(),
+                fixture.briefVersion.getBriefVersionId(),
+                fixture.userId,
+                new RequestBriefRevisionRequest("CTA를 더 직접적으로 바꿔줘")
+        );
+
+        assertThat(response.projectStatus()).isEqualTo(ProjectStatus.PLANNING_IN_PROGRESS.name());
+        verify(planningMessageRepository, never()).save(any(PlanningMessage.class));
+        verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowRequestBriefRevisionSignal.class));
     }
 
     private static class Fixture {

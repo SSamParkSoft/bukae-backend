@@ -1,17 +1,25 @@
 package com.java.bukae.project.workflow;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.java.bukae.project.dto.internal.request.ProjectFailureRecordRequest;
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectWorkflowOutbox;
 import com.java.bukae.project.entity.ProjectWorkflowOutboxSignalType;
 import com.java.bukae.project.entity.ProjectWorkflowOutboxStatus;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectWorkflowOutboxRepository;
+import com.java.bukae.project.runtime.ProjectRuntimeInternalService;
+import com.java.bukae.project.workflow.dto.ProjectWorkflowApproveBriefSignal;
+import com.java.bukae.project.workflow.dto.ProjectWorkflowCreateGenerationSignal;
+import com.java.bukae.project.workflow.dto.ProjectWorkflowRequestBriefRevisionSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitBenchmarkSignal;
+import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitIntakeSignal;
+import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitPlanningMessageSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowStartRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -29,6 +37,8 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -46,6 +56,9 @@ class ProjectWorkflowOutboxServiceTest {
     @Mock
     private TemporalWorkflowGateway temporalWorkflowGateway;
 
+    @Mock
+    private ProjectRuntimeInternalService projectRuntimeInternalService;
+
     private ProjectWorkflowOutboxService service;
     private TestTransactionManager transactionManager;
 
@@ -56,12 +69,183 @@ class ProjectWorkflowOutboxServiceTest {
                 outboxRepository,
                 projectRepository,
                 temporalWorkflowGateway,
+                projectRuntimeInternalService,
                 new ObjectMapper(),
                 transactionManager
         );
         ReflectionTestUtils.setField(service, "enabled", true);
         ReflectionTestUtils.setField(service, "dispatchLeaseTimeoutSeconds", 120L);
         ReflectionTestUtils.setField(service, "maxAttempts", 1);
+    }
+
+    @Test
+    void enqueue_shouldSuppressDuplicatePlanningMessageWhenOnlyAttemptIdDiffers() {
+        List<ProjectWorkflowOutbox> savedOutboxes = stubOutboxDedupeStore();
+
+        UUID projectId = UUID.randomUUID();
+        UUID planningSessionId = UUID.randomUUID();
+        UUID firstOutboxId = service.enqueue(new ProjectWorkflowSubmitPlanningMessageSignal(
+                projectId,
+                planningSessionId,
+                UUID.randomUUID(),
+                "free_text",
+                "CTA를 더 직접적으로 바꿔줘",
+                Map.of("message_type", "free_text")
+        ));
+        UUID secondOutboxId = service.enqueue(new ProjectWorkflowSubmitPlanningMessageSignal(
+                projectId,
+                planningSessionId,
+                UUID.randomUUID(),
+                "free_text",
+                "CTA를 더 직접적으로 바꿔줘",
+                Map.of("message_type", "free_text")
+        ));
+
+        assertThat(secondOutboxId).isEqualTo(firstOutboxId);
+        assertThat(savedOutboxes).hasSize(1);
+    }
+
+    @Test
+    void enqueue_shouldKeepRetryCommandSeparateFromInitialIntakeButSuppressDuplicateRetryAttemptIds() {
+        List<ProjectWorkflowOutbox> savedOutboxes = stubOutboxDedupeStore();
+
+        UUID projectId = UUID.randomUUID();
+        UUID intakeSubmissionId = UUID.randomUUID();
+        UUID initialOutboxId = service.enqueue(new ProjectWorkflowSubmitIntakeSignal(
+                projectId,
+                intakeSubmissionId,
+                "PRODUCT_PROMOTION",
+                Map.of(
+                        "product_name", "에어슬림 무선 청소기",
+                        "attemptId", UUID.randomUUID().toString()
+                )
+        ));
+        UUID retryOutboxId = service.enqueue(new ProjectWorkflowSubmitIntakeSignal(
+                projectId,
+                intakeSubmissionId,
+                "PRODUCT_PROMOTION",
+                Map.of(
+                        "product_name", "에어슬림 무선 청소기",
+                        "attemptId", UUID.randomUUID().toString(),
+                        "__retryAttemptId", UUID.randomUUID().toString(),
+                        "__retryReason", "planning_retry"
+                )
+        ));
+        UUID duplicateRetryOutboxId = service.enqueue(new ProjectWorkflowSubmitIntakeSignal(
+                projectId,
+                intakeSubmissionId,
+                "PRODUCT_PROMOTION",
+                Map.of(
+                        "product_name", "에어슬림 무선 청소기",
+                        "attemptId", UUID.randomUUID().toString(),
+                        "__retryAttemptId", UUID.randomUUID().toString(),
+                        "__retryReason", "planning_retry"
+                )
+        ));
+
+        assertThat(retryOutboxId).isNotEqualTo(initialOutboxId);
+        assertThat(duplicateRetryOutboxId).isEqualTo(retryOutboxId);
+        assertThat(savedOutboxes).hasSize(2);
+    }
+
+    @Test
+    void enqueue_shouldSuppressDuplicatePlanningRefreshWhenOnlyAttemptIdDiffers() {
+        List<ProjectWorkflowOutbox> savedOutboxes = stubOutboxDedupeStore();
+
+        UUID projectId = UUID.randomUUID();
+        UUID planningSessionId = UUID.randomUUID();
+        UUID firstOutboxId = service.enqueue(new ProjectWorkflowSubmitPlanningMessageSignal(
+                projectId,
+                planningSessionId,
+                UUID.randomUUID(),
+                "refresh_request",
+                "refresh_mode=more_options",
+                Map.of("message_type", "refresh_request", "refresh_mode", "more_options")
+        ));
+        UUID secondOutboxId = service.enqueue(new ProjectWorkflowSubmitPlanningMessageSignal(
+                projectId,
+                planningSessionId,
+                UUID.randomUUID(),
+                "refresh_request",
+                "refresh_mode=more_options",
+                Map.of("message_type", "refresh_request", "refresh_mode", "more_options")
+        ));
+
+        assertThat(secondOutboxId).isEqualTo(firstOutboxId);
+        assertThat(savedOutboxes).hasSize(1);
+    }
+
+    @Test
+    void enqueue_shouldSuppressDuplicateApproveBriefForSameBriefVersion() {
+        List<ProjectWorkflowOutbox> savedOutboxes = stubOutboxDedupeStore();
+
+        UUID projectId = UUID.randomUUID();
+        UUID briefVersionId = UUID.randomUUID();
+        UUID firstOutboxId = service.enqueue(new ProjectWorkflowApproveBriefSignal(
+                projectId,
+                briefVersionId,
+                UUID.randomUUID()
+        ));
+        UUID secondOutboxId = service.enqueue(new ProjectWorkflowApproveBriefSignal(
+                projectId,
+                briefVersionId,
+                UUID.randomUUID()
+        ));
+
+        assertThat(secondOutboxId).isEqualTo(firstOutboxId);
+        assertThat(savedOutboxes).hasSize(1);
+    }
+
+    @Test
+    void enqueue_shouldSuppressDuplicateBriefRevisionWhenOnlyAttemptIdDiffers() {
+        List<ProjectWorkflowOutbox> savedOutboxes = stubOutboxDedupeStore();
+
+        UUID projectId = UUID.randomUUID();
+        UUID planningSessionId = UUID.randomUUID();
+        UUID briefVersionId = UUID.randomUUID();
+        UUID firstOutboxId = service.enqueue(new ProjectWorkflowRequestBriefRevisionSignal(
+                projectId,
+                planningSessionId,
+                UUID.randomUUID(),
+                briefVersionId,
+                "CTA를 더 직접적으로 바꿔줘"
+        ));
+        UUID secondOutboxId = service.enqueue(new ProjectWorkflowRequestBriefRevisionSignal(
+                projectId,
+                planningSessionId,
+                UUID.randomUUID(),
+                briefVersionId,
+                "CTA를 더 직접적으로 바꿔줘"
+        ));
+
+        assertThat(secondOutboxId).isEqualTo(firstOutboxId);
+        assertThat(savedOutboxes).hasSize(1);
+    }
+
+    @Test
+    void enqueue_shouldSuppressDuplicateGenerationSignalForSameGenerationRequest() {
+        List<ProjectWorkflowOutbox> savedOutboxes = stubOutboxDedupeStore();
+
+        UUID projectId = UUID.randomUUID();
+        UUID generationRequestId = UUID.randomUUID();
+        UUID briefVersionId = UUID.randomUUID();
+        UUID firstOutboxId = service.enqueue(new ProjectWorkflowCreateGenerationSignal(
+                projectId,
+                generationRequestId,
+                briefVersionId,
+                "single",
+                1
+        ));
+        UUID secondOutboxId = service.enqueue(new ProjectWorkflowCreateGenerationSignal(
+                projectId,
+                generationRequestId,
+                briefVersionId,
+                "single",
+                1
+        ));
+
+        assertThat(secondOutboxId).isEqualTo(firstOutboxId);
+        assertThat(savedOutboxes).hasSize(1);
     }
 
     @Test
@@ -106,6 +290,107 @@ class ProjectWorkflowOutboxServiceTest {
         assertThat(outbox.getStatus()).isEqualTo(ProjectWorkflowOutboxStatus.DEAD_LETTERED);
         assertThat(outbox.getLastError()).contains("temporal down");
         verify(outboxRepository, times(2)).save(outbox);
+        verify(projectRuntimeInternalService).recordProjectFailure(any(), any());
+    }
+
+    @Test
+    void dispatchDueOutbox_shouldKeepDeadLetteredWhenFailureSurfacingThrows() {
+        ProjectWorkflowOutbox outbox = pendingOutbox();
+
+        when(outboxRepository.findTop20ByStatusAndUpdatedAtLessThanEqualOrderByUpdatedAtAsc(
+                any(ProjectWorkflowOutboxStatus.class), any(LocalDateTime.class)))
+                .thenReturn(List.of());
+        when(outboxRepository.findTop20ByStatusInAndNextAttemptAtLessThanEqualOrderByCreatedAtAsc(
+                anyCollection(), any(LocalDateTime.class)))
+                .thenReturn(List.of(outbox));
+        when(outboxRepository.findByIdForUpdate(outbox.getOutboxId())).thenReturn(Optional.of(outbox));
+        when(outboxRepository.findById(outbox.getOutboxId())).thenReturn(Optional.of(outbox));
+        doThrow(new RuntimeException("temporal down"))
+                .when(temporalWorkflowGateway)
+                .submitBenchmark(any(ProjectWorkflowSubmitBenchmarkSignal.class));
+        doThrow(new RuntimeException("failure surfacing down"))
+                .when(projectRuntimeInternalService)
+                .recordProjectFailure(any(), any(ProjectFailureRecordRequest.class));
+
+        service.dispatchDueOutbox();
+
+        assertThat(outbox.getStatus()).isEqualTo(ProjectWorkflowOutboxStatus.DEAD_LETTERED);
+        assertThat(outbox.getLastError()).contains("temporal down");
+        verify(outboxRepository, times(2)).save(outbox);
+    }
+
+    @Test
+    void dispatchDueOutbox_shouldNotRecordApproveBriefDeadLetterWithoutFence() {
+        UUID projectId = UUID.randomUUID();
+        ProjectWorkflowOutbox outbox = ProjectWorkflowOutbox.pending(
+                projectId,
+                ProjectWorkflowOutboxSignalType.APPROVE_BRIEF,
+                "approve-" + UUID.randomUUID(),
+                Map.of(
+                        "projectId", projectId,
+                        "briefVersionId", UUID.randomUUID(),
+                        "approvedByUserId", UUID.randomUUID()
+                )
+        );
+
+        when(outboxRepository.findTop20ByStatusAndUpdatedAtLessThanEqualOrderByUpdatedAtAsc(
+                any(ProjectWorkflowOutboxStatus.class), any(LocalDateTime.class)))
+                .thenReturn(List.of());
+        when(outboxRepository.findTop20ByStatusInAndNextAttemptAtLessThanEqualOrderByCreatedAtAsc(
+                anyCollection(), any(LocalDateTime.class)))
+                .thenReturn(List.of(outbox));
+        when(outboxRepository.findByIdForUpdate(outbox.getOutboxId())).thenReturn(Optional.of(outbox));
+        when(outboxRepository.findById(outbox.getOutboxId())).thenReturn(Optional.of(outbox));
+        doThrow(new RuntimeException("temporal down"))
+                .when(temporalWorkflowGateway)
+                .approveBrief(any(ProjectWorkflowApproveBriefSignal.class));
+
+        service.dispatchDueOutbox();
+
+        assertThat(outbox.getStatus()).isEqualTo(ProjectWorkflowOutboxStatus.DEAD_LETTERED);
+        assertThat(outbox.getLastError()).contains("temporal down");
+        verify(projectRuntimeInternalService, never())
+                .recordProjectFailure(any(), any(ProjectFailureRecordRequest.class));
+    }
+
+    @Test
+    void dispatchDueOutbox_shouldPropagatePlanningSessionIdForPlanningMessageDeadLetter() {
+        UUID projectId = UUID.randomUUID();
+        UUID planningSessionId = UUID.randomUUID();
+        UUID attemptId = UUID.randomUUID();
+        ProjectWorkflowOutbox outbox = ProjectWorkflowOutbox.pending(
+                projectId,
+                ProjectWorkflowOutboxSignalType.SUBMIT_PLANNING_MESSAGE,
+                "planning-message-" + UUID.randomUUID(),
+                Map.of(
+                        "projectId", projectId,
+                        "planningSessionId", planningSessionId,
+                        "messageType", "free_text",
+                        "message", "다시 정리해줘",
+                        "payload", Map.of("attemptId", attemptId)
+                )
+        );
+
+        when(outboxRepository.findTop20ByStatusAndUpdatedAtLessThanEqualOrderByUpdatedAtAsc(
+                any(ProjectWorkflowOutboxStatus.class), any(LocalDateTime.class)))
+                .thenReturn(List.of());
+        when(outboxRepository.findTop20ByStatusInAndNextAttemptAtLessThanEqualOrderByCreatedAtAsc(
+                anyCollection(), any(LocalDateTime.class)))
+                .thenReturn(List.of(outbox));
+        when(outboxRepository.findByIdForUpdate(outbox.getOutboxId())).thenReturn(Optional.of(outbox));
+        when(outboxRepository.findById(outbox.getOutboxId())).thenReturn(Optional.of(outbox));
+        doThrow(new RuntimeException("temporal down"))
+                .when(temporalWorkflowGateway)
+                .submitPlanningMessage(any(ProjectWorkflowSubmitPlanningMessageSignal.class));
+
+        service.dispatchDueOutbox();
+
+        ArgumentCaptor<ProjectFailureRecordRequest> failureCaptor =
+                ArgumentCaptor.forClass(ProjectFailureRecordRequest.class);
+        verify(projectRuntimeInternalService).recordProjectFailure(any(), failureCaptor.capture());
+        assertThat(failureCaptor.getValue().source()).isEqualTo("planning");
+        assertThat(failureCaptor.getValue().planningSessionId()).isEqualTo(planningSessionId);
+        assertThat(failureCaptor.getValue().attemptId()).isEqualTo(attemptId);
     }
 
     @Test
@@ -214,6 +499,23 @@ class ProjectWorkflowOutboxServiceTest {
         assertThat(project.getActiveWorkflowId()).isEqualTo("project-" + projectId);
         assertThat(project.getActiveRunId()).isEqualTo("run-existing");
         assertThat(outbox.getStatus()).isEqualTo(ProjectWorkflowOutboxStatus.DISPATCHED);
+    }
+
+    private List<ProjectWorkflowOutbox> stubOutboxDedupeStore() {
+        ReflectionTestUtils.setField(service, "enabled", false);
+        List<ProjectWorkflowOutbox> savedOutboxes = new ArrayList<>();
+        when(outboxRepository.findByDedupeKey(anyString())).thenAnswer(invocation -> {
+            String dedupeKey = invocation.getArgument(0);
+            return savedOutboxes.stream()
+                    .filter(outbox -> outbox.getDedupeKey().equals(dedupeKey))
+                    .findFirst();
+        });
+        when(outboxRepository.save(any(ProjectWorkflowOutbox.class))).thenAnswer(invocation -> {
+            ProjectWorkflowOutbox outbox = invocation.getArgument(0);
+            savedOutboxes.add(outbox);
+            return outbox;
+        });
+        return savedOutboxes;
     }
 
     private ProjectWorkflowOutbox pendingOutbox() {

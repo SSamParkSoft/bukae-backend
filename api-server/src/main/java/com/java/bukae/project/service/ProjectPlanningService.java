@@ -7,6 +7,7 @@ import com.java.bukae.project.dto.request.SubmitPlanningMessageRequest;
 import com.java.bukae.project.dto.response.PlanningMessageResponse;
 import com.java.bukae.project.dto.response.PlanningResponse;
 import com.java.bukae.project.dto.response.FailureSurfaceResponse;
+import com.java.bukae.project.entity.IntakeSubmission;
 import com.java.bukae.project.entity.PlanningMessage;
 import com.java.bukae.project.entity.PlanningSession;
 import com.java.bukae.project.entity.PlanningStatus;
@@ -22,6 +23,7 @@ import com.java.bukae.project.repository.PlanningViewRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
 import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
+import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitIntakeSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitPlanningMessageSignal;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -31,6 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 @Slf4j
@@ -46,6 +49,7 @@ public class ProjectPlanningService {
     private final PlanningMessageRepository planningMessageRepository;
     private final PlanningViewRepository planningViewRepository;
     private final ProjectWorkflowOutboxService projectWorkflowOutboxService;
+    private final ProjectCommandReservationService commandReservationService;
 
     private static final String FINALIZE_PLANNING_MESSAGE_TYPE = "finalize_planning";
     private static final String PLANNING_WORKSPACE_ENTERED_MESSAGE_TYPE = "planning_workspace_entered";
@@ -77,6 +81,7 @@ public class ProjectPlanningService {
         PlanningSession session = planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
                 .orElseGet(() -> planningSessionRepository.save(PlanningSession.create(projectId, "revise")));
         String messageType = request.messageType().trim();
+        Map<String, Object> messagePayload = buildPlanningMessagePayload(request);
 
         if (isFinalizePlanningMessage(messageType) && isFinalizeAlreadyDispatched(project, session)) {
             log.info("planning finalize 중복 요청 무시: project_id={} planning_session_id={} project_status={} session_status={}",
@@ -91,7 +96,28 @@ public class ProjectPlanningService {
             return buildPendingPlanningResponse(project, session, "최종 기획안을 생성 중입니다.");
         }
 
-        Map<String, Object> messagePayload = buildPlanningMessagePayload(request);
+        String planningMode = isFinalizePlanningMessage(messageType) ? "finalize" : "revise";
+        String pendingSummary = isFinalizePlanningMessage(messageType)
+                ? "최종 기획안을 생성 중입니다."
+                : "요청한 planning 수정 사항을 반영 중입니다.";
+        if (isDuplicateInFlightPlanningCommand(session, planningMode, messageType, request.message().trim(), messagePayload)) {
+            log.info("planning in-flight 중복 요청 무시: project_id={} planning_session_id={} message_type={} planning_mode={}",
+                    projectId, session.getPlanningSessionId(), messageType, planningMode);
+            return buildPendingPlanningResponse(project, session, pendingSummary);
+        }
+        commandReservationService.reserveOrThrow(
+                projectId,
+                userId,
+                "planning_message",
+                Map.of(
+                        "planningSessionId", session.getPlanningSessionId().toString(),
+                        "planningMode", planningMode,
+                        "messageType", messageType,
+                        "message", request.message().trim(),
+                        "payload", messagePayload
+                )
+        );
+
         log.info("planning message 접수: project_id={} planning_session_id={} message_type={} message_length={} payload_keys={} event_type={} answer_source={} slot_key={} question_id={}",
                 projectId,
                 session.getPlanningSessionId(),
@@ -150,13 +176,8 @@ public class ProjectPlanningService {
         }
 
         session.incrementTurnCount();
-        String planningMode = isFinalizePlanningMessage(messageType) ? "finalize" : "revise";
-        String pendingSummary = isFinalizePlanningMessage(messageType)
-                ? "최종 기획안을 생성 중입니다."
-                : "요청한 planning 수정 사항을 반영 중입니다.";
-        session.updatePlanningMode(planningMode);
-        session.updateSummary(pendingSummary);
-        session.updateStatus(PlanningStatus.DRAFTING);
+        UUID attemptId = UUID.randomUUID();
+        session.startAttempt(attemptId, PlanningStatus.DRAFTING, planningMode, pendingSummary);
         planningSessionRepository.save(session);
 
         project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
@@ -172,6 +193,7 @@ public class ProjectPlanningService {
         projectWorkflowOutboxService.enqueue(new ProjectWorkflowSubmitPlanningMessageSignal(
                 projectId,
                 session.getPlanningSessionId(),
+                attemptId,
                 messageType,
                 request.message().trim(),
                 messagePayload
@@ -197,10 +219,33 @@ public class ProjectPlanningService {
 
         PlanningSession session = planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
                 .orElseGet(() -> planningSessionRepository.save(PlanningSession.create(projectId, request.refreshMode().trim())));
+        String refreshMode = request.refreshMode().trim();
+        Map<String, Object> refreshPayload = Map.of("refresh_mode", refreshMode);
 
-        session.updatePlanningMode(request.refreshMode().trim());
-        session.updateStatus(PlanningStatus.DRAFTING);
-        session.updateSummary("새 planning 옵션 세트를 생성 중입니다.");
+        if (isDuplicateInFlightPlanningCommand(
+                session,
+                refreshMode,
+                "refresh_request",
+                "planning 옵션 새로고침을 요청했습니다.",
+                refreshPayload
+        )) {
+            log.info("planning refresh in-flight 중복 요청 무시: project_id={} planning_session_id={} refresh_mode={}",
+                    projectId, session.getPlanningSessionId(), refreshMode);
+            return buildPendingPlanningResponse(project, session, "새 planning 옵션 세트를 생성 중입니다.");
+        }
+        commandReservationService.reserveOrThrow(
+                projectId,
+                userId,
+                "planning_refresh",
+                Map.of(
+                        "planningSessionId", session.getPlanningSessionId().toString(),
+                        "refreshMode", refreshMode,
+                        "payload", refreshPayload
+                )
+        );
+
+        UUID attemptId = UUID.randomUUID();
+        session.startAttempt(attemptId, PlanningStatus.DRAFTING, refreshMode, "새 planning 옵션 세트를 생성 중입니다.");
         planningSessionRepository.save(session);
 
         planningMessageRepository.save(PlanningMessage.create(
@@ -209,7 +254,7 @@ public class ProjectPlanningService {
                 "system",
                 "refresh_request",
                 "planning 옵션 새로고침을 요청했습니다.",
-                Map.of("refresh_mode", request.refreshMode().trim())
+                refreshPayload
         ));
 
         project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
@@ -225,12 +270,118 @@ public class ProjectPlanningService {
         projectWorkflowOutboxService.enqueue(new ProjectWorkflowSubmitPlanningMessageSignal(
                 projectId,
                 session.getPlanningSessionId(),
+                attemptId,
                 "refresh_request",
-                "refresh_mode=" + request.refreshMode().trim(),
-                Map.of("refresh_mode", request.refreshMode().trim(), "message_type", "refresh_request")
+                "refresh_mode=" + refreshMode,
+                Map.of("refresh_mode", refreshMode, "message_type", "refresh_request")
         ));
 
         return buildPendingPlanningResponse(project, session, "새 planning 옵션 세트를 생성 중입니다.");
+    }
+
+    @Transactional
+    public PlanningResponse retryPlanning(UUID projectId, UUID userId) {
+        Project project = findOwnedProjectOrThrow(projectId, userId);
+        IntakeSubmission latestIntake = intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(projectId)
+                .orElseThrow(() -> new BusinessException(
+                        ErrorCode.INVALID_INPUT_VALUE,
+                        "planning 재시도 불가: intake 제출이 아직 없습니다."
+                ));
+        PlanningSession existingSession = planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
+                .orElse(null);
+        if (project.getStatus() == ProjectStatus.PLANNING_IN_PROGRESS
+                && project.getCurrentStep() == ProjectCurrentStep.PLANNING
+                && existingSession != null
+                && existingSession.getStatus() == PlanningStatus.DRAFTING
+                && "pt1_retry".equalsIgnoreCase(nullToEmpty(existingSession.getPlanningMode()))) {
+            log.info("planning retry in-flight 중복 요청 무시: project_id={} planning_session_id={}",
+                    projectId, existingSession.getPlanningSessionId());
+            return buildPendingPlanningResponse(project, existingSession, "PT1 질문을 다시 생성 중입니다.");
+        }
+        PlanningView planningView = planningViewRepository.findById(projectId)
+                .orElseThrow(() -> new BusinessException(
+                        ErrorCode.INVALID_INPUT_VALUE,
+                        "planning 재시도 불가: 실패한 planning 상태가 없습니다."
+                ));
+
+        if (project.getStatus() != ProjectStatus.FAILED
+                || project.getCurrentStep() != ProjectCurrentStep.PLANNING
+                || !Boolean.TRUE.equals(planningView.getFailureRetryable())
+                || !"planning".equalsIgnoreCase(nullToEmpty(planningView.getFailureSource()))
+                || !isPt1RetryFailureCategory(planningView.getFailureCategory())) {
+            throw new BusinessException(
+                    ErrorCode.INVALID_INPUT_VALUE,
+                    "planning 재시도 불가: retryable PT1 planning failure 상태에서만 다시 시도할 수 있습니다."
+                            + " project_id=" + projectId
+                            + ", current_status=" + project.getStatus()
+                            + ", current_step=" + project.getCurrentStep()
+                            + ", failure_source=" + planningView.getFailureSource()
+                            + ", failure_category=" + planningView.getFailureCategory()
+            );
+        }
+        commandReservationService.reserveOrThrow(
+                projectId,
+                userId,
+                "planning_retry",
+                Map.of(
+                        "intakeSubmissionId", latestIntake.getIntakeSubmissionId().toString(),
+                        "failureCategory", nullToEmpty(planningView.getFailureCategory()),
+                        "failureSource", nullToEmpty(planningView.getFailureSource())
+                )
+        );
+
+        UUID attemptId = UUID.randomUUID();
+        PlanningSession session = existingSession != null ? existingSession : PlanningSession.create(projectId, "pt1_retry");
+        session.startAttempt(attemptId, PlanningStatus.DRAFTING, "pt1_retry", "PT1 질문을 다시 생성 중입니다.");
+        planningSessionRepository.save(session);
+
+        project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
+        projectRepository.save(project);
+
+        planningView.update(
+                session.getPlanningSessionId(),
+                PlanningStatus.DRAFTING,
+                "PT1 질문을 다시 생성 중입니다.",
+                List.of(),
+                List.of(),
+                List.of(),
+                Map.of(),
+                Map.of("retry_source", "planning_retry", "previous_failure_category", nullToEmpty(planningView.getFailureCategory()))
+        );
+        planningView.updateActiveAttempt(attemptId);
+        planningViewRepository.save(planningView);
+
+        ProjectView projectView = projectViewRepository.findById(projectId)
+                .orElseGet(() -> ProjectView.from(project));
+        projectView.syncFromProject(project);
+        projectView.clearFailure();
+        projectView.updateSummaries(null, null, "PT1 질문을 다시 생성 중입니다.");
+        projectViewRepository.save(projectView);
+
+        Map<String, Object> retryPayload = new LinkedHashMap<>(
+                latestIntake.getNormalizedFormPayload() != null ? latestIntake.getNormalizedFormPayload() : Map.of()
+        );
+        retryPayload.put("attemptId", attemptId.toString());
+        retryPayload.put("__retryAttemptId", attemptId.toString());
+        retryPayload.put("__retryReason", "planning_retry");
+
+        projectWorkflowOutboxService.enqueue(new ProjectWorkflowSubmitIntakeSignal(
+                projectId,
+                latestIntake.getIntakeSubmissionId(),
+                latestIntake.getCategory().canonicalName(),
+                retryPayload
+        ));
+
+        return buildPendingPlanningResponse(project, session, "PT1 질문을 다시 생성 중입니다.");
+    }
+
+    private boolean isPt1RetryFailureCategory(String failureCategory) {
+        String category = nullToEmpty(failureCategory).toLowerCase();
+        return category.equals("planning_pt1_failed")
+                || category.equals("workflow_dispatch_dead_lettered")
+                || category.equals("llm_timeout")
+                || category.equals("llm_rate_limited")
+                || category.equals("llm_structured_output_failed");
     }
 
     private PlanningResponse buildPlanningResponse(Project project, PlanningSession session, PlanningView planningView) {
@@ -332,6 +483,41 @@ public class ProjectPlanningService {
         }
         String normalized = value.toString().trim();
         return normalized.length() > 120 ? normalized.substring(0, 120) + "..." : normalized;
+    }
+
+    private String nullToEmpty(String value) {
+        return value != null ? value : "";
+    }
+
+    private boolean isDuplicateInFlightPlanningCommand(
+            PlanningSession session,
+            String planningMode,
+            String messageType,
+            String message,
+            Map<String, Object> payload
+    ) {
+        if (session.getStatus() != PlanningStatus.DRAFTING
+                || !planningMode.equalsIgnoreCase(nullToEmpty(session.getPlanningMode()))) {
+            return false;
+        }
+        return planningMessageRepository.findByPlanningSessionIdOrderByCreatedAtAsc(session.getPlanningSessionId())
+                .stream()
+                .reduce((first, second) -> second)
+                .filter(latest -> latestMessageMatches(latest, messageType, message, payload))
+                .isPresent();
+    }
+
+    private boolean latestMessageMatches(
+            PlanningMessage latest,
+            String messageType,
+            String message,
+            Map<String, Object> payload
+    ) {
+        Map<String, Object> latestPayload = latest.getPayload() != null ? latest.getPayload() : Map.of();
+        Map<String, Object> requestedPayload = payload != null ? payload : Map.of();
+        return Objects.equals(latest.getMessageType(), messageType)
+                && Objects.equals(latest.getContent(), message)
+                && Objects.equals(latestPayload, requestedPayload);
     }
 
     private boolean isFinalizePlanningMessage(String messageType) {

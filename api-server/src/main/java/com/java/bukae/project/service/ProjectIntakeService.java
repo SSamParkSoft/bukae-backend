@@ -48,6 +48,7 @@ public class ProjectIntakeService {
     private final ProductFactSheetRepository productFactSheetRepository;
     private final ProjectWorkflowOutboxService projectWorkflowOutboxService;
     private final ProductEventRecorder productEventRecorder;
+    private final ProjectCommandReservationService commandReservationService;
 
     @Transactional
     public IntakeResponse submitIntake(
@@ -56,12 +57,31 @@ public class ProjectIntakeService {
             SubmitIntakeRequest request
     ) {
         Project project = findOwnedProjectOrThrow(projectId, userId);
-        validateIntakeSubmissionAllowed(project);
-
         ContentCategory category = parseCategory(request.category());
+        SubmitIntakeRequest.IntakePayload payload = request.payload();
+        Map<String, Object> rawPayload = buildRawPayload(category, payload);
+
+        if (!isIntakeSubmissionAllowed(project)) {
+            IntakeResponse duplicateResponse = resolveDuplicateSubmittedIntake(project, category, rawPayload);
+            if (duplicateResponse != null) {
+                log.info("intake 중복 제출 요청 무시: project_id={}, category={}", projectId, category.canonicalName());
+                return duplicateResponse;
+            }
+            validateIntakeSubmissionAllowed(project);
+        }
+
         if (project.getCategory() != null && project.getCategory() != category) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "선택된 카테고리와 제출된 카테고리가 다릅니다.");
         }
+        commandReservationService.reserveOrThrow(
+                projectId,
+                userId,
+                "submit_intake",
+                Map.of(
+                        "category", category.canonicalName(),
+                        "rawPayload", rawPayload
+                )
+        );
         if (project.getCategory() == null) {
             project.updateCategory(category);
             projectEventRepository.save(ProjectEvent.create(
@@ -83,12 +103,12 @@ public class ProjectIntakeService {
                     Map.of(
                             "frontend_category_key", category.frontendCategoryKey(),
                             "category_variant", category.planningVariantKey()
-                    )
+                )
             );
         }
-        SubmitIntakeRequest.IntakePayload payload = request.payload();
-        Map<String, Object> rawPayload = buildRawPayload(category, payload);
         Map<String, Object> normalizedPayload = buildNormalizedPayload(category, payload, projectId);
+        Map<String, Object> workflowPayload = new LinkedHashMap<>(normalizedPayload);
+        workflowPayload.put("attemptId", UUID.randomUUID().toString());
         Map<String, Object> factSheetPayload = buildProductFactSheetPayload(category, payload);
 
         int nextVersionNo = intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(projectId)
@@ -153,7 +173,7 @@ public class ProjectIntakeService {
                 projectId,
                 intakeSubmission.getIntakeSubmissionId(),
                 category.canonicalName(),
-                normalizedPayload
+                workflowPayload
         ));
 
         log.info("intake 제출 완료: project_id={}, intake_submission_id={}, version_no={}",
@@ -199,9 +219,40 @@ public class ProjectIntakeService {
     }
 
     private void validateIntakeSubmissionAllowed(Project project) {
-        if (project.getStatus() != ProjectStatus.INTAKE_READY && !isRetryableIntakeFailure(project)) {
+        if (!isIntakeSubmissionAllowed(project)) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "현재 단계에서는 intake를 제출할 수 없습니다.");
         }
+    }
+
+    private boolean isIntakeSubmissionAllowed(Project project) {
+        return project.getStatus() == ProjectStatus.INTAKE_READY || isRetryableIntakeFailure(project);
+    }
+
+    private IntakeResponse resolveDuplicateSubmittedIntake(
+            Project project,
+            ContentCategory category,
+            Map<String, Object> rawPayload
+    ) {
+        if (project.getCurrentStep() != ProjectCurrentStep.PLANNING
+                || project.getCategory() != category) {
+            return null;
+        }
+        IntakeSubmission latestIntake = intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(project.getProjectId())
+                .orElse(null);
+        if (latestIntake == null
+                || latestIntake.getCategory() != category
+                || !rawPayload.equals(latestIntake.getRawFormPayload())) {
+            return null;
+        }
+        ProductFactSheet productFactSheet = productFactSheetRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId())
+                .orElse(null);
+        return IntakeResponse.from(
+                project.getProjectId(),
+                project.getStatus().name(),
+                project.getCurrentStep().name(),
+                latestIntake,
+                productFactSheet
+        );
     }
 
     private boolean isRetryableIntakeFailure(Project project) {

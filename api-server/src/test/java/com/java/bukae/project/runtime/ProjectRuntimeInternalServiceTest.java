@@ -66,6 +66,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -157,6 +158,7 @@ class ProjectRuntimeInternalServiceTest {
         PlanningSession planningSession = PlanningSession.create(project.getProjectId(), "pt1_fast");
         PlanningResultUpsertRequest request = new PlanningResultUpsertRequest(
                 planningSession.getPlanningSessionId(),
+                planningSession.getActiveAttemptId(),
                 "pt1_fast",
                 "WAITING_FOR_USER",
                 "기획 질문이 준비되었습니다.",
@@ -219,6 +221,59 @@ class ProjectRuntimeInternalServiceTest {
     }
 
     @Test
+    @DisplayName("planning result 최초 callback은 request attemptId로 새 session activeAttemptId를 초기화해야 한다")
+    void upsertPlanningResult_shouldSeedNewSessionWithCallbackAttemptId() {
+        UUID userId = UUID.randomUUID();
+        UUID attemptId = UUID.randomUUID();
+        Project project = Project.create(userId, "attempt seed 프로젝트");
+        project.updateStatus(ProjectStatus.PLANNING_READY, ProjectCurrentStep.PLANNING);
+        PlanningResultUpsertRequest request = new PlanningResultUpsertRequest(
+                null,
+                attemptId,
+                "pt1_fast",
+                "WAITING_FOR_USER",
+                "기획 질문이 준비되었습니다.",
+                List.of(),
+                List.of(),
+                List.of(Map.of("questionId", "q1", "slotKey", "core_subject", "question", "무엇을 홍보하나요?")),
+                Map.of(),
+                Map.of("planning_surface", Map.of("mode", "pt1_fast")),
+                "Planning Brief",
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                "pt1 질문 수집",
+                false,
+                "temporal_planning",
+                "질문을 준비했습니다."
+        );
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId()))
+                .willReturn(Optional.empty());
+        given(planningSessionRepository.save(any(PlanningSession.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(planningMessageRepository.save(any(PlanningMessage.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(planningViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+        given(planningViewRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        given(briefVersionRepository.findTopByProjectIdOrderByVersionNoDesc(project.getProjectId()))
+                .willReturn(Optional.empty());
+        given(briefVersionRepository.save(any(BriefVersion.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(briefViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+        given(briefViewRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+        given(projectViewRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+
+        projectRuntimeInternalService.upsertPlanningResult(project.getProjectId(), request);
+
+        ArgumentCaptor<PlanningSession> sessionCaptor = ArgumentCaptor.forClass(PlanningSession.class);
+        verify(planningSessionRepository, atLeastOnce()).save(sessionCaptor.capture());
+        assertThat(sessionCaptor.getAllValues())
+                .extracting(PlanningSession::getActiveAttemptId)
+                .contains(attemptId);
+    }
+
+    @Test
     @DisplayName("revise 질문 저장 메시지는 PT2 단일 질문 이벤트로 구분되어야 한다")
     void upsertPlanningResult_shouldStorePt2QuestionPayload() {
         UUID userId = UUID.randomUUID();
@@ -226,6 +281,7 @@ class ProjectRuntimeInternalServiceTest {
         PlanningSession planningSession = PlanningSession.create(project.getProjectId(), "revise");
         PlanningResultUpsertRequest request = new PlanningResultUpsertRequest(
                 planningSession.getPlanningSessionId(),
+                planningSession.getActiveAttemptId(),
                 "revise",
                 "WAITING_FOR_USER",
                 "추가 질문이 준비되었습니다.",
@@ -284,6 +340,7 @@ class ProjectRuntimeInternalServiceTest {
         PlanningSession planningSession = PlanningSession.create(project.getProjectId(), "finalize");
         PlanningResultUpsertRequest request = new PlanningResultUpsertRequest(
                 planningSession.getPlanningSessionId(),
+                planningSession.getActiveAttemptId(),
                 "finalize",
                 "READY_FOR_APPROVAL",
                 "최종 기획안이 준비되었습니다.",
@@ -348,6 +405,7 @@ class ProjectRuntimeInternalServiceTest {
         Map<String, Object> artifacts = Map.of("planning_surface", Map.of("mode", "pt1_fast"));
         PlanningResultUpsertRequest request = new PlanningResultUpsertRequest(
                 planningSession.getPlanningSessionId(),
+                planningSession.getActiveAttemptId(),
                 "pt1_fast",
                 "WAITING_FOR_USER",
                 "기획 질문이 준비되었습니다.",
@@ -489,6 +547,7 @@ class ProjectRuntimeInternalServiceTest {
         );
         PlanningResultUpsertRequest request = new PlanningResultUpsertRequest(
                 planningSession.getPlanningSessionId(),
+                planningSession.getActiveAttemptId(),
                 "finalize",
                 "READY_FOR_APPROVAL",
                 "최종 기획안이 준비되었습니다.",
@@ -572,6 +631,97 @@ class ProjectRuntimeInternalServiceTest {
                         "planning_pt1_failed",
                         "PT1 질문 생성 중 오류가 발생했습니다.",
                         planningSession.getPlanningSessionId(),
+                        null
+                )
+        );
+
+        verify(projectRepository, never()).save(any(Project.class));
+        verify(planningSessionRepository, never()).save(any(PlanningSession.class));
+        verify(planningViewRepository, never()).save(any());
+        verify(projectViewRepository, never()).save(any());
+        verify(projectEventRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("active attempt가 있는 planning session은 attemptId 없는 callback을 무시해야 한다")
+    void recordProjectFailure_shouldIgnoreMissingAttemptForActivePlanningSession() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "missing attempt planning failure 프로젝트");
+        project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
+        PlanningSession planningSession = PlanningSession.create(project.getProjectId(), "pt1_fast");
+        PlanningView planningView = PlanningView.create(project.getProjectId(), planningSession.getPlanningSessionId());
+        planningView.updateActiveAttempt(planningSession.getActiveAttemptId());
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(planningSessionRepository.findByPlanningSessionIdAndProjectId(
+                planningSession.getPlanningSessionId(),
+                project.getProjectId()
+        )).willReturn(Optional.of(planningSession));
+        given(planningViewRepository.findById(project.getProjectId())).willReturn(Optional.of(planningView));
+
+        projectRuntimeInternalService.recordProjectFailure(
+                project.getProjectId(),
+                new ProjectFailureRecordRequest(
+                        "submitIntake",
+                        "handle_intake_submission",
+                        "planning",
+                        "planning_pt1_failed",
+                        "PT1 질문 생성 중 오류가 발생했습니다.",
+                        true,
+                        "잠시 후 다시 시도해 주세요.",
+                        "planning",
+                        "2026-05-18T12:00:00",
+                        "planning_pt1_failed",
+                        "PT1 질문 생성 중 오류가 발생했습니다.",
+                        planningSession.getPlanningSessionId(),
+                        null,
+                        null
+                )
+        );
+
+        verify(projectRepository, never()).save(any(Project.class));
+        verify(planningSessionRepository, never()).save(any(PlanningSession.class));
+        verify(planningViewRepository, never()).save(any());
+        verify(projectViewRepository, never()).save(any());
+        verify(projectEventRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("stale planning failure callback은 현재 retry attempt 상태를 덮지 않아야 한다")
+    void recordProjectFailure_shouldIgnoreStalePlanningAttemptFailure() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "stale planning failure 프로젝트");
+        project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
+        PlanningSession planningSession = PlanningSession.create(project.getProjectId(), "pt1_retry");
+        UUID currentAttemptId = UUID.randomUUID();
+        UUID staleAttemptId = UUID.randomUUID();
+        planningSession.startAttempt(currentAttemptId, PlanningStatus.DRAFTING, "pt1_retry", "PT1 질문을 다시 생성 중입니다.");
+        PlanningView planningView = PlanningView.create(project.getProjectId(), planningSession.getPlanningSessionId());
+        planningView.updateActiveAttempt(currentAttemptId);
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(planningSessionRepository.findByPlanningSessionIdAndProjectId(
+                planningSession.getPlanningSessionId(),
+                project.getProjectId()
+        )).willReturn(Optional.of(planningSession));
+        given(planningViewRepository.findById(project.getProjectId())).willReturn(Optional.of(planningView));
+
+        projectRuntimeInternalService.recordProjectFailure(
+                project.getProjectId(),
+                new ProjectFailureRecordRequest(
+                        "submitIntake",
+                        "handle_intake_submission",
+                        "planning",
+                        "planning_pt1_failed",
+                        "PT1 질문 생성 중 오류가 발생했습니다.",
+                        true,
+                        "잠시 후 다시 시도해 주세요.",
+                        "planning",
+                        "2026-05-18T12:00:00",
+                        "planning_pt1_failed",
+                        "PT1 질문 생성 중 오류가 발생했습니다.",
+                        planningSession.getPlanningSessionId(),
+                        staleAttemptId,
                         null
                 )
         );
@@ -1168,6 +1318,7 @@ class ProjectRuntimeInternalServiceTest {
     void completeGeneration_shouldUseCanonicalReceiptKeyForGuideContent() {
         UUID userId = UUID.randomUUID();
         Project project = Project.create(userId, "canonical generation 프로젝트");
+        project.updateStatus(ProjectStatus.GENERATION_IN_PROGRESS, ProjectCurrentStep.GENERATION);
         GenerationRequest generationRequest = GenerationRequest.create(
                 project.getProjectId(),
                 UUID.randomUUID(),
@@ -1175,6 +1326,16 @@ class ProjectRuntimeInternalServiceTest {
                 1,
                 "mvp.prompt.v1",
                 "template.route.v1"
+        );
+        generationRequest.updateStatus(com.java.bukae.project.entity.GenerationStatus.PREPARING);
+        GenerationView generationView = GenerationView.create(project.getProjectId());
+        generationView.update(
+                generationRequest.getGenerationRequestId(),
+                com.java.bukae.project.entity.GenerationStatus.PREPARING,
+                null,
+                null,
+                List.of(),
+                null
         );
         Map<String, Object> orderedGuide = linkedMap(
                 "script_payload", linkedMap("tone", "calm", "hook", "before-after"),
@@ -1190,7 +1351,7 @@ class ProjectRuntimeInternalServiceTest {
                 generationRequest.getGenerationRequestId(),
                 project.getProjectId()
         )).willReturn(Optional.of(generationRequest));
-        given(generationViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+        given(generationViewRepository.findById(project.getProjectId())).willReturn(Optional.of(generationView));
         given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
 
         projectRuntimeInternalService.completeGeneration(
@@ -1210,6 +1371,58 @@ class ProjectRuntimeInternalServiceTest {
         assertThat(receiptCaptor.getAllValues())
                 .extracting(com.java.bukae.project.entity.ProjectRuntimeCallbackReceipt::getIdempotencyKey)
                 .containsOnly(receiptCaptor.getAllValues().getFirst().getIdempotencyKey());
+    }
+
+    @Test
+    @DisplayName("stale generation 완료 callback은 현재 generation request를 덮지 않아야 한다")
+    void completeGeneration_shouldIgnoreStaleGenerationRequestCompletion() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "stale generation 프로젝트");
+        project.updateStatus(ProjectStatus.GENERATION_IN_PROGRESS, ProjectCurrentStep.GENERATION);
+        GenerationRequest staleRequest = GenerationRequest.create(
+                project.getProjectId(),
+                UUID.randomUUID(),
+                "single",
+                1,
+                "mvp.prompt.v1",
+                "template.route.v1"
+        );
+        GenerationRequest activeRequest = GenerationRequest.create(
+                project.getProjectId(),
+                UUID.randomUUID(),
+                "single",
+                1,
+                "mvp.prompt.v1",
+                "template.route.v1"
+        );
+        GenerationView generationView = GenerationView.create(project.getProjectId());
+        generationView.update(
+                activeRequest.getGenerationRequestId(),
+                com.java.bukae.project.entity.GenerationStatus.PREPARING,
+                null,
+                null,
+                List.of(),
+                null
+        );
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(generationRequestRepository.findByGenerationRequestIdAndProjectId(
+                staleRequest.getGenerationRequestId(),
+                project.getProjectId()
+        )).willReturn(Optional.of(staleRequest));
+        given(generationViewRepository.findById(project.getProjectId())).willReturn(Optional.of(generationView));
+
+        projectRuntimeInternalService.completeGeneration(
+                project.getProjectId(),
+                staleRequest.getGenerationRequestId(),
+                new GenerationCompleteRequest(Map.of("guide", "old"), "old script")
+        );
+
+        verify(generatedArtifactRepository, never()).save(any());
+        verify(generationRequestRepository, never()).save(any());
+        verify(generationViewRepository, never()).save(any());
+        verify(projectRepository, never()).save(any(Project.class));
+        verify(projectEventRepository, never()).save(any());
     }
 
     @Test

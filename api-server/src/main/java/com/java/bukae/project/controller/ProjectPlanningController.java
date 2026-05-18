@@ -57,4 +57,14 @@ public class ProjectPlanningController implements ProjectPlanningControllerDocs 
         PlanningResponse response = projectPlanningService.refreshPlanningOptions(projectId, principal.getId(), request);
         return ResponseEntity.ok(response);
     }
+
+    @PostMapping("/planning/retry")
+    @Override
+    public ResponseEntity<PlanningResponse> retryPlanning(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable UUID projectId
+    ) {
+        PlanningResponse response = projectPlanningService.retryPlanning(projectId, principal.getId());
+        return ResponseEntity.ok(response);
+    }
 }

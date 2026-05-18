@@ -66,6 +66,15 @@ OAuth 성공 리다이렉트는 기본적으로 URL query에 access token을 싣
 `GET /planning`은 planning 단계에서 실패한 프로젝트도 200으로 `failure` surface를 반환한다.
 단, 실패한 non-retryable 프로젝트의 `POST /planning/messages`, `POST /planning/refresh-options`는 상태 복구 API가 아니므로 차단된다.
 
+중복 제출 처리:
+
+- backend는 workflow outbox 단계에서 runtime `attemptId`와 command dedupe identity를 분리한다.
+- 같은 planning message 또는 refresh command가 네트워크 재시도 등으로 중복 큐잉되면 기존 outbox row를 재사용할 수 있다.
+- 같은 mutating command가 이미 처리 중이면 backend는 새 domain row를 만들지 않고 현재 pending/approved/in-progress 응답을 반환할 수 있다.
+- 완전히 동시에 들어온 동일 mutating command는 첫 요청 커밋 전까지 `429 TOO_MANY_REQUESTS`로 차단될 수 있다.
+- 프론트는 `attemptId`를 생성하지 않는다.
+- 향후 `Idempotency-Key` header를 붙일 수 있지만 현재 필수 계약은 아니다.
+
 Polling 종료 기준:
 
 - PT1/PT2 질문 표시: `clarifyingQuestions.length > 0`
@@ -235,3 +244,26 @@ GET /api/v1/projects/{projectId}/generations/{generationRequestId}/artifacts/SCR
 - `suggestedAction`: 버튼/안내 문구
 - `source`: 장애가 발생한 runtime source
 - `code`, `message`: 디버그/문의용
+
+polling 규칙:
+
+1. stage action 이후 조회 API를 polling한다.
+2. `failure == null`이면 계속 polling한다.
+3. `failure != null`이면 polling을 멈춘다.
+4. `failure.retryable == true`이면 stage별 retry action을 보여준다.
+5. retry action이 200을 반환하면 stale failure는 clear된 것으로 보고 다시 polling한다.
+
+retry action:
+
+```http
+POST /api/v1/projects/{projectId}/planning/retry
+POST /api/v1/projects/{projectId}/generations
+```
+
+- `planning/retry`: PT1/planning failure 재시도. 요청 body 없음.
+- `generations`: generation failure 재시도. 새 `generationRequestId`가 반환되므로 이후 새 id를 polling한다.
+- non-retryable failure에서는 retry API를 호출하지 않는다.
+
+retry attempt id는 backend/AI worker 내부 계약이다. 프론트는 `attemptId`를 생성하거나 전달하지 않는다.
+retry API가 200을 반환하면 기존 failure는 clear된 것으로 보고 같은 조회 API polling을 재개한다.
+늦게 도착한 이전 attempt callback은 backend에서 stale callback으로 무시된다.

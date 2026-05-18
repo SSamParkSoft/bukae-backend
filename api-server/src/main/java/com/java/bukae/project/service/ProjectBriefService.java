@@ -35,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 @Slf4j
@@ -52,6 +53,7 @@ public class ProjectBriefService {
     private final BriefViewRepository briefViewRepository;
     private final ProjectWorkflowOutboxService projectWorkflowOutboxService;
     private final ProductEventRecorder productEventRecorder;
+    private final ProjectCommandReservationService commandReservationService;
 
     public List<BriefSummaryResponse> getBriefs(UUID projectId, UUID userId) {
         findOwnedProjectOrThrow(projectId, userId);
@@ -72,9 +74,21 @@ public class ProjectBriefService {
         Project project = findOwnedProjectOrThrow(projectId, userId);
         BriefVersion briefVersion = findBriefOrThrow(projectId, briefVersionId);
 
+        if (briefVersion.getStatus() == BriefStatus.APPROVED
+                && briefVersionId.equals(project.getActiveBriefVersionId())) {
+            log.info("브리프 승인 중복 요청 무시: project_id={}, brief_version_id={}", projectId, briefVersionId);
+            return BriefDetailResponse.from(briefVersion, project.getStatus().name(), project.getCurrentStep().name());
+        }
+
         if (briefVersion.getStatus() != BriefStatus.REVIEW_READY) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "review_ready 상태의 브리프만 승인할 수 있습니다.");
         }
+        commandReservationService.reserveOrThrow(
+                projectId,
+                userId,
+                "approve_brief",
+                Map.of("briefVersionId", briefVersionId.toString())
+        );
 
         List<BriefVersion> allBriefs = briefVersionRepository.findByProjectIdOrderByVersionNoDesc(projectId);
         for (BriefVersion candidate : allBriefs) {
@@ -165,11 +179,27 @@ public class ProjectBriefService {
         }
 
         PlanningSession session = resolvePlanningSession(projectId, sourceBrief.getPlanningSessionId());
-        session.updatePlanningMode("revise");
+        String revisionNote = request.revisionNote().trim();
+        if (isDuplicateInFlightRevision(project, session, revisionNote)) {
+            log.info("브리프 수정 in-flight 중복 요청 무시: project_id={} planning_session_id={} source_brief_version_id={}",
+                    projectId, session.getPlanningSessionId(), briefVersionId);
+            return BriefDetailResponse.from(sourceBrief, project.getStatus().name(), project.getCurrentStep().name());
+        }
+        commandReservationService.reserveOrThrow(
+                projectId,
+                userId,
+                "request_brief_revision",
+                Map.of(
+                        "planningSessionId", session.getPlanningSessionId().toString(),
+                        "briefVersionId", briefVersionId.toString(),
+                        "revisionNote", revisionNote
+                )
+        );
+
+        UUID attemptId = UUID.randomUUID();
         session.incrementTurnCount();
-        session.updateStatus(PlanningStatus.DRAFTING);
         String assistantSummary = "브리프 수정 요청을 반영 중입니다.";
-        session.updateSummary(assistantSummary);
+        session.startAttempt(attemptId, PlanningStatus.DRAFTING, "revise", assistantSummary);
         planningSessionRepository.save(session);
 
         planningMessageRepository.save(PlanningMessage.create(
@@ -177,7 +207,7 @@ public class ProjectBriefService {
                 projectId,
                 "user",
                 "revision_note",
-                request.revisionNote().trim(),
+                revisionNote,
                 null
         ));
 
@@ -197,7 +227,7 @@ public class ProjectBriefService {
                 "브리프 수정 요청이 반영되었습니다.",
                 Map.of(
                         "sourceBriefVersionId", briefVersionId.toString(),
-                        "revisionNote", request.revisionNote().trim()
+                        "revisionNote", revisionNote
                 )
         ));
         productEventRecorder.recordProjectEvent(
@@ -208,20 +238,37 @@ public class ProjectBriefService {
                 project.getCategory() != null ? project.getCategory().canonicalName() : null,
                 Map.of(
                         "source_brief_version_id", briefVersionId.toString(),
-                        "revision_note_length", request.revisionNote().trim().length()
+                        "revision_note_length", revisionNote.length()
                 )
         );
 
         projectWorkflowOutboxService.enqueue(new ProjectWorkflowRequestBriefRevisionSignal(
                 projectId,
+                session.getPlanningSessionId(),
+                attemptId,
                 briefVersionId,
-                request.revisionNote().trim()
+                revisionNote
         ));
 
         log.info("브리프 수정 요청 큐잉 완료: project_id={}, source_brief_version_id={}",
                 projectId, briefVersionId);
 
         return BriefDetailResponse.from(sourceBrief, project.getStatus().name(), project.getCurrentStep().name());
+    }
+
+    private boolean isDuplicateInFlightRevision(Project project, PlanningSession session, String revisionNote) {
+        if (project.getStatus() != ProjectStatus.PLANNING_IN_PROGRESS
+                || project.getCurrentStep() != ProjectCurrentStep.PLANNING
+                || session.getStatus() != PlanningStatus.DRAFTING
+                || !"revise".equalsIgnoreCase(session.getPlanningMode())) {
+            return false;
+        }
+        return planningMessageRepository.findByPlanningSessionIdOrderByCreatedAtAsc(session.getPlanningSessionId())
+                .stream()
+                .reduce((first, second) -> second)
+                .filter(latest -> Objects.equals(latest.getMessageType(), "revision_note")
+                        && Objects.equals(latest.getContent(), revisionNote))
+                .isPresent();
     }
 
     private PlanningSession resolvePlanningSession(UUID projectId, UUID planningSessionId) {

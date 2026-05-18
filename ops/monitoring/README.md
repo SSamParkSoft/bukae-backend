@@ -3,10 +3,11 @@
 This stack provides the first operations page for the team:
 
 - Prometheus collects API, host, container, GPU, and worker metrics.
-- Grafana shows the one-page `Bukae Operations Overview` dashboard.
+- Grafana shows operations, logs, product funnel, and AI cost/quality dashboards.
 - Prometheus alert rules define the first API/GPU/worker alerts.
 - Loki stores recent API/GPU/worker logs for search in Grafana.
-- Grafana Alloy ships API Docker logs to Loki. GPU-side Alloy ships worker and Temporal file logs through a secure tunnel.
+- Grafana Alloy ships API Docker logs and Nginx monitoring-domain logs to Loki.
+  GPU-side Alloy ships worker and Temporal file logs through a secure tunnel.
 
 ## Layout
 
@@ -24,6 +25,14 @@ ops/monitoring/
     provisioning/
     dashboards/bukae-overview.json
     dashboards/bukae-logs.json
+    dashboards/bukae-product-funnel.json
+    dashboards/bukae-ai-quality.json
+  runbooks/
+    high-api-disk-usage.md
+    high-api-memory.md
+    worker-down.md
+    llm-validation-failure-spike.md
+    benchmark-source-failure-spike.md
   gpu/
     alloy-gpu.alloy
     start-log-collector.sh
@@ -58,6 +67,9 @@ ops/monitoring/
 - Prometheus and Grafana bind to `127.0.0.1` by default. Expose them publicly only behind an explicit access-control layer.
 - Loki binds to `127.0.0.1` by default. Do not expose it publicly without authentication or a restricted private network.
 - API-side Alloy reads Docker logs through the local Docker socket and forwards only Bukae monitoring/API containers.
+- API-side Alloy also reads `/var/log/nginx/monitoring_access.log` and
+  `/var/log/nginx/monitoring_error.log` as file logs. Keep those files under
+  OS logrotate control.
 - GPU-side Alloy is expected to push to Loki through a local tunnel endpoint at `127.0.0.1:13100`.
 
 ## Start
@@ -100,7 +112,10 @@ The script verifies:
 - `/admin/monitoring` is not publicly readable without authentication.
 - Prometheus, Grafana, and Loki local endpoints are up.
 - Prometheus has samples for API, GPU, and worker scrape targets.
-- Loki query API can read at least the API log stream.
+- Prometheus query API accepts product/AI metric-family queries.
+- Loki query API can read API, monitoring, and Nginx log streams.
+- Required Grafana dashboard JSON files exist.
+- API-side Alloy config contains the Nginx file log sources.
 - `bukae-api-server` Docker logs have a bounded `json-file` rotation policy.
 
 Override endpoints only when the stack is installed somewhere else:
@@ -132,7 +147,8 @@ before redirecting to Grafana.
 
 ## Log Collection
 
-API EC2 logs are collected by `bukae-alloy-api` from Docker container logs.
+API EC2 logs are collected by `bukae-alloy-api` from Docker container logs and
+monitoring-domain Nginx file logs.
 All API and monitoring containers should keep Docker logs bounded with
 `json-file` rotation. The API deploy workflow sets:
 
@@ -153,7 +169,7 @@ This protects the EC2 root volume while preserving enough recent local context
 for `docker logs --tail ...`. Longer-term log search belongs in Loki, not in
 unbounded Docker log files.
 
-Primary labels:
+Primary Docker log labels:
 
 ```text
 env="prod"
@@ -162,6 +178,17 @@ host_role="api"
 host="api-ec2"
 source="docker"
 log_type="application" | "monitoring"
+```
+
+Primary Nginx log labels:
+
+```text
+env="prod"
+service="nginx"
+host_role="api"
+host="api-ec2"
+source="file"
+log_type="access" | "error"
 ```
 
 GPU logs are collected by the user-space config under `gpu/`.
@@ -185,6 +212,8 @@ Useful queries:
 
 ```logql
 {service="api-server"} |= "ERROR"
+{service="nginx", log_type="access"}
+{service="nginx", log_type="error"} |~ "(?i)(error|failed|upstream)"
 {service="bukae-ai-worker", host_role="gpu"} |= "실패"
 {service="bukae-ai-worker"} |= "planning_pt1_failed"
 {service="bukae-ai-worker"} |= "GeminiClient"
@@ -263,6 +292,47 @@ systemctl status bukae-tcp-forwarder@19808.service
 
 Each forwarder is `Restart=always`, so a connection reset from Prometheus should
 not permanently drop the scrape target.
+
+## Product and AI Metrics
+
+Spring exports DB-backed rolling-window aggregates to Prometheus. The default
+window is 60 minutes and can be tuned with:
+
+```bash
+APP_OBSERVABILITY_METRICS_ENABLED=true
+APP_OBSERVABILITY_METRICS_WINDOW_MINUTES=60
+APP_OBSERVABILITY_METRICS_REFRESH_INTERVAL_MS=60000
+APP_OBSERVABILITY_METRICS_INITIAL_DELAY_MS=15000
+```
+
+Primary metric families:
+
+```text
+bukae_product_events_window_total
+bukae_product_events_by_step_window_total
+bukae_product_events_by_category_window_total
+bukae_ai_events_window_total
+bukae_ai_events_by_prompt_window_total
+bukae_ai_events_by_model_window_total
+bukae_ai_failures_window_total
+bukae_ai_estimated_cost_usd_window_total
+bukae_ai_tokens_window_total
+bukae_ai_cache_hit_ratio_window
+bukae_ai_latency_ms_percentile_window
+```
+
+The dashboards intentionally use aggregate metrics rather than raw prompt,
+response, cookie, token, request-body, or form-body storage.
+
+## Runbooks
+
+Runbooks live under `runbooks/` and are written for direct incident response:
+
+- `high-api-disk-usage.md`
+- `high-api-memory.md`
+- `worker-down.md`
+- `llm-validation-failure-spike.md`
+- `benchmark-source-failure-spike.md`
 
 ## Next Steps
 

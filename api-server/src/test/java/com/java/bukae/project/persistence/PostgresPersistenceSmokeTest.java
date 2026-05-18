@@ -10,6 +10,8 @@ import com.java.bukae.observability.repository.ProductEventRepository;
 import com.java.bukae.project.entity.ProjectRuntimeCallbackReceipt;
 import com.java.bukae.project.entity.ProjectWorkflowOutbox;
 import com.java.bukae.project.entity.ProjectWorkflowOutboxSignalType;
+import com.java.bukae.project.entity.ProjectCommandReservation;
+import com.java.bukae.project.repository.ProjectCommandReservationRepository;
 import com.java.bukae.project.repository.ProjectRuntimeCallbackReceiptRepository;
 import com.java.bukae.project.repository.ProjectWorkflowOutboxRepository;
 import com.java.bukae.user.entity.auth.RefreshToken;
@@ -63,6 +65,9 @@ class PostgresPersistenceSmokeTest {
 
     @Autowired
     private ProjectWorkflowOutboxRepository projectWorkflowOutboxRepository;
+
+    @Autowired
+    private ProjectCommandReservationRepository projectCommandReservationRepository;
 
     @Autowired
     private ProjectRuntimeCallbackReceiptRepository projectRuntimeCallbackReceiptRepository;
@@ -142,6 +147,37 @@ class PostgresPersistenceSmokeTest {
         );
 
         assertThatThrownBy(() -> projectWorkflowOutboxRepository.saveAndFlush(duplicate))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void projectCommandReservation_shouldEnforceCommandKey() {
+        UUID projectId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        String commandKey = "submit_intake:" + projectId + ":abcdef";
+        ProjectCommandReservation reservation = ProjectCommandReservation.reserve(
+                projectId,
+                userId,
+                "submit_intake",
+                commandKey,
+                "digest",
+                LocalDateTime.now().plusMinutes(5)
+        );
+        projectCommandReservationRepository.saveAndFlush(reservation);
+        entityManager.clear();
+
+        assertThat(projectCommandReservationRepository.existsByCommandKey(commandKey)).isTrue();
+
+        ProjectCommandReservation duplicate = ProjectCommandReservation.reserve(
+                projectId,
+                userId,
+                "submit_intake",
+                commandKey,
+                "digest",
+                LocalDateTime.now().plusMinutes(5)
+        );
+
+        assertThatThrownBy(() -> projectCommandReservationRepository.saveAndFlush(duplicate))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
@@ -245,6 +281,30 @@ class PostgresPersistenceSmokeTest {
         assertThat(savedAuditEvent.getProperties()).containsEntry("section", "overview");
         assertThat(savedAiEvent.getPayloadSummary()).containsEntry("root_keys", "scenes");
         assertThat(aiObservabilityEventRepository.existsByIdempotencyKey(idempotencyKey)).isTrue();
+        assertThat(productEventRepository.countByEventNameSince(LocalDateTime.now().minusMinutes(10)))
+                .singleElement()
+                .satisfies(row -> {
+                    assertThat(row.getLabel()).isEqualTo("benchmark:source_submit");
+                    assertThat(row.getCount()).isEqualTo(1L);
+                });
+        assertThat(aiObservabilityEventRepository.sumTokensByPromptSince(LocalDateTime.now().minusMinutes(10)))
+                .singleElement()
+                .satisfies(row -> {
+                    assertThat(row.getPromptName()).isEqualTo("generation_filming_guide_prompt");
+                    assertThat(row.getModelName()).isEqualTo("gemini-3.1-flash-lite");
+                    assertThat(row.getInputTokens()).isEqualTo(100L);
+                    assertThat(row.getOutputTokens()).isEqualTo(50L);
+                    assertThat(row.getCachedTokens()).isEqualTo(10L);
+                    assertThat(row.getBillableInputTokens()).isEqualTo(90L);
+                    assertThat(row.getBillableOutputTokens()).isEqualTo(50L);
+                });
+        assertThat(aiObservabilityEventRepository.percentileLatencyByPromptSince(LocalDateTime.now().minusMinutes(10)))
+                .singleElement()
+                .satisfies(row -> {
+                    assertThat(row.getPromptName()).isEqualTo("generation_filming_guide_prompt");
+                    assertThat(row.getP50LatencyMs()).isEqualTo(1234.0d);
+                    assertThat(row.getP95LatencyMs()).isEqualTo(1234.0d);
+                });
 
         AiObservabilityEvent duplicate = AiObservabilityEvent.create(
                 idempotencyKey,

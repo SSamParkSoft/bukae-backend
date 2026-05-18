@@ -2,7 +2,30 @@
 
 Date: 2026-05-16
 
-Status: active
+Status: completed
+
+## Completion Update - 2026-05-18
+
+Verified from local machine and API EC2:
+
+- `monitoring.bukae.co.kr` resolves to `43.201.144.113`.
+- HTTP `80` is reachable and redirects to HTTPS.
+- HTTPS `443` is reachable.
+- `https://monitoring.bukae.co.kr` returns Nginx Basic Auth `401` before credentials.
+- Grafana runs behind Nginx and is not exposed directly on public port `3000`.
+- Grafana container is bound to `127.0.0.1:3000`.
+- Prometheus is bound to `127.0.0.1:9090`.
+- Loki is bound to `127.0.0.1:3100`.
+- API server is bound to loopback and stays behind Nginx/internal access.
+- Nginx config includes Basic Auth, Certbot TLS, HSTS, and proxying to `127.0.0.1:3000`.
+- Grafana `GF_SERVER_ROOT_URL` is `https://monitoring.bukae.co.kr`.
+- API runtime env uses `APP_MONITORING_GRAFANA_BASE_URL=https://monitoring.bukae.co.kr`.
+- API runtime env keeps Prometheus and Loki query clients on local URLs.
+- `/home/ubuntu/monitoring/smoke-check.sh` passed on API EC2.
+
+This plan is complete. Follow-up observability work is tracked separately in:
+
+- `2026-05-18-product-ai-observability-followup.md`
 
 ## Goal
 
@@ -554,16 +577,16 @@ Mitigation:
 
 ## Completion Criteria
 
-- [ ] `dig monitoring.bukae.co.kr` returns `43.201.144.113`.
-- [ ] EC2 security group allows `80` and `443`.
-- [ ] EC2 security group does not expose `3000`, `9090`, `3100`.
-- [ ] Nginx proxies `monitoring.bukae.co.kr` to `127.0.0.1:3000`.
-- [ ] Basic Auth is enabled.
-- [ ] Let’s Encrypt HTTPS certificate is issued.
-- [ ] HTTP redirects to HTTPS.
-- [ ] Grafana root URL is `https://monitoring.bukae.co.kr`.
-- [ ] GitHub secret `APP_MONITORING_GRAFANA_BASE_URL` is set to `https://monitoring.bukae.co.kr`.
-- [ ] API redeploy includes updated Grafana base URL.
-- [ ] `/admin/monitoring` Grafana links open `https://monitoring.bukae.co.kr`.
-- [ ] Prometheus and Loki remain local-only.
-- [ ] Existing monitoring summary remains healthy.
+- [x] `dig monitoring.bukae.co.kr` returns `43.201.144.113`.
+- [x] EC2 security group allows `80` and `443`.
+- [x] EC2 security group does not expose `3000`, `9090`, `3100`.
+- [x] Nginx proxies `monitoring.bukae.co.kr` to `127.0.0.1:3000`.
+- [x] Basic Auth is enabled.
+- [x] Let’s Encrypt HTTPS certificate is issued.
+- [x] HTTP redirects to HTTPS.
+- [x] Grafana root URL is `https://monitoring.bukae.co.kr`.
+- [x] GitHub secret `APP_MONITORING_GRAFANA_BASE_URL` is set to `https://monitoring.bukae.co.kr`.
+- [x] API redeploy includes updated Grafana base URL.
+- [x] `/admin/monitoring` Grafana links open `https://monitoring.bukae.co.kr`.
+- [x] Prometheus and Loki remain local-only.
+- [x] Existing monitoring summary remains healthy.

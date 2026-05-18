@@ -48,6 +48,9 @@ public class PlanningSession extends BaseTimeEntity {
     @Column(name = "agent_state_ref", length = 200)
     private String agentStateRef;
 
+    @Column(name = "active_attempt_id", columnDefinition = "uuid")
+    private UUID activeAttemptId;
+
     @Column(name = "latest_summary", columnDefinition = "TEXT")
     private String latestSummary;
 
@@ -66,9 +69,18 @@ public class PlanningSession extends BaseTimeEntity {
                 .projectId(projectId)
                 .status(PlanningStatus.WAITING_FOR_USER)
                 .planningMode(planningMode)
+                .activeAttemptId(UUID.randomUUID())
                 .turnCount(0)
                 .startedAt(LocalDateTime.now())
                 .build();
+    }
+
+    public void startAttempt(UUID attemptId, PlanningStatus status, String planningMode, String latestSummary) {
+        this.activeAttemptId = attemptId != null ? attemptId : UUID.randomUUID();
+        this.status = status;
+        this.planningMode = planningMode;
+        this.latestSummary = latestSummary;
+        this.completedAt = null;
     }
 
     public void updateStatus(PlanningStatus status) {

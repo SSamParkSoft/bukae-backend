@@ -2,7 +2,7 @@
 
 ## Status
 
-- State: Implemented for backend, AI worker, and monitoring dashboard scope
+- State: completed for backend, AI worker, and monitoring dashboard foundation
 - Owner: backend / AI worker / infra / product analytics
 - Scope: Spring API, `bukae-ai` Temporal worker, project lifecycle events, LLM call telemetry, product usage events, Loki log overview, Grafana dashboards, privacy-safe payload handling.
 - Primary goal: 운영자는 장애뿐 아니라 사용자가 어떤 플로우에서 무엇을 시도했고, 어떤 AI 호출이 어떤 비용/품질/실패를 만들었는지 한 화면에서 추적할 수 있어야 한다.
@@ -10,6 +10,7 @@
   - 완료: Spring `product_events`, `ai_observability_events`, `audit_events` persistence model, server-side product lifecycle event recording, internal AI observability ingest endpoint, `bukae-ai` Gemini telemetry sink, Loki logs overview dashboard redesign, API disk/container resource panels.
   - 보류: frontend explicit click/search/view event emission. 현재 요청 범위에서는 frontend 수정 없이 server-side lifecycle event와 worker telemetry까지만 적용했다.
   - 보류: raw request/response JSON 저장. 개인정보/프롬프트/응답 원문 저장 리스크 때문에 event summary 중심으로만 구현했다.
+  - 후속: product/AI 전용 Grafana dashboard, Nginx log collection, smoke-check 확장, runbook 작성은 `2026-05-18-product-ai-observability-followup.md`에서 별도 추적한다.
 - Non-goal:
   - 모든 request/response body 원문 저장.
   - 외부 SaaS 필수 도입.

@@ -5,6 +5,7 @@ API_BASE_URL="${API_BASE_URL:-http://127.0.0.1:8080}"
 PROMETHEUS_URL="${PROMETHEUS_URL:-http://127.0.0.1:9090}"
 GRAFANA_URL="${GRAFANA_URL:-http://127.0.0.1:3000}"
 LOKI_URL="${LOKI_URL:-http://127.0.0.1:3100}"
+MONITORING_DIR="${MONITORING_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 
 failures=0
 
@@ -24,6 +25,33 @@ fail() {
 require_command() {
   if ! command -v "$1" >/dev/null 2>&1; then
     fail "required command missing: $1"
+  fi
+}
+
+require_file() {
+  local name="$1"
+  local path="$2"
+
+  if [[ -f "$path" ]]; then
+    ok "$name exists: $path"
+  else
+    fail "$name missing: $path"
+  fi
+}
+
+require_file_contains() {
+  local name="$1"
+  local path="$2"
+  local needle="$3"
+
+  if [[ ! -f "$path" ]]; then
+    fail "$name file missing: $path"
+    return
+  fi
+  if grep -Fq "$needle" "$path"; then
+    ok "$name contains expected marker"
+  else
+    fail "$name missing marker: $needle"
   fi
 }
 
@@ -116,6 +144,14 @@ if (( failures > 0 )); then
   exit "$failures"
 fi
 
+require_file "Operations dashboard" "$MONITORING_DIR/grafana/dashboards/bukae-overview.json"
+require_file "Logs dashboard" "$MONITORING_DIR/grafana/dashboards/bukae-logs.json"
+require_file "Product funnel dashboard" "$MONITORING_DIR/grafana/dashboards/bukae-product-funnel.json"
+require_file "AI cost and quality dashboard" "$MONITORING_DIR/grafana/dashboards/bukae-ai-quality.json"
+require_file_contains "Alloy Nginx access log source" "$MONITORING_DIR/alloy/api.alloy" "/var/log/nginx/monitoring_access.log"
+require_file_contains "Alloy Nginx error log source" "$MONITORING_DIR/alloy/api.alloy" "/var/log/nginx/monitoring_error.log"
+require_file_contains "Alloy Nginx Docker mount" "$MONITORING_DIR/docker-compose.yml" "/var/log/nginx:/var/log/nginx:ro"
+
 http_contains "API health" "$API_BASE_URL/actuator/health" '"status":"UP"'
 http_contains "Prometheus readiness" "$PROMETHEUS_URL/-/ready" 'Prometheus Server is Ready'
 http_contains "Grafana health" "$GRAFANA_URL/api/health" '"database"'
@@ -125,8 +161,15 @@ http_status_in "Spring admin monitoring guard" "$API_BASE_URL/admin/monitoring" 
 query_prometheus 'up{job="api-server"}'
 query_prometheus 'up{job="gpu-node"}'
 query_prometheus 'up{job="bukae-ai-worker"}'
+query_prometheus 'bukae_product_events_window_total or vector(0)'
+query_prometheus 'bukae_ai_events_window_total or vector(0)'
+query_prometheus 'bukae_ai_estimated_cost_usd_window_total or vector(0)'
+query_prometheus 'bukae_ai_latency_ms_percentile_window or vector(0)'
+query_prometheus '100 * (1 - max(node_filesystem_avail_bytes{job="api-node",mountpoint="/",fstype!~"tmpfs|overlay|squashfs"}) / clamp_min(max(node_filesystem_size_bytes{job="api-node",mountpoint="/",fstype!~"tmpfs|overlay|squashfs"}), 1))'
 query_prometheus 'container_memory_working_set_bytes{job="api-cadvisor",name=~".*bukae-api-server.*"} or container_memory_working_set_bytes{job="api-cadvisor",container_label_com_docker_compose_service="bukae-api-server"} or container_memory_working_set_bytes{job="api-cadvisor",container_label_org_label_schema_name="bukae-api-server"}'
 query_loki 'sum(count_over_time({service="api-server"}[5m]))'
+query_loki 'sum(count_over_time({service="monitoring"}[5m]))'
+query_loki 'sum(count_over_time({service="nginx"}[5m]))'
 check_api_docker_log_rotation
 
 if (( failures > 0 )); then

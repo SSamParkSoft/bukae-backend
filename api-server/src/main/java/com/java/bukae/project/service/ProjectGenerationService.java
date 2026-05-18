@@ -37,6 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 @Slf4j
@@ -57,19 +58,30 @@ public class ProjectGenerationService {
     private final GenerationViewRepository generationViewRepository;
     private final ProjectWorkflowOutboxService projectWorkflowOutboxService;
     private final ProductEventRecorder productEventRecorder;
+    private final ProjectCommandReservationService commandReservationService;
 
     @Transactional
     public GenerationResponse createGeneration(UUID projectId, UUID userId, CreateGenerationRequest request) {
         Project project = findOwnedProjectOrThrow(projectId, userId);
+        int variantCount = request.variantCount() != null ? request.variantCount() : 1;
+        String generationMode = hasText(request.generationMode()) ? request.generationMode().trim() : "single";
+
         if (project.getStatus() == ProjectStatus.GENERATION_IN_PROGRESS) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "이미 생성이 진행 중입니다.");
+            return resolveDuplicateInFlightGeneration(project, request.briefVersionId(), generationMode, variantCount);
         }
         assertGenerationEntryReady(project);
 
         BriefVersion briefVersion = resolveApprovedBrief(project, request.briefVersionId(), userId);
-
-        int variantCount = request.variantCount() != null ? request.variantCount() : 1;
-        String generationMode = hasText(request.generationMode()) ? request.generationMode().trim() : "single";
+        commandReservationService.reserveOrThrow(
+                projectId,
+                userId,
+                "request_generation",
+                Map.of(
+                        "briefVersionId", briefVersion.getBriefVersionId().toString(),
+                        "generationMode", generationMode,
+                        "variantCount", variantCount
+                )
+        );
 
         project.updateStatus(ProjectStatus.GENERATION_IN_PROGRESS, ProjectCurrentStep.GENERATION);
         projectRepository.save(project);
@@ -154,12 +166,47 @@ public class ProjectGenerationService {
         );
     }
 
+    private GenerationResponse resolveDuplicateInFlightGeneration(
+            Project project,
+            UUID requestedBriefVersionId,
+            String generationMode,
+            int variantCount
+    ) {
+        GenerationRequest latestRequest = generationRequestRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "이미 생성이 진행 중입니다."));
+        UUID expectedBriefVersionId = requestedBriefVersionId != null
+                ? requestedBriefVersionId
+                : project.getActiveBriefVersionId();
+        if (expectedBriefVersionId != null
+                && Objects.equals(latestRequest.getBriefVersionId(), expectedBriefVersionId)
+                && Objects.equals(latestRequest.getGenerationMode(), generationMode)
+                && Objects.equals(latestRequest.getVariantCount(), variantCount)) {
+            log.info("generation in-flight 중복 요청 무시: project_id={} generation_request_id={}",
+                    project.getProjectId(), latestRequest.getGenerationRequestId());
+            return GenerationResponse.from(
+                    latestRequest,
+                    null,
+                    null,
+                    Map.of(),
+                    "",
+                    List.of(),
+                    null,
+                    project.getStatus().name(),
+                    project.getCurrentStep().name()
+            );
+        }
+        throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "이미 생성이 진행 중입니다.");
+    }
+
     private void assertGenerationEntryReady(Project project) {
         ProjectStatus status = project.getStatus();
         ProjectCurrentStep currentStep = project.getCurrentStep();
         boolean readyForGeneration = status == ProjectStatus.BRIEF_APPROVED && currentStep == ProjectCurrentStep.GENERATION;
         boolean legacyReviewReady = status == ProjectStatus.BRIEF_REVIEW_READY && currentStep == ProjectCurrentStep.BRIEF_REVIEW;
-        if (readyForGeneration || legacyReviewReady) {
+        boolean retryableGenerationFailure = status == ProjectStatus.FAILED
+                && currentStep == ProjectCurrentStep.GENERATION
+                && isRetryableGenerationFailure(project.getProjectId());
+        if (readyForGeneration || legacyReviewReady || retryableGenerationFailure) {
             return;
         }
         throw new BusinessException(
@@ -168,6 +215,13 @@ public class ProjectGenerationService {
                         + "현재 상태: status=" + (status != null ? status.name() : "UNKNOWN")
                         + ", currentStep=" + (currentStep != null ? currentStep.name() : "UNKNOWN")
         );
+    }
+
+    private boolean isRetryableGenerationFailure(UUID projectId) {
+        GenerationView generationView = generationViewRepository.findById(projectId).orElse(null);
+        return generationView != null
+                && Boolean.TRUE.equals(generationView.getFailureRetryable())
+                && "generation".equalsIgnoreCase(generationView.getFailureSource());
     }
 
     public GenerationResponse getGeneration(UUID projectId, UUID generationRequestId, UUID userId) {

@@ -86,6 +86,40 @@ loki.process "docker" {
   forward_to = [loki.write.local.receiver]
 }
 
+local.file_match "nginx" {
+  path_targets = [
+    {
+      __path__   = "/var/log/nginx/monitoring_access.log",
+      env        = "prod",
+      service    = "nginx",
+      host_role  = "api",
+      host       = "api-ec2",
+      source     = "file",
+      log_type   = "access",
+    },
+    {
+      __path__   = "/var/log/nginx/monitoring_error.log",
+      env        = "prod",
+      service    = "nginx",
+      host_role  = "api",
+      host       = "api-ec2",
+      source     = "file",
+      log_type   = "error",
+    },
+  ]
+}
+
+loki.source.file "nginx" {
+  targets    = local.file_match.nginx.targets
+  forward_to = [loki.process.nginx.receiver]
+}
+
+loki.process "nginx" {
+  stage.decolorize {}
+
+  forward_to = [loki.write.local.receiver]
+}
+
 loki.write "local" {
   endpoint {
     url = "http://loki:3100/loki/api/v1/push"

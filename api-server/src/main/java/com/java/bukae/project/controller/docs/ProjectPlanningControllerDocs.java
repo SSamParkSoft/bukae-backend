@@ -163,4 +163,24 @@ public interface ProjectPlanningControllerDocs {
             @Parameter(description = "Project UUID", required = true) @PathVariable UUID projectId,
             @RequestBody @Parameter(description = "refresh mode payload", required = true) RequestPlanningRefreshRequest request
     );
+
+    @Operation(summary = "Planning 실패 재시도", description = """
+            retryable planning failure 상태에서 PT1/planning 초기화를 다시 시도합니다.
+
+            **프론트 연동 기준**
+            - `GET /planning` 응답의 `failure.retryable=true`이고 `failure.source=planning`일 때 재시도 버튼이 이 API를 호출합니다.
+            - backend는 최신 intake 제출값을 재사용해 workflow signal을 다시 큐잉합니다.
+            - 응답은 pending `PlanningResponse`이며, 이후 `GET /planning` polling으로 새 질문/실패/완료 상태를 확인합니다.
+            - non-retryable failure 또는 planning 단계가 아닌 실패에서는 400을 반환합니다.
+            """, security = @SecurityRequirement(name = "bearerAuth"))
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "planning 재시도 큐잉 성공", content = @Content(schema = @Schema(implementation = PlanningResponse.class))),
+            @ApiResponse(responseCode = "400", description = "retryable planning failure 상태가 아님", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "프로젝트 소유자가 아님", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "404", description = "프로젝트를 찾을 수 없음", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    ResponseEntity<PlanningResponse> retryPlanning(
+            @Parameter(hidden = true) UserPrincipal principal,
+            @Parameter(description = "Project UUID", required = true) @PathVariable UUID projectId
+    );
 }

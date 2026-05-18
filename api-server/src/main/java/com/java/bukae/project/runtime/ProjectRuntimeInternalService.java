@@ -244,7 +244,12 @@ public class ProjectRuntimeInternalService {
             log.info("취소된 프로젝트의 planning result upsert를 무시합니다: project_id={}", projectId);
             return;
         }
-        PlanningSession session = resolvePlanningSession(projectId, request.planningSessionId(), request.planningMode());
+        PlanningSession session = resolvePlanningSession(projectId, request.planningSessionId(), request.planningMode(), request.attemptId());
+        if (isStalePlanningAttempt(projectId, session, request.attemptId())) {
+            log.info("stale planning result callback ignored: project_id={} planning_session_id={} callback_attempt_id={} active_attempt_id={}",
+                    projectId, session.getPlanningSessionId(), request.attemptId(), session.getActiveAttemptId());
+            return;
+        }
         PlanningStatus planningStatus = parsePlanningStatus(request.planningStatus());
         Map<String, Object> planningArtifacts = copyMap(request.planningArtifacts());
         Map<String, Object> planningSurface = objectMap(planningArtifacts.get("planning_surface"));
@@ -313,6 +318,7 @@ public class ProjectRuntimeInternalService {
                 copyMap(request.canonicalSlotState()),
                 planningArtifacts
         );
+        planningView.updateActiveAttempt(resolveAttemptId(request.attemptId(), session));
         planningViewRepository.save(planningView);
 
         BriefVersion briefVersion = upsertBriefVersion(projectId, session, request, planningStatus);
@@ -586,6 +592,11 @@ public class ProjectRuntimeInternalService {
                     projectId, generationRequestId);
             return;
         }
+        if (isStaleGenerationCallback(project, generationRequestId)) {
+            log.info("stale generation 완료 콜백을 무시합니다: project_id={} generation_request_id={} status={} current_step={}",
+                    projectId, generationRequestId, project.getStatus(), project.getCurrentStep());
+            return;
+        }
 
         Map<String, Object> guideContent = copyMap(request.guideContent());
         String scriptContent = resolveScriptContent(request.scriptContent(), guideContent);
@@ -689,7 +700,7 @@ public class ProjectRuntimeInternalService {
         if (!claimRuntimeCallback(
                 projectId,
                 "project_failure",
-                failureIdempotencyKey(projectId, request, failureSource, failureCategory, occurredAt),
+                failureIdempotencyKey(projectId, request, failureSource, failureCategory, errorMessage),
                 Map.of(
                         "source", failureSource,
                         "failureCategory", failureCategory,
@@ -708,8 +719,17 @@ public class ProjectRuntimeInternalService {
         ProjectView failureProjectView = null;
 
         if ("planning".equalsIgnoreCase(failureSource)) {
-            failurePlanningSession = resolvePlanningSession(projectId, request.planningSessionId(), "revise");
+            failurePlanningSession = resolvePlanningSession(projectId, request.planningSessionId(), "revise", request.attemptId());
             failurePlanningView = planningViewRepository.findById(projectId).orElse(null);
+            if (isStalePlanningAttempt(projectId, failurePlanningSession, request.attemptId())) {
+                log.info("stale planning failure callback ignored: project_id={} planning_session_id={} callback_attempt_id={} active_attempt_id={} failure_category={}",
+                        projectId,
+                        failurePlanningSession.getPlanningSessionId(),
+                        request.attemptId(),
+                        failurePlanningSession.getActiveAttemptId(),
+                        failureCategory);
+                return;
+            }
             if (isDuplicatePlanningFailure(
                     project,
                     failurePlanningSession,
@@ -732,9 +752,22 @@ public class ProjectRuntimeInternalService {
         if ("generation".equalsIgnoreCase(failureSource)) {
             failureGenerationRequest = requestedGenerationRequest != null
                     ? requestedGenerationRequest
-                    : generationRequestRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId).orElse(null);
+                    : null;
             failureGenerationView = generationViewRepository.findById(projectId).orElse(null);
             failureProjectView = projectViewRepository.findById(projectId).orElse(null);
+            UUID generationRequestId = failureGenerationRequest != null
+                    ? failureGenerationRequest.getGenerationRequestId()
+                    : request.generationRequestId();
+            if (generationRequestId == null) {
+                log.warn("generation failure callback ignored because generationRequestId is missing: project_id={} failure_category={}",
+                        projectId, failureCategory);
+                return;
+            }
+            if (generationRequestId != null && isStaleGenerationFailure(project, failureGenerationView, generationRequestId)) {
+                log.info("stale generation failure callback ignored: project_id={} generation_request_id={} failure_category={}",
+                        projectId, generationRequestId, failureCategory);
+                return;
+            }
             if (isDuplicateGenerationFailure(
                     project,
                     failureGenerationRequest,
@@ -749,9 +782,6 @@ public class ProjectRuntimeInternalService {
                     errorCode,
                     errorMessage
             )) {
-                UUID generationRequestId = failureGenerationRequest != null
-                        ? failureGenerationRequest.getGenerationRequestId()
-                        : request.generationRequestId();
                 log.info("중복 generation failure record를 무시합니다: project_id={} generation_request_id={} failure_category={}",
                         projectId, generationRequestId, failureCategory);
                 return;
@@ -804,6 +834,7 @@ public class ProjectRuntimeInternalService {
                     failureSource,
                     occurredAt
             );
+            planningView.updateActiveAttempt(resolveAttemptId(request.attemptId(), session));
             planningViewRepository.save(planningView);
         }
 
@@ -1073,6 +1104,7 @@ public class ProjectRuntimeInternalService {
                 "planning_result",
                 projectId.toString(),
                 session.getPlanningSessionId().toString(),
+                request.attemptId() != null ? request.attemptId().toString() : "",
                 defaultIfBlank(request.planningMode(), "initial"),
                 planningStatus.name(),
                 checksumCanonical(planningArtifacts),
@@ -1100,7 +1132,7 @@ public class ProjectRuntimeInternalService {
             ProjectFailureRecordRequest request,
             String failureSource,
             String failureCategory,
-            LocalDateTime occurredAt
+            String errorMessage
     ) {
         return callbackKey(
                 "project_failure",
@@ -1109,9 +1141,10 @@ public class ProjectRuntimeInternalService {
                 defaultIfBlank(request.signalName(), ""),
                 defaultIfBlank(request.operationName(), ""),
                 request.planningSessionId() != null ? request.planningSessionId().toString() : "",
+                request.attemptId() != null ? request.attemptId().toString() : "",
                 request.generationRequestId() != null ? request.generationRequestId().toString() : "",
                 failureCategory,
-                occurredAt.toString()
+                checksum(defaultIfBlank(errorMessage, "")).substring(0, 32)
         );
     }
 
@@ -1211,7 +1244,48 @@ public class ProjectRuntimeInternalService {
         return hasGuide && hasScript;
     }
 
-    private PlanningSession resolvePlanningSession(UUID projectId, UUID requestedSessionId, String planningMode) {
+    private UUID resolveAttemptId(UUID callbackAttemptId, PlanningSession session) {
+        if (callbackAttemptId != null) {
+            return callbackAttemptId;
+        }
+        return session.getActiveAttemptId();
+    }
+
+    private boolean isStalePlanningAttempt(UUID projectId, PlanningSession session, UUID callbackAttemptId) {
+        if (callbackAttemptId == null) {
+            log.warn("planning callback arrived without attempt id: project_id={} planning_session_id={} active_attempt_id={}",
+                    projectId, session.getPlanningSessionId(), session.getActiveAttemptId());
+            return session.getActiveAttemptId() != null;
+        }
+        if (session.getActiveAttemptId() == null) {
+            return false;
+        }
+        return !Objects.equals(session.getActiveAttemptId(), callbackAttemptId);
+    }
+
+    private boolean isStaleGenerationCallback(Project project, UUID generationRequestId) {
+        if (project.getStatus() != ProjectStatus.GENERATION_IN_PROGRESS
+                || project.getCurrentStep() != ProjectCurrentStep.GENERATION) {
+            return true;
+        }
+        GenerationView generationView = generationViewRepository.findById(project.getProjectId()).orElse(null);
+        return generationView != null
+                && generationView.getGenerationRequestId() != null
+                && !Objects.equals(generationView.getGenerationRequestId(), generationRequestId);
+    }
+
+    private boolean isStaleGenerationFailure(Project project, GenerationView generationView, UUID generationRequestId) {
+        if (generationView == null || generationView.getGenerationRequestId() == null) {
+            return false;
+        }
+        if (!Objects.equals(generationView.getGenerationRequestId(), generationRequestId)) {
+            return true;
+        }
+        return project.getStatus() != ProjectStatus.GENERATION_IN_PROGRESS
+                && project.getStatus() != ProjectStatus.FAILED;
+    }
+
+    private PlanningSession resolvePlanningSession(UUID projectId, UUID requestedSessionId, String planningMode, UUID attemptId) {
         if (requestedSessionId != null) {
             return planningSessionRepository.findByPlanningSessionIdAndProjectId(requestedSessionId, projectId)
                     .orElseThrow(() -> new BusinessException(
@@ -1220,7 +1294,13 @@ public class ProjectRuntimeInternalService {
                     ));
         }
         return planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
-                .orElseGet(() -> planningSessionRepository.save(PlanningSession.create(projectId, defaultIfBlank(planningMode, "initial"))));
+                .orElseGet(() -> {
+                    PlanningSession session = PlanningSession.create(projectId, defaultIfBlank(planningMode, "initial"));
+                    if (attemptId != null) {
+                        session.startAttempt(attemptId, session.getStatus(), session.getPlanningMode(), session.getLatestSummary());
+                    }
+                    return planningSessionRepository.save(session);
+                });
     }
 
     private BriefVersion upsertBriefVersion(

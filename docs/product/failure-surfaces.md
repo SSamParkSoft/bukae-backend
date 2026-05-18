@@ -18,6 +18,43 @@
 - project detail, planning, generation 응답이 같은 failure surface를 공유해야 한다.
 - fallback 분석 모드가 있으면 화면에도 일관되게 노출돼야 한다.
 
+## Retry 계약
+
+프론트는 stage별 조회 API를 polling하다가 `failure != null`이면 polling을 멈춘다.
+
+- `failure.retryable=false`
+  - 버튼 없이 `summary`, `suggestedAction`을 보여준다.
+- `failure.retryable=true`
+  - 같은 단계의 다시 시도 버튼을 보여준다.
+  - 프론트는 LLM을 직접 재시도하지 않고 backend retry API만 호출한다.
+
+stage별 retry action:
+
+- `source=planning`
+  - PT1/planning 초기화 실패는 `POST /api/v1/projects/{projectId}/planning/retry`를 호출한다.
+  - backend는 최신 intake 제출값을 재사용해 workflow signal을 다시 큐잉한다.
+- `source=generation`
+  - `POST /api/v1/projects/{projectId}/generations`를 다시 호출한다.
+  - 실패한 `generationRequestId`를 재사용하지 않고 새 generation request를 만든다.
+- `source=benchmark`
+  - 기존 benchmark 제출 API를 다시 호출한다.
+  - 너무 긴 영상, 인증 필요처럼 사용자 입력 수정이 필요한 failure는 non-retryable로 둔다.
+
+retry request가 accept되면 backend는 stale failure를 clear하고 pending response를 반환한다.
+
+## Retry attempt fencing
+
+재시도는 같은 작업을 다시 누르는 것이 아니라 새 attempt를 시작하는 것이다.
+
+- planning retry는 기존 planning session을 유지하되 내부 `activeAttemptId`를 새로 발급한다.
+- `submitIntake` 기반 PT1 retry signal은 `normalizedPayload.__retryReason=planning_retry`와 `normalizedPayload.__retryAttemptId`를 포함한다.
+- AI worker는 planning result/failure persistence payload에 `attemptId`를 전달한다.
+- backend는 callback의 `attemptId`가 현재 `activeAttemptId`와 다르면 stale callback으로 보고 project/view 상태를 변경하지 않는다.
+- generation retry는 새 `generationRequestId`를 발급한다.
+- backend는 generation completion/failure callback의 `generationRequestId`가 현재 `generationView.generationRequestId`와 다르면 stale callback으로 보고 무시한다.
+
+이 규칙 때문에 이전 attempt가 늦게 성공하거나 실패해도 새 retry 상태를 덮지 않는다.
+
 ## 운영 알림 규칙
 
 - Controller 레벨 `BusinessException`은 사용자에게 표준 `ErrorResponse`로 반환한다.

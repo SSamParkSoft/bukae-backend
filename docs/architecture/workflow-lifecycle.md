@@ -36,4 +36,14 @@
 
 - 단계별 write model과 project status를 유지한다.
 - workflow signal을 올바른 시점에 보낸다.
+- workflow outbox dedupe는 사용자/API command identity와 runtime attempt identity를 분리한다.
+- `attemptId`, `__retryAttemptId`, trace id, timestamp 같은 volatile field는 outbox dedupe hash에 직접 반영하지 않는다.
+- 같은 semantic command가 중복 제출되면 기존 outbox row를 재사용하고, 명시적 retry command는 기존 실패 command와 분리한다.
 - 결과와 failure를 projection/API로 노출한다.
+- retryable AI failure는 frontend가 같은 단계에서 재시도할 수 있도록 projection failure와 retry action을 함께 제공한다.
+- PT1은 intake 제출로 시작되지만 실패 surface는 `planning`으로 기록한다.
+- generation retry는 실패한 request를 재사용하지 않고 새 generation request를 만든다.
+- planning retry는 기존 planning session을 유지하되 `activeAttemptId`를 새로 발급한다.
+- planning result/failure callback은 `attemptId`가 현재 active attempt와 일치할 때만 projection을 변경한다.
+- generation result/failure callback은 `generationRequestId`가 현재 active generation view와 일치할 때만 projection을 변경한다.
+- stale callback은 정상적인 비동기 지연으로 보고 project 상태를 변경하지 않는다.

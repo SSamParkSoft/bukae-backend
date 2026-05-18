@@ -3,12 +3,14 @@ package com.java.bukae.project.workflow;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.java.bukae.project.dto.internal.request.ProjectFailureRecordRequest;
 import com.java.bukae.project.entity.ProjectWorkflowOutbox;
 import com.java.bukae.project.entity.ProjectWorkflowOutboxSignalType;
 import com.java.bukae.project.entity.ProjectWorkflowOutboxStatus;
 import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectWorkflowOutboxRepository;
+import com.java.bukae.project.runtime.ProjectRuntimeInternalService;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowApproveBriefSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowCreateGenerationSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowRequestBriefRevisionSignal;
@@ -31,7 +33,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -48,8 +52,21 @@ public class ProjectWorkflowOutboxService {
     private final ProjectWorkflowOutboxRepository outboxRepository;
     private final ProjectRepository projectRepository;
     private final TemporalWorkflowGateway temporalWorkflowGateway;
+    private final ProjectRuntimeInternalService projectRuntimeInternalService;
     private final ObjectMapper objectMapper;
     private final PlatformTransactionManager transactionManager;
+
+    private static final List<String> VOLATILE_DEDUPE_KEYS = List.of(
+            "attemptId",
+            "planningAttemptId",
+            "__retryAttemptId",
+            "traceId",
+            "requestId",
+            "approvedByUserId",
+            "occurredAt",
+            "receivedAt",
+            "timestamp"
+    );
 
     @Value("${app.temporal.outbox.enabled:true}")
     private boolean enabled;
@@ -61,31 +78,37 @@ public class ProjectWorkflowOutboxService {
     private int maxAttempts;
 
     public UUID enqueue(ProjectWorkflowStartRequest request) {
-        return enqueue(ProjectWorkflowOutboxSignalType.START_PROJECT, request.projectId(), request);
+        return enqueue(ProjectWorkflowOutboxSignalType.START_PROJECT, request.projectId(), "start_project", request);
     }
 
     public UUID enqueue(ProjectWorkflowSubmitBenchmarkSignal signal) {
-        return enqueue(ProjectWorkflowOutboxSignalType.SUBMIT_BENCHMARK, signal.projectId(), signal);
+        return enqueue(ProjectWorkflowOutboxSignalType.SUBMIT_BENCHMARK, signal.projectId(), "submit_benchmark", signal);
     }
 
     public UUID enqueue(ProjectWorkflowSubmitIntakeSignal signal) {
-        return enqueue(ProjectWorkflowOutboxSignalType.SUBMIT_INTAKE, signal.projectId(), signal);
+        String commandType = "planning_retry".equals(signal.normalizedPayload().get("__retryReason"))
+                ? "planning_retry"
+                : "submit_intake";
+        return enqueue(ProjectWorkflowOutboxSignalType.SUBMIT_INTAKE, signal.projectId(), commandType, signal);
     }
 
     public UUID enqueue(ProjectWorkflowSubmitPlanningMessageSignal signal) {
-        return enqueue(ProjectWorkflowOutboxSignalType.SUBMIT_PLANNING_MESSAGE, signal.projectId(), signal);
+        String commandType = "refresh_request".equals(signal.messageType())
+                ? "planning_refresh"
+                : "planning_message";
+        return enqueue(ProjectWorkflowOutboxSignalType.SUBMIT_PLANNING_MESSAGE, signal.projectId(), commandType, signal);
     }
 
     public UUID enqueue(ProjectWorkflowApproveBriefSignal signal) {
-        return enqueue(ProjectWorkflowOutboxSignalType.APPROVE_BRIEF, signal.projectId(), signal);
+        return enqueue(ProjectWorkflowOutboxSignalType.APPROVE_BRIEF, signal.projectId(), "approve_brief", signal);
     }
 
     public UUID enqueue(ProjectWorkflowRequestBriefRevisionSignal signal) {
-        return enqueue(ProjectWorkflowOutboxSignalType.REQUEST_BRIEF_REVISION, signal.projectId(), signal);
+        return enqueue(ProjectWorkflowOutboxSignalType.REQUEST_BRIEF_REVISION, signal.projectId(), "request_brief_revision", signal);
     }
 
     public UUID enqueue(ProjectWorkflowCreateGenerationSignal signal) {
-        return enqueue(ProjectWorkflowOutboxSignalType.REQUEST_GENERATION, signal.projectId(), signal);
+        return enqueue(ProjectWorkflowOutboxSignalType.REQUEST_GENERATION, signal.projectId(), "request_generation", signal);
     }
 
     @Scheduled(fixedDelayString = "${app.temporal.outbox.dispatch-interval-ms:5000}")
@@ -127,16 +150,28 @@ public class ProjectWorkflowOutboxService {
         }
     }
 
-    private UUID enqueue(ProjectWorkflowOutboxSignalType signalType, UUID projectId, Object signal) {
-        Map<String, Object> payload = objectMapper.convertValue(signal, MAP_TYPE);
-        String dedupeKey = buildDedupeKey(signalType, projectId, payload);
+    public UUID enqueue(ProjectWorkflowCommandEnvelope envelope) {
+        String dedupeKey = buildDedupeKey(
+                envelope.signalType(),
+                envelope.projectId(),
+                envelope.commandType(),
+                envelope.commandIdempotencyKey(),
+                envelope.dedupePayload()
+        );
 
         Optional<ProjectWorkflowOutbox> existing = outboxRepository.findByDedupeKey(dedupeKey);
         if (existing.isPresent()) {
+            log.info("Temporal outbox duplicate command suppressed: outbox_id={} signal_type={} project_id={} command_type={}",
+                    existing.get().getOutboxId(), envelope.signalType(), envelope.projectId(), envelope.commandType());
             return existing.get().getOutboxId();
         }
 
-        ProjectWorkflowOutbox outbox = ProjectWorkflowOutbox.pending(projectId, signalType, dedupeKey, payload);
+        ProjectWorkflowOutbox outbox = ProjectWorkflowOutbox.pending(
+                envelope.projectId(),
+                envelope.signalType(),
+                dedupeKey,
+                envelope.signalPayload()
+        );
         try {
             outboxRepository.save(outbox);
         } catch (DataIntegrityViolationException duplicate) {
@@ -146,6 +181,23 @@ public class ProjectWorkflowOutboxService {
         }
         registerAfterCommitDispatch(outbox.getOutboxId());
         return outbox.getOutboxId();
+    }
+
+    private UUID enqueue(
+            ProjectWorkflowOutboxSignalType signalType,
+            UUID projectId,
+            String commandType,
+            Object signal
+    ) {
+        Map<String, Object> payload = objectMapper.convertValue(signal, MAP_TYPE);
+        return enqueue(new ProjectWorkflowCommandEnvelope(
+                signalType,
+                projectId,
+                commandType,
+                null,
+                payload,
+                stableDedupePayload(payload)
+        ));
     }
 
     private void registerAfterCommitDispatch(UUID outboxId) {
@@ -204,18 +256,146 @@ public class ProjectWorkflowOutboxService {
 
     private void markFailed(UUID outboxId, RuntimeException exception) {
         TransactionTemplate tx = newDispatchTransactionTemplate();
-        tx.executeWithoutResult(status -> outboxRepository.findById(outboxId).ifPresent(outbox -> {
+        DeadLetterFailure deadLetterFailure = tx.execute(status -> outboxRepository.findById(outboxId).map(outbox -> {
             if (outbox.getAttemptCount() >= maxAttempts) {
-                outbox.markDeadLettered(rootMessage(exception));
+                String failureMessage = rootMessage(exception);
+                outbox.markDeadLettered(failureMessage);
                 outboxRepository.save(outbox);
                 log.error("Temporal outbox dispatch dead-lettered: outbox_id={} signal_type={} project_id={} attempts={}",
                         outbox.getOutboxId(), outbox.getSignalType(), outbox.getProjectId(), outbox.getAttemptCount());
-                return;
+                return DeadLetterFailure.from(outbox, failureMessage);
             }
             long delaySeconds = Math.min(300L, 5L * (1L << Math.min(outbox.getAttemptCount(), 5)));
             outbox.markFailed(rootMessage(exception), LocalDateTime.now().plusSeconds(delaySeconds));
             outboxRepository.save(outbox);
-        }));
+            return null;
+        }).orElse(null));
+        if (deadLetterFailure != null) {
+            recordDeadLetterFailure(deadLetterFailure);
+        }
+    }
+
+    private void recordDeadLetterFailure(DeadLetterFailure failure) {
+        if (failure.signalType() == ProjectWorkflowOutboxSignalType.APPROVE_BRIEF) {
+            log.error("Temporal approveBrief outbox dead-lettered without stale-safe failure fence: outbox_id={} project_id={}",
+                    failure.outboxId(), failure.projectId());
+            return;
+        }
+        try {
+            projectRuntimeInternalService.recordProjectFailure(
+                    failure.projectId(),
+                    new ProjectFailureRecordRequest(
+                        failure.signalType().name(),
+                        "dispatch_workflow_signal",
+                        failureStageFromSignal(failure.signalType()),
+                        "workflow_dispatch_dead_lettered",
+                        "워크플로 신호 전달이 반복 실패했습니다.",
+                        true,
+                        "잠시 후 다시 시도해 주세요. 반복되면 Temporal/API 연결 상태를 점검해야 합니다.",
+                        sourceFromSignal(failure.signalType()),
+                        LocalDateTime.now().toString(),
+                        "workflow_dispatch_dead_lettered",
+                        failure.failureMessage(),
+                        planningSessionId(failure),
+                        attemptId(failure),
+                        generationRequestId(failure)
+                    )
+            );
+        } catch (RuntimeException exception) {
+            log.error("Temporal outbox dead-letter failure surfacing failed: outbox_id={} signal_type={} project_id={}",
+                    failure.outboxId(), failure.signalType(), failure.projectId(), exception);
+        }
+    }
+
+    private String sourceFromSignal(ProjectWorkflowOutboxSignalType signalType) {
+        return switch (signalType) {
+            case SUBMIT_BENCHMARK -> "benchmark";
+            case SUBMIT_INTAKE, SUBMIT_PLANNING_MESSAGE, REQUEST_BRIEF_REVISION -> "planning";
+            case REQUEST_GENERATION -> "generation";
+            case START_PROJECT, APPROVE_BRIEF -> "project";
+        };
+    }
+
+    private String failureStageFromSignal(ProjectWorkflowOutboxSignalType signalType) {
+        return switch (signalType) {
+            case SUBMIT_BENCHMARK -> "BENCHMARK_ANALYSIS";
+            case SUBMIT_INTAKE, SUBMIT_PLANNING_MESSAGE, REQUEST_BRIEF_REVISION -> "PLANNING";
+            case REQUEST_GENERATION -> "GENERATION";
+            case START_PROJECT, APPROVE_BRIEF -> "PROJECT_CREATED";
+        };
+    }
+
+    private UUID generationRequestId(DeadLetterFailure failure) {
+        return payloadUuid(failure, "generationRequestId", "generation_request_id");
+    }
+
+    private UUID planningSessionId(DeadLetterFailure failure) {
+        return payloadUuid(failure, "planningSessionId", "planning_session_id");
+    }
+
+    private UUID attemptId(DeadLetterFailure failure) {
+        return payloadUuid(failure, "attemptId", "planningAttemptId", "__retryAttemptId");
+    }
+
+    private UUID payloadUuid(DeadLetterFailure failure, String... keys) {
+        if (failure.payload() == null) {
+            return null;
+        }
+        UUID value = parseUuidFromMap(failure.payload(), keys);
+        if (value != null) {
+            return value;
+        }
+        Object normalizedPayload = failure.payload().get("normalizedPayload");
+        if (normalizedPayload instanceof Map<?, ?> nestedPayload) {
+            value = parseUuidFromMap(nestedPayload, keys);
+            if (value != null) {
+                return value;
+            }
+        }
+        Object nestedPayload = failure.payload().get("payload");
+        if (nestedPayload instanceof Map<?, ?> nestedMap) {
+            return parseUuidFromMap(nestedMap, keys);
+        }
+        return null;
+    }
+
+    private UUID parseUuidFromMap(Map<?, ?> payload, String... keys) {
+        for (String key : keys) {
+            UUID value = parseUuid(payload.get(key));
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private UUID parseUuid(Object rawValue) {
+        if (rawValue == null) {
+            return null;
+        }
+        try {
+            return UUID.fromString(rawValue.toString());
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    private record DeadLetterFailure(
+            UUID outboxId,
+            UUID projectId,
+            ProjectWorkflowOutboxSignalType signalType,
+            Map<String, Object> payload,
+            String failureMessage
+    ) {
+        private static DeadLetterFailure from(ProjectWorkflowOutbox outbox, String failureMessage) {
+            return new DeadLetterFailure(
+                    outbox.getOutboxId(),
+                    outbox.getProjectId(),
+                    outbox.getSignalType(),
+                    outbox.getPayload(),
+                    failureMessage
+            );
+        }
     }
 
     private void markDeadLettered(UUID outboxId, String reason) {
@@ -310,12 +490,59 @@ public class ProjectWorkflowOutboxService {
         return tx;
     }
 
-    private String buildDedupeKey(ProjectWorkflowOutboxSignalType signalType, UUID projectId, Map<String, Object> payload) {
+    private Map<String, Object> stableDedupePayload(Map<String, Object> payload) {
+        return sanitizeDedupeMap(payload);
+    }
+
+    private Map<String, Object> sanitizeDedupeMap(Map<?, ?> payload) {
+        if (payload == null || payload.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Object> sanitized = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : payload.entrySet()) {
+            String key = String.valueOf(entry.getKey());
+            if (isVolatileDedupeKey(key)) {
+                continue;
+            }
+            sanitized.put(key, sanitizeDedupeValue(entry.getValue()));
+        }
+        return Collections.unmodifiableMap(sanitized);
+    }
+
+    private Object sanitizeDedupeValue(Object value) {
+        if (value instanceof Map<?, ?> nestedMap) {
+            return sanitizeDedupeMap(nestedMap);
+        }
+        if (value instanceof List<?> nestedList) {
+            return nestedList.stream()
+                    .map(this::sanitizeDedupeValue)
+                    .toList();
+        }
+        return value;
+    }
+
+    private boolean isVolatileDedupeKey(String key) {
+        return VOLATILE_DEDUPE_KEYS.stream().anyMatch(volatileKey -> volatileKey.equalsIgnoreCase(key));
+    }
+
+    private String buildDedupeKey(
+            ProjectWorkflowOutboxSignalType signalType,
+            UUID projectId,
+            String commandType,
+            String commandIdempotencyKey,
+            Map<String, Object> dedupePayload
+    ) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            Map<String, Object> canonicalCommand = new LinkedHashMap<>();
+            canonicalCommand.put("commandType", commandType);
+            if (commandIdempotencyKey != null && !commandIdempotencyKey.isBlank()) {
+                canonicalCommand.put("commandIdempotencyKey", commandIdempotencyKey.trim());
+            }
+            canonicalCommand.put("payload", dedupePayload);
             String canonicalPayload = objectMapper.writer()
                     .with(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
-                    .writeValueAsString(payload);
+                    .writeValueAsString(canonicalCommand);
             byte[] hash = digest.digest(canonicalPayload.getBytes(StandardCharsets.UTF_8));
             return signalType.name() + ":" + projectId + ":" + HexFormat.of().formatHex(hash).substring(0, 32);
         } catch (Exception exception) {

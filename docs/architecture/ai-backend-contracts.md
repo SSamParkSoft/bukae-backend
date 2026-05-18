@@ -35,6 +35,10 @@
 - `POST /planning/refresh-options`는 별도 signal이 아니라 `refresh_request` 타입의 planning message로 변환된다.
 - MVP에서 `submitIntake`는 heavy planning engine을 바로 실행하지 않는다.
   - `submitIntake` 이후 AI worker는 선택된 카테고리 variant에 맞는 fast pt.1 질문 생성을 수행한다.
+- planning retry용 `submitIntake` signal은 `normalizedPayload.__retryReason=planning_retry`와 `normalizedPayload.__retryAttemptId`를 포함한다.
+- AI worker는 PT1/planning result와 failure persistence payload에 `attemptId`를 포함해야 한다.
+- backend는 `attemptId`가 현재 planning session의 `activeAttemptId`와 다르면 stale callback으로 무시한다.
+- generation callback은 `generationRequestId` 자체가 attempt fence다. 현재 `generationView.generationRequestId`와 다르면 stale callback으로 무시한다.
   - 프론트 8개 카테고리는 Spring에서 서로 다른 category로 보존한다.
     - `product-promo` -> `PRODUCT_PROMOTION`
     - `information` -> `INFORMATION`

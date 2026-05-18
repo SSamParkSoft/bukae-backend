@@ -39,6 +39,9 @@ public class PlanningView {
     @Column(name = "planning_session_id", columnDefinition = "uuid")
     private UUID planningSessionId;
 
+    @Column(name = "active_attempt_id", columnDefinition = "uuid")
+    private UUID activeAttemptId;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "planning_status", length = 50)
     private PlanningStatus planningStatus;
@@ -92,6 +95,10 @@ public class PlanningView {
                 .projectId(projectId)
                 .planningSessionId(planningSessionId)
                 .build();
+    }
+
+    public void updateActiveAttempt(UUID activeAttemptId) {
+        this.activeAttemptId = activeAttemptId;
     }
 
     public void update(

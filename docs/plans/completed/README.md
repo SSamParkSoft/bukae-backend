@@ -18,4 +18,10 @@
 - `2026-05-16-spring-risk-remediation-plan.md`
 - `2026-05-16-admin-observability-dashboard.md`
 - `2026-05-16-centralized-log-observability.md`
+- `2026-05-16-monitoring-domain-exposure.md`
 - `2026-05-16-observability-hardening-without-domain.md`
+- `2026-05-18-product-ai-observability-plan.md`
+- `2026-05-18-product-ai-observability-followup.md`
+- `2026-05-18-ai-failure-retry-contract-hardening.md`
+- `2026-05-18-retry-attempt-fencing-hardening.md`
+- `2026-05-18-command-idempotency-and-observability-hardening.md`

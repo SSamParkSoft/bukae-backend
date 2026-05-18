@@ -5,6 +5,7 @@ import com.java.bukae.observability.service.ProductEventRecorder;
 import com.java.bukae.project.dto.request.SubmitIntakeRequest;
 import com.java.bukae.project.dto.response.IntakeResponse;
 import com.java.bukae.project.entity.ContentCategory;
+import com.java.bukae.project.entity.IntakeSubmission;
 import com.java.bukae.project.entity.ProductFactSheet;
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectCurrentStep;
@@ -27,6 +28,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -36,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -56,6 +59,8 @@ class ProjectIntakeServiceTest {
     private ProjectWorkflowOutboxService projectWorkflowOutboxService;
     @Mock
     private ProductEventRecorder productEventRecorder;
+    @Mock
+    private ProjectCommandReservationService commandReservationService;
 
     @InjectMocks
     private ProjectIntakeService projectIntakeService;
@@ -131,6 +136,74 @@ class ProjectIntakeServiceTest {
                 .isEqualTo("집 거실에서 제품 사용 장면 촬영 가능");
         assertThat(((Map<?, ?>) response.normalizedFormPayload().get("input_quality")).get("completeness_score")).isEqualTo(1.0);
         assertThat(signalCaptor.getValue().category()).isEqualTo("PRODUCT_PROMOTION");
+        assertThat(response.normalizedFormPayload()).doesNotContainKey("attemptId");
+        assertThat(signalCaptor.getValue().normalizedPayload()).containsKey("attemptId");
+    }
+
+    @Test
+    @DisplayName("이미 제출된 동일 intake 재요청은 기존 intake를 반환하고 signal을 다시 보내지 않아야 한다")
+    void submitIntake_shouldReturnExistingIntakeForDuplicateSubmittedPayload() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+        project.updateCategory(ContentCategory.PRODUCT_PROMOTION);
+        project.updateStatus(ProjectStatus.PLANNING_READY, ProjectCurrentStep.PLANNING);
+        Map<String, Object> rawPayload = new LinkedHashMap<>();
+        rawPayload.put("category", "PRODUCT_PROMOTION");
+        rawPayload.put("frontendCategoryKey", "product-promo");
+        rawPayload.put("frontend_category_key", "product-promo");
+        rawPayload.put("categoryVariant", "product_promotion");
+        rawPayload.put("category_variant", "product_promotion");
+        rawPayload.put("category_custom", null);
+        rawPayload.put("face_exposure_plan", "face-cam");
+        rawPayload.put("face_exposure_custom", null);
+        rawPayload.put("target_duration_sec", 25);
+        rawPayload.put("shoot_planned", true);
+        rawPayload.put("shoot_environment", "집 거실에서 제품 사용 장면 촬영 가능");
+        rawPayload.put("core_material", "집에서 제품 사용 장면과 패키지 컷");
+        IntakeSubmission latestIntake = IntakeSubmission.create(
+                project.getProjectId(),
+                ContentCategory.PRODUCT_PROMOTION,
+                1,
+                rawPayload,
+                Map.of("required_fields_completed", true)
+        );
+        setAuditFields(latestIntake);
+        ProductFactSheet productFactSheet = ProductFactSheet.create(
+                project.getProjectId(),
+                latestIntake.getIntakeSubmissionId(),
+                ContentCategory.PRODUCT_PROMOTION,
+                Map.of("one_line_intro", "집에서 제품 사용 장면과 패키지 컷")
+        );
+        setAuditFields(productFactSheet);
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(project.getProjectId()))
+                .willReturn(Optional.of(latestIntake));
+        given(productFactSheetRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(productFactSheet));
+
+        IntakeResponse response = projectIntakeService.submitIntake(
+                project.getProjectId(),
+                userId,
+                new SubmitIntakeRequest(
+                        "PRODUCT_PROMOTION",
+                        new SubmitIntakeRequest.IntakePayload(
+                                null,
+                                "face-cam",
+                                null,
+                                25,
+                                true,
+                                "집 거실에서 제품 사용 장면 촬영 가능",
+                                "집에서 제품 사용 장면과 패키지 컷"
+                        )
+                )
+        );
+
+        assertThat(response.intakeSubmissionId()).isEqualTo(latestIntake.getIntakeSubmissionId());
+        assertThat(response.projectStatus()).isEqualTo(ProjectStatus.PLANNING_READY.name());
+        verify(intakeSubmissionRepository, never()).save(any());
+        verify(productFactSheetRepository, never()).save(any());
+        verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowSubmitIntakeSignal.class));
     }
 
     @Test
@@ -186,6 +259,8 @@ class ProjectIntakeServiceTest {
         assertThat(response.productFactSheet()).containsEntry("categoryVariant", "self_narrative");
         assertThat(signalCaptor.getValue().category()).isEqualTo("SELF_NARRATIVE");
         assertThat(signalCaptor.getValue().normalizedPayload()).containsEntry("frontendCategoryKey", "self-narrative");
+        assertThat(response.normalizedFormPayload()).doesNotContainKey("attemptId");
+        assertThat(signalCaptor.getValue().normalizedPayload()).containsKey("attemptId");
     }
 
     @Test

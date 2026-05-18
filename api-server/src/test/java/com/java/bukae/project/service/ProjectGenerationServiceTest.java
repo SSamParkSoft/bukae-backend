@@ -44,6 +44,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -67,6 +68,8 @@ class ProjectGenerationServiceTest {
     private ProjectWorkflowOutboxService projectWorkflowOutboxService;
     @Mock
     private ProductEventRecorder productEventRecorder;
+    @Mock
+    private ProjectCommandReservationService commandReservationService;
 
     @InjectMocks
     private ProjectGenerationService projectGenerationService;
@@ -112,6 +115,40 @@ class ProjectGenerationServiceTest {
     }
 
     @Test
+    @DisplayName("진행 중인 동일 generation 생성 재요청은 기존 request를 반환하고 signal을 다시 보내지 않아야 한다")
+    void createGeneration_shouldReturnExistingRequestForDuplicateInFlightGeneration() {
+        Fixture fixture = Fixture.create();
+        fixture.project.updateStatus(ProjectStatus.GENERATION_IN_PROGRESS, ProjectCurrentStep.GENERATION);
+        fixture.project.updateActiveBriefVersion(fixture.briefVersion.getBriefVersionId());
+        GenerationRequest generationRequest = GenerationRequest.create(
+                fixture.project.getProjectId(),
+                fixture.briefVersion.getBriefVersionId(),
+                "single",
+                1,
+                "mvp.prompt.v1",
+                "template.route.v1"
+        );
+        generationRequest.updateStatus(GenerationStatus.PREPARING);
+        setAuditFields(generationRequest);
+
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(generationRequestRepository.findTopByProjectIdOrderByCreatedAtDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(generationRequest));
+
+        GenerationResponse response = projectGenerationService.createGeneration(
+                fixture.project.getProjectId(),
+                fixture.userId,
+                new CreateGenerationRequest(fixture.briefVersion.getBriefVersionId(), "single", 1)
+        );
+
+        assertThat(response.generationRequestId()).isEqualTo(generationRequest.getGenerationRequestId());
+        assertThat(response.generationStatus()).isEqualTo(GenerationStatus.PREPARING.name());
+        assertThat(response.projectStatus()).isEqualTo(ProjectStatus.GENERATION_IN_PROGRESS.name());
+        verify(generationRequestRepository, never()).save(any(GenerationRequest.class));
+        verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowCreateGenerationSignal.class));
+    }
+
+    @Test
     @DisplayName("generation 생성은 최종 기획안 확정 전 단계에서는 시작하지 않아야 한다")
     void createGeneration_shouldRejectBeforeBriefIsReady() {
         Fixture fixture = Fixture.create();
@@ -126,6 +163,52 @@ class ProjectGenerationServiceTest {
         ))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("최종 기획안 확정이 완료된 뒤");
+    }
+
+    @Test
+    @DisplayName("retryable generation 실패 후 생성 재시도는 새 generation request를 만들 수 있어야 한다")
+    void createGeneration_shouldAllowRetryableGenerationFailure() {
+        Fixture fixture = Fixture.create();
+        fixture.project.updateStatus(ProjectStatus.BRIEF_APPROVED, ProjectCurrentStep.GENERATION);
+        fixture.project.updateActiveBriefVersion(fixture.briefVersion.getBriefVersionId());
+        fixture.project.markFailed("generation_guide_contract_failed", "촬영가이드 생성 중 시간 배분이 맞지 않았습니다.");
+
+        GenerationView generationView = GenerationView.create(fixture.project.getProjectId());
+        generationView.updateFailure(
+                UUID.randomUUID(),
+                GenerationStatus.FAILED,
+                "generation_guide_contract_failed",
+                "촬영가이드 생성 중 시간 배분이 맞지 않았습니다.",
+                true,
+                "다시 시도해 주세요.",
+                "generation",
+                LocalDateTime.parse("2026-05-18T10:15:30"),
+                "촬영가이드 생성 중 시간 배분이 맞지 않았습니다."
+        );
+
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(generationViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(generationView));
+        given(briefVersionRepository.findByBriefVersionIdAndProjectId(
+                fixture.briefVersion.getBriefVersionId(),
+                fixture.project.getProjectId()
+        )).willReturn(Optional.of(fixture.briefVersion));
+        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(ProjectView.from(fixture.project)));
+        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(generationRequestRepository.save(any(GenerationRequest.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectEventRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        given(generationViewRepository.save(any(GenerationView.class))).willAnswer(invocation -> invocation.getArgument(0));
+
+        GenerationResponse response = projectGenerationService.createGeneration(
+                fixture.project.getProjectId(),
+                fixture.userId,
+                new CreateGenerationRequest(fixture.briefVersion.getBriefVersionId(), "single", 1)
+        );
+
+        verify(projectWorkflowOutboxService).enqueue(any(ProjectWorkflowCreateGenerationSignal.class));
+        assertThat(response.failure()).isNull();
+        assertThat(response.projectStatus()).isEqualTo(ProjectStatus.GENERATION_IN_PROGRESS.name());
+        assertThat(response.generationStatus()).isEqualTo(GenerationStatus.PREPARING.name());
     }
 
     @Test

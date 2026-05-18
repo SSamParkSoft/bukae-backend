@@ -20,6 +20,7 @@ import com.java.bukae.project.repository.PlanningViewRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
 import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
+import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitIntakeSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitPlanningMessageSignal;
 import com.java.bukae.exception.BusinessException;
 import org.junit.jupiter.api.DisplayName;
@@ -59,6 +60,8 @@ class ProjectPlanningServiceTest {
     private PlanningViewRepository planningViewRepository;
     @Mock
     private ProjectWorkflowOutboxService projectWorkflowOutboxService;
+    @Mock
+    private ProjectCommandReservationService commandReservationService;
 
     @InjectMocks
     private ProjectPlanningService projectPlanningService;
@@ -226,6 +229,8 @@ class ProjectPlanningServiceTest {
         assertThat(response.planningStatus()).isEqualTo(PlanningStatus.DRAFTING.name());
         assertThat(response.projectStatus()).isEqualTo(ProjectStatus.PLANNING_IN_PROGRESS.name());
         assertThat(response.readyForApproval()).isFalse();
+        assertThat(signalCaptor.getValue().planningSessionId()).isEqualTo(session.getPlanningSessionId());
+        assertThat(signalCaptor.getValue().attemptId()).isEqualTo(session.getActiveAttemptId());
         assertThat(signalCaptor.getValue().messageType()).isEqualTo("free_text");
         assertThat(signalCaptor.getValue().message()).isEqualTo("CTA를 더 직접적으로 바꿔줘");
     }
@@ -378,8 +383,82 @@ class ProjectPlanningServiceTest {
 
         assertThat(response.planningStatus()).isEqualTo(PlanningStatus.DRAFTING.name());
         assertThat(response.planningMode()).isEqualTo("more_options");
+        assertThat(signalCaptor.getValue().planningSessionId()).isEqualTo(session.getPlanningSessionId());
+        assertThat(signalCaptor.getValue().attemptId()).isEqualTo(session.getActiveAttemptId());
         assertThat(signalCaptor.getValue().messageType()).isEqualTo("refresh_request");
         assertThat(signalCaptor.getValue().message()).isEqualTo("refresh_mode=more_options");
+    }
+
+    @Test
+    @DisplayName("진행 중인 동일 planning 메시지 재요청은 새 메시지와 signal을 만들지 않아야 한다")
+    void submitPlanningMessage_shouldReturnPendingForDuplicateInFlightCommand() {
+        Fixture fixture = Fixture.create();
+        fixture.project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
+        PlanningSession session = PlanningSession.create(fixture.project.getProjectId(), "initial");
+        session.startAttempt(UUID.randomUUID(), PlanningStatus.DRAFTING, "revise", "요청한 planning 수정 사항을 반영 중입니다.");
+        PlanningMessage existingMessage = PlanningMessage.create(
+                session.getPlanningSessionId(),
+                fixture.project.getProjectId(),
+                "user",
+                "free_text",
+                "CTA를 더 직접적으로 바꿔줘",
+                Map.of("message_type", "free_text")
+        );
+
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(fixture.intakeSubmission));
+        given(planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(session));
+        given(planningMessageRepository.findByPlanningSessionIdOrderByCreatedAtAsc(session.getPlanningSessionId()))
+                .willReturn(List.of(existingMessage));
+
+        PlanningResponse response = projectPlanningService.submitPlanningMessage(
+                fixture.project.getProjectId(),
+                fixture.userId,
+                new SubmitPlanningMessageRequest("CTA를 더 직접적으로 바꿔줘", "free_text")
+        );
+
+        assertThat(response.planningStatus()).isEqualTo(PlanningStatus.DRAFTING.name());
+        assertThat(response.projectStatus()).isEqualTo(ProjectStatus.PLANNING_IN_PROGRESS.name());
+        verify(planningMessageRepository, never()).save(any(PlanningMessage.class));
+        verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowSubmitPlanningMessageSignal.class));
+    }
+
+    @Test
+    @DisplayName("진행 중인 동일 planning refresh 재요청은 새 attempt와 signal을 만들지 않아야 한다")
+    void refreshPlanningOptions_shouldReturnPendingForDuplicateInFlightCommand() {
+        Fixture fixture = Fixture.create();
+        fixture.project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
+        PlanningSession session = PlanningSession.create(fixture.project.getProjectId(), "initial");
+        session.startAttempt(UUID.randomUUID(), PlanningStatus.DRAFTING, "more_options", "새 planning 옵션 세트를 생성 중입니다.");
+        PlanningMessage existingMessage = PlanningMessage.create(
+                session.getPlanningSessionId(),
+                fixture.project.getProjectId(),
+                "system",
+                "refresh_request",
+                "planning 옵션 새로고침을 요청했습니다.",
+                Map.of("refresh_mode", "more_options")
+        );
+
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(fixture.intakeSubmission));
+        given(planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(session));
+        given(planningMessageRepository.findByPlanningSessionIdOrderByCreatedAtAsc(session.getPlanningSessionId()))
+                .willReturn(List.of(existingMessage));
+
+        PlanningResponse response = projectPlanningService.refreshPlanningOptions(
+                fixture.project.getProjectId(),
+                fixture.userId,
+                new RequestPlanningRefreshRequest("more_options")
+        );
+
+        assertThat(response.planningStatus()).isEqualTo(PlanningStatus.DRAFTING.name());
+        assertThat(response.planningMode()).isEqualTo("more_options");
+        verify(planningMessageRepository, never()).save(any(PlanningMessage.class));
+        verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowSubmitPlanningMessageSignal.class));
     }
 
     @Test
@@ -419,6 +498,86 @@ class ProjectPlanningServiceTest {
                 .hasMessageContaining("retryable planning failure가 아니면");
 
         verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowSubmitPlanningMessageSignal.class));
+    }
+
+    @Test
+    @DisplayName("planning retry는 retryable dispatch dead-letter 실패를 pending 상태로 복구하고 intake signal을 다시 큐잉해야 한다")
+    void retryPlanning_shouldRecoverRetryablePt1FailureAndQueueIntakeSignal() {
+        Fixture fixture = Fixture.create();
+        fixture.project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
+        fixture.project.markFailed("workflow_dispatch_dead_lettered", "PT1 dispatch가 dead-letter 처리되었습니다.");
+
+        PlanningSession session = PlanningSession.create(fixture.project.getProjectId(), "pt1_fast");
+        session.updateStatus(PlanningStatus.FAILED);
+        PlanningView planningView = PlanningView.create(fixture.project.getProjectId(), session.getPlanningSessionId());
+        planningView.updateFailure(
+                session.getPlanningSessionId(),
+                PlanningStatus.FAILED,
+                "PT1 dispatch가 dead-letter 처리되었습니다.",
+                "workflow_dispatch_dead_lettered",
+                "PT1 dispatch가 dead-letter 처리되었습니다.",
+                true,
+                "다시 시도해 주세요.",
+                "planning",
+                LocalDateTime.parse("2026-05-18T10:15:30")
+        );
+
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(fixture.intakeSubmission));
+        given(planningViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(planningView));
+        given(planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(session));
+        given(planningSessionRepository.save(any(PlanningSession.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(planningViewRepository.save(any(PlanningView.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(ProjectView.from(fixture.project)));
+        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(planningMessageRepository.findByPlanningSessionIdOrderByCreatedAtAsc(session.getPlanningSessionId()))
+                .willReturn(List.of());
+
+        PlanningResponse response = projectPlanningService.retryPlanning(fixture.project.getProjectId(), fixture.userId);
+
+        ArgumentCaptor<ProjectWorkflowSubmitIntakeSignal> signalCaptor =
+                ArgumentCaptor.forClass(ProjectWorkflowSubmitIntakeSignal.class);
+        verify(projectWorkflowOutboxService).enqueue(signalCaptor.capture());
+
+        assertThat(response.failure()).isNull();
+        assertThat(response.projectStatus()).isEqualTo(ProjectStatus.PLANNING_IN_PROGRESS.name());
+        assertThat(response.planningStatus()).isEqualTo(PlanningStatus.DRAFTING.name());
+        assertThat(signalCaptor.getValue().intakeSubmissionId()).isEqualTo(fixture.intakeSubmission.getIntakeSubmissionId());
+        assertThat(signalCaptor.getValue().category()).isEqualTo(ContentCategory.PRODUCT_PROMOTION.canonicalName());
+        assertThat(signalCaptor.getValue().normalizedPayload()).containsKey("__retryAttemptId");
+        assertThat(signalCaptor.getValue().normalizedPayload()).containsEntry("__retryReason", "planning_retry");
+        assertThat(signalCaptor.getValue().normalizedPayload()).containsKey("attemptId");
+        assertThat(session.getActiveAttemptId()).isNotNull();
+        assertThat(signalCaptor.getValue().normalizedPayload().get("__retryAttemptId"))
+                .isEqualTo(session.getActiveAttemptId().toString());
+        assertThat(signalCaptor.getValue().normalizedPayload().get("attemptId"))
+                .isEqualTo(session.getActiveAttemptId().toString());
+    }
+
+    @Test
+    @DisplayName("진행 중인 planning retry 재요청은 새 retry signal을 만들지 않아야 한다")
+    void retryPlanning_shouldReturnPendingForDuplicateInFlightRetry() {
+        Fixture fixture = Fixture.create();
+        fixture.project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
+        PlanningSession session = PlanningSession.create(fixture.project.getProjectId(), "pt1_retry");
+        session.startAttempt(UUID.randomUUID(), PlanningStatus.DRAFTING, "pt1_retry", "PT1 질문을 다시 생성 중입니다.");
+
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(fixture.intakeSubmission));
+        given(planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(session));
+        given(planningMessageRepository.findByPlanningSessionIdOrderByCreatedAtAsc(session.getPlanningSessionId()))
+                .willReturn(List.of());
+
+        PlanningResponse response = projectPlanningService.retryPlanning(fixture.project.getProjectId(), fixture.userId);
+
+        assertThat(response.planningStatus()).isEqualTo(PlanningStatus.DRAFTING.name());
+        assertThat(response.projectStatus()).isEqualTo(ProjectStatus.PLANNING_IN_PROGRESS.name());
+        verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowSubmitIntakeSignal.class));
     }
 
     @Test

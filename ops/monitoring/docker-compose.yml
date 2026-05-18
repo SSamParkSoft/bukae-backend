@@ -57,6 +57,7 @@ services:
     volumes:
       - ./alloy/api.alloy:/etc/alloy/api.alloy:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/log/nginx:/var/log/nginx:ro
       - alloy-api-data:/var/lib/alloy/data
     networks:
       - monitoring
