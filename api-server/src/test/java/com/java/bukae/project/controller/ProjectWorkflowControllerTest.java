@@ -204,7 +204,7 @@ class ProjectWorkflowControllerTest {
                         analysisId,
                         "COMPLETED",
                         "COMPLETED",
-                        "temporal.benchmark.v2",
+                        "temporal.benchmark.v3",
                         "https://www.youtube.com/shorts/demo",
                         "https://www.youtube.com/shorts/demo",
                         "YOUTUBE",

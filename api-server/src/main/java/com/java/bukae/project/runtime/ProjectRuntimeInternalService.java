@@ -82,6 +82,8 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class ProjectRuntimeInternalService {
 
+    private static final String DEFAULT_BENCHMARK_ANALYSIS_VERSION = "temporal.benchmark.v3";
+
     private static final ObjectMapper CANONICAL_OBJECT_MAPPER = JsonMapper.builder()
             .configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true)
             .build();
@@ -133,7 +135,7 @@ public class ProjectRuntimeInternalService {
                 benchmarkCompleteIdempotencyKey(projectId, request),
                 Map.of(
                         "benchmarkSubmissionId", request.benchmarkSubmissionId().toString(),
-                        "analysisVersion", defaultIfBlank(request.analysisVersion(), "temporal.benchmark.v2")
+                            "analysisVersion", defaultIfBlank(request.analysisVersion(), DEFAULT_BENCHMARK_ANALYSIS_VERSION)
                 )
         )) {
             log.info("중복 benchmark analysis 완료 receipt를 무시합니다: project_id={} benchmark_submission_id={}",
@@ -150,7 +152,7 @@ public class ProjectRuntimeInternalService {
                 .benchmarkAnalysisId(UUID.randomUUID())
                 .projectId(projectId)
                 .benchmarkSubmissionId(submission.getBenchmarkSubmissionId())
-                .analysisVersion(hasText(request.analysisVersion()) ? request.analysisVersion().trim() : "temporal.benchmark.v2")
+                .analysisVersion(hasText(request.analysisVersion()) ? request.analysisVersion().trim() : DEFAULT_BENCHMARK_ANALYSIS_VERSION)
                 .status(BenchmarkAnalysisStatus.COMPLETED)
                 .videoTypeGuess(parseCategoryOrNull(request.videoTypeGuess()))
                 .hookSummary(trimToNull(request.hookSummary()))
@@ -1089,7 +1091,7 @@ public class ProjectRuntimeInternalService {
                 "benchmark_complete",
                 projectId.toString(),
                 request.benchmarkSubmissionId() != null ? request.benchmarkSubmissionId().toString() : "",
-                defaultIfBlank(request.analysisVersion(), "temporal.benchmark.v2")
+                defaultIfBlank(request.analysisVersion(), DEFAULT_BENCHMARK_ANALYSIS_VERSION)
         );
     }
 

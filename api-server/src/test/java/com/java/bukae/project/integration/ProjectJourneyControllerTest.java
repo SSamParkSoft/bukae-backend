@@ -456,7 +456,7 @@ class ProjectJourneyControllerTest {
                     "COMPLETED",
                     "COMPLETED",
                     true,
-                    "temporal.benchmark.v2",
+                    "temporal.benchmark.v3",
                     "PRODUCT_PROMOTION",
                     "첫 1초 안에 청소기 무게 차이를 보여준다",
                     "빠른 템포",

@@ -54,7 +54,7 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class ProjectBenchmarkService {
 
-    private static final String CURRENT_BENCHMARK_ANALYSIS_VERSION = "temporal.benchmark.v2";
+    private static final String CURRENT_BENCHMARK_ANALYSIS_VERSION = "temporal.benchmark.v3";
     private static final Duration BENCHMARK_CACHE_TTL = Duration.ofDays(7);
     private static final String SCENE_TRANSCRIPTS_PENDING = "BENCHMARK_ANALYSIS_NOT_COMPLETED";
     private static final String SCENE_TRANSCRIPTS_MISSING = "SCENE_TRANSCRIPTS_NOT_COLLECTED_FOR_ANALYSIS_VERSION";

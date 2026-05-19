@@ -219,7 +219,7 @@ Authentication and authorization:
   "benchmarkSubmissionId": "uuid",
   "benchmarkAnalysisId": "uuid",
   "analysisStatus": "COMPLETED",
-  "analysisVersion": "temporal.benchmark.v2",
+  "analysisVersion": "temporal.benchmark.v3",
   "sourceUrl": "https://...",
   "normalizedSourceUrl": "https://...",
   "platformType": "YOUTUBE",
@@ -740,7 +740,7 @@ When AI contract changes, bump analysis version.
 Implemented:
 
 ```text
-temporal.benchmark.v2
+temporal.benchmark.v3
 ```
 
 Backend cache reuse previously used:
@@ -752,7 +752,7 @@ CURRENT_BENCHMARK_ANALYSIS_VERSION = "temporal.benchmark.v1"
 Implemented backend change:
 
 ```java
-CURRENT_BENCHMARK_ANALYSIS_VERSION = "temporal.benchmark.v2"
+CURRENT_BENCHMARK_ANALYSIS_VERSION = "temporal.benchmark.v3"
 ```
 
 Reason:
@@ -978,9 +978,9 @@ Implemented on 2026-05-19.
 - Backend added `GET /api/v1/projects/{projectId}/benchmark-analysis/scene-transcripts`.
 - Backend maps canonical `normalized_analysis_tabs.structure.scenes[].scene_transcript` first and falls back to derived `benchmark_scene_transcripts` only when needed.
 - Backend returns explicit unavailable states for pending analyses and old completed analyses without transcript fields.
-- Backend benchmark cache version moved to `temporal.benchmark.v2`.
+- Backend benchmark cache version moved to `temporal.benchmark.v3`.
 - AI Gemini prompt/schema now requires `scene_transcript` per scene.
-- AI normalizer fixes `analysisVersion` to `temporal.benchmark.v2`, validates transcript availability/confidence, and rejects `PRESENT` without observed speech/text.
+- AI normalizer fixes `analysisVersion` to `temporal.benchmark.v3`, validates transcript availability/confidence, and rejects `PRESENT` without observed speech/text.
 - AI raw payload now includes derived `benchmark_scene_transcripts`.
 - Fixture benchmark path emits synthetic fixture transcript samples from fixture narration/subtitle fields.
 - Frontend was intentionally not modified in this implementation pass.
