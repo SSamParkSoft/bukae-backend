@@ -57,7 +57,7 @@ public class JwtAuthenticationEntryPoint implements AuthenticationEntryPoint {
                 // 0. 정적 리소스나 봇이 자주 찾는 파일에 대한 인증 실패는 로그 레벨을 낮추고 404 처리
                 // API 서버 특성상 해당 리소스는 존재하지 않거나 제공하지 않으므로 404가 적절
                 if (isIgnoredTarget(requestUri)) {
-                        log.debug("🚫 [Authentication] 정적 리소스 접근 차단 - URI: {}", requestUri);
+                        log.debug("[Authentication] 정적 리소스 접근 차단 - URI: {}", requestUri);
                         response.sendError(HttpServletResponse.SC_NOT_FOUND);
                         return;
                 }

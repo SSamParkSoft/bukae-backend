@@ -23,7 +23,7 @@ WORKDIR /app
 ENV TZ=Asia/Seoul \
   LANG=C.UTF-8 \
   LC_ALL=C.UTF-8 \
-  SPRING_OUTPUT_ANSI_ENABLED=ALWAYS
+  SPRING_OUTPUT_ANSI_ENABLED=NEVER
 
 # 1번 프로세스 관리(dumb-init) 및 시간대 데이터(tzdata) 설치
 # 레이어 최소화를 위해 유저 생성까지 하나의 RUN 명령으로 처리

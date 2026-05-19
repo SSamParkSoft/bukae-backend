@@ -60,7 +60,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if (bucket.tryConsume(1)) {
             filterChain.doFilter(request, response);
         } else {
-            log.warn("⛔ [Rate Limit] 요청 제한 초과 - IP: {}", clientIp);
+            log.warn("[Rate Limit] 요청 제한 초과 - IP: {}", clientIp);
             sendErrorResponse(response);
         }
     }

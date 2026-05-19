@@ -24,7 +24,7 @@ public class UserController implements UserControllerDocs {
     @Override
     @GetMapping("/me")
     public ResponseEntity<UserResponse> getCurrentUser(@AuthenticationPrincipal UserPrincipal principal) {
-        log.info("👤 [API] 내 정보 조회 요청 - ID: {}", principal.getId());
+        log.info("[API] 내 정보 조회 요청 - ID: {}", principal.getId());
         User user = userService.getById(principal.getId());
         return ResponseEntity.ok(UserResponse.from(user));
     }

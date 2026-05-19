@@ -51,7 +51,7 @@ public class OAuth2UserProcessingService {
     private User validateAndUpdateUser(User user, OAuthAttributes attributes) {
         // [보안] Provider 불일치 방지 (Account Takeover 방지)
         if (!user.getProvider().equals(attributes.provider())) {
-            log.warn("🚨 [보안경고] 소셜 공급자 불일치 - Email: {}, Original: {}, Try: {}",
+            log.warn("[보안경고] 소셜 공급자 불일치 - Email: {}, Original: {}, Try: {}",
                     user.getEmail(), user.getProvider(), attributes.provider());
             throw new OAuth2AuthenticationException(
                     new OAuth2Error("invalid_provider"),
@@ -60,18 +60,18 @@ public class OAuth2UserProcessingService {
 
         // [보안] 계정 상태 검증 (정지된 유저)
         if (user.getStatus() == UserStatus.BANNED) {
-            log.warn("🚨 [로그인차단] 정지된 사용자 접근 시도: {}", user.getEmail());
+            log.warn("[로그인차단] 정지된 사용자 접근 시도: {}", user.getEmail());
             throw new OAuth2AuthenticationException(new OAuth2Error("banned_user"), "운영 정책 위반으로 정지된 계정입니다.");
         }
 
         // [보안] 계정 상태 검증 (탈퇴한 유저)
         if (user.getStatus() == UserStatus.WITHDRAWN) {
-            log.warn("🚨 [로그인차단] 탈퇴한 사용자 접근 시도: {}", user.getEmail());
+            log.warn("[로그인차단] 탈퇴한 사용자 접근 시도: {}", user.getEmail());
             throw new OAuth2AuthenticationException(new OAuth2Error("withdrawn_user"), "이미 탈퇴한 계정입니다.");
         }
 
         // 정보 갱신 (Dirty Checking 감지)
-        log.info("✅ [OAuth2] 기존 회원 로그인 성공: {}", user.getEmail());
+        log.info("[OAuth2] 기존 회원 로그인 성공: {}", user.getEmail());
         user.updateProfile(attributes.name(), attributes.picture());
         user.updateLastLogin();
 
@@ -82,7 +82,7 @@ public class OAuth2UserProcessingService {
      * 신규 회원 가입 처리.
      */
     private User createUser(OAuthAttributes attributes) {
-        log.info("🎉 [OAuth2] 신규 회원 가입 진행: {}", attributes.email());
+        log.info("[OAuth2] 신규 회원 가입 진행: {}", attributes.email());
 
         User user = attributes.toEntity();
 

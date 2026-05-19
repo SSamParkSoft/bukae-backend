@@ -60,19 +60,19 @@ public class CacheLoggingWrapper implements Cache {
 
     @Override
     public void put(Object key, Object value) {
-        log.debug("💾 [캐시 저장] 저장소: '{}', 키: {}", getName(), key);
+        log.debug("[캐시 저장] 저장소: '{}', 키: {}", getName(), key);
         delegate.put(key, value);
     }
 
     @Override
     public void evict(Object key) {
-        log.info("🗑️ [캐시 삭제] 저장소: '{}', 키: {}", getName(), key);
+        log.info("[캐시 삭제] 저장소: '{}', 키: {}", getName(), key);
         delegate.evict(key);
     }
 
     @Override
     public void clear() {
-        log.info("🧹 [캐시 초기화] 저장소: '{}' (전체 항목 제거)", getName());
+        log.info("[캐시 초기화] 저장소: '{}' (전체 항목 제거)", getName());
         delegate.clear();
     }
 
@@ -81,9 +81,9 @@ public class CacheLoggingWrapper implements Cache {
      */
     private void logCacheHitOrMiss(Object key, Object value) {
         if (value != null) {
-            log.info("⚡ [캐시 적중] 저장소: '{}', 키: {}", getName(), key);
+            log.info("[캐시 적중] 저장소: '{}', 키: {}", getName(), key);
         } else {
-            log.debug("💨 [캐시 미스] 저장소: '{}', 키: {}", getName(), key);
+            log.debug("[캐시 미스] 저장소: '{}', 키: {}", getName(), key);
         }
     }
 }

@@ -73,7 +73,7 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
             String targetUrl = determineTargetUrl(request, response, authentication);
 
             if (response.isCommitted()) {
-                log.debug("⚠️ [OAuth2] 응답이 이미 커밋되어 리다이렉트할 수 없습니다. Target: {}", targetUrl);
+                log.debug("[OAuth2] 응답이 이미 커밋되어 리다이렉트할 수 없습니다. Target: {}", targetUrl);
                 return;
             }
 
@@ -88,7 +88,7 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
             sendErrorResponse(response, e);
         } catch (Exception e) {
             // [예외 처리] 예상치 못한 시스템 오류
-            log.error("❌ [OAuth2] 핸들러 처리 중 예상치 못한 오류 발생", e);
+            log.error("[OAuth2] 핸들러 처리 중 예상치 못한 오류 발생", e);
             sendErrorResponse(response, new BusinessException(ErrorCode.INTERNAL_SERVER_ERROR));
         }
     }
@@ -114,7 +114,7 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
         RefreshSessionService.IssuedRefreshToken issuedRefreshToken = refreshSessionService.issueForLogin(principal.getId(), request);
         addRefreshTokenCookie(request, response, issuedRefreshToken.rawToken(), issuedRefreshToken.expiresInSeconds());
 
-        log.info("✅ [OAuth2-SUCCESS] 로그인 성공 및 DB 토큰 저장 완료 - User: {}", principal.getEmail());
+        log.info("[OAuth2-SUCCESS] 로그인 성공 및 DB 토큰 저장 완료 - User: {}", principal.getEmail());
         return resolvedTargetUrl;
     }
 
@@ -146,7 +146,7 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
         ErrorCode errorCode = e.getErrorCode();
 
         // 로그 기록 (보안/운영 모니터링용)
-        log.warn("🚨 [OAuth2 인증실패] {} - {}", errorCode.name(), errorCode.getMessage());
+        log.warn("[OAuth2 인증실패] {} - {}", errorCode.name(), errorCode.getMessage());
 
         // HTTP 응답 헤더 설정
         response.setStatus(errorCode.getStatus().value());

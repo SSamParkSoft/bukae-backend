@@ -64,7 +64,7 @@ public class AuthService {
     @Transactional
     public void logout(UUID userId) {
         refreshSessionService.revokeAllForUser(userId);
-        log.info("🗑️ [AUTH] 리프레시 세션 무효화 완료 - UserID: {}", userId);
+        log.info("[AUTH] 리프레시 세션 무효화 완료 - UserID: {}", userId);
     }
 
     private Authentication createAuthentication(User user) {
@@ -83,12 +83,12 @@ public class AuthService {
     private User findUserAndValidateState(UUID userId) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> {
-                    log.error("🚨 [AUTH] 데이터 무결성 오류: 토큰 소유자(ID: {})가 존재하지 않음", userId);
+                    log.error("[AUTH] 데이터 무결성 오류: 토큰 소유자(ID: {})가 존재하지 않음", userId);
                     return new BusinessException(ErrorCode.USER_NOT_FOUND);
                 });
 
         if (user.getStatus() != UserStatus.ACTIVE) {
-            log.warn("🚫 [AUTH] 비활성 사용자 접근 시도: {} (Status: {})", user.getEmail(), user.getStatus());
+            log.warn("[AUTH] 비활성 사용자 접근 시도: {} (Status: {})", user.getEmail(), user.getStatus());
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
 
@@ -106,7 +106,7 @@ public class AuthService {
         RefreshSessionService.IssuedRefreshToken issuedRefreshToken = refreshSessionService.rotate(existingToken, request);
         String newAccessToken = tokenProvider.generateAccessToken(authentication);
 
-        log.info("✅ [AUTH] 토큰 재발급 완료 - User: {}", user.getEmail());
+        log.info("[AUTH] 토큰 재발급 완료 - User: {}", user.getEmail());
 
         return TokenReissueResult.of(
                 newAccessToken,

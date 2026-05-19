@@ -146,7 +146,7 @@ public class SecurityConfig {
          */
         @Bean
         public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
-                log.info("🛡️ [SECURITY] Security Filter Chain 초기화");
+                log.info("[SECURITY] Security Filter Chain 초기화");
 
                 http
                                 // ------------------------------------------------------------------
@@ -268,7 +268,7 @@ public class SecurityConfig {
                                         if (isMalicious) {
                                                 String remoteAddr = req.getRemoteAddr();
                                                 // 로그 다이어트: 경고 로그는 남기되, 스택 트레이스는 없음
-                                                log.warn("🚫 [블랙리스트 차단] 악성 봇 스캔 차단 - IP: {}, URI: {}", remoteAddr, uri);
+                                                log.warn("[블랙리스트 차단] 악성 봇 스캔 차단 - IP: {}, URI: {}", remoteAddr, uri);
 
                                                 res.setStatus(HttpServletResponse.SC_BAD_REQUEST);
                                                 res.setContentType("application/json");

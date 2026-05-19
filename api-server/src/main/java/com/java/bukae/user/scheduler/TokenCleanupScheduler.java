@@ -28,16 +28,16 @@ public class TokenCleanupScheduler {
     @Transactional
     @Scheduled(cron = "0 0 3 * * *") // 초 분 시 일 월 요일
     public void cleanupExpiredTokens() {
-        log.info("🧹 [Cleanup] 만료된 리프레시 토큰 정리 작업을 시작합니다.");
+        log.info("[Cleanup] 만료된 리프레시 토큰 정리 작업을 시작합니다.");
 
         try {
             LocalDateTime now = LocalDateTime.now();
 
             refreshTokenRepository.deleteAllByExpiresAtBefore(now);
 
-            log.info("✅ [Cleanup] 만료된 리프레시 토큰 정리가 완료되었습니다.");
+            log.info("[Cleanup] 만료된 리프레시 토큰 정리가 완료되었습니다.");
         } catch (Exception e) {
-            log.error("❌ [Cleanup] 토큰 정리 중 오류 발생: {}", e.getMessage());
+            log.error("[Cleanup] 토큰 정리 중 오류 발생: {}", e.getMessage());
         }
     }
 }

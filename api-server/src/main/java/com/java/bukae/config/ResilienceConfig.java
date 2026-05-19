@@ -106,7 +106,7 @@ public class ResilienceConfig {
                                         EntryAddedEvent<CircuitBreaker> entryAddedEvent) {
                                 entryAddedEvent.getAddedEntry().getEventPublisher()
                                                 .onStateTransition(event -> log.warn(
-                                                                "⚡ [CircuitBreaker] 상태 변경: {} ({} -> {})",
+                                                                "[CircuitBreaker] 상태 변경: {} ({} -> {})",
                                                                 event.getCircuitBreakerName(),
                                                                 event.getStateTransition().getFromState(),
                                                                 event.getStateTransition().getToState()));

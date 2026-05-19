@@ -44,7 +44,7 @@ public class UserService {
     public User getByEmail(String email) {
         return userRepository.findWithRolesByEmail(email)
                 .orElseThrow(() -> {
-                    log.debug("🔍 [User Service] 이메일 조회 실패: {}", email);
+                    log.debug("[User Service] 이메일 조회 실패: {}", email);
                     return new BusinessException(ErrorCode.USER_NOT_FOUND);
                 });
     }
@@ -66,7 +66,7 @@ public class UserService {
     public User getById(UUID id) {
         return userRepository.findWithRolesById(id)
                 .orElseThrow(() -> {
-                    log.error("🚨 [User Service] 존재하지 않는 ID 조회 요청: {}", id);
+                    log.error("[User Service] 존재하지 않는 ID 조회 요청: {}", id);
                     return new BusinessException(ErrorCode.USER_NOT_FOUND);
                 });
     }
@@ -87,9 +87,9 @@ public class UserService {
         User savedUser = userRepository.save(user);
 
         if (isNew) {
-            log.info("🎉 [User Service] 신규 회원 가입 (ID: {}, Email: {})", savedUser.getId(), savedUser.getEmail());
+            log.info("[User Service] 신규 회원 가입 (ID: {}, Email: {})", savedUser.getId(), savedUser.getEmail());
         } else {
-            log.info("📝 [User Service] 회원 정보 수정 (ID: {})", savedUser.getId());
+            log.info("[User Service] 회원 정보 수정 (ID: {})", savedUser.getId());
         }
 
         return savedUser;

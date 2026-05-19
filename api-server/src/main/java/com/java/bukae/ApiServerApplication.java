@@ -43,6 +43,6 @@ public class ApiServerApplication {
     @PostConstruct
     public void init() {
         TimeZone.setDefault(TimeZone.getTimeZone("Asia/Seoul"));
-        log.info("✅ [서버 초기화] 기본 타임존을 Asia/Seoul(KST)로 설정했습니다.");
+        log.info("[서버 초기화] 기본 타임존을 Asia/Seoul(KST)로 설정했습니다.");
     }
 }

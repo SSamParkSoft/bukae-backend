@@ -71,7 +71,7 @@ public class SlackWebhookService {
             Map<String, Object> payload = buildPayload(level, title, message, contextInfo);
 
             restTemplate.postForEntity(webhookUrl, payload, String.class);
-            log.info("📢 [Slack] 알림 전송 성공 ({})", title);
+            log.info("[Slack] 알림 전송 성공 ({})", title);
 
         } catch (Exception e) {
             log.warn("[Slack] 알림 전송 실패: title={} level={} reason={}", title, level, e.getMessage());

@@ -32,7 +32,7 @@ public class AuthController implements AuthControllerDocs {
     @Override
     @PostMapping("/refresh")
     public ResponseEntity<TokenResponse> refreshToken(HttpServletRequest request, HttpServletResponse response) {
-        log.info("🔑 [API] 토큰 재발급 요청 시작");
+        log.info("[API] 토큰 재발급 요청 시작");
 
         String refreshToken = CookieUtils.getCookie(request, "refresh_token")
                 .map(Cookie::getValue)
@@ -54,7 +54,7 @@ public class AuthController implements AuthControllerDocs {
             @AuthenticationPrincipal UserPrincipal principal,
             HttpServletRequest request, // ✅ 쿠키 조회를 위해 추가
             HttpServletResponse response) {
-        log.info("🚪 [API] 로그아웃 요청 - User: {}", principal.getEmail());
+        log.info("[API] 로그아웃 요청 - User: {}", principal.getEmail());
         authService.logout(principal.getId());
         CookieUtils.deleteCookie(request, response, "refresh_token");
 

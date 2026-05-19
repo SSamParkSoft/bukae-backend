@@ -53,7 +53,7 @@ public class JwtTokenProvider {
     public void init() {
         byte[] keyBytes = resolveSecretBytes(jwtSecret);
         if (keyBytes.length < 32) {
-            log.error("🚨 [JWT] 시크릿 키의 길이가 너무 짧습니다. 최소 32바이트 이상이어야 합니다.");
+            log.error("[JWT] 시크릿 키의 길이가 너무 짧습니다. 최소 32바이트 이상이어야 합니다.");
         }
         this.key = Keys.hmacShaKeyFor(keyBytes);
     }

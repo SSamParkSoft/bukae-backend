@@ -87,12 +87,12 @@ public class CreditService {
                 try {
                         wallet.removeBalance(amount, history.getId());
                 } catch (BusinessException e) {
-                        log.error("❌ [Credit] 잔액 부족으로 차감 실패 - User: {}, Req: {}, Cur: {}",
+                        log.error("[Credit] 잔액 부족으로 차감 실패 - User: {}, Req: {}, Cur: {}",
                                         userId, amount, beforeBalance);
                         throw e; // 잔액 부족은 재시도 대상이 아님 (즉시 실패)
                 }
 
-                log.info("💸 [Credit] 차감 완료 - User: {}, Amt: -{}, Bal: {} (Ref: {})",
+                log.info("[Credit] 차감 완료 - User: {}, Amt: -{}, Bal: {} (Ref: {})",
                                 userId, amount, wallet.getBalance(), referenceId);
 
                 return history.getId();
@@ -142,7 +142,7 @@ public class CreditService {
                 // 3. [Update] 잔액 반영
                 wallet.addBalance(amount, history.getId());
 
-                log.info("💰 [Credit] 충전 완료 ({}) - User: {}, Amt: +{}, Bal: {} (Ref: {})",
+                log.info("[Credit] 충전 완료 ({}) - User: {}, Amt: +{}, Bal: {} (Ref: {})",
                                 type, userId, amount, newBalance, referenceId);
 
                 return history.getId();
@@ -174,7 +174,7 @@ public class CreditService {
                         boolean alreadyRefunded = creditHistoryRepository.existsByReferenceIdAndType(jobId,
                                         CreditType.REFUND);
                         if (alreadyRefunded) {
-                                log.warn("♻️ [Credit-Refund] 이미 환불 처리된 건입니다. (Job: {})", jobId);
+                                log.warn("[Credit-Refund] 이미 환불 처리된 건입니다. (Job: {})", jobId);
                                 return null;
                         }
 
@@ -184,13 +184,13 @@ public class CreditService {
                                         .orElse(null);
 
                         if (useHistory == null) {
-                                log.warn("⚠️ [Credit-Refund] 환불 대상(차감 이력)을 찾을 수 없습니다. (Job: {})", jobId);
+                                log.warn("[Credit-Refund] 환불 대상(차감 이력)을 찾을 수 없습니다. (Job: {})", jobId);
                                 return null;
                         }
 
                         long refundAmount = Math.abs(useHistory.getAmount()); // 사용액의 절대값
 
-                        log.info("🔄 [Credit-Refund] 환불 진행 - Job: {}, Amount: {}, User: {}",
+                        log.info("[Credit-Refund] 환불 진행 - Job: {}, Amount: {}, User: {}",
                                         jobId, refundAmount, useHistory.getUserId());
 
                         // 3. 환불 처리 (addCredit 호출)
@@ -203,7 +203,7 @@ public class CreditService {
                                         jobId);
 
                 } catch (Exception e) {
-                        log.error("🚨 [Credit-Refund] 환불 처리 중 예기치 않은 오류 발생 - Job: {}", jobId, e);
+                        log.error("[Credit-Refund] 환불 처리 중 예기치 않은 오류 발생 - Job: {}", jobId, e);
                         // 비즈니스 예외는 던져서 트랜잭션 롤백 유도 (단, 멱등성 체크 통과 후의 에러는 심각한 상황)
                         throw new BusinessException(ErrorCode.INTERNAL_SERVER_ERROR);
                 }
@@ -227,7 +227,7 @@ public class CreditService {
                 }
 
                 if (amount > MAX_TRANSACTION_LIMIT) {
-                        log.warn("🚨 [Credit] 이상 거래 의심 (한도 초과 시도) - User: {}, Amt: {}", userId, amount);
+                        log.warn("[Credit] 이상 거래 의심 (한도 초과 시도) - User: {}, Amt: {}", userId, amount);
                         throw new BusinessException(ErrorCode.CREDIT_LIMIT_EXCEEDED);
                 }
         }
@@ -236,7 +236,7 @@ public class CreditService {
          * 유저 최초 지갑 생성 (방어 코드)
          */
         private UserCredit createInitialWallet(UUID userId) {
-                log.warn("⚠️ [Credit] 지갑 없음 - 신규 생성 (User: {})", userId);
+                log.warn("[Credit] 지갑 없음 - 신규 생성 (User: {})", userId);
                 return userCreditRepository.save(UserCredit.builder()
                                 .userId(userId)
                                 .balance(0L)

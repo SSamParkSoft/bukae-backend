@@ -75,7 +75,7 @@ public class AppConfig {
     }
 
     private RestTemplate createRestTemplate(RestTemplateBuilder builder, Duration readTimeout, String name) {
-        log.info("🌐 [인프라] RestTemplate({}) 초기화 | ReadTimeout: {}초", name, readTimeout.getSeconds());
+        log.info("[인프라] RestTemplate({}) 초기화 | ReadTimeout: {}초", name, readTimeout.getSeconds());
 
         return builder
                 .requestFactory(() -> createJdkRequestFactory(readTimeout))
