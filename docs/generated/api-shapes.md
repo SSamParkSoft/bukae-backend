@@ -14,6 +14,12 @@
   - 위 section은 frontend card rendering을 위한 안정 surface이며, `analysisRawPayload` path 추측을 대체한다.
   - public `analysisRawPayload`는 소스/플랫폼/페이싱 같은 최소 호환 필드만 담는다.
   - DB 저장본과 AI execution context의 raw payload는 planning/generation 내부 근거를 위해 별도로 유지한다.
+- `BenchmarkSceneTranscriptsResponse`
+  - `GET /api/v1/projects/{projectId}/benchmark-analysis/scene-transcripts` 응답이다.
+  - 최신 완료 benchmark analysis의 `normalized_analysis_tabs.structure.scenes[].scene_transcript`를 typed camelCase DTO로 노출한다.
+  - `available=false`이면 `unavailableReason`으로 `BENCHMARK_ANALYSIS_NOT_COMPLETED` 또는 `SCENE_TRANSCRIPTS_NOT_COLLECTED_FOR_ANALYSIS_VERSION`을 반환한다.
+  - 각 scene은 `spokenTranscript`, `onScreenText`, `displayScript`, `transcriptAvailability`, `confidence`를 포함한다.
+  - 기존 `BenchmarkAnalysisResponse.analysisRawPayload`에는 transcript 전체를 싣지 않는다.
 - `IntakeResponse`
   - `category`
     - 프론트 8개 카테고리를 Spring category로 각각 보존한다.

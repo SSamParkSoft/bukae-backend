@@ -39,6 +39,11 @@
 - AI worker는 PT1/planning result와 failure persistence payload에 `attemptId`를 포함해야 한다.
 - backend는 `attemptId`가 현재 planning session의 `activeAttemptId`와 다르면 stale callback으로 무시한다.
 - generation callback은 `generationRequestId` 자체가 attempt fence다. 현재 `generationView.generationRequestId`와 다르면 stale callback으로 무시한다.
+- benchmark analysis contract version은 `temporal.benchmark.v2`다.
+  - AI worker는 `analysisRawPayload.normalized_analysis_tabs.structure.scenes[].scene_transcript`를 함께 저장한다.
+  - `scene_transcript`는 실제 관찰된 음성/자막/화면 문구만 담고, 분석 요약이나 추정 멘트를 대본처럼 채우지 않는다.
+  - backend는 `GET /api/v1/projects/{projectId}/benchmark-analysis/scene-transcripts`에서 최신 완료 분석의 장면별 대본을 typed DTO로 노출한다.
+  - 기존 `/benchmark-analysis` 응답은 무거운 transcript payload를 포함하지 않고 분석 화면용 primary surface만 유지한다.
   - 프론트 8개 카테고리는 Spring에서 서로 다른 category로 보존한다.
     - `product-promo` -> `PRODUCT_PROMOTION`
     - `information` -> `INFORMATION`

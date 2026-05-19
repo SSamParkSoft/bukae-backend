@@ -5,6 +5,8 @@ import com.java.bukae.config.RateLimitConfig;
 import com.java.bukae.config.SecurityConfig;
 import com.java.bukae.project.dto.request.SubmitBenchmarkRequest;
 import com.java.bukae.project.dto.response.BenchmarkAnalysisResponse;
+import com.java.bukae.project.dto.response.BenchmarkSceneTranscriptItemResponse;
+import com.java.bukae.project.dto.response.BenchmarkSceneTranscriptsResponse;
 import com.java.bukae.project.dto.response.BenchmarkSubmissionResponse;
 import com.java.bukae.project.service.ProjectBenchmarkService;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
@@ -184,5 +186,59 @@ class ProjectWorkflowControllerTest {
                 .andExpect(jsonPath("$.analysisStatus").value("PENDING"))
                 .andExpect(jsonPath("$.analysisProgress").isMap())
                 .andExpect(jsonPath("$.readyForIntake").value(false));
+    }
+
+    @Test
+    @DisplayName("벤치마크 씬별 대본 조회 API는 typed transcript payload를 반환해야 한다")
+    void getBenchmarkSceneTranscripts_shouldReturnSceneTranscripts() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        UUID submissionId = UUID.randomUUID();
+        UUID analysisId = UUID.randomUUID();
+        UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+
+        given(projectBenchmarkService.getBenchmarkSceneTranscripts(projectId, userId))
+                .willReturn(new BenchmarkSceneTranscriptsResponse(
+                        projectId,
+                        submissionId,
+                        analysisId,
+                        "COMPLETED",
+                        "COMPLETED",
+                        "temporal.benchmark.v2",
+                        "https://www.youtube.com/shorts/demo",
+                        "https://www.youtube.com/shorts/demo",
+                        "YOUTUBE",
+                        "ko",
+                        true,
+                        null,
+                        1,
+                        13.0,
+                        List.of(new BenchmarkSceneTranscriptItemResponse(
+                                1,
+                                "hook",
+                                "0~1초",
+                                0.0,
+                                1.0,
+                                1.0,
+                                "라면을 들어 올리는 장면",
+                                "와, 진짜 한번만 이렇게 먹어보세요",
+                                List.of("진짜 한번만"),
+                                "와, 진짜 한번만 이렇게 먹어보세요 / 진짜 한번만",
+                                "PRESENT",
+                                "OBSERVED",
+                                ""
+                        ))
+                ));
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}/benchmark-analysis/scene-transcripts", projectId)
+                        .with(Objects.requireNonNull(SecurityMockMvcRequestPostProcessors.authentication(
+                                new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities())))))
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.available").value(true))
+                .andExpect(jsonPath("$.sceneCount").value(1))
+                .andExpect(jsonPath("$.scenes[0].sceneNumber").value(1))
+                .andExpect(jsonPath("$.scenes[0].spokenTranscript").value("와, 진짜 한번만 이렇게 먹어보세요"))
+                .andExpect(jsonPath("$.scenes[0].onScreenText[0]").value("진짜 한번만"));
     }
 }

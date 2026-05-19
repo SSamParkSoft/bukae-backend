@@ -1,0 +1,20 @@
+package com.java.bukae.project.dto.response;
+
+import java.util.List;
+
+public record BenchmarkSceneTranscriptItemResponse(
+        int sceneNumber,
+        String sceneRole,
+        String timeRange,
+        Double startTimeSec,
+        Double endTimeSec,
+        Double durationSec,
+        String visualSummary,
+        String spokenTranscript,
+        List<String> onScreenText,
+        String displayScript,
+        String transcriptAvailability,
+        String confidence,
+        String notes
+) {
+}

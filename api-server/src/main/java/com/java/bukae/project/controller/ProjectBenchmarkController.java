@@ -2,6 +2,7 @@ package com.java.bukae.project.controller;
 
 import com.java.bukae.project.dto.request.SubmitBenchmarkRequest;
 import com.java.bukae.project.dto.response.BenchmarkAnalysisResponse;
+import com.java.bukae.project.dto.response.BenchmarkSceneTranscriptsResponse;
 import com.java.bukae.project.dto.response.BenchmarkSubmissionResponse;
 import com.java.bukae.project.service.ProjectBenchmarkService;
 import com.java.bukae.security.principal.UserPrincipal;
@@ -44,6 +45,18 @@ public class ProjectBenchmarkController {
             @PathVariable UUID projectId
     ) {
         BenchmarkAnalysisResponse response = projectBenchmarkService.getBenchmarkAnalysis(projectId, principal.getId());
+        return ResponseEntity.ok(response);
+    }
+
+    @GetMapping("/benchmark-analysis/scene-transcripts")
+    public ResponseEntity<BenchmarkSceneTranscriptsResponse> getBenchmarkSceneTranscripts(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable UUID projectId
+    ) {
+        BenchmarkSceneTranscriptsResponse response = projectBenchmarkService.getBenchmarkSceneTranscripts(
+                projectId,
+                principal.getId()
+        );
         return ResponseEntity.ok(response);
     }
 

@@ -133,7 +133,7 @@ public class ProjectRuntimeInternalService {
                 benchmarkCompleteIdempotencyKey(projectId, request),
                 Map.of(
                         "benchmarkSubmissionId", request.benchmarkSubmissionId().toString(),
-                        "analysisVersion", defaultIfBlank(request.analysisVersion(), "temporal.benchmark.v1")
+                        "analysisVersion", defaultIfBlank(request.analysisVersion(), "temporal.benchmark.v2")
                 )
         )) {
             log.info("중복 benchmark analysis 완료 receipt를 무시합니다: project_id={} benchmark_submission_id={}",
@@ -150,7 +150,7 @@ public class ProjectRuntimeInternalService {
                 .benchmarkAnalysisId(UUID.randomUUID())
                 .projectId(projectId)
                 .benchmarkSubmissionId(submission.getBenchmarkSubmissionId())
-                .analysisVersion(hasText(request.analysisVersion()) ? request.analysisVersion().trim() : "temporal.benchmark.v1")
+                .analysisVersion(hasText(request.analysisVersion()) ? request.analysisVersion().trim() : "temporal.benchmark.v2")
                 .status(BenchmarkAnalysisStatus.COMPLETED)
                 .videoTypeGuess(parseCategoryOrNull(request.videoTypeGuess()))
                 .hookSummary(trimToNull(request.hookSummary()))
@@ -1089,7 +1089,7 @@ public class ProjectRuntimeInternalService {
                 "benchmark_complete",
                 projectId.toString(),
                 request.benchmarkSubmissionId() != null ? request.benchmarkSubmissionId().toString() : "",
-                defaultIfBlank(request.analysisVersion(), "temporal.benchmark.v1")
+                defaultIfBlank(request.analysisVersion(), "temporal.benchmark.v2")
         );
     }
 

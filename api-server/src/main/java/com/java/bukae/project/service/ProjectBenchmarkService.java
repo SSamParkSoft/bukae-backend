@@ -5,6 +5,8 @@ import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.observability.service.ProductEventRecorder;
 import com.java.bukae.project.dto.request.SubmitBenchmarkRequest;
 import com.java.bukae.project.dto.response.BenchmarkAnalysisResponse;
+import com.java.bukae.project.dto.response.BenchmarkSceneTranscriptItemResponse;
+import com.java.bukae.project.dto.response.BenchmarkSceneTranscriptsResponse;
 import com.java.bukae.project.dto.response.BenchmarkSubmissionResponse;
 import com.java.bukae.project.entity.BenchmarkAnalysis;
 import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
@@ -36,6 +38,8 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -50,8 +54,10 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class ProjectBenchmarkService {
 
-    private static final String CURRENT_BENCHMARK_ANALYSIS_VERSION = "temporal.benchmark.v1";
+    private static final String CURRENT_BENCHMARK_ANALYSIS_VERSION = "temporal.benchmark.v2";
     private static final Duration BENCHMARK_CACHE_TTL = Duration.ofDays(7);
+    private static final String SCENE_TRANSCRIPTS_PENDING = "BENCHMARK_ANALYSIS_NOT_COMPLETED";
+    private static final String SCENE_TRANSCRIPTS_MISSING = "SCENE_TRANSCRIPTS_NOT_COLLECTED_FOR_ANALYSIS_VERSION";
 
     private static final Set<String> ALLOWED_BENCHMARK_FIXTURES = Set.of(
             "product-hook-proof-fastcut",
@@ -278,6 +284,82 @@ public class ProjectBenchmarkService {
                 evidenceSummary.keySet()
         );
         return response;
+    }
+
+    public BenchmarkSceneTranscriptsResponse getBenchmarkSceneTranscripts(UUID projectId, UUID userId) {
+        Project project = findOwnedProjectOrThrow(projectId, userId);
+
+        BenchmarkSubmission submission = benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(projectId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "아직 제출된 벤치마크가 없습니다."));
+
+        BenchmarkAnalysis analysis = benchmarkAnalysisRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
+                .orElse(null);
+
+        if (analysis == null || analysis.getStatus() != BenchmarkAnalysisStatus.COMPLETED) {
+            return new BenchmarkSceneTranscriptsResponse(
+                    projectId,
+                    submission.getBenchmarkSubmissionId(),
+                    analysis != null ? analysis.getBenchmarkAnalysisId() : null,
+                    submission.getStatus().name(),
+                    analysis != null ? analysis.getStatus().name() : BenchmarkAnalysisResponse.pending(
+                            projectId,
+                            submission,
+                            project.getStatus().name(),
+                            project.getCurrentStep().name()
+                    ).analysisStatus(),
+                    analysis != null ? analysis.getAnalysisVersion() : null,
+                    submission.getSourceUrl(),
+                    submission.getNormalizedSourceUrl(),
+                    submission.getPlatformType().name(),
+                    null,
+                    false,
+                    SCENE_TRANSCRIPTS_PENDING,
+                    0,
+                    null,
+                    List.of()
+            );
+        }
+
+        Map<String, Object> rawPayload = copyMap(analysis.getAnalysisRawPayload());
+        Map<String, Object> aggregate = copyMap(rawPayload.get("benchmark_scene_transcripts"));
+        List<BenchmarkSceneTranscriptItemResponse> scenes = extractSceneTranscripts(rawPayload);
+        if (scenes.isEmpty()) {
+            return new BenchmarkSceneTranscriptsResponse(
+                    projectId,
+                    submission.getBenchmarkSubmissionId(),
+                    analysis.getBenchmarkAnalysisId(),
+                    submission.getStatus().name(),
+                    analysis.getStatus().name(),
+                    analysis.getAnalysisVersion(),
+                    submission.getSourceUrl(),
+                    submission.getNormalizedSourceUrl(),
+                    submission.getPlatformType().name(),
+                    firstText(aggregate.get("language")),
+                    false,
+                    SCENE_TRANSCRIPTS_MISSING,
+                    0,
+                    totalDurationSec(rawPayload, List.of()),
+                    List.of()
+            );
+        }
+
+        return new BenchmarkSceneTranscriptsResponse(
+                projectId,
+                submission.getBenchmarkSubmissionId(),
+                analysis.getBenchmarkAnalysisId(),
+                submission.getStatus().name(),
+                analysis.getStatus().name(),
+                analysis.getAnalysisVersion(),
+                submission.getSourceUrl(),
+                submission.getNormalizedSourceUrl(),
+                submission.getPlatformType().name(),
+                firstText(aggregate.get("language"), "ko"),
+                true,
+                null,
+                scenes.size(),
+                totalDurationSec(rawPayload, scenes),
+                scenes
+        );
     }
 
     private Map<String, Object> enrichBenchmarkAssetUrls(
@@ -535,6 +617,165 @@ public class ProjectBenchmarkService {
 
     private String trimToNull(String value) {
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private List<BenchmarkSceneTranscriptItemResponse> extractSceneTranscripts(Map<String, Object> rawPayload) {
+        List<BenchmarkSceneTranscriptItemResponse> normalizedScenes = extractNormalizedSceneTranscripts(rawPayload);
+        if (!normalizedScenes.isEmpty()) {
+            return normalizedScenes;
+        }
+        return extractAggregateSceneTranscripts(rawPayload);
+    }
+
+    private List<BenchmarkSceneTranscriptItemResponse> extractNormalizedSceneTranscripts(Map<String, Object> rawPayload) {
+        Map<String, Object> structure = copyMap(nestedValue(rawPayload, "normalized_analysis_tabs", "structure"));
+        List<BenchmarkSceneTranscriptItemResponse> result = new ArrayList<>();
+        for (Map<String, Object> scene : mapList(structure.get("scenes"))) {
+            Map<String, Object> transcript = copyMap(scene.get("scene_transcript"));
+            if (transcript.isEmpty()) {
+                continue;
+            }
+            result.add(toSceneTranscriptResponse(scene, transcript));
+        }
+        return result;
+    }
+
+    private List<BenchmarkSceneTranscriptItemResponse> extractAggregateSceneTranscripts(Map<String, Object> rawPayload) {
+        Map<String, Object> aggregate = copyMap(rawPayload.get("benchmark_scene_transcripts"));
+        List<BenchmarkSceneTranscriptItemResponse> result = new ArrayList<>();
+        for (Map<String, Object> scene : mapList(aggregate.get("scenes"))) {
+            result.add(toSceneTranscriptResponse(scene, scene));
+        }
+        return result;
+    }
+
+    private BenchmarkSceneTranscriptItemResponse toSceneTranscriptResponse(
+            Map<String, Object> scene,
+            Map<String, Object> transcript
+    ) {
+        String spokenTranscript = firstText(
+                transcript.get("spoken_transcript"),
+                transcript.get("spokenTranscript")
+        );
+        List<String> onScreenText = stringList(firstText(
+                transcript.get("on_screen_text"),
+                transcript.get("onScreenText")
+        ));
+        if (onScreenText.isEmpty()) {
+            onScreenText = stringList(transcript.get("on_screen_text"));
+        }
+        if (onScreenText.isEmpty()) {
+            onScreenText = stringList(transcript.get("onScreenText"));
+        }
+        String displayScript = firstText(
+                transcript.get("display_script"),
+                transcript.get("displayScript")
+        );
+        if (!hasText(displayScript)) {
+            displayScript = joinScript(spokenTranscript, onScreenText);
+        }
+        return new BenchmarkSceneTranscriptItemResponse(
+                intValue(firstText(scene.get("scene_number"), scene.get("sceneNumber"))),
+                firstText(scene.get("scene_role"), scene.get("sceneRole")),
+                firstText(scene.get("time_range"), scene.get("timeRange")),
+                doubleValue(firstText(scene.get("start_time_sec"), scene.get("startTimeSec"))),
+                doubleValue(firstText(scene.get("end_time_sec"), scene.get("endTimeSec"))),
+                doubleValue(firstText(scene.get("duration_sec"), scene.get("durationSec"))),
+                firstText(scene.get("visual_summary"), scene.get("visualSummary")),
+                spokenTranscript,
+                onScreenText,
+                displayScript,
+                normalizeTranscriptAvailability(firstText(
+                        transcript.get("transcript_availability"),
+                        transcript.get("transcriptAvailability")
+                )),
+                normalizeTranscriptConfidence(firstText(transcript.get("confidence"))),
+                firstText(transcript.get("notes"))
+        );
+    }
+
+    private Double totalDurationSec(
+            Map<String, Object> rawPayload,
+            List<BenchmarkSceneTranscriptItemResponse> scenes
+    ) {
+        Double explicit = doubleValue(
+                firstText(
+                        nestedValue(rawPayload, "normalized_analysis_tabs", "source", "metadata", "duration_sec"),
+                        nestedValue(rawPayload, "scene_pacing_metrics", "duration_sec")
+                )
+        );
+        if (explicit != null && explicit > 0) {
+            return explicit;
+        }
+        double sum = scenes.stream()
+                .map(BenchmarkSceneTranscriptItemResponse::durationSec)
+                .filter(value -> value != null && value > 0)
+                .mapToDouble(Double::doubleValue)
+                .sum();
+        return sum > 0 ? sum : null;
+    }
+
+    private List<Map<String, Object>> mapList(Object raw) {
+        if (!(raw instanceof Collection<?> collection)) {
+            return List.of();
+        }
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Object item : collection) {
+            Map<String, Object> map = copyMap(item);
+            if (!map.isEmpty()) {
+                result.add(map);
+            }
+        }
+        return result;
+    }
+
+    private List<String> stringList(Object raw) {
+        if (!(raw instanceof Collection<?> collection)) {
+            return List.of();
+        }
+        return collection.stream()
+                .filter(this::hasText)
+                .map(value -> value.toString().trim())
+                .toList();
+    }
+
+    private String joinScript(String spokenTranscript, List<String> onScreenText) {
+        List<String> parts = new ArrayList<>();
+        if (hasText(spokenTranscript)) {
+            parts.add(spokenTranscript.trim());
+        }
+        parts.addAll(onScreenText);
+        return String.join(" / ", parts);
+    }
+
+    private String normalizeTranscriptAvailability(String raw) {
+        String value = raw == null ? "" : raw.trim().toUpperCase(Locale.ROOT).replace('-', '_').replace(' ', '_');
+        return switch (value) {
+            case "PRESENT", "NO_SPEECH_OR_TEXT", "UNCLEAR" -> value;
+            default -> "UNCLEAR";
+        };
+    }
+
+    private String normalizeTranscriptConfidence(String raw) {
+        String value = raw == null ? "" : raw.trim().toUpperCase(Locale.ROOT).replace('-', '_').replace(' ', '_');
+        return switch (value) {
+            case "OBSERVED", "PARTIAL", "UNAVAILABLE" -> value;
+            default -> "UNAVAILABLE";
+        };
+    }
+
+    private Double doubleValue(Object raw) {
+        if (raw instanceof Number number) {
+            return number.doubleValue();
+        }
+        if (raw != null && !raw.toString().isBlank()) {
+            try {
+                return Double.parseDouble(raw.toString());
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
     }
 
     private Map<String, Object> copyMap(Object source) {

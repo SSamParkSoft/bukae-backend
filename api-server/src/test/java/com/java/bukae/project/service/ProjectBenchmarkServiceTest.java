@@ -4,6 +4,7 @@ import com.java.bukae.exception.BusinessException;
 import com.java.bukae.observability.service.ProductEventRecorder;
 import com.java.bukae.project.dto.request.SubmitBenchmarkRequest;
 import com.java.bukae.project.dto.response.BenchmarkAnalysisResponse;
+import com.java.bukae.project.dto.response.BenchmarkSceneTranscriptsResponse;
 import com.java.bukae.project.dto.response.BenchmarkSubmissionResponse;
 import com.java.bukae.project.entity.BenchmarkAnalysis;
 import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
@@ -115,7 +116,7 @@ class ProjectBenchmarkServiceTest {
                 .benchmarkAnalysisId(UUID.randomUUID())
                 .projectId(UUID.randomUUID())
                 .benchmarkSubmissionId(UUID.randomUUID())
-                .analysisVersion("temporal.benchmark.v1")
+                .analysisVersion("temporal.benchmark.v2")
                 .status(BenchmarkAnalysisStatus.COMPLETED)
                 .videoTypeGuess(ContentCategory.PRODUCT_PROMOTION)
                 .hookSummary("초반 문제 제기")
@@ -358,6 +359,153 @@ class ProjectBenchmarkServiceTest {
                 "generation_validation_context",
                 "benchmark_stage_timings"
         );
+    }
+
+    @Test
+    @DisplayName("씬별 대본 조회는 분석이 없으면 unavailable 응답을 반환해야 한다")
+    void getBenchmarkSceneTranscripts_shouldReturnPendingWhenAnalysisMissing() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+        project.updateStatus(ProjectStatus.BENCHMARK_ANALYZING, ProjectCurrentStep.BENCHMARK_ANALYSIS);
+        BenchmarkSubmission submission = BenchmarkSubmission.create(
+                project.getProjectId(),
+                "https://www.youtube.com/shorts/demo",
+                "https://www.youtube.com/shorts/demo",
+                BenchmarkPlatformType.YOUTUBE
+        );
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(submission));
+        given(benchmarkAnalysisRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId()))
+                .willReturn(Optional.empty());
+
+        BenchmarkSceneTranscriptsResponse response = projectBenchmarkService.getBenchmarkSceneTranscripts(
+                project.getProjectId(),
+                userId
+        );
+
+        assertThat(response.available()).isFalse();
+        assertThat(response.unavailableReason()).isEqualTo("BENCHMARK_ANALYSIS_NOT_COMPLETED");
+        assertThat(response.sceneCount()).isZero();
+        assertThat(response.scenes()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("완료 분석에 씬별 대본 계약 필드가 없으면 명시적으로 unavailable을 반환해야 한다")
+    void getBenchmarkSceneTranscripts_shouldReturnUnavailableWhenCompletedAnalysisHasNoTranscriptPayload() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+        project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.INTAKE_FORM);
+        BenchmarkSubmission submission = BenchmarkSubmission.create(
+                project.getProjectId(),
+                "https://www.youtube.com/shorts/demo",
+                "https://www.youtube.com/shorts/demo",
+                BenchmarkPlatformType.YOUTUBE
+        );
+        BenchmarkAnalysis analysis = BenchmarkAnalysis.builder()
+                .benchmarkAnalysisId(UUID.randomUUID())
+                .projectId(project.getProjectId())
+                .benchmarkSubmissionId(submission.getBenchmarkSubmissionId())
+                .analysisVersion("gemini_direct_frontend_analysis.v1")
+                .status(BenchmarkAnalysisStatus.COMPLETED)
+                .benchmarkProfile(Map.of())
+                .benchmarkDna(Map.of())
+                .riskReport(Map.of())
+                .analysisRawPayload(Map.of(
+                        "normalized_analysis_tabs", Map.of(
+                                "source", Map.of("metadata", Map.of("duration_sec", 30)),
+                                "structure", Map.of("scenes", List.of(Map.of(
+                                        "scene_number", 1,
+                                        "scene_role", "hook",
+                                        "scene_point", "훅"
+                                )))
+                        )
+                ))
+                .completedAt(LocalDateTime.now())
+                .build();
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(submission));
+        given(benchmarkAnalysisRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(analysis));
+
+        BenchmarkSceneTranscriptsResponse response = projectBenchmarkService.getBenchmarkSceneTranscripts(
+                project.getProjectId(),
+                userId
+        );
+
+        assertThat(response.available()).isFalse();
+        assertThat(response.unavailableReason()).isEqualTo("SCENE_TRANSCRIPTS_NOT_COLLECTED_FOR_ANALYSIS_VERSION");
+        assertThat(response.totalDurationSec()).isEqualTo(30.0);
+    }
+
+    @Test
+    @DisplayName("씬별 대본 조회는 normalized scene_transcript를 typed DTO로 반환해야 한다")
+    void getBenchmarkSceneTranscripts_shouldReturnAvailableScenesWhenTranscriptPayloadExists() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+        project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.INTAKE_FORM);
+        BenchmarkSubmission submission = BenchmarkSubmission.create(
+                project.getProjectId(),
+                "https://www.youtube.com/shorts/demo",
+                "https://www.youtube.com/shorts/demo",
+                BenchmarkPlatformType.YOUTUBE
+        );
+        BenchmarkAnalysis analysis = BenchmarkAnalysis.builder()
+                .benchmarkAnalysisId(UUID.randomUUID())
+                .projectId(project.getProjectId())
+                .benchmarkSubmissionId(submission.getBenchmarkSubmissionId())
+                .analysisVersion("temporal.benchmark.v2")
+                .status(BenchmarkAnalysisStatus.COMPLETED)
+                .benchmarkProfile(Map.of())
+                .benchmarkDna(Map.of())
+                .riskReport(Map.of())
+                .analysisRawPayload(Map.of(
+                        "benchmark_scene_transcripts", Map.of("language", "ko"),
+                        "normalized_analysis_tabs", Map.of(
+                                "source", Map.of("metadata", Map.of("duration_sec", 13)),
+                                "structure", Map.of("scenes", List.of(Map.of(
+                                        "scene_number", 1,
+                                        "scene_role", "hook",
+                                        "time_range", "0~1초",
+                                        "start_time_sec", 0,
+                                        "end_time_sec", 1,
+                                        "duration_sec", 1,
+                                        "visual_summary", "라면을 들어 올리는 장면",
+                                        "scene_transcript", Map.of(
+                                                "spoken_transcript", "와, 진짜 한번만 이렇게 먹어보세요",
+                                                "on_screen_text", List.of("진짜 한번만"),
+                                                "display_script", "와, 진짜 한번만 이렇게 먹어보세요 / 진짜 한번만",
+                                                "transcript_availability", "PRESENT",
+                                                "confidence", "OBSERVED",
+                                                "notes", ""
+                                        )
+                                )))
+                        )
+                ))
+                .completedAt(LocalDateTime.now())
+                .build();
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(submission));
+        given(benchmarkAnalysisRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(analysis));
+
+        BenchmarkSceneTranscriptsResponse response = projectBenchmarkService.getBenchmarkSceneTranscripts(
+                project.getProjectId(),
+                userId
+        );
+
+        assertThat(response.available()).isTrue();
+        assertThat(response.sceneCount()).isEqualTo(1);
+        assertThat(response.totalDurationSec()).isEqualTo(13.0);
+        assertThat(response.scenes().getFirst().sceneNumber()).isEqualTo(1);
+        assertThat(response.scenes().getFirst().spokenTranscript()).isEqualTo("와, 진짜 한번만 이렇게 먹어보세요");
+        assertThat(response.scenes().getFirst().onScreenText()).containsExactly("진짜 한번만");
+        assertThat(response.scenes().getFirst().transcriptAvailability()).isEqualTo("PRESENT");
     }
 
     private void setAuditFields(Object entity) {
