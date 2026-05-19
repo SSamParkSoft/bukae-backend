@@ -138,9 +138,37 @@ public record BenchmarkAnalysisResponse(
         LinkedHashMap<String, Object> result = new LinkedHashMap<>();
         copyIfPresent(analysisRawPayload, result, "source_url");
         copyIfPresent(analysisRawPayload, result, "normalized_source_url");
+        copySourceAssetIfPresent(analysisRawPayload, result);
         copyIfPresent(analysisRawPayload, result, "platform_type");
         copyIfPresent(analysisRawPayload, result, "scene_pacing_metrics");
         return result;
+    }
+
+    private static void copySourceAssetIfPresent(
+            Map<String, Object> source,
+            LinkedHashMap<String, Object> target
+    ) {
+        Object raw = source.get("source_asset");
+        if (!(raw instanceof Map<?, ?> rawMap)) {
+            return;
+        }
+
+        LinkedHashMap<String, Object> sourceAsset = new LinkedHashMap<>();
+        copyMapEntryIfPresent(rawMap, sourceAsset, "status");
+        copyMapEntryIfPresent(rawMap, sourceAsset, "public_url");
+        if (!sourceAsset.isEmpty()) {
+            target.put("source_asset", sourceAsset);
+        }
+    }
+
+    private static void copyMapEntryIfPresent(
+            Map<?, ?> source,
+            LinkedHashMap<String, Object> target,
+            String key
+    ) {
+        if (source.containsKey(key)) {
+            target.put(key, source.get(key));
+        }
     }
 
     private static void copyIfPresent(

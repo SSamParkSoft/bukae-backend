@@ -369,8 +369,22 @@ public class ProjectBenchmarkService {
     ) {
         Map<String, Object> result = copyMap(analysisRawPayload);
         Map<String, Object> normalizedTabs = copyMap(result.get("normalized_analysis_tabs"));
+        refreshThumbnailSignedUrl(result, normalizedTabs, userId, projectId);
+        refreshSourceVideoSignedUrl(result, normalizedTabs, userId, projectId);
+        if (!normalizedTabs.isEmpty()) {
+            result.put("normalized_analysis_tabs", normalizedTabs);
+        }
+        return result;
+    }
+
+    private void refreshThumbnailSignedUrl(
+            Map<String, Object> rawPayload,
+            Map<String, Object> normalizedTabs,
+            UUID userId,
+            UUID projectId
+    ) {
         if (normalizedTabs.isEmpty()) {
-            return result;
+            return;
         }
 
         Map<String, Object> thumbnail = copyMap(normalizedTabs.get("thumbnail"));
@@ -380,17 +394,16 @@ public class ProjectBenchmarkService {
                 thumbnail.get("storageKey"),
                 thumbnail.get("storage_key"),
                 metadata.get("thumbnail_storage_key"),
-                nestedValue(result, "benchmark_assets", "thumbnail", "storage_key"),
-                nestedValue(result, "benchmark_assets", "thumbnail", "storageKey")
+                nestedValue(rawPayload, "benchmark_assets", "thumbnail", "storage_key"),
+                nestedValue(rawPayload, "benchmark_assets", "thumbnail", "storageKey")
         );
-
         if (!isAllowedProjectStorageKey(storageKey, userId, projectId)) {
-            return result;
+            return;
         }
 
         String signedUrl = projectStorageAssetService.createSignedAssetUrl(storageKey);
         if (!hasText(signedUrl)) {
-            return result;
+            return;
         }
 
         thumbnail.put("storageKey", storageKey);
@@ -400,8 +413,47 @@ public class ProjectBenchmarkService {
         source.put("metadata", metadata);
         normalizedTabs.put("source", source);
         normalizedTabs.put("thumbnail", thumbnail);
-        result.put("normalized_analysis_tabs", normalizedTabs);
-        return result;
+    }
+
+    private void refreshSourceVideoSignedUrl(
+            Map<String, Object> rawPayload,
+            Map<String, Object> normalizedTabs,
+            UUID userId,
+            UUID projectId
+    ) {
+        Map<String, Object> source = copyMap(normalizedTabs.get("source"));
+        Map<String, Object> video = copyMap(source.get("video"));
+        Map<String, Object> sourceAsset = copyMap(rawPayload.get("source_asset"));
+        String storageKey = firstText(
+                video.get("storage_key"),
+                video.get("storageKey"),
+                sourceAsset.get("storage_key"),
+                sourceAsset.get("storageKey"),
+                nestedValue(rawPayload, "benchmark_assets", "source_video", "storage_key"),
+                nestedValue(rawPayload, "benchmark_assets", "source_video", "storageKey")
+        );
+        if (!isAllowedProjectStorageKey(storageKey, userId, projectId)) {
+            return;
+        }
+
+        String signedUrl = projectStorageAssetService.createSignedAssetUrl(storageKey);
+        if (!hasText(signedUrl)) {
+            return;
+        }
+
+        String status = firstText(video.get("status"), sourceAsset.get("status"), "ready");
+        video.put("storage_key", storageKey);
+        video.put("storageKey", storageKey);
+        video.put("status", status);
+        video.put("public_url", signedUrl);
+        source.put("video", video);
+        normalizedTabs.put("source", source);
+
+        sourceAsset.put("storage_key", storageKey);
+        sourceAsset.put("storageKey", storageKey);
+        sourceAsset.put("status", status);
+        sourceAsset.put("public_url", signedUrl);
+        rawPayload.put("source_asset", sourceAsset);
     }
 
     private boolean isAllowedProjectStorageKey(String storageKey, UUID userId, UUID projectId) {
@@ -448,7 +500,7 @@ public class ProjectBenchmarkService {
             BenchmarkAnalysis source
     ) {
         Map<String, Object> rawPayload = copyMap(source.getAnalysisRawPayload());
-        removeCachedProjectScopedThumbnailPointers(rawPayload);
+        removeCachedProjectScopedAssetPointers(rawPayload);
         rawPayload.put("benchmark_cache", Map.of(
                 "cache_hit", true,
                 "cache_key_version", CURRENT_BENCHMARK_ANALYSIS_VERSION,
@@ -480,25 +532,39 @@ public class ProjectBenchmarkService {
                 .build();
     }
 
-    private void removeCachedProjectScopedThumbnailPointers(Map<String, Object> rawPayload) {
+    private void removeCachedProjectScopedAssetPointers(Map<String, Object> rawPayload) {
         Map<String, Object> normalizedTabs = copyMap(rawPayload.get("normalized_analysis_tabs"));
-        if (normalizedTabs.isEmpty()) {
-            return;
+        Map<String, Object> sourceAsset = copyMap(rawPayload.get("source_asset"));
+        sourceAsset.remove("public_url");
+        sourceAsset.remove("publicUrl");
+        sourceAsset.remove("storageKey");
+        sourceAsset.remove("storage_key");
+        if (!normalizedTabs.isEmpty()) {
+            Map<String, Object> thumbnail = copyMap(normalizedTabs.get("thumbnail"));
+            Map<String, Object> source = copyMap(normalizedTabs.get("source"));
+            Map<String, Object> metadata = copyMap(source.get("metadata"));
+            Map<String, Object> video = copyMap(source.get("video"));
+
+            thumbnail.remove("imageUrl");
+            thumbnail.remove("storageKey");
+            thumbnail.remove("storage_key");
+            metadata.remove("thumbnail_url");
+            metadata.remove("thumbnail_storage_key");
+            video.remove("public_url");
+            video.remove("publicUrl");
+            video.remove("storageKey");
+            video.remove("storage_key");
+            source.put("metadata", metadata);
+            source.put("video", video);
+            normalizedTabs.put("source", source);
+            normalizedTabs.put("thumbnail", thumbnail);
+            rawPayload.put("normalized_analysis_tabs", normalizedTabs);
         }
-
-        Map<String, Object> thumbnail = copyMap(normalizedTabs.get("thumbnail"));
-        Map<String, Object> source = copyMap(normalizedTabs.get("source"));
-        Map<String, Object> metadata = copyMap(source.get("metadata"));
-
-        thumbnail.remove("imageUrl");
-        thumbnail.remove("storageKey");
-        thumbnail.remove("storage_key");
-        metadata.remove("thumbnail_url");
-        metadata.remove("thumbnail_storage_key");
-        source.put("metadata", metadata);
-        normalizedTabs.put("source", source);
-        normalizedTabs.put("thumbnail", thumbnail);
-        rawPayload.put("normalized_analysis_tabs", normalizedTabs);
+        if (sourceAsset.isEmpty()) {
+            rawPayload.remove("source_asset");
+        } else {
+            rawPayload.put("source_asset", sourceAsset);
+        }
         rawPayload.remove("benchmark_assets");
     }
 

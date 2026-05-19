@@ -38,6 +38,8 @@
 
 - benchmark 제출
   - URL 입력 및 멀티모달 분석 시작
+  - Supabase Storage가 설정된 경우 AI worker는 원본 영상 asset storage key를 benchmark analysis payload에 포함한다.
+  - backend는 조회 시 해당 storage key를 fresh signed URL로 변환해 `normalized_analysis_tabs.source.video.public_url`에 노출한다.
 - intake 제출
   - 기획 프리세팅 수집 완료
   - MVP에서는 heavy planning이 아니라 fast pt.1 질문 생성만 시작

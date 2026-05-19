@@ -112,6 +112,8 @@ class ProjectBenchmarkServiceTest {
         SubmitBenchmarkRequest request = new SubmitBenchmarkRequest("https://www.youtube.com/shorts/cached");
         String cachedThumbnailStorageKey = "users/" + UUID.randomUUID() + "/projects/" + UUID.randomUUID()
                 + "/benchmark/submissions/" + UUID.randomUUID() + "/thumbnail.jpg";
+        String cachedSourceVideoStorageKey = "users/" + UUID.randomUUID() + "/projects/" + UUID.randomUUID()
+                + "/benchmark/submissions/" + UUID.randomUUID() + "/source-video.mp4";
         BenchmarkAnalysis cachedAnalysis = BenchmarkAnalysis.builder()
                 .benchmarkAnalysisId(UUID.randomUUID())
                 .projectId(UUID.randomUUID())
@@ -132,16 +134,31 @@ class ProjectBenchmarkServiceTest {
                 .riskReport(Map.of("risk", "low"))
                 .analysisRawPayload(Map.of(
                         "normalized_analysis_tabs", Map.of(
-                                "source", Map.of("metadata", Map.of(
-                                        "thumbnail_url", "https://expired.example/thumbnail.jpg",
-                                        "thumbnail_storage_key", cachedThumbnailStorageKey
-                                )),
+                                "source", Map.of(
+                                        "metadata", Map.of(
+                                                "thumbnail_url", "https://expired.example/thumbnail.jpg",
+                                                "thumbnail_storage_key", cachedThumbnailStorageKey
+                                        ),
+                                        "video", Map.of(
+                                                "status", "ready",
+                                                "public_url", "https://expired.example/source.mp4",
+                                                "storageKey", cachedSourceVideoStorageKey
+                                        )
+                                ),
                                 "thumbnail", Map.of(
                                         "imageUrl", "https://expired.example/thumbnail.jpg",
                                         "storageKey", cachedThumbnailStorageKey
                                 )
                         ),
-                        "benchmark_assets", Map.of("thumbnail", Map.of("storage_key", cachedThumbnailStorageKey))
+                        "source_asset", Map.of(
+                                "status", "ready",
+                                "public_url", "https://expired.example/source.mp4",
+                                "storage_key", cachedSourceVideoStorageKey
+                        ),
+                        "benchmark_assets", Map.of(
+                                "thumbnail", Map.of("storage_key", cachedThumbnailStorageKey),
+                                "source_video", Map.of("storage_key", cachedSourceVideoStorageKey)
+                        )
                 ))
                 .completedAt(LocalDateTime.now().minusMinutes(3))
                 .build();
@@ -178,8 +195,14 @@ class ProjectBenchmarkServiceTest {
         Map<String, Object> clonedThumbnail = castMap(clonedTabs.get("thumbnail"));
         Map<String, Object> clonedSource = castMap(clonedTabs.get("source"));
         Map<String, Object> clonedMetadata = castMap(clonedSource.get("metadata"));
+        Map<String, Object> clonedSourceVideo = castMap(clonedSource.get("video"));
+        Map<String, Object> clonedSourceAsset = castMap(analysisCaptor.getValue().getAnalysisRawPayload().get("source_asset"));
         assertThat(clonedThumbnail).doesNotContainKeys("imageUrl", "storageKey");
         assertThat(clonedMetadata).doesNotContainKeys("thumbnail_url", "thumbnail_storage_key");
+        assertThat(clonedSourceVideo).containsEntry("status", "ready");
+        assertThat(clonedSourceVideo).doesNotContainKeys("public_url", "storageKey", "storage_key");
+        assertThat(clonedSourceAsset).containsEntry("status", "ready");
+        assertThat(clonedSourceAsset).doesNotContainKeys("public_url", "storageKey", "storage_key");
     }
 
     @Test
@@ -297,7 +320,10 @@ class ProjectBenchmarkServiceTest {
         );
         String thumbnailStorageKey = "users/" + userId + "/projects/" + project.getProjectId()
                 + "/benchmark/submissions/" + submission.getBenchmarkSubmissionId() + "/thumbnail.jpg";
+        String sourceVideoStorageKey = "users/" + userId + "/projects/" + project.getProjectId()
+                + "/benchmark/submissions/" + submission.getBenchmarkSubmissionId() + "/source-video.mp4";
         String signedThumbnailUrl = "https://supabase.example/storage/v1/signed/thumbnail.jpg";
+        String signedSourceVideoUrl = "https://supabase.example/storage/v1/signed/source-video.mp4";
         BenchmarkAnalysis analysis = BenchmarkAnalysis.builder()
                 .benchmarkAnalysisId(UUID.randomUUID())
                 .projectId(project.getProjectId())
@@ -314,13 +340,23 @@ class ProjectBenchmarkServiceTest {
                         "platform_type", "YOUTUBE",
                         "normalized_analysis_tabs", Map.of(
                                 "source", Map.of(
-                                        "metadata", Map.of("thumbnail_storage_key", thumbnailStorageKey)
+                                        "metadata", Map.of("thumbnail_storage_key", thumbnailStorageKey),
+                                        "video", Map.of(
+                                                "status", "ready",
+                                                "public_url", "https://expired.example/source-video.mp4",
+                                                "storageKey", sourceVideoStorageKey
+                                        )
                                 ),
                                 "thumbnail", Map.of(
                                         "storageKey", thumbnailStorageKey,
                                         "imageUrl", "https://expired.example/thumbnail.jpg"
                                 ),
                                 "structure", Map.of("scenes", List.of())
+                        ),
+                        "source_asset", Map.of(
+                                "status", "ready",
+                                "public_url", "https://expired.example/source-video.mp4",
+                                "storage_key", sourceVideoStorageKey
                         ),
                         "analysis_evidence_summary", Map.of("headline", "훅"),
                         "benchmark_breakdown", Map.of("scenes", List.of()),
@@ -337,6 +373,7 @@ class ProjectBenchmarkServiceTest {
         given(benchmarkAnalysisRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId()))
                 .willReturn(Optional.of(analysis));
         given(projectStorageAssetService.createSignedAssetUrl(thumbnailStorageKey)).willReturn(signedThumbnailUrl);
+        given(projectStorageAssetService.createSignedAssetUrl(sourceVideoStorageKey)).willReturn(signedSourceVideoUrl);
 
         BenchmarkAnalysisResponse response = projectBenchmarkService.getBenchmarkAnalysis(project.getProjectId(), userId);
 
@@ -344,14 +381,25 @@ class ProjectBenchmarkServiceTest {
         Map<String, Object> thumbnail = castMap(response.normalizedAnalysisTabs().get("thumbnail"));
         Map<String, Object> source = castMap(response.normalizedAnalysisTabs().get("source"));
         Map<String, Object> metadata = castMap(source.get("metadata"));
+        Map<String, Object> video = castMap(source.get("video"));
         assertThat(thumbnail)
                 .containsEntry("imageUrl", signedThumbnailUrl)
                 .containsEntry("storageKey", thumbnailStorageKey);
         assertThat(metadata)
                 .containsEntry("thumbnail_url", signedThumbnailUrl)
                 .containsEntry("thumbnail_storage_key", thumbnailStorageKey);
+        assertThat(video)
+                .containsEntry("status", "ready")
+                .containsEntry("public_url", signedSourceVideoUrl)
+                .containsEntry("storage_key", sourceVideoStorageKey)
+                .containsEntry("storageKey", sourceVideoStorageKey);
         assertThat(response.analysisRawPayload()).containsEntry("platform_type", "YOUTUBE");
         assertThat(response.analysisRawPayload()).containsKey("scene_pacing_metrics");
+        Map<String, Object> sourceAsset = castMap(response.analysisRawPayload().get("source_asset"));
+        assertThat(sourceAsset)
+                .containsEntry("status", "ready")
+                .containsEntry("public_url", signedSourceVideoUrl)
+                .doesNotContainKeys("storage_key", "storageKey");
         assertThat(response.analysisRawPayload()).doesNotContainKeys(
                 "normalized_analysis_tabs",
                 "analysis_evidence_summary",
@@ -359,6 +407,136 @@ class ProjectBenchmarkServiceTest {
                 "generation_validation_context",
                 "benchmark_stage_timings"
         );
+    }
+
+    @Test
+    @DisplayName("분석 조회는 source_asset storage_key fallback으로 source video signed URL을 갱신해야 한다")
+    void getBenchmarkAnalysis_shouldRefreshSourceVideoFromSourceAssetStorageKey() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+        project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.INTAKE_FORM);
+        BenchmarkSubmission submission = BenchmarkSubmission.create(
+                project.getProjectId(),
+                "https://www.youtube.com/shorts/demo",
+                "https://www.youtube.com/shorts/demo",
+                BenchmarkPlatformType.YOUTUBE
+        );
+        String sourceVideoStorageKey = "users/" + userId + "/projects/" + project.getProjectId()
+                + "/benchmark/submissions/" + submission.getBenchmarkSubmissionId() + "/source-video.mp4";
+        String signedSourceVideoUrl = "https://supabase.example/storage/v1/signed/source-video-from-source-asset.mp4";
+        BenchmarkAnalysis analysis = BenchmarkAnalysis.builder()
+                .benchmarkAnalysisId(UUID.randomUUID())
+                .projectId(project.getProjectId())
+                .benchmarkSubmissionId(submission.getBenchmarkSubmissionId())
+                .analysisVersion("gemini_direct_frontend_analysis.v1")
+                .status(BenchmarkAnalysisStatus.COMPLETED)
+                .benchmarkProfile(Map.of())
+                .benchmarkDna(Map.of())
+                .riskReport(Map.of())
+                .analysisRawPayload(Map.of(
+                        "source_url", "https://www.youtube.com/shorts/demo",
+                        "normalized_analysis_tabs", Map.of(
+                                "source", Map.of(
+                                        "video", Map.of(
+                                                "status", "ready",
+                                                "public_url", "https://expired.example/source-video.mp4"
+                                        ),
+                                        "metadata", Map.of("source_url", "https://www.youtube.com/shorts/demo")
+                                ),
+                                "structure", Map.of("scenes", List.of())
+                        ),
+                        "source_asset", Map.of(
+                                "status", "ready",
+                                "public_url", "https://expired.example/source-video.mp4",
+                                "storage_key", sourceVideoStorageKey
+                        )
+                ))
+                .completedAt(LocalDateTime.now())
+                .build();
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(submission));
+        given(benchmarkAnalysisRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(analysis));
+        given(projectStorageAssetService.createSignedAssetUrl(sourceVideoStorageKey)).willReturn(signedSourceVideoUrl);
+
+        BenchmarkAnalysisResponse response = projectBenchmarkService.getBenchmarkAnalysis(project.getProjectId(), userId);
+
+        Map<String, Object> source = castMap(response.normalizedAnalysisTabs().get("source"));
+        Map<String, Object> video = castMap(source.get("video"));
+        Map<String, Object> sourceAsset = castMap(response.analysisRawPayload().get("source_asset"));
+        assertThat(video)
+                .containsEntry("status", "ready")
+                .containsEntry("public_url", signedSourceVideoUrl)
+                .containsEntry("storage_key", sourceVideoStorageKey);
+        assertThat(sourceAsset)
+                .containsEntry("status", "ready")
+                .containsEntry("public_url", signedSourceVideoUrl);
+    }
+
+    @Test
+    @DisplayName("분석 조회는 benchmark_assets.source_video storage_key fallback으로 source video signed URL을 갱신해야 한다")
+    void getBenchmarkAnalysis_shouldRefreshSourceVideoFromBenchmarkAssetsStorageKey() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+        project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.INTAKE_FORM);
+        BenchmarkSubmission submission = BenchmarkSubmission.create(
+                project.getProjectId(),
+                "https://www.youtube.com/shorts/demo",
+                "https://www.youtube.com/shorts/demo",
+                BenchmarkPlatformType.YOUTUBE
+        );
+        String sourceVideoStorageKey = "users/" + userId + "/projects/" + project.getProjectId()
+                + "/benchmark/submissions/" + submission.getBenchmarkSubmissionId() + "/source-video.mp4";
+        String signedSourceVideoUrl = "https://supabase.example/storage/v1/signed/source-video-from-benchmark-assets.mp4";
+        BenchmarkAnalysis analysis = BenchmarkAnalysis.builder()
+                .benchmarkAnalysisId(UUID.randomUUID())
+                .projectId(project.getProjectId())
+                .benchmarkSubmissionId(submission.getBenchmarkSubmissionId())
+                .analysisVersion("gemini_direct_frontend_analysis.v1")
+                .status(BenchmarkAnalysisStatus.COMPLETED)
+                .benchmarkProfile(Map.of())
+                .benchmarkDna(Map.of())
+                .riskReport(Map.of())
+                .analysisRawPayload(Map.of(
+                        "source_url", "https://www.youtube.com/shorts/demo",
+                        "normalized_analysis_tabs", Map.of(
+                                "source", Map.of(
+                                        "video", Map.of(
+                                                "status", "ready",
+                                                "public_url", "https://expired.example/source-video.mp4"
+                                        ),
+                                        "metadata", Map.of("source_url", "https://www.youtube.com/shorts/demo")
+                                ),
+                                "structure", Map.of("scenes", List.of())
+                        ),
+                        "benchmark_assets", Map.of(
+                                "source_video", Map.of("storage_key", sourceVideoStorageKey)
+                        )
+                ))
+                .completedAt(LocalDateTime.now())
+                .build();
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(submission));
+        given(benchmarkAnalysisRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(analysis));
+        given(projectStorageAssetService.createSignedAssetUrl(sourceVideoStorageKey)).willReturn(signedSourceVideoUrl);
+
+        BenchmarkAnalysisResponse response = projectBenchmarkService.getBenchmarkAnalysis(project.getProjectId(), userId);
+
+        Map<String, Object> source = castMap(response.normalizedAnalysisTabs().get("source"));
+        Map<String, Object> video = castMap(source.get("video"));
+        Map<String, Object> sourceAsset = castMap(response.analysisRawPayload().get("source_asset"));
+        assertThat(video)
+                .containsEntry("status", "ready")
+                .containsEntry("public_url", signedSourceVideoUrl)
+                .containsEntry("storage_key", sourceVideoStorageKey);
+        assertThat(sourceAsset)
+                .containsEntry("status", "ready")
+                .containsEntry("public_url", signedSourceVideoUrl);
     }
 
     @Test
