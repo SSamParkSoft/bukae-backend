@@ -44,6 +44,9 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'io.micrometer:micrometer-registry-prometheus'
 
+    // ✔ Loki/Grafana 검색을 위한 운영 JSON 로그 인코더
+    implementation 'net.logstash.logback:logstash-logback-encoder:8.0'
+
 
     // ======================================================
     // 2. Database & Workflow Orchestration

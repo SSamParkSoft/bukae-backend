@@ -2,6 +2,8 @@ package com.java.bukae.project.workflow;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.java.bukae.common.constants.MdcConstants;
+import com.java.bukae.common.logging.MdcScope;
 import com.java.bukae.project.dto.internal.request.BenchmarkAnalysisCompleteRequest;
 import com.java.bukae.project.dto.internal.request.GenerationCompleteRequest;
 import com.java.bukae.project.dto.internal.request.PlanningResultUpsertRequest;
@@ -196,25 +198,32 @@ public class ProjectTemporalActivitiesImpl implements ProjectTemporalActivities 
     @Override
     public void recordProjectFailure(Map<String, Object> request) {
         UUID projectId = parseUuid(request, "projectId");
-        Map<String, Object> payload = nestedPayload(request);
-        log.info(
-                "Temporal persistence activity 시작: recordProjectFailure project_id={} request_keys={} payload_keys={}",
-                projectId,
-                request.keySet(),
-                payload.keySet()
-        );
-        ProjectFailureRecordRequest convertedPayload = objectMapper.convertValue(
-                payload,
-                ProjectFailureRecordRequest.class
-        );
-        projectRuntimeInternalService.recordProjectFailure(projectId, convertedPayload);
-        log.info(
-                "Temporal persistence activity 완료: recordProjectFailure project_id={} source={} category={} retryable={}",
-                projectId,
-                convertedPayload.source(),
-                convertedPayload.failureCategory(),
-                convertedPayload.retryable()
-        );
+        try (MdcScope ignored = MdcScope.putAll(Map.of(
+                MdcConstants.PROJECT_ID, projectId,
+                MdcConstants.OPERATION, "recordProjectFailure"
+        ))) {
+            Map<String, Object> payload = nestedPayload(request);
+            log.info(
+                    "Temporal persistence activity 시작: recordProjectFailure project_id={} request_keys={} payload_keys={}",
+                    projectId,
+                    request.keySet(),
+                    payload.keySet()
+            );
+            ProjectFailureRecordRequest convertedPayload = objectMapper.convertValue(
+                    payload,
+                    ProjectFailureRecordRequest.class
+            );
+            try (MdcScope failureScope = MdcScope.put(MdcConstants.FAILURE_CATEGORY, convertedPayload.failureCategory())) {
+                projectRuntimeInternalService.recordProjectFailure(projectId, convertedPayload);
+                log.info(
+                        "Temporal persistence activity 완료: recordProjectFailure project_id={} source={} category={} retryable={}",
+                        projectId,
+                        convertedPayload.source(),
+                        convertedPayload.failureCategory(),
+                        convertedPayload.retryable()
+                );
+            }
+        }
     }
 
     private UUID parseUuid(Map<String, Object> request, String key) {

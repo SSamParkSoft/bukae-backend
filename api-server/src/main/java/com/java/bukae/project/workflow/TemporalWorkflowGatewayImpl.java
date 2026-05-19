@@ -1,5 +1,7 @@
 package com.java.bukae.project.workflow;
 
+import com.java.bukae.common.constants.MdcConstants;
+import com.java.bukae.common.logging.MdcScope;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowApproveBriefSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowCreateGenerationSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowRequestBriefRevisionSignal;
@@ -30,6 +32,17 @@ public class TemporalWorkflowGatewayImpl implements TemporalWorkflowGateway {
     @Override
     public ProjectWorkflowStartResult startProjectWorkflow(ProjectWorkflowStartRequest request) {
         String workflowId = properties.buildProjectWorkflowId(request.projectId().toString());
+        try (MdcScope ignored = MdcScope.putAll(Map.of(
+                MdcConstants.PROJECT_ID, request.projectId(),
+                MdcConstants.USER_ID, request.userId(),
+                MdcConstants.WORKFLOW_ID, workflowId,
+                MdcConstants.OPERATION, "startProjectWorkflow"
+        ))) {
+            return startProjectWorkflowWithMdc(request, workflowId);
+        }
+    }
+
+    private ProjectWorkflowStartResult startProjectWorkflowWithMdc(ProjectWorkflowStartRequest request, String workflowId) {
         WorkflowOptions options = WorkflowOptions.newBuilder()
                 .setTaskQueue(properties.getProjectTaskQueue())
                 .setWorkflowId(workflowId)
@@ -159,7 +172,11 @@ public class TemporalWorkflowGatewayImpl implements TemporalWorkflowGateway {
     @Override
     public void cancelProject(UUID projectId) {
         String workflowId = properties.buildProjectWorkflowId(projectId.toString());
-        try {
+        try (MdcScope ignored = MdcScope.putAll(Map.of(
+                MdcConstants.PROJECT_ID, projectId,
+                MdcConstants.WORKFLOW_ID, workflowId,
+                MdcConstants.OPERATION, "cancelProject"
+        ))) {
             ProjectWorkflow workflow = workflowClient.newWorkflowStub(ProjectWorkflow.class, workflowId);
             WorkflowStub.fromTyped(workflow).cancel();
             log.info("Temporal project workflow 취소 요청: workflow_id={}, project_id={}", workflowId, projectId);
@@ -192,7 +209,11 @@ public class TemporalWorkflowGatewayImpl implements TemporalWorkflowGateway {
         signalDetails.put("persistenceTaskQueue", properties.getProjectPersistenceTaskQueue());
         signalDetails.putAll(details);
 
-        try {
+        try (MdcScope ignored = MdcScope.putAll(Map.of(
+                MdcConstants.PROJECT_ID, projectId,
+                MdcConstants.WORKFLOW_ID, workflowId,
+                MdcConstants.OPERATION, signalName
+        ))) {
             log.info("Temporal workflow signal dispatch 시도: {}", signalDetails);
             invoker.invoke(request);
             log.info("Temporal workflow signal dispatch 완료: {}", signalDetails);

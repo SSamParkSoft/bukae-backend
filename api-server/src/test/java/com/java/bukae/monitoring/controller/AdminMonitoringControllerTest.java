@@ -4,12 +4,14 @@ import com.java.bukae.common.notification.SlackWebhookService;
 import com.java.bukae.config.RateLimitConfig;
 import com.java.bukae.config.SecurityConfig;
 import com.java.bukae.monitoring.dto.response.ApiMonitoringStatusResponse;
+import com.java.bukae.monitoring.dto.response.AdminFailureInvestigationResponse;
 import com.java.bukae.monitoring.dto.response.GpuMonitoringStatusResponse;
 import com.java.bukae.monitoring.dto.response.MonitoringStatus;
 import com.java.bukae.monitoring.dto.response.MonitoringSummaryResponse;
 import com.java.bukae.monitoring.dto.response.PrometheusStatusResponse;
 import com.java.bukae.monitoring.dto.response.TemporalMonitoringStatusResponse;
 import com.java.bukae.monitoring.dto.response.WorkerMonitoringStatusResponse;
+import com.java.bukae.monitoring.service.AdminFailureInvestigationService;
 import com.java.bukae.monitoring.service.MonitoringSummaryService;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
 import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
@@ -36,6 +38,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -60,6 +63,8 @@ class AdminMonitoringControllerTest {
 
     @MockitoBean
     private MonitoringSummaryService monitoringSummaryService;
+    @MockitoBean
+    private AdminFailureInvestigationService failureInvestigationService;
 
     @MockitoBean
     private JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
@@ -142,6 +147,46 @@ class AdminMonitoringControllerTest {
     void getSummary_shouldRejectAnonymousUser() throws Exception {
         mockMvc.perform(get("/api/v1/admin/monitoring/summary"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("실패 조사 API는 관리자에게 유저 프로젝트와 Grafana 링크를 반환해야 한다")
+    void investigateByEmail_shouldReturnProjectLinksForAdmin() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        given(failureInvestigationService.investigateByEmail("admin@bukae.test"))
+                .willReturn(new AdminFailureInvestigationResponse(
+                        new AdminFailureInvestigationResponse.UserSummary(
+                                userId,
+                                "admin@bukae.test",
+                                "Admin",
+                                "ACTIVE"
+                        ),
+                        List.of(new AdminFailureInvestigationResponse.ProjectSummary(
+                                projectId,
+                                "FAILED",
+                                "BENCHMARK_ANALYSIS",
+                                "CHALLENGE_MEME",
+                                "새 프로젝트",
+                                "https://www.youtube.com/@channel",
+                                "project-" + projectId,
+                                "run-1",
+                                "timeout",
+                                "요청 처리 시간이 초과되었습니다.",
+                                null,
+                                null,
+                                Map.of("byProject", "https://monitoring.example/d/project")
+                        ))
+                ));
+
+        mockMvc.perform(get("/api/v1/admin/monitoring/investigations")
+                        .param("email", "admin@bukae.test")
+                        .with(Objects.requireNonNull(SecurityMockMvcRequestPostProcessors.authentication(
+                                authentication(List.of("ROLE_ADMIN"))))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.email").value("admin@bukae.test"))
+                .andExpect(jsonPath("$.projects[0].projectId").value(projectId.toString()))
+                .andExpect(jsonPath("$.projects[0].grafanaLinks.byProject").value("https://monitoring.example/d/project"));
     }
 
     private UsernamePasswordAuthenticationToken authentication(List<String> authorities) {

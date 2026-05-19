@@ -25,12 +25,14 @@ public class AuthenticatedUserMdcFilter extends OncePerRequestFilter {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication != null && authentication.getPrincipal() instanceof UserPrincipal principal) {
             MDC.put(MdcConstants.USER_EMAIL, principal.getEmail());
+            MDC.put(MdcConstants.USER_ID, principal.getId().toString());
         }
 
         try {
             filterChain.doFilter(request, response);
         } finally {
             MDC.remove(MdcConstants.USER_EMAIL);
+            MDC.remove(MdcConstants.USER_ID);
         }
     }
 }

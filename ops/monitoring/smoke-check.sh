@@ -146,6 +146,7 @@ fi
 
 require_file "Operations dashboard" "$MONITORING_DIR/grafana/dashboards/bukae-overview.json"
 require_file "Logs dashboard" "$MONITORING_DIR/grafana/dashboards/bukae-logs.json"
+require_file "Failure investigation dashboard" "$MONITORING_DIR/grafana/dashboards/bukae-failure-investigation.json"
 require_file "Product funnel dashboard" "$MONITORING_DIR/grafana/dashboards/bukae-product-funnel.json"
 require_file "AI cost and quality dashboard" "$MONITORING_DIR/grafana/dashboards/bukae-ai-quality.json"
 require_file_contains "Alloy Nginx access log source" "$MONITORING_DIR/alloy/api.alloy" "/var/log/nginx/monitoring_access.log"

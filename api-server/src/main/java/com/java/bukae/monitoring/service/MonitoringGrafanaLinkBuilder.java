@@ -7,13 +7,17 @@ import org.springframework.util.StringUtils;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 @Service
 public class MonitoringGrafanaLinkBuilder {
 
     private static final String DASHBOARD_PATH = "/d/bukae-logs-overview/bukae-logs-overview";
+    private static final String FAILURE_INVESTIGATION_DASHBOARD_PATH =
+            "/d/bukae-failure-investigation/bukae-failure-investigation";
     private static final Map<String, String> EXPLORE_PRESETS = Map.of(
             "api-errors", "{service=\"api-server\"} |= \"ERROR\"",
             "api-warnings", "{service=\"api-server\"} |= \"WARN\"",
@@ -33,6 +37,18 @@ public class MonitoringGrafanaLinkBuilder {
 
     public URI logsDashboardUri() {
         return URI.create(baseUrl + DASHBOARD_PATH + "?orgId=1&from=now-6h&to=now");
+    }
+
+    public URI failureInvestigationDashboardUri(Map<String, String> variables) {
+        StringBuilder builder = new StringBuilder(baseUrl)
+                .append(FAILURE_INVESTIGATION_DASHBOARD_PATH)
+                .append("?orgId=1&from=now-6h&to=now");
+        normalizedVariables(variables).forEach((key, value) -> builder
+                .append("&var-")
+                .append(urlEncode(key))
+                .append("=")
+                .append(urlEncode(regexLiteral(value))));
+        return URI.create(builder.toString());
     }
 
     public Optional<URI> uriForPreset(String preset) {
@@ -55,6 +71,27 @@ public class MonitoringGrafanaLinkBuilder {
                 + "/explore?panes="
                 + URLEncoder.encode(panes, StandardCharsets.UTF_8)
                 + "&schemaVersion=1&orgId=1");
+    }
+
+    private Map<String, String> normalizedVariables(Map<String, String> variables) {
+        if (variables == null || variables.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> normalized = new LinkedHashMap<>();
+        variables.forEach((key, value) -> {
+            if (StringUtils.hasText(key) && StringUtils.hasText(value)) {
+                normalized.put(key.trim(), value.trim());
+            }
+        });
+        return normalized;
+    }
+
+    private String regexLiteral(String value) {
+        return Pattern.quote(value);
+    }
+
+    private String urlEncode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
     private String normalizeBaseUrl(String candidate) {

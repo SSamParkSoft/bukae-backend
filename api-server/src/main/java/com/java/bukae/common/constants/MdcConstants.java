@@ -24,4 +24,40 @@ public final class MdcConstants {
      * - Log Config: %X{userEmail}
      */
     public static final String USER_EMAIL = "userEmail";
+
+    /**
+     * 사용자 UUID 키
+     * - Log Config: MDC JSON field userId
+     */
+    public static final String USER_ID = "userId";
+
+    /**
+     * 프로젝트 UUID 키
+     * - Log Config: MDC JSON field projectId
+     */
+    public static final String PROJECT_ID = "projectId";
+
+    /**
+     * Temporal workflow id 키
+     * - Log Config: MDC JSON field workflowId
+     */
+    public static final String WORKFLOW_ID = "workflowId";
+
+    /**
+     * Temporal run id 키
+     * - Log Config: MDC JSON field runId
+     */
+    public static final String RUN_ID = "runId";
+
+    /**
+     * 도메인 작업명 키
+     * - 예: submitBenchmark, handle_generation_request, recordProjectFailure
+     */
+    public static final String OPERATION = "operation";
+
+    /**
+     * 실패 분류 키
+     * - 예: timeout, benchmark_source_auth_required
+     */
+    public static final String FAILURE_CATEGORY = "failureCategory";
 }
