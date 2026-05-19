@@ -1,8 +1,10 @@
 package com.java.bukae.config;
 
+import com.java.bukae.security.admin.AdminCookieAccessService;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
 import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
 import com.java.bukae.security.filter.AuthenticatedUserMdcFilter;
+import com.java.bukae.security.filter.AdminSwaggerAccessFilter;
 import com.java.bukae.security.filter.RequestBodyCachingFilter;
 import com.java.bukae.security.filter.RequestMdcFilter;
 import com.java.bukae.security.jwt.JwtAccessDeniedHandler;
@@ -19,6 +21,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.security.servlet.PathRequest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
@@ -82,6 +85,7 @@ public class SecurityConfig {
         private final OAuth2AuthenticationSuccessHandler oAuth2SuccessHandler;
         private final OAuth2AuthenticationFailureHandler oAuth2FailureHandler;
         private final HttpCookieOAuth2AuthorizationRequestRepository authorizationRequestRepository;
+        private final ObjectProvider<AdminCookieAccessService> adminCookieAccessServiceProvider;
 
         @Value("${app.cors.allowed-origins}")
         private List<String> allowedOrigins;
@@ -115,6 +119,16 @@ public class SecurityConfig {
                                                         + " or hasIpAddress('10.0.0.0/8')"
                                                         + " or hasIpAddress('172.16.0.0/12')"
                                                         + " or hasIpAddress('192.168.0.0/16')");
+
+        private static final String[] ADMIN_SWAGGER_PATHS = {
+                        "/admin/swagger",
+                        "/admin/swagger/**",
+                        "/swagger-ui.html",
+                        "/swagger-ui/**",
+                        "/v3/api-docs",
+                        "/v3/api-docs/**",
+                        "/webjars/swagger-ui/**"
+        };
 
         /**
          * 비밀번호 해싱을 위한 표준 인코더
@@ -173,6 +187,10 @@ public class SecurityConfig {
                                 // 4️⃣ 요청별 접근 제어 정책
                                 // ------------------------------------------------------------------
                                 .authorizeHttpRequests(auth -> auth
+                                                // 관리자 Swagger 문서. AdminSwaggerAccessFilter가 refresh cookie 기반
+                                                // 관리자 인증을 SecurityContext로 승격하고, Bearer ADMIN 토큰도 허용한다.
+                                                .requestMatchers(ADMIN_SWAGGER_PATHS).hasRole("ADMIN")
+
                                                 // 정적 리소스
                                                 .requestMatchers(PathRequest.toStaticResources().atCommonLocations())
                                                 .permitAll()
@@ -180,9 +198,6 @@ public class SecurityConfig {
                                                                 "/favicon.ico",
                                                                 "/error")
                                                 .permitAll()
-
-                                                // API 문서
-                                                .requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()
 
                                                 // 인증 관련 엔드포인트
                                                 .requestMatchers("/api/v1/auth/login", "/api/v1/auth/refresh")
@@ -267,6 +282,13 @@ public class SecurityConfig {
                                 .addFilterBefore(requestBodyCachingFilter(), UsernamePasswordAuthenticationFilter.class)
                                 .addFilterBefore(requestMdcFilter(), UsernamePasswordAuthenticationFilter.class)
                                 .addFilterAfter(authenticatedUserMdcFilter(), BearerTokenAuthenticationFilter.class);
+
+                AdminCookieAccessService adminCookieAccessService = adminCookieAccessServiceProvider.getIfAvailable();
+                if (adminCookieAccessService != null) {
+                        http.addFilterBefore(
+                                        new AdminSwaggerAccessFilter(adminCookieAccessService),
+                                        BearerTokenAuthenticationFilter.class);
+                }
 
                 return http.build();
         }

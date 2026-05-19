@@ -13,6 +13,7 @@ import com.java.bukae.monitoring.dto.response.WorkerMonitoringStatusResponse;
 import com.java.bukae.monitoring.service.AdminMonitoringPageAccessService;
 import com.java.bukae.monitoring.service.MonitoringGrafanaLinkBuilder;
 import com.java.bukae.monitoring.service.MonitoringSummaryService;
+import com.java.bukae.security.admin.AdminCookieAccessService;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
 import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
 import com.java.bukae.security.jwt.JwtAccessDeniedHandler;
@@ -46,7 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(AdminMonitoringPageController.class)
+@WebMvcTest(controllers = {AdminMonitoringPageController.class, AdminSwaggerController.class})
 @Import(SecurityConfig.class)
 @TestPropertySource(properties = {
         "spring.security.oauth2.client.registration.google.client-id=dummy",
@@ -60,6 +61,8 @@ class AdminMonitoringPageSecurityTest {
 
     @MockitoBean
     private AdminMonitoringPageAccessService accessService;
+    @MockitoBean
+    private AdminCookieAccessService adminCookieAccessService;
     @MockitoBean
     private MonitoringSummaryService monitoringSummaryService;
     @MockitoBean
@@ -159,6 +162,53 @@ class AdminMonitoringPageSecurityTest {
                 .willReturn(AdminMonitoringPageAccessService.AdminMonitoringPageAccess.forbidden());
 
         mockMvc.perform(get("/admin/monitoring/summary")
+                        .cookie(new Cookie("refresh_token", "refresh-token")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("관리자 Swagger 진입점은 refresh session이 없으면 401을 반환한다")
+    void adminSwagger_shouldReturn401ForMissingRefreshSession() throws Exception {
+        mockMvc.perform(get("/admin/swagger"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("관리자 Swagger 진입점은 일반 사용자 refresh session이면 403을 반환한다")
+    void adminSwagger_shouldReturn403ForNonAdminRefreshSession() throws Exception {
+        given(adminCookieAccessService.verifyRefreshSession("refresh-token"))
+                .willReturn(AdminCookieAccessService.AdminCookieAccess.forbidden(java.util.UUID.randomUUID()));
+
+        mockMvc.perform(get("/admin/swagger")
+                        .cookie(new Cookie("refresh_token", "refresh-token")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("관리자 Swagger 진입점은 관리자 refresh session이면 Swagger UI로 리다이렉트한다")
+    void adminSwagger_shouldRedirectForAdminRefreshSession() throws Exception {
+        given(adminCookieAccessService.verifyRefreshSession("refresh-token"))
+                .willReturn(AdminCookieAccessService.AdminCookieAccess.allowed(java.util.UUID.randomUUID()));
+
+        mockMvc.perform(get("/admin/swagger")
+                        .cookie(new Cookie("refresh_token", "refresh-token")))
+                .andExpect(status().is3xxRedirection());
+    }
+
+    @Test
+    @DisplayName("OpenAPI JSON 경로는 refresh session이 없으면 401을 반환한다")
+    void apiDocs_shouldReturn401ForMissingRefreshSession() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("OpenAPI JSON 경로는 일반 사용자 refresh session이면 403을 반환한다")
+    void apiDocs_shouldReturn403ForNonAdminRefreshSession() throws Exception {
+        given(adminCookieAccessService.verifyRefreshSession("refresh-token"))
+                .willReturn(AdminCookieAccessService.AdminCookieAccess.forbidden(java.util.UUID.randomUUID()));
+
+        mockMvc.perform(get("/v3/api-docs")
                         .cookie(new Cookie("refresh_token", "refresh-token")))
                 .andExpect(status().isForbidden());
     }
