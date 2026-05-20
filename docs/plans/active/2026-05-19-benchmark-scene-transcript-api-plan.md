@@ -2,14 +2,16 @@
 
 Date: 2026-05-19
 
-Status: Implemented locally
+Status: Implemented and deployed; authenticated production payload verification pending
 
 Current state note, 2026-05-20:
 
-- Backend and AI implementation are present locally.
+- Backend and AI implementation are deployed.
 - Direct `bukae-ai` benchmark smoke for `https://www.youtube.com/shorts/ayRk_P7BMnM` produced
   `analysisRawPayload.benchmark_scene_transcripts.scenes`.
-- Keep this plan active until the authenticated production API endpoint is verified:
+- Production route protection was verified with unauthenticated `401`.
+- Keep this plan active until the authenticated production API endpoint is verified with a real
+  completed project:
   `GET /api/v1/projects/{projectId}/benchmark-analysis/scene-transcripts`.
 - Frontend consumption remains a separate follow-up and is not part of this implementation pass.
 

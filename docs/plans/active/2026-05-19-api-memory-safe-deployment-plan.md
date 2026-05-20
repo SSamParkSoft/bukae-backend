@@ -2,7 +2,7 @@
 
 Date: 2026-05-19
 
-Status: Active - Phase 1~3 implemented locally, deployment verification pending
+Status: Active - Phase 1~3 deployed and verified, observation window pending
 
 Owner repo:
 
@@ -20,11 +20,19 @@ API 서버 배포를 더 안전하게 만든다.
 
 Current state note, 2026-05-20:
 
-- Phase 1~3 have been implemented locally in `.github/workflows/deploy-api.yml` and
+- Phase 1~3 have been implemented and deployed through `.github/workflows/deploy-api.yml` and
   `api-server/Dockerfile`.
+- Deployed API image: `bukae/bukae-api-server:0a0247c84768812329c61ae5b49411ef795db900`.
+- Post-deploy verification passed:
+  - Docker health: `healthy`
+  - Actuator health: `UP`
+  - `OOMKilled=false`
+  - Docker memory limit: about `1100MiB`
+  - Docker memory swap limit: about `1536MiB`
+  - monitoring smoke passed after `smoke-check.sh` temp-file handling was corrected.
 - The workflow still uses serial replacement and the existing `bukae-api-server` container name.
 - Blue/green remains intentionally out of scope until host memory headroom is proven safe.
-- Production deployment and post-deploy memory/OOM verification remain pending.
+- Production observation over 24~48h remains pending before any blue/green decision.
 
 다만 현재 API EC2의 메모리 여유가 작기 때문에 목표를 바로 "완전 무중단 배포"로
 잡지 않는다. 우선순위는 다음 순서다.

@@ -2,7 +2,7 @@
 
 Date: 2026-05-20
 
-Status: Active plan - P0/P1 code guard implemented, operational hardening remains
+Status: Active plan - P0/P1 code guards deployed, operational hardening remains
 
 Owner repos:
 
@@ -878,7 +878,7 @@ Acceptance status:
 
 Remaining for this item:
 
-- Production rollout and observation window.
+- Production observation window.
 - Later decision on whether to tighten `None` compatibility after old histories drain.
 - Known stuck project recovery remains open.
 
