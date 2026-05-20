@@ -1026,6 +1026,33 @@ Notes:
 - AI full test output includes expected test-case logs for intentionally malformed Gemini JSON,
   timeout, and PT1 repair paths.
 
+### Additional root cause found - 2026-05-20
+
+Production DB/Loki re-check showed a second, narrower race behind the known stuck project:
+
+1. `finalize_planning` was accepted and dispatched with `attemptId=95fc953a-25d5-48e1-9cfe-dd9a06ca97c6`.
+2. A late PT1 `slot_answer` request arrived about 200ms later.
+3. The PT1 `slot_answer` branch skipped Temporal as intended, but saved a stale
+   `PlanningSession` entity.
+4. That stale save restored `active_attempt_id=c52f525e-f076-41cc-94f0-93522de41f41`.
+5. The valid finalize callback returned `READY_FOR_APPROVAL`, but backend persistence rejected it
+   as `STALE_ATTEMPT` because the active attempt had been reverted.
+
+Code guard added:
+
+- PT1 `slot_answer` now increments `turn_count` with a column-targeted JPQL update and does not
+  save the full session entity.
+- `planning_workspace_entered` now updates the session only when the current status is still
+  `WAITING_FOR_USER`; it cannot overwrite an in-flight `DRAFTING/finalize` attempt.
+- Regression tests cover both PT1 no-signal storage and late workspace event behavior.
+
+Local verification:
+
+```bash
+./gradlew test --tests com.java.bukae.project.service.ProjectPlanningServiceTest
+./gradlew test
+```
+
 ## 12. Remaining Active Work
 
 This plan should remain active. The code-level P0/P1 guards are implemented, but operational and UX
@@ -1042,9 +1069,15 @@ user=sjleedltjdwo@gmail.com
 
 Required before touching data:
 
-- Re-read current DB state.
+- Re-read current DB state. Done on 2026-05-20.
 - Confirm latest planning session, latest attempt id, latest user message timestamp, and latest
-  generated brief payload.
+  generated brief payload. Done on 2026-05-20:
+  - Latest planning session: `7b5da23d-e406-43a8-bde2-2295f8c0c12f`.
+  - Current active attempt in DB: `c52f525e-f076-41cc-94f0-93522de41f41`.
+  - Ignored finalize callback attempt: `95fc953a-25d5-48e1-9cfe-dd9a06ca97c6`.
+  - Latest user finalize message: `finalize_planning` at `2026-05-19 16:31:57 KST`.
+  - Latest brief is still `DRAFT` and `project_brief={}`, so direct `BRIEF_APPROVED` DB mutation
+    is unsafe.
 - Prefer normal workflow/API retry over DB-only mutation.
 - If DB repair is unavoidable, do dry-run selects and post-update consistency checks across
   `projects`, `project_views`, `planning_views`, `brief_versions`, and `brief_views`.

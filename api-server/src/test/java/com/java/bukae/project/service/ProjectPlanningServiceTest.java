@@ -264,7 +264,7 @@ class ProjectPlanningServiceTest {
         given(planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(fixture.project.getProjectId()))
                 .willReturn(Optional.of(session));
         given(planningMessageRepository.save(any(PlanningMessage.class))).willAnswer(invocation -> invocation.getArgument(0));
-        given(planningSessionRepository.save(any(PlanningSession.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(planningSessionRepository.findById(session.getPlanningSessionId())).willReturn(Optional.of(session));
         given(planningViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(planningView));
         given(planningMessageRepository.findByPlanningSessionIdOrderByCreatedAtAsc(session.getPlanningSessionId()))
                 .willReturn(List.of());
@@ -289,6 +289,8 @@ class ProjectPlanningServiceTest {
         );
 
         verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowSubmitPlanningMessageSignal.class));
+        verify(planningSessionRepository).incrementTurnCount(session.getPlanningSessionId());
+        verify(planningSessionRepository, never()).save(session);
         assertThat(response.planningStatus()).isEqualTo(PlanningStatus.WAITING_FOR_USER.name());
         assertThat(response.projectStatus()).isEqualTo(ProjectStatus.PLANNING_IN_PROGRESS.name());
         assertThat(response.clarifyingQuestions()).hasSize(1);
@@ -323,7 +325,18 @@ class ProjectPlanningServiceTest {
         given(planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(fixture.project.getProjectId()))
                 .willReturn(Optional.of(session));
         given(planningMessageRepository.save(any(PlanningMessage.class))).willAnswer(invocation -> invocation.getArgument(0));
-        given(planningSessionRepository.save(any(PlanningSession.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(planningSessionRepository.markWorkspaceEnteredIfWaitingForUser(
+                session.getPlanningSessionId(),
+                "detail_interview",
+                PlanningStatus.WAITING_FOR_USER,
+                "최종 기획안 생성 준비가 완료되었습니다.",
+                PlanningStatus.WAITING_FOR_USER
+        )).willReturn(1);
+        session.incrementTurnCount();
+        session.updatePlanningMode("detail_interview");
+        session.updateSummary("최종 기획안 생성 준비가 완료되었습니다.");
+        session.updateStatus(PlanningStatus.WAITING_FOR_USER);
+        given(planningSessionRepository.findById(session.getPlanningSessionId())).willReturn(Optional.of(session));
         given(planningViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(planningView));
         given(planningViewRepository.save(any(PlanningView.class))).willAnswer(invocation -> invocation.getArgument(0));
         given(planningMessageRepository.findByPlanningSessionIdOrderByCreatedAtAsc(session.getPlanningSessionId()))
@@ -349,6 +362,67 @@ class ProjectPlanningServiceTest {
         assertThat(response.clarifyingQuestions()).isEmpty();
         assertThat(response.planningArtifacts()).containsEntry("ready_to_finalize", true);
         assertThat(response.planningSurface()).containsEntry("ready_to_finalize", true);
+    }
+
+    @Test
+    @DisplayName("늦게 도착한 planning_workspace_entered는 진행 중인 finalize attempt를 되돌리지 않아야 한다")
+    void submitPlanningMessage_shouldNotOverwriteInFlightFinalizeWithLateWorkspaceEntered() {
+        Fixture fixture = Fixture.create();
+        fixture.project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
+        PlanningSession session = PlanningSession.create(fixture.project.getProjectId(), "pt1_fast");
+        UUID finalizeAttemptId = UUID.randomUUID();
+        session.startAttempt(finalizeAttemptId, PlanningStatus.DRAFTING, "finalize", "최종 기획안을 생성 중입니다.");
+        PlanningView planningView = PlanningView.create(fixture.project.getProjectId(), session.getPlanningSessionId());
+        planningView.update(
+                session.getPlanningSessionId(),
+                PlanningStatus.DRAFTING,
+                "최종 기획안을 생성 중입니다.",
+                List.of(),
+                List.of(),
+                List.of(),
+                Map.of("missing_slots", List.of()),
+                Map.of("ready_to_finalize", true)
+        );
+        planningView.updateActiveAttempt(finalizeAttemptId);
+
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(fixture.intakeSubmission));
+        given(planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(session));
+        given(planningMessageRepository.save(any(PlanningMessage.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(planningSessionRepository.markWorkspaceEnteredIfWaitingForUser(
+                session.getPlanningSessionId(),
+                "detail_interview",
+                PlanningStatus.WAITING_FOR_USER,
+                "최종 기획안 생성 준비가 완료되었습니다.",
+                PlanningStatus.WAITING_FOR_USER
+        )).willReturn(0);
+        given(planningSessionRepository.findById(session.getPlanningSessionId())).willReturn(Optional.of(session));
+        given(planningViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(planningView));
+        given(planningMessageRepository.findByPlanningSessionIdOrderByCreatedAtAsc(session.getPlanningSessionId()))
+                .willReturn(List.of());
+
+        PlanningResponse response = projectPlanningService.submitPlanningMessage(
+                fixture.project.getProjectId(),
+                fixture.userId,
+                new SubmitPlanningMessageRequest(
+                        "AI 기획 pt.1 질문 답변을 마치고 pt.2 대화 단계로 진입합니다.",
+                        "planning_workspace_entered",
+                        Map.of(
+                                "event_type", "planning_workspace_entered",
+                                "answer_source", "planning_pt1",
+                                "answered_count", 8
+                        )
+                )
+        );
+
+        verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowSubmitPlanningMessageSignal.class));
+        verify(planningSessionRepository, never()).save(session);
+        verify(planningViewRepository, never()).save(any(PlanningView.class));
+        assertThat(response.planningStatus()).isEqualTo(PlanningStatus.DRAFTING.name());
+        assertThat(response.planningMode()).isEqualTo("finalize");
+        assertThat(session.getActiveAttemptId()).isEqualTo(finalizeAttemptId);
     }
 
     @Test

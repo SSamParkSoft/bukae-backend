@@ -34,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 @Slf4j
@@ -138,8 +139,8 @@ public class ProjectPlanningService {
         ));
 
         if (isPlanningPt1SlotAnswer(messageType, messagePayload)) {
-            session.incrementTurnCount();
-            planningSessionRepository.save(session);
+            planningSessionRepository.incrementTurnCount(session.getPlanningSessionId());
+            PlanningSession responseSession = reloadPlanningSessionOrFallback(session);
             PlanningView planningView = planningViewRepository.findById(projectId).orElse(null);
             log.info("planning PT1 slot_answer 저장 완료 - Temporal signal 생략: project_id={} planning_session_id={} slot_key={} question_id={}",
                     projectId,
@@ -147,22 +148,31 @@ public class ProjectPlanningService {
                     traceValue(messagePayload.get("slot_key")),
                     traceValue(messagePayload.get("question_id")));
             if (planningView != null) {
-                return buildPlanningResponse(project, session, planningView);
+                return buildPlanningResponse(project, responseSession, planningView);
             }
-            return buildPendingPlanningResponse(project, session, "PT1 답변을 저장했습니다.");
+            return buildPendingPlanningResponse(project, responseSession, "PT1 답변을 저장했습니다.");
         }
 
         if (isPlanningWorkspaceEnteredMessage(messageType, messagePayload)) {
-            session.incrementTurnCount();
-            session.updatePlanningMode("detail_interview");
-            session.updateSummary("최종 기획안 생성 준비가 완료되었습니다.");
-            session.updateStatus(PlanningStatus.WAITING_FOR_USER);
-            planningSessionRepository.save(session);
+            int updated = planningSessionRepository.markWorkspaceEnteredIfWaitingForUser(
+                    session.getPlanningSessionId(),
+                    "detail_interview",
+                    PlanningStatus.WAITING_FOR_USER,
+                    "최종 기획안 생성 준비가 완료되었습니다.",
+                    PlanningStatus.WAITING_FOR_USER
+            );
+            PlanningSession responseSession = reloadPlanningSessionOrFallback(session);
 
             PlanningView planningView = planningViewRepository.findById(projectId).orElse(null);
-            if (planningView != null) {
-                markPlanningWorkspaceReadyToFinalize(session, planningView);
+            if (updated > 0 && planningView != null) {
+                markPlanningWorkspaceReadyToFinalize(responseSession, planningView);
                 planningViewRepository.save(planningView);
+            } else if (updated == 0) {
+                log.info("planning workspace entered projection update skipped because planning attempt is already in-flight: project_id={} planning_session_id={} current_status={} current_mode={}",
+                        projectId,
+                        responseSession.getPlanningSessionId(),
+                        responseSession.getStatus(),
+                        responseSession.getPlanningMode());
             }
 
             log.info("planning workspace entered 저장 완료 - Temporal signal 생략: project_id={} planning_session_id={} answered_count={}",
@@ -170,9 +180,9 @@ public class ProjectPlanningService {
                     session.getPlanningSessionId(),
                     traceValue(messagePayload.get("answered_count")));
             if (planningView != null) {
-                return buildPlanningResponse(project, session, planningView);
+                return buildPlanningResponse(project, responseSession, planningView);
             }
-            return buildPendingPlanningResponse(project, session, "최종 기획안 생성 준비가 완료되었습니다.");
+            return buildPendingPlanningResponse(project, responseSession, "최종 기획안 생성 준비가 완료되었습니다.");
         }
 
         session.incrementTurnCount();
@@ -572,6 +582,14 @@ public class ProjectPlanningService {
                 planningView.getCanonicalSlotState() != null ? planningView.getCanonicalSlotState() : Map.of(),
                 planningArtifacts
         );
+    }
+
+    private PlanningSession reloadPlanningSessionOrFallback(PlanningSession session) {
+        Optional<PlanningSession> reloaded = planningSessionRepository.findById(session.getPlanningSessionId());
+        if (reloaded == null) {
+            return session;
+        }
+        return reloaded.orElse(session);
     }
 
     private boolean isFinalizeAlreadyDispatched(Project project, PlanningSession session) {
