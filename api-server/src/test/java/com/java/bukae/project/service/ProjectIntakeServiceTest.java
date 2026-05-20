@@ -303,6 +303,7 @@ class ProjectIntakeServiceTest {
                 .doesNotContain("shoot_planned");
         Map<String, Object> inputQuality = (Map<String, Object>) response.productFactSheet().get("input_quality");
         assertThat(inputQuality.get("has_target_duration")).isEqualTo(false);
+        assertThat(response.productFactSheet()).containsEntry("target_duration_sec", 60);
         assertThat(inputQuality).doesNotContainKey("has_shoot_plan");
         assertThat((List<String>) response.productFactSheet().get("strategic_gaps"))
                 .contains("face_exposure_plan", "target_duration_sec", "shoot_environment", "core_material");

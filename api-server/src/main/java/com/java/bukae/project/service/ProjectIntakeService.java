@@ -39,6 +39,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class ProjectIntakeService {
+    private static final int DEFAULT_TARGET_DURATION_SEC = 60;
 
     private final ProjectRepository projectRepository;
     private final ProjectViewRepository projectViewRepository;
@@ -330,7 +331,10 @@ public class ProjectIntakeService {
         factSheet.put("cta_goal", null);
         factSheet.put("face_exposure_plan", defaultIfBlank(payload.faceExposurePlan(), "optional"));
         factSheet.put("face_exposure_custom", trimToNull(payload.faceExposureCustom()));
-        factSheet.put("target_duration_sec", payload.targetDurationSec() != null ? payload.targetDurationSec() : 15);
+        factSheet.put(
+                "target_duration_sec",
+                payload.targetDurationSec() != null ? payload.targetDurationSec() : DEFAULT_TARGET_DURATION_SEC
+        );
         factSheet.put("upload_platforms", List.of());
         factSheet.put("shoot_environment", trimToNull(payload.shootEnvironment()));
         factSheet.put("core_material", trimToNull(payload.coreMaterial()));
