@@ -6,6 +6,8 @@ PROMETHEUS_URL="${PROMETHEUS_URL:-http://127.0.0.1:9090}"
 GRAFANA_URL="${GRAFANA_URL:-http://127.0.0.1:3000}"
 LOKI_URL="${LOKI_URL:-http://127.0.0.1:3100}"
 MONITORING_DIR="${MONITORING_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
+CURL_ERR_FILE="$(mktemp "${TMPDIR:-/tmp}/bukae-monitoring-smoke-curl.XXXXXX")"
+trap 'rm -f "$CURL_ERR_FILE"' EXIT
 
 failures=0
 
@@ -61,8 +63,8 @@ http_contains() {
   local needle="$3"
 
   local body
-  if ! body="$(curl -fsS --max-time 5 "$url" 2>/tmp/bukae-monitoring-smoke-curl.err)"; then
-    fail "$name unreachable: $url ($(cat /tmp/bukae-monitoring-smoke-curl.err))"
+  if ! body="$(curl -fsS --max-time 5 "$url" 2>"$CURL_ERR_FILE")"; then
+    fail "$name unreachable: $url ($(cat "$CURL_ERR_FILE"))"
     return
   fi
   if [[ "$body" == *"$needle"* ]]; then
