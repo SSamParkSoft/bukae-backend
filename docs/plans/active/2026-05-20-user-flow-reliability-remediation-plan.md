@@ -880,7 +880,7 @@ Remaining for this item:
 
 - Production observation window.
 - Later decision on whether to tighten `None` compatibility after old histories drain.
-- Known stuck project recovery remains open.
+- Known stuck project recovery completed on 2026-05-20.
 
 #### P1. Benchmark URL pre-validation
 
@@ -1058,42 +1058,79 @@ Local verification:
 This plan should remain active. The code-level P0/P1 guards are implemented, but operational and UX
 hardening is not complete.
 
-### P0 remaining
+### P0 status
 
-1. Recover known stuck project:
+1. Recover known stuck project: completed on 2026-05-20.
 
 ```text
 project_id=8067164a-7d38-4c51-9209-6d9a456174da
 user=sjleedltjdwo@gmail.com
 ```
 
-Required before touching data:
+Recovery evidence:
 
-- Re-read current DB state. Done on 2026-05-20.
-- Confirm latest planning session, latest attempt id, latest user message timestamp, and latest
+- Re-read current DB state before mutation. Done on 2026-05-20.
+- Confirmed latest planning session, latest attempt id, latest user message timestamp, and latest
   generated brief payload. Done on 2026-05-20:
   - Latest planning session: `7b5da23d-e406-43a8-bde2-2295f8c0c12f`.
-  - Current active attempt in DB: `c52f525e-f076-41cc-94f0-93522de41f41`.
+  - Stale reverted active attempt in DB: `c52f525e-f076-41cc-94f0-93522de41f41`.
   - Ignored finalize callback attempt: `95fc953a-25d5-48e1-9cfe-dd9a06ca97c6`.
   - Latest user finalize message: `finalize_planning` at `2026-05-19 16:31:57 KST`.
-  - Latest brief is still `DRAFT` and `project_brief={}`, so direct `BRIEF_APPROVED` DB mutation
-    is unsafe.
-- Prefer normal workflow/API retry over DB-only mutation.
-- If DB repair is unavoidable, do dry-run selects and post-update consistency checks across
-  `projects`, `project_views`, `planning_views`, `brief_versions`, and `brief_views`.
+  - Latest brief was still `DRAFT` and `project_brief={}` before recovery, so direct status-only
+    mutation was not used.
+  - Temporal history retained the successful final planning payload from activity
+    `handle_planning_message`, scheduled event `59`.
+  - Temporal workflow state had already advanced to `BRIEF_APPROVED/GENERATION`, while DB
+    projection remained `PLANNING_IN_PROGRESS/PLANNING`.
 
-2. Production rollout:
+Applied recovery:
 
-- Deploy backend first.
-- Deploy `bukae-ai` second.
+- Extracted the successful final planning payload from Temporal history without re-calling Gemini.
+- Guarded DB mutation required:
+  - project `PLANNING_IN_PROGRESS/PLANNING`
+  - planning session `DRAFTING/finalize`
+  - active attempt `f9a3652d-4b3c-4746-b0d4-0022f1d0d3df`
+  - latest brief `DRAFT`
+  - latest `project_brief={}`
+- Reapplied the successful payload to:
+  - `projects`
+  - `project_views`
+  - `planning_sessions`
+  - `planning_views`
+  - `brief_versions`
+  - `brief_views`
+  - `project_events`
+
+Post-recovery state:
+
+- `projects.status=BRIEF_APPROVED`
+- `projects.current_step=GENERATION`
+- `projects.active_brief_version_id=0b0c89c9-e548-41e2-9afc-bd21ff1628f3`
+- `planning_sessions.status=APPROVED`
+- `planning_sessions.active_attempt_id=95fc953a-25d5-48e1-9cfe-dd9a06ca97c6`
+- `brief_versions.status=APPROVED`
+- `brief_versions.project_brief` is populated from the successful Temporal planning payload.
+
+2. Production rollout: completed on 2026-05-20.
+
+- Backend deployed: `bukae/bukae-api-server:686c737fa9762b7c89d9d035ea47708fe913e305`.
+- API container health: `healthy`.
+- `/actuator/health`: `UP`.
+- Monitoring smoke: passed.
+- `bukae-ai` was already on the compatible worker path and accepted the existing workflow history.
 - Keep `None` persistence response compatibility during at least one production deployment cycle.
-- Watch logs for:
+- Continue watching logs for:
 
 ```text
 ignoreReason=STALE_ATTEMPT
 planning_persistence_contract_failed
 benchmark_source_invalid_url_type
 ```
+
+### P0 remaining
+
+No unresolved P0 implementation item remains in this plan after the 2026-05-20 deployment and
+one-off projection recovery. Continue observation for at least one active user flow before closing.
 
 ### P1 remaining
 
