@@ -1132,6 +1132,78 @@ benchmark_source_invalid_url_type
 No unresolved P0 implementation item remains in this plan after the 2026-05-20 deployment and
 one-off projection recovery. Continue observation for at least one active user flow before closing.
 
+### Production-like Gemini smoke - 2026-05-20
+
+Cost-bearing `bukae-ai` smoke was executed on the GPU host after deployment verification.
+
+Run:
+
+```bash
+python scripts/run_reference_planning_smoke.py \
+  --run-id codex-full-20260520-ayRk \
+  --phase full \
+  --url https://www.youtube.com/shorts/ayRk_P7BMnM \
+  --duration-sec 30 \
+  --variant-count 1
+```
+
+Result:
+
+- Benchmark Gemini direct analysis succeeded.
+  - `model=gemini-3.1-flash-lite`
+  - `finish_reason=STOP`
+  - `analysisVersion=temporal.benchmark.v3`
+  - `videoTypeGuess=레시피/요리 숏폼`
+  - source duration: `13.841s`
+  - benchmark scene count: `2`
+- PT1 LLM question generation succeeded.
+  - question count: `5`
+  - no PT1 hard failure.
+- PT2 detail readiness succeeded.
+- Planning finalize succeeded.
+  - `planningMode=finalize`
+  - `planningStatus=READY_FOR_APPROVAL`
+  - `readyForApproval=true`
+  - final `projectBrief` populated.
+- Synchronous generation render succeeded.
+  - scene count: `4`
+  - script length: `701 chars`
+
+Additional async generation LLM smoke was executed because the script's built-in generation phase
+uses the synchronous renderer and does not force `generation_filming_guide_prompt`.
+
+Result:
+
+- `render_generation_result_async()` succeeded with `GENERATION_LLM_GUIDE_ENABLED=true`.
+- `generation_filming_guide_prompt` succeeded.
+  - `finish_reason=STOP`
+  - `prompt_tokens=8460`
+  - `output_tokens=2530`
+  - logged estimated cost: `$0.00591000`
+- Duration repair prompt ran once and succeeded.
+  - prompt: `generation_filming_guide_duration_repair_prompt`
+  - `finish_reason=STOP`
+  - `prompt_tokens=8694`
+  - `output_tokens=2530`
+  - logged estimated cost: `$0.00596850`
+- Final async generation output:
+  - scene count: `4`
+  - roles: `hook`, `problem`, `proof`, `cta`
+  - duration sum: `22.5s`
+  - maximum duration: `30.0s`
+  - coverage complete: `true`
+  - script length: `909 chars`
+  - output file: `/home/bukae/bukae-ai/temp/reference_planning_smoke/codex-full-20260520-ayRk/06_generation_async_llm.json`
+
+Interpretation:
+
+- The production-critical Gemini paths used in benchmark, PT1 readiness/question generation, and
+  async generation guide are currently functional.
+- The duration contract behaves as intended for this sample: output does not force 30 seconds and
+  remains under the maximum duration while covering the required content.
+- The repair prompt still triggered once. This is acceptable as a guardrail, but should be watched
+  as a quality/cost signal if it becomes frequent.
+
 ### P1 remaining
 
 1. API invalid URL observability decision:
