@@ -33,7 +33,7 @@ public record SubmitIntakeRequest(
             String faceExposureCustom,
 
             @Positive(message = "목표 길이는 1초 이상이어야 합니다.")
-            @Schema(description = "목표 길이(초)", example = "15")
+            @Schema(description = "목표 길이(초)", example = "60")
             Integer targetDurationSec,
 
             @Schema(description = "직접 촬영 예정 여부", example = "false")
