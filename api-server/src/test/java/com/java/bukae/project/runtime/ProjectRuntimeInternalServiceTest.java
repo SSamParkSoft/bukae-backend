@@ -6,6 +6,7 @@ import com.java.bukae.project.dto.internal.request.GenerationCompleteRequest;
 import com.java.bukae.project.dto.internal.request.PlanningResultUpsertRequest;
 import com.java.bukae.project.dto.internal.request.ProjectFailureRecordRequest;
 import com.java.bukae.project.dto.internal.response.PlanningExecutionContextResponse;
+import com.java.bukae.project.dto.internal.response.PlanningResultPersistenceResponse;
 import com.java.bukae.project.entity.BenchmarkAnalysis;
 import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
 import com.java.bukae.project.entity.BenchmarkPlatformType;
@@ -460,7 +461,14 @@ class ProjectRuntimeInternalServiceTest {
         given(briefVersionRepository.findTopByProjectIdOrderByVersionNoDesc(project.getProjectId()))
                 .willReturn(Optional.of(briefVersion));
 
-        projectRuntimeInternalService.upsertPlanningResult(project.getProjectId(), request);
+        PlanningResultPersistenceResponse response =
+                projectRuntimeInternalService.upsertPlanningResult(project.getProjectId(), request);
+
+        assertThat(response.applied()).isFalse();
+        assertThat(response.ignored()).isTrue();
+        assertThat(response.ignoreReason()).isEqualTo("DUPLICATE_RESULT");
+        assertThat(response.projectStatus()).isEqualTo(ProjectStatus.PLANNING_IN_PROGRESS.name());
+        assertThat(response.currentStep()).isEqualTo(ProjectCurrentStep.PLANNING.name());
 
         verify(planningSessionRepository, never()).save(any(PlanningSession.class));
         verify(planningMessageRepository, never()).save(any(PlanningMessage.class));

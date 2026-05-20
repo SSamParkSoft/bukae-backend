@@ -13,6 +13,7 @@ import com.java.bukae.project.dto.internal.request.ProjectFailureRecordRequest;
 import com.java.bukae.project.dto.internal.response.BenchmarkExecutionContextResponse;
 import com.java.bukae.project.dto.internal.response.GenerationExecutionContextResponse;
 import com.java.bukae.project.dto.internal.response.PlanningExecutionContextResponse;
+import com.java.bukae.project.dto.internal.response.PlanningResultPersistenceResponse;
 import com.java.bukae.project.entity.BenchmarkAnalysisView;
 import com.java.bukae.project.dto.response.GeneratedArtifactResponse;
 import com.java.bukae.project.entity.BenchmarkAnalysis;
@@ -240,17 +241,22 @@ public class ProjectRuntimeInternalService {
     }
 
     @Transactional
-    public void upsertPlanningResult(UUID projectId, PlanningResultUpsertRequest request) {
+    public PlanningResultPersistenceResponse upsertPlanningResult(UUID projectId, PlanningResultUpsertRequest request) {
         Project project = findProject(projectId);
         if (isCancelled(project)) {
             log.info("취소된 프로젝트의 planning result upsert를 무시합니다: project_id={}", projectId);
-            return;
+            return ignoredPlanningResponse("PROJECT_CANCELLED", project, null, request);
         }
         PlanningSession session = resolvePlanningSession(projectId, request.planningSessionId(), request.planningMode(), request.attemptId());
         if (isStalePlanningAttempt(projectId, session, request.attemptId())) {
-            log.info("stale planning result callback ignored: project_id={} planning_session_id={} callback_attempt_id={} active_attempt_id={}",
-                    projectId, session.getPlanningSessionId(), request.attemptId(), session.getActiveAttemptId());
-            return;
+            log.warn("stale planning result callback ignored: project_id={} planning_session_id={} callback_attempt_id={} active_attempt_id={} planning_mode={} planning_status={}",
+                    projectId,
+                    session.getPlanningSessionId(),
+                    request.attemptId(),
+                    session.getActiveAttemptId(),
+                    request.planningMode(),
+                    request.planningStatus());
+            return ignoredPlanningResponse("STALE_ATTEMPT", project, session, request);
         }
         PlanningStatus planningStatus = parsePlanningStatus(request.planningStatus());
         Map<String, Object> planningArtifacts = copyMap(request.planningArtifacts());
@@ -268,7 +274,7 @@ public class ProjectRuntimeInternalService {
         )) {
             log.info("중복 planning result receipt를 무시합니다: project_id={} planning_session_id={} planning_status={}",
                     projectId, session.getPlanningSessionId(), planningStatus);
-            return;
+            return ignoredPlanningResponse("DUPLICATE_RECEIPT", project, session, request);
         }
         PlanningView existingPlanningView = planningViewRepository.findById(projectId).orElse(null);
         BriefVersion latestBrief = briefVersionRepository.findTopByProjectIdOrderByVersionNoDesc(projectId).orElse(null);
@@ -286,7 +292,7 @@ public class ProjectRuntimeInternalService {
         if (isDuplicatePlanningResult(project, session, planningStatus, request, planningArtifacts, existingPlanningView, latestBrief)) {
             log.info("중복 planning result upsert를 무시합니다: project_id={} planning_session_id={} planning_status={}",
                     projectId, session.getPlanningSessionId(), planningStatus);
-            return;
+            return ignoredPlanningResponse("DUPLICATE_RESULT", project, session, request);
         }
         session.updatePlanningMode(hasText(request.planningMode()) ? request.planningMode().trim() : "initial");
         session.updateStatus(planningStatus);
@@ -404,6 +410,40 @@ public class ProjectRuntimeInternalService {
                 briefVersion.getStatus(),
                 project.getStatus(),
                 project.getCurrentStep());
+        return PlanningResultPersistenceResponse.applied(
+                project.getStatus().name(),
+                project.getCurrentStep().name(),
+                session.getStatus().name(),
+                session.getPlanningSessionId(),
+                resolveAttemptId(request.attemptId(), session)
+        );
+    }
+
+    private PlanningResultPersistenceResponse ignoredPlanningResponse(
+            String ignoreReason,
+            Project project,
+            PlanningSession session,
+            PlanningResultUpsertRequest request
+    ) {
+        return PlanningResultPersistenceResponse.ignored(
+                ignoreReason,
+                project.getStatus().name(),
+                project.getCurrentStep().name(),
+                session != null ? session.getStatus().name() : normalizePlanningStatusName(request.planningStatus()),
+                session != null ? session.getPlanningSessionId() : request.planningSessionId(),
+                session != null ? resolveAttemptId(request.attemptId(), session) : request.attemptId()
+        );
+    }
+
+    private String normalizePlanningStatusName(String planningStatus) {
+        if (!hasText(planningStatus)) {
+            return null;
+        }
+        try {
+            return PlanningStatus.valueOf(planningStatus.trim().toUpperCase()).name();
+        } catch (IllegalArgumentException ignored) {
+            return planningStatus.trim();
+        }
     }
 
     private boolean approveFinalBriefInternally(Project project, PlanningSession session, BriefVersion briefVersion) {

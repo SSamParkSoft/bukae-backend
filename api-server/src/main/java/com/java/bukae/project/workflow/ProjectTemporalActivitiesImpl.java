@@ -122,7 +122,7 @@ public class ProjectTemporalActivitiesImpl implements ProjectTemporalActivities 
     }
 
     @Override
-    public void persistPlanningResult(Map<String, Object> request) {
+    public Map<String, Object> persistPlanningResult(Map<String, Object> request) {
         UUID projectId = parseUuid(request, "projectId");
         Map<String, Object> payload = nestedPayload(request);
         log.info(
@@ -135,14 +135,21 @@ public class ProjectTemporalActivitiesImpl implements ProjectTemporalActivities 
                 payload,
                 PlanningResultUpsertRequest.class
         );
-        projectRuntimeInternalService.upsertPlanningResult(projectId, convertedPayload);
+        Map<String, Object> response = objectMapper.convertValue(
+                projectRuntimeInternalService.upsertPlanningResult(projectId, convertedPayload),
+                MAP_TYPE
+        );
         log.info(
-                "Temporal persistence activity 완료: persistPlanningResult project_id={} planning_session_id={} ready_for_approval={} planning_status={}",
+                "Temporal persistence activity 완료: persistPlanningResult project_id={} planning_session_id={} ready_for_approval={} planning_status={} applied={} ignored={} ignore_reason={}",
                 projectId,
                 convertedPayload.planningSessionId(),
                 convertedPayload.readyForApproval(),
-                convertedPayload.planningStatus()
+                convertedPayload.planningStatus(),
+                response.get("applied"),
+                response.get("ignored"),
+                response.get("ignoreReason")
         );
+        return response;
     }
 
     @Override

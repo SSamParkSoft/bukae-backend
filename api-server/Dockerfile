@@ -23,7 +23,8 @@ WORKDIR /app
 ENV TZ=Asia/Seoul \
   LANG=C.UTF-8 \
   LC_ALL=C.UTF-8 \
-  SPRING_OUTPUT_ANSI_ENABLED=NEVER
+  SPRING_OUTPUT_ANSI_ENABLED=NEVER \
+  JAVA_MAX_RAM_PERCENTAGE=60.0
 
 # 1번 프로세스 관리(dumb-init) 및 시간대 데이터(tzdata) 설치
 # 레이어 최소화를 위해 유저 생성까지 하나의 RUN 명령으로 처리
@@ -44,11 +45,8 @@ EXPOSE 8080
 # - MaxRAMPercentage: 컨테이너 할당 메모리 대비 힙 영역 비율 설정
 # - UseContainerSupport: 컨테이너의 CPU/MEM 제한을 JVM이 인식하도록 설정
 ENTRYPOINT ["/usr/bin/dumb-init", "--", \
-  "java", \
-  "-XX:MaxRAMPercentage=75.0", \
-  "-XX:+UseContainerSupport", \
-  "-Djava.security.egd=file:/dev/./urandom", \
-  "-jar", "app.jar"]
+  "sh", "-c", \
+  "exec java -XX:MaxRAMPercentage=${JAVA_MAX_RAM_PERCENTAGE} -XX:+UseContainerSupport -Djava.security.egd=file:/dev/./urandom -jar app.jar"]
 
 # 애플리케이션 헬스체크 (Actuator 사용)
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \

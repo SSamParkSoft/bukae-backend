@@ -94,6 +94,7 @@ public class ProjectBenchmarkService {
         if (platformType == BenchmarkPlatformType.OTHER) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "지원하지 않는 벤치마크 플랫폼입니다.");
         }
+        validateSingleBenchmarkContentUrl(projectId, normalizedSourceUrl, platformType);
 
         BenchmarkSubmission submission = BenchmarkSubmission.create(
                 projectId,
@@ -623,18 +624,142 @@ public class ProjectBenchmarkService {
         if ("fixture".equals(scheme)) {
             return BenchmarkPlatformType.FIXTURE;
         }
-        String host = uri.getHost().toLowerCase(Locale.ROOT);
+        String host = safeLower(uri.getHost());
 
-        if (host.contains("youtube.com") || host.contains("youtu.be")) {
+        if (isHostOrSubdomain(host, "youtube.com") || isHostOrSubdomain(host, "youtu.be")) {
             return BenchmarkPlatformType.YOUTUBE;
         }
-        if (host.contains("instagram.com")) {
+        if (isHostOrSubdomain(host, "instagram.com")) {
             return BenchmarkPlatformType.INSTAGRAM;
         }
-        if (host.contains("tiktok.com")) {
+        if (isHostOrSubdomain(host, "tiktok.com")) {
             return BenchmarkPlatformType.TIKTOK;
         }
         return BenchmarkPlatformType.OTHER;
+    }
+
+    private void validateSingleBenchmarkContentUrl(
+            UUID projectId,
+            String normalizedUrl,
+            BenchmarkPlatformType platformType
+    ) {
+        if (platformType == BenchmarkPlatformType.FIXTURE) {
+            return;
+        }
+        URI uri = URI.create(normalizedUrl);
+        boolean valid = switch (platformType) {
+            case YOUTUBE -> hasYoutubeVideoId(uri);
+            case INSTAGRAM -> hasInstagramContentId(uri);
+            case TIKTOK -> hasTiktokContentId(uri);
+            default -> false;
+        };
+        if (valid) {
+            return;
+        }
+        log.warn(
+                "benchmark source URL rejected: project_id={} platform_type={} failure_category=benchmark_source_invalid_url_type normalized_source_url={}",
+                projectId,
+                platformType,
+                normalizedUrl
+        );
+        throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "채널 URL이 아니라 분석할 개별 영상 URL을 입력해 주세요.");
+    }
+
+    private boolean hasYoutubeVideoId(URI uri) {
+        String host = safeLower(uri.getHost());
+        List<String> segments = pathSegments(uri);
+        if (!isHostOrSubdomain(host, "youtube.com") && !isHostOrSubdomain(host, "youtu.be")) {
+            return false;
+        }
+        if (isHostOrSubdomain(host, "youtu.be")) {
+            return !segments.isEmpty() && hasText(segments.get(0)) && !segments.get(0).startsWith("@");
+        }
+        if (segments.isEmpty()) {
+            return false;
+        }
+        String first = segments.get(0).toLowerCase(Locale.ROOT);
+        if (Set.of("@", "channel", "c", "user", "playlist", "results", "feed").contains(first)
+                || first.startsWith("@")) {
+            return false;
+        }
+        if ("watch".equals(first)) {
+            return hasText(queryParam(uri.getRawQuery(), "v"));
+        }
+        if (Set.of("shorts", "live", "embed", "v").contains(first)) {
+            return segments.size() >= 2 && hasText(segments.get(1)) && !segments.get(1).startsWith("@");
+        }
+        return false;
+    }
+
+    private boolean hasInstagramContentId(URI uri) {
+        if (!isHostOrSubdomain(safeLower(uri.getHost()), "instagram.com")) {
+            return false;
+        }
+        List<String> segments = pathSegments(uri);
+        if (segments.size() < 2) {
+            return false;
+        }
+        String first = segments.get(0).toLowerCase(Locale.ROOT);
+        return Set.of("reel", "p", "tv").contains(first) && hasText(segments.get(1));
+    }
+
+    private boolean hasTiktokContentId(URI uri) {
+        String host = safeLower(uri.getHost());
+        if (!isHostOrSubdomain(host, "tiktok.com")) {
+            return false;
+        }
+        List<String> segments = pathSegments(uri);
+        if (segments.isEmpty()) {
+            return false;
+        }
+        if (host.equals("vm.tiktok.com") || host.equals("vt.tiktok.com")) {
+            return hasText(segments.get(0));
+        }
+        if (segments.size() >= 3
+                && segments.get(0).startsWith("@")
+                && "video".equalsIgnoreCase(segments.get(1))
+                && hasText(segments.get(2))) {
+            return true;
+        }
+        return segments.size() >= 2
+                && "t".equalsIgnoreCase(segments.get(0))
+                && hasText(segments.get(1));
+    }
+
+    private List<String> pathSegments(URI uri) {
+        String path = uri.getPath();
+        if (path == null || path.isBlank() || "/".equals(path)) {
+            return List.of();
+        }
+        List<String> segments = new ArrayList<>();
+        for (String segment : path.split("/")) {
+            if (hasText(segment)) {
+                segments.add(segment.trim());
+            }
+        }
+        return segments;
+    }
+
+    private String queryParam(String query, String key) {
+        if (!hasText(query)) {
+            return "";
+        }
+        for (String part : query.split("&")) {
+            int separator = part.indexOf('=');
+            String name = separator >= 0 ? part.substring(0, separator) : part;
+            if (key.equals(name)) {
+                return separator >= 0 ? part.substring(separator + 1).trim() : "";
+            }
+        }
+        return "";
+    }
+
+    private String safeLower(String value) {
+        return value == null ? "" : value.toLowerCase(Locale.ROOT);
+    }
+
+    private boolean isHostOrSubdomain(String host, String domain) {
+        return host.equals(domain) || host.endsWith("." + domain);
     }
 
     private String safeHost(String normalizedUrl) {

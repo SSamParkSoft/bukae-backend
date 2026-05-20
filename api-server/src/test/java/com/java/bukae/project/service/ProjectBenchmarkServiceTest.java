@@ -105,6 +105,66 @@ class ProjectBenchmarkServiceTest {
     }
 
     @Test
+    @DisplayName("공유 파라미터가 붙은 단일 YouTube 영상 URL은 허용해야 한다")
+    void submitBenchmark_shouldAcceptSingleYoutubeVideoWithShareQuery() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+        SubmitBenchmarkRequest request = new SubmitBenchmarkRequest("https://youtu.be/abcd1234?t=12&si=share-token");
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkSubmissionRepository.save(any(BenchmarkSubmission.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(ProjectView.from(project)));
+        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(benchmarkAnalysisRepository.findReusableAnalysesByCacheKey(any(), any(), any(), any(), any()))
+                .willReturn(List.of());
+
+        BenchmarkSubmissionResponse response = projectBenchmarkService.submitBenchmark(project.getProjectId(), userId, request);
+
+        assertThat(response.platformType()).isEqualTo(BenchmarkPlatformType.YOUTUBE.name());
+        assertThat(response.normalizedSourceUrl()).isEqualTo("https://youtu.be/abcd1234?t=12&si=share-token");
+        verify(projectWorkflowOutboxService).enqueue(any(ProjectWorkflowSubmitBenchmarkSignal.class));
+    }
+
+    @Test
+    @DisplayName("YouTube 채널 URL은 workflow dispatch 전에 차단해야 한다")
+    void submitBenchmark_shouldRejectYoutubeChannelUrlBeforeWorkflowDispatch() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+
+        assertThatThrownBy(() -> projectBenchmarkService.submitBenchmark(
+                project.getProjectId(),
+                userId,
+                new SubmitBenchmarkRequest("https://www.youtube.com/@gugugaga-0oo0")
+        )).isInstanceOf(BusinessException.class)
+                .hasMessageContaining("개별 영상 URL");
+
+        verify(benchmarkSubmissionRepository, never()).save(any(BenchmarkSubmission.class));
+        verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowSubmitBenchmarkSignal.class));
+    }
+
+    @Test
+    @DisplayName("YouTube 유사 도메인은 플랫폼으로 오탐하지 않고 차단해야 한다")
+    void submitBenchmark_shouldRejectLookalikeYoutubeHostBeforeWorkflowDispatch() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+
+        assertThatThrownBy(() -> projectBenchmarkService.submitBenchmark(
+                project.getProjectId(),
+                userId,
+                new SubmitBenchmarkRequest("https://notyoutube.com/watch?v=abcd1234")
+        )).isInstanceOf(BusinessException.class)
+                .hasMessageContaining("지원하지 않는 벤치마크 플랫폼");
+
+        verify(benchmarkSubmissionRepository, never()).save(any(BenchmarkSubmission.class));
+        verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowSubmitBenchmarkSignal.class));
+    }
+
+    @Test
     @DisplayName("동일 normalized URL의 완료 분석이 있으면 Temporal signal 없이 분석 결과를 재사용해야 한다")
     void submitBenchmark_shouldReuseCompletedAnalysisForSameNormalizedUrl() {
         UUID userId = UUID.randomUUID();

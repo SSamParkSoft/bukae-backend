@@ -21,7 +21,7 @@ public interface ProjectTemporalActivities {
     Map<String, Object> fetchPlanningContext(Map<String, Object> request);
 
     @ActivityMethod(name = "persistPlanningResult")
-    void persistPlanningResult(Map<String, Object> request);
+    Map<String, Object> persistPlanningResult(Map<String, Object> request);
 
     @ActivityMethod(name = "fetchGenerationContext")
     Map<String, Object> fetchGenerationContext(Map<String, Object> request);
