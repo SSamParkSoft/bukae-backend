@@ -746,6 +746,105 @@ class ProjectBenchmarkServiceTest {
         assertThat(response.scenes().getFirst().transcriptAvailability()).isEqualTo("PRESENT");
     }
 
+    @Test
+    @DisplayName("씬별 대본 조회는 transcript 전용 aggregate scene을 normalized 분석 scene보다 우선 반환해야 한다")
+    void getBenchmarkSceneTranscripts_shouldPreferAggregateTranscriptScenesWhenPresent() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+        project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.INTAKE_FORM);
+        BenchmarkSubmission submission = BenchmarkSubmission.create(
+                project.getProjectId(),
+                "https://www.youtube.com/shorts/demo",
+                "https://www.youtube.com/shorts/demo",
+                BenchmarkPlatformType.YOUTUBE
+        );
+        BenchmarkAnalysis analysis = BenchmarkAnalysis.builder()
+                .benchmarkAnalysisId(UUID.randomUUID())
+                .projectId(project.getProjectId())
+                .benchmarkSubmissionId(submission.getBenchmarkSubmissionId())
+                .analysisVersion("temporal.benchmark.v3")
+                .status(BenchmarkAnalysisStatus.COMPLETED)
+                .benchmarkProfile(Map.of())
+                .benchmarkDna(Map.of())
+                .riskReport(Map.of())
+                .analysisRawPayload(Map.of(
+                        "benchmark_scene_transcripts", Map.of(
+                                "language", "ko",
+                                "scenes", List.of(
+                                        Map.ofEntries(
+                                                Map.entry("scene_number", 1),
+                                                Map.entry("scene_role", "hook"),
+                                                Map.entry("time_range", "00:00 - 00:03"),
+                                                Map.entry("start_time_sec", 0),
+                                                Map.entry("end_time_sec", 3),
+                                                Map.entry("duration_sec", 3),
+                                                Map.entry("visual_summary", "완성 컷"),
+                                                Map.entry("spoken_transcript", "훅 발화"),
+                                                Map.entry("on_screen_text", List.of("훅 자막")),
+                                                Map.entry("display_script", "훅 발화"),
+                                                Map.entry("transcript_availability", "PRESENT"),
+                                                Map.entry("confidence", "OBSERVED"),
+                                                Map.entry("notes", "")
+                                        ),
+                                        Map.ofEntries(
+                                                Map.entry("scene_number", 2),
+                                                Map.entry("scene_role", "proof_or_demo"),
+                                                Map.entry("time_range", "00:03 - 00:08"),
+                                                Map.entry("start_time_sec", 3),
+                                                Map.entry("end_time_sec", 8),
+                                                Map.entry("duration_sec", 5),
+                                                Map.entry("visual_summary", "조리 단계"),
+                                                Map.entry("spoken_transcript", "레시피 소개"),
+                                                Map.entry("on_screen_text", List.of("레시피")),
+                                                Map.entry("display_script", "레시피 소개"),
+                                                Map.entry("transcript_availability", "PRESENT"),
+                                                Map.entry("confidence", "OBSERVED"),
+                                                Map.entry("notes", "")
+                                        )
+                                )
+                        ),
+                        "normalized_analysis_tabs", Map.of(
+                                "source", Map.of("metadata", Map.of("duration_sec", 38)),
+                                "structure", Map.of("scenes", List.of(Map.of(
+                                        "scene_number", 1,
+                                        "scene_role", "proof_or_demo",
+                                        "time_range", "00:00 - 00:38",
+                                        "start_time_sec", 0,
+                                        "end_time_sec", 38,
+                                        "duration_sec", 38,
+                                        "visual_summary", "분석용 큰 장면",
+                                        "scene_transcript", Map.of(
+                                                "spoken_transcript", "분석용 큰 대본",
+                                                "on_screen_text", List.of("분석용 자막"),
+                                                "display_script", "분석용 큰 대본",
+                                                "transcript_availability", "PRESENT",
+                                                "confidence", "OBSERVED",
+                                                "notes", ""
+                                        )
+                                )))
+                        )
+                ))
+                .completedAt(LocalDateTime.now())
+                .build();
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(submission));
+        given(benchmarkAnalysisRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(analysis));
+
+        BenchmarkSceneTranscriptsResponse response = projectBenchmarkService.getBenchmarkSceneTranscripts(
+                project.getProjectId(),
+                userId
+        );
+
+        assertThat(response.available()).isTrue();
+        assertThat(response.sceneCount()).isEqualTo(2);
+        assertThat(response.scenes().get(0).spokenTranscript()).isEqualTo("훅 발화");
+        assertThat(response.scenes().get(1).spokenTranscript()).isEqualTo("레시피 소개");
+        assertThat(response.scenes().get(0).spokenTranscript()).isNotEqualTo("분석용 큰 대본");
+    }
+
     private void setAuditFields(Object entity) {
         org.springframework.test.util.ReflectionTestUtils.setField(entity, "createdAt", LocalDateTime.now());
         org.springframework.test.util.ReflectionTestUtils.setField(entity, "updatedAt", LocalDateTime.now());

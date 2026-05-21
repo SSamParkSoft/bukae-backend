@@ -811,11 +811,11 @@ public class ProjectBenchmarkService {
     }
 
     private List<BenchmarkSceneTranscriptItemResponse> extractSceneTranscripts(Map<String, Object> rawPayload) {
-        List<BenchmarkSceneTranscriptItemResponse> normalizedScenes = extractNormalizedSceneTranscripts(rawPayload);
-        if (!normalizedScenes.isEmpty()) {
-            return normalizedScenes;
+        List<BenchmarkSceneTranscriptItemResponse> aggregateScenes = extractAggregateSceneTranscripts(rawPayload);
+        if (!aggregateScenes.isEmpty()) {
+            return aggregateScenes;
         }
-        return extractAggregateSceneTranscripts(rawPayload);
+        return extractNormalizedSceneTranscripts(rawPayload);
     }
 
     private List<BenchmarkSceneTranscriptItemResponse> extractNormalizedSceneTranscripts(Map<String, Object> rawPayload) {
