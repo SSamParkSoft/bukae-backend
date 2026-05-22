@@ -335,6 +335,7 @@ public class ProjectIntakeService {
                 "target_duration_sec",
                 payload.targetDurationSec() != null ? payload.targetDurationSec() : DEFAULT_TARGET_DURATION_SEC
         );
+        putDurationRangeMetadata(factSheet, inferDurationRange(payload.targetDurationSec()));
         factSheet.put("upload_platforms", List.of());
         factSheet.put("shoot_environment", trimToNull(payload.shootEnvironment()));
         factSheet.put("core_material", trimToNull(payload.coreMaterial()));
@@ -426,10 +427,34 @@ public class ProjectIntakeService {
         fixedInputs.put("face_exposure_plan", trimToNull(payload.faceExposurePlan()));
         fixedInputs.put("face_exposure_custom", trimToNull(payload.faceExposureCustom()));
         fixedInputs.put("target_duration_sec", payload.targetDurationSec());
+        putDurationRangeMetadata(fixedInputs, inferDurationRange(payload.targetDurationSec()));
         fixedInputs.put("shoot_planned", payload.shootPlanned());
         fixedInputs.put("core_material", trimToNull(payload.coreMaterial()));
         fixedInputs.put("shoot_environment", trimToNull(payload.shootEnvironment()));
         return fixedInputs;
+    }
+
+    private DurationRange inferDurationRange(Integer targetDurationSec) {
+        if (targetDurationSec == null) {
+            return new DurationRange(null, DEFAULT_TARGET_DURATION_SEC, "기본 60초 이내", "default");
+        }
+        return switch (targetDurationSec) {
+            case 15 -> new DurationRange(null, 15, "15초 이내", "preset");
+            case 30 -> new DurationRange(15, 30, "15~30초", "preset");
+            case 45 -> new DurationRange(30, 45, "30~45초", "preset");
+            case 60 -> new DurationRange(45, 60, "45~60초", "preset");
+            default -> new DurationRange(null, targetDurationSec, targetDurationSec + "초 이내", "custom");
+        };
+    }
+
+    private void putDurationRangeMetadata(Map<String, Object> payload, DurationRange durationRange) {
+        payload.put("target_duration_min_sec", durationRange.minSec());
+        payload.put("target_duration_max_sec", durationRange.maxSec());
+        payload.put("target_duration_range_label", durationRange.label());
+        payload.put("target_duration_source", durationRange.source());
+    }
+
+    private record DurationRange(Integer minSec, int maxSec, String label, String source) {
     }
 
     private void putCategoryMetadata(Map<String, Object> payload, ContentCategory category) {

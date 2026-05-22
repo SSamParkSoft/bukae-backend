@@ -141,6 +141,67 @@ class ProjectIntakeServiceTest {
     }
 
     @Test
+    @DisplayName("intake 길이 프리셋 상한값은 서버에서 구간 메타데이터로 보강해야 한다")
+    void submitIntake_shouldInferDurationRangeMetadataFromPresetUpperBound() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+        project.updateCategory(ContentCategory.PRODUCT_PROMOTION);
+        project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.INTAKE_FORM);
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(project.getProjectId()))
+                .willReturn(Optional.empty());
+        given(intakeSubmissionRepository.save(any())).willAnswer(invocation -> {
+            Object saved = invocation.getArgument(0);
+            setAuditFields(saved);
+            return saved;
+        });
+        given(productFactSheetRepository.save(any())).willAnswer(invocation -> {
+            Object saved = invocation.getArgument(0);
+            setAuditFields(saved);
+            return saved;
+        });
+        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> {
+            Project saved = invocation.getArgument(0);
+            setAuditFields(saved);
+            return saved;
+        });
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(ProjectView.from(project)));
+        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
+
+        IntakeResponse response = projectIntakeService.submitIntake(
+                project.getProjectId(),
+                userId,
+                new SubmitIntakeRequest(
+                        "PRODUCT_PROMOTION",
+                        new SubmitIntakeRequest.IntakePayload(
+                                null,
+                                "face-cam",
+                                null,
+                                45,
+                                true,
+                                "집 거실",
+                                "제품 사용 장면"
+                        )
+                )
+        );
+
+        assertThat(response.productFactSheet())
+                .containsEntry("target_duration_sec", 45)
+                .containsEntry("target_duration_min_sec", 30)
+                .containsEntry("target_duration_max_sec", 45)
+                .containsEntry("target_duration_range_label", "30~45초")
+                .containsEntry("target_duration_source", "preset");
+        Map<String, Object> fixedInputs = (Map<String, Object>) response.normalizedFormPayload().get("fixed_inputs");
+        assertThat(fixedInputs)
+                .containsEntry("target_duration_sec", 45)
+                .containsEntry("target_duration_min_sec", 30)
+                .containsEntry("target_duration_max_sec", 45)
+                .containsEntry("target_duration_range_label", "30~45초")
+                .containsEntry("target_duration_source", "preset");
+    }
+
+    @Test
     @DisplayName("이미 제출된 동일 intake 재요청은 기존 intake를 반환하고 signal을 다시 보내지 않아야 한다")
     void submitIntake_shouldReturnExistingIntakeForDuplicateSubmittedPayload() {
         UUID userId = UUID.randomUUID();
