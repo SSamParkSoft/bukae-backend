@@ -2,17 +2,29 @@
 
 ## Status
 
-Active. Implementation is complete locally; production enablement and deployment
-remain separate operational steps.
+Active. Implementation is deployed and unauthenticated production protection was
+verified. Admin and non-admin production access verification remains.
+
+Production verification note, 2026-05-20:
+
+- `GET https://api.bukae.co.kr/admin/swagger` returned `401` without credentials.
+- `GET https://api.bukae.co.kr/v3/api-docs` returned `401` without credentials.
+- `GET https://api.bukae.co.kr/swagger-ui/index.html` returned `401` without credentials.
+- Responses included no-store/no-cache headers.
+
+Remaining closure item:
+
+- Verify `admin` session can load `/admin/swagger`, `/swagger-ui/index.html`, and `/v3/api-docs`.
+- Verify authenticated non-admin session receives `403`.
 
 ## Problem
 
-Production currently returns `404` for:
+Before this admin Swagger change, production returned `404` for:
 
 - `https://api.bukae.co.kr/v3/api-docs`
 - `https://api.bukae.co.kr/swagger-ui/index.html`
 
-This is intentional because the production profile disables springdoc:
+That behavior was intentional because the production profile disabled springdoc:
 
 ```properties
 springdoc.api-docs.enabled=false

@@ -131,7 +131,7 @@
             "type": "loki",
             "uid": "Loki"
           },
-          "expr": "sum(count_over_time({service=\"bukae-ai-worker\"} | json | project_id=~\"${project_id:regex}\" | workflow_id=~\"${workflow_id:regex}\" | run_id=~\"${run_id:regex}\" | failure_category=~\"${failure_category:regex}\" | level=~\"ERROR|WARNING\" [$__range]))",
+          "expr": "sum(count_over_time({service=\"bukae-ai-worker\"} |~ \"project_id=${project_id:regex}\" |~ \"workflow_id=${workflow_id:regex}\" |~ \"run_id=${run_id:regex}\" |~ \"failure_category=${failure_category:regex}\" |~ \"ERROR|WARNING\" [$__range]))",
           "refId": "A"
         }
       ],
@@ -375,7 +375,7 @@
             "type": "loki",
             "uid": "Loki"
           },
-          "expr": "{service=\"bukae-ai-worker\"} | json | project_id=~\"${project_id:regex}\" | workflow_id=~\"${workflow_id:regex}\" | run_id=~\"${run_id:regex}\" | activity_name=~\"${activity_name:regex}\" | failure_category=~\"${failure_category:regex}\"",
+          "expr": "{service=\"bukae-ai-worker\"} |~ \"project_id=${project_id:regex}\" |~ \"workflow_id=${workflow_id:regex}\" |~ \"run_id=${run_id:regex}\" |~ \"activity_name=${activity_name:regex}|operation_name=${activity_name:regex}\" |~ \"failure_category=${failure_category:regex}\"",
           "refId": "A"
         }
       ],
@@ -498,7 +498,7 @@
             "type": "loki",
             "uid": "Loki"
           },
-          "expr": "sum by (failure_category) (count_over_time({service=\"bukae-ai-worker\"} | json | failure_category=~\".+\" [$__interval]))",
+          "expr": "sum by (failure_category) (count_over_time({service=\"bukae-ai-worker\"} | regexp \"failure_category=(?P<failure_category>[^\\\\s]+)\" [$__interval]))",
           "refId": "A"
         }
       ],
@@ -562,12 +562,138 @@
             "type": "loki",
             "uid": "Loki"
           },
-          "expr": "sum by (activity_name) (count_over_time({service=\"bukae-ai-worker\"} | json | activity_name=~\".+\" | level=~\"ERROR|WARNING\" [$__interval]))",
+          "expr": "sum by (activity_name) (count_over_time({service=\"bukae-ai-worker\"} | regexp \"(?:activity_name|operation_name)=(?P<activity_name>[^\\\\s]+)\" |~ \"ERROR|WARNING\" [$__interval]))",
           "refId": "A"
         }
       ],
       "title": "Worker Warnings / Errors By Activity",
       "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "Loki"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 5
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 12,
+        "x": 0,
+        "y": 29
+      },
+      "id": 10,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "Loki"
+          },
+          "expr": "sum(count_over_time({service=~\"api-server|bukae-ai-worker\"} |= \"benchmark_source_auth_required\" [$__range]))",
+          "refId": "A"
+        }
+      ],
+      "title": "Benchmark Source Auth Required Hits",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "Loki"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 5
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 12,
+        "x": 12,
+        "y": 29
+      },
+      "id": 11,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "Loki"
+          },
+          "expr": "sum(count_over_time({service=~\"api-server|bukae-ai-worker\"} |= \"benchmark_source_invalid_url_type\" [$__range]))",
+          "refId": "A"
+        }
+      ],
+      "title": "Benchmark Invalid URL Type Hits",
+      "type": "stat"
     }
   ],
   "refresh": "30s",

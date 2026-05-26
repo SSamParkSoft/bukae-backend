@@ -1,0 +1,2228 @@
+{
+  "criteria": {
+    "created_user_start": "2026-05-19T00:00:00",
+    "created_user_end": "2026-05-20T00:00:00"
+  },
+  "summary": {
+    "user_count": 18,
+    "project_count": 20,
+    "users_with_projects": 10,
+    "users_without_projects": 8,
+    "project_status_counts": {
+      "FAILED": 10,
+      "BRIEF_APPROVED": 2,
+      "INTAKE_READY": 5,
+      "PLANNING_IN_PROGRESS": 2,
+      "COMPLETED": 1
+    },
+    "failure_category_counts": {
+      "benchmark_source_auth_required": 10,
+      "planning_pt1_failed": 1,
+      "timeout": 2,
+      "benchmark_source_too_long": 6
+    }
+  },
+  "by_user": {
+    "6616f18f-a1b3-4f57-aa86-48af7cdf0d99": {
+      "user": {
+        "id": "6616f18f-a1b3-4f57-aa86-48af7cdf0d99",
+        "email": "bs802980298029@gmail.com",
+        "name": "선가이드-숏폼 가이드",
+        "created_at": "2026-05-19T15:00:51.775976",
+        "updated_at": "2026-05-19T15:00:51.775976"
+      },
+      "projects": [
+        {
+          "project": {
+            "project_id": "04b9b4d8-fc75-438f-a533-7f1e6ca99b6e",
+            "user_id": "6616f18f-a1b3-4f57-aa86-48af7cdf0d99",
+            "status": "FAILED",
+            "current_step": "PLANNING",
+            "category": "PRODUCT_PROMOTION",
+            "title": "새 프로젝트",
+            "benchmark_url": "https://www.youtube.com/shorts/LeLKFyuvp04",
+            "active_brief_version_id": null,
+            "active_workflow_id": "project-04b9b4d8-fc75-438f-a533-7f1e6ca99b6e",
+            "active_run_id": "019e3ed2-ec98-7f26-a85f-fc2beb2c992a",
+            "last_error_code": "planning_pt1_failed",
+            "last_error_message": "PT1 질문 생성 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+            "created_at": "2026-05-19T15:01:09.615923",
+            "updated_at": "2026-05-19T15:02:50.326294"
+          },
+          "view": {
+            "project_id": "04b9b4d8-fc75-438f-a533-7f1e6ca99b6e",
+            "user_id": "6616f18f-a1b3-4f57-aa86-48af7cdf0d99",
+            "status": "FAILED",
+            "current_step": "PLANNING",
+            "title": "새 프로젝트",
+            "category": "PRODUCT_PROMOTION",
+            "benchmark_url": "https://www.youtube.com/shorts/LeLKFyuvp04",
+            "brief_status": null,
+            "generation_status": null,
+            "last_summary": "PT1 질문 생성 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+            "last_failure_category": "planning_pt1_failed",
+            "last_failure_summary": "PT1 질문 생성 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+            "last_failure_retryable": true,
+            "last_failure_suggested_action": "잠시 후 다시 시도해 주세요. 반복되면 벤치마크 분석부터 다시 진행해 주세요.",
+            "last_failure_source": "planning",
+            "last_failure_occurred_at": "2026-05-19T15:02:49.262926",
+            "updated_at": "2026-05-19T15:02:50.326658"
+          },
+          "benchmark_submissions": [
+            {
+              "benchmark_submission_id": "353476bd-1e6a-495a-b23a-81907b37a38f",
+              "project_id": "04b9b4d8-fc75-438f-a533-7f1e6ca99b6e",
+              "source_url": "https://www.youtube.com/shorts/LeLKFyuvp04",
+              "normalized_source_url": "https://www.youtube.com/shorts/LeLKFyuvp04",
+              "platform_type": "YOUTUBE",
+              "status": "COMPLETED",
+              "submitted_at": "2026-05-19T15:01:12.502201",
+              "failure_category": null,
+              "failure_summary": null,
+              "created_at": "2026-05-19T15:01:12.572639",
+              "updated_at": "2026-05-19T15:01:59.207391"
+            }
+          ],
+          "benchmark_analyses": [
+            {
+              "benchmark_analysis_id": "7dd7da92-997b-47dd-ab5c-1be40c29dace",
+              "project_id": "04b9b4d8-fc75-438f-a533-7f1e6ca99b6e",
+              "benchmark_submission_id": "353476bd-1e6a-495a-b23a-81907b37a38f",
+              "analysis_version": "temporal.benchmark.v3",
+              "status": "COMPLETED",
+              "video_type_guess": null,
+              "hook_summary": "성냥을 활용한 스타벅스 머그컵 제작 과정을 1초 만에 보여주며 시각적 호기심을 극대화함",
+              "edit_pace": "fast",
+              "narration_style_summary": "내레이션 없음, ASMR 사운드와 배경음악으로 몰입감 조성",
+              "target_audience_guess": "DIY 제작에 관심이 많은 2030 세대 및 숏폼 ASMR 콘텐츠 소비층",
+              "completed_at": "2026-05-19T15:01:58.350486",
+              "created_at": "2026-05-19T15:01:58.428142"
+            }
+          ],
+          "generation_requests": [],
+          "project_events": [
+            {
+              "project_event_id": 112,
+              "project_id": "04b9b4d8-fc75-438f-a533-7f1e6ca99b6e",
+              "event_type": "PROJECT_CREATED",
+              "event_summary": "프로젝트가 생성되었습니다.",
+              "created_at": "2026-05-19T15:01:10.046438"
+            },
+            {
+              "project_event_id": 113,
+              "project_id": "04b9b4d8-fc75-438f-a533-7f1e6ca99b6e",
+              "event_type": "BENCHMARK_SUBMITTED",
+              "event_summary": "벤치마크 URL이 제출되었습니다.",
+              "created_at": "2026-05-19T15:01:12.786822"
+            },
+            {
+              "project_event_id": 115,
+              "project_id": "04b9b4d8-fc75-438f-a533-7f1e6ca99b6e",
+              "event_type": "BENCHMARK_ANALYSIS_COMPLETED",
+              "event_summary": "벤치마크 분석이 완료되었습니다.",
+              "created_at": "2026-05-19T15:01:58.857422"
+            },
+            {
+              "project_event_id": 116,
+              "project_id": "04b9b4d8-fc75-438f-a533-7f1e6ca99b6e",
+              "event_type": "CATEGORY_SELECTED",
+              "event_summary": "기획 프리세팅 제출과 함께 카테고리가 확정되었습니다.",
+              "created_at": "2026-05-19T15:02:32.981859"
+            },
+            {
+              "project_event_id": 117,
+              "project_id": "04b9b4d8-fc75-438f-a533-7f1e6ca99b6e",
+              "event_type": "INTAKE_SUBMITTED",
+              "event_summary": "intake 폼이 제출되었습니다.",
+              "created_at": "2026-05-19T15:02:33.783594"
+            },
+            {
+              "project_event_id": 118,
+              "project_id": "04b9b4d8-fc75-438f-a533-7f1e6ca99b6e",
+              "event_type": "PLANNING_FAILED",
+              "event_summary": "PT1 질문 생성 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+              "created_at": "2026-05-19T15:02:49.976442"
+            }
+          ]
+        }
+      ],
+      "product_event_counts": {
+        "project:created": 1,
+        "benchmark:source_submit": 1,
+        "benchmark:analysis_complete": 1,
+        "category:select": 1,
+        "intake:form_submit": 1,
+        "planning:fail": 1
+      },
+      "product_event_count_total": 6
+    },
+    "a5faa945-b641-4855-aa32-544f975a1a63": {
+      "user": {
+        "id": "a5faa945-b641-4855-aa32-544f975a1a63",
+        "email": "a01052271984@gmail.com",
+        "name": "미스터Ju",
+        "created_at": "2026-05-19T15:41:24.412998",
+        "updated_at": "2026-05-19T15:41:24.412998"
+      },
+      "projects": [
+        {
+          "project": {
+            "project_id": "7d3aa61c-df01-4a16-90d1-3bb82391ccd0",
+            "user_id": "a5faa945-b641-4855-aa32-544f975a1a63",
+            "status": "FAILED",
+            "current_step": "BENCHMARK_ANALYSIS",
+            "category": null,
+            "title": "새 프로젝트",
+            "benchmark_url": "https://www.instagram.com/p/DYapKpfT_CU/?hl=ko",
+            "active_brief_version_id": null,
+            "active_workflow_id": "project-7d3aa61c-df01-4a16-90d1-3bb82391ccd0",
+            "active_run_id": "019e3efc-5cf7-744a-a4c9-5e39f0f2eaa5",
+            "last_error_code": "benchmark_source_auth_required",
+            "last_error_message": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+            "created_at": "2026-05-19T15:46:25.498856",
+            "updated_at": "2026-05-19T15:46:31.93885"
+          },
+          "view": {
+            "project_id": "7d3aa61c-df01-4a16-90d1-3bb82391ccd0",
+            "user_id": "a5faa945-b641-4855-aa32-544f975a1a63",
+            "status": "FAILED",
+            "current_step": "BENCHMARK_ANALYSIS",
+            "title": "새 프로젝트",
+            "category": null,
+            "benchmark_url": "https://www.instagram.com/p/DYapKpfT_CU/?hl=ko",
+            "brief_status": null,
+            "generation_status": null,
+            "last_summary": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+            "last_failure_category": "benchmark_source_auth_required",
+            "last_failure_summary": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+            "last_failure_retryable": false,
+            "last_failure_suggested_action": "Instagram/TikTok 접근 쿠키 또는 전용 수집 계정 세션을 갱신한 뒤 다시 시도해 주세요.",
+            "last_failure_source": "benchmark",
+            "last_failure_occurred_at": "2026-05-19T15:46:31.29911",
+            "updated_at": "2026-05-19T15:46:31.939153"
+          },
+          "benchmark_submissions": [
+            {
+              "benchmark_submission_id": "98eb805f-d9a1-4ac7-abfb-b4b5659b82cc",
+              "project_id": "7d3aa61c-df01-4a16-90d1-3bb82391ccd0",
+              "source_url": "https://www.instagram.com/p/DYapKpfT_CU/?hl=ko",
+              "normalized_source_url": "https://www.instagram.com/p/DYapKpfT_CU/?hl=ko",
+              "platform_type": "INSTAGRAM",
+              "status": "FAILED",
+              "submitted_at": "2026-05-19T15:46:28.307748",
+              "failure_category": "benchmark_source_auth_required",
+              "failure_summary": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+              "created_at": "2026-05-19T15:46:28.37986",
+              "updated_at": "2026-05-19T15:46:31.939065"
+            }
+          ],
+          "benchmark_analyses": [],
+          "generation_requests": [],
+          "project_events": [
+            {
+              "project_event_id": 119,
+              "project_id": "7d3aa61c-df01-4a16-90d1-3bb82391ccd0",
+              "event_type": "PROJECT_CREATED",
+              "event_summary": "프로젝트가 생성되었습니다.",
+              "created_at": "2026-05-19T15:46:25.938889"
+            },
+            {
+              "project_event_id": 120,
+              "project_id": "7d3aa61c-df01-4a16-90d1-3bb82391ccd0",
+              "event_type": "BENCHMARK_SUBMITTED",
+              "event_summary": "벤치마크 URL이 제출되었습니다.",
+              "created_at": "2026-05-19T15:46:28.594939"
+            },
+            {
+              "project_event_id": 121,
+              "project_id": "7d3aa61c-df01-4a16-90d1-3bb82391ccd0",
+              "event_type": "BENCHMARK_ANALYSIS_FAILED",
+              "event_summary": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+              "created_at": "2026-05-19T15:46:31.651478"
+            }
+          ]
+        },
+        {
+          "project": {
+            "project_id": "68df4add-bed6-49f2-a501-7f6016163201",
+            "user_id": "a5faa945-b641-4855-aa32-544f975a1a63",
+            "status": "FAILED",
+            "current_step": "BENCHMARK_ANALYSIS",
+            "category": null,
+            "title": "새 프로젝트",
+            "benchmark_url": "https://www.instagram.com/p/DYapKpfT_CU/?hl=ko",
+            "active_brief_version_id": null,
+            "active_workflow_id": "project-68df4add-bed6-49f2-a501-7f6016163201",
+            "active_run_id": "019e3efc-74d8-77c3-8c5c-5a747c59dcb9",
+            "last_error_code": "benchmark_source_auth_required",
+            "last_error_message": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+            "created_at": "2026-05-19T15:46:31.564967",
+            "updated_at": "2026-05-19T15:46:37.774652"
+          },
+          "view": {
+            "project_id": "68df4add-bed6-49f2-a501-7f6016163201",
+            "user_id": "a5faa945-b641-4855-aa32-544f975a1a63",
+            "status": "FAILED",
+            "current_step": "BENCHMARK_ANALYSIS",
+            "title": "새 프로젝트",
+            "category": null,
+            "benchmark_url": "https://www.instagram.com/p/DYapKpfT_CU/?hl=ko",
+            "brief_status": null,
+            "generation_status": null,
+            "last_summary": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+            "last_failure_category": "benchmark_source_auth_required",
+            "last_failure_summary": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+            "last_failure_retryable": false,
+            "last_failure_suggested_action": "Instagram/TikTok 접근 쿠키 또는 전용 수집 계정 세션을 갱신한 뒤 다시 시도해 주세요.",
+            "last_failure_source": "benchmark",
+            "last_failure_occurred_at": "2026-05-19T15:46:37.069778",
+            "updated_at": "2026-05-19T15:46:37.775073"
+          },
+          "benchmark_submissions": [
+            {
+              "benchmark_submission_id": "b16d7f4e-efdf-428b-a453-c042a18912bc",
+              "project_id": "68df4add-bed6-49f2-a501-7f6016163201",
+              "source_url": "https://www.instagram.com/p/DYapKpfT_CU/?hl=ko",
+              "normalized_source_url": "https://www.instagram.com/p/DYapKpfT_CU/?hl=ko",
+              "platform_type": "INSTAGRAM",
+              "status": "FAILED",
+              "submitted_at": "2026-05-19T15:46:34.331031",
+              "failure_category": "benchmark_source_auth_required",
+              "failure_summary": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+              "created_at": "2026-05-19T15:46:34.401023",
+              "updated_at": "2026-05-19T15:46:37.774932"
+            }
+          ],
+          "benchmark_analyses": [],
+          "generation_requests": [],
+          "project_events": [
+            {
+              "project_event_id": 122,
+              "project_id": "68df4add-bed6-49f2-a501-7f6016163201",
+              "event_type": "PROJECT_CREATED",
+              "event_summary": "프로젝트가 생성되었습니다.",
+              "created_at": "2026-05-19T15:46:31.986415"
+            },
+            {
+              "project_event_id": 123,
+              "project_id": "68df4add-bed6-49f2-a501-7f6016163201",
+              "event_type": "BENCHMARK_SUBMITTED",
+              "event_summary": "벤치마크 URL이 제출되었습니다.",
+              "created_at": "2026-05-19T15:46:34.611336"
+            },
+            {
+              "project_event_id": 124,
+              "project_id": "68df4add-bed6-49f2-a501-7f6016163201",
+              "event_type": "BENCHMARK_ANALYSIS_FAILED",
+              "event_summary": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+              "created_at": "2026-05-19T15:46:37.425218"
+            }
+          ]
+        },
+        {
+          "project": {
+            "project_id": "005f4512-d382-403e-89bf-e46dca63de58",
+            "user_id": "a5faa945-b641-4855-aa32-544f975a1a63",
+            "status": "FAILED",
+            "current_step": "BENCHMARK_ANALYSIS",
+            "category": null,
+            "title": "새 프로젝트",
+            "benchmark_url": "https://www.instagram.com/p/DYO516_TWlT/?hl=ko",
+            "active_brief_version_id": null,
+            "active_workflow_id": "project-005f4512-d382-403e-89bf-e46dca63de58",
+            "active_run_id": "019e3efd-11f5-7140-bca3-744d6cff943d",
+            "last_error_code": "benchmark_source_auth_required",
+            "last_error_message": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+            "created_at": "2026-05-19T15:47:11.940159",
+            "updated_at": "2026-05-19T15:47:17.755083"
+          },
+          "view": {
+            "project_id": "005f4512-d382-403e-89bf-e46dca63de58",
+            "user_id": "a5faa945-b641-4855-aa32-544f975a1a63",
+            "status": "FAILED",
+            "current_step": "BENCHMARK_ANALYSIS",
+            "title": "새 프로젝트",
+            "category": null,
+            "benchmark_url": "https://www.instagram.com/p/DYO516_TWlT/?hl=ko",
+            "brief_status": null,
+            "generation_status": null,
+            "last_summary": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+            "last_failure_category": "benchmark_source_auth_required",
+            "last_failure_summary": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+            "last_failure_retryable": false,
+            "last_failure_suggested_action": "Instagram/TikTok 접근 쿠키 또는 전용 수집 계정 세션을 갱신한 뒤 다시 시도해 주세요.",
+            "last_failure_source": "benchmark",
+            "last_failure_occurred_at": "2026-05-19T15:47:17.123661",
+            "updated_at": "2026-05-19T15:47:17.755621"
+          },
+          "benchmark_submissions": [
+            {
+              "benchmark_submission_id": "fca34aac-49fa-4fc9-9679-536d2fb3c0b6",
+              "project_id": "005f4512-d382-403e-89bf-e46dca63de58",
+              "source_url": "https://www.instagram.com/p/DYO516_TWlT/?hl=ko",
+              "normalized_source_url": "https://www.instagram.com/p/DYO516_TWlT/?hl=ko",
+              "platform_type": "INSTAGRAM",
+              "status": "FAILED",
+              "submitted_at": "2026-05-19T15:47:14.527742",
+              "failure_category": "benchmark_source_auth_required",
+              "failure_summary": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+              "created_at": "2026-05-19T15:47:14.597002",
+              "updated_at": "2026-05-19T15:47:17.755435"
+            }
+          ],
+          "benchmark_analyses": [],
+          "generation_requests": [],
+          "project_events": [
+            {
+              "project_event_id": 125,
+              "project_id": "005f4512-d382-403e-89bf-e46dca63de58",
+              "event_type": "PROJECT_CREATED",
+              "event_summary": "프로젝트가 생성되었습니다.",
+              "created_at": "2026-05-19T15:47:12.362416"
+            },
+            {
+              "project_event_id": 126,
+              "project_id": "005f4512-d382-403e-89bf-e46dca63de58",
+              "event_type": "BENCHMARK_SUBMITTED",
+              "event_summary": "벤치마크 URL이 제출되었습니다.",
+              "created_at": "2026-05-19T15:47:14.807872"
+            },
+            {
+              "project_event_id": 127,
+              "project_id": "005f4512-d382-403e-89bf-e46dca63de58",
+              "event_type": "BENCHMARK_ANALYSIS_FAILED",
+              "event_summary": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+              "created_at": "2026-05-19T15:47:17.476407"
+            }
+          ]
+        },
+        {
+          "project": {
+            "project_id": "b3a09e42-6628-488a-989d-1b5f0de7fbe1",
+            "user_id": "a5faa945-b641-4855-aa32-544f975a1a63",
+            "status": "FAILED",
+            "current_step": "BENCHMARK_ANALYSIS",
+            "category": null,
+            "title": "새 프로젝트",
+            "benchmark_url": "https://www.instagram.com/p/DXAsf2ek-kb/?hl=ko",
+            "active_brief_version_id": null,
+            "active_workflow_id": "project-b3a09e42-6628-488a-989d-1b5f0de7fbe1",
+            "active_run_id": "019e3efe-b51c-79d0-87e5-8eeed56c7c93",
+            "last_error_code": "benchmark_source_auth_required",
+            "last_error_message": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+            "created_at": "2026-05-19T15:48:59.250089",
+            "updated_at": "2026-05-19T15:49:05.050371"
+          },
+          "view": {
+            "project_id": "b3a09e42-6628-488a-989d-1b5f0de7fbe1",
+            "user_id": "a5faa945-b641-4855-aa32-544f975a1a63",
+            "status": "FAILED",
+            "current_step": "BENCHMARK_ANALYSIS",
+            "title": "새 프로젝트",
+            "category": null,
+            "benchmark_url": "https://www.instagram.com/p/DXAsf2ek-kb/?hl=ko",
+            "brief_status": null,
+            "generation_status": null,
+            "last_summary": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+            "last_failure_category": "benchmark_source_auth_required",
+            "last_failure_summary": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+            "last_failure_retryable": false,
+            "last_failure_suggested_action": "Instagram/TikTok 접근 쿠키 또는 전용 수집 계정 세션을 갱신한 뒤 다시 시도해 주세요.",
+            "last_failure_source": "benchmark",
+            "last_failure_occurred_at": "2026-05-19T15:49:04.420666",
+            "updated_at": "2026-05-19T15:49:05.050899"
+          },
+          "benchmark_submissions": [
+            {
+              "benchmark_submission_id": "9700bb32-ad40-4315-9f45-6252fa231c9c",
+              "project_id": "b3a09e42-6628-488a-989d-1b5f0de7fbe1",
+              "source_url": "https://www.instagram.com/p/DXAsf2ek-kb/?hl=ko",
+              "normalized_source_url": "https://www.instagram.com/p/DXAsf2ek-kb/?hl=ko",
+              "platform_type": "INSTAGRAM",
+              "status": "FAILED",
+              "submitted_at": "2026-05-19T15:49:01.858371",
+              "failure_category": "benchmark_source_auth_required",
+              "failure_summary": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+              "created_at": "2026-05-19T15:49:01.932281",
+              "updated_at": "2026-05-19T15:49:05.05077"
+            }
+          ],
+          "benchmark_analyses": [],
+          "generation_requests": [],
+          "project_events": [
+            {
+              "project_event_id": 128,
+              "project_id": "b3a09e42-6628-488a-989d-1b5f0de7fbe1",
+              "event_type": "PROJECT_CREATED",
+              "event_summary": "프로젝트가 생성되었습니다.",
+              "created_at": "2026-05-19T15:48:59.668732"
+            },
+            {
+              "project_event_id": 129,
+              "project_id": "b3a09e42-6628-488a-989d-1b5f0de7fbe1",
+              "event_type": "BENCHMARK_SUBMITTED",
+              "event_summary": "벤치마크 URL이 제출되었습니다.",
+              "created_at": "2026-05-19T15:49:02.147461"
+            },
+            {
+              "project_event_id": 130,
+              "project_id": "b3a09e42-6628-488a-989d-1b5f0de7fbe1",
+              "event_type": "BENCHMARK_ANALYSIS_FAILED",
+              "event_summary": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+              "created_at": "2026-05-19T15:49:04.775186"
+            }
+          ]
+        },
+        {
+          "project": {
+            "project_id": "d7ab0a5d-bbda-4c1b-8eab-d8ba65ec4720",
+            "user_id": "a5faa945-b641-4855-aa32-544f975a1a63",
+            "status": "FAILED",
+            "current_step": "BENCHMARK_ANALYSIS",
+            "category": null,
+            "title": "새 프로젝트",
+            "benchmark_url": "https://www.instagram.com/p/DYUET7vzDXs/?hl=ko",
+            "active_brief_version_id": null,
+            "active_workflow_id": "project-d7ab0a5d-bbda-4c1b-8eab-d8ba65ec4720",
+            "active_run_id": "019e3eff-acbf-71df-b9b5-bb72dd61f31e",
+            "last_error_code": "benchmark_source_auth_required",
+            "last_error_message": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+            "created_at": "2026-05-19T15:50:02.642827",
+            "updated_at": "2026-05-19T15:50:08.403055"
+          },
+          "view": {
+            "project_id": "d7ab0a5d-bbda-4c1b-8eab-d8ba65ec4720",
+            "user_id": "a5faa945-b641-4855-aa32-544f975a1a63",
+            "status": "FAILED",
+            "current_step": "BENCHMARK_ANALYSIS",
+            "title": "새 프로젝트",
+            "category": null,
+            "benchmark_url": "https://www.instagram.com/p/DYUET7vzDXs/?hl=ko",
+            "brief_status": null,
+            "generation_status": null,
+            "last_summary": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+            "last_failure_category": "benchmark_source_auth_required",
+            "last_failure_summary": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+            "last_failure_retryable": false,
+            "last_failure_suggested_action": "Instagram/TikTok 접근 쿠키 또는 전용 수집 계정 세션을 갱신한 뒤 다시 시도해 주세요.",
+            "last_failure_source": "benchmark",
+            "last_failure_occurred_at": "2026-05-19T15:50:07.771419",
+            "updated_at": "2026-05-19T15:50:08.403446"
+          },
+          "benchmark_submissions": [
+            {
+              "benchmark_submission_id": "b9f8fe4a-87f6-40dd-a5f3-2df6a5cdbbfc",
+              "project_id": "d7ab0a5d-bbda-4c1b-8eab-d8ba65ec4720",
+              "source_url": "https://www.instagram.com/p/DYUET7vzDXs/?hl=ko",
+              "normalized_source_url": "https://www.instagram.com/p/DYUET7vzDXs/?hl=ko",
+              "platform_type": "INSTAGRAM",
+              "status": "FAILED",
+              "submitted_at": "2026-05-19T15:50:05.208347",
+              "failure_category": "benchmark_source_auth_required",
+              "failure_summary": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+              "created_at": "2026-05-19T15:50:05.276364",
+              "updated_at": "2026-05-19T15:50:08.40335"
+            }
+          ],
+          "benchmark_analyses": [],
+          "generation_requests": [],
+          "project_events": [
+            {
+              "project_event_id": 131,
+              "project_id": "d7ab0a5d-bbda-4c1b-8eab-d8ba65ec4720",
+              "event_type": "PROJECT_CREATED",
+              "event_summary": "프로젝트가 생성되었습니다.",
+              "created_at": "2026-05-19T15:50:03.060459"
+            },
+            {
+              "project_event_id": 132,
+              "project_id": "d7ab0a5d-bbda-4c1b-8eab-d8ba65ec4720",
+              "event_type": "BENCHMARK_SUBMITTED",
+              "event_summary": "벤치마크 URL이 제출되었습니다.",
+              "created_at": "2026-05-19T15:50:05.4827"
+            },
+            {
+              "project_event_id": 133,
+              "project_id": "d7ab0a5d-bbda-4c1b-8eab-d8ba65ec4720",
+              "event_type": "BENCHMARK_ANALYSIS_FAILED",
+              "event_summary": "Instagram/TikTok 영상 접근 세션이 유효하지 않아 원본 영상을 가져오지 못했습니다.",
+              "created_at": "2026-05-19T15:50:08.127174"
+            }
+          ]
+        },
+        {
+          "project": {
+            "project_id": "6b0b56cd-c074-4ff1-81a0-01a5541e2d3c",
+            "user_id": "a5faa945-b641-4855-aa32-544f975a1a63",
+            "status": "BRIEF_APPROVED",
+            "current_step": "GENERATION",
+            "category": "PRODUCT_PROMOTION",
+            "title": "새 프로젝트",
+            "benchmark_url": "https://www.instagram.com/p/DYUET7vzDXs/?hl=ko",
+            "active_brief_version_id": "9f5cfd70-cbee-425e-a410-bdbf2a2e13a4",
+            "active_workflow_id": "project-6b0b56cd-c074-4ff1-81a0-01a5541e2d3c",
+            "active_run_id": "019e3f00-f33c-797f-9f32-3b6b7814b0db",
+            "last_error_code": null,
+            "last_error_message": null,
+            "created_at": "2026-05-19T15:51:26.212215",
+            "updated_at": "2026-05-19T15:57:14.329821"
+          },
+          "view": {
+            "project_id": "6b0b56cd-c074-4ff1-81a0-01a5541e2d3c",
+            "user_id": "a5faa945-b641-4855-aa32-544f975a1a63",
+            "status": "BRIEF_APPROVED",
+            "current_step": "GENERATION",
+            "title": "새 프로젝트",
+            "category": "PRODUCT_PROMOTION",
+            "benchmark_url": "https://www.instagram.com/p/DYUET7vzDXs/?hl=ko",
+            "brief_status": "APPROVED",
+            "generation_status": null,
+            "last_summary": "홍보 대상: 가방을 결과를 먼저 보여주고 해결 과정을 설명하는 방식 구조로 전개하고, 상세페이지로 이동하여 구매하기로 닫는 4씬 상품홍보 기획입니다.",
+            "last_failure_category": null,
+            "last_failure_summary": null,
+            "last_failure_retryable": null,
+            "last_failure_suggested_action": null,
+            "last_failure_source": null,
+            "last_failure_occurred_at": null,
+            "updated_at": "2026-05-19T15:57:14.330757"
+          },
+          "benchmark_submissions": [
+            {
+              "benchmark_submission_id": "91878fa5-38d8-4258-84be-8bc74fdf3d50",
+              "project_id": "6b0b56cd-c074-4ff1-81a0-01a5541e2d3c",
+              "source_url": "https://www.instagram.com/p/DYUET7vzDXs/?hl=ko",
+              "normalized_source_url": "https://www.instagram.com/p/DYUET7vzDXs/?hl=ko",
+              "platform_type": "INSTAGRAM",
+              "status": "COMPLETED",
+              "submitted_at": "2026-05-19T15:51:28.829119",
+              "failure_category": null,
+              "failure_summary": null,
+              "created_at": "2026-05-19T15:51:28.900064",
+              "updated_at": "2026-05-19T15:52:21.310075"
+            }
+          ],
+          "benchmark_analyses": [
+            {
+              "benchmark_analysis_id": "df0ec7ab-a121-47f1-8bf2-d999437ab149",
+              "project_id": "6b0b56cd-c074-4ff1-81a0-01a5541e2d3c",
+              "benchmark_submission_id": "91878fa5-38d8-4258-84be-8bc74fdf3d50",
+              "analysis_version": "temporal.benchmark.v3",
+              "status": "COMPLETED",
+              "video_type_guess": null,
+              "hook_summary": "제품의 핵심 기능인 '극강의 휴대성'을 시각적 반전으로 즉각 제시하여 시청자의 호기심을 유발합니다.",
+              "edit_pace": "fast",
+              "narration_style_summary": "빠르고 경쾌한 톤의 내레이션으로 제품의 장점을 나열하며, 시청자가 제품을 사용하는 상황을 상상하게 만드는 구어체 중심의 설명입니다.",
+              "target_audience_guess": "육아 중인 부모, 여행을 자주 다니는 가족, 공간 효율성을 중시하는 소비자",
+              "completed_at": "2026-05-19T15:52:20.358402",
+              "created_at": "2026-05-19T15:52:20.433331"
+            }
+          ],
+          "generation_requests": [],
+          "project_events": [
+            {
+              "project_event_id": 134,
+              "project_id": "6b0b56cd-c074-4ff1-81a0-01a5541e2d3c",
+              "event_type": "PROJECT_CREATED",
+              "event_summary": "프로젝트가 생성되었습니다.",
+              "created_at": "2026-05-19T15:51:26.636086"
+            },
+            {
+              "project_event_id": 135,
+              "project_id": "6b0b56cd-c074-4ff1-81a0-01a5541e2d3c",
+              "event_type": "BENCHMARK_SUBMITTED",
+              "event_summary": "벤치마크 URL이 제출되었습니다.",
+              "created_at": "2026-05-19T15:51:29.113802"
+            },
+            {
+              "project_event_id": 138,
+              "project_id": "6b0b56cd-c074-4ff1-81a0-01a5541e2d3c",
+              "event_type": "BENCHMARK_ANALYSIS_COMPLETED",
+              "event_summary": "벤치마크 분석이 완료되었습니다.",
+              "created_at": "2026-05-19T15:52:20.888452"
+            },
+            {
+              "project_event_id": 146,
+              "project_id": "6b0b56cd-c074-4ff1-81a0-01a5541e2d3c",
+              "event_type": "CATEGORY_SELECTED",
+              "event_summary": "기획 프리세팅 제출과 함께 카테고리가 확정되었습니다.",
+              "created_at": "2026-05-19T15:55:03.526588"
+            },
+            {
+              "project_event_id": 147,
+              "project_id": "6b0b56cd-c074-4ff1-81a0-01a5541e2d3c",
+              "event_type": "INTAKE_SUBMITTED",
+              "event_summary": "intake 폼이 제출되었습니다.",
+              "created_at": "2026-05-19T15:55:04.355863"
+            },
+            {
+              "project_event_id": 148,
+              "project_id": "6b0b56cd-c074-4ff1-81a0-01a5541e2d3c",
+              "event_type": "PLANNING_OPTIONS_READY",
+              "event_summary": "planning 결과가 갱신되었습니다.",
+              "created_at": "2026-05-19T15:55:34.805691"
+            },
+            {
+              "project_event_id": 149,
+              "project_id": "6b0b56cd-c074-4ff1-81a0-01a5541e2d3c",
+              "event_type": "PLANNING_OPTIONS_READY",
+              "event_summary": "planning 결과가 갱신되었습니다.",
+              "created_at": "2026-05-19T15:57:13.697497"
+            },
+            {
+              "project_event_id": 150,
+              "project_id": "6b0b56cd-c074-4ff1-81a0-01a5541e2d3c",
+              "event_type": "BRIEF_APPROVED",
+              "event_summary": "최종 기획안이 내부 승인되었습니다.",
+              "created_at": "2026-05-19T15:57:14.048436"
+            }
+          ]
+        }
+      ],
+      "product_event_counts": {
+        "project:created": 6,
+        "benchmark:source_submit": 6,
+        "benchmark:analysis_fail": 5,
+        "benchmark:analysis_complete": 1,
+        "category:select": 1,
+        "intake:form_submit": 1,
+        "planning:options_ready": 2,
+        "brief:approve": 1
+      },
+      "product_event_count_total": 23
+    },
+    "ecb3f603-a0b1-46c8-ac93-fa8950d33948": {
+      "user": {
+        "id": "ecb3f603-a0b1-46c8-ac93-fa8950d33948",
+        "email": "yoakim1996@gmail.com",
+        "name": "박수환",
+        "created_at": "2026-05-19T16:09:04.346428",
+        "updated_at": "2026-05-19T16:09:04.346428"
+      },
+      "projects": [
+        {
+          "project": {
+            "project_id": "64b0472a-6c97-4c01-9b9d-fbbf75cf4391",
+            "user_id": "ecb3f603-a0b1-46c8-ac93-fa8950d33948",
+            "status": "FAILED",
+            "current_step": "BENCHMARK_ANALYSIS",
+            "category": null,
+            "title": "새 프로젝트",
+            "benchmark_url": "https://www.youtube.com/watch?v=A5AmE_b68cg",
+            "active_brief_version_id": null,
+            "active_workflow_id": "project-64b0472a-6c97-4c01-9b9d-fbbf75cf4391",
+            "active_run_id": "019e3f29-682f-74e7-9e01-5cb04096a7e6",
+            "last_error_code": "benchmark_source_too_long",
+            "last_error_message": "영상이 너무 깁니다. 1분 30초 이하 영상만 분석할 수 있습니다.",
+            "created_at": "2026-05-19T16:35:37.609129",
+            "updated_at": "2026-05-19T16:35:45.707496"
+          },
+          "view": {
+            "project_id": "64b0472a-6c97-4c01-9b9d-fbbf75cf4391",
+            "user_id": "ecb3f603-a0b1-46c8-ac93-fa8950d33948",
+            "status": "FAILED",
+            "current_step": "BENCHMARK_ANALYSIS",
+            "title": "새 프로젝트",
+            "category": null,
+            "benchmark_url": "https://www.youtube.com/watch?v=A5AmE_b68cg",
+            "brief_status": null,
+            "generation_status": null,
+            "last_summary": "영상이 너무 깁니다. 1분 30초 이하 영상만 분석할 수 있습니다.",
+            "last_failure_category": "benchmark_source_too_long",
+            "last_failure_summary": "영상이 너무 깁니다. 1분 30초 이하 영상만 분석할 수 있습니다.",
+            "last_failure_retryable": false,
+            "last_failure_suggested_action": "1분 30초 이하의 레퍼런스 영상 URL로 다시 시도해 주세요.",
+            "last_failure_source": "benchmark",
+            "last_failure_occurred_at": "2026-05-19T16:35:44.973978",
+            "updated_at": "2026-05-19T16:35:45.707734"
+          },
+          "benchmark_submissions": [
+            {
+              "benchmark_submission_id": "b6923040-2c9c-4dd0-b878-85d2c97556b4",
+              "project_id": "64b0472a-6c97-4c01-9b9d-fbbf75cf4391",
+              "source_url": "https://www.youtube.com/watch?v=A5AmE_b68cg",
+              "normalized_source_url": "https://www.youtube.com/watch?v=A5AmE_b68cg",
+              "platform_type": "YOUTUBE",
+              "status": "FAILED",
+              "submitted_at": "2026-05-19T16:35:40.109359",
+              "failure_category": "benchmark_source_too_long",
+              "failure_summary": "영상이 너무 깁니다. 1분 30초 이하 영상만 분석할 수 있습니다.",
+              "created_at": "2026-05-19T16:35:40.178921",
+              "updated_at": "2026-05-19T16:35:45.707671"
+            }
+          ],
+          "benchmark_analyses": [],
+          "generation_requests": [],
+          "project_events": [
+            {
+              "project_event_id": 180,
+              "project_id": "64b0472a-6c97-4c01-9b9d-fbbf75cf4391",
+              "event_type": "PROJECT_CREATED",
+              "event_summary": "프로젝트가 생성되었습니다.",
+              "created_at": "2026-05-19T16:35:38.027709"
+            },
+            {
+              "project_event_id": 181,
+              "project_id": "64b0472a-6c97-4c01-9b9d-fbbf75cf4391",
+              "event_type": "BENCHMARK_SUBMITTED",
+              "event_summary": "벤치마크 URL이 제출되었습니다.",
+              "created_at": "2026-05-19T16:35:40.38935"
+            },
+            {
+              "project_event_id": 182,
+              "project_id": "64b0472a-6c97-4c01-9b9d-fbbf75cf4391",
+              "event_type": "BENCHMARK_ANALYSIS_FAILED",
+              "event_summary": "영상이 너무 깁니다. 1분 30초 이하 영상만 분석할 수 있습니다.",
+              "created_at": "2026-05-19T16:35:45.359086"
+            }
+          ]
+        }
+      ],
+      "product_event_counts": {
+        "project:created": 1,
+        "benchmark:source_submit": 1,
+        "benchmark:analysis_fail": 1
+      },
+      "product_event_count_total": 3
+    },
+    "f4eb495e-54fd-490b-9dfa-b69807165f20": {
+      "user": {
+        "id": "f4eb495e-54fd-490b-9dfa-b69807165f20",
+        "email": "eeruda0101@gmail.com",
+        "name": "이루다",
+        "created_at": "2026-05-19T16:10:09.306575",
+        "updated_at": "2026-05-19T16:10:09.306575"
+      },
+      "projects": [],
+      "product_event_counts": {},
+      "product_event_count_total": 0
+    },
+    "6af8fdc4-27f8-4260-9a89-a0552b1630c0": {
+      "user": {
+        "id": "6af8fdc4-27f8-4260-9a89-a0552b1630c0",
+        "email": "noeul9993@gmail.com",
+        "name": "어쏭",
+        "created_at": "2026-05-19T16:13:41.928548",
+        "updated_at": "2026-05-19T16:13:41.928548"
+      },
+      "projects": [],
+      "product_event_counts": {},
+      "product_event_count_total": 0
+    },
+    "cdcca898-038e-4788-86cf-756a851352e8": {
+      "user": {
+        "id": "cdcca898-038e-4788-86cf-756a851352e8",
+        "email": "shockpower@gmail.com",
+        "name": "새콤달콤한이야기",
+        "created_at": "2026-05-19T16:14:13.23245",
+        "updated_at": "2026-05-19T16:14:13.23245"
+      },
+      "projects": [
+        {
+          "project": {
+            "project_id": "fd7ac156-3853-46b0-9638-f6ae2fb0f45c",
+            "user_id": "cdcca898-038e-4788-86cf-756a851352e8",
+            "status": "FAILED",
+            "current_step": "BENCHMARK_ANALYSIS",
+            "category": null,
+            "title": "새 프로젝트",
+            "benchmark_url": "https://www.youtube.com/@gugugaga-0oo0",
+            "active_brief_version_id": null,
+            "active_workflow_id": "project-fd7ac156-3853-46b0-9638-f6ae2fb0f45c",
+            "active_run_id": "019e3f17-2bc4-714b-b16c-71864473bc9c",
+            "last_error_code": "timeout",
+            "last_error_message": "요청 처리 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.",
+            "created_at": "2026-05-19T16:15:42.335008",
+            "updated_at": "2026-05-19T16:16:18.62892"
+          },
+          "view": {
+            "project_id": "fd7ac156-3853-46b0-9638-f6ae2fb0f45c",
+            "user_id": "cdcca898-038e-4788-86cf-756a851352e8",
+            "status": "FAILED",
+            "current_step": "BENCHMARK_ANALYSIS",
+            "title": "새 프로젝트",
+            "category": null,
+            "benchmark_url": "https://www.youtube.com/@gugugaga-0oo0",
+            "brief_status": null,
+            "generation_status": null,
+            "last_summary": "요청 처리 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.",
+            "last_failure_category": "timeout",
+            "last_failure_summary": "요청 처리 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.",
+            "last_failure_retryable": true,
+            "last_failure_suggested_action": "잠시 후 다시 시도하거나 입력 범위를 줄여 주세요.",
+            "last_failure_source": "benchmark",
+            "last_failure_occurred_at": "2026-05-19T16:16:17.84275",
+            "updated_at": "2026-05-19T16:16:18.629246"
+          },
+          "benchmark_submissions": [
+            {
+              "benchmark_submission_id": "47b439c6-645d-4054-887d-1a2e72b85d34",
+              "project_id": "fd7ac156-3853-46b0-9638-f6ae2fb0f45c",
+              "source_url": "https://www.youtube.com/@gugugaga-0oo0",
+              "normalized_source_url": "https://www.youtube.com/@gugugaga-0oo0",
+              "platform_type": "YOUTUBE",
+              "status": "FAILED",
+              "submitted_at": "2026-05-19T16:15:45.056416",
+              "failure_category": "timeout",
+              "failure_summary": "요청 처리 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.",
+              "created_at": "2026-05-19T16:15:45.128844",
+              "updated_at": "2026-05-19T16:16:18.629155"
+            }
+          ],
+          "benchmark_analyses": [],
+          "generation_requests": [],
+          "project_events": [
+            {
+              "project_event_id": 151,
+              "project_id": "fd7ac156-3853-46b0-9638-f6ae2fb0f45c",
+              "event_type": "PROJECT_CREATED",
+              "event_summary": "프로젝트가 생성되었습니다.",
+              "created_at": "2026-05-19T16:15:42.837251"
+            },
+            {
+              "project_event_id": 152,
+              "project_id": "fd7ac156-3853-46b0-9638-f6ae2fb0f45c",
+              "event_type": "BENCHMARK_SUBMITTED",
+              "event_summary": "벤치마크 URL이 제출되었습니다.",
+              "created_at": "2026-05-19T16:15:45.347691"
+            },
+            {
+              "project_event_id": 153,
+              "project_id": "fd7ac156-3853-46b0-9638-f6ae2fb0f45c",
+              "event_type": "BENCHMARK_ANALYSIS_FAILED",
+              "event_summary": "요청 처리 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.",
+              "created_at": "2026-05-19T16:16:18.202153"
+            }
+          ]
+        },
+        {
+          "project": {
+            "project_id": "5950b858-02e5-4265-bb24-45209d8b476b",
+            "user_id": "cdcca898-038e-4788-86cf-756a851352e8",
+            "status": "INTAKE_READY",
+            "current_step": "INTAKE_FORM",
+            "category": null,
+            "title": "새 프로젝트",
+            "benchmark_url": "https://www.youtube.com/shorts/i4z_Jk5qfhg",
+            "active_brief_version_id": null,
+            "active_workflow_id": "project-5950b858-02e5-4265-bb24-45209d8b476b",
+            "active_run_id": "019e3f18-a323-766f-8954-11c7022d63e3",
+            "last_error_code": null,
+            "last_error_message": null,
+            "created_at": "2026-05-19T16:17:18.575092",
+            "updated_at": "2026-05-19T16:18:14.148487"
+          },
+          "view": {
+            "project_id": "5950b858-02e5-4265-bb24-45209d8b476b",
+            "user_id": "cdcca898-038e-4788-86cf-756a851352e8",
+            "status": "INTAKE_READY",
+            "current_step": "INTAKE_FORM",
+            "title": "새 프로젝트",
+            "category": null,
+            "benchmark_url": "https://www.youtube.com/shorts/i4z_Jk5qfhg",
+            "brief_status": null,
+            "generation_status": null,
+            "last_summary": "분석이 완료되었습니다. 기획 프리세팅을 입력해 주세요.",
+            "last_failure_category": null,
+            "last_failure_summary": null,
+            "last_failure_retryable": null,
+            "last_failure_suggested_action": null,
+            "last_failure_source": null,
+            "last_failure_occurred_at": null,
+            "updated_at": "2026-05-19T16:18:14.148916"
+          },
+          "benchmark_submissions": [
+            {
+              "benchmark_submission_id": "d9609bc2-8261-4aa8-8d67-b0bb6344a34b",
+              "project_id": "5950b858-02e5-4265-bb24-45209d8b476b",
+              "source_url": "https://www.youtube.com/shorts/i4z_Jk5qfhg",
+              "normalized_source_url": "https://www.youtube.com/shorts/i4z_Jk5qfhg",
+              "platform_type": "YOUTUBE",
+              "status": "COMPLETED",
+              "submitted_at": "2026-05-19T16:17:21.12847",
+              "failure_category": null,
+              "failure_summary": null,
+              "created_at": "2026-05-19T16:17:21.198815",
+              "updated_at": "2026-05-19T16:18:14.148716"
+            }
+          ],
+          "benchmark_analyses": [
+            {
+              "benchmark_analysis_id": "00f37c84-d7c5-403e-9ccc-f1060d21c9db",
+              "project_id": "5950b858-02e5-4265-bb24-45209d8b476b",
+              "benchmark_submission_id": "d9609bc2-8261-4aa8-8d67-b0bb6344a34b",
+              "analysis_version": "temporal.benchmark.v3",
+              "status": "COMPLETED",
+              "video_type_guess": null,
+              "hook_summary": "귀여운 캐릭터가 자동차를 타고 등장하며 시선을 끄는 시각적 훅",
+              "edit_pace": "fast",
+              "narration_style_summary": "캐릭터의 귀여운 목소리와 노래를 활용한 감성적 내레이션",
+              "target_audience_guess": "귀여운 캐릭터와 숏폼 밈을 즐기는 10-20대 여성 및 애니메이션 팬층",
+              "completed_at": "2026-05-19T16:18:13.293423",
+              "created_at": "2026-05-19T16:18:13.365285"
+            }
+          ],
+          "generation_requests": [],
+          "project_events": [
+            {
+              "project_event_id": 154,
+              "project_id": "5950b858-02e5-4265-bb24-45209d8b476b",
+              "event_type": "PROJECT_CREATED",
+              "event_summary": "프로젝트가 생성되었습니다.",
+              "created_at": "2026-05-19T16:17:18.999582"
+            },
+            {
+              "project_event_id": 155,
+              "project_id": "5950b858-02e5-4265-bb24-45209d8b476b",
+              "event_type": "BENCHMARK_SUBMITTED",
+              "event_summary": "벤치마크 URL이 제출되었습니다.",
+              "created_at": "2026-05-19T16:17:21.411865"
+            },
+            {
+              "project_event_id": 156,
+              "project_id": "5950b858-02e5-4265-bb24-45209d8b476b",
+              "event_type": "BENCHMARK_ANALYSIS_COMPLETED",
+              "event_summary": "벤치마크 분석이 완료되었습니다.",
+              "created_at": "2026-05-19T16:18:13.795134"
+            }
+          ]
+        },
+        {
+          "project": {
+            "project_id": "4ee9b228-e598-4c6d-b318-197df9ec4fad",
+            "user_id": "cdcca898-038e-4788-86cf-756a851352e8",
+            "status": "BRIEF_APPROVED",
+            "current_step": "GENERATION",
+            "category": "CHALLENGE_MEME",
+            "title": "새 프로젝트",
+            "benchmark_url": "https://www.youtube.com/shorts/EUU-pQU95WE",
+            "active_brief_version_id": "0902efeb-11d9-48be-be1b-834d0b7afdbb",
+            "active_workflow_id": "project-4ee9b228-e598-4c6d-b318-197df9ec4fad",
+            "active_run_id": "019e3f1c-9918-70fa-bff7-35ad09ff89e1",
+            "last_error_code": null,
+            "last_error_message": null,
+            "created_at": "2026-05-19T16:21:38.21413",
+            "updated_at": "2026-05-19T16:29:32.86915"
+          },
+          "view": {
+            "project_id": "4ee9b228-e598-4c6d-b318-197df9ec4fad",
+            "user_id": "cdcca898-038e-4788-86cf-756a851352e8",
+            "status": "BRIEF_APPROVED",
+            "current_step": "GENERATION",
+            "title": "새 프로젝트",
+            "category": "CHALLENGE_MEME",
+            "benchmark_url": "https://www.youtube.com/shorts/EUU-pQU95WE",
+            "brief_status": "APPROVED",
+            "generation_status": null,
+            "last_summary": "core_subject_input: 쿼카 마을에서 일어나는 재미있는 짧은 에피소드 시리즈을 원본 규칙 소개 구조로 전개하고, 쿼카 마을 주민 신청(팔로우) 유도로 닫는 4씬 상품홍보 기획입니다.",
+            "last_failure_category": null,
+            "last_failure_summary": null,
+            "last_failure_retryable": null,
+            "last_failure_suggested_action": null,
+            "last_failure_source": null,
+            "last_failure_occurred_at": null,
+            "updated_at": "2026-05-19T16:29:32.869976"
+          },
+          "benchmark_submissions": [
+            {
+              "benchmark_submission_id": "89793e90-dd04-4c17-ab72-0a74e6f041c9",
+              "project_id": "4ee9b228-e598-4c6d-b318-197df9ec4fad",
+              "source_url": "https://www.youtube.com/shorts/EUU-pQU95WE",
+              "normalized_source_url": "https://www.youtube.com/shorts/EUU-pQU95WE",
+              "platform_type": "YOUTUBE",
+              "status": "COMPLETED",
+              "submitted_at": "2026-05-19T16:21:40.730608",
+              "failure_category": null,
+              "failure_summary": null,
+              "created_at": "2026-05-19T16:21:40.800546",
+              "updated_at": "2026-05-19T16:22:31.244134"
+            }
+          ],
+          "benchmark_analyses": [
+            {
+              "benchmark_analysis_id": "a14c0527-4992-4b06-bc3c-7d666c8b4ed9",
+              "project_id": "4ee9b228-e598-4c6d-b318-197df9ec4fad",
+              "benchmark_submission_id": "89793e90-dd04-4c17-ab72-0a74e6f041c9",
+              "analysis_version": "temporal.benchmark.v3",
+              "status": "COMPLETED",
+              "video_type_guess": null,
+              "hook_summary": "침대에서 스마트폰을 보던 캐릭터가 깜짝 놀라며 이불을 덮고 자는 척하는 상황을 통해 시청자의 호기심을 유발합니다.",
+              "edit_pace": "slow",
+              "narration_style_summary": "캐릭터의 대사가 직접적인 내레이션 역할을 하며 상황을 설명합니다.",
+              "target_audience_guess": "귀여운 3D 애니메이션과 짧은 힐링/코믹 콘텐츠를 선호하는 10-20대",
+              "completed_at": "2026-05-19T16:22:30.403612",
+              "created_at": "2026-05-19T16:22:30.474158"
+            }
+          ],
+          "generation_requests": [],
+          "project_events": [
+            {
+              "project_event_id": 162,
+              "project_id": "4ee9b228-e598-4c6d-b318-197df9ec4fad",
+              "event_type": "PROJECT_CREATED",
+              "event_summary": "프로젝트가 생성되었습니다.",
+              "created_at": "2026-05-19T16:21:38.634818"
+            },
+            {
+              "project_event_id": 163,
+              "project_id": "4ee9b228-e598-4c6d-b318-197df9ec4fad",
+              "event_type": "BENCHMARK_SUBMITTED",
+              "event_summary": "벤치마크 URL이 제출되었습니다.",
+              "created_at": "2026-05-19T16:21:41.012458"
+            },
+            {
+              "project_event_id": 165,
+              "project_id": "4ee9b228-e598-4c6d-b318-197df9ec4fad",
+              "event_type": "BENCHMARK_ANALYSIS_COMPLETED",
+              "event_summary": "벤치마크 분석이 완료되었습니다.",
+              "created_at": "2026-05-19T16:22:30.895619"
+            },
+            {
+              "project_event_id": 169,
+              "project_id": "4ee9b228-e598-4c6d-b318-197df9ec4fad",
+              "event_type": "CATEGORY_SELECTED",
+              "event_summary": "기획 프리세팅 제출과 함께 카테고리가 확정되었습니다.",
+              "created_at": "2026-05-19T16:26:15.087157"
+            },
+            {
+              "project_event_id": 170,
+              "project_id": "4ee9b228-e598-4c6d-b318-197df9ec4fad",
+              "event_type": "INTAKE_SUBMITTED",
+              "event_summary": "intake 폼이 제출되었습니다.",
+              "created_at": "2026-05-19T16:26:15.870803"
+            },
+            {
+              "project_event_id": 171,
+              "project_id": "4ee9b228-e598-4c6d-b318-197df9ec4fad",
+              "event_type": "PLANNING_OPTIONS_READY",
+              "event_summary": "planning 결과가 갱신되었습니다.",
+              "created_at": "2026-05-19T16:26:48.046898"
+            },
+            {
+              "project_event_id": 172,
+              "project_id": "4ee9b228-e598-4c6d-b318-197df9ec4fad",
+              "event_type": "PLANNING_OPTIONS_READY",
+              "event_summary": "planning 결과가 갱신되었습니다.",
+              "created_at": "2026-05-19T16:29:32.246771"
+            },
+            {
+              "project_event_id": 173,
+              "project_id": "4ee9b228-e598-4c6d-b318-197df9ec4fad",
+              "event_type": "BRIEF_APPROVED",
+              "event_summary": "최종 기획안이 내부 승인되었습니다.",
+              "created_at": "2026-05-19T16:29:32.592295"
+            }
+          ]
+        }
+      ],
+      "product_event_counts": {
+        "project:created": 3,
+        "benchmark:source_submit": 3,
+        "benchmark:analysis_fail": 1,
+        "benchmark:analysis_complete": 2,
+        "category:select": 1,
+        "intake:form_submit": 1,
+        "planning:options_ready": 2,
+        "brief:approve": 1
+      },
+      "product_event_count_total": 14
+    },
+    "bdeadc86-3a4b-4f5e-832f-8566e7f1b585": {
+      "user": {
+        "id": "bdeadc86-3a4b-4f5e-832f-8566e7f1b585",
+        "email": "sjleedltjdwo@gmail.com",
+        "name": "이성재",
+        "created_at": "2026-05-19T16:19:55.326772",
+        "updated_at": "2026-05-19T16:19:55.326772"
+      },
+      "projects": [
+        {
+          "project": {
+            "project_id": "8067164a-7d38-4c51-9209-6d9a456174da",
+            "user_id": "bdeadc86-3a4b-4f5e-832f-8566e7f1b585",
+            "status": "PLANNING_IN_PROGRESS",
+            "current_step": "PLANNING",
+            "category": "INFORMATION",
+            "title": "새 프로젝트",
+            "benchmark_url": "https://www.youtube.com/shorts/D17VgwHLcbY",
+            "active_brief_version_id": null,
+            "active_workflow_id": "project-8067164a-7d38-4c51-9209-6d9a456174da",
+            "active_run_id": "019e3f1b-db58-741a-bc0f-f43067547ac9",
+            "last_error_code": null,
+            "last_error_message": null,
+            "created_at": "2026-05-19T16:20:49.557024",
+            "updated_at": "2026-05-19T16:24:07.009284"
+          },
+          "view": {
+            "project_id": "8067164a-7d38-4c51-9209-6d9a456174da",
+            "user_id": "bdeadc86-3a4b-4f5e-832f-8566e7f1b585",
+            "status": "PLANNING_IN_PROGRESS",
+            "current_step": "PLANNING",
+            "title": "새 프로젝트",
+            "category": "INFORMATION",
+            "benchmark_url": "https://www.youtube.com/shorts/D17VgwHLcbY",
+            "brief_status": "DRAFT",
+            "generation_status": null,
+            "last_summary": "최종 기획안을 생성 중입니다.",
+            "last_failure_category": null,
+            "last_failure_summary": null,
+            "last_failure_retryable": null,
+            "last_failure_suggested_action": null,
+            "last_failure_source": null,
+            "last_failure_occurred_at": null,
+            "updated_at": "2026-05-19T16:31:57.088378"
+          },
+          "benchmark_submissions": [
+            {
+              "benchmark_submission_id": "a965ebc6-a16e-49a5-a791-e501f7e1a481",
+              "project_id": "8067164a-7d38-4c51-9209-6d9a456174da",
+              "source_url": "https://www.youtube.com/shorts/D17VgwHLcbY",
+              "normalized_source_url": "https://www.youtube.com/shorts/D17VgwHLcbY",
+              "platform_type": "YOUTUBE",
+              "status": "COMPLETED",
+              "submitted_at": "2026-05-19T16:20:52.150259",
+              "failure_category": null,
+              "failure_summary": null,
+              "created_at": "2026-05-19T16:20:52.221075",
+              "updated_at": "2026-05-19T16:22:07.609492"
+            }
+          ],
+          "benchmark_analyses": [
+            {
+              "benchmark_analysis_id": "308f76b3-3868-4f07-ab50-61858cd2b8f7",
+              "project_id": "8067164a-7d38-4c51-9209-6d9a456174da",
+              "benchmark_submission_id": "a965ebc6-a16e-49a5-a791-e501f7e1a481",
+              "analysis_version": "temporal.benchmark.v3",
+              "status": "COMPLETED",
+              "video_type_guess": null,
+              "hook_summary": "10위에서 1위까지의 추월 과정을 1초 단위의 빠른 컷 편집과 함께 결과 선공개형으로 제시하여 시청자의 호기심을 즉각적으로 자극합니다.",
+              "edit_pace": "fast",
+              "narration_style_summary": "긴박한 상황을 실시간으로 중계하는 듯한 활기찬 톤의 내레이션으로 시청자의 몰입감을 극대화합니다.",
+              "target_audience_guess": "자동차 레이싱 팬, F1 및 내구레이스 관심층, 빠른 템포의 스포츠 하이라이트를 선호하는 시청자",
+              "completed_at": "2026-05-19T16:22:06.831088",
+              "created_at": "2026-05-19T16:22:06.90659"
+            }
+          ],
+          "generation_requests": [],
+          "project_events": [
+            {
+              "project_event_id": 159,
+              "project_id": "8067164a-7d38-4c51-9209-6d9a456174da",
+              "event_type": "PROJECT_CREATED",
+              "event_summary": "프로젝트가 생성되었습니다.",
+              "created_at": "2026-05-19T16:20:49.979213"
+            },
+            {
+              "project_event_id": 160,
+              "project_id": "8067164a-7d38-4c51-9209-6d9a456174da",
+              "event_type": "BENCHMARK_SUBMITTED",
+              "event_summary": "벤치마크 URL이 제출되었습니다.",
+              "created_at": "2026-05-19T16:20:52.43625"
+            },
+            {
+              "project_event_id": 164,
+              "project_id": "8067164a-7d38-4c51-9209-6d9a456174da",
+              "event_type": "BENCHMARK_ANALYSIS_COMPLETED",
+              "event_summary": "벤치마크 분석이 완료되었습니다.",
+              "created_at": "2026-05-19T16:22:07.33003"
+            },
+            {
+              "project_event_id": 166,
+              "project_id": "8067164a-7d38-4c51-9209-6d9a456174da",
+              "event_type": "CATEGORY_SELECTED",
+              "event_summary": "기획 프리세팅 제출과 함께 카테고리가 확정되었습니다.",
+              "created_at": "2026-05-19T16:23:35.828448"
+            },
+            {
+              "project_event_id": 167,
+              "project_id": "8067164a-7d38-4c51-9209-6d9a456174da",
+              "event_type": "INTAKE_SUBMITTED",
+              "event_summary": "intake 폼이 제출되었습니다.",
+              "created_at": "2026-05-19T16:23:36.612299"
+            },
+            {
+              "project_event_id": 168,
+              "project_id": "8067164a-7d38-4c51-9209-6d9a456174da",
+              "event_type": "PLANNING_OPTIONS_READY",
+              "event_summary": "planning 결과가 갱신되었습니다.",
+              "created_at": "2026-05-19T16:24:06.661994"
+            }
+          ]
+        }
+      ],
+      "product_event_counts": {
+        "project:created": 1,
+        "benchmark:source_submit": 1,
+        "benchmark:analysis_complete": 1,
+        "category:select": 1,
+        "intake:form_submit": 1,
+        "planning:options_ready": 1
+      },
+      "product_event_count_total": 6
+    },
+    "cd102bfa-9274-4c73-9e8d-44ee77b291e0": {
+      "user": {
+        "id": "cd102bfa-9274-4c73-9e8d-44ee77b291e0",
+        "email": "sjbroadcast11@gmail.com",
+        "name": "서울영상제작과",
+        "created_at": "2026-05-19T16:30:30.172155",
+        "updated_at": "2026-05-19T16:30:30.172155"
+      },
+      "projects": [
+        {
+          "project": {
+            "project_id": "bd4aab52-00f4-48de-84db-1e3121eb1bb4",
+            "user_id": "cd102bfa-9274-4c73-9e8d-44ee77b291e0",
+            "status": "INTAKE_READY",
+            "current_step": "INTAKE_FORM",
+            "category": null,
+            "title": "새 프로젝트",
+            "benchmark_url": "https://www.youtube.com/shorts/2PSDmXXyW6w",
+            "active_brief_version_id": null,
+            "active_workflow_id": "project-bd4aab52-00f4-48de-84db-1e3121eb1bb4",
+            "active_run_id": "019e3f26-26f7-7140-a4e7-d3656a1b551d",
+            "last_error_code": null,
+            "last_error_message": null,
+            "created_at": "2026-05-19T16:32:04.28765",
+            "updated_at": "2026-05-19T16:33:09.043321"
+          },
+          "view": {
+            "project_id": "bd4aab52-00f4-48de-84db-1e3121eb1bb4",
+            "user_id": "cd102bfa-9274-4c73-9e8d-44ee77b291e0",
+            "status": "INTAKE_READY",
+            "current_step": "INTAKE_FORM",
+            "title": "새 프로젝트",
+            "category": null,
+            "benchmark_url": "https://www.youtube.com/shorts/2PSDmXXyW6w",
+            "brief_status": null,
+            "generation_status": null,
+            "last_summary": "분석이 완료되었습니다. 기획 프리세팅을 입력해 주세요.",
+            "last_failure_category": null,
+            "last_failure_summary": null,
+            "last_failure_retryable": null,
+            "last_failure_suggested_action": null,
+            "last_failure_source": null,
+            "last_failure_occurred_at": null,
+            "updated_at": "2026-05-19T16:33:09.043652"
+          },
+          "benchmark_submissions": [
+            {
+              "benchmark_submission_id": "96c04c61-b0c0-4425-a6b3-a9e63dd6eb23",
+              "project_id": "bd4aab52-00f4-48de-84db-1e3121eb1bb4",
+              "source_url": "https://www.youtube.com/shorts/2PSDmXXyW6w",
+              "normalized_source_url": "https://www.youtube.com/shorts/2PSDmXXyW6w",
+              "platform_type": "YOUTUBE",
+              "status": "COMPLETED",
+              "submitted_at": "2026-05-19T16:32:06.877061",
+              "failure_category": null,
+              "failure_summary": null,
+              "created_at": "2026-05-19T16:32:06.946496",
+              "updated_at": "2026-05-19T16:33:09.04345"
+            }
+          ],
+          "benchmark_analyses": [
+            {
+              "benchmark_analysis_id": "ef9b1e0b-85ff-4392-b091-48e6e9673b88",
+              "project_id": "bd4aab52-00f4-48de-84db-1e3121eb1bb4",
+              "benchmark_submission_id": "96c04c61-b0c0-4425-a6b3-a9e63dd6eb23",
+              "analysis_version": "temporal.benchmark.v3",
+              "status": "COMPLETED",
+              "video_type_guess": null,
+              "hook_summary": "부부의 일상 갈등을 극단적이고 코믹하게 재현하여 시청자의 즉각적인 공감을 유도합니다.",
+              "edit_pace": "fast",
+              "narration_style_summary": "내레이션 없이 상황극 대사와 자막으로만 전개",
+              "target_audience_guess": "결혼 생활 중인 2040 부부 및 예비 부부",
+              "completed_at": "2026-05-19T16:33:08.203934",
+              "created_at": "2026-05-19T16:33:08.274771"
+            }
+          ],
+          "generation_requests": [],
+          "project_events": [
+            {
+              "project_event_id": 174,
+              "project_id": "bd4aab52-00f4-48de-84db-1e3121eb1bb4",
+              "event_type": "PROJECT_CREATED",
+              "event_summary": "프로젝트가 생성되었습니다.",
+              "created_at": "2026-05-19T16:32:04.708441"
+            },
+            {
+              "project_event_id": 175,
+              "project_id": "bd4aab52-00f4-48de-84db-1e3121eb1bb4",
+              "event_type": "BENCHMARK_SUBMITTED",
+              "event_summary": "벤치마크 URL이 제출되었습니다.",
+              "created_at": "2026-05-19T16:32:07.157835"
+            },
+            {
+              "project_event_id": 176,
+              "project_id": "bd4aab52-00f4-48de-84db-1e3121eb1bb4",
+              "event_type": "BENCHMARK_ANALYSIS_COMPLETED",
+              "event_summary": "벤치마크 분석이 완료되었습니다.",
+              "created_at": "2026-05-19T16:33:08.696174"
+            }
+          ]
+        }
+      ],
+      "product_event_counts": {
+        "project:created": 1,
+        "benchmark:source_submit": 1,
+        "benchmark:analysis_complete": 1
+      },
+      "product_event_count_total": 3
+    },
+    "77050b5d-02c5-4972-b223-6588bfb346ab": {
+      "user": {
+        "id": "77050b5d-02c5-4972-b223-6588bfb346ab",
+        "email": "akdls3443@gmail.com",
+        "name": "SEONGSIK NAM",
+        "created_at": "2026-05-19T16:34:51.869698",
+        "updated_at": "2026-05-19T16:34:51.869698"
+      },
+      "projects": [
+        {
+          "project": {
+            "project_id": "eb5466c1-6fab-4893-928b-d53fd909dba2",
+            "user_id": "77050b5d-02c5-4972-b223-6588bfb346ab",
+            "status": "INTAKE_READY",
+            "current_step": "INTAKE_FORM",
+            "category": null,
+            "title": "새 프로젝트",
+            "benchmark_url": "https://www.youtube.com/shorts/yo3-vyn_Hxg",
+            "active_brief_version_id": null,
+            "active_workflow_id": "project-eb5466c1-6fab-4893-928b-d53fd909dba2",
+            "active_run_id": "019e3f2b-f936-7638-9119-cdb907d42512",
+            "last_error_code": null,
+            "last_error_message": null,
+            "created_at": "2026-05-19T16:38:25.80889",
+            "updated_at": "2026-05-19T16:39:36.2877"
+          },
+          "view": {
+            "project_id": "eb5466c1-6fab-4893-928b-d53fd909dba2",
+            "user_id": "77050b5d-02c5-4972-b223-6588bfb346ab",
+            "status": "INTAKE_READY",
+            "current_step": "INTAKE_FORM",
+            "title": "새 프로젝트",
+            "category": null,
+            "benchmark_url": "https://www.youtube.com/shorts/yo3-vyn_Hxg",
+            "brief_status": null,
+            "generation_status": null,
+            "last_summary": "분석이 완료되었습니다. 기획 프리세팅을 입력해 주세요.",
+            "last_failure_category": null,
+            "last_failure_summary": null,
+            "last_failure_retryable": null,
+            "last_failure_suggested_action": null,
+            "last_failure_source": null,
+            "last_failure_occurred_at": null,
+            "updated_at": "2026-05-19T16:39:36.288113"
+          },
+          "benchmark_submissions": [
+            {
+              "benchmark_submission_id": "bbd34de4-0835-4242-8eec-2efe144f3472",
+              "project_id": "eb5466c1-6fab-4893-928b-d53fd909dba2",
+              "source_url": "https://www.youtube.com/shorts/yo3-vyn_Hxg",
+              "normalized_source_url": "https://www.youtube.com/shorts/yo3-vyn_Hxg",
+              "platform_type": "YOUTUBE",
+              "status": "COMPLETED",
+              "submitted_at": "2026-05-19T16:38:28.390335",
+              "failure_category": null,
+              "failure_summary": null,
+              "created_at": "2026-05-19T16:38:28.460258",
+              "updated_at": "2026-05-19T16:39:36.287881"
+            }
+          ],
+          "benchmark_analyses": [
+            {
+              "benchmark_analysis_id": "0a753b6c-fb54-4405-a379-0f15e41f9a65",
+              "project_id": "eb5466c1-6fab-4893-928b-d53fd909dba2",
+              "benchmark_submission_id": "bbd34de4-0835-4242-8eec-2efe144f3472",
+              "analysis_version": "temporal.benchmark.v3",
+              "status": "COMPLETED",
+              "video_type_guess": null,
+              "hook_summary": "소리가 자극적인 중국 간식 영상을 보여주며 시청자의 청각적 호기심을 자극하고, 이를 직접 구매해 검증하는 과정을 보여주며 시청 지속을 유도합니다.",
+              "edit_pace": "fast",
+              "narration_style_summary": "빠른 템포의 1인칭 내레이션으로, 본인의 경험과 의문을 솔직하게 전달하여 시청자와 대화하는 듯한 느낌을 줍니다.",
+              "target_audience_guess": "새로운 음식이나 자극적인 먹방에 관심이 많은 1030 세대",
+              "completed_at": "2026-05-19T16:39:35.439",
+              "created_at": "2026-05-19T16:39:35.508983"
+            }
+          ],
+          "generation_requests": [],
+          "project_events": [
+            {
+              "project_event_id": 183,
+              "project_id": "eb5466c1-6fab-4893-928b-d53fd909dba2",
+              "event_type": "PROJECT_CREATED",
+              "event_summary": "프로젝트가 생성되었습니다.",
+              "created_at": "2026-05-19T16:38:26.228397"
+            },
+            {
+              "project_event_id": 184,
+              "project_id": "eb5466c1-6fab-4893-928b-d53fd909dba2",
+              "event_type": "BENCHMARK_SUBMITTED",
+              "event_summary": "벤치마크 URL이 제출되었습니다.",
+              "created_at": "2026-05-19T16:38:28.670164"
+            },
+            {
+              "project_event_id": 185,
+              "project_id": "eb5466c1-6fab-4893-928b-d53fd909dba2",
+              "event_type": "BENCHMARK_ANALYSIS_COMPLETED",
+              "event_summary": "벤치마크 분석이 완료되었습니다.",
+              "created_at": "2026-05-19T16:39:35.925396"
+            }
+          ]
+        }
+      ],
+      "product_event_counts": {
+        "project:created": 1,
+        "benchmark:source_submit": 1,
+        "benchmark:analysis_complete": 1
+      },
+      "product_event_count_total": 3
+    },
+    "d63c00ff-2299-463a-9ecf-1fa34a3ac322": {
+      "user": {
+        "id": "d63c00ff-2299-463a-9ecf-1fa34a3ac322",
+        "email": "straynurbs@gmail.com",
+        "name": "GEUN HYUK YOO",
+        "created_at": "2026-05-19T16:42:53.194615",
+        "updated_at": "2026-05-19T16:42:53.194615"
+      },
+      "projects": [],
+      "product_event_counts": {},
+      "product_event_count_total": 0
+    },
+    "600e3532-2dea-43ea-9d72-2f56b1e9e410": {
+      "user": {
+        "id": "600e3532-2dea-43ea-9d72-2f56b1e9e410",
+        "email": "unz1020@gmail.com",
+        "name": "박운상",
+        "created_at": "2026-05-19T16:51:41.905819",
+        "updated_at": "2026-05-19T16:51:41.905819"
+      },
+      "projects": [
+        {
+          "project": {
+            "project_id": "40820715-6ef1-43e0-a804-e4b014d4bffd",
+            "user_id": "600e3532-2dea-43ea-9d72-2f56b1e9e410",
+            "status": "COMPLETED",
+            "current_step": "RESULT",
+            "category": "INFORMATION",
+            "title": "새 프로젝트",
+            "benchmark_url": "https://www.youtube.com/shorts/5goNeCPwuKg",
+            "active_brief_version_id": "6a093d5e-4458-411d-80dd-bab37735fae0",
+            "active_workflow_id": "project-40820715-6ef1-43e0-a804-e4b014d4bffd",
+            "active_run_id": "019e3f38-a225-7b41-9bd8-8ade05cc2341",
+            "last_error_code": null,
+            "last_error_message": null,
+            "created_at": "2026-05-19T16:52:15.288758",
+            "updated_at": "2026-05-19T17:02:47.918041"
+          },
+          "view": {
+            "project_id": "40820715-6ef1-43e0-a804-e4b014d4bffd",
+            "user_id": "600e3532-2dea-43ea-9d72-2f56b1e9e410",
+            "status": "COMPLETED",
+            "current_step": "RESULT",
+            "title": "새 프로젝트",
+            "category": "INFORMATION",
+            "benchmark_url": "https://www.youtube.com/shorts/5goNeCPwuKg",
+            "brief_status": "APPROVED",
+            "generation_status": "COMPLETED",
+            "last_summary": "guide.json과 script.md 생성이 완료되었습니다.",
+            "last_failure_category": null,
+            "last_failure_summary": null,
+            "last_failure_retryable": null,
+            "last_failure_suggested_action": null,
+            "last_failure_source": null,
+            "last_failure_occurred_at": null,
+            "updated_at": "2026-05-19T17:02:47.918703"
+          },
+          "benchmark_submissions": [
+            {
+              "benchmark_submission_id": "54f40634-0b3f-4f24-9e47-e0ff6fd0795d",
+              "project_id": "40820715-6ef1-43e0-a804-e4b014d4bffd",
+              "source_url": "https://www.youtube.com/shorts/5goNeCPwuKg",
+              "normalized_source_url": "https://www.youtube.com/shorts/5goNeCPwuKg",
+              "platform_type": "YOUTUBE",
+              "status": "COMPLETED",
+              "submitted_at": "2026-05-19T16:52:18.001908",
+              "failure_category": null,
+              "failure_summary": null,
+              "created_at": "2026-05-19T16:52:18.073065",
+              "updated_at": "2026-05-19T16:53:13.488422"
+            }
+          ],
+          "benchmark_analyses": [
+            {
+              "benchmark_analysis_id": "75ae19c6-eff2-4845-b182-ba80829fc729",
+              "project_id": "40820715-6ef1-43e0-a804-e4b014d4bffd",
+              "benchmark_submission_id": "54f40634-0b3f-4f24-9e47-e0ff6fd0795d",
+              "analysis_version": "temporal.benchmark.v3",
+              "status": "COMPLETED",
+              "video_type_guess": null,
+              "hook_summary": "연예인 이슈를 '개빡친 진짜 이유'라는 자극적인 문구로 시작하여 시청자의 호기심을 즉각적으로 유발합니다.",
+              "edit_pace": "fast",
+              "narration_style_summary": "빠르고 명확한 딕션으로 사건의 핵심을 요약하며, 시청자가 상황을 빠르게 이해하도록 돕는 정보 전달형 내레이션입니다.",
+              "target_audience_guess": "연예계 이슈에 관심이 많고, 긴 뉴스보다 짧고 자극적인 요약을 선호하는 2030 세대",
+              "completed_at": "2026-05-19T16:53:12.635356",
+              "created_at": "2026-05-19T16:53:12.706993"
+            }
+          ],
+          "generation_requests": [
+            {
+              "generation_request_id": "ce2ef0e8-cae1-4450-8a14-c235244d50cc",
+              "project_id": "40820715-6ef1-43e0-a804-e4b014d4bffd",
+              "brief_version_id": "6a093d5e-4458-411d-80dd-bab37735fae0",
+              "status": "COMPLETED",
+              "generation_mode": "single",
+              "variant_count": 1,
+              "started_at": "2026-05-19T17:02:33.478842",
+              "completed_at": "2026-05-19T17:02:47.205865",
+              "failed_at": null,
+              "last_error_code": null,
+              "last_error_message": null,
+              "created_at": "2026-05-19T17:02:33.559382",
+              "updated_at": "2026-05-19T17:02:47.918198"
+            }
+          ],
+          "project_events": [
+            {
+              "project_event_id": 186,
+              "project_id": "40820715-6ef1-43e0-a804-e4b014d4bffd",
+              "event_type": "PROJECT_CREATED",
+              "event_summary": "프로젝트가 생성되었습니다.",
+              "created_at": "2026-05-19T16:52:15.794084"
+            },
+            {
+              "project_event_id": 187,
+              "project_id": "40820715-6ef1-43e0-a804-e4b014d4bffd",
+              "event_type": "BENCHMARK_SUBMITTED",
+              "event_summary": "벤치마크 URL이 제출되었습니다.",
+              "created_at": "2026-05-19T16:52:18.288121"
+            },
+            {
+              "project_event_id": 188,
+              "project_id": "40820715-6ef1-43e0-a804-e4b014d4bffd",
+              "event_type": "BENCHMARK_ANALYSIS_COMPLETED",
+              "event_summary": "벤치마크 분석이 완료되었습니다.",
+              "created_at": "2026-05-19T16:53:13.136607"
+            },
+            {
+              "project_event_id": 191,
+              "project_id": "40820715-6ef1-43e0-a804-e4b014d4bffd",
+              "event_type": "CATEGORY_SELECTED",
+              "event_summary": "기획 프리세팅 제출과 함께 카테고리가 확정되었습니다.",
+              "created_at": "2026-05-19T16:55:13.871399"
+            },
+            {
+              "project_event_id": 192,
+              "project_id": "40820715-6ef1-43e0-a804-e4b014d4bffd",
+              "event_type": "INTAKE_SUBMITTED",
+              "event_summary": "intake 폼이 제출되었습니다.",
+              "created_at": "2026-05-19T16:55:14.745716"
+            },
+            {
+              "project_event_id": 194,
+              "project_id": "40820715-6ef1-43e0-a804-e4b014d4bffd",
+              "event_type": "PLANNING_OPTIONS_READY",
+              "event_summary": "planning 결과가 갱신되었습니다.",
+              "created_at": "2026-05-19T16:55:37.482023"
+            },
+            {
+              "project_event_id": 195,
+              "project_id": "40820715-6ef1-43e0-a804-e4b014d4bffd",
+              "event_type": "PLANNING_OPTIONS_READY",
+              "event_summary": "planning 결과가 갱신되었습니다.",
+              "created_at": "2026-05-19T17:02:11.618495"
+            },
+            {
+              "project_event_id": 196,
+              "project_id": "40820715-6ef1-43e0-a804-e4b014d4bffd",
+              "event_type": "BRIEF_APPROVED",
+              "event_summary": "최종 기획안이 내부 승인되었습니다.",
+              "created_at": "2026-05-19T17:02:11.968949"
+            },
+            {
+              "project_event_id": 197,
+              "project_id": "40820715-6ef1-43e0-a804-e4b014d4bffd",
+              "event_type": "GENERATION_STARTED",
+              "event_summary": "생성이 시작되었습니다.",
+              "created_at": "2026-05-19T17:02:33.64378"
+            },
+            {
+              "project_event_id": 198,
+              "project_id": "40820715-6ef1-43e0-a804-e4b014d4bffd",
+              "event_type": "GENERATION_COMPLETED",
+              "event_summary": "생성이 완료되었습니다.",
+              "created_at": "2026-05-19T17:02:47.570801"
+            }
+          ]
+        },
+        {
+          "project": {
+            "project_id": "b03e382f-8d69-453c-9981-867cbc24ef08",
+            "user_id": "600e3532-2dea-43ea-9d72-2f56b1e9e410",
+            "status": "PLANNING_IN_PROGRESS",
+            "current_step": "PLANNING",
+            "category": "PRODUCT_PROMOTION",
+            "title": "새 프로젝트",
+            "benchmark_url": "https://www.youtube.com/shorts/MIqcWm39CAc",
+            "active_brief_version_id": null,
+            "active_workflow_id": "project-b03e382f-8d69-453c-9981-867cbc24ef08",
+            "active_run_id": "019e3f74-3780-7717-b81e-1e4be6720e3d",
+            "last_error_code": null,
+            "last_error_message": null,
+            "created_at": "2026-05-19T17:57:20.324335",
+            "updated_at": "2026-05-19T18:21:04.475413"
+          },
+          "view": {
+            "project_id": "b03e382f-8d69-453c-9981-867cbc24ef08",
+            "user_id": "600e3532-2dea-43ea-9d72-2f56b1e9e410",
+            "status": "PLANNING_IN_PROGRESS",
+            "current_step": "PLANNING",
+            "title": "새 프로젝트",
+            "category": "PRODUCT_PROMOTION",
+            "benchmark_url": "https://www.youtube.com/shorts/MIqcWm39CAc",
+            "brief_status": "DRAFT",
+            "generation_status": null,
+            "last_summary": "기획 질문이 준비되었습니다.",
+            "last_failure_category": null,
+            "last_failure_summary": null,
+            "last_failure_retryable": null,
+            "last_failure_suggested_action": null,
+            "last_failure_source": null,
+            "last_failure_occurred_at": null,
+            "updated_at": "2026-05-19T18:21:04.476397"
+          },
+          "benchmark_submissions": [
+            {
+              "benchmark_submission_id": "57c28402-be99-471a-a271-b17bde9ebb56",
+              "project_id": "b03e382f-8d69-453c-9981-867cbc24ef08",
+              "source_url": "https://www.youtube.com/shorts/MIqcWm39CAc",
+              "normalized_source_url": "https://www.youtube.com/shorts/MIqcWm39CAc",
+              "platform_type": "YOUTUBE",
+              "status": "COMPLETED",
+              "submitted_at": "2026-05-19T17:57:22.954065",
+              "failure_category": null,
+              "failure_summary": null,
+              "created_at": "2026-05-19T17:57:23.021149",
+              "updated_at": "2026-05-19T17:59:14.19019"
+            }
+          ],
+          "benchmark_analyses": [
+            {
+              "benchmark_analysis_id": "4c2cf45d-e927-4ecc-9509-44d584d1580c",
+              "project_id": "b03e382f-8d69-453c-9981-867cbc24ef08",
+              "benchmark_submission_id": "57c28402-be99-471a-a271-b17bde9ebb56",
+              "analysis_version": "temporal.benchmark.v3",
+              "status": "COMPLETED",
+              "video_type_guess": null,
+              "hook_summary": "브랜드 인지도를 '먹잘알'이라는 커뮤니티 용어와 결합하여 시청자의 소속감과 지적 호기심을 자극하는 방식입니다.",
+              "edit_pace": "fast",
+              "narration_style_summary": "빠른 템포의 정보 전달형 내레이션으로, 브랜드별 핵심 가치를 요약하여 지루할 틈 없이 전개합니다.",
+              "target_audience_guess": "간편식과 가성비 제품을 선호하며, 새로운 브랜드 정보를 빠르게 습득하고 싶은 2030 세대",
+              "completed_at": "2026-05-19T17:59:13.322074",
+              "created_at": "2026-05-19T17:59:13.393325"
+            }
+          ],
+          "generation_requests": [],
+          "project_events": [
+            {
+              "project_event_id": 205,
+              "project_id": "b03e382f-8d69-453c-9981-867cbc24ef08",
+              "event_type": "PROJECT_CREATED",
+              "event_summary": "프로젝트가 생성되었습니다.",
+              "created_at": "2026-05-19T17:57:20.752358"
+            },
+            {
+              "project_event_id": 206,
+              "project_id": "b03e382f-8d69-453c-9981-867cbc24ef08",
+              "event_type": "BENCHMARK_SUBMITTED",
+              "event_summary": "벤치마크 URL이 제출되었습니다.",
+              "created_at": "2026-05-19T17:57:23.23877"
+            },
+            {
+              "project_event_id": 207,
+              "project_id": "b03e382f-8d69-453c-9981-867cbc24ef08",
+              "event_type": "BENCHMARK_ANALYSIS_COMPLETED",
+              "event_summary": "벤치마크 분석이 완료되었습니다.",
+              "created_at": "2026-05-19T17:59:13.830415"
+            },
+            {
+              "project_event_id": 208,
+              "project_id": "b03e382f-8d69-453c-9981-867cbc24ef08",
+              "event_type": "CATEGORY_SELECTED",
+              "event_summary": "기획 프리세팅 제출과 함께 카테고리가 확정되었습니다.",
+              "created_at": "2026-05-19T18:20:31.459586"
+            },
+            {
+              "project_event_id": 209,
+              "project_id": "b03e382f-8d69-453c-9981-867cbc24ef08",
+              "event_type": "INTAKE_SUBMITTED",
+              "event_summary": "intake 폼이 제출되었습니다.",
+              "created_at": "2026-05-19T18:20:32.384366"
+            },
+            {
+              "project_event_id": 210,
+              "project_id": "b03e382f-8d69-453c-9981-867cbc24ef08",
+              "event_type": "PLANNING_OPTIONS_READY",
+              "event_summary": "planning 결과가 갱신되었습니다.",
+              "created_at": "2026-05-19T18:21:04.132723"
+            }
+          ]
+        }
+      ],
+      "product_event_counts": {
+        "project:created": 2,
+        "benchmark:source_submit": 2,
+        "benchmark:analysis_complete": 2,
+        "category:select": 2,
+        "intake:form_submit": 2,
+        "planning:options_ready": 3,
+        "brief:approve": 1,
+        "generation:start": 1,
+        "generation:complete": 1
+      },
+      "product_event_count_total": 16
+    },
+    "4c3a7074-04a0-42d0-abb6-7c8d869781f7": {
+      "user": {
+        "id": "4c3a7074-04a0-42d0-abb6-7c8d869781f7",
+        "email": "hiji.jung@gmail.com",
+        "name": "정크레히지",
+        "created_at": "2026-05-19T16:53:19.206182",
+        "updated_at": "2026-05-19T16:53:19.206182"
+      },
+      "projects": [],
+      "product_event_counts": {},
+      "product_event_count_total": 0
+    },
+    "bd637a94-ca03-45dc-a2fb-51bd60fb4922": {
+      "user": {
+        "id": "bd637a94-ca03-45dc-a2fb-51bd60fb4922",
+        "email": "9394jy@gmail.com",
+        "name": "latte",
+        "created_at": "2026-05-19T17:12:29.041944",
+        "updated_at": "2026-05-19T17:12:29.041944"
+      },
+      "projects": [
+        {
+          "project": {
+            "project_id": "c38560b6-41c3-4009-8075-aa00f6b10196",
+            "user_id": "bd637a94-ca03-45dc-a2fb-51bd60fb4922",
+            "status": "FAILED",
+            "current_step": "BENCHMARK_ANALYSIS",
+            "category": null,
+            "title": "새 프로젝트",
+            "benchmark_url": "https://www.youtube.com/shorts/z6cR5GevKU4",
+            "active_brief_version_id": null,
+            "active_workflow_id": "project-c38560b6-41c3-4009-8075-aa00f6b10196",
+            "active_run_id": "019e3f4b-daf8-78dc-8c6a-601ab5a0a1f5",
+            "last_error_code": "benchmark_source_too_long",
+            "last_error_message": "영상이 너무 깁니다. 1분 30초 이하 영상만 분석할 수 있습니다.",
+            "created_at": "2026-05-19T17:13:15.031207",
+            "updated_at": "2026-05-19T17:13:23.484304"
+          },
+          "view": {
+            "project_id": "c38560b6-41c3-4009-8075-aa00f6b10196",
+            "user_id": "bd637a94-ca03-45dc-a2fb-51bd60fb4922",
+            "status": "FAILED",
+            "current_step": "BENCHMARK_ANALYSIS",
+            "title": "새 프로젝트",
+            "category": null,
+            "benchmark_url": "https://www.youtube.com/shorts/z6cR5GevKU4",
+            "brief_status": null,
+            "generation_status": null,
+            "last_summary": "영상이 너무 깁니다. 1분 30초 이하 영상만 분석할 수 있습니다.",
+            "last_failure_category": "benchmark_source_too_long",
+            "last_failure_summary": "영상이 너무 깁니다. 1분 30초 이하 영상만 분석할 수 있습니다.",
+            "last_failure_retryable": false,
+            "last_failure_suggested_action": "1분 30초 이하의 레퍼런스 영상 URL로 다시 시도해 주세요.",
+            "last_failure_source": "benchmark",
+            "last_failure_occurred_at": "2026-05-19T17:13:22.774773",
+            "updated_at": "2026-05-19T17:13:23.484481"
+          },
+          "benchmark_submissions": [
+            {
+              "benchmark_submission_id": "829124b4-2403-4bd7-9d83-fbd189b89121",
+              "project_id": "c38560b6-41c3-4009-8075-aa00f6b10196",
+              "source_url": "https://www.youtube.com/shorts/z6cR5GevKU4",
+              "normalized_source_url": "https://www.youtube.com/shorts/z6cR5GevKU4",
+              "platform_type": "YOUTUBE",
+              "status": "FAILED",
+              "submitted_at": "2026-05-19T17:13:17.720916",
+              "failure_category": "benchmark_source_too_long",
+              "failure_summary": "영상이 너무 깁니다. 1분 30초 이하 영상만 분석할 수 있습니다.",
+              "created_at": "2026-05-19T17:13:17.790562",
+              "updated_at": "2026-05-19T17:13:23.484423"
+            }
+          ],
+          "benchmark_analyses": [],
+          "generation_requests": [],
+          "project_events": [
+            {
+              "project_event_id": 199,
+              "project_id": "c38560b6-41c3-4009-8075-aa00f6b10196",
+              "event_type": "PROJECT_CREATED",
+              "event_summary": "프로젝트가 생성되었습니다.",
+              "created_at": "2026-05-19T17:13:15.459734"
+            },
+            {
+              "project_event_id": 200,
+              "project_id": "c38560b6-41c3-4009-8075-aa00f6b10196",
+              "event_type": "BENCHMARK_SUBMITTED",
+              "event_summary": "벤치마크 URL이 제출되었습니다.",
+              "created_at": "2026-05-19T17:13:18.002177"
+            },
+            {
+              "project_event_id": 201,
+              "project_id": "c38560b6-41c3-4009-8075-aa00f6b10196",
+              "event_type": "BENCHMARK_ANALYSIS_FAILED",
+              "event_summary": "영상이 너무 깁니다. 1분 30초 이하 영상만 분석할 수 있습니다.",
+              "created_at": "2026-05-19T17:13:23.12802"
+            }
+          ]
+        },
+        {
+          "project": {
+            "project_id": "31ed38f2-8a59-4742-b07a-7b4bdc2fe7e7",
+            "user_id": "bd637a94-ca03-45dc-a2fb-51bd60fb4922",
+            "status": "INTAKE_READY",
+            "current_step": "INTAKE_FORM",
+            "category": null,
+            "title": "새 프로젝트",
+            "benchmark_url": "https://www.youtube.com/shorts/BOw6A0EGKY8",
+            "active_brief_version_id": null,
+            "active_workflow_id": "project-31ed38f2-8a59-4742-b07a-7b4bdc2fe7e7",
+            "active_run_id": "019e3f4c-4e0f-737e-8ffb-bffee246425f",
+            "last_error_code": null,
+            "last_error_message": null,
+            "created_at": "2026-05-19T17:13:44.671847",
+            "updated_at": "2026-05-19T17:14:45.774278"
+          },
+          "view": {
+            "project_id": "31ed38f2-8a59-4742-b07a-7b4bdc2fe7e7",
+            "user_id": "bd637a94-ca03-45dc-a2fb-51bd60fb4922",
+            "status": "INTAKE_READY",
+            "current_step": "INTAKE_FORM",
+            "title": "새 프로젝트",
+            "category": null,
+            "benchmark_url": "https://www.youtube.com/shorts/BOw6A0EGKY8",
+            "brief_status": null,
+            "generation_status": null,
+            "last_summary": "분석이 완료되었습니다. 기획 프리세팅을 입력해 주세요.",
+            "last_failure_category": null,
+            "last_failure_summary": null,
+            "last_failure_retryable": null,
+            "last_failure_suggested_action": null,
+            "last_failure_source": null,
+            "last_failure_occurred_at": null,
+            "updated_at": "2026-05-19T17:14:45.774669"
+          },
+          "benchmark_submissions": [
+            {
+              "benchmark_submission_id": "9de4322d-8304-492b-a4df-66c4de706798",
+              "project_id": "31ed38f2-8a59-4742-b07a-7b4bdc2fe7e7",
+              "source_url": "https://www.youtube.com/shorts/BOw6A0EGKY8",
+              "normalized_source_url": "https://www.youtube.com/shorts/BOw6A0EGKY8",
+              "platform_type": "YOUTUBE",
+              "status": "COMPLETED",
+              "submitted_at": "2026-05-19T17:13:47.262359",
+              "failure_category": null,
+              "failure_summary": null,
+              "created_at": "2026-05-19T17:13:47.332084",
+              "updated_at": "2026-05-19T17:14:45.774469"
+            }
+          ],
+          "benchmark_analyses": [
+            {
+              "benchmark_analysis_id": "c00b3f7a-a746-445b-9b57-9d7a4ab8d679",
+              "project_id": "31ed38f2-8a59-4742-b07a-7b4bdc2fe7e7",
+              "benchmark_submission_id": "9de4322d-8304-492b-a4df-66c4de706798",
+              "analysis_version": "temporal.benchmark.v3",
+              "status": "COMPLETED",
+              "video_type_guess": null,
+              "hook_summary": "회사 내 연봉과 승진이라는 민감한 주제를 '가장 투명한 것'이라는 역설적인 문구로 시작하여 시청자의 즉각적인 호기심을 유발합니다.",
+              "edit_pace": "slow",
+              "narration_style_summary": "인터뷰이의 실제 발언을 그대로 자막화하여 현장감과 신뢰도를 높이는 대화형 내레이션 스타일입니다.",
+              "target_audience_guess": "직장인, 커리어 성장을 고민하는 사회초년생, 조직 문화에 관심이 많은 관리자급",
+              "completed_at": "2026-05-19T17:14:44.864236",
+              "created_at": "2026-05-19T17:14:44.935121"
+            }
+          ],
+          "generation_requests": [],
+          "project_events": [
+            {
+              "project_event_id": 202,
+              "project_id": "31ed38f2-8a59-4742-b07a-7b4bdc2fe7e7",
+              "event_type": "PROJECT_CREATED",
+              "event_summary": "프로젝트가 생성되었습니다.",
+              "created_at": "2026-05-19T17:13:45.094097"
+            },
+            {
+              "project_event_id": 203,
+              "project_id": "31ed38f2-8a59-4742-b07a-7b4bdc2fe7e7",
+              "event_type": "BENCHMARK_SUBMITTED",
+              "event_summary": "벤치마크 URL이 제출되었습니다.",
+              "created_at": "2026-05-19T17:13:47.542448"
+            },
+            {
+              "project_event_id": 204,
+              "project_id": "31ed38f2-8a59-4742-b07a-7b4bdc2fe7e7",
+              "event_type": "BENCHMARK_ANALYSIS_COMPLETED",
+              "event_summary": "벤치마크 분석이 완료되었습니다.",
+              "created_at": "2026-05-19T17:14:45.36096"
+            }
+          ]
+        }
+      ],
+      "product_event_counts": {
+        "project:created": 2,
+        "benchmark:source_submit": 2,
+        "benchmark:analysis_fail": 1,
+        "benchmark:analysis_complete": 1
+      },
+      "product_event_count_total": 6
+    },
+    "61344aad-1864-4fd9-9f4a-5bdcde120070": {
+      "user": {
+        "id": "61344aad-1864-4fd9-9f4a-5bdcde120070",
+        "email": "qkrtkdqls13@sasohan.kr",
+        "name": "박상빈",
+        "created_at": "2026-05-19T17:13:17.011429",
+        "updated_at": "2026-05-19T17:13:17.011429"
+      },
+      "projects": [],
+      "product_event_counts": {},
+      "product_event_count_total": 0
+    },
+    "a485f07c-756f-47ed-bcb7-cde828e5f807": {
+      "user": {
+        "id": "a485f07c-756f-47ed-bcb7-cde828e5f807",
+        "email": "bujinch00@gmail.com",
+        "name": "인디라주니어!!",
+        "created_at": "2026-05-19T17:35:41.826945",
+        "updated_at": "2026-05-19T17:35:41.826945"
+      },
+      "projects": [],
+      "product_event_counts": {},
+      "product_event_count_total": 0
+    },
+    "46a19617-2afc-48d4-86d9-ee92a29f13b3": {
+      "user": {
+        "id": "46a19617-2afc-48d4-86d9-ee92a29f13b3",
+        "email": "seok@faddit.co.kr",
+        "name": "김종석",
+        "created_at": "2026-05-19T17:47:59.265264",
+        "updated_at": "2026-05-19T17:47:59.265264"
+      },
+      "projects": [],
+      "product_event_counts": {},
+      "product_event_count_total": 0
+    },
+    "ea0aa565-b02a-4570-8c4b-60c668055dc0": {
+      "user": {
+        "id": "ea0aa565-b02a-4570-8c4b-60c668055dc0",
+        "email": "wjdals1654@gmail.com",
+        "name": "정민",
+        "created_at": "2026-05-19T19:18:44.848808",
+        "updated_at": "2026-05-19T19:18:44.848808"
+      },
+      "projects": [
+        {
+          "project": {
+            "project_id": "ad706085-ef95-41ea-a5c4-d95a12e450c2",
+            "user_id": "ea0aa565-b02a-4570-8c4b-60c668055dc0",
+            "status": "FAILED",
+            "current_step": "BENCHMARK_ANALYSIS",
+            "category": null,
+            "title": "새 프로젝트",
+            "benchmark_url": "https://www.youtube.com/shorts/WtZG_CFNK1A",
+            "active_brief_version_id": null,
+            "active_workflow_id": "project-ad706085-ef95-41ea-a5c4-d95a12e450c2",
+            "active_run_id": "019e3fbf-71df-7346-b226-bf44effb0140",
+            "last_error_code": "benchmark_source_too_long",
+            "last_error_message": "영상이 너무 깁니다. 1분 30초 이하 영상만 분석할 수 있습니다.",
+            "created_at": "2026-05-19T19:19:30.276306",
+            "updated_at": "2026-05-19T19:19:38.745492"
+          },
+          "view": {
+            "project_id": "ad706085-ef95-41ea-a5c4-d95a12e450c2",
+            "user_id": "ea0aa565-b02a-4570-8c4b-60c668055dc0",
+            "status": "FAILED",
+            "current_step": "BENCHMARK_ANALYSIS",
+            "title": "새 프로젝트",
+            "category": null,
+            "benchmark_url": "https://www.youtube.com/shorts/WtZG_CFNK1A",
+            "brief_status": null,
+            "generation_status": null,
+            "last_summary": "영상이 너무 깁니다. 1분 30초 이하 영상만 분석할 수 있습니다.",
+            "last_failure_category": "benchmark_source_too_long",
+            "last_failure_summary": "영상이 너무 깁니다. 1분 30초 이하 영상만 분석할 수 있습니다.",
+            "last_failure_retryable": false,
+            "last_failure_suggested_action": "1분 30초 이하의 레퍼런스 영상 URL로 다시 시도해 주세요.",
+            "last_failure_source": "benchmark",
+            "last_failure_occurred_at": "2026-05-19T19:19:38.125221",
+            "updated_at": "2026-05-19T19:19:38.745977"
+          },
+          "benchmark_submissions": [
+            {
+              "benchmark_submission_id": "608b9b7b-061b-43b7-ac2d-4250f4bd317c",
+              "project_id": "ad706085-ef95-41ea-a5c4-d95a12e450c2",
+              "source_url": "https://www.youtube.com/shorts/WtZG_CFNK1A",
+              "normalized_source_url": "https://www.youtube.com/shorts/WtZG_CFNK1A",
+              "platform_type": "YOUTUBE",
+              "status": "FAILED",
+              "submitted_at": "2026-05-19T19:19:33.078662",
+              "failure_category": "benchmark_source_too_long",
+              "failure_summary": "영상이 너무 깁니다. 1분 30초 이하 영상만 분석할 수 있습니다.",
+              "created_at": "2026-05-19T19:19:33.146585",
+              "updated_at": "2026-05-19T19:19:38.745877"
+            }
+          ],
+          "benchmark_analyses": [],
+          "generation_requests": [],
+          "project_events": [
+            {
+              "project_event_id": 214,
+              "project_id": "ad706085-ef95-41ea-a5c4-d95a12e450c2",
+              "event_type": "PROJECT_CREATED",
+              "event_summary": "프로젝트가 생성되었습니다.",
+              "created_at": "2026-05-19T19:19:30.751807"
+            },
+            {
+              "project_event_id": 215,
+              "project_id": "ad706085-ef95-41ea-a5c4-d95a12e450c2",
+              "event_type": "BENCHMARK_SUBMITTED",
+              "event_summary": "벤치마크 URL이 제출되었습니다.",
+              "created_at": "2026-05-19T19:19:33.351899"
+            },
+            {
+              "project_event_id": 216,
+              "project_id": "ad706085-ef95-41ea-a5c4-d95a12e450c2",
+              "event_type": "BENCHMARK_ANALYSIS_FAILED",
+              "event_summary": "영상이 너무 깁니다. 1분 30초 이하 영상만 분석할 수 있습니다.",
+              "created_at": "2026-05-19T19:19:38.474098"
+            }
+          ]
+        },
+        {
+          "project": {
+            "project_id": "a5f41a8d-140c-4a40-8076-706e12e8b549",
+            "user_id": "ea0aa565-b02a-4570-8c4b-60c668055dc0",
+            "status": "INTAKE_READY",
+            "current_step": "INTAKE_FORM",
+            "category": null,
+            "title": "새 프로젝트",
+            "benchmark_url": "https://www.youtube.com/shorts/NXTk5VV_hp8",
+            "active_brief_version_id": null,
+            "active_workflow_id": "project-a5f41a8d-140c-4a40-8076-706e12e8b549",
+            "active_run_id": "019e3fc2-3ba1-7402-b9d8-f1fa4d9874fd",
+            "last_error_code": null,
+            "last_error_message": null,
+            "created_at": "2026-05-19T19:22:33.282344",
+            "updated_at": "2026-05-19T19:24:01.322372"
+          },
+          "view": {
+            "project_id": "a5f41a8d-140c-4a40-8076-706e12e8b549",
+            "user_id": "ea0aa565-b02a-4570-8c4b-60c668055dc0",
+            "status": "INTAKE_READY",
+            "current_step": "INTAKE_FORM",
+            "title": "새 프로젝트",
+            "category": null,
+            "benchmark_url": "https://www.youtube.com/shorts/NXTk5VV_hp8",
+            "brief_status": null,
+            "generation_status": null,
+            "last_summary": "분석이 완료되었습니다. 기획 프리세팅을 입력해 주세요.",
+            "last_failure_category": null,
+            "last_failure_summary": null,
+            "last_failure_retryable": null,
+            "last_failure_suggested_action": null,
+            "last_failure_source": null,
+            "last_failure_occurred_at": null,
+            "updated_at": "2026-05-19T19:24:01.323219"
+          },
+          "benchmark_submissions": [
+            {
+              "benchmark_submission_id": "2650a00a-9dd8-49a7-ab46-5876ee38b9df",
+              "project_id": "a5f41a8d-140c-4a40-8076-706e12e8b549",
+              "source_url": "https://www.youtube.com/shorts/NXTk5VV_hp8",
+              "normalized_source_url": "https://www.youtube.com/shorts/NXTk5VV_hp8",
+              "platform_type": "YOUTUBE",
+              "status": "COMPLETED",
+              "submitted_at": "2026-05-19T19:22:35.791215",
+              "failure_category": null,
+              "failure_summary": null,
+              "created_at": "2026-05-19T19:22:35.859858",
+              "updated_at": "2026-05-19T19:24:01.322672"
+            }
+          ],
+          "benchmark_analyses": [
+            {
+              "benchmark_analysis_id": "06b303df-2282-48f2-8b0a-f199714a7efe",
+              "project_id": "a5f41a8d-140c-4a40-8076-706e12e8b549",
+              "benchmark_submission_id": "2650a00a-9dd8-49a7-ab46-5876ee38b9df",
+              "analysis_version": "temporal.benchmark.v3",
+              "status": "COMPLETED",
+              "video_type_guess": null,
+              "hook_summary": "게임 내 특정 챔피언(카서스)의 플레이를 보여주며, 최근 유행하는 '노래 부르는 숏폼' 트렌드를 언급하여 시청자의 호기심을 자극합니다.",
+              "edit_pace": "fast",
+              "narration_style_summary": "담담하고 일상적인 어조로 게임 상황을 설명하다가, 자신의 노래 실력에 대한 자신감을 드러내는 유머러스한 톤입니다.",
+              "target_audience_guess": "리그 오브 레전드 유저, 게임 하이라이트 시청자, 숏폼 트렌드에 민감한 1020 세대",
+              "completed_at": "2026-05-19T19:24:00.463085",
+              "created_at": "2026-05-19T19:24:00.53524"
+            }
+          ],
+          "generation_requests": [],
+          "project_events": [
+            {
+              "project_event_id": 217,
+              "project_id": "a5f41a8d-140c-4a40-8076-706e12e8b549",
+              "event_type": "PROJECT_CREATED",
+              "event_summary": "프로젝트가 생성되었습니다.",
+              "created_at": "2026-05-19T19:22:33.690901"
+            },
+            {
+              "project_event_id": 218,
+              "project_id": "a5f41a8d-140c-4a40-8076-706e12e8b549",
+              "event_type": "BENCHMARK_SUBMITTED",
+              "event_summary": "벤치마크 URL이 제출되었습니다.",
+              "created_at": "2026-05-19T19:22:36.064895"
+            },
+            {
+              "project_event_id": 219,
+              "project_id": "a5f41a8d-140c-4a40-8076-706e12e8b549",
+              "event_type": "BENCHMARK_ANALYSIS_COMPLETED",
+              "event_summary": "벤치마크 분석이 완료되었습니다.",
+              "created_at": "2026-05-19T19:24:00.964912"
+            }
+          ]
+        }
+      ],
+      "product_event_counts": {
+        "project:created": 2,
+        "benchmark:source_submit": 2,
+        "benchmark:analysis_fail": 1,
+        "benchmark:analysis_complete": 1
+      },
+      "product_event_count_total": 6
+    },
+    "80727b52-97f9-40a2-81f1-e2924b5bf875": {
+      "user": {
+        "id": "80727b52-97f9-40a2-81f1-e2924b5bf875",
+        "email": "josiah.yeom@gmail.com",
+        "name": "염재현",
+        "created_at": "2026-05-19T20:07:03.363056",
+        "updated_at": "2026-05-19T20:07:03.363056"
+      },
+      "projects": [],
+      "product_event_counts": {},
+      "product_event_count_total": 0
+    }
+  },
+  "raw_errors": {
+    "project_views": null,
+    "submissions": null,
+    "analyses": null,
+    "generations": null,
+    "project_events": null,
+    "product_events": null
+  }
+}

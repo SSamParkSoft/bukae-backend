@@ -2,7 +2,7 @@
 
 Date: 2026-05-20
 
-Status: Active plan - P0/P1 code guards deployed, operational hardening remains
+Status: Active plan - P0/P1 code guards mostly implemented, source-auth/dashboard rollout remains
 
 Owner repos:
 
@@ -610,12 +610,12 @@ Required log fields:
 | Manual recovery creates inconsistent project artifacts | High | `projects`, `project_views`, `planning_views`, `brief_versions`, `brief_views` can diverge | Prefer normal workflow replay; if DB repair is used, require dry-run select and post-update consistency checks |
 | URL validation rejects valid share URLs | Medium | YouTube/Instagram/TikTok URL patterns and query parameters vary | Parse canonical video/post id instead of strict full-url regex; keep allowlist tests for common share/mobile URLs |
 | URL normalization breaks benchmark cache hits | Medium | Same video with different query params may map differently before/after change | Canonicalize to platform + content id for new records; keep old normalized URL fallback for cache lookup |
-| Failure category split breaks dashboards or frontend messages | Medium | Existing dashboards may query only `timeout`; frontend may lack text for new categories | Add dual dashboard queries during transition and update suggested-action mapping with every new category |
+| Failure category split breaks dashboards or frontend messages | Medium | Existing dashboards may query only `timeout`; frontend may lack text for new categories | Local dashboard panels now include source-specific categories; deploy and verify in Grafana |
 | API-level invalid URL rejects bypass shared failure persistence | Medium | `submitBenchmark()` can throw before workflow/persistence failure recording | Either persist validation failure before throwing or build separate API validation dashboard/log query |
 | Exact-match retry/category consumers become stale | Medium | Backend services may hard-code retryable categories | Search and update all exact category consumers when new categories are introduced |
 | PT1 rule-based fallback violates product/planning policy | High | Normalizer could synthesize a default question not grounded in LLM reasoning | Do not create deterministic/default PT1 questions; use LLM repair only, then fail precisely if still invalid |
 | PT1 length policy drifts between prompt/schema/validator | Medium | Prompt says 240 but validator or schema uses another limit | Keep one `_REASON_MAX_CHARS` source and add tests asserting 240-char contract |
-| Cookie health checks leak sensitive auth material | High | Instagram/TikTok cookie file inspection/logging | Log only presence, age, required key existence, and health status; never log cookie values or file content |
+| Cookie health checks leak sensitive auth material | High | Instagram/TikTok cookie file inspection/logging | Implemented logs/metrics include only presence, age, required key existence, and health status; tests assert cookie values and local cookie file path are not logged |
 | Cookie health probes trigger platform rate limits | Medium | Scheduled external validation against Instagram/TikTok | Use low-frequency local file checks by default; active network probe only manual or very low cadence |
 | Progress heartbeat persistence creates DB write amplification | Medium | Benchmark/planning/generation frequent heartbeats | Coalesce updates, throttle by stage change or minimum interval, keep high-cardinality detail in logs |
 | Projection mismatch metric is harder than a simple dashboard query | Medium | Workflow state is in Temporal, DB state is in Postgres | MVP: alert on stale callback + DB still planning after threshold; later add reconciler |
@@ -1216,18 +1216,66 @@ internal project failure event for invalid URL input.
 
 2. Instagram/TikTok source auth guard:
 
-- Add local cookie/session health checks.
-- Emit safe logs/metrics with only presence, age, required-cookie existence, and health status.
-- Never log cookie values.
-- Add Grafana panel/alert.
+- Code implemented in `bukae-ai` on 2026-05-20.
+- Worker startup and scheduled checks now emit safe source-auth health logs for Instagram/TikTok:
+  platform, configured/present/readable flags, required-cookie existence, cookie age, max age,
+  and health status.
+- Prometheus gauges were added for source auth health, cookie file presence, required-cookie
+  presence, and cookie file age.
+- Cookie values and local cookie file paths are not logged or exported.
+- Grafana panels were added locally on 2026-05-20.
+- Remaining: deploy to GPU worker/API monitoring host and confirm panel data after worker restart.
 
 3. Failure category dashboard update:
 
 - Add panels for:
-  - `benchmark_source_invalid_url_type`
   - `benchmark_source_auth_required`
   - `benchmark_source_too_long`
-  - downloader/probe timeout categories if split later.
+  - `benchmark_source_download_timeout`
+  - `benchmark_source_probe_timeout`
+
+`benchmark_source_invalid_url_type` remains visible through the failure investigation Loki
+panel only until API-level validation failures are persisted as internal failure events.
+
+Code status:
+
+- `benchmark_source_download_timeout` and `benchmark_source_probe_timeout` were added in
+  `bukae-ai` on 2026-05-20.
+- Grafana/Loki dashboard panels were added locally on 2026-05-20.
+- Remaining: deploy to GPU worker/API monitoring host and confirm panel data after worker/API traffic.
+
+### Latest local verification - 2026-05-20
+
+AI targeted verification:
+
+```bash
+cd /Users/sehyeon/bukae/bukae-ai
+./venv/bin/python -m unittest tests.test_source_auth_health tests.test_metrics tests.test_temporal_worker tests.test_failure_classification tests.test_benchmark_source_materializer
+```
+
+Result: `Ran 60 tests`, `OK (skipped=2)`.
+
+AI full regression:
+
+```bash
+cd /Users/sehyeon/bukae/bukae-ai
+./venv/bin/python -m unittest discover -s tests
+```
+
+Result: `Ran 415 tests`, `OK (skipped=5)`.
+
+Monitoring dashboard JSON validation:
+
+```bash
+cd /Users/sehyeon/bukae/bukae-backend
+python3 -m json.tool ops/monitoring/grafana/dashboards/bukae-failure-investigation.json
+python3 -m json.tool ops/monitoring/grafana/dashboards/bukae-ai-quality.json
+```
+
+Result: both dashboard JSON files parsed successfully.
+
+Note: JSON validation does not prove PromQL/LogQL semantic correctness. Production Grafana
+query execution remains a rollout verification item.
 
 ### P2 remaining
 

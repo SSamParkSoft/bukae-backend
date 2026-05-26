@@ -665,6 +665,140 @@
       ],
       "title": "Calls by Model",
       "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "Prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 28
+      },
+      "id": 11,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "expr": "sum by (stage, failure_category) (bukae_ai_failures_window_total{failure_category=~\"benchmark_source_(auth_required|too_long|download_timeout|probe_timeout)\"})",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "{{stage}} / {{failure_category}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Benchmark Source Failures",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "Prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 28
+      },
+      "id": 12,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "expr": "bukae_benchmark_source_auth_health",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "{{platform}}",
+          "refId": "A"
+        },
+        {
+          "expr": "bukae_benchmark_source_auth_required_cookie_present",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "{{platform}} required cookie",
+          "refId": "B"
+        },
+        {
+          "expr": "bukae_benchmark_source_auth_cookie_file_age_hours",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "{{platform}} age hours",
+          "refId": "C"
+        }
+      ],
+      "title": "Benchmark Source Auth Health",
+      "type": "table"
     }
   ],
   "refresh": "30s",

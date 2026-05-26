@@ -22,7 +22,8 @@ Current state note, 2026-05-20:
 
 - Phase 1~3 have been implemented and deployed through `.github/workflows/deploy-api.yml` and
   `api-server/Dockerfile`.
-- Deployed API image: `bukae/bukae-api-server:0a0247c84768812329c61ae5b49411ef795db900`.
+- Latest verified deployed API image:
+  `bukae/bukae-api-server:4e9bb419f917d21a8643db0f9a483b7bab256644`.
 - Post-deploy verification passed:
   - Docker health: `healthy`
   - Actuator health: `UP`
@@ -30,6 +31,10 @@ Current state note, 2026-05-20:
   - Docker memory limit: about `1100MiB`
   - Docker memory swap limit: about `1536MiB`
   - monitoring smoke passed after `smoke-check.sh` temp-file handling was corrected.
+- Latest host/container snapshot:
+  - host memory available: about `633MiB`
+  - swap used: about `182MiB`
+  - API container memory: about `450.8MiB / 1.074GiB`
 - The workflow still uses serial replacement and the existing `bukae-api-server` container name.
 - Blue/green remains intentionally out of scope until host memory headroom is proven safe.
 - Production observation over 24~48h remains pending before any blue/green decision.
