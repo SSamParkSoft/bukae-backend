@@ -102,6 +102,11 @@ public class PlanningExecutionContextAssembler {
         intakeContext.put("input_quality", normalizedFormPayload.getOrDefault("input_quality", Map.of()));
         intakeContext.put("raw_input_summary", stringValue(normalizedFormPayload.get("raw_input_summary"), ""));
         intakeContext.put("fixed_inputs", normalizedFormPayload.getOrDefault("fixed_inputs", Map.of()));
+        intakeContext.put(
+                "reference_usage_mode",
+                stringValue(normalizedFormPayload.get("reference_usage_mode"), "inspiration_only")
+        );
+        intakeContext.put("reference_focus_point", trimToNull(stringValue(normalizedFormPayload.get("reference_focus_point"), null)));
         return intakeContext;
     }
 
