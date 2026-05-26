@@ -243,7 +243,8 @@ public class ProjectIntakeService {
                 .orElse(null);
         if (latestIntake == null
                 || latestIntake.getCategory() != category
-                || !rawPayload.equals(latestIntake.getRawFormPayload())) {
+                || !canonicalizeRawPayloadForDuplicate(rawPayload).equals(
+                        canonicalizeRawPayloadForDuplicate(latestIntake.getRawFormPayload()))) {
             return null;
         }
         ProductFactSheet productFactSheet = productFactSheetRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId())
@@ -448,9 +449,14 @@ public class ProjectIntakeService {
     }
 
     private ReferenceUsageMode referenceUsageMode(SubmitIntakeRequest.IntakePayload payload) {
-        return payload.referenceUsageMode() != null
-                ? payload.referenceUsageMode()
-                : ReferenceUsageMode.INSPIRATION_ONLY;
+        return ReferenceUsageMode.defaultIfNull(payload.referenceUsageMode());
+    }
+
+    private Map<String, Object> canonicalizeRawPayloadForDuplicate(Map<String, Object> rawPayload) {
+        Map<String, Object> canonical = new LinkedHashMap<>(rawPayload);
+        canonical.putIfAbsent("reference_usage_mode", ReferenceUsageMode.INSPIRATION_ONLY.wireValue());
+        canonical.putIfAbsent("reference_focus_point", null);
+        return canonical;
     }
 
     private DurationRange inferDurationRange(Integer targetDurationSec) {

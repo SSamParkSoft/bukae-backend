@@ -289,6 +289,71 @@ class ProjectIntakeServiceTest {
     }
 
     @Test
+    @DisplayName("기존 raw payload에 레퍼런스 필드가 없어도 기본값으로 정규화해 중복 intake로 처리해야 한다")
+    void submitIntake_shouldCanonicalizeMissingReferenceFieldsForDuplicateComparison() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+        project.updateCategory(ContentCategory.PRODUCT_PROMOTION);
+        project.updateStatus(ProjectStatus.PLANNING_READY, ProjectCurrentStep.PLANNING);
+        Map<String, Object> legacyRawPayload = new LinkedHashMap<>();
+        legacyRawPayload.put("category", "PRODUCT_PROMOTION");
+        legacyRawPayload.put("frontendCategoryKey", "product-promo");
+        legacyRawPayload.put("frontend_category_key", "product-promo");
+        legacyRawPayload.put("categoryVariant", "product_promotion");
+        legacyRawPayload.put("category_variant", "product_promotion");
+        legacyRawPayload.put("category_custom", null);
+        legacyRawPayload.put("face_exposure_plan", "face-cam");
+        legacyRawPayload.put("face_exposure_custom", null);
+        legacyRawPayload.put("target_duration_sec", 25);
+        legacyRawPayload.put("shoot_planned", true);
+        legacyRawPayload.put("shoot_environment", "집 거실에서 제품 사용 장면 촬영 가능");
+        legacyRawPayload.put("core_material", "집에서 제품 사용 장면과 패키지 컷");
+        IntakeSubmission latestIntake = IntakeSubmission.create(
+                project.getProjectId(),
+                ContentCategory.PRODUCT_PROMOTION,
+                1,
+                legacyRawPayload,
+                Map.of("required_fields_completed", true)
+        );
+        setAuditFields(latestIntake);
+        ProductFactSheet productFactSheet = ProductFactSheet.create(
+                project.getProjectId(),
+                latestIntake.getIntakeSubmissionId(),
+                ContentCategory.PRODUCT_PROMOTION,
+                Map.of("one_line_intro", "집에서 제품 사용 장면과 패키지 컷")
+        );
+        setAuditFields(productFactSheet);
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(project.getProjectId()))
+                .willReturn(Optional.of(latestIntake));
+        given(productFactSheetRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(productFactSheet));
+
+        IntakeResponse response = projectIntakeService.submitIntake(
+                project.getProjectId(),
+                userId,
+                new SubmitIntakeRequest(
+                        "PRODUCT_PROMOTION",
+                        new SubmitIntakeRequest.IntakePayload(
+                                null,
+                                "face-cam",
+                                null,
+                                25,
+                                true,
+                                "집 거실에서 제품 사용 장면 촬영 가능",
+                                "집에서 제품 사용 장면과 패키지 컷"
+                        )
+                )
+        );
+
+        assertThat(response.intakeSubmissionId()).isEqualTo(latestIntake.getIntakeSubmissionId());
+        verify(intakeSubmissionRepository, never()).save(any());
+        verify(productFactSheetRepository, never()).save(any());
+        verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowSubmitIntakeSignal.class));
+    }
+
+    @Test
     @DisplayName("프론트 카테고리 key는 Spring에서 개별 카테고리로 보존하고 필드는 공통 구조로 정규화한다")
     void submitIntake_shouldPreserveFrontendCategoryVariantWithUnifiedFields() {
         UUID userId = UUID.randomUUID();

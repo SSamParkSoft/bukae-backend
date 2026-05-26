@@ -60,9 +60,7 @@ public record SubmitIntakeRequest(
             String referenceFocusPoint
     ) {
         public IntakePayload {
-            referenceUsageMode = referenceUsageMode != null
-                    ? referenceUsageMode
-                    : ReferenceUsageMode.INSPIRATION_ONLY;
+            referenceUsageMode = ReferenceUsageMode.defaultIfNull(referenceUsageMode);
         }
 
         public IntakePayload(

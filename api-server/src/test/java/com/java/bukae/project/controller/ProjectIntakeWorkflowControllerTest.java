@@ -201,6 +201,39 @@ class ProjectIntakeWorkflowControllerTest {
     }
 
     @Test
+    @DisplayName("referenceUsageMode 공백 문자열은 기본값이 아니라 잘못된 입력으로 거절해야 한다")
+    void submitIntake_shouldRejectBlankReferenceUsageMode() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+
+        String requestJson = """
+                {
+                  "category": "PRODUCT_PROMOTION",
+                  "payload": {
+                    "faceExposurePlan": "face-cam",
+                    "targetDurationSec": 15,
+                    "shootPlanned": false,
+                    "coreMaterial": "앱 화면 녹화와 실제 사용 장면",
+                    "referenceUsageMode": "   "
+                  }
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/projects/{projectId}/intake", projectId)
+                        .with(Objects.requireNonNull(SecurityMockMvcRequestPostProcessors.authentication(
+                                new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
+                        .with(csrf())
+                        .contentType("application/json")
+                        .content(requestJson))
+                .andDo(print())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("C001"));
+
+        verify(projectIntakeService, never()).submitIntake(eq(projectId), eq(userId), any(SubmitIntakeRequest.class));
+    }
+
+    @Test
     @DisplayName("intake 조회 API는 최신 제출본을 반환해야 한다")
     void getLatestIntake_shouldReturnLatestSubmission() throws Exception {
         UUID userId = UUID.randomUUID();
