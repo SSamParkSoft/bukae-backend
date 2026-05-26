@@ -15,6 +15,7 @@ import com.java.bukae.project.entity.ProjectEvent;
 import com.java.bukae.project.entity.ProjectEventType;
 import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectView;
+import com.java.bukae.project.entity.ReferenceUsageMode;
 import com.java.bukae.project.repository.IntakeSubmissionRepository;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.ProductFactSheetRepository;
@@ -242,7 +243,8 @@ public class ProjectIntakeService {
                 .orElse(null);
         if (latestIntake == null
                 || latestIntake.getCategory() != category
-                || !rawPayload.equals(latestIntake.getRawFormPayload())) {
+                || !canonicalizeRawPayloadForDuplicate(rawPayload).equals(
+                        canonicalizeRawPayloadForDuplicate(latestIntake.getRawFormPayload()))) {
             return null;
         }
         ProductFactSheet productFactSheet = productFactSheetRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId())
@@ -287,6 +289,7 @@ public class ProjectIntakeService {
         raw.put("shoot_planned", payload.shootPlanned());
         raw.put("shoot_environment", trimToNull(payload.shootEnvironment()));
         raw.put("core_material", trimToNull(payload.coreMaterial()));
+        putReferenceTransferPayload(raw, payload);
         return raw;
     }
 
@@ -308,6 +311,7 @@ public class ProjectIntakeService {
         normalized.put("missing_fields", missingFields);
         normalized.put("raw_input_summary", buildRawInputSummary(payload));
         normalized.put("input_quality", buildInputQualityPayload(payload, missingFields));
+        putReferenceTransferPayload(normalized, payload);
         normalized.put("fixed_inputs", buildFixedInputPayload(category, payload));
         return normalized;
     }
@@ -339,6 +343,7 @@ public class ProjectIntakeService {
         factSheet.put("upload_platforms", List.of());
         factSheet.put("shoot_environment", trimToNull(payload.shootEnvironment()));
         factSheet.put("core_material", trimToNull(payload.coreMaterial()));
+        putReferenceTransferPayload(factSheet, payload);
         factSheet.put("must_include_phrases", List.of());
         factSheet.put("avoid_phrases", List.of());
         factSheet.put("strategic_gaps", missingFields);
@@ -431,7 +436,27 @@ public class ProjectIntakeService {
         fixedInputs.put("shoot_planned", payload.shootPlanned());
         fixedInputs.put("core_material", trimToNull(payload.coreMaterial()));
         fixedInputs.put("shoot_environment", trimToNull(payload.shootEnvironment()));
+        putReferenceTransferPayload(fixedInputs, payload);
         return fixedInputs;
+    }
+
+    private void putReferenceTransferPayload(
+            Map<String, Object> target,
+            SubmitIntakeRequest.IntakePayload payload
+    ) {
+        target.put("reference_usage_mode", referenceUsageMode(payload).wireValue());
+        target.put("reference_focus_point", trimToNull(payload.referenceFocusPoint()));
+    }
+
+    private ReferenceUsageMode referenceUsageMode(SubmitIntakeRequest.IntakePayload payload) {
+        return ReferenceUsageMode.defaultIfNull(payload.referenceUsageMode());
+    }
+
+    private Map<String, Object> canonicalizeRawPayloadForDuplicate(Map<String, Object> rawPayload) {
+        Map<String, Object> canonical = new LinkedHashMap<>(rawPayload);
+        canonical.putIfAbsent("reference_usage_mode", ReferenceUsageMode.INSPIRATION_ONLY.wireValue());
+        canonical.putIfAbsent("reference_focus_point", null);
+        return canonical;
     }
 
     private DurationRange inferDurationRange(Integer targetDurationSec) {

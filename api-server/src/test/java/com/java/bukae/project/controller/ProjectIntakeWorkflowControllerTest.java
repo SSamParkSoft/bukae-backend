@@ -5,6 +5,7 @@ import com.java.bukae.config.RateLimitConfig;
 import com.java.bukae.config.SecurityConfig;
 import com.java.bukae.project.dto.request.SubmitIntakeRequest;
 import com.java.bukae.project.dto.response.IntakeResponse;
+import com.java.bukae.project.entity.ReferenceUsageMode;
 import com.java.bukae.project.service.ProjectIntakeService;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
 import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
@@ -18,6 +19,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -35,10 +37,13 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willAnswer;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -127,6 +132,47 @@ class ProjectIntakeWorkflowControllerTest {
                         LocalDateTime.now()
                 ));
 
+        String requestJson = """
+                {
+                  "category": "PRODUCT_PROMOTION",
+                  "payload": {
+                    "faceExposurePlan": "face-cam",
+                    "targetDurationSec": 15,
+                    "shootPlanned": false,
+                    "coreMaterial": "앱 화면 녹화와 실제 사용 장면",
+                    "referenceUsageMode": "structure_transfer",
+                    "referenceFocusPoint": "초반 훅 구조"
+                  }
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/projects/{projectId}/intake", projectId)
+                        .with(Objects.requireNonNull(SecurityMockMvcRequestPostProcessors.authentication(
+                                new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
+                        .with(csrf())
+                        .contentType("application/json")
+                        .content(requestJson))
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.intakeSubmissionId").value(intakeSubmissionId.toString()))
+                .andExpect(jsonPath("$.productFactSheetId").value(factSheetId.toString()))
+                .andExpect(jsonPath("$.projectStatus").value("PLANNING_READY"))
+                .andExpect(jsonPath("$.productFactSheet.product_name").value("에어슬림 무선 청소기"));
+
+        ArgumentCaptor<SubmitIntakeRequest> requestCaptor = ArgumentCaptor.forClass(SubmitIntakeRequest.class);
+        verify(projectIntakeService).submitIntake(eq(projectId), eq(userId), requestCaptor.capture());
+        assertThat(requestCaptor.getValue().payload().referenceUsageMode()).isEqualTo(ReferenceUsageMode.STRUCTURE_TRANSFER);
+        assertThat(requestCaptor.getValue().payload().referenceFocusPoint()).isEqualTo("초반 훅 구조");
+    }
+
+    @Test
+    @DisplayName("referenceFocusPoint는 최대 길이를 검증해야 한다")
+    void submitIntake_shouldValidateReferenceFocusPointLength() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+        String tooLongFocusPoint = "가".repeat(2001);
+
         SubmitIntakeRequest request = new SubmitIntakeRequest(
                 "PRODUCT_PROMOTION",
                 new SubmitIntakeRequest.IntakePayload(
@@ -136,7 +182,9 @@ class ProjectIntakeWorkflowControllerTest {
                         15,
                         false,
                         null,
-                        "앱 화면 녹화와 실제 사용 장면"
+                        "앱 화면 녹화와 실제 사용 장면",
+                        ReferenceUsageMode.INSPIRATION_ONLY,
+                        tooLongFocusPoint
                 )
         );
 
@@ -147,11 +195,42 @@ class ProjectIntakeWorkflowControllerTest {
                         .contentType("application/json")
                         .content(objectMapper.writeValueAsString(request)))
                 .andDo(print())
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.intakeSubmissionId").value(intakeSubmissionId.toString()))
-                .andExpect(jsonPath("$.productFactSheetId").value(factSheetId.toString()))
-                .andExpect(jsonPath("$.projectStatus").value("PLANNING_READY"))
-                .andExpect(jsonPath("$.productFactSheet.product_name").value("에어슬림 무선 청소기"));
+                .andExpect(status().isBadRequest());
+
+        verify(projectIntakeService, never()).submitIntake(eq(projectId), eq(userId), any(SubmitIntakeRequest.class));
+    }
+
+    @Test
+    @DisplayName("referenceUsageMode 공백 문자열은 기본값이 아니라 잘못된 입력으로 거절해야 한다")
+    void submitIntake_shouldRejectBlankReferenceUsageMode() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+
+        String requestJson = """
+                {
+                  "category": "PRODUCT_PROMOTION",
+                  "payload": {
+                    "faceExposurePlan": "face-cam",
+                    "targetDurationSec": 15,
+                    "shootPlanned": false,
+                    "coreMaterial": "앱 화면 녹화와 실제 사용 장면",
+                    "referenceUsageMode": "   "
+                  }
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/projects/{projectId}/intake", projectId)
+                        .with(Objects.requireNonNull(SecurityMockMvcRequestPostProcessors.authentication(
+                                new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
+                        .with(csrf())
+                        .contentType("application/json")
+                        .content(requestJson))
+                .andDo(print())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("C001"));
+
+        verify(projectIntakeService, never()).submitIntake(eq(projectId), eq(userId), any(SubmitIntakeRequest.class));
     }
 
     @Test

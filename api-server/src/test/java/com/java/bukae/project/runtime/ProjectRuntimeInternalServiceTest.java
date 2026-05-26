@@ -771,10 +771,14 @@ class ProjectRuntimeInternalServiceTest {
                         "required_fields_completed", false,
                         "missing_fields", List.of("one_line_intro", "proof_points"),
                         "input_quality", Map.of("completeness_score", 0.33),
+                        "reference_usage_mode", "structure_transfer",
+                        "reference_focus_point", "초반 훅 구조",
                         "fixed_inputs", Map.of(
                                 "frontendCategoryKey", "self-narrative",
                                 "categoryVariant", "self_narrative",
-                                "core_material", "상품 홍보 영상"
+                                "core_material", "상품 홍보 영상",
+                                "reference_usage_mode", "structure_transfer",
+                                "reference_focus_point", "초반 훅 구조"
                         )
                 )
         );
@@ -920,8 +924,12 @@ class ProjectRuntimeInternalServiceTest {
         assertThat(response.intakeContext()).containsEntry("required_fields_completed", false);
         assertThat(response.intakeContext()).containsEntry("frontendCategoryKey", "self-narrative");
         assertThat(response.intakeContext()).containsEntry("categoryVariant", "self_narrative");
+        assertThat(response.intakeContext()).containsEntry("reference_usage_mode", "structure_transfer");
+        assertThat(response.intakeContext()).containsEntry("reference_focus_point", "초반 훅 구조");
         assertThat(((Map<?, ?>) response.intakeContext().get("fixed_inputs")).get("categoryVariant"))
                 .isEqualTo("self_narrative");
+        assertThat(((Map<?, ?>) response.intakeContext().get("fixed_inputs")).get("reference_usage_mode"))
+                .isEqualTo("structure_transfer");
         assertThat((List<String>) response.intakeContext().get("missing_fields")).contains("one_line_intro", "proof_points");
         assertThat(((Map<?, ?>) response.latestGenerationFeedback().get("selected_variant_summary")).get("focus"))
                 .isEqualTo("proof-forward");

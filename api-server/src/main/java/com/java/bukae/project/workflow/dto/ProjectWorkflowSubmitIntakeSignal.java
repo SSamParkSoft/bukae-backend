@@ -3,6 +3,7 @@ package com.java.bukae.project.workflow.dto;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.Collections;
 
 public record ProjectWorkflowSubmitIntakeSignal(
         UUID projectId,
@@ -13,6 +14,6 @@ public record ProjectWorkflowSubmitIntakeSignal(
     public ProjectWorkflowSubmitIntakeSignal {
         normalizedPayload = normalizedPayload == null
                 ? Map.of()
-                : Map.copyOf(new LinkedHashMap<>(normalizedPayload));
+                : Collections.unmodifiableMap(new LinkedHashMap<>(normalizedPayload));
     }
 }

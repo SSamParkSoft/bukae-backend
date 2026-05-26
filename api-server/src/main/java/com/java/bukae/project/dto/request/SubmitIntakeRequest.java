@@ -1,5 +1,6 @@
 package com.java.bukae.project.dto.request;
 
+import com.java.bukae.project.entity.ReferenceUsageMode;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -45,7 +46,43 @@ public record SubmitIntakeRequest(
 
             @Size(max = 2000, message = "핵심 소재는 2000자를 초과할 수 없습니다.")
             @Schema(description = "영상에 활용할 핵심 소재/보유 소스", example = "앱 화면 녹화, 실제 사용 장면, 기존 후기 캡처")
-            String coreMaterial
+            String coreMaterial,
+
+            @Schema(
+                    description = "레퍼런스 활용 방식",
+                    example = "inspiration_only",
+                    allowableValues = {"structure_transfer", "inspiration_only"}
+            )
+            ReferenceUsageMode referenceUsageMode,
+
+            @Size(max = 2000, message = "레퍼런스 집중 포인트는 2000자를 초과할 수 없습니다.")
+            @Schema(description = "레퍼런스에서 참고하고 싶은 구체 포인트", example = "초반 훅 구조와 장면 전환 리듬")
+            String referenceFocusPoint
     ) {
+        public IntakePayload {
+            referenceUsageMode = ReferenceUsageMode.defaultIfNull(referenceUsageMode);
+        }
+
+        public IntakePayload(
+                String categoryCustom,
+                String faceExposurePlan,
+                String faceExposureCustom,
+                Integer targetDurationSec,
+                Boolean shootPlanned,
+                String shootEnvironment,
+                String coreMaterial
+        ) {
+            this(
+                    categoryCustom,
+                    faceExposurePlan,
+                    faceExposureCustom,
+                    targetDurationSec,
+                    shootPlanned,
+                    shootEnvironment,
+                    coreMaterial,
+                    ReferenceUsageMode.INSPIRATION_ONLY,
+                    null
+            );
+        }
     }
 }

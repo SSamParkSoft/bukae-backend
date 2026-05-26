@@ -11,6 +11,7 @@ import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectCurrentStep;
 import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectView;
+import com.java.bukae.project.entity.ReferenceUsageMode;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.IntakeSubmissionRepository;
 import com.java.bukae.project.repository.ProductFactSheetRepository;
@@ -106,7 +107,9 @@ class ProjectIntakeServiceTest {
                                 25,
                                 true,
                                 "집 거실에서 제품 사용 장면 촬영 가능",
-                                "집에서 제품 사용 장면과 패키지 컷"
+                                "집에서 제품 사용 장면과 패키지 컷",
+                                ReferenceUsageMode.STRUCTURE_TRANSFER,
+                                "  초반 훅 구조와 장면 전환 리듬  "
                         )
                 )
         );
@@ -120,11 +123,20 @@ class ProjectIntakeServiceTest {
         assertThat(response.projectStatus()).isEqualTo(ProjectStatus.PLANNING_READY.name());
         assertThat(response.currentStep()).isEqualTo(ProjectCurrentStep.PLANNING.name());
         assertThat(response.productFactSheet()).containsEntry("one_line_intro", "집에서 제품 사용 장면과 패키지 컷");
+        assertThat(response.rawFormPayload())
+                .containsEntry("reference_usage_mode", "structure_transfer")
+                .containsEntry("reference_focus_point", "초반 훅 구조와 장면 전환 리듬");
         assertThat(factSheetCaptor.getValue().getFactSheetPayload()).containsEntry("shoot_environment", "집 거실에서 제품 사용 장면 촬영 가능");
+        assertThat(factSheetCaptor.getValue().getFactSheetPayload())
+                .containsEntry("reference_usage_mode", "structure_transfer")
+                .containsEntry("reference_focus_point", "초반 훅 구조와 장면 전환 리듬");
         assertThat(factSheetCaptor.getValue().getFactSheetPayload()).doesNotContainKey("shoot_planned");
         assertThat(response.normalizedFormPayload()).containsEntry("required_fields_completed", true);
         assertThat(response.normalizedFormPayload()).containsEntry("frontendCategoryKey", "product-promo");
         assertThat(response.normalizedFormPayload()).containsEntry("categoryVariant", "product_promotion");
+        assertThat(response.normalizedFormPayload())
+                .containsEntry("reference_usage_mode", "structure_transfer")
+                .containsEntry("reference_focus_point", "초반 훅 구조와 장면 전환 리듬");
         assertThat(((Map<?, ?>) response.normalizedFormPayload().get("fixed_inputs")).get("shoot_planned")).isEqualTo(true);
         assertThat(((Map<?, ?>) response.normalizedFormPayload().get("fixed_inputs")).get("frontendCategoryKey"))
                 .isEqualTo("product-promo");
@@ -134,8 +146,15 @@ class ProjectIntakeServiceTest {
                 .isEqualTo("집에서 제품 사용 장면과 패키지 컷");
         assertThat(((Map<?, ?>) response.normalizedFormPayload().get("fixed_inputs")).get("shoot_environment"))
                 .isEqualTo("집 거실에서 제품 사용 장면 촬영 가능");
+        assertThat(((Map<?, ?>) response.normalizedFormPayload().get("fixed_inputs")).get("reference_usage_mode"))
+                .isEqualTo("structure_transfer");
+        assertThat(((Map<?, ?>) response.normalizedFormPayload().get("fixed_inputs")).get("reference_focus_point"))
+                .isEqualTo("초반 훅 구조와 장면 전환 리듬");
         assertThat(((Map<?, ?>) response.normalizedFormPayload().get("input_quality")).get("completeness_score")).isEqualTo(1.0);
         assertThat(signalCaptor.getValue().category()).isEqualTo("PRODUCT_PROMOTION");
+        assertThat(signalCaptor.getValue().normalizedPayload())
+                .containsEntry("reference_usage_mode", "structure_transfer")
+                .containsEntry("reference_focus_point", "초반 훅 구조와 장면 전환 리듬");
         assertThat(response.normalizedFormPayload()).doesNotContainKey("attemptId");
         assertThat(signalCaptor.getValue().normalizedPayload()).containsKey("attemptId");
     }
@@ -221,6 +240,8 @@ class ProjectIntakeServiceTest {
         rawPayload.put("shoot_planned", true);
         rawPayload.put("shoot_environment", "집 거실에서 제품 사용 장면 촬영 가능");
         rawPayload.put("core_material", "집에서 제품 사용 장면과 패키지 컷");
+        rawPayload.put("reference_usage_mode", "inspiration_only");
+        rawPayload.put("reference_focus_point", null);
         IntakeSubmission latestIntake = IntakeSubmission.create(
                 project.getProjectId(),
                 ContentCategory.PRODUCT_PROMOTION,
@@ -262,6 +283,71 @@ class ProjectIntakeServiceTest {
 
         assertThat(response.intakeSubmissionId()).isEqualTo(latestIntake.getIntakeSubmissionId());
         assertThat(response.projectStatus()).isEqualTo(ProjectStatus.PLANNING_READY.name());
+        verify(intakeSubmissionRepository, never()).save(any());
+        verify(productFactSheetRepository, never()).save(any());
+        verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowSubmitIntakeSignal.class));
+    }
+
+    @Test
+    @DisplayName("기존 raw payload에 레퍼런스 필드가 없어도 기본값으로 정규화해 중복 intake로 처리해야 한다")
+    void submitIntake_shouldCanonicalizeMissingReferenceFieldsForDuplicateComparison() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+        project.updateCategory(ContentCategory.PRODUCT_PROMOTION);
+        project.updateStatus(ProjectStatus.PLANNING_READY, ProjectCurrentStep.PLANNING);
+        Map<String, Object> legacyRawPayload = new LinkedHashMap<>();
+        legacyRawPayload.put("category", "PRODUCT_PROMOTION");
+        legacyRawPayload.put("frontendCategoryKey", "product-promo");
+        legacyRawPayload.put("frontend_category_key", "product-promo");
+        legacyRawPayload.put("categoryVariant", "product_promotion");
+        legacyRawPayload.put("category_variant", "product_promotion");
+        legacyRawPayload.put("category_custom", null);
+        legacyRawPayload.put("face_exposure_plan", "face-cam");
+        legacyRawPayload.put("face_exposure_custom", null);
+        legacyRawPayload.put("target_duration_sec", 25);
+        legacyRawPayload.put("shoot_planned", true);
+        legacyRawPayload.put("shoot_environment", "집 거실에서 제품 사용 장면 촬영 가능");
+        legacyRawPayload.put("core_material", "집에서 제품 사용 장면과 패키지 컷");
+        IntakeSubmission latestIntake = IntakeSubmission.create(
+                project.getProjectId(),
+                ContentCategory.PRODUCT_PROMOTION,
+                1,
+                legacyRawPayload,
+                Map.of("required_fields_completed", true)
+        );
+        setAuditFields(latestIntake);
+        ProductFactSheet productFactSheet = ProductFactSheet.create(
+                project.getProjectId(),
+                latestIntake.getIntakeSubmissionId(),
+                ContentCategory.PRODUCT_PROMOTION,
+                Map.of("one_line_intro", "집에서 제품 사용 장면과 패키지 컷")
+        );
+        setAuditFields(productFactSheet);
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(project.getProjectId()))
+                .willReturn(Optional.of(latestIntake));
+        given(productFactSheetRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(productFactSheet));
+
+        IntakeResponse response = projectIntakeService.submitIntake(
+                project.getProjectId(),
+                userId,
+                new SubmitIntakeRequest(
+                        "PRODUCT_PROMOTION",
+                        new SubmitIntakeRequest.IntakePayload(
+                                null,
+                                "face-cam",
+                                null,
+                                25,
+                                true,
+                                "집 거실에서 제품 사용 장면 촬영 가능",
+                                "집에서 제품 사용 장면과 패키지 컷"
+                        )
+                )
+        );
+
+        assertThat(response.intakeSubmissionId()).isEqualTo(latestIntake.getIntakeSubmissionId());
         verify(intakeSubmissionRepository, never()).save(any());
         verify(productFactSheetRepository, never()).save(any());
         verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowSubmitIntakeSignal.class));
@@ -366,6 +452,10 @@ class ProjectIntakeServiceTest {
         assertThat(inputQuality.get("has_target_duration")).isEqualTo(false);
         assertThat(response.productFactSheet()).containsEntry("target_duration_sec", 60);
         assertThat(inputQuality).doesNotContainKey("has_shoot_plan");
+        assertThat(response.rawFormPayload()).containsEntry("reference_usage_mode", "inspiration_only");
+        assertThat(response.rawFormPayload()).containsEntry("reference_focus_point", null);
+        assertThat(response.normalizedFormPayload()).containsEntry("reference_usage_mode", "inspiration_only");
+        assertThat(response.normalizedFormPayload()).containsEntry("reference_focus_point", null);
         assertThat((List<String>) response.productFactSheet().get("strategic_gaps"))
                 .contains("face_exposure_plan", "target_duration_sec", "shoot_environment", "core_material");
     }
