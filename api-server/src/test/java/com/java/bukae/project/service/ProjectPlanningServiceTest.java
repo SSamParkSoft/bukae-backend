@@ -281,6 +281,7 @@ class ProjectPlanningServiceTest {
 
         assertThat(response.projectStatus()).isEqualTo(ProjectStatus.PLANNING_IN_PROGRESS.name());
         assertThat(response.currentStep()).isEqualTo(ProjectCurrentStep.PLANNING.name());
+        assertThat(response.planningMode()).isEqualTo("finalize");
         assertThat(signalCaptor.getValue().messageType()).isEqualTo("reference_template_slot_values");
         assertThat(signalCaptor.getValue().payload()).containsEntry("event_type", "reference_template_slot_values");
         assertThat(signalCaptor.getValue().payload()).containsEntry("message_type", "reference_template_slot_values");

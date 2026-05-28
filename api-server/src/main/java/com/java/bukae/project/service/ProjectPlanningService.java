@@ -53,6 +53,7 @@ public class ProjectPlanningService {
     private final ProjectCommandReservationService commandReservationService;
 
     private static final String FINALIZE_PLANNING_MESSAGE_TYPE = "finalize_planning";
+    private static final String REFERENCE_TEMPLATE_SLOT_VALUES_MESSAGE_TYPE = "reference_template_slot_values";
     private static final String PLANNING_WORKSPACE_ENTERED_MESSAGE_TYPE = "planning_workspace_entered";
 
     public PlanningResponse getPlanning(UUID projectId, UUID userId) {
@@ -531,7 +532,8 @@ public class ProjectPlanningService {
     }
 
     private boolean isFinalizePlanningMessage(String messageType) {
-        return FINALIZE_PLANNING_MESSAGE_TYPE.equals(messageType);
+        return FINALIZE_PLANNING_MESSAGE_TYPE.equals(messageType)
+                || REFERENCE_TEMPLATE_SLOT_VALUES_MESSAGE_TYPE.equals(messageType);
     }
 
     private boolean isPlanningWorkspaceEnteredMessage(String messageType, Map<String, Object> payload) {
