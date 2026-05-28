@@ -29,6 +29,12 @@ public interface ProjectTemporalActivities {
     @ActivityMethod(name = "persistGenerationResult")
     void persistGenerationResult(Map<String, Object> request);
 
+    @ActivityMethod(name = "fetchReferenceTemplatePreparationContext")
+    Map<String, Object> fetchReferenceTemplatePreparationContext(Map<String, Object> request);
+
+    @ActivityMethod(name = "persistReferenceTemplatePreparationResult")
+    void persistReferenceTemplatePreparationResult(Map<String, Object> request);
+
     @ActivityMethod(name = "recordProjectFailure")
     void recordProjectFailure(Map<String, Object> request);
 }

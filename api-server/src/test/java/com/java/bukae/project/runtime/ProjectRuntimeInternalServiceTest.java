@@ -48,6 +48,7 @@ import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectRuntimeCallbackReceiptRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
+import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -111,6 +112,8 @@ class ProjectRuntimeInternalServiceTest {
     @Mock
     private GenerationViewRepository generationViewRepository;
     @Mock
+    private ReferenceTemplatePreparationRepository referenceTemplatePreparationRepository;
+    @Mock
     private BenchmarkExecutionContextAssembler benchmarkExecutionContextAssembler;
     @Mock
     private GenerationExecutionContextAssembler generationExecutionContextAssembler;
@@ -144,6 +147,7 @@ class ProjectRuntimeInternalServiceTest {
                 generationRequestRepository,
                 generatedArtifactRepository,
                 generationViewRepository,
+                referenceTemplatePreparationRepository,
                 benchmarkExecutionContextAssembler,
                 planningExecutionContextAssembler,
                 generationExecutionContextAssembler,

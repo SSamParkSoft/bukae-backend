@@ -4,6 +4,7 @@ import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowApproveBriefSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowCreateGenerationSignal;
+import com.java.bukae.project.workflow.dto.ProjectWorkflowPrepareReferenceTemplateSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowRequestBriefRevisionSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowStartRequest;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitBenchmarkSignal;
@@ -42,6 +43,11 @@ public class NoopTemporalWorkflowGateway implements TemporalWorkflowGateway {
     @Override
     public void requestBriefRevision(ProjectWorkflowRequestBriefRevisionSignal request) {
         throw disabledRuntime("requestBriefRevision", request.projectId());
+    }
+
+    @Override
+    public void requestReferenceTemplatePreparation(ProjectWorkflowPrepareReferenceTemplateSignal request) {
+        throw disabledRuntime("requestReferenceTemplatePreparation", request.projectId());
     }
 
     @Override

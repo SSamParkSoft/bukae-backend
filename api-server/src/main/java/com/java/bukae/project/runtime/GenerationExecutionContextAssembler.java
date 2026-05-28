@@ -6,6 +6,7 @@ import com.java.bukae.project.entity.BriefVersion;
 import com.java.bukae.project.entity.GenerationRequest;
 import com.java.bukae.project.entity.PlanningView;
 import com.java.bukae.project.entity.ProductFactSheet;
+import com.java.bukae.project.entity.ReferenceTemplatePreparation;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
@@ -21,7 +22,8 @@ public class GenerationExecutionContextAssembler {
             BriefVersion briefVersion,
             BenchmarkAnalysis benchmarkAnalysis,
             ProductFactSheet factSheet,
-            PlanningView planningView
+            PlanningView planningView,
+            ReferenceTemplatePreparation referenceTemplatePreparation
     ) {
         return new GenerationExecutionContextResponse(
                 projectId,
@@ -29,6 +31,15 @@ public class GenerationExecutionContextAssembler {
                 briefVersion.getBriefVersionId(),
                 generationRequest.getGenerationMode(),
                 generationRequest.getVariantCount(),
+                com.java.bukae.project.entity.SelectedCreationMode
+                        .defaultIfNull(generationRequest.getSelectedCreationMode())
+                        .wireValue(),
+                generationRequest.getBenchmarkAnalysisId(),
+                generationRequest.getReferenceTemplatePreparationId(),
+                referenceTemplatePreparation != null && referenceTemplatePreparation.getResultPayload() != null
+                        ? referenceTemplatePreparation.getResultPayload()
+                        : Map.of(),
+                generationRequest.getReferenceTemplatePayload() != null ? generationRequest.getReferenceTemplatePayload() : Map.of(),
                 generationRequest.getPromptBundleVersion(),
                 generationRequest.getModelRouteVersion(),
                 briefVersion.getProjectBrief() != null ? briefVersion.getProjectBrief() : Map.of(),

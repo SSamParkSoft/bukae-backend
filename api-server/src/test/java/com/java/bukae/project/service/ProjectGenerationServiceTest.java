@@ -15,6 +15,8 @@ import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectCurrentStep;
 import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectView;
+import com.java.bukae.project.entity.ReferenceTemplatePreparation;
+import com.java.bukae.project.entity.SelectedCreationMode;
 import com.java.bukae.project.repository.BriefVersionRepository;
 import com.java.bukae.project.repository.GeneratedArtifactRepository;
 import com.java.bukae.project.repository.GenerationRequestRepository;
@@ -22,6 +24,7 @@ import com.java.bukae.project.repository.GenerationViewRepository;
 import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
+import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
 import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowCreateGenerationSignal;
 import org.junit.jupiter.api.DisplayName;
@@ -64,6 +67,8 @@ class ProjectGenerationServiceTest {
     private GeneratedArtifactRepository generatedArtifactRepository;
     @Mock
     private GenerationViewRepository generationViewRepository;
+    @Mock
+    private ReferenceTemplatePreparationRepository referenceTemplatePreparationRepository;
     @Mock
     private ProjectWorkflowOutboxService projectWorkflowOutboxService;
     @Mock
@@ -112,6 +117,72 @@ class ProjectGenerationServiceTest {
         assertThat(response.generationStatus()).isEqualTo(GenerationStatus.PREPARING.name());
         assertThat(response.projectStatus()).isEqualTo(ProjectStatus.GENERATION_IN_PROGRESS.name());
         assertThat(signalCaptor.getValue().briefVersionId()).isEqualTo(fixture.briefVersion.getBriefVersionId());
+    }
+
+    @Test
+    @DisplayName("reference_template generation은 preparation ID와 사용자 payload를 request와 signal에 전달해야 한다")
+    void createGeneration_shouldPropagateReferenceTemplateContext() {
+        Fixture fixture = Fixture.create();
+        fixture.project.updateStatus(ProjectStatus.BRIEF_APPROVED, ProjectCurrentStep.GENERATION);
+        fixture.project.updateActiveBriefVersion(fixture.briefVersion.getBriefVersionId());
+        UUID benchmarkAnalysisId = UUID.randomUUID();
+        ReferenceTemplatePreparation preparation = ReferenceTemplatePreparation.create(
+                fixture.project.getProjectId(),
+                benchmarkAnalysisId,
+                Map.of("benchmarkAnalysisId", benchmarkAnalysisId.toString())
+        );
+        preparation.complete(Map.of("generationContext", Map.of("template", "ready")));
+        setAuditFields(preparation);
+
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(referenceTemplatePreparationRepository.findByPreparationIdAndProjectId(
+                preparation.getPreparationId(),
+                fixture.project.getProjectId()
+        )).willReturn(Optional.of(preparation));
+        given(briefVersionRepository.findByBriefVersionIdAndProjectId(
+                fixture.briefVersion.getBriefVersionId(),
+                fixture.project.getProjectId()
+        )).willReturn(Optional.of(fixture.briefVersion));
+        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(ProjectView.from(fixture.project)));
+        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(generationRequestRepository.save(any(GenerationRequest.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectEventRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        given(generationViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(GenerationView.create(fixture.project.getProjectId())));
+        given(generationViewRepository.save(any(GenerationView.class))).willAnswer(invocation -> invocation.getArgument(0));
+
+        Map<String, Object> referencePayload = Map.of(
+                "slotInputs", List.of(Map.of("slotKey", "product_name", "value", "새 제품"))
+        );
+        GenerationResponse response = projectGenerationService.createGeneration(
+                fixture.project.getProjectId(),
+                fixture.userId,
+                new CreateGenerationRequest(
+                        fixture.briefVersion.getBriefVersionId(),
+                        "single",
+                        1,
+                        "reference_template",
+                        benchmarkAnalysisId,
+                        preparation.getPreparationId(),
+                        referencePayload
+                )
+        );
+
+        ArgumentCaptor<GenerationRequest> requestCaptor = ArgumentCaptor.forClass(GenerationRequest.class);
+        ArgumentCaptor<ProjectWorkflowCreateGenerationSignal> signalCaptor =
+                ArgumentCaptor.forClass(ProjectWorkflowCreateGenerationSignal.class);
+        verify(generationRequestRepository).save(requestCaptor.capture());
+        verify(projectWorkflowOutboxService).enqueue(signalCaptor.capture());
+
+        assertThat(response.selectedCreationMode()).isEqualTo("reference_template");
+        assertThat(response.benchmarkAnalysisId()).isEqualTo(benchmarkAnalysisId);
+        assertThat(response.referenceTemplatePreparationId()).isEqualTo(preparation.getPreparationId());
+        assertThat(requestCaptor.getValue().getSelectedCreationMode()).isEqualTo(SelectedCreationMode.REFERENCE_TEMPLATE);
+        assertThat(requestCaptor.getValue().getReferenceTemplatePayload()).isEqualTo(referencePayload);
+        assertThat(signalCaptor.getValue().selectedCreationMode()).isEqualTo("reference_template");
+        assertThat(signalCaptor.getValue().benchmarkAnalysisId()).isEqualTo(benchmarkAnalysisId);
+        assertThat(signalCaptor.getValue().referenceTemplatePreparationId()).isEqualTo(preparation.getPreparationId());
+        assertThat(signalCaptor.getValue().referenceTemplatePayload()).isEqualTo(referencePayload);
     }
 
     @Test

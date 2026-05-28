@@ -2,6 +2,7 @@ package com.java.bukae.project.workflow;
 
 import com.java.bukae.project.workflow.dto.ProjectWorkflowApproveBriefSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowCreateGenerationSignal;
+import com.java.bukae.project.workflow.dto.ProjectWorkflowPrepareReferenceTemplateSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowRequestBriefRevisionSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowStartRequest;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitBenchmarkSignal;
@@ -31,6 +32,9 @@ public interface ProjectWorkflow {
 
     @SignalMethod(name = ProjectWorkflowSignals.REQUEST_BRIEF_REVISION)
     void requestBriefRevision(ProjectWorkflowRequestBriefRevisionSignal request);
+
+    @SignalMethod(name = ProjectWorkflowSignals.REQUEST_REFERENCE_TEMPLATE_PREPARATION)
+    void requestReferenceTemplatePreparation(ProjectWorkflowPrepareReferenceTemplateSignal request);
 
     @SignalMethod(name = ProjectWorkflowSignals.REQUEST_GENERATION)
     void requestGeneration(ProjectWorkflowCreateGenerationSignal request);
