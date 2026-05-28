@@ -87,8 +87,6 @@ class ProjectBenchmarkServiceTest {
         });
         given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(ProjectView.from(project)));
         given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
-        given(benchmarkAnalysisRepository.findReusableAnalysesByCacheKey(any(), any(), any(), any(), any()))
-                .willReturn(List.of());
 
         BenchmarkSubmissionResponse response = projectBenchmarkService.submitBenchmark(project.getProjectId(), userId, request);
 
@@ -116,8 +114,6 @@ class ProjectBenchmarkServiceTest {
         given(projectRepository.save(any(Project.class))).willAnswer(invocation -> invocation.getArgument(0));
         given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(ProjectView.from(project)));
         given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
-        given(benchmarkAnalysisRepository.findReusableAnalysesByCacheKey(any(), any(), any(), any(), any()))
-                .willReturn(List.of());
 
         BenchmarkSubmissionResponse response = projectBenchmarkService.submitBenchmark(project.getProjectId(), userId, request);
 
@@ -165,71 +161,14 @@ class ProjectBenchmarkServiceTest {
     }
 
     @Test
-    @DisplayName("동일 normalized URL의 완료 분석이 있으면 Temporal signal 없이 분석 결과를 재사용해야 한다")
-    void submitBenchmark_shouldReuseCompletedAnalysisForSameNormalizedUrl() {
+    @DisplayName("동일 normalized URL의 완료 분석이 있어도 캐시를 재사용하지 않고 새 분석을 요청해야 한다")
+    void submitBenchmark_shouldRequestAnalysisEvenWhenReusableCacheExists() {
         UUID userId = UUID.randomUUID();
         Project project = Project.create(userId, "테스트");
         SubmitBenchmarkRequest request = new SubmitBenchmarkRequest("https://www.youtube.com/shorts/cached");
-        String cachedThumbnailStorageKey = "users/" + UUID.randomUUID() + "/projects/" + UUID.randomUUID()
-                + "/benchmark/submissions/" + UUID.randomUUID() + "/thumbnail.jpg";
-        String cachedSourceVideoStorageKey = "users/" + UUID.randomUUID() + "/projects/" + UUID.randomUUID()
-                + "/benchmark/submissions/" + UUID.randomUUID() + "/source-video.mp4";
-        BenchmarkAnalysis cachedAnalysis = BenchmarkAnalysis.builder()
-                .benchmarkAnalysisId(UUID.randomUUID())
-                .projectId(UUID.randomUUID())
-                .benchmarkSubmissionId(UUID.randomUUID())
-                .analysisVersion("temporal.benchmark.v3")
-                .status(BenchmarkAnalysisStatus.COMPLETED)
-                .videoTypeGuess(ContentCategory.PRODUCT_PROMOTION)
-                .hookSummary("초반 문제 제기")
-                .editPace("fast")
-                .subtitleStyleSummary("큰 자막")
-                .narrationStyleSummary("명확한 설명")
-                .persuasionStructureSummary("문제-해결-CTA")
-                .targetAudienceGuess("1인 가구")
-                .adaptableElements(List.of("전후 비교"))
-                .doNotCopyElements(List.of("과장 표현"))
-                .benchmarkProfile(Map.of("title", "cached benchmark"))
-                .benchmarkDna(Map.of("hook_model", "problem_first"))
-                .riskReport(Map.of("risk", "low"))
-                .analysisRawPayload(Map.of(
-                        "normalized_analysis_tabs", Map.of(
-                                "source", Map.of(
-                                        "metadata", Map.of(
-                                                "thumbnail_url", "https://expired.example/thumbnail.jpg",
-                                                "thumbnail_storage_key", cachedThumbnailStorageKey
-                                        ),
-                                        "video", Map.of(
-                                                "status", "ready",
-                                                "public_url", "https://expired.example/source.mp4",
-                                                "storageKey", cachedSourceVideoStorageKey
-                                        )
-                                ),
-                                "thumbnail", Map.of(
-                                        "imageUrl", "https://expired.example/thumbnail.jpg",
-                                        "storageKey", cachedThumbnailStorageKey
-                                )
-                        ),
-                        "source_asset", Map.of(
-                                "status", "ready",
-                                "public_url", "https://expired.example/source.mp4",
-                                "storage_key", cachedSourceVideoStorageKey
-                        ),
-                        "benchmark_assets", Map.of(
-                                "thumbnail", Map.of("storage_key", cachedThumbnailStorageKey),
-                                "source_video", Map.of("storage_key", cachedSourceVideoStorageKey)
-                        )
-                ))
-                .completedAt(LocalDateTime.now().minusMinutes(3))
-                .build();
 
         given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
         given(benchmarkSubmissionRepository.save(any(BenchmarkSubmission.class))).willAnswer(invocation -> invocation.getArgument(0));
-        given(benchmarkAnalysisRepository.findReusableAnalysesByCacheKey(any(), any(), any(), any(), any()))
-                .willReturn(List.of(cachedAnalysis));
-        given(benchmarkAnalysisRepository.save(any(BenchmarkAnalysis.class))).willAnswer(invocation -> invocation.getArgument(0));
-        given(benchmarkAnalysisViewRepository.findById(project.getProjectId())).willReturn(Optional.of(BenchmarkAnalysisView.create(project.getProjectId())));
-        given(benchmarkAnalysisViewRepository.save(any(BenchmarkAnalysisView.class))).willAnswer(invocation -> invocation.getArgument(0));
         given(projectRepository.save(any(Project.class))).willAnswer(invocation -> {
             Project saved = invocation.getArgument(0);
             setAuditFields(saved);
@@ -240,29 +179,13 @@ class ProjectBenchmarkServiceTest {
 
         BenchmarkSubmissionResponse response = projectBenchmarkService.submitBenchmark(project.getProjectId(), userId, request);
 
-        verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowSubmitBenchmarkSignal.class));
-        ArgumentCaptor<BenchmarkAnalysis> analysisCaptor = ArgumentCaptor.forClass(BenchmarkAnalysis.class);
-        verify(benchmarkAnalysisRepository).save(analysisCaptor.capture());
+        verify(benchmarkAnalysisRepository, never()).findReusableAnalysesByCacheKey(any(), any(), any(), any(), any());
+        verify(benchmarkAnalysisRepository, never()).save(any(BenchmarkAnalysis.class));
+        verify(projectWorkflowOutboxService).enqueue(any(ProjectWorkflowSubmitBenchmarkSignal.class));
 
-        assertThat(response.submissionStatus()).isEqualTo("COMPLETED");
-        assertThat(response.projectStatus()).isEqualTo(ProjectStatus.INTAKE_READY.name());
-        assertThat(response.currentStep()).isEqualTo(ProjectCurrentStep.INTAKE_FORM.name());
-        assertThat(analysisCaptor.getValue().getProjectId()).isEqualTo(project.getProjectId());
-        assertThat(analysisCaptor.getValue().getBenchmarkAnalysisId()).isNotEqualTo(cachedAnalysis.getBenchmarkAnalysisId());
-        assertThat(analysisCaptor.getValue().getAnalysisRawPayload()).containsKey("benchmark_cache");
-        assertThat(analysisCaptor.getValue().getAnalysisRawPayload()).doesNotContainKey("benchmark_assets");
-        Map<String, Object> clonedTabs = castMap(analysisCaptor.getValue().getAnalysisRawPayload().get("normalized_analysis_tabs"));
-        Map<String, Object> clonedThumbnail = castMap(clonedTabs.get("thumbnail"));
-        Map<String, Object> clonedSource = castMap(clonedTabs.get("source"));
-        Map<String, Object> clonedMetadata = castMap(clonedSource.get("metadata"));
-        Map<String, Object> clonedSourceVideo = castMap(clonedSource.get("video"));
-        Map<String, Object> clonedSourceAsset = castMap(analysisCaptor.getValue().getAnalysisRawPayload().get("source_asset"));
-        assertThat(clonedThumbnail).doesNotContainKeys("imageUrl", "storageKey");
-        assertThat(clonedMetadata).doesNotContainKeys("thumbnail_url", "thumbnail_storage_key");
-        assertThat(clonedSourceVideo).containsEntry("status", "ready");
-        assertThat(clonedSourceVideo).doesNotContainKeys("public_url", "storageKey", "storage_key");
-        assertThat(clonedSourceAsset).containsEntry("status", "ready");
-        assertThat(clonedSourceAsset).doesNotContainKeys("public_url", "storageKey", "storage_key");
+        assertThat(response.submissionStatus()).isEqualTo("ANALYZING");
+        assertThat(response.projectStatus()).isEqualTo(ProjectStatus.BENCHMARK_ANALYZING.name());
+        assertThat(response.currentStep()).isEqualTo(ProjectCurrentStep.BENCHMARK_ANALYSIS.name());
     }
 
     @Test
@@ -274,8 +197,6 @@ class ProjectBenchmarkServiceTest {
 
         given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
         given(benchmarkSubmissionRepository.save(any(BenchmarkSubmission.class))).willAnswer(invocation -> invocation.getArgument(0));
-        given(benchmarkAnalysisRepository.findReusableAnalysesByCacheKey(any(), any(), any(), any(), any()))
-                .willReturn(List.of());
         given(projectRepository.save(any(Project.class))).willAnswer(invocation -> {
             Project saved = invocation.getArgument(0);
             setAuditFields(saved);
@@ -307,8 +228,6 @@ class ProjectBenchmarkServiceTest {
         });
         given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(ProjectView.from(project)));
         given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
-        given(benchmarkAnalysisRepository.findReusableAnalysesByCacheKey(any(), any(), any(), any(), any()))
-                .willReturn(List.of());
 
         BenchmarkSubmissionResponse response = projectBenchmarkService.submitBenchmark(project.getProjectId(), userId, request);
 
