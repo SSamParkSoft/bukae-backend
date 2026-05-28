@@ -30,6 +30,7 @@
   - pt.1 질문 카드 응답
   - pt.2 대화 응답
   - `finalize_planning`
+- 레퍼런스 템플릿 준비 요청
 - brief 승인
 - brief revision 요청
 - generation 요청
@@ -50,10 +51,22 @@
   - `finalize_planning`: pt.1/pt.2에서 수집한 정보를 바탕으로 승인 가능한 브리프와 generation blueprint를 만드는 heavy planning 트리거
   - pt.1 질문 LLM이 target slot 일부를 빠뜨린 경우 fallback 질문은 signal이 아니라 AI activity 결과 surface에서 `source=fallback`으로 보강된다.
   - pt.2 답변 payload는 `question_text`, `raw_answer`, `slot_key`, `question_id`를 포함해야 하며, AI worker가 이를 `pt2_context_evidence`로 readiness 평가에 사용한다.
+- 레퍼런스 템플릿 준비 요청
+  - signal name: `requestReferenceTemplatePreparation`
+  - payload: `projectId`, `preparationId`, `benchmarkAnalysisId`
+  - AI worker는 `fetchReferenceTemplatePreparationContext` activity로 benchmark profile/DNA/raw payload를 조회한다.
+  - 완료 시 `persistReferenceTemplatePreparationResult` activity로 `displayFramework`, `slots`, `sourceMappings`, `generationContext`를 저장한다.
+  - backend는 결과 callback 전까지 `PREPARING` 상태를 유지한다.
 - brief 승인 / revision
   - 기획안 확정 또는 보정
 - generation 요청
   - 승인된 브리프 기준 guide/script artifact 생성 시작
+  - optional payload:
+    - `selectedCreationMode`: `standard | reference_template`
+    - `benchmarkAnalysisId`
+    - `referenceTemplatePreparationId`
+    - `referenceTemplatePayload`
+  - `reference_template` 요청의 execution context에는 저장된 preparation 결과와 프론트가 보낸 bounded payload가 함께 포함된다.
 
 `POST /planning/refresh-options`는 별도 workflow signal이 아니라 `refresh_request` 타입의 planning message로 변환되어 전달된다.
 

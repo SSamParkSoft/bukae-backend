@@ -2,6 +2,7 @@ package com.java.bukae.project.workflow;
 
 import com.java.bukae.project.workflow.dto.ProjectWorkflowApproveBriefSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowCreateGenerationSignal;
+import com.java.bukae.project.workflow.dto.ProjectWorkflowPrepareReferenceTemplateSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowRequestBriefRevisionSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowStartRequest;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitBenchmarkSignal;
@@ -22,6 +23,8 @@ public interface TemporalWorkflowGateway {
     void approveBrief(ProjectWorkflowApproveBriefSignal request);
 
     void requestBriefRevision(ProjectWorkflowRequestBriefRevisionSignal request);
+
+    void requestReferenceTemplatePreparation(ProjectWorkflowPrepareReferenceTemplateSignal request);
 
     void requestGeneration(ProjectWorkflowCreateGenerationSignal request);
 

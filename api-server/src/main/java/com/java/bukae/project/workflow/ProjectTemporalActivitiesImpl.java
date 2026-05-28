@@ -8,6 +8,7 @@ import com.java.bukae.project.dto.internal.request.BenchmarkAnalysisCompleteRequ
 import com.java.bukae.project.dto.internal.request.GenerationCompleteRequest;
 import com.java.bukae.project.dto.internal.request.PlanningResultUpsertRequest;
 import com.java.bukae.project.dto.internal.request.ProjectFailureRecordRequest;
+import com.java.bukae.project.dto.internal.request.ReferenceTemplatePreparationCompleteRequest;
 import com.java.bukae.project.runtime.ProjectRuntimeInternalService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -199,6 +200,53 @@ public class ProjectTemporalActivitiesImpl implements ProjectTemporalActivities 
                 generationRequestId,
                 convertedPayload.guideContent() != null ? convertedPayload.guideContent().keySet() : java.util.Set.of(),
                 convertedPayload.scriptContent() != null ? convertedPayload.scriptContent().length() : 0
+        );
+    }
+
+    @Override
+    public Map<String, Object> fetchReferenceTemplatePreparationContext(Map<String, Object> request) {
+        UUID projectId = parseUuid(request, "projectId");
+        UUID preparationId = parseUuid(request, "preparationId");
+        log.info(
+                "Temporal persistence activity 시작: fetchReferenceTemplatePreparationContext project_id={} preparation_id={} request_keys={}",
+                projectId,
+                preparationId,
+                request.keySet()
+        );
+        Map<String, Object> response = objectMapper.convertValue(
+                projectRuntimeInternalService.getReferenceTemplatePreparationExecutionContext(projectId, preparationId),
+                MAP_TYPE
+        );
+        log.info(
+                "Temporal persistence activity 완료: fetchReferenceTemplatePreparationContext project_id={} preparation_id={} response_keys={}",
+                projectId,
+                preparationId,
+                response.keySet()
+        );
+        return response;
+    }
+
+    @Override
+    public void persistReferenceTemplatePreparationResult(Map<String, Object> request) {
+        UUID projectId = parseUuid(request, "projectId");
+        UUID preparationId = parseUuid(request, "preparationId");
+        Map<String, Object> payload = nestedPayload(request);
+        log.info(
+                "Temporal persistence activity 시작: persistReferenceTemplatePreparationResult project_id={} preparation_id={} request_keys={} payload_keys={}",
+                projectId,
+                preparationId,
+                request.keySet(),
+                payload.keySet()
+        );
+        ReferenceTemplatePreparationCompleteRequest convertedPayload = objectMapper.convertValue(
+                payload,
+                ReferenceTemplatePreparationCompleteRequest.class
+        );
+        projectRuntimeInternalService.completeReferenceTemplatePreparation(projectId, preparationId, convertedPayload);
+        log.info(
+                "Temporal persistence activity 완료: persistReferenceTemplatePreparationResult project_id={} preparation_id={}",
+                projectId,
+                preparationId
         );
     }
 

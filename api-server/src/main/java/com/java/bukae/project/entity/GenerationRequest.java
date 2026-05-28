@@ -15,8 +15,11 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
+import java.util.Map;
 import java.util.UUID;
 
 @Entity
@@ -59,6 +62,20 @@ public class GenerationRequest extends BaseTimeEntity {
     @Column(name = "model_route_version", length = 100)
     private String modelRouteVersion;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "selected_creation_mode", length = 50)
+    private SelectedCreationMode selectedCreationMode;
+
+    @Column(name = "benchmark_analysis_id", columnDefinition = "uuid")
+    private UUID benchmarkAnalysisId;
+
+    @Column(name = "reference_template_preparation_id", columnDefinition = "uuid")
+    private UUID referenceTemplatePreparationId;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "reference_template_payload", columnDefinition = "jsonb")
+    private Map<String, Object> referenceTemplatePayload;
+
     @Column(name = "started_at")
     private LocalDateTime startedAt;
 
@@ -82,6 +99,32 @@ public class GenerationRequest extends BaseTimeEntity {
             String promptBundleVersion,
             String modelRouteVersion
     ) {
+        return create(
+                projectId,
+                briefVersionId,
+                generationMode,
+                variantCount,
+                promptBundleVersion,
+                modelRouteVersion,
+                SelectedCreationMode.STANDARD,
+                null,
+                null,
+                null
+        );
+    }
+
+    public static GenerationRequest create(
+            UUID projectId,
+            UUID briefVersionId,
+            String generationMode,
+            int variantCount,
+            String promptBundleVersion,
+            String modelRouteVersion,
+            SelectedCreationMode selectedCreationMode,
+            UUID benchmarkAnalysisId,
+            UUID referenceTemplatePreparationId,
+            Map<String, Object> referenceTemplatePayload
+    ) {
         return GenerationRequest.builder()
                 .generationRequestId(UUID.randomUUID())
                 .projectId(projectId)
@@ -91,6 +134,10 @@ public class GenerationRequest extends BaseTimeEntity {
                 .variantCount(variantCount)
                 .promptBundleVersion(promptBundleVersion)
                 .modelRouteVersion(modelRouteVersion)
+                .selectedCreationMode(SelectedCreationMode.defaultIfNull(selectedCreationMode))
+                .benchmarkAnalysisId(benchmarkAnalysisId)
+                .referenceTemplatePreparationId(referenceTemplatePreparationId)
+                .referenceTemplatePayload(referenceTemplatePayload)
                 .startedAt(LocalDateTime.now())
                 .build();
     }

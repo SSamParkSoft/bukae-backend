@@ -25,6 +25,12 @@ public record GenerationResponse(
         String generationMode,
         @Schema(description = "생성 variant 수", example = "1")
         int variantCount,
+        @Schema(description = "제작 방식", example = "reference_template")
+        String selectedCreationMode,
+        @Schema(description = "레퍼런스 템플릿 기준 benchmark analysis ID")
+        UUID benchmarkAnalysisId,
+        @Schema(description = "레퍼런스 템플릿 준비 ID")
+        UUID referenceTemplatePreparationId,
         @Schema(description = "Prompt bundle version")
         String promptBundleVersion,
         @Schema(description = "Model route version")
@@ -148,6 +154,66 @@ public record GenerationResponse(
         @Schema(description = "수정 일시")
         LocalDateTime updatedAt
 ) {
+    public GenerationResponse(
+            UUID projectId,
+            UUID generationRequestId,
+            UUID briefVersionId,
+            String generationStatus,
+            String generationMode,
+            int variantCount,
+            String promptBundleVersion,
+            String modelRouteVersion,
+            String guideUrl,
+            String scriptUrl,
+            Map<String, Object> guidePreview,
+            String scriptPreview,
+            Map<String, Object> qaSurface,
+            Map<String, Object> evaluationTrace,
+            Map<String, Object> latencyTrace,
+            Map<String, Object> generationQualityReview,
+            Map<String, Object> variantBundle,
+            List<GeneratedArtifactResponse> artifacts,
+            String lastErrorCode,
+            String lastErrorMessage,
+            FailureSurfaceResponse failure,
+            String projectStatus,
+            String currentStep,
+            LocalDateTime startedAt,
+            LocalDateTime completedAt,
+            LocalDateTime updatedAt
+    ) {
+        this(
+                projectId,
+                generationRequestId,
+                briefVersionId,
+                generationStatus,
+                generationMode,
+                variantCount,
+                "standard",
+                null,
+                null,
+                promptBundleVersion,
+                modelRouteVersion,
+                guideUrl,
+                scriptUrl,
+                guidePreview,
+                scriptPreview,
+                qaSurface,
+                evaluationTrace,
+                latencyTrace,
+                generationQualityReview,
+                variantBundle,
+                artifacts,
+                lastErrorCode,
+                lastErrorMessage,
+                failure,
+                projectStatus,
+                currentStep,
+                startedAt,
+                completedAt,
+                updatedAt
+        );
+    }
 
     public static GenerationResponse from(
             GenerationRequest generationRequest,
@@ -170,6 +236,11 @@ public record GenerationResponse(
                 generationRequest.getStatus().name(),
                 generationRequest.getGenerationMode(),
                 generationRequest.getVariantCount(),
+                com.java.bukae.project.entity.SelectedCreationMode
+                        .defaultIfNull(generationRequest.getSelectedCreationMode())
+                        .wireValue(),
+                generationRequest.getBenchmarkAnalysisId(),
+                generationRequest.getReferenceTemplatePreparationId(),
                 generationRequest.getPromptBundleVersion(),
                 generationRequest.getModelRouteVersion(),
                 guideUrl,

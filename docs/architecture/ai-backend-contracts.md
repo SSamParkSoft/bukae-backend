@@ -95,6 +95,32 @@
     - 특정 slot이 LLM score 2 이상이고 pt.2 답변이 1회 이상 있으면, selector는 blocking list에 남아 있어도 같은 slot을 반복 질문하지 않는다.
   - revise 흐름에서는 `reopened_slots`, `priority_slots`, `revision_target_slots`, `requested_values`가 포함되어 수정 요청으로 다시 열린 슬롯을 surface에서 바로 읽을 수 있다.
 - generation execution context는 planning 단계의 `canonicalSlotState`를 포함할 수 있다.
+- 레퍼런스 템플릿 제작 방식은 별도 durable async preparation으로 실행한다.
+  - 사용자 API:
+    - `POST /api/v1/projects/{projectId}/planning/reference-template/preparations`
+    - `GET /api/v1/projects/{projectId}/planning/reference-template/preparations/{preparationId}`
+  - POST는 `benchmarkAnalysisId`를 받을 수 있고, 생략 시 최신 완료 benchmark analysis를 사용한다.
+  - backend는 `reference_template_preparations`에 `QUEUED | PREPARING | COMPLETED | FAILED` 상태와 결과 payload를 저장한다.
+  - workflow signal: `requestReferenceTemplatePreparation`
+    - payload: `projectId`, `preparationId`, `benchmarkAnalysisId`
+  - persistence activities:
+    - `fetchReferenceTemplatePreparationContext`
+      - input: `projectId`, `preparationId`
+      - output: `projectId`, `preparationId`, `benchmarkAnalysisId`, `benchmarkProfile`, `benchmarkDna`, `analysisRawPayload`
+    - `persistReferenceTemplatePreparationResult`
+      - input: `projectId`, `preparationId`, `payload`
+      - payload keys: `displayFramework`, `slots`, `sourceMappings`, `generationContext`
+  - backend는 AI worker 결과가 도착하기 전까지 준비 요청을 완료 처리하지 않는다.
+- generation 요청은 제작 방식 컨텍스트를 추가로 전달할 수 있다.
+  - 사용자 API request body optional fields:
+    - `selectedCreationMode`: `standard | reference_template`
+    - `benchmarkAnalysisId`
+    - `referenceTemplatePreparationId`
+    - `referenceTemplatePayload`
+  - `selectedCreationMode=reference_template`이면 완료된 `referenceTemplatePreparationId`가 필요하다.
+  - `referenceTemplatePayload`는 backend에서 64KB 이하로 제한하며, 사용자가 최종 화면에서 편집한 슬롯/입력 상태를 담는다.
+  - workflow generation signal과 generation execution context는 같은 필드를 포함한다.
+  - 기존 요청에서 위 필드를 생략하면 `standard`로 처리되어 기존 generation behavior를 유지한다.
 - generation 결과 surface는 `revision_hints`를 함께 담아 scene/script 재작성 포커스를 추적할 수 있어야 한다.
 
 ## 수정 시 같이 볼 곳

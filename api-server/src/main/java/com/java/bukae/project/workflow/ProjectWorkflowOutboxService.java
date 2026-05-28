@@ -13,6 +13,7 @@ import com.java.bukae.project.repository.ProjectWorkflowOutboxRepository;
 import com.java.bukae.project.runtime.ProjectRuntimeInternalService;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowApproveBriefSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowCreateGenerationSignal;
+import com.java.bukae.project.workflow.dto.ProjectWorkflowPrepareReferenceTemplateSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowRequestBriefRevisionSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowStartRequest;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitBenchmarkSignal;
@@ -105,6 +106,15 @@ public class ProjectWorkflowOutboxService {
 
     public UUID enqueue(ProjectWorkflowRequestBriefRevisionSignal signal) {
         return enqueue(ProjectWorkflowOutboxSignalType.REQUEST_BRIEF_REVISION, signal.projectId(), "request_brief_revision", signal);
+    }
+
+    public UUID enqueue(ProjectWorkflowPrepareReferenceTemplateSignal signal) {
+        return enqueue(
+                ProjectWorkflowOutboxSignalType.REQUEST_REFERENCE_TEMPLATE_PREPARATION,
+                signal.projectId(),
+                "request_reference_template_preparation",
+                signal
+        );
     }
 
     public UUID enqueue(ProjectWorkflowCreateGenerationSignal signal) {
@@ -310,7 +320,7 @@ public class ProjectWorkflowOutboxService {
     private String sourceFromSignal(ProjectWorkflowOutboxSignalType signalType) {
         return switch (signalType) {
             case SUBMIT_BENCHMARK -> "benchmark";
-            case SUBMIT_INTAKE, SUBMIT_PLANNING_MESSAGE, REQUEST_BRIEF_REVISION -> "planning";
+            case SUBMIT_INTAKE, SUBMIT_PLANNING_MESSAGE, REQUEST_BRIEF_REVISION, REQUEST_REFERENCE_TEMPLATE_PREPARATION -> "planning";
             case REQUEST_GENERATION -> "generation";
             case START_PROJECT, APPROVE_BRIEF -> "project";
         };
@@ -319,7 +329,7 @@ public class ProjectWorkflowOutboxService {
     private String failureStageFromSignal(ProjectWorkflowOutboxSignalType signalType) {
         return switch (signalType) {
             case SUBMIT_BENCHMARK -> "BENCHMARK_ANALYSIS";
-            case SUBMIT_INTAKE, SUBMIT_PLANNING_MESSAGE, REQUEST_BRIEF_REVISION -> "PLANNING";
+            case SUBMIT_INTAKE, SUBMIT_PLANNING_MESSAGE, REQUEST_BRIEF_REVISION, REQUEST_REFERENCE_TEMPLATE_PREPARATION -> "PLANNING";
             case REQUEST_GENERATION -> "GENERATION";
             case START_PROJECT, APPROVE_BRIEF -> "PROJECT_CREATED";
         };
@@ -440,6 +450,11 @@ public class ProjectWorkflowOutboxService {
             case REQUEST_BRIEF_REVISION -> {
                 temporalWorkflowGateway.requestBriefRevision(
                         objectMapper.convertValue(command.payload(), ProjectWorkflowRequestBriefRevisionSignal.class));
+                return true;
+            }
+            case REQUEST_REFERENCE_TEMPLATE_PREPARATION -> {
+                temporalWorkflowGateway.requestReferenceTemplatePreparation(
+                        objectMapper.convertValue(command.payload(), ProjectWorkflowPrepareReferenceTemplateSignal.class));
                 return true;
             }
             case REQUEST_GENERATION -> {

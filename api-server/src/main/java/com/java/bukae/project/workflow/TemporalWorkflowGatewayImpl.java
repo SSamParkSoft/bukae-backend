@@ -4,6 +4,7 @@ import com.java.bukae.common.constants.MdcConstants;
 import com.java.bukae.common.logging.MdcScope;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowApproveBriefSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowCreateGenerationSignal;
+import com.java.bukae.project.workflow.dto.ProjectWorkflowPrepareReferenceTemplateSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowRequestBriefRevisionSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowStartRequest;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitBenchmarkSignal;
@@ -148,6 +149,20 @@ public class TemporalWorkflowGatewayImpl implements TemporalWorkflowGateway {
                 Map.of(
                         "briefVersionId", request.briefVersionId(),
                         "revisionNoteLength", request.revisionNote() != null ? request.revisionNote().length() : 0
+                ),
+                request
+        );
+    }
+
+    @Override
+    public void requestReferenceTemplatePreparation(ProjectWorkflowPrepareReferenceTemplateSignal request) {
+        dispatchSignal(
+                request.projectId(),
+                "requestReferenceTemplatePreparation",
+                signalWorkflow(request.projectId())::requestReferenceTemplatePreparation,
+                Map.of(
+                        "preparationId", request.preparationId(),
+                        "benchmarkAnalysisId", request.benchmarkAnalysisId()
                 ),
                 request
         );

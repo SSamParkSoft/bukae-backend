@@ -10,10 +10,12 @@ import com.java.bukae.project.dto.internal.request.BenchmarkAnalysisCompleteRequ
 import com.java.bukae.project.dto.internal.request.GenerationCompleteRequest;
 import com.java.bukae.project.dto.internal.request.PlanningResultUpsertRequest;
 import com.java.bukae.project.dto.internal.request.ProjectFailureRecordRequest;
+import com.java.bukae.project.dto.internal.request.ReferenceTemplatePreparationCompleteRequest;
 import com.java.bukae.project.dto.internal.response.BenchmarkExecutionContextResponse;
 import com.java.bukae.project.dto.internal.response.GenerationExecutionContextResponse;
 import com.java.bukae.project.dto.internal.response.PlanningExecutionContextResponse;
 import com.java.bukae.project.dto.internal.response.PlanningResultPersistenceResponse;
+import com.java.bukae.project.dto.internal.response.ReferenceTemplatePreparationExecutionContextResponse;
 import com.java.bukae.project.entity.BenchmarkAnalysisView;
 import com.java.bukae.project.dto.response.GeneratedArtifactResponse;
 import com.java.bukae.project.entity.BenchmarkAnalysis;
@@ -42,6 +44,7 @@ import com.java.bukae.project.entity.ProjectEventType;
 import com.java.bukae.project.entity.ProjectRuntimeCallbackReceipt;
 import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectView;
+import com.java.bukae.project.entity.ReferenceTemplatePreparation;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.BenchmarkAnalysisViewRepository;
 import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
@@ -59,6 +62,7 @@ import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectRuntimeCallbackReceiptRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
+import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -106,6 +110,7 @@ public class ProjectRuntimeInternalService {
     private final GenerationRequestRepository generationRequestRepository;
     private final GeneratedArtifactRepository generatedArtifactRepository;
     private final GenerationViewRepository generationViewRepository;
+    private final ReferenceTemplatePreparationRepository referenceTemplatePreparationRepository;
     private final BenchmarkExecutionContextAssembler benchmarkExecutionContextAssembler;
     private final PlanningExecutionContextAssembler planningExecutionContextAssembler;
     private final GenerationExecutionContextAssembler generationExecutionContextAssembler;
@@ -587,14 +592,16 @@ public class ProjectRuntimeInternalService {
                         projectId
                 )
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "brief version을 찾을 수 없습니다."));
-        BenchmarkAnalysis benchmarkAnalysis = benchmarkAnalysisRepository.findTopByProjectIdAndStatusOrderByCompletedAtDesc(
-                        projectId,
-                        BenchmarkAnalysisStatus.COMPLETED
-                )
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark analysis를 찾을 수 없습니다."));
+        BenchmarkAnalysis benchmarkAnalysis = resolveGenerationBenchmarkAnalysis(projectId, generationRequest);
         ProductFactSheet factSheet = productFactSheetRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "product fact sheet를 찾을 수 없습니다."));
         PlanningView planningView = planningViewRepository.findById(projectId).orElse(null);
+        ReferenceTemplatePreparation referenceTemplatePreparation = generationRequest.getReferenceTemplatePreparationId() != null
+                ? referenceTemplatePreparationRepository.findByPreparationIdAndProjectId(
+                        generationRequest.getReferenceTemplatePreparationId(),
+                        projectId
+                ).orElse(null)
+                : null;
         return generationExecutionContextAssembler.assemble(
                 projectId,
                 generationRequestId,
@@ -602,8 +609,70 @@ public class ProjectRuntimeInternalService {
                 briefVersion,
                 benchmarkAnalysis,
                 factSheet,
-                planningView
+                planningView,
+                referenceTemplatePreparation
         );
+    }
+
+    private BenchmarkAnalysis resolveGenerationBenchmarkAnalysis(UUID projectId, GenerationRequest generationRequest) {
+        if (generationRequest.getBenchmarkAnalysisId() != null) {
+            BenchmarkAnalysis benchmarkAnalysis = benchmarkAnalysisRepository.findById(generationRequest.getBenchmarkAnalysisId())
+                    .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark analysis를 찾을 수 없습니다."));
+            if (!Objects.equals(benchmarkAnalysis.getProjectId(), projectId)) {
+                throw new BusinessException(ErrorCode.NOT_FOUND, "benchmark analysis를 찾을 수 없습니다.");
+            }
+            return benchmarkAnalysis;
+        }
+        return benchmarkAnalysisRepository.findTopByProjectIdAndStatusOrderByCompletedAtDesc(
+                        projectId,
+                        BenchmarkAnalysisStatus.COMPLETED
+                )
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark analysis를 찾을 수 없습니다."));
+    }
+
+    public ReferenceTemplatePreparationExecutionContextResponse getReferenceTemplatePreparationExecutionContext(
+            UUID projectId,
+            UUID preparationId
+    ) {
+        ReferenceTemplatePreparation preparation = referenceTemplatePreparationRepository
+                .findByPreparationIdAndProjectId(preparationId, projectId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "레퍼런스 템플릿 준비 요청을 찾을 수 없습니다."));
+        BenchmarkAnalysis benchmarkAnalysis = benchmarkAnalysisRepository.findById(preparation.getBenchmarkAnalysisId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark analysis를 찾을 수 없습니다."));
+        if (!Objects.equals(benchmarkAnalysis.getProjectId(), projectId)) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "benchmark analysis를 찾을 수 없습니다.");
+        }
+        return new ReferenceTemplatePreparationExecutionContextResponse(
+                projectId,
+                preparationId,
+                preparation.getBenchmarkAnalysisId(),
+                benchmarkAnalysis.getBenchmarkProfile() != null ? benchmarkAnalysis.getBenchmarkProfile() : Map.of(),
+                benchmarkAnalysis.getBenchmarkDna() != null ? benchmarkAnalysis.getBenchmarkDna() : Map.of(),
+                benchmarkAnalysis.getAnalysisRawPayload() != null ? benchmarkAnalysis.getAnalysisRawPayload() : Map.of()
+        );
+    }
+
+    @Transactional
+    public void completeReferenceTemplatePreparation(
+            UUID projectId,
+            UUID preparationId,
+            ReferenceTemplatePreparationCompleteRequest request
+    ) {
+        ReferenceTemplatePreparation preparation = referenceTemplatePreparationRepository
+                .findByPreparationIdAndProjectId(preparationId, projectId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "레퍼런스 템플릿 준비 요청을 찾을 수 없습니다."));
+        if (!claimRuntimeCallback(
+                projectId,
+                "reference_template_preparation_complete",
+                checksum(projectId + ":" + preparationId + ":" + request.toResultPayload()),
+                Map.of("preparationId", preparationId.toString())
+        )) {
+            log.info("중복 reference template preparation 완료 receipt를 무시합니다: project_id={} preparation_id={}",
+                    projectId, preparationId);
+            return;
+        }
+        preparation.complete(request.toResultPayload());
+        referenceTemplatePreparationRepository.save(preparation);
     }
 
     @Transactional

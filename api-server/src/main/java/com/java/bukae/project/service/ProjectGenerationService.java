@@ -20,6 +20,9 @@ import com.java.bukae.project.entity.ProjectEvent;
 import com.java.bukae.project.entity.ProjectEventType;
 import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectView;
+import com.java.bukae.project.entity.ReferenceTemplatePreparation;
+import com.java.bukae.project.entity.ReferenceTemplatePreparationStatus;
+import com.java.bukae.project.entity.SelectedCreationMode;
 import com.java.bukae.project.repository.BriefVersionRepository;
 import com.java.bukae.project.repository.GeneratedArtifactRepository;
 import com.java.bukae.project.repository.GenerationRequestRepository;
@@ -27,6 +30,7 @@ import com.java.bukae.project.repository.GenerationViewRepository;
 import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
+import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
 import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowCreateGenerationSignal;
 import lombok.RequiredArgsConstructor;
@@ -48,6 +52,7 @@ public class ProjectGenerationService {
 
     private static final String PROMPT_BUNDLE_VERSION = "mvp.prompt.v1";
     private static final String MODEL_ROUTE_VERSION = "template.route.v1";
+    private static final int MAX_REFERENCE_TEMPLATE_PAYLOAD_BYTES = 65_536;
 
     private final ProjectRepository projectRepository;
     private final ProjectViewRepository projectViewRepository;
@@ -56,6 +61,7 @@ public class ProjectGenerationService {
     private final GenerationRequestRepository generationRequestRepository;
     private final GeneratedArtifactRepository generatedArtifactRepository;
     private final GenerationViewRepository generationViewRepository;
+    private final ReferenceTemplatePreparationRepository referenceTemplatePreparationRepository;
     private final ProjectWorkflowOutboxService projectWorkflowOutboxService;
     private final ProductEventRecorder productEventRecorder;
     private final ProjectCommandReservationService commandReservationService;
@@ -65,9 +71,16 @@ public class ProjectGenerationService {
         Project project = findOwnedProjectOrThrow(projectId, userId);
         int variantCount = request.variantCount() != null ? request.variantCount() : 1;
         String generationMode = hasText(request.generationMode()) ? request.generationMode().trim() : "single";
+        GenerationCreationContext creationContext = resolveCreationContext(projectId, request);
 
         if (project.getStatus() == ProjectStatus.GENERATION_IN_PROGRESS) {
-            return resolveDuplicateInFlightGeneration(project, request.briefVersionId(), generationMode, variantCount);
+            return resolveDuplicateInFlightGeneration(
+                    project,
+                    request.briefVersionId(),
+                    generationMode,
+                    variantCount,
+                    creationContext
+            );
         }
         assertGenerationEntryReady(project);
 
@@ -79,7 +92,8 @@ public class ProjectGenerationService {
                 Map.of(
                         "briefVersionId", briefVersion.getBriefVersionId().toString(),
                         "generationMode", generationMode,
-                        "variantCount", variantCount
+                        "variantCount", variantCount,
+                        "selectedCreationMode", creationContext.selectedCreationMode().wireValue()
                 )
         );
 
@@ -99,7 +113,11 @@ public class ProjectGenerationService {
                 generationMode,
                 variantCount,
                 PROMPT_BUNDLE_VERSION,
-                MODEL_ROUTE_VERSION
+                MODEL_ROUTE_VERSION,
+                creationContext.selectedCreationMode(),
+                creationContext.benchmarkAnalysisId(),
+                creationContext.referenceTemplatePreparationId(),
+                creationContext.referenceTemplatePayload()
         );
         generationRequest.updateStatus(GenerationStatus.PREPARING);
         generationRequestRepository.save(generationRequest);
@@ -110,7 +128,8 @@ public class ProjectGenerationService {
                 "생성이 시작되었습니다.",
                 Map.of(
                         "generationRequestId", generationRequest.getGenerationRequestId().toString(),
-                        "briefVersionId", briefVersion.getBriefVersionId().toString()
+                        "briefVersionId", briefVersion.getBriefVersionId().toString(),
+                        "selectedCreationMode", creationContext.selectedCreationMode().wireValue()
                 )
         ));
         productEventRecorder.recordProjectEvent(
@@ -123,7 +142,8 @@ public class ProjectGenerationService {
                         "generation_request_id", generationRequest.getGenerationRequestId().toString(),
                         "brief_version_id", briefVersion.getBriefVersionId().toString(),
                         "generation_mode", generationMode,
-                        "variant_count", variantCount
+                        "variant_count", variantCount,
+                        "selected_creation_mode", creationContext.selectedCreationMode().wireValue()
                 )
         );
 
@@ -149,7 +169,11 @@ public class ProjectGenerationService {
                 generationRequest.getGenerationRequestId(),
                 briefVersion.getBriefVersionId(),
                 generationMode,
-                variantCount
+                variantCount,
+                creationContext.selectedCreationMode().wireValue(),
+                creationContext.benchmarkAnalysisId(),
+                creationContext.referenceTemplatePreparationId(),
+                creationContext.referenceTemplatePayload()
         );
         projectWorkflowOutboxService.enqueue(generationSignal);
 
@@ -170,7 +194,8 @@ public class ProjectGenerationService {
             Project project,
             UUID requestedBriefVersionId,
             String generationMode,
-            int variantCount
+            int variantCount,
+            GenerationCreationContext creationContext
     ) {
         GenerationRequest latestRequest = generationRequestRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "이미 생성이 진행 중입니다."));
@@ -180,7 +205,13 @@ public class ProjectGenerationService {
         if (expectedBriefVersionId != null
                 && Objects.equals(latestRequest.getBriefVersionId(), expectedBriefVersionId)
                 && Objects.equals(latestRequest.getGenerationMode(), generationMode)
-                && Objects.equals(latestRequest.getVariantCount(), variantCount)) {
+                && Objects.equals(latestRequest.getVariantCount(), variantCount)
+                && Objects.equals(
+                        SelectedCreationMode.defaultIfNull(latestRequest.getSelectedCreationMode()),
+                        creationContext.selectedCreationMode()
+                )
+                && Objects.equals(latestRequest.getBenchmarkAnalysisId(), creationContext.benchmarkAnalysisId())
+                && Objects.equals(latestRequest.getReferenceTemplatePreparationId(), creationContext.referenceTemplatePreparationId())) {
             log.info("generation in-flight 중복 요청 무시: project_id={} generation_request_id={}",
                     project.getProjectId(), latestRequest.getGenerationRequestId());
             return GenerationResponse.from(
@@ -222,6 +253,57 @@ public class ProjectGenerationService {
         return generationView != null
                 && Boolean.TRUE.equals(generationView.getFailureRetryable())
                 && "generation".equalsIgnoreCase(generationView.getFailureSource());
+    }
+
+    private GenerationCreationContext resolveCreationContext(UUID projectId, CreateGenerationRequest request) {
+        SelectedCreationMode selectedCreationMode = resolveSelectedCreationMode(request.selectedCreationMode());
+        Map<String, Object> referenceTemplatePayload = copyObjectMap(request.referenceTemplatePayload());
+        validateReferenceTemplatePayloadSize(referenceTemplatePayload);
+
+        if (selectedCreationMode != SelectedCreationMode.REFERENCE_TEMPLATE) {
+            return new GenerationCreationContext(selectedCreationMode, null, null, Map.of());
+        }
+
+        UUID preparationId = request.referenceTemplatePreparationId();
+        if (preparationId == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "reference_template 생성은 referenceTemplatePreparationId가 필요합니다.");
+        }
+        ReferenceTemplatePreparation preparation = referenceTemplatePreparationRepository
+                .findByPreparationIdAndProjectId(preparationId, projectId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "레퍼런스 템플릿 준비 요청을 찾을 수 없습니다."));
+        if (preparation.getStatus() != ReferenceTemplatePreparationStatus.COMPLETED) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "완료된 레퍼런스 템플릿 준비 결과만 generation에 사용할 수 있습니다.");
+        }
+        UUID benchmarkAnalysisId = request.benchmarkAnalysisId() != null
+                ? request.benchmarkAnalysisId()
+                : preparation.getBenchmarkAnalysisId();
+        if (!Objects.equals(benchmarkAnalysisId, preparation.getBenchmarkAnalysisId())) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "benchmarkAnalysisId와 referenceTemplatePreparationId가 서로 일치하지 않습니다.");
+        }
+        return new GenerationCreationContext(
+                selectedCreationMode,
+                benchmarkAnalysisId,
+                preparation.getPreparationId(),
+                referenceTemplatePayload
+        );
+    }
+
+    private SelectedCreationMode resolveSelectedCreationMode(String rawMode) {
+        try {
+            return SelectedCreationMode.defaultIfNull(SelectedCreationMode.fromWireValue(rawMode));
+        } catch (IllegalArgumentException exception) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, exception.getMessage());
+        }
+    }
+
+    private void validateReferenceTemplatePayloadSize(Map<String, Object> referenceTemplatePayload) {
+        if (referenceTemplatePayload == null || referenceTemplatePayload.isEmpty()) {
+            return;
+        }
+        int byteSize = referenceTemplatePayload.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        if (byteSize > MAX_REFERENCE_TEMPLATE_PAYLOAD_BYTES) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "referenceTemplatePayload는 64KB를 초과할 수 없습니다.");
+        }
     }
 
     public GenerationResponse getGeneration(UUID projectId, UUID generationRequestId, UUID userId) {
@@ -359,6 +441,14 @@ public class ProjectGenerationService {
 
     private boolean hasText(String value) {
         return value != null && !value.isBlank();
+    }
+
+    private record GenerationCreationContext(
+            SelectedCreationMode selectedCreationMode,
+            UUID benchmarkAnalysisId,
+            UUID referenceTemplatePreparationId,
+            Map<String, Object> referenceTemplatePayload
+    ) {
     }
 
     private Project findOwnedProjectOrThrow(UUID projectId, UUID userId) {
