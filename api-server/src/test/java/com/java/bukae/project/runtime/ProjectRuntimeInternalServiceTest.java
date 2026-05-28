@@ -1601,6 +1601,56 @@ class ProjectRuntimeInternalServiceTest {
     }
 
     @Test
+    @DisplayName("reference template preparation 실패는 프로젝트 전체가 아니라 준비 요청만 실패 처리한다")
+    void recordProjectFailure_shouldMarkReferenceTemplatePreparationFailedOnly() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "reference template preparation failure 프로젝트");
+        project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.INTAKE_FORM);
+        UUID benchmarkAnalysisId = UUID.randomUUID();
+        ReferenceTemplatePreparation preparation = ReferenceTemplatePreparation.create(
+                project.getProjectId(),
+                benchmarkAnalysisId,
+                Map.of("benchmarkAnalysisId", benchmarkAnalysisId.toString())
+        );
+        preparation.markPreparing();
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(referenceTemplatePreparationRepository.findByPreparationIdAndProjectId(
+                preparation.getPreparationId(),
+                project.getProjectId()
+        )).willReturn(Optional.of(preparation));
+
+        projectRuntimeInternalService.recordProjectFailure(
+                project.getProjectId(),
+                new ProjectFailureRecordRequest(
+                        "requestReferenceTemplatePreparation",
+                        "handle_reference_template_preparation",
+                        "INTAKE_FORM",
+                        "llm_structured_output_failed",
+                        "AI 응답 구조를 검증하지 못했습니다.",
+                        false,
+                        "처음부터 다시 시도해 주세요.",
+                        "reference_template_preparation",
+                        "2026-05-29T10:00:00",
+                        "llm_structured_output_failed",
+                        "AI 응답 구조를 검증하지 못했습니다.",
+                        null,
+                        null,
+                        null,
+                        preparation.getPreparationId()
+                )
+        );
+
+        assertThat(preparation.getStatus()).isEqualTo(ReferenceTemplatePreparationStatus.FAILED);
+        assertThat(preparation.getLastErrorCode()).isEqualTo("llm_structured_output_failed");
+        verify(referenceTemplatePreparationRepository).save(preparation);
+        verify(projectRepository, never()).save(any(Project.class));
+        verify(projectViewRepository, never()).save(any());
+        verify(projectEventRepository).save(any(ProjectEvent.class));
+        verifyNoInteractions(productEventRecorder);
+    }
+
+    @Test
     @DisplayName("취소된 프로젝트의 benchmark 완료 콜백은 무시해야 한다")
     void completeBenchmarkAnalysis_shouldIgnoreCancelledProject() {
         UUID userId = UUID.randomUUID();

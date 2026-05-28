@@ -816,6 +816,18 @@ public class ProjectRuntimeInternalService {
         String suggestedAction = defaultIfBlank(request.suggestedAction(), "설정과 입력값을 확인한 뒤 다시 시도해 주세요.");
         String errorCode = defaultIfBlank(request.errorCode(), failureCategory);
         String errorMessage = defaultIfBlank(request.errorMessage(), failureSummary);
+        if ("reference_template_preparation".equalsIgnoreCase(failureSource)) {
+            recordReferenceTemplatePreparationFailure(
+                    projectId,
+                    request,
+                    failureCategory,
+                    failureSummary,
+                    occurredAt,
+                    errorCode,
+                    errorMessage
+            );
+            return;
+        }
         GenerationRequest requestedGenerationRequest = resolveRequestedGenerationFailureRequest(projectId, request, failureSource);
         if (!claimRuntimeCallback(
                 projectId,
@@ -1048,6 +1060,57 @@ public class ProjectRuntimeInternalService {
                         "source", failureSource
                 )
         );
+    }
+
+    private void recordReferenceTemplatePreparationFailure(
+            UUID projectId,
+            ProjectFailureRecordRequest request,
+            String failureCategory,
+            String failureSummary,
+            LocalDateTime occurredAt,
+            String errorCode,
+            String errorMessage
+    ) {
+        UUID preparationId = request.referenceTemplatePreparationId();
+        if (preparationId == null) {
+            log.warn("reference template preparation failure callback ignored because preparationId is missing: project_id={} failure_category={}",
+                    projectId, failureCategory);
+            return;
+        }
+        ReferenceTemplatePreparation preparation = referenceTemplatePreparationRepository
+                .findByPreparationIdAndProjectId(preparationId, projectId)
+                .orElse(null);
+        if (preparation == null) {
+            log.warn("reference template preparation failure callback ignored because preparation row is missing: project_id={} preparation_id={} failure_category={}",
+                    projectId, preparationId, failureCategory);
+            return;
+        }
+        if (preparation.getStatus() == ReferenceTemplatePreparationStatus.FAILED
+                && Objects.equals(preparation.getLastErrorCode(), errorCode)
+                && Objects.equals(preparation.getLastErrorMessage(), errorMessage)) {
+            log.info("중복 reference template preparation failure record를 무시합니다: project_id={} preparation_id={} failure_category={}",
+                    projectId, preparationId, failureCategory);
+            return;
+        }
+
+        preparation.markFailed(errorCode, errorMessage);
+        referenceTemplatePreparationRepository.save(preparation);
+        projectEventRepository.save(ProjectEvent.create(
+                projectId,
+                ProjectEventType.PROJECT_FAILED,
+                failureSummary,
+                Map.of(
+                        "signalName", defaultIfBlank(request.signalName(), ""),
+                        "operationName", defaultIfBlank(request.operationName(), ""),
+                        "failureStage", defaultIfBlank(request.failureStage(), ""),
+                        "failureCategory", failureCategory,
+                        "retryable", request.retryable(),
+                        "suggestedAction", defaultIfBlank(request.suggestedAction(), "처음부터 다시 시도해 주세요."),
+                        "source", "reference_template_preparation",
+                        "preparationId", preparationId.toString(),
+                        "occurredAt", occurredAt.toString()
+                )
+        ));
     }
 
     private boolean isDuplicatePlanningFailure(

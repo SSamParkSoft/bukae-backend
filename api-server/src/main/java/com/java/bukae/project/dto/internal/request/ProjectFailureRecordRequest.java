@@ -16,8 +16,44 @@ public record ProjectFailureRecordRequest(
         String errorMessage,
         UUID planningSessionId,
         UUID attemptId,
-        UUID generationRequestId
+        UUID generationRequestId,
+        UUID referenceTemplatePreparationId
 ) {
+    public ProjectFailureRecordRequest(
+            String signalName,
+            String operationName,
+            String failureStage,
+            String failureCategory,
+            String failureSummary,
+            boolean retryable,
+            String suggestedAction,
+            String source,
+            String occurredAt,
+            String errorCode,
+            String errorMessage,
+            UUID planningSessionId,
+            UUID attemptId,
+            UUID generationRequestId
+    ) {
+        this(
+                signalName,
+                operationName,
+                failureStage,
+                failureCategory,
+                failureSummary,
+                retryable,
+                suggestedAction,
+                source,
+                occurredAt,
+                errorCode,
+                errorMessage,
+                planningSessionId,
+                attemptId,
+                generationRequestId,
+                null
+        );
+    }
+
     public ProjectFailureRecordRequest(
             String signalName,
             String operationName,
@@ -47,7 +83,8 @@ public record ProjectFailureRecordRequest(
                 errorMessage,
                 planningSessionId,
                 null,
-                generationRequestId
+                generationRequestId,
+                null
         );
     }
 }
