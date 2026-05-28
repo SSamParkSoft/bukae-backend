@@ -16,6 +16,7 @@ import com.java.bukae.project.entity.ProjectEventType;
 import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectView;
 import com.java.bukae.project.entity.ReferenceUsageMode;
+import com.java.bukae.project.entity.SelectedCreationMode;
 import com.java.bukae.project.repository.IntakeSubmissionRepository;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.ProductFactSheetRepository;
@@ -290,6 +291,7 @@ public class ProjectIntakeService {
         raw.put("shoot_environment", trimToNull(payload.shootEnvironment()));
         raw.put("core_material", trimToNull(payload.coreMaterial()));
         putReferenceTransferPayload(raw, payload);
+        putSelectedCreationModePayload(raw, payload);
         return raw;
     }
 
@@ -312,6 +314,7 @@ public class ProjectIntakeService {
         normalized.put("raw_input_summary", buildRawInputSummary(payload));
         normalized.put("input_quality", buildInputQualityPayload(payload, missingFields));
         putReferenceTransferPayload(normalized, payload);
+        putSelectedCreationModePayload(normalized, payload);
         normalized.put("fixed_inputs", buildFixedInputPayload(category, payload));
         return normalized;
     }
@@ -344,6 +347,7 @@ public class ProjectIntakeService {
         factSheet.put("shoot_environment", trimToNull(payload.shootEnvironment()));
         factSheet.put("core_material", trimToNull(payload.coreMaterial()));
         putReferenceTransferPayload(factSheet, payload);
+        putSelectedCreationModePayload(factSheet, payload);
         factSheet.put("must_include_phrases", List.of());
         factSheet.put("avoid_phrases", List.of());
         factSheet.put("strategic_gaps", missingFields);
@@ -437,6 +441,7 @@ public class ProjectIntakeService {
         fixedInputs.put("core_material", trimToNull(payload.coreMaterial()));
         fixedInputs.put("shoot_environment", trimToNull(payload.shootEnvironment()));
         putReferenceTransferPayload(fixedInputs, payload);
+        putSelectedCreationModePayload(fixedInputs, payload);
         return fixedInputs;
     }
 
@@ -450,6 +455,27 @@ public class ProjectIntakeService {
 
     private ReferenceUsageMode referenceUsageMode(SubmitIntakeRequest.IntakePayload payload) {
         return ReferenceUsageMode.defaultIfNull(payload.referenceUsageMode());
+    }
+
+    private void putSelectedCreationModePayload(
+            Map<String, Object> target,
+            SubmitIntakeRequest.IntakePayload payload
+    ) {
+        SelectedCreationMode selectedCreationMode = payload.selectedCreationMode();
+        if (selectedCreationMode == null) {
+            return;
+        }
+        target.put("selectedCreationMode", selectedCreationMode.wireValue());
+        target.put("selected_creation_mode", selectedCreationMode.wireValue());
+        if (payload.referenceTemplatePreparationId() != null) {
+            target.put("referenceTemplatePreparationId", payload.referenceTemplatePreparationId().toString());
+            target.put("reference_template_preparation_id", payload.referenceTemplatePreparationId().toString());
+        }
+        Map<String, Object> referenceTemplatePayload = copyObjectMap(payload.referenceTemplatePayload());
+        if (!referenceTemplatePayload.isEmpty()) {
+            target.put("referenceTemplatePayload", referenceTemplatePayload);
+            target.put("reference_template_payload", referenceTemplatePayload);
+        }
     }
 
     private Map<String, Object> canonicalizeRawPayloadForDuplicate(Map<String, Object> rawPayload) {
@@ -498,6 +524,19 @@ public class ProjectIntakeService {
                 .filter(value -> value != null && !value.isBlank())
                 .map(String::trim)
                 .toList();
+    }
+
+    private Map<String, Object> copyObjectMap(Object rawValue) {
+        Map<String, Object> normalized = new LinkedHashMap<>();
+        if (!(rawValue instanceof Map<?, ?> source)) {
+            return normalized;
+        }
+        for (Map.Entry<?, ?> entry : source.entrySet()) {
+            if (entry.getKey() != null && entry.getValue() != null) {
+                normalized.put(entry.getKey().toString(), entry.getValue());
+            }
+        }
+        return normalized;
     }
 
     private String trimToNull(String value) {

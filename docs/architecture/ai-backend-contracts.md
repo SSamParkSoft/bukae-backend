@@ -111,6 +111,11 @@
       - input: `projectId`, `preparationId`, `payload`
       - payload keys: `displayFramework`, `slots`, `sourceMappings`, `generationContext`
   - backend는 AI worker 결과가 도착하기 전까지 준비 요청을 완료 처리하지 않는다.
+- intake 제출은 레퍼런스 템플릿 선택 메타데이터를 보존할 수 있다.
+  - `payload.selectedCreationMode=reference_template`이면 raw/normalized/fixed input payload에 `selectedCreationMode`, `selected_creation_mode`를 함께 저장한다.
+  - `referenceTemplatePreparationId`와 `referenceTemplatePayload`가 함께 오면 camelCase/snake_case key를 모두 보존해 AI worker와 프론트 mapper가 같은 제출 상태를 읽을 수 있게 한다.
+  - 이 흐름은 실제 `IntakeSubmission`을 만들고 project를 `PLANNING_READY` / `PLANNING`으로 전이한다.
+  - 이후 슬롯 값 수정/확정은 planning message payload로 접수하며, 그 자체로 generation을 시작하지 않는다.
 - generation 요청은 제작 방식 컨텍스트를 추가로 전달할 수 있다.
   - 사용자 API request body optional fields:
     - `selectedCreationMode`: `standard | reference_template`

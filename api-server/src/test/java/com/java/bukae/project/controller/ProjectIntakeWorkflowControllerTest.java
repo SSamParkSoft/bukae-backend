@@ -6,6 +6,7 @@ import com.java.bukae.config.SecurityConfig;
 import com.java.bukae.project.dto.request.SubmitIntakeRequest;
 import com.java.bukae.project.dto.response.IntakeResponse;
 import com.java.bukae.project.entity.ReferenceUsageMode;
+import com.java.bukae.project.entity.SelectedCreationMode;
 import com.java.bukae.project.service.ProjectIntakeService;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
 import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
@@ -141,7 +142,12 @@ class ProjectIntakeWorkflowControllerTest {
                     "shootPlanned": false,
                     "coreMaterial": "앱 화면 녹화와 실제 사용 장면",
                     "referenceUsageMode": "structure_transfer",
-                    "referenceFocusPoint": "초반 훅 구조"
+                    "referenceFocusPoint": "초반 훅 구조",
+                    "selectedCreationMode": "reference_template",
+                    "referenceTemplatePreparationId": "550e8400-e29b-41d4-a716-446655440000",
+                    "referenceTemplatePayload": {
+                      "hook_slot": "문제 제기형"
+                    }
                   }
                 }
                 """;
@@ -163,6 +169,10 @@ class ProjectIntakeWorkflowControllerTest {
         verify(projectIntakeService).submitIntake(eq(projectId), eq(userId), requestCaptor.capture());
         assertThat(requestCaptor.getValue().payload().referenceUsageMode()).isEqualTo(ReferenceUsageMode.STRUCTURE_TRANSFER);
         assertThat(requestCaptor.getValue().payload().referenceFocusPoint()).isEqualTo("초반 훅 구조");
+        assertThat(requestCaptor.getValue().payload().selectedCreationMode()).isEqualTo(SelectedCreationMode.REFERENCE_TEMPLATE);
+        assertThat(requestCaptor.getValue().payload().referenceTemplatePreparationId())
+                .isEqualTo(UUID.fromString("550e8400-e29b-41d4-a716-446655440000"));
+        assertThat(requestCaptor.getValue().payload().referenceTemplatePayload()).containsEntry("hook_slot", "문제 제기형");
     }
 
     @Test

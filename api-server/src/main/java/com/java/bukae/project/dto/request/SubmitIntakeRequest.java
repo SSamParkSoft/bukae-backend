@@ -1,12 +1,16 @@
 package com.java.bukae.project.dto.request;
 
 import com.java.bukae.project.entity.ReferenceUsageMode;
+import com.java.bukae.project.entity.SelectedCreationMode;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+
+import java.util.Map;
+import java.util.UUID;
 
 @Schema(description = "기획 프리세팅 제출 요청")
 public record SubmitIntakeRequest(
@@ -57,7 +61,16 @@ public record SubmitIntakeRequest(
 
             @Size(max = 2000, message = "레퍼런스 집중 포인트는 2000자를 초과할 수 없습니다.")
             @Schema(description = "레퍼런스에서 참고하고 싶은 구체 포인트", example = "초반 훅 구조와 장면 전환 리듬")
-            String referenceFocusPoint
+            String referenceFocusPoint,
+
+            @Schema(description = "선택한 제작 방식. 레퍼런스 템플릿 선택 시 reference_template", example = "reference_template")
+            SelectedCreationMode selectedCreationMode,
+
+            @Schema(description = "선택한 레퍼런스 템플릿 준비 ID")
+            UUID referenceTemplatePreparationId,
+
+            @Schema(description = "레퍼런스 템플릿 선택 시 planning에 넘길 슬롯/입력 payload")
+            Map<String, Object> referenceTemplatePayload
     ) {
         public IntakePayload {
             referenceUsageMode = ReferenceUsageMode.defaultIfNull(referenceUsageMode);
@@ -81,6 +94,36 @@ public record SubmitIntakeRequest(
                     shootEnvironment,
                     coreMaterial,
                     ReferenceUsageMode.INSPIRATION_ONLY,
+                    null,
+                    null,
+                    null,
+                    null
+            );
+        }
+
+        public IntakePayload(
+                String categoryCustom,
+                String faceExposurePlan,
+                String faceExposureCustom,
+                Integer targetDurationSec,
+                Boolean shootPlanned,
+                String shootEnvironment,
+                String coreMaterial,
+                ReferenceUsageMode referenceUsageMode,
+                String referenceFocusPoint
+        ) {
+            this(
+                    categoryCustom,
+                    faceExposurePlan,
+                    faceExposureCustom,
+                    targetDurationSec,
+                    shootPlanned,
+                    shootEnvironment,
+                    coreMaterial,
+                    referenceUsageMode,
+                    referenceFocusPoint,
+                    null,
+                    null,
                     null
             );
         }

@@ -44,10 +44,12 @@
 - intake 제출
   - 기획 프리세팅 수집 완료
   - MVP에서는 heavy planning이 아니라 fast pt.1 질문 생성만 시작
+  - `payload.selectedCreationMode=reference_template`은 intake raw/normalized payload에 보존되며 project는 `PLANNING_READY` / `PLANNING`으로 전이된다.
 - planning message 제출
   - `slot_answer`: pt.1 질문 카드 응답 저장 / 경량 병합
   - `planning_workspace_entered`: pt.2 진입 기록. heavy planning 시작 트리거가 아니며 Temporal signal을 보내지 않는다.
   - `free_text`, `revision_note`, `refresh_request`: pt.2 detail-gap 대화 응답, 기획 방향 재제안 요청
+  - `reference_template_slot_values`: 레퍼런스 템플릿 슬롯 값 제출. planning input으로만 전달하며 generation 시작 trigger가 아니다.
   - `finalize_planning`: pt.1/pt.2에서 수집한 정보를 바탕으로 승인 가능한 브리프와 generation blueprint를 만드는 heavy planning 트리거
   - pt.1 질문 LLM이 target slot 일부를 빠뜨린 경우 fallback 질문은 signal이 아니라 AI activity 결과 surface에서 `source=fallback`으로 보강된다.
   - pt.2 답변 payload는 `question_text`, `raw_answer`, `slot_key`, `question_id`를 포함해야 하며, AI worker가 이를 `pt2_context_evidence`로 readiness 평가에 사용한다.

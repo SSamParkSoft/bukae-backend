@@ -12,6 +12,7 @@ import com.java.bukae.project.entity.PlanningSession;
 import com.java.bukae.project.entity.PlanningView;
 import com.java.bukae.project.entity.ProductFactSheet;
 import com.java.bukae.project.entity.Project;
+import com.java.bukae.project.entity.ReferenceTemplatePreparation;
 import com.java.bukae.project.repository.GeneratedArtifactRepository;
 import com.java.bukae.project.repository.GenerationRequestRepository;
 import com.java.bukae.project.repository.PlanningMessageRepository;
@@ -38,8 +39,12 @@ public class PlanningExecutionContextAssembler {
             ProductFactSheet factSheet,
             PlanningView planningView,
             PlanningSession planningSession,
-            BriefVersion latestBrief
+            BriefVersion latestBrief,
+            ReferenceTemplatePreparation referenceTemplatePreparation
     ) {
+        Map<String, Object> normalizedFormPayload = intakeSubmission.getNormalizedFormPayload() != null
+                ? intakeSubmission.getNormalizedFormPayload()
+                : Map.of();
         return new PlanningExecutionContextResponse(
                 project.getProjectId(),
                 project.getCategory() != null ? project.getCategory().canonicalName() : intakeSubmission.getCategory().canonicalName(),
@@ -57,7 +62,13 @@ public class PlanningExecutionContextAssembler {
                 planningView != null && planningView.getPlanningArtifacts() != null ? planningView.getPlanningArtifacts() : Map.of(),
                 buildMessages(planningSession),
                 buildLatestBriefPayload(latestBrief),
-                buildLatestGenerationFeedback(project.getProjectId())
+                buildLatestGenerationFeedback(project.getProjectId()),
+                stringValue(normalizedFormPayload.get("selectedCreationMode"), stringValue(normalizedFormPayload.get("selected_creation_mode"), null)),
+                referenceTemplatePreparation != null ? referenceTemplatePreparation.getPreparationId() : uuidValue(normalizedFormPayload.get("referenceTemplatePreparationId"), normalizedFormPayload.get("reference_template_preparation_id")),
+                referenceTemplatePreparation != null && referenceTemplatePreparation.getResultPayload() != null
+                        ? referenceTemplatePreparation.getResultPayload()
+                        : Map.of(),
+                objectMapValue(normalizedFormPayload.get("referenceTemplatePayload"), normalizedFormPayload.get("reference_template_payload"))
         );
     }
 
@@ -107,7 +118,41 @@ public class PlanningExecutionContextAssembler {
                 stringValue(normalizedFormPayload.get("reference_usage_mode"), "inspiration_only")
         );
         intakeContext.put("reference_focus_point", trimToNull(stringValue(normalizedFormPayload.get("reference_focus_point"), null)));
+        String selectedCreationMode = stringValue(
+                normalizedFormPayload.get("selectedCreationMode"),
+                stringValue(normalizedFormPayload.get("selected_creation_mode"), null)
+        );
+        if (hasText(selectedCreationMode)) {
+            intakeContext.put("selectedCreationMode", selectedCreationMode);
+            intakeContext.put("selected_creation_mode", selectedCreationMode);
+        }
         return intakeContext;
+    }
+
+    private UUID uuidValue(Object primary, Object fallback) {
+        String value = stringValue(primary, stringValue(fallback, null));
+        if (!hasText(value)) {
+            return null;
+        }
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    private Map<String, Object> objectMapValue(Object primary, Object fallback) {
+        Object value = primary instanceof Map<?, ?> ? primary : fallback;
+        if (!(value instanceof Map<?, ?> source)) {
+            return Map.of();
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : source.entrySet()) {
+            if (entry.getKey() != null && entry.getValue() != null) {
+                result.put(entry.getKey().toString(), entry.getValue());
+            }
+        }
+        return result;
     }
 
     private Map<String, Object> buildLatestBriefPayload(BriefVersion latestBrief) {
