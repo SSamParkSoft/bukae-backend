@@ -30,7 +30,6 @@ import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitBenchmarkSignal;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -483,16 +482,8 @@ public class ProjectBenchmarkService {
     }
 
     private Optional<BenchmarkAnalysis> findReusableAnalysis(String normalizedSourceUrl) {
-        if (normalizedSourceUrl == null || normalizedSourceUrl.isBlank()) {
-            return Optional.empty();
-        }
-        return benchmarkAnalysisRepository.findReusableAnalysesByCacheKey(
-                normalizedSourceUrl,
-                BenchmarkAnalysisStatus.COMPLETED,
-                CURRENT_BENCHMARK_ANALYSIS_VERSION,
-                LocalDateTime.now().minus(BENCHMARK_CACHE_TTL),
-                PageRequest.of(0, 1)
-        ).stream().findFirst();
+        log.debug("벤치마크 캐시 재사용 비활성화: normalized_source_url={}", normalizedSourceUrl);
+        return Optional.empty();
     }
 
     private BenchmarkAnalysis cloneCachedBenchmarkAnalysis(
