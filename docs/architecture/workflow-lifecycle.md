@@ -19,10 +19,12 @@
   - cache hit 시 project는 `BENCHMARK_ANALYZING`을 거치지 않고 `INTAKE_READY` / `INTAKE_FORM`으로 전이된다.
 3. reference / category / intake 제출
   - 고정 입력과 라우팅 키를 저장한다.
+  - `selectedCreationMode=reference_template` 선택은 generation 시작이 아니라 intake 제출 메타데이터로 저장하고, project를 `PLANNING_READY` / `PLANNING`으로 전이한다.
 4. pt.1 fast 질문 생성
   - intake 제출 후 heavy planning이 아니라 `PRODUCT_PROMOTION` fast 질문 surface를 먼저 노출한다.
 5. planning 메시지 주고받기
   - `slot_answer`는 pt.1 답변 저장 / 경량 병합으로 처리한다.
+  - reference template 슬롯 값은 planning message payload로 접수한다. 슬롯 입력만으로 generation 요청을 만들지 않는다.
   - `planning_workspace_entered`는 pt.2 화면 진입 기록으로 저장하고, 기존 pt.1 질문 surface를 비운 뒤 finalize-ready projection으로 정리한다.
   - `free_text`, `revision_note`, `refresh_request`는 pt.2 디테일 보강 요청으로 전달한다.
 6. brief 승인 또는 revision

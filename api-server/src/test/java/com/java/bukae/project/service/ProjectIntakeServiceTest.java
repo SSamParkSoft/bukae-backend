@@ -12,6 +12,7 @@ import com.java.bukae.project.entity.ProjectCurrentStep;
 import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectView;
 import com.java.bukae.project.entity.ReferenceUsageMode;
+import com.java.bukae.project.entity.SelectedCreationMode;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.IntakeSubmissionRepository;
 import com.java.bukae.project.repository.ProductFactSheetRepository;
@@ -218,6 +219,87 @@ class ProjectIntakeServiceTest {
                 .containsEntry("target_duration_max_sec", 45)
                 .containsEntry("target_duration_range_label", "30~45초")
                 .containsEntry("target_duration_source", "preset");
+    }
+
+    @Test
+    @DisplayName("reference_template 선택 intake는 실제 제출을 만들고 planning 단계로 전이하며 선택 메타데이터를 보존해야 한다")
+    void submitIntake_shouldAdvanceToPlanningAndPreserveReferenceTemplateSelection() {
+        UUID userId = UUID.randomUUID();
+        UUID preparationId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+        project.updateCategory(ContentCategory.PRODUCT_PROMOTION);
+        project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.INTAKE_FORM);
+        Map<String, Object> referenceTemplatePayload = Map.of(
+                "hook_slot", "문제 제기형",
+                "cta_slot", "상세페이지 클릭"
+        );
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(project.getProjectId()))
+                .willReturn(Optional.empty());
+        given(intakeSubmissionRepository.save(any())).willAnswer(invocation -> {
+            Object saved = invocation.getArgument(0);
+            setAuditFields(saved);
+            return saved;
+        });
+        given(productFactSheetRepository.save(any())).willAnswer(invocation -> {
+            Object saved = invocation.getArgument(0);
+            setAuditFields(saved);
+            return saved;
+        });
+        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(ProjectView.from(project)));
+        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
+
+        IntakeResponse response = projectIntakeService.submitIntake(
+                project.getProjectId(),
+                userId,
+                new SubmitIntakeRequest(
+                        "PRODUCT_PROMOTION",
+                        new SubmitIntakeRequest.IntakePayload(
+                                null,
+                                "face-cam",
+                                null,
+                                30,
+                                false,
+                                null,
+                                "레퍼런스 템플릿 기반 제품 소개",
+                                ReferenceUsageMode.STRUCTURE_TRANSFER,
+                                "템플릿 구조와 CTA 흐름",
+                                SelectedCreationMode.REFERENCE_TEMPLATE,
+                                preparationId,
+                                referenceTemplatePayload
+                        )
+                )
+        );
+
+        ArgumentCaptor<ProjectWorkflowSubmitIntakeSignal> signalCaptor =
+                ArgumentCaptor.forClass(ProjectWorkflowSubmitIntakeSignal.class);
+        verify(projectWorkflowOutboxService).enqueue(signalCaptor.capture());
+
+        assertThat(response.projectStatus()).isEqualTo(ProjectStatus.PLANNING_READY.name());
+        assertThat(response.currentStep()).isEqualTo(ProjectCurrentStep.PLANNING.name());
+        assertThat(response.rawFormPayload())
+                .containsEntry("selectedCreationMode", "reference_template")
+                .containsEntry("selected_creation_mode", "reference_template")
+                .containsEntry("referenceTemplatePreparationId", preparationId.toString())
+                .containsEntry("reference_template_preparation_id", preparationId.toString())
+                .containsEntry("referenceTemplatePayload", referenceTemplatePayload)
+                .containsEntry("reference_template_payload", referenceTemplatePayload);
+        assertThat(response.normalizedFormPayload())
+                .containsEntry("selectedCreationMode", "reference_template")
+                .containsEntry("selected_creation_mode", "reference_template")
+                .containsEntry("referenceTemplatePreparationId", preparationId.toString())
+                .containsEntry("reference_template_preparation_id", preparationId.toString())
+                .containsEntry("referenceTemplatePayload", referenceTemplatePayload)
+                .containsEntry("reference_template_payload", referenceTemplatePayload);
+        assertThat((Map<String, Object>) response.normalizedFormPayload().get("fixed_inputs"))
+                .containsEntry("selected_creation_mode", "reference_template")
+                .containsEntry("reference_template_preparation_id", preparationId.toString());
+        assertThat(signalCaptor.getValue().normalizedPayload())
+                .containsEntry("selected_creation_mode", "reference_template")
+                .containsEntry("reference_template_preparation_id", preparationId.toString())
+                .containsEntry("reference_template_payload", referenceTemplatePayload);
     }
 
     @Test

@@ -236,6 +236,58 @@ class ProjectPlanningServiceTest {
     }
 
     @Test
+    @DisplayName("reference_template 슬롯 값은 generation 시작이 아니라 planning message로 접수해야 한다")
+    void submitPlanningMessage_shouldAcceptReferenceTemplateSlotValuesAsPlanningInput() {
+        Fixture fixture = Fixture.create();
+        fixture.project.updateStatus(ProjectStatus.PLANNING_READY, ProjectCurrentStep.PLANNING);
+        PlanningSession session = PlanningSession.create(fixture.project.getProjectId(), "reference_template");
+        Map<String, Object> slotPayload = Map.of(
+                "event_type", "reference_template_slot_values",
+                "answer_source", "reference_template",
+                "reference_template_preparation_id", UUID.randomUUID().toString(),
+                "slot_values", Map.of(
+                        "hook_slot", "문제 제기형",
+                        "cta_slot", "상세페이지 클릭"
+                )
+        );
+
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(fixture.intakeSubmission));
+        given(planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(fixture.project.getProjectId()))
+                .willReturn(Optional.of(session));
+        given(planningMessageRepository.save(any(PlanningMessage.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(planningSessionRepository.save(any(PlanningSession.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(ProjectView.from(fixture.project)));
+        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(planningMessageRepository.findByPlanningSessionIdOrderByCreatedAtAsc(session.getPlanningSessionId()))
+                .willReturn(List.of());
+
+        PlanningResponse response = projectPlanningService.submitPlanningMessage(
+                fixture.project.getProjectId(),
+                fixture.userId,
+                new SubmitPlanningMessageRequest(
+                        "레퍼런스 템플릿 슬롯 값을 planning 입력으로 제출합니다.",
+                        "reference_template_slot_values",
+                        slotPayload
+                )
+        );
+
+        ArgumentCaptor<ProjectWorkflowSubmitPlanningMessageSignal> signalCaptor =
+                ArgumentCaptor.forClass(ProjectWorkflowSubmitPlanningMessageSignal.class);
+        verify(projectWorkflowOutboxService).enqueue(signalCaptor.capture());
+        verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowSubmitIntakeSignal.class));
+
+        assertThat(response.projectStatus()).isEqualTo(ProjectStatus.PLANNING_IN_PROGRESS.name());
+        assertThat(response.currentStep()).isEqualTo(ProjectCurrentStep.PLANNING.name());
+        assertThat(signalCaptor.getValue().messageType()).isEqualTo("reference_template_slot_values");
+        assertThat(signalCaptor.getValue().payload()).containsEntry("event_type", "reference_template_slot_values");
+        assertThat(signalCaptor.getValue().payload()).containsEntry("message_type", "reference_template_slot_values");
+        assertThat(signalCaptor.getValue().payload()).containsKey("slot_values");
+    }
+
+    @Test
     @DisplayName("PT1 slot_answer는 메시지만 저장하고 Temporal signal을 보내지 않아야 한다")
     void submitPlanningMessage_shouldPersistPt1SlotAnswerWithoutTemporalSignal() {
         Fixture fixture = Fixture.create();

@@ -31,6 +31,8 @@ import com.java.bukae.project.entity.ProjectEvent;
 import com.java.bukae.project.entity.ProjectEventType;
 import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectView;
+import com.java.bukae.project.entity.ReferenceTemplatePreparation;
+import com.java.bukae.project.entity.ReferenceTemplatePreparationStatus;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.BenchmarkAnalysisViewRepository;
 import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
@@ -917,6 +919,11 @@ class ProjectRuntimeInternalServiceTest {
                 .willReturn(Optional.of(generationRequest));
         given(generatedArtifactRepository.findByGenerationRequestIdOrderByCreatedAtAsc(generationRequest.getGenerationRequestId()))
                 .willReturn(List.of(guideArtifact, scriptArtifact));
+        given(referenceTemplatePreparationRepository.findTopByProjectIdAndBenchmarkAnalysisIdAndStatusInOrderByCreatedAtDesc(
+                project.getProjectId(),
+                benchmarkAnalysis.getBenchmarkAnalysisId(),
+                List.of(ReferenceTemplatePreparationStatus.COMPLETED)
+        )).willReturn(Optional.empty());
 
         PlanningExecutionContextResponse response = projectRuntimeInternalService.getPlanningExecutionContext(project.getProjectId());
 
@@ -939,6 +946,88 @@ class ProjectRuntimeInternalServiceTest {
                 .isEqualTo("proof-forward");
         assertThat(((Map<?, ?>) response.latestGenerationFeedback().get("generation_quality_review")).get("verdict"))
                 .isEqualTo("CTA가 약하고 proof가 너무 늦습니다.");
+    }
+
+    @Test
+    @DisplayName("planning execution context는 reference template 준비 결과를 AI context 최상위에 포함해야 한다")
+    void getPlanningExecutionContext_shouldIncludeReferenceTemplateContext() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "템플릿 프로젝트");
+        UUID preparationId = UUID.randomUUID();
+        BenchmarkAnalysis benchmarkAnalysis = BenchmarkAnalysis.builder()
+                .benchmarkAnalysisId(UUID.randomUUID())
+                .projectId(project.getProjectId())
+                .analysisVersion("temporal.benchmark.v1")
+                .status(BenchmarkAnalysisStatus.COMPLETED)
+                .videoTypeGuess(ContentCategory.PRODUCT_PROMOTION)
+                .benchmarkProfile(Map.of())
+                .benchmarkDna(Map.of())
+                .riskReport(Map.of())
+                .analysisRawPayload(Map.of())
+                .build();
+        IntakeSubmission intakeSubmission = IntakeSubmission.create(
+                project.getProjectId(),
+                ContentCategory.PRODUCT_PROMOTION,
+                1,
+                Map.of(),
+                Map.of(
+                        "selectedCreationMode", "reference_template",
+                        "selected_creation_mode", "reference_template",
+                        "referenceTemplatePayload", Map.of("slotValues", Map.of("slot-a", "권고사직")),
+                        "fixed_inputs", Map.of("selected_creation_mode", "reference_template"),
+                        "required_fields_completed", true,
+                        "missing_fields", List.of()
+                )
+        );
+        ProductFactSheet factSheet = ProductFactSheet.create(
+                project.getProjectId(),
+                intakeSubmission.getIntakeSubmissionId(),
+                ContentCategory.PRODUCT_PROMOTION,
+                Map.of("product_name", "템플릿 상품")
+        );
+        PlanningSession planningSession = PlanningSession.create(project.getProjectId(), "reference_template");
+        ReferenceTemplatePreparation preparation = ReferenceTemplatePreparation.builder()
+                .preparationId(preparationId)
+                .projectId(project.getProjectId())
+                .benchmarkAnalysisId(benchmarkAnalysis.getBenchmarkAnalysisId())
+                .status(ReferenceTemplatePreparationStatus.COMPLETED)
+                .requestPayload(Map.of())
+                .resultPayload(Map.of(
+                        "displayFramework", Map.of("summary", "씬 흐름"),
+                        "slots", List.of(Map.of("slotId", "slot-a", "label", "핵심 상황"))
+                ))
+                .build();
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkAnalysisRepository.findTopByProjectIdAndStatusOrderByCompletedAtDesc(
+                project.getProjectId(),
+                BenchmarkAnalysisStatus.COMPLETED
+        )).willReturn(Optional.of(benchmarkAnalysis));
+        given(intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(project.getProjectId()))
+                .willReturn(Optional.of(intakeSubmission));
+        given(productFactSheetRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(factSheet));
+        given(planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(planningSession));
+        given(planningMessageRepository.findByPlanningSessionIdOrderByCreatedAtAsc(planningSession.getPlanningSessionId()))
+                .willReturn(List.of());
+        given(briefVersionRepository.findTopByProjectIdOrderByVersionNoDesc(project.getProjectId()))
+                .willReturn(Optional.empty());
+        given(generationRequestRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId()))
+                .willReturn(Optional.empty());
+        given(referenceTemplatePreparationRepository.findTopByProjectIdAndBenchmarkAnalysisIdAndStatusInOrderByCreatedAtDesc(
+                project.getProjectId(),
+                benchmarkAnalysis.getBenchmarkAnalysisId(),
+                List.of(ReferenceTemplatePreparationStatus.COMPLETED)
+        )).willReturn(Optional.of(preparation));
+
+        PlanningExecutionContextResponse response = projectRuntimeInternalService.getPlanningExecutionContext(project.getProjectId());
+
+        assertThat(response.selectedCreationMode()).isEqualTo("reference_template");
+        assertThat(response.intakeContext()).containsEntry("selected_creation_mode", "reference_template");
+        assertThat(response.referenceTemplatePreparationId()).isEqualTo(preparationId);
+        assertThat(response.referenceTemplatePreparation()).containsKey("displayFramework");
+        assertThat(response.referenceTemplatePayload()).containsKey("slotValues");
     }
 
     @Test

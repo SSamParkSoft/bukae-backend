@@ -45,6 +45,7 @@ import com.java.bukae.project.entity.ProjectRuntimeCallbackReceipt;
 import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectView;
 import com.java.bukae.project.entity.ReferenceTemplatePreparation;
+import com.java.bukae.project.entity.ReferenceTemplatePreparationStatus;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.BenchmarkAnalysisViewRepository;
 import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
@@ -234,6 +235,13 @@ public class ProjectRuntimeInternalService {
         PlanningView planningView = planningViewRepository.findById(projectId).orElse(null);
         BriefVersion latestBrief = briefVersionRepository.findTopByProjectIdOrderByVersionNoDesc(projectId)
                 .orElse(null);
+        ReferenceTemplatePreparation referenceTemplatePreparation = referenceTemplatePreparationRepository
+                .findTopByProjectIdAndBenchmarkAnalysisIdAndStatusInOrderByCreatedAtDesc(
+                        projectId,
+                        benchmarkAnalysis.getBenchmarkAnalysisId(),
+                        List.of(ReferenceTemplatePreparationStatus.COMPLETED)
+                )
+                .orElse(null);
         return planningExecutionContextAssembler.assemble(
                 project,
                 benchmarkAnalysis,
@@ -241,7 +249,8 @@ public class ProjectRuntimeInternalService {
                 factSheet,
                 planningView,
                 planningSession,
-                latestBrief
+                latestBrief,
+                referenceTemplatePreparation
         );
     }
 

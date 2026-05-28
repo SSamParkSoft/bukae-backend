@@ -21,6 +21,10 @@ public record PlanningExecutionContextResponse(
         Map<String, Object> planningArtifacts,
         List<Map<String, Object>> messages,
         Map<String, Object> latestBrief,
-        Map<String, Object> latestGenerationFeedback
+        Map<String, Object> latestGenerationFeedback,
+        String selectedCreationMode,
+        UUID referenceTemplatePreparationId,
+        Map<String, Object> referenceTemplatePreparation,
+        Map<String, Object> referenceTemplatePayload
 ) {
 }
