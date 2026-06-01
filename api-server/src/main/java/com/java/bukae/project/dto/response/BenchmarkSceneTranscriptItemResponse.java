@@ -13,6 +13,7 @@ public record BenchmarkSceneTranscriptItemResponse(
         String spokenTranscript,
         List<String> onScreenText,
         String displayScript,
+        String scriptSource,
         String transcriptAvailability,
         String confidence,
         String notes

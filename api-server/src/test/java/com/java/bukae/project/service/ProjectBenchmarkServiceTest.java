@@ -765,8 +765,8 @@ class ProjectBenchmarkServiceTest {
     }
 
     @Test
-    @DisplayName("씬별 대본 조회는 표시 스크립트가 없는 scene_context aggregate scene을 제외해야 한다")
-    void getBenchmarkSceneTranscripts_shouldSkipSceneContextWithoutDisplayScript() {
+    @DisplayName("씬별 대본 조회는 표시 스크립트가 없는 scene_context aggregate scene을 시각 맥락으로 반환해야 한다")
+    void getBenchmarkSceneTranscripts_shouldReturnSceneContextWithoutDisplayScript() {
         UUID userId = UUID.randomUUID();
         Project project = Project.create(userId, "테스트");
         project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.INTAKE_FORM);
@@ -839,9 +839,14 @@ class ProjectBenchmarkServiceTest {
         );
 
         assertThat(response.available()).isTrue();
-        assertThat(response.sceneCount()).isEqualTo(1);
-        assertThat(response.scenes().getFirst().sceneNumber()).isEqualTo(3);
-        assertThat(response.scenes().getFirst().displayScript())
+        assertThat(response.sceneCount()).isEqualTo(2);
+        assertThat(response.scenes().getFirst().sceneNumber()).isEqualTo(2);
+        assertThat(response.scenes().getFirst().scriptSource()).isEqualTo("scene_context");
+        assertThat(response.scenes().getFirst().displayScript()).isBlank();
+        assertThat(response.scenes().getFirst().visualSummary()).isEqualTo("짧은 화면 텍스트만 있는 장면");
+        assertThat(response.scenes().get(1).sceneNumber()).isEqualTo(3);
+        assertThat(response.scenes().get(1).scriptSource()).isEqualTo("narration");
+        assertThat(response.scenes().get(1).displayScript())
                 .isEqualTo("요즘 좋은 AI들이 너무나도 많이 생겨났어요.");
     }
 

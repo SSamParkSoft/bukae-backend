@@ -826,9 +826,6 @@ public class ProjectBenchmarkService {
         Map<String, Object> aggregate = copyMap(rawPayload.get("benchmark_scene_transcripts"));
         List<BenchmarkSceneTranscriptItemResponse> result = new ArrayList<>();
         for (Map<String, Object> scene : mapList(aggregate.get("scenes"))) {
-            if (isSceneContextWithoutDisplayScript(scene)) {
-                continue;
-            }
             result.add(toSceneTranscriptResponse(scene, scene));
         }
         return result;
@@ -859,6 +856,7 @@ public class ProjectBenchmarkService {
         if (!hasText(displayScript) && !isSceneContext(transcript)) {
             displayScript = joinScript(spokenTranscript, onScreenText);
         }
+        String scriptSource = firstText(transcript.get("script_source"), transcript.get("scriptSource"));
         return new BenchmarkSceneTranscriptItemResponse(
                 intValue(firstText(scene.get("scene_number"), scene.get("sceneNumber"))),
                 firstText(scene.get("scene_role"), scene.get("sceneRole")),
@@ -870,6 +868,7 @@ public class ProjectBenchmarkService {
                 spokenTranscript,
                 onScreenText,
                 displayScript,
+                scriptSource,
                 normalizeTranscriptAvailability(firstText(
                         transcript.get("transcript_availability"),
                         transcript.get("transcriptAvailability")
@@ -877,11 +876,6 @@ public class ProjectBenchmarkService {
                 normalizeTranscriptConfidence(firstText(transcript.get("confidence"))),
                 firstText(transcript.get("notes"))
         );
-    }
-
-    private boolean isSceneContextWithoutDisplayScript(Map<String, Object> scene) {
-        return isSceneContext(scene)
-                && !hasText(firstText(scene.get("display_script"), scene.get("displayScript")));
     }
 
     private boolean isSceneContext(Map<String, Object> transcript) {
