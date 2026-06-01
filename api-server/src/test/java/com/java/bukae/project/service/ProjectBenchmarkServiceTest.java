@@ -764,6 +764,87 @@ class ProjectBenchmarkServiceTest {
         assertThat(response.scenes().get(0).spokenTranscript()).isNotEqualTo("분석용 큰 대본");
     }
 
+    @Test
+    @DisplayName("씬별 대본 조회는 표시 스크립트가 없는 scene_context aggregate scene을 제외해야 한다")
+    void getBenchmarkSceneTranscripts_shouldSkipSceneContextWithoutDisplayScript() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+        project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.INTAKE_FORM);
+        BenchmarkSubmission submission = BenchmarkSubmission.create(
+                project.getProjectId(),
+                "https://www.youtube.com/shorts/demo",
+                "https://www.youtube.com/shorts/demo",
+                BenchmarkPlatformType.YOUTUBE
+        );
+        BenchmarkAnalysis analysis = BenchmarkAnalysis.builder()
+                .benchmarkAnalysisId(UUID.randomUUID())
+                .projectId(project.getProjectId())
+                .benchmarkSubmissionId(submission.getBenchmarkSubmissionId())
+                .analysisVersion("temporal.benchmark.v3")
+                .status(BenchmarkAnalysisStatus.COMPLETED)
+                .benchmarkProfile(Map.of())
+                .benchmarkDna(Map.of())
+                .riskReport(Map.of())
+                .analysisRawPayload(Map.of(
+                        "benchmark_scene_transcripts", Map.of(
+                                "language", "ko",
+                                "scenes", List.of(
+                                        Map.ofEntries(
+                                                Map.entry("scene_number", 2),
+                                                Map.entry("scene_role", "hook"),
+                                                Map.entry("script_source", "scene_context"),
+                                                Map.entry("time_range", "00:04 - 00:06"),
+                                                Map.entry("start_time_sec", 4),
+                                                Map.entry("end_time_sec", 6),
+                                                Map.entry("duration_sec", 2),
+                                                Map.entry("visual_summary", "짧은 화면 텍스트만 있는 장면"),
+                                                Map.entry("spoken_transcript", ""),
+                                                Map.entry("on_screen_text", List.of("요즘 좋은 AI들이 너무나도 많이")),
+                                                Map.entry("display_script", ""),
+                                                Map.entry("transcript_availability", "ABSENT"),
+                                                Map.entry("confidence", "INFERRED"),
+                                                Map.entry("notes", "시각 맥락만 있음")
+                                        ),
+                                        Map.ofEntries(
+                                                Map.entry("scene_number", 3),
+                                                Map.entry("scene_role", "proof_or_demo"),
+                                                Map.entry("script_source", "narration"),
+                                                Map.entry("time_range", "00:06 - 00:12"),
+                                                Map.entry("start_time_sec", 6),
+                                                Map.entry("end_time_sec", 12),
+                                                Map.entry("duration_sec", 6),
+                                                Map.entry("visual_summary", "나레이션이 이어지는 장면"),
+                                                Map.entry("spoken_transcript", "요즘 좋은 AI들이 너무나도 많이 생겨났어요."),
+                                                Map.entry("on_screen_text", List.of()),
+                                                Map.entry("display_script", "요즘 좋은 AI들이 너무나도 많이 생겨났어요."),
+                                                Map.entry("transcript_availability", "PRESENT"),
+                                                Map.entry("confidence", "OBSERVED"),
+                                                Map.entry("notes", "")
+                                        )
+                                )
+                        )
+                ))
+                .completedAt(LocalDateTime.now())
+                .build();
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(submission));
+        given(benchmarkAnalysisRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(analysis));
+
+        BenchmarkSceneTranscriptsResponse response = projectBenchmarkService.getBenchmarkSceneTranscripts(
+                project.getProjectId(),
+                userId
+        );
+
+        assertThat(response.available()).isTrue();
+        assertThat(response.sceneCount()).isEqualTo(1);
+        assertThat(response.scenes().getFirst().sceneNumber()).isEqualTo(3);
+        assertThat(response.scenes().getFirst().displayScript())
+                .isEqualTo("요즘 좋은 AI들이 너무나도 많이 생겨났어요.");
+    }
+
     private void setAuditFields(Object entity) {
         org.springframework.test.util.ReflectionTestUtils.setField(entity, "createdAt", LocalDateTime.now());
         org.springframework.test.util.ReflectionTestUtils.setField(entity, "updatedAt", LocalDateTime.now());
