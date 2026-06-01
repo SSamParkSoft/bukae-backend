@@ -826,6 +826,9 @@ public class ProjectBenchmarkService {
         Map<String, Object> aggregate = copyMap(rawPayload.get("benchmark_scene_transcripts"));
         List<BenchmarkSceneTranscriptItemResponse> result = new ArrayList<>();
         for (Map<String, Object> scene : mapList(aggregate.get("scenes"))) {
+            if (isSceneContextWithoutDisplayScript(scene)) {
+                continue;
+            }
             result.add(toSceneTranscriptResponse(scene, scene));
         }
         return result;
@@ -853,7 +856,7 @@ public class ProjectBenchmarkService {
                 transcript.get("display_script"),
                 transcript.get("displayScript")
         );
-        if (!hasText(displayScript)) {
+        if (!hasText(displayScript) && !isSceneContext(transcript)) {
             displayScript = joinScript(spokenTranscript, onScreenText);
         }
         return new BenchmarkSceneTranscriptItemResponse(
@@ -874,6 +877,16 @@ public class ProjectBenchmarkService {
                 normalizeTranscriptConfidence(firstText(transcript.get("confidence"))),
                 firstText(transcript.get("notes"))
         );
+    }
+
+    private boolean isSceneContextWithoutDisplayScript(Map<String, Object> scene) {
+        return isSceneContext(scene)
+                && !hasText(firstText(scene.get("display_script"), scene.get("displayScript")));
+    }
+
+    private boolean isSceneContext(Map<String, Object> transcript) {
+        String scriptSource = firstText(transcript.get("script_source"), transcript.get("scriptSource"));
+        return "scene_context".equalsIgnoreCase(scriptSource);
     }
 
     private Double totalDurationSec(
