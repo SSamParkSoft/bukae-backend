@@ -853,8 +853,21 @@ public class ProjectBenchmarkService {
                 transcript.get("display_script"),
                 transcript.get("displayScript")
         );
-        if (!hasText(displayScript) && !isSceneContext(transcript)) {
-            displayScript = joinScript(spokenTranscript, onScreenText);
+        String displayScriptSource = firstText(
+                transcript.get("display_script_source"),
+                transcript.get("displayScriptSource")
+        );
+        if (!hasText(displayScript) && !hasText(displayScriptSource)) {
+            if (hasText(spokenTranscript)) {
+                displayScript = spokenTranscript.trim();
+                displayScriptSource = "narration";
+            } else if (!onScreenText.isEmpty()) {
+                displayScript = String.join(" / ", onScreenText);
+                displayScriptSource = "subtitle";
+            } else {
+                displayScript = "";
+                displayScriptSource = "none";
+            }
         }
         String scriptSource = firstText(transcript.get("script_source"), transcript.get("scriptSource"));
         return new BenchmarkSceneTranscriptItemResponse(
@@ -868,6 +881,7 @@ public class ProjectBenchmarkService {
                 spokenTranscript,
                 onScreenText,
                 displayScript,
+                displayScriptSource,
                 scriptSource,
                 normalizeTranscriptAvailability(firstText(
                         transcript.get("transcript_availability"),
@@ -876,11 +890,6 @@ public class ProjectBenchmarkService {
                 normalizeTranscriptConfidence(firstText(transcript.get("confidence"))),
                 firstText(transcript.get("notes"))
         );
-    }
-
-    private boolean isSceneContext(Map<String, Object> transcript) {
-        String scriptSource = firstText(transcript.get("script_source"), transcript.get("scriptSource"));
-        return "scene_context".equalsIgnoreCase(scriptSource);
     }
 
     private Double totalDurationSec(
@@ -926,15 +935,6 @@ public class ProjectBenchmarkService {
                 .filter(this::hasText)
                 .map(value -> value.toString().trim())
                 .toList();
-    }
-
-    private String joinScript(String spokenTranscript, List<String> onScreenText) {
-        List<String> parts = new ArrayList<>();
-        if (hasText(spokenTranscript)) {
-            parts.add(spokenTranscript.trim());
-        }
-        parts.addAll(onScreenText);
-        return String.join(" / ", parts);
     }
 
     private String normalizeTranscriptAvailability(String raw) {

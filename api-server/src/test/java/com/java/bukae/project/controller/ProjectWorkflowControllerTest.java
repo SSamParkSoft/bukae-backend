@@ -223,7 +223,8 @@ class ProjectWorkflowControllerTest {
                                 "라면을 들어 올리는 장면",
                                 "와, 진짜 한번만 이렇게 먹어보세요",
                                 List.of("진짜 한번만"),
-                                "와, 진짜 한번만 이렇게 먹어보세요 / 진짜 한번만",
+                                "와, 진짜 한번만 이렇게 먹어보세요",
+                                "narration",
                                 "narration",
                                 "PRESENT",
                                 "OBSERVED",
@@ -240,6 +241,8 @@ class ProjectWorkflowControllerTest {
                 .andExpect(jsonPath("$.sceneCount").value(1))
                 .andExpect(jsonPath("$.scenes[0].sceneNumber").value(1))
                 .andExpect(jsonPath("$.scenes[0].spokenTranscript").value("와, 진짜 한번만 이렇게 먹어보세요"))
-                .andExpect(jsonPath("$.scenes[0].onScreenText[0]").value("진짜 한번만"));
+                .andExpect(jsonPath("$.scenes[0].onScreenText[0]").value("진짜 한번만"))
+                .andExpect(jsonPath("$.scenes[0].displayScript").value("와, 진짜 한번만 이렇게 먹어보세요"))
+                .andExpect(jsonPath("$.scenes[0].displayScriptSource").value("narration"));
     }
 }
