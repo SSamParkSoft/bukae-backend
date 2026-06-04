@@ -123,6 +123,45 @@ class ProjectBenchmarkServiceTest {
     }
 
     @Test
+    @DisplayName("Instagram reels 단일 영상 URL은 허용해야 한다")
+    void submitBenchmark_shouldAcceptInstagramReelsContentUrl() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+        SubmitBenchmarkRequest request = new SubmitBenchmarkRequest("https://www.instagram.com/reels/DY53OSKyhuD/");
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkSubmissionRepository.save(any(BenchmarkSubmission.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(ProjectView.from(project)));
+        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
+
+        BenchmarkSubmissionResponse response = projectBenchmarkService.submitBenchmark(project.getProjectId(), userId, request);
+
+        assertThat(response.platformType()).isEqualTo(BenchmarkPlatformType.INSTAGRAM.name());
+        assertThat(response.normalizedSourceUrl()).isEqualTo("https://www.instagram.com/reels/DY53OSKyhuD/");
+        verify(projectWorkflowOutboxService).enqueue(any(ProjectWorkflowSubmitBenchmarkSignal.class));
+    }
+
+    @Test
+    @DisplayName("Instagram 채널의 reels 목록 URL은 workflow dispatch 전에 차단해야 한다")
+    void submitBenchmark_shouldRejectInstagramProfileReelsUrlBeforeWorkflowDispatch() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+
+        assertThatThrownBy(() -> projectBenchmarkService.submitBenchmark(
+                project.getProjectId(),
+                userId,
+                new SubmitBenchmarkRequest("https://www.instagram.com/iowe.uu/reels/")
+        )).isInstanceOf(BusinessException.class)
+                .hasMessageContaining("개별 영상 URL");
+
+        verify(benchmarkSubmissionRepository, never()).save(any(BenchmarkSubmission.class));
+        verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowSubmitBenchmarkSignal.class));
+    }
+
+    @Test
     @DisplayName("YouTube 채널 URL은 workflow dispatch 전에 차단해야 한다")
     void submitBenchmark_shouldRejectYoutubeChannelUrlBeforeWorkflowDispatch() {
         UUID userId = UUID.randomUUID();

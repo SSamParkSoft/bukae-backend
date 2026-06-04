@@ -691,7 +691,7 @@ public class ProjectBenchmarkService {
             return false;
         }
         String first = segments.get(0).toLowerCase(Locale.ROOT);
-        return Set.of("reel", "p", "tv").contains(first) && hasText(segments.get(1));
+        return Set.of("reel", "reels", "p", "tv").contains(first) && hasText(segments.get(1));
     }
 
     private boolean hasTiktokContentId(URI uri) {
