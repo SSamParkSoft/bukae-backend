@@ -8,6 +8,7 @@ import java.net.URI;
 import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -115,6 +116,39 @@ class MonitoringLogAlertServiceTest {
 
         verify(slackWebhookService).sendCriticalAlert(
                 eq("API ERROR 로그 급증"),
+                eq("Loki 로그 기준치 초과가 감지되었습니다."),
+                anyMap());
+    }
+
+    @Test
+    @DisplayName("Temporal 앱 workflow 실패 문구는 서버 오류 알림에서 제외하고 완화된 기준치를 적용한다")
+    void evaluateScheduledAlerts_shouldFilterApplicationWorkflowFailuresFromTemporalServerAlert() {
+        LokiQueryClient lokiQueryClient = mock(LokiQueryClient.class);
+        SlackWebhookService slackWebhookService = mock(SlackWebhookService.class);
+        MonitoringLogAlertService service = newService(lokiQueryClient, slackWebhookService, true);
+        when(lokiQueryClient.isConfigured()).thenReturn(true);
+        when(lokiQueryClient.queryScalar(contains("api-server")))
+                .thenReturn(LokiMetricSample.available(0.0d));
+        when(lokiQueryClient.queryScalar(contains("bukae-ai-worker")))
+                .thenReturn(LokiMetricSample.available(0.0d));
+        when(lokiQueryClient.queryScalar(argThat(query ->
+                query != null
+                        && query.contains("temporal-server")
+                        && query.contains("Project workflow")
+                        && query.contains("Completing activity as failed")
+                        && query.contains("Activity task failed"))))
+                .thenReturn(LokiMetricSample.available(2.0d));
+
+        service.evaluateScheduledAlerts();
+
+        verify(lokiQueryClient).queryScalar(argThat(query ->
+                query != null
+                        && query.contains("temporal-server")
+                        && query.contains("Project workflow")
+                        && query.contains("Completing activity as failed")
+                        && query.contains("Activity task failed")));
+        verify(slackWebhookService, never()).sendCriticalAlert(
+                eq("Temporal 서버 오류 로그 감지"),
                 eq("Loki 로그 기준치 초과가 감지되었습니다."),
                 anyMap());
     }

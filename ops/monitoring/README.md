@@ -250,11 +250,13 @@ sum(count_over_time(({service="api-server"} |= "ERROR")[5m]))
 sum(count_over_time(({service="bukae-ai-worker"} |= "실패")[10m]))
 sum(count_over_time(({service="bukae-ai-worker"} |= "planning_pt1_failed")[10m]))
 sum(count_over_time(({service="bukae-ai-worker"} |= "느린 Gemini 호출")[10m]))
-sum(count_over_time(({service="temporal-server"} |~ "(?i)(error|failed|failure)")[10m]))
+sum(count_over_time(({service="temporal-server"} |~ "(?i)(error|failed|failure|panic|fatal|exception)" != "Project workflow" != "Completing activity as failed" != "Activity task failed")[10m]))
 ```
 
-Keep thresholds conservative. If alert volume is noisy, raise the threshold or extend
-`APP_MONITORING_LOG_ALERT_COOLDOWN_MINUTES` before adding broader text filters.
+Keep thresholds conservative, but keep Temporal server alerts focused on runtime
+health rather than expected application workflow failures. If alert volume is noisy,
+raise the threshold or extend `APP_MONITORING_LOG_ALERT_COOLDOWN_MINUTES` before
+adding broader text filters.
 
 ## GPU Worker Metrics
 
