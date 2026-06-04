@@ -126,9 +126,9 @@ public class MonitoringLogAlertService {
                         "gemini"),
                 new LogAlertRule(
                         "temporal-error",
-                        "Temporal 오류 로그 감지",
-                        "sum(count_over_time(({service=\"temporal-server\"} |~ \"(?i)(error|failed|failure)\")[10m]))",
-                        1.0d,
+                        "Temporal 서버 오류 로그 감지",
+                        "sum(count_over_time(({service=\"temporal-server\"} |~ \"(?i)(error|failed|failure|panic|fatal|exception)\" != \"Project workflow\" != \"Completing activity as failed\" != \"Activity task failed\")[10m]))",
+                        3.0d,
                         "10m",
                         true,
                         "temporal")
