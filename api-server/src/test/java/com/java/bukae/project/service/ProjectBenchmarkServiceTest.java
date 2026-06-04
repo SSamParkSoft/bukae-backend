@@ -634,6 +634,7 @@ class ProjectBenchmarkServiceTest {
                                         "scene_transcript", Map.of(
                                                 "spoken_transcript", "와, 진짜 한번만 이렇게 먹어보세요",
                                                 "on_screen_text", List.of("진짜 한번만"),
+                                                "display_script", "와, 진짜 한번만 이렇게 먹어보세요",
                                                 "transcript_availability", "PRESENT",
                                                 "confidence", "OBSERVED",
                                                 "notes", ""

@@ -853,21 +853,15 @@ public class ProjectBenchmarkService {
                 transcript.get("display_script"),
                 transcript.get("displayScript")
         );
-        String displayScriptSource = firstText(
+        String displayScriptSource = normalizeDisplayScriptSource(firstText(
                 transcript.get("display_script_source"),
                 transcript.get("displayScriptSource")
-        );
-        if (!hasText(displayScript) && !hasText(displayScriptSource)) {
-            if (hasText(spokenTranscript)) {
-                displayScript = spokenTranscript.trim();
-                displayScriptSource = "narration";
-            } else if (!onScreenText.isEmpty()) {
-                displayScript = String.join(" / ", onScreenText);
-                displayScriptSource = "subtitle";
-            } else {
-                displayScript = "";
-                displayScriptSource = "none";
-            }
+        ));
+        if (!hasText(displayScriptSource)) {
+            displayScriptSource = displayScriptSourceFor(spokenTranscript, onScreenText);
+        }
+        if (!hasText(displayScript)) {
+            displayScript = displayScriptFor(displayScriptSource, spokenTranscript, onScreenText);
         }
         String scriptSource = firstText(transcript.get("script_source"), transcript.get("scriptSource"));
         return new BenchmarkSceneTranscriptItemResponse(
@@ -925,6 +919,37 @@ public class ProjectBenchmarkService {
             }
         }
         return result;
+    }
+
+    private String displayScriptSourceFor(String spokenTranscript, List<String> onScreenText) {
+        if (hasText(spokenTranscript)) {
+            return "narration";
+        }
+        if (!onScreenText.isEmpty()) {
+            return "subtitle";
+        }
+        return "none";
+    }
+
+    private String displayScriptFor(String displayScriptSource, String spokenTranscript, List<String> onScreenText) {
+        if ("narration".equalsIgnoreCase(displayScriptSource) && hasText(spokenTranscript)) {
+            return spokenTranscript.trim();
+        }
+        if ("subtitle".equalsIgnoreCase(displayScriptSource) && !onScreenText.isEmpty()) {
+            return String.join(" / ", onScreenText);
+        }
+        return "";
+    }
+
+    private String normalizeDisplayScriptSource(String raw) {
+        if (!hasText(raw)) {
+            return "";
+        }
+        String value = raw.trim().toLowerCase(Locale.ROOT);
+        return switch (value) {
+            case "narration", "subtitle", "none" -> value;
+            default -> "";
+        };
     }
 
     private List<String> stringList(Object raw) {
