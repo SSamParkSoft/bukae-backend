@@ -634,7 +634,7 @@ class ProjectBenchmarkServiceTest {
                                         "scene_transcript", Map.of(
                                                 "spoken_transcript", "와, 진짜 한번만 이렇게 먹어보세요",
                                                 "on_screen_text", List.of("진짜 한번만"),
-                                                "display_script", "와, 진짜 한번만 이렇게 먹어보세요 / 진짜 한번만",
+                                                "display_script", "와, 진짜 한번만 이렇게 먹어보세요",
                                                 "transcript_availability", "PRESENT",
                                                 "confidence", "OBSERVED",
                                                 "notes", ""
@@ -662,6 +662,8 @@ class ProjectBenchmarkServiceTest {
         assertThat(response.scenes().getFirst().sceneNumber()).isEqualTo(1);
         assertThat(response.scenes().getFirst().spokenTranscript()).isEqualTo("와, 진짜 한번만 이렇게 먹어보세요");
         assertThat(response.scenes().getFirst().onScreenText()).containsExactly("진짜 한번만");
+        assertThat(response.scenes().getFirst().displayScript()).isEqualTo("와, 진짜 한번만 이렇게 먹어보세요");
+        assertThat(response.scenes().getFirst().displayScriptSource()).isEqualTo("narration");
         assertThat(response.scenes().getFirst().transcriptAvailability()).isEqualTo("PRESENT");
     }
 
@@ -701,6 +703,7 @@ class ProjectBenchmarkServiceTest {
                                                 Map.entry("spoken_transcript", "훅 발화"),
                                                 Map.entry("on_screen_text", List.of("훅 자막")),
                                                 Map.entry("display_script", "훅 발화"),
+                                                Map.entry("display_script_source", "narration"),
                                                 Map.entry("transcript_availability", "PRESENT"),
                                                 Map.entry("confidence", "OBSERVED"),
                                                 Map.entry("notes", "")
@@ -715,7 +718,8 @@ class ProjectBenchmarkServiceTest {
                                                 Map.entry("visual_summary", "조리 단계"),
                                                 Map.entry("spoken_transcript", "레시피 소개"),
                                                 Map.entry("on_screen_text", List.of("레시피")),
-                                                Map.entry("display_script", "레시피 소개"),
+                                                Map.entry("display_script", "레시피"),
+                                                Map.entry("display_script_source", "subtitle"),
                                                 Map.entry("transcript_availability", "PRESENT"),
                                                 Map.entry("confidence", "OBSERVED"),
                                                 Map.entry("notes", "")
@@ -736,6 +740,7 @@ class ProjectBenchmarkServiceTest {
                                                 "spoken_transcript", "분석용 큰 대본",
                                                 "on_screen_text", List.of("분석용 자막"),
                                                 "display_script", "분석용 큰 대본",
+                                                "display_script_source", "narration",
                                                 "transcript_availability", "PRESENT",
                                                 "confidence", "OBSERVED",
                                                 "notes", ""
@@ -761,6 +766,9 @@ class ProjectBenchmarkServiceTest {
         assertThat(response.sceneCount()).isEqualTo(2);
         assertThat(response.scenes().get(0).spokenTranscript()).isEqualTo("훅 발화");
         assertThat(response.scenes().get(1).spokenTranscript()).isEqualTo("레시피 소개");
+        assertThat(response.scenes().get(0).displayScriptSource()).isEqualTo("narration");
+        assertThat(response.scenes().get(1).displayScript()).isEqualTo("레시피");
+        assertThat(response.scenes().get(1).displayScriptSource()).isEqualTo("subtitle");
         assertThat(response.scenes().get(0).spokenTranscript()).isNotEqualTo("분석용 큰 대본");
     }
 
@@ -801,6 +809,7 @@ class ProjectBenchmarkServiceTest {
                                                 Map.entry("spoken_transcript", ""),
                                                 Map.entry("on_screen_text", List.of("요즘 좋은 AI들이 너무나도 많이")),
                                                 Map.entry("display_script", ""),
+                                                Map.entry("display_script_source", "none"),
                                                 Map.entry("transcript_availability", "ABSENT"),
                                                 Map.entry("confidence", "INFERRED"),
                                                 Map.entry("notes", "시각 맥락만 있음")
@@ -817,6 +826,7 @@ class ProjectBenchmarkServiceTest {
                                                 Map.entry("spoken_transcript", "요즘 좋은 AI들이 너무나도 많이 생겨났어요."),
                                                 Map.entry("on_screen_text", List.of()),
                                                 Map.entry("display_script", "요즘 좋은 AI들이 너무나도 많이 생겨났어요."),
+                                                Map.entry("display_script_source", "narration"),
                                                 Map.entry("transcript_availability", "PRESENT"),
                                                 Map.entry("confidence", "OBSERVED"),
                                                 Map.entry("notes", "")
@@ -843,11 +853,13 @@ class ProjectBenchmarkServiceTest {
         assertThat(response.scenes().getFirst().sceneNumber()).isEqualTo(2);
         assertThat(response.scenes().getFirst().scriptSource()).isEqualTo("scene_context");
         assertThat(response.scenes().getFirst().displayScript()).isBlank();
+        assertThat(response.scenes().getFirst().displayScriptSource()).isEqualTo("none");
         assertThat(response.scenes().getFirst().visualSummary()).isEqualTo("짧은 화면 텍스트만 있는 장면");
         assertThat(response.scenes().get(1).sceneNumber()).isEqualTo(3);
         assertThat(response.scenes().get(1).scriptSource()).isEqualTo("narration");
         assertThat(response.scenes().get(1).displayScript())
                 .isEqualTo("요즘 좋은 AI들이 너무나도 많이 생겨났어요.");
+        assertThat(response.scenes().get(1).displayScriptSource()).isEqualTo("narration");
     }
 
     private void setAuditFields(Object entity) {
