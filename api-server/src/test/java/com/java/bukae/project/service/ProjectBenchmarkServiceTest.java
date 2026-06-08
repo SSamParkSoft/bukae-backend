@@ -762,6 +762,22 @@ class ProjectBenchmarkServiceTest {
                                                 Map.entry("transcript_availability", "PRESENT"),
                                                 Map.entry("confidence", "OBSERVED"),
                                                 Map.entry("notes", "")
+                                        ),
+                                        Map.ofEntries(
+                                                Map.entry("scene_number", 3),
+                                                Map.entry("scene_role", "reaction"),
+                                                Map.entry("time_range", "00:08 - 00:10"),
+                                                Map.entry("start_time_sec", 8),
+                                                Map.entry("end_time_sec", 10),
+                                                Map.entry("duration_sec", 2),
+                                                Map.entry("visual_summary", "짧은 반응과 자막"),
+                                                Map.entry("spoken_transcript", "와"),
+                                                Map.entry("on_screen_text", List.of("가격 공개")),
+                                                Map.entry("display_script", "와 / 가격 공개"),
+                                                Map.entry("display_script_source", "mixed"),
+                                                Map.entry("transcript_availability", "PRESENT"),
+                                                Map.entry("confidence", "OBSERVED"),
+                                                Map.entry("notes", "")
                                         )
                                 )
                         ),
@@ -802,12 +818,14 @@ class ProjectBenchmarkServiceTest {
         );
 
         assertThat(response.available()).isTrue();
-        assertThat(response.sceneCount()).isEqualTo(2);
+        assertThat(response.sceneCount()).isEqualTo(3);
         assertThat(response.scenes().get(0).spokenTranscript()).isEqualTo("훅 발화");
         assertThat(response.scenes().get(1).spokenTranscript()).isEqualTo("레시피 소개");
         assertThat(response.scenes().get(0).displayScriptSource()).isEqualTo("narration");
         assertThat(response.scenes().get(1).displayScript()).isEqualTo("레시피");
         assertThat(response.scenes().get(1).displayScriptSource()).isEqualTo("subtitle");
+        assertThat(response.scenes().get(2).displayScript()).isEqualTo("와 / 가격 공개");
+        assertThat(response.scenes().get(2).displayScriptSource()).isEqualTo("mixed");
         assertThat(response.scenes().get(0).spokenTranscript()).isNotEqualTo("분석용 큰 대본");
     }
 

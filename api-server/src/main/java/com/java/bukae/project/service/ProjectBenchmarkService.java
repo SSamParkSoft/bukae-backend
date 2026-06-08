@@ -938,6 +938,9 @@ public class ProjectBenchmarkService {
         if ("subtitle".equalsIgnoreCase(displayScriptSource) && !onScreenText.isEmpty()) {
             return String.join(" / ", onScreenText);
         }
+        if ("mixed".equalsIgnoreCase(displayScriptSource) && hasText(spokenTranscript) && !onScreenText.isEmpty()) {
+            return spokenTranscript.trim() + " / " + String.join(" / ", onScreenText);
+        }
         return "";
     }
 
@@ -947,7 +950,7 @@ public class ProjectBenchmarkService {
         }
         String value = raw.trim().toLowerCase(Locale.ROOT);
         return switch (value) {
-            case "narration", "subtitle", "none" -> value;
+            case "narration", "subtitle", "mixed", "none" -> value;
             default -> "";
         };
     }
