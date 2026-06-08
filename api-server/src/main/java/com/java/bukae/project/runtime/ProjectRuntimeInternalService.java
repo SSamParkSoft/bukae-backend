@@ -655,10 +655,19 @@ public class ProjectRuntimeInternalService {
                 projectId,
                 preparationId,
                 preparation.getBenchmarkAnalysisId(),
+                resolveReferenceTemplateScriptSourceChoice(preparation.getRequestPayload()),
                 benchmarkAnalysis.getBenchmarkProfile() != null ? benchmarkAnalysis.getBenchmarkProfile() : Map.of(),
                 benchmarkAnalysis.getBenchmarkDna() != null ? benchmarkAnalysis.getBenchmarkDna() : Map.of(),
                 benchmarkAnalysis.getAnalysisRawPayload() != null ? benchmarkAnalysis.getAnalysisRawPayload() : Map.of()
         );
+    }
+
+    private String resolveReferenceTemplateScriptSourceChoice(Map<String, Object> requestPayload) {
+        Object value = requestPayload != null ? requestPayload.get("scriptSourceChoice") : null;
+        if ("narration".equals(value)) {
+            return "narration";
+        }
+        return "subtitle";
     }
 
     @Transactional

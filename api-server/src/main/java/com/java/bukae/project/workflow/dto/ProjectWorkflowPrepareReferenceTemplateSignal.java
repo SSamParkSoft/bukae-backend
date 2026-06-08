@@ -5,6 +5,7 @@ import java.util.UUID;
 public record ProjectWorkflowPrepareReferenceTemplateSignal(
         UUID projectId,
         UUID preparationId,
-        UUID benchmarkAnalysisId
+        UUID benchmarkAnalysisId,
+        String scriptSourceChoice
 ) {
 }

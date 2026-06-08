@@ -74,7 +74,7 @@ class ProjectReferenceTemplatePreparationServiceTest {
         ReferenceTemplatePreparationResponse response = service.createPreparation(
                 project.getProjectId(),
                 userId,
-                new CreateReferenceTemplatePreparationRequest(analysis.getBenchmarkAnalysisId())
+                new CreateReferenceTemplatePreparationRequest(analysis.getBenchmarkAnalysisId(), "narration")
         );
 
         ArgumentCaptor<ReferenceTemplatePreparation> preparationCaptor =
@@ -87,8 +87,57 @@ class ProjectReferenceTemplatePreparationServiceTest {
         assertThat(response.status()).isEqualTo(ReferenceTemplatePreparationStatus.PREPARING.name());
         assertThat(response.benchmarkAnalysisId()).isEqualTo(analysis.getBenchmarkAnalysisId());
         assertThat(preparationCaptor.getValue().getStatus()).isEqualTo(ReferenceTemplatePreparationStatus.PREPARING);
+        assertThat(preparationCaptor.getValue().getRequestPayload()).containsEntry("scriptSourceChoice", "narration");
         assertThat(signalCaptor.getValue().preparationId()).isEqualTo(preparationCaptor.getValue().getPreparationId());
         assertThat(signalCaptor.getValue().benchmarkAnalysisId()).isEqualTo(analysis.getBenchmarkAnalysisId());
+        assertThat(signalCaptor.getValue().scriptSourceChoice()).isEqualTo("narration");
+    }
+
+    @Test
+    @DisplayName("템플릿 준비 생성은 다른 스크립트 소스의 기존 preparation을 재사용하지 않는다")
+    void createPreparation_shouldNotReuseExistingPreparationWithDifferentScriptSourceChoice() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "레퍼런스 템플릿");
+        BenchmarkAnalysis analysis = completedAnalysis(project.getProjectId());
+        ReferenceTemplatePreparation existing = ReferenceTemplatePreparation.create(
+                project.getProjectId(),
+                analysis.getBenchmarkAnalysisId(),
+                Map.of(
+                        "benchmarkAnalysisId", analysis.getBenchmarkAnalysisId().toString(),
+                        "scriptSourceChoice", "subtitle"
+                )
+        );
+        setAuditFields(project);
+        setAuditFields(analysis);
+        setAuditFields(existing);
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkAnalysisRepository.findById(analysis.getBenchmarkAnalysisId())).willReturn(Optional.of(analysis));
+        given(preparationRepository.findTopByProjectIdAndBenchmarkAnalysisIdAndStatusInOrderByCreatedAtDesc(
+                any(),
+                any(),
+                any()
+        )).willReturn(Optional.of(existing));
+        given(preparationRepository.save(any(ReferenceTemplatePreparation.class)))
+                .willAnswer(invocation -> {
+                    ReferenceTemplatePreparation preparation = invocation.getArgument(0);
+                    setAuditFields(preparation);
+                    return preparation;
+                });
+
+        ReferenceTemplatePreparationResponse response = service.createPreparation(
+                project.getProjectId(),
+                userId,
+                new CreateReferenceTemplatePreparationRequest(analysis.getBenchmarkAnalysisId(), "narration")
+        );
+
+        ArgumentCaptor<ProjectWorkflowPrepareReferenceTemplateSignal> signalCaptor =
+                ArgumentCaptor.forClass(ProjectWorkflowPrepareReferenceTemplateSignal.class);
+        verify(preparationRepository).save(any(ReferenceTemplatePreparation.class));
+        verify(projectWorkflowOutboxService).enqueue(signalCaptor.capture());
+
+        assertThat(response.status()).isEqualTo(ReferenceTemplatePreparationStatus.PREPARING.name());
+        assertThat(signalCaptor.getValue().scriptSourceChoice()).isEqualTo("narration");
     }
 
     @Test
@@ -112,7 +161,7 @@ class ProjectReferenceTemplatePreparationServiceTest {
         assertThatThrownBy(() -> service.createPreparation(
                 project.getProjectId(),
                 userId,
-                new CreateReferenceTemplatePreparationRequest(analysis.getBenchmarkAnalysisId())
+                new CreateReferenceTemplatePreparationRequest(analysis.getBenchmarkAnalysisId(), "subtitle")
         ))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("완료된 benchmark analysis");

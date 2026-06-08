@@ -40,6 +40,7 @@ public class ProjectReferenceTemplatePreparationService {
     ) {
         Project project = findOwnedProjectOrThrow(projectId, userId);
         BenchmarkAnalysis benchmarkAnalysis = resolveCompletedBenchmarkAnalysis(projectId, request);
+        String scriptSourceChoice = resolveScriptSourceChoice(request);
 
         ReferenceTemplatePreparation existing = preparationRepository
                 .findTopByProjectIdAndBenchmarkAnalysisIdAndStatusInOrderByCreatedAtDesc(
@@ -52,14 +53,18 @@ public class ProjectReferenceTemplatePreparationService {
                         )
                 )
                 .orElse(null);
-        if (existing != null) {
+        if (existing != null && hasSameScriptSourceChoice(existing, scriptSourceChoice)) {
             return ReferenceTemplatePreparationResponse.from(existing);
         }
 
+        Map<String, Object> requestPayload = Map.of(
+                "benchmarkAnalysisId", benchmarkAnalysis.getBenchmarkAnalysisId().toString(),
+                "scriptSourceChoice", scriptSourceChoice
+        );
         ReferenceTemplatePreparation preparation = ReferenceTemplatePreparation.create(
                 project.getProjectId(),
                 benchmarkAnalysis.getBenchmarkAnalysisId(),
-                Map.of("benchmarkAnalysisId", benchmarkAnalysis.getBenchmarkAnalysisId().toString())
+                requestPayload
         );
         preparation.markPreparing();
         preparationRepository.save(preparation);
@@ -67,7 +72,8 @@ public class ProjectReferenceTemplatePreparationService {
         projectWorkflowOutboxService.enqueue(new ProjectWorkflowPrepareReferenceTemplateSignal(
                 projectId,
                 preparation.getPreparationId(),
-                benchmarkAnalysis.getBenchmarkAnalysisId()
+                benchmarkAnalysis.getBenchmarkAnalysisId(),
+                scriptSourceChoice
         ));
 
         return ReferenceTemplatePreparationResponse.from(preparation);
@@ -102,6 +108,25 @@ public class ProjectReferenceTemplatePreparationService {
                         BenchmarkAnalysisStatus.COMPLETED
                 )
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "완료된 benchmark analysis가 없습니다."));
+    }
+
+    private String resolveScriptSourceChoice(CreateReferenceTemplatePreparationRequest request) {
+        String value = request != null ? request.scriptSourceChoice() : null;
+        if ("narration".equals(value)) {
+            return "narration";
+        }
+        return "subtitle";
+    }
+
+    private boolean hasSameScriptSourceChoice(
+            ReferenceTemplatePreparation preparation,
+            String scriptSourceChoice
+    ) {
+        Object storedValue = preparation.getRequestPayload() != null
+                ? preparation.getRequestPayload().get("scriptSourceChoice")
+                : null;
+        String storedChoice = storedValue instanceof String value ? value : "subtitle";
+        return scriptSourceChoice.equals(storedChoice);
     }
 
     private Project findOwnedProjectOrThrow(UUID projectId, UUID userId) {

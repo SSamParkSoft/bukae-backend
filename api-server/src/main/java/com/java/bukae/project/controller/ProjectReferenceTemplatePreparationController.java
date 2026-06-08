@@ -34,7 +34,7 @@ public class ProjectReferenceTemplatePreparationController implements ProjectRef
     ) {
         CreateReferenceTemplatePreparationRequest resolvedRequest = request != null
                 ? request
-                : new CreateReferenceTemplatePreparationRequest(null);
+                : new CreateReferenceTemplatePreparationRequest(null, null);
         return ResponseEntity.ok(preparationService.createPreparation(projectId, principal.getId(), resolvedRequest));
     }
 
