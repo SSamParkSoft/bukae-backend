@@ -851,6 +851,14 @@ public class ProjectBenchmarkService {
                 transcript.get("spoken_transcript_inference_reason"),
                 transcript.get("spokenTranscriptInferenceReason")
         );
+        Boolean spokenTranscriptInaccurate = booleanValue(
+                transcript.get("spoken_transcript_inaccurate"),
+                transcript.get("spokenTranscriptInaccurate")
+        );
+        String spokenTranscriptInaccurateReason = firstText(
+                transcript.get("spoken_transcript_inaccurate_reason"),
+                transcript.get("spokenTranscriptInaccurateReason")
+        );
         List<String> onScreenText = stringList(firstText(
                 transcript.get("on_screen_text"),
                 transcript.get("onScreenText")
@@ -887,6 +895,8 @@ public class ProjectBenchmarkService {
                 spokenTranscript,
                 spokenTranscriptInference,
                 spokenTranscriptInferenceReason,
+                spokenTranscriptInaccurate,
+                spokenTranscriptInaccurateReason,
                 speechRecognitionTranscript,
                 onScreenText,
                 displayScript,

@@ -224,6 +224,8 @@ class ProjectWorkflowControllerTest {
                                 "와, 진짜 한번만 이렇게 먹어보세요",
                                 true,
                                 "음성 흐름과 화면 자막 근거를 함께 사용해 나레이션을 추론했어요.",
+                                true,
+                                "AI가 부정확한 답변으로 응답했어요.",
                                 "와 진짜 한번만 이렇게 먹어보세요",
                                 List.of("진짜 한번만"),
                                 "와, 진짜 한번만 이렇게 먹어보세요",
@@ -247,6 +249,9 @@ class ProjectWorkflowControllerTest {
                 .andExpect(jsonPath("$.scenes[0].spokenTranscriptInference").value(true))
                 .andExpect(jsonPath("$.scenes[0].spokenTranscriptInferenceReason")
                         .value("음성 흐름과 화면 자막 근거를 함께 사용해 나레이션을 추론했어요."))
+                .andExpect(jsonPath("$.scenes[0].spokenTranscriptInaccurate").value(true))
+                .andExpect(jsonPath("$.scenes[0].spokenTranscriptInaccurateReason")
+                        .value("AI가 부정확한 답변으로 응답했어요."))
                 .andExpect(jsonPath("$.scenes[0].onScreenText[0]").value("진짜 한번만"))
                 .andExpect(jsonPath("$.scenes[0].displayScript").value("와, 진짜 한번만 이렇게 먹어보세요"))
                 .andExpect(jsonPath("$.scenes[0].displayScriptSource").value("narration"));

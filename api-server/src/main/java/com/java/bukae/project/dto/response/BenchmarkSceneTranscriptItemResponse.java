@@ -13,6 +13,8 @@ public record BenchmarkSceneTranscriptItemResponse(
         String spokenTranscript,
         Boolean spokenTranscriptInference,
         String spokenTranscriptInferenceReason,
+        Boolean spokenTranscriptInaccurate,
+        String spokenTranscriptInaccurateReason,
         String speechRecognitionTranscript,
         List<String> onScreenText,
         String displayScript,
