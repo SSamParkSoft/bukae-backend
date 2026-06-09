@@ -843,6 +843,10 @@ public class ProjectBenchmarkService {
                 transcript.get("speech_recognition_transcript"),
                 transcript.get("speechRecognitionTranscript")
         );
+        List<Map<String, Object>> speechRecognitionEvidence = mapList(firstPresent(
+                transcript.get("speech_recognition_evidence"),
+                transcript.get("speechRecognitionEvidence")
+        ));
         Boolean spokenTranscriptInference = booleanValue(
                 transcript.get("spoken_transcript_inference"),
                 transcript.get("spokenTranscriptInference")
@@ -898,6 +902,7 @@ public class ProjectBenchmarkService {
                 spokenTranscriptInaccurate,
                 spokenTranscriptInaccurateReason,
                 speechRecognitionTranscript,
+                speechRecognitionEvidence,
                 onScreenText,
                 displayScript,
                 displayScriptSource,
@@ -1040,6 +1045,15 @@ public class ProjectBenchmarkService {
             }
         }
         return "";
+    }
+
+    private Object firstPresent(Object... values) {
+        for (Object value : values) {
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
     }
 
     private Boolean booleanValue(Object... values) {

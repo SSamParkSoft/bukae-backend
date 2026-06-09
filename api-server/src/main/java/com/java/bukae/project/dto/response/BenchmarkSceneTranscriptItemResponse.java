@@ -1,6 +1,7 @@
 package com.java.bukae.project.dto.response;
 
 import java.util.List;
+import java.util.Map;
 
 public record BenchmarkSceneTranscriptItemResponse(
         int sceneNumber,
@@ -16,6 +17,7 @@ public record BenchmarkSceneTranscriptItemResponse(
         Boolean spokenTranscriptInaccurate,
         String spokenTranscriptInaccurateReason,
         String speechRecognitionTranscript,
+        List<Map<String, Object>> speechRecognitionEvidence,
         List<String> onScreenText,
         String displayScript,
         String displayScriptSource,

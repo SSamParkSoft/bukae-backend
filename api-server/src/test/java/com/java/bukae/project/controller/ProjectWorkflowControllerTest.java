@@ -227,6 +227,13 @@ class ProjectWorkflowControllerTest {
                                 true,
                                 "AI가 부정확한 답변으로 응답했어요.",
                                 "와 진짜 한번만 이렇게 먹어보세요",
+                                List.of(Map.of(
+                                        "start_time_sec", 0.0,
+                                        "end_time_sec", 1.0,
+                                        "text", "와 진짜 한번만 이렇게 먹어보세요",
+                                        "scope", "scene_local",
+                                        "wording_trusted", false
+                                )),
                                 List.of("진짜 한번만"),
                                 "와, 진짜 한번만 이렇게 먹어보세요",
                                 "narration",
@@ -252,6 +259,9 @@ class ProjectWorkflowControllerTest {
                 .andExpect(jsonPath("$.scenes[0].spokenTranscriptInaccurate").value(true))
                 .andExpect(jsonPath("$.scenes[0].spokenTranscriptInaccurateReason")
                         .value("AI가 부정확한 답변으로 응답했어요."))
+                .andExpect(jsonPath("$.scenes[0].speechRecognitionEvidence[0].start_time_sec").value(0.0))
+                .andExpect(jsonPath("$.scenes[0].speechRecognitionEvidence[0].end_time_sec").value(1.0))
+                .andExpect(jsonPath("$.scenes[0].speechRecognitionEvidence[0].scope").value("scene_local"))
                 .andExpect(jsonPath("$.scenes[0].onScreenText[0]").value("진짜 한번만"))
                 .andExpect(jsonPath("$.scenes[0].displayScript").value("와, 진짜 한번만 이렇게 먹어보세요"))
                 .andExpect(jsonPath("$.scenes[0].displayScriptSource").value("narration"));

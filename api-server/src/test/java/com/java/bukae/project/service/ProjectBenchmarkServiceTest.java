@@ -745,6 +745,13 @@ class ProjectBenchmarkServiceTest {
                                                 Map.entry("spoken_transcript_inaccurate", true),
                                                 Map.entry("spoken_transcript_inaccurate_reason", "AI가 부정확한 답변으로 응답했어요."),
                                                 Map.entry("speech_recognition_transcript", "훅 발화 위스퍼 확인"),
+                                                Map.entry("speech_recognition_evidence", List.of(Map.of(
+                                                        "start_time_sec", 0.0,
+                                                        "end_time_sec", 3.0,
+                                                        "text", "훅 발화 위스퍼 확인",
+                                                        "scope", "scene_local",
+                                                        "wording_trusted", false
+                                                ))),
                                                 Map.entry("on_screen_text", List.of("훅 자막")),
                                                 Map.entry("display_script", "훅 발화"),
                                                 Map.entry("display_script_source", "narration"),
@@ -832,6 +839,10 @@ class ProjectBenchmarkServiceTest {
         assertThat(response.scenes().get(0).spokenTranscriptInaccurateReason())
                 .isEqualTo("AI가 부정확한 답변으로 응답했어요.");
         assertThat(response.scenes().get(0).speechRecognitionTranscript()).isEqualTo("훅 발화 위스퍼 확인");
+        assertThat(response.scenes().get(0).speechRecognitionEvidence()).hasSize(1);
+        assertThat(response.scenes().get(0).speechRecognitionEvidence().get(0))
+                .containsEntry("scope", "scene_local")
+                .containsEntry("text", "훅 발화 위스퍼 확인");
         assertThat(response.scenes().get(1).spokenTranscript()).isEqualTo("레시피 소개");
         assertThat(response.scenes().get(0).displayScriptSource()).isEqualTo("narration");
         assertThat(response.scenes().get(1).displayScript()).isEqualTo("레시피");
