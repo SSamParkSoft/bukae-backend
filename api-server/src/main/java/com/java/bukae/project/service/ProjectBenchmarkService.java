@@ -843,6 +843,14 @@ public class ProjectBenchmarkService {
                 transcript.get("speech_recognition_transcript"),
                 transcript.get("speechRecognitionTranscript")
         );
+        Boolean spokenTranscriptInference = booleanValue(
+                transcript.get("spoken_transcript_inference"),
+                transcript.get("spokenTranscriptInference")
+        );
+        String spokenTranscriptInferenceReason = firstText(
+                transcript.get("spoken_transcript_inference_reason"),
+                transcript.get("spokenTranscriptInferenceReason")
+        );
         List<String> onScreenText = stringList(firstText(
                 transcript.get("on_screen_text"),
                 transcript.get("onScreenText")
@@ -877,6 +885,8 @@ public class ProjectBenchmarkService {
                 doubleValue(firstText(scene.get("duration_sec"), scene.get("durationSec"))),
                 firstText(scene.get("visual_summary"), scene.get("visualSummary")),
                 spokenTranscript,
+                spokenTranscriptInference,
+                spokenTranscriptInferenceReason,
                 speechRecognitionTranscript,
                 onScreenText,
                 displayScript,
@@ -1020,6 +1030,18 @@ public class ProjectBenchmarkService {
             }
         }
         return "";
+    }
+
+    private Boolean booleanValue(Object... values) {
+        for (Object value : values) {
+            if (value instanceof Boolean bool) {
+                return bool;
+            }
+            if (hasText(value)) {
+                return Boolean.parseBoolean(value.toString().trim());
+            }
+        }
+        return false;
     }
 
     private Object nestedValue(Map<String, Object> source, String... path) {

@@ -11,6 +11,8 @@ public record BenchmarkSceneTranscriptItemResponse(
         Double durationSec,
         String visualSummary,
         String spokenTranscript,
+        Boolean spokenTranscriptInference,
+        String spokenTranscriptInferenceReason,
         String speechRecognitionTranscript,
         List<String> onScreenText,
         String displayScript,
