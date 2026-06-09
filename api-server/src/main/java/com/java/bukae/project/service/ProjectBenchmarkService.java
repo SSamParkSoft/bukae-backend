@@ -839,6 +839,10 @@ public class ProjectBenchmarkService {
                 transcript.get("spoken_transcript"),
                 transcript.get("spokenTranscript")
         );
+        String speechRecognitionTranscript = firstText(
+                transcript.get("speech_recognition_transcript"),
+                transcript.get("speechRecognitionTranscript")
+        );
         List<String> onScreenText = stringList(firstText(
                 transcript.get("on_screen_text"),
                 transcript.get("onScreenText")
@@ -873,6 +877,7 @@ public class ProjectBenchmarkService {
                 doubleValue(firstText(scene.get("duration_sec"), scene.get("durationSec"))),
                 firstText(scene.get("visual_summary"), scene.get("visualSummary")),
                 spokenTranscript,
+                speechRecognitionTranscript,
                 onScreenText,
                 displayScript,
                 displayScriptSource,

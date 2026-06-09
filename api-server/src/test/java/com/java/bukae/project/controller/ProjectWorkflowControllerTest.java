@@ -222,6 +222,7 @@ class ProjectWorkflowControllerTest {
                                 1.0,
                                 "라면을 들어 올리는 장면",
                                 "와, 진짜 한번만 이렇게 먹어보세요",
+                                "와 진짜 한번만 이렇게 먹어보세요",
                                 List.of("진짜 한번만"),
                                 "와, 진짜 한번만 이렇게 먹어보세요",
                                 "narration",
