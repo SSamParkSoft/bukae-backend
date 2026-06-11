@@ -672,9 +672,9 @@ class ProjectBenchmarkServiceTest {
                                         "visual_summary", "라면을 들어 올리는 장면",
                                         "scene_transcript", Map.of(
                                                 "spoken_transcript", "와, 진짜 한번만 이렇게 먹어보세요",
-                                                "on_screen_text", List.of("진짜 한번만"),
+                                                "on_screen_text", List.of("고정자막 진짜 한번만"),
                                                 "overlay_text", List.of("고정자막"),
-                                                "display_script", "와, 진짜 한번만 이렇게 먹어보세요",
+                                                "display_script", "고정자막 진짜 한번만",
                                                 "transcript_availability", "PRESENT",
                                                 "confidence", "OBSERVED",
                                                 "notes", ""
@@ -701,9 +701,9 @@ class ProjectBenchmarkServiceTest {
         assertThat(response.totalDurationSec()).isEqualTo(13.0);
         assertThat(response.scenes().getFirst().sceneNumber()).isEqualTo(1);
         assertThat(response.scenes().getFirst().spokenTranscript()).isEqualTo("와, 진짜 한번만 이렇게 먹어보세요");
-        assertThat(response.scenes().getFirst().onScreenText()).containsExactly("진짜 한번만");
+        assertThat(response.scenes().getFirst().onScreenText()).containsExactly("고정자막 진짜 한번만");
         assertThat(response.scenes().getFirst().overlayText()).containsExactly("고정자막");
-        assertThat(response.scenes().getFirst().displayScript()).isEqualTo("와, 진짜 한번만 이렇게 먹어보세요");
+        assertThat(response.scenes().getFirst().displayScript()).isEqualTo("진짜 한번만");
         assertThat(response.scenes().getFirst().displayScriptSource()).isEqualTo("narration");
         assertThat(response.scenes().getFirst().transcriptAvailability()).isEqualTo("PRESENT");
     }

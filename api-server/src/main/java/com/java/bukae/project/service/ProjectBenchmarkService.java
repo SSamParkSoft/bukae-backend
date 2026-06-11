@@ -897,6 +897,7 @@ public class ProjectBenchmarkService {
         if (!hasText(displayScript)) {
             displayScript = displayScriptFor(displayScriptSource, spokenTranscript, onScreenText);
         }
+        displayScript = removeOverlayText(displayScript, overlayText);
         String scriptSource = firstText(transcript.get("script_source"), transcript.get("scriptSource"));
         return new BenchmarkSceneTranscriptItemResponse(
                 intValue(firstText(scene.get("scene_number"), scene.get("sceneNumber"))),
@@ -983,6 +984,52 @@ public class ProjectBenchmarkService {
             return spokenTranscript.trim() + " / " + String.join(" / ", onScreenText);
         }
         return "";
+    }
+
+    private String removeOverlayText(String value, List<String> overlayText) {
+        if (!hasText(value) || overlayText.isEmpty()) {
+            return hasText(value) ? value.trim() : "";
+        }
+        String result = value.trim();
+        for (String overlay : overlayText) {
+            if (!hasText(overlay)) {
+                continue;
+            }
+            String target = overlay.trim();
+            String normalizedResult = normalizedCompareText(result);
+            String normalizedTarget = normalizedCompareText(target);
+            if (!hasText(normalizedTarget)) {
+                continue;
+            }
+            if (normalizedResult.equals(normalizedTarget)) {
+                return "";
+            }
+            if (!normalizedResult.contains(normalizedTarget)) {
+                continue;
+            }
+            result = result.replace(target, " ");
+        }
+        return cleanRemovedOverlaySpacing(result);
+    }
+
+    private String cleanRemovedOverlaySpacing(String value) {
+        return value.trim()
+                .replaceAll("\\s+", " ")
+                .replaceAll("\\s+([,.!?])", "$1")
+                .replaceAll("^[,./!?·:;~\\s]+", "")
+                .replaceAll("[,/·:;~\\s]+$", "")
+                .trim();
+    }
+
+    private String normalizedCompareText(String value) {
+        if (!hasText(value)) {
+            return "";
+        }
+        StringBuilder builder = new StringBuilder();
+        value.trim().toLowerCase(Locale.ROOT).codePoints()
+                .filter(Character::isLetterOrDigit)
+                .forEach(builder::appendCodePoint);
+        return builder.toString();
     }
 
     private String normalizeDisplayScriptSource(String raw) {
