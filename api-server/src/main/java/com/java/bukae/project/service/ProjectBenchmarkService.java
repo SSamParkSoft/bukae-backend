@@ -873,6 +873,16 @@ public class ProjectBenchmarkService {
         if (onScreenText.isEmpty()) {
             onScreenText = stringList(transcript.get("onScreenText"));
         }
+        List<String> overlayText = stringList(firstText(
+                transcript.get("overlay_text"),
+                transcript.get("overlayText")
+        ));
+        if (overlayText.isEmpty()) {
+            overlayText = stringList(transcript.get("overlay_text"));
+        }
+        if (overlayText.isEmpty()) {
+            overlayText = stringList(transcript.get("overlayText"));
+        }
         String displayScript = firstText(
                 transcript.get("display_script"),
                 transcript.get("displayScript")
@@ -904,6 +914,7 @@ public class ProjectBenchmarkService {
                 speechRecognitionTranscript,
                 speechRecognitionEvidence,
                 onScreenText,
+                overlayText,
                 displayScript,
                 displayScriptSource,
                 scriptSource,

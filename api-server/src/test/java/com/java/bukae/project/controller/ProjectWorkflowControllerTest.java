@@ -235,6 +235,7 @@ class ProjectWorkflowControllerTest {
                                         "wording_trusted", false
                                 )),
                                 List.of("진짜 한번만"),
+                                List.of("고정자막"),
                                 "와, 진짜 한번만 이렇게 먹어보세요",
                                 "narration",
                                 "narration",
@@ -263,6 +264,7 @@ class ProjectWorkflowControllerTest {
                 .andExpect(jsonPath("$.scenes[0].speechRecognitionEvidence[0].end_time_sec").value(1.0))
                 .andExpect(jsonPath("$.scenes[0].speechRecognitionEvidence[0].scope").value("scene_local"))
                 .andExpect(jsonPath("$.scenes[0].onScreenText[0]").value("진짜 한번만"))
+                .andExpect(jsonPath("$.scenes[0].overlayText[0]").value("고정자막"))
                 .andExpect(jsonPath("$.scenes[0].displayScript").value("와, 진짜 한번만 이렇게 먹어보세요"))
                 .andExpect(jsonPath("$.scenes[0].displayScriptSource").value("narration"));
     }
