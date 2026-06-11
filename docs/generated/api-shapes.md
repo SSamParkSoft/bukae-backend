@@ -20,7 +20,8 @@
   - `GET /api/v1/projects/{projectId}/benchmark-analysis/scene-transcripts` 응답이다.
   - 최신 완료 benchmark analysis의 `normalized_analysis_tabs.structure.scenes[].scene_transcript`를 typed camelCase DTO로 노출한다.
   - `available=false`이면 `unavailableReason`으로 `BENCHMARK_ANALYSIS_NOT_COMPLETED` 또는 `SCENE_TRANSCRIPTS_NOT_COLLECTED_FOR_ANALYSIS_VERSION`을 반환한다.
-  - 각 scene은 `spokenTranscript`, `onScreenText`, `displayScript`, `transcriptAvailability`, `confidence`를 포함한다.
+  - 각 scene은 `spokenTranscript`, `onScreenText`, `overlayText`, `displayScript`, `transcriptAvailability`, `confidence`를 포함한다.
+  - `overlayText`는 scene 동안 고정/반복 노출된 제목, 브랜드명, 계정명 같은 고정자막이며 `onScreenText` 본문 자막과 분리한다.
   - 기존 `BenchmarkAnalysisResponse.analysisRawPayload`에는 transcript 전체를 싣지 않는다.
 - `IntakeResponse`
   - `category`

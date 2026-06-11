@@ -19,6 +19,7 @@ public record BenchmarkSceneTranscriptItemResponse(
         String speechRecognitionTranscript,
         List<Map<String, Object>> speechRecognitionEvidence,
         List<String> onScreenText,
+        List<String> overlayText,
         String displayScript,
         String displayScriptSource,
         String scriptSource,
