@@ -883,10 +883,12 @@ public class ProjectBenchmarkService {
         if (overlayText.isEmpty()) {
             overlayText = stringList(transcript.get("overlayText"));
         }
+        onScreenText = removeOverlayTextItems(onScreenText, overlayText);
         String displayScript = firstText(
                 transcript.get("display_script"),
                 transcript.get("displayScript")
         );
+        displayScript = removeOverlayText(displayScript, overlayText);
         String displayScriptSource = normalizeDisplayScriptSource(firstText(
                 transcript.get("display_script_source"),
                 transcript.get("displayScriptSource")
@@ -983,6 +985,62 @@ public class ProjectBenchmarkService {
             return spokenTranscript.trim() + " / " + String.join(" / ", onScreenText);
         }
         return "";
+    }
+
+    private List<String> removeOverlayTextItems(List<String> values, List<String> overlayText) {
+        if (values.isEmpty() || overlayText.isEmpty()) {
+            return values;
+        }
+        return values.stream()
+                .map(value -> removeOverlayText(value, overlayText))
+                .filter(this::hasText)
+                .toList();
+    }
+
+    private String removeOverlayText(String value, List<String> overlayText) {
+        if (!hasText(value) || overlayText.isEmpty()) {
+            return hasText(value) ? value.trim() : "";
+        }
+        String result = value.trim();
+        for (String overlay : overlayText) {
+            if (!hasText(overlay)) {
+                continue;
+            }
+            String target = overlay.trim();
+            String normalizedResult = normalizedCompareText(result);
+            String normalizedTarget = normalizedCompareText(target);
+            if (!hasText(normalizedTarget)) {
+                continue;
+            }
+            if (normalizedResult.equals(normalizedTarget)) {
+                return "";
+            }
+            if (!normalizedResult.contains(normalizedTarget)) {
+                continue;
+            }
+            result = result.replace(target, " ");
+        }
+        return cleanRemovedOverlaySpacing(result);
+    }
+
+    private String cleanRemovedOverlaySpacing(String value) {
+        return value.trim()
+                .replaceAll("\\s+", " ")
+                .replaceAll("\\s+([,.!?])", "$1")
+                .replaceAll("^[,./!?·:;~\\s]+", "")
+                .replaceAll("[,/·:;~\\s]+$", "")
+                .trim();
+    }
+
+    private String normalizedCompareText(String value) {
+        if (!hasText(value)) {
+            return "";
+        }
+        StringBuilder builder = new StringBuilder();
+        value.trim().toLowerCase(Locale.ROOT).codePoints()
+                .filter(Character::isLetterOrDigit)
+                .forEach(builder::appendCodePoint);
+        return builder.toString();
     }
 
     private String normalizeDisplayScriptSource(String raw) {
