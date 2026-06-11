@@ -18,6 +18,7 @@ public record BenchmarkSceneTranscriptsResponse(
         String unavailableReason,
         int sceneCount,
         Double totalDurationSec,
+        String transcriptMode,
         List<BenchmarkSceneTranscriptItemResponse> scenes
 ) {
 }

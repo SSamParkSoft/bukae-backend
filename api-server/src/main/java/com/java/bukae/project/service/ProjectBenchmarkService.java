@@ -316,6 +316,7 @@ public class ProjectBenchmarkService {
                     SCENE_TRANSCRIPTS_PENDING,
                     0,
                     null,
+                    null,
                     List.of()
             );
         }
@@ -339,6 +340,7 @@ public class ProjectBenchmarkService {
                     SCENE_TRANSCRIPTS_MISSING,
                     0,
                     totalDurationSec(rawPayload, List.of()),
+                    transcriptMode(rawPayload),
                     List.of()
             );
         }
@@ -358,6 +360,7 @@ public class ProjectBenchmarkService {
                 null,
                 scenes.size(),
                 totalDurationSec(rawPayload, scenes),
+                transcriptMode(rawPayload),
                 scenes
         );
     }
@@ -947,6 +950,13 @@ public class ProjectBenchmarkService {
                 .mapToDouble(Double::doubleValue)
                 .sum();
         return sum > 0 ? sum : null;
+    }
+
+    private String transcriptMode(Map<String, Object> rawPayload) {
+        return trimToNull(firstText(
+                nestedValue(rawPayload, "token_probe", "transcript_extraction", "pipeline_route"),
+                nestedValue(rawPayload, "tokenProbe", "transcriptExtraction", "pipelineRoute")
+        ));
     }
 
     private List<Map<String, Object>> mapList(Object raw) {
