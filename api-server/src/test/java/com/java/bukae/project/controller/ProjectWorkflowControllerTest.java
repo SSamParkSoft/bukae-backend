@@ -213,6 +213,7 @@ class ProjectWorkflowControllerTest {
                         null,
                         1,
                         13.0,
+                        "subtitle_dominant",
                         List.of(new BenchmarkSceneTranscriptItemResponse(
                                 1,
                                 "hook",
@@ -252,6 +253,7 @@ class ProjectWorkflowControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.available").value(true))
                 .andExpect(jsonPath("$.sceneCount").value(1))
+                .andExpect(jsonPath("$.transcriptMode").value("subtitle_dominant"))
                 .andExpect(jsonPath("$.scenes[0].sceneNumber").value(1))
                 .andExpect(jsonPath("$.scenes[0].spokenTranscript").value("와, 진짜 한번만 이렇게 먹어보세요"))
                 .andExpect(jsonPath("$.scenes[0].spokenTranscriptInference").value(true))

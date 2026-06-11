@@ -660,6 +660,9 @@ class ProjectBenchmarkServiceTest {
                 .riskReport(Map.of())
                 .analysisRawPayload(Map.of(
                         "benchmark_scene_transcripts", Map.of("language", "ko"),
+                        "token_probe", Map.of(
+                                "transcript_extraction", Map.of("pipeline_route", "subtitle_dominant")
+                        ),
                         "normalized_analysis_tabs", Map.of(
                                 "source", Map.of("metadata", Map.of("duration_sec", 13)),
                                 "structure", Map.of("scenes", List.of(Map.of(
@@ -699,6 +702,7 @@ class ProjectBenchmarkServiceTest {
         assertThat(response.available()).isTrue();
         assertThat(response.sceneCount()).isEqualTo(1);
         assertThat(response.totalDurationSec()).isEqualTo(13.0);
+        assertThat(response.transcriptMode()).isEqualTo("subtitle_dominant");
         assertThat(response.scenes().getFirst().sceneNumber()).isEqualTo(1);
         assertThat(response.scenes().getFirst().spokenTranscript()).isEqualTo("와, 진짜 한번만 이렇게 먹어보세요");
         assertThat(response.scenes().getFirst().onScreenText()).containsExactly("고정자막 진짜 한번만");
