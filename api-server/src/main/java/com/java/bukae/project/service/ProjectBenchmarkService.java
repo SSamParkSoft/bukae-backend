@@ -883,12 +883,10 @@ public class ProjectBenchmarkService {
         if (overlayText.isEmpty()) {
             overlayText = stringList(transcript.get("overlayText"));
         }
-        onScreenText = removeOverlayTextItems(onScreenText, overlayText);
         String displayScript = firstText(
                 transcript.get("display_script"),
                 transcript.get("displayScript")
         );
-        displayScript = removeOverlayText(displayScript, overlayText);
         String displayScriptSource = normalizeDisplayScriptSource(firstText(
                 transcript.get("display_script_source"),
                 transcript.get("displayScriptSource")
@@ -899,6 +897,7 @@ public class ProjectBenchmarkService {
         if (!hasText(displayScript)) {
             displayScript = displayScriptFor(displayScriptSource, spokenTranscript, onScreenText);
         }
+        displayScript = removeOverlayText(displayScript, overlayText);
         String scriptSource = firstText(transcript.get("script_source"), transcript.get("scriptSource"));
         return new BenchmarkSceneTranscriptItemResponse(
                 intValue(firstText(scene.get("scene_number"), scene.get("sceneNumber"))),
@@ -985,16 +984,6 @@ public class ProjectBenchmarkService {
             return spokenTranscript.trim() + " / " + String.join(" / ", onScreenText);
         }
         return "";
-    }
-
-    private List<String> removeOverlayTextItems(List<String> values, List<String> overlayText) {
-        if (values.isEmpty() || overlayText.isEmpty()) {
-            return values;
-        }
-        return values.stream()
-                .map(value -> removeOverlayText(value, overlayText))
-                .filter(this::hasText)
-                .toList();
     }
 
     private String removeOverlayText(String value, List<String> overlayText) {

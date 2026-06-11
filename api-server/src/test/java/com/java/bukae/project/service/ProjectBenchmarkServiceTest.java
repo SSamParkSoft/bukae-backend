@@ -701,7 +701,7 @@ class ProjectBenchmarkServiceTest {
         assertThat(response.totalDurationSec()).isEqualTo(13.0);
         assertThat(response.scenes().getFirst().sceneNumber()).isEqualTo(1);
         assertThat(response.scenes().getFirst().spokenTranscript()).isEqualTo("와, 진짜 한번만 이렇게 먹어보세요");
-        assertThat(response.scenes().getFirst().onScreenText()).containsExactly("진짜 한번만");
+        assertThat(response.scenes().getFirst().onScreenText()).containsExactly("고정자막 진짜 한번만");
         assertThat(response.scenes().getFirst().overlayText()).containsExactly("고정자막");
         assertThat(response.scenes().getFirst().displayScript()).isEqualTo("진짜 한번만");
         assertThat(response.scenes().getFirst().displayScriptSource()).isEqualTo("narration");
