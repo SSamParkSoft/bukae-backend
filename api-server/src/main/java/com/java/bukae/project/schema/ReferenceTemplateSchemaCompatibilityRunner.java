@@ -28,6 +28,7 @@ public class ReferenceTemplateSchemaCompatibilityRunner implements ApplicationRu
         }
 
         ensureReferenceTemplatePreparationTable();
+        ensureBenchmarkTranscriptUnitTraceTable();
         ensureGenerationRequestColumns();
         refreshOutboxSignalTypeConstraint();
     }
@@ -60,6 +61,40 @@ public class ReferenceTemplateSchemaCompatibilityRunner implements ApplicationRu
         jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_ref_template_preps_benchmark_analysis_id ON reference_template_preparations (benchmark_analysis_id)");
         jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_ref_template_preps_status ON reference_template_preparations (status)");
         jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_ref_template_preps_created_at ON reference_template_preparations (created_at)");
+    }
+
+    private void ensureBenchmarkTranscriptUnitTraceTable() {
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS benchmark_transcript_unit_traces (
+                    benchmark_transcript_unit_trace_id uuid PRIMARY KEY,
+                    benchmark_analysis_id uuid NOT NULL,
+                    project_id uuid NOT NULL,
+                    benchmark_submission_id uuid,
+                    trace_version varchar(80),
+                    route varchar(80),
+                    primary_field varchar(40),
+                    raw_units jsonb NOT NULL DEFAULT '{}'::jsonb,
+                    sentence_units jsonb NOT NULL DEFAULT '{}'::jsonb,
+                    scene_assignments jsonb NOT NULL DEFAULT '[]'::jsonb,
+                    unassigned_sentences jsonb NOT NULL DEFAULT '[]'::jsonb,
+                    retry_inputs jsonb NOT NULL DEFAULT '[]'::jsonb,
+                    retry_outputs jsonb NOT NULL DEFAULT '[]'::jsonb,
+                    created_at timestamp(6) NOT NULL DEFAULT now(),
+                    updated_at timestamp(6) NOT NULL DEFAULT now()
+                )
+                """);
+        jdbcTemplate.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS uk_benchmark_transcript_traces_analysis_id
+                ON benchmark_transcript_unit_traces (benchmark_analysis_id)
+                """);
+        jdbcTemplate.execute("""
+                CREATE INDEX IF NOT EXISTS idx_benchmark_transcript_traces_project_id
+                ON benchmark_transcript_unit_traces (project_id)
+                """);
+        jdbcTemplate.execute("""
+                CREATE INDEX IF NOT EXISTS idx_benchmark_transcript_traces_submission_id
+                ON benchmark_transcript_unit_traces (benchmark_submission_id)
+                """);
     }
 
     private void ensureGenerationRequestColumns() {

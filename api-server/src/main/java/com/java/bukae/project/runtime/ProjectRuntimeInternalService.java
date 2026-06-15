@@ -22,6 +22,7 @@ import com.java.bukae.project.entity.BenchmarkAnalysis;
 import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
 import com.java.bukae.project.entity.BenchmarkSubmission;
 import com.java.bukae.project.entity.BenchmarkSubmissionStatus;
+import com.java.bukae.project.entity.BenchmarkTranscriptUnitTrace;
 import com.java.bukae.project.entity.BriefStatus;
 import com.java.bukae.project.entity.BriefVersion;
 import com.java.bukae.project.entity.BriefView;
@@ -49,6 +50,7 @@ import com.java.bukae.project.entity.ReferenceTemplatePreparationStatus;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.BenchmarkAnalysisViewRepository;
 import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
+import com.java.bukae.project.repository.BenchmarkTranscriptUnitTraceRepository;
 import com.java.bukae.project.repository.BriefVersionRepository;
 import com.java.bukae.project.repository.BriefViewRepository;
 import com.java.bukae.project.repository.GeneratedArtifactRepository;
@@ -89,6 +91,13 @@ import java.util.UUID;
 public class ProjectRuntimeInternalService {
 
     private static final String DEFAULT_BENCHMARK_ANALYSIS_VERSION = "temporal.benchmark.v3";
+    private static final String BENCHMARK_TRANSCRIPT_UNIT_TRACE_KEY = "benchmark_transcript_unit_trace";
+
+    private static final List<String> BENCHMARK_RAW_PAYLOAD_STRIP_KEYS = List.of(
+            BENCHMARK_TRANSCRIPT_UNIT_TRACE_KEY,
+            "scene_script_resolution_debug",
+            "benchmark_subtitle_ocr_raw_payload"
+    );
 
     private static final ObjectMapper CANONICAL_OBJECT_MAPPER = JsonMapper.builder()
             .configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true)
@@ -101,6 +110,7 @@ public class ProjectRuntimeInternalService {
     private final BenchmarkSubmissionRepository benchmarkSubmissionRepository;
     private final BenchmarkAnalysisRepository benchmarkAnalysisRepository;
     private final BenchmarkAnalysisViewRepository benchmarkAnalysisViewRepository;
+    private final BenchmarkTranscriptUnitTraceRepository benchmarkTranscriptUnitTraceRepository;
     private final IntakeSubmissionRepository intakeSubmissionRepository;
     private final ProductFactSheetRepository productFactSheetRepository;
     private final PlanningSessionRepository planningSessionRepository;
@@ -155,6 +165,13 @@ public class ProjectRuntimeInternalService {
             return;
         }
 
+        Map<String, Object> analysisRawPayload = sanitizedBenchmarkAnalysisRawPayload(request.analysisRawPayload());
+        Map<String, Object> transcriptUnitTracePayload = objectMap(
+                request.analysisRawPayload() != null
+                        ? request.analysisRawPayload().get(BENCHMARK_TRANSCRIPT_UNIT_TRACE_KEY)
+                        : null
+        );
+
         BenchmarkAnalysis analysis = BenchmarkAnalysis.builder()
                 .benchmarkAnalysisId(UUID.randomUUID())
                 .projectId(projectId)
@@ -173,10 +190,11 @@ public class ProjectRuntimeInternalService {
                 .benchmarkProfile(copyMap(request.benchmarkProfile()))
                 .benchmarkDna(copyMap(request.benchmarkDna()))
                 .riskReport(copyMap(request.riskReport()))
-                .analysisRawPayload(copyMap(request.analysisRawPayload()))
+                .analysisRawPayload(analysisRawPayload)
                 .completedAt(LocalDateTime.now())
                 .build();
         benchmarkAnalysisRepository.save(analysis);
+        persistTranscriptUnitTrace(analysis, transcriptUnitTracePayload);
 
         BenchmarkAnalysisView benchmarkAnalysisView = benchmarkAnalysisViewRepository.findById(projectId)
                 .orElseGet(() -> BenchmarkAnalysisView.create(projectId));
@@ -1564,6 +1582,36 @@ public class ProjectRuntimeInternalService {
         return payload == null ? Map.of() : new LinkedHashMap<>(payload);
     }
 
+    private Map<String, Object> sanitizedBenchmarkAnalysisRawPayload(Map<String, Object> rawPayload) {
+        Map<String, Object> sanitized = copyMap(rawPayload);
+        for (String key : BENCHMARK_RAW_PAYLOAD_STRIP_KEYS) {
+            sanitized.remove(key);
+        }
+        return sanitized;
+    }
+
+    private void persistTranscriptUnitTrace(BenchmarkAnalysis analysis, Map<String, Object> tracePayload) {
+        if (tracePayload.isEmpty()) {
+            return;
+        }
+        BenchmarkTranscriptUnitTrace trace = BenchmarkTranscriptUnitTrace.builder()
+                .benchmarkTranscriptUnitTraceId(UUID.randomUUID())
+                .benchmarkAnalysisId(analysis.getBenchmarkAnalysisId())
+                .projectId(analysis.getProjectId())
+                .benchmarkSubmissionId(analysis.getBenchmarkSubmissionId())
+                .traceVersion(trimToNull(stringValue(tracePayload.get("version"), "")))
+                .route(trimToNull(stringValue(tracePayload.get("route"), "")))
+                .primaryField(trimToNull(stringValue(tracePayload.get("primary_field"), "")))
+                .rawUnits(copyMap(objectMap(tracePayload.get("raw_units"))))
+                .sentenceUnits(copyMap(objectMap(tracePayload.get("sentence_units"))))
+                .sceneAssignments(safeObjectMapList(tracePayload.get("scene_assignments")))
+                .unassignedSentences(safeObjectMapList(tracePayload.get("unassigned_sentences")))
+                .retryInputs(safeObjectMapList(tracePayload.get("retry_inputs")))
+                .retryOutputs(safeObjectMapList(tracePayload.get("retry_outputs")))
+                .build();
+        benchmarkTranscriptUnitTraceRepository.save(trace);
+    }
+
     private Map<String, Object> buildAssistantMessagePayload(
             PlanningResultUpsertRequest request,
             String assistantMessageType
@@ -1693,6 +1741,15 @@ public class ProjectRuntimeInternalService {
     private List<Map<String, Object>> safeListOfMaps(List<Map<String, Object>> values) {
         return values == null ? List.of() : values.stream()
                 .map(value -> value == null ? Map.<String, Object>of() : new LinkedHashMap<>(value))
+                .toList();
+    }
+
+    private List<Map<String, Object>> safeObjectMapList(Object value) {
+        if (!(value instanceof List<?> rawList)) {
+            return List.of();
+        }
+        return rawList.stream()
+                .map(this::objectMap)
                 .toList();
     }
 
