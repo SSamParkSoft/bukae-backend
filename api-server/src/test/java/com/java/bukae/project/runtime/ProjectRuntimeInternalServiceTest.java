@@ -12,6 +12,7 @@ import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
 import com.java.bukae.project.entity.BenchmarkPlatformType;
 import com.java.bukae.project.entity.BenchmarkSubmission;
 import com.java.bukae.project.entity.BenchmarkSubmissionStatus;
+import com.java.bukae.project.entity.BenchmarkTranscriptUnitTrace;
 import com.java.bukae.project.entity.BriefStatus;
 import com.java.bukae.project.entity.BriefVersion;
 import com.java.bukae.project.entity.ContentCategory;
@@ -36,6 +37,7 @@ import com.java.bukae.project.entity.ReferenceTemplatePreparationStatus;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.BenchmarkAnalysisViewRepository;
 import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
+import com.java.bukae.project.repository.BenchmarkTranscriptUnitTraceRepository;
 import com.java.bukae.project.repository.BriefVersionRepository;
 import com.java.bukae.project.repository.BriefViewRepository;
 import com.java.bukae.project.repository.GeneratedArtifactRepository;
@@ -94,6 +96,8 @@ class ProjectRuntimeInternalServiceTest {
     @Mock
     private BenchmarkAnalysisViewRepository benchmarkAnalysisViewRepository;
     @Mock
+    private BenchmarkTranscriptUnitTraceRepository benchmarkTranscriptUnitTraceRepository;
+    @Mock
     private IntakeSubmissionRepository intakeSubmissionRepository;
     @Mock
     private ProductFactSheetRepository productFactSheetRepository;
@@ -139,6 +143,7 @@ class ProjectRuntimeInternalServiceTest {
                 benchmarkSubmissionRepository,
                 benchmarkAnalysisRepository,
                 benchmarkAnalysisViewRepository,
+                benchmarkTranscriptUnitTraceRepository,
                 intakeSubmissionRepository,
                 productFactSheetRepository,
                 planningSessionRepository,
@@ -1193,6 +1198,96 @@ class ProjectRuntimeInternalServiceTest {
         assertThat(savedProgress).containsEntry("stage", "analysis_running");
         assertThat(savedProgress).containsEntry("percent", 10);
         assertThat(savedProgress).containsKey("updatedAt");
+    }
+
+    @Test
+    @DisplayName("benchmark 완료 콜백은 transcript unit trace를 별도 저장하고 raw payload에서는 디버그 덩어리를 제거해야 한다")
+    void completeBenchmarkAnalysis_shouldPersistTranscriptUnitTraceSeparately() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "벤치마크 trace 프로젝트");
+        BenchmarkSubmission submission = BenchmarkSubmission.create(
+                project.getProjectId(),
+                "https://example.com/video",
+                "https://example.com/video",
+                BenchmarkPlatformType.YOUTUBE
+        );
+        Map<String, Object> tracePayload = Map.of(
+                "version", "benchmark_transcript_unit_trace.v1",
+                "route", "mixed_narration_subtitle",
+                "primary_field", "spoken",
+                "raw_units", Map.of("spoken", List.of(Map.of("unit_id", "s_001", "text", "첫 문장"))),
+                "sentence_units", Map.of("spoken", List.of(Map.of("sentence_id", "ss_001", "text", "첫 문장"))),
+                "scene_assignments", List.of(Map.of(
+                        "scene_number", 1,
+                        "spoken_sentence_ids", List.of("ss_001")
+                )),
+                "unassigned_sentences", List.of(),
+                "retry_inputs", List.of(Map.of("primary_field", "spoken")),
+                "retry_outputs", List.of(Map.of("status", "applied"))
+        );
+        Map<String, Object> rawPayload = new LinkedHashMap<>();
+        rawPayload.put("benchmark_scene_transcripts", Map.of("scenes", List.of()));
+        rawPayload.put("benchmark_transcript_unit_trace", tracePayload);
+        rawPayload.put("scene_script_resolution_debug", Map.of("last_llm_response", Map.of()));
+        rawPayload.put("benchmark_subtitle_ocr_raw_payload", Map.of("chunks", List.of()));
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkSubmissionRepository.findById(submission.getBenchmarkSubmissionId()))
+                .willReturn(Optional.of(submission));
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+        given(benchmarkAnalysisViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+        given(benchmarkAnalysisRepository.save(any(BenchmarkAnalysis.class)))
+                .willAnswer(invocation -> invocation.getArgument(0));
+        given(benchmarkTranscriptUnitTraceRepository.save(any(BenchmarkTranscriptUnitTrace.class)))
+                .willAnswer(invocation -> invocation.getArgument(0));
+
+        projectRuntimeInternalService.completeBenchmarkAnalysis(
+                project.getProjectId(),
+                new BenchmarkAnalysisCompleteRequest(
+                        submission.getBenchmarkSubmissionId(),
+                        "temporal.benchmark.v3",
+                        "PRODUCT_PROMOTION",
+                        "hook",
+                        "fast",
+                        "subtitle",
+                        "narration",
+                        "problem-solution",
+                        "20대",
+                        List.of("hook"),
+                        List.of("brand"),
+                        Map.of(),
+                        Map.of(),
+                        Map.of(),
+                        rawPayload
+                )
+        );
+
+        ArgumentCaptor<BenchmarkAnalysis> analysisCaptor = ArgumentCaptor.forClass(BenchmarkAnalysis.class);
+        verify(benchmarkAnalysisRepository).save(analysisCaptor.capture());
+        assertThat(analysisCaptor.getValue().getAnalysisRawPayload())
+                .containsKey("benchmark_scene_transcripts")
+                .doesNotContainKeys(
+                        "benchmark_transcript_unit_trace",
+                        "scene_script_resolution_debug",
+                        "benchmark_subtitle_ocr_raw_payload"
+                );
+
+        ArgumentCaptor<BenchmarkTranscriptUnitTrace> traceCaptor =
+                ArgumentCaptor.forClass(BenchmarkTranscriptUnitTrace.class);
+        verify(benchmarkTranscriptUnitTraceRepository).save(traceCaptor.capture());
+        BenchmarkTranscriptUnitTrace savedTrace = traceCaptor.getValue();
+        assertThat(savedTrace.getBenchmarkAnalysisId()).isEqualTo(analysisCaptor.getValue().getBenchmarkAnalysisId());
+        assertThat(savedTrace.getProjectId()).isEqualTo(project.getProjectId());
+        assertThat(savedTrace.getBenchmarkSubmissionId()).isEqualTo(submission.getBenchmarkSubmissionId());
+        assertThat(savedTrace.getTraceVersion()).isEqualTo("benchmark_transcript_unit_trace.v1");
+        assertThat(savedTrace.getRoute()).isEqualTo("mixed_narration_subtitle");
+        assertThat(savedTrace.getPrimaryField()).isEqualTo("spoken");
+        assertThat(savedTrace.getRawUnits()).containsKey("spoken");
+        assertThat(savedTrace.getSentenceUnits()).containsKey("spoken");
+        assertThat(savedTrace.getSceneAssignments()).hasSize(1);
+        assertThat(savedTrace.getUnassignedSentences()).isEmpty();
+        assertThat(savedTrace.getRetryInputs()).hasSize(1);
+        assertThat(savedTrace.getRetryOutputs()).hasSize(1);
     }
 
     @Test
