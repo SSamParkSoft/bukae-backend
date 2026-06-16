@@ -134,6 +134,8 @@ class ObservabilityInternalControllerTest {
                 100,
                 50,
                 10,
+                7,
+                167,
                 90,
                 50,
                 BigDecimal.valueOf(0.001),

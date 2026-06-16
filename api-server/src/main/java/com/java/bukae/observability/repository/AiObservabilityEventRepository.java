@@ -51,6 +51,10 @@ public interface AiObservabilityEventRepository extends JpaRepository<AiObservab
 
         Long getCachedTokens();
 
+        Long getThoughtsTokens();
+
+        Long getTotalTokens();
+
         Long getBillableInputTokens();
 
         Long getBillableOutputTokens();
@@ -185,6 +189,8 @@ public interface AiObservabilityEventRepository extends JpaRepository<AiObservab
                    coalesce(sum(event.inputTokens), 0) as inputTokens,
                    coalesce(sum(event.outputTokens), 0) as outputTokens,
                    coalesce(sum(event.cachedTokens), 0) as cachedTokens,
+                   coalesce(sum(event.thoughtsTokens), 0) as thoughtsTokens,
+                   coalesce(sum(event.totalTokens), 0) as totalTokens,
                    coalesce(sum(event.billableInputTokens), 0) as billableInputTokens,
                    coalesce(sum(event.billableOutputTokens), 0) as billableOutputTokens
             from AiObservabilityEvent event

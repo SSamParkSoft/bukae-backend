@@ -257,6 +257,8 @@ class PostgresPersistenceSmokeTest {
                 100,
                 50,
                 10,
+                7,
+                167,
                 90,
                 50,
                 BigDecimal.valueOf(0.001),
@@ -295,6 +297,8 @@ class PostgresPersistenceSmokeTest {
                     assertThat(row.getInputTokens()).isEqualTo(100L);
                     assertThat(row.getOutputTokens()).isEqualTo(50L);
                     assertThat(row.getCachedTokens()).isEqualTo(10L);
+                    assertThat(row.getThoughtsTokens()).isEqualTo(7L);
+                    assertThat(row.getTotalTokens()).isEqualTo(167L);
                     assertThat(row.getBillableInputTokens()).isEqualTo(90L);
                     assertThat(row.getBillableOutputTokens()).isEqualTo(50L);
                 });
@@ -323,6 +327,8 @@ class PostgresPersistenceSmokeTest {
                 100,
                 50,
                 10,
+                7,
+                167,
                 90,
                 50,
                 BigDecimal.valueOf(0.001),
@@ -387,6 +393,8 @@ class PostgresPersistenceSmokeTest {
                 100,
                 50,
                 10,
+                7,
+                167,
                 90,
                 50,
                 BigDecimal.valueOf(0.001),

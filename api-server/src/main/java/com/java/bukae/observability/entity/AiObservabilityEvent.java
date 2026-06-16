@@ -100,6 +100,12 @@ public class AiObservabilityEvent {
     @Column(name = "cached_tokens")
     private Integer cachedTokens;
 
+    @Column(name = "thoughts_tokens")
+    private Integer thoughtsTokens;
+
+    @Column(name = "total_tokens")
+    private Integer totalTokens;
+
     @Column(name = "billable_input_tokens")
     private Integer billableInputTokens;
 
@@ -162,6 +168,8 @@ public class AiObservabilityEvent {
             Integer inputTokens,
             Integer outputTokens,
             Integer cachedTokens,
+            Integer thoughtsTokens,
+            Integer totalTokens,
             Integer billableInputTokens,
             Integer billableOutputTokens,
             BigDecimal estimatedCostUsd,
@@ -197,6 +205,8 @@ public class AiObservabilityEvent {
                 .inputTokens(inputTokens)
                 .outputTokens(outputTokens)
                 .cachedTokens(cachedTokens)
+                .thoughtsTokens(thoughtsTokens)
+                .totalTokens(totalTokens)
                 .billableInputTokens(billableInputTokens)
                 .billableOutputTokens(billableOutputTokens)
                 .estimatedCostUsd(estimatedCostUsd)

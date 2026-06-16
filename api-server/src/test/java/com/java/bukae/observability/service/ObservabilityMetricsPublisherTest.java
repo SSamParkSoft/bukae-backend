@@ -280,6 +280,16 @@ class ObservabilityMetricsPublisherTest {
             }
 
             @Override
+            public Long getThoughtsTokens() {
+                return 120L;
+            }
+
+            @Override
+            public Long getTotalTokens() {
+                return inputTokens + 500L + 120L;
+            }
+
+            @Override
             public Long getBillableInputTokens() {
                 return Math.max(0L, inputTokens - cachedTokens);
             }

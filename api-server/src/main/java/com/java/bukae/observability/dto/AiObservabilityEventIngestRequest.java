@@ -21,6 +21,8 @@ public record AiObservabilityEventIngestRequest(
         Integer inputTokens,
         Integer outputTokens,
         Integer cachedTokens,
+        Integer thoughtsTokens,
+        Integer totalTokens,
         Integer billableInputTokens,
         Integer billableOutputTokens,
         BigDecimal estimatedCostUsd,
