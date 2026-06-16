@@ -125,7 +125,7 @@ public record BenchmarkAnalysisResponse(
         Object value = analysisRawPayload != null ? analysisRawPayload.get("normalized_analysis_tabs") : null;
         if (value instanceof Map<?, ?> map) {
             LinkedHashMap<String, Object> result = new LinkedHashMap<>();
-            map.forEach((key, item) -> result.put(String.valueOf(key), item));
+            map.forEach((key, item) -> result.put(String.valueOf(key), publicNormalizedTab(String.valueOf(key), item)));
             return result;
         }
         return null;
@@ -136,39 +136,9 @@ public record BenchmarkAnalysisResponse(
             return Map.of();
         }
         LinkedHashMap<String, Object> result = new LinkedHashMap<>();
-        copyIfPresent(analysisRawPayload, result, "source_url");
-        copyIfPresent(analysisRawPayload, result, "normalized_source_url");
-        copySourceAssetIfPresent(analysisRawPayload, result);
         copyIfPresent(analysisRawPayload, result, "platform_type");
         copyIfPresent(analysisRawPayload, result, "scene_pacing_metrics");
         return result;
-    }
-
-    private static void copySourceAssetIfPresent(
-            Map<String, Object> source,
-            LinkedHashMap<String, Object> target
-    ) {
-        Object raw = source.get("source_asset");
-        if (!(raw instanceof Map<?, ?> rawMap)) {
-            return;
-        }
-
-        LinkedHashMap<String, Object> sourceAsset = new LinkedHashMap<>();
-        copyMapEntryIfPresent(rawMap, sourceAsset, "status");
-        copyMapEntryIfPresent(rawMap, sourceAsset, "public_url");
-        if (!sourceAsset.isEmpty()) {
-            target.put("source_asset", sourceAsset);
-        }
-    }
-
-    private static void copyMapEntryIfPresent(
-            Map<?, ?> source,
-            LinkedHashMap<String, Object> target,
-            String key
-    ) {
-        if (source.containsKey(key)) {
-            target.put(key, source.get(key));
-        }
     }
 
     private static void copyIfPresent(
@@ -179,6 +149,71 @@ public record BenchmarkAnalysisResponse(
         if (source.containsKey(key)) {
             target.put(key, source.get(key));
         }
+    }
+
+    private static Object publicNormalizedTab(String tabKey, Object value) {
+        if ("source".equals(tabKey)) {
+            return publicSourceTab(value);
+        }
+        if ("thumbnail".equals(tabKey) || "thumbnail_analysis".equals(tabKey)) {
+            return publicThumbnailTab(value);
+        }
+        return value;
+    }
+
+    private static Object publicSourceTab(Object value) {
+        if (!(value instanceof Map<?, ?> source)) {
+            return value;
+        }
+
+        LinkedHashMap<String, Object> result = new LinkedHashMap<>();
+        source.forEach((key, item) -> {
+            String stringKey = String.valueOf(key);
+            if ("video".equals(stringKey)) {
+                result.put(stringKey, publicSourceVideo(item));
+                return;
+            }
+            if ("metadata".equals(stringKey)) {
+                result.put(stringKey, withoutKeys(item, "thumbnail_storage_key"));
+                return;
+            }
+            result.put(stringKey, item);
+        });
+        return result;
+    }
+
+    private static Object publicSourceVideo(Object value) {
+        return withoutKeys(
+                value,
+                "storageKey",
+                "storage_key",
+                "mutedOcrPublicUrl",
+                "muted_ocr_public_url",
+                "mutedOcrStorageKey",
+                "muted_ocr_storage_key"
+        );
+    }
+
+    private static Object publicThumbnailTab(Object value) {
+        return withoutKeys(value, "storageKey", "storage_key");
+    }
+
+    private static Object withoutKeys(Object value, String... blockedKeys) {
+        if (!(value instanceof Map<?, ?> source)) {
+            return value;
+        }
+
+        LinkedHashMap<String, Object> result = new LinkedHashMap<>();
+        source.forEach((key, item) -> {
+            String stringKey = String.valueOf(key);
+            for (String blockedKey : blockedKeys) {
+                if (blockedKey.equals(stringKey)) {
+                    return;
+                }
+            }
+            result.put(stringKey, item);
+        });
+        return result;
     }
 
     private static String analysisStatusFromSubmission(BenchmarkSubmission submission) {

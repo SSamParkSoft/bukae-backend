@@ -402,23 +402,20 @@ class ProjectBenchmarkServiceTest {
         Map<String, Object> video = castMap(source.get("video"));
         assertThat(thumbnail)
                 .containsEntry("imageUrl", signedThumbnailUrl)
-                .containsEntry("storageKey", thumbnailStorageKey);
+                .doesNotContainKeys("storageKey", "storage_key");
         assertThat(metadata)
                 .containsEntry("thumbnail_url", signedThumbnailUrl)
-                .containsEntry("thumbnail_storage_key", thumbnailStorageKey);
+                .doesNotContainKey("thumbnail_storage_key");
         assertThat(video)
                 .containsEntry("status", "ready")
                 .containsEntry("public_url", signedSourceVideoUrl)
-                .containsEntry("storage_key", sourceVideoStorageKey)
-                .containsEntry("storageKey", sourceVideoStorageKey);
+                .doesNotContainKeys("storage_key", "storageKey");
         assertThat(response.analysisRawPayload()).containsEntry("platform_type", "YOUTUBE");
         assertThat(response.analysisRawPayload()).containsKey("scene_pacing_metrics");
-        Map<String, Object> sourceAsset = castMap(response.analysisRawPayload().get("source_asset"));
-        assertThat(sourceAsset)
-                .containsEntry("status", "ready")
-                .containsEntry("public_url", signedSourceVideoUrl)
-                .doesNotContainKeys("storage_key", "storageKey");
         assertThat(response.analysisRawPayload()).doesNotContainKeys(
+                "source_url",
+                "normalized_source_url",
+                "source_asset",
                 "normalized_analysis_tabs",
                 "analysis_evidence_summary",
                 "benchmark_breakdown",
@@ -483,14 +480,11 @@ class ProjectBenchmarkServiceTest {
 
         Map<String, Object> source = castMap(response.normalizedAnalysisTabs().get("source"));
         Map<String, Object> video = castMap(source.get("video"));
-        Map<String, Object> sourceAsset = castMap(response.analysisRawPayload().get("source_asset"));
         assertThat(video)
                 .containsEntry("status", "ready")
                 .containsEntry("public_url", signedSourceVideoUrl)
-                .containsEntry("storage_key", sourceVideoStorageKey);
-        assertThat(sourceAsset)
-                .containsEntry("status", "ready")
-                .containsEntry("public_url", signedSourceVideoUrl);
+                .doesNotContainKeys("storage_key", "storageKey");
+        assertThat(response.analysisRawPayload()).doesNotContainKey("source_asset");
     }
 
     @Test
@@ -547,14 +541,11 @@ class ProjectBenchmarkServiceTest {
 
         Map<String, Object> source = castMap(response.normalizedAnalysisTabs().get("source"));
         Map<String, Object> video = castMap(source.get("video"));
-        Map<String, Object> sourceAsset = castMap(response.analysisRawPayload().get("source_asset"));
         assertThat(video)
                 .containsEntry("status", "ready")
                 .containsEntry("public_url", signedSourceVideoUrl)
-                .containsEntry("storage_key", sourceVideoStorageKey);
-        assertThat(sourceAsset)
-                .containsEntry("status", "ready")
-                .containsEntry("public_url", signedSourceVideoUrl);
+                .doesNotContainKeys("storage_key", "storageKey");
+        assertThat(response.analysisRawPayload()).doesNotContainKey("source_asset");
     }
 
     @Test
