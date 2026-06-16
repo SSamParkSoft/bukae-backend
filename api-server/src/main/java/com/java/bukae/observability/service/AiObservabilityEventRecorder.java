@@ -61,6 +61,8 @@ public class AiObservabilityEventRecorder {
                         request.inputTokens(),
                         request.outputTokens(),
                         request.cachedTokens(),
+                        request.thoughtsTokens(),
+                        request.totalTokens(),
                         request.billableInputTokens(),
                         request.billableOutputTokens(),
                         request.estimatedCostUsd(),
