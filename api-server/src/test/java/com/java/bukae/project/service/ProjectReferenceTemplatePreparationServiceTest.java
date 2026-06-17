@@ -22,6 +22,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -138,6 +139,48 @@ class ProjectReferenceTemplatePreparationServiceTest {
 
         assertThat(response.status()).isEqualTo(ReferenceTemplatePreparationStatus.PREPARING.name());
         assertThat(signalCaptor.getValue().scriptSourceChoice()).isEqualTo("narration");
+    }
+
+    @Test
+    @DisplayName("템플릿 준비 응답은 씬 콘티 준비 결과 필드를 보존해야 한다")
+    void response_shouldExposeSceneAdaptationDraftPayload() {
+        ReferenceTemplatePreparation preparation = ReferenceTemplatePreparation.create(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                Map.of("scriptSourceChoice", "narration")
+        );
+        setAuditFields(preparation);
+        preparation.complete(Map.of(
+                "displayFramework", Map.of("theme", "scene_conti"),
+                "slots", List.of(),
+                "sourceMappings", List.of(),
+                "replacementDirectives", List.of(Map.of(
+                        "sceneNumber", 1,
+                        "term", "순옥이"
+                )),
+                "sceneAdaptationDrafts", List.of(Map.of(
+                        "sceneNumber", 1,
+                        "sceneRole", "hook",
+                        "referenceScript", "5만 2천원 나오셨습니다.",
+                        "adaptedScriptDraft", "5만 2천원 나오셨습니다."
+                )),
+                "adaptedScenes", List.of(Map.of(
+                        "sceneNumber", 1,
+                        "script", "5만 2천원 나오셨습니다."
+                )),
+                "generationContext", Map.of("mode", "scene_conti")
+        ));
+
+        ReferenceTemplatePreparationResponse response = ReferenceTemplatePreparationResponse.from(preparation);
+
+        assertThat(response.replacementDirectives()).hasSize(1);
+        assertThat(response.replacementDirectives().getFirst()).containsEntry("term", "순옥이");
+        assertThat(response.sceneAdaptationDrafts()).hasSize(1);
+        assertThat(response.sceneAdaptationDrafts().getFirst())
+                .containsEntry("sceneRole", "hook")
+                .containsEntry("referenceScript", "5만 2천원 나오셨습니다.");
+        assertThat(response.adaptedScenes()).hasSize(1);
+        assertThat(response.adaptedScenes().getFirst()).containsEntry("script", "5만 2천원 나오셨습니다.");
     }
 
     @Test
