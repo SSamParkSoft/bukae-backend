@@ -10,6 +10,7 @@ public record ReferenceTemplatePreparationCompleteRequest(
         List<Map<String, Object>> replacementDirectives,
         List<Map<String, Object>> sceneAdaptationDrafts,
         List<Map<String, Object>> adaptedScenes,
+        Map<String, Object> fixedOverlayNote,
         Map<String, Object> generationContext
 ) {
     public Map<String, Object> toResultPayload() {
@@ -20,6 +21,7 @@ public record ReferenceTemplatePreparationCompleteRequest(
                 "replacementDirectives", replacementDirectives != null ? replacementDirectives : List.of(),
                 "sceneAdaptationDrafts", sceneAdaptationDrafts != null ? sceneAdaptationDrafts : List.of(),
                 "adaptedScenes", adaptedScenes != null ? adaptedScenes : List.of(),
+                "fixedOverlayNote", fixedOverlayNote != null ? fixedOverlayNote : Map.of(),
                 "generationContext", generationContext != null ? generationContext : Map.of()
         );
     }
