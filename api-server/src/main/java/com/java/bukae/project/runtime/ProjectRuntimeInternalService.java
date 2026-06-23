@@ -235,6 +235,16 @@ public class ProjectRuntimeInternalService {
                         "cache_hit", false
                 )
         );
+        logOperationalStageEvent(
+                "stage.completed",
+                "benchmark.result.persist",
+                projectId,
+                submission.getBenchmarkSubmissionId().toString(),
+                null,
+                null,
+                null,
+                null
+        );
     }
 
     public PlanningExecutionContextResponse getPlanningExecutionContext(UUID projectId) {
@@ -410,6 +420,16 @@ public class ProjectRuntimeInternalService {
                         "question_count", request.clarifyingQuestions() != null ? request.clarifyingQuestions().size() : 0,
                         "ready_for_approval", request.readyForApproval()
                 )
+        );
+        logOperationalStageEvent(
+                "stage.completed",
+                "planning.result.persist",
+                projectId,
+                null,
+                session.getPlanningSessionId().toString(),
+                null,
+                null,
+                null
         );
         if (internallyApprovedFinalBrief) {
             projectEventRepository.save(ProjectEvent.create(
@@ -817,6 +837,16 @@ public class ProjectRuntimeInternalService {
                         "artifact_count", 2
                 )
         );
+        logOperationalStageEvent(
+                "stage.completed",
+                "generation.result.persist",
+                projectId,
+                null,
+                null,
+                generationRequestId.toString(),
+                null,
+                null
+        );
     }
 
     @Transactional
@@ -1086,6 +1116,16 @@ public class ProjectRuntimeInternalService {
                         "retryable", request.retryable(),
                         "source", failureSource
                 )
+        );
+        logOperationalStageEvent(
+                "stage.failed",
+                failureSource.toLowerCase() + ".failure.persist",
+                projectId,
+                failureBenchmarkSubmission != null ? failureBenchmarkSubmission.getBenchmarkSubmissionId().toString() : null,
+                failurePlanningSession != null ? failurePlanningSession.getPlanningSessionId().toString() : null,
+                failureGenerationRequest != null ? failureGenerationRequest.getGenerationRequestId().toString() : null,
+                failureCategory,
+                request.retryable()
         );
     }
 
@@ -1759,6 +1799,49 @@ public class ProjectRuntimeInternalService {
 
     private String defaultIfBlank(String value, String fallback) {
         return hasText(value) ? value.trim() : fallback;
+    }
+
+    private void logOperationalStageEvent(
+            String event,
+            String stage,
+            UUID projectId,
+            String benchmarkSubmissionId,
+            String planningSessionId,
+            String generationRequestId,
+            String failureCategory,
+            Boolean retryable
+    ) {
+        String status = event != null && event.startsWith("stage.") ? event.substring("stage.".length()) : event;
+        String message = "operational stage event: event={} stage={} status={} project_id={} "
+                + "benchmark_submission_id={} planning_session_id={} generation_request_id={} "
+                + "failure_category={} retryable={}";
+        if ("stage.failed".equals(event)) {
+            log.warn(
+                    message,
+                    event,
+                    stage,
+                    status,
+                    projectId,
+                    benchmarkSubmissionId,
+                    planningSessionId,
+                    generationRequestId,
+                    failureCategory,
+                    retryable
+            );
+            return;
+        }
+        log.info(
+                message,
+                event,
+                stage,
+                status,
+                projectId,
+                benchmarkSubmissionId,
+                planningSessionId,
+                generationRequestId,
+                failureCategory,
+                retryable
+        );
     }
 
     private LocalDateTime parseOccurredAt(String rawOccurredAt) {
