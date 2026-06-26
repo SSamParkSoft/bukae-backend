@@ -1087,6 +1087,71 @@ class ProjectRuntimeInternalServiceTest {
     }
 
     @Test
+    @DisplayName("generation 완료 저장은 scene reference_captures를 guide json에 그대로 보존해야 한다")
+    void completeGeneration_shouldPreserveSceneReferenceCapturesInGuideJson() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "레퍼런스 캡쳐 프로젝트");
+        project.updateStatus(ProjectStatus.GENERATION_IN_PROGRESS, ProjectCurrentStep.GENERATION);
+        GenerationRequest generationRequest = GenerationRequest.create(
+                project.getProjectId(),
+                UUID.randomUUID(),
+                "single",
+                1,
+                "mvp.prompt.v1",
+                "template.route.v1"
+        );
+        generationRequest.updateStatus(com.java.bukae.project.entity.GenerationStatus.PREPARING);
+        Map<String, Object> guideContent = linkedMap(
+                "filming_guide", linkedMap(
+                        "title", "캡쳐 포함 촬영 가이드",
+                        "scenes", List.of(linkedMap(
+                                "scene_no", 1,
+                                "title", "첫 장면",
+                                "start_time_sec", 0,
+                                "end_time_sec", 3,
+                                "reference_captures", List.of(linkedMap(
+                                        "image_url", "https://storage.test/scene-001-01.webp",
+                                        "timestamp_sec", 1.2,
+                                        "label", "00:01"
+                                ))
+                        ))
+                ),
+                "script_payload", linkedMap("markdown_table", "| 타임라인 | 화면/피사체 |")
+        );
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(generationRequestRepository.findByGenerationRequestIdAndProjectId(
+                generationRequest.getGenerationRequestId(),
+                project.getProjectId()
+        )).willReturn(Optional.of(generationRequest));
+        given(generationViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+
+        projectRuntimeInternalService.completeGeneration(
+                project.getProjectId(),
+                generationRequest.getGenerationRequestId(),
+                new GenerationCompleteRequest(guideContent, "script")
+        );
+
+        ArgumentCaptor<GeneratedArtifact> artifactCaptor = ArgumentCaptor.forClass(GeneratedArtifact.class);
+        verify(generatedArtifactRepository, times(2)).save(artifactCaptor.capture());
+        GeneratedArtifact guideArtifact = artifactCaptor.getAllValues().stream()
+                .filter(artifact -> artifact.getArtifactType() == GeneratedArtifactType.GUIDE_JSON)
+                .findFirst()
+                .orElseThrow();
+        Map<?, ?> savedContent = (Map<?, ?>) guideArtifact.getMetadata().get("content");
+        Map<?, ?> savedFilmingGuide = (Map<?, ?>) savedContent.get("filming_guide");
+        List<?> savedScenes = (List<?>) savedFilmingGuide.get("scenes");
+        Map<?, ?> firstScene = (Map<?, ?>) savedScenes.getFirst();
+        List<?> captures = (List<?>) firstScene.get("reference_captures");
+        Map<?, ?> firstCapture = (Map<?, ?>) captures.getFirst();
+
+        assertThat(firstCapture.get("image_url")).isEqualTo("https://storage.test/scene-001-01.webp");
+        assertThat(firstCapture.get("timestamp_sec")).isEqualTo(1.2);
+        assertThat(firstCapture.get("label")).isEqualTo("00:01");
+    }
+
+    @Test
     @DisplayName("generation 완료 콜백 재전송은 artifact와 완료 이벤트를 다시 저장하지 않아야 한다")
     void completeGeneration_shouldIgnoreDuplicateCompletionReplay() {
         UUID userId = UUID.randomUUID();
