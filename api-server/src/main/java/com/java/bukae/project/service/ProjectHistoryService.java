@@ -22,6 +22,7 @@ import org.springframework.util.StringUtils;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -48,6 +49,13 @@ public class ProjectHistoryService {
     private ProjectHistoryItemResponse toHistoryItem(Project project) {
         GenerationView generationView = generationViewRepository.findById(project.getProjectId()).orElse(null);
         UUID generationRequestId = generationView != null ? generationView.getGenerationRequestId() : null;
+        Optional<BenchmarkAnalysis> benchmarkAnalysis = benchmarkAnalysisRepository.findTopByProjectIdAndStatusOrderByCompletedAtDesc(
+                project.getProjectId(),
+                BenchmarkAnalysisStatus.COMPLETED
+        );
+        Map<String, Object> benchmarkRawPayload = benchmarkAnalysis
+                .map(BenchmarkAnalysis::getAnalysisRawPayload)
+                .orElse(Map.of());
         Map<String, Object> guidePreview = generationRequestId != null
                 ? extractGuidePreview(project.getProjectId(), generationRequestId)
                 : Map.of();
@@ -59,8 +67,8 @@ public class ProjectHistoryService {
                 project.getProjectId(),
                 project.getTitle(),
                 project.getBenchmarkUrl(),
-                firstNonBlank(extractBenchmarkThumbnailUrl(project.getProjectId()), extractReferenceCaptureThumbnailUrl(guidePreview)),
-                extractMainText(guidePreview, project.getTitle()),
+                firstNonBlank(extractBenchmarkThumbnailUrl(benchmarkRawPayload), extractReferenceCaptureThumbnailUrl(guidePreview)),
+                extractMainText(benchmarkRawPayload, project.getTitle()),
                 durationSeconds,
                 generationRequestId,
                 generationView != null && generationView.getGenerationStatus() != null
@@ -71,13 +79,8 @@ public class ProjectHistoryService {
         );
     }
 
-    private String extractBenchmarkThumbnailUrl(UUID projectId) {
-        return benchmarkAnalysisRepository.findTopByProjectIdAndStatusOrderByCompletedAtDesc(
-                        projectId,
-                        BenchmarkAnalysisStatus.COMPLETED
-                )
-                .map(BenchmarkAnalysis::getAnalysisRawPayload)
-                .map(this::benchmarkThumbnailStorageKey)
+    private String extractBenchmarkThumbnailUrl(Map<String, Object> rawPayload) {
+        return Optional.ofNullable(benchmarkThumbnailStorageKey(rawPayload))
                 .filter(StringUtils::hasText)
                 .map(projectStorageAssetService::createSignedAssetUrl)
                 .filter(StringUtils::hasText)
@@ -122,13 +125,9 @@ public class ProjectHistoryService {
         );
     }
 
-    private String extractMainText(Map<String, Object> guidePreview, String fallbackTitle) {
-        Map<String, Object> firstScene = firstScene(guidePreview);
+    private String extractMainText(Map<String, Object> benchmarkRawPayload, String fallbackTitle) {
         return firstNonBlank(
-                stringValue(guidePreview.get("title")),
-                stringValue(firstScene.get("title")),
-                stringValue(firstScene.get("visual")),
-                stringValue(firstScene.get("caption")),
+                stringValue(benchmarkRawPayload.get("mainText")),
                 fallbackTitle
         );
     }

@@ -110,6 +110,7 @@ class ProjectHistoryServiceTest {
                 .benchmarkDna(Map.of())
                 .riskReport(Map.of())
                 .analysisRawPayload(Map.of(
+                        "mainText", "인스타 빠르게 성장하는 2가지 방법",
                         "normalized_analysis_tabs", Map.of(
                                 "source", Map.of(
                                         "metadata", Map.of("thumbnail_storage_key", thumbnailStorageKey)
@@ -146,7 +147,7 @@ class ProjectHistoryServiceTest {
         assertThat(response).hasSize(1);
         ProjectHistoryItemResponse item = response.getFirst();
         assertThat(item.thumbnailUrl()).isEqualTo("https://storage.test/benchmark-thumbnail.jpg");
-        assertThat(item.mainText()).isEqualTo("가이드 대표 문구");
+        assertThat(item.mainText()).isEqualTo("인스타 빠르게 성장하는 2가지 방법");
         assertThat(item.durationSeconds()).isEqualTo(67.4);
     }
 }
