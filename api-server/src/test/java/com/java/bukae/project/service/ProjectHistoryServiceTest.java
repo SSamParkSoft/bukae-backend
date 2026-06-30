@@ -110,8 +110,8 @@ class ProjectHistoryServiceTest {
                 .benchmarkDna(Map.of())
                 .riskReport(Map.of())
                 .analysisRawPayload(Map.of(
-                        "mainText", "인스타 빠르게 성장하는 2가지 방법",
                         "normalized_analysis_tabs", Map.of(
+                                "thumbnail", Map.of("mainText", "인스타 빠르게 성장하는 2가지 방법"),
                                 "source", Map.of(
                                         "metadata", Map.of("thumbnail_storage_key", thumbnailStorageKey)
                                 )

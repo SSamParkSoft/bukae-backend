@@ -127,7 +127,7 @@ public class ProjectHistoryService {
 
     private String extractMainText(Map<String, Object> benchmarkRawPayload, String fallbackTitle) {
         return firstNonBlank(
-                stringValue(benchmarkRawPayload.get("mainText")),
+                stringValue(nestedValue(benchmarkRawPayload, "normalized_analysis_tabs", "thumbnail", "mainText")),
                 fallbackTitle
         );
     }
