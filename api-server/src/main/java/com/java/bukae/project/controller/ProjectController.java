@@ -2,7 +2,9 @@ package com.java.bukae.project.controller;
 
 import com.java.bukae.project.dto.request.ProjectCreateRequest;
 import com.java.bukae.project.dto.response.ProjectDetailResponse;
+import com.java.bukae.project.dto.response.ProjectHistoryItemResponse;
 import com.java.bukae.project.dto.response.ProjectTimelineEventResponse;
+import com.java.bukae.project.service.ProjectHistoryService;
 import com.java.bukae.project.service.ProjectService;
 import com.java.bukae.security.principal.UserPrincipal;
 import jakarta.validation.Valid;
@@ -28,6 +30,7 @@ import java.util.UUID;
 public class ProjectController {
 
     private final ProjectService projectService;
+    private final ProjectHistoryService projectHistoryService;
 
     @PostMapping
     public ResponseEntity<ProjectDetailResponse> createProject(
@@ -46,6 +49,13 @@ public class ProjectController {
     ) {
         ProjectDetailResponse response = projectService.getProject(projectId, principal.getId());
         return ResponseEntity.ok(response);
+    }
+
+    @GetMapping("/history")
+    public ResponseEntity<List<ProjectHistoryItemResponse>> getCompletedHistory(
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        return ResponseEntity.ok(projectHistoryService.getCompletedHistory(principal.getId()));
     }
 
     @GetMapping("/{projectId}/timeline")

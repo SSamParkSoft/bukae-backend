@@ -66,6 +66,9 @@ import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectRuntimeCallbackReceiptRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
 import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
+import com.java.bukae.user.service.credit.CreditCostPolicy;
+import com.java.bukae.user.service.credit.CreditService;
+import com.java.bukae.user.service.credit.CreditTier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -126,6 +129,8 @@ public class ProjectRuntimeInternalService {
     private final PlanningExecutionContextAssembler planningExecutionContextAssembler;
     private final GenerationExecutionContextAssembler generationExecutionContextAssembler;
     private final ProductEventRecorder productEventRecorder;
+    private final CreditService creditService;
+    private final CreditCostPolicy creditCostPolicy;
 
     public BenchmarkExecutionContextResponse getBenchmarkExecutionContext(UUID projectId) {
         Project project = findProject(projectId);
@@ -202,6 +207,7 @@ public class ProjectRuntimeInternalService {
         benchmarkAnalysisViewRepository.save(benchmarkAnalysisView);
 
         submission.updateStatus(BenchmarkSubmissionStatus.COMPLETED);
+        settleAnalysisCredit(project.getUserId(), submission, analysisRawPayload);
         benchmarkSubmissionRepository.save(submission);
 
         project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.INTAKE_FORM);
@@ -1034,6 +1040,9 @@ public class ProjectRuntimeInternalService {
                 generationRequest.markFailed(errorCode, errorMessage);
                 generationRequestRepository.save(generationRequest);
             }
+            if (generationRequestId != null) {
+                creditService.refundCredit(generationRequestId);
+            }
 
             GenerationView generationView = failureGenerationView != null
                     ? failureGenerationView
@@ -1061,6 +1070,7 @@ public class ProjectRuntimeInternalService {
                         benchmarkFailureProgress(request, failureCategory, failureSummary, occurredAt)
                 );
                 benchmarkSubmissionRepository.save(submission);
+                creditService.refundCredit(submission.getBenchmarkSubmissionId());
             }
         }
 
@@ -1628,6 +1638,101 @@ public class ProjectRuntimeInternalService {
             sanitized.remove(key);
         }
         return sanitized;
+    }
+
+    private void settleAnalysisCredit(
+            UUID userId,
+            BenchmarkSubmission submission,
+            Map<String, Object> rawPayload
+    ) {
+        Double durationSec = benchmarkDurationSec(rawPayload);
+        CreditTier tier = creditCostPolicy.tierForDurationSec(durationSec);
+        if (tier == null) {
+            tier = CreditTier.THREE_MINUTE;
+        }
+        long actualCost = creditCostPolicy.analysisCost(tier);
+        long delta = creditCostPolicy.maxAnalysisCost() - actualCost;
+        submission.updateCreditSettlement(durationSec, tier.name(), actualCost);
+        if (delta > 0) {
+            creditService.refundCreditAmount(
+                    userId,
+                    delta,
+                    "벤치마크 분석 길이 구간 차액 환불 (" + tier.name() + ")",
+                    analysisTierSettlementReferenceId(submission.getBenchmarkSubmissionId())
+            );
+        }
+    }
+
+    private UUID analysisTierSettlementReferenceId(UUID benchmarkSubmissionId) {
+        return UUID.nameUUIDFromBytes(
+                ("analysis-tier-settlement:" + benchmarkSubmissionId).getBytes(StandardCharsets.UTF_8)
+        );
+    }
+
+    private Double benchmarkDurationSec(Map<String, Object> rawPayload) {
+        Double explicit = doubleValue(
+                firstText(
+                        nestedValue(rawPayload, "normalized_analysis_tabs", "source", "metadata", "duration_sec"),
+                        nestedValue(rawPayload, "scene_pacing_metrics", "duration_sec")
+                )
+        );
+        if (explicit != null && explicit > 0) {
+            return explicit;
+        }
+        double sum = 0.0;
+        for (Map<String, Object> scene : benchmarkSceneMaps(rawPayload)) {
+            Double duration = doubleValue(firstText(scene.get("duration_sec"), scene.get("durationSec")));
+            if (duration != null && duration > 0) {
+                sum += duration;
+            }
+        }
+        return sum > 0 ? sum : null;
+    }
+
+    private List<Map<String, Object>> benchmarkSceneMaps(Map<String, Object> rawPayload) {
+        Map<String, Object> tabs = objectMap(rawPayload.get("normalized_analysis_tabs"));
+        Map<String, Object> timeline = objectMap(tabs.get("timeline"));
+        List<Map<String, Object>> normalizedScenes = safeObjectMapList(timeline.get("scenes"));
+        if (!normalizedScenes.isEmpty()) {
+            return normalizedScenes;
+        }
+        Map<String, Object> aggregate = objectMap(rawPayload.get("aggregate"));
+        return safeObjectMapList(aggregate.get("scenes"));
+    }
+
+    private Object nestedValue(Map<String, Object> root, String... keys) {
+        Object current = root;
+        for (String key : keys) {
+            if (!(current instanceof Map<?, ?> map)) {
+                return null;
+            }
+            current = map.get(key);
+        }
+        return current;
+    }
+
+    private String firstText(Object... values) {
+        for (Object value : values) {
+            if (value == null) {
+                continue;
+            }
+            String text = value.toString().trim();
+            if (!text.isEmpty()) {
+                return text;
+            }
+        }
+        return null;
+    }
+
+    private Double doubleValue(String value) {
+        if (!hasText(value)) {
+            return null;
+        }
+        try {
+            return Double.parseDouble(value.trim());
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 
     private void persistTranscriptUnitTrace(BenchmarkAnalysis analysis, Map<String, Object> tracePayload) {

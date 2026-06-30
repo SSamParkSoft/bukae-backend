@@ -28,6 +28,7 @@ import com.java.bukae.project.dto.response.ProjectDetailResponse;
 import com.java.bukae.project.service.ProjectBenchmarkService;
 import com.java.bukae.project.service.ProjectBriefService;
 import com.java.bukae.project.service.ProjectGenerationService;
+import com.java.bukae.project.service.ProjectHistoryService;
 import com.java.bukae.project.service.ProjectIntakeService;
 import com.java.bukae.project.service.ProjectPlanningService;
 import com.java.bukae.project.service.ProjectService;
@@ -95,6 +96,9 @@ class ProjectJourneyControllerTest {
 
     @MockitoBean
     private ProjectService projectService;
+
+    @MockitoBean
+    private ProjectHistoryService projectHistoryService;
 
     @MockitoBean
     private ProjectBenchmarkService projectBenchmarkService;

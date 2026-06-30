@@ -28,6 +28,9 @@ import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
 import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitBenchmarkSignal;
+import com.java.bukae.user.service.credit.CreditCostPolicy;
+import com.java.bukae.user.service.credit.CreditService;
+import com.java.bukae.user.service.credit.CreditTier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -35,6 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -77,6 +81,8 @@ public class ProjectBenchmarkService {
     private final ProjectWorkflowOutboxService projectWorkflowOutboxService;
     private final ProjectStorageAssetService projectStorageAssetService;
     private final ProductEventRecorder productEventRecorder;
+    private final CreditService creditService;
+    private final CreditCostPolicy creditCostPolicy;
 
     @Transactional
     public BenchmarkSubmissionResponse submitBenchmark(
@@ -102,6 +108,12 @@ public class ProjectBenchmarkService {
                 platformType
         );
         benchmarkSubmissionRepository.save(submission);
+        creditService.deductCredit(
+                userId,
+                creditCostPolicy.maxAnalysisCost(),
+                "벤치마크 분석 시작 (3분 이하 선차감)",
+                submission.getBenchmarkSubmissionId()
+        );
 
         BenchmarkAnalysis reusableAnalysis = findReusableAnalysis(normalizedSourceUrl).orElse(null);
         if (reusableAnalysis != null) {
@@ -114,6 +126,7 @@ public class ProjectBenchmarkService {
             benchmarkAnalysisViewRepository.save(benchmarkAnalysisView);
 
             submission.updateStatus(BenchmarkSubmissionStatus.COMPLETED);
+            settleAnalysisCredit(project.getUserId(), submission, reusableAnalysis.getAnalysisRawPayload());
             benchmarkSubmissionRepository.save(submission);
 
             project.cacheBenchmarkUrl(normalizedSourceUrl);
@@ -950,6 +963,37 @@ public class ProjectBenchmarkService {
                 .mapToDouble(Double::doubleValue)
                 .sum();
         return sum > 0 ? sum : null;
+    }
+
+    private void settleAnalysisCredit(
+            UUID userId,
+            BenchmarkSubmission submission,
+            Map<String, Object> rawPayload
+    ) {
+        Map<String, Object> safePayload = rawPayload != null ? rawPayload : Map.of();
+        Double durationSec = totalDurationSec(safePayload, extractSceneTranscripts(safePayload));
+        CreditTier tier = creditCostPolicy.tierForDurationSec(durationSec);
+        if (tier == null) {
+            tier = CreditTier.THREE_MINUTE;
+        }
+        long actualCost = creditCostPolicy.analysisCost(tier);
+        long delta = creditCostPolicy.maxAnalysisCost() - actualCost;
+        submission.updateCreditSettlement(durationSec, tier.name(), actualCost);
+        if (delta > 0) {
+            creditService.refundCreditAmount(
+                    userId,
+                    delta,
+                    "벤치마크 분석 길이 구간 차액 환불 (" + tier.name() + ")",
+                    analysisTierSettlementReferenceId(submission.getBenchmarkSubmissionId())
+            );
+        }
+    }
+
+    private UUID analysisTierSettlementReferenceId(UUID benchmarkSubmissionId) {
+        return UUID.nameUUIDFromBytes(
+                ("analysis-tier-settlement:" + benchmarkSubmissionId)
+                        .getBytes(StandardCharsets.UTF_8)
+        );
     }
 
     private String transcriptMode(Map<String, Object> rawPayload) {
