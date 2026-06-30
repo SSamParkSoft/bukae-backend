@@ -6,6 +6,7 @@ import com.java.bukae.config.SecurityConfig;
 import com.java.bukae.project.dto.request.ProjectCreateRequest;
 import com.java.bukae.project.dto.response.ProjectDetailResponse;
 import com.java.bukae.project.dto.response.ProjectTimelineEventResponse;
+import com.java.bukae.project.service.ProjectHistoryService;
 import com.java.bukae.project.service.ProjectService;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
 import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
@@ -63,6 +64,9 @@ class ProjectControllerTest {
 
     @MockitoBean
     private ProjectService projectService;
+
+    @MockitoBean
+    private ProjectHistoryService projectHistoryService;
 
     @MockitoBean
     private JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
