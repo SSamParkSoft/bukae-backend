@@ -1,0 +1,123 @@
+package com.java.bukae.project.service;
+
+import com.java.bukae.project.dto.response.ProjectHistoryItemResponse;
+import com.java.bukae.project.entity.BenchmarkSubmission;
+import com.java.bukae.project.entity.GeneratedArtifact;
+import com.java.bukae.project.entity.GeneratedArtifactType;
+import com.java.bukae.project.entity.GenerationStatus;
+import com.java.bukae.project.entity.GenerationView;
+import com.java.bukae.project.entity.Project;
+import com.java.bukae.project.entity.ProjectCurrentStep;
+import com.java.bukae.project.entity.ProjectStatus;
+import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
+import com.java.bukae.project.repository.GeneratedArtifactRepository;
+import com.java.bukae.project.repository.GenerationViewRepository;
+import com.java.bukae.project.repository.ProjectRepository;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.BDDMockito.given;
+
+@ExtendWith(MockitoExtension.class)
+class ProjectHistoryServiceTest {
+
+    @Mock
+    private ProjectRepository projectRepository;
+    @Mock
+    private GenerationViewRepository generationViewRepository;
+    @Mock
+    private GeneratedArtifactRepository generatedArtifactRepository;
+    @Mock
+    private BenchmarkSubmissionRepository benchmarkSubmissionRepository;
+    @Mock
+    private ReferenceCaptureUrlHydrator referenceCaptureUrlHydrator;
+
+    @InjectMocks
+    private ProjectHistoryService projectHistoryService;
+
+    @Test
+    @DisplayName("완료 히스토리는 대표 썸네일, 메인 텍스트, 영상 길이를 포함해야 한다")
+    void getCompletedHistory_shouldIncludeCardPreviewFields() {
+        UUID userId = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        UUID generationRequestId = UUID.randomUUID();
+        Project project = Project.builder()
+                .projectId(projectId)
+                .userId(userId)
+                .status(ProjectStatus.COMPLETED)
+                .currentStep(ProjectCurrentStep.RESULT)
+                .title("프로젝트 제목")
+                .benchmarkUrl("https://example.com/video")
+                .build();
+        GenerationView generationView = GenerationView.builder()
+                .projectId(projectId)
+                .generationRequestId(generationRequestId)
+                .generationStatus(GenerationStatus.COMPLETED)
+                .build();
+        Map<String, Object> guideContent = Map.of(
+                "title", "가이드 대표 문구",
+                "scenes", List.of(Map.of(
+                        "title", "첫 씬",
+                        "duration_sec", 4,
+                        "reference_captures", List.of(Map.of(
+                                "image_path", "projects/project-1/generations/generation-1/reference-captures/scene-001-01.webp"
+                        ))
+                ))
+        );
+        Map<String, Object> hydratedGuide = Map.of(
+                "title", "가이드 대표 문구",
+                "scenes", List.of(Map.of(
+                        "reference_captures", List.of(Map.of(
+                                "image_url", "https://storage.test/signed.webp"
+                        ))
+                ))
+        );
+        GeneratedArtifact artifact = GeneratedArtifact.create(
+                generationRequestId,
+                projectId,
+                GeneratedArtifactType.GUIDE_JSON,
+                1,
+                "projects/project-1/generations/generation-1/guide.json",
+                null,
+                null,
+                Map.of("content", guideContent)
+        );
+        BenchmarkSubmission submission = BenchmarkSubmission.builder()
+                .benchmarkSubmissionId(UUID.randomUUID())
+                .projectId(projectId)
+                .sourceUrl("https://example.com/video")
+                .status(com.java.bukae.project.entity.BenchmarkSubmissionStatus.COMPLETED)
+                .submittedAt(java.time.LocalDateTime.now())
+                .sourceDurationSec(67.4)
+                .build();
+
+        given(projectRepository.findTop20ByUserIdAndStatusOrderByUpdatedAtDesc(userId, ProjectStatus.COMPLETED))
+                .willReturn(List.of(project));
+        given(generationViewRepository.findById(projectId)).willReturn(Optional.of(generationView));
+        given(generatedArtifactRepository.findByGenerationRequestIdAndProjectIdAndArtifactType(
+                generationRequestId,
+                projectId,
+                GeneratedArtifactType.GUIDE_JSON
+        )).willReturn(Optional.of(artifact));
+        given(referenceCaptureUrlHydrator.hydrateReferenceCaptureUrls(guideContent)).willReturn(hydratedGuide);
+        given(benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(projectId)).willReturn(Optional.of(submission));
+
+        List<ProjectHistoryItemResponse> response = projectHistoryService.getCompletedHistory(userId);
+
+        assertThat(response).hasSize(1);
+        ProjectHistoryItemResponse item = response.getFirst();
+        assertThat(item.thumbnailUrl()).isEqualTo("https://storage.test/signed.webp");
+        assertThat(item.mainText()).isEqualTo("가이드 대표 문구");
+        assertThat(item.durationSeconds()).isEqualTo(67.4);
+    }
+}

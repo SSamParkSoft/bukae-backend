@@ -1,16 +1,24 @@
 package com.java.bukae.project.service;
 
 import com.java.bukae.project.dto.response.ProjectHistoryItemResponse;
+import com.java.bukae.project.entity.BenchmarkSubmission;
+import com.java.bukae.project.entity.GeneratedArtifact;
+import com.java.bukae.project.entity.GeneratedArtifactType;
 import com.java.bukae.project.entity.GenerationView;
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectStatus;
+import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
+import com.java.bukae.project.repository.GeneratedArtifactRepository;
 import com.java.bukae.project.repository.GenerationViewRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -20,6 +28,9 @@ public class ProjectHistoryService {
 
     private final ProjectRepository projectRepository;
     private final GenerationViewRepository generationViewRepository;
+    private final GeneratedArtifactRepository generatedArtifactRepository;
+    private final BenchmarkSubmissionRepository benchmarkSubmissionRepository;
+    private final ReferenceCaptureUrlHydrator referenceCaptureUrlHydrator;
 
     public List<ProjectHistoryItemResponse> getCompletedHistory(UUID userId) {
         return projectRepository.findTop20ByUserIdAndStatusOrderByUpdatedAtDesc(userId, ProjectStatus.COMPLETED)
@@ -31,16 +42,148 @@ public class ProjectHistoryService {
 
     private ProjectHistoryItemResponse toHistoryItem(Project project) {
         GenerationView generationView = generationViewRepository.findById(project.getProjectId()).orElse(null);
+        UUID generationRequestId = generationView != null ? generationView.getGenerationRequestId() : null;
+        Map<String, Object> guidePreview = generationRequestId != null
+                ? extractGuidePreview(project.getProjectId(), generationRequestId)
+                : Map.of();
+        Double durationSeconds = benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(project.getProjectId())
+                .map(BenchmarkSubmission::getSourceDurationSec)
+                .orElseGet(() -> totalSceneDurationSeconds(guidePreview));
+
         return new ProjectHistoryItemResponse(
                 project.getProjectId(),
                 project.getTitle(),
                 project.getBenchmarkUrl(),
-                generationView != null ? generationView.getGenerationRequestId() : null,
+                extractThumbnailUrl(guidePreview),
+                extractMainText(guidePreview, project.getTitle()),
+                durationSeconds,
+                generationRequestId,
                 generationView != null && generationView.getGenerationStatus() != null
                         ? generationView.getGenerationStatus().name()
                         : null,
                 project.getCreatedAt(),
                 project.getUpdatedAt()
         );
+    }
+
+    private Map<String, Object> extractGuidePreview(UUID projectId, UUID generationRequestId) {
+        return generatedArtifactRepository.findByGenerationRequestIdAndProjectIdAndArtifactType(
+                        generationRequestId,
+                        projectId,
+                        GeneratedArtifactType.GUIDE_JSON
+                )
+                .map(GeneratedArtifact::getMetadata)
+                .map(metadata -> metadata.get("content"))
+                .filter(Map.class::isInstance)
+                .map(Map.class::cast)
+                .map(this::copyStringKeyMap)
+                .map(referenceCaptureUrlHydrator::hydrateReferenceCaptureUrls)
+                .orElse(Map.of());
+    }
+
+    private String extractThumbnailUrl(Map<String, Object> guidePreview) {
+        Map<String, Object> firstCapture = firstReferenceCapture(guidePreview);
+        return firstNonBlank(
+                stringValue(firstCapture.get("image_url")),
+                stringValue(firstCapture.get("imageUrl")),
+                stringValue(firstCapture.get("public_url")),
+                stringValue(firstCapture.get("publicUrl"))
+        );
+    }
+
+    private String extractMainText(Map<String, Object> guidePreview, String fallbackTitle) {
+        Map<String, Object> firstScene = firstScene(guidePreview);
+        return firstNonBlank(
+                stringValue(guidePreview.get("title")),
+                stringValue(firstScene.get("title")),
+                stringValue(firstScene.get("visual")),
+                stringValue(firstScene.get("caption")),
+                fallbackTitle
+        );
+    }
+
+    private Double totalSceneDurationSeconds(Map<String, Object> guidePreview) {
+        Object scenesValue = guidePreview.get("scenes");
+        if (!(scenesValue instanceof List<?> scenes)) {
+            return null;
+        }
+        double total = 0;
+        for (Object sceneValue : scenes) {
+            if (!(sceneValue instanceof Map<?, ?> scene)) {
+                continue;
+            }
+            Double duration = doubleValue(firstNonBlank(
+                    stringValue(scene.get("duration_sec")),
+                    stringValue(scene.get("durationSec"))
+            ));
+            if (duration != null && duration > 0) {
+                total += duration;
+            }
+        }
+        return total > 0 ? total : null;
+    }
+
+    private Map<String, Object> firstScene(Map<String, Object> guidePreview) {
+        Object scenesValue = guidePreview.get("scenes");
+        if (scenesValue instanceof List<?> scenes) {
+            for (Object sceneValue : scenes) {
+                if (sceneValue instanceof Map<?, ?> scene) {
+                    return copyStringKeyMap(scene);
+                }
+            }
+        }
+        return Map.of();
+    }
+
+    private Map<String, Object> firstReferenceCapture(Map<String, Object> guidePreview) {
+        for (Object sceneValue : listValue(guidePreview.get("scenes"))) {
+            if (!(sceneValue instanceof Map<?, ?> scene)) {
+                continue;
+            }
+            for (Object captureValue : listValue(scene.get("reference_captures"))) {
+                if (captureValue instanceof Map<?, ?> capture) {
+                    return copyStringKeyMap(capture);
+                }
+            }
+        }
+        return Map.of();
+    }
+
+    private List<?> listValue(Object value) {
+        return value instanceof List<?> list ? list : List.of();
+    }
+
+    private Map<String, Object> copyStringKeyMap(Map<?, ?> source) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : source.entrySet()) {
+            if (entry.getKey() != null) {
+                result.put(entry.getKey().toString(), entry.getValue());
+            }
+        }
+        return result;
+    }
+
+    private String firstNonBlank(String... values) {
+        for (String value : values) {
+            if (StringUtils.hasText(value)) {
+                return value.trim();
+            }
+        }
+        return null;
+    }
+
+    private String stringValue(Object value) {
+        return value != null ? value.toString().trim() : "";
+    }
+
+    private Double doubleValue(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        try {
+            return Double.parseDouble(value.trim());
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 }
