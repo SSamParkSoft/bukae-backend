@@ -1,6 +1,8 @@
 package com.java.bukae.project.service;
 
 import com.java.bukae.project.dto.response.ProjectHistoryItemResponse;
+import com.java.bukae.project.entity.BenchmarkAnalysis;
+import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
 import com.java.bukae.project.entity.BenchmarkSubmission;
 import com.java.bukae.project.entity.GeneratedArtifact;
 import com.java.bukae.project.entity.GeneratedArtifactType;
@@ -9,6 +11,7 @@ import com.java.bukae.project.entity.GenerationView;
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectCurrentStep;
 import com.java.bukae.project.entity.ProjectStatus;
+import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
 import com.java.bukae.project.repository.GeneratedArtifactRepository;
 import com.java.bukae.project.repository.GenerationViewRepository;
@@ -38,9 +41,13 @@ class ProjectHistoryServiceTest {
     @Mock
     private GeneratedArtifactRepository generatedArtifactRepository;
     @Mock
+    private BenchmarkAnalysisRepository benchmarkAnalysisRepository;
+    @Mock
     private BenchmarkSubmissionRepository benchmarkSubmissionRepository;
     @Mock
     private ReferenceCaptureUrlHydrator referenceCaptureUrlHydrator;
+    @Mock
+    private ProjectStorageAssetService projectStorageAssetService;
 
     @InjectMocks
     private ProjectHistoryService projectHistoryService;
@@ -92,6 +99,24 @@ class ProjectHistoryServiceTest {
                 null,
                 Map.of("content", guideContent)
         );
+        String thumbnailStorageKey = "users/%s/projects/%s/benchmark/submissions/thumbnail.jpg".formatted(userId, projectId);
+        BenchmarkAnalysis analysis = BenchmarkAnalysis.builder()
+                .benchmarkAnalysisId(UUID.randomUUID())
+                .projectId(projectId)
+                .benchmarkSubmissionId(UUID.randomUUID())
+                .analysisVersion("v1")
+                .status(BenchmarkAnalysisStatus.COMPLETED)
+                .benchmarkProfile(Map.of())
+                .benchmarkDna(Map.of())
+                .riskReport(Map.of())
+                .analysisRawPayload(Map.of(
+                        "normalized_analysis_tabs", Map.of(
+                                "source", Map.of(
+                                        "metadata", Map.of("thumbnail_storage_key", thumbnailStorageKey)
+                                )
+                        )
+                ))
+                .build();
         BenchmarkSubmission submission = BenchmarkSubmission.builder()
                 .benchmarkSubmissionId(UUID.randomUUID())
                 .projectId(projectId)
@@ -110,13 +135,17 @@ class ProjectHistoryServiceTest {
                 GeneratedArtifactType.GUIDE_JSON
         )).willReturn(Optional.of(artifact));
         given(referenceCaptureUrlHydrator.hydrateReferenceCaptureUrls(guideContent)).willReturn(hydratedGuide);
+        given(benchmarkAnalysisRepository.findTopByProjectIdAndStatusOrderByCompletedAtDesc(projectId, BenchmarkAnalysisStatus.COMPLETED))
+                .willReturn(Optional.of(analysis));
+        given(projectStorageAssetService.createSignedAssetUrl(thumbnailStorageKey))
+                .willReturn("https://storage.test/benchmark-thumbnail.jpg");
         given(benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(projectId)).willReturn(Optional.of(submission));
 
         List<ProjectHistoryItemResponse> response = projectHistoryService.getCompletedHistory(userId);
 
         assertThat(response).hasSize(1);
         ProjectHistoryItemResponse item = response.getFirst();
-        assertThat(item.thumbnailUrl()).isEqualTo("https://storage.test/signed.webp");
+        assertThat(item.thumbnailUrl()).isEqualTo("https://storage.test/benchmark-thumbnail.jpg");
         assertThat(item.mainText()).isEqualTo("가이드 대표 문구");
         assertThat(item.durationSeconds()).isEqualTo(67.4);
     }

@@ -1,12 +1,15 @@
 package com.java.bukae.project.service;
 
 import com.java.bukae.project.dto.response.ProjectHistoryItemResponse;
+import com.java.bukae.project.entity.BenchmarkAnalysis;
+import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
 import com.java.bukae.project.entity.BenchmarkSubmission;
 import com.java.bukae.project.entity.GeneratedArtifact;
 import com.java.bukae.project.entity.GeneratedArtifactType;
 import com.java.bukae.project.entity.GenerationView;
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectStatus;
+import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
 import com.java.bukae.project.repository.GeneratedArtifactRepository;
 import com.java.bukae.project.repository.GenerationViewRepository;
@@ -29,8 +32,10 @@ public class ProjectHistoryService {
     private final ProjectRepository projectRepository;
     private final GenerationViewRepository generationViewRepository;
     private final GeneratedArtifactRepository generatedArtifactRepository;
+    private final BenchmarkAnalysisRepository benchmarkAnalysisRepository;
     private final BenchmarkSubmissionRepository benchmarkSubmissionRepository;
     private final ReferenceCaptureUrlHydrator referenceCaptureUrlHydrator;
+    private final ProjectStorageAssetService projectStorageAssetService;
 
     public List<ProjectHistoryItemResponse> getCompletedHistory(UUID userId) {
         return projectRepository.findTop20ByUserIdAndStatusOrderByUpdatedAtDesc(userId, ProjectStatus.COMPLETED)
@@ -54,7 +59,7 @@ public class ProjectHistoryService {
                 project.getProjectId(),
                 project.getTitle(),
                 project.getBenchmarkUrl(),
-                extractThumbnailUrl(guidePreview),
+                firstNonBlank(extractBenchmarkThumbnailUrl(project.getProjectId()), extractReferenceCaptureThumbnailUrl(guidePreview)),
                 extractMainText(guidePreview, project.getTitle()),
                 durationSeconds,
                 generationRequestId,
@@ -63,6 +68,32 @@ public class ProjectHistoryService {
                         : null,
                 project.getCreatedAt(),
                 project.getUpdatedAt()
+        );
+    }
+
+    private String extractBenchmarkThumbnailUrl(UUID projectId) {
+        return benchmarkAnalysisRepository.findTopByProjectIdAndStatusOrderByCompletedAtDesc(
+                        projectId,
+                        BenchmarkAnalysisStatus.COMPLETED
+                )
+                .map(BenchmarkAnalysis::getAnalysisRawPayload)
+                .map(this::benchmarkThumbnailStorageKey)
+                .filter(StringUtils::hasText)
+                .map(projectStorageAssetService::createSignedAssetUrl)
+                .filter(StringUtils::hasText)
+                .orElse(null);
+    }
+
+    private String benchmarkThumbnailStorageKey(Map<String, Object> rawPayload) {
+        if (rawPayload == null || rawPayload.isEmpty()) {
+            return null;
+        }
+        return firstNonBlank(
+                stringValue(nestedValue(rawPayload, "normalized_analysis_tabs", "thumbnail", "storageKey")),
+                stringValue(nestedValue(rawPayload, "normalized_analysis_tabs", "thumbnail", "storage_key")),
+                stringValue(nestedValue(rawPayload, "normalized_analysis_tabs", "source", "metadata", "thumbnail_storage_key")),
+                stringValue(nestedValue(rawPayload, "benchmark_assets", "thumbnail", "storage_key")),
+                stringValue(nestedValue(rawPayload, "benchmark_assets", "thumbnail", "storageKey"))
         );
     }
 
@@ -81,7 +112,7 @@ public class ProjectHistoryService {
                 .orElse(Map.of());
     }
 
-    private String extractThumbnailUrl(Map<String, Object> guidePreview) {
+    private String extractReferenceCaptureThumbnailUrl(Map<String, Object> guidePreview) {
         Map<String, Object> firstCapture = firstReferenceCapture(guidePreview);
         return firstNonBlank(
                 stringValue(firstCapture.get("image_url")),
@@ -174,6 +205,17 @@ public class ProjectHistoryService {
 
     private String stringValue(Object value) {
         return value != null ? value.toString().trim() : "";
+    }
+
+    private Object nestedValue(Map<String, Object> source, String... path) {
+        Object current = source;
+        for (String key : path) {
+            if (!(current instanceof Map<?, ?> map)) {
+                return null;
+            }
+            current = map.get(key);
+        }
+        return current;
     }
 
     private Double doubleValue(String value) {
