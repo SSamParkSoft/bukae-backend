@@ -17,6 +17,7 @@ import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectView;
 import com.java.bukae.project.entity.ReferenceTemplatePreparation;
 import com.java.bukae.project.entity.SelectedCreationMode;
+import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
 import com.java.bukae.project.repository.BriefVersionRepository;
 import com.java.bukae.project.repository.GeneratedArtifactRepository;
 import com.java.bukae.project.repository.GenerationRequestRepository;
@@ -27,6 +28,8 @@ import com.java.bukae.project.repository.ProjectViewRepository;
 import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
 import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowCreateGenerationSignal;
+import com.java.bukae.user.service.credit.CreditCostPolicy;
+import com.java.bukae.user.service.credit.CreditService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -62,6 +65,8 @@ class ProjectGenerationServiceTest {
     @Mock
     private BriefVersionRepository briefVersionRepository;
     @Mock
+    private BenchmarkSubmissionRepository benchmarkSubmissionRepository;
+    @Mock
     private GenerationRequestRepository generationRequestRepository;
     @Mock
     private GeneratedArtifactRepository generatedArtifactRepository;
@@ -77,6 +82,10 @@ class ProjectGenerationServiceTest {
     private ProjectCommandReservationService commandReservationService;
     @Mock
     private ReferenceCaptureUrlHydrator referenceCaptureUrlHydrator;
+    @Mock
+    private CreditService creditService;
+    @Mock
+    private CreditCostPolicy creditCostPolicy;
 
     @InjectMocks
     private ProjectGenerationService projectGenerationService;

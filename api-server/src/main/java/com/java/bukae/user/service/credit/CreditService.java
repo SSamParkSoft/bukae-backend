@@ -2,6 +2,8 @@ package com.java.bukae.user.service.credit;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.user.config.CreditProperties;
+import com.java.bukae.user.dto.credit.CreditResponse;
 import com.java.bukae.user.entity.credit.CreditHistory;
 import com.java.bukae.user.entity.credit.CreditStatus;
 import com.java.bukae.user.entity.credit.CreditType;
@@ -16,12 +18,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
-import java.util.Objects;
-import java.util.Optional;
 
 import io.github.resilience4j.retry.annotation.Retry;
-import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 /**
  * <h2>[크레딧 도메인 서비스]</h2>
@@ -39,6 +39,8 @@ public class CreditService {
 
         private final UserCreditRepository userCreditRepository;
         private final CreditHistoryRepository creditHistoryRepository;
+        private final CreditProperties creditProperties;
+        private final CreditCostPolicy creditCostPolicy;
 
         // [Safety] 단일 트랜잭션 최대 허용 금액 (실수 방지용, 100만)
         private static final long MAX_TRANSACTION_LIMIT = 1_000_000L;
@@ -65,7 +67,7 @@ public class CreditService {
                 // 1. [Optimistic Lock] 지갑 조회 (DB Lock 없음)
                 // - 지갑이 없으면 초기화 (주의: 초기화 시점에도 충돌 가능성 있으나 Retry로 커버됨)
                 UserCredit wallet = userCreditRepository.findById(userId)
-                                .orElseGet(() -> createInitialWallet(userId));
+                                .orElseGet(() -> grantInitialCredit(userId));
 
                 // 2. [Snapshot] 변경 전 잔액 (디버깅 및 검증용)
                 long beforeBalance = wallet.getBalance();
@@ -209,6 +211,20 @@ public class CreditService {
                 }
         }
 
+        @Transactional
+        @Retry(name = "creditTransaction")
+        public Long refundCreditAmount(UUID userId, Long amount, String description, UUID referenceId) {
+                validateTransactionInput(userId, amount, description);
+                if (referenceId == null) {
+                        throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+                }
+                if (creditHistoryRepository.existsByReferenceIdAndType(referenceId, CreditType.REFUND)) {
+                        log.warn("[Credit-Refund] 이미 부분 환불 처리된 건입니다. (Ref: {})", referenceId);
+                        return null;
+                }
+                return addCredit(userId, amount, CreditType.REFUND, description, referenceId);
+        }
+
         /**
          * [현업 실무급 검증 로직]
          * - 필수값 체크 (Spring Assert 대신 BusinessException 활용)
@@ -243,6 +259,22 @@ public class CreditService {
                                 .build());
         }
 
+        private UserCredit grantInitialCredit(UUID userId) {
+                UserCredit wallet = createInitialWallet(userId);
+                CreditHistory history = creditHistoryRepository.save(CreditHistory.builder()
+                                .userId(userId)
+                                .type(CreditType.EVENT)
+                                .status(CreditStatus.SUCCESS)
+                                .amount(creditProperties.initialGrant())
+                                .balanceSnapshot(creditProperties.initialGrant())
+                                .description("MVP initial credit grant")
+                                .referenceId(null)
+                                .build());
+                wallet.addBalance(creditProperties.initialGrant(), history.getId());
+                log.info("[Credit] MVP 초기 크레딧 지급 - User: {}, Amt: +{}", userId, creditProperties.initialGrant());
+                return wallet;
+        }
+
         /**
          * [조회] 현재 보유 크레딧 조회
          * - 단순 조회의 경우 Pessimistic Lock을 걸지 않고 스냅샷을 읽습니다.
@@ -255,6 +287,37 @@ public class CreditService {
                 return userCreditRepository.findById(userId)
                                 .map(UserCredit::getBalance)
                                 .orElse(0L);
+        }
+
+        @Transactional
+        @Retry(name = "creditTransaction")
+        public CreditResponse getSummary(UUID userId) {
+                if (userId == null) {
+                        throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+                }
+
+                UserCredit wallet = userCreditRepository.findById(userId)
+                                .orElseGet(() -> grantInitialCredit(userId));
+
+                return CreditResponse.builder()
+                                .balance(wallet.getBalance())
+                                .planName(creditProperties.planName())
+                                .planTotal(creditProperties.planTotal())
+                                .tiers(List.of(
+                                                tierResponse(CreditTier.ONE_MINUTE),
+                                                tierResponse(CreditTier.TWO_MINUTE),
+                                                tierResponse(CreditTier.THREE_MINUTE)
+                                ))
+                                .build();
+        }
+
+        private CreditResponse.CreditTierResponse tierResponse(CreditTier tier) {
+                return new CreditResponse.CreditTierResponse(
+                                tier.name(),
+                                tier.maxDurationSec(),
+                                creditCostPolicy.analysisCost(tier),
+                                creditCostPolicy.generationCost(tier)
+                );
         }
 
         /**

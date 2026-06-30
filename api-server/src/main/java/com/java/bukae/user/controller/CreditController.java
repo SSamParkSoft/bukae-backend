@@ -27,8 +27,7 @@ public class CreditController implements CreditControllerDocs {
     @Override
     @GetMapping("/balance")
     public ResponseEntity<CreditResponse> getMyBalance(@AuthenticationPrincipal UserPrincipal principal) {
-        Long balance = creditService.getBalance(principal.getId());
-        return ResponseEntity.ok(CreditResponse.from(balance));
+        return ResponseEntity.ok(creditService.getSummary(principal.getId()));
     }
 
     @Override

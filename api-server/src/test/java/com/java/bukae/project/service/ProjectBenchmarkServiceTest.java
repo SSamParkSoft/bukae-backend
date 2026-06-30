@@ -24,6 +24,8 @@ import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
 import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitBenchmarkSignal;
+import com.java.bukae.user.service.credit.CreditCostPolicy;
+import com.java.bukae.user.service.credit.CreditService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -67,6 +69,10 @@ class ProjectBenchmarkServiceTest {
     private ProjectStorageAssetService projectStorageAssetService;
     @Mock
     private ProductEventRecorder productEventRecorder;
+    @Mock
+    private CreditService creditService;
+    @Mock
+    private CreditCostPolicy creditCostPolicy;
 
     @InjectMocks
     private ProjectBenchmarkService projectBenchmarkService;

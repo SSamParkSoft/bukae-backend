@@ -53,6 +53,8 @@ import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectRuntimeCallbackReceiptRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
 import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
+import com.java.bukae.user.service.credit.CreditCostPolicy;
+import com.java.bukae.user.service.credit.CreditService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -125,6 +127,10 @@ class ProjectRuntimeInternalServiceTest {
     private GenerationExecutionContextAssembler generationExecutionContextAssembler;
     @Mock
     private ProductEventRecorder productEventRecorder;
+    @Mock
+    private CreditService creditService;
+    @Mock
+    private CreditCostPolicy creditCostPolicy;
 
     private ProjectRuntimeInternalService projectRuntimeInternalService;
 
@@ -158,7 +164,9 @@ class ProjectRuntimeInternalServiceTest {
                 benchmarkExecutionContextAssembler,
                 planningExecutionContextAssembler,
                 generationExecutionContextAssembler,
-                productEventRecorder
+                productEventRecorder,
+                creditService,
+                creditCostPolicy
         );
     }
 

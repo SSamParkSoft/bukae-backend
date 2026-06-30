@@ -8,6 +8,7 @@ import com.java.bukae.project.dto.response.FailureSurfaceResponse;
 import com.java.bukae.project.dto.response.GeneratedArtifactResponse;
 import com.java.bukae.project.dto.response.GenerationResponse;
 import com.java.bukae.project.entity.BriefStatus;
+import com.java.bukae.project.entity.BenchmarkSubmission;
 import com.java.bukae.project.entity.BriefVersion;
 import com.java.bukae.project.entity.GeneratedArtifact;
 import com.java.bukae.project.entity.GeneratedArtifactType;
@@ -24,6 +25,7 @@ import com.java.bukae.project.entity.ReferenceTemplatePreparation;
 import com.java.bukae.project.entity.ReferenceTemplatePreparationStatus;
 import com.java.bukae.project.entity.SelectedCreationMode;
 import com.java.bukae.project.repository.BriefVersionRepository;
+import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
 import com.java.bukae.project.repository.GeneratedArtifactRepository;
 import com.java.bukae.project.repository.GenerationRequestRepository;
 import com.java.bukae.project.repository.GenerationViewRepository;
@@ -33,6 +35,9 @@ import com.java.bukae.project.repository.ProjectViewRepository;
 import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
 import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowCreateGenerationSignal;
+import com.java.bukae.user.service.credit.CreditCostPolicy;
+import com.java.bukae.user.service.credit.CreditService;
+import com.java.bukae.user.service.credit.CreditTier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -42,6 +47,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 @Slf4j
@@ -58,6 +64,7 @@ public class ProjectGenerationService {
     private final ProjectViewRepository projectViewRepository;
     private final ProjectEventRepository projectEventRepository;
     private final BriefVersionRepository briefVersionRepository;
+    private final BenchmarkSubmissionRepository benchmarkSubmissionRepository;
     private final GenerationRequestRepository generationRequestRepository;
     private final GeneratedArtifactRepository generatedArtifactRepository;
     private final GenerationViewRepository generationViewRepository;
@@ -66,10 +73,15 @@ public class ProjectGenerationService {
     private final ProductEventRecorder productEventRecorder;
     private final ProjectCommandReservationService commandReservationService;
     private final ReferenceCaptureUrlHydrator referenceCaptureUrlHydrator;
+    private final CreditService creditService;
+    private final CreditCostPolicy creditCostPolicy;
 
     @Transactional
     public GenerationResponse createGeneration(UUID projectId, UUID userId, CreateGenerationRequest request) {
         Project project = findOwnedProjectOrThrow(projectId, userId);
+        if (project.getStatus() == ProjectStatus.COMPLETED) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "완료된 프로젝트는 다시 생성할 수 없습니다.");
+        }
         int variantCount = request.variantCount() != null ? request.variantCount() : 1;
         String generationMode = hasText(request.generationMode()) ? request.generationMode().trim() : "single";
         GenerationCreationContext creationContext = resolveCreationContext(projectId, request);
@@ -122,6 +134,13 @@ public class ProjectGenerationService {
         );
         generationRequest.updateStatus(GenerationStatus.PREPARING);
         generationRequestRepository.save(generationRequest);
+        CreditTier creditTier = resolveGenerationCreditTier(projectId);
+        creditService.deductCredit(
+                userId,
+                creditCostPolicy.generationCost(creditTier),
+                "촬영가이드 생성 시작 (" + creditTier.name() + ")",
+                generationRequest.getGenerationRequestId()
+        );
 
         projectEventRepository.save(ProjectEvent.create(
                 projectId,
@@ -254,6 +273,19 @@ public class ProjectGenerationService {
         return generationView != null
                 && Boolean.TRUE.equals(generationView.getFailureRetryable())
                 && "generation".equalsIgnoreCase(generationView.getFailureSource());
+    }
+
+    private CreditTier resolveGenerationCreditTier(UUID projectId) {
+        Optional<BenchmarkSubmission> latestSubmission = benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(projectId);
+        BenchmarkSubmission submission = latestSubmission != null ? latestSubmission.orElse(null) : null;
+        if (submission == null || submission.getCreditTier() == null) {
+            return CreditTier.THREE_MINUTE;
+        }
+        try {
+            return CreditTier.valueOf(submission.getCreditTier());
+        } catch (IllegalArgumentException ignored) {
+            return creditCostPolicy.tierForDurationSec(submission.getSourceDurationSec());
+        }
     }
 
     private GenerationCreationContext resolveCreationContext(UUID projectId, CreateGenerationRequest request) {
