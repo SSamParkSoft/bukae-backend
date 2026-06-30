@@ -75,6 +75,8 @@ class ProjectGenerationServiceTest {
     private ProductEventRecorder productEventRecorder;
     @Mock
     private ProjectCommandReservationService commandReservationService;
+    @Mock
+    private ReferenceCaptureUrlHydrator referenceCaptureUrlHydrator;
 
     @InjectMocks
     private ProjectGenerationService projectGenerationService;
@@ -360,6 +362,8 @@ class ProjectGenerationServiceTest {
         )).willReturn(Optional.of(generationRequest));
         given(generatedArtifactRepository.findByGenerationRequestIdOrderByCreatedAtAsc(generationRequest.getGenerationRequestId()))
                 .willReturn(List.of(guideArtifact, scriptArtifact));
+        given(referenceCaptureUrlHydrator.hydrateReferenceCaptureUrls(any()))
+                .willAnswer(invocation -> invocation.getArgument(0));
 
         GenerationResponse response = projectGenerationService.getGeneration(
                 fixture.project.getProjectId(),

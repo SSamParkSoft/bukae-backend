@@ -65,6 +65,7 @@ public class ProjectGenerationService {
     private final ProjectWorkflowOutboxService projectWorkflowOutboxService;
     private final ProductEventRecorder productEventRecorder;
     private final ProjectCommandReservationService commandReservationService;
+    private final ReferenceCaptureUrlHydrator referenceCaptureUrlHydrator;
 
     @Transactional
     public GenerationResponse createGeneration(UUID projectId, UUID userId, CreateGenerationRequest request) {
@@ -312,7 +313,7 @@ public class ProjectGenerationService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "generation request를 찾을 수 없습니다."));
 
         List<GeneratedArtifact> artifacts = generatedArtifactRepository.findByGenerationRequestIdOrderByCreatedAtAsc(generationRequestId);
-        Map<String, Object> guidePreview = extractGuidePreview(artifacts);
+        Map<String, Object> guidePreview = referenceCaptureUrlHydrator.hydrateReferenceCaptureUrls(extractGuidePreview(artifacts));
         String scriptPreview = extractScriptPreview(artifacts, guidePreview);
         GenerationView generationView = generationViewRepository.findById(projectId).orElse(null);
 

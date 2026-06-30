@@ -1110,6 +1110,7 @@ class ProjectRuntimeInternalServiceTest {
                                 "start_time_sec", 0,
                                 "end_time_sec", 3,
                                 "reference_captures", List.of(linkedMap(
+                                        "image_path", "projects/project-1/generations/generation-1/reference-captures/scene-001-01.webp",
                                         "image_url", "https://storage.test/scene-001-01.webp",
                                         "timestamp_sec", 1.2,
                                         "label", "00:01"
@@ -1146,6 +1147,7 @@ class ProjectRuntimeInternalServiceTest {
         List<?> captures = (List<?>) firstScene.get("reference_captures");
         Map<?, ?> firstCapture = (Map<?, ?>) captures.getFirst();
 
+        assertThat(firstCapture.get("image_path")).isEqualTo("projects/project-1/generations/generation-1/reference-captures/scene-001-01.webp");
         assertThat(firstCapture.get("image_url")).isEqualTo("https://storage.test/scene-001-01.webp");
         assertThat(firstCapture.get("timestamp_sec")).isEqualTo(1.2);
         assertThat(firstCapture.get("label")).isEqualTo("00:01");
