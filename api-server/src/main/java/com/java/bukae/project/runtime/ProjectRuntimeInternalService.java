@@ -864,9 +864,32 @@ public class ProjectRuntimeInternalService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark submission을 찾을 수 없습니다."));
         Map<String, Object> progress = new LinkedHashMap<>(progressDetail == null ? Map.of() : progressDetail);
         progress.putIfAbsent("stageTotal", BenchmarkSubmission.BENCHMARK_PROGRESS_STAGE_TOTAL);
+        Integer previousPercent = progressPercent(submission.getProgressDetail());
+        Integer nextPercent = progressPercent(progress);
+        if (previousPercent != null && nextPercent != null && nextPercent < previousPercent) {
+            progress.put("percent", previousPercent);
+        }
         progress.put("updatedAt", LocalDateTime.now().toString());
         submission.updateProgress(progress);
         benchmarkSubmissionRepository.save(submission);
+    }
+
+    private Integer progressPercent(Map<String, Object> progressDetail) {
+        if (progressDetail == null) {
+            return null;
+        }
+        Object value = progressDetail.get("percent");
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        if (value instanceof String text) {
+            try {
+                return Integer.parseInt(text);
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
     }
 
     @Transactional

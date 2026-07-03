@@ -1276,6 +1276,51 @@ class ProjectRuntimeInternalServiceTest {
     }
 
     @Test
+    @DisplayName("benchmark progress 업데이트는 기존 percent보다 작은 값으로 되돌아가지 않아야 한다")
+    void updateBenchmarkProgress_shouldKeepProgressPercentMonotonic() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "벤치마크 진행률 역행 방지 프로젝트");
+        BenchmarkSubmission submission = BenchmarkSubmission.create(
+                project.getProjectId(),
+                "https://example.com/video",
+                "https://example.com/video",
+                BenchmarkPlatformType.YOUTUBE
+        );
+        submission.updateProgress(Map.of(
+                "stage", "transcript_parallel_extracted",
+                "stageLabel", "화면 자막과 나레이션 분리를 완료했습니다.",
+                "stageIndex", 6,
+                "stageTotal", 16,
+                "percent", 58
+        ));
+        Map<String, Object> regressedProgress = Map.of(
+                "stage", "gemini_token_count",
+                "stageLabel", "영상 분석 입력 규모를 확인하고 있습니다.",
+                "stageIndex", 9,
+                "stageTotal", 16,
+                "percent", 45
+        );
+
+        given(benchmarkSubmissionRepository.findByBenchmarkSubmissionIdAndProjectId(
+                submission.getBenchmarkSubmissionId(),
+                project.getProjectId()
+        )).willReturn(Optional.of(submission));
+
+        projectRuntimeInternalService.updateBenchmarkProgress(
+                project.getProjectId(),
+                submission.getBenchmarkSubmissionId(),
+                regressedProgress
+        );
+
+        ArgumentCaptor<BenchmarkSubmission> captor = ArgumentCaptor.forClass(BenchmarkSubmission.class);
+        verify(benchmarkSubmissionRepository).save(captor.capture());
+        Map<String, Object> savedProgress = captor.getValue().getProgressDetail();
+        assertThat(savedProgress).containsEntry("stage", "gemini_token_count");
+        assertThat(savedProgress).containsEntry("percent", 58);
+        assertThat(savedProgress).containsKey("updatedAt");
+    }
+
+    @Test
     @DisplayName("benchmark 완료 콜백은 transcript unit trace를 별도 저장하고 raw payload에서는 디버그 덩어리를 제거해야 한다")
     void completeBenchmarkAnalysis_shouldPersistTranscriptUnitTraceSeparately() {
         UUID userId = UUID.randomUUID();
