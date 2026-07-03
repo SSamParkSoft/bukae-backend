@@ -1,6 +1,7 @@
 package com.java.bukae.project.service;
 
 import com.java.bukae.project.dto.response.ProjectHistoryItemResponse;
+import com.java.bukae.project.dto.response.ProjectHistoryPageResponse;
 import com.java.bukae.project.entity.BenchmarkAnalysis;
 import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
 import com.java.bukae.project.entity.BenchmarkSubmission;
@@ -22,6 +23,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 
 import java.util.List;
 import java.util.Map;
@@ -127,8 +130,11 @@ class ProjectHistoryServiceTest {
                 .sourceDurationSec(67.4)
                 .build();
 
-        given(projectRepository.findTop20ByUserIdAndStatusOrderByUpdatedAtDesc(userId, ProjectStatus.COMPLETED))
-                .willReturn(List.of(project));
+        given(projectRepository.findByUserIdAndStatusOrderByUpdatedAtDesc(
+                userId,
+                ProjectStatus.COMPLETED,
+                PageRequest.of(0, 5)
+        )).willReturn(new PageImpl<>(List.of(project), PageRequest.of(0, 5), 12));
         given(generationViewRepository.findById(projectId)).willReturn(Optional.of(generationView));
         given(generatedArtifactRepository.findByGenerationRequestIdAndProjectIdAndArtifactType(
                 generationRequestId,
@@ -142,10 +148,16 @@ class ProjectHistoryServiceTest {
                 .willReturn("https://storage.test/benchmark-thumbnail.jpg");
         given(benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(projectId)).willReturn(Optional.of(submission));
 
-        List<ProjectHistoryItemResponse> response = projectHistoryService.getCompletedHistory(userId);
+        ProjectHistoryPageResponse response = projectHistoryService.getCompletedHistory(userId, 0, 5);
 
-        assertThat(response).hasSize(1);
-        ProjectHistoryItemResponse item = response.getFirst();
+        assertThat(response.items()).hasSize(1);
+        assertThat(response.page()).isZero();
+        assertThat(response.size()).isEqualTo(5);
+        assertThat(response.totalElements()).isEqualTo(12);
+        assertThat(response.totalPages()).isEqualTo(3);
+        assertThat(response.hasPrevious()).isFalse();
+        assertThat(response.hasNext()).isTrue();
+        ProjectHistoryItemResponse item = response.items().getFirst();
         assertThat(item.thumbnailUrl()).isEqualTo("https://storage.test/benchmark-thumbnail.jpg");
         assertThat(item.mainText()).isEqualTo("인스타 빠르게 성장하는 2가지 방법");
         assertThat(item.durationSeconds()).isEqualTo(67.4);

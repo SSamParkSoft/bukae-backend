@@ -5,6 +5,8 @@ import com.java.bukae.config.RateLimitConfig;
 import com.java.bukae.config.SecurityConfig;
 import com.java.bukae.project.dto.request.ProjectCreateRequest;
 import com.java.bukae.project.dto.response.ProjectDetailResponse;
+import com.java.bukae.project.dto.response.ProjectHistoryItemResponse;
+import com.java.bukae.project.dto.response.ProjectHistoryPageResponse;
 import com.java.bukae.project.dto.response.ProjectTimelineEventResponse;
 import com.java.bukae.project.service.ProjectHistoryService;
 import com.java.bukae.project.service.ProjectService;
@@ -183,6 +185,53 @@ class ProjectControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].eventType").value("PROJECT_CREATED"))
                 .andExpect(jsonPath("$[0].payload.title").value("신규 프로젝트"));
+    }
+
+    @Test
+    @DisplayName("프로젝트 히스토리 조회는 페이지 메타데이터와 5개 단위 items를 반환해야 한다")
+    void getCompletedHistory_shouldReturnPagedHistory() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        UUID generationRequestId = UUID.randomUUID();
+        UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+
+        given(projectHistoryService.getCompletedHistory(userId, 2, 5))
+                .willReturn(new ProjectHistoryPageResponse(
+                        List.of(new ProjectHistoryItemResponse(
+                                projectId,
+                                "프로젝트 제목",
+                                "https://example.com/video",
+                                "https://storage.test/thumb.jpg",
+                                "대표 문구",
+                                67.4,
+                                generationRequestId,
+                                "COMPLETED",
+                                LocalDateTime.now(),
+                                LocalDateTime.now()
+                        )),
+                        2,
+                        5,
+                        17,
+                        4,
+                        true,
+                        true
+                ));
+
+        mockMvc.perform(get("/api/v1/projects/history")
+                        .param("page", "2")
+                        .param("size", "5")
+                        .with(Objects.requireNonNull(SecurityMockMvcRequestPostProcessors.authentication(
+                                new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities())))))
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].projectId").value(projectId.toString()))
+                .andExpect(jsonPath("$.items[0].generationRequestId").value(generationRequestId.toString()))
+                .andExpect(jsonPath("$.page").value(2))
+                .andExpect(jsonPath("$.size").value(5))
+                .andExpect(jsonPath("$.totalElements").value(17))
+                .andExpect(jsonPath("$.totalPages").value(4))
+                .andExpect(jsonPath("$.hasPrevious").value(true))
+                .andExpect(jsonPath("$.hasNext").value(true));
     }
 
     @Test
