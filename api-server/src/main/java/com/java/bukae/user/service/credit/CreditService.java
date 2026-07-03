@@ -18,7 +18,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.UUID;
 
 import io.github.resilience4j.retry.annotation.Retry;
@@ -303,21 +302,7 @@ public class CreditService {
                                 .balance(wallet.getBalance())
                                 .planName(creditProperties.planName())
                                 .planTotal(creditProperties.planTotal())
-                                .tiers(List.of(
-                                                tierResponse(CreditTier.ONE_MINUTE),
-                                                tierResponse(CreditTier.TWO_MINUTE),
-                                                tierResponse(CreditTier.THREE_MINUTE)
-                                ))
                                 .build();
-        }
-
-        private CreditResponse.CreditTierResponse tierResponse(CreditTier tier) {
-                return new CreditResponse.CreditTierResponse(
-                                tier.name(),
-                                tier.maxDurationSec(),
-                                creditCostPolicy.analysisCost(tier),
-                                creditCostPolicy.generationCost(tier)
-                );
         }
 
         /**
