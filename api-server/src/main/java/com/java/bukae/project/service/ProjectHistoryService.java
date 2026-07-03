@@ -1,6 +1,7 @@
 package com.java.bukae.project.service;
 
 import com.java.bukae.project.dto.response.ProjectHistoryItemResponse;
+import com.java.bukae.project.dto.response.ProjectHistoryPageResponse;
 import com.java.bukae.project.entity.BenchmarkAnalysis;
 import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
 import com.java.bukae.project.entity.BenchmarkSubmission;
@@ -15,6 +16,8 @@ import com.java.bukae.project.repository.GeneratedArtifactRepository;
 import com.java.bukae.project.repository.GenerationViewRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -38,12 +41,28 @@ public class ProjectHistoryService {
     private final ReferenceCaptureUrlHydrator referenceCaptureUrlHydrator;
     private final ProjectStorageAssetService projectStorageAssetService;
 
-    public List<ProjectHistoryItemResponse> getCompletedHistory(UUID userId) {
-        return projectRepository.findTop20ByUserIdAndStatusOrderByUpdatedAtDesc(userId, ProjectStatus.COMPLETED)
+    public ProjectHistoryPageResponse getCompletedHistory(UUID userId, int page, int size) {
+        int normalizedPage = Math.max(0, page);
+        int normalizedSize = Math.min(20, Math.max(1, size));
+        Page<Project> projectPage = projectRepository.findByUserIdAndStatusOrderByUpdatedAtDesc(
+                userId,
+                ProjectStatus.COMPLETED,
+                PageRequest.of(normalizedPage, normalizedSize)
+        );
+        List<ProjectHistoryItemResponse> items = projectPage.getContent()
                 .stream()
                 .map(this::toHistoryItem)
                 .filter(item -> item.generationRequestId() != null)
                 .toList();
+        return new ProjectHistoryPageResponse(
+                items,
+                projectPage.getNumber(),
+                projectPage.getSize(),
+                projectPage.getTotalElements(),
+                projectPage.getTotalPages(),
+                projectPage.hasPrevious(),
+                projectPage.hasNext()
+        );
     }
 
     private ProjectHistoryItemResponse toHistoryItem(Project project) {
