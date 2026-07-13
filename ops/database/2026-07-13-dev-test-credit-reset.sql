@@ -8,15 +8,18 @@
     \quit
 \endif
 
-\if :{?target_environment}
+\if :{?expected_database}
 \else
-    \echo 'target_environment 변수가 없습니다. 실행을 중단합니다.'
+    \echo 'expected_database 변수가 없습니다. 실행을 중단합니다.'
     SELECT 1 / 0 AS credit_reset_aborted;
     \quit
 \endif
 
 SELECT :'credit_reset_confirmation' = 'RESET_DEV_TEST_CREDITS' AS reset_confirmed \gset
-SELECT :'target_environment' IN ('development', 'test', 'local') AS safe_environment \gset
+SELECT current_database() = :'expected_database' AS expected_database_matches,
+       COALESCE(current_setting('app.credit_reset_marker', true), '') IN ('development', 'test', 'local') AS safe_database_marker,
+       COALESCE(current_setting('app.credit_reset_marker', true), '') <> 'production' AS production_denied
+\gset
 
 \if :reset_confirmed
 \else
@@ -25,12 +28,29 @@ SELECT :'target_environment' IN ('development', 'test', 'local') AS safe_environ
     \quit
 \endif
 
-\if :safe_environment
+\if :expected_database_matches
 \else
-    \echo 'development/test/local 환경만 허용합니다. 실행을 중단합니다.'
+    \echo '현재 DB와 expected_database가 다릅니다. 실행을 중단합니다.'
     SELECT 1 / 0 AS credit_reset_aborted;
     \quit
 \endif
+
+\if :safe_database_marker
+\else
+    \echo 'DB-level app.credit_reset_marker가 development/test/local이 아닙니다.'
+    SELECT 1 / 0 AS credit_reset_aborted;
+    \quit
+\endif
+
+\if :production_denied
+\else
+    \echo 'production marker DB에서는 실행할 수 없습니다.'
+    SELECT 1 / 0 AS credit_reset_aborted;
+    \quit
+\endif
+
+SELECT current_database() AS database_name,
+       current_setting('app.credit_reset_marker', true) AS credit_reset_marker;
 
 SELECT 'credit_allocations' AS table_name, count(*) AS row_count FROM public.credit_allocations
 UNION ALL

@@ -100,8 +100,9 @@ CREATE TABLE IF NOT EXISTS public.credit_buckets (
     user_id uuid NOT NULL,
     bucket_type varchar(30) NOT NULL,
     grant_key varchar(180) NOT NULL,
-    original_amount bigint NOT NULL,
-    remaining_amount bigint NOT NULL,
+    granted_amount bigint NOT NULL,
+    available_amount bigint NOT NULL,
+    reserved_amount bigint NOT NULL DEFAULT 0,
     granted_at timestamp without time zone NOT NULL,
     expires_at timestamp without time zone,
     version bigint NOT NULL DEFAULT 0,
@@ -113,43 +114,63 @@ CREATE TABLE IF NOT EXISTS public.credit_buckets (
     CONSTRAINT ck_credit_buckets_type
         CHECK (bucket_type IN ('BETA', 'PRO_PLAN', 'TOP_UP')),
     CONSTRAINT ck_credit_buckets_amounts
-        CHECK (original_amount > 0 AND remaining_amount >= 0 AND remaining_amount <= original_amount)
+        CHECK (granted_amount > 0 AND available_amount >= 0 AND reserved_amount >= 0
+            AND available_amount + reserved_amount <= granted_amount)
 );
 
-CREATE INDEX IF NOT EXISTS idx_credit_buckets_user_expiry
-    ON public.credit_buckets (user_id, expires_at);
-CREATE INDEX IF NOT EXISTS idx_credit_buckets_user_type
-    ON public.credit_buckets (user_id, bucket_type);
+CREATE INDEX IF NOT EXISTS idx_credit_buckets_fifo
+    ON public.credit_buckets (user_id, bucket_type, expires_at, granted_at)
+    WHERE available_amount > 0;
+CREATE INDEX IF NOT EXISTS idx_credit_buckets_expiry
+    ON public.credit_buckets (expires_at) WHERE expires_at IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS public.credit_events (
     event_id uuid PRIMARY KEY,
     user_id uuid NOT NULL,
     event_type varchar(30) NOT NULL,
-    amount bigint NOT NULL,
+    status varchar(30) NOT NULL,
+    requested_amount bigint NOT NULL,
+    committed_amount bigint NOT NULL DEFAULT 0,
+    released_amount bigint NOT NULL DEFAULT 0,
     balance_snapshot bigint NOT NULL,
     idempotency_key varchar(180) NOT NULL,
     reference_id uuid,
     description varchar(255) NOT NULL,
+    settlement_reason varchar(30),
+    stale_after_at timestamp without time zone,
+    settled_at timestamp without time zone,
+    version bigint NOT NULL DEFAULT 0,
     created_at timestamp without time zone NOT NULL,
+    updated_at timestamp without time zone NOT NULL,
     CONSTRAINT uk_credit_events_idempotency_key UNIQUE (idempotency_key),
     CONSTRAINT fk_credit_events_user_id
         FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE,
     CONSTRAINT ck_credit_events_type
-        CHECK (event_type IN ('GRANT', 'USE', 'SYSTEM_REFUND', 'PURCHASE_REFUND', 'EXPIRY', 'ADMIN_ADJUSTMENT')),
+        CHECK (event_type IN ('GRANT', 'RESERVATION', 'USE', 'SYSTEM_REFUND', 'PURCHASE_REFUND', 'EXPIRY', 'ADMIN_ADJUSTMENT')),
+    CONSTRAINT ck_credit_events_status CHECK (status IN ('RESERVED', 'PARTIALLY_SETTLED', 'SETTLED')),
     CONSTRAINT ck_credit_events_amount
-        CHECK (amount <> 0 AND balance_snapshot >= 0)
+        CHECK (requested_amount > 0 AND committed_amount >= 0 AND released_amount >= 0
+            AND committed_amount + released_amount <= requested_amount
+            AND balance_snapshot >= 0
+            AND (status <> 'SETTLED' OR committed_amount + released_amount = requested_amount))
 );
 
 CREATE INDEX IF NOT EXISTS idx_credit_events_user_created
     ON public.credit_events (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_credit_events_reference ON public.credit_events (reference_id, event_type);
+CREATE INDEX IF NOT EXISTS idx_credit_events_stale ON public.credit_events (status, stale_after_at);
 
 CREATE TABLE IF NOT EXISTS public.credit_allocations (
     allocation_id uuid PRIMARY KEY,
     user_id uuid NOT NULL,
     credit_event_id uuid NOT NULL,
     credit_bucket_id uuid NOT NULL,
-    amount bigint NOT NULL,
+    allocated_amount bigint NOT NULL,
+    committed_amount bigint NOT NULL DEFAULT 0,
+    released_amount bigint NOT NULL DEFAULT 0,
+    version bigint NOT NULL DEFAULT 0,
     created_at timestamp without time zone NOT NULL,
+    updated_at timestamp without time zone NOT NULL,
     CONSTRAINT uk_credit_allocations_event_bucket UNIQUE (credit_event_id, credit_bucket_id),
     CONSTRAINT fk_credit_allocations_user_id
         FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE,
@@ -157,7 +178,8 @@ CREATE TABLE IF NOT EXISTS public.credit_allocations (
         FOREIGN KEY (credit_event_id) REFERENCES public.credit_events(event_id),
     CONSTRAINT fk_credit_allocations_bucket_id
         FOREIGN KEY (credit_bucket_id) REFERENCES public.credit_buckets(bucket_id),
-    CONSTRAINT ck_credit_allocations_amount CHECK (amount <> 0)
+    CONSTRAINT ck_credit_allocations_amount CHECK (allocated_amount > 0 AND committed_amount >= 0
+        AND released_amount >= 0 AND committed_amount + released_amount <= allocated_amount)
 );
 
 CREATE INDEX IF NOT EXISTS idx_credit_allocations_user_created
@@ -175,16 +197,18 @@ BEGIN
     FROM information_schema.columns
     WHERE table_schema = 'public'
       AND ((table_name = 'credit_buckets' AND column_name IN (
-              'bucket_id', 'user_id', 'bucket_type', 'grant_key', 'original_amount',
-              'remaining_amount', 'granted_at', 'expires_at', 'version', 'created_at', 'updated_at'))
+              'bucket_id', 'user_id', 'bucket_type', 'grant_key', 'granted_amount',
+              'available_amount', 'reserved_amount', 'granted_at', 'expires_at', 'version', 'created_at', 'updated_at'))
         OR (table_name = 'credit_events' AND column_name IN (
-              'event_id', 'user_id', 'event_type', 'amount', 'balance_snapshot',
-              'idempotency_key', 'reference_id', 'description', 'created_at'))
+              'event_id', 'user_id', 'event_type', 'status', 'requested_amount', 'committed_amount',
+              'released_amount', 'balance_snapshot', 'idempotency_key', 'reference_id', 'description',
+              'settlement_reason', 'stale_after_at', 'settled_at', 'version', 'created_at', 'updated_at'))
         OR (table_name = 'credit_allocations' AND column_name IN (
-              'allocation_id', 'user_id', 'credit_event_id', 'credit_bucket_id', 'amount', 'created_at')));
+              'allocation_id', 'user_id', 'credit_event_id', 'credit_bucket_id', 'allocated_amount',
+              'committed_amount', 'released_amount', 'version', 'created_at', 'updated_at')));
 
-    IF required_credit_column_count <> 26 THEN
-        RAISE EXCEPTION 'Expected 26 credit policy columns, found %', required_credit_column_count;
+    IF required_credit_column_count <> 39 THEN
+        RAISE EXCEPTION 'Expected 39 credit policy columns, found %', required_credit_column_count;
     END IF;
 
     SELECT count(*)
@@ -200,6 +224,7 @@ BEGIN
         'uk_credit_events_idempotency_key',
         'fk_credit_events_user_id',
         'ck_credit_events_type',
+        'ck_credit_events_status',
         'ck_credit_events_amount',
         'uk_credit_allocations_event_bucket',
         'fk_credit_allocations_user_id',
@@ -207,8 +232,8 @@ BEGIN
         'fk_credit_allocations_bucket_id',
         'ck_credit_allocations_amount');
 
-    IF required_constraint_count <> 15 THEN
-        RAISE EXCEPTION 'Expected 15 named credit policy constraints, found %', required_constraint_count;
+    IF required_constraint_count <> 16 THEN
+        RAISE EXCEPTION 'Expected 16 named credit policy constraints, found %', required_constraint_count;
     END IF;
 END
 $$;

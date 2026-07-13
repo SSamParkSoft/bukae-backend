@@ -62,6 +62,7 @@ public enum ErrorCode {
     // =========================================================================
     INVALID_CREDIT_AMOUNT(HttpStatus.BAD_REQUEST, "P001", "유효하지 않은 크레딧 금액입니다."),
     CREDIT_LIMIT_EXCEEDED(HttpStatus.BAD_REQUEST, "P002", "1회 최대 거래 가능액을 초과했습니다."),
+    CREDIT_STATE_MIGRATION_REQUIRED(HttpStatus.CONFLICT, "P003", "크레딧 데이터 초기화 또는 마이그레이션이 필요합니다."),
 
     // =========================================================================
     // Domain: Video & Job (도메인 비즈니스)

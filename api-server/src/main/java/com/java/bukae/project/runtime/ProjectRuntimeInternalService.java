@@ -800,6 +800,7 @@ public class ProjectRuntimeInternalService {
 
         generationRequest.updateStatus(GenerationStatus.COMPLETED);
         generationRequestRepository.save(generationRequest);
+        creditService.commitCredit(generationRequestId);
 
         GenerationView generationView = generationViewRepository.findById(projectId)
                 .orElseGet(() -> GenerationView.create(projectId));
@@ -1674,22 +1675,8 @@ public class ProjectRuntimeInternalService {
             tier = CreditTier.THREE_MINUTE;
         }
         long actualCost = creditCostPolicy.analysisCost(tier);
-        long delta = creditCostPolicy.maxAnalysisCost() - actualCost;
         submission.updateCreditSettlement(durationSec, tier.name(), actualCost);
-        if (delta > 0) {
-            creditService.refundCreditAmount(
-                    userId,
-                    delta,
-                    "벤치마크 분석 길이 구간 차액 환불 (" + tier.name() + ")",
-                    analysisTierSettlementReferenceId(submission.getBenchmarkSubmissionId())
-            );
-        }
-    }
-
-    private UUID analysisTierSettlementReferenceId(UUID benchmarkSubmissionId) {
-        return UUID.nameUUIDFromBytes(
-                ("analysis-tier-settlement:" + benchmarkSubmissionId).getBytes(StandardCharsets.UTF_8)
-        );
+        creditService.settleCredit(submission.getBenchmarkSubmissionId(), actualCost);
     }
 
     private Double benchmarkDurationSec(Map<String, Object> rawPayload) {

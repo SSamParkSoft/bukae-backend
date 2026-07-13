@@ -7,6 +7,8 @@ import com.java.bukae.user.entity.credit.CreditBucket;
 import com.java.bukae.user.entity.credit.CreditBucketType;
 import com.java.bukae.user.entity.credit.CreditEvent;
 import com.java.bukae.user.entity.credit.CreditEventType;
+import com.java.bukae.user.entity.credit.CreditEventStatus;
+import com.java.bukae.user.entity.credit.CreditSettlementReason;
 import com.java.bukae.user.entity.credit.CreditHistory;
 import com.java.bukae.user.entity.credit.CreditStatus;
 import com.java.bukae.user.entity.credit.CreditType;
@@ -44,13 +46,16 @@ public class BetaCreditGrantService {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
 
-        userCreditRepository.insertIfAbsent(userId);
+        boolean walletCreated = userCreditRepository.insertIfAbsent(userId) == 1;
         UserCredit wallet = userCreditRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.INTERNAL_SERVER_ERROR));
 
         String grantKey = GRANT_KEY_PREFIX + userId;
         if (creditBucketRepository.existsByGrantKey(grantKey)) {
             return wallet;
+        }
+        if (!walletCreated) {
+            throw new BusinessException(ErrorCode.CREDIT_STATE_MIGRATION_REQUIRED);
         }
 
         long grantAmount = creditPolicyCatalog.beta().initialCredits();
@@ -65,8 +70,9 @@ public class BetaCreditGrantService {
                 .userId(userId)
                 .bucketType(CreditBucketType.BETA)
                 .grantKey(grantKey)
-                .originalAmount(grantAmount)
-                .remainingAmount(grantAmount)
+                .grantedAmount(grantAmount)
+                .availableAmount(grantAmount)
+                .reservedAmount(0L)
                 .grantedAt(grantedAt)
                 .expiresAt(null)
                 .build());
@@ -75,11 +81,16 @@ public class BetaCreditGrantService {
                 .eventId(eventId)
                 .userId(userId)
                 .eventType(CreditEventType.GRANT)
-                .amount(grantAmount)
+                .status(CreditEventStatus.SETTLED)
+                .requestedAmount(grantAmount)
+                .committedAmount(grantAmount)
+                .releasedAmount(0L)
                 .balanceSnapshot(balanceSnapshot)
                 .idempotencyKey(grantKey)
                 .referenceId(referenceId)
                 .description("Beta v1 최초 크레딧 지급")
+                .settlementReason(CreditSettlementReason.SUCCESS)
+                .settledAt(grantedAt)
                 .build());
 
         creditAllocationRepository.save(CreditAllocation.builder()
@@ -87,7 +98,9 @@ public class BetaCreditGrantService {
                 .userId(userId)
                 .creditEventId(eventId)
                 .creditBucketId(bucketId)
-                .amount(grantAmount)
+                .allocatedAmount(grantAmount)
+                .committedAmount(grantAmount)
+                .releasedAmount(0L)
                 .build());
 
         CreditHistory history = creditHistoryRepository.save(CreditHistory.builder()

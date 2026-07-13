@@ -2,9 +2,12 @@ package com.java.bukae.user.credit;
 
 import com.java.bukae.config.JpaConfig;
 import com.java.bukae.user.entity.credit.CreditBucket;
+import com.java.bukae.user.entity.credit.CreditAllocation;
 import com.java.bukae.user.entity.credit.CreditBucketType;
 import com.java.bukae.user.entity.credit.CreditEvent;
 import com.java.bukae.user.entity.credit.CreditEventType;
+import com.java.bukae.user.entity.credit.CreditEventStatus;
+import com.java.bukae.user.entity.credit.UserCredit;
 import com.java.bukae.user.entity.account.User;
 import com.java.bukae.user.repository.account.UserRepository;
 import com.java.bukae.user.repository.credit.CreditAllocationRepository;
@@ -14,6 +17,9 @@ import com.java.bukae.user.repository.credit.CreditHistoryRepository;
 import com.java.bukae.user.repository.credit.UserCreditRepository;
 import com.java.bukae.user.service.billing.CreditPolicyCatalogV1;
 import com.java.bukae.user.service.credit.BetaCreditGrantService;
+import com.java.bukae.user.service.credit.CreditLedgerService;
+import com.java.bukae.user.service.credit.CreditReservationService;
+import com.java.bukae.exception.BusinessException;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,6 +28,10 @@ import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
+import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
+import jakarta.persistence.EntityManager;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Propagation;
@@ -35,6 +45,7 @@ import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -48,7 +59,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @DataJpaTest
 @Testcontainers(disabledWithoutDocker = true)
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({JpaConfig.class, CreditPolicyCatalogV1.class, BetaCreditGrantService.class})
+@Import({JpaConfig.class, CreditPolicyCatalogV1.class, BetaCreditGrantService.class,
+        CreditReservationService.class, CreditLedgerService.class})
 class CreditPolicyPersistencePostgresTest {
 
     @Container
@@ -81,6 +93,10 @@ class CreditPolicyPersistencePostgresTest {
     private UserRepository userRepository;
     @Autowired
     private JdbcTemplate jdbcTemplate;
+    @Autowired
+    private CreditLedgerService creditLedgerService;
+    @Autowired
+    private EntityManager entityManager;
 
     @Test
     void creditBucket_shouldEnforceUniqueGrantKey() {
@@ -108,6 +124,114 @@ class CreditPolicyPersistencePostgresTest {
         betaCreditGrantService.ensureGranted(userId);
 
         assertThat(userCreditRepository.findByIdForUpdate(userId)).isPresent();
+    }
+
+    @Test
+    void reservation_shouldSplitByPlanThenBetaThenTopUpAndPartiallySettle() {
+        UUID userId = createUser();
+        betaCreditGrantService.ensureGranted(userId);
+        CreditBucket plan = addBucket(userId, CreditBucketType.PRO_PLAN, 100L, LocalDateTime.now().plusDays(2));
+        CreditBucket topUp = addBucket(userId, CreditBucketType.TOP_UP, 100L, null);
+        UUID referenceId = UUID.randomUUID();
+
+        CreditEvent reservation = creditLedgerService.reserve(
+                userId, 250L, "reservation:" + referenceId, referenceId, "FIFO test");
+
+        List<CreditAllocation> allocations = creditAllocationRepository
+                .findByCreditEventIdForUpdate(reservation.getEventId());
+        assertThat(allocations).hasSize(2);
+        assertThat(allocations).extracting(CreditAllocation::getAllocatedAmount)
+                .containsExactly(100L, 150L);
+        assertThat(creditBucketRepository.findById(plan.getBucketId()).orElseThrow().getReservedAmount()).isEqualTo(100L);
+        assertThat(creditBucketRepository.findById(topUp.getBucketId()).orElseThrow().getAvailableAmount()).isEqualTo(100L);
+
+        CreditEvent settled = creditLedgerService.settle(referenceId, 200L);
+
+        assertThat(settled.getCommittedAmount()).isEqualTo(200L);
+        assertThat(settled.getReleasedAmount()).isEqualTo(50L);
+        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(3_000L);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void existingWalletWithoutBetaBucket_shouldFailClosed() {
+        UUID userId = createUser();
+        userCreditRepository.insertIfAbsent(userId);
+
+        assertThatThrownBy(() -> betaCreditGrantService.ensureGranted(userId))
+                .isInstanceOf(BusinessException.class);
+        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isZero();
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void concurrentCommitAndRelease_shouldChooseOneTerminalSettlement() throws Exception {
+        UUID userId = createUser();
+        UUID referenceId = UUID.randomUUID();
+        creditLedgerService.reserve(userId, 400L, "reservation:" + referenceId, referenceId, "race");
+        CountDownLatch start = new CountDownLatch(1);
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<?> commit = executor.submit(() -> { start.await(); return creditLedgerService.commit(referenceId); });
+            Future<?> release = executor.submit(() -> { start.await(); return creditLedgerService.releaseSystemFailure(referenceId); });
+            start.countDown();
+            commit.get();
+            release.get();
+        }
+        CreditEvent settled = creditEventRepository.findByReferenceIdAndEventType(referenceId, CreditEventType.RESERVATION).orElseThrow();
+        assertThat(settled.getStatus()).isEqualTo(CreditEventStatus.SETTLED);
+        assertThat(settled.getCommittedAmount() + settled.getReleasedAmount()).isEqualTo(400L);
+        assertThat(settled.getCommittedAmount() == 400L || settled.getReleasedAmount() == 400L).isTrue();
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void insufficientReservation_shouldRollbackBucketWalletAndEvent() {
+        UUID userId = createUser();
+        betaCreditGrantService.ensureGranted(userId);
+        UUID referenceId = UUID.randomUUID();
+
+        assertThatThrownBy(() -> creditLedgerService.reserve(
+                userId, 3_001L, "reservation:" + referenceId, referenceId, "insufficient"))
+                .isInstanceOf(BusinessException.class);
+
+        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(3_000L);
+        CreditBucket beta = creditBucketRepository.findByGrantKey("beta:v1:" + userId).orElseThrow();
+        assertThat(beta.getAvailableAmount()).isEqualTo(3_000L);
+        assertThat(beta.getReservedAmount()).isZero();
+        assertThat(creditEventRepository.findEventIdByReference(referenceId, CreditEventType.RESERVATION)).isEmpty();
+    }
+
+    @Test
+    void duplicateReservationKey_shouldReturnSameEventWithoutSecondDebit() {
+        UUID userId = createUser();
+        UUID referenceId = UUID.randomUUID();
+        String key = "reservation:" + referenceId;
+
+        CreditEvent first = creditLedgerService.reserve(userId, 400L, key, referenceId, "first");
+        CreditEvent duplicate = creditLedgerService.reserve(userId, 400L, key, referenceId, "duplicate");
+
+        assertThat(duplicate.getEventId()).isEqualTo(first.getEventId());
+        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(2_600L);
+        assertThat(creditEventRepository.countByUserIdAndEventType(userId, CreditEventType.RESERVATION)).isEqualTo(1L);
+    }
+
+    @Test
+    void systemRelease_afterBucketExpiry_shouldRestoreSameBucketWithTwentyFourHourGrace() {
+        UUID userId = createUser();
+        betaCreditGrantService.ensureGranted(userId);
+        CreditBucket plan = addBucket(userId, CreditBucketType.PRO_PLAN, 100L, LocalDateTime.now().plusDays(1));
+        UUID referenceId = UUID.randomUUID();
+        creditLedgerService.reserve(userId, 100L, "reservation:" + referenceId, referenceId, "expiry grace");
+        entityManager.flush();
+        jdbcTemplate.update("UPDATE credit_buckets SET expires_at = CURRENT_TIMESTAMP - INTERVAL '1 hour' WHERE bucket_id = ?", plan.getBucketId());
+        entityManager.clear();
+
+        creditLedgerService.releaseSystemFailure(referenceId);
+
+        CreditBucket restored = creditBucketRepository.findById(plan.getBucketId()).orElseThrow();
+        assertThat(restored.getAvailableAmount()).isEqualTo(100L);
+        assertThat(restored.getReservedAmount()).isZero();
+        assertThat(restored.getExpiresAt()).isAfter(LocalDateTime.now().plusHours(23));
     }
 
     @Test
@@ -169,6 +293,28 @@ class CreditPolicyPersistencePostgresTest {
                           AND table_name IN ('credit_buckets', 'credit_events', 'credit_allocations')
                         """,
                 Integer.class)).isEqualTo(3);
+
+        validateManualCreditSchema();
+        UUID userId = createUser();
+        betaCreditGrantService.ensureGranted(userId);
+        assertThat(creditBucketRepository.findByGrantKey("beta:v1:" + userId)).isPresent();
+    }
+
+    private void validateManualCreditSchema() {
+        DriverManagerDataSource dataSource = new DriverManagerDataSource(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        LocalContainerEntityManagerFactoryBean factory = new LocalContainerEntityManagerFactoryBean();
+        factory.setPersistenceUnitName("manual-credit-schema-validation");
+        factory.setDataSource(dataSource);
+        factory.setPackagesToScan("com.java.bukae.user.entity.credit");
+        factory.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
+        factory.setJpaPropertyMap(Map.of(
+                "hibernate.hbm2ddl.auto", "validate",
+                "hibernate.dialect", "org.hibernate.dialect.PostgreSQLDialect",
+                "hibernate.physical_naming_strategy", "org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy"));
+        factory.afterPropertiesSet();
+        assertThat(factory.getObject()).isNotNull();
+        factory.destroy();
     }
 
     @Test
@@ -187,16 +333,17 @@ class CreditPolicyPersistencePostgresTest {
                 resetPath,
                 "/tmp/dev-test-credit-reset.sql",
                 "--set", "credit_reset_confirmation=WRONG",
-                "--set", "target_environment=development");
+                "--set", "expected_database=" + POSTGRES.getDatabaseName());
 
         assertThat(rejected.getExitCode()).isEqualTo(3);
         assertThat(userCreditRepository.findById(userId)).isPresent();
 
+        jdbcTemplate.execute("ALTER DATABASE " + POSTGRES.getDatabaseName() + " SET app.credit_reset_marker = 'test'");
         org.testcontainers.containers.Container.ExecResult accepted = executePsql(
                 resetPath,
                 "/tmp/dev-test-credit-reset.sql",
                 "--set", "credit_reset_confirmation=RESET_DEV_TEST_CREDITS",
-                "--set", "target_environment=test");
+                "--set", "expected_database=" + POSTGRES.getDatabaseName());
 
         assertThat(accepted.getExitCode())
                 .withFailMessage(accepted.getStderr())
@@ -212,8 +359,8 @@ class CreditPolicyPersistencePostgresTest {
                 .userId(userId)
                 .bucketType(CreditBucketType.BETA)
                 .grantKey(grantKey)
-                .originalAmount(3_000L)
-                .remainingAmount(3_000L)
+                .grantedAmount(3_000L)
+                .availableAmount(3_000L)
                 .grantedAt(LocalDateTime.now())
                 .build();
     }
@@ -223,7 +370,9 @@ class CreditPolicyPersistencePostgresTest {
                 .eventId(UUID.randomUUID())
                 .userId(userId)
                 .eventType(CreditEventType.GRANT)
-                .amount(3_000L)
+                .status(CreditEventStatus.SETTLED)
+                .requestedAmount(3_000L)
+                .committedAmount(3_000L)
                 .balanceSnapshot(3_000L)
                 .idempotencyKey(idempotencyKey)
                 .description("Beta v1 최초 지급")
@@ -239,6 +388,16 @@ class CreditPolicyPersistencePostgresTest {
                         .providerId(suffix)
                         .build())
                 .getId();
+    }
+
+    private CreditBucket addBucket(UUID userId, CreditBucketType type, long amount, LocalDateTime expiresAt) {
+        UserCredit wallet = userCreditRepository.findByIdForUpdate(userId).orElseThrow();
+        wallet.addBalance(amount, null);
+        return creditBucketRepository.saveAndFlush(CreditBucket.builder()
+                .bucketId(UUID.randomUUID()).userId(userId).bucketType(type)
+                .grantKey(type + ":test:" + UUID.randomUUID()).grantedAmount(amount)
+                .availableAmount(amount).reservedAmount(0L).grantedAt(LocalDateTime.now())
+                .expiresAt(expiresAt).build());
     }
 
     private org.testcontainers.containers.Container.ExecResult executePsql(

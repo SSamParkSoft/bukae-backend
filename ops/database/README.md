@@ -130,13 +130,19 @@ DDL은 기존 크레딧 데이터를 자동으로 삭제하지 않습니다. 5�
 
 ### 4. 개발/테스트 크레딧 초기화
 
-운영에서는 실행하지 않습니다. 자동 배포/애플리케이션 시작 스크립트에도 연결하지 않습니다. 다음 명시적 변수 두 개가 모두 일치해야 실행됩니다.
+운영에서는 실행하지 않습니다. 자동 배포/애플리케이션 시작 스크립트에도 연결하지 않습니다. DBA가 대상 DB 자체에 안전 marker를 먼저 설정해야 합니다. 운영 DB에는 marker를 설정하지 않거나 반드시 `production`으로 둡니다.
+
+```sql
+ALTER DATABASE your_development_database SET app.credit_reset_marker = 'development';
+```
+
+새 연결에서 marker가 확인된 뒤, 확인 문구와 실제 DB 이름을 함께 전달합니다.
 
 ```bash
 psql "$DATABASE_URL" \
   --set ON_ERROR_STOP=1 \
   --set credit_reset_confirmation=RESET_DEV_TEST_CREDITS \
-  --set target_environment=development \
+  --set expected_database=your_development_database \
   --file ops/database/2026-07-13-dev-test-credit-reset.sql
 ```
 

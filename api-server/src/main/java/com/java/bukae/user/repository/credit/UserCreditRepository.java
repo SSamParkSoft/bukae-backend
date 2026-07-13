@@ -18,6 +18,7 @@ public interface UserCreditRepository extends JpaRepository<UserCredit, UUID> {
     Optional<UserCredit> findById(UUID userId);
 
     @Modifying
+    @org.springframework.transaction.annotation.Transactional
     @Query(value = """
             INSERT INTO user_credits (user_id, balance, version, created_at, updated_at)
             VALUES (:userId, 0, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)

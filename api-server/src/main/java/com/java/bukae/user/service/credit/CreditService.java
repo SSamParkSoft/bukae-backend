@@ -40,6 +40,7 @@ public class CreditService {
         private final CreditProperties creditProperties;
         private final CreditCostPolicy creditCostPolicy;
         private final BetaCreditGrantService betaCreditGrantService;
+        private final CreditLedgerService creditLedgerService;
 
         // [Safety] 단일 트랜잭션 최대 허용 금액 (실수 방지용, 100만)
         private static final long MAX_TRANSACTION_LIMIT = 1_000_000L;
@@ -62,39 +63,9 @@ public class CreditService {
         @Retry(name = "creditTransaction")
         public Long deductCredit(UUID userId, Long amount, String description, UUID referenceId) {
                 validateTransactionInput(userId, amount, description);
-
-                // 1. 지갑을 원자적으로 생성하고 row lock 하에서 Beta 최초 지급을 보장합니다.
-                UserCredit wallet = betaCreditGrantService.ensureGranted(userId);
-
-                // 2. [Snapshot] 변경 전 잔액 (디버깅 및 검증용)
-                long beforeBalance = wallet.getBalance();
-
-                // 3. [Audit] 히스토리 기록 (선 기록 -> 후 반영 원칙)
-                CreditHistory history = creditHistoryRepository.save(CreditHistory.builder()
-                                .userId(userId)
-                                .type(CreditType.USE)
-                                .status(CreditStatus.SUCCESS)
-                                .amount(-amount) // 차감은 음수로 기록
-                                .balanceSnapshot(beforeBalance - amount) // 예상되는 최종 잔액
-                                .description(description)
-                                .referenceId(referenceId)
-                                .build());
-
-                // 4. [Update] 잔액 반영 (JPA Dirty Checking)
-                // - 트랜잭션 커밋 시점에 Version 체크 수행
-                // - 다른 트랜잭션이 먼저 커밋했다면 ObjectOptimisticLockingFailureException 발생 -> Retry
-                try {
-                        wallet.removeBalance(amount, history.getId());
-                } catch (BusinessException e) {
-                        log.error("[Credit] 잔액 부족으로 차감 실패 - User: {}, Req: {}, Cur: {}",
-                                        userId, amount, beforeBalance);
-                        throw e; // 잔액 부족은 재시도 대상이 아님 (즉시 실패)
-                }
-
-                log.info("[Credit] 차감 완료 - User: {}, Amt: -{}, Bal: {} (Ref: {})",
-                                userId, amount, wallet.getBalance(), referenceId);
-
-                return history.getId();
+                if (referenceId == null) throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+                creditLedgerService.reserve(userId, amount, "reservation:" + referenceId, referenceId, description);
+                return null;
         }
 
         /**
@@ -166,46 +137,8 @@ public class CreditService {
         public Long refundCredit(UUID jobId) {
                 if (jobId == null)
                         throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
-
-                try {
-                        // 1. [Idempotency] 이미 환불된 건인지 중복 체크
-                        // - RabbitMQ 재전송 등으로 인한 중복 호출 방어
-                        boolean alreadyRefunded = creditHistoryRepository.existsByReferenceIdAndType(jobId,
-                                        CreditType.REFUND);
-                        if (alreadyRefunded) {
-                                log.warn("[Credit-Refund] 이미 환불 처리된 건입니다. (Job: {})", jobId);
-                                return null;
-                        }
-
-                        // 2. 원본 사용 내역 조회
-                        CreditHistory useHistory = creditHistoryRepository
-                                        .findByReferenceIdAndType(jobId, CreditType.USE)
-                                        .orElse(null);
-
-                        if (useHistory == null) {
-                                log.warn("[Credit-Refund] 환불 대상(차감 이력)을 찾을 수 없습니다. (Job: {})", jobId);
-                                return null;
-                        }
-
-                        long refundAmount = Math.abs(useHistory.getAmount()); // 사용액의 절대값
-
-                        log.info("[Credit-Refund] 환불 진행 - Job: {}, Amount: {}, User: {}",
-                                        jobId, refundAmount, useHistory.getUserId());
-
-                        // 3. 환불 처리 (addCredit 호출)
-                        // - 내부적으로 낙관적 락을 통해 잔액 갱신의 정합성을 보장합니다.
-                        return addCredit(
-                                        useHistory.getUserId(),
-                                        refundAmount,
-                                        CreditType.REFUND,
-                                        "작업 실패로 인한 환불 (" + jobId + ")",
-                                        jobId);
-
-                } catch (Exception e) {
-                        log.error("[Credit-Refund] 환불 처리 중 예기치 않은 오류 발생 - Job: {}", jobId, e);
-                        // 비즈니스 예외는 던져서 트랜잭션 롤백 유도 (단, 멱등성 체크 통과 후의 에러는 심각한 상황)
-                        throw new BusinessException(ErrorCode.INTERNAL_SERVER_ERROR);
-                }
+                creditLedgerService.releaseSystemFailure(jobId);
+                return null;
         }
 
         @Transactional
@@ -215,11 +148,14 @@ public class CreditService {
                 if (referenceId == null) {
                         throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
                 }
-                if (creditHistoryRepository.existsByReferenceIdAndType(referenceId, CreditType.REFUND)) {
-                        log.warn("[Credit-Refund] 이미 부분 환불 처리된 건입니다. (Ref: {})", referenceId);
-                        return null;
-                }
-                return addCredit(userId, amount, CreditType.REFUND, description, referenceId);
+                creditLedgerService.releaseAmount(referenceId, amount);
+                return null;
+        }
+
+        public void commitCredit(UUID referenceId) { creditLedgerService.commit(referenceId); }
+
+        public void settleCredit(UUID referenceId, long committedAmount) {
+                creditLedgerService.settle(referenceId, committedAmount);
         }
 
         /**
