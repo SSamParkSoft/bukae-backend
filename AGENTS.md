@@ -21,6 +21,8 @@
 - AI contract가 바뀌면 `docs/architecture/ai-backend-contracts.md`와 `docs/generated/workflow-signals.md`를 함께 갱신한다.
 - AI가 생성하는 자연어 설명 필드는 임의의 짧은 `varchar`로 저장하지 않는다. API 검증 계약과 DB 길이 제약을 일치시키고, 길이 회귀는 실제 PostgreSQL persistence 테스트로 보호한다.
 - `../bukae_client` 프론트 코드는 담당자 승인 없이는 수정하지 않는다. Spring/API 수정 중 프론트 반영이 필요하면 필요한 응답 필드, mapper 변경점, 호환성 주의사항을 문서나 보고서로 넘기고 실제 코드는 수정하지 않는다.
+- 크레딧이 걸린 비동기 terminal callback은 `project → work item → credit` 순서로 잠그고, 실패·취소 뒤 늦은 성공 callback이 결과를 무료로 확정하지 못하도록 상태와 정산을 함께 fencing한다.
+- 수동 크레딧 DDL을 변경할 때는 이전 버전 실데이터 fixture에 upgrade SQL을 적용한 뒤 `ddl-auto=validate` 부팅과 CRUD, ID·행 수·금액 보존을 PostgreSQL에서 검증한다.
 
 ## 최소 검증
 
