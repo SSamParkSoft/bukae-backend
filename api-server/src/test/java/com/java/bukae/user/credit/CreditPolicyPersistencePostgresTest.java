@@ -184,6 +184,21 @@ class CreditPolicyPersistencePostgresTest {
     }
 
     @Test
+    void cancelledReservation_shouldRestoreBalanceAndRejectLateCommit() {
+        UUID userId = createUser();
+        UUID referenceId = UUID.randomUUID();
+        creditLedgerService.reserve(userId, 400L, "reservation:" + referenceId, referenceId, "cancel");
+
+        CreditEvent released = creditLedgerService.releaseSystemFailure(referenceId);
+        CreditEvent lateCommit = creditLedgerService.commit(referenceId);
+
+        assertThat(released.getReleasedAmount()).isEqualTo(400L);
+        assertThat(lateCommit.getEventId()).isEqualTo(released.getEventId());
+        assertThat(lateCommit.getCommittedAmount()).isZero();
+        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(3_000L);
+    }
+
+    @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void insufficientReservation_shouldRollbackBucketWalletAndEvent() {
         UUID userId = createUser();
@@ -207,12 +222,49 @@ class CreditPolicyPersistencePostgresTest {
         UUID referenceId = UUID.randomUUID();
         String key = "reservation:" + referenceId;
 
-        CreditEvent first = creditLedgerService.reserve(userId, 400L, key, referenceId, "first");
-        CreditEvent duplicate = creditLedgerService.reserve(userId, 400L, key, referenceId, "duplicate");
+        CreditEvent first = creditLedgerService.reserve(userId, 400L, key, referenceId, "same");
+        CreditEvent duplicate = creditLedgerService.reserve(userId, 400L, key, referenceId, "same");
 
         assertThat(duplicate.getEventId()).isEqualTo(first.getEventId());
         assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(2_600L);
         assertThat(creditEventRepository.countByUserIdAndEventType(userId, CreditEventType.RESERVATION)).isEqualTo(1L);
+    }
+
+    @Test
+    void duplicateReservationKey_withDifferentPayload_shouldFailClosed() {
+        UUID userId = createUser();
+        UUID referenceId = UUID.randomUUID();
+        String key = "reservation:" + referenceId;
+        creditLedgerService.reserve(userId, 400L, key, referenceId, "original");
+
+        assertThatThrownBy(() -> creditLedgerService.reserve(userId, 401L, key, referenceId, "changed"))
+                .isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getErrorCode())
+                .isEqualTo(com.java.bukae.exception.ErrorCode.CREDIT_IDEMPOTENCY_CONFLICT);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void concurrentDuplicateReservation_shouldRecoverAsOneDatabaseEvent() throws Exception {
+        UUID userId = createUser();
+        betaCreditGrantService.ensureGranted(userId);
+        UUID referenceId = UUID.randomUUID();
+        String key = "reservation:" + referenceId;
+        CountDownLatch start = new CountDownLatch(1);
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<UUID> first = executor.submit(() -> {
+                start.await();
+                return creditLedgerService.reserve(userId, 400L, key, referenceId, "same").getEventId();
+            });
+            Future<UUID> second = executor.submit(() -> {
+                start.await();
+                return creditLedgerService.reserve(userId, 400L, key, referenceId, "same").getEventId();
+            });
+            start.countDown();
+            assertThat(first.get()).isEqualTo(second.get());
+        }
+        assertThat(creditEventRepository.countByUserIdAndEventType(userId, CreditEventType.RESERVATION)).isEqualTo(1L);
+        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(2_600L);
     }
 
     @Test
@@ -293,6 +345,82 @@ class CreditPolicyPersistencePostgresTest {
                           AND table_name IN ('credit_buckets', 'credit_events', 'credit_allocations')
                         """,
                 Integer.class)).isEqualTo(3);
+
+        validateManualCreditSchema();
+        UUID userId = createUser();
+        betaCreditGrantService.ensureGranted(userId);
+        assertThat(creditBucketRepository.findByGrantKey("beta:v1:" + userId)).isPresent();
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void phase2aSchema_shouldUpgradeToPhase2bAndValidateWithCrud() throws Exception {
+        jdbcTemplate.execute("DROP TABLE IF EXISTS credit_allocations, credit_events, credit_buckets CASCADE");
+        Path phase2a = Path.of(System.getProperty("user.dir"), "src", "test", "resources", "db",
+                "credit-policy-v1-phase2a.sql");
+        assertThat(executePsql(phase2a, "/tmp/credit-policy-v1-phase2a.sql").getExitCode()).isZero();
+
+        UUID legacyUserId = createUser();
+        UUID legacyBucketId = UUID.randomUUID();
+        UUID legacyEventId = UUID.randomUUID();
+        UUID legacyAllocationId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO user_credits (user_id, balance, version, created_at, updated_at)
+                VALUES (?, 600, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, legacyUserId);
+        jdbcTemplate.update("""
+                INSERT INTO credit_buckets (
+                    bucket_id, user_id, bucket_type, grant_key, original_amount, remaining_amount,
+                    granted_at, expires_at, version, created_at, updated_at)
+                VALUES (?, ?, 'BETA', ?, 1000, 600, CURRENT_TIMESTAMP, NULL, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, legacyBucketId, legacyUserId, "legacy-beta:" + legacyUserId);
+        jdbcTemplate.update("""
+                INSERT INTO credit_events (
+                    event_id, user_id, event_type, amount, balance_snapshot, idempotency_key,
+                    reference_id, description, created_at)
+                VALUES (?, ?, 'GRANT', 1000, 600, ?, ?, 'legacy grant', CURRENT_TIMESTAMP)
+                """, legacyEventId, legacyUserId, "legacy-grant:" + legacyUserId, legacyEventId);
+        jdbcTemplate.update("""
+                INSERT INTO credit_allocations (
+                    allocation_id, user_id, credit_event_id, credit_bucket_id, amount, created_at)
+                VALUES (?, ?, ?, ?, 1000, CURRENT_TIMESTAMP)
+                """, legacyAllocationId, legacyUserId, legacyEventId, legacyBucketId);
+
+        Path upgrade = Path.of(System.getProperty("user.dir"), "..", "ops", "database",
+                "2026-07-13-credit-policy-v1-phase2b-upgrade.sql").normalize();
+        org.testcontainers.containers.Container.ExecResult upgraded = executePsql(
+                upgrade, "/tmp/credit-policy-v1-phase2b-upgrade.sql");
+        assertThat(upgraded.getExitCode()).withFailMessage(upgraded.getStderr()).isZero();
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT balance FROM user_credits WHERE user_id = ?", Long.class, legacyUserId)).isEqualTo(600L);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT bucket_id FROM credit_buckets WHERE user_id = ?", UUID.class, legacyUserId))
+                .isEqualTo(legacyBucketId);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM credit_buckets WHERE user_id = ?", Long.class, legacyUserId)).isEqualTo(1L);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT granted_amount FROM credit_buckets WHERE bucket_id = ?", Long.class, legacyBucketId)).isEqualTo(1_000L);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT available_amount FROM credit_buckets WHERE bucket_id = ?", Long.class, legacyBucketId)).isEqualTo(600L);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT event_id FROM credit_events WHERE user_id = ?", UUID.class, legacyUserId))
+                .isEqualTo(legacyEventId);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM credit_events WHERE user_id = ?", Long.class, legacyUserId)).isEqualTo(1L);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT requested_amount FROM credit_events WHERE event_id = ?", Long.class, legacyEventId)).isEqualTo(1_000L);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT committed_amount FROM credit_events WHERE event_id = ?", Long.class, legacyEventId)).isEqualTo(1_000L);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT allocation_id FROM credit_allocations WHERE user_id = ?", UUID.class, legacyUserId))
+                .isEqualTo(legacyAllocationId);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM credit_allocations WHERE user_id = ?", Long.class, legacyUserId)).isEqualTo(1L);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT allocated_amount FROM credit_allocations WHERE allocation_id = ?", Long.class, legacyAllocationId)).isEqualTo(1_000L);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT committed_amount FROM credit_allocations WHERE allocation_id = ?", Long.class, legacyAllocationId)).isEqualTo(1_000L);
 
         validateManualCreditSchema();
         UUID userId = createUser();

@@ -5,6 +5,7 @@ import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.user.config.CreditProperties;
 import com.java.bukae.user.dto.credit.CreditResponse;
 import com.java.bukae.user.entity.credit.CreditHistory;
+import com.java.bukae.user.entity.credit.CreditEvent;
 import com.java.bukae.user.entity.credit.CreditStatus;
 import com.java.bukae.user.entity.credit.CreditType;
 import com.java.bukae.user.entity.credit.UserCredit;
@@ -57,15 +58,14 @@ public class CreditService {
          * @param amount      차감할 금액 (Positive, <= MAX_LIMIT)
          * @param description 사용 사유 (NotNull)
          * @param referenceId 관련 Job ID (Nullable)
-         * @return 잔액 차감 후 생성된 히스토리 ID
+         * @return 생성되거나 기존 요청과 일치한 예약 원장 이벤트
          */
         @Transactional
         @Retry(name = "creditTransaction")
-        public Long deductCredit(UUID userId, Long amount, String description, UUID referenceId) {
+        public CreditEvent deductCredit(UUID userId, Long amount, String description, UUID referenceId) {
                 validateTransactionInput(userId, amount, description);
                 if (referenceId == null) throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
-                creditLedgerService.reserve(userId, amount, "reservation:" + referenceId, referenceId, description);
-                return null;
+                return creditLedgerService.reserve(userId, amount, "reservation:" + referenceId, referenceId, description);
         }
 
         /**
@@ -86,36 +86,8 @@ public class CreditService {
         @Retry(name = "creditTransaction")
         public Long addCredit(UUID userId, Long amount, CreditType type, String description, UUID referenceId) {
                 validateTransactionInput(userId, amount, description);
-
-                if (type == null) {
-                        throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
-                }
-
-                // 1. [Optimistic Lock] 지갑 조회
-                UserCredit wallet = userCreditRepository.findById(userId)
-                                .orElseGet(() -> createInitialWallet(userId));
-
-                long beforeBalance = wallet.getBalance();
-                long newBalance = beforeBalance + amount;
-
-                // 2. [Audit] 히스토리 기록
-                CreditHistory history = creditHistoryRepository.save(CreditHistory.builder()
-                                .userId(userId)
-                                .type(type)
-                                .status(CreditStatus.SUCCESS)
-                                .amount(amount)
-                                .balanceSnapshot(newBalance)
-                                .description(description)
-                                .referenceId(referenceId)
-                                .build());
-
-                // 3. [Update] 잔액 반영
-                wallet.addBalance(amount, history.getId());
-
-                log.info("[Credit] 충전 완료 ({}) - User: {}, Amt: +{}, Bal: {} (Ref: {})",
-                                type, userId, amount, newBalance, referenceId);
-
-                return history.getId();
+                throw new BusinessException(ErrorCode.CREDIT_STATE_MIGRATION_REQUIRED,
+                                "버킷 없는 잔액을 만드는 legacy addCredit은 지원하지 않습니다. 명시적 원장 grant API를 사용하세요.");
         }
 
         /**
@@ -130,32 +102,30 @@ public class CreditService {
          * </p>
          *
          * @param jobId 환불할 대상 작업(Job) ID
-         * @return 환불 내역 ID (환불할 내역이 없거나 이미 처리된 경우 null 반환)
+         * @return 정산된 예약 원장 이벤트
          */
         @Transactional
         @Retry(name = "creditTransaction")
-        public Long refundCredit(UUID jobId) {
+        public CreditEvent refundCredit(UUID jobId) {
                 if (jobId == null)
                         throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
-                creditLedgerService.releaseSystemFailure(jobId);
-                return null;
+                return creditLedgerService.releaseSystemFailure(jobId);
         }
 
         @Transactional
         @Retry(name = "creditTransaction")
-        public Long refundCreditAmount(UUID userId, Long amount, String description, UUID referenceId) {
+        public CreditEvent refundCreditAmount(UUID userId, Long amount, String description, UUID referenceId) {
                 validateTransactionInput(userId, amount, description);
                 if (referenceId == null) {
                         throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
                 }
-                creditLedgerService.releaseAmount(referenceId, amount);
-                return null;
+                return creditLedgerService.releaseAmount(referenceId, amount);
         }
 
-        public void commitCredit(UUID referenceId) { creditLedgerService.commit(referenceId); }
+        public CreditEvent commitCredit(UUID referenceId) { return creditLedgerService.commit(referenceId); }
 
-        public void settleCredit(UUID referenceId, long committedAmount) {
-                creditLedgerService.settle(referenceId, committedAmount);
+        public CreditEvent settleCredit(UUID referenceId, long committedAmount) {
+                return creditLedgerService.settle(referenceId, committedAmount);
         }
 
         /**
@@ -184,14 +154,6 @@ public class CreditService {
         /**
          * 유저 최초 지갑 생성 (방어 코드)
          */
-        private UserCredit createInitialWallet(UUID userId) {
-                log.warn("[Credit] 지갑 없음 - 신규 생성 (User: {})", userId);
-                return userCreditRepository.save(UserCredit.builder()
-                                .userId(userId)
-                                .balance(0L)
-                                .build());
-        }
-
         /**
          * [조회] 현재 보유 크레딧 조회
          * - 단순 조회의 경우 Pessimistic Lock을 걸지 않고 스냅샷을 읽습니다.

@@ -13,6 +13,9 @@ import java.util.UUID;
 
 public interface CreditEventRepository extends JpaRepository<CreditEvent, UUID> {
 
+    @Query(value = "select pg_advisory_xact_lock(hashtextextended(:idempotencyKey, 0))::text", nativeQuery = true)
+    String lockIdempotencyKey(@Param("idempotencyKey") String idempotencyKey);
+
     boolean existsByIdempotencyKey(String idempotencyKey);
 
     Optional<CreditEvent> findByIdempotencyKey(String idempotencyKey);

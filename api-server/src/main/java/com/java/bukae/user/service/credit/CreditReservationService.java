@@ -27,8 +27,18 @@ public class CreditReservationService {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
         UserCredit wallet = betaCreditGrantService.ensureGranted(userId);
+        eventRepository.lockIdempotencyKey(idempotencyKey);
         Optional<CreditEvent> duplicate = eventRepository.findByIdempotencyKey(idempotencyKey);
-        if (duplicate.isPresent()) return duplicate.get();
+        if (duplicate.isPresent()) {
+            CreditEvent existing = duplicate.get();
+            if (!Objects.equals(existing.getUserId(), userId)
+                    || !Objects.equals(existing.getRequestedAmount(), amount)
+                    || !Objects.equals(existing.getReferenceId(), referenceId)
+                    || !Objects.equals(existing.getDescription(), description)) {
+                throw new BusinessException(ErrorCode.CREDIT_IDEMPOTENCY_CONFLICT);
+            }
+            return existing;
+        }
 
         LocalDateTime now = LocalDateTime.now();
         List<CreditBucket> buckets = bucketRepository.findAvailableForUpdate(userId, now);

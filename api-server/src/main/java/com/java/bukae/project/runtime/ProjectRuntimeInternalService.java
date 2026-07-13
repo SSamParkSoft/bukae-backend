@@ -47,6 +47,7 @@ import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectView;
 import com.java.bukae.project.entity.ReferenceTemplatePreparation;
 import com.java.bukae.project.entity.ReferenceTemplatePreparationStatus;
+import com.java.bukae.user.entity.credit.CreditEvent;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.BenchmarkAnalysisViewRepository;
 import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
@@ -141,15 +142,19 @@ public class ProjectRuntimeInternalService {
 
     @Transactional
     public void completeBenchmarkAnalysis(UUID projectId, BenchmarkAnalysisCompleteRequest request) {
-        Project project = findProject(projectId);
-        if (isCancelled(project)) {
-            log.info("취소된 프로젝트의 benchmark analysis 완료를 무시합니다: project_id={}", projectId);
+        Project project = findProjectForUpdate(projectId);
+        if (project.getStatus() == ProjectStatus.CANCELLED || project.getStatus() == ProjectStatus.FAILED) {
+            log.info("종료된 프로젝트의 benchmark analysis 완료를 무시합니다: project_id={} status={}",
+                    projectId, project.getStatus());
             return;
         }
-        BenchmarkSubmission submission = benchmarkSubmissionRepository.findById(request.benchmarkSubmissionId())
+        BenchmarkSubmission submission = benchmarkSubmissionRepository.findForUpdateByBenchmarkSubmissionIdAndProjectId(
+                        request.benchmarkSubmissionId(), projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark submission을 찾을 수 없습니다."));
-        if (!Objects.equals(submission.getProjectId(), projectId)) {
-            throw new BusinessException(ErrorCode.ACCESS_DENIED, "다른 프로젝트의 benchmark submission입니다.");
+        if (submission.getStatus() == BenchmarkSubmissionStatus.FAILED) {
+            log.info("실패 정산된 benchmark 완료 콜백을 무시합니다: project_id={} benchmark_submission_id={}",
+                    projectId, submission.getBenchmarkSubmissionId());
+            return;
         }
         if (!claimRuntimeCallback(
                 projectId,
@@ -176,6 +181,13 @@ public class ProjectRuntimeInternalService {
                         ? request.analysisRawPayload().get(BENCHMARK_TRANSCRIPT_UNIT_TRACE_KEY)
                         : null
         );
+        CreditEvent creditSettlement = settleAnalysisCredit(project.getUserId(), submission, analysisRawPayload);
+        if (creditSettlement != null
+                && !Objects.equals(creditSettlement.getCommittedAmount(), submission.getAnalysisCreditCost())) {
+            log.warn("이미 반환된 benchmark 예약의 완료 콜백을 거부합니다: project_id={} benchmark_submission_id={}",
+                    projectId, submission.getBenchmarkSubmissionId());
+            return;
+        }
 
         BenchmarkAnalysis analysis = BenchmarkAnalysis.builder()
                 .benchmarkAnalysisId(UUID.randomUUID())
@@ -207,7 +219,6 @@ public class ProjectRuntimeInternalService {
         benchmarkAnalysisViewRepository.save(benchmarkAnalysisView);
 
         submission.updateStatus(BenchmarkSubmissionStatus.COMPLETED);
-        settleAnalysisCredit(project.getUserId(), submission, analysisRawPayload);
         benchmarkSubmissionRepository.save(submission);
 
         project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.INTAKE_FORM);
@@ -739,14 +750,20 @@ public class ProjectRuntimeInternalService {
 
     @Transactional
     public void completeGeneration(UUID projectId, UUID generationRequestId, GenerationCompleteRequest request) {
-        Project project = findProject(projectId);
-        if (isCancelled(project)) {
-            log.info("취소된 프로젝트의 generation 완료를 무시합니다: project_id={}, generation_request_id={}",
-                    projectId, generationRequestId);
+        Project project = findProjectForUpdate(projectId);
+        if (project.getStatus() == ProjectStatus.CANCELLED || project.getStatus() == ProjectStatus.FAILED) {
+            log.info("종료된 프로젝트의 generation 완료를 무시합니다: project_id={}, generation_request_id={}, status={}",
+                    projectId, generationRequestId, project.getStatus());
             return;
         }
-        GenerationRequest generationRequest = generationRequestRepository.findByGenerationRequestIdAndProjectId(generationRequestId, projectId)
+        GenerationRequest generationRequest = generationRequestRepository.findForUpdateByGenerationRequestIdAndProjectId(generationRequestId, projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "generation request를 찾을 수 없습니다."));
+        if (generationRequest.getStatus() == GenerationStatus.FAILED
+                || generationRequest.getStatus() == GenerationStatus.CANCELLED) {
+            log.info("종료 정산된 generation 완료 콜백을 무시합니다: project_id={} generation_request_id={} status={}",
+                    projectId, generationRequestId, generationRequest.getStatus());
+            return;
+        }
         if (!claimRuntimeCallback(
                 projectId,
                 "generation_complete",
@@ -768,6 +785,15 @@ public class ProjectRuntimeInternalService {
         if (isStaleGenerationCallback(project, generationRequestId)) {
             log.info("stale generation 완료 콜백을 무시합니다: project_id={} generation_request_id={} status={} current_step={}",
                     projectId, generationRequestId, project.getStatus(), project.getCurrentStep());
+            return;
+        }
+
+        CreditEvent creditSettlement = creditService.commitCredit(generationRequestId);
+        if (creditSettlement != null
+                && (!Objects.equals(creditSettlement.getCommittedAmount(), creditSettlement.getRequestedAmount())
+                || creditSettlement.getReleasedAmount() != 0L)) {
+            log.warn("이미 반환된 generation 예약의 완료 콜백을 거부합니다: project_id={} generation_request_id={}",
+                    projectId, generationRequestId);
             return;
         }
 
@@ -800,7 +826,6 @@ public class ProjectRuntimeInternalService {
 
         generationRequest.updateStatus(GenerationStatus.COMPLETED);
         generationRequestRepository.save(generationRequest);
-        creditService.commitCredit(generationRequestId);
 
         GenerationView generationView = generationViewRepository.findById(projectId)
                 .orElseGet(() -> GenerationView.create(projectId));
@@ -895,7 +920,11 @@ public class ProjectRuntimeInternalService {
 
     @Transactional
     public void recordProjectFailure(UUID projectId, ProjectFailureRecordRequest request) {
-        Project project = findProject(projectId);
+        Project project = findProjectForUpdate(projectId);
+        if (project.getStatus() == ProjectStatus.CANCELLED || project.getStatus() == ProjectStatus.COMPLETED) {
+            log.info("종료된 프로젝트의 failure 콜백을 무시합니다: project_id={} status={}", projectId, project.getStatus());
+            return;
+        }
         LocalDateTime occurredAt = parseOccurredAt(request.occurredAt());
         String failureSummary = defaultIfBlank(request.failureSummary(), "프로젝트 처리 중 오류가 발생했습니다.");
         String failureCategory = defaultIfBlank(request.failureCategory(), "unknown");
@@ -970,7 +999,8 @@ public class ProjectRuntimeInternalService {
 
         if ("generation".equalsIgnoreCase(failureSource)) {
             failureGenerationRequest = requestedGenerationRequest != null
-                    ? requestedGenerationRequest
+                    ? generationRequestRepository.findForUpdateByGenerationRequestIdAndProjectId(
+                            requestedGenerationRequest.getGenerationRequestId(), projectId).orElse(null)
                     : null;
             failureGenerationView = generationViewRepository.findById(projectId).orElse(null);
             failureProjectView = projectViewRepository.findById(projectId).orElse(null);
@@ -1008,7 +1038,7 @@ public class ProjectRuntimeInternalService {
         }
 
         if ("benchmark".equalsIgnoreCase(failureSource)) {
-            failureBenchmarkSubmission = benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(projectId)
+            failureBenchmarkSubmission = benchmarkSubmissionRepository.findLatestByProjectIdForUpdate(projectId)
                     .orElse(null);
             failureProjectView = projectViewRepository.findById(projectId).orElse(null);
             if (isDuplicateBenchmarkFailure(
@@ -1474,6 +1504,11 @@ public class ProjectRuntimeInternalService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "프로젝트를 찾을 수 없습니다."));
     }
 
+    private Project findProjectForUpdate(UUID projectId) {
+        return projectRepository.findByIdForUpdate(projectId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "프로젝트를 찾을 수 없습니다."));
+    }
+
     private boolean isCancelled(Project project) {
         return project.getStatus() == ProjectStatus.CANCELLED;
     }
@@ -1664,7 +1699,7 @@ public class ProjectRuntimeInternalService {
         return sanitized;
     }
 
-    private void settleAnalysisCredit(
+    private CreditEvent settleAnalysisCredit(
             UUID userId,
             BenchmarkSubmission submission,
             Map<String, Object> rawPayload
@@ -1676,7 +1711,7 @@ public class ProjectRuntimeInternalService {
         }
         long actualCost = creditCostPolicy.analysisCost(tier);
         submission.updateCreditSettlement(durationSec, tier.name(), actualCost);
-        creditService.settleCredit(submission.getBenchmarkSubmissionId(), actualCost);
+        return creditService.settleCredit(submission.getBenchmarkSubmissionId(), actualCost);
     }
 
     private Double benchmarkDurationSec(Map<String, Object> rawPayload) {

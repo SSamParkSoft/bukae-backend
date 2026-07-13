@@ -76,6 +76,7 @@ WHERE length(edit_pace) > 50;
 관련 파일:
 
 - `2026-07-13-credit-policy-v1-schema.sql`: 비파괴 수동 DDL
+- `2026-07-13-credit-policy-v1-phase2b-upgrade.sql`: Phase 2A 원장을 예약 생명주기 스키마로 승격하는 보존형 ALTER DDL
 - `2026-07-13-dev-test-credit-reset.sql`: 개발/테스트 전용 파괴적 초기화
 
 Flyway/Liquibase는 도입하지 않습니다. 새 애플리케이션을 먼저 실행해 Hibernate `update`로 테이블을 만들지 않습니다. 반드시 DDL 선적용 후 애플리케이션을 `SPRING_JPA_HIBERNATE_DDL_AUTO=validate`로 시작합니다.
@@ -120,6 +121,8 @@ pg_dump "$DATABASE_URL" \
 
 ### 3. 스키마 DDL 선적용
 
+아직 credit policy 테이블이 없는 DB에는 전체 schema 파일을 적용합니다.
+
 ```bash
 psql "$DATABASE_URL" \
   --set ON_ERROR_STOP=1 \
@@ -127,6 +130,16 @@ psql "$DATABASE_URL" \
 ```
 
 DDL은 기존 크레딧 데이터를 자동으로 삭제하지 않습니다. 5초 안에 잠금을 얻지 못하거나 실제 users PK/기존 컬럼/orphan 상태가 예상과 다르면 전체 트랜잭션이 중단됩니다.
+
+이미 Phase 2A의 `original_amount`, `remaining_amount`, event/allocation `amount` 컬럼이 존재하는 DB에는 전체 schema 파일 대신 upgrade 파일을 적용합니다. 기존 grant 원장은 `SETTLED` 상태와 committed 금액으로 보존됩니다.
+
+```bash
+psql "$DATABASE_URL" \
+  --set ON_ERROR_STOP=1 \
+  --file ops/database/2026-07-13-credit-policy-v1-phase2b-upgrade.sql
+```
+
+두 파일을 임의 순서로 혼용하지 말고 적용 전 `information_schema.columns`로 현재 단계가 신규/Phase 2A/Phase 2B 중 어디인지 확인합니다.
 
 ### 4. 개발/테스트 크레딧 초기화
 
