@@ -2,7 +2,9 @@ package com.java.bukae.user.controller.docs;
 
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.user.dto.credit.CreditHistoryResponse;
+import com.java.bukae.user.dto.credit.CreditQuoteResponse;
 import com.java.bukae.user.dto.credit.CreditResponse;
+import com.java.bukae.user.service.credit.CreditOperation;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -30,6 +32,15 @@ public interface CreditControllerDocs {
             """)
     ResponseEntity<CreditResponse> getMyBalance(
             @Parameter(hidden = true) UserPrincipal principal);
+
+    @Operation(summary = "작업 예상 크레딧 조회", description = """
+            영상 길이와 작업 유형을 기준으로 서버가 실행 전 예상 차감량을 계산합니다.
+            프론트엔드는 작업별 최소 크레딧을 하드코딩하지 않고 이 응답을 사용합니다.
+            지원 영상 길이는 0초 초과 180초 이하입니다.
+            """)
+    ResponseEntity<CreditQuoteResponse> getCreditQuote(
+            @Parameter(description = "작업 유형", example = "ANALYSIS") CreditOperation operation,
+            @Parameter(description = "영상 길이(초)", example = "61") Double durationSec);
 
     @Operation(summary = "크레딧 변동 내역 조회", description = """
             크레딧 충전, 사용, 환불 등의 **상세 입출금 내역**을 조회합니다.

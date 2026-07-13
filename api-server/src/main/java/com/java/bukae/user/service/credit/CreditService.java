@@ -301,7 +301,6 @@ public class CreditService {
                 return CreditResponse.builder()
                                 .balance(wallet.getBalance())
                                 .planName(creditProperties.planName())
-                                .planTotal(creditProperties.planTotal())
                                 .build();
         }
 

@@ -11,36 +11,32 @@ public record CreditProperties(
         long twoMinuteGenerationCost,
         long threeMinuteAnalysisCost,
         long threeMinuteGenerationCost,
-        String planName,
-        long planTotal
+        String planName
 ) {
     public CreditProperties {
         if (initialGrant <= 0) {
-            initialGrant = 10_000L;
+            initialGrant = 3_000L;
         }
         if (oneMinuteAnalysisCost <= 0) {
-            oneMinuteAnalysisCost = 120L;
+            oneMinuteAnalysisCost = 300L;
         }
         if (oneMinuteGenerationCost <= 0) {
-            oneMinuteGenerationCost = 160L;
+            oneMinuteGenerationCost = 400L;
         }
         if (twoMinuteAnalysisCost <= 0) {
-            twoMinuteAnalysisCost = 150L;
+            twoMinuteAnalysisCost = 350L;
         }
         if (twoMinuteGenerationCost <= 0) {
-            twoMinuteGenerationCost = 180L;
+            twoMinuteGenerationCost = 500L;
         }
         if (threeMinuteAnalysisCost <= 0) {
-            threeMinuteAnalysisCost = 200L;
+            threeMinuteAnalysisCost = 400L;
         }
         if (threeMinuteGenerationCost <= 0) {
-            threeMinuteGenerationCost = 240L;
+            threeMinuteGenerationCost = 600L;
         }
         if (planName == null || planName.isBlank()) {
             planName = "beta";
-        }
-        if (planTotal <= 0) {
-            planTotal = initialGrant;
         }
     }
 }

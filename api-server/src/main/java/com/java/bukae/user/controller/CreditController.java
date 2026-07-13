@@ -3,7 +3,10 @@ package com.java.bukae.user.controller;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.user.controller.docs.CreditControllerDocs;
 import com.java.bukae.user.dto.credit.CreditHistoryResponse;
+import com.java.bukae.user.dto.credit.CreditQuoteResponse;
 import com.java.bukae.user.dto.credit.CreditResponse;
+import com.java.bukae.user.service.credit.CreditOperation;
+import com.java.bukae.user.service.credit.CreditQuoteService;
 import com.java.bukae.user.service.credit.CreditService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -23,11 +26,20 @@ import java.time.LocalDateTime;
 public class CreditController implements CreditControllerDocs {
 
     private final CreditService creditService;
+    private final CreditQuoteService creditQuoteService;
 
     @Override
     @GetMapping("/balance")
     public ResponseEntity<CreditResponse> getMyBalance(@AuthenticationPrincipal UserPrincipal principal) {
         return ResponseEntity.ok(creditService.getSummary(principal.getId()));
+    }
+
+    @Override
+    @GetMapping("/quote")
+    public ResponseEntity<CreditQuoteResponse> getCreditQuote(
+            @RequestParam CreditOperation operation,
+            @RequestParam Double durationSec) {
+        return ResponseEntity.ok(creditQuoteService.quote(operation, durationSec));
     }
 
     @Override
