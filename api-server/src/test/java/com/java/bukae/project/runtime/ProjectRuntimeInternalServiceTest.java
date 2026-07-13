@@ -1321,6 +1321,53 @@ class ProjectRuntimeInternalServiceTest {
     }
 
     @Test
+    @DisplayName("benchmark 완료 콜백은 50자를 초과하는 edit pace 설명을 자르지 않고 저장해야 한다")
+    void completeBenchmarkAnalysis_shouldPreserveLongEditPaceDescription() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "긴 edit pace 프로젝트");
+        BenchmarkSubmission submission = BenchmarkSubmission.create(
+                project.getProjectId(),
+                "https://example.com/video",
+                "https://example.com/video",
+                BenchmarkPlatformType.YOUTUBE
+        );
+        String editPace = "빠른 도입 뒤 장면 전환 속도를 점진적으로 늦추고 핵심 설명 구간에서는 충분한 호흡을 확보하는 편집 리듬";
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkSubmissionRepository.findById(submission.getBenchmarkSubmissionId()))
+                .willReturn(Optional.of(submission));
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+        given(benchmarkAnalysisViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+        given(benchmarkAnalysisRepository.save(any(BenchmarkAnalysis.class)))
+                .willAnswer(invocation -> invocation.getArgument(0));
+
+        projectRuntimeInternalService.completeBenchmarkAnalysis(
+                project.getProjectId(),
+                new BenchmarkAnalysisCompleteRequest(
+                        submission.getBenchmarkSubmissionId(),
+                        "temporal.benchmark.v3",
+                        "PRODUCT_PROMOTION",
+                        "hook",
+                        editPace,
+                        "subtitle",
+                        "narration",
+                        "problem-solution",
+                        "20대",
+                        List.of("hook"),
+                        List.of("brand"),
+                        Map.of(),
+                        Map.of(),
+                        Map.of(),
+                        Map.of()
+                )
+        );
+
+        ArgumentCaptor<BenchmarkAnalysis> captor = ArgumentCaptor.forClass(BenchmarkAnalysis.class);
+        verify(benchmarkAnalysisRepository).save(captor.capture());
+        assertThat(captor.getValue().getEditPace()).isEqualTo(editPace);
+    }
+
+    @Test
     @DisplayName("benchmark 완료 콜백은 transcript unit trace를 별도 저장하고 raw payload에서는 디버그 덩어리를 제거해야 한다")
     void completeBenchmarkAnalysis_shouldPersistTranscriptUnitTraceSeparately() {
         UUID userId = UUID.randomUUID();

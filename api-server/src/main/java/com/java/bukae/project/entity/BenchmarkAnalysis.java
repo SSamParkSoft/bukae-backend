@@ -64,7 +64,7 @@ public class BenchmarkAnalysis extends BaseTimeEntity {
     @Column(name = "hook_summary", columnDefinition = "TEXT")
     private String hookSummary;
 
-    @Column(name = "edit_pace", length = 50)
+    @Column(name = "edit_pace", columnDefinition = "TEXT")
     private String editPace;
 
     @Column(name = "subtitle_style_summary", columnDefinition = "TEXT")

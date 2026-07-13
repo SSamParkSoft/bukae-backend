@@ -7,10 +7,15 @@ import com.java.bukae.observability.entity.ProductEvent;
 import com.java.bukae.observability.repository.AiObservabilityEventRepository;
 import com.java.bukae.observability.repository.AuditEventRepository;
 import com.java.bukae.observability.repository.ProductEventRepository;
+import com.java.bukae.project.entity.BenchmarkAnalysis;
+import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
+import com.java.bukae.project.entity.BenchmarkAnalysisView;
+import com.java.bukae.project.entity.ProjectCommandReservation;
 import com.java.bukae.project.entity.ProjectRuntimeCallbackReceipt;
 import com.java.bukae.project.entity.ProjectWorkflowOutbox;
 import com.java.bukae.project.entity.ProjectWorkflowOutboxSignalType;
-import com.java.bukae.project.entity.ProjectCommandReservation;
+import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
+import com.java.bukae.project.repository.BenchmarkAnalysisViewRepository;
 import com.java.bukae.project.repository.ProjectCommandReservationRepository;
 import com.java.bukae.project.repository.ProjectRuntimeCallbackReceiptRepository;
 import com.java.bukae.project.repository.ProjectWorkflowOutboxRepository;
@@ -73,6 +78,12 @@ class PostgresPersistenceSmokeTest {
     private ProjectRuntimeCallbackReceiptRepository projectRuntimeCallbackReceiptRepository;
 
     @Autowired
+    private BenchmarkAnalysisRepository benchmarkAnalysisRepository;
+
+    @Autowired
+    private BenchmarkAnalysisViewRepository benchmarkAnalysisViewRepository;
+
+    @Autowired
     private ProductEventRepository productEventRepository;
 
     @Autowired
@@ -83,6 +94,34 @@ class PostgresPersistenceSmokeTest {
 
     @Autowired
     private EntityManager entityManager;
+
+    @Test
+    void benchmarkEditPace_shouldRoundTripDescriptionsLongerThanFiftyCharacters() {
+        UUID projectId = UUID.randomUUID();
+        String editPace = "빠른 도입 뒤 장면 전환 속도를 점진적으로 늦추고 핵심 설명 구간에서는 충분한 호흡을 확보하는 편집 리듬";
+        BenchmarkAnalysis analysis = BenchmarkAnalysis.builder()
+                .benchmarkAnalysisId(UUID.randomUUID())
+                .projectId(projectId)
+                .analysisVersion("temporal.benchmark.v3")
+                .status(BenchmarkAnalysisStatus.COMPLETED)
+                .editPace(editPace)
+                .benchmarkProfile(Map.of())
+                .benchmarkDna(Map.of())
+                .riskReport(Map.of())
+                .completedAt(LocalDateTime.now())
+                .build();
+        benchmarkAnalysisRepository.saveAndFlush(analysis);
+
+        BenchmarkAnalysisView analysisView = BenchmarkAnalysisView.create(projectId);
+        analysisView.update(analysis);
+        benchmarkAnalysisViewRepository.saveAndFlush(analysisView);
+        entityManager.clear();
+
+        assertThat(benchmarkAnalysisRepository.findById(analysis.getBenchmarkAnalysisId()).orElseThrow().getEditPace())
+                .isEqualTo(editPace);
+        assertThat(benchmarkAnalysisViewRepository.findById(projectId).orElseThrow().getEditPace())
+                .isEqualTo(editPace);
+    }
 
     @Test
     void refreshToken_shouldRoundTripUuidColumnsAndSupportPessimisticLookup() {
