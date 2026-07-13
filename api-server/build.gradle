@@ -162,6 +162,9 @@ tasks.register('postgresTest', Test) {
     description = 'Runs PostgreSQL/Testcontainers production-path smoke tests.'
     group = 'verification'
     systemProperty 'spring.profiles.active', 'test'
+    inputs.files(
+            file('../ops/database/2026-07-13-credit-policy-v1-schema.sql'),
+            file('../ops/database/2026-07-13-dev-test-credit-reset.sql'))
 
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath

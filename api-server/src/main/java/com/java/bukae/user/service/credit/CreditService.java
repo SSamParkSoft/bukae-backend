@@ -26,9 +26,8 @@ import io.github.resilience4j.retry.annotation.Retry;
  * <h2>[크레딧 도메인 서비스]</h2>
  * <p>
  * 자금의 흐름을 제어하는 핵심 서비스입니다.<br>
- * <b>동시성 제어 정책:</b> 낙관적 락(Optimistic Lock) + 자동 재시도(Retry) 패턴을 사용합니다.<br>
- * - 충돌 확률이 낮은 환경에서 성능 최적화를 위해 DB Lock 대신 버전 관리를 사용합니다.<br>
- * - 충돌 발생 시 {@code @Retry} 어노테이션에 의해 자동으로 트랜잭션을 재시도합니다.
+ * <b>동시성 제어 정책:</b> 지갑 변경은 비관적 row lock으로 직렬화하고 {@code @Version}을 안전장치로 유지합니다.<br>
+ * 기존 충전·환불 경로의 충돌은 {@code @Retry} 정책으로도 보호합니다.
  * </p>
  */
 @Slf4j
@@ -40,6 +39,7 @@ public class CreditService {
         private final CreditHistoryRepository creditHistoryRepository;
         private final CreditProperties creditProperties;
         private final CreditCostPolicy creditCostPolicy;
+        private final BetaCreditGrantService betaCreditGrantService;
 
         // [Safety] 단일 트랜잭션 최대 허용 금액 (실수 방지용, 100만)
         private static final long MAX_TRANSACTION_LIMIT = 1_000_000L;
@@ -49,7 +49,7 @@ public class CreditService {
          * 영상 생성 등 서비스 사용 시 호출됩니다.
          *
          * <p>
-         * <b>동시성 처리:</b> 낙관적 락 충돌 시 'creditTransaction' 정책에 따라 최대 3회 재시도합니다.
+         * <b>동시성 처리:</b> Beta 지급 확인과 함께 지갑 row lock을 획득한 뒤 차감합니다.
          * </p>
          *
          * @param userId      사용자 ID (NotNull)
@@ -63,10 +63,8 @@ public class CreditService {
         public Long deductCredit(UUID userId, Long amount, String description, UUID referenceId) {
                 validateTransactionInput(userId, amount, description);
 
-                // 1. [Optimistic Lock] 지갑 조회 (DB Lock 없음)
-                // - 지갑이 없으면 초기화 (주의: 초기화 시점에도 충돌 가능성 있으나 Retry로 커버됨)
-                UserCredit wallet = userCreditRepository.findById(userId)
-                                .orElseGet(() -> grantInitialCredit(userId));
+                // 1. 지갑을 원자적으로 생성하고 row lock 하에서 Beta 최초 지급을 보장합니다.
+                UserCredit wallet = betaCreditGrantService.ensureGranted(userId);
 
                 // 2. [Snapshot] 변경 전 잔액 (디버깅 및 검증용)
                 long beforeBalance = wallet.getBalance();
@@ -258,22 +256,6 @@ public class CreditService {
                                 .build());
         }
 
-        private UserCredit grantInitialCredit(UUID userId) {
-                UserCredit wallet = createInitialWallet(userId);
-                CreditHistory history = creditHistoryRepository.save(CreditHistory.builder()
-                                .userId(userId)
-                                .type(CreditType.EVENT)
-                                .status(CreditStatus.SUCCESS)
-                                .amount(creditProperties.initialGrant())
-                                .balanceSnapshot(creditProperties.initialGrant())
-                                .description("MVP initial credit grant")
-                                .referenceId(null)
-                                .build());
-                wallet.addBalance(creditProperties.initialGrant(), history.getId());
-                log.info("[Credit] MVP 초기 크레딧 지급 - User: {}, Amt: +{}", userId, creditProperties.initialGrant());
-                return wallet;
-        }
-
         /**
          * [조회] 현재 보유 크레딧 조회
          * - 단순 조회의 경우 Pessimistic Lock을 걸지 않고 스냅샷을 읽습니다.
@@ -295,8 +277,7 @@ public class CreditService {
                         throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
                 }
 
-                UserCredit wallet = userCreditRepository.findById(userId)
-                                .orElseGet(() -> grantInitialCredit(userId));
+                UserCredit wallet = betaCreditGrantService.ensureGranted(userId);
 
                 return CreditResponse.builder()
                                 .balance(wallet.getBalance())

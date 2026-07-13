@@ -70,3 +70,94 @@ SELECT project_id, length(edit_pace)
 FROM public.benchmark_analysis_views
 WHERE length(edit_pace) > 50;
 ```
+
+## Credit Policy v1 스키마와 개발 데이터 초기화
+
+관련 파일:
+
+- `2026-07-13-credit-policy-v1-schema.sql`: 비파괴 수동 DDL
+- `2026-07-13-dev-test-credit-reset.sql`: 개발/테스트 전용 파괴적 초기화
+
+Flyway/Liquibase는 도입하지 않습니다. 새 애플리케이션을 먼저 실행해 Hibernate `update`로 테이블을 만들지 않습니다. 반드시 DDL 선적용 후 애플리케이션을 `SPRING_JPA_HIBERNATE_DDL_AUTO=validate`로 시작합니다.
+
+### 배포 차단 조건
+
+다음 중 하나라도 충족하지 않으면 새 백엔드를 배포하지 않습니다.
+
+1. 대상 DB가 `public.users(id uuid primary key)`, `public.user_credits`, `public.credit_history` 구조인지 확인하지 못함
+2. 기존 `user_credits` 중 `users.id`가 없는 orphan 행이 존재함
+3. 새 DDL 적용 기록과 사후 컬럼/제약 확인이 없음
+4. 개발 크레딧을 폐기하기로 한 환경에서 사전 count와 백업을 완료하지 않음
+5. 런타임 `SPRING_JPA_HIBERNATE_DDL_AUTO`가 `validate`가 아님
+
+### 1. 사전 count와 orphan 확인
+
+```sql
+SELECT 'credit_history' AS table_name, count(*) FROM public.credit_history
+UNION ALL
+SELECT 'user_credits', count(*) FROM public.user_credits;
+
+SELECT count(*) AS orphan_wallet_count
+FROM public.user_credits wallet
+LEFT JOIN public.users app_user ON app_user.id = wallet.user_id
+WHERE app_user.id IS NULL;
+```
+
+### 2. 삭제 전 백업
+
+초기화가 허용된 개발/테스트 환경도 백업 파일 생성과 보관 위치 확인을 먼저 수행합니다.
+
+```bash
+mkdir -p "backups"
+pg_dump "$DATABASE_URL" \
+  --data-only \
+  --table=public.user_credits \
+  --table=public.credit_history \
+  --file="backups/credit-before-v1-$(date +%Y%m%d-%H%M%S).sql"
+```
+
+스키마 적용 후 새 테이블에 데이터가 존재하는 환경은 `credit_buckets`, `credit_events`, `credit_allocations`도 백업 대상에 추가합니다.
+
+### 3. 스키마 DDL 선적용
+
+```bash
+psql "$DATABASE_URL" \
+  --set ON_ERROR_STOP=1 \
+  --file ops/database/2026-07-13-credit-policy-v1-schema.sql
+```
+
+DDL은 기존 크레딧 데이터를 자동으로 삭제하지 않습니다. 5초 안에 잠금을 얻지 못하거나 실제 users PK/기존 컬럼/orphan 상태가 예상과 다르면 전체 트랜잭션이 중단됩니다.
+
+### 4. 개발/테스트 크레딧 초기화
+
+운영에서는 실행하지 않습니다. 자동 배포/애플리케이션 시작 스크립트에도 연결하지 않습니다. 다음 명시적 변수 두 개가 모두 일치해야 실행됩니다.
+
+```bash
+psql "$DATABASE_URL" \
+  --set ON_ERROR_STOP=1 \
+  --set credit_reset_confirmation=RESET_DEV_TEST_CREDITS \
+  --set target_environment=development \
+  --file ops/database/2026-07-13-dev-test-credit-reset.sql
+```
+
+삭제 순서는 FK 역순인 `credit_allocations → credit_events → credit_buckets → credit_history → user_credits`입니다. `users` 및 프로젝트 데이터는 삭제하지 않습니다. 스크립트가 출력하는 실행 전후 count를 배포 기록에 보관합니다.
+
+### 5. validate 기동과 사후 확인
+
+```bash
+export SPRING_JPA_HIBERNATE_DDL_AUTO=validate
+cd api-server
+./gradlew bootRun
+```
+
+첫 balance 조회 후 해당 사용자에 대해 아래 결과가 각각 한 행이고 잔액이 3,000이어야 합니다.
+
+```sql
+SELECT balance FROM public.user_credits WHERE user_id = '<user-uuid>';
+SELECT * FROM public.credit_buckets WHERE user_id = '<user-uuid>';
+SELECT * FROM public.credit_events WHERE user_id = '<user-uuid>';
+SELECT * FROM public.credit_allocations WHERE user_id = '<user-uuid>';
+SELECT * FROM public.credit_history WHERE user_id = '<user-uuid>';
+```
+
+장애 시 애플리케이션은 이전 버전으로 되돌릴 수 있습니다. 새 테이블은 즉시 제거하지 않으며, 초기화된 개발 크레딧 복원이 필요하면 검증한 `pg_dump` 백업을 별도 트랜잭션에서 복구합니다.
