@@ -32,6 +32,7 @@ import java.util.Collections;
 import java.util.UUID;
 
 import static org.mockito.BDDMockito.given;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -115,6 +116,24 @@ class CreditControllerTest {
                 .andExpect(jsonPath("$.durationSec").value(61D))
                 .andExpect(jsonPath("$.tier").value("TWO_MINUTE"))
                 .andExpect(jsonPath("$.requiredCredits").value(350L));
+    }
+
+    @Test
+    void getAnalysisQuote_withoutDuration_shouldReturnMaximumReserveCost() throws Exception {
+        given(creditQuoteService.quote(CreditOperation.ANALYSIS, null))
+                .willReturn(new CreditQuoteResponse(
+                        CreditOperation.ANALYSIS,
+                        null,
+                        CreditTier.THREE_MINUTE,
+                        400L));
+
+        mockMvc.perform(authenticated(get("/api/v1/user/credit/quote")
+                        .queryParam("operation", "ANALYSIS")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.operation").value("ANALYSIS"))
+                .andExpect(jsonPath("$.durationSec").value(nullValue()))
+                .andExpect(jsonPath("$.tier").value("THREE_MINUTE"))
+                .andExpect(jsonPath("$.requiredCredits").value(400L));
     }
 
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder authenticated(

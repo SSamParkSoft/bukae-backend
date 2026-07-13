@@ -38,6 +38,22 @@ class CreditQuoteServiceTest {
     }
 
     @Test
+    void analysisQuote_withoutDuration_shouldReturnMaximumReserveCost() {
+        CreditQuoteResponse response = service.quote(CreditOperation.ANALYSIS, null);
+
+        assertThat(response.operation()).isEqualTo(CreditOperation.ANALYSIS);
+        assertThat(response.durationSec()).isNull();
+        assertThat(response.tier()).isEqualTo(CreditTier.THREE_MINUTE);
+        assertThat(response.requiredCredits()).isEqualTo(400L);
+    }
+
+    @Test
+    void generationQuote_withoutDuration_shouldBeRejected() {
+        assertThatThrownBy(() -> service.quote(CreditOperation.GENERATION, null))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
     void quote_shouldRejectUnsupportedDurations() {
         assertThatThrownBy(() -> service.quote(CreditOperation.ANALYSIS, 0D))
                 .isInstanceOf(BusinessException.class);

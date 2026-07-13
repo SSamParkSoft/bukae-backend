@@ -36,6 +36,8 @@ public interface CreditControllerDocs {
     @Operation(summary = "작업 예상 크레딧 조회", description = """
             영상 길이와 작업 유형을 기준으로 서버가 실행 전 예상 차감량을 계산합니다.
             프론트엔드는 작업별 최소 크레딧을 하드코딩하지 않고 이 응답을 사용합니다.
+            분석은 영상 길이를 생략하면 실행 전 reserve 기준인 최대 400크레딧을 반환합니다.
+            촬영가이드 생성은 영상 길이가 필수입니다.
             지원 영상 길이는 0초 초과 180초 이하입니다.
             """)
     ResponseEntity<CreditQuoteResponse> getCreditQuote(

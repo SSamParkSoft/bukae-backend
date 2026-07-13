@@ -13,6 +13,15 @@ public class CreditQuoteService {
     private final CreditCostPolicy creditCostPolicy;
 
     public CreditQuoteResponse quote(CreditOperation operation, Double durationSec) {
+        if (operation == CreditOperation.ANALYSIS && durationSec == null) {
+            CreditTier tier = CreditTier.THREE_MINUTE;
+            return new CreditQuoteResponse(
+                    operation,
+                    null,
+                    tier,
+                    creditCostPolicy.analysisCost(tier));
+        }
+
         validate(operation, durationSec);
 
         CreditTier tier = creditCostPolicy.tierForDurationSec(durationSec);

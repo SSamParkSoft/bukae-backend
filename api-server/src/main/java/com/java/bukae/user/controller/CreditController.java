@@ -38,7 +38,7 @@ public class CreditController implements CreditControllerDocs {
     @GetMapping("/quote")
     public ResponseEntity<CreditQuoteResponse> getCreditQuote(
             @RequestParam CreditOperation operation,
-            @RequestParam Double durationSec) {
+            @RequestParam(required = false) Double durationSec) {
         return ResponseEntity.ok(creditQuoteService.quote(operation, durationSec));
     }
 
