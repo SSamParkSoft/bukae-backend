@@ -19,6 +19,7 @@ import com.java.bukae.project.entity.ContentCategory;
 import com.java.bukae.project.entity.GeneratedArtifact;
 import com.java.bukae.project.entity.GeneratedArtifactType;
 import com.java.bukae.project.entity.GenerationRequest;
+import com.java.bukae.project.entity.GenerationStatus;
 import com.java.bukae.project.entity.GenerationView;
 import com.java.bukae.project.entity.IntakeSubmission;
 import com.java.bukae.project.entity.PlanningMessage;
@@ -136,6 +137,22 @@ class ProjectRuntimeInternalServiceTest {
 
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(projectRepository.findByIdForUpdate(any(UUID.class)))
+                .thenAnswer(invocation -> projectRepository.findById(invocation.getArgument(0)));
+        org.mockito.Mockito.lenient().when(generationRequestRepository.findForUpdateByGenerationRequestIdAndProjectId(
+                        any(UUID.class), any(UUID.class)))
+                .thenAnswer(invocation -> generationRequestRepository.findByGenerationRequestIdAndProjectId(
+                        invocation.getArgument(0), invocation.getArgument(1)));
+        org.mockito.Mockito.lenient().when(benchmarkSubmissionRepository.findForUpdateByBenchmarkSubmissionIdAndProjectId(
+                        any(UUID.class), any(UUID.class)))
+                .thenAnswer(invocation -> {
+                    Optional<BenchmarkSubmission> owned = benchmarkSubmissionRepository.findByBenchmarkSubmissionIdAndProjectId(
+                            invocation.getArgument(0), invocation.getArgument(1));
+                    return owned.isPresent() ? owned : benchmarkSubmissionRepository.findById(invocation.getArgument(0));
+                });
+        org.mockito.Mockito.lenient().when(benchmarkSubmissionRepository.findLatestByProjectIdForUpdate(any(UUID.class)))
+                .thenAnswer(invocation -> benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(
+                        invocation.getArgument(0)));
         PlanningExecutionContextAssembler planningExecutionContextAssembler = new PlanningExecutionContextAssembler(
                 planningMessageRepository,
                 generationRequestRepository,
@@ -1083,6 +1100,7 @@ class ProjectRuntimeInternalServiceTest {
 
         ArgumentCaptor<GeneratedArtifact> artifactCaptor = ArgumentCaptor.forClass(GeneratedArtifact.class);
         verify(generatedArtifactRepository, times(2)).save(artifactCaptor.capture());
+        verify(creditService).commitCredit(generationRequest.getGenerationRequestId());
 
         GeneratedArtifact scriptArtifact = artifactCaptor.getAllValues().stream()
                 .filter(artifact -> artifact.getArtifactType() == GeneratedArtifactType.SCRIPT_MD)
@@ -1092,6 +1110,28 @@ class ProjectRuntimeInternalServiceTest {
         assertThat(generationRequest.getStatus()).isEqualTo(com.java.bukae.project.entity.GenerationStatus.COMPLETED);
         assertThat(project.getStatus()).isEqualTo(ProjectStatus.COMPLETED);
         assertThat(project.getCurrentStep()).isEqualTo(ProjectCurrentStep.RESULT);
+    }
+
+    @Test
+    @DisplayName("실패 정산된 generation의 late success는 결과 저장과 commit을 수행하지 않아야 한다")
+    void completeGeneration_shouldRejectLateSuccessAfterFailureRelease() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "실패 정산 generation");
+        project.updateStatus(ProjectStatus.FAILED, ProjectCurrentStep.GENERATION);
+        GenerationRequest request = GenerationRequest.create(
+                project.getProjectId(), UUID.randomUUID(), "single", 1, "v1", "route");
+        request.markFailed("worker_failed", "이미 반환됨");
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+
+        projectRuntimeInternalService.completeGeneration(
+                project.getProjectId(), request.getGenerationRequestId(),
+                new GenerationCompleteRequest(Map.of("filming_guide", Map.of("title", "late")), "late"));
+
+        verify(creditService, never()).commitCredit(any());
+        verify(generatedArtifactRepository, never()).save(any(GeneratedArtifact.class));
+        assertThat(project.getStatus()).isEqualTo(ProjectStatus.FAILED);
+        assertThat(request.getStatus()).isEqualTo(GenerationStatus.FAILED);
     }
 
     @Test
@@ -1364,6 +1404,7 @@ class ProjectRuntimeInternalServiceTest {
 
         ArgumentCaptor<BenchmarkAnalysis> captor = ArgumentCaptor.forClass(BenchmarkAnalysis.class);
         verify(benchmarkAnalysisRepository).save(captor.capture());
+        verify(creditService).settleCredit(org.mockito.ArgumentMatchers.eq(submission.getBenchmarkSubmissionId()), any(Long.class));
         assertThat(captor.getValue().getEditPace()).isEqualTo(editPace);
     }
 
@@ -1569,6 +1610,7 @@ class ProjectRuntimeInternalServiceTest {
 
         verify(projectRepository).save(project);
         verify(benchmarkSubmissionRepository).save(submission);
+        verify(creditService).refundCredit(submission.getBenchmarkSubmissionId());
         ArgumentCaptor<ProjectEvent> eventCaptor = ArgumentCaptor.forClass(ProjectEvent.class);
         verify(projectEventRepository).save(eventCaptor.capture());
         assertThat(eventCaptor.getValue().getEventType()).isEqualTo(ProjectEventType.BENCHMARK_ANALYSIS_FAILED);
@@ -1947,5 +1989,6 @@ class ProjectRuntimeInternalServiceTest {
         verifyNoInteractions(benchmarkAnalysisRepository);
         verifyNoInteractions(projectViewRepository);
         verifyNoInteractions(projectEventRepository);
+        verifyNoInteractions(creditService);
     }
 }

@@ -119,6 +119,7 @@ class ProjectGenerationServiceTest {
         ArgumentCaptor<ProjectWorkflowCreateGenerationSignal> signalCaptor =
                 ArgumentCaptor.forClass(ProjectWorkflowCreateGenerationSignal.class);
         verify(projectWorkflowOutboxService).enqueue(signalCaptor.capture());
+        verify(creditService).deductCredit(any(), any(), any(), any());
         InOrder inOrder = inOrder(generationRequestRepository, generationViewRepository, projectViewRepository, projectWorkflowOutboxService);
         inOrder.verify(generationRequestRepository).save(any(GenerationRequest.class));
         inOrder.verify(generationViewRepository).save(any(GenerationView.class));
@@ -222,6 +223,8 @@ class ProjectGenerationServiceTest {
                 fixture.userId,
                 new CreateGenerationRequest(fixture.briefVersion.getBriefVersionId(), "single", 1)
         );
+
+        verify(creditService, never()).deductCredit(any(), any(), any(), any());
 
         assertThat(response.generationRequestId()).isEqualTo(generationRequest.getGenerationRequestId());
         assertThat(response.generationStatus()).isEqualTo(GenerationStatus.PREPARING.name());

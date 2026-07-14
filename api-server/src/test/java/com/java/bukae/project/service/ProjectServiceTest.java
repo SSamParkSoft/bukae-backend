@@ -15,6 +15,13 @@ import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.GenerationViewRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
+import com.java.bukae.project.repository.GenerationRequestRepository;
+import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
+import com.java.bukae.project.entity.GenerationRequest;
+import com.java.bukae.project.entity.GenerationStatus;
+import com.java.bukae.project.entity.BenchmarkSubmission;
+import com.java.bukae.project.entity.BenchmarkPlatformType;
+import com.java.bukae.user.service.credit.CreditService;
 import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.TemporalWorkflowProperties;
 import com.java.bukae.project.workflow.TemporalWorkflowGateway;
@@ -62,6 +69,9 @@ class ProjectServiceTest {
 
     @Mock
     private ProductEventRecorder productEventRecorder;
+    @Mock private GenerationRequestRepository generationRequestRepository;
+    @Mock private BenchmarkSubmissionRepository benchmarkSubmissionRepository;
+    @Mock private CreditService creditService;
 
     private TemporalWorkflowProperties temporalWorkflowProperties;
 
@@ -81,7 +91,10 @@ class ProjectServiceTest {
                 temporalWorkflowProperties,
                 temporalWorkflowGateway,
                 projectResponseAssembler,
-                productEventRecorder
+                productEventRecorder,
+                generationRequestRepository,
+                benchmarkSubmissionRepository,
+                creditService
         );
     }
 
@@ -176,7 +189,7 @@ class ProjectServiceTest {
 
         ProjectView projectView = ProjectView.from(project);
 
-        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(projectRepository.findByIdForUpdate(project.getProjectId())).willReturn(Optional.of(project));
         given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(projectView));
         given(projectRepository.save(any(Project.class))).willAnswer(invocation -> invocation.getArgument(0));
         given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
@@ -193,6 +206,52 @@ class ProjectServiceTest {
         assertThat(response.lastErrorCode()).isEqualTo("PROJECT_CANCELLED");
         assertThat(eventCaptor.getValue().getEventType()).isEqualTo(ProjectEventType.PROJECT_CANCELLED);
         assertThat(eventCaptor.getValue().getPayload()).containsEntry("cancelledBy", userId.toString());
+    }
+
+    @Test
+    @DisplayName("프로젝트 취소는 진행 중 generation 예약을 반환하고 request를 취소 상태로 고정해야 한다")
+    void cancelProject_shouldReleaseActiveGenerationReservation() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "생성 중 프로젝트");
+        project.updateStatus(ProjectStatus.GENERATION_IN_PROGRESS, ProjectCurrentStep.GENERATION);
+        ProjectView projectView = ProjectView.from(project);
+        GenerationRequest request = GenerationRequest.create(
+                project.getProjectId(), UUID.randomUUID(), "standard", 1, "v1", "default");
+        request.updateStatus(GenerationStatus.PREPARING);
+
+        given(projectRepository.findByIdForUpdate(project.getProjectId())).willReturn(Optional.of(project));
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(projectView));
+        given(generationRequestRepository.findLatestByProjectIdForUpdate(project.getProjectId()))
+                .willReturn(Optional.of(request));
+        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
+
+        projectService.cancelProject(project.getProjectId(), userId);
+
+        verify(creditService).refundCredit(request.getGenerationRequestId());
+        assertThat(request.getStatus()).isEqualTo(GenerationStatus.CANCELLED);
+    }
+
+    @Test
+    @DisplayName("프로젝트 취소는 진행 중 benchmark 예약도 멱등 반환해야 한다")
+    void cancelProject_shouldReleaseActiveBenchmarkReservation() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "분석 중 프로젝트");
+        project.updateStatus(ProjectStatus.BENCHMARK_ANALYZING, ProjectCurrentStep.BENCHMARK_ANALYSIS);
+        ProjectView projectView = ProjectView.from(project);
+        BenchmarkSubmission submission = BenchmarkSubmission.create(
+                project.getProjectId(), "https://youtu.be/demo", "https://youtu.be/demo", BenchmarkPlatformType.YOUTUBE);
+
+        given(projectRepository.findByIdForUpdate(project.getProjectId())).willReturn(Optional.of(project));
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(projectView));
+        given(benchmarkSubmissionRepository.findLatestByProjectIdForUpdate(project.getProjectId()))
+                .willReturn(Optional.of(submission));
+        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
+
+        projectService.cancelProject(project.getProjectId(), userId);
+
+        verify(creditService).refundCredit(submission.getBenchmarkSubmissionId());
     }
 
     private void setAuditFields(Project project) {

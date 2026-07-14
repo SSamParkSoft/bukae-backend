@@ -10,6 +10,12 @@ import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectEvent;
 import com.java.bukae.project.entity.ProjectEventType;
 import com.java.bukae.project.entity.ProjectView;
+import com.java.bukae.project.entity.GenerationRequest;
+import com.java.bukae.project.entity.GenerationStatus;
+import com.java.bukae.project.entity.BenchmarkSubmission;
+import com.java.bukae.project.entity.BenchmarkSubmissionStatus;
+import com.java.bukae.project.repository.GenerationRequestRepository;
+import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
 import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
@@ -18,6 +24,7 @@ import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.TemporalWorkflowProperties;
 import com.java.bukae.project.workflow.TemporalWorkflowGateway;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowStartRequest;
+import com.java.bukae.user.service.credit.CreditService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -42,6 +49,9 @@ public class ProjectService {
     private final TemporalWorkflowGateway temporalWorkflowGateway;
     private final ProjectResponseAssembler projectResponseAssembler;
     private final ProductEventRecorder productEventRecorder;
+    private final GenerationRequestRepository generationRequestRepository;
+    private final BenchmarkSubmissionRepository benchmarkSubmissionRepository;
+    private final CreditService creditService;
 
     @Transactional
     public ProjectDetailResponse createProject(UUID userId, ProjectCreateRequest request) {
@@ -105,7 +115,9 @@ public class ProjectService {
 
     @Transactional
     public ProjectDetailResponse cancelProject(UUID projectId, UUID userId) {
-        Project project = findOwnedProjectOrThrow(projectId, userId);
+        Project project = projectRepository.findByIdForUpdate(projectId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "프로젝트를 찾을 수 없습니다."));
+        requireOwner(project, userId);
         ProjectView projectView = projectViewRepository.findById(projectId)
                 .orElseGet(() -> ProjectView.from(project));
 
@@ -119,6 +131,8 @@ public class ProjectService {
         }
 
         temporalWorkflowGateway.cancelProject(projectId);
+
+        releaseActiveCreditReservations(projectId);
 
         project.markCancelled("사용자가 프로젝트를 취소했습니다.");
         projectRepository.save(project);
@@ -155,13 +169,31 @@ public class ProjectService {
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "프로젝트를 찾을 수 없습니다."));
 
+        requireOwner(project, userId);
+        return project;
+    }
+
+    private void requireOwner(Project project, UUID userId) {
         if (!project.getUserId().equals(userId)) {
             log.warn("프로젝트 접근 차단: project_id={}, requester={}, owner={}",
-                    projectId, userId, project.getUserId());
+                    project.getProjectId(), userId, project.getUserId());
             throw new BusinessException(ErrorCode.ACCESS_DENIED, "해당 프로젝트에 접근할 권한이 없습니다.");
         }
+    }
 
-        return project;
+    private void releaseActiveCreditReservations(UUID projectId) {
+        generationRequestRepository.findLatestByProjectIdForUpdate(projectId)
+                .filter(request -> request.getStatus() != GenerationStatus.COMPLETED
+                        && request.getStatus() != GenerationStatus.FAILED
+                        && request.getStatus() != GenerationStatus.CANCELLED)
+                .ifPresent(request -> {
+                    creditService.refundCredit(request.getGenerationRequestId());
+                    request.updateStatus(GenerationStatus.CANCELLED);
+                });
+        benchmarkSubmissionRepository.findLatestByProjectIdForUpdate(projectId)
+                .filter(submission -> submission.getStatus() != BenchmarkSubmissionStatus.COMPLETED
+                        && submission.getStatus() != BenchmarkSubmissionStatus.FAILED)
+                .ifPresent(submission -> creditService.refundCredit(submission.getBenchmarkSubmissionId()));
     }
 
     private String resolveTitle(ProjectCreateRequest request) {

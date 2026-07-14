@@ -1,0 +1,195 @@
+package com.java.bukae.user.service.credit;
+
+import com.java.bukae.config.ApplicationClockConfig;
+import com.java.bukae.exception.BusinessException;
+import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.user.config.BillingProperties;
+import com.java.bukae.user.dto.credit.CreditAccountResponse;
+import com.java.bukae.user.entity.credit.CreditBucket;
+import com.java.bukae.user.entity.credit.CreditBucketType;
+import com.java.bukae.user.entity.credit.UserCredit;
+import com.java.bukae.user.entity.subscription.ProductCode;
+import com.java.bukae.user.entity.subscription.Subscription;
+import com.java.bukae.user.entity.subscription.SubscriptionPeriod;
+import com.java.bukae.user.entity.subscription.SubscriptionStatus;
+import com.java.bukae.user.repository.credit.CreditBucketRepository;
+import com.java.bukae.user.repository.credit.UserCreditRepository;
+import com.java.bukae.user.repository.subscription.SubscriptionPeriodRepository;
+import com.java.bukae.user.repository.subscription.SubscriptionRepository;
+import com.java.bukae.user.service.billing.CreditPolicyCatalogV1;
+import com.java.bukae.user.service.purchase.TopUpEligibilityService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class CreditAccountQueryService {
+    private final UserCreditRepository userCreditRepository;
+    private final CreditBucketRepository bucketRepository;
+    private final SubscriptionRepository subscriptionRepository;
+    private final SubscriptionPeriodRepository periodRepository;
+    private final CreditPolicyCatalogV1 catalog;
+    private final BillingProperties billingProperties;
+    private final TopUpEligibilityService topUpEligibilityService;
+    private final Clock applicationClock;
+
+    @Transactional(readOnly = true)
+    public CreditAccountResponse getAccount(UUID userId) {
+        validateUserId(userId);
+        LocalDateTime now = now();
+        Optional<Subscription> current = currentSubscription(userId, now);
+        List<CreditBucket> buckets = bucketRepository.findByUserId(userId);
+
+        return new CreditAccountResponse(
+                userCreditRepository.findById(userId).map(UserCredit::getBalance).orElse(0L),
+                planName(current),
+                billingProperties.purchaseEnabled(),
+                topUpEligibility(current, userId, now),
+                current.map(subscription -> subscriptionSnapshot(subscription, now)).orElse(null),
+                productCatalog(),
+                bucketTotals(buckets),
+                nearestExpiry(buckets, now));
+    }
+
+    @Transactional(readOnly = true)
+    public String getPlanName(UUID userId) {
+        validateUserId(userId);
+        return planName(currentSubscription(userId, now()));
+    }
+
+    private Optional<Subscription> currentSubscription(UUID userId, LocalDateTime now) {
+        return subscriptionRepository.findTopByUserIdOrderByCreatedAtDesc(userId)
+                .filter(subscription -> isCurrent(subscription, now));
+    }
+
+    private boolean isCurrent(Subscription subscription, LocalDateTime now) {
+        boolean currentStatus = subscription.getStatus() == SubscriptionStatus.ACTIVE
+                || subscription.getStatus() == SubscriptionStatus.CANCEL_SCHEDULED
+                || subscription.getStatus() == SubscriptionStatus.REFUND_PENDING
+                || subscription.getStatus() == SubscriptionStatus.REVIEW_REQUIRED;
+        return currentStatus
+                && !now.isBefore(subscription.getServiceStartAt())
+                && now.isBefore(subscription.getServiceEndAt());
+    }
+
+    private String planName(Optional<Subscription> subscription) {
+        return subscription.isPresent() ? "pro" : "beta";
+    }
+
+    private CreditAccountResponse.TopUpEligibility topUpEligibility(
+            Optional<Subscription> subscription,
+            UUID userId,
+            LocalDateTime now
+    ) {
+        if (!billingProperties.purchaseEnabled()) {
+            return new CreditAccountResponse.TopUpEligibility(
+                    false, CreditAccountResponse.TopUpEligibilityReason.PURCHASE_DISABLED);
+        }
+        if (subscription.isEmpty()) {
+            return new CreditAccountResponse.TopUpEligibility(
+                    false, CreditAccountResponse.TopUpEligibilityReason.NO_CURRENT_SUBSCRIPTION);
+        }
+        boolean eligible = topUpEligibilityService.isEligible(subscription.get(), userId, now);
+        return new CreditAccountResponse.TopUpEligibility(
+                eligible,
+                eligible
+                        ? CreditAccountResponse.TopUpEligibilityReason.ELIGIBLE
+                        : CreditAccountResponse.TopUpEligibilityReason.SUBSCRIPTION_NOT_ELIGIBLE);
+    }
+
+    private CreditAccountResponse.SubscriptionSnapshot subscriptionSnapshot(
+            Subscription subscription,
+            LocalDateTime now
+    ) {
+        CreditAccountResponse.CurrentPeriod currentPeriod = periodRepository
+                .findBySubscriptionIdOrderByPeriodIndex(subscription.getSubscriptionId()).stream()
+                .filter(period -> !now.isBefore(period.getPeriodStartAt()) && now.isBefore(period.getPeriodEndAt()))
+                .findFirst()
+                .map(this::currentPeriod)
+                .orElse(null);
+        boolean cancellationScheduled = subscription.getStatus() == SubscriptionStatus.CANCEL_SCHEDULED;
+        return new CreditAccountResponse.SubscriptionSnapshot(
+                subscription.getSubscriptionId(),
+                subscription.getProductCode(),
+                subscription.getStatus(),
+                subscription.getTermMonths(),
+                subscription.getServiceStartAt(),
+                subscription.getServiceEndAt(),
+                currentPeriod,
+                cancellationScheduled,
+                subscription.getCancelRequestedAt(),
+                cancellationScheduled ? subscription.getServiceEndAt() : null);
+    }
+
+    private CreditAccountResponse.CurrentPeriod currentPeriod(SubscriptionPeriod period) {
+        return new CreditAccountResponse.CurrentPeriod(
+                period.getSubscriptionPeriodId(),
+                period.getPeriodIndex(),
+                period.getStatus(),
+                period.getPeriodStartAt(),
+                period.getPeriodEndAt(),
+                period.getCreditAmount());
+    }
+
+    private CreditAccountResponse.ProductCatalog productCatalog() {
+        CreditPolicyCatalogV1.ProMonthlyPlan monthly = catalog.proMonthly();
+        CreditPolicyCatalogV1.ProSixMonthPlan sixMonth = catalog.proSixMonth();
+        return new CreditAccountResponse.ProductCatalog(
+                catalog.version(),
+                new CreditAccountResponse.BetaProduct(catalog.beta().initialCredits()),
+                new CreditAccountResponse.ProProduct(
+                        ProductCode.PRO_MONTHLY, monthly.priceKrw(), monthly.monthlyCredits(), monthly.termMonths(),
+                        monthly.periodCount(), monthly.refundPerPeriodKrw(), monthly.creditValidity()),
+                new CreditAccountResponse.ProProduct(
+                        ProductCode.PRO_SIX_MONTH, sixMonth.priceKrw(), sixMonth.monthlyCredits(), sixMonth.termMonths(),
+                        sixMonth.periodCount(), sixMonth.refundPerPeriodKrw(), sixMonth.creditValidity()),
+                new CreditAccountResponse.TopUpProduct(catalog.topUp().priceKrw(), catalog.topUp().credits()));
+    }
+
+    private CreditAccountResponse.BucketTotals bucketTotals(List<CreditBucket> buckets) {
+        Map<CreditBucketType, long[]> totals = new EnumMap<>(CreditBucketType.class);
+        for (CreditBucketType type : CreditBucketType.values()) totals.put(type, new long[3]);
+        for (CreditBucket bucket : buckets) {
+            long[] total = totals.get(bucket.getBucketType());
+            total[0] += bucket.getAvailableAmount();
+            total[1] += bucket.getReservedAmount();
+            total[2] += bucket.getRefundHeldAmount();
+        }
+        return new CreditAccountResponse.BucketTotals(
+                bucketAmounts(totals.get(CreditBucketType.BETA)),
+                bucketAmounts(totals.get(CreditBucketType.PRO_PLAN)),
+                bucketAmounts(totals.get(CreditBucketType.TOP_UP)));
+    }
+
+    private CreditAccountResponse.BucketAmounts bucketAmounts(long[] amounts) {
+        return new CreditAccountResponse.BucketAmounts(amounts[0], amounts[1], amounts[2]);
+    }
+
+    private LocalDateTime nearestExpiry(List<CreditBucket> buckets, LocalDateTime now) {
+        return buckets.stream()
+                .filter(bucket -> bucket.getAvailableAmount() > 0
+                        || bucket.getReservedAmount() > 0
+                        || bucket.getRefundHeldAmount() > 0)
+                .map(CreditBucket::getExpiresAt)
+                .filter(expiry -> expiry != null && expiry.isAfter(now))
+                .min(LocalDateTime::compareTo)
+                .orElse(null);
+    }
+
+    private LocalDateTime now() {
+        return LocalDateTime.ofInstant(applicationClock.instant(), ApplicationClockConfig.SEOUL_ZONE);
+    }
+
+    private void validateUserId(UUID userId) {
+        if (userId == null) throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+    }
+}

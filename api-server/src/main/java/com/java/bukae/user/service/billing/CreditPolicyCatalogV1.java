@@ -1,0 +1,75 @@
+package com.java.bukae.user.service.billing;
+
+import org.springframework.stereotype.Component;
+
+import java.time.Period;
+
+@Component
+public class CreditPolicyCatalogV1 {
+
+    private static final String VERSION = "v1";
+    private static final Period PLAN_CREDIT_VALIDITY = Period.ofMonths(3);
+
+    private static final BetaPlan BETA = new BetaPlan(3_000L);
+    private static final ProMonthlyPlan PRO_MONTHLY = new ProMonthlyPlan(
+            13_800L,
+            7_000L,
+            1,
+            1,
+            13_800L,
+            PLAN_CREDIT_VALIDITY);
+    private static final ProSixMonthPlan PRO_SIX_MONTH = new ProSixMonthPlan(
+            41_400L,
+            7_000L,
+            6,
+            6,
+            6_900L,
+            PLAN_CREDIT_VALIDITY);
+    private static final TopUpProduct TOP_UP = new TopUpProduct(10_000L, 7_000L);
+
+    public String version() {
+        return VERSION;
+    }
+
+    public BetaPlan beta() {
+        return BETA;
+    }
+
+    public ProMonthlyPlan proMonthly() {
+        return PRO_MONTHLY;
+    }
+
+    public ProSixMonthPlan proSixMonth() {
+        return PRO_SIX_MONTH;
+    }
+
+    public TopUpProduct topUp() {
+        return TOP_UP;
+    }
+
+    public record BetaPlan(long initialCredits) {
+    }
+
+    public record ProMonthlyPlan(
+            long priceKrw,
+            long monthlyCredits,
+            int termMonths,
+            int periodCount,
+            long refundPerPeriodKrw,
+            Period creditValidity
+    ) {
+    }
+
+    public record ProSixMonthPlan(
+            long priceKrw,
+            long monthlyCredits,
+            int termMonths,
+            int periodCount,
+            long refundPerPeriodKrw,
+            Period creditValidity
+    ) {
+    }
+
+    public record TopUpProduct(long priceKrw, long credits) {
+    }
+}

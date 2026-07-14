@@ -99,6 +99,7 @@ class ProjectBenchmarkServiceTest {
         ArgumentCaptor<ProjectWorkflowSubmitBenchmarkSignal> signalCaptor =
                 ArgumentCaptor.forClass(ProjectWorkflowSubmitBenchmarkSignal.class);
         verify(projectWorkflowOutboxService).enqueue(signalCaptor.capture());
+        verify(creditService).deductCredit(any(), any(), any(), any());
 
         assertThat(response.platformType()).isEqualTo(BenchmarkPlatformType.YOUTUBE.name());
         assertThat(response.submissionStatus()).isEqualTo("ANALYZING");
@@ -223,6 +224,9 @@ class ProjectBenchmarkServiceTest {
         given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
 
         BenchmarkSubmissionResponse response = projectBenchmarkService.submitBenchmark(project.getProjectId(), userId, request);
+
+        verify(creditService).deductCredit(any(), any(), any(), any());
+        verify(creditService, never()).settleCredit(any(), any(Long.class));
 
         verify(benchmarkAnalysisRepository, never()).findReusableAnalysesByCacheKey(any(), any(), any(), any(), any());
         verify(benchmarkAnalysisRepository, never()).save(any(BenchmarkAnalysis.class));

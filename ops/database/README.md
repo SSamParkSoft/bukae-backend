@@ -70,3 +70,141 @@ SELECT project_id, length(edit_pace)
 FROM public.benchmark_analysis_views
 WHERE length(edit_pace) > 50;
 ```
+
+## Credit Policy v1 스키마와 개발 데이터 초기화
+
+관련 파일:
+
+- `2026-07-13-credit-policy-v1-schema.sql`: 비파괴 수동 DDL
+- `2026-07-13-credit-policy-v1-phase2b-upgrade.sql`: Phase 2A 원장을 예약 생명주기 스키마로 승격하는 보존형 ALTER DDL
+- `2026-07-13-dev-test-credit-reset.sql`: 개발/테스트 전용 파괴적 초기화
+
+Flyway/Liquibase는 도입하지 않습니다. 새 애플리케이션을 먼저 실행해 Hibernate `update`로 테이블을 만들지 않습니다. 반드시 DDL 선적용 후 애플리케이션을 `SPRING_JPA_HIBERNATE_DDL_AUTO=validate`로 시작합니다.
+
+### 배포 차단 조건
+
+다음 중 하나라도 충족하지 않으면 새 백엔드를 배포하지 않습니다.
+
+1. 대상 DB가 `public.users(id uuid primary key)`, `public.user_credits`, `public.credit_history` 구조인지 확인하지 못함
+2. 기존 `user_credits` 중 `users.id`가 없는 orphan 행이 존재함
+3. 새 DDL 적용 기록과 사후 컬럼/제약 확인이 없음
+4. 개발 크레딧을 폐기하기로 한 환경에서 사전 count와 백업을 완료하지 않음
+5. 런타임 `SPRING_JPA_HIBERNATE_DDL_AUTO`가 `validate`가 아님
+
+### 1. 사전 count와 orphan 확인
+
+```sql
+SELECT 'credit_history' AS table_name, count(*) FROM public.credit_history
+UNION ALL
+SELECT 'user_credits', count(*) FROM public.user_credits;
+
+SELECT count(*) AS orphan_wallet_count
+FROM public.user_credits wallet
+LEFT JOIN public.users app_user ON app_user.id = wallet.user_id
+WHERE app_user.id IS NULL;
+```
+
+### 2. 삭제 전 백업
+
+초기화가 허용된 개발/테스트 환경도 백업 파일 생성과 보관 위치 확인을 먼저 수행합니다.
+
+```bash
+mkdir -p "backups"
+pg_dump "$DATABASE_URL" \
+  --data-only \
+  --table=public.user_credits \
+  --table=public.credit_history \
+  --file="backups/credit-before-v1-$(date +%Y%m%d-%H%M%S).sql"
+```
+
+스키마 적용 후 새 테이블에 데이터가 존재하는 환경은 `credit_buckets`, `credit_events`, `credit_allocations`도 백업 대상에 추가합니다.
+
+### 3. 스키마 DDL 선적용
+
+아직 credit policy 테이블이 없는 DB에는 전체 schema 파일을 적용합니다.
+
+```bash
+psql "$DATABASE_URL" \
+  --set ON_ERROR_STOP=1 \
+  --file ops/database/2026-07-13-credit-policy-v1-schema.sql
+```
+
+DDL은 기존 크레딧 데이터를 자동으로 삭제하지 않습니다. 5초 안에 잠금을 얻지 못하거나 실제 users PK/기존 컬럼/orphan 상태가 예상과 다르면 전체 트랜잭션이 중단됩니다.
+
+이미 Phase 2A의 `original_amount`, `remaining_amount`, event/allocation `amount` 컬럼이 존재하는 DB에는 전체 schema 파일 대신 upgrade 파일을 적용합니다. 기존 grant 원장은 `SETTLED` 상태와 committed 금액으로 보존됩니다.
+
+```bash
+psql "$DATABASE_URL" \
+  --set ON_ERROR_STOP=1 \
+  --file ops/database/2026-07-13-credit-policy-v1-phase2b-upgrade.sql
+```
+
+두 파일을 임의 순서로 혼용하지 말고 적용 전 `information_schema.columns`로 현재 단계가 신규/Phase 2A/Phase 2B 중 어디인지 확인합니다.
+
+### 4. 개발/테스트 크레딧 초기화
+
+운영에서는 실행하지 않습니다. 자동 배포/애플리케이션 시작 스크립트에도 연결하지 않습니다. DBA가 대상 DB 자체에 안전 marker를 먼저 설정해야 합니다. 운영 DB에는 marker를 설정하지 않거나 반드시 `production`으로 둡니다.
+
+```sql
+ALTER DATABASE your_development_database SET app.credit_reset_marker = 'development';
+```
+
+새 연결에서 marker가 확인된 뒤, 확인 문구와 실제 DB 이름을 함께 전달합니다.
+
+```bash
+psql "$DATABASE_URL" \
+  --set ON_ERROR_STOP=1 \
+  --set credit_reset_confirmation=RESET_DEV_TEST_CREDITS \
+  --set expected_database=your_development_database \
+  --file ops/database/2026-07-13-dev-test-credit-reset.sql
+```
+
+삭제 순서는 FK 역순인 `credit_allocations → credit_events → credit_buckets → credit_history → user_credits`입니다. `users` 및 프로젝트 데이터는 삭제하지 않습니다. 스크립트가 출력하는 실행 전후 count를 배포 기록에 보관합니다.
+
+### 5. validate 기동과 사후 확인
+
+```bash
+export SPRING_JPA_HIBERNATE_DDL_AUTO=validate
+cd api-server
+./gradlew bootRun
+```
+
+첫 balance 조회 후 해당 사용자에 대해 아래 결과가 각각 한 행이고 잔액이 3,000이어야 합니다.
+
+```sql
+SELECT balance FROM public.user_credits WHERE user_id = '<user-uuid>';
+SELECT * FROM public.credit_buckets WHERE user_id = '<user-uuid>';
+SELECT * FROM public.credit_events WHERE user_id = '<user-uuid>';
+SELECT * FROM public.credit_allocations WHERE user_id = '<user-uuid>';
+SELECT * FROM public.credit_history WHERE user_id = '<user-uuid>';
+```
+
+장애 시 애플리케이션은 이전 버전으로 되돌릴 수 있습니다. 새 테이블은 즉시 제거하지 않으며, 초기화된 개발 크레딧 복원이 필요하면 검증한 `pg_dump` 백업을 별도 트랜잭션에서 복구합니다.
+
+## Phase 3A Pro 구독 상태 스키마
+
+`2026-07-14-credit-policy-v1-phase3a-subscriptions.sql`은 Phase 2B 원장 데이터에 손대지 않고 `subscriptions`, `subscription_periods`만 추가합니다. 사용자별 진행 중 구독(ACTIVE/CANCEL_SCHEDULED) partial unique와 구독별 period index unique를 DB에서 강제합니다.
+
+```bash
+psql "$DATABASE_URL" \
+  --set ON_ERROR_STOP=1 \
+  --file ops/database/2026-07-14-credit-policy-v1-phase3a-subscriptions.sql
+```
+
+이 단계는 PG 결제, 크레딧 지급, 만료 scheduler, 취소·환불 계산, top-up을 포함하지 않습니다. 생성되는 월별 기간 상태의 초기값은 `SCHEDULED`이며 Phase 3B 지급 로직 전에는 변경하지 않습니다. DDL 적용 후 애플리케이션은 계속 `SPRING_JPA_HIBERNATE_DDL_AUTO=validate`로 시작합니다.
+
+### Phase 3B 런타임 주의사항
+
+Phase 3B는 새 컬럼 없이 기존 Phase 2B/3A 인덱스와 unique key를 사용합니다. 별도 DDL은 없습니다. 런타임 scheduler는 due `SCHEDULED` candidate를 찾고 각 period를 독립 `REQUIRES_NEW` 트랜잭션의 `FOR UPDATE SKIP LOCKED`로 claim합니다. `period_start_at < service_end_at`으로 이미 획득한 회차는 구독이 정상 종료된 뒤에도 backfill하지만, REFUNDED subscription/period는 지급하지 않습니다. 지급은 period별 PLAN 7,000이며 실제 지급 시각부터 3개월 뒤에 bucket을 만료합니다. 만료는 available 금액만 차감하고 reserved는 유지합니다. 만료 뒤 system release로 돌아온 reserved 금액은 24시간 grace가 적용된 새 expiry cycle에서 다시 만료됩니다. 지급·만료 한 건이 실패해도 dispatcher가 다음 candidate를 계속 처리합니다.
+
+구독 terminal/refund 전이와 지급의 고정 잠금 순서는 `subscriptions → subscription_periods`이며, 향후 환불 구현도 이 순서를 따라야 합니다. 크레딧 만료는 advisory claim 뒤 `user_credits → credit_buckets` 순서를 유지합니다.
+
+### Phase 3D 구독 사용·해지·환불·Account
+
+Phase 3C 뒤 `2026-07-14-credit-policy-v1-phase3d-subscription-lifecycle.sql`을 적용합니다. 이 additive DDL은 예약 발생 시각 기준 period 사용 감사 컬럼, 해지 종료 keyset, 구독 환불 prepare/review 상태와 reconciliation index를 추가하고 기존 데이터를 보존합니다. 런타임 락 순서는 `project → work item → subscriptions → subscription_periods → user_credits/credit ledger`이며 현금 환불 port 호출은 DB 트랜잭션 밖에서만 수행합니다. 운영 adapter는 fail-closed이고 local/test manual adapter만 활성화됩니다. public 현금 환불 endpoint는 없습니다.
+
+이 런타임에도 PG 결제, purchase endpoint, top-up, 취소·환불 금액 계산, period `USED` 판정, account API는 포함하지 않습니다.
+
+### Phase 3C 충전 런타임 주의사항
+
+Phase 3A 뒤 `2026-07-14-credit-policy-v1-phase3c-top-up.sql`, 이어서 `2026-07-14-credit-policy-v1-phase3c-refund-saga-fix.sql`을 적용합니다. 구매 명령은 `BILLING_PURCHASE_ENABLED=false`이면 입력·자격·결제 adapter보다 먼저 차단되며 public controller나 외부 PG 승인/취소 호출은 없습니다. 운영 profile은 disabled adapter만 사용하고 local/test profile만 manual 상태 adapter를 사용합니다. 결제 완료 지급은 `subscriptions → top_up_purchases → user_credits` 순서로 잠그고 entitlement를 다시 확인합니다. 환불 prepare/finalize/compensate 트랜잭션은 `top_up_purchases → user_credits → credit_buckets → credit_events/credit_allocations` 순서를 유지하며 provider 호출은 트랜잭션 밖에서 수행합니다. `REFUND_PENDING`은 크레딧 hold 상태이고, provider 결과가 불명확하거나 DB 후속 처리가 실패하면 hold를 유지한 `REVIEW_REQUIRED`로 남깁니다. 정상 환불 command는 provider 호출 전에 committed 사용과 outstanding reservation이 모두 없는지 검증하며 system failure full release 뒤에는 다시 허용됩니다.

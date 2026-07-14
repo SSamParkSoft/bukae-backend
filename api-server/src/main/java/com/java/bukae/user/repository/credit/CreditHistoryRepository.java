@@ -30,4 +30,6 @@ public interface CreditHistoryRepository extends JpaRepository<CreditHistory, Lo
      * 해당 작업(referenceId)에 대해 이미 특정 타입(REFUND 등)의 기록이 있는지 확인합니다.
      */
     boolean existsByReferenceIdAndType(UUID referenceId, CreditType type);
+
+    long countByUserId(UUID userId);
 }

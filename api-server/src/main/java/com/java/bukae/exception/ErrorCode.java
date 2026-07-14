@@ -62,6 +62,14 @@ public enum ErrorCode {
     // =========================================================================
     INVALID_CREDIT_AMOUNT(HttpStatus.BAD_REQUEST, "P001", "유효하지 않은 크레딧 금액입니다."),
     CREDIT_LIMIT_EXCEEDED(HttpStatus.BAD_REQUEST, "P002", "1회 최대 거래 가능액을 초과했습니다."),
+    CREDIT_STATE_MIGRATION_REQUIRED(HttpStatus.CONFLICT, "P003", "크레딧 데이터 초기화 또는 마이그레이션이 필요합니다."),
+    CREDIT_IDEMPOTENCY_CONFLICT(HttpStatus.CONFLICT, "P004", "동일한 멱등성 키가 다른 크레딧 요청에 사용되었습니다."),
+    PAYMENT_PURCHASE_DISABLED(HttpStatus.SERVICE_UNAVAILABLE, "P005", "크레딧 구매가 비활성화되어 있습니다."),
+    TOP_UP_NOT_ELIGIBLE(HttpStatus.FORBIDDEN, "P006", "현재 Pro 구독으로는 크레딧을 충전할 수 없습니다."),
+    PAYMENT_STATE_CONFLICT(HttpStatus.CONFLICT, "P007", "결제 상태가 요청과 일치하지 않습니다."),
+    TOP_UP_REFUND_NOT_ALLOWED(HttpStatus.CONFLICT, "P008", "사용 또는 예약된 충전 크레딧은 환불할 수 없습니다."),
+    SUBSCRIPTION_REFUND_NOT_ALLOWED(HttpStatus.CONFLICT, "P009", "사용 또는 예약된 구독 기간은 환불할 수 없습니다."),
+    SUBSCRIPTION_REFUND_DISABLED(HttpStatus.SERVICE_UNAVAILABLE, "P010", "구독 현금 환불 기능이 비활성화되어 있습니다."),
 
     // =========================================================================
     // Domain: Video & Job (도메인 비즈니스)
