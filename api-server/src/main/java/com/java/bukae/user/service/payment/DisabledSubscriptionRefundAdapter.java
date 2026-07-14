@@ -19,4 +19,9 @@ public class DisabledSubscriptionRefundAdapter implements SubscriptionRefundPort
     public RefundOutcome refund(UUID subscriptionId, long amountKrw, UUID attemptId) {
         throw new BusinessException(ErrorCode.SUBSCRIPTION_REFUND_DISABLED);
     }
+
+    @Override
+    public RefundOutcome status(UUID subscriptionId, UUID attemptId) {
+        throw new BusinessException(ErrorCode.SUBSCRIPTION_REFUND_DISABLED);
+    }
 }

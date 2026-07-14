@@ -4,6 +4,7 @@ import com.java.bukae.config.ApplicationClockConfig;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.user.entity.subscription.Subscription;
+import com.java.bukae.user.entity.subscription.SubscriptionRefundProviderStatus;
 import com.java.bukae.user.service.payment.RefundOutcome;
 import com.java.bukae.user.service.payment.SubscriptionRefundPort;
 import lombok.RequiredArgsConstructor;
@@ -25,30 +26,84 @@ public class SubscriptionRefundApplicationService {
             throw new BusinessException(ErrorCode.SUBSCRIPTION_REFUND_DISABLED);
         }
         SubscriptionRefundPreparation preparation = transactionService.prepare(subscriptionId, now());
+        if (preparation.providerStatus() != SubscriptionRefundProviderStatus.PREPARED) {
+            return reconcileRefund(subscriptionId);
+        }
+        preparation = transactionService.markProviderCallStarted(subscriptionId, preparation.attemptId());
         RefundOutcome outcome;
         try {
             outcome = refundPort.refund(subscriptionId, preparation.amountKrw(), preparation.attemptId());
         } catch (RuntimeException exception) {
-            return transactionService.markReviewRequired(subscriptionId, preparation.attemptId(),
-                    "SUBSCRIPTION_REFUND_CALL_EXCEPTION");
+            transactionService.recordProviderStatus(subscriptionId, preparation.attemptId(),
+                    SubscriptionRefundProviderStatus.UNKNOWN, "SUBSCRIPTION_REFUND_CALL_EXCEPTION");
+            return transactionService.markReviewRequired(
+                    subscriptionId, preparation.attemptId(), "SUBSCRIPTION_REFUND_CALL_EXCEPTION");
         }
-        if (outcome == RefundOutcome.SUCCEEDED) {
-            try {
-                return transactionService.complete(subscriptionId, preparation.attemptId(), now());
-            } catch (RuntimeException exception) {
-                return transactionService.markReviewRequired(subscriptionId, preparation.attemptId(),
-                        "SUBSCRIPTION_REFUNDED_DB_FINALIZE_FAILED");
-            }
+        SubscriptionRefundPreparation recorded = transactionService.recordProviderStatus(
+                subscriptionId, preparation.attemptId(), providerStatus(outcome),
+                "SUBSCRIPTION_REFUND_PROVIDER_" + outcome.name());
+        return resolveRecorded(recorded);
+    }
+
+    public Subscription reconcileRefund(UUID subscriptionId) {
+        if (!refundPort.enabled()) {
+            throw new BusinessException(ErrorCode.SUBSCRIPTION_REFUND_DISABLED);
         }
-        if (outcome == RefundOutcome.FAILED) {
-            return transactionService.compensate(subscriptionId, preparation.attemptId(), now());
+        SubscriptionRefundPreparation preparation = transactionService.reconciliation(subscriptionId);
+        if (preparation.providerStatus() == SubscriptionRefundProviderStatus.SUCCEEDED
+                || preparation.providerStatus() == SubscriptionRefundProviderStatus.FAILED) {
+            return resolveRecorded(preparation);
         }
-        return transactionService.markReviewRequired(subscriptionId, preparation.attemptId(),
-                "SUBSCRIPTION_REFUND_UNKNOWN");
+        RefundOutcome authoritative;
+        try {
+            authoritative = refundPort.status(subscriptionId, preparation.attemptId());
+        } catch (RuntimeException exception) {
+            transactionService.recordProviderStatus(subscriptionId, preparation.attemptId(),
+                    SubscriptionRefundProviderStatus.UNKNOWN, "SUBSCRIPTION_REFUND_STATUS_EXCEPTION");
+            return transactionService.markReviewRequired(
+                    subscriptionId, preparation.attemptId(), "SUBSCRIPTION_REFUND_STATUS_EXCEPTION");
+        }
+        SubscriptionRefundPreparation recorded = transactionService.recordProviderStatus(
+                subscriptionId, preparation.attemptId(), providerStatus(authoritative),
+                "SUBSCRIPTION_REFUND_RECONCILED_" + authoritative.name());
+        return resolveRecorded(recorded);
     }
 
     public boolean isEnabled() {
         return refundPort.enabled();
+    }
+
+    private Subscription resolveRecorded(SubscriptionRefundPreparation preparation) {
+        if (preparation.providerStatus() == SubscriptionRefundProviderStatus.SUCCEEDED) {
+            try {
+                return transactionService.complete(
+                        preparation.subscriptionId(), preparation.attemptId(), now());
+            } catch (RuntimeException exception) {
+                return transactionService.markReviewRequired(
+                        preparation.subscriptionId(), preparation.attemptId(),
+                        "SUBSCRIPTION_REFUNDED_DB_FINALIZE_FAILED");
+            }
+        }
+        if (preparation.providerStatus() == SubscriptionRefundProviderStatus.FAILED) {
+            try {
+                return transactionService.compensate(
+                        preparation.subscriptionId(), preparation.attemptId(), now());
+            } catch (RuntimeException exception) {
+                return transactionService.markReviewRequired(
+                        preparation.subscriptionId(), preparation.attemptId(),
+                        "SUBSCRIPTION_REFUND_COMPENSATION_FAILED");
+            }
+        }
+        return transactionService.markReviewRequired(
+                preparation.subscriptionId(), preparation.attemptId(), "SUBSCRIPTION_REFUND_UNKNOWN");
+    }
+
+    private SubscriptionRefundProviderStatus providerStatus(RefundOutcome outcome) {
+        return switch (outcome) {
+            case SUCCEEDED -> SubscriptionRefundProviderStatus.SUCCEEDED;
+            case FAILED -> SubscriptionRefundProviderStatus.FAILED;
+            case UNKNOWN -> SubscriptionRefundProviderStatus.UNKNOWN;
+        };
     }
 
     private LocalDateTime now() {

@@ -12,7 +12,7 @@ public class SubscriptionRefundReconciliationItemService {
 
     public boolean reconcile(UUID subscriptionId) {
         if (!applicationService.isEnabled()) return false;
-        applicationService.requestRefund(subscriptionId);
+        applicationService.reconcileRefund(subscriptionId);
         return true;
     }
 }

@@ -524,11 +524,15 @@ class SubscriptionPersistencePostgresTest {
                 .allSatisfy(period -> assertThat(period.getStatus()).isEqualTo(SubscriptionPeriodStatus.REFUNDED));
         assertThat(creditEventRepository.countByUserIdAndEventType(userId, CreditEventType.SUBSCRIPTION_REFUND))
                 .isEqualTo(1L);
+        assertThat(subscriptionRefundAdapter.refundCallCount(activation.subscription().getSubscriptionId()))
+                .isEqualTo(1);
         assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(3_000L);
         assertThat(refundService.requestRefund(activation.subscription().getSubscriptionId()).getStatus())
                 .isEqualTo(SubscriptionStatus.REFUNDED);
         assertThat(creditEventRepository.countByUserIdAndEventType(userId, CreditEventType.SUBSCRIPTION_REFUND))
                 .isEqualTo(1L);
+        assertThat(subscriptionRefundAdapter.refundCallCount(activation.subscription().getSubscriptionId()))
+                .isEqualTo(1);
     }
 
     @Test

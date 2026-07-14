@@ -29,13 +29,13 @@ public class SubscriptionRefundTransactionService {
         if (subscription.getStatus() == SubscriptionStatus.REFUNDED
                 && subscription.getRefundAttemptId() != null && subscription.getRefundAmountKrw() != null) {
             return new SubscriptionRefundPreparation(subscriptionId, subscription.getRefundAttemptId(),
-                    subscription.getRefundAmountKrw());
+                    subscription.getRefundAmountKrw(), subscription.getRefundProviderStatus());
         }
         if ((subscription.getStatus() == SubscriptionStatus.REFUND_PENDING
                 || subscription.getStatus() == SubscriptionStatus.REVIEW_REQUIRED)
                 && subscription.getRefundAttemptId() != null) {
             return new SubscriptionRefundPreparation(subscriptionId, subscription.getRefundAttemptId(),
-                    subscription.getRefundAmountKrw());
+                    subscription.getRefundAmountKrw(), subscription.getRefundProviderStatus());
         }
         if (subscription.getProductCode() != ProductCode.PRO_SIX_MONTH
                 || (subscription.getStatus() != SubscriptionStatus.ACTIVE
@@ -67,7 +67,36 @@ public class SubscriptionRefundTransactionService {
                 throw new BusinessException(ErrorCode.SUBSCRIPTION_REFUND_NOT_ALLOWED);
             }
         }
-        return new SubscriptionRefundPreparation(subscriptionId, attemptId, amount);
+        return new SubscriptionRefundPreparation(
+                subscriptionId, attemptId, amount, SubscriptionRefundProviderStatus.PREPARED);
+    }
+
+    @Transactional
+    public SubscriptionRefundPreparation markProviderCallStarted(UUID subscriptionId, UUID attemptId) {
+        Subscription subscription = requireAttempt(lock(subscriptionId), attemptId);
+        subscription.markRefundProviderCallStarted();
+        return preparation(subscription);
+    }
+
+    @Transactional
+    public SubscriptionRefundPreparation recordProviderStatus(
+            UUID subscriptionId, UUID attemptId,
+            SubscriptionRefundProviderStatus providerStatus, String reason) {
+        Subscription subscription = requireAttempt(lock(subscriptionId), attemptId);
+        List<SubscriptionPeriod> periods = periodRepository.findBySubscriptionIdForUpdate(subscriptionId);
+        refunding(periods, attemptId).forEach(SubscriptionPeriod::markRefundReviewRequired);
+        subscription.recordRefundProviderStatus(providerStatus, reason);
+        return preparation(subscription);
+    }
+
+    @Transactional(readOnly = true)
+    public SubscriptionRefundPreparation reconciliation(UUID subscriptionId) {
+        Subscription subscription = subscriptionRepository.findById(subscriptionId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (subscription.getRefundAttemptId() == null || subscription.getRefundProviderStatus() == null) {
+            throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
+        }
+        return preparation(subscription);
     }
 
     @Transactional
@@ -138,5 +167,11 @@ public class SubscriptionRefundTransactionService {
                 .filter(period -> period.getSubscriptionPeriodId().equals(subscription.getRefundCurrentPeriodId()))
                 .findFirst()
                 .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT));
+    }
+
+    private SubscriptionRefundPreparation preparation(Subscription subscription) {
+        return new SubscriptionRefundPreparation(
+                subscription.getSubscriptionId(), subscription.getRefundAttemptId(),
+                subscription.getRefundAmountKrw(), subscription.getRefundProviderStatus());
     }
 }

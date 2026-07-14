@@ -10,6 +10,7 @@ ALTER TABLE public.subscriptions
     ADD COLUMN IF NOT EXISTS refund_review_reason varchar(255),
     ADD COLUMN IF NOT EXISTS refund_current_period_id uuid,
     ADD COLUMN IF NOT EXISTS refund_entitlement_end_at timestamp(6),
+    ADD COLUMN IF NOT EXISTS refund_provider_status varchar(30),
     ADD COLUMN IF NOT EXISTS refund_previous_status varchar(30);
 
 ALTER TABLE public.subscription_periods
@@ -28,13 +29,18 @@ WHERE status IN ('ACTIVE','CANCEL_SCHEDULED','REFUND_PENDING','REVIEW_REQUIRED')
 
 ALTER TABLE public.subscriptions
     DROP CONSTRAINT IF EXISTS ck_subscriptions_status,
-    DROP CONSTRAINT IF EXISTS ck_subscriptions_refund_state;
+    DROP CONSTRAINT IF EXISTS ck_subscriptions_refund_state,
+    DROP CONSTRAINT IF EXISTS ck_subscriptions_refund_provider_status;
 ALTER TABLE public.subscriptions
     ADD CONSTRAINT ck_subscriptions_status CHECK (
         status IN ('ACTIVE','CANCEL_SCHEDULED','REFUND_PENDING','REVIEW_REQUIRED','ENDED','REFUNDED')),
     ADD CONSTRAINT ck_subscriptions_refund_state CHECK (
         status NOT IN ('REFUND_PENDING','REVIEW_REQUIRED') OR
-        (refund_attempt_id IS NOT NULL AND refund_amount_krw > 0 AND refund_requested_at IS NOT NULL));
+        (refund_attempt_id IS NOT NULL AND refund_amount_krw > 0 AND refund_requested_at IS NOT NULL
+         AND refund_provider_status IS NOT NULL)),
+    ADD CONSTRAINT ck_subscriptions_refund_provider_status CHECK (
+        refund_provider_status IS NULL OR refund_provider_status IN
+            ('PREPARED','CALL_STARTED','SUCCEEDED','FAILED','UNKNOWN'));
 
 ALTER TABLE public.subscription_periods
     DROP CONSTRAINT IF EXISTS ck_subscription_periods_status,
@@ -72,7 +78,7 @@ BEGIN
     IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='subscriptions'
         AND column_name IN ('cancel_requested_at','ended_at','refund_requested_at','refund_attempt_id',
                             'refund_amount_krw','refund_review_reason','refund_current_period_id',
-                            'refund_entitlement_end_at','refund_previous_status')) <> 9 THEN
+                            'refund_entitlement_end_at','refund_provider_status','refund_previous_status')) <> 10 THEN
         RAISE EXCEPTION 'Phase3D subscription columns are incomplete';
     END IF;
     IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='subscription_periods'
@@ -81,8 +87,9 @@ BEGIN
     END IF;
     IF (SELECT count(*) FROM pg_constraint WHERE conname IN (
         'ck_subscriptions_status','ck_subscriptions_refund_state',
+        'ck_subscriptions_refund_provider_status',
         'ck_subscription_periods_status','ck_subscription_periods_refund_state',
-        'ck_credit_events_type_v2','ck_credit_history_type')) <> 6 THEN
+        'ck_credit_events_type_v2','ck_credit_history_type')) <> 7 THEN
         RAISE EXCEPTION 'Phase3D constraints are incomplete';
     END IF;
     IF (SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND indexname IN (

@@ -60,6 +60,9 @@ public class Subscription extends BaseTimeEntity {
     @Column(name = "refund_entitlement_end_at")
     private LocalDateTime refundEntitlementEndAt;
     @Enumerated(EnumType.STRING)
+    @Column(name = "refund_provider_status", length = 30)
+    private SubscriptionRefundProviderStatus refundProviderStatus;
+    @Enumerated(EnumType.STRING)
     @Column(name = "refund_previous_status", length = 30)
     private SubscriptionStatus refundPreviousStatus;
     @Version @Column(name = "version", nullable = false)
@@ -114,7 +117,29 @@ public class Subscription extends BaseTimeEntity {
         refundReviewReason = null;
         refundCurrentPeriodId = currentPeriodId;
         refundEntitlementEndAt = entitlementEndAt;
+        refundProviderStatus = SubscriptionRefundProviderStatus.PREPARED;
         status = SubscriptionStatus.REFUND_PENDING;
+    }
+
+    public void markRefundProviderCallStarted() {
+        if (refundProviderStatus == SubscriptionRefundProviderStatus.CALL_STARTED) return;
+        if (refundProviderStatus != SubscriptionRefundProviderStatus.PREPARED) {
+            throw new IllegalStateException("준비된 구독 환불만 provider 호출을 시작할 수 있습니다.");
+        }
+        refundProviderStatus = SubscriptionRefundProviderStatus.CALL_STARTED;
+        markRefundReviewRequired("SUBSCRIPTION_REFUND_PROVIDER_CALL_STARTED");
+    }
+
+    public void recordRefundProviderStatus(SubscriptionRefundProviderStatus providerStatus, String reason) {
+        if (providerStatus == null || providerStatus == SubscriptionRefundProviderStatus.PREPARED
+                || providerStatus == SubscriptionRefundProviderStatus.CALL_STARTED) {
+            throw new IllegalArgumentException("terminal 또는 unknown provider 상태가 필요합니다.");
+        }
+        if (refundProviderStatus == SubscriptionRefundProviderStatus.SUCCEEDED && providerStatus != refundProviderStatus) {
+            throw new IllegalStateException("provider 성공 상태는 되돌릴 수 없습니다.");
+        }
+        refundProviderStatus = providerStatus;
+        markRefundReviewRequired(reason);
     }
 
     public void markRefundReviewRequired(String reason) {
@@ -154,5 +179,6 @@ public class Subscription extends BaseTimeEntity {
         refundPreviousStatus = null;
         refundCurrentPeriodId = null;
         refundEntitlementEndAt = null;
+        refundProviderStatus = null;
     }
 }
