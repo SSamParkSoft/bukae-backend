@@ -14,6 +14,13 @@ import com.java.bukae.user.repository.subscription.SubscriptionPeriodRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import com.java.bukae.user.service.billing.CreditPolicyCatalogV1;
 import com.java.bukae.user.service.credit.BetaCreditGrantService;
+import com.java.bukae.user.service.credit.CreditGrantService;
+import com.java.bukae.user.service.credit.CreditReservationService;
+import com.java.bukae.user.service.credit.CreditLedgerService;
+import com.java.bukae.user.service.credit.CreditExpiryService;
+import com.java.bukae.user.entity.credit.CreditBucketType;
+import com.java.bukae.user.entity.credit.CreditEvent;
+import com.java.bukae.user.repository.credit.CreditHistoryRepository;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +37,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -41,6 +50,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -51,7 +64,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Testcontainers(disabledWithoutDocker = true)
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({JpaConfig.class, ApplicationClockConfig.class, CreditPolicyCatalogV1.class,
-        BetaCreditGrantService.class, LocalSubscriptionActivationService.class})
+        BetaCreditGrantService.class, CreditGrantService.class, CreditReservationService.class,
+        CreditLedgerService.class, CreditExpiryService.class,
+        LocalSubscriptionActivationService.class, SubscriptionPeriodGrantService.class})
 class SubscriptionPersistencePostgresTest {
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
@@ -73,10 +88,15 @@ class SubscriptionPersistencePostgresTest {
     @Autowired CreditBucketRepository creditBucketRepository;
     @Autowired CreditEventRepository creditEventRepository;
     @Autowired CreditAllocationRepository creditAllocationRepository;
+    @Autowired CreditHistoryRepository creditHistoryRepository;
     @Autowired BetaCreditGrantService betaCreditGrantService;
     @Autowired SubscriptionRepository subscriptionRepository;
     @Autowired SubscriptionPeriodRepository periodRepository;
     @Autowired LocalSubscriptionActivationService activationService;
+    @Autowired SubscriptionPeriodGrantService periodGrantService;
+    @Autowired CreditLedgerService creditLedgerService;
+    @Autowired CreditExpiryService creditExpiryService;
+    @Autowired PlatformTransactionManager transactionManager;
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -139,6 +159,184 @@ class SubscriptionPersistencePostgresTest {
                 .status(SubscriptionPeriodStatus.SCHEDULED).creditAmount(7_000L).refundAmountKrw(13_800L).build();
         assertThatThrownBy(() -> periodRepository.saveAndFlush(duplicatePeriod))
                 .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void monthlyAndMissedSixMonthPeriods_shouldGrantOnlyDuePeriodsIndividually() {
+        UUID monthlyUser = createUser("monthly-due");
+        SubscriptionActivationResult monthly = activationService.activate(monthlyUser, ProductCode.PRO_MONTHLY);
+        UUID sixMonthUser = createUser("six-missed");
+        LocalDateTime now = LocalDateTime.now(ApplicationClockConfig.SEOUL_ZONE);
+        Subscription sixMonth = saveSubscriptionWithPeriods(
+                sixMonthUser, SubscriptionStatus.ACTIVE, now.minusMonths(3), 6);
+
+        periodGrantService.grantDuePeriods();
+
+        assertThat(periodRepository.findById(monthly.periods().getFirst().getSubscriptionPeriodId()).orElseThrow().getStatus())
+                .isEqualTo(SubscriptionPeriodStatus.GRANTED);
+        assertThat(creditBucketRepository.findByGrantKey(
+                "plan:v1:" + monthly.subscription().getSubscriptionId() + ":1")).isPresent();
+        List<SubscriptionPeriod> sixPeriods = periodRepository.findBySubscriptionIdOrderByPeriodIndex(sixMonth.getSubscriptionId());
+        assertThat(sixPeriods.subList(0, 4)).allSatisfy(period ->
+                assertThat(period.getStatus()).isEqualTo(SubscriptionPeriodStatus.GRANTED));
+        assertThat(sixPeriods.subList(4, 6)).allSatisfy(period ->
+                assertThat(period.getStatus()).isEqualTo(SubscriptionPeriodStatus.SCHEDULED));
+        assertThat(creditBucketRepository.findByUserId(sixMonthUser).stream()
+                .filter(bucket -> bucket.getBucketType() == CreditBucketType.PRO_PLAN)).hasSize(4);
+        assertThat(userCreditRepository.findById(sixMonthUser).orElseThrow().getBalance()).isEqualTo(31_000L);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void concurrentSchedulers_shouldGrantOneBucketAndOneEvent() throws Exception {
+        UUID userId = createUser("concurrent-due");
+        SubscriptionActivationResult activation = activationService.activate(userId, ProductCode.PRO_MONTHLY);
+        CountDownLatch start = new CountDownLatch(1);
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<Integer> first = executor.submit(() -> { start.await(); return periodGrantService.grantDuePeriods(); });
+            Future<Integer> second = executor.submit(() -> { start.await(); return periodGrantService.grantDuePeriods(); });
+            start.countDown();
+            first.get();
+            second.get();
+        }
+
+        String grantKey = "plan:v1:" + activation.subscription().getSubscriptionId() + ":1";
+        assertThat(creditBucketRepository.findByGrantKey(grantKey)).isPresent();
+        assertThat(creditEventRepository.findByIdempotencyKey(grantKey)).isPresent();
+        assertThat(creditBucketRepository.findByUserId(userId).stream()
+                .filter(bucket -> bucket.getBucketType() == CreditBucketType.PRO_PLAN)).hasSize(1);
+        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(10_000L);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void scheduler_shouldAllowCancelScheduledWithinEntitlementAndRejectTerminalSubscriptions() {
+        LocalDateTime now = LocalDateTime.now(ApplicationClockConfig.SEOUL_ZONE);
+        UUID cancelUser = createUser("cancel-scheduled");
+        Subscription cancelScheduled = saveSubscriptionWithPeriods(
+                cancelUser, SubscriptionStatus.CANCEL_SCHEDULED, now.minusDays(1), 1);
+        UUID endedUser = createUser("ended");
+        Subscription ended = saveSubscriptionWithPeriods(endedUser, SubscriptionStatus.ENDED, now.minusDays(1), 1);
+        UUID refundedUser = createUser("refunded");
+        Subscription refunded = saveSubscriptionWithPeriods(refundedUser, SubscriptionStatus.REFUNDED, now.minusDays(1), 1);
+        UUID refundedPeriodUser = createUser("refunded-period");
+        Subscription activeWithRefundedPeriod = saveSubscriptionWithPeriods(
+                refundedPeriodUser, SubscriptionStatus.ACTIVE, now.minusDays(1), 1);
+        SubscriptionPeriod refundedPeriod = periodRepository
+                .findBySubscriptionIdOrderByPeriodIndex(activeWithRefundedPeriod.getSubscriptionId()).getFirst();
+        refundedPeriod.markRefunded();
+        periodRepository.saveAndFlush(refundedPeriod);
+        UUID expiredEntitlementUser = createUser("expired-entitlement");
+        Subscription expiredEntitlement = saveSubscriptionWithPeriods(
+                expiredEntitlementUser, SubscriptionStatus.ACTIVE, now.minusMonths(2), 1);
+
+        periodGrantService.grantDuePeriods();
+
+        assertThat(periodRepository.findBySubscriptionIdOrderByPeriodIndex(cancelScheduled.getSubscriptionId()).getFirst().getStatus())
+                .isEqualTo(SubscriptionPeriodStatus.GRANTED);
+        assertThat(periodRepository.findBySubscriptionIdOrderByPeriodIndex(ended.getSubscriptionId()).getFirst().getStatus())
+                .isEqualTo(SubscriptionPeriodStatus.SCHEDULED);
+        assertThat(periodRepository.findBySubscriptionIdOrderByPeriodIndex(refunded.getSubscriptionId()).getFirst().getStatus())
+                .isEqualTo(SubscriptionPeriodStatus.SCHEDULED);
+        assertThat(periodRepository.findById(refundedPeriod.getSubscriptionPeriodId()).orElseThrow().getStatus())
+                .isEqualTo(SubscriptionPeriodStatus.REFUNDED);
+        assertThat(creditBucketRepository.findByUserId(refundedPeriodUser).stream()
+                .noneMatch(bucket -> bucket.getBucketType() == CreditBucketType.PRO_PLAN)).isTrue();
+        assertThat(periodRepository.findBySubscriptionIdOrderByPeriodIndex(expiredEntitlement.getSubscriptionId())
+                .getFirst().getStatus()).isEqualTo(SubscriptionPeriodStatus.SCHEDULED);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void planExpiry_shouldRemoveOnlyAvailableThenExpireSystemReleaseAfterGrace() {
+        UUID userId = createUser("expiry");
+        SubscriptionActivationResult activation = activationService.activate(userId, ProductCode.PRO_MONTHLY);
+        SubscriptionPeriod grantPeriod = activation.periods().getFirst();
+        LocalDateTime grantedAt = LocalDateTime.now(ApplicationClockConfig.SEOUL_ZONE).minusMonths(3).plusDays(1);
+        creditLedgerService.grantPlan(userId, activation.subscription().getSubscriptionId(), 1,
+                grantPeriod.getSubscriptionPeriodId(), 7_000L, grantedAt);
+        String grantKey = "plan:v1:" + activation.subscription().getSubscriptionId() + ":1";
+        com.java.bukae.user.entity.credit.CreditBucket plan = creditBucketRepository.findByGrantKey(grantKey).orElseThrow();
+        assertThat(plan.getExpiresAt()).isEqualTo(plan.getGrantedAt().plusMonths(3));
+
+        UUID reservationId = UUID.randomUUID();
+        creditLedgerService.reserve(userId, 1_000L, "reservation:" + reservationId, reservationId, "expiry race");
+        LocalDateTime firstExpiry = LocalDateTime.now(ApplicationClockConfig.SEOUL_ZONE).minusSeconds(1);
+        com.java.bukae.user.entity.credit.CreditBucket reservedPlan =
+                creditBucketRepository.findById(plan.getBucketId()).orElseThrow();
+        org.springframework.test.util.ReflectionTestUtils.setField(reservedPlan, "expiresAt", firstExpiry);
+        creditBucketRepository.saveAndFlush(reservedPlan);
+        assertThat(creditBucketRepository.findExpiredPlanBucketIds(firstExpiry, 100)).contains(plan.getBucketId());
+        creditExpiryService.expireAvailable(plan.getBucketId(), firstExpiry);
+        creditExpiryService.expireAvailable(plan.getBucketId(), firstExpiry);
+
+        com.java.bukae.user.entity.credit.CreditBucket afterExpiry = creditBucketRepository.findById(plan.getBucketId()).orElseThrow();
+        assertThat(afterExpiry.getAvailableAmount()).isZero();
+        assertThat(afterExpiry.getReservedAmount()).isEqualTo(1_000L);
+        assertThat(creditBucketRepository.findExpiredPlanBucketIds(firstExpiry, 100)).doesNotContain(plan.getBucketId());
+        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(3_000L);
+        assertThat(creditEventRepository.countByUserIdAndEventType(userId, CreditEventType.EXPIRY)).isEqualTo(1L);
+
+        creditLedgerService.releaseSystemFailure(reservationId);
+        com.java.bukae.user.entity.credit.CreditBucket released = creditBucketRepository.findById(plan.getBucketId()).orElseThrow();
+        assertThat(released.getAvailableAmount()).isEqualTo(1_000L);
+        assertThat(released.getReservedAmount()).isZero();
+        assertThat(released.getExpiresAt()).isAfter(firstExpiry.plusHours(23));
+        assertThat(creditBucketRepository.findExpiredPlanBucketIds(released.getExpiresAt(), 100)).contains(plan.getBucketId());
+        creditExpiryService.expireAvailable(plan.getBucketId(), released.getExpiresAt());
+
+        assertThat(creditEventRepository.countByUserIdAndEventType(userId, CreditEventType.EXPIRY)).isEqualTo(2L);
+        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(3_000L);
+        long available = creditBucketRepository.findByUserId(userId).stream()
+                .mapToLong(com.java.bukae.user.entity.credit.CreditBucket::getAvailableAmount).sum();
+        assertThat(available).isEqualTo(3_000L);
+        assertThat(creditAllocationRepository.countByUserId(userId)).isEqualTo(5L);
+        assertThat(creditHistoryRepository.countByUserId(userId)).isEqualTo(6L);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void planGrant_shouldRollbackLedgerAndProjectionAtomically() {
+        UUID userId = createUser("grant-rollback");
+        UUID subscriptionId = UUID.randomUUID();
+        UUID periodId = UUID.randomUUID();
+        String grantKey = "plan:v1:" + subscriptionId + ":1";
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+
+        assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
+            creditLedgerService.grantPlan(userId, subscriptionId, 1, periodId, 7_000L,
+                    LocalDateTime.now(ApplicationClockConfig.SEOUL_ZONE));
+            throw new IllegalStateException("force rollback after grant");
+        })).isInstanceOf(IllegalStateException.class);
+
+        assertThat(userCreditRepository.findById(userId)).isEmpty();
+        assertThat(creditBucketRepository.countByUserId(userId)).isZero();
+        assertThat(creditEventRepository.findByIdempotencyKey(grantKey)).isEmpty();
+        assertThat(creditAllocationRepository.countByUserId(userId)).isZero();
+        assertThat(creditHistoryRepository.countByUserId(userId)).isZero();
+    }
+
+    private Subscription saveSubscriptionWithPeriods(
+            UUID userId, SubscriptionStatus status, LocalDateTime startAt, int months) {
+        UUID subscriptionId = UUID.randomUUID();
+        Subscription subscription = subscriptionRepository.saveAndFlush(Subscription.builder()
+                .subscriptionId(subscriptionId).userId(userId).productCode(
+                        months == 1 ? ProductCode.PRO_MONTHLY : ProductCode.PRO_SIX_MONTH)
+                .status(status).serviceStartAt(startAt).serviceEndAt(startAt.plusMonths(months))
+                .totalPriceKrw(months == 1 ? 13_800L : 41_400L).monthlyCredits(7_000L)
+                .termMonths(months).periodCount(months)
+                .refundPerPeriodKrw(months == 1 ? 13_800L : 6_900L).policyVersion("v1").build());
+        List<SubscriptionPeriod> periods = new ArrayList<>();
+        for (int index = 1; index <= months; index++) {
+            periods.add(SubscriptionPeriod.builder()
+                    .subscriptionPeriodId(UUID.randomUUID()).subscriptionId(subscriptionId).userId(userId)
+                    .periodIndex(index).periodStartAt(startAt.plusMonths(index - 1L))
+                    .periodEndAt(startAt.plusMonths(index)).status(SubscriptionPeriodStatus.SCHEDULED)
+                    .creditAmount(7_000L).refundAmountKrw(months == 1 ? 13_800L : 6_900L).build());
+        }
+        periodRepository.saveAllAndFlush(periods);
+        return subscription;
     }
 
     private UUID createUser(String prefix) {

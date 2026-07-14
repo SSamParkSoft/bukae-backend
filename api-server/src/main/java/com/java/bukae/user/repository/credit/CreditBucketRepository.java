@@ -19,6 +19,10 @@ public interface CreditBucketRepository extends JpaRepository<CreditBucket, UUID
     Optional<CreditBucket> findByGrantKey(String grantKey);
 
     long countByUserId(UUID userId);
+    List<CreditBucket> findByUserId(UUID userId);
+
+    @Query("SELECT bucket.userId FROM CreditBucket bucket WHERE bucket.bucketId = :bucketId")
+    Optional<UUID> findUserIdByBucketId(@Param("bucketId") UUID bucketId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
@@ -39,4 +43,21 @@ public interface CreditBucketRepository extends JpaRepository<CreditBucket, UUID
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT bucket FROM CreditBucket bucket WHERE bucket.bucketId IN :bucketIds")
     List<CreditBucket> findAllByIdForUpdate(@Param("bucketIds") List<UUID> bucketIds);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT bucket FROM CreditBucket bucket WHERE bucket.bucketId = :bucketId")
+    Optional<CreditBucket> findByIdForUpdate(@Param("bucketId") UUID bucketId);
+
+    @Query(value = """
+            SELECT bucket_id
+            FROM credit_buckets
+            WHERE bucket_type = 'PRO_PLAN'
+              AND expires_at <= :now
+              AND available_amount > 0
+            ORDER BY expires_at, bucket_id
+            LIMIT :batchSize
+            """, nativeQuery = true)
+    List<UUID> findExpiredPlanBucketIds(
+            @Param("now") LocalDateTime now,
+            @Param("batchSize") int batchSize);
 }

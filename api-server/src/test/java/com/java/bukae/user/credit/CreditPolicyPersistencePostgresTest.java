@@ -18,6 +18,7 @@ import com.java.bukae.user.repository.credit.UserCreditRepository;
 import com.java.bukae.user.service.billing.CreditPolicyCatalogV1;
 import com.java.bukae.user.service.credit.BetaCreditGrantService;
 import com.java.bukae.user.service.credit.CreditLedgerService;
+import com.java.bukae.user.service.credit.CreditGrantService;
 import com.java.bukae.user.service.credit.CreditReservationService;
 import com.java.bukae.exception.BusinessException;
 import org.junit.jupiter.api.Tag;
@@ -60,7 +61,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Testcontainers(disabledWithoutDocker = true)
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({JpaConfig.class, CreditPolicyCatalogV1.class, BetaCreditGrantService.class,
-        CreditReservationService.class, CreditLedgerService.class})
+        CreditGrantService.class, CreditReservationService.class, CreditLedgerService.class})
 class CreditPolicyPersistencePostgresTest {
 
     @Container

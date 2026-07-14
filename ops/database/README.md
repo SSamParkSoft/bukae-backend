@@ -192,3 +192,9 @@ psql "$DATABASE_URL" \
 ```
 
 이 단계는 PG 결제, 크레딧 지급, 만료 scheduler, 취소·환불 계산, top-up을 포함하지 않습니다. 생성되는 월별 기간 상태의 초기값은 `SCHEDULED`이며 Phase 3B 지급 로직 전에는 변경하지 않습니다. DDL 적용 후 애플리케이션은 계속 `SPRING_JPA_HIBERNATE_DDL_AUTO=validate`로 시작합니다.
+
+### Phase 3B 런타임 주의사항
+
+Phase 3B는 새 컬럼 없이 기존 Phase 2B/3A 인덱스와 unique key를 사용합니다. 별도 DDL은 없습니다. 런타임 scheduler는 entitlement 안의 due `SCHEDULED` period를 `FOR UPDATE SKIP LOCKED`로 claim해 period별 PLAN 7,000만 지급하며, 실제 지급 시각부터 3개월 뒤에 bucket을 만료합니다. 만료는 available 금액만 차감하고 reserved는 유지합니다. 만료 뒤 system release로 돌아온 reserved 금액은 24시간 grace가 적용된 새 expiry cycle에서 다시 만료됩니다.
+
+이 런타임에도 PG 결제, purchase endpoint, top-up, 취소·환불 금액 계산, period `USED` 판정, account API는 포함하지 않습니다.

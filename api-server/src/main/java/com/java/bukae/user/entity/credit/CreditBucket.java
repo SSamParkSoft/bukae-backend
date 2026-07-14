@@ -61,4 +61,10 @@ public class CreditBucket extends BaseTimeEntity {
             expiresAt = releasedAt.plusHours(24);
         }
     }
+
+    public long expireAvailable() {
+        long expired = availableAmount;
+        availableAmount = 0L;
+        return expired;
+    }
 }

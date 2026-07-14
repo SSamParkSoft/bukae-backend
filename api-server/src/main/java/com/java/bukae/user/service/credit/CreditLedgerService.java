@@ -6,11 +6,18 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.UUID;
+import java.time.LocalDateTime;
 
 @Service
 @RequiredArgsConstructor
 public class CreditLedgerService {
     private final CreditReservationService reservationService;
+    private final CreditGrantService grantService;
+
+    public CreditEvent grantPlan(UUID userId, UUID subscriptionId, int periodIndex, UUID periodId,
+                                 long amount, LocalDateTime grantedAt) {
+        return grantService.grantPlan(userId, subscriptionId, periodIndex, periodId, amount, grantedAt);
+    }
 
     public CreditEvent reserve(UUID userId, long amount, String idempotencyKey, UUID referenceId, String description) {
         return reservationService.reserve(userId, amount, idempotencyKey, referenceId, description);
