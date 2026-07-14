@@ -5,8 +5,10 @@ import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.user.entity.credit.CreditEvent;
 import com.java.bukae.user.entity.purchase.TopUpPurchase;
 import com.java.bukae.user.entity.purchase.TopUpPurchaseStatus;
+import com.java.bukae.user.entity.subscription.Subscription;
 import com.java.bukae.user.repository.credit.CreditEventRepository;
 import com.java.bukae.user.repository.purchase.TopUpPurchaseRepository;
+import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import com.java.bukae.user.service.credit.CreditLedgerService;
 import com.java.bukae.user.service.payment.PaymentSnapshot;
 import com.java.bukae.user.service.payment.PaymentStatus;
@@ -15,49 +17,147 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
 public class TopUpPurchaseTransactionService {
     private final TopUpPurchaseRepository purchaseRepository;
+    private final SubscriptionRepository subscriptionRepository;
+    private final TopUpEligibilityService eligibilityService;
     private final CreditEventRepository eventRepository;
     private final CreditLedgerService creditLedgerService;
 
     @Transactional
-    public CreditEvent settle(UUID purchaseId, String paymentReference, PaymentSnapshot payment, LocalDateTime now) {
+    public Optional<CreditEvent> settle(
+            UUID purchaseId, String paymentReference, PaymentSnapshot payment, LocalDateTime now) {
+        UUID subscriptionId = purchaseRepository.findQualifyingSubscriptionIdByPurchaseId(purchaseId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        Subscription subscription = subscriptionRepository.findByIdForUpdate(subscriptionId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         TopUpPurchase purchase = purchaseRepository.findByIdForUpdate(purchaseId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         validatePayment(purchase, paymentReference, payment, PaymentStatus.PAID);
-        if (purchase.getStatus() == TopUpPurchaseStatus.REFUNDED || purchase.getStatus() == TopUpPurchaseStatus.FAILED) {
-            throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
+        if (purchase.getStatus() == TopUpPurchaseStatus.PAID) {
+            return eventRepository.findByIdempotencyKey("topup:v1:" + purchaseId);
+        }
+        if (purchase.getStatus() != TopUpPurchaseStatus.CREATED) return Optional.empty();
+        if (!purchase.getQualifyingSubscriptionId().equals(subscription.getSubscriptionId())
+                || !eligibilityService.isEligible(subscription, purchase.getUserId(), now)) {
+            purchase.markPaidReviewRequired(now, "PAID_CALLBACK_AFTER_ENTITLEMENT_END");
+            return Optional.empty();
         }
         CreditEvent event = creditLedgerService.grantTopUp(
                 purchase.getUserId(), purchaseId, purchase.getCreditAmount(), now);
         purchase.markPaid(now);
-        return event;
+        return Optional.of(event);
     }
 
     @Transactional
-    public CreditEvent refund(UUID purchaseId, String paymentReference, PaymentSnapshot payment, LocalDateTime now) {
-        TopUpPurchase purchase = purchaseRepository.findByIdForUpdate(purchaseId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        validatePayment(purchase, paymentReference, payment, PaymentStatus.REFUNDED);
-        if (purchase.getStatus() == TopUpPurchaseStatus.REFUNDED) {
-            return eventRepository.findByIdempotencyKey("topup-refund:v1:" + purchaseId).orElseThrow();
+    public TopUpRefundPreparation prepareRefund(UUID purchaseId, String paymentReference, LocalDateTime now) {
+        TopUpPurchase purchase = lockPurchase(purchaseId, paymentReference);
+        if (purchase.getStatus() == TopUpPurchaseStatus.REFUND_PENDING
+                || purchase.getStatus() == TopUpPurchaseStatus.REVIEW_REQUIRED) {
+            if (purchase.getRefundAttemptId() == null) {
+                throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
+            }
+            return new TopUpRefundPreparation(refundEvent(purchase), purchase.getRefundAttemptId(), purchase.getPriceKrw());
         }
         if (purchase.getStatus() != TopUpPurchaseStatus.PAID) {
             throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
         }
-        CreditEvent event = creditLedgerService.refundUnusedTopUp(purchase.getUserId(), purchaseId, now);
+        purchase.markRefundPending(now);
+        CreditEvent event = creditLedgerService.prepareTopUpRefund(
+                        purchase.getUserId(), purchaseId, purchase.getRefundAttemptId(), now)
+                .orElseThrow(() -> new BusinessException(ErrorCode.TOP_UP_REFUND_NOT_ALLOWED));
+        return new TopUpRefundPreparation(event, purchase.getRefundAttemptId(), purchase.getPriceKrw());
+    }
+
+    @Transactional
+    public CreditEvent completeRefund(UUID purchaseId, String paymentReference, LocalDateTime now) {
+        TopUpPurchase purchase = lockPurchase(purchaseId, paymentReference);
+        if (purchase.getStatus() == TopUpPurchaseStatus.REFUNDED) return refundEvent(purchase);
+        if (purchase.getStatus() != TopUpPurchaseStatus.REFUND_PENDING
+                && purchase.getStatus() != TopUpPurchaseStatus.REVIEW_REQUIRED) {
+            throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
+        }
+        CreditEvent event = creditLedgerService.completeTopUpRefund(
+                purchase.getUserId(), purchaseId, purchase.getRefundAttemptId(), now);
         purchase.markRefunded(now);
         return event;
     }
 
     @Transactional
+    public CreditEvent compensateRefund(UUID purchaseId, String paymentReference, LocalDateTime now) {
+        TopUpPurchase purchase = lockPurchase(purchaseId, paymentReference);
+        if (purchase.getStatus() != TopUpPurchaseStatus.REFUND_PENDING
+                && purchase.getStatus() != TopUpPurchaseStatus.REVIEW_REQUIRED) {
+            throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
+        }
+        CreditEvent event = creditLedgerService.compensateTopUpRefund(
+                purchase.getUserId(), purchaseId, purchase.getRefundAttemptId(), now);
+        purchase.restorePaidAfterRefundFailure();
+        return event;
+    }
+
+    @Transactional
+    public TopUpPurchase markRefundReviewRequired(UUID purchaseId, String paymentReference, String reason) {
+        TopUpPurchase purchase = lockPurchase(purchaseId, paymentReference);
+        if (purchase.getStatus() != TopUpPurchaseStatus.REFUNDED) purchase.markReviewRequired(reason);
+        return purchase;
+    }
+
+    @Transactional
+    public TopUpPurchase handleProviderRefunded(
+            UUID purchaseId, String paymentReference, PaymentSnapshot payment, LocalDateTime now) {
+        TopUpPurchase purchase = lockPurchase(purchaseId, paymentReference);
+        validatePayment(purchase, paymentReference, payment, PaymentStatus.REFUNDED);
+        if (purchase.getStatus() == TopUpPurchaseStatus.REFUNDED) return purchase;
+        if (purchase.getStatus() == TopUpPurchaseStatus.REVIEW_REQUIRED) {
+            Optional<CreditEvent> heldRefund = purchase.getRefundAttemptId() == null
+                    ? Optional.empty()
+                    : eventRepository.findByIdempotencyKey(
+                            "topup-refund:v1:" + purchaseId + ":" + purchase.getRefundAttemptId());
+            if (heldRefund.isPresent() && !heldRefund.get().isSettled()) {
+                creditLedgerService.completeTopUpRefund(
+                        purchase.getUserId(), purchaseId, purchase.getRefundAttemptId(), now);
+                purchase.markRefunded(now);
+            } else if (eventRepository.findByIdempotencyKey("topup:v1:" + purchaseId).isEmpty()) {
+                purchase.markRefunded(now);
+            }
+            return purchase;
+        }
+        if (purchase.getStatus() == TopUpPurchaseStatus.CREATED) {
+            purchase.markRefunded(now);
+            return purchase;
+        }
+        if (purchase.getStatus() == TopUpPurchaseStatus.REFUND_PENDING) {
+            creditLedgerService.completeTopUpRefund(
+                    purchase.getUserId(), purchaseId, purchase.getRefundAttemptId(), now);
+            purchase.markRefunded(now);
+            return purchase;
+        }
+        if (purchase.getStatus() == TopUpPurchaseStatus.PAID) {
+            purchase.markRefundPending(now);
+            Optional<CreditEvent> prepared = creditLedgerService.prepareTopUpRefund(
+                    purchase.getUserId(), purchaseId, purchase.getRefundAttemptId(), now);
+            if (prepared.isEmpty()) {
+                purchase.markReviewRequired("PROVIDER_REFUNDED_WITH_USED_OR_RESERVED_CREDIT");
+                return purchase;
+            }
+            creditLedgerService.completeTopUpRefund(
+                    purchase.getUserId(), purchaseId, purchase.getRefundAttemptId(), now);
+            purchase.markRefunded(now);
+            return purchase;
+        }
+        purchase.markReviewRequired("PROVIDER_REFUNDED_FROM_UNEXPECTED_STATE");
+        return purchase;
+    }
+
+    @Transactional
     public TopUpPurchase fail(UUID purchaseId, String paymentReference, PaymentSnapshot payment) {
-        TopUpPurchase purchase = purchaseRepository.findByIdForUpdate(purchaseId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        TopUpPurchase purchase = lockPurchase(purchaseId, paymentReference);
         validatePayment(purchase, paymentReference, payment, PaymentStatus.FAILED);
         if (purchase.getStatus() == TopUpPurchaseStatus.FAILED) return purchase;
         if (purchase.getStatus() != TopUpPurchaseStatus.CREATED) {
@@ -65,6 +165,21 @@ public class TopUpPurchaseTransactionService {
         }
         purchase.markFailed();
         return purchase;
+    }
+
+    private TopUpPurchase lockPurchase(UUID purchaseId, String paymentReference) {
+        TopUpPurchase purchase = purchaseRepository.findByIdForUpdate(purchaseId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (paymentReference == null || !paymentReference.equals(purchase.getPaymentReference())) {
+            throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
+        }
+        return purchase;
+    }
+
+    private CreditEvent refundEvent(TopUpPurchase purchase) {
+        return eventRepository.findByIdempotencyKey(
+                "topup-refund:v1:" + purchase.getPurchaseId() + ":" + purchase.getRefundAttemptId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT));
     }
 
     private void validatePayment(TopUpPurchase purchase, String reference, PaymentSnapshot payment,

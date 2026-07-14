@@ -14,6 +14,9 @@ public interface TopUpPurchaseRepository extends JpaRepository<TopUpPurchase, UU
     Optional<TopUpPurchase> findByIdempotencyKey(String idempotencyKey);
     Optional<TopUpPurchase> findByPaymentReference(String paymentReference);
 
+    @Query("SELECT purchase.qualifyingSubscriptionId FROM TopUpPurchase purchase WHERE purchase.purchaseId = :purchaseId")
+    Optional<UUID> findQualifyingSubscriptionIdByPurchaseId(@Param("purchaseId") UUID purchaseId);
+
     @Query(value = "SELECT pg_advisory_xact_lock(hashtextextended(CAST(:key AS text), 935))", nativeQuery = true)
     void lockIdempotencyKey(@Param("key") String key);
 

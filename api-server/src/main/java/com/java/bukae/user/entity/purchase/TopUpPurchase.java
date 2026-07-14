@@ -48,6 +48,12 @@ public class TopUpPurchase extends BaseTimeEntity {
     private LocalDateTime paidAt;
     @Column(name = "refunded_at")
     private LocalDateTime refundedAt;
+    @Column(name = "refund_requested_at")
+    private LocalDateTime refundRequestedAt;
+    @Column(name = "refund_attempt_id", columnDefinition = "uuid")
+    private UUID refundAttemptId;
+    @Column(name = "review_reason", length = 255)
+    private String reviewReason;
     @Version
     @Column(name = "version", nullable = false)
     @Builder.Default
@@ -72,9 +78,43 @@ public class TopUpPurchase extends BaseTimeEntity {
 
     public void markRefunded(LocalDateTime at) {
         if (status == TopUpPurchaseStatus.REFUNDED) return;
-        if (status != TopUpPurchaseStatus.PAID) throw new IllegalStateException("결제 완료 구매만 환불할 수 있습니다.");
+        if (status != TopUpPurchaseStatus.CREATED && status != TopUpPurchaseStatus.PAID
+                && status != TopUpPurchaseStatus.REFUND_PENDING
+                && status != TopUpPurchaseStatus.REVIEW_REQUIRED) {
+            throw new IllegalStateException("환불 가능한 구매 상태가 아닙니다.");
+        }
         status = TopUpPurchaseStatus.REFUNDED;
         refundedAt = at;
+    }
+
+    public void markRefundPending(LocalDateTime at) {
+        if (status == TopUpPurchaseStatus.REFUND_PENDING) return;
+        if (status != TopUpPurchaseStatus.PAID) throw new IllegalStateException("결제 완료 구매만 환불 준비할 수 있습니다.");
+        status = TopUpPurchaseStatus.REFUND_PENDING;
+        refundRequestedAt = at;
+        if (refundAttemptId == null) refundAttemptId = UUID.randomUUID();
+        reviewReason = null;
+    }
+
+    public void restorePaidAfterRefundFailure() {
+        if (status != TopUpPurchaseStatus.REFUND_PENDING && status != TopUpPurchaseStatus.REVIEW_REQUIRED) {
+            throw new IllegalStateException("환불 준비 또는 검토 상태만 복구할 수 있습니다.");
+        }
+        status = TopUpPurchaseStatus.PAID;
+        refundRequestedAt = null;
+        refundAttemptId = null;
+        reviewReason = null;
+    }
+
+    public void markReviewRequired(String reason) {
+        if (status == TopUpPurchaseStatus.REFUNDED) return;
+        status = TopUpPurchaseStatus.REVIEW_REQUIRED;
+        reviewReason = reason == null || reason.isBlank() ? "payment reconciliation required" : reason;
+    }
+
+    public void markPaidReviewRequired(LocalDateTime at, String reason) {
+        if (paidAt == null) paidAt = at;
+        markReviewRequired(reason);
     }
 
     public void markFailed() {

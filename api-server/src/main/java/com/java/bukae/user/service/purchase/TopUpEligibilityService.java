@@ -20,12 +20,17 @@ public class TopUpEligibilityService {
         if (userId == null || now == null) throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         Subscription subscription = subscriptionRepository.findTopUpQualifyingByUserIdForUpdate(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.TOP_UP_NOT_ELIGIBLE));
-        boolean allowedStatus = subscription.getStatus() == SubscriptionStatus.ACTIVE
-                || subscription.getStatus() == SubscriptionStatus.CANCEL_SCHEDULED;
-        if (!allowedStatus || now.isBefore(subscription.getServiceStartAt())
-                || !now.isBefore(subscription.getServiceEndAt())) {
+        if (!isEligible(subscription, userId, now)) {
             throw new BusinessException(ErrorCode.TOP_UP_NOT_ELIGIBLE);
         }
         return subscription;
+    }
+
+    public boolean isEligible(Subscription subscription, UUID userId, LocalDateTime now) {
+        if (subscription == null || userId == null || now == null || !userId.equals(subscription.getUserId())) return false;
+        boolean allowedStatus = subscription.getStatus() == SubscriptionStatus.ACTIVE
+                || subscription.getStatus() == SubscriptionStatus.CANCEL_SCHEDULED;
+        return allowedStatus && !now.isBefore(subscription.getServiceStartAt())
+                && now.isBefore(subscription.getServiceEndAt());
     }
 }

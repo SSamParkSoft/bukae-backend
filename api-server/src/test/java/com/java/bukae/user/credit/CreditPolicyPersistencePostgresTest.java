@@ -338,6 +338,7 @@ class CreditPolicyPersistencePostgresTest {
         assertThat(result.getExitCode())
                 .withFailMessage(result.getStderr())
                 .isZero();
+        ensureRefundHoldSchema();
         assertThat(jdbcTemplate.queryForObject(
                 """
                         SELECT count(*)
@@ -392,6 +393,7 @@ class CreditPolicyPersistencePostgresTest {
         org.testcontainers.containers.Container.ExecResult upgraded = executePsql(
                 upgrade, "/tmp/credit-policy-v1-phase2b-upgrade.sql");
         assertThat(upgraded.getExitCode()).withFailMessage(upgraded.getStderr()).isZero();
+        ensureRefundHoldSchema();
 
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT balance FROM user_credits WHERE user_id = ?", Long.class, legacyUserId)).isEqualTo(600L);
@@ -444,6 +446,12 @@ class CreditPolicyPersistencePostgresTest {
         factory.afterPropertiesSet();
         assertThat(factory.getObject()).isNotNull();
         factory.destroy();
+    }
+
+    private void ensureRefundHoldSchema() {
+        jdbcTemplate.execute("ALTER TABLE credit_buckets ADD COLUMN IF NOT EXISTS refund_held_amount bigint NOT NULL DEFAULT 0");
+        jdbcTemplate.execute("ALTER TABLE credit_buckets DROP CONSTRAINT IF EXISTS credit_buckets_check, DROP CONSTRAINT IF EXISTS ck_credit_buckets_amounts, DROP CONSTRAINT IF EXISTS ck_credit_buckets_amounts_phase3c");
+        jdbcTemplate.execute("ALTER TABLE credit_buckets ADD CONSTRAINT ck_credit_buckets_amounts_phase3c CHECK (granted_amount > 0 AND available_amount >= 0 AND reserved_amount >= 0 AND refund_held_amount >= 0 AND available_amount + reserved_amount + refund_held_amount <= granted_amount)");
     }
 
     @Test

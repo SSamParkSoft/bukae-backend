@@ -19,4 +19,9 @@ public class DisabledPaymentAdapter implements PaymentPort {
     public PaymentSnapshot status(String paymentReference) {
         throw new BusinessException(ErrorCode.PAYMENT_PURCHASE_DISABLED);
     }
+
+    @Override
+    public RefundOutcome refund(String paymentReference, long amount, UUID attemptId) {
+        throw new BusinessException(ErrorCode.PAYMENT_PURCHASE_DISABLED);
+    }
 }

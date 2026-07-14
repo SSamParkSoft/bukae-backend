@@ -106,10 +106,11 @@ class SubscriptionPersistencePostgresTest {
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void phase2bSchema_shouldUpgradeToPhase3aValidateAndPreserveCreditData() throws Exception {
-        jdbcTemplate.execute("DROP TABLE IF EXISTS subscription_periods, subscriptions, credit_allocations, credit_events, credit_buckets CASCADE");
+        jdbcTemplate.execute("DROP TABLE IF EXISTS top_up_purchases, subscription_periods, subscriptions, credit_allocations, credit_events, credit_buckets CASCADE");
         Path phase2b = Path.of(System.getProperty("user.dir"), "src", "test", "resources", "db",
                 "credit-policy-v1-phase2b.sql");
         assertThat(executePsql(phase2b, "/tmp/credit-policy-v1-phase2b.sql").getExitCode()).isZero();
+        ensureRefundHoldSchema();
 
         UUID legacyUserId = createUser("phase2b");
         betaCreditGrantService.ensureGranted(legacyUserId);
@@ -122,6 +123,14 @@ class SubscriptionPersistencePostgresTest {
         org.testcontainers.containers.Container.ExecResult upgraded = executePsql(
                 phase3a, "/tmp/credit-policy-v1-phase3a-subscriptions.sql");
         assertThat(upgraded.getExitCode()).withFailMessage(upgraded.getStderr()).isZero();
+        Path phase3c = Path.of(System.getProperty("user.dir"), "..", "ops", "database",
+                "2026-07-14-credit-policy-v1-phase3c-top-up.sql").normalize();
+        var phase3cResult = executePsql(phase3c, "/tmp/credit-policy-v1-phase3c-top-up.sql");
+        assertThat(phase3cResult.getExitCode()).withFailMessage(phase3cResult.getStderr()).isZero();
+        Path sagaFix = Path.of(System.getProperty("user.dir"), "..", "ops", "database",
+                "2026-07-14-credit-policy-v1-phase3c-refund-saga-fix.sql").normalize();
+        var sagaFixResult = executePsql(sagaFix, "/tmp/credit-policy-v1-phase3c-refund-saga-fix.sql");
+        assertThat(sagaFixResult.getExitCode()).withFailMessage(sagaFixResult.getStderr()).isZero();
 
         assertThat(userCreditRepository.findById(legacyUserId).orElseThrow().getBalance()).isEqualTo(legacyBalance);
         assertThat(creditBucketRepository.findById(legacyBucketId)).isPresent();
@@ -518,6 +527,12 @@ class SubscriptionPersistencePostgresTest {
         factory.afterPropertiesSet();
         assertThat(factory.getObject()).isNotNull();
         factory.destroy();
+    }
+
+    private void ensureRefundHoldSchema() {
+        jdbcTemplate.execute("ALTER TABLE credit_buckets ADD COLUMN IF NOT EXISTS refund_held_amount bigint NOT NULL DEFAULT 0");
+        jdbcTemplate.execute("ALTER TABLE credit_buckets DROP CONSTRAINT IF EXISTS credit_buckets_check, DROP CONSTRAINT IF EXISTS ck_credit_buckets_amounts, DROP CONSTRAINT IF EXISTS ck_credit_buckets_amounts_phase3c");
+        jdbcTemplate.execute("ALTER TABLE credit_buckets ADD CONSTRAINT ck_credit_buckets_amounts_phase3c CHECK (granted_amount > 0 AND available_amount >= 0 AND reserved_amount >= 0 AND refund_held_amount >= 0 AND available_amount + reserved_amount + refund_held_amount <= granted_amount)");
     }
 
     private org.testcontainers.containers.Container.ExecResult executePsql(Path host, String container) throws Exception {

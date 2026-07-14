@@ -12,6 +12,7 @@ import com.java.bukae.user.repository.purchase.TopUpPurchaseRepository;
 import com.java.bukae.user.service.billing.CreditPolicyCatalogV1;
 import com.java.bukae.user.service.payment.PaymentPort;
 import com.java.bukae.user.service.payment.PaymentSnapshot;
+import com.java.bukae.user.service.payment.RefundOutcome;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.UUID;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -62,14 +64,41 @@ public class TopUpPurchaseApplicationService {
         return purchase;
     }
 
-    public CreditEvent settle(UUID purchaseId, String paymentReference) {
+    public Optional<CreditEvent> settle(UUID purchaseId, String paymentReference) {
         PaymentSnapshot payment = paymentPort.status(paymentReference);
         return transactionService.settle(purchaseId, paymentReference, payment, now());
     }
 
-    public CreditEvent refund(UUID purchaseId, String paymentReference) {
+    public CreditEvent requestRefund(UUID purchaseId, String paymentReference) {
+        TopUpRefundPreparation preparation = transactionService.prepareRefund(purchaseId, paymentReference, now());
+        RefundOutcome outcome;
+        try {
+            outcome = paymentPort.refund(
+                    paymentReference, preparation.priceKrw(), preparation.attemptId());
+        } catch (RuntimeException exception) {
+            transactionService.markRefundReviewRequired(
+                    purchaseId, paymentReference, "PROVIDER_REFUND_CALL_EXCEPTION");
+            return preparation.event();
+        }
+        if (outcome == RefundOutcome.SUCCEEDED) {
+            try {
+                return transactionService.completeRefund(purchaseId, paymentReference, now());
+            } catch (RuntimeException exception) {
+                transactionService.markRefundReviewRequired(
+                        purchaseId, paymentReference, "PROVIDER_REFUNDED_DB_FINALIZE_FAILED");
+                return preparation.event();
+            }
+        }
+        if (outcome == RefundOutcome.FAILED) {
+            return transactionService.compensateRefund(purchaseId, paymentReference, now());
+        }
+        transactionService.markRefundReviewRequired(purchaseId, paymentReference, "PROVIDER_REFUND_UNKNOWN");
+        return preparation.event();
+    }
+
+    public TopUpPurchase refund(UUID purchaseId, String paymentReference) {
         PaymentSnapshot payment = paymentPort.status(paymentReference);
-        return transactionService.refund(purchaseId, paymentReference, payment, now());
+        return transactionService.handleProviderRefunded(purchaseId, paymentReference, payment, now());
     }
 
     public TopUpPurchase fail(UUID purchaseId, String paymentReference) {

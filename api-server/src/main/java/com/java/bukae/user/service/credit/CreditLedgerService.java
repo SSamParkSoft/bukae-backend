@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.UUID;
 import java.time.LocalDateTime;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -23,8 +24,19 @@ public class CreditLedgerService {
         return grantService.grantTopUp(userId, purchaseId, amount, grantedAt);
     }
 
-    public CreditEvent refundUnusedTopUp(UUID userId, UUID purchaseId, LocalDateTime refundedAt) {
-        return grantService.refundUnusedTopUp(userId, purchaseId, refundedAt);
+    public Optional<CreditEvent> prepareTopUpRefund(
+            UUID userId, UUID purchaseId, UUID attemptId, LocalDateTime requestedAt) {
+        return grantService.prepareTopUpRefund(userId, purchaseId, attemptId, requestedAt);
+    }
+
+    public CreditEvent completeTopUpRefund(
+            UUID userId, UUID purchaseId, UUID attemptId, LocalDateTime completedAt) {
+        return grantService.completeTopUpRefund(userId, purchaseId, attemptId, completedAt);
+    }
+
+    public CreditEvent compensateTopUpRefund(
+            UUID userId, UUID purchaseId, UUID attemptId, LocalDateTime compensatedAt) {
+        return grantService.compensateTopUpRefund(userId, purchaseId, attemptId, compensatedAt);
     }
 
     public CreditEvent reserve(UUID userId, long amount, String idempotencyKey, UUID referenceId, String description) {

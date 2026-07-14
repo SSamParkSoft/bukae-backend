@@ -124,41 +124,99 @@ public class CreditGrantService {
     }
 
     @Transactional
-    public CreditEvent refundUnusedTopUp(UUID userId, UUID purchaseId, LocalDateTime refundedAt) {
-        if (userId == null || purchaseId == null || refundedAt == null) {
+    public Optional<CreditEvent> prepareTopUpRefund(
+            UUID userId, UUID purchaseId, UUID attemptId, LocalDateTime requestedAt) {
+        if (userId == null || purchaseId == null || attemptId == null || requestedAt == null) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
         UserCredit wallet = userCreditRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.CREDIT_STATE_MIGRATION_REQUIRED));
         CreditBucket bucket = bucketRepository.findByGrantKeyForUpdate(TOP_UP_GRANT_PREFIX + purchaseId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        if (!bucket.getUserId().equals(userId) || bucket.getBucketType() != CreditBucketType.TOP_UP
-                || bucket.getReservedAmount() != 0L || !bucket.getAvailableAmount().equals(bucket.getGrantedAmount())) {
-            throw new BusinessException(ErrorCode.TOP_UP_REFUND_NOT_ALLOWED);
-        }
-
-        String refundKey = TOP_UP_REFUND_PREFIX + purchaseId;
+        String refundKey = refundKey(purchaseId, attemptId);
         eventRepository.lockIdempotencyKey(refundKey);
         Optional<CreditEvent> duplicate = eventRepository.findByIdempotencyKey(refundKey);
-        if (duplicate.isPresent()) return duplicate.get();
+        if (duplicate.isPresent()) return duplicate;
+        if (!bucket.getUserId().equals(userId) || bucket.getBucketType() != CreditBucketType.TOP_UP
+                || bucket.getReservedAmount() != 0L || bucket.getRefundHeldAmount() != 0L
+                || !bucket.getAvailableAmount().equals(bucket.getGrantedAmount())) {
+            return Optional.empty();
+        }
 
-        long amount = bucket.revokeUnusedTopUp();
+        long amount = bucket.holdUnusedTopUpForRefund();
         long balanceSnapshot = wallet.getBalance() - amount;
         UUID eventId = UUID.randomUUID();
-        String description = "미사용 충전 크레딧 환불 회수";
+        String description = "미사용 충전 크레딧 환불 보류";
         CreditHistory history = historyRepository.save(CreditHistory.builder()
                 .userId(userId).type(CreditType.PURCHASE_REFUND).status(CreditStatus.SUCCESS).amount(-amount)
                 .balanceSnapshot(balanceSnapshot).description(description).referenceId(purchaseId).build());
         wallet.removeBalance(amount, history.getId());
         CreditEvent event = eventRepository.save(CreditEvent.builder()
                 .eventId(eventId).userId(userId).eventType(CreditEventType.PURCHASE_REFUND)
-                .status(CreditEventStatus.SETTLED).requestedAmount(amount).committedAmount(amount)
+                .status(CreditEventStatus.RESERVED).requestedAmount(amount).committedAmount(0L)
                 .releasedAmount(0L).balanceSnapshot(balanceSnapshot).idempotencyKey(refundKey)
-                .referenceId(purchaseId).description(description)
-                .settlementReason(CreditSettlementReason.SUCCESS).settledAt(refundedAt).build());
+                .referenceId(purchaseId).description(description).build());
         allocationRepository.save(CreditAllocation.builder()
                 .allocationId(UUID.randomUUID()).userId(userId).creditEventId(eventId)
-                .creditBucketId(bucket.getBucketId()).allocatedAmount(amount).committedAmount(amount).releasedAmount(0L).build());
+                .creditBucketId(bucket.getBucketId()).allocatedAmount(amount).committedAmount(0L).releasedAmount(0L).build());
+        return Optional.of(event);
+    }
+
+    @Transactional
+    public CreditEvent completeTopUpRefund(
+            UUID userId, UUID purchaseId, UUID attemptId, LocalDateTime completedAt) {
+        UserCredit wallet = userCreditRepository.findByIdForUpdate(userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.CREDIT_STATE_MIGRATION_REQUIRED));
+        CreditBucket bucket = bucketRepository.findByGrantKeyForUpdate(TOP_UP_GRANT_PREFIX + purchaseId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        CreditEvent event = refundEventForUpdate(purchaseId, attemptId);
+        if (event.isSettled()) {
+            if (event.getSettlementReason() != CreditSettlementReason.SUCCESS) {
+                throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
+            }
+            return event;
+        }
+        bucket.completeTopUpRefundHold();
+        CreditAllocation allocation = allocationRepository.findByCreditEventIdForUpdate(event.getEventId()).getFirst();
+        allocation.settle(event.getRequestedAmount(), 0L);
+        event.settle(event.getRequestedAmount(), 0L, CreditSettlementReason.SUCCESS, completedAt);
         return event;
+    }
+
+    @Transactional
+    public CreditEvent compensateTopUpRefund(
+            UUID userId, UUID purchaseId, UUID attemptId, LocalDateTime compensatedAt) {
+        UserCredit wallet = userCreditRepository.findByIdForUpdate(userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.CREDIT_STATE_MIGRATION_REQUIRED));
+        CreditBucket bucket = bucketRepository.findByGrantKeyForUpdate(TOP_UP_GRANT_PREFIX + purchaseId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        CreditEvent event = refundEventForUpdate(purchaseId, attemptId);
+        if (event.isSettled()) {
+            if (event.getSettlementReason() != CreditSettlementReason.CANCELLED) {
+                throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
+            }
+            return event;
+        }
+        long amount = bucket.releaseTopUpRefundHold();
+        long balanceSnapshot = wallet.getBalance() + amount;
+        CreditHistory history = historyRepository.save(CreditHistory.builder()
+                .userId(userId).type(CreditType.REFUND).status(CreditStatus.SUCCESS).amount(amount)
+                .balanceSnapshot(balanceSnapshot).description("충전 환불 실패 보류 복구")
+                .referenceId(purchaseId).build());
+        wallet.addBalance(amount, history.getId());
+        CreditAllocation allocation = allocationRepository.findByCreditEventIdForUpdate(event.getEventId()).getFirst();
+        allocation.settle(0L, amount);
+        event.settle(0L, amount, CreditSettlementReason.CANCELLED, compensatedAt);
+        return event;
+    }
+
+    private CreditEvent refundEventForUpdate(UUID purchaseId, UUID attemptId) {
+        CreditEvent snapshot = eventRepository.findByIdempotencyKey(refundKey(purchaseId, attemptId))
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        return eventRepository.findByIdForUpdate(snapshot.getEventId()).orElseThrow();
+    }
+
+    private String refundKey(UUID purchaseId, UUID attemptId) {
+        return TOP_UP_REFUND_PREFIX + purchaseId + ":" + attemptId;
     }
 }

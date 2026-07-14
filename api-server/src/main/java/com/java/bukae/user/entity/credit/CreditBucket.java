@@ -19,7 +19,7 @@ import java.util.UUID;
                 @Index(name = "idx_credit_buckets_fifo", columnList = "user_id, bucket_type, expires_at, granted_at"),
                 @Index(name = "idx_credit_buckets_expiry", columnList = "expires_at")
         })
-@Check(constraints = "granted_amount > 0 and available_amount >= 0 and reserved_amount >= 0 and available_amount + reserved_amount <= granted_amount")
+@Check(constraints = "granted_amount > 0 and available_amount >= 0 and reserved_amount >= 0 and refund_held_amount >= 0 and available_amount + reserved_amount + refund_held_amount <= granted_amount")
 public class CreditBucket extends BaseTimeEntity {
     @Id @Column(name = "bucket_id", nullable = false, columnDefinition = "uuid") @NonNull
     private UUID bucketId;
@@ -35,6 +35,8 @@ public class CreditBucket extends BaseTimeEntity {
     private Long availableAmount;
     @Column(name = "reserved_amount", nullable = false) @Builder.Default @NonNull
     private Long reservedAmount = 0L;
+    @Column(name = "refund_held_amount", nullable = false) @Builder.Default @NonNull
+    private Long refundHeldAmount = 0L;
     @Column(name = "granted_at", nullable = false) @NonNull
     private LocalDateTime grantedAt;
     @Column(name = "expires_at")
@@ -68,12 +70,32 @@ public class CreditBucket extends BaseTimeEntity {
         return expired;
     }
 
-    public long revokeUnusedTopUp() {
-        if (bucketType != CreditBucketType.TOP_UP || reservedAmount != 0L || !availableAmount.equals(grantedAmount)) {
-            throw new IllegalStateException("사용 또는 예약된 충전 크레딧은 회수할 수 없습니다.");
+    public long holdUnusedTopUpForRefund() {
+        if (bucketType != CreditBucketType.TOP_UP || reservedAmount != 0L || refundHeldAmount != 0L
+                || !availableAmount.equals(grantedAmount)) {
+            throw new IllegalStateException("사용 또는 예약된 충전 크레딧은 환불 보류할 수 없습니다.");
         }
-        long revoked = availableAmount;
+        refundHeldAmount = availableAmount;
         availableAmount = 0L;
-        return revoked;
+        return refundHeldAmount;
+    }
+
+    public void completeTopUpRefundHold() {
+        if (bucketType != CreditBucketType.TOP_UP || !refundHeldAmount.equals(grantedAmount)
+                || availableAmount != 0L || reservedAmount != 0L) {
+            throw new IllegalStateException("완료할 충전 환불 보류가 없습니다.");
+        }
+        refundHeldAmount = 0L;
+    }
+
+    public long releaseTopUpRefundHold() {
+        if (bucketType != CreditBucketType.TOP_UP || refundHeldAmount == 0L
+                || availableAmount != 0L || reservedAmount != 0L) {
+            throw new IllegalStateException("복구할 충전 환불 보류가 없습니다.");
+        }
+        long released = refundHeldAmount;
+        refundHeldAmount = 0L;
+        availableAmount = released;
+        return released;
     }
 }
