@@ -5,6 +5,7 @@ import com.java.bukae.user.repository.credit.CreditBucketRepository;
 import com.java.bukae.user.service.subscription.SubscriptionPeriodGrantService;
 import com.java.bukae.config.ApplicationClockConfig;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -14,6 +15,7 @@ import java.util.UUID;
 
 @Component
 @RequiredArgsConstructor
+@Slf4j
 public class SubscriptionCreditScheduler {
     private static final int EXPIRY_BATCH_SIZE = 100;
 
@@ -31,7 +33,11 @@ public class SubscriptionCreditScheduler {
     public void expirePlanCredits() {
         LocalDateTime now = LocalDateTime.ofInstant(applicationClock.instant(), ApplicationClockConfig.SEOUL_ZONE);
         for (UUID bucketId : bucketRepository.findExpiredPlanBucketIds(now, EXPIRY_BATCH_SIZE)) {
-            expiryService.expireAvailable(bucketId, now);
+            try {
+                expiryService.expireAvailable(bucketId, now);
+            } catch (RuntimeException exception) {
+                log.error("PLAN 크레딧 만료 실패; 다음 버킷을 계속 처리합니다: bucket_id={}", bucketId, exception);
+            }
         }
     }
 }

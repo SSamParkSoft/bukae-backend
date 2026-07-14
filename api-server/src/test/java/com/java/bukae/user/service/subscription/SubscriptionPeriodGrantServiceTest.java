@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.*;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -19,34 +20,38 @@ import static org.mockito.Mockito.*;
 
 class SubscriptionPeriodGrantServiceTest {
     @Test
-    void grantDuePeriods_shouldBackfillEveryLockedDuePeriodWithActualGrantTime() {
+    void dispatcher_shouldContinueHealthyPeriodsAfterPoisonFailure() {
         SubscriptionPeriodRepository periods = mock(SubscriptionPeriodRepository.class);
-        CreditLedgerService ledger = mock(CreditLedgerService.class);
+        SubscriptionPeriodGrantItemService items = mock(SubscriptionPeriodGrantItemService.class);
         LocalDateTime now = LocalDateTime.of(2026, 7, 14, 10, 0);
         Clock clock = Clock.fixed(now.atZone(ApplicationClockConfig.SEOUL_ZONE).toInstant(), ApplicationClockConfig.SEOUL_ZONE);
-        List<SubscriptionPeriod> due = List.of(period(1), period(2), period(3));
-        given(periods.findDueForUpdate(now, SubscriptionPeriodGrantService.BATCH_SIZE)).willReturn(due);
-        SubscriptionPeriodGrantService service = new SubscriptionPeriodGrantService(periods, ledger, clock);
+        UUID poison = UUID.randomUUID();
+        UUID healthy = UUID.randomUUID();
+        given(periods.findDueCandidateIds(now, SubscriptionPeriodGrantService.BATCH_SIZE))
+                .willReturn(List.of(poison, healthy));
+        given(items.grantIfDue(poison, now)).willThrow(new IllegalStateException("poison"));
+        given(items.grantIfDue(healthy, now)).willReturn(true);
+        SubscriptionPeriodGrantService service = new SubscriptionPeriodGrantService(periods, items, clock);
 
-        assertThat(service.grantDuePeriods()).isEqualTo(3);
-
-        assertThat(due).allSatisfy(period -> assertThat(period.getStatus()).isEqualTo(SubscriptionPeriodStatus.GRANTED));
-        verify(ledger, times(3)).grantPlan(any(), any(), anyInt(), any(), eq(7_000L), eq(now));
+        assertThat(service.grantDuePeriods()).isEqualTo(1);
+        verify(items).grantIfDue(poison, now);
+        verify(items).grantIfDue(healthy, now);
     }
 
     @Test
-    void grantFailure_shouldLeavePeriodScheduledForTransactionalRetry() {
+    void itemFailure_shouldLeavePeriodScheduledForRequiresNewRetry() {
         SubscriptionPeriodRepository periods = mock(SubscriptionPeriodRepository.class);
         CreditLedgerService ledger = mock(CreditLedgerService.class);
         LocalDateTime now = LocalDateTime.of(2026, 7, 14, 10, 0);
-        Clock clock = Clock.fixed(now.atZone(ApplicationClockConfig.SEOUL_ZONE).toInstant(), ApplicationClockConfig.SEOUL_ZONE);
         SubscriptionPeriod due = period(1);
-        given(periods.findDueForUpdate(now, SubscriptionPeriodGrantService.BATCH_SIZE)).willReturn(List.of(due));
+        given(periods.findDueByIdForUpdateSkipLocked(due.getSubscriptionPeriodId(), now))
+                .willReturn(Optional.of(due));
         given(ledger.grantPlan(any(), any(), anyInt(), any(), anyLong(), any()))
                 .willThrow(new IllegalStateException("ledger failed"));
-        SubscriptionPeriodGrantService service = new SubscriptionPeriodGrantService(periods, ledger, clock);
+        SubscriptionPeriodGrantItemService service = new SubscriptionPeriodGrantItemService(periods, ledger);
 
-        assertThatThrownBy(service::grantDuePeriods).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> service.grantIfDue(due.getSubscriptionPeriodId(), now))
+                .isInstanceOf(IllegalStateException.class);
         assertThat(due.getStatus()).isEqualTo(SubscriptionPeriodStatus.SCHEDULED);
     }
 

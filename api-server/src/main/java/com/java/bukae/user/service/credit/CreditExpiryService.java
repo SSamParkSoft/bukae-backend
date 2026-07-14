@@ -28,7 +28,7 @@ public class CreditExpiryService {
         if (userId == null) return Optional.empty();
         UserCredit wallet = userCreditRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.CREDIT_STATE_MIGRATION_REQUIRED));
-        CreditBucket bucket = bucketRepository.findByIdForUpdate(bucketId).orElse(null);
+        CreditBucket bucket = bucketRepository.findByIdForUpdateSkipLocked(bucketId).orElse(null);
         if (bucket == null || bucket.getBucketType() != CreditBucketType.PRO_PLAN
                 || bucket.getExpiresAt() == null || bucket.getExpiresAt().isAfter(now)
                 || bucket.getAvailableAmount() == 0L) {

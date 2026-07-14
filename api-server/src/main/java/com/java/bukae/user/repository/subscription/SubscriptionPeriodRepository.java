@@ -13,19 +13,32 @@ public interface SubscriptionPeriodRepository extends JpaRepository<Subscription
     long countBySubscriptionId(UUID subscriptionId);
 
     @Query(value = """
-            SELECT period.*
+            SELECT period.subscription_period_id
             FROM subscription_periods period
             JOIN subscriptions subscription ON subscription.subscription_id = period.subscription_id
             WHERE period.status = 'SCHEDULED'
               AND period.period_start_at <= :now
-              AND subscription.status IN ('ACTIVE', 'CANCEL_SCHEDULED')
-              AND :now < subscription.service_end_at
+              AND subscription.status <> 'REFUNDED'
               AND period.period_start_at < subscription.service_end_at
             ORDER BY period.period_start_at, period.subscription_id, period.period_index
             LIMIT :batchSize
-            FOR UPDATE OF period SKIP LOCKED
             """, nativeQuery = true)
-    List<SubscriptionPeriod> findDueForUpdate(
+    List<UUID> findDueCandidateIds(
             @Param("now") java.time.LocalDateTime now,
             @Param("batchSize") int batchSize);
+
+    @Query(value = """
+            SELECT period.*
+            FROM subscription_periods period
+            JOIN subscriptions subscription ON subscription.subscription_id = period.subscription_id
+            WHERE period.subscription_period_id = :periodId
+              AND period.status = 'SCHEDULED'
+              AND period.period_start_at <= :now
+              AND subscription.status <> 'REFUNDED'
+              AND period.period_start_at < subscription.service_end_at
+            FOR UPDATE OF period SKIP LOCKED
+            """, nativeQuery = true)
+    java.util.Optional<SubscriptionPeriod> findDueByIdForUpdateSkipLocked(
+            @Param("periodId") UUID periodId,
+            @Param("now") java.time.LocalDateTime now);
 }

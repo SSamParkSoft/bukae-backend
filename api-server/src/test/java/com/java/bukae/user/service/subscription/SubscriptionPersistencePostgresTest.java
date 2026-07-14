@@ -18,6 +18,7 @@ import com.java.bukae.user.service.credit.CreditGrantService;
 import com.java.bukae.user.service.credit.CreditReservationService;
 import com.java.bukae.user.service.credit.CreditLedgerService;
 import com.java.bukae.user.service.credit.CreditExpiryService;
+import com.java.bukae.user.scheduler.SubscriptionCreditScheduler;
 import com.java.bukae.user.entity.credit.CreditBucketType;
 import com.java.bukae.user.entity.credit.CreditEvent;
 import com.java.bukae.user.repository.credit.CreditHistoryRepository;
@@ -66,7 +67,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Import({JpaConfig.class, ApplicationClockConfig.class, CreditPolicyCatalogV1.class,
         BetaCreditGrantService.class, CreditGrantService.class, CreditReservationService.class,
         CreditLedgerService.class, CreditExpiryService.class,
-        LocalSubscriptionActivationService.class, SubscriptionPeriodGrantService.class})
+        LocalSubscriptionActivationService.class, SubscriptionPeriodGrantItemService.class,
+        SubscriptionPeriodGrantService.class, SubscriptionCreditScheduler.class})
 class SubscriptionPersistencePostgresTest {
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
@@ -96,6 +98,7 @@ class SubscriptionPersistencePostgresTest {
     @Autowired SubscriptionPeriodGrantService periodGrantService;
     @Autowired CreditLedgerService creditLedgerService;
     @Autowired CreditExpiryService creditExpiryService;
+    @Autowired SubscriptionCreditScheduler subscriptionCreditScheduler;
     @Autowired PlatformTransactionManager transactionManager;
 
     @Test
@@ -211,7 +214,33 @@ class SubscriptionPersistencePostgresTest {
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    void scheduler_shouldAllowCancelScheduledWithinEntitlementAndRejectTerminalSubscriptions() {
+    void poisonPeriod_shouldRollbackAloneAndHealthyPeriodShouldStillGrant() {
+        LocalDateTime now = LocalDateTime.now(ApplicationClockConfig.SEOUL_ZONE);
+        UUID poisonUser = createUser("poison-period");
+        jdbcTemplate.update("""
+                INSERT INTO user_credits (user_id, balance, version, created_at, updated_at)
+                VALUES (?, 0, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, poisonUser);
+        Subscription poison = saveSubscriptionWithPeriods(
+                poisonUser, SubscriptionStatus.ACTIVE, now.minusDays(2), 1);
+        UUID healthyUser = createUser("healthy-period");
+        Subscription healthy = saveSubscriptionWithPeriods(
+                healthyUser, SubscriptionStatus.ACTIVE, now.minusDays(1), 1);
+
+        assertThat(periodGrantService.grantDuePeriods()).isGreaterThanOrEqualTo(1);
+
+        assertThat(periodRepository.findBySubscriptionIdOrderByPeriodIndex(poison.getSubscriptionId()).getFirst().getStatus())
+                .isEqualTo(SubscriptionPeriodStatus.SCHEDULED);
+        assertThat(creditBucketRepository.findByUserId(poisonUser)).isEmpty();
+        assertThat(periodRepository.findBySubscriptionIdOrderByPeriodIndex(healthy.getSubscriptionId()).getFirst().getStatus())
+                .isEqualTo(SubscriptionPeriodStatus.GRANTED);
+        assertThat(creditBucketRepository.findByUserId(healthyUser).stream()
+                .filter(bucket -> bucket.getBucketType() == CreditBucketType.PRO_PLAN)).hasSize(1);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void scheduler_shouldBackfillEarnedEndedPeriodsButRejectRefundedStates() {
         LocalDateTime now = LocalDateTime.now(ApplicationClockConfig.SEOUL_ZONE);
         UUID cancelUser = createUser("cancel-scheduled");
         Subscription cancelScheduled = saveSubscriptionWithPeriods(
@@ -236,7 +265,7 @@ class SubscriptionPersistencePostgresTest {
         assertThat(periodRepository.findBySubscriptionIdOrderByPeriodIndex(cancelScheduled.getSubscriptionId()).getFirst().getStatus())
                 .isEqualTo(SubscriptionPeriodStatus.GRANTED);
         assertThat(periodRepository.findBySubscriptionIdOrderByPeriodIndex(ended.getSubscriptionId()).getFirst().getStatus())
-                .isEqualTo(SubscriptionPeriodStatus.SCHEDULED);
+                .isEqualTo(SubscriptionPeriodStatus.GRANTED);
         assertThat(periodRepository.findBySubscriptionIdOrderByPeriodIndex(refunded.getSubscriptionId()).getFirst().getStatus())
                 .isEqualTo(SubscriptionPeriodStatus.SCHEDULED);
         assertThat(periodRepository.findById(refundedPeriod.getSubscriptionPeriodId()).orElseThrow().getStatus())
@@ -244,7 +273,7 @@ class SubscriptionPersistencePostgresTest {
         assertThat(creditBucketRepository.findByUserId(refundedPeriodUser).stream()
                 .noneMatch(bucket -> bucket.getBucketType() == CreditBucketType.PRO_PLAN)).isTrue();
         assertThat(periodRepository.findBySubscriptionIdOrderByPeriodIndex(expiredEntitlement.getSubscriptionId())
-                .getFirst().getStatus()).isEqualTo(SubscriptionPeriodStatus.SCHEDULED);
+                .getFirst().getStatus()).isEqualTo(SubscriptionPeriodStatus.GRANTED);
     }
 
     @Test
@@ -293,6 +322,41 @@ class SubscriptionPersistencePostgresTest {
         assertThat(available).isEqualTo(3_000L);
         assertThat(creditAllocationRepository.countByUserId(userId)).isEqualTo(5L);
         assertThat(creditHistoryRepository.countByUserId(userId)).isEqualTo(6L);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void poisonExpiry_shouldNotBlockHealthyBucketAcrossConcurrentSchedulers() throws Exception {
+        LocalDateTime now = LocalDateTime.now(ApplicationClockConfig.SEOUL_ZONE);
+        UUID poisonUser = createUser("poison-expiry");
+        betaCreditGrantService.ensureGranted(poisonUser);
+        UUID poisonBucketId = UUID.randomUUID();
+        creditBucketRepository.saveAndFlush(com.java.bukae.user.entity.credit.CreditBucket.builder()
+                .bucketId(poisonBucketId).userId(poisonUser).bucketType(CreditBucketType.PRO_PLAN)
+                .grantKey("poison-expiry:" + poisonBucketId).grantedAmount(7_000L)
+                .availableAmount(7_000L).reservedAmount(0L).grantedAt(now.minusMonths(4))
+                .expiresAt(now.minusDays(2)).build());
+
+        UUID healthyUser = createUser("healthy-expiry");
+        UUID subscriptionId = UUID.randomUUID();
+        UUID periodId = UUID.randomUUID();
+        creditLedgerService.grantPlan(healthyUser, subscriptionId, 1, periodId, 7_000L, now.minusMonths(4));
+        com.java.bukae.user.entity.credit.CreditBucket healthyBucket = creditBucketRepository
+                .findByGrantKey("plan:v1:" + subscriptionId + ":1").orElseThrow();
+
+        CountDownLatch start = new CountDownLatch(1);
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<?> first = executor.submit(() -> { start.await(); subscriptionCreditScheduler.expirePlanCredits(); return null; });
+            Future<?> second = executor.submit(() -> { start.await(); subscriptionCreditScheduler.expirePlanCredits(); return null; });
+            start.countDown();
+            first.get();
+            second.get();
+        }
+
+        assertThat(creditBucketRepository.findById(poisonBucketId).orElseThrow().getAvailableAmount()).isEqualTo(7_000L);
+        assertThat(creditBucketRepository.findById(healthyBucket.getBucketId()).orElseThrow().getAvailableAmount()).isZero();
+        assertThat(creditEventRepository.countByUserIdAndEventType(healthyUser, CreditEventType.EXPIRY)).isEqualTo(1L);
+        assertThat(userCreditRepository.findById(healthyUser).orElseThrow().getBalance()).isEqualTo(3_000L);
     }
 
     @Test

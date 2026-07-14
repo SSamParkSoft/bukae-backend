@@ -48,6 +48,9 @@ public interface CreditBucketRepository extends JpaRepository<CreditBucket, UUID
     @Query("SELECT bucket FROM CreditBucket bucket WHERE bucket.bucketId = :bucketId")
     Optional<CreditBucket> findByIdForUpdate(@Param("bucketId") UUID bucketId);
 
+    @Query(value = "SELECT * FROM credit_buckets WHERE bucket_id = :bucketId FOR UPDATE SKIP LOCKED", nativeQuery = true)
+    Optional<CreditBucket> findByIdForUpdateSkipLocked(@Param("bucketId") UUID bucketId);
+
     @Query(value = """
             SELECT bucket_id
             FROM credit_buckets
