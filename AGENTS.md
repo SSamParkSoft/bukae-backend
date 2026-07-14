@@ -25,6 +25,7 @@
 - 수동 크레딧 DDL을 변경할 때는 이전 버전 실데이터 fixture에 upgrade SQL을 적용한 뒤 `ddl-auto=validate` 부팅과 CRUD, ID·행 수·금액 보존을 PostgreSQL에서 검증한다.
 - PostgreSQL partial unique index는 Hibernate `ddl-auto=validate`만으로 검증되지 않으므로 실제 중복 insert 실패를 Testcontainers 테스트로 보호한다.
 - 결제 provider의 늦거나 모순된 terminal callback을 조용히 무시하지 않는다. 크레딧을 안전하게 정산할 수 없으면 중복 발급 없이 `REVIEW_REQUIRED`와 감사 사유를 영속화한다.
+- 환불 saga는 provider 결과를 DB terminal 처리보다 먼저 별도 트랜잭션에 영속한다. `SUCCEEDED` 이후 재조정은 DB 완료만 재시도하고 provider 환불을 다시 호출하거나 크레딧 hold를 보상하지 않으며, `UNKNOWN`은 권위 있는 상태 조회 전까지 `REVIEW_REQUIRED`로 유지한다.
 
 ## 최소 검증
 
