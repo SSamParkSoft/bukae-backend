@@ -197,4 +197,6 @@ psql "$DATABASE_URL" \
 
 Phase 3B는 새 컬럼 없이 기존 Phase 2B/3A 인덱스와 unique key를 사용합니다. 별도 DDL은 없습니다. 런타임 scheduler는 due `SCHEDULED` candidate를 찾고 각 period를 독립 `REQUIRES_NEW` 트랜잭션의 `FOR UPDATE SKIP LOCKED`로 claim합니다. `period_start_at < service_end_at`으로 이미 획득한 회차는 구독이 정상 종료된 뒤에도 backfill하지만, REFUNDED subscription/period는 지급하지 않습니다. 지급은 period별 PLAN 7,000이며 실제 지급 시각부터 3개월 뒤에 bucket을 만료합니다. 만료는 available 금액만 차감하고 reserved는 유지합니다. 만료 뒤 system release로 돌아온 reserved 금액은 24시간 grace가 적용된 새 expiry cycle에서 다시 만료됩니다. 지급·만료 한 건이 실패해도 dispatcher가 다음 candidate를 계속 처리합니다.
 
+구독 terminal/refund 전이와 지급의 고정 잠금 순서는 `subscriptions → subscription_periods`이며, 향후 환불 구현도 이 순서를 따라야 합니다. 크레딧 만료는 advisory claim 뒤 `user_credits → credit_buckets` 순서를 유지합니다.
+
 이 런타임에도 PG 결제, purchase endpoint, top-up, 취소·환불 금액 계산, period `USED` 판정, account API는 포함하지 않습니다.

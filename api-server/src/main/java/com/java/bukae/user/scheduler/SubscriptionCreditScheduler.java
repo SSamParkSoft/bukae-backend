@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.UUID;
+import java.util.List;
 
 @Component
 @RequiredArgsConstructor
@@ -32,12 +33,25 @@ public class SubscriptionCreditScheduler {
     @Scheduled(fixedDelay = 60_000L, initialDelay = 30_000L)
     public void expirePlanCredits() {
         LocalDateTime now = LocalDateTime.ofInstant(applicationClock.instant(), ApplicationClockConfig.SEOUL_ZONE);
-        for (UUID bucketId : bucketRepository.findExpiredPlanBucketIds(now, EXPIRY_BATCH_SIZE)) {
-            try {
-                expiryService.expireAvailable(bucketId, now);
-            } catch (RuntimeException exception) {
-                log.error("PLAN 크레딧 만료 실패; 다음 버킷을 계속 처리합니다: bucket_id={}", bucketId, exception);
+        LocalDateTime afterExpiresAt = LocalDateTime.of(1970, 1, 1, 0, 0);
+        UUID afterBucketId = new UUID(0L, 0L);
+        while (true) {
+            List<CreditBucketRepository.ExpiredBucketCandidate> candidates =
+                    bucketRepository.findExpiredPlanBucketCandidatesAfter(
+                            now, afterExpiresAt, afterBucketId, EXPIRY_BATCH_SIZE);
+            if (candidates.isEmpty()) break;
+            for (CreditBucketRepository.ExpiredBucketCandidate candidate : candidates) {
+                try {
+                    expiryService.expireAvailable(candidate.getBucketId(), now);
+                } catch (RuntimeException exception) {
+                    log.error("PLAN 크레딧 만료 실패; 다음 버킷을 계속 처리합니다: bucket_id={}",
+                            candidate.getBucketId(), exception);
+                }
             }
+            CreditBucketRepository.ExpiredBucketCandidate last = candidates.getLast();
+            afterExpiresAt = last.getExpiresAt();
+            afterBucketId = last.getBucketId();
+            if (candidates.size() < EXPIRY_BATCH_SIZE) break;
         }
     }
 }

@@ -24,6 +24,7 @@ public class CreditExpiryService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Optional<CreditEvent> expireAvailable(UUID bucketId, LocalDateTime now) {
+        if (!bucketRepository.tryLockExpiryBucket(bucketId)) return Optional.empty();
         UUID userId = bucketRepository.findUserIdByBucketId(bucketId).orElse(null);
         if (userId == null) return Optional.empty();
         UserCredit wallet = userCreditRepository.findByIdForUpdate(userId)

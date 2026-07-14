@@ -9,36 +9,34 @@ import java.util.List;
 import java.util.UUID;
 
 public interface SubscriptionPeriodRepository extends JpaRepository<SubscriptionPeriod, UUID> {
+    interface DuePeriodCandidate {
+        UUID getPeriodId();
+        java.time.LocalDateTime getDueAt();
+    }
     List<SubscriptionPeriod> findBySubscriptionIdOrderByPeriodIndex(UUID subscriptionId);
     long countBySubscriptionId(UUID subscriptionId);
 
     @Query(value = """
-            SELECT period.subscription_period_id
+            SELECT period.subscription_period_id AS "periodId", period.period_start_at AS "dueAt"
             FROM subscription_periods period
             JOIN subscriptions subscription ON subscription.subscription_id = period.subscription_id
             WHERE period.status = 'SCHEDULED'
               AND period.period_start_at <= :now
               AND subscription.status <> 'REFUNDED'
               AND period.period_start_at < subscription.service_end_at
-            ORDER BY period.period_start_at, period.subscription_id, period.period_index
+              AND (period.period_start_at, period.subscription_period_id) > (:afterDueAt, :afterPeriodId)
+            ORDER BY period.period_start_at, period.subscription_period_id
             LIMIT :batchSize
             """, nativeQuery = true)
-    List<UUID> findDueCandidateIds(
+    List<DuePeriodCandidate> findDueCandidatesAfter(
             @Param("now") java.time.LocalDateTime now,
+            @Param("afterDueAt") java.time.LocalDateTime afterDueAt,
+            @Param("afterPeriodId") UUID afterPeriodId,
             @Param("batchSize") int batchSize);
 
-    @Query(value = """
-            SELECT period.*
-            FROM subscription_periods period
-            JOIN subscriptions subscription ON subscription.subscription_id = period.subscription_id
-            WHERE period.subscription_period_id = :periodId
-              AND period.status = 'SCHEDULED'
-              AND period.period_start_at <= :now
-              AND subscription.status <> 'REFUNDED'
-              AND period.period_start_at < subscription.service_end_at
-            FOR UPDATE OF period SKIP LOCKED
-            """, nativeQuery = true)
-    java.util.Optional<SubscriptionPeriod> findDueByIdForUpdateSkipLocked(
-            @Param("periodId") UUID periodId,
-            @Param("now") java.time.LocalDateTime now);
+    @Query("SELECT period.subscriptionId FROM SubscriptionPeriod period WHERE period.subscriptionPeriodId = :periodId")
+    java.util.Optional<UUID> findSubscriptionIdByPeriodId(@Param("periodId") UUID periodId);
+
+    @Query(value = "SELECT * FROM subscription_periods WHERE subscription_period_id = :periodId FOR UPDATE SKIP LOCKED", nativeQuery = true)
+    java.util.Optional<SubscriptionPeriod> findByIdForUpdateSkipLocked(@Param("periodId") UUID periodId);
 }
