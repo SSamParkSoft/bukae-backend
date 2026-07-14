@@ -110,24 +110,58 @@ jobs:
             --output text)
 
           echo "SSM command id: ${COMMAND_ID}"
-          set +e
-          aws ssm wait command-executed \
-            --command-id "${COMMAND_ID}" \
-            --instance-id "${{ secrets.EC2_API_INSTANCE_ID }}"
-          WAIT_EXIT_CODE=$?
-          set -e
+          DEADLINE=$((SECONDS + 300))
+          STATUS="Pending"
+          INVOCATION_JSON=""
+          LAST_LOOKUP_ERROR=""
+          ATTEMPT=0
+          while [ "${SECONDS}" -lt "${DEADLINE}" ]; do
+            ATTEMPT=$((ATTEMPT + 1))
+            REMAINING=$((DEADLINE - SECONDS))
+            if [ "${REMAINING}" -le 0 ]; then
+              break
+            fi
+            LOOKUP_TIMEOUT=$((REMAINING < 10 ? REMAINING : 10))
 
-          STATUS=$(aws ssm get-command-invocation \
-            --command-id "${COMMAND_ID}" \
-            --instance-id "${{ secrets.EC2_API_INSTANCE_ID }}" \
-            --query "Status" \
-            --output text)
-
-          if [ "${WAIT_EXIT_CODE}" -ne 0 ] || [ "${STATUS}" != "Success" ]; then
-            aws ssm get-command-invocation \
+            if LOOKUP_JSON=$(timeout "${LOOKUP_TIMEOUT}s" aws ssm get-command-invocation \
               --command-id "${COMMAND_ID}" \
               --instance-id "${{ secrets.EC2_API_INSTANCE_ID }}" \
-              --query "{Status:Status,StatusDetails:StatusDetails,StandardOutputContent:StandardOutputContent,StandardErrorContent:StandardErrorContent}" \
-              --output json
+              --output json 2>/tmp/bukae-ssm-invocation-error.log); then
+              INVOCATION_JSON="${LOOKUP_JSON}"
+              STATUS=$(jq -r '.Status // "Pending"' <<< "${INVOCATION_JSON}")
+              LAST_LOOKUP_ERROR=""
+            else
+              LAST_LOOKUP_ERROR=$(cat /tmp/bukae-ssm-invocation-error.log)
+              echo "SSM status lookup failed; retrying: ${LAST_LOOKUP_ERROR}"
+            fi
+
+            echo "Waiting for SSM command: attempt=${ATTEMPT} status=${STATUS} remaining=${REMAINING}s"
+
+            case "${STATUS}" in
+              Success|Cancelled|TimedOut|Failed)
+                break
+                ;;
+            esac
+
+            REMAINING=$((DEADLINE - SECONDS))
+            if [ "${REMAINING}" -le 0 ]; then
+              break
+            fi
+            SLEEP_SECONDS=$((REMAINING < 5 ? REMAINING : 5))
+            sleep "${SLEEP_SECONDS}"
+          done
+          rm -f /tmp/bukae-ssm-invocation-error.log
+
+          if [ -n "${INVOCATION_JSON}" ]; then
+            jq '{Status,StatusDetails,StandardOutputContent,StandardErrorContent}' <<< "${INVOCATION_JSON}"
+          else
+            echo "No SSM invocation response was received within the polling window"
+          fi
+
+          if [ "${STATUS}" != "Success" ]; then
+            echo "SSM deployment did not succeed within the polling window: status=${STATUS}"
+            if [ -n "${LAST_LOOKUP_ERROR}" ]; then
+              echo "Last SSM lookup error: ${LAST_LOOKUP_ERROR}"
+            fi
             exit 1
           fi
