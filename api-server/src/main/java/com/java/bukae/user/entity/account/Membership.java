@@ -13,7 +13,8 @@ import java.time.LocalDateTime;
 /**
  * [멤버십 정보 (Value Object)]
  * <p>
- * 사용자의 구독 상태, 등급, 만료일 등을 관리합니다.
+ * 사용자 권한 표시용 등급·만료 projection을 관리합니다. 구독의 권위 상태는
+ * {@code Subscription}이며 이 값 객체를 결제·구독 상태 머신의 기준으로 사용하지 않습니다.
  * User 엔티티에 임베디드(@Embeddable) 타입으로 포함됩니다.
  * </p>
  */

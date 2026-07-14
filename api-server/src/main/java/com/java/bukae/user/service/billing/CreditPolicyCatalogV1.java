@@ -14,10 +14,14 @@ public class CreditPolicyCatalogV1 {
     private static final ProMonthlyPlan PRO_MONTHLY = new ProMonthlyPlan(
             13_800L,
             7_000L,
+            1,
+            1,
+            13_800L,
             PLAN_CREDIT_VALIDITY);
     private static final ProSixMonthPlan PRO_SIX_MONTH = new ProSixMonthPlan(
             41_400L,
             7_000L,
+            6,
             6,
             6_900L,
             PLAN_CREDIT_VALIDITY);
@@ -46,13 +50,21 @@ public class CreditPolicyCatalogV1 {
     public record BetaPlan(long initialCredits) {
     }
 
-    public record ProMonthlyPlan(long priceKrw, long monthlyCredits, Period creditValidity) {
+    public record ProMonthlyPlan(
+            long priceKrw,
+            long monthlyCredits,
+            int termMonths,
+            int periodCount,
+            long refundPerPeriodKrw,
+            Period creditValidity
+    ) {
     }
 
     public record ProSixMonthPlan(
             long priceKrw,
             long monthlyCredits,
             int termMonths,
+            int periodCount,
             long refundPerPeriodKrw,
             Period creditValidity
     ) {

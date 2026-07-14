@@ -180,3 +180,15 @@ SELECT * FROM public.credit_history WHERE user_id = '<user-uuid>';
 ```
 
 장애 시 애플리케이션은 이전 버전으로 되돌릴 수 있습니다. 새 테이블은 즉시 제거하지 않으며, 초기화된 개발 크레딧 복원이 필요하면 검증한 `pg_dump` 백업을 별도 트랜잭션에서 복구합니다.
+
+## Phase 3A Pro 구독 상태 스키마
+
+`2026-07-14-credit-policy-v1-phase3a-subscriptions.sql`은 Phase 2B 원장 데이터에 손대지 않고 `subscriptions`, `subscription_periods`만 추가합니다. 사용자별 진행 중 구독(ACTIVE/CANCEL_SCHEDULED) partial unique와 구독별 period index unique를 DB에서 강제합니다.
+
+```bash
+psql "$DATABASE_URL" \
+  --set ON_ERROR_STOP=1 \
+  --file ops/database/2026-07-14-credit-policy-v1-phase3a-subscriptions.sql
+```
+
+이 단계는 PG 결제, 크레딧 지급, 만료 scheduler, 취소·환불 계산, top-up을 포함하지 않습니다. 생성되는 월별 기간 상태의 초기값은 `SCHEDULED`이며 Phase 3B 지급 로직 전에는 변경하지 않습니다. DDL 적용 후 애플리케이션은 계속 `SPRING_JPA_HIBERNATE_DDL_AUTO=validate`로 시작합니다.
