@@ -117,6 +117,18 @@ public class TopUpPurchase extends BaseTimeEntity {
         markReviewRequired(reason);
     }
 
+    public void markProviderPaidConflict(LocalDateTime at, String reason) {
+        if (status == TopUpPurchaseStatus.CREATED || status == TopUpPurchaseStatus.PAID) {
+            throw new IllegalStateException("결제 완료 충돌을 기록할 수 없는 구매 상태입니다.");
+        }
+        if (paidAt == null) paidAt = at;
+        if (status == TopUpPurchaseStatus.REVIEW_REQUIRED) return;
+        reviewReason = reason == null || reason.isBlank() ? "provider paid reconciliation required" : reason;
+        if (status != TopUpPurchaseStatus.REFUND_PENDING && status != TopUpPurchaseStatus.REFUNDED) {
+            status = TopUpPurchaseStatus.REVIEW_REQUIRED;
+        }
+    }
+
     public void markFailed() {
         if (status != TopUpPurchaseStatus.CREATED) throw new IllegalStateException("생성 상태의 구매만 실패 처리할 수 있습니다.");
         status = TopUpPurchaseStatus.FAILED;

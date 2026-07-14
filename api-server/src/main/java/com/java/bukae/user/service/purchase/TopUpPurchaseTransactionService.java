@@ -13,6 +13,7 @@ import com.java.bukae.user.service.credit.CreditLedgerService;
 import com.java.bukae.user.service.payment.PaymentSnapshot;
 import com.java.bukae.user.service.payment.PaymentStatus;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,6 +23,7 @@ import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class TopUpPurchaseTransactionService {
     private final TopUpPurchaseRepository purchaseRepository;
     private final SubscriptionRepository subscriptionRepository;
@@ -42,7 +44,18 @@ public class TopUpPurchaseTransactionService {
         if (purchase.getStatus() == TopUpPurchaseStatus.PAID) {
             return eventRepository.findByIdempotencyKey("topup:v1:" + purchaseId);
         }
-        if (purchase.getStatus() != TopUpPurchaseStatus.CREATED) return Optional.empty();
+        if (purchase.getStatus() == TopUpPurchaseStatus.REVIEW_REQUIRED) {
+            log.warn("[TopUpPurchase] duplicate provider PAID requires reconciliation - purchaseId={}, reviewReason={}",
+                    purchaseId, purchase.getReviewReason());
+            return Optional.empty();
+        }
+        if (purchase.getStatus() != TopUpPurchaseStatus.CREATED) {
+            TopUpPurchaseStatus previousStatus = purchase.getStatus();
+            purchase.markProviderPaidConflict(now, "PROVIDER_PAID_FROM_" + previousStatus.name());
+            log.warn("[TopUpPurchase] provider PAID conflicts with local state - purchaseId={}, localStatus={}",
+                    purchaseId, previousStatus);
+            return Optional.empty();
+        }
         if (!purchase.getQualifyingSubscriptionId().equals(subscription.getSubscriptionId())
                 || !eligibilityService.isEligible(subscription, purchase.getUserId(), now)) {
             purchase.markPaidReviewRequired(now, "PAID_CALLBACK_AFTER_ENTITLEMENT_END");

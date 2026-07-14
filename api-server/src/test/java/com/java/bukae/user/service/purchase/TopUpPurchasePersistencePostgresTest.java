@@ -506,6 +506,84 @@ class TopUpPurchasePersistencePostgresTest {
         assertThat(bucketRepository.findByGrantKey("topup:v1:" + noGrant.getPurchaseId())).isEmpty();
     }
 
+    @Test
+    @Order(15)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void providerPaidAfterLocalFailure_shouldPersistIdempotentReviewWithoutLedgerMutation() {
+        UUID userId = createUser("paid-after-failed");
+        activationService.activate(userId, ProductCode.PRO_MONTHLY);
+        TopUpPurchase failed = purchaseService.request(userId, "paid-after-failed:" + UUID.randomUUID());
+        paymentAdapter.markFailed(failed.getPaymentReference());
+        purchaseService.fail(failed.getPurchaseId(), failed.getPaymentReference());
+        Optional<Long> balanceBefore = walletRepository.findById(userId).map(wallet -> wallet.getBalance());
+        long bucketsBefore = bucketRepository.countByUserId(userId);
+        long grantsBefore = eventRepository.countByUserIdAndEventType(userId, CreditEventType.GRANT);
+        PaymentSnapshot providerPaid = new PaymentSnapshot(PaymentStatus.PAID, 10_000L, "KRW");
+
+        assertThat(transactionService.settle(
+                failed.getPurchaseId(), failed.getPaymentReference(), providerPaid, LocalDateTime.now())).isEmpty();
+        TopUpPurchase firstReview = purchaseRepository.findById(failed.getPurchaseId()).orElseThrow();
+        assertThat(firstReview.getStatus()).isEqualTo(TopUpPurchaseStatus.REVIEW_REQUIRED);
+        assertThat(firstReview.getReviewReason()).isEqualTo("PROVIDER_PAID_FROM_FAILED");
+        assertThat(firstReview.getPaidAt()).isNotNull();
+
+        assertThat(transactionService.settle(
+                failed.getPurchaseId(), failed.getPaymentReference(), providerPaid, LocalDateTime.now().plusMinutes(1))).isEmpty();
+        TopUpPurchase duplicateReview = purchaseRepository.findById(failed.getPurchaseId()).orElseThrow();
+        assertThat(duplicateReview.getStatus()).isEqualTo(TopUpPurchaseStatus.REVIEW_REQUIRED);
+        assertThat(duplicateReview.getReviewReason()).isEqualTo("PROVIDER_PAID_FROM_FAILED");
+        assertThat(duplicateReview.getPaidAt()).isEqualTo(firstReview.getPaidAt());
+        assertThat(walletRepository.findById(userId).map(wallet -> wallet.getBalance())).isEqualTo(balanceBefore);
+        assertThat(bucketRepository.countByUserId(userId)).isEqualTo(bucketsBefore);
+        assertThat(eventRepository.countByUserIdAndEventType(userId, CreditEventType.GRANT)).isEqualTo(grantsBefore);
+        assertThat(eventRepository.findByIdempotencyKey("topup:v1:" + failed.getPurchaseId())).isEmpty();
+    }
+
+    @Test
+    @Order(16)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void providerPaidConflict_shouldPreserveRefundPendingHoldAndRefundedTerminal() {
+        PaymentSnapshot providerPaid = new PaymentSnapshot(PaymentStatus.PAID, 10_000L, "KRW");
+        TopUpPurchase pending = paidPurchase("paid-refund-pending");
+        TopUpRefundPreparation preparation = transactionService.prepareRefund(
+                pending.getPurchaseId(), pending.getPaymentReference(), LocalDateTime.now());
+        UUID attemptId = preparation.attemptId();
+        long pendingRefundEvents = eventRepository.countByUserIdAndEventType(
+                pending.getUserId(), CreditEventType.PURCHASE_REFUND);
+
+        assertThat(transactionService.settle(
+                pending.getPurchaseId(), pending.getPaymentReference(), providerPaid, LocalDateTime.now())).isEmpty();
+        TopUpPurchase pendingConflict = purchaseRepository.findById(pending.getPurchaseId()).orElseThrow();
+        assertThat(pendingConflict.getStatus()).isEqualTo(TopUpPurchaseStatus.REFUND_PENDING);
+        assertThat(pendingConflict.getRefundAttemptId()).isEqualTo(attemptId);
+        assertThat(pendingConflict.getReviewReason()).isEqualTo("PROVIDER_PAID_FROM_REFUND_PENDING");
+        assertThat(bucketRepository.findByGrantKey("topup:v1:" + pending.getPurchaseId()).orElseThrow())
+                .satisfies(bucket -> {
+                    assertThat(bucket.getAvailableAmount()).isZero();
+                    assertThat(bucket.getRefundHeldAmount()).isEqualTo(7_000L);
+                });
+        assertThat(eventRepository.countByUserIdAndEventType(pending.getUserId(), CreditEventType.PURCHASE_REFUND))
+                .isEqualTo(pendingRefundEvents);
+
+        TopUpPurchase refunded = paidPurchase("paid-refunded-terminal");
+        paymentAdapter.setRefundOutcome(refunded.getPaymentReference(), RefundOutcome.SUCCEEDED);
+        purchaseService.requestRefund(refunded.getPurchaseId(), refunded.getPaymentReference());
+        long refundedEvents = eventRepository.countByUserIdAndEventType(
+                refunded.getUserId(), CreditEventType.PURCHASE_REFUND);
+        assertThat(transactionService.settle(
+                refunded.getPurchaseId(), refunded.getPaymentReference(), providerPaid, LocalDateTime.now())).isEmpty();
+        TopUpPurchase refundedConflict = purchaseRepository.findById(refunded.getPurchaseId()).orElseThrow();
+        assertThat(refundedConflict.getStatus()).isEqualTo(TopUpPurchaseStatus.REFUNDED);
+        assertThat(refundedConflict.getReviewReason()).isEqualTo("PROVIDER_PAID_FROM_REFUNDED");
+        assertThat(bucketRepository.findByGrantKey("topup:v1:" + refunded.getPurchaseId()).orElseThrow())
+                .satisfies(bucket -> {
+                    assertThat(bucket.getAvailableAmount()).isZero();
+                    assertThat(bucket.getRefundHeldAmount()).isZero();
+                });
+        assertThat(eventRepository.countByUserIdAndEventType(refunded.getUserId(), CreditEventType.PURCHASE_REFUND))
+                .isEqualTo(refundedEvents);
+    }
+
     private TopUpPurchase paidPurchase(String prefix) {
         UUID userId = createUser(prefix);
         activationService.activate(userId, ProductCode.PRO_MONTHLY);
