@@ -2,6 +2,7 @@ package com.java.bukae.user.service.subscription;
 
 import com.java.bukae.config.ApplicationClockConfig;
 import com.java.bukae.config.JpaConfig;
+import com.java.bukae.exception.BusinessException;
 import com.java.bukae.user.entity.account.User;
 import com.java.bukae.user.entity.subscription.*;
 import com.java.bukae.user.repository.account.UserRepository;
@@ -49,6 +50,7 @@ import org.testcontainers.utility.MountableFile;
 
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -105,6 +107,7 @@ class SubscriptionPersistencePostgresTest {
     @Autowired LocalSubscriptionActivationService activationService;
     @Autowired SubscriptionPeriodGrantService periodGrantService;
     @Autowired SubscriptionPeriodGrantItemService periodGrantItemService;
+    @Autowired SubscriptionPeriodUsageFence usageFence;
     @Autowired CreditLedgerService creditLedgerService;
     @Autowired CreditExpiryService creditExpiryService;
     @Autowired SubscriptionCreditScheduler subscriptionCreditScheduler;
@@ -146,7 +149,7 @@ class SubscriptionPersistencePostgresTest {
         assertThat(sagaFixResult.getExitCode()).withFailMessage(sagaFixResult.getStderr()).isZero();
         UUID legacySubscriptionId = UUID.randomUUID();
         UUID legacyPeriodId = UUID.randomUUID();
-        LocalDateTime legacyStart = LocalDateTime.now().minusDays(1);
+        LocalDateTime legacyStart = LocalDateTime.now().minusDays(1).truncatedTo(ChronoUnit.MICROS);
         jdbcTemplate.update("""
                 INSERT INTO subscriptions (subscription_id,user_id,product_code,status,service_start_at,service_end_at,
                     total_price_krw,monthly_credits,term_months,period_count,refund_per_period_krw,policy_version,
@@ -396,7 +399,8 @@ class SubscriptionPersistencePostgresTest {
 
         UUID reservationId = UUID.randomUUID();
         creditLedgerService.reserve(userId, 1_000L, "reservation:" + reservationId, reservationId, "expiry race");
-        LocalDateTime firstExpiry = LocalDateTime.now(ApplicationClockConfig.SEOUL_ZONE).minusSeconds(1);
+        LocalDateTime firstExpiry = LocalDateTime.now(ApplicationClockConfig.SEOUL_ZONE).minusSeconds(1)
+                .truncatedTo(ChronoUnit.MICROS);
         com.java.bukae.user.entity.credit.CreditBucket reservedPlan =
                 creditBucketRepository.findById(plan.getBucketId()).orElseThrow();
         org.springframework.test.util.ReflectionTestUtils.setField(reservedPlan, "expiresAt", firstExpiry);
@@ -436,7 +440,14 @@ class SubscriptionPersistencePostgresTest {
         SubscriptionActivationResult committed = activationService.activate(committedUser, ProductCode.PRO_SIX_MONTH);
         UUID reference = UUID.randomUUID();
         creditLedgerService.reserve(committedUser, 100L, "period-used:" + reference, reference, "beta use");
+        UUID committedEventId = creditEventRepository.findEventIdByReference(reference, CreditEventType.RESERVATION)
+                .orElseThrow();
         creditLedgerService.settle(reference, 1L);
+        CreditEvent committedEvent = creditEventRepository.findById(committedEventId).orElseThrow();
+        assertThatThrownBy(() -> usageFence.revalidate(committedEvent,
+                new SubscriptionPeriodUsageFence.LockedUsage(
+                        UUID.randomUUID(), committedUser, committedEvent.getCreatedAt(), null)))
+                .isInstanceOf(BusinessException.class);
         SubscriptionPeriod used = periodRepository.findById(
                 committed.periods().getFirst().getSubscriptionPeriodId()).orElseThrow();
         assertThat(used.getStatus()).isEqualTo(SubscriptionPeriodStatus.USED);

@@ -14,6 +14,7 @@ import java.util.UUID;
 
 public interface CreditEventRepository extends JpaRepository<CreditEvent, UUID> {
     interface SettlementContext {
+        UUID getEventId();
         UUID getUserId();
         LocalDateTime getReservedAt();
     }
@@ -37,7 +38,7 @@ public interface CreditEventRepository extends JpaRepository<CreditEvent, UUID> 
     Optional<Long> findRequestedAmountByEventId(@Param("eventId") UUID eventId);
 
     @Query(value = """
-            SELECT user_id AS "userId", created_at AS "reservedAt"
+            SELECT event_id AS "eventId", user_id AS "userId", created_at AS "reservedAt"
             FROM credit_events
             WHERE event_id = :eventId AND event_type = 'RESERVATION'
             """, nativeQuery = true)

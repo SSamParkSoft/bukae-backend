@@ -27,7 +27,9 @@ public class SubscriptionPeriodUsageFence {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         SubscriptionPeriodRepository.UsagePeriodCandidate candidate = periodRepository
                 .findUsagePeriod(context.getUserId(), context.getReservedAt()).orElse(null);
-        if (candidate == null) return new LockedUsage(context.getUserId(), context.getReservedAt(), null);
+        if (candidate == null) {
+            return new LockedUsage(context.getEventId(), context.getUserId(), context.getReservedAt(), null);
+        }
         Subscription subscription = subscriptionRepository.findByIdForUpdate(candidate.getSubscriptionId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT));
         SubscriptionPeriod period = periodRepository.findByIdForUpdate(candidate.getPeriodId())
@@ -38,12 +40,12 @@ public class SubscriptionPeriodUsageFence {
                 || !context.getReservedAt().isBefore(period.getPeriodEndAt())) {
             throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
         }
-        return new LockedUsage(context.getUserId(), context.getReservedAt(), period);
+        return new LockedUsage(context.getEventId(), context.getUserId(), context.getReservedAt(), period);
     }
 
     public void revalidate(CreditEvent event, LockedUsage usage) {
-        if (!Objects.equals(event.getUserId(), usage.userId())
-                || !Objects.equals(event.getCreatedAt(), usage.reservedAt())) {
+        if (!Objects.equals(event.getEventId(), usage.eventId())
+                || !Objects.equals(event.getUserId(), usage.userId())) {
             throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
         }
     }
@@ -54,5 +56,5 @@ public class SubscriptionPeriodUsageFence {
         }
     }
 
-    public record LockedUsage(UUID userId, LocalDateTime reservedAt, SubscriptionPeriod period) { }
+    public record LockedUsage(UUID eventId, UUID userId, LocalDateTime reservedAt, SubscriptionPeriod period) { }
 }
