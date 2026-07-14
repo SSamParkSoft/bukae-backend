@@ -19,6 +19,14 @@ public class CreditLedgerService {
         return grantService.grantPlan(userId, subscriptionId, periodIndex, periodId, amount, grantedAt);
     }
 
+    public CreditEvent grantTopUp(UUID userId, UUID purchaseId, long amount, LocalDateTime grantedAt) {
+        return grantService.grantTopUp(userId, purchaseId, amount, grantedAt);
+    }
+
+    public CreditEvent refundUnusedTopUp(UUID userId, UUID purchaseId, LocalDateTime refundedAt) {
+        return grantService.refundUnusedTopUp(userId, purchaseId, refundedAt);
+    }
+
     public CreditEvent reserve(UUID userId, long amount, String idempotencyKey, UUID referenceId, String description) {
         return reservationService.reserve(userId, amount, idempotencyKey, referenceId, description);
     }

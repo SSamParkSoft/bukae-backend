@@ -164,7 +164,8 @@ tasks.register('postgresTest', Test) {
     systemProperty 'spring.profiles.active', 'test'
     inputs.files(
             file('../ops/database/2026-07-13-credit-policy-v1-schema.sql'),
-            file('../ops/database/2026-07-13-dev-test-credit-reset.sql'))
+            file('../ops/database/2026-07-13-dev-test-credit-reset.sql'),
+            file('../ops/database/2026-07-14-credit-policy-v1-phase3c-top-up.sql'))
 
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath

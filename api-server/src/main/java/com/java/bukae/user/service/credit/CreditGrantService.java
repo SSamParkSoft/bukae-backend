@@ -17,12 +17,15 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class CreditGrantService {
     private static final String PLAN_GRANT_PREFIX = "plan:v1:";
+    private static final String TOP_UP_GRANT_PREFIX = "topup:v1:";
+    private static final String TOP_UP_REFUND_PREFIX = "topup-refund:v1:";
 
     private final BetaCreditGrantService betaCreditGrantService;
     private final CreditBucketRepository bucketRepository;
     private final CreditEventRepository eventRepository;
     private final CreditAllocationRepository allocationRepository;
     private final CreditHistoryRepository historyRepository;
+    private final UserCreditRepository userCreditRepository;
 
     @Transactional
     public CreditEvent grantPlan(
@@ -73,6 +76,89 @@ public class CreditGrantService {
                 .userId(userId).type(CreditType.EVENT).status(CreditStatus.SUCCESS).amount(amount)
                 .balanceSnapshot(balanceSnapshot).description(description).referenceId(periodId).build());
         wallet.addBalance(amount, history.getId());
+        return event;
+    }
+
+    @Transactional
+    public CreditEvent grantTopUp(UUID userId, UUID purchaseId, long amount, LocalDateTime grantedAt) {
+        if (userId == null || purchaseId == null || amount <= 0 || grantedAt == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+        }
+        UserCredit wallet = betaCreditGrantService.ensureGranted(userId);
+        String grantKey = TOP_UP_GRANT_PREFIX + purchaseId;
+        eventRepository.lockIdempotencyKey(grantKey);
+        Optional<CreditEvent> duplicate = eventRepository.findByIdempotencyKey(grantKey);
+        if (duplicate.isPresent()) {
+            CreditEvent existing = duplicate.get();
+            if (!Objects.equals(existing.getUserId(), userId)
+                    || !Objects.equals(existing.getReferenceId(), purchaseId)
+                    || !Objects.equals(existing.getRequestedAmount(), amount)
+                    || existing.getEventType() != CreditEventType.GRANT) {
+                throw new BusinessException(ErrorCode.CREDIT_IDEMPOTENCY_CONFLICT);
+            }
+            return existing;
+        }
+
+        UUID bucketId = UUID.randomUUID();
+        UUID eventId = UUID.randomUUID();
+        long balanceSnapshot = wallet.getBalance() + amount;
+        String description = "Pro 크레딧 충전";
+        bucketRepository.save(CreditBucket.builder()
+                .bucketId(bucketId).userId(userId).bucketType(CreditBucketType.TOP_UP)
+                .grantKey(grantKey).grantedAmount(amount).availableAmount(amount).reservedAmount(0L)
+                .grantedAt(grantedAt).expiresAt(null).build());
+        CreditEvent event = eventRepository.save(CreditEvent.builder()
+                .eventId(eventId).userId(userId).eventType(CreditEventType.GRANT)
+                .status(CreditEventStatus.SETTLED).requestedAmount(amount).committedAmount(amount)
+                .releasedAmount(0L).balanceSnapshot(balanceSnapshot).idempotencyKey(grantKey)
+                .referenceId(purchaseId).description(description)
+                .settlementReason(CreditSettlementReason.SUCCESS).settledAt(grantedAt).build());
+        allocationRepository.save(CreditAllocation.builder()
+                .allocationId(UUID.randomUUID()).userId(userId).creditEventId(eventId)
+                .creditBucketId(bucketId).allocatedAmount(amount).committedAmount(amount).releasedAmount(0L).build());
+        CreditHistory history = historyRepository.save(CreditHistory.builder()
+                .userId(userId).type(CreditType.CHARGE).status(CreditStatus.SUCCESS).amount(amount)
+                .balanceSnapshot(balanceSnapshot).description(description).referenceId(purchaseId).build());
+        wallet.addBalance(amount, history.getId());
+        return event;
+    }
+
+    @Transactional
+    public CreditEvent refundUnusedTopUp(UUID userId, UUID purchaseId, LocalDateTime refundedAt) {
+        if (userId == null || purchaseId == null || refundedAt == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+        }
+        UserCredit wallet = userCreditRepository.findByIdForUpdate(userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.CREDIT_STATE_MIGRATION_REQUIRED));
+        CreditBucket bucket = bucketRepository.findByGrantKeyForUpdate(TOP_UP_GRANT_PREFIX + purchaseId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (!bucket.getUserId().equals(userId) || bucket.getBucketType() != CreditBucketType.TOP_UP
+                || bucket.getReservedAmount() != 0L || !bucket.getAvailableAmount().equals(bucket.getGrantedAmount())) {
+            throw new BusinessException(ErrorCode.TOP_UP_REFUND_NOT_ALLOWED);
+        }
+
+        String refundKey = TOP_UP_REFUND_PREFIX + purchaseId;
+        eventRepository.lockIdempotencyKey(refundKey);
+        Optional<CreditEvent> duplicate = eventRepository.findByIdempotencyKey(refundKey);
+        if (duplicate.isPresent()) return duplicate.get();
+
+        long amount = bucket.revokeUnusedTopUp();
+        long balanceSnapshot = wallet.getBalance() - amount;
+        UUID eventId = UUID.randomUUID();
+        String description = "미사용 충전 크레딧 환불 회수";
+        CreditHistory history = historyRepository.save(CreditHistory.builder()
+                .userId(userId).type(CreditType.PURCHASE_REFUND).status(CreditStatus.SUCCESS).amount(-amount)
+                .balanceSnapshot(balanceSnapshot).description(description).referenceId(purchaseId).build());
+        wallet.removeBalance(amount, history.getId());
+        CreditEvent event = eventRepository.save(CreditEvent.builder()
+                .eventId(eventId).userId(userId).eventType(CreditEventType.PURCHASE_REFUND)
+                .status(CreditEventStatus.SETTLED).requestedAmount(amount).committedAmount(amount)
+                .releasedAmount(0L).balanceSnapshot(balanceSnapshot).idempotencyKey(refundKey)
+                .referenceId(purchaseId).description(description)
+                .settlementReason(CreditSettlementReason.SUCCESS).settledAt(refundedAt).build());
+        allocationRepository.save(CreditAllocation.builder()
+                .allocationId(UUID.randomUUID()).userId(userId).creditEventId(eventId)
+                .creditBucketId(bucket.getBucketId()).allocatedAmount(amount).committedAmount(amount).releasedAmount(0L).build());
         return event;
     }
 }

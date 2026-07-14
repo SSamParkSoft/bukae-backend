@@ -22,6 +22,10 @@ public interface CreditBucketRepository extends JpaRepository<CreditBucket, UUID
 
     Optional<CreditBucket> findByGrantKey(String grantKey);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT bucket FROM CreditBucket bucket WHERE bucket.grantKey = :grantKey")
+    Optional<CreditBucket> findByGrantKeyForUpdate(@Param("grantKey") String grantKey);
+
     long countByUserId(UUID userId);
     List<CreditBucket> findByUserId(UUID userId);
 

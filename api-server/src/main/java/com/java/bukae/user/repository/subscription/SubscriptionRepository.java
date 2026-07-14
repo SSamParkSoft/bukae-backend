@@ -19,4 +19,14 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, UUID
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT subscription FROM Subscription subscription WHERE subscription.subscriptionId = :subscriptionId")
     Optional<Subscription> findByIdForUpdate(@Param("subscriptionId") UUID subscriptionId);
+
+    @Query(value = """
+            SELECT * FROM subscriptions
+            WHERE user_id = :userId
+              AND status IN ('ACTIVE', 'CANCEL_SCHEDULED')
+            ORDER BY created_at DESC, subscription_id DESC
+            LIMIT 1
+            FOR UPDATE
+            """, nativeQuery = true)
+    Optional<Subscription> findTopUpQualifyingByUserIdForUpdate(@Param("userId") UUID userId);
 }

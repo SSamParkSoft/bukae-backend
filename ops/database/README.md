@@ -200,3 +200,7 @@ Phase 3B는 새 컬럼 없이 기존 Phase 2B/3A 인덱스와 unique key를 사�
 구독 terminal/refund 전이와 지급의 고정 잠금 순서는 `subscriptions → subscription_periods`이며, 향후 환불 구현도 이 순서를 따라야 합니다. 크레딧 만료는 advisory claim 뒤 `user_credits → credit_buckets` 순서를 유지합니다.
 
 이 런타임에도 PG 결제, purchase endpoint, top-up, 취소·환불 금액 계산, period `USED` 판정, account API는 포함하지 않습니다.
+
+### Phase 3C 충전 런타임 주의사항
+
+`2026-07-14-credit-policy-v1-phase3c-top-up.sql`은 Phase 3A 이후 적용합니다. 구매 명령은 `BILLING_PURCHASE_ENABLED=false`이면 입력·자격·결제 adapter보다 먼저 차단되며 public controller나 외부 PG 승인/취소 호출은 없습니다. 운영 profile은 disabled adapter만 사용하고 local/test profile만 manual 상태 adapter를 사용합니다. 결제 완료와 환불은 항상 `top_up_purchases → user_credits`로 시작하고, 기존 버킷을 회수하는 환불은 이어서 `credit_buckets → credit_events/credit_allocations` 순서로 잠급니다. 충전 환불은 정상 committed 사용과 outstanding reservation이 모두 없을 때만 가능하며 system failure full release 뒤에는 다시 허용됩니다.

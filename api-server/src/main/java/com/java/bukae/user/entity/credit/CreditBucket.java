@@ -67,4 +67,13 @@ public class CreditBucket extends BaseTimeEntity {
         availableAmount = 0L;
         return expired;
     }
+
+    public long revokeUnusedTopUp() {
+        if (bucketType != CreditBucketType.TOP_UP || reservedAmount != 0L || !availableAmount.equals(grantedAmount)) {
+            throw new IllegalStateException("사용 또는 예약된 충전 크레딧은 회수할 수 없습니다.");
+        }
+        long revoked = availableAmount;
+        availableAmount = 0L;
+        return revoked;
+    }
 }
