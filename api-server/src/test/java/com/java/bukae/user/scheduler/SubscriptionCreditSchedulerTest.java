@@ -4,6 +4,8 @@ import com.java.bukae.config.ApplicationClockConfig;
 import com.java.bukae.user.repository.credit.CreditBucketRepository;
 import com.java.bukae.user.service.credit.CreditExpiryService;
 import com.java.bukae.user.service.subscription.SubscriptionPeriodGrantService;
+import com.java.bukae.user.service.subscription.SubscriptionEndingService;
+import com.java.bukae.user.service.subscription.SubscriptionRefundReconciliationService;
 import org.junit.jupiter.api.Test;
 
 import java.time.*;
@@ -36,7 +38,9 @@ class SubscriptionCreditSchedulerTest {
             given(expiry.expireAvailable(candidate.getBucketId(), now)).willThrow(new IllegalStateException("poison"));
         }
 
-        new SubscriptionCreditScheduler(grants, buckets, expiry, clock).expirePlanCredits();
+        new SubscriptionCreditScheduler(grants, buckets, expiry, clock,
+                mock(SubscriptionEndingService.class),
+                mock(SubscriptionRefundReconciliationService.class)).expirePlanCredits();
 
         verify(expiry).expireAvailable(healthy.getBucketId(), now);
     }

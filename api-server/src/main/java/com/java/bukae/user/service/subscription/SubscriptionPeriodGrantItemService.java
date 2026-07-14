@@ -33,14 +33,16 @@ public class SubscriptionPeriodGrantItemService {
         creditLedgerService.grantPlan(
                 period.getUserId(), period.getSubscriptionId(), period.getPeriodIndex(),
                 period.getSubscriptionPeriodId(), period.getCreditAmount(), now);
-        period.markGranted();
+        period.markGranted(now);
         return true;
     }
 
     private boolean isEligible(Subscription subscription, SubscriptionPeriod period, LocalDateTime now) {
         return period != null
                 && period.getSubscriptionId().equals(subscription.getSubscriptionId())
-                && period.getStatus() == SubscriptionPeriodStatus.SCHEDULED
+                && (period.getStatus() == SubscriptionPeriodStatus.SCHEDULED
+                    || period.getStatus() == SubscriptionPeriodStatus.USED)
+                && period.getGrantedAt() == null
                 && !period.getPeriodStartAt().isAfter(now)
                 && period.getPeriodStartAt().isBefore(subscription.getServiceEndAt())
                 && subscription.getStatus() != SubscriptionStatus.REFUNDED;

@@ -68,6 +68,8 @@ public enum ErrorCode {
     TOP_UP_NOT_ELIGIBLE(HttpStatus.FORBIDDEN, "P006", "현재 Pro 구독으로는 크레딧을 충전할 수 없습니다."),
     PAYMENT_STATE_CONFLICT(HttpStatus.CONFLICT, "P007", "결제 상태가 요청과 일치하지 않습니다."),
     TOP_UP_REFUND_NOT_ALLOWED(HttpStatus.CONFLICT, "P008", "사용 또는 예약된 충전 크레딧은 환불할 수 없습니다."),
+    SUBSCRIPTION_REFUND_NOT_ALLOWED(HttpStatus.CONFLICT, "P009", "사용 또는 예약된 구독 기간은 환불할 수 없습니다."),
+    SUBSCRIPTION_REFUND_DISABLED(HttpStatus.SERVICE_UNAVAILABLE, "P010", "구독 현금 환불 기능이 비활성화되어 있습니다."),
 
     // =========================================================================
     // Domain: Video & Job (도메인 비즈니스)

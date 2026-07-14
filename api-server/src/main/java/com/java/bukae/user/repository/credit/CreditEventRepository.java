@@ -8,10 +8,15 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import jakarta.persistence.LockModeType;
 import java.util.Optional;
+import java.time.LocalDateTime;
 
 import java.util.UUID;
 
 public interface CreditEventRepository extends JpaRepository<CreditEvent, UUID> {
+    interface SettlementContext {
+        UUID getUserId();
+        LocalDateTime getReservedAt();
+    }
 
     @Query(value = "select pg_advisory_xact_lock(hashtextextended(:idempotencyKey, 0))::text", nativeQuery = true)
     String lockIdempotencyKey(@Param("idempotencyKey") String idempotencyKey);
@@ -30,6 +35,13 @@ public interface CreditEventRepository extends JpaRepository<CreditEvent, UUID> 
 
     @Query("SELECT event.requestedAmount FROM CreditEvent event WHERE event.eventId = :eventId")
     Optional<Long> findRequestedAmountByEventId(@Param("eventId") UUID eventId);
+
+    @Query(value = """
+            SELECT user_id AS "userId", created_at AS "reservedAt"
+            FROM credit_events
+            WHERE event_id = :eventId AND event_type = 'RESERVATION'
+            """, nativeQuery = true)
+    Optional<SettlementContext> findSettlementContext(@Param("eventId") UUID eventId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT event FROM CreditEvent event WHERE event.eventId = :eventId")

@@ -199,6 +199,10 @@ Phase 3B는 새 컬럼 없이 기존 Phase 2B/3A 인덱스와 unique key를 사�
 
 구독 terminal/refund 전이와 지급의 고정 잠금 순서는 `subscriptions → subscription_periods`이며, 향후 환불 구현도 이 순서를 따라야 합니다. 크레딧 만료는 advisory claim 뒤 `user_credits → credit_buckets` 순서를 유지합니다.
 
+### Phase 3D 구독 사용·해지·환불·Account
+
+Phase 3C 뒤 `2026-07-14-credit-policy-v1-phase3d-subscription-lifecycle.sql`을 적용합니다. 이 additive DDL은 예약 발생 시각 기준 period 사용 감사 컬럼, 해지 종료 keyset, 구독 환불 prepare/review 상태와 reconciliation index를 추가하고 기존 데이터를 보존합니다. 런타임 락 순서는 `project → work item → subscriptions → subscription_periods → user_credits/credit ledger`이며 현금 환불 port 호출은 DB 트랜잭션 밖에서만 수행합니다. 운영 adapter는 fail-closed이고 local/test manual adapter만 활성화됩니다. public 현금 환불 endpoint는 없습니다.
+
 이 런타임에도 PG 결제, purchase endpoint, top-up, 취소·환불 금액 계산, period `USED` 판정, account API는 포함하지 않습니다.
 
 ### Phase 3C 충전 런타임 주의사항

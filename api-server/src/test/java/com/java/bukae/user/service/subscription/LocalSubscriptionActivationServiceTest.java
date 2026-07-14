@@ -93,7 +93,7 @@ class LocalSubscriptionActivationServiceTest {
         assertThatThrownBy(subscription::scheduleCancellation).isInstanceOf(IllegalStateException.class);
 
         period.markGranted();
-        period.markUsed();
+        period.markUsed(LocalDateTime.of(2026, 7, 14, 10, 1));
         assertThat(period.getStatus()).isEqualTo(SubscriptionPeriodStatus.USED);
         period.markRefunded();
         assertThat(period.getStatus()).isEqualTo(SubscriptionPeriodStatus.REFUNDED);

@@ -18,6 +18,8 @@ import com.java.bukae.user.service.credit.CreditGrantService;
 import com.java.bukae.user.service.credit.CreditReservationService;
 import com.java.bukae.user.service.credit.CreditLedgerService;
 import com.java.bukae.user.service.credit.CreditExpiryService;
+import com.java.bukae.user.service.payment.ManualSubscriptionRefundAdapter;
+import com.java.bukae.user.service.payment.RefundOutcome;
 import com.java.bukae.user.scheduler.SubscriptionCreditScheduler;
 import com.java.bukae.user.entity.credit.CreditBucketType;
 import com.java.bukae.user.entity.credit.CreditEvent;
@@ -69,7 +71,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         BetaCreditGrantService.class, CreditGrantService.class, CreditReservationService.class,
         CreditLedgerService.class, CreditExpiryService.class,
         LocalSubscriptionActivationService.class, SubscriptionPeriodGrantItemService.class,
-        SubscriptionPeriodGrantService.class, SubscriptionCreditScheduler.class})
+        SubscriptionPeriodGrantService.class, SubscriptionPeriodUsageFence.class,
+        SubscriptionCancellationService.class, SubscriptionEndingItemService.class, SubscriptionEndingService.class,
+        SubscriptionRefundPolicy.class, SubscriptionRefundTransactionService.class,
+        SubscriptionRefundApplicationService.class, ManualSubscriptionRefundAdapter.class,
+        SubscriptionRefundReconciliationItemService.class, SubscriptionRefundReconciliationService.class,
+        SubscriptionCreditScheduler.class})
 class SubscriptionPersistencePostgresTest {
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
@@ -101,6 +108,12 @@ class SubscriptionPersistencePostgresTest {
     @Autowired CreditLedgerService creditLedgerService;
     @Autowired CreditExpiryService creditExpiryService;
     @Autowired SubscriptionCreditScheduler subscriptionCreditScheduler;
+    @Autowired SubscriptionCancellationService cancellationService;
+    @Autowired SubscriptionEndingItemService endingItemService;
+    @Autowired SubscriptionRefundApplicationService refundService;
+    @Autowired SubscriptionRefundTransactionService refundTransactionService;
+    @Autowired ManualSubscriptionRefundAdapter subscriptionRefundAdapter;
+    @Autowired SubscriptionRefundReconciliationService refundReconciliationService;
     @Autowired PlatformTransactionManager transactionManager;
 
     @Test
@@ -131,12 +144,36 @@ class SubscriptionPersistencePostgresTest {
                 "2026-07-14-credit-policy-v1-phase3c-refund-saga-fix.sql").normalize();
         var sagaFixResult = executePsql(sagaFix, "/tmp/credit-policy-v1-phase3c-refund-saga-fix.sql");
         assertThat(sagaFixResult.getExitCode()).withFailMessage(sagaFixResult.getStderr()).isZero();
+        UUID legacySubscriptionId = UUID.randomUUID();
+        UUID legacyPeriodId = UUID.randomUUID();
+        LocalDateTime legacyStart = LocalDateTime.now().minusDays(1);
+        jdbcTemplate.update("""
+                INSERT INTO subscriptions (subscription_id,user_id,product_code,status,service_start_at,service_end_at,
+                    total_price_krw,monthly_credits,term_months,period_count,refund_per_period_krw,policy_version,
+                    version,created_at,updated_at)
+                VALUES (?,?, 'PRO_SIX_MONTH','ACTIVE',?,?,41400,7000,6,6,6900,'v1',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+                """, legacySubscriptionId, legacyUserId, legacyStart, legacyStart.plusMonths(6));
+        jdbcTemplate.update("""
+                INSERT INTO subscription_periods (subscription_period_id,subscription_id,user_id,period_index,
+                    period_start_at,period_end_at,status,credit_amount,refund_amount_krw,version,created_at,updated_at)
+                VALUES (?,?,?,1,?,?,'GRANTED',7000,6900,0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+                """, legacyPeriodId, legacySubscriptionId, legacyUserId, legacyStart, legacyStart.plusMonths(1));
+        Path phase3d = Path.of(System.getProperty("user.dir"), "..", "ops", "database",
+                "2026-07-14-credit-policy-v1-phase3d-subscription-lifecycle.sql").normalize();
+        var phase3dResult = executePsql(phase3d, "/tmp/credit-policy-v1-phase3d-subscription-lifecycle.sql");
+        assertThat(phase3dResult.getExitCode()).withFailMessage(phase3dResult.getStderr()).isZero();
 
         assertThat(userCreditRepository.findById(legacyUserId).orElseThrow().getBalance()).isEqualTo(legacyBalance);
         assertThat(creditBucketRepository.findById(legacyBucketId)).isPresent();
         assertThat(creditEventRepository.findById(legacyEventId)).isPresent();
         assertThat(creditEventRepository.countByUserIdAndEventType(legacyUserId, CreditEventType.GRANT)).isEqualTo(1L);
         assertThat(creditAllocationRepository.countByUserId(legacyUserId)).isEqualTo(1L);
+        assertThat(subscriptionRepository.findById(legacySubscriptionId)).isPresent()
+                .get().extracting(Subscription::getStatus).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(periodRepository.findById(legacyPeriodId)).isPresent().get().satisfies(period -> {
+            assertThat(period.getStatus()).isEqualTo(SubscriptionPeriodStatus.GRANTED);
+            assertThat(period.getGrantedAt()).isEqualTo(legacyStart);
+        });
         validatePhase3aSchema();
 
         UUID subscriberId = createUser("subscriber");
@@ -153,6 +190,9 @@ class SubscriptionPersistencePostgresTest {
         Path phase3a = Path.of(System.getProperty("user.dir"), "..", "ops", "database",
                 "2026-07-14-credit-policy-v1-phase3a-subscriptions.sql").normalize();
         assertThat(executePsql(phase3a, "/tmp/credit-policy-v1-phase3a-constraints.sql").getExitCode()).isZero();
+        Path phase3d = Path.of(System.getProperty("user.dir"), "..", "ops", "database",
+                "2026-07-14-credit-policy-v1-phase3d-subscription-lifecycle.sql").normalize();
+        assertThat(executePsql(phase3d, "/tmp/credit-policy-v1-phase3d-constraints.sql").getExitCode()).isZero();
         UUID userId = createUser("unique");
         SubscriptionActivationResult active = activationService.activate(userId, ProductCode.PRO_MONTHLY);
         Subscription original = active.subscription();
@@ -387,6 +427,231 @@ class SubscriptionPersistencePostgresTest {
         assertThat(available).isEqualTo(3_000L);
         assertThat(creditAllocationRepository.countByUserId(userId)).isEqualTo(5L);
         assertThat(creditHistoryRepository.countByUserId(userId)).isEqualTo(6L);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void reservationSettlement_shouldUseOriginalPeriodRegardlessOfBucketAndIgnoreFullRelease() {
+        UUID committedUser = createUser("period-used-beta");
+        SubscriptionActivationResult committed = activationService.activate(committedUser, ProductCode.PRO_SIX_MONTH);
+        UUID reference = UUID.randomUUID();
+        creditLedgerService.reserve(committedUser, 100L, "period-used:" + reference, reference, "beta use");
+        creditLedgerService.settle(reference, 1L);
+        SubscriptionPeriod used = periodRepository.findById(
+                committed.periods().getFirst().getSubscriptionPeriodId()).orElseThrow();
+        assertThat(used.getStatus()).isEqualTo(SubscriptionPeriodStatus.USED);
+        assertThat(used.getUsedAt()).isNotNull();
+        assertThat(periodGrantItemService.grantIfDue(used.getSubscriptionPeriodId(), LocalDateTime.now().plusMinutes(1)))
+                .isTrue();
+        assertThat(periodRepository.findById(used.getSubscriptionPeriodId()).orElseThrow().getStatus())
+                .isEqualTo(SubscriptionPeriodStatus.USED);
+
+        UUID releasedUser = createUser("period-full-release");
+        SubscriptionActivationResult released = activationService.activate(releasedUser, ProductCode.PRO_SIX_MONTH);
+        UUID releasedReference = UUID.randomUUID();
+        creditLedgerService.reserve(releasedUser, 100L, "period-release:" + releasedReference,
+                releasedReference, "system release");
+        creditLedgerService.releaseSystemFailure(releasedReference);
+        assertThat(periodRepository.findById(released.periods().getFirst().getSubscriptionPeriodId())
+                .orElseThrow().getStatus()).isEqualTo(SubscriptionPeriodStatus.SCHEDULED);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void cancellation_shouldRemainEligibleUntilEndAndAllowNewSubscriptionIdentityAfterEnding() {
+        UUID userId = createUser("cancel-lifecycle");
+        SubscriptionActivationResult first = activationService.activate(userId, ProductCode.PRO_MONTHLY);
+        Subscription cancelled = cancellationService.cancel(userId);
+        Subscription duplicate = cancellationService.cancel(userId);
+        assertThat(cancelled.getStatus()).isEqualTo(SubscriptionStatus.CANCEL_SCHEDULED);
+        assertThat(cancelled.getCancelRequestedAt()).isNotNull();
+        assertThat(duplicate.getSubscriptionId()).isEqualTo(cancelled.getSubscriptionId());
+        assertThat(endingItemService.endIfDue(cancelled.getSubscriptionId(), cancelled.getServiceEndAt().minusSeconds(1)))
+                .isFalse();
+        assertThat(endingItemService.endIfDue(cancelled.getSubscriptionId(), cancelled.getServiceEndAt()))
+                .isTrue();
+        SubscriptionActivationResult second = activationService.activate(userId, ProductCode.PRO_MONTHLY);
+        assertThat(second.subscription().getSubscriptionId()).isNotEqualTo(first.subscription().getSubscriptionId());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void concurrentCancellationAndDueGrant_shouldUseSubscriptionThenPeriodOrder() throws Exception {
+        UUID userId = createUser("cancel-grant-race");
+        SubscriptionActivationResult activation = activationService.activate(userId, ProductCode.PRO_MONTHLY);
+        SubscriptionPeriod period = activation.periods().getFirst();
+        CountDownLatch start = new CountDownLatch(1);
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<?> cancel = executor.submit(() -> { start.await(); return cancellationService.cancel(userId); });
+            Future<?> grant = executor.submit(() -> { start.await(); return periodGrantItemService.grantIfDue(
+                    period.getSubscriptionPeriodId(), LocalDateTime.now().plusMinutes(1)); });
+            start.countDown();
+            cancel.get(10, TimeUnit.SECONDS);
+            assertThat(grant.get(10, TimeUnit.SECONDS)).isEqualTo(true);
+        }
+        assertThat(subscriptionRepository.findById(activation.subscription().getSubscriptionId()).orElseThrow().getStatus())
+                .isEqualTo(SubscriptionStatus.CANCEL_SCHEDULED);
+        assertThat(periodRepository.findById(period.getSubscriptionPeriodId()).orElseThrow().getStatus())
+                .isEqualTo(SubscriptionPeriodStatus.GRANTED);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void sixMonthRefund_shouldHoldCurrentCreditsAndReconcileUnknownWithoutDuplicateLedger() {
+        UUID userId = createUser("six-refund-review");
+        SubscriptionActivationResult activation = activationService.activate(userId, ProductCode.PRO_SIX_MONTH);
+        SubscriptionPeriod current = activation.periods().getFirst();
+        assertThat(periodGrantItemService.grantIfDue(current.getSubscriptionPeriodId(), LocalDateTime.now().plusMinutes(1)))
+                .isTrue();
+
+        Subscription review = refundService.requestRefund(activation.subscription().getSubscriptionId());
+        assertThat(review.getStatus()).isEqualTo(SubscriptionStatus.REVIEW_REQUIRED);
+        UUID attemptId = review.getRefundAttemptId();
+        assertThat(review.getRefundAmountKrw()).isEqualTo(41_400L);
+        assertThat(creditBucketRepository.findByGrantKey(
+                "plan:v1:" + activation.subscription().getSubscriptionId() + ":1").orElseThrow())
+                .satisfies(bucket -> {
+                    assertThat(bucket.getAvailableAmount()).isZero();
+                    assertThat(bucket.getRefundHeldAmount()).isEqualTo(7_000L);
+                });
+
+        subscriptionRefundAdapter.setOutcome(activation.subscription().getSubscriptionId(), RefundOutcome.SUCCEEDED);
+        assertThat(refundReconciliationService.reconcileReviews()).isEqualTo(1);
+        Subscription refunded = subscriptionRepository.findById(activation.subscription().getSubscriptionId()).orElseThrow();
+        assertThat(refunded.getStatus()).isEqualTo(SubscriptionStatus.REFUNDED);
+        assertThat(refunded.getRefundAttemptId()).isEqualTo(attemptId);
+        assertThat(periodRepository.findBySubscriptionIdOrderByPeriodIndex(refunded.getSubscriptionId()))
+                .allSatisfy(period -> assertThat(period.getStatus()).isEqualTo(SubscriptionPeriodStatus.REFUNDED));
+        assertThat(creditEventRepository.countByUserIdAndEventType(userId, CreditEventType.SUBSCRIPTION_REFUND))
+                .isEqualTo(1L);
+        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(3_000L);
+        assertThat(refundService.requestRefund(activation.subscription().getSubscriptionId()).getStatus())
+                .isEqualTo(SubscriptionStatus.REFUNDED);
+        assertThat(creditEventRepository.countByUserIdAndEventType(userId, CreditEventType.SUBSCRIPTION_REFUND))
+                .isEqualTo(1L);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void sixMonthRefundFailure_shouldCompensateHoldAndAllowFreshAttempt() {
+        UUID userId = createUser("six-refund-failure");
+        SubscriptionActivationResult activation = activationService.activate(userId, ProductCode.PRO_SIX_MONTH);
+        SubscriptionPeriod current = activation.periods().getFirst();
+        periodGrantItemService.grantIfDue(current.getSubscriptionPeriodId(), LocalDateTime.now().plusMinutes(1));
+        subscriptionRefundAdapter.setOutcome(activation.subscription().getSubscriptionId(), RefundOutcome.FAILED);
+
+        Subscription restored = refundService.requestRefund(activation.subscription().getSubscriptionId());
+        assertThat(restored.getStatus()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(restored.getRefundAttemptId()).isNull();
+        assertThat(creditBucketRepository.findByGrantKey(
+                "plan:v1:" + activation.subscription().getSubscriptionId() + ":1").orElseThrow())
+                .satisfies(bucket -> {
+                    assertThat(bucket.getAvailableAmount()).isEqualTo(7_000L);
+                    assertThat(bucket.getRefundHeldAmount()).isZero();
+                });
+        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(10_000L);
+
+        subscriptionRefundAdapter.setOutcome(activation.subscription().getSubscriptionId(), RefundOutcome.SUCCEEDED);
+        assertThat(refundService.requestRefund(activation.subscription().getSubscriptionId()).getStatus())
+                .isEqualTo(SubscriptionStatus.REFUNDED);
+        assertThat(creditEventRepository.countByUserIdAndEventType(userId, CreditEventType.SUBSCRIPTION_REFUND))
+                .isEqualTo(2L);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void refundFinalizeAndCompensation_shouldUsePreparationPeriodAcrossMonthBoundary() {
+        UUID successUser = createUser("refund-boundary-success");
+        SubscriptionActivationResult success = activationService.activate(successUser, ProductCode.PRO_SIX_MONTH);
+        SubscriptionPeriod successCurrent = success.periods().getFirst();
+        periodGrantItemService.grantIfDue(successCurrent.getSubscriptionPeriodId(), LocalDateTime.now().plusMinutes(1));
+        LocalDateTime preparedAt = successCurrent.getPeriodStartAt().plusDays(1);
+        SubscriptionRefundPreparation successPreparation = refundTransactionService.prepare(
+                success.subscription().getSubscriptionId(), preparedAt);
+
+        refundTransactionService.complete(success.subscription().getSubscriptionId(),
+                successPreparation.attemptId(), successCurrent.getPeriodEndAt().plusSeconds(1));
+
+        assertThat(creditBucketRepository.findByGrantKey(
+                "plan:v1:" + success.subscription().getSubscriptionId() + ":1").orElseThrow())
+                .satisfies(bucket -> {
+                    assertThat(bucket.getAvailableAmount()).isZero();
+                    assertThat(bucket.getRefundHeldAmount()).isZero();
+                });
+        assertThat(creditEventRepository.countByUserIdAndEventType(
+                successUser, CreditEventType.SUBSCRIPTION_REFUND)).isEqualTo(1L);
+
+        UUID failureUser = createUser("refund-boundary-failure");
+        SubscriptionActivationResult failure = activationService.activate(failureUser, ProductCode.PRO_SIX_MONTH);
+        SubscriptionPeriod failureCurrent = failure.periods().getFirst();
+        periodGrantItemService.grantIfDue(failureCurrent.getSubscriptionPeriodId(), LocalDateTime.now().plusMinutes(1));
+        SubscriptionRefundPreparation failurePreparation = refundTransactionService.prepare(
+                failure.subscription().getSubscriptionId(), failureCurrent.getPeriodStartAt().plusDays(1));
+
+        refundTransactionService.compensate(failure.subscription().getSubscriptionId(),
+                failurePreparation.attemptId(), failureCurrent.getPeriodEndAt().plusSeconds(1));
+
+        assertThat(creditBucketRepository.findByGrantKey(
+                "plan:v1:" + failure.subscription().getSubscriptionId() + ":1").orElseThrow())
+                .satisfies(bucket -> {
+                    assertThat(bucket.getAvailableAmount()).isEqualTo(7_000L);
+                    assertThat(bucket.getRefundHeldAmount()).isZero();
+                });
+        assertThat(subscriptionRepository.findById(failure.subscription().getSubscriptionId()).orElseThrow().getStatus())
+                .isEqualTo(SubscriptionStatus.ACTIVE);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void sixMonthRefund_shouldRejectOutstandingCurrentReservationThenAllowAfterFullRelease() {
+        UUID userId = createUser("six-refund-reserved");
+        SubscriptionActivationResult activation = activationService.activate(userId, ProductCode.PRO_SIX_MONTH);
+        SubscriptionPeriod current = activation.periods().getFirst();
+        periodGrantItemService.grantIfDue(current.getSubscriptionPeriodId(), LocalDateTime.now().plusMinutes(1));
+        UUID reference = UUID.randomUUID();
+        creditLedgerService.reserve(userId, 100L, "refund-reserved:" + reference, reference, "reserved");
+
+        assertThatThrownBy(() -> refundService.requestRefund(activation.subscription().getSubscriptionId()))
+                .isInstanceOf(com.java.bukae.exception.BusinessException.class)
+                .extracting(error -> ((com.java.bukae.exception.BusinessException) error).getErrorCode())
+                .isEqualTo(com.java.bukae.exception.ErrorCode.SUBSCRIPTION_REFUND_NOT_ALLOWED);
+
+        creditLedgerService.releaseSystemFailure(reference);
+        subscriptionRefundAdapter.setOutcome(activation.subscription().getSubscriptionId(), RefundOutcome.SUCCEEDED);
+        assertThat(refundService.requestRefund(activation.subscription().getSubscriptionId()).getStatus())
+                .isEqualTo(SubscriptionStatus.REFUNDED);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void concurrentCommitAndSubscriptionRefund_shouldFenceCurrentPeriodWithoutDeadlock() throws Exception {
+        UUID userId = createUser("commit-refund-race");
+        SubscriptionActivationResult activation = activationService.activate(userId, ProductCode.PRO_SIX_MONTH);
+        SubscriptionPeriod current = activation.periods().getFirst();
+        periodGrantItemService.grantIfDue(current.getSubscriptionPeriodId(), LocalDateTime.now().plusMinutes(1));
+        UUID reference = UUID.randomUUID();
+        creditLedgerService.reserve(userId, 100L, "commit-refund:" + reference, reference, "race");
+        subscriptionRefundAdapter.setOutcome(activation.subscription().getSubscriptionId(), RefundOutcome.SUCCEEDED);
+        CountDownLatch start = new CountDownLatch(1);
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<?> commit = executor.submit(() -> { start.await(); return creditLedgerService.commit(reference); });
+            Future<Boolean> refund = executor.submit(() -> {
+                start.await();
+                try {
+                    refundService.requestRefund(activation.subscription().getSubscriptionId());
+                    return true;
+                } catch (com.java.bukae.exception.BusinessException exception) {
+                    return false;
+                }
+            });
+            start.countDown();
+            commit.get(10, TimeUnit.SECONDS);
+            refund.get(10, TimeUnit.SECONDS);
+        }
+        assertThat(periodRepository.findById(current.getSubscriptionPeriodId()).orElseThrow().getStatus())
+                .isEqualTo(SubscriptionPeriodStatus.USED);
+        assertThat(creditEventRepository.findByReferenceIdAndEventType(reference, CreditEventType.RESERVATION)
+                .orElseThrow().getCommittedAmount()).isEqualTo(100L);
     }
 
     @Test

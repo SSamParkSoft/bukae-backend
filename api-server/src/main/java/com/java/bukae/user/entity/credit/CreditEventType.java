@@ -6,6 +6,7 @@ public enum CreditEventType {
     USE,
     SYSTEM_REFUND,
     PURCHASE_REFUND,
+    SUBSCRIPTION_REFUND,
     EXPIRY,
     ADMIN_ADJUSTMENT
 }

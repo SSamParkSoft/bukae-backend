@@ -39,22 +39,80 @@ public class SubscriptionPeriod extends BaseTimeEntity {
     private Long creditAmount;
     @Column(name = "refund_amount_krw", nullable = false)
     private Long refundAmountKrw;
+    @Column(name = "granted_at")
+    private LocalDateTime grantedAt;
+    @Column(name = "used_at")
+    private LocalDateTime usedAt;
+    @Column(name = "refunded_at")
+    private LocalDateTime refundedAt;
+    @Column(name = "refund_attempt_id", columnDefinition = "uuid")
+    private UUID refundAttemptId;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "refund_previous_status", length = 30)
+    private SubscriptionPeriodStatus refundPreviousStatus;
     @Version @Column(name = "version", nullable = false)
     @Builder.Default
     private Long version = 0L;
 
     public void markGranted() {
-        if (status != SubscriptionPeriodStatus.SCHEDULED) throw new IllegalStateException("예약 기간만 지급할 수 있습니다.");
-        status = SubscriptionPeriodStatus.GRANTED;
+        markGranted(periodStartAt);
     }
 
-    public void markUsed() {
-        if (status != SubscriptionPeriodStatus.GRANTED) throw new IllegalStateException("지급 기간만 사용 처리할 수 있습니다.");
+    public void markGranted(LocalDateTime at) {
+        if (grantedAt != null) return;
+        if (status != SubscriptionPeriodStatus.SCHEDULED && status != SubscriptionPeriodStatus.USED) {
+            throw new IllegalStateException("예약 또는 사용 기간만 지급할 수 있습니다.");
+        }
+        grantedAt = at;
+        if (status == SubscriptionPeriodStatus.SCHEDULED) status = SubscriptionPeriodStatus.GRANTED;
+    }
+
+    public void markUsed(LocalDateTime at) {
+        if (status == SubscriptionPeriodStatus.USED) return;
+        if (status != SubscriptionPeriodStatus.SCHEDULED && status != SubscriptionPeriodStatus.GRANTED) {
+            throw new IllegalStateException("진행 중 기간만 사용 처리할 수 있습니다.");
+        }
         status = SubscriptionPeriodStatus.USED;
+        usedAt = at;
     }
 
     public void markRefunded() {
         if (status == SubscriptionPeriodStatus.REFUNDED) return;
         status = SubscriptionPeriodStatus.REFUNDED;
+    }
+
+    public void prepareRefund(UUID attemptId) {
+        if (status == SubscriptionPeriodStatus.REFUND_PENDING && refundAttemptId.equals(attemptId)) return;
+        if (status == SubscriptionPeriodStatus.USED || status == SubscriptionPeriodStatus.REFUNDED
+                || status == SubscriptionPeriodStatus.REVIEW_REQUIRED) {
+            throw new IllegalStateException("사용 또는 환불된 기간은 환불 준비할 수 없습니다.");
+        }
+        refundPreviousStatus = status;
+        refundAttemptId = attemptId;
+        status = SubscriptionPeriodStatus.REFUND_PENDING;
+    }
+
+    public void markRefundReviewRequired() {
+        if (status == SubscriptionPeriodStatus.REFUND_PENDING || status == SubscriptionPeriodStatus.REVIEW_REQUIRED) {
+            status = SubscriptionPeriodStatus.REVIEW_REQUIRED;
+        }
+    }
+
+    public void completeRefund(LocalDateTime at) {
+        if (status == SubscriptionPeriodStatus.REFUNDED) return;
+        if (status != SubscriptionPeriodStatus.REFUND_PENDING && status != SubscriptionPeriodStatus.REVIEW_REQUIRED) {
+            throw new IllegalStateException("환불 준비 기간만 완료할 수 있습니다.");
+        }
+        status = SubscriptionPeriodStatus.REFUNDED;
+        refundedAt = at;
+    }
+
+    public void compensateRefund() {
+        if (status != SubscriptionPeriodStatus.REFUND_PENDING && status != SubscriptionPeriodStatus.REVIEW_REQUIRED) {
+            throw new IllegalStateException("환불 준비 기간만 복구할 수 있습니다.");
+        }
+        status = refundPreviousStatus;
+        refundAttemptId = null;
+        refundPreviousStatus = null;
     }
 }

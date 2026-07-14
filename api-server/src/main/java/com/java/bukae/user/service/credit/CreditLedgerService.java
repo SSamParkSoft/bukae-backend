@@ -39,6 +39,24 @@ public class CreditLedgerService {
         return grantService.compensateTopUpRefund(userId, purchaseId, attemptId, compensatedAt);
     }
 
+    public Optional<CreditEvent> preparePlanRefund(
+            UUID userId, UUID subscriptionId, int periodIndex, UUID periodId,
+            UUID attemptId, LocalDateTime requestedAt) {
+        return grantService.preparePlanRefund(userId, subscriptionId, periodIndex, periodId, attemptId, requestedAt);
+    }
+
+    public Optional<CreditEvent> completePlanRefund(
+            UUID userId, UUID subscriptionId, int periodIndex, UUID periodId,
+            UUID attemptId, LocalDateTime completedAt) {
+        return grantService.completePlanRefund(userId, subscriptionId, periodIndex, periodId, attemptId, completedAt);
+    }
+
+    public Optional<CreditEvent> compensatePlanRefund(
+            UUID userId, UUID subscriptionId, int periodIndex, UUID periodId,
+            UUID attemptId, LocalDateTime compensatedAt) {
+        return grantService.compensatePlanRefund(userId, subscriptionId, periodIndex, periodId, attemptId, compensatedAt);
+    }
+
     public CreditEvent reserve(UUID userId, long amount, String idempotencyKey, UUID referenceId, String description) {
         return reservationService.reserve(userId, amount, idempotencyKey, referenceId, description);
     }

@@ -43,22 +43,53 @@ public class Subscription extends BaseTimeEntity {
     private Long refundPerPeriodKrw;
     @Column(name = "policy_version", nullable = false, length = 30)
     private String policyVersion;
+    @Column(name = "cancel_requested_at")
+    private LocalDateTime cancelRequestedAt;
+    @Column(name = "ended_at")
+    private LocalDateTime endedAt;
+    @Column(name = "refund_requested_at")
+    private LocalDateTime refundRequestedAt;
+    @Column(name = "refund_attempt_id", columnDefinition = "uuid")
+    private UUID refundAttemptId;
+    @Column(name = "refund_amount_krw")
+    private Long refundAmountKrw;
+    @Column(name = "refund_review_reason", length = 255)
+    private String refundReviewReason;
+    @Column(name = "refund_current_period_id", columnDefinition = "uuid")
+    private UUID refundCurrentPeriodId;
+    @Column(name = "refund_entitlement_end_at")
+    private LocalDateTime refundEntitlementEndAt;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "refund_previous_status", length = 30)
+    private SubscriptionStatus refundPreviousStatus;
     @Version @Column(name = "version", nullable = false)
     @Builder.Default
     private Long version = 0L;
 
     public void scheduleCancellation() {
+        scheduleCancellation(LocalDateTime.now());
+    }
+
+    public void scheduleCancellation(LocalDateTime at) {
+        if (status == SubscriptionStatus.CANCEL_SCHEDULED) return;
         if (status != SubscriptionStatus.ACTIVE) {
             throw new IllegalStateException("활성 구독만 취소 예약할 수 있습니다.");
         }
         status = SubscriptionStatus.CANCEL_SCHEDULED;
+        cancelRequestedAt = at;
     }
 
     public void end() {
+        end(LocalDateTime.now());
+    }
+
+    public void end(LocalDateTime at) {
+        if (status == SubscriptionStatus.ENDED) return;
         if (status != SubscriptionStatus.ACTIVE && status != SubscriptionStatus.CANCEL_SCHEDULED) {
             throw new IllegalStateException("진행 중 구독만 종료할 수 있습니다.");
         }
         status = SubscriptionStatus.ENDED;
+        endedAt = at;
     }
 
     public void markRefunded() {
@@ -67,5 +98,61 @@ public class Subscription extends BaseTimeEntity {
             throw new IllegalStateException("종료 구독을 환불 상태로 전환할 수 없습니다.");
         }
         status = SubscriptionStatus.REFUNDED;
+    }
+
+    public void prepareRefund(
+            UUID attemptId, long amountKrw, UUID currentPeriodId,
+            LocalDateTime entitlementEndAt, LocalDateTime at) {
+        if (status == SubscriptionStatus.REFUND_PENDING && refundAttemptId.equals(attemptId)) return;
+        if (status != SubscriptionStatus.ACTIVE && status != SubscriptionStatus.CANCEL_SCHEDULED) {
+            throw new IllegalStateException("진행 중 구독만 환불 준비할 수 있습니다.");
+        }
+        refundPreviousStatus = status;
+        refundAttemptId = attemptId;
+        refundAmountKrw = amountKrw;
+        refundRequestedAt = at;
+        refundReviewReason = null;
+        refundCurrentPeriodId = currentPeriodId;
+        refundEntitlementEndAt = entitlementEndAt;
+        status = SubscriptionStatus.REFUND_PENDING;
+    }
+
+    public void markRefundReviewRequired(String reason) {
+        if (status == SubscriptionStatus.REFUNDED) return;
+        if (status != SubscriptionStatus.REFUND_PENDING && status != SubscriptionStatus.REVIEW_REQUIRED) {
+            throw new IllegalStateException("환불 준비 구독만 검토 상태로 전환할 수 있습니다.");
+        }
+        status = SubscriptionStatus.REVIEW_REQUIRED;
+        refundReviewReason = reason == null || reason.isBlank() ? "subscription refund reconciliation required" : reason;
+    }
+
+    public void completeRefund(boolean currentPeriodRefunded, LocalDateTime entitlementEndAt, LocalDateTime at) {
+        if (status == SubscriptionStatus.REFUNDED) return;
+        if (status != SubscriptionStatus.REFUND_PENDING && status != SubscriptionStatus.REVIEW_REQUIRED) {
+            throw new IllegalStateException("환불 준비 구독만 완료할 수 있습니다.");
+        }
+        refundReviewReason = null;
+        if (currentPeriodRefunded) {
+            status = SubscriptionStatus.REFUNDED;
+            endedAt = at;
+        } else {
+            status = SubscriptionStatus.CANCEL_SCHEDULED;
+            serviceEndAt = entitlementEndAt;
+            cancelRequestedAt = at;
+        }
+    }
+
+    public void compensateRefund() {
+        if (status != SubscriptionStatus.REFUND_PENDING && status != SubscriptionStatus.REVIEW_REQUIRED) {
+            throw new IllegalStateException("환불 준비 구독만 복구할 수 있습니다.");
+        }
+        status = refundPreviousStatus;
+        refundRequestedAt = null;
+        refundAttemptId = null;
+        refundAmountKrw = null;
+        refundReviewReason = null;
+        refundPreviousStatus = null;
+        refundCurrentPeriodId = null;
+        refundEntitlementEndAt = null;
     }
 }

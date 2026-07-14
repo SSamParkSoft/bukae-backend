@@ -3,6 +3,8 @@ package com.java.bukae.user.scheduler;
 import com.java.bukae.user.service.credit.CreditExpiryService;
 import com.java.bukae.user.repository.credit.CreditBucketRepository;
 import com.java.bukae.user.service.subscription.SubscriptionPeriodGrantService;
+import com.java.bukae.user.service.subscription.SubscriptionEndingService;
+import com.java.bukae.user.service.subscription.SubscriptionRefundReconciliationService;
 import com.java.bukae.config.ApplicationClockConfig;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,10 +26,22 @@ public class SubscriptionCreditScheduler {
     private final CreditBucketRepository bucketRepository;
     private final CreditExpiryService expiryService;
     private final Clock applicationClock;
+    private final SubscriptionEndingService endingService;
+    private final SubscriptionRefundReconciliationService refundReconciliationService;
 
     @Scheduled(fixedDelay = 60_000L, initialDelay = 15_000L)
     public void grantDuePeriods() {
         periodGrantService.grantDuePeriods();
+    }
+
+    @Scheduled(fixedDelay = 60_000L, initialDelay = 45_000L)
+    public void endDueSubscriptions() {
+        endingService.endDueSubscriptions();
+    }
+
+    @Scheduled(fixedDelay = 60_000L, initialDelay = 50_000L)
+    public void reconcileSubscriptionRefunds() {
+        refundReconciliationService.reconcileReviews();
     }
 
     @Scheduled(fixedDelay = 60_000L, initialDelay = 30_000L)

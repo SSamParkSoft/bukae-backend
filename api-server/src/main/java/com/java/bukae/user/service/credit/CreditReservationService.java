@@ -4,6 +4,7 @@ import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.user.entity.credit.*;
 import com.java.bukae.user.repository.credit.*;
+import com.java.bukae.user.service.subscription.SubscriptionPeriodUsageFence;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,6 +21,7 @@ public class CreditReservationService {
     private final CreditEventRepository eventRepository;
     private final CreditAllocationRepository allocationRepository;
     private final CreditHistoryRepository historyRepository;
+    private final SubscriptionPeriodUsageFence usageFence;
 
     @Transactional
     public CreditEvent reserve(UUID userId, long amount, String idempotencyKey, UUID referenceId, String description) {
@@ -96,12 +98,17 @@ public class CreditReservationService {
 
     @Transactional
     public CreditEvent settle(UUID eventId, long committedAmount, CreditSettlementReason reason) {
+        SubscriptionPeriodUsageFence.LockedUsage usage = usageFence.lock(eventId);
         UUID userId = eventRepository.findUserIdByEventId(eventId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         UserCredit wallet = userCreditRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.CREDIT_STATE_MIGRATION_REQUIRED));
         CreditEvent event = eventRepository.findByIdForUpdate(eventId).orElseThrow();
-        if (event.isSettled()) return event;
+        usageFence.revalidate(event, usage);
+        if (event.isSettled()) {
+            usageFence.markUsed(usage, event);
+            return event;
+        }
         if (committedAmount < 0 || committedAmount > event.getRequestedAmount()) {
             throw new BusinessException(ErrorCode.INVALID_CREDIT_AMOUNT);
         }
@@ -132,6 +139,7 @@ public class CreditReservationService {
             wallet.addBalance(releasedTotal, history.getId());
         }
         event.settle(committedAmount, releasedTotal, reason, now);
+        usageFence.markUsed(usage, event);
         return event;
     }
 }

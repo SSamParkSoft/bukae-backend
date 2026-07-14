@@ -18,6 +18,7 @@ public enum CreditType {
     EVENT("이벤트 지급", true), // +
     REFUND("환불", true), // + (취소로 인한 반환이므로 입금 성격)
     PURCHASE_REFUND("구매 환불 회수", false),
+    SUBSCRIPTION_REFUND("구독 환불 회수", false),
     ADMIN("관리자 조정", true); // +/-
 
     private final String description;

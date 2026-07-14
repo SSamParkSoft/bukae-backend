@@ -20,6 +20,9 @@ import com.java.bukae.user.service.payment.PaymentSnapshot;
 import com.java.bukae.user.service.payment.PaymentStatus;
 import com.java.bukae.user.service.payment.RefundOutcome;
 import com.java.bukae.user.service.subscription.LocalSubscriptionActivationService;
+import com.java.bukae.user.service.subscription.SubscriptionPeriodUsageFence;
+import com.java.bukae.user.service.subscription.SubscriptionCancellationService;
+import com.java.bukae.user.service.subscription.SubscriptionEndingItemService;
 import com.java.bukae.user.service.subscription.SubscriptionActivationResult;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -59,7 +62,8 @@ import static org.assertj.core.api.Assertions.*;
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 @Import({JpaConfig.class, ApplicationClockConfig.class, CreditPolicyCatalogV1.class,
         BetaCreditGrantService.class, CreditGrantService.class, CreditReservationService.class,
-        CreditLedgerService.class, LocalSubscriptionActivationService.class,
+        CreditLedgerService.class, LocalSubscriptionActivationService.class, SubscriptionPeriodUsageFence.class,
+        SubscriptionCancellationService.class, SubscriptionEndingItemService.class,
         TopUpEligibilityService.class, TopUpPurchaseTransactionService.class,
         TopUpPurchaseApplicationService.class, ManualPaymentAdapter.class,
         TopUpPurchasePersistencePostgresTest.BillingTestConfig.class})
@@ -92,6 +96,8 @@ class TopUpPurchasePersistencePostgresTest {
     @Autowired UserCreditRepository walletRepository;
     @Autowired JdbcTemplate jdbcTemplate;
     @Autowired PlatformTransactionManager transactionManager;
+    @Autowired SubscriptionCancellationService cancellationService;
+    @Autowired SubscriptionEndingItemService endingItemService;
 
     @Test
     @Order(1)
@@ -135,6 +141,10 @@ class TopUpPurchasePersistencePostgresTest {
                 "2026-07-14-credit-policy-v1-phase3c-refund-saga-fix.sql").normalize();
         var sagaUpgrade = executePsql(sagaFix, "/tmp/phase3c-refund-saga-fix.sql");
         assertThat(sagaUpgrade.getExitCode()).withFailMessage(sagaUpgrade.getStderr()).isZero();
+        Path phase3d = Path.of(System.getProperty("user.dir"), "..", "ops", "database",
+                "2026-07-14-credit-policy-v1-phase3d-subscription-lifecycle.sql").normalize();
+        var phase3dUpgrade = executePsql(phase3d, "/tmp/phase3d-subscription-lifecycle.sql");
+        assertThat(phase3dUpgrade.getExitCode()).withFailMessage(phase3dUpgrade.getStderr()).isZero();
         validatePhase3cSchema();
         TopUpPurchase purchase = purchaseRepository.findById(legacyPurchaseId).orElseThrow();
         assertThat(purchase.getPaymentReference()).isEqualTo(legacyPaymentReference);
@@ -582,6 +592,34 @@ class TopUpPurchasePersistencePostgresTest {
                 });
         assertThat(eventRepository.countByUserIdAndEventType(refunded.getUserId(), CreditEventType.PURCHASE_REFUND))
                 .isEqualTo(refundedEvents);
+    }
+
+    @Test
+    @Order(17)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void concurrentCancelAndTopUp_shouldRemainEligibleUntilScheduledEndThenBlock() throws Exception {
+        UUID userId = createUser("cancel-topup-race");
+        SubscriptionActivationResult active = activationService.activate(userId, ProductCode.PRO_MONTHLY);
+        CountDownLatch start = new CountDownLatch(1);
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<?> cancel = executor.submit(() -> { start.await(); return cancellationService.cancel(userId); });
+            Future<?> topUp = executor.submit(() -> { start.await(); return purchaseService.request(
+                    userId, "cancel-topup:" + UUID.randomUUID()); });
+            start.countDown();
+            cancel.get();
+            assertThat(topUp.get()).isInstanceOf(TopUpPurchase.class);
+        }
+        assertThat(subscriptionRepository.findById(active.subscription().getSubscriptionId()).orElseThrow().getStatus())
+                .isEqualTo(SubscriptionStatus.CANCEL_SCHEDULED);
+
+        LocalDateTime endedAt = LocalDateTime.now().minusSeconds(1);
+        jdbcTemplate.update("UPDATE subscriptions SET service_start_at = ?, service_end_at = ? WHERE subscription_id = ?",
+                endedAt.minusDays(1), endedAt, active.subscription().getSubscriptionId());
+        assertThat(endingItemService.endIfDue(active.subscription().getSubscriptionId(), LocalDateTime.now())).isTrue();
+        assertThatThrownBy(() -> purchaseService.request(userId, "ended-topup:" + UUID.randomUUID()))
+                .isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getErrorCode())
+                .isEqualTo(ErrorCode.TOP_UP_NOT_ELIGIBLE);
     }
 
     private TopUpPurchase paidPurchase(String prefix) {

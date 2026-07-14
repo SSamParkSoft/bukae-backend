@@ -24,7 +24,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class LocalSubscriptionActivationService {
     private static final EnumSet<SubscriptionStatus> ACTIVE_STATUSES =
-            EnumSet.of(SubscriptionStatus.ACTIVE, SubscriptionStatus.CANCEL_SCHEDULED);
+            EnumSet.of(SubscriptionStatus.ACTIVE, SubscriptionStatus.CANCEL_SCHEDULED,
+                    SubscriptionStatus.REFUND_PENDING, SubscriptionStatus.REVIEW_REQUIRED);
 
     private final SubscriptionRepository subscriptionRepository;
     private final SubscriptionPeriodRepository periodRepository;

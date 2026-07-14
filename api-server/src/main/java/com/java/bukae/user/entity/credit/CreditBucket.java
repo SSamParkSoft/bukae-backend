@@ -98,4 +98,33 @@ public class CreditBucket extends BaseTimeEntity {
         availableAmount = released;
         return released;
     }
+
+    public long holdUnusedPlanForRefund() {
+        if (bucketType != CreditBucketType.PRO_PLAN || reservedAmount != 0L || refundHeldAmount != 0L
+                || !availableAmount.equals(grantedAmount)) {
+            throw new IllegalStateException("사용 또는 예약된 구독 크레딧은 환불 보류할 수 없습니다.");
+        }
+        refundHeldAmount = availableAmount;
+        availableAmount = 0L;
+        return refundHeldAmount;
+    }
+
+    public void completePlanRefundHold() {
+        if (bucketType != CreditBucketType.PRO_PLAN || !refundHeldAmount.equals(grantedAmount)
+                || availableAmount != 0L || reservedAmount != 0L) {
+            throw new IllegalStateException("완료할 구독 환불 보류가 없습니다.");
+        }
+        refundHeldAmount = 0L;
+    }
+
+    public long releasePlanRefundHold() {
+        if (bucketType != CreditBucketType.PRO_PLAN || refundHeldAmount == 0L
+                || availableAmount != 0L || reservedAmount != 0L) {
+            throw new IllegalStateException("복구할 구독 환불 보류가 없습니다.");
+        }
+        long released = refundHeldAmount;
+        refundHeldAmount = 0L;
+        availableAmount = released;
+        return released;
+    }
 }
