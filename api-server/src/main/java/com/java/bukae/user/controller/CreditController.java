@@ -2,10 +2,12 @@ package com.java.bukae.user.controller;
 
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.user.controller.docs.CreditControllerDocs;
+import com.java.bukae.user.dto.credit.CreditAccountResponse;
 import com.java.bukae.user.dto.credit.CreditHistoryResponse;
 import com.java.bukae.user.dto.credit.CreditQuoteResponse;
 import com.java.bukae.user.dto.credit.CreditResponse;
 import com.java.bukae.user.service.credit.CreditOperation;
+import com.java.bukae.user.service.credit.CreditAccountQueryService;
 import com.java.bukae.user.service.credit.CreditQuoteService;
 import com.java.bukae.user.service.credit.CreditService;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +29,14 @@ public class CreditController implements CreditControllerDocs {
 
     private final CreditService creditService;
     private final CreditQuoteService creditQuoteService;
+    private final CreditAccountQueryService creditAccountQueryService;
+
+    @Override
+    @GetMapping("/account")
+    public ResponseEntity<CreditAccountResponse> getMyAccount(
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(creditAccountQueryService.getAccount(principal.getId()));
+    }
 
     @Override
     @GetMapping("/balance")

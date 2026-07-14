@@ -2,6 +2,7 @@ package com.java.bukae.user.controller.docs;
 
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.user.dto.credit.CreditHistoryResponse;
+import com.java.bukae.user.dto.credit.CreditAccountResponse;
 import com.java.bukae.user.dto.credit.CreditQuoteResponse;
 import com.java.bukae.user.dto.credit.CreditResponse;
 import com.java.bukae.user.service.credit.CreditOperation;
@@ -17,6 +18,14 @@ import java.time.LocalDateTime;
 
 @Tag(name = "User - Wallet", description = "사용자 크레딧(포인트) 및 결제 내역 관리")
 public interface CreditControllerDocs {
+
+    @Operation(summary = "내 크레딧 계정 조회", description = """
+            잔액, 현재 구독과 회차, 구매 가능 여부, V1 상품 카탈로그,
+            크레딧 버킷 합계와 가장 가까운 만료 시각을 조회합니다.
+            원장 이벤트와 결제 비밀 정보는 노출하지 않습니다.
+            """)
+    ResponseEntity<CreditAccountResponse> getMyAccount(
+            @Parameter(hidden = true) UserPrincipal principal);
 
     @Operation(summary = "내 크레딧 잔액 조회", description = """
             현재 사용자가 보유하고 있는 **가용 크레딧(Available Credit)** 총액을 실시간으로 조회합니다.

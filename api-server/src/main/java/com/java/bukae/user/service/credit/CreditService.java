@@ -2,7 +2,6 @@ package com.java.bukae.user.service.credit;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
-import com.java.bukae.user.config.CreditProperties;
 import com.java.bukae.user.dto.credit.CreditResponse;
 import com.java.bukae.user.entity.credit.CreditHistory;
 import com.java.bukae.user.entity.credit.CreditEvent;
@@ -14,7 +13,9 @@ import com.java.bukae.user.repository.credit.UserCreditRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,10 +39,10 @@ public class CreditService {
 
         private final UserCreditRepository userCreditRepository;
         private final CreditHistoryRepository creditHistoryRepository;
-        private final CreditProperties creditProperties;
         private final CreditCostPolicy creditCostPolicy;
         private final BetaCreditGrantService betaCreditGrantService;
         private final CreditLedgerService creditLedgerService;
+        private final CreditAccountQueryService creditAccountQueryService;
 
         // [Safety] 단일 트랜잭션 최대 허용 금액 (실수 방지용, 100만)
         private static final long MAX_TRANSACTION_LIMIT = 1_000_000L;
@@ -179,7 +180,7 @@ public class CreditService {
 
                 return CreditResponse.builder()
                                 .balance(wallet.getBalance())
-                                .planName(creditProperties.planName())
+                                .planName(creditAccountQueryService.getPlanName(userId))
                                 .build();
         }
 
@@ -198,6 +199,10 @@ public class CreditService {
                         from = LocalDateTime.now().minusMonths(3);
                 }
 
-                return creditHistoryRepository.findByUserIdAndCreatedAtAfter(userId, from, pageable);
+                Pageable deterministicPage = PageRequest.of(
+                                pageable.getPageNumber(),
+                                pageable.getPageSize(),
+                                Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
+                return creditHistoryRepository.findByUserIdAndCreatedAtAfter(userId, from, deterministicPage);
         }
 }

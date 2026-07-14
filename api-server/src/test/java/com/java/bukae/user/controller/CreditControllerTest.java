@@ -10,8 +10,10 @@ import com.java.bukae.security.oauth.CustomOAuth2UserService;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
 import com.java.bukae.user.dto.credit.CreditQuoteResponse;
+import com.java.bukae.user.dto.credit.CreditAccountResponse;
 import com.java.bukae.user.dto.credit.CreditResponse;
 import com.java.bukae.user.service.credit.CreditOperation;
+import com.java.bukae.user.service.credit.CreditAccountQueryService;
 import com.java.bukae.user.service.credit.CreditQuoteService;
 import com.java.bukae.user.service.credit.CreditService;
 import com.java.bukae.user.service.credit.CreditTier;
@@ -53,6 +55,8 @@ class CreditControllerTest {
     private CreditService creditService;
     @MockitoBean
     private CreditQuoteService creditQuoteService;
+    @MockitoBean
+    private CreditAccountQueryService creditAccountQueryService;
     @MockitoBean
     private JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
     @MockitoBean
@@ -97,6 +101,31 @@ class CreditControllerTest {
                 .andExpect(jsonPath("$.balance").value(3_000L))
                 .andExpect(jsonPath("$.planName").value("beta"))
                 .andExpect(jsonPath("$.planTotal").doesNotExist());
+    }
+
+    @Test
+    void getAccount_shouldReturnAuthenticatedProjectionWithoutLedger() throws Exception {
+        given(creditAccountQueryService.getAccount(principal.getId())).willReturn(new CreditAccountResponse(
+                3_000L,
+                "beta",
+                false,
+                new CreditAccountResponse.TopUpEligibility(
+                        false, CreditAccountResponse.TopUpEligibilityReason.PURCHASE_DISABLED),
+                null,
+                null,
+                new CreditAccountResponse.BucketTotals(
+                        new CreditAccountResponse.BucketAmounts(3_000L, 0L, 0L),
+                        new CreditAccountResponse.BucketAmounts(0L, 0L, 0L),
+                        new CreditAccountResponse.BucketAmounts(0L, 0L, 0L)),
+                null));
+
+        mockMvc.perform(authenticated(get("/api/v1/user/credit/account")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.balance").value(3_000L))
+                .andExpect(jsonPath("$.planName").value("beta"))
+                .andExpect(jsonPath("$.purchaseEnabled").value(false))
+                .andExpect(jsonPath("$.topUpEligibility.reason").value("PURCHASE_DISABLED"))
+                .andExpect(jsonPath("$.ledger").doesNotExist());
     }
 
     @Test

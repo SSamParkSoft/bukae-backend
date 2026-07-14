@@ -10,8 +10,7 @@ public record CreditProperties(
         long twoMinuteAnalysisCost,
         long twoMinuteGenerationCost,
         long threeMinuteAnalysisCost,
-        long threeMinuteGenerationCost,
-        String planName
+        long threeMinuteGenerationCost
 ) {
     public CreditProperties {
         if (initialGrant <= 0) {
@@ -34,9 +33,6 @@ public record CreditProperties(
         }
         if (threeMinuteGenerationCost <= 0) {
             threeMinuteGenerationCost = 600L;
-        }
-        if (planName == null || planName.isBlank()) {
-            planName = "beta";
         }
     }
 }

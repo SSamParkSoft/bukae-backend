@@ -22,8 +22,7 @@ class CreditQuoteServiceTest {
                 350L,
                 500L,
                 400L,
-                600L,
-                "beta");
+                600L);
         service = new CreditQuoteService(new CreditCostPolicy(properties));
     }
 
