@@ -11,6 +11,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface PaymentTransactionRepository extends JpaRepository<PaymentTransaction, UUID> {
+    @Query(value = "SELECT pg_advisory_xact_lock(hashtextextended(CAST(:key AS text), 935))", nativeQuery = true)
+    void lockIdempotencyKey(@Param("key") String key);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT payment FROM PaymentTransaction payment WHERE payment.idempotencyKey = :idempotencyKey")
     Optional<PaymentTransaction> findByIdempotencyKeyForUpdate(@Param("idempotencyKey") String idempotencyKey);

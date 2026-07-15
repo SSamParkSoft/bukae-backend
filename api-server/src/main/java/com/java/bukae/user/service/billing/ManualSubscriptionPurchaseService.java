@@ -45,13 +45,15 @@ public class ManualSubscriptionPurchaseService {
     public SubscriptionPurchaseResponse purchase(UUID userId, ProductCode productCode, String idempotencyKey) {
         requireManualPurchaseEnabled(userId, productCode, idempotencyKey);
 
-        transactionRepository.findByIdempotencyKeyForUpdate(idempotencyKey).ifPresent(existing -> {
-            if (!existing.getUserId().equals(userId) || existing.getProductCode() != productCode) {
+        transactionRepository.lockIdempotencyKey(idempotencyKey);
+        var existing = transactionRepository.findByIdempotencyKeyForUpdate(idempotencyKey);
+        existing.ifPresent(found -> {
+            if (!found.getUserId().equals(userId) || found.getProductCode() != productCode) {
                 throw new BusinessException(ErrorCode.CREDIT_IDEMPOTENCY_CONFLICT);
             }
         });
 
-        PaymentTransaction transaction = transactionRepository.findByIdempotencyKeyForUpdate(idempotencyKey)
+        PaymentTransaction transaction = existing
                 .orElseGet(() -> transactionRepository.save(PaymentTransaction.builder()
                         .paymentTransactionId(UUID.randomUUID())
                         .userId(userId)
