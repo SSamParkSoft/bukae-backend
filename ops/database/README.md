@@ -208,3 +208,8 @@ Phase 3C 뒤 `2026-07-14-credit-policy-v1-phase3d-subscription-lifecycle.sql`을
 ### Phase 3C 충전 런타임 주의사항
 
 Phase 3A 뒤 `2026-07-14-credit-policy-v1-phase3c-top-up.sql`, 이어서 `2026-07-14-credit-policy-v1-phase3c-refund-saga-fix.sql`을 적용합니다. 구매 명령은 `BILLING_PURCHASE_ENABLED=false`이면 입력·자격·결제 adapter보다 먼저 차단되며 public controller나 외부 PG 승인/취소 호출은 없습니다. 운영 profile은 disabled adapter만 사용하고 local/test profile만 manual 상태 adapter를 사용합니다. 결제 완료 지급은 `subscriptions → top_up_purchases → user_credits` 순서로 잠그고 entitlement를 다시 확인합니다. 환불 prepare/finalize/compensate 트랜잭션은 `top_up_purchases → user_credits → credit_buckets → credit_events/credit_allocations` 순서를 유지하며 provider 호출은 트랜잭션 밖에서 수행합니다. `REFUND_PENDING`은 크레딧 hold 상태이고, provider 결과가 불명확하거나 DB 후속 처리가 실패하면 hold를 유지한 `REVIEW_REQUIRED`로 남깁니다. 정상 환불 command는 provider 호출 전에 committed 사용과 outstanding reservation이 모두 없는지 검증하며 system failure full release 뒤에는 다시 허용됩니다.
+### PG 연동 전 수동 결제 기록
+
+`2026-07-15-billing-payment-transactions.sql`은 `/pricing`에서 결제 완료를 재현할 때와 실제 PG 어댑터로 교체한 뒤에 공통으로 사용하는 `payment_transactions` 테이블을 추가합니다. 이 파일은 Pro 구매의 멱등키, 결제 상태, 구독 연결을 저장하지만 실제 PG 승인이나 환불을 수행하지 않습니다.
+
+운영 DB에는 실제 결제 플래그를 끈 상태에서 적용하고, 적용 뒤 `SPRING_JPA_HIBERNATE_DDL_AUTO=validate`로 기동합니다. 수동 결제 어댑터는 `local`/`test` 프로필에서만 빈으로 등록됩니다.
