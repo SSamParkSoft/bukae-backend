@@ -4,6 +4,7 @@ import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.user.config.BillingProperties;
 import com.java.bukae.user.dto.billing.SubscriptionPurchaseResponse;
+import com.java.bukae.user.entity.billing.PaymentOrigin;
 import com.java.bukae.user.entity.billing.PaymentTransaction;
 import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
 import com.java.bukae.user.entity.subscription.ProductCode;
@@ -59,8 +60,11 @@ public class ManualSubscriptionPurchaseService {
                         .userId(userId)
                         .productCode(productCode)
                         .status(PaymentTransactionStatus.CREATED)
+                        .paymentOrigin(PaymentOrigin.MANUAL_TEST)
                         .amountKrw(priceOf(productCode))
+                        .currency("KRW")
                         .idempotencyKey(idempotencyKey)
+                        .statusChangedAt(now())
                         .build()));
 
         if (transaction.getStatus() == PaymentTransactionStatus.PAID) {
@@ -79,7 +83,7 @@ public class ManualSubscriptionPurchaseService {
         PaymentSnapshot payment = paymentPort.status(paymentReference);
         if (payment.status() != PaymentStatus.PAID || payment.amount() != transaction.getAmountKrw()
                 || !"KRW".equals(payment.currency())) {
-            transaction.markReviewRequired("MANUAL_PAYMENT_STATE_MISMATCH");
+            transaction.markReviewRequired("MANUAL_PAYMENT_STATE_MISMATCH", now());
             throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
         }
 

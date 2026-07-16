@@ -44,14 +44,24 @@ public class PaymentTransaction extends BaseTimeEntity {
     @Column(name = "status", nullable = false, length = 30)
     private PaymentTransactionStatus status;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_origin", nullable = false, length = 30)
+    private PaymentOrigin paymentOrigin;
+
     @Column(name = "amount_krw", nullable = false)
     private Long amountKrw;
+
+    @Column(name = "currency", nullable = false, length = 3)
+    private String currency;
 
     @Column(name = "idempotency_key", nullable = false, length = 200)
     private String idempotencyKey;
 
     @Column(name = "payment_reference", unique = true, length = 200)
     private String paymentReference;
+
+    @Column(name = "receipt_url", length = 2048)
+    private String receiptUrl;
 
     @Column(name = "subscription_id", columnDefinition = "uuid")
     private UUID subscriptionId;
@@ -61,6 +71,9 @@ public class PaymentTransaction extends BaseTimeEntity {
 
     @Column(name = "review_reason", length = 255)
     private String reviewReason;
+
+    @Column(name = "status_changed_at", nullable = false)
+    private LocalDateTime statusChangedAt;
 
     @Version
     @Column(name = "version", nullable = false)
@@ -79,11 +92,17 @@ public class PaymentTransaction extends BaseTimeEntity {
         this.status = PaymentTransactionStatus.PAID;
         this.subscriptionId = activatedSubscriptionId;
         this.paidAt = at;
+        this.statusChangedAt = at;
     }
 
     public void markReviewRequired(String reason) {
+        markReviewRequired(reason, LocalDateTime.now());
+    }
+
+    public void markReviewRequired(String reason, LocalDateTime at) {
         if (status == PaymentTransactionStatus.REFUNDED) return;
         status = PaymentTransactionStatus.REVIEW_REQUIRED;
         reviewReason = reason == null || reason.isBlank() ? "payment reconciliation required" : reason;
+        statusChangedAt = at;
     }
 }

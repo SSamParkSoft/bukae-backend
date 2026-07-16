@@ -4,6 +4,7 @@ import com.java.bukae.exception.BusinessException;
 import com.java.bukae.user.config.BillingProperties;
 import com.java.bukae.user.dto.billing.SubscriptionPurchaseResponse;
 import com.java.bukae.user.entity.billing.PaymentTransaction;
+import com.java.bukae.user.entity.billing.PaymentOrigin;
 import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
 import com.java.bukae.user.entity.subscription.ProductCode;
 import com.java.bukae.user.entity.subscription.Subscription;
@@ -78,6 +79,9 @@ class ManualSubscriptionPurchaseServiceTest {
         assertThat(response.status()).isEqualTo(PaymentTransactionStatus.PAID);
         assertThat(response.subscriptionId()).isEqualTo(subscriptionId);
         assertThat(response.grantedCredits()).isEqualTo(7_000L);
+        assertThat(transaction.getPaymentOrigin()).isEqualTo(PaymentOrigin.MANUAL_TEST);
+        assertThat(transaction.getCurrency()).isEqualTo("KRW");
+        assertThat(transaction.getStatusChangedAt()).isEqualTo(LocalDateTime.of(2026, 7, 15, 13, 0));
         verify(manualPaymentAdapter).markPaid("manual:purchase-1");
         verify(ledger).grantPlan(userId, subscriptionId, 1, periodId, 7_000L, response != null ? anyLocalDateTime() : null);
         assertThat(period.getStatus()).isEqualTo(SubscriptionPeriodStatus.GRANTED);
@@ -134,7 +138,9 @@ class ManualSubscriptionPurchaseServiceTest {
     private PaymentTransaction newTransaction(UUID userId, ProductCode productCode, String key, long amount) {
         return PaymentTransaction.builder()
                 .paymentTransactionId(UUID.randomUUID()).userId(userId).productCode(productCode)
-                .status(PaymentTransactionStatus.CREATED).amountKrw(amount).idempotencyKey(key).build();
+                .status(PaymentTransactionStatus.CREATED).paymentOrigin(PaymentOrigin.MANUAL_TEST)
+                .amountKrw(amount).currency("KRW").idempotencyKey(key)
+                .statusChangedAt(LocalDateTime.of(2026, 7, 15, 13, 0)).build();
     }
 
     private LocalDateTime anyLocalDateTime() {

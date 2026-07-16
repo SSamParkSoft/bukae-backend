@@ -167,7 +167,9 @@ tasks.register('postgresTest', Test) {
             file('../ops/database/2026-07-13-dev-test-credit-reset.sql'),
             file('../ops/database/2026-07-14-credit-policy-v1-phase3c-top-up.sql'),
             file('../ops/database/2026-07-14-credit-policy-v1-phase3c-refund-saga-fix.sql'),
-            file('../ops/database/2026-07-14-credit-policy-v1-phase3d-subscription-lifecycle.sql'))
+            file('../ops/database/2026-07-14-credit-policy-v1-phase3d-subscription-lifecycle.sql'),
+            file('../ops/database/2026-07-15-billing-payment-transactions.sql'),
+            file('../ops/database/2026-07-16-billing-transaction-read-model.sql'))
 
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath

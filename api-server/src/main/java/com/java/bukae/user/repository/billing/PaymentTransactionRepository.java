@@ -5,12 +5,20 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import java.util.UUID;
 
 public interface PaymentTransactionRepository extends JpaRepository<PaymentTransaction, UUID> {
+    Page<PaymentTransaction> findByUserIdAndSubscriptionIdIsNotNullOrderByCreatedAtDescPaymentTransactionIdDesc(
+            UUID userId, Pageable pageable);
+
+    Optional<PaymentTransaction> findByPaymentTransactionIdAndUserId(
+            UUID paymentTransactionId, UUID userId);
+
     @Query(value = "SELECT pg_advisory_xact_lock(hashtextextended(CAST(:key AS text), 935))", nativeQuery = true)
     void lockIdempotencyKey(@Param("key") String key);
 
