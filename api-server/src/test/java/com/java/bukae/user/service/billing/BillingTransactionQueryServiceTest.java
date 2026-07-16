@@ -135,6 +135,38 @@ class BillingTransactionQueryServiceTest {
         assertThat(response.receiptUrl()).isNull();
     }
 
+    @Test
+    void canonicalizesUppercaseHttpsReceiptScheme() {
+        UUID userId = UUID.randomUUID();
+        UUID paymentId = UUID.randomUUID();
+        PaymentTransaction payment = paidTransaction(userId, PaymentOrigin.PG, "HTTPS://pg.example/receipt");
+        given(transactions.findByPaymentTransactionIdAndUserId(paymentId, userId))
+                .willReturn(Optional.of(payment));
+
+        BillingTransactionDetailResponse response = service.getTransaction(userId, paymentId);
+
+        assertThat(response.receiptUrl()).isEqualTo("https://pg.example/receipt");
+    }
+
+    @Test
+    void hidesMissingAndManualTestReceipts() {
+        UUID userId = UUID.randomUUID();
+        UUID missingReceiptPaymentId = UUID.randomUUID();
+        PaymentTransaction missingReceipt = paidTransaction(userId, PaymentOrigin.PG, null);
+        given(transactions.findByPaymentTransactionIdAndUserId(missingReceiptPaymentId, userId))
+                .willReturn(Optional.of(missingReceipt));
+
+        assertThat(service.getTransaction(userId, missingReceiptPaymentId).receiptUrl()).isNull();
+
+        UUID manualPaymentId = UUID.randomUUID();
+        PaymentTransaction manualPayment = paidTransaction(
+                userId, PaymentOrigin.MANUAL_TEST, "HTTPS://pg.example/manual-receipt");
+        given(transactions.findByPaymentTransactionIdAndUserId(manualPaymentId, userId))
+                .willReturn(Optional.of(manualPayment));
+
+        assertThat(service.getTransaction(userId, manualPaymentId).receiptUrl()).isNull();
+    }
+
     private PaymentTransaction paidTransaction(UUID userId, PaymentOrigin origin, String receiptUrl) {
         return PaymentTransaction.builder()
                 .paymentTransactionId(UUID.randomUUID())

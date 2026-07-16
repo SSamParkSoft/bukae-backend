@@ -125,7 +125,8 @@ public class BillingTransactionQueryService {
             if (!"https".equalsIgnoreCase(receipt.getScheme()) || receipt.getHost() == null) {
                 return null;
             }
-            return receipt.toString();
+            String value = receipt.toString();
+            return "https" + value.substring(receipt.getScheme().length());
         } catch (IllegalArgumentException ignored) {
             return null;
         }
