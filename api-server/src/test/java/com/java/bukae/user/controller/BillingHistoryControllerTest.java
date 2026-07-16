@@ -19,6 +19,8 @@ import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
 import com.java.bukae.user.entity.subscription.ProductCode;
 import com.java.bukae.user.service.billing.BillingTransactionQueryService;
 import io.github.bucket4j.Bucket;
+import jakarta.servlet.http.HttpServletResponse;
+import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -36,8 +38,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -70,11 +74,33 @@ class BillingHistoryControllerTest {
     private UserPrincipal principal;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
         Bucket bucket = Mockito.mock(Bucket.class);
         given(bucket.tryConsume(1)).willReturn(true);
         given(rateLimitConfig.resolveBucket()).willReturn(bucket);
         principal = UserPrincipal.createFromToken(UUID.randomUUID(), "billing@test.com", Collections.emptyList());
+
+        willAnswer(invocation -> {
+            HttpServletResponse response = invocation.getArgument(1);
+            response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+            return null;
+        }).given(jwtAuthenticationEntryPoint).commence(any(), any(), any());
+    }
+
+    @Test
+    void rejectsUnauthenticatedTransactionListWithoutCallingQueryService() throws Exception {
+        mockMvc.perform(get("/api/v1/user/billing/transactions"))
+                .andExpect(status().isUnauthorized());
+
+        Mockito.verifyNoInteractions(queryService);
+    }
+
+    @Test
+    void rejectsUnauthenticatedTransactionDetailWithoutCallingQueryService() throws Exception {
+        mockMvc.perform(get("/api/v1/user/billing/transactions/{id}", UUID.randomUUID()))
+                .andExpect(status().isUnauthorized());
+
+        Mockito.verifyNoInteractions(queryService);
     }
 
     @Test
@@ -108,7 +134,7 @@ class BillingHistoryControllerTest {
         mockMvc.perform(authenticated(get("/api/v1/user/billing/transactions/{id}", transactionId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.displayReference").value("BKA-12345678"))
-                .andExpect(jsonPath("$.receiptUrl").doesNotExist());
+                .andExpect(jsonPath("$.receiptUrl").value(Matchers.nullValue()));
     }
 
     @Test

@@ -37,7 +37,7 @@ public class BillingTransactionQueryService {
         int safePage = Math.max(0, page);
         int safeSize = Math.min(50, Math.max(1, size));
         Page<PaymentTransaction> result = transactions
-                .findByUserIdOrderByCreatedAtDescPaymentTransactionIdDesc(
+                .findByUserIdAndSubscriptionIdIsNotNullOrderByCreatedAtDescPaymentTransactionIdDesc(
                         userId, PageRequest.of(safePage, safeSize));
         List<BillingTransactionSummaryResponse> items = result.getContent().stream()
                 .map(this::toSummary)

@@ -34,16 +34,27 @@ ALTER TABLE public.payment_transactions
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                   WHERE conname = 'ck_payment_transactions_origin') THEN
+                   WHERE conrelid = 'public.payment_transactions'::regclass
+                     AND conname = 'ck_payment_transactions_origin') THEN
         ALTER TABLE public.payment_transactions
             ADD CONSTRAINT ck_payment_transactions_origin
             CHECK (payment_origin IN ('MANUAL_TEST', 'PG'));
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                   WHERE conname = 'ck_payment_transactions_currency') THEN
+                   WHERE conrelid = 'public.payment_transactions'::regclass
+                     AND conname = 'ck_payment_transactions_currency') THEN
         ALTER TABLE public.payment_transactions
             ADD CONSTRAINT ck_payment_transactions_currency
             CHECK (currency = 'KRW');
+    END IF;
+END $$;
+
+DO $$
+BEGIN
+    IF (SELECT count(*) FROM pg_constraint
+        WHERE conrelid = 'public.payment_transactions'::regclass
+          AND conname IN ('ck_payment_transactions_origin', 'ck_payment_transactions_currency')) <> 2 THEN
+        RAISE EXCEPTION 'payment transaction read model constraints are incomplete';
     END IF;
 END $$;
 

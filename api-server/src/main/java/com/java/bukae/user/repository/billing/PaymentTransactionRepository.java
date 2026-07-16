@@ -13,7 +13,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface PaymentTransactionRepository extends JpaRepository<PaymentTransaction, UUID> {
-    Page<PaymentTransaction> findByUserIdOrderByCreatedAtDescPaymentTransactionIdDesc(
+    Page<PaymentTransaction> findByUserIdAndSubscriptionIdIsNotNullOrderByCreatedAtDescPaymentTransactionIdDesc(
             UUID userId, Pageable pageable);
 
     Optional<PaymentTransaction> findByPaymentTransactionIdAndUserId(

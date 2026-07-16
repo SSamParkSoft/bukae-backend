@@ -2,6 +2,7 @@ package com.java.bukae.user.service.billing;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
@@ -18,6 +19,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Tag("postgres")
 @Testcontainers(disabledWithoutDocker = true)
@@ -31,6 +33,15 @@ class BillingTransactionReadModelPostgresTest {
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
         jdbc.execute("CREATE TABLE users (id uuid PRIMARY KEY)");
         jdbc.execute("CREATE TABLE subscriptions (subscription_id uuid PRIMARY KEY)");
+        jdbc.execute("""
+                CREATE TABLE public.billing_constraint_name_fixture (
+                    id integer PRIMARY KEY,
+                    payment_origin varchar(30),
+                    currency varchar(3),
+                    CONSTRAINT ck_payment_transactions_origin CHECK (id > 0),
+                    CONSTRAINT ck_payment_transactions_currency CHECK (id > 0)
+                )
+                """);
 
         Path original = Path.of(System.getProperty("user.dir"), "..", "ops", "database",
                 "2026-07-15-billing-payment-transactions.sql").normalize();
@@ -69,8 +80,35 @@ class BillingTransactionReadModelPostgresTest {
         assertThat(row.get("receipt_url")).isNull();
         assertThat(row.get("status_changed_at")).isNotNull();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM payment_transactions", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM pg_constraint
+                WHERE conrelid = 'public.payment_transactions'::regclass
+                  AND conname IN ('ck_payment_transactions_origin', 'ck_payment_transactions_currency')
+                """, Integer.class)).isEqualTo(2);
+
+        assertThatThrownBy(() -> insertTransaction(jdbc, userId, subscriptionId,
+                "INVALID", "KRW"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> insertTransaction(jdbc, userId, subscriptionId,
+                "MANUAL_TEST", "USD"))
+                .isInstanceOf(DataIntegrityViolationException.class);
 
         validateHibernateSchema();
+    }
+
+    private void insertTransaction(JdbcTemplate jdbc, UUID userId, UUID subscriptionId,
+                                   String paymentOrigin, String currency) {
+        UUID transactionId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO payment_transactions(
+                    payment_transaction_id,user_id,product_code,status,amount_krw,idempotency_key,
+                    payment_reference,subscription_id,paid_at,payment_origin,currency,status_changed_at,
+                    version,created_at,updated_at)
+                VALUES (?, ?, 'PRO_MONTHLY', 'PAID', 13800, ?, ?, ?,
+                        TIMESTAMP '2026-07-15 12:30:00', ?, ?, TIMESTAMP '2026-07-15 12:30:00',
+                        0, TIMESTAMP '2026-07-15 12:29:00', TIMESTAMP '2026-07-15 12:30:00')
+                """, transactionId, userId, "invalid-key-" + transactionId,
+                "manual:" + transactionId, subscriptionId, paymentOrigin, currency);
     }
 
     private void validateHibernateSchema() {

@@ -46,7 +46,7 @@ class BillingTransactionQueryServiceTest {
     void returnsNewestTransactionsForAuthenticatedOwner() {
         UUID userId = UUID.randomUUID();
         PaymentTransaction payment = paidTransaction(userId, PaymentOrigin.MANUAL_TEST, null);
-        given(transactions.findByUserIdOrderByCreatedAtDescPaymentTransactionIdDesc(
+        given(transactions.findByUserIdAndSubscriptionIdIsNotNullOrderByCreatedAtDescPaymentTransactionIdDesc(
                 eq(userId), any(PageRequest.class)))
                 .willReturn(new PageImpl<>(List.of(payment), PageRequest.of(0, 20), 1));
 
