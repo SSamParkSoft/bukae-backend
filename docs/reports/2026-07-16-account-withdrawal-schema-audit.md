@@ -11,7 +11,16 @@ configuration (`DB_HOST`, `DB_NAME`, `DB_PASSWORD`, `DB_PORT`, `DB_USER`, `SUPAB
 
 ## Required operator query (run in the target SQL editor)
 
-Run read-only and return metadata/aggregates only; redact user values and tokens.
+Run read-only (`BEGIN READ ONLY; ... ROLLBACK;`) and return metadata/aggregates only; redact
+user values and tokens. Before the PII probe, confirm its JSONB surfaces exist:
+
+```sql
+SELECT table_name
+FROM information_schema.tables
+WHERE table_schema = 'public'
+  AND table_name IN ('generated_artifacts','generation_views','project_workflow_outbox')
+ORDER BY table_name;
+```
 
 ```sql
 SELECT table_name, column_name, data_type, is_nullable, column_default
