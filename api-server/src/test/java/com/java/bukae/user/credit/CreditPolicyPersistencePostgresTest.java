@@ -20,6 +20,7 @@ import com.java.bukae.user.service.credit.BetaCreditGrantService;
 import com.java.bukae.user.service.credit.CreditLedgerService;
 import com.java.bukae.user.service.credit.CreditGrantService;
 import com.java.bukae.user.service.credit.CreditReservationService;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import com.java.bukae.user.service.subscription.SubscriptionPeriodUsageFence;
 import com.java.bukae.exception.BusinessException;
 import org.junit.jupiter.api.Tag;
@@ -63,7 +64,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({JpaConfig.class, CreditPolicyCatalogV1.class, BetaCreditGrantService.class,
         CreditGrantService.class, CreditReservationService.class, CreditLedgerService.class,
-        SubscriptionPeriodUsageFence.class})
+        SubscriptionPeriodUsageFence.class, AccountLifecycleFence.class})
 class CreditPolicyPersistencePostgresTest {
 
     @Container

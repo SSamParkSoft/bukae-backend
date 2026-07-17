@@ -70,6 +70,7 @@ class BillingHistoryControllerTest {
     @MockitoBean private com.java.bukae.common.notification.SlackWebhookService slackWebhookService;
     @MockitoBean private org.springframework.security.oauth2.client.registration.ClientRegistrationRepository clientRegistrationRepository;
     @MockitoBean private RateLimitConfig rateLimitConfig;
+    @MockitoBean private com.java.bukae.security.jwt.UserAccessTokenValidator userAccessTokenValidator;
 
     private UserPrincipal principal;
 

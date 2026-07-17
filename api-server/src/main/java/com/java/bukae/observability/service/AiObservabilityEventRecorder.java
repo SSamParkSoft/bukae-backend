@@ -20,15 +20,18 @@ public class AiObservabilityEventRecorder {
 
     private final AiObservabilityEventRepository aiObservabilityEventRepository;
     private final TelemetryPayloadSanitizer payloadSanitizer;
+    private final TelemetryOwnerGuard ownerGuard;
     private final TransactionTemplate transactionTemplate;
 
     public AiObservabilityEventRecorder(
             AiObservabilityEventRepository aiObservabilityEventRepository,
             TelemetryPayloadSanitizer payloadSanitizer,
+            TelemetryOwnerGuard ownerGuard,
             PlatformTransactionManager transactionManager
     ) {
         this.aiObservabilityEventRepository = aiObservabilityEventRepository;
         this.payloadSanitizer = payloadSanitizer;
+        this.ownerGuard = ownerGuard;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.transactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -40,6 +43,8 @@ public class AiObservabilityEventRecorder {
 
         try {
             return Boolean.TRUE.equals(transactionTemplate.execute(status -> {
+                ownerGuard.verifyAi(request.userId(), request.projectId(), request.workflowId(),
+                        request.workflowRunId(), request.artifactStorageKey());
                 if (aiObservabilityEventRepository.existsByIdempotencyKey(idempotencyKey)) {
                     log.info("중복 AI observability event 무시: idempotency_key={}", idempotencyKey);
                     return false;

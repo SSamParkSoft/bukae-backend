@@ -16,6 +16,7 @@ import com.java.bukae.user.service.payment.ManualPaymentAdapter;
 import com.java.bukae.user.service.payment.PaymentPort;
 import com.java.bukae.user.service.payment.PaymentSnapshot;
 import com.java.bukae.user.service.payment.PaymentStatus;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import com.java.bukae.user.service.subscription.LocalSubscriptionActivationService;
 import com.java.bukae.user.service.subscription.SubscriptionActivationResult;
 import org.junit.jupiter.api.Test;
@@ -35,6 +36,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.inOrder;
 
 class ManualSubscriptionPurchaseServiceTest {
 
@@ -71,8 +73,9 @@ class ManualSubscriptionPurchaseServiceTest {
         given(activationService.activate(userId, ProductCode.PRO_SIX_MONTH))
                 .willReturn(new SubscriptionActivationResult(subscription, List.of(period)));
 
+        AccountLifecycleFence lifecycleFence = mock(AccountLifecycleFence.class);
         ManualSubscriptionPurchaseService service = service(
-                transactions, paymentPort, manualPaymentAdapter, activationService, ledger);
+                transactions, paymentPort, manualPaymentAdapter, activationService, ledger, lifecycleFence);
 
         SubscriptionPurchaseResponse response = service.purchase(userId, ProductCode.PRO_SIX_MONTH, "purchase-1");
 
@@ -84,6 +87,9 @@ class ManualSubscriptionPurchaseServiceTest {
         assertThat(transaction.getStatusChangedAt()).isEqualTo(LocalDateTime.of(2026, 7, 15, 13, 0));
         verify(manualPaymentAdapter).markPaid("manual:purchase-1");
         verify(ledger).grantPlan(userId, subscriptionId, 1, periodId, 7_000L, response != null ? anyLocalDateTime() : null);
+        var lockOrder = inOrder(lifecycleFence, transactions);
+        lockOrder.verify(lifecycleFence).lockActive(userId);
+        lockOrder.verify(transactions).lockIdempotencyKey("purchase-1");
         assertThat(period.getStatus()).isEqualTo(SubscriptionPeriodStatus.GRANTED);
     }
 
@@ -102,7 +108,8 @@ class ManualSubscriptionPurchaseServiceTest {
                 mock(PaymentPort.class),
                 mock(ManualPaymentAdapter.class),
                 mock(LocalSubscriptionActivationService.class),
-                mock(CreditLedgerService.class));
+                mock(CreditLedgerService.class),
+                mock(AccountLifecycleFence.class));
 
         SubscriptionPurchaseResponse response = service.purchase(userId, ProductCode.PRO_MONTHLY, "purchase-2");
 
@@ -117,7 +124,8 @@ class ManualSubscriptionPurchaseServiceTest {
                 new BillingProperties(false, "manual"), new CreditPolicyCatalogV1(),
                 mock(PaymentTransactionRepository.class), mock(PaymentPort.class), mock(ManualPaymentAdapter.class),
                 mock(LocalSubscriptionActivationService.class), mock(CreditLedgerService.class),
-                Clock.system(ZoneId.of("Asia/Seoul")));
+                Clock.system(ZoneId.of("Asia/Seoul")),
+                mock(com.java.bukae.user.service.account.AccountLifecycleFence.class));
 
         assertThatThrownBy(() -> service.purchase(UUID.randomUUID(), ProductCode.PRO_MONTHLY, "purchase-3"))
                 .isInstanceOf(BusinessException.class);
@@ -128,11 +136,13 @@ class ManualSubscriptionPurchaseServiceTest {
             PaymentPort paymentPort,
             ManualPaymentAdapter manualPaymentAdapter,
             LocalSubscriptionActivationService activationService,
-            CreditLedgerService ledger) {
+            CreditLedgerService ledger,
+            AccountLifecycleFence lifecycleFence) {
         return new ManualSubscriptionPurchaseService(
                 new BillingProperties(true, "manual"), new CreditPolicyCatalogV1(), transactions,
                 paymentPort, manualPaymentAdapter, activationService, ledger,
-                Clock.fixed(Instant.parse("2026-07-15T04:00:00Z"), ZoneId.of("Asia/Seoul")));
+                Clock.fixed(Instant.parse("2026-07-15T04:00:00Z"), ZoneId.of("Asia/Seoul")),
+                lifecycleFence);
     }
 
     private PaymentTransaction newTransaction(UUID userId, ProductCode productCode, String key, long amount) {

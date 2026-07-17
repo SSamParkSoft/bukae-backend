@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.BatchSize;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.Set;
@@ -88,10 +89,27 @@ public class User extends BaseTimeEntity {
     @Column
     private LocalDateTime lastLoginAt;
 
+    @Column(name = "withdrawn_at")
+    private Instant withdrawnAt;
+
+    @Column(name = "anonymized_at")
+    private Instant anonymizedAt;
+
+    @Column(name = "access_revoked_at")
+    private Instant accessRevokedAt;
+
+    @Column(name = "beta_initial_grant_eligible", nullable = false)
+    @Builder.Default
+    private boolean betaInitialGrantEligible = true;
+
     // ================= [Business Logic] =================
 
     public void addRole(Role role) {
         this.roles.add(role);
+    }
+
+    public void clearRolesForWithdrawal() {
+        this.roles.clear();
     }
 
     public void updateProfile(String name, String profileImageUrl) {
@@ -109,5 +127,25 @@ public class User extends BaseTimeEntity {
 
     public void banUser() {
         this.status = UserStatus.BANNED;
+    }
+
+    public void markBetaInitialGrantIneligible() {
+        this.betaInitialGrantEligible = false;
+    }
+
+    public void withdraw(Instant now) {
+        if (now == null) {
+            throw new IllegalArgumentException("withdrawal timestamp is required");
+        }
+        this.status = UserStatus.WITHDRAWN;
+        markBetaInitialGrantIneligible();
+        this.withdrawnAt = now;
+        this.anonymizedAt = now;
+        this.accessRevokedAt = now;
+        this.email = "withdrawn+" + id + "@deleted.bukae.invalid";
+        this.name = "탈퇴한 사용자";
+        this.profileImageUrl = null;
+        this.provider = "withdrawn";
+        this.providerId = id.toString();
     }
 }

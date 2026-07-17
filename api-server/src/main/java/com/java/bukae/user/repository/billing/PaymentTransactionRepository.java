@@ -10,9 +10,14 @@ import org.springframework.data.domain.Pageable;
 
 import jakarta.persistence.LockModeType;
 import java.util.Optional;
+import java.util.Collection;
 import java.util.UUID;
 
+import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
+
 public interface PaymentTransactionRepository extends JpaRepository<PaymentTransaction, UUID> {
+    boolean existsByUserIdAndStatusIn(UUID userId, Collection<PaymentTransactionStatus> statuses);
+
     Page<PaymentTransaction> findByUserIdAndSubscriptionIdIsNotNullOrderByCreatedAtDescPaymentTransactionIdDesc(
             UUID userId, Pageable pageable);
 

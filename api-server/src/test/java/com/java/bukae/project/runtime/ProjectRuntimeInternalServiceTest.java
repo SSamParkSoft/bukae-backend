@@ -56,6 +56,7 @@ import com.java.bukae.project.repository.ProjectViewRepository;
 import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
 import com.java.bukae.user.service.credit.CreditCostPolicy;
 import com.java.bukae.user.service.credit.CreditService;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -132,6 +133,8 @@ class ProjectRuntimeInternalServiceTest {
     private CreditService creditService;
     @Mock
     private CreditCostPolicy creditCostPolicy;
+    @Mock
+    private AccountLifecycleFence lifecycleFence;
 
     private ProjectRuntimeInternalService projectRuntimeInternalService;
 
@@ -139,6 +142,8 @@ class ProjectRuntimeInternalServiceTest {
     void setUp() {
         org.mockito.Mockito.lenient().when(projectRepository.findByIdForUpdate(any(UUID.class)))
                 .thenAnswer(invocation -> projectRepository.findById(invocation.getArgument(0)));
+        org.mockito.Mockito.lenient().when(projectRepository.findUserIdByProjectId(any(UUID.class)))
+                .thenReturn(Optional.of(UUID.randomUUID()));
         org.mockito.Mockito.lenient().when(generationRequestRepository.findForUpdateByGenerationRequestIdAndProjectId(
                         any(UUID.class), any(UUID.class)))
                 .thenAnswer(invocation -> generationRequestRepository.findByGenerationRequestIdAndProjectId(
@@ -183,7 +188,8 @@ class ProjectRuntimeInternalServiceTest {
                 generationExecutionContextAssembler,
                 productEventRecorder,
                 creditService,
-                creditCostPolicy
+                creditCostPolicy,
+                lifecycleFence
         );
     }
 

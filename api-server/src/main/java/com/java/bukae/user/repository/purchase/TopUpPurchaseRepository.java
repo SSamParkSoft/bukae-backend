@@ -8,9 +8,14 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.Optional;
+import java.util.Collection;
 import java.util.UUID;
 
+import com.java.bukae.user.entity.purchase.TopUpPurchaseStatus;
+
 public interface TopUpPurchaseRepository extends JpaRepository<TopUpPurchase, UUID> {
+    boolean existsByUserIdAndStatusIn(UUID userId, Collection<TopUpPurchaseStatus> statuses);
+
     Optional<TopUpPurchase> findByIdempotencyKey(String idempotencyKey);
     Optional<TopUpPurchase> findByPaymentReference(String paymentReference);
 

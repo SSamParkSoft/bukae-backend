@@ -38,6 +38,7 @@ import java.util.UUID;
 public class ProjectStorageAssetService {
 
     private static final int STORAGE_LIST_PAGE_SIZE = 100;
+    private static final int STORAGE_DELETE_BATCH_SIZE = 100;
 
     private final ProjectRepository projectRepository;
     private final RestTemplate restTemplate;
@@ -99,6 +100,32 @@ public class ProjectStorageAssetService {
 
         List<StorageAssetResponse> deletedAssets = deletePaths(paths);
         return new DeleteStorageAssetsResponse(projectId, bucket, paths, paths.size(), deletedAssets);
+    }
+
+    /**
+     * Deletes only the two server-owned project prefixes.  Cleanup callers never
+     * provide an arbitrary Storage path.
+     */
+    public void deleteCanonicalProjectAssets(UUID userId, UUID projectId) {
+        Objects.requireNonNull(userId, "userId");
+        Objects.requireNonNull(projectId, "projectId");
+        if (!isConfigured()) {
+            throw new BusinessException(ErrorCode.SERVER_CONFIG_ERROR, "Supabase Storage 설정이 없어 삭제할 수 없습니다.");
+        }
+        List<String> prefixes = List.of(
+                "users/" + userId + "/projects/" + projectId,
+                "projects/" + projectId
+        );
+        for (String prefix : prefixes) {
+            List<String> paths = listAllObjectPathsInBucket(prefix);
+            for (int offset = 0; offset < paths.size(); offset += STORAGE_DELETE_BATCH_SIZE) {
+                deletePaths(paths.subList(offset, Math.min(offset + STORAGE_DELETE_BATCH_SIZE, paths.size())));
+            }
+        }
+    }
+
+    public void deleteProjectAssets(UUID userId, UUID projectId) {
+        deleteCanonicalProjectAssets(userId, projectId);
     }
 
     public String createSignedAssetUrl(String rawPath) {
@@ -163,6 +190,41 @@ public class ProjectStorageAssetService {
         }
 
         return new ArrayList<>(assetsByPath.values());
+    }
+
+    private List<String> listAllObjectPathsInBucket(String sourcePrefix) {
+        Map<String, String> paths = new LinkedHashMap<>();
+        ArrayDeque<String> prefixes = new ArrayDeque<>();
+        Set<String> visitedPrefixes = new LinkedHashSet<>();
+        prefixes.add(sourcePrefix);
+        visitedPrefixes.add(sourcePrefix);
+
+        while (!prefixes.isEmpty()) {
+            String prefix = prefixes.removeFirst();
+            int offset = 0;
+            while (true) {
+                List<Map<String, Object>> objects = listObjects(prefix, STORAGE_LIST_PAGE_SIZE, offset);
+                for (Map<String, Object> object : objects) {
+                    String name = stringValue(object.get("name")).trim();
+                    if (!StringUtils.hasText(name)) {
+                        continue;
+                    }
+                    String path = normalizeObjectPath(prefix, name);
+                    if (isFolderObject(object)) {
+                        if (StringUtils.hasText(path) && visitedPrefixes.add(path)) {
+                            prefixes.addLast(path);
+                        }
+                    } else if (StringUtils.hasText(path)) {
+                        paths.put(path, path);
+                    }
+                }
+                if (objects.size() < STORAGE_LIST_PAGE_SIZE) {
+                    break;
+                }
+                offset += STORAGE_LIST_PAGE_SIZE;
+            }
+        }
+        return new ArrayList<>(paths.values());
     }
 
     private boolean isConfigured() {

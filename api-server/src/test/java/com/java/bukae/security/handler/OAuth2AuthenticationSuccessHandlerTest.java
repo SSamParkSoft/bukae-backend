@@ -1,6 +1,7 @@
 package com.java.bukae.security.handler;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.security.jwt.JwtTokenProvider;
 import com.java.bukae.security.oauth.OAuthRedirectValidator;
@@ -187,6 +188,30 @@ class OAuth2AuthenticationSuccessHandlerTest {
         assertThat(response.getStatus()).isEqualTo(ErrorCode.INTERNAL_SERVER_ERROR.getStatus().value());
         assertThat(response.getHeader(HttpHeaders.SET_COOKIE)).isNull();
         verifyNoInteractions(refreshSessionService);
+    }
+
+    @Test
+    @DisplayName("탈퇴 경합으로 로그인 세션 발급이 거절되면 기존 principal 토큰과 refresh cookie를 노출하지 않는다")
+    void onAuthenticationSuccess_shouldNotExposeOldPrincipalWhenSessionIssueIsRejected() throws Exception {
+        UUID userId = UUID.randomUUID();
+        var principal = com.java.bukae.security.principal.UserPrincipal.createFromToken(
+                userId,
+                "withdrawn@test.com",
+                List.of()
+        );
+        Authentication authentication = new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities());
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setCookies(new Cookie(REDIRECT_URI_PARAM_COOKIE_NAME, "https://bukae.co.kr/oauth/redirect"));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        given(refreshSessionService.issueForLogin(eq(userId), eq(request)))
+                .willThrow(new BusinessException(ErrorCode.ACCESS_DENIED));
+
+        handler.onAuthenticationSuccess(request, response, authentication);
+
+        assertThat(response.getStatus()).isEqualTo(ErrorCode.ACCESS_DENIED.getStatus().value());
+        assertThat(response.getHeader(HttpHeaders.SET_COOKIE)).isNull();
+        assertThat(response.getRedirectedUrl()).isNull();
+        verify(jwtTokenProvider, never()).generateAccessToken(authentication);
     }
 
     @Test

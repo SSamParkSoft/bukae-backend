@@ -9,6 +9,7 @@ import com.java.bukae.project.service.ProjectService;
 import com.java.bukae.project.workflow.ProjectWorkflowStartResult;
 import com.java.bukae.project.workflow.TemporalWorkflowGateway;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowStartRequest;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -49,6 +50,9 @@ class ProjectCreateAfterCommitDispatchIntegrationTest {
 
     @MockitoBean
     private TemporalWorkflowGateway temporalWorkflowGateway;
+
+    @MockitoBean
+    private AccountLifecycleFence accountLifecycleFence;
 
     @Test
     @DisplayName("프로젝트 생성 커밋 후 outbox 즉시 dispatch는 새 트랜잭션에서 실행되어야 한다")

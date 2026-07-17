@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -13,6 +14,11 @@ import java.util.List;
 
 @Slf4j
 @Component
+@ConditionalOnProperty(
+        prefix = "app.schema.reference-template-compatibility",
+        name = "enabled",
+        havingValue = "true",
+        matchIfMissing = true)
 @RequiredArgsConstructor
 public class ReferenceTemplateSchemaCompatibilityRunner implements ApplicationRunner {
 

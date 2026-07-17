@@ -79,6 +79,8 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ secrets.AWS_REGION }}
 
+      # APP_ACCOUNT_IDENTITY_PEPPER is a stable production key; rotation requires
+      # the dual-read/tombstone verification gate documented in ops/database/README.md.
       - name: Deploy to EC2 (API Server) via SSM
         run: |
           COMMAND_ID=$(aws ssm send-command \
@@ -98,6 +100,7 @@ jobs:
               "REQUIRED_API_VARS='\''CREDIT_INITIAL_GRANT CREDIT_ANALYSIS_1M CREDIT_GENERATION_1M CREDIT_ANALYSIS_2M CREDIT_GENERATION_2M CREDIT_ANALYSIS_3M CREDIT_GENERATION_3M BILLING_PURCHASE_ENABLED BILLING_PAYMENT_ADAPTER'\''; for KEY in $REQUIRED_API_VARS; do if ! sudo grep -Eq \"^${KEY}=.+$\" /tmp/bukae-api.env; then echo \"Missing or blank required API variable: ${KEY}\"; exit 1; fi; done; echo \"Required API variable preflight passed\"",
               "if ! sudo grep -qx \"SPRING_JPA_HIBERNATE_DDL_AUTO=validate\" /tmp/bukae-api.env; then echo \"DDL auto must be exactly validate\"; exit 1; fi",
               "sudo chmod 600 /tmp/bukae-api.env /tmp/bukae-api-old.env 2>/dev/null || true",
+              "printf '\''%s\\n'\'' '\''APP_ACCOUNT_IDENTITY_PEPPER=${{ secrets.APP_ACCOUNT_IDENTITY_PEPPER }}'\'' '\''APP_ACCOUNT_WITHDRAWAL_ENABLED=${{ secrets.APP_ACCOUNT_WITHDRAWAL_ENABLED || 'false' }}'\'' '\''APP_ACCOUNT_WITHDRAWAL_CANARY_USER_IDS=${{ secrets.APP_ACCOUNT_WITHDRAWAL_CANARY_USER_IDS || '' }}'\'' | sudo tee -a /tmp/bukae-api.env >/dev/null; if ! sudo grep -Eq '^APP_ACCOUNT_IDENTITY_PEPPER=.+$' /tmp/bukae-api.env; then echo 'Missing or blank required API variable: APP_ACCOUNT_IDENTITY_PEPPER'; exit 1; fi",
               "API_DEPLOY_MIN_AVAILABLE_MB=${{ secrets.API_DEPLOY_MIN_AVAILABLE_MB || '350' }}; AVAILABLE_MB=$(awk '\''/MemAvailable:/ {print int($2/1024)}'\'' /proc/meminfo); echo API deploy memory preflight: available=${AVAILABLE_MB}MiB required=${API_DEPLOY_MIN_AVAILABLE_MB}MiB; if [ ${AVAILABLE_MB} -lt ${API_DEPLOY_MIN_AVAILABLE_MB} ]; then echo Not enough available memory before API replacement; exit 1; fi",
               "sudo docker stop bukae-api-server || true",
               "sudo docker rm bukae-api-server || true",

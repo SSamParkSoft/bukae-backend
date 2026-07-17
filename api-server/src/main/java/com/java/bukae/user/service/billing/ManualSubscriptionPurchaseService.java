@@ -17,6 +17,7 @@ import com.java.bukae.user.service.payment.PaymentSnapshot;
 import com.java.bukae.user.service.payment.PaymentStatus;
 import com.java.bukae.user.service.subscription.LocalSubscriptionActivationService;
 import com.java.bukae.user.service.subscription.SubscriptionActivationResult;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
@@ -41,10 +42,12 @@ public class ManualSubscriptionPurchaseService {
     private final LocalSubscriptionActivationService activationService;
     private final CreditLedgerService creditLedgerService;
     private final Clock applicationClock;
+    private final AccountLifecycleFence lifecycleFence;
 
     @Transactional
     public SubscriptionPurchaseResponse purchase(UUID userId, ProductCode productCode, String idempotencyKey) {
         requireManualPurchaseEnabled(userId, productCode, idempotencyKey);
+        lifecycleFence.lockActive(userId);
 
         transactionRepository.lockIdempotencyKey(idempotencyKey);
         var existing = transactionRepository.findByIdempotencyKeyForUpdate(idempotencyKey);

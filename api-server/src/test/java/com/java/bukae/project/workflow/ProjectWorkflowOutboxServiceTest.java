@@ -16,6 +16,7 @@ import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitBenchmarkSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitIntakeSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitPlanningMessageSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowStartRequest;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -43,6 +44,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.lenient;
 
 @ExtendWith(MockitoExtension.class)
 class ProjectWorkflowOutboxServiceTest {
@@ -59,19 +61,27 @@ class ProjectWorkflowOutboxServiceTest {
     @Mock
     private ProjectRuntimeInternalService projectRuntimeInternalService;
 
+    @Mock
+    private AccountLifecycleFence lifecycleFence;
+
     private ProjectWorkflowOutboxService service;
     private TestTransactionManager transactionManager;
 
     @BeforeEach
     void setUp() {
         transactionManager = new TestTransactionManager();
+        lenient().when(projectRepository.findUserIdByProjectId(any(UUID.class)))
+                .thenReturn(Optional.of(UUID.randomUUID()));
+        lenient().when(outboxRepository.findById(any(UUID.class)))
+                .thenAnswer(invocation -> outboxRepository.findByIdForUpdate(invocation.getArgument(0)));
         service = new ProjectWorkflowOutboxService(
                 outboxRepository,
                 projectRepository,
                 temporalWorkflowGateway,
                 projectRuntimeInternalService,
                 new ObjectMapper(),
-                transactionManager
+                transactionManager,
+                lifecycleFence
         );
         ReflectionTestUtils.setField(service, "enabled", true);
         ReflectionTestUtils.setField(service, "dispatchLeaseTimeoutSeconds", 120L);

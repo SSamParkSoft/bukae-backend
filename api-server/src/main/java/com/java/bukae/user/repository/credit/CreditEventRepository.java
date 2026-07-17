@@ -49,4 +49,15 @@ public interface CreditEventRepository extends JpaRepository<CreditEvent, UUID> 
     Optional<CreditEvent> findByIdForUpdate(@Param("eventId") UUID eventId);
 
     long countByUserIdAndEventType(UUID userId, CreditEventType eventType);
+
+    @Query(value = """
+            SELECT EXISTS (
+                SELECT 1
+                FROM credit_events
+                WHERE user_id = :userId
+                  AND event_type = 'RESERVATION'
+                  AND status IN ('RESERVED', 'PARTIALLY_SETTLED')
+            )
+            """, nativeQuery = true)
+    boolean existsReservationInProgressByUserId(@Param("userId") UUID userId);
 }

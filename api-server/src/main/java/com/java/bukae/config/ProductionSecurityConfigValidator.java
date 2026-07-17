@@ -15,10 +15,12 @@ import java.util.Set;
 public class ProductionSecurityConfigValidator {
 
     private static final String DEV_JWT_SECRET = "dev-only-not-for-prod-32-byte-secret-key";
+    private static final String DEV_ACCOUNT_IDENTITY_PEPPER = "dev-only-account-identity-32-byte-key";
     private static final Set<String> REQUIRED_SECRET_KEYS = Set.of(
             "app.jwt.secret",
             "app.security.refresh-token.pepper",
-            "app.security.cookie-signing-secret");
+            "app.security.cookie-signing-secret",
+            "app.security.account-identity-pepper");
 
     private final Environment environment;
 
@@ -35,8 +37,23 @@ public class ProductionSecurityConfigValidator {
             if (DEV_JWT_SECRET.equals(value)) {
                 throw new IllegalStateException(key + " must not use the development fallback secret in prod profile");
             }
+            if ("app.security.account-identity-pepper".equals(key)
+                    && DEV_ACCOUNT_IDENTITY_PEPPER.equals(value)) {
+                throw new IllegalStateException(key + " must not use the development fallback secret in prod profile");
+            }
             if (value.getBytes(StandardCharsets.UTF_8).length < 32) {
                 throw new IllegalStateException(key + " must be at least 32 bytes in prod profile");
+            }
+        }
+
+        String accountIdentityPepper = environment.getProperty("app.security.account-identity-pepper");
+        for (String key : Set.of(
+                "app.jwt.secret",
+                "app.security.refresh-token.pepper",
+                "app.security.cookie-signing-secret")) {
+            if (accountIdentityPepper.equals(environment.getProperty(key))) {
+                throw new IllegalStateException(
+                        "app.security.account-identity-pepper must not equal " + key);
             }
         }
     }

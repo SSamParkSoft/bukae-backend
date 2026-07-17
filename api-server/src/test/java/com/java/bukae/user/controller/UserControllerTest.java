@@ -10,6 +10,7 @@ import com.java.bukae.security.oauth.CustomOAuth2UserService;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
 import com.java.bukae.user.entity.account.User;
+import com.java.bukae.user.dto.account.WithdrawalCheckResponse;
 import com.java.bukae.user.service.account.UserService;
 import io.github.bucket4j.Bucket;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,6 +31,10 @@ import java.util.Collections;
 import java.util.UUID;
 
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -55,6 +60,10 @@ class UserControllerTest {
 
         @MockitoBean
         private UserService userService;
+        @MockitoBean
+        private com.java.bukae.user.service.account.AccountWithdrawalService accountWithdrawalService;
+        @MockitoBean
+        private com.java.bukae.user.service.account.AccountWithdrawalFeatureGate accountWithdrawalFeatureGate;
 
         // --- Security & Filter Dependency Mocks ---
         @MockitoBean
@@ -76,6 +85,8 @@ class UserControllerTest {
         private org.springframework.security.oauth2.client.registration.ClientRegistrationRepository clientRegistrationRepository;
         @MockitoBean
         private RateLimitConfig rateLimitConfig;
+        @MockitoBean
+        private com.java.bukae.security.jwt.UserAccessTokenValidator userAccessTokenValidator;
 
         @BeforeEach
         void setUp() {
@@ -115,5 +126,80 @@ class UserControllerTest {
                                         .andExpect(jsonPath("$.email").value("user@test.com"))
                                         .andExpect(jsonPath("$.name").value("Tester"));
                 }
+        }
+
+        @Test
+        void withdrawalCheck_whenFeatureDisabled_returns404WithoutServiceCall() throws Exception {
+                UUID userId = UUID.randomUUID();
+                UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+
+                mockMvc.perform(get("/api/v1/users/me/withdrawal-check")
+                                .with(SecurityMockMvcRequestPostProcessors.authentication(
+                                        new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
+                        .andExpect(status().isNotFound());
+
+                verifyNoInteractions(accountWithdrawalService);
+        }
+
+        @Test
+        void withdrawalCheck_whenAllowed_returnsCheckResponse() throws Exception {
+                UUID userId = UUID.randomUUID();
+                UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+                given(accountWithdrawalFeatureGate.allows(userId)).willReturn(true);
+                given(accountWithdrawalService.check(userId)).willReturn(WithdrawalCheckResponse.allowedResponse());
+
+                mockMvc.perform(get("/api/v1/users/me/withdrawal-check")
+                                .with(SecurityMockMvcRequestPostProcessors.authentication(
+                                        new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.allowed").value(true))
+                        .andExpect(jsonPath("$.code").value("ACCOUNT_WITHDRAWAL_ALLOWED"));
+        }
+
+        @Test
+        void withdraw_whenFeatureDenied_returns404WithoutServiceCall() throws Exception {
+                UUID userId = UUID.randomUUID();
+                UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+
+                mockMvc.perform(delete("/api/v1/users/me")
+                                .with(csrf())
+                                .with(SecurityMockMvcRequestPostProcessors.authentication(
+                                        new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
+                        .andExpect(status().isNotFound());
+
+                verifyNoInteractions(accountWithdrawalService);
+        }
+
+        @Test
+        void withdraw_whenBlocked_returns409WithLatestBlockers() throws Exception {
+                UUID userId = UUID.randomUUID();
+                UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+                given(accountWithdrawalFeatureGate.allows(userId)).willReturn(true);
+                given(accountWithdrawalService.withdraw(userId)).willReturn(WithdrawalCheckResponse.blocked(
+                        java.util.List.of(new com.java.bukae.user.dto.account.WithdrawalBlockerResponse(
+                                "ACTIVE_SUBSCRIPTION", "이용 중인 구독을 먼저 정리해 주세요."))));
+
+                mockMvc.perform(delete("/api/v1/users/me")
+                                .with(csrf())
+                                .with(SecurityMockMvcRequestPostProcessors.authentication(
+                                        new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
+                        .andExpect(status().isConflict())
+                        .andExpect(jsonPath("$.code").value("ACCOUNT_WITHDRAWAL_BLOCKED"))
+                        .andExpect(jsonPath("$.blockers[0].code").value("ACTIVE_SUBSCRIPTION"));
+                verify(accountWithdrawalService).withdraw(userId);
+        }
+
+        @Test
+        void withdraw_whenAllowed_returns204() throws Exception {
+                UUID userId = UUID.randomUUID();
+                UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+                given(accountWithdrawalFeatureGate.allows(userId)).willReturn(true);
+                given(accountWithdrawalService.withdraw(userId)).willReturn(WithdrawalCheckResponse.allowedResponse());
+
+                mockMvc.perform(delete("/api/v1/users/me")
+                                .with(csrf())
+                                .with(SecurityMockMvcRequestPostProcessors.authentication(
+                                        new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
+                        .andExpect(status().isNoContent());
         }
 }

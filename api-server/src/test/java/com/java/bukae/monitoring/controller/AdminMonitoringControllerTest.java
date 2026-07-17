@@ -83,6 +83,8 @@ class AdminMonitoringControllerTest {
     @MockitoBean
     private RateLimitConfig rateLimitConfig;
     @MockitoBean
+    private com.java.bukae.security.jwt.UserAccessTokenValidator userAccessTokenValidator;
+    @MockitoBean
     private SlackWebhookService slackWebhookService;
 
     @BeforeEach

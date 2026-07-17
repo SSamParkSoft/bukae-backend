@@ -19,15 +19,18 @@ public class AuditEventRecorder {
 
     private final AuditEventRepository auditEventRepository;
     private final TelemetryPayloadSanitizer payloadSanitizer;
+    private final TelemetryOwnerGuard ownerGuard;
     private final TransactionTemplate transactionTemplate;
 
     public AuditEventRecorder(
             AuditEventRepository auditEventRepository,
             TelemetryPayloadSanitizer payloadSanitizer,
+            TelemetryOwnerGuard ownerGuard,
             PlatformTransactionManager transactionManager
     ) {
         this.auditEventRepository = auditEventRepository;
         this.payloadSanitizer = payloadSanitizer;
+        this.ownerGuard = ownerGuard;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.transactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -43,7 +46,9 @@ public class AuditEventRecorder {
             Map<String, Object> properties
     ) {
         try {
-            transactionTemplate.executeWithoutResult(status -> auditEventRepository.save(AuditEvent.create(
+            transactionTemplate.executeWithoutResult(status -> {
+                ownerGuard.verifyAudit(actorUserId, targetUserId, projectId);
+                auditEventRepository.save(AuditEvent.create(
                     eventName,
                     actorUserId,
                     actorRole,
@@ -53,7 +58,8 @@ public class AuditEventRecorder {
                     outcome,
                     reasonCode,
                     payloadSanitizer.sanitize(properties)
-            )));
+                ));
+            });
         } catch (RuntimeException exception) {
             log.warn("audit event 저장 실패: event_name={} project_id={} type={}",
                     eventName, projectId, exception.getClass().getSimpleName());

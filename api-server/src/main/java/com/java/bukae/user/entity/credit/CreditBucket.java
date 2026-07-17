@@ -70,6 +70,15 @@ public class CreditBucket extends BaseTimeEntity {
         return expired;
     }
 
+    public long closeForWithdrawal() {
+        if (reservedAmount != 0L || refundHeldAmount != 0L) {
+            throw new IllegalStateException("예약 또는 환불 보류 크레딧은 탈퇴 종료할 수 없습니다.");
+        }
+        long closed = availableAmount;
+        availableAmount = 0L;
+        return closed;
+    }
+
     public long holdUnusedTopUpForRefund() {
         if (bucketType != CreditBucketType.TOP_UP || reservedAmount != 0L || refundHeldAmount != 0L
                 || !availableAmount.equals(grantedAmount)) {

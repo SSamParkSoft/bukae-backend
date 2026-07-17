@@ -11,6 +11,7 @@ import com.java.bukae.security.jwt.JwtAccessDeniedHandler;
 import com.java.bukae.security.jwt.JwtAuthenticationEntryPoint;
 import com.java.bukae.security.jwt.JwtPrincipalAuthenticationConverter;
 import com.java.bukae.security.jwt.RefreshAwareBearerTokenResolver;
+import com.java.bukae.security.jwt.UserAccessTokenValidator;
 import com.java.bukae.security.oauth.CustomOAuth2UserService;
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
 import io.jsonwebtoken.io.Decoders;
@@ -52,6 +53,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -86,6 +88,7 @@ public class SecurityConfig {
         private final OAuth2AuthenticationFailureHandler oAuth2FailureHandler;
         private final HttpCookieOAuth2AuthorizationRequestRepository authorizationRequestRepository;
         private final ObjectProvider<AdminCookieAccessService> adminCookieAccessServiceProvider;
+        private final UserAccessTokenValidator userAccessTokenValidator;
 
         @Value("${app.cors.allowed-origins}")
         private List<String> allowedOrigins;
@@ -357,10 +360,12 @@ public class SecurityConfig {
                                                 "JWT audience does not include expected audience",
                                                 null));
 
-                decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(List.of(
+                List<OAuth2TokenValidator<Jwt>> validators = new ArrayList<>(List.of(
                                 JwtValidators.createDefaultWithIssuer(jwtIssuer),
                                 timestampValidator,
-                                audienceValidator)));
+                                audienceValidator));
+                validators.add(userAccessTokenValidator);
+                decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(validators));
                 return decoder;
         }
 

@@ -25,6 +25,7 @@ import com.java.bukae.project.workflow.TemporalWorkflowProperties;
 import com.java.bukae.project.workflow.TemporalWorkflowGateway;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowStartRequest;
 import com.java.bukae.user.service.credit.CreditService;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -52,9 +53,11 @@ public class ProjectService {
     private final GenerationRequestRepository generationRequestRepository;
     private final BenchmarkSubmissionRepository benchmarkSubmissionRepository;
     private final CreditService creditService;
+    private final AccountLifecycleFence lifecycleFence;
 
     @Transactional
     public ProjectDetailResponse createProject(UUID userId, ProjectCreateRequest request) {
+        lifecycleFence.lockActive(userId);
         String title = resolveTitle(request);
 
         Project project = projectRepository.save(Project.create(userId, title));

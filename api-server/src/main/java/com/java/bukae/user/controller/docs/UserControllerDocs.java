@@ -2,6 +2,7 @@ package com.java.bukae.user.controller.docs;
 
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.user.dto.account.UserResponse;
+import com.java.bukae.user.dto.account.WithdrawalCheckResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -26,4 +27,12 @@ public interface UserControllerDocs {
                         </ul>
                         """)
         ResponseEntity<UserResponse> getCurrentUser(@Parameter(hidden = true) UserPrincipal principal);
+
+        @Operation(summary = "회원탈퇴 사전 점검")
+        ResponseEntity<WithdrawalCheckResponse> getWithdrawalCheck(
+                @Parameter(hidden = true) UserPrincipal principal);
+
+        @Operation(summary = "회원탈퇴 요청")
+        ResponseEntity<WithdrawalCheckResponse> withdraw(
+                @Parameter(hidden = true) UserPrincipal principal);
 }

@@ -33,6 +33,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
 class ProjectHistoryServiceTest {
@@ -80,7 +81,7 @@ class ProjectHistoryServiceTest {
                         "title", "첫 씬",
                         "duration_sec", 4,
                         "reference_captures", List.of(Map.of(
-                                "image_path", "projects/project-1/generations/generation-1/reference-captures/scene-001-01.webp"
+                                "image_url", "https://supabase.example.test/storage/v1/object/sign/bukae-project-artifacts/expired.webp"
                         ))
                 ))
         );
@@ -102,7 +103,6 @@ class ProjectHistoryServiceTest {
                 null,
                 Map.of("content", guideContent)
         );
-        String thumbnailStorageKey = "users/%s/projects/%s/benchmark/submissions/thumbnail.jpg".formatted(userId, projectId);
         BenchmarkAnalysis analysis = BenchmarkAnalysis.builder()
                 .benchmarkAnalysisId(UUID.randomUUID())
                 .projectId(projectId)
@@ -114,10 +114,7 @@ class ProjectHistoryServiceTest {
                 .riskReport(Map.of())
                 .analysisRawPayload(Map.of(
                         "normalized_analysis_tabs", Map.of(
-                                "thumbnail", Map.of("mainText", "인스타 빠르게 성장하는 2가지 방법"),
-                                "source", Map.of(
-                                        "metadata", Map.of("thumbnail_storage_key", thumbnailStorageKey)
-                                )
+                                "thumbnail", Map.of("mainText", "인스타 빠르게 성장하는 2가지 방법")
                         )
                 ))
                 .build();
@@ -141,11 +138,9 @@ class ProjectHistoryServiceTest {
                 projectId,
                 GeneratedArtifactType.GUIDE_JSON
         )).willReturn(Optional.of(artifact));
-        given(referenceCaptureUrlHydrator.hydrateReferenceCaptureUrls(guideContent)).willReturn(hydratedGuide);
+        given(referenceCaptureUrlHydrator.hydrateReferenceCaptureUrls(guideContent, projectId, generationRequestId)).willReturn(hydratedGuide);
         given(benchmarkAnalysisRepository.findTopByProjectIdAndStatusOrderByCompletedAtDesc(projectId, BenchmarkAnalysisStatus.COMPLETED))
                 .willReturn(Optional.of(analysis));
-        given(projectStorageAssetService.createSignedAssetUrl(thumbnailStorageKey))
-                .willReturn("https://storage.test/benchmark-thumbnail.jpg");
         given(benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(projectId)).willReturn(Optional.of(submission));
 
         ProjectHistoryPageResponse response = projectHistoryService.getCompletedHistory(userId, 0, 5);
@@ -158,8 +153,84 @@ class ProjectHistoryServiceTest {
         assertThat(response.hasPrevious()).isFalse();
         assertThat(response.hasNext()).isTrue();
         ProjectHistoryItemResponse item = response.items().getFirst();
-        assertThat(item.thumbnailUrl()).isEqualTo("https://storage.test/benchmark-thumbnail.jpg");
+        assertThat(item.thumbnailUrl()).isEqualTo("https://storage.test/signed.webp");
         assertThat(item.mainText()).isEqualTo("인스타 빠르게 성장하는 2가지 방법");
         assertThat(item.durationSeconds()).isEqualTo(67.4);
+        verify(referenceCaptureUrlHydrator).hydrateReferenceCaptureUrls(guideContent, projectId, generationRequestId);
+    }
+
+    @Test
+    @DisplayName("완료 히스토리는 capture image_url 제거 후에도 scene duration으로 응답해야 한다")
+    void getCompletedHistory_shouldSucceedWhenHydratorRemovesImageUrl() {
+        UUID userId = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        UUID generationRequestId = UUID.randomUUID();
+        Project project = Project.builder()
+                .projectId(projectId)
+                .userId(userId)
+                .status(ProjectStatus.COMPLETED)
+                .currentStep(ProjectCurrentStep.RESULT)
+                .title("완료 프로젝트")
+                .build();
+        GenerationView generationView = GenerationView.builder()
+                .projectId(projectId)
+                .generationRequestId(generationRequestId)
+                .generationStatus(GenerationStatus.COMPLETED)
+                .build();
+        Map<String, Object> guideContent = Map.of(
+                "scenes", List.of(Map.of(
+                        "title", "문제 장면",
+                        "duration_sec", 4,
+                        "reference_captures", List.of(Map.of("image_url", "https://expired.test/old"))
+                ))
+        );
+        Map<String, Object> hydratedGuide = Map.of(
+                "scenes", List.of(Map.of(
+                        "title", "문제 장면",
+                        "duration_sec", 4,
+                        "reference_captures", List.of(Map.of(
+                                "timestamp_sec", 2.0,
+                                "label", "00:02",
+                                "reason", "대표 장면"
+                        ))
+                ))
+        );
+        GeneratedArtifact artifact = GeneratedArtifact.create(
+                generationRequestId,
+                projectId,
+                GeneratedArtifactType.GUIDE_JSON,
+                1,
+                "guide.json",
+                null,
+                null,
+                Map.of("content", guideContent)
+        );
+
+        given(projectRepository.findByUserIdAndStatusOrderByUpdatedAtDesc(
+                userId,
+                ProjectStatus.COMPLETED,
+                PageRequest.of(0, 5)
+        )).willReturn(new PageImpl<>(List.of(project), PageRequest.of(0, 5), 1));
+        given(generationViewRepository.findById(projectId)).willReturn(Optional.of(generationView));
+        given(generatedArtifactRepository.findByGenerationRequestIdAndProjectIdAndArtifactType(
+                generationRequestId,
+                projectId,
+                GeneratedArtifactType.GUIDE_JSON
+        )).willReturn(Optional.of(artifact));
+        given(referenceCaptureUrlHydrator.hydrateReferenceCaptureUrls(guideContent, projectId, generationRequestId))
+                .willReturn(hydratedGuide);
+        given(benchmarkAnalysisRepository.findTopByProjectIdAndStatusOrderByCompletedAtDesc(
+                projectId, BenchmarkAnalysisStatus.COMPLETED
+        )).willReturn(Optional.empty());
+        given(benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(projectId))
+                .willReturn(Optional.empty());
+
+        ProjectHistoryPageResponse response = projectHistoryService.getCompletedHistory(userId, 0, 5);
+
+        ProjectHistoryItemResponse item = response.items().getFirst();
+        assertThat(item.thumbnailUrl()).isNull();
+        assertThat(item.mainText()).isEqualTo("완료 프로젝트");
+        assertThat(item.durationSeconds()).isEqualTo(4.0);
+        verify(referenceCaptureUrlHydrator).hydrateReferenceCaptureUrls(guideContent, projectId, generationRequestId);
     }
 }

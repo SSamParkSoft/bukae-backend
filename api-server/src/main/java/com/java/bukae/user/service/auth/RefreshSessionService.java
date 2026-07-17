@@ -2,8 +2,10 @@ package com.java.bukae.user.service.auth;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.exception.RefreshTokenTerminalException;
 import com.java.bukae.user.entity.auth.RefreshToken;
 import com.java.bukae.user.repository.auth.RefreshTokenRepository;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -27,18 +29,20 @@ public class RefreshSessionService {
 
     private final RefreshTokenHasher refreshTokenHasher;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final AccountLifecycleFence lifecycleFence;
 
     @Value("${app.jwt.refresh-token-expiration-ms}")
     private long refreshTokenExpirationMs;
 
     @Transactional
     public IssuedRefreshToken issueForLogin(UUID userId, HttpServletRequest request) {
+        lifecycleFence.lockActive(userId);
         // Keep one active browser session per account, matching the previous upsert-by-user behavior.
         refreshTokenRepository.revokeAllByUserId(userId, LocalDateTime.now());
         return issueNewToken(userId, UUID.randomUUID(), request);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = RefreshTokenTerminalException.class)
     public RefreshToken requireActiveForRotation(String rawRefreshToken) {
         if (!StringUtils.hasText(rawRefreshToken)) {
             throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
@@ -52,12 +56,12 @@ public class RefreshSessionService {
             // Revoke the whole token family so the attacker and legitimate browser both lose this session.
             refreshTokenRepository.revokeFamily(token.getFamilyId(), LocalDateTime.now());
             log.warn("[AUTH] Refresh token reuse detected - userId={}, familyId={}", token.getUserId(), token.getFamilyId());
-            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
+            throw new RefreshTokenTerminalException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
 
         if (token.isExpired()) {
             token.revoke();
-            throw new BusinessException(ErrorCode.TOKEN_EXPIRED);
+            throw new RefreshTokenTerminalException(ErrorCode.TOKEN_EXPIRED);
         }
 
         token.markUsed();
@@ -72,6 +76,15 @@ public class RefreshSessionService {
 
         return refreshTokenRepository.findByTokenHash(hash(rawRefreshToken))
                 .filter(RefreshToken::isActive)
+                .map(RefreshToken::getUserId);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<UUID> resolveUserId(String rawRefreshToken) {
+        if (!StringUtils.hasText(rawRefreshToken)) {
+            return Optional.empty();
+        }
+        return refreshTokenRepository.findByTokenHash(hash(rawRefreshToken))
                 .map(RefreshToken::getUserId);
     }
 

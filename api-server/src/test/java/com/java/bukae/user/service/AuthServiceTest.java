@@ -2,14 +2,15 @@ package com.java.bukae.user.service;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.exception.RefreshTokenTerminalException;
 import com.java.bukae.security.jwt.JwtTokenProvider;
 import com.java.bukae.user.dto.auth.TokenReissueResult;
 import com.java.bukae.user.entity.account.User;
 import com.java.bukae.user.entity.account.UserStatus;
 import com.java.bukae.user.entity.auth.RefreshToken;
-import com.java.bukae.user.repository.account.UserRepository;
 import com.java.bukae.user.service.auth.AuthService;
 import com.java.bukae.user.service.auth.RefreshSessionService;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -31,6 +32,7 @@ import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.inOrder;
 
 @ExtendWith(MockitoExtension.class)
 class AuthServiceTest {
@@ -38,9 +40,9 @@ class AuthServiceTest {
     @Mock
     private JwtTokenProvider tokenProvider;
     @Mock
-    private UserRepository userRepository;
-    @Mock
     private RefreshSessionService refreshSessionService;
+    @Mock
+    private AccountLifecycleFence lifecycleFence;
 
     @InjectMocks
     private AuthService authService;
@@ -65,7 +67,8 @@ class AuthServiceTest {
             given(refreshSessionService.requireActiveForRotation(originalRefreshToken)).willReturn(storedToken);
 
             User user = User.builder().id(userId).status(UserStatus.ACTIVE).email("user@test.com").build();
-            given(userRepository.findById(userId)).willReturn(Optional.of(user));
+            given(refreshSessionService.resolveUserId(originalRefreshToken)).willReturn(Optional.of(userId));
+            given(lifecycleFence.lockActive(userId)).willReturn(user);
             given(refreshSessionService.rotate(storedToken, null))
                     .willReturn(new RefreshSessionService.IssuedRefreshToken("new_refresh_token", 604800L, 100L));
             given(tokenProvider.generateAccessToken(nullable(Authentication.class))).willReturn("new_access_token");
@@ -76,13 +79,18 @@ class AuthServiceTest {
             assertThat(response.accessExpiresIn()).isEqualTo(1800L);
             assertThat(response.refreshToken()).isEqualTo("new_refresh_token");
             assertThat(response.refreshExpiresIn()).isEqualTo(604800L);
+
+            var order = inOrder(refreshSessionService, lifecycleFence);
+            order.verify(refreshSessionService).resolveUserId(originalRefreshToken);
+            order.verify(lifecycleFence).lockActive(userId);
+            order.verify(refreshSessionService).requireActiveForRotation(originalRefreshToken);
+            order.verify(refreshSessionService).rotate(storedToken, null);
         }
 
         @Test
         @DisplayName("입력된 토큰이 null인 경우 refresh session 검증 예외를 그대로 전달한다")
         void reissue_shouldThrow_whenInputInvalid() {
-            given(refreshSessionService.requireActiveForRotation(null))
-                    .willThrow(new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN));
+            given(refreshSessionService.resolveUserId(null)).willReturn(Optional.empty());
 
             assertThatThrownBy(() -> authService.reissue(null, null))
                     .isInstanceOf(BusinessException.class)
@@ -94,8 +102,7 @@ class AuthServiceTest {
         @DisplayName("DB에 존재하지 않는 토큰으로 재발급 시도 시 거절한다")
         void reissue_shouldThrow_whenTokenNotFoundInDB() {
             String unknownToken = "hijacked_token_value";
-            given(refreshSessionService.requireActiveForRotation(unknownToken))
-                    .willThrow(new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN));
+            given(refreshSessionService.resolveUserId(unknownToken)).willReturn(Optional.empty());
 
             assertThatThrownBy(() -> authService.reissue(unknownToken, null))
                     .isInstanceOf(BusinessException.class)
@@ -107,8 +114,12 @@ class AuthServiceTest {
         @DisplayName("만료된 토큰은 refresh session service 정책에 따라 거절한다")
         void reissue_shouldThrow_whenTokenExpired() {
             String expiredToken = "expired_token";
+            UUID userId = UUID.randomUUID();
+            given(refreshSessionService.resolveUserId(expiredToken)).willReturn(Optional.of(userId));
+            given(lifecycleFence.lockActive(userId)).willReturn(User.builder()
+                    .id(userId).status(UserStatus.ACTIVE).email("user@test.com").build());
             given(refreshSessionService.requireActiveForRotation(expiredToken))
-                    .willThrow(new BusinessException(ErrorCode.TOKEN_EXPIRED));
+                    .willThrow(new RefreshTokenTerminalException(ErrorCode.TOKEN_EXPIRED));
 
             assertThatThrownBy(() -> authService.reissue(expiredToken, null))
                     .isInstanceOf(BusinessException.class)
@@ -122,11 +133,8 @@ class AuthServiceTest {
             String token = "valid_token";
             UUID userId = UUID.randomUUID();
 
-            RefreshToken storedToken = mock(RefreshToken.class);
-            given(storedToken.getUserId()).willReturn(userId);
-            given(refreshSessionService.requireActiveForRotation(token)).willReturn(storedToken);
-            User inactiveUser = User.builder().id(userId).status(UserStatus.BANNED).email("blocked@test.com").build();
-            given(userRepository.findById(userId)).willReturn(Optional.of(inactiveUser));
+            given(refreshSessionService.resolveUserId(token)).willReturn(Optional.of(userId));
+            given(lifecycleFence.lockActive(userId)).willThrow(new BusinessException(ErrorCode.ACCESS_DENIED));
 
             assertThatThrownBy(() -> authService.reissue(token, null))
                     .isInstanceOf(BusinessException.class)
