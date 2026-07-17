@@ -3,6 +3,7 @@ package com.java.bukae.project.workflow;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.java.bukae.exception.BusinessException;
 import com.java.bukae.project.dto.internal.request.ProjectFailureRecordRequest;
 import com.java.bukae.project.entity.ProjectWorkflowOutbox;
 import com.java.bukae.project.entity.ProjectWorkflowOutboxSignalType;
@@ -19,6 +20,7 @@ import com.java.bukae.project.workflow.dto.ProjectWorkflowStartRequest;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitBenchmarkSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitIntakeSignal;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowSubmitPlanningMessageSignal;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -39,6 +41,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -56,6 +59,7 @@ public class ProjectWorkflowOutboxService {
     private final ProjectRuntimeInternalService projectRuntimeInternalService;
     private final ObjectMapper objectMapper;
     private final PlatformTransactionManager transactionManager;
+    private final AccountLifecycleFence lifecycleFence;
 
     private static final List<String> VOLATILE_DEDUPE_KEYS = List.of(
             "attemptId",
@@ -145,7 +149,7 @@ public class ProjectWorkflowOutboxService {
                 );
         for (ProjectWorkflowOutbox staleItem : staleItems) {
             TransactionTemplate tx = newDispatchTransactionTemplate();
-            tx.executeWithoutResult(status -> outboxRepository.findByIdForUpdate(staleItem.getOutboxId())
+            tx.executeWithoutResult(status -> lockFencedOutbox(staleItem.getOutboxId())
                     .filter(outbox -> outbox.getStatus() == ProjectWorkflowOutboxStatus.DISPATCHING
                             && outbox.getUpdatedAt().isBefore(staleBefore.plusNanos(1)))
                     .ifPresent(outbox -> {
@@ -161,6 +165,7 @@ public class ProjectWorkflowOutboxService {
     }
 
     public UUID enqueue(ProjectWorkflowCommandEnvelope envelope) {
+        lockActiveOwner(envelope.projectId());
         String dedupeKey = buildDedupeKey(
                 envelope.signalType(),
                 envelope.projectId(),
@@ -246,7 +251,7 @@ public class ProjectWorkflowOutboxService {
     private DispatchCommand takeForDispatch(UUID outboxId) {
         TransactionTemplate tx = newDispatchTransactionTemplate();
         LocalDateTime now = LocalDateTime.now();
-        return tx.execute(status -> outboxRepository.findByIdForUpdate(outboxId)
+        return tx.execute(status -> lockFencedOutbox(outboxId)
                 .filter(outbox -> outbox.isDispatchable(now))
                 .map(outbox -> {
                     outbox.markDispatching();
@@ -258,7 +263,9 @@ public class ProjectWorkflowOutboxService {
 
     private void markDispatched(UUID outboxId) {
         TransactionTemplate tx = newDispatchTransactionTemplate();
-        tx.executeWithoutResult(status -> outboxRepository.findById(outboxId).ifPresent(outbox -> {
+        tx.executeWithoutResult(status -> lockFencedOutbox(outboxId)
+                .filter(outbox -> outbox.getStatus() == ProjectWorkflowOutboxStatus.DISPATCHING)
+                .ifPresent(outbox -> {
             outbox.markDispatched();
             outboxRepository.save(outbox);
         }));
@@ -266,7 +273,9 @@ public class ProjectWorkflowOutboxService {
 
     private void markFailed(UUID outboxId, RuntimeException exception) {
         TransactionTemplate tx = newDispatchTransactionTemplate();
-        DeadLetterFailure deadLetterFailure = tx.execute(status -> outboxRepository.findById(outboxId).map(outbox -> {
+        DeadLetterFailure deadLetterFailure = tx.execute(status -> lockFencedOutbox(outboxId)
+                .filter(outbox -> outbox.getStatus() == ProjectWorkflowOutboxStatus.DISPATCHING)
+                .map(outbox -> {
             if (outbox.getAttemptCount() >= maxAttempts) {
                 String failureMessage = rootMessage(exception);
                 outbox.markDeadLettered(failureMessage);
@@ -410,7 +419,10 @@ public class ProjectWorkflowOutboxService {
 
     private void markDeadLettered(UUID outboxId, String reason) {
         TransactionTemplate tx = newDispatchTransactionTemplate();
-        tx.executeWithoutResult(status -> outboxRepository.findById(outboxId).ifPresent(outbox -> {
+        tx.executeWithoutResult(status -> lockFencedOutbox(outboxId)
+                .filter(outbox -> outbox.getStatus() != ProjectWorkflowOutboxStatus.DISPATCHED
+                        && outbox.getStatus() != ProjectWorkflowOutboxStatus.DEAD_LETTERED)
+                .ifPresent(outbox -> {
             outbox.markDeadLettered(reason);
             outboxRepository.save(outbox);
         }));
@@ -491,10 +503,51 @@ public class ProjectWorkflowOutboxService {
             return;
         }
         TransactionTemplate tx = newDispatchTransactionTemplate();
-        tx.executeWithoutResult(status -> projectRepository.findById(projectId).ifPresent(project -> {
+        tx.executeWithoutResult(status -> {
+            lockActiveOwner(projectId);
+            projectRepository.findById(projectId).ifPresent(project -> {
             project.updateWorkflowBindingPreservingRunId(result.workflowId(), result.runId());
             projectRepository.save(project);
-        }));
+            });
+        });
+    }
+
+    private void lockActiveOwner(UUID projectId) {
+        UUID userId = projectRepository.findUserIdByProjectId(projectId)
+                .orElseThrow(() -> new com.java.bukae.exception.BusinessException(
+                        com.java.bukae.exception.ErrorCode.NOT_FOUND, "프로젝트 소유자를 찾을 수 없습니다."));
+        lifecycleFence.lockActive(userId);
+    }
+
+    private Optional<ProjectWorkflowOutbox> lockFencedOutbox(UUID outboxId) {
+        ProjectWorkflowOutbox peek = outboxRepository.findById(outboxId).orElse(null);
+        if (peek == null) {
+            return Optional.empty();
+        }
+        UUID ownerId = projectRepository.findUserIdByProjectId(peek.getProjectId()).orElse(null);
+        if (ownerId == null) {
+            return deadLetterWithoutOwner(outboxId, "owner_inactive");
+        }
+        try {
+            lifecycleFence.lockActive(ownerId);
+        } catch (BusinessException inactive) {
+            return deadLetterWithoutOwner(outboxId, "owner_inactive");
+        }
+        return outboxRepository.findByIdForUpdate(outboxId)
+                .filter(outbox -> Objects.equals(outbox.getProjectId(), peek.getProjectId()))
+                .filter(outbox -> projectRepository.findUserIdByProjectId(outbox.getProjectId())
+                        .map(ownerId::equals).orElse(false));
+    }
+
+    private Optional<ProjectWorkflowOutbox> deadLetterWithoutOwner(UUID outboxId, String reason) {
+        return outboxRepository.findByIdForUpdate(outboxId).map(outbox -> {
+            if (outbox.getStatus() != ProjectWorkflowOutboxStatus.DISPATCHED
+                    && outbox.getStatus() != ProjectWorkflowOutboxStatus.DEAD_LETTERED) {
+                outbox.markDeadLettered(reason);
+                outboxRepository.save(outbox);
+            }
+            return outbox;
+        });
     }
 
     private TransactionTemplate newDispatchTransactionTemplate() {

@@ -50,6 +50,10 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Query("select u from User u where u.id = :userId")
     Optional<User> findByIdForUpdate(@Param("userId") UUID userId);
 
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select u from User u where u.id = :userId")
+    Optional<User> findByIdForShare(@Param("userId") UUID userId);
+
     @Query("select u.id from User u where u.provider = :provider and u.providerId = :providerId")
     Optional<UUID> findIdByProviderAndProviderId(@Param("provider") String provider,
                                                    @Param("providerId") String providerId);

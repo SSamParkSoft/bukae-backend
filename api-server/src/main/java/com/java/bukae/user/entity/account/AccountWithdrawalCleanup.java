@@ -65,4 +65,39 @@ public class AccountWithdrawalCleanup {
 
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+
+    public void claim(UUID token, Instant now) {
+        this.status = AccountWithdrawalCleanupStatus.PROCESSING;
+        this.claimToken = token;
+        this.processingStartedAt = now;
+        this.attempts += 1;
+        this.updatedAt = now;
+        this.lastError = null;
+    }
+
+    public void complete(Instant now) {
+        this.status = AccountWithdrawalCleanupStatus.COMPLETED;
+        this.claimToken = null;
+        this.processingStartedAt = null;
+        this.completedAt = now;
+        this.updatedAt = now;
+        this.lastError = null;
+    }
+
+    public void retry(Instant now, Instant nextAttemptAt, String error) {
+        this.status = AccountWithdrawalCleanupStatus.RETRYABLE_FAILED;
+        this.claimToken = null;
+        this.processingStartedAt = null;
+        this.nextAttemptAt = nextAttemptAt;
+        this.updatedAt = now;
+        this.lastError = error;
+    }
+
+    public void reviewRequired(Instant now, String error) {
+        this.status = AccountWithdrawalCleanupStatus.REVIEW_REQUIRED;
+        this.claimToken = null;
+        this.processingStartedAt = null;
+        this.updatedAt = now;
+        this.lastError = error;
+    }
 }

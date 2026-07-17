@@ -27,6 +27,9 @@ class AiObservabilityEventRecorderTest {
     @Mock
     private AiObservabilityEventRepository aiObservabilityEventRepository;
 
+    @Mock
+    private TelemetryOwnerGuard ownerGuard;
+
     private AiObservabilityEventRecorder recorder;
 
     @BeforeEach
@@ -34,6 +37,7 @@ class AiObservabilityEventRecorderTest {
         recorder = new AiObservabilityEventRecorder(
                 aiObservabilityEventRepository,
                 new TelemetryPayloadSanitizer(),
+                ownerGuard,
                 new ImmediateTransactionManager()
         );
     }

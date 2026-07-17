@@ -70,6 +70,7 @@ import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
 import com.java.bukae.user.service.credit.CreditCostPolicy;
 import com.java.bukae.user.service.credit.CreditService;
 import com.java.bukae.user.service.credit.CreditTier;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -132,6 +133,7 @@ public class ProjectRuntimeInternalService {
     private final ProductEventRecorder productEventRecorder;
     private final CreditService creditService;
     private final CreditCostPolicy creditCostPolicy;
+    private final AccountLifecycleFence lifecycleFence;
 
     public BenchmarkExecutionContextResponse getBenchmarkExecutionContext(UUID projectId) {
         Project project = findProject(projectId);
@@ -142,7 +144,7 @@ public class ProjectRuntimeInternalService {
 
     @Transactional
     public void completeBenchmarkAnalysis(UUID projectId, BenchmarkAnalysisCompleteRequest request) {
-        Project project = findProjectForUpdate(projectId);
+        Project project = findProjectForUpdateWithActiveOwner(projectId);
         if (project.getStatus() == ProjectStatus.CANCELLED || project.getStatus() == ProjectStatus.FAILED) {
             log.info("종료된 프로젝트의 benchmark analysis 완료를 무시합니다: project_id={} status={}",
                     projectId, project.getStatus());
@@ -240,7 +242,7 @@ public class ProjectRuntimeInternalService {
                         "analysisVersion", analysis.getAnalysisVersion()
                 )
         ));
-        productEventRecorder.recordProjectEvent(
+        recordProjectEventAfterCommit(
                 "benchmark:analysis_complete",
                 project.getUserId(),
                 projectId,
@@ -301,7 +303,7 @@ public class ProjectRuntimeInternalService {
 
     @Transactional
     public PlanningResultPersistenceResponse upsertPlanningResult(UUID projectId, PlanningResultUpsertRequest request) {
-        Project project = findProject(projectId);
+        Project project = findProjectForUpdateWithActiveOwner(projectId);
         if (isCancelled(project)) {
             log.info("취소된 프로젝트의 planning result upsert를 무시합니다: project_id={}", projectId);
             return ignoredPlanningResponse("PROJECT_CANCELLED", project, null, request);
@@ -424,7 +426,7 @@ public class ProjectRuntimeInternalService {
                         "planningStatus", planningStatus.name()
                 )
         ));
-        productEventRecorder.recordProjectEvent(
+        recordProjectEventAfterCommit(
                 "planning:options_ready",
                 project.getUserId(),
                 projectId,
@@ -459,7 +461,7 @@ public class ProjectRuntimeInternalService {
                             "approvalMode", "auto"
                     )
             ));
-            productEventRecorder.recordProjectEvent(
+            recordProjectEventAfterCommit(
                     "brief:approve",
                     project.getUserId(),
                     projectId,
@@ -731,6 +733,7 @@ public class ProjectRuntimeInternalService {
             UUID preparationId,
             ReferenceTemplatePreparationCompleteRequest request
     ) {
+        lockActiveForProject(projectId);
         ReferenceTemplatePreparation preparation = referenceTemplatePreparationRepository
                 .findByPreparationIdAndProjectId(preparationId, projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "레퍼런스 템플릿 준비 요청을 찾을 수 없습니다."));
@@ -750,7 +753,7 @@ public class ProjectRuntimeInternalService {
 
     @Transactional
     public void completeGeneration(UUID projectId, UUID generationRequestId, GenerationCompleteRequest request) {
-        Project project = findProjectForUpdate(projectId);
+        Project project = findProjectForUpdateWithActiveOwner(projectId);
         if (project.getStatus() == ProjectStatus.CANCELLED || project.getStatus() == ProjectStatus.FAILED) {
             log.info("종료된 프로젝트의 generation 완료를 무시합니다: project_id={}, generation_request_id={}, status={}",
                     projectId, generationRequestId, project.getStatus());
@@ -858,7 +861,7 @@ public class ProjectRuntimeInternalService {
                 "생성이 완료되었습니다.",
                 Map.of("generationRequestId", generationRequestId.toString())
         ));
-        productEventRecorder.recordProjectEvent(
+        recordProjectEventAfterCommit(
                 "generation:complete",
                 project.getUserId(),
                 projectId,
@@ -883,7 +886,8 @@ public class ProjectRuntimeInternalService {
 
     @Transactional
     public void updateBenchmarkProgress(UUID projectId, UUID benchmarkSubmissionId, Map<String, Object> progressDetail) {
-        BenchmarkSubmission submission = benchmarkSubmissionRepository.findByBenchmarkSubmissionIdAndProjectId(
+        lockActiveForProject(projectId);
+        BenchmarkSubmission submission = benchmarkSubmissionRepository.findForUpdateByBenchmarkSubmissionIdAndProjectId(
                         benchmarkSubmissionId,
                         projectId
                 )
@@ -920,7 +924,7 @@ public class ProjectRuntimeInternalService {
 
     @Transactional
     public void recordProjectFailure(UUID projectId, ProjectFailureRecordRequest request) {
-        Project project = findProjectForUpdate(projectId);
+        Project project = findProjectForUpdateWithActiveOwner(projectId);
         if (project.getStatus() == ProjectStatus.CANCELLED || project.getStatus() == ProjectStatus.COMPLETED) {
             log.info("종료된 프로젝트의 failure 콜백을 무시합니다: project_id={} status={}", projectId, project.getStatus());
             return;
@@ -1164,7 +1168,7 @@ public class ProjectRuntimeInternalService {
                         "source", failureSource
                 )
         ));
-        productEventRecorder.recordProjectEvent(
+        recordProjectEventAfterCommit(
                 switch (failureSource.toLowerCase()) {
                     case "benchmark" -> "benchmark:analysis_fail";
                     case "planning" -> "planning:fail";
@@ -1504,9 +1508,28 @@ public class ProjectRuntimeInternalService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "프로젝트를 찾을 수 없습니다."));
     }
 
-    private Project findProjectForUpdate(UUID projectId) {
+    private Project findProjectForUpdateWithActiveOwner(UUID projectId) {
+        lockActiveForProject(projectId);
         return projectRepository.findByIdForUpdate(projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "프로젝트를 찾을 수 없습니다."));
+    }
+
+    private void lockActiveForProject(UUID projectId) {
+        UUID userId = projectRepository.findUserIdByProjectId(projectId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "프로젝트를 찾을 수 없습니다."));
+        lifecycleFence.lockActive(userId);
+    }
+
+    private void recordProjectEventAfterCommit(
+            String eventName,
+            UUID userId,
+            UUID projectId,
+            String workflowStep,
+            String category,
+            Map<String, Object> properties
+    ) {
+        productEventRecorder.recordProjectEventAfterCommit(
+                eventName, userId, projectId, workflowStep, category, properties);
     }
 
     private boolean isCancelled(Project project) {
