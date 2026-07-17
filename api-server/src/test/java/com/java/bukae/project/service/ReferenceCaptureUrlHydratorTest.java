@@ -100,16 +100,67 @@ class ReferenceCaptureUrlHydratorTest {
     }
 
     @Test
-    @DisplayName("legacy resolver가 거부하면 stale URL을 반환하지 않아야 한다")
-    void hydrateReferenceCaptureUrls_shouldRemoveUnrecoverableUrl() {
+    @DisplayName("signer가 blank를 반환하면 stale image_url을 제거하고 capture 설명 필드는 보존해야 한다")
+    void hydrateReferenceCaptureUrls_shouldRemoveStaleUrlWhenSignerReturnsBlank() {
+        given(projectStorageAssetService.createSignedAssetUrl(IMAGE_PATH)).willReturn("  ");
+
         Map<String, Object> hydrated = hydrator().hydrateReferenceCaptureUrls(
-                payload(Map.of("image_url", "https://other.example.test/storage/v1/object/sign/" + BUCKET + "/" + IMAGE_PATH)),
+                payload(Map.of(
+                        "image_path", IMAGE_PATH,
+                        "image_url", "https://expired.test/old",
+                        "timestamp_sec", 2.0,
+                        "label", "00:02",
+                        "reason", "대표 장면"
+                )),
                 PROJECT_ID,
                 GENERATION_REQUEST_ID
         );
 
-        assertThat(firstCapture(hydrated)).doesNotContainKey("image_url");
+        assertThat(firstCapture(hydrated))
+                .doesNotContainKey("image_url")
+                .containsEntry("timestamp_sec", 2.0)
+                .containsEntry("label", "00:02")
+                .containsEntry("reason", "대표 장면");
+    }
+
+    @Test
+    @DisplayName("legacy resolver가 거부하면 stale URL을 반환하지 않아야 한다")
+    void hydrateReferenceCaptureUrls_shouldRemoveUnrecoverableUrl() {
+        Map<String, Object> hydrated = hydrator().hydrateReferenceCaptureUrls(
+                payload(Map.of(
+                        "image_url", "https://other.example.test/storage/v1/object/sign/" + BUCKET + "/" + IMAGE_PATH,
+                        "timestamp_sec", 2.0,
+                        "label", "00:02",
+                        "reason", "대표 장면"
+                )),
+                PROJECT_ID,
+                GENERATION_REQUEST_ID
+        );
+
+        assertThat(firstCapture(hydrated))
+                .doesNotContainKey("image_url")
+                .containsEntry("timestamp_sec", 2.0)
+                .containsEntry("label", "00:02")
+                .containsEntry("reason", "대표 장면");
         verify(projectStorageAssetService, never()).createSignedAssetUrl(org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @Test
+    @DisplayName("same-bucket legacy URL이어도 foreign project path는 서명하지 않아야 한다")
+    void hydrateReferenceCaptureUrls_shouldRejectForeignLegacyUrlInSameBucket() {
+        String foreignPath = "projects/" + UUID.randomUUID()
+                + "/generations/" + GENERATION_REQUEST_ID
+                + "/reference-captures/scene-002-01.webp";
+        String foreignUrl = SUPABASE_URL + "/storage/v1/object/sign/" + BUCKET + "/" + foreignPath + "?token=expired";
+
+        Map<String, Object> hydrated = hydrator().hydrateReferenceCaptureUrls(
+                payload(Map.of("image_url", foreignUrl, "label", "foreign")),
+                PROJECT_ID,
+                GENERATION_REQUEST_ID
+        );
+
+        assertThat(firstCapture(hydrated)).doesNotContainKey("image_url").containsEntry("label", "foreign");
+        verify(projectStorageAssetService, never()).createSignedAssetUrl(foreignPath);
     }
 
     @Test
