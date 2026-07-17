@@ -15,6 +15,8 @@ import com.java.bukae.user.entity.credit.CreditEventStatus;
 import com.java.bukae.user.entity.credit.CreditEventType;
 import com.java.bukae.user.repository.account.UserRepository;
 import com.java.bukae.user.repository.credit.CreditEventRepository;
+import com.java.bukae.user.service.auth.RefreshSessionService;
+import com.java.bukae.user.service.auth.RefreshTokenHasher;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -52,7 +54,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 @ActiveProfiles("test")
 @Testcontainers(disabledWithoutDocker = true)
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({JpaConfig.class, AccountLifecycleFence.class, AccountWithdrawalService.class})
+@Import({JpaConfig.class, AccountLifecycleFence.class, AccountIdentityHasher.class,
+        AccountWithdrawalCreditService.class, RefreshTokenHasher.class, RefreshSessionService.class,
+        AccountWithdrawalService.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @Timeout(value = 20, unit = TimeUnit.SECONDS)
 class AccountWithdrawalConcurrencyPostgresTest {
@@ -136,21 +140,15 @@ class AccountWithdrawalConcurrencyPostgresTest {
     }
 
     @Test
-    // Task 5 boundary only: AccountWithdrawalService.withdraw does not mutate User yet.
-    void withdrawalFirst_fenceAndUserTransition_then_realLockActiveCreatorFailsClosed_task5Boundary() throws Exception {
+    void withdrawalFirst_realAccountWithdrawalService_then_realLockActiveCreatorFailsClosed() throws Exception {
         UUID userId = seedActiveUser();
         CountDownLatch withdrawalCommitted = new CountDownLatch(1);
 
         try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
-            Future<Void> withdrawalBoundary = executor.submit(() -> {
-                transactionTemplate.executeWithoutResult(status -> {
-                    lifecycleFence.lock(userId);
-                    User user = userRepository.findByIdForUpdate(userId).orElseThrow();
-                    user.withdraw(Instant.now());
-                    userRepository.saveAndFlush(user);
-                    withdrawalCommitted.countDown();
-                });
-                return null;
+            Future<WithdrawalCheckResponse> withdrawal = executor.submit(() -> {
+                WithdrawalCheckResponse result = withdrawalService.withdraw(userId);
+                withdrawalCommitted.countDown();
+                return result;
             });
             Future<Boolean> blockerCreator = executor.submit(() -> {
                 await(withdrawalCommitted);
@@ -162,7 +160,7 @@ class AccountWithdrawalConcurrencyPostgresTest {
                 }
             });
 
-            withdrawalBoundary.get(10, TimeUnit.SECONDS);
+            assertThat(withdrawal.get(10, TimeUnit.SECONDS).allowed()).isTrue();
             assertThat(blockerCreator.get(10, TimeUnit.SECONDS)).isFalse();
         }
 

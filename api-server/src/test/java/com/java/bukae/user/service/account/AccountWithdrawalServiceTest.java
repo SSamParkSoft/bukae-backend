@@ -7,14 +7,21 @@ import com.java.bukae.project.repository.ProjectWorkflowOutboxRepository;
 import com.java.bukae.user.dto.account.WithdrawalCheckResponse;
 import com.java.bukae.user.entity.account.User;
 import com.java.bukae.user.entity.account.UserStatus;
+import com.java.bukae.user.entity.account.AccountIdentityTombstone;
+import com.java.bukae.user.entity.account.AccountWithdrawalCleanup;
 import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
 import com.java.bukae.user.entity.purchase.TopUpPurchaseStatus;
 import com.java.bukae.user.entity.subscription.SubscriptionStatus;
 import com.java.bukae.user.repository.account.UserRepository;
+import com.java.bukae.user.repository.account.AccountIdentityTombstoneRepository;
+import com.java.bukae.user.repository.account.AccountWithdrawalCleanupRepository;
 import com.java.bukae.user.repository.billing.PaymentTransactionRepository;
+import com.java.bukae.user.repository.credit.CreditBucketRepository;
 import com.java.bukae.user.repository.credit.CreditEventRepository;
 import com.java.bukae.user.repository.purchase.TopUpPurchaseRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
+import com.java.bukae.user.service.auth.RefreshSessionService;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -35,6 +42,7 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
@@ -66,6 +74,13 @@ class AccountWithdrawalServiceTest {
     @Mock private ProjectWorkflowOutboxRepository projectWorkflowOutboxRepository;
     @Mock private CreditEventRepository creditEventRepository;
     @Mock private AccountLifecycleFence lifecycleFence;
+    @Mock private AccountIdentityHasher identityHasher;
+    @Mock private AccountIdentityTombstoneRepository tombstoneRepository;
+    @Mock private AccountWithdrawalCleanupRepository cleanupRepository;
+    @Mock private AccountWithdrawalCreditService withdrawalCreditService;
+    @Mock private RefreshSessionService refreshSessionService;
+    @Mock private CreditBucketRepository creditBucketRepository;
+    @Mock private EntityManager entityManager;
 
     private AccountWithdrawalService service;
     private UUID userId;
@@ -75,7 +90,9 @@ class AccountWithdrawalServiceTest {
         service = new AccountWithdrawalService(
                 userRepository, subscriptionRepository, paymentTransactionRepository,
                 topUpPurchaseRepository, projectRepository, projectWorkflowOutboxRepository,
-                creditEventRepository, lifecycleFence);
+                creditEventRepository, lifecycleFence, identityHasher, tombstoneRepository,
+                cleanupRepository, withdrawalCreditService, refreshSessionService,
+                creditBucketRepository, entityManager);
         userId = UUID.randomUUID();
     }
 
@@ -216,6 +233,36 @@ class AccountWithdrawalServiceTest {
 
         assertThatThrownBy(() -> service.withdraw(userId)).isInstanceOf(BusinessException.class);
         verify(subscriptionRepository, never()).existsByUserIdAndStatusIn(userId, ACTIVE_STATUSES);
+    }
+
+    @Test
+    void withdraw_whenAllowed_runsLockedMutationOrderAndFlushes() {
+        User user = User.builder().id(userId).status(UserStatus.ACTIVE)
+                .provider("google").providerId("subject").build();
+        given(userRepository.findByIdForUpdate(userId)).willReturn(Optional.of(user));
+        given(identityHasher.hash("google", "subject")).willReturn("hash");
+        given(creditBucketRepository.existsByGrantKey("beta:v1:" + userId)).willReturn(false);
+        given(tombstoneRepository.findByProviderAndProviderSubjectHash("google", "hash"))
+                .willReturn(Optional.empty());
+        given(cleanupRepository.findByUserId(userId)).willReturn(Optional.empty());
+
+        WithdrawalCheckResponse result = service.withdraw(userId);
+
+        assertThat(result.allowed()).isTrue();
+        assertThat(user.getStatus()).isEqualTo(UserStatus.WITHDRAWN);
+        InOrder order = inOrder(projectWorkflowOutboxRepository, identityHasher,
+                tombstoneRepository, withdrawalCreditService, refreshSessionService,
+                cleanupRepository, entityManager);
+        order.verify(projectWorkflowOutboxRepository)
+                .deadLetterPendingOrFailedByUserId(userId, "owner_withdrawn");
+        order.verify(identityHasher).hash("google", "subject");
+        order.verify(tombstoneRepository).findByProviderAndProviderSubjectHash("google", "hash");
+        order.verify(tombstoneRepository).save(any(AccountIdentityTombstone.class));
+        order.verify(withdrawalCreditService).close(eq(userId), any());
+        order.verify(refreshSessionService).revokeAllForUser(userId);
+        order.verify(cleanupRepository).findByUserId(userId);
+        order.verify(cleanupRepository).save(any(AccountWithdrawalCleanup.class));
+        order.verify(entityManager).flush();
     }
 
     private static Stream<Arguments> refundSources() {

@@ -108,6 +108,10 @@ public class User extends BaseTimeEntity {
         this.roles.add(role);
     }
 
+    public void clearRolesForWithdrawal() {
+        this.roles.clear();
+    }
+
     public void updateProfile(String name, String profileImageUrl) {
         if (name != null && !name.isBlank()) {
             this.name = name;

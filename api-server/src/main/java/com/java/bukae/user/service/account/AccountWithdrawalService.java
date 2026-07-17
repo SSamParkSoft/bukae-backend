@@ -13,11 +13,19 @@ import com.java.bukae.user.entity.credit.CreditEventStatus;
 import com.java.bukae.user.entity.credit.CreditEventType;
 import com.java.bukae.user.entity.purchase.TopUpPurchaseStatus;
 import com.java.bukae.user.entity.subscription.SubscriptionStatus;
+import com.java.bukae.user.entity.account.AccountIdentityTombstone;
+import com.java.bukae.user.entity.account.AccountWithdrawalCleanup;
+import com.java.bukae.user.entity.account.AccountWithdrawalCleanupStatus;
 import com.java.bukae.user.repository.account.UserRepository;
+import com.java.bukae.user.repository.account.AccountIdentityTombstoneRepository;
+import com.java.bukae.user.repository.account.AccountWithdrawalCleanupRepository;
 import com.java.bukae.user.repository.billing.PaymentTransactionRepository;
+import com.java.bukae.user.repository.credit.CreditBucketRepository;
 import com.java.bukae.user.repository.credit.CreditEventRepository;
 import com.java.bukae.user.repository.purchase.TopUpPurchaseRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
+import com.java.bukae.user.service.auth.RefreshSessionService;
+import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.UUID;
+import java.time.Instant;
 
 @Service
 @RequiredArgsConstructor
@@ -46,6 +55,14 @@ public class AccountWithdrawalService {
     private final ProjectWorkflowOutboxRepository projectWorkflowOutboxRepository;
     private final CreditEventRepository creditEventRepository;
     private final AccountLifecycleFence lifecycleFence;
+    private final AccountIdentityHasher identityHasher;
+    private final AccountIdentityTombstoneRepository tombstoneRepository;
+    private final AccountWithdrawalCleanupRepository cleanupRepository;
+    private final AccountWithdrawalCreditService withdrawalCreditService;
+    private final RefreshSessionService refreshSessionService;
+    private final CreditBucketRepository creditBucketRepository;
+
+    private final EntityManager entityManager;
 
     @Transactional(readOnly = true)
     public WithdrawalCheckResponse check(UUID userId) {
@@ -62,7 +79,52 @@ public class AccountWithdrawalService {
         if (user.getStatus() != UserStatus.ACTIVE) {
             throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         }
-        return evaluateBlockers(userId);
+        WithdrawalCheckResponse check = evaluateBlockers(userId);
+        if (!check.allowed()) {
+            return check;
+        }
+
+        projectWorkflowOutboxRepository.deadLetterPendingOrFailedByUserId(userId, "owner_withdrawn");
+
+        String originalProvider = user.getProvider();
+        String originalProviderId = user.getProviderId();
+        String providerSubjectHash = identityHasher.hash(originalProvider, originalProviderId);
+        boolean betaGranted = creditBucketRepository.existsByGrantKey("beta:v1:" + userId);
+        Instant now = Instant.now();
+        var existingTombstone = tombstoneRepository.findByProviderAndProviderSubjectHash(
+                originalProvider, providerSubjectHash);
+        if (existingTombstone.isPresent()) {
+            AccountIdentityTombstone tombstone = existingTombstone.get();
+            if (!userId.equals(tombstone.getWithdrawnUserId()) || tombstone.isBetaGranted() != betaGranted) {
+                throw new BusinessException(ErrorCode.SYSTEM_ERROR, "account identity tombstone conflict");
+            }
+        } else {
+            tombstoneRepository.save(AccountIdentityTombstone.builder()
+                    .tombstoneId(UUID.randomUUID())
+                    .provider(originalProvider)
+                    .providerSubjectHash(providerSubjectHash)
+                    .withdrawnUserId(userId)
+                    .betaGranted(betaGranted)
+                    .createdAt(now)
+                    .updatedAt(now)
+                    .build());
+        }
+        withdrawalCreditService.close(userId, now);
+        refreshSessionService.revokeAllForUser(userId);
+        user.clearRolesForWithdrawal();
+        user.withdraw(now);
+        cleanupRepository.findByUserId(userId)
+                .orElseGet(() -> cleanupRepository.save(AccountWithdrawalCleanup.builder()
+                        .cleanupId(UUID.randomUUID())
+                        .userId(userId)
+                        .status(AccountWithdrawalCleanupStatus.PENDING)
+                        .attempts(0)
+                        .nextAttemptAt(now)
+                        .createdAt(now)
+                        .updatedAt(now)
+                        .build()));
+        entityManager.flush();
+        return WithdrawalCheckResponse.allowedResponse();
     }
 
     private WithdrawalCheckResponse evaluateBlockers(UUID userId) {

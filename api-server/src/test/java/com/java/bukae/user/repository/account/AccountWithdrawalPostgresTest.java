@@ -36,6 +36,12 @@ class AccountWithdrawalPostgresTest {
                     CONSTRAINT ck_credit_events_type CHECK (event_type IN ('GRANT'))
                 )
                 """);
+        jdbc.execute("""
+                CREATE TABLE public.credit_history (
+                    id bigint PRIMARY KEY,
+                    type varchar(30) NOT NULL
+                )
+                """);
         applyLifecycleSql();
 
         UUID tombstoneId = UUID.randomUUID();

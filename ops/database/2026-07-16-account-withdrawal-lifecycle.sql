@@ -61,4 +61,14 @@ ALTER TABLE public.credit_events
         )
     );
 
+ALTER TABLE public.credit_history
+    DROP CONSTRAINT IF EXISTS ck_credit_history_type,
+    DROP CONSTRAINT IF EXISTS credit_history_type_check;
+
+ALTER TABLE public.credit_history
+    ADD CONSTRAINT ck_credit_history_type CHECK (
+        type IN ('CHARGE', 'USE', 'EVENT', 'REFUND', 'PURCHASE_REFUND',
+                 'SUBSCRIPTION_REFUND', 'ADMIN', 'ACCOUNT_WITHDRAWAL')
+    );
+
 COMMIT;

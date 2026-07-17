@@ -29,6 +29,10 @@ public interface CreditBucketRepository extends JpaRepository<CreditBucket, UUID
     long countByUserId(UUID userId);
     List<CreditBucket> findByUserId(UUID userId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT bucket FROM CreditBucket bucket WHERE bucket.userId = :userId ORDER BY bucket.bucketId")
+    List<CreditBucket> findByUserIdForUpdate(@Param("userId") UUID userId);
+
     @Query("SELECT bucket.userId FROM CreditBucket bucket WHERE bucket.bucketId = :bucketId")
     Optional<UUID> findUserIdByBucketId(@Param("bucketId") UUID bucketId);
 
