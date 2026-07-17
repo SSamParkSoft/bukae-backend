@@ -206,6 +206,9 @@ class ProjectServiceTest {
         ProjectDetailResponse response = projectService.cancelProject(project.getProjectId(), userId);
 
         ArgumentCaptor<ProjectEvent> eventCaptor = ArgumentCaptor.forClass(ProjectEvent.class);
+        InOrder lockOrder = inOrder(lifecycleFence, projectRepository);
+        lockOrder.verify(lifecycleFence).lockActive(userId);
+        lockOrder.verify(projectRepository).findByIdForUpdate(project.getProjectId());
         verify(temporalWorkflowGateway).cancelProject(project.getProjectId());
         verify(projectEventRepository).save(eventCaptor.capture());
 

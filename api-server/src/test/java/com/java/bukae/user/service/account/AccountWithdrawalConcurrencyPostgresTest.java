@@ -142,6 +142,8 @@ class AccountWithdrawalConcurrencyPostgresTest {
     @Test
     void withdrawalFirst_realAccountWithdrawalService_then_realLockActiveCreatorFailsClosed() throws Exception {
         UUID userId = seedActiveUser();
+        transactionTemplate.executeWithoutResult(status -> projectRepository.saveAndFlush(
+                Project.create(userId, "withdrawal project")));
         CountDownLatch withdrawalCommitted = new CountDownLatch(1);
 
         try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
@@ -166,10 +168,6 @@ class AccountWithdrawalConcurrencyPostgresTest {
 
         User withdrawn = userRepository.findById(userId).orElseThrow();
         assertThat(withdrawn.getStatus()).isEqualTo(UserStatus.WITHDRAWN);
-        assertThat(projectRepository.existsByUserIdAndStatusNotIn(
-                userId, java.util.List.of(com.java.bukae.project.entity.ProjectStatus.COMPLETED,
-                        com.java.bukae.project.entity.ProjectStatus.FAILED,
-                com.java.bukae.project.entity.ProjectStatus.CANCELLED))).isFalse();
     }
 
     @Test

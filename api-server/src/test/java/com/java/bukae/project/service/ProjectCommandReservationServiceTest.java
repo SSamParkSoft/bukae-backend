@@ -5,10 +5,12 @@ import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.project.entity.ProjectCommandReservation;
 import com.java.bukae.project.repository.ProjectCommandReservationRepository;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.InOrder;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.TransactionDefinition;
@@ -27,6 +29,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -34,6 +37,9 @@ class ProjectCommandReservationServiceTest {
 
     @Mock
     private ProjectCommandReservationRepository reservationRepository;
+
+    @Mock
+    private AccountLifecycleFence lifecycleFence;
 
     private TestTransactionManager transactionManager;
     private ProjectCommandReservationService reservationService;
@@ -43,6 +49,7 @@ class ProjectCommandReservationServiceTest {
         transactionManager = new TestTransactionManager();
         reservationService = new ProjectCommandReservationService(
                 reservationRepository,
+                lifecycleFence,
                 new ObjectMapper(),
                 transactionManager
         );
@@ -67,6 +74,9 @@ class ProjectCommandReservationServiceTest {
 
         assertThat(transactionManager.propagationBehaviors())
                 .contains(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        InOrder lockOrder = inOrder(lifecycleFence, reservationRepository);
+        lockOrder.verify(lifecycleFence).lockActive(userId);
+        lockOrder.verify(reservationRepository).deleteByExpiresAtBefore(any());
         verify(reservationRepository).deleteByCommandKey(anyString());
     }
 

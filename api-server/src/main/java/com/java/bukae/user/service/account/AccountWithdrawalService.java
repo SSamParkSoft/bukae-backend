@@ -2,8 +2,6 @@ package com.java.bukae.user.service.account;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
-import com.java.bukae.project.entity.ProjectStatus;
-import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectWorkflowOutboxRepository;
 import com.java.bukae.user.dto.account.WithdrawalBlockerResponse;
 import com.java.bukae.user.dto.account.WithdrawalCheckResponse;
@@ -44,14 +42,10 @@ public class AccountWithdrawalService {
     private static final String PROJECT_IN_PROGRESS = "PROJECT_IN_PROGRESS";
     private static final String CREDIT_RESERVATION_IN_PROGRESS = "CREDIT_RESERVATION_IN_PROGRESS";
 
-    private static final List<ProjectStatus> TERMINAL_PROJECT_STATUSES = List.of(
-            ProjectStatus.COMPLETED, ProjectStatus.FAILED, ProjectStatus.CANCELLED);
-
     private final UserRepository userRepository;
     private final SubscriptionRepository subscriptionRepository;
     private final PaymentTransactionRepository paymentTransactionRepository;
     private final TopUpPurchaseRepository topUpPurchaseRepository;
-    private final ProjectRepository projectRepository;
     private final ProjectWorkflowOutboxRepository projectWorkflowOutboxRepository;
     private final CreditEventRepository creditEventRepository;
     private final AccountLifecycleFence lifecycleFence;
@@ -149,10 +143,9 @@ public class AccountWithdrawalService {
             blockers.add(new WithdrawalBlockerResponse(PAYMENT_IN_PROGRESS,
                     "확정되지 않은 결제가 있어 탈퇴할 수 없습니다."));
         }
-        if (projectRepository.existsByUserIdAndStatusNotIn(userId, TERMINAL_PROJECT_STATUSES)
-                || projectWorkflowOutboxRepository.existsDispatchingByUserId(userId)) {
+        if (projectWorkflowOutboxRepository.existsDispatchingByUserId(userId)) {
             blockers.add(new WithdrawalBlockerResponse(PROJECT_IN_PROGRESS,
-                    "진행 중인 프로젝트가 있어 먼저 완료하거나 취소해 주세요."));
+                    "프로젝트 작업을 정리하고 있습니다. 잠시 후 다시 시도해 주세요."));
         }
         if (creditEventRepository.existsReservationInProgressByUserId(userId)) {
             blockers.add(new WithdrawalBlockerResponse(CREDIT_RESERVATION_IN_PROGRESS,
