@@ -81,7 +81,9 @@ class AccountWithdrawalPostgresTest {
                   AND pg_get_constraintdef(oid) ILIKE '%ON DELETE RESTRICT%'
                 """, Integer.class)).isEqualTo(2);
 
-        applyVerificationSql();
+        assertThat(applyVerificationSql().getExitCode())
+                .as("read-only verification gate must reject an incomplete fixture")
+                .isNotZero();
     }
 
     private void applyLifecycleSql() throws Exception {
@@ -95,14 +97,13 @@ class AccountWithdrawalPostgresTest {
         assertThat(result.getExitCode()).withFailMessage(result.getStderr()).isZero();
     }
 
-    private void applyVerificationSql() throws Exception {
+    private org.testcontainers.containers.Container.ExecResult applyVerificationSql() throws Exception {
         Path sql = Path.of(System.getProperty("user.dir"), "..", "ops", "database",
                 "2026-07-17-account-withdrawal-schema-verification.sql").normalize();
         POSTGRES.copyFileToContainer(MountableFile.forHostPath(sql), "/tmp/account-withdrawal-schema-verification.sql");
-        org.testcontainers.containers.Container.ExecResult result = POSTGRES.execInContainer(
+        return POSTGRES.execInContainer(
                 "env", "PGPASSWORD=" + POSTGRES.getPassword(), "psql",
                 "-U", POSTGRES.getUsername(), "-d", POSTGRES.getDatabaseName(),
                 "--set", "ON_ERROR_STOP=1", "--file", "/tmp/account-withdrawal-schema-verification.sql");
-        assertThat(result.getExitCode()).withFailMessage(result.getStderr()).isZero();
     }
 }
