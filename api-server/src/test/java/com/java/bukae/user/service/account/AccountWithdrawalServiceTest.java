@@ -1,8 +1,6 @@
 package com.java.bukae.user.service.account;
 
 import com.java.bukae.exception.BusinessException;
-import com.java.bukae.project.entity.ProjectStatus;
-import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectWorkflowOutboxRepository;
 import com.java.bukae.user.dto.account.WithdrawalCheckResponse;
 import com.java.bukae.user.entity.account.User;
@@ -64,14 +62,10 @@ class AccountWithdrawalServiceTest {
             EnumSet.of(TopUpPurchaseStatus.REFUND_PENDING, TopUpPurchaseStatus.REVIEW_REQUIRED);
     private static final Collection<TopUpPurchaseStatus> CREATED_TOP_UP_STATUSES =
             EnumSet.of(TopUpPurchaseStatus.CREATED);
-    private static final List<ProjectStatus> TERMINAL_PROJECT_STATUSES =
-            List.of(ProjectStatus.COMPLETED, ProjectStatus.FAILED, ProjectStatus.CANCELLED);
-
     @Mock private UserRepository userRepository;
     @Mock private SubscriptionRepository subscriptionRepository;
     @Mock private PaymentTransactionRepository paymentTransactionRepository;
     @Mock private TopUpPurchaseRepository topUpPurchaseRepository;
-    @Mock private ProjectRepository projectRepository;
     @Mock private ProjectWorkflowOutboxRepository projectWorkflowOutboxRepository;
     @Mock private CreditEventRepository creditEventRepository;
     @Mock private AccountLifecycleFence lifecycleFence;
@@ -90,7 +84,7 @@ class AccountWithdrawalServiceTest {
     void setUp() {
         service = new AccountWithdrawalService(
                 userRepository, subscriptionRepository, paymentTransactionRepository,
-                topUpPurchaseRepository, projectRepository, projectWorkflowOutboxRepository,
+                topUpPurchaseRepository, projectWorkflowOutboxRepository,
                 creditEventRepository, lifecycleFence, identityHasher, tombstoneRepository,
                 cleanupRepository, withdrawalCreditService, refreshSessionService,
                 creditBucketRepository, entityManager);
@@ -110,7 +104,6 @@ class AccountWithdrawalServiceTest {
         verify(paymentTransactionRepository).existsByUserIdAndStatusIn(userId, CREATED_PAYMENT_STATUSES);
         verify(topUpPurchaseRepository).existsByUserIdAndStatusIn(userId, REFUND_TOP_UP_STATUSES);
         verify(topUpPurchaseRepository).existsByUserIdAndStatusIn(userId, CREATED_TOP_UP_STATUSES);
-        verify(projectRepository).existsByUserIdAndStatusNotIn(userId, TERMINAL_PROJECT_STATUSES);
     }
 
     @ParameterizedTest(name = "subscription {0} is an active blocker")
@@ -176,25 +169,17 @@ class AccountWithdrawalServiceTest {
         assertThat(result.blockers()).extracting("code").containsExactly("PAYMENT_IN_PROGRESS");
     }
 
-    @ParameterizedTest(name = "terminal project {0} is not a blocker")
-    @EnumSource(value = ProjectStatus.class, names = {"COMPLETED", "FAILED", "CANCELLED"})
-    void check_excludesEachTerminalProjectStatus(ProjectStatus terminalStatus) {
-        given(projectRepository.existsByUserIdAndStatusNotIn(userId, TERMINAL_PROJECT_STATUSES)).willReturn(false);
-
-        WithdrawalCheckResponse result = service.check(userId);
-
-        assertThat(result.allowed()).isTrue();
-        assertThat(TERMINAL_PROJECT_STATUSES).contains(terminalStatus);
-    }
-
     @Test
-    void check_reportsDispatchingOutboxAsProjectBlocker() {
-        given(projectRepository.existsByUserIdAndStatusNotIn(userId, TERMINAL_PROJECT_STATUSES)).willReturn(false);
+    void check_reportsDispatchingOutboxAsTransientProjectBlocker() {
         given(projectWorkflowOutboxRepository.existsDispatchingByUserId(userId)).willReturn(true);
 
         WithdrawalCheckResponse result = service.check(userId);
 
-        assertThat(result.blockers()).extracting("code").containsExactly("PROJECT_IN_PROGRESS");
+        assertThat(result.blockers()).singleElement().satisfies(blocker -> {
+            assertThat(blocker.code()).isEqualTo("PROJECT_IN_PROGRESS");
+            assertThat(blocker.message()).isEqualTo(
+                    "프로젝트 작업을 정리하고 있습니다. 잠시 후 다시 시도해 주세요.");
+        });
     }
 
     @Test
@@ -202,7 +187,7 @@ class AccountWithdrawalServiceTest {
         given(subscriptionRepository.existsByUserIdAndStatusIn(userId, ACTIVE_STATUSES)).willReturn(true);
         given(subscriptionRepository.existsByUserIdAndStatusIn(userId, REFUND_SUBSCRIPTION_STATUSES)).willReturn(true);
         given(paymentTransactionRepository.existsByUserIdAndStatusIn(userId, CREATED_PAYMENT_STATUSES)).willReturn(true);
-        given(projectRepository.existsByUserIdAndStatusNotIn(userId, TERMINAL_PROJECT_STATUSES)).willReturn(true);
+        given(projectWorkflowOutboxRepository.existsDispatchingByUserId(userId)).willReturn(true);
         given(creditEventRepository.existsReservationInProgressByUserId(userId)).willReturn(true);
 
         WithdrawalCheckResponse result = service.check(userId);
@@ -216,8 +201,7 @@ class AccountWithdrawalServiceTest {
     void withdraw_rechecksBlockersAfterLockInsteadOfTrustingPriorCheck() {
         User user = User.builder().id(userId).status(UserStatus.ACTIVE).build();
         given(userRepository.findByIdForUpdate(userId)).willReturn(Optional.of(user));
-        given(projectRepository.existsByUserIdAndStatusNotIn(userId, TERMINAL_PROJECT_STATUSES))
-                .willReturn(true);
+        given(projectWorkflowOutboxRepository.existsDispatchingByUserId(userId)).willReturn(true);
 
         WithdrawalCheckResponse result = service.withdraw(userId);
 
