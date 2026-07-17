@@ -130,7 +130,11 @@ public class ProjectHistoryService {
                 .filter(Map.class::isInstance)
                 .map(Map.class::cast)
                 .map(this::copyStringKeyMap)
-                .map(referenceCaptureUrlHydrator::hydrateReferenceCaptureUrls)
+                .map(content -> referenceCaptureUrlHydrator.hydrateReferenceCaptureUrls(
+                        content,
+                        projectId,
+                        generationRequestId
+                ))
                 .orElse(Map.of());
     }
 

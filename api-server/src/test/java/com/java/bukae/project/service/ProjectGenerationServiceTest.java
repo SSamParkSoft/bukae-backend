@@ -48,6 +48,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
@@ -374,7 +375,7 @@ class ProjectGenerationServiceTest {
         )).willReturn(Optional.of(generationRequest));
         given(generatedArtifactRepository.findByGenerationRequestIdOrderByCreatedAtAsc(generationRequest.getGenerationRequestId()))
                 .willReturn(List.of(guideArtifact, scriptArtifact));
-        given(referenceCaptureUrlHydrator.hydrateReferenceCaptureUrls(any()))
+        given(referenceCaptureUrlHydrator.hydrateReferenceCaptureUrls(any(), any(), any()))
                 .willAnswer(invocation -> invocation.getArgument(0));
 
         GenerationResponse response = projectGenerationService.getGeneration(
@@ -406,6 +407,70 @@ class ProjectGenerationServiceTest {
         assertThat(response.latencyTrace()).containsEntry("total_latency_ms", 2815);
         assertThat(response.generationQualityReview()).containsEntry("verdict", "품질 양호");
         assertThat(response.variantBundle()).containsEntry("selected_variant_id", "balanced");
+    }
+
+    @Test
+    @DisplayName("generation 조회는 project/generation ownership context로 legacy capture URL을 수화해야 한다")
+    void getGeneration_shouldExposeHydratedLegacyCaptureWithOwnedContext() {
+        Fixture fixture = Fixture.create();
+        GenerationRequest generationRequest = GenerationRequest.create(
+                fixture.project.getProjectId(),
+                fixture.briefVersion.getBriefVersionId(),
+                "single",
+                1,
+                "mvp.prompt.v1",
+                "template.route.v1"
+        );
+        setAuditFields(generationRequest);
+        Map<String, Object> guideContent = Map.of(
+                "scenes", List.of(Map.of(
+                        "reference_captures", List.of(Map.of(
+                                "image_url", "https://supabase.example.test/storage/v1/object/sign/bukae-project-artifacts/expired.webp"
+                        ))
+                ))
+        );
+        GeneratedArtifact guideArtifact = GeneratedArtifact.create(
+                generationRequest.getGenerationRequestId(),
+                fixture.project.getProjectId(),
+                GeneratedArtifactType.GUIDE_JSON,
+                1,
+                "guide.json",
+                "/guide",
+                "checksum-guide",
+                Map.of("content", guideContent)
+        );
+        setAuditFields(guideArtifact);
+        Map<String, Object> hydratedGuide = Map.of(
+                "scenes", List.of(Map.of(
+                        "reference_captures", List.of(Map.of(
+                                "image_url", "https://storage.test/fresh-signed.webp"
+                        ))
+                ))
+        );
+
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(generationRequestRepository.findByGenerationRequestIdAndProjectId(
+                generationRequest.getGenerationRequestId(), fixture.project.getProjectId()
+        )).willReturn(Optional.of(generationRequest));
+        given(generatedArtifactRepository.findByGenerationRequestIdOrderByCreatedAtAsc(generationRequest.getGenerationRequestId()))
+                .willReturn(List.of(guideArtifact));
+        given(referenceCaptureUrlHydrator.hydrateReferenceCaptureUrls(
+                any(), eq(fixture.project.getProjectId()), eq(generationRequest.getGenerationRequestId())
+        )).willReturn(hydratedGuide);
+        given(generationViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.empty());
+
+        GenerationResponse response = projectGenerationService.getGeneration(
+                fixture.project.getProjectId(), generationRequest.getGenerationRequestId(), fixture.userId
+        );
+
+        verify(referenceCaptureUrlHydrator).hydrateReferenceCaptureUrls(
+                any(), eq(fixture.project.getProjectId()), eq(generationRequest.getGenerationRequestId())
+        );
+        @SuppressWarnings("unchecked")
+        Map<String, Object> scene = ((List<Map<String, Object>>) response.guidePreview().get("scenes")).getFirst();
+        @SuppressWarnings("unchecked")
+        Map<String, Object> capture = ((List<Map<String, Object>>) scene.get("reference_captures")).getFirst();
+        assertThat(capture).containsEntry("image_url", "https://storage.test/fresh-signed.webp");
     }
 
     private static class Fixture {

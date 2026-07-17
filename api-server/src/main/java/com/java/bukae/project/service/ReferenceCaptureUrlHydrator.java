@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -18,12 +19,17 @@ public class ReferenceCaptureUrlHydrator {
     private static final String IMAGE_URL_KEY = "image_url";
 
     private final ProjectStorageAssetService projectStorageAssetService;
+    private final ReferenceCaptureUrlPathResolver pathResolver;
 
-    public Map<String, Object> hydrateReferenceCaptureUrls(Map<String, Object> payload) {
+    public Map<String, Object> hydrateReferenceCaptureUrls(
+            Map<String, Object> payload,
+            UUID projectId,
+            UUID generationRequestId
+    ) {
         if (payload == null || payload.isEmpty()) {
             return Map.of();
         }
-        Object hydrated = hydrateValue(payload);
+        Object hydrated = hydrateValue(payload, projectId, generationRequestId);
         if (hydrated instanceof Map<?, ?> map) {
             Map<String, Object> result = new LinkedHashMap<>();
             for (Map.Entry<?, ?> entry : map.entrySet()) {
@@ -36,17 +42,19 @@ public class ReferenceCaptureUrlHydrator {
         return Map.of();
     }
 
-    private Object hydrateValue(Object value) {
+    private Object hydrateValue(Object value, UUID projectId, UUID generationRequestId) {
         if (value instanceof Map<?, ?> map) {
-            return hydrateMap(map);
+            return hydrateMap(map, projectId, generationRequestId);
         }
         if (value instanceof List<?> list) {
-            return list.stream().map(this::hydrateValue).toList();
+            return list.stream()
+                    .map(item -> hydrateValue(item, projectId, generationRequestId))
+                    .toList();
         }
         return value;
     }
 
-    private Map<String, Object> hydrateMap(Map<?, ?> source) {
+    private Map<String, Object> hydrateMap(Map<?, ?> source, UUID projectId, UUID generationRequestId) {
         Map<String, Object> hydrated = new LinkedHashMap<>();
         for (Map.Entry<?, ?> entry : source.entrySet()) {
             if (entry.getKey() == null) {
@@ -55,15 +63,19 @@ public class ReferenceCaptureUrlHydrator {
             String key = entry.getKey().toString();
             Object value = entry.getValue();
             if (REFERENCE_CAPTURES_KEY.equals(key) && value instanceof List<?> captures) {
-                hydrated.put(key, hydrateReferenceCaptures(captures));
+                hydrated.put(key, hydrateReferenceCaptures(captures, projectId, generationRequestId));
             } else {
-                hydrated.put(key, hydrateValue(value));
+                hydrated.put(key, hydrateValue(value, projectId, generationRequestId));
             }
         }
         return hydrated;
     }
 
-    private List<Object> hydrateReferenceCaptures(List<?> captures) {
+    private List<Object> hydrateReferenceCaptures(
+            List<?> captures,
+            UUID projectId,
+            UUID generationRequestId
+    ) {
         List<Object> hydrated = new ArrayList<>();
         for (Object capture : captures) {
             if (!(capture instanceof Map<?, ?> map)) {
@@ -77,11 +89,30 @@ public class ReferenceCaptureUrlHydrator {
                 }
             }
             String imagePath = stringValue(captureMap.get(IMAGE_PATH_KEY));
+            boolean hasExplicitPath = StringUtils.hasText(imagePath);
+            if (hasExplicitPath && !pathResolver.isExpectedObjectPath(imagePath, projectId, generationRequestId)) {
+                captureMap.remove(IMAGE_URL_KEY);
+                hydrated.add(captureMap);
+                continue;
+            }
+            if (!hasExplicitPath) {
+                imagePath = pathResolver.resolve(
+                                stringValue(captureMap.get(IMAGE_URL_KEY)),
+                                projectId,
+                                generationRequestId
+                        )
+                        .orElse("");
+            }
             if (StringUtils.hasText(imagePath)) {
                 String signedUrl = projectStorageAssetService.createSignedAssetUrl(imagePath);
                 if (StringUtils.hasText(signedUrl)) {
+                    captureMap.put(IMAGE_PATH_KEY, imagePath);
                     captureMap.put(IMAGE_URL_KEY, signedUrl);
+                } else {
+                    captureMap.remove(IMAGE_URL_KEY);
                 }
+            } else {
+                captureMap.remove(IMAGE_URL_KEY);
             }
             hydrated.add(captureMap);
         }
