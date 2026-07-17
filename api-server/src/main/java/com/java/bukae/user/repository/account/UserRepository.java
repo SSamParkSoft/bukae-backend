@@ -3,8 +3,10 @@ package com.java.bukae.user.repository.account;
 import com.java.bukae.user.entity.account.User;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import jakarta.persistence.LockModeType;
 
 import org.springframework.stereotype.Repository;
 
@@ -35,6 +37,10 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      * @return 사용자 엔티티 (Optional)
      */
     Optional<User> findByEmail(String email);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.id = :userId")
+    Optional<User> findByIdForUpdate(@Param("userId") UUID userId);
 
     @EntityGraph(attributePaths = "roles")
     Optional<User> findWithRolesByProviderAndProviderId(String provider, String providerId);

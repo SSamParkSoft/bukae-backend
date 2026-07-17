@@ -79,6 +79,8 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ secrets.AWS_REGION }}
 
+      # APP_ACCOUNT_IDENTITY_PEPPER is a stable production key; rotation requires
+      # the dual-read/tombstone verification gate documented in ops/database/README.md.
       - name: Deploy to EC2 (API Server) via SSM
         run: |
           COMMAND_ID=$(aws ssm send-command \

@@ -13,6 +13,8 @@ import com.java.bukae.user.entity.credit.CreditHistory;
 import com.java.bukae.user.entity.credit.CreditStatus;
 import com.java.bukae.user.entity.credit.CreditType;
 import com.java.bukae.user.entity.credit.UserCredit;
+import com.java.bukae.user.entity.account.User;
+import com.java.bukae.user.entity.account.UserStatus;
 import com.java.bukae.user.repository.credit.CreditAllocationRepository;
 import com.java.bukae.user.repository.credit.CreditBucketRepository;
 import com.java.bukae.user.repository.credit.CreditEventRepository;
@@ -48,8 +50,12 @@ public class BetaCreditGrantService {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
 
-        boolean eligible = userRepository.findBetaInitialGrantEligible(userId)
+        User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.INTERNAL_SERVER_ERROR));
+        if (user.getStatus() != UserStatus.ACTIVE) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
+        boolean eligible = user.isBetaInitialGrantEligible();
 
         boolean walletCreated = userCreditRepository.insertIfAbsent(userId) == 1;
         UserCredit wallet = userCreditRepository.findByIdForUpdate(userId)

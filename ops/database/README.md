@@ -234,3 +234,15 @@ SPRING_JPA_HIBERNATE_DDL_AUTO=validate ./gradlew -p api-server test
 `APP_ACCOUNT_IDENTITY_PEPPER`를 JWT/refresh/cookie secret과 다른 32바이트 이상 값으로
 설정합니다. 회원탈퇴 기능의 실제 활성화와 destructive cleanup은 후속 Task의 canary gate에서
 별도로 승인합니다.
+
+### Account identity pepper 운영 계약
+
+`APP_ACCOUNT_IDENTITY_PEPPER`는 단일 production HMAC 키이며 평상시 rotation하지 않습니다.
+원본은 승인된 secret-manager escrow에 복구 가능하게 보관하고 배포 전 복구 점검을 완료합니다.
+배포 주입 위치는 GitHub Actions Secret `APP_ACCOUNT_IDENTITY_PEPPER`
+(`.github/workflows/deploy-api.yml`의 SSM env 생성 단계)입니다.
+
+키 변경은 일반 secret 교체가 아닙니다. current+legacy dual-read, 이전 digest 검증·migration,
+`account_identity_tombstones` 충돌 및 재가입 검증을 포함한 별도 승인 없이는 금지합니다.
+old key 폐기 전 tombstone/backfill 검증을 완료하고, 이 계약을 만족하지 못하면 배포를 중단합니다.
+key-version 컬럼이나 별도 key-version schema는 추가하지 않습니다.

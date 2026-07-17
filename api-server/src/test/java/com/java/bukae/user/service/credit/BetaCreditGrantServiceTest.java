@@ -3,6 +3,8 @@ package com.java.bukae.user.service.credit;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.user.entity.credit.UserCredit;
+import com.java.bukae.user.entity.account.User;
+import com.java.bukae.user.entity.account.UserStatus;
 import com.java.bukae.user.entity.credit.CreditBucket;
 import com.java.bukae.user.entity.credit.CreditEvent;
 import com.java.bukae.user.entity.credit.CreditHistory;
@@ -17,6 +19,8 @@ import com.java.bukae.user.repository.credit.UserCreditRepository;
 import com.java.bukae.user.service.billing.CreditPolicyCatalogV1;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -30,6 +34,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
+import org.mockito.InOrder;
 
 @ExtendWith(MockitoExtension.class)
 class BetaCreditGrantServiceTest {
@@ -54,7 +60,8 @@ class BetaCreditGrantServiceTest {
         BetaCreditGrantService service = service();
         UUID userId = UUID.randomUUID();
         UserCredit wallet = wallet(userId);
-        given(userRepository.findBetaInitialGrantEligible(userId)).willReturn(Optional.of(false));
+        User user = user(userId, false, UserStatus.ACTIVE);
+        given(userRepository.findByIdForUpdate(userId)).willReturn(Optional.of(user));
         given(userCreditRepository.insertIfAbsent(userId)).willReturn(1);
         given(userCreditRepository.findByIdForUpdate(userId)).willReturn(Optional.of(wallet));
 
@@ -62,15 +69,20 @@ class BetaCreditGrantServiceTest {
 
         verify(userCreditRepository).insertIfAbsent(userId);
         verify(userCreditRepository).findByIdForUpdate(userId);
+        verify(userRepository, never()).findBetaInitialGrantEligible(userId);
         verifyNoInteractions(creditBucketRepository, creditEventRepository,
                 creditAllocationRepository, creditHistoryRepository, creditPolicyCatalog);
+        InOrder lockOrder = inOrder(userRepository, userCreditRepository);
+        lockOrder.verify(userRepository).findByIdForUpdate(userId);
+        lockOrder.verify(userCreditRepository).insertIfAbsent(userId);
+        lockOrder.verify(userCreditRepository).findByIdForUpdate(userId);
     }
 
     @Test
-    void eligibilityLookupFailure_failsClosedBeforeGrantWrites() {
+    void userLockFailure_failsClosedBeforeWalletMutation() {
         BetaCreditGrantService service = service();
         UUID userId = UUID.randomUUID();
-        given(userRepository.findBetaInitialGrantEligible(userId)).willReturn(Optional.empty());
+        given(userRepository.findByIdForUpdate(userId)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.ensureGranted(userId))
                 .isInstanceOf(BusinessException.class)
@@ -78,6 +90,7 @@ class BetaCreditGrantServiceTest {
                 .isEqualTo(ErrorCode.INTERNAL_SERVER_ERROR);
 
         verify(userCreditRepository, never()).insertIfAbsent(userId);
+        verify(userCreditRepository, never()).findByIdForUpdate(userId);
         verifyNoInteractions(creditBucketRepository, creditEventRepository,
                 creditAllocationRepository, creditHistoryRepository, creditPolicyCatalog);
     }
@@ -101,7 +114,7 @@ class BetaCreditGrantServiceTest {
         BetaCreditGrantService service = service();
         UUID userId = UUID.randomUUID();
         UserCredit wallet = wallet(userId);
-        given(userRepository.findBetaInitialGrantEligible(userId)).willReturn(Optional.of(true));
+        given(userRepository.findByIdForUpdate(userId)).willReturn(Optional.of(user(userId, true, UserStatus.ACTIVE)));
         given(userCreditRepository.insertIfAbsent(userId)).willReturn(1);
         given(userCreditRepository.findByIdForUpdate(userId)).willReturn(Optional.of(wallet));
         given(creditBucketRepository.existsByGrantKey("beta:v1:" + userId)).willReturn(false);
@@ -130,7 +143,7 @@ class BetaCreditGrantServiceTest {
         BetaCreditGrantService service = service();
         UUID userId = UUID.randomUUID();
         UserCredit wallet = wallet(userId);
-        given(userRepository.findBetaInitialGrantEligible(userId)).willReturn(Optional.of(true));
+        given(userRepository.findByIdForUpdate(userId)).willReturn(Optional.of(user(userId, true, UserStatus.ACTIVE)));
         given(userCreditRepository.insertIfAbsent(userId)).willReturn(0);
         given(userCreditRepository.findByIdForUpdate(userId)).willReturn(Optional.of(wallet));
         given(creditBucketRepository.existsByGrantKey("beta:v1:" + userId)).willReturn(true);
@@ -143,6 +156,23 @@ class BetaCreditGrantServiceTest {
                 creditHistoryRepository, creditPolicyCatalog);
     }
 
+    @ParameterizedTest
+    @EnumSource(value = UserStatus.class, names = {"BANNED", "WITHDRAWN"})
+    void inactiveUser_failsClosedBeforeWalletMutation(UserStatus status) {
+        BetaCreditGrantService service = service();
+        UUID userId = UUID.randomUUID();
+        given(userRepository.findByIdForUpdate(userId))
+                .willReturn(Optional.of(user(userId, true, status)));
+
+        assertThatThrownBy(() -> service.ensureGranted(userId))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.ACCESS_DENIED);
+
+        verifyNoInteractions(userCreditRepository, creditBucketRepository, creditEventRepository,
+                creditAllocationRepository, creditHistoryRepository, creditPolicyCatalog);
+    }
+
     private BetaCreditGrantService service() {
         return new BetaCreditGrantService(userRepository, userCreditRepository, creditBucketRepository,
                 creditEventRepository, creditAllocationRepository, creditHistoryRepository, creditPolicyCatalog);
@@ -150,5 +180,13 @@ class BetaCreditGrantServiceTest {
 
     private UserCredit wallet(UUID userId) {
         return UserCredit.builder().userId(userId).balance(0L).build();
+    }
+
+    private User user(UUID userId, boolean eligible, UserStatus status) {
+        User user = User.builder().id(userId).status(status).build();
+        if (!eligible) {
+            user.markBetaInitialGrantIneligible();
+        }
+        return user;
     }
 }

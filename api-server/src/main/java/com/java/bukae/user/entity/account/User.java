@@ -134,6 +134,7 @@ public class User extends BaseTimeEntity {
             throw new IllegalArgumentException("withdrawal timestamp is required");
         }
         this.status = UserStatus.WITHDRAWN;
+        markBetaInitialGrantIneligible();
         this.withdrawnAt = now;
         this.anonymizedAt = now;
         this.accessRevokedAt = now;
