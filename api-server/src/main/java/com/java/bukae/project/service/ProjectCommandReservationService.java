@@ -6,6 +6,7 @@ import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.project.entity.ProjectCommandReservation;
 import com.java.bukae.project.repository.ProjectCommandReservationRepository;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -30,15 +31,18 @@ public class ProjectCommandReservationService {
     private static final long RESERVATION_TTL_MINUTES = 5;
 
     private final ProjectCommandReservationRepository reservationRepository;
+    private final AccountLifecycleFence lifecycleFence;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
 
     public ProjectCommandReservationService(
             ProjectCommandReservationRepository reservationRepository,
+            AccountLifecycleFence lifecycleFence,
             ObjectMapper objectMapper,
             PlatformTransactionManager transactionManager
     ) {
         this.reservationRepository = reservationRepository;
+        this.lifecycleFence = lifecycleFence;
         this.objectMapper = objectMapper;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.transactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -50,6 +54,7 @@ public class ProjectCommandReservationService {
             String commandType,
             Map<String, Object> semanticPayload
     ) {
+        lifecycleFence.lockActive(userId);
         ReservationKey reservationKey = buildReservationKey(projectId, userId, commandType, semanticPayload);
         if (!tryReserve(projectId, userId, commandType, reservationKey)) {
             throw new BusinessException(

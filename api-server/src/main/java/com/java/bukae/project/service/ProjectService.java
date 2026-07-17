@@ -118,6 +118,7 @@ public class ProjectService {
 
     @Transactional
     public ProjectDetailResponse cancelProject(UUID projectId, UUID userId) {
+        lifecycleFence.lockActive(userId);
         Project project = projectRepository.findByIdForUpdate(projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "프로젝트를 찾을 수 없습니다."));
         requireOwner(project, userId);
