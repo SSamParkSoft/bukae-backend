@@ -213,3 +213,24 @@ Phase 3A 뒤 `2026-07-14-credit-policy-v1-phase3c-top-up.sql`, 이어서 `2026-0
 `2026-07-15-billing-payment-transactions.sql`은 `/pricing`에서 결제 완료를 재현할 때와 실제 PG 어댑터로 교체한 뒤에 공통으로 사용하는 `payment_transactions` 테이블을 추가합니다. 이 파일은 Pro 구매의 멱등키, 결제 상태, 구독 연결을 저장하지만 실제 PG 승인이나 환불을 수행하지 않습니다.
 
 운영 DB에는 실제 결제 플래그를 끈 상태에서 적용하고, 적용 뒤 `SPRING_JPA_HIBERNATE_DDL_AUTO=validate`로 기동합니다. 수동 결제 어댑터는 `local`/`test` 프로필에서만 빈으로 등록됩니다.
+
+### Account withdrawal lifecycle (Task 2, default-off)
+
+`2026-07-16-account-withdrawal-lifecycle.sql`은 users lifecycle timestamp, same-identity
+tombstone, withdrawal cleanup lease, and the additive credit-event type constraint을 추가합니다.
+이 파일은 Supabase/운영 DB에 자동 적용하지 않으며, 적용 전 Task 1의 read-only
+`2026-07-17-account-withdrawal-schema-verification.sql` 결과를 보관해야 합니다.
+
+격리된 PostgreSQL/Testcontainers 또는 승인된 비운영 DB에서만 다음 순서를 검증합니다.
+
+```bash
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 \
+  --file ops/database/2026-07-16-account-withdrawal-lifecycle.sql
+SPRING_JPA_HIBERNATE_DDL_AUTO=validate ./gradlew -p api-server test
+```
+
+기존 행의 ID·금액·행 수를 먼저 기록하고 DDL을 두 번 적용해도 보존되는지 확인합니다.
+운영 배포 전에는 `APP_ACCOUNT_WITHDRAWAL_ENABLED=false`와 빈 canary allowlist를 유지하고,
+`APP_ACCOUNT_IDENTITY_PEPPER`를 JWT/refresh/cookie secret과 다른 32바이트 이상 값으로
+설정합니다. 회원탈퇴 기능의 실제 활성화와 destructive cleanup은 후속 Task의 canary gate에서
+별도로 승인합니다.
