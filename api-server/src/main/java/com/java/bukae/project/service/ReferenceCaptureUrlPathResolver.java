@@ -51,8 +51,7 @@ public final class ReferenceCaptureUrlPathResolver {
         }
 
         if (!isSameOrigin(candidate)
-                || candidate.getUserInfo() != null
-                || candidate.getRawFragment() != null) {
+                || candidate.getUserInfo() != null) {
             return Optional.empty();
         }
 

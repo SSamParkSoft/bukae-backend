@@ -57,7 +57,8 @@ class ReferenceCaptureUrlPathResolverTest {
                 Arguments.of(SUPABASE_URL + route + OBJECT_PATH.replace("/", "%2F") + "?token=expired"),
                 Arguments.of(SUPABASE_URL + "/storage/v1/object/sign/"
                         + BUCKET.replace("-", "%2D") + "/" + OBJECT_PATH + "?token=expired"),
-                Arguments.of(SUPABASE_URL.toUpperCase() + route + OBJECT_PATH + "?token=expired")
+                Arguments.of(SUPABASE_URL.toUpperCase() + route + OBJECT_PATH + "?token=expired"),
+                Arguments.of(SUPABASE_URL + route + OBJECT_PATH + "?token=expired#ignored-fragment")
         );
     }
 
@@ -85,7 +86,6 @@ class ReferenceCaptureUrlPathResolverTest {
                 Arguments.of(SUPABASE_URL + route + BUCKET + "/"),
                 Arguments.of("https://user:password@supabase.example.test" + route + OBJECT_PATH),
                 Arguments.of(SUPABASE_URL + "/#fragment-only"),
-                Arguments.of(SUPABASE_URL + route + OBJECT_PATH + "#fragment"),
                 Arguments.of(SUPABASE_URL + route + "projects/" + PROJECT_ID + "/generations/"
                         + GENERATION_REQUEST_ID + "/reference-captures//scene-002-01.webp"),
                 Arguments.of(SUPABASE_URL + route + "projects/" + PROJECT_ID + "/generations/"
