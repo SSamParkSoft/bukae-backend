@@ -4,6 +4,7 @@ import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.user.entity.auth.RefreshToken;
 import com.java.bukae.user.repository.auth.RefreshTokenRepository;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -27,12 +28,14 @@ public class RefreshSessionService {
 
     private final RefreshTokenHasher refreshTokenHasher;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final AccountLifecycleFence lifecycleFence;
 
     @Value("${app.jwt.refresh-token-expiration-ms}")
     private long refreshTokenExpirationMs;
 
     @Transactional
     public IssuedRefreshToken issueForLogin(UUID userId, HttpServletRequest request) {
+        lifecycleFence.lockActive(userId);
         // Keep one active browser session per account, matching the previous upsert-by-user behavior.
         refreshTokenRepository.revokeAllByUserId(userId, LocalDateTime.now());
         return issueNewToken(userId, UUID.randomUUID(), request);
@@ -72,6 +75,15 @@ public class RefreshSessionService {
 
         return refreshTokenRepository.findByTokenHash(hash(rawRefreshToken))
                 .filter(RefreshToken::isActive)
+                .map(RefreshToken::getUserId);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<UUID> resolveUserId(String rawRefreshToken) {
+        if (!StringUtils.hasText(rawRefreshToken)) {
+            return Optional.empty();
+        }
+        return refreshTokenRepository.findByTokenHash(hash(rawRefreshToken))
                 .map(RefreshToken::getUserId);
     }
 

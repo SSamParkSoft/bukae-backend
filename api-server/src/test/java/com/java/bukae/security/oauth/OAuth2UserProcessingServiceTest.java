@@ -7,6 +7,7 @@ import com.java.bukae.user.entity.account.UserStatus;
 import com.java.bukae.user.repository.account.AccountIdentityTombstoneRepository;
 import com.java.bukae.user.repository.account.UserRepository;
 import com.java.bukae.user.service.account.AccountIdentityHasher;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -20,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -31,26 +33,34 @@ class OAuth2UserProcessingServiceTest {
     private AccountIdentityTombstoneRepository tombstoneRepository;
     @Mock
     private AccountIdentityHasher identityHasher;
+    @Mock
+    private AccountLifecycleFence lifecycleFence;
 
     @Test
     void activeExactIdentity_isUpdatedWithoutEmailOrTombstoneLookup() {
         OAuth2UserProcessingService service = service();
         OAuthAttributes attributes = attributes("google", "subject-1", "user@example.com");
         User existing = User.builder()
+                .id(java.util.UUID.randomUUID())
                 .email(attributes.email())
                 .name("Old name")
                 .provider("google")
                 .providerId("subject-1")
                 .status(UserStatus.ACTIVE)
                 .build();
-        given(userRepository.findWithRolesByProviderAndProviderId("google", "subject-1"))
+        given(userRepository.findIdByProviderAndProviderId("google", "subject-1"))
+                .willReturn(Optional.of(existing.getId()));
+        given(userRepository.findByIdForUpdate(existing.getId()))
                 .willReturn(Optional.of(existing));
 
         assertThat(service.processUser(attributes)).isSameAs(existing);
 
-        verify(userRepository, never()).findByEmail(any());
+        verify(userRepository, never()).findIdByEmail(any());
         verify(tombstoneRepository, never()).findByProviderAndProviderSubjectHash(any(), any());
         verify(userRepository, never()).save(any());
+        var order = inOrder(lifecycleFence, userRepository);
+        order.verify(lifecycleFence).lock(existing.getId());
+        order.verify(userRepository).findByIdForUpdate(existing.getId());
     }
 
     @Test
@@ -58,15 +68,17 @@ class OAuth2UserProcessingServiceTest {
         OAuth2UserProcessingService service = service();
         OAuthAttributes attributes = attributes("google", "subject-2", "user@example.com");
         User existing = User.builder()
+                .id(java.util.UUID.randomUUID())
                 .email(attributes.email())
                 .name("Existing")
                 .provider("google")
                 .providerId("subject-1")
                 .status(UserStatus.ACTIVE)
                 .build();
-        given(userRepository.findWithRolesByProviderAndProviderId("google", "subject-2"))
+        given(userRepository.findIdByProviderAndProviderId("google", "subject-2"))
                 .willReturn(Optional.empty());
-        given(userRepository.findByEmail(attributes.email())).willReturn(Optional.of(existing));
+        given(userRepository.findIdByEmail(attributes.email())).willReturn(Optional.of(existing.getId()));
+        given(userRepository.findByIdForUpdate(existing.getId())).willReturn(Optional.of(existing));
 
         assertThatThrownBy(() -> service.processUser(attributes))
                 .isInstanceOf(OAuth2AuthenticationException.class)
@@ -80,9 +92,9 @@ class OAuth2UserProcessingServiceTest {
     void tombstonedIdentity_createsFreshIneligibleUser() {
         OAuth2UserProcessingService service = service();
         OAuthAttributes attributes = attributes("google", "subject-1", "new@example.com");
-        given(userRepository.findWithRolesByProviderAndProviderId("google", "subject-1"))
+        given(userRepository.findIdByProviderAndProviderId("google", "subject-1"))
                 .willReturn(Optional.empty());
-        given(userRepository.findByEmail(attributes.email())).willReturn(Optional.empty());
+        given(userRepository.findIdByEmail(attributes.email())).willReturn(Optional.empty());
         given(identityHasher.hash("google", "subject-1")).willReturn("hashed-subject");
         given(tombstoneRepository.findByProviderAndProviderSubjectHash("google", "hashed-subject"))
                 .willReturn(Optional.of(AccountIdentityTombstone.builder().build()));
@@ -102,15 +114,18 @@ class OAuth2UserProcessingServiceTest {
         OAuth2UserProcessingService service = service();
         OAuthAttributes attributes = attributes("google", "subject-1", "new@example.com");
         User withdrawn = User.builder()
+                .id(java.util.UUID.randomUUID())
                 .email("withdrawn@example.com")
                 .name("Withdrawn")
                 .provider("google")
                 .providerId("subject-1")
                 .status(UserStatus.WITHDRAWN)
                 .build();
-        given(userRepository.findWithRolesByProviderAndProviderId("google", "subject-1"))
+        given(userRepository.findIdByProviderAndProviderId("google", "subject-1"))
+                .willReturn(Optional.of(withdrawn.getId()));
+        given(userRepository.findByIdForUpdate(withdrawn.getId()))
                 .willReturn(Optional.of(withdrawn));
-        given(userRepository.findByEmail(attributes.email())).willReturn(Optional.empty());
+        given(userRepository.findIdByEmail(attributes.email())).willReturn(Optional.empty());
         given(identityHasher.hash("google", "subject-1")).willReturn("hashed-subject");
         given(tombstoneRepository.findByProviderAndProviderSubjectHash("google", "hashed-subject"))
                 .willReturn(Optional.of(AccountIdentityTombstone.builder().build()));
@@ -127,9 +142,9 @@ class OAuth2UserProcessingServiceTest {
     void nonTombstonedIdentity_createsEligibleUser() {
         OAuth2UserProcessingService service = service();
         OAuthAttributes attributes = attributes("google", "subject-2", "new@example.com");
-        given(userRepository.findWithRolesByProviderAndProviderId("google", "subject-2"))
+        given(userRepository.findIdByProviderAndProviderId("google", "subject-2"))
                 .willReturn(Optional.empty());
-        given(userRepository.findByEmail(attributes.email())).willReturn(Optional.empty());
+        given(userRepository.findIdByEmail(attributes.email())).willReturn(Optional.empty());
         given(identityHasher.hash("google", "subject-2")).willReturn("hashed-subject");
         given(tombstoneRepository.findByProviderAndProviderSubjectHash("google", "hashed-subject"))
                 .willReturn(Optional.empty());
@@ -145,9 +160,9 @@ class OAuth2UserProcessingServiceTest {
     void tombstoneLookupFailure_failsClosedWithoutCreatingUser() {
         OAuth2UserProcessingService service = service();
         OAuthAttributes attributes = attributes("google", "subject-1", "new@example.com");
-        given(userRepository.findWithRolesByProviderAndProviderId("google", "subject-1"))
+        given(userRepository.findIdByProviderAndProviderId("google", "subject-1"))
                 .willReturn(Optional.empty());
-        given(userRepository.findByEmail(attributes.email())).willReturn(Optional.empty());
+        given(userRepository.findIdByEmail(attributes.email())).willReturn(Optional.empty());
         given(identityHasher.hash("google", "subject-1")).willReturn("hashed-subject");
         given(tombstoneRepository.findByProviderAndProviderSubjectHash("google", "hashed-subject"))
                 .willThrow(new IllegalStateException("database unavailable"));
@@ -159,7 +174,7 @@ class OAuth2UserProcessingServiceTest {
     }
 
     private OAuth2UserProcessingService service() {
-        return new OAuth2UserProcessingService(userRepository, tombstoneRepository, identityHasher);
+        return new OAuth2UserProcessingService(userRepository, tombstoneRepository, identityHasher, lifecycleFence);
     }
 
     private OAuthAttributes attributes(String provider, String providerId, String email) {

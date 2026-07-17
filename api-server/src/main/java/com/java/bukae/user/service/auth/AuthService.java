@@ -7,8 +7,7 @@ import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.user.dto.auth.TokenReissueResult;
 import com.java.bukae.user.entity.auth.RefreshToken;
 import com.java.bukae.user.entity.account.User;
-import com.java.bukae.user.entity.account.UserStatus;
-import com.java.bukae.user.repository.account.UserRepository;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -32,8 +31,8 @@ import java.util.UUID;
 public class AuthService {
 
     private final JwtTokenProvider tokenProvider;
-    private final UserRepository userRepository;
     private final RefreshSessionService refreshSessionService;
+    private final AccountLifecycleFence lifecycleFence;
 
     @Value("${app.jwt.access-token-expiration-ms}")
     private long accessTokenExpirationMs;
@@ -51,8 +50,13 @@ public class AuthService {
      */
     @Transactional
     public TokenReissueResult reissue(String refreshToken, HttpServletRequest request) {
+        UUID userId = refreshSessionService.resolveUserId(refreshToken)
+                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN));
+        User user = lifecycleFence.lockActive(userId);
         RefreshToken savedToken = refreshSessionService.requireActiveForRotation(refreshToken);
-        User user = findUserAndValidateState(savedToken.getUserId());
+        if (!userId.equals(savedToken.getUserId())) {
+            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
+        }
         return rotateTokens(user, savedToken, request);
     }
 
@@ -75,25 +79,6 @@ public class AuthService {
     // =========================================================================
     // Private Helper Methods (Reissue & Validation)
     // =========================================================================
-
-    /**
-     * [사용자 조회 및 상태 검증]
-     * 토큰 소유자를 조회하고, 휴면/정지 상태인지 확인합니다.
-     */
-    private User findUserAndValidateState(UUID userId) {
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> {
-                    log.error("[AUTH] 데이터 무결성 오류: 토큰 소유자(ID: {})가 존재하지 않음", userId);
-                    return new BusinessException(ErrorCode.USER_NOT_FOUND);
-                });
-
-        if (user.getStatus() != UserStatus.ACTIVE) {
-            log.warn("[AUTH] 비활성 사용자 접근 시도: {} (Status: {})", user.getEmail(), user.getStatus());
-            throw new BusinessException(ErrorCode.ACCESS_DENIED);
-        }
-
-        return user;
-    }
 
     /**
      * [토큰 교체 (Rotation)]

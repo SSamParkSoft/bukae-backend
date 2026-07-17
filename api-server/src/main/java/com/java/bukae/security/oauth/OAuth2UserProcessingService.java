@@ -7,14 +7,17 @@ import com.java.bukae.user.entity.account.UserStatus;
 import com.java.bukae.user.repository.account.AccountIdentityTombstoneRepository;
 import com.java.bukae.user.repository.account.UserRepository;
 import com.java.bukae.user.service.account.AccountIdentityHasher;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.hibernate.Hibernate;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Locale;
+import java.util.UUID;
 
 /**
  * OAuth2 로그인 과정 중 DB 트랜잭션이 필요한 로직을 전담하는 서비스.
@@ -34,6 +37,7 @@ public class OAuth2UserProcessingService {
     private final UserRepository userRepository;
     private final AccountIdentityTombstoneRepository tombstoneRepository;
     private final AccountIdentityHasher identityHasher;
+    private final AccountLifecycleFence lifecycleFence;
 
     /**
      * 사용자 정보 저장 및 갱신 (트랜잭션 보장).
@@ -49,20 +53,27 @@ public class OAuth2UserProcessingService {
         String provider = attributes.provider().trim().toLowerCase(Locale.ROOT);
         String providerId = attributes.providerId();
 
-        User sameIdentity = userRepository.findWithRolesByProviderAndProviderId(provider, providerId)
+        UUID sameIdentityId = userRepository.findIdByProviderAndProviderId(provider, providerId)
                 .orElse(null);
-        if (sameIdentity != null && sameIdentity.getStatus() != UserStatus.WITHDRAWN) {
-            return validateAndUpdateUser(sameIdentity, attributes);
+        User lockedIdentity = lockAndRecheckIdentity(sameIdentityId, provider, providerId);
+        if (lockedIdentity != null) {
+            return validateAndUpdateUser(lockedIdentity, attributes);
         }
 
-        User sameEmail = userRepository.findByEmail(attributes.email()).orElse(null);
-        if (sameEmail != null && sameEmail.getStatus() != UserStatus.WITHDRAWN) {
-            boolean sameProviderIdentity = provider.equals(sameEmail.getProvider())
-                    && providerId.equals(sameEmail.getProviderId());
-            if (sameProviderIdentity) {
-                return validateAndUpdateUser(sameEmail, attributes);
+        UUID sameEmailId = userRepository.findIdByEmail(attributes.email()).orElse(null);
+        User lockedEmail = lockUser(sameEmailId);
+        if (lockedEmail != null) {
+            if (lockedEmail.getStatus() == UserStatus.WITHDRAWN) {
+                lockedEmail = null;
             }
-            throw providerMismatch(sameEmail, attributes);
+        }
+        if (lockedEmail != null) {
+            boolean sameProviderIdentity = provider.equals(lockedEmail.getProvider())
+                    && providerId.equals(lockedEmail.getProviderId());
+            if (sameProviderIdentity) {
+                return validateAndUpdateUser(lockedEmail, attributes);
+            }
+            throw providerMismatch(lockedEmail, attributes);
         }
 
         String providerSubjectHash = identityHasher.hash(provider, providerId);
@@ -70,6 +81,29 @@ public class OAuth2UserProcessingService {
                 .findByProviderAndProviderSubjectHash(provider, providerSubjectHash)
                 .isPresent();
         return createUser(attributes, tombstoned);
+    }
+
+    private User lockAndRecheckIdentity(UUID userId, String provider, String providerId) {
+        User locked = lockUser(userId);
+        if (locked == null || locked.getStatus() == UserStatus.WITHDRAWN) {
+            return null;
+        }
+        if (!provider.equals(locked.getProvider()) || !providerId.equals(locked.getProviderId())) {
+            return null;
+        }
+        return locked;
+    }
+
+    private User lockUser(UUID userId) {
+        if (userId == null) {
+            return null;
+        }
+        lifecycleFence.lock(userId);
+        User locked = userRepository.findByIdForUpdate(userId).orElse(null);
+        if (locked != null) {
+            Hibernate.initialize(locked.getRoles());
+        }
+        return locked;
     }
 
     /**

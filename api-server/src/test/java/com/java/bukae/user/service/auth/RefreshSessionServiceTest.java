@@ -4,6 +4,7 @@ import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.user.entity.auth.RefreshToken;
 import com.java.bukae.user.repository.auth.RefreshTokenRepository;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -23,6 +24,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
@@ -32,6 +34,8 @@ class RefreshSessionServiceTest {
 
     @Mock
     private RefreshTokenRepository refreshTokenRepository;
+    @Mock
+    private AccountLifecycleFence lifecycleFence;
 
     @Mock
     private HttpServletRequest request;
@@ -42,7 +46,7 @@ class RefreshSessionServiceTest {
     @BeforeEach
     void setUp() {
         refreshTokenHasher = new RefreshTokenHasher("test-pepper");
-        refreshSessionService = new RefreshSessionService(refreshTokenHasher, refreshTokenRepository);
+        refreshSessionService = new RefreshSessionService(refreshTokenHasher, refreshTokenRepository, lifecycleFence);
         ReflectionTestUtils.setField(refreshSessionService, "refreshTokenExpirationMs", REFRESH_TTL_MS);
     }
 
@@ -51,6 +55,7 @@ class RefreshSessionServiceTest {
         UUID userId = UUID.randomUUID();
         given(request.getHeader("User-Agent")).willReturn("Chrome");
         given(request.getRemoteAddr()).willReturn("203.0.113.10");
+        given(lifecycleFence.lockActive(userId)).willReturn(null);
         given(refreshTokenRepository.save(any(RefreshToken.class))).willAnswer(invocation -> {
             RefreshToken token = invocation.getArgument(0);
             ReflectionTestUtils.setField(token, "id", 10L);
@@ -60,8 +65,10 @@ class RefreshSessionServiceTest {
         RefreshSessionService.IssuedRefreshToken issued = refreshSessionService.issueForLogin(userId, request);
 
         ArgumentCaptor<RefreshToken> captor = ArgumentCaptor.forClass(RefreshToken.class);
-        verify(refreshTokenRepository).revokeAllByUserId(any(UUID.class), any(LocalDateTime.class));
-        verify(refreshTokenRepository).save(captor.capture());
+        var order = inOrder(lifecycleFence, refreshTokenRepository);
+        order.verify(lifecycleFence).lockActive(userId);
+        order.verify(refreshTokenRepository).revokeAllByUserId(any(UUID.class), any(LocalDateTime.class));
+        order.verify(refreshTokenRepository).save(captor.capture());
 
         RefreshToken saved = captor.getValue();
         assertThat(issued.rawToken()).isNotBlank();
@@ -71,6 +78,19 @@ class RefreshSessionServiceTest {
         assertThat(saved.getTokenHash()).doesNotContain(issued.rawToken());
         assertThat(saved.getUserAgentHash()).isEqualTo(refreshTokenHasher.hash("Chrome"));
         assertThat(saved.getIpHash()).isEqualTo(refreshTokenHasher.hash("203.0.113.10"));
+    }
+
+    @Test
+    void issueForLogin_shouldFailClosedBeforeTokenMutationWhenUserIsInactive() {
+        UUID userId = UUID.randomUUID();
+        given(lifecycleFence.lockActive(userId))
+                .willThrow(new BusinessException(ErrorCode.ACCESS_DENIED));
+
+        assertThatThrownBy(() -> refreshSessionService.issueForLogin(userId, request))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.ACCESS_DENIED));
+
+        verifyNoInteractions(refreshTokenRepository);
     }
 
     @Test

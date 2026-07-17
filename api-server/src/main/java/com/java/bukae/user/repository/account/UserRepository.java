@@ -50,6 +50,13 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Query("select u from User u where u.id = :userId")
     Optional<User> findByIdForUpdate(@Param("userId") UUID userId);
 
+    @Query("select u.id from User u where u.provider = :provider and u.providerId = :providerId")
+    Optional<UUID> findIdByProviderAndProviderId(@Param("provider") String provider,
+                                                   @Param("providerId") String providerId);
+
+    @Query("select u.id from User u where u.email = :email")
+    Optional<UUID> findIdByEmail(@Param("email") String email);
+
     @EntityGraph(attributePaths = "roles")
     Optional<User> findWithRolesByProviderAndProviderId(String provider, String providerId);
 

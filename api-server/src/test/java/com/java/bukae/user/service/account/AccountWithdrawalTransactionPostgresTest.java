@@ -172,7 +172,7 @@ class AccountWithdrawalTransactionPostgresTest {
                 WHERE user_id = ? AND event_type = 'ACCOUNT_WITHDRAWAL'
                 """, Long.class, fixture.userId()))).isEqualTo(1L);
         Map<String, Object> withdrawalEvent = read(() -> jdbcTemplate.queryForMap("""
-                SELECT status, requested_amount, committed_amount, released_amount, balance_snapshot,
+                SELECT event_id, status, requested_amount, committed_amount, released_amount, balance_snapshot,
                        idempotency_key, reference_id, settlement_reason
                 FROM credit_events
                 WHERE user_id = ? AND event_type = 'ACCOUNT_WITHDRAWAL'
@@ -185,15 +185,37 @@ class AccountWithdrawalTransactionPostgresTest {
                 .containsEntry("idempotency_key", "account-withdrawal:v1:" + fixture.userId())
                 .containsEntry("reference_id", fixture.userId())
                 .containsEntry("settlement_reason", "SUCCESS");
-        assertThat(read(() -> jdbcTemplate.queryForObject("""
-                SELECT count(*) FROM credit_history
-                WHERE user_id = ? AND type = 'ACCOUNT_WITHDRAWAL' AND amount = -25
-                """, Long.class, fixture.userId()))).isEqualTo(1L);
-        assertThat(read(() -> jdbcTemplate.queryForObject("""
-                SELECT count(*) FROM credit_allocations allocation
-                JOIN credit_events event ON event.event_id = allocation.credit_event_id
-                WHERE allocation.user_id = ? AND event.event_type = 'ACCOUNT_WITHDRAWAL'
-                """, Long.class, fixture.userId()))).isEqualTo(1L);
+        Map<String, Object> withdrawalHistory = read(() -> jdbcTemplate.queryForMap("""
+                SELECT id, status, amount, balance_snapshot, reference_id
+                FROM credit_history
+                WHERE user_id = ? AND type = 'ACCOUNT_WITHDRAWAL' AND reference_id = ?
+                """, fixture.userId(), fixture.userId()));
+        assertThat(withdrawalHistory).containsEntry("status", "SUCCESS")
+                .containsEntry("amount", -25L)
+                .containsEntry("balance_snapshot", 0L)
+                .containsEntry("reference_id", fixture.userId());
+        assertThat(read(() -> jdbcTemplate.queryForList("""
+                SELECT credit_bucket_id, allocated_amount, committed_amount, released_amount,
+                       credit_event_id, user_id
+                FROM credit_allocations
+                WHERE user_id = ? AND credit_event_id = ?
+                ORDER BY credit_bucket_id
+                """, fixture.userId(), withdrawalEvent.get("event_id")))).satisfies(rows -> {
+                    assertThat(rows).hasSize(2);
+                    long total = 0L;
+                    for (Map<String, Object> row : rows) {
+                        UUID bucketId = (UUID) row.get("credit_bucket_id");
+                        Long expected = fixture.bucketAmounts().get(bucketId);
+                        assertThat(expected).as("allocation for bucket %s", bucketId).isNotNull();
+                        assertThat(row).containsEntry("allocated_amount", expected)
+                                .containsEntry("committed_amount", expected)
+                                .containsEntry("released_amount", 0L)
+                                .containsEntry("credit_event_id", withdrawalEvent.get("event_id"))
+                                .containsEntry("user_id", fixture.userId());
+                        total += expected;
+                    }
+                    assertThat(total).isEqualTo(25L);
+                });
         assertThat(read(() -> jdbcTemplate.queryForMap("""
                 SELECT event_id, event_type, status, requested_amount, committed_amount,
                        released_amount, balance_snapshot, idempotency_key
@@ -279,7 +301,8 @@ class AccountWithdrawalTransactionPostgresTest {
             assertThat(read(() -> walletRepository.findById(fixture.userId()).orElseThrow().getBalance()))
                     .isEqualTo(25L);
             assertThat(read(() -> bucketRepository.findByUserId(fixture.userId())))
-                    .allMatch(bucket -> bucket.getAvailableAmount() == 25L);
+                    .allMatch(bucket -> fixture.bucketAmounts().get(bucket.getBucketId())
+                            .equals(bucket.getAvailableAmount()));
             assertThat(read(() -> jdbcTemplate.queryForObject(
                     "SELECT count(*) FROM payment_transactions WHERE user_id = ?", Long.class, fixture.userId())))
                     .isEqualTo(1L);
@@ -371,7 +394,7 @@ class AccountWithdrawalTransactionPostgresTest {
                     identityHasher.hash("google", user.getProviderId()), pending.getOutboxId(),
                     failed.getOutboxId(), active.getId(), unexpired.getId(), expired.getId(),
                     creditSeed.eventId(), creditSeed.historyId(), creditSeed.allocationId(),
-                    seedEventBefore, seedHistoryBefore, seedAllocationBefore);
+                    creditSeed.bucketAmounts(), seedEventBefore, seedHistoryBefore, seedAllocationBefore);
         });
     }
 
@@ -391,7 +414,8 @@ class AccountWithdrawalTransactionPostgresTest {
             entityManager.flush();
             return new Fixture(user.getId(), "google", user.getProviderId(),
                     identityHasher.hash("google", user.getProviderId()), pending.getOutboxId(),
-                    pending.getOutboxId(), null, null, null, null, null, null, null, null, null);
+                    pending.getOutboxId(), null, null, null, null, null, null,
+                    Map.of(), null, null, null);
         });
     }
 
@@ -411,7 +435,8 @@ class AccountWithdrawalTransactionPostgresTest {
             entityManager.flush();
             return new Fixture(user.getId(), "google", user.getProviderId(),
                     identityHasher.hash("google", user.getProviderId()), outbox.getOutboxId(),
-                    outbox.getOutboxId(), null, null, null, null, null, null, null, null, null);
+                    outbox.getOutboxId(), null, null, null, null, null, null,
+                    Map.of(), null, null, null);
         });
     }
 
@@ -430,19 +455,35 @@ class AccountWithdrawalTransactionPostgresTest {
                 .userId(userId).type(CreditType.EVENT).status(CreditStatus.SUCCESS).amount(balance)
                 .balanceSnapshot(balance).description("seed").build());
         wallet.addBalance(balance, history.getId());
-        CreditBucket bucket = bucketRepository.save(CreditBucket.builder()
-                .bucketId(UUID.randomUUID()).userId(userId).bucketType(CreditBucketType.BETA)
-                .grantKey("beta:v1:" + userId).grantedAmount(balance).availableAmount(available)
-                .reservedAmount(0L).refundHeldAmount(0L).grantedAt(LocalDateTime.now()).build());
-        CreditEvent event = eventRepository.save(CreditEvent.builder()
-                .eventId(UUID.randomUUID()).userId(userId).eventType(CreditEventType.GRANT)
-                .status(CreditEventStatus.SETTLED).requestedAmount(balance).committedAmount(balance)
-                .releasedAmount(0L).balanceSnapshot(balance).idempotencyKey("grant:" + UUID.randomUUID())
-                .description("seed grant").build());
-        CreditAllocation allocation = allocationRepository.save(CreditAllocation.builder().allocationId(UUID.randomUUID()).userId(userId)
-                .creditEventId(event.getEventId()).creditBucketId(bucket.getBucketId())
-                .allocatedAmount(balance).committedAmount(balance).releasedAmount(0L).build());
-        return new CreditSeed(event.getEventId(), history.getId(), allocation.getAllocationId());
+        List<BucketSeed> bucketSeeds = balance == 25L && available == 25L
+                ? List.of(new BucketSeed(CreditBucketType.BETA, 10L),
+                new BucketSeed(CreditBucketType.PRO_PLAN, 15L))
+                : List.of(new BucketSeed(CreditBucketType.BETA, balance));
+        Map<UUID, Long> bucketAmounts = new java.util.LinkedHashMap<>();
+        UUID firstEventId = null;
+        UUID firstAllocationId = null;
+        for (BucketSeed bucketSeed : bucketSeeds) {
+            long bucketAvailable = bucketSeeds.size() == 1 ? available : bucketSeed.amount();
+            CreditBucket bucket = bucketRepository.save(CreditBucket.builder()
+                    .bucketId(UUID.randomUUID()).userId(userId).bucketType(bucketSeed.type())
+                    .grantKey(bucketSeed.type().name().toLowerCase() + ":v1:" + userId)
+                    .grantedAmount(bucketSeed.amount()).availableAmount(bucketAvailable)
+                    .reservedAmount(0L).refundHeldAmount(0L).grantedAt(LocalDateTime.now()).build());
+            CreditEvent event = eventRepository.save(CreditEvent.builder()
+                    .eventId(UUID.randomUUID()).userId(userId).eventType(CreditEventType.GRANT)
+                    .status(CreditEventStatus.SETTLED).requestedAmount(bucketSeed.amount()).committedAmount(bucketSeed.amount())
+                    .releasedAmount(0L).balanceSnapshot(balance).idempotencyKey("grant:" + UUID.randomUUID())
+                    .description("seed grant").build());
+            CreditAllocation allocation = allocationRepository.save(CreditAllocation.builder().allocationId(UUID.randomUUID()).userId(userId)
+                    .creditEventId(event.getEventId()).creditBucketId(bucket.getBucketId())
+                    .allocatedAmount(bucketSeed.amount()).committedAmount(bucketSeed.amount()).releasedAmount(0L).build());
+            bucketAmounts.put(bucket.getBucketId(), bucketSeed.amount());
+            if (firstEventId == null) {
+                firstEventId = event.getEventId();
+                firstAllocationId = allocation.getAllocationId();
+            }
+        }
+        return new CreditSeed(firstEventId, history.getId(), firstAllocationId, bucketAmounts);
     }
 
     private RefreshToken revokedToken(UUID userId, LocalDateTime expiresAt) {
@@ -492,13 +533,17 @@ class AccountWithdrawalTransactionPostgresTest {
         return tx(callback);
     }
 
-    private record CreditSeed(UUID eventId, Long historyId, UUID allocationId) {
+    private record BucketSeed(CreditBucketType type, long amount) {
+    }
+
+    private record CreditSeed(UUID eventId, Long historyId, UUID allocationId, Map<UUID, Long> bucketAmounts) {
     }
 
     private record Fixture(UUID userId, String provider, String providerSubject, String providerSubjectHash,
                            UUID pendingOutboxId, UUID failedOutboxId, Long activeTokenId,
                            Long unexpiredTokenId, Long expiredTokenId, UUID seedEventId, Long seedHistoryId,
-                           UUID seedAllocationId, Map<String, Object> seedEventBefore,
+                           UUID seedAllocationId, Map<UUID, Long> bucketAmounts,
+                           Map<String, Object> seedEventBefore,
                            Map<String, Object> seedHistoryBefore, Map<String, Object> seedAllocationBefore) {
     }
 }
