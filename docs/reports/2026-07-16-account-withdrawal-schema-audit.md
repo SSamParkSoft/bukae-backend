@@ -119,20 +119,27 @@ rows must not be removed as a side effect of the withdrawal mutation.
 
 ## Proposed data disposition (follow-up implementation, not executed)
 
+> **Supersession (2026-07-17):** The provisional dispositions below are superseded
+> by the user-approved final policy. `user_roles` is deleted in the locked withdrawal
+> transaction; refresh-token hashes are revoked immediately and retained only until
+> the existing `expires_at` cleanup; telemetry is retained only after identifiers and
+> free-form payloads are scrubbed, with privacy/redaction state set where applicable.
+> The original STOP evidence and read-only/no-implementation status remain unchanged.
+
 | surface | disposition | rule |
 |---|---|---|
 | `users` | `ANONYMIZE` | set `WITHDRAWN`, replace email/name/profile identifiers, retain lifecycle timestamps; keep HMAC tombstone only |
 | `projects` and project result tables | `DELETE` | delete only after storage cleanup and project-write/outbox fencing |
 | `project_workflow_outbox` | `DELETE` | claim/fence first so withdrawn workflows cannot dispatch; delete in cleanup transaction |
 | `project_events` / `project_views` | `DELETE` | project content cleanup; do not confuse with global audit events |
-| `ai_observability_events` | `RETAIN + ANONYMIZE` | preserve operational aggregates; scrub or replace `user_id`/`project_id` and payload identity fields |
-| `audit_events` | `RETAIN + ANONYMIZE` | preserve legal/security audit action and time; remove direct identity linkage |
-| `product_events` | `RETAIN + ANONYMIZE` | preserve product aggregates; scrub user/project identifiers and payload identity |
+| `ai_observability_events` | `RETAIN + ANONYMIZE` | preserve operational aggregates only; scrub identifiers/free-form payloads and set applicable privacy/redaction state |
+| `audit_events` | `RETAIN + ANONYMIZE` | preserve legal/security audit action and time only; scrub direct identifiers/free-form properties and set applicable privacy/redaction state |
+| `product_events` | `RETAIN + ANONYMIZE` | preserve product aggregates only; scrub identifiers/free-form properties and set applicable privacy/redaction state |
 | `payment_transactions`, `subscriptions`, `subscription_periods`, `top_up_purchases` | `RETAIN` | immutable billing/refund history; no withdrawal delete |
 | `credit_events`, `credit_allocations`, `credit_buckets`, `credit_history` | `RETAIN` | financial ledger/audit; close spendable balance through the withdrawal transaction, never purge history |
 | `user_credits` | `RETAIN` | set spendable balance to zero with an audit event; preserve row/version history |
-| `refresh_tokens` | `RETAIN + REVOKE` | revoke every family immediately; defer hash-row retention purge to a separate retention policy |
-| `user_roles` | `RETAIN` | `NO ACTION` FK and audit value; access is denied by withdrawn user status/session revocation |
+| `refresh_tokens` | `REVOKE + RETAIN UNTIL EXPIRES` | revoke every family immediately; retain hash rows only until the existing `expires_at` cleanup removes them |
+| `user_roles` | `DELETE` | delete all role rows in the locked withdrawal transaction; do not retain authorization rows |
 
 ## Safe cleanup boundary and proposed order
 
@@ -150,8 +157,8 @@ rows must not be removed as a side effect of the withdrawal mutation.
    `reference_template_preparations`, `project_views`, `project_events`, then
    `projects`.
 4. Mark the cleanup completed only after all deletes succeed. Retry storage/DB errors;
-   never restore access. Billing, credit ledger, global audit, and role rows are outside
-   this delete transaction.
+   never restore access. Billing, credit ledger, and global audit rows are outside this
+   delete transaction; `user_roles` are deleted earlier in the locked withdrawal transaction.
 
 This order is a proposal for the next implementation task. The live export proves the
 absence of project FKs, but cross-table UUID references are also `NO_FK`; the cleanup
