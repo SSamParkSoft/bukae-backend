@@ -37,22 +37,8 @@ class SecurityConfigTest {
         UserAccessTokenValidator userValidator = mock(UserAccessTokenValidator.class);
         given(userValidator.validate(any())).willReturn(OAuth2TokenValidatorResult.failure(
                 new OAuth2Error("invalid_token", "user access state rejected", null)));
-        ObjectProvider<UserAccessTokenValidator> userValidatorProvider = mock(ObjectProvider.class);
-        given(userValidatorProvider.getIfAvailable()).willReturn(userValidator);
-
-        SecurityConfig config = new SecurityConfig(
-                mock(JwtAuthenticationEntryPoint.class),
-                mock(JwtAccessDeniedHandler.class),
-                mock(CustomOAuth2UserService.class),
-                mock(OAuth2AuthenticationSuccessHandler.class),
-                mock(OAuth2AuthenticationFailureHandler.class),
-                mock(HttpCookieOAuth2AuthorizationRequestRepository.class),
-                mock(ObjectProvider.class, Answers.RETURNS_DEFAULTS),
-                userValidatorProvider);
-        ReflectionTestUtils.setField(config, "jwtSecret", "jwt-test-secret-012345678901234567890");
-        ReflectionTestUtils.setField(config, "jwtIssuer", "https://issuer.example.test");
-        ReflectionTestUtils.setField(config, "jwtAudience", "bukae-api");
-        ReflectionTestUtils.setField(config, "jwtClockSkewSeconds", 60L);
+        SecurityConfig config = configWith(userValidator);
+        configureJwt(config);
 
         JwtDecoder decoder = config.jwtDecoder();
 
@@ -60,6 +46,35 @@ class SecurityConfigTest {
                 .isInstanceOf(JwtValidationException.class)
                 .hasMessageContaining("user access state rejected");
         verify(userValidator).validate(any());
+    }
+
+    @Test
+    void jwtDecoder_doesNotSilentlyBypassMissingRequiredValidator() {
+        SecurityConfig config = configWith(null);
+        configureJwt(config);
+        JwtDecoder decoder = config.jwtDecoder();
+
+        assertThatThrownBy(() -> decoder.decode(token(configuredKey(), UUID.randomUUID())))
+                .isInstanceOf(NullPointerException.class);
+    }
+
+    private SecurityConfig configWith(UserAccessTokenValidator userValidator) {
+        return new SecurityConfig(
+                mock(JwtAuthenticationEntryPoint.class),
+                mock(JwtAccessDeniedHandler.class),
+                mock(CustomOAuth2UserService.class),
+                mock(OAuth2AuthenticationSuccessHandler.class),
+                mock(OAuth2AuthenticationFailureHandler.class),
+                mock(HttpCookieOAuth2AuthorizationRequestRepository.class),
+                mock(ObjectProvider.class, Answers.RETURNS_DEFAULTS),
+                userValidator);
+    }
+
+    private void configureJwt(SecurityConfig config) {
+        ReflectionTestUtils.setField(config, "jwtSecret", "jwt-test-secret-012345678901234567890");
+        ReflectionTestUtils.setField(config, "jwtIssuer", "https://issuer.example.test");
+        ReflectionTestUtils.setField(config, "jwtAudience", "bukae-api");
+        ReflectionTestUtils.setField(config, "jwtClockSkewSeconds", 60L);
     }
 
     private String token(SecretKey key, UUID userId) {

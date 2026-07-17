@@ -76,6 +76,8 @@ class UserControllerTest {
         private org.springframework.security.oauth2.client.registration.ClientRegistrationRepository clientRegistrationRepository;
         @MockitoBean
         private RateLimitConfig rateLimitConfig;
+        @MockitoBean
+        private com.java.bukae.security.jwt.UserAccessTokenValidator userAccessTokenValidator;
 
         @BeforeEach
         void setUp() {

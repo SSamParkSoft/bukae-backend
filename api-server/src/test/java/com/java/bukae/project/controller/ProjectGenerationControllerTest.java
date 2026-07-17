@@ -81,6 +81,8 @@ class ProjectGenerationControllerTest {
     @MockitoBean
     private RateLimitConfig rateLimitConfig;
     @MockitoBean
+    private com.java.bukae.security.jwt.UserAccessTokenValidator userAccessTokenValidator;
+    @MockitoBean
     private com.java.bukae.common.notification.SlackWebhookService slackWebhookService;
 
     @BeforeEach

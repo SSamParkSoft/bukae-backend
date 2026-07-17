@@ -88,7 +88,7 @@ public class SecurityConfig {
         private final OAuth2AuthenticationFailureHandler oAuth2FailureHandler;
         private final HttpCookieOAuth2AuthorizationRequestRepository authorizationRequestRepository;
         private final ObjectProvider<AdminCookieAccessService> adminCookieAccessServiceProvider;
-        private final ObjectProvider<UserAccessTokenValidator> userAccessTokenValidatorProvider;
+        private final UserAccessTokenValidator userAccessTokenValidator;
 
         @Value("${app.cors.allowed-origins}")
         private List<String> allowedOrigins;
@@ -364,10 +364,7 @@ public class SecurityConfig {
                                 JwtValidators.createDefaultWithIssuer(jwtIssuer),
                                 timestampValidator,
                                 audienceValidator));
-                OAuth2TokenValidator<Jwt> userAccessTokenValidator = userAccessTokenValidatorProvider.getIfAvailable();
-                if (userAccessTokenValidator != null) {
-                        validators.add(userAccessTokenValidator);
-                }
+                validators.add(userAccessTokenValidator);
                 decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(validators));
                 return decoder;
         }
