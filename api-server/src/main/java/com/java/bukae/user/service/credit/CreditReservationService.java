@@ -5,6 +5,7 @@ import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.user.entity.credit.*;
 import com.java.bukae.user.repository.credit.*;
 import com.java.bukae.user.service.subscription.SubscriptionPeriodUsageFence;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,12 +23,14 @@ public class CreditReservationService {
     private final CreditAllocationRepository allocationRepository;
     private final CreditHistoryRepository historyRepository;
     private final SubscriptionPeriodUsageFence usageFence;
+    private final AccountLifecycleFence lifecycleFence;
 
     @Transactional
     public CreditEvent reserve(UUID userId, long amount, String idempotencyKey, UUID referenceId, String description) {
         if (userId == null || amount <= 0 || idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
+        lifecycleFence.lockActive(userId);
         UserCredit wallet = betaCreditGrantService.ensureGranted(userId);
         eventRepository.lockIdempotencyKey(idempotencyKey);
         Optional<CreditEvent> duplicate = eventRepository.findByIdempotencyKey(idempotencyKey);

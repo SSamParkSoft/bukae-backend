@@ -94,7 +94,8 @@ class ProjectServiceTest {
                 productEventRecorder,
                 generationRequestRepository,
                 benchmarkSubmissionRepository,
-                creditService
+                creditService,
+                org.mockito.Mockito.mock(com.java.bukae.user.service.account.AccountLifecycleFence.class)
         );
     }
 

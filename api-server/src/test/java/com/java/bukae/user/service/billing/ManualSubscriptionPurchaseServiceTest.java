@@ -117,7 +117,8 @@ class ManualSubscriptionPurchaseServiceTest {
                 new BillingProperties(false, "manual"), new CreditPolicyCatalogV1(),
                 mock(PaymentTransactionRepository.class), mock(PaymentPort.class), mock(ManualPaymentAdapter.class),
                 mock(LocalSubscriptionActivationService.class), mock(CreditLedgerService.class),
-                Clock.system(ZoneId.of("Asia/Seoul")));
+                Clock.system(ZoneId.of("Asia/Seoul")),
+                mock(com.java.bukae.user.service.account.AccountLifecycleFence.class));
 
         assertThatThrownBy(() -> service.purchase(UUID.randomUUID(), ProductCode.PRO_MONTHLY, "purchase-3"))
                 .isInstanceOf(BusinessException.class);
@@ -132,7 +133,8 @@ class ManualSubscriptionPurchaseServiceTest {
         return new ManualSubscriptionPurchaseService(
                 new BillingProperties(true, "manual"), new CreditPolicyCatalogV1(), transactions,
                 paymentPort, manualPaymentAdapter, activationService, ledger,
-                Clock.fixed(Instant.parse("2026-07-15T04:00:00Z"), ZoneId.of("Asia/Seoul")));
+                Clock.fixed(Instant.parse("2026-07-15T04:00:00Z"), ZoneId.of("Asia/Seoul")),
+                mock(com.java.bukae.user.service.account.AccountLifecycleFence.class));
     }
 
     private PaymentTransaction newTransaction(UUID userId, ProductCode productCode, String key, long amount) {

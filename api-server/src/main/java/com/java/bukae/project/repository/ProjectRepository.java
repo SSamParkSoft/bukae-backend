@@ -22,6 +22,8 @@ public interface ProjectRepository extends JpaRepository<Project, UUID> {
 
     Optional<Project> findByProjectIdAndUserId(UUID projectId, UUID userId);
 
+    boolean existsByUserIdAndStatusNotIn(UUID userId, java.util.Collection<ProjectStatus> terminalStatuses);
+
     List<Project> findTop20ByUserIdOrderByUpdatedAtDesc(UUID userId);
 
     List<Project> findTop20ByUserIdAndStatusOrderByUpdatedAtDesc(UUID userId, ProjectStatus status);

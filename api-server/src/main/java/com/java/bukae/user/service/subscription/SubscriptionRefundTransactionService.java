@@ -6,6 +6,7 @@ import com.java.bukae.user.entity.subscription.*;
 import com.java.bukae.user.repository.subscription.SubscriptionPeriodRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import com.java.bukae.user.service.credit.CreditLedgerService;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,9 +22,14 @@ public class SubscriptionRefundTransactionService {
     private final SubscriptionPeriodRepository periodRepository;
     private final CreditLedgerService creditLedgerService;
     private final SubscriptionRefundPolicy refundPolicy;
+    private final AccountLifecycleFence lifecycleFence;
 
     @Transactional
     public SubscriptionRefundPreparation prepare(UUID subscriptionId, LocalDateTime now) {
+        UUID userId = subscriptionRepository.findById(subscriptionId)
+                .map(Subscription::getUserId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        lifecycleFence.lockActive(userId);
         Subscription subscription = lock(subscriptionId);
         List<SubscriptionPeriod> periods = periodRepository.findBySubscriptionIdForUpdate(subscriptionId);
         if (subscription.getStatus() == SubscriptionStatus.REFUNDED

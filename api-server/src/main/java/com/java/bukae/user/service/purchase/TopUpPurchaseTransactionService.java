@@ -12,6 +12,7 @@ import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import com.java.bukae.user.service.credit.CreditLedgerService;
 import com.java.bukae.user.service.payment.PaymentSnapshot;
 import com.java.bukae.user.service.payment.PaymentStatus;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -30,6 +31,7 @@ public class TopUpPurchaseTransactionService {
     private final TopUpEligibilityService eligibilityService;
     private final CreditEventRepository eventRepository;
     private final CreditLedgerService creditLedgerService;
+    private final AccountLifecycleFence lifecycleFence;
 
     @Transactional
     public Optional<CreditEvent> settle(
@@ -69,6 +71,10 @@ public class TopUpPurchaseTransactionService {
 
     @Transactional
     public TopUpRefundPreparation prepareRefund(UUID purchaseId, String paymentReference, LocalDateTime now) {
+        UUID userId = purchaseRepository.findById(purchaseId)
+                .map(TopUpPurchase::getUserId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        lifecycleFence.lockActive(userId);
         TopUpPurchase purchase = lockPurchase(purchaseId, paymentReference);
         if (purchase.getStatus() == TopUpPurchaseStatus.REFUND_PENDING
                 || purchase.getStatus() == TopUpPurchaseStatus.REVIEW_REQUIRED) {

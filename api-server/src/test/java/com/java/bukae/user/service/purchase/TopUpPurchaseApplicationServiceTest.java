@@ -26,7 +26,8 @@ class TopUpPurchaseApplicationServiceTest {
         TopUpPurchaseTransactionService transactionService = mock(TopUpPurchaseTransactionService.class);
         TopUpPurchaseApplicationService service = new TopUpPurchaseApplicationService(
                 new BillingProperties(false, "disabled"), new CreditPolicyCatalogV1(), eligibility,
-                repository, paymentPort, transactionService, Clock.systemUTC());
+                repository, paymentPort, transactionService, Clock.systemUTC(),
+                mock(com.java.bukae.user.service.account.AccountLifecycleFence.class));
 
         assertThatThrownBy(() -> service.request(null, null))
                 .isInstanceOf(BusinessException.class)
@@ -43,7 +44,8 @@ class TopUpPurchaseApplicationServiceTest {
         TopUpPurchaseTransactionService transactionService = mock(TopUpPurchaseTransactionService.class);
         TopUpPurchaseApplicationService service = new TopUpPurchaseApplicationService(
                 new BillingProperties(true, "manual"), new CreditPolicyCatalogV1(), eligibility,
-                repository, paymentPort, transactionService, Clock.systemUTC());
+                repository, paymentPort, transactionService, Clock.systemUTC(),
+                mock(com.java.bukae.user.service.account.AccountLifecycleFence.class));
         UUID purchaseId = UUID.randomUUID();
         when(transactionService.prepareRefund(eq(purchaseId), eq("payment"), any()))
                 .thenThrow(new BusinessException(ErrorCode.TOP_UP_REFUND_NOT_ALLOWED));
@@ -63,7 +65,8 @@ class TopUpPurchaseApplicationServiceTest {
         TopUpPurchaseTransactionService transactionService = mock(TopUpPurchaseTransactionService.class);
         TopUpPurchaseApplicationService service = new TopUpPurchaseApplicationService(
                 new BillingProperties(true, "manual"), new CreditPolicyCatalogV1(), eligibility,
-                repository, paymentPort, transactionService, Clock.systemUTC());
+                repository, paymentPort, transactionService, Clock.systemUTC(),
+                mock(com.java.bukae.user.service.account.AccountLifecycleFence.class));
         UUID purchaseId = UUID.randomUUID();
         UUID attemptId = UUID.randomUUID();
         CreditEvent held = mock(CreditEvent.class);

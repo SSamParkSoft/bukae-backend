@@ -13,6 +13,7 @@ import com.java.bukae.user.service.billing.CreditPolicyCatalogV1;
 import com.java.bukae.user.service.payment.PaymentPort;
 import com.java.bukae.user.service.payment.PaymentSnapshot;
 import com.java.bukae.user.service.payment.RefundOutcome;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +33,7 @@ public class TopUpPurchaseApplicationService {
     private final PaymentPort paymentPort;
     private final TopUpPurchaseTransactionService transactionService;
     private final Clock applicationClock;
+    private final AccountLifecycleFence lifecycleFence;
 
     @Transactional
     public TopUpPurchase request(UUID userId, String idempotencyKey) {
@@ -41,6 +43,7 @@ public class TopUpPurchaseApplicationService {
         if (userId == null || idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
+        lifecycleFence.lockActive(userId);
         purchaseRepository.lockIdempotencyKey(idempotencyKey);
         TopUpPurchase duplicate = purchaseRepository.findByIdempotencyKey(idempotencyKey).orElse(null);
         if (duplicate != null) {

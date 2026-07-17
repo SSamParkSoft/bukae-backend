@@ -16,6 +16,17 @@ import java.util.UUID;
 
 public interface ProjectWorkflowOutboxRepository extends JpaRepository<ProjectWorkflowOutbox, UUID> {
 
+    @Query(value = """
+            SELECT EXISTS (
+                SELECT 1
+                FROM project_workflow_outbox outbox
+                JOIN projects project ON project.project_id = outbox.project_id
+                WHERE project.user_id = :userId
+                  AND outbox.status = 'DISPATCHING'
+            )
+            """, nativeQuery = true)
+    boolean existsDispatchingByUserId(@Param("userId") UUID userId);
+
     Optional<ProjectWorkflowOutbox> findByDedupeKey(String dedupeKey);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
