@@ -229,6 +229,7 @@ DECLARE
     lifecycle_missing integer;
     lifecycle_mismatch integer;
     telemetry_missing integer;
+    telemetry_mismatch integer;
     jsonb_shape integer;
 BEGIN
     WITH expected(table_name, column_name, data_type, is_nullable, max_length) AS (
@@ -292,30 +293,56 @@ BEGIN
         RAISE EXCEPTION 'users.beta_initial_grant_eligible true default is missing';
     END IF;
 
-    WITH expected(table_name, column_name) AS (
+    WITH expected(table_name, column_name, data_type, is_nullable) AS (
         VALUES
-            ('ai_observability_events', 'user_id'), ('ai_observability_events', 'project_id'),
-            ('ai_observability_events', 'idempotency_key'), ('ai_observability_events', 'workflow_id'),
-            ('ai_observability_events', 'workflow_run_id'), ('ai_observability_events', 'artifact_storage_key'),
-            ('ai_observability_events', 'artifact_checksum'), ('ai_observability_events', 'failure_reason'),
-            ('ai_observability_events', 'payload_summary'), ('ai_observability_events', 'privacy_classification'),
-            ('ai_observability_events', 'redaction_status'), ('audit_events', 'actor_user_id'),
-            ('audit_events', 'target_user_id'), ('audit_events', 'project_id'), ('audit_events', 'trace_id'),
-            ('audit_events', 'ip_hash'), ('audit_events', 'user_agent_hash'), ('audit_events', 'properties'),
-            ('product_events', 'user_id'), ('product_events', 'project_id'), ('product_events', 'session_id'),
-            ('product_events', 'trace_id'), ('product_events', 'page_path'), ('product_events', 'properties'),
-            ('product_events', 'privacy_classification'), ('product_events', 'redaction_status')
+            ('ai_observability_events', 'user_id', 'uuid', 'YES'),
+            ('ai_observability_events', 'project_id', 'uuid', 'YES'),
+            ('ai_observability_events', 'idempotency_key', 'character varying', 'NO'),
+            ('ai_observability_events', 'workflow_id', 'character varying', 'YES'),
+            ('ai_observability_events', 'workflow_run_id', 'character varying', 'YES'),
+            ('ai_observability_events', 'artifact_storage_key', 'text', 'YES'),
+            ('ai_observability_events', 'artifact_checksum', 'character varying', 'YES'),
+            ('ai_observability_events', 'failure_reason', 'text', 'YES'),
+            ('ai_observability_events', 'payload_summary', 'jsonb', 'NO'),
+            ('ai_observability_events', 'privacy_classification', 'character varying', 'NO'),
+            ('ai_observability_events', 'redaction_status', 'character varying', 'NO'),
+            ('audit_events', 'actor_user_id', 'uuid', 'YES'),
+            ('audit_events', 'target_user_id', 'uuid', 'YES'),
+            ('audit_events', 'project_id', 'uuid', 'YES'),
+            ('audit_events', 'trace_id', 'character varying', 'YES'),
+            ('audit_events', 'ip_hash', 'character varying', 'YES'),
+            ('audit_events', 'user_agent_hash', 'character varying', 'YES'),
+            ('audit_events', 'properties', 'jsonb', 'NO'),
+            ('product_events', 'user_id', 'uuid', 'YES'),
+            ('product_events', 'project_id', 'uuid', 'YES'),
+            ('product_events', 'session_id', 'character varying', 'YES'),
+            ('product_events', 'trace_id', 'character varying', 'YES'),
+            ('product_events', 'page_path', 'character varying', 'YES'),
+            ('product_events', 'properties', 'jsonb', 'NO'),
+            ('product_events', 'privacy_classification', 'character varying', 'NO'),
+            ('product_events', 'redaction_status', 'character varying', 'NO')
+    ), actual AS (
+        SELECT expected.*,
+               columns.column_name AS actual_column,
+               columns.data_type AS actual_type,
+               columns.is_nullable AS actual_nullable
+        FROM expected
+        LEFT JOIN information_schema.columns columns
+          ON columns.table_schema = 'public'
+         AND columns.table_name = expected.table_name
+         AND columns.column_name = expected.column_name
     )
-    SELECT count(*) FILTER (WHERE columns.column_name IS NULL)
-      INTO telemetry_missing
-    FROM expected
-    LEFT JOIN information_schema.columns columns
-      ON columns.table_schema = 'public'
-     AND columns.table_name = expected.table_name
-     AND columns.column_name = expected.column_name;
+    SELECT count(*) FILTER (WHERE actual_column IS NULL),
+           count(*) FILTER (
+               WHERE actual_column IS NOT NULL
+                 AND (actual_type, actual_nullable) IS DISTINCT FROM (data_type, is_nullable)
+           )
+      INTO telemetry_missing, telemetry_mismatch
+    FROM actual;
 
-    IF telemetry_missing <> 0 THEN
-        RAISE EXCEPTION 'telemetry required columns missing: %', telemetry_missing;
+    IF telemetry_missing <> 0 OR telemetry_mismatch <> 0 THEN
+        RAISE EXCEPTION 'telemetry required shape mismatch: missing=%, mismatched=%',
+            telemetry_missing, telemetry_mismatch;
     END IF;
 
     SELECT count(*) INTO jsonb_shape

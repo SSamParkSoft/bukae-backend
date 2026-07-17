@@ -66,8 +66,16 @@ class AccountWithdrawalMigrationPostgresTest {
                 """, projectId);
         Map<String, Object> countsBefore = jdbc.queryForMap(snapshotCountsSql());
 
-        applySql("2026-07-16-account-withdrawal-lifecycle.sql", "/tmp/account-withdrawal-lifecycle.sql");
-        applySql("2026-07-16-account-withdrawal-lifecycle.sql", "/tmp/account-withdrawal-lifecycle.sql");
+        var firstMigration = applySql("2026-07-16-account-withdrawal-lifecycle.sql",
+                "/tmp/account-withdrawal-lifecycle.sql");
+        assertThat(firstMigration.getExitCode())
+                .withFailMessage("lifecycle migration first run stderr: %s", firstMigration.getStderr())
+                .isZero();
+        var secondMigration = applySql("2026-07-16-account-withdrawal-lifecycle.sql",
+                "/tmp/account-withdrawal-lifecycle.sql");
+        assertThat(secondMigration.getExitCode())
+                .withFailMessage("lifecycle migration second run stderr: %s", secondMigration.getStderr())
+                .isZero();
 
         assertThat(jdbc.queryForMap(
                 "SELECT id, email, status, provider, provider_id FROM public.users WHERE id = ?", userId))
@@ -120,6 +128,23 @@ class AccountWithdrawalMigrationPostgresTest {
         try (ConfigurableApplicationContext validation = startApplication("validate")) {
             assertThat(validation.isActive()).isTrue();
         }
+
+        jdbc.execute("ALTER TABLE public.ai_observability_events ALTER COLUMN privacy_classification DROP NOT NULL");
+        var nullableTelemetryDrift = executeSql("2026-07-17-account-withdrawal-schema-verification.sql",
+                "/tmp/account-withdrawal-schema-verification.sql");
+        assertThat(nullableTelemetryDrift.getExitCode())
+                .withFailMessage("nullable telemetry drift should fail verification: %s",
+                        nullableTelemetryDrift.getStderr())
+                .isNotZero();
+
+        jdbc.execute("ALTER TABLE public.ai_observability_events ALTER COLUMN privacy_classification SET NOT NULL");
+        jdbc.execute("ALTER TABLE public.product_events ALTER COLUMN redaction_status TYPE text USING redaction_status::text");
+        var typeTelemetryDrift = executeSql("2026-07-17-account-withdrawal-schema-verification.sql",
+                "/tmp/account-withdrawal-schema-verification.sql");
+        assertThat(typeTelemetryDrift.getExitCode())
+                .withFailMessage("string telemetry type drift should fail verification: %s",
+                        typeTelemetryDrift.getStderr())
+                .isNotZero();
     }
 
     private ConfigurableApplicationContext startApplication(String ddlMode) {
