@@ -12,6 +12,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 @Entity
@@ -48,4 +49,10 @@ public class AccountIdentityTombstone {
 
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+
+    public void reuseForWithdrawal(UUID currentUserId, boolean currentBetaGranted, Instant now) {
+        this.withdrawnUserId = Objects.requireNonNull(currentUserId, "currentUserId");
+        this.betaGranted = this.betaGranted || currentBetaGranted;
+        this.updatedAt = Objects.requireNonNull(now, "now");
+    }
 }

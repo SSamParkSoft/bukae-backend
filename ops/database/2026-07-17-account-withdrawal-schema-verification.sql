@@ -385,7 +385,8 @@ BEGIN
             ('account_withdrawal_cleanups', 'uk_account_withdrawal_cleanups_user', 'u'),
             ('account_withdrawal_cleanups', 'ck_account_withdrawal_cleanups_status', 'c'),
             ('account_withdrawal_cleanups', 'ck_account_withdrawal_cleanups_claim', 'c'),
-            ('credit_events', 'ck_credit_events_type_v2', 'c')
+            ('credit_events', 'ck_credit_events_type_v2', 'c'),
+            ('credit_history', 'ck_credit_history_type', 'c')
     )
     SELECT count(*) FILTER (WHERE constraints.oid IS NULL)
       INTO lifecycle_constraint_missing
@@ -397,6 +398,30 @@ BEGIN
 
     IF lifecycle_constraint_missing <> 0 THEN
         RAISE EXCEPTION 'lifecycle constraints missing or attached to wrong table: %', lifecycle_constraint_missing;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'public.credit_events'::regclass
+          AND conname = 'ck_credit_events_type_v2'
+          AND contype = 'c'
+          AND pg_get_constraintdef(oid) ILIKE '%ACCOUNT_WITHDRAWAL%'
+          AND pg_get_constraintdef(oid) NOT ILIKE '%UNKNOWN%'
+    ) THEN
+        RAISE EXCEPTION 'credit_events type constraint must allow ACCOUNT_WITHDRAWAL and reject UNKNOWN';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'public.credit_history'::regclass
+          AND conname = 'ck_credit_history_type'
+          AND contype = 'c'
+          AND pg_get_constraintdef(oid) ILIKE '%ACCOUNT_WITHDRAWAL%'
+          AND pg_get_constraintdef(oid) NOT ILIKE '%UNKNOWN%'
+    ) THEN
+        RAISE EXCEPTION 'credit_history type constraint must allow ACCOUNT_WITHDRAWAL and reject UNKNOWN';
     END IF;
 
     IF NOT EXISTS (
@@ -438,7 +463,8 @@ WHERE namespace.nspname = 'public'
       'uk_account_withdrawal_cleanups_user',
       'ck_account_withdrawal_cleanups_status',
       'ck_account_withdrawal_cleanups_claim',
-      'ck_credit_events_type_v2'
+      'ck_credit_events_type_v2',
+      'ck_credit_history_type'
   )
 ORDER BY table_name, conname;
 

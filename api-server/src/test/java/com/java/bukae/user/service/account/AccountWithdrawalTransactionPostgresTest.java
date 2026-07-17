@@ -10,6 +10,7 @@ import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectWorkflowOutboxRepository;
 import com.java.bukae.user.entity.account.AccountIdentityTombstone;
 import com.java.bukae.user.entity.account.AccountWithdrawalCleanup;
+import com.java.bukae.user.entity.account.AccountWithdrawalCleanupStatus;
 import com.java.bukae.user.entity.account.Role;
 import com.java.bukae.user.entity.account.User;
 import com.java.bukae.user.entity.account.UserStatus;
@@ -62,6 +63,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.LocalDateTime;
+import java.time.Duration;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
@@ -142,6 +144,19 @@ class AccountWithdrawalTransactionPostgresTest {
         assertThat(read(() -> jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM payment_transactions WHERE user_id = ?", Long.class, fixture.userId())))
                 .isEqualTo(1L);
+        assertThat(read(() -> jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM account_identity_tombstones WHERE provider = ? AND provider_subject_hash = ?",
+                Long.class, fixture.provider(), fixture.providerSubjectHash())))
+                .isEqualTo(1L);
+        assertThat(read(() -> jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM account_withdrawal_cleanups WHERE user_id = ?", Long.class, fixture.userId())))
+                .isEqualTo(1L);
+        AccountWithdrawalCleanup cleanup = read(() -> cleanupRepository.findByUserId(fixture.userId()).orElseThrow());
+        assertThat(cleanup.getStatus()).isEqualTo(AccountWithdrawalCleanupStatus.PENDING);
+        assertThat(cleanup.getAttempts()).isZero();
+        assertThat(cleanup.getClaimToken()).isNull();
+        assertThat(Duration.between(withdrawn.getWithdrawnAt(), cleanup.getNextAttemptAt()).abs().toMillis())
+                .isLessThanOrEqualTo(1_000L);
         assertThat(read(() -> walletRepository.findById(fixture.userId()).orElseThrow().getBalance())).isZero();
         assertThat(read(() -> bucketRepository.findByUserId(fixture.userId())))
                 .allMatch(bucket -> bucket.getAvailableAmount() == 0L);
@@ -152,17 +167,139 @@ class AccountWithdrawalTransactionPostgresTest {
                 org.springframework.data.domain.PageRequest.of(0, 20)).getContent()))
                 .anyMatch(history -> history.getType() == CreditType.ACCOUNT_WITHDRAWAL
                         && history.getAmount() == -25L);
+        assertThat(read(() -> jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM credit_events
+                WHERE user_id = ? AND event_type = 'ACCOUNT_WITHDRAWAL'
+                """, Long.class, fixture.userId()))).isEqualTo(1L);
+        Map<String, Object> withdrawalEvent = read(() -> jdbcTemplate.queryForMap("""
+                SELECT status, requested_amount, committed_amount, released_amount, balance_snapshot,
+                       idempotency_key, reference_id, settlement_reason
+                FROM credit_events
+                WHERE user_id = ? AND event_type = 'ACCOUNT_WITHDRAWAL'
+                """, fixture.userId()));
+        assertThat(withdrawalEvent).containsEntry("status", "SETTLED")
+                .containsEntry("requested_amount", 25L)
+                .containsEntry("committed_amount", 25L)
+                .containsEntry("released_amount", 0L)
+                .containsEntry("balance_snapshot", 0L)
+                .containsEntry("idempotency_key", "account-withdrawal:v1:" + fixture.userId())
+                .containsEntry("reference_id", fixture.userId())
+                .containsEntry("settlement_reason", "SUCCESS");
+        assertThat(read(() -> jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM credit_history
+                WHERE user_id = ? AND type = 'ACCOUNT_WITHDRAWAL' AND amount = -25
+                """, Long.class, fixture.userId()))).isEqualTo(1L);
+        assertThat(read(() -> jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM credit_allocations allocation
+                JOIN credit_events event ON event.event_id = allocation.credit_event_id
+                WHERE allocation.user_id = ? AND event.event_type = 'ACCOUNT_WITHDRAWAL'
+                """, Long.class, fixture.userId()))).isEqualTo(1L);
+        assertThat(read(() -> jdbcTemplate.queryForMap("""
+                SELECT event_id, event_type, status, requested_amount, committed_amount,
+                       released_amount, balance_snapshot, idempotency_key
+                FROM credit_events WHERE event_id = ?
+                """, fixture.seedEventId()))).isEqualTo(fixture.seedEventBefore());
+        assertThat(read(() -> jdbcTemplate.queryForMap("""
+                SELECT id, type, status, amount, balance_snapshot, description
+                FROM credit_history WHERE id = ?
+                """, fixture.seedHistoryId()))).isEqualTo(fixture.seedHistoryBefore());
+        assertThat(read(() -> jdbcTemplate.queryForMap("""
+                SELECT allocation_id, allocated_amount, committed_amount, released_amount,
+                       credit_event_id, credit_bucket_id
+                FROM credit_allocations WHERE allocation_id = ?
+                """, fixture.seedAllocationId()))).isEqualTo(fixture.seedAllocationBefore());
         assertThat(read(() -> tombstoneRepository.findByProviderAndProviderSubjectHash(
                 "google", fixture.providerSubjectHash()).orElseThrow().isBetaGranted())).isTrue();
-        assertThat(read(() -> cleanupRepository.findByUserId(fixture.userId()))).isPresent();
 
         LocalDateTime beforeCleanup = LocalDateTime.now();
         new TransactionTemplate(transactionManager).executeWithoutResult(status ->
                 new TokenCleanupScheduler(refreshTokenRepository).cleanupExpiredTokens());
         assertThat(read(() -> refreshTokenRepository.findById(fixture.unexpiredTokenId()).orElseThrow().getRevokedAt()))
                 .isNotNull();
+        assertThat(read(() -> refreshTokenRepository.findById(fixture.activeTokenId()).orElseThrow().getRevokedAt()))
+                .isNotNull();
         assertThat(read(() -> refreshTokenRepository.findById(fixture.expiredTokenId()))).isEmpty();
         assertThat(beforeCleanup).isNotNull();
+    }
+
+    @Test
+    void sameIdentitySecondWithdrawalReusesTombstoneAndNeverRegrantsBeta() {
+        Fixture fixture = seedHappyFixture();
+
+        assertThat(withdrawalService.withdraw(fixture.userId()).allowed()).isTrue();
+        long grantEventCount = read(() -> eventRepository.countByUserIdAndEventType(
+                fixture.userId(), CreditEventType.GRANT));
+        long bucketCount = read(() -> bucketRepository.countByUserId(fixture.userId()));
+
+        User replacement = tx(() -> userRepository.save(User.builder()
+                .email("replacement-" + UUID.randomUUID() + "@test.local")
+                .name("Replacement")
+                .provider(fixture.provider())
+                .providerId(fixture.providerSubject())
+                .betaInitialGrantEligible(false)
+                .build()));
+
+        assertThat(withdrawalService.withdraw(replacement.getId()).allowed()).isTrue();
+
+        assertThat(read(() -> jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM account_identity_tombstones WHERE provider = ? AND provider_subject_hash = ?",
+                Long.class, fixture.provider(), fixture.providerSubjectHash()))).isEqualTo(1L);
+        AccountIdentityTombstone tombstone = read(() -> tombstoneRepository
+                .findByProviderAndProviderSubjectHash(fixture.provider(), fixture.providerSubjectHash())
+                .orElseThrow());
+        assertThat(tombstone.getWithdrawnUserId()).isEqualTo(replacement.getId());
+        assertThat(tombstone.isBetaGranted()).isTrue();
+        assertThat(read(() -> jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM account_withdrawal_cleanups", Long.class))).isEqualTo(2L);
+        assertThat(read(() -> eventRepository.countByUserIdAndEventType(
+                fixture.userId(), CreditEventType.GRANT))).isEqualTo(grantEventCount);
+        assertThat(read(() -> bucketRepository.countByUserId(fixture.userId()))).isEqualTo(bucketCount);
+        assertThat(read(() -> walletRepository.findById(replacement.getId()).orElseThrow().getBalance())).isZero();
+        assertThat(read(() -> bucketRepository.countByUserId(replacement.getId()))).isZero();
+        assertThat(read(() -> eventRepository.countByUserIdAndEventType(
+                replacement.getId(), CreditEventType.GRANT))).isZero();
+    }
+
+    @Test
+    void lateCleanupFailure_rollsBackEveryWithdrawalMutation() {
+        Fixture fixture = seedHappyFixture();
+        installCleanupFailureTrigger();
+        try {
+            assertThatThrownBy(() -> withdrawalService.withdraw(fixture.userId()))
+                    .isInstanceOf(RuntimeException.class);
+
+            assertThat(read(() -> userRepository.findById(fixture.userId()).orElseThrow().getStatus()))
+                    .isEqualTo(UserStatus.ACTIVE);
+            assertThat(read(() -> outboxRepository.findById(fixture.pendingOutboxId()).orElseThrow().getStatus()))
+                    .isEqualTo(ProjectWorkflowOutboxStatus.PENDING);
+            assertThat(read(() -> outboxRepository.findById(fixture.failedOutboxId()).orElseThrow().getStatus()))
+                    .isEqualTo(ProjectWorkflowOutboxStatus.FAILED);
+            assertThat(read(() -> tombstoneRepository.findByProviderAndProviderSubjectHash(
+                    fixture.provider(), fixture.providerSubjectHash()))).isEmpty();
+            assertThat(read(() -> walletRepository.findById(fixture.userId()).orElseThrow().getBalance()))
+                    .isEqualTo(25L);
+            assertThat(read(() -> bucketRepository.findByUserId(fixture.userId())))
+                    .allMatch(bucket -> bucket.getAvailableAmount() == 25L);
+            assertThat(read(() -> jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM payment_transactions WHERE user_id = ?", Long.class, fixture.userId())))
+                    .isEqualTo(1L);
+            assertThat(read(() -> refreshTokenRepository.findById(fixture.activeTokenId()).orElseThrow().getRevokedAt()))
+                    .isNull();
+            assertThat(read(() -> refreshTokenRepository.findById(fixture.unexpiredTokenId()).orElseThrow().getRevokedAt()))
+                    .isNotNull();
+            assertThat(read(() -> jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM user_roles WHERE user_id = ?", Long.class, fixture.userId())))
+                    .isEqualTo(1L);
+            assertThat(read(() -> cleanupRepository.findByUserId(fixture.userId()))).isEmpty();
+            assertThat(read(() -> eventRepository.countByUserIdAndEventType(
+                    fixture.userId(), CreditEventType.ACCOUNT_WITHDRAWAL))).isZero();
+            assertThat(read(() -> jdbcTemplate.queryForObject("""
+                    SELECT count(*) FROM credit_history
+                    WHERE user_id = ? AND type = 'ACCOUNT_WITHDRAWAL'
+                    """, Long.class, fixture.userId()))).isZero();
+        } finally {
+            dropCleanupFailureTrigger();
+        }
     }
 
     @Test
@@ -211,13 +348,30 @@ class AccountWithdrawalTransactionPostgresTest {
                     "failed:" + UUID.randomUUID(), Map.of()));
             failed.markFailed("temporary", LocalDateTime.now());
             seedPayment(user.getId());
-            seedCredit(user.getId(), 25L, 25L);
+            CreditSeed creditSeed = seedCredit(user.getId(), 25L, 25L);
+            RefreshToken active = activeToken(user.getId(), LocalDateTime.now().plusDays(2));
             RefreshToken unexpired = revokedToken(user.getId(), LocalDateTime.now().plusDays(2));
             RefreshToken expired = revokedToken(user.getId(), LocalDateTime.now().minusMinutes(1));
             entityManager.flush();
+            Map<String, Object> seedEventBefore = jdbcTemplate.queryForMap("""
+                    SELECT event_id, event_type, status, requested_amount, committed_amount,
+                           released_amount, balance_snapshot, idempotency_key
+                    FROM credit_events WHERE event_id = ?
+                    """, creditSeed.eventId());
+            Map<String, Object> seedHistoryBefore = jdbcTemplate.queryForMap("""
+                    SELECT id, type, status, amount, balance_snapshot, description
+                    FROM credit_history WHERE id = ?
+                    """, creditSeed.historyId());
+            Map<String, Object> seedAllocationBefore = jdbcTemplate.queryForMap("""
+                    SELECT allocation_id, allocated_amount, committed_amount, released_amount,
+                           credit_event_id, credit_bucket_id
+                    FROM credit_allocations WHERE allocation_id = ?
+                    """, creditSeed.allocationId());
             return new Fixture(user.getId(), "google", user.getProviderId(),
                     identityHasher.hash("google", user.getProviderId()), pending.getOutboxId(),
-                    failed.getOutboxId(), unexpired.getId(), expired.getId());
+                    failed.getOutboxId(), active.getId(), unexpired.getId(), expired.getId(),
+                    creditSeed.eventId(), creditSeed.historyId(), creditSeed.allocationId(),
+                    seedEventBefore, seedHistoryBefore, seedAllocationBefore);
         });
     }
 
@@ -237,7 +391,7 @@ class AccountWithdrawalTransactionPostgresTest {
             entityManager.flush();
             return new Fixture(user.getId(), "google", user.getProviderId(),
                     identityHasher.hash("google", user.getProviderId()), pending.getOutboxId(),
-                    pending.getOutboxId(), null, null);
+                    pending.getOutboxId(), null, null, null, null, null, null, null, null, null);
         });
     }
 
@@ -257,7 +411,7 @@ class AccountWithdrawalTransactionPostgresTest {
             entityManager.flush();
             return new Fixture(user.getId(), "google", user.getProviderId(),
                     identityHasher.hash("google", user.getProviderId()), outbox.getOutboxId(),
-                    outbox.getOutboxId(), null, null);
+                    outbox.getOutboxId(), null, null, null, null, null, null, null, null, null);
         });
     }
 
@@ -269,7 +423,7 @@ class AccountWithdrawalTransactionPostgresTest {
                 .statusChangedAt(LocalDateTime.now()).paidAt(LocalDateTime.now()).build());
     }
 
-    private void seedCredit(UUID userId, long balance, long available) {
+    private CreditSeed seedCredit(UUID userId, long balance, long available) {
         walletRepository.insertIfAbsent(userId);
         UserCredit wallet = walletRepository.findByIdForUpdate(userId).orElseThrow();
         CreditHistory history = historyRepository.saveAndFlush(CreditHistory.builder()
@@ -285,9 +439,10 @@ class AccountWithdrawalTransactionPostgresTest {
                 .status(CreditEventStatus.SETTLED).requestedAmount(balance).committedAmount(balance)
                 .releasedAmount(0L).balanceSnapshot(balance).idempotencyKey("grant:" + UUID.randomUUID())
                 .description("seed grant").build());
-        allocationRepository.save(CreditAllocation.builder().allocationId(UUID.randomUUID()).userId(userId)
+        CreditAllocation allocation = allocationRepository.save(CreditAllocation.builder().allocationId(UUID.randomUUID()).userId(userId)
                 .creditEventId(event.getEventId()).creditBucketId(bucket.getBucketId())
                 .allocatedAmount(balance).committedAmount(balance).releasedAmount(0L).build());
+        return new CreditSeed(event.getEventId(), history.getId(), allocation.getAllocationId());
     }
 
     private RefreshToken revokedToken(UUID userId, LocalDateTime expiresAt) {
@@ -295,6 +450,38 @@ class AccountWithdrawalTransactionPostgresTest {
                 expiresAt, null, null);
         token.revoke();
         return refreshTokenRepository.save(token);
+    }
+
+    private RefreshToken activeToken(UUID userId, LocalDateTime expiresAt) {
+        return refreshTokenRepository.save(RefreshToken.issue(userId, "active-token:" + UUID.randomUUID(),
+                UUID.randomUUID(), expiresAt, null, null));
+    }
+
+    private void installCleanupFailureTrigger() {
+        tx(() -> {
+            jdbcTemplate.execute("""
+                    CREATE OR REPLACE FUNCTION fail_account_withdrawal_cleanup() RETURNS trigger
+                    LANGUAGE plpgsql AS $$
+                    BEGIN
+                        RAISE EXCEPTION 'forced account withdrawal cleanup failure';
+                    END;
+                    $$
+                    """);
+            jdbcTemplate.execute("""
+                    CREATE TRIGGER account_withdrawal_cleanup_failure
+                    BEFORE INSERT ON account_withdrawal_cleanups
+                    FOR EACH ROW EXECUTE FUNCTION fail_account_withdrawal_cleanup()
+                    """);
+            return null;
+        });
+    }
+
+    private void dropCleanupFailureTrigger() {
+        tx(() -> {
+            jdbcTemplate.execute("DROP TRIGGER IF EXISTS account_withdrawal_cleanup_failure ON account_withdrawal_cleanups");
+            jdbcTemplate.execute("DROP FUNCTION IF EXISTS fail_account_withdrawal_cleanup()");
+            return null;
+        });
     }
 
     private <T> T tx(java.util.function.Supplier<T> callback) {
@@ -305,7 +492,13 @@ class AccountWithdrawalTransactionPostgresTest {
         return tx(callback);
     }
 
+    private record CreditSeed(UUID eventId, Long historyId, UUID allocationId) {
+    }
+
     private record Fixture(UUID userId, String provider, String providerSubject, String providerSubjectHash,
-                           UUID pendingOutboxId, UUID failedOutboxId, Long unexpiredTokenId, Long expiredTokenId) {
+                           UUID pendingOutboxId, UUID failedOutboxId, Long activeTokenId,
+                           Long unexpiredTokenId, Long expiredTokenId, UUID seedEventId, Long seedHistoryId,
+                           UUID seedAllocationId, Map<String, Object> seedEventBefore,
+                           Map<String, Object> seedHistoryBefore, Map<String, Object> seedAllocationBefore) {
     }
 }

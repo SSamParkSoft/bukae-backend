@@ -15,10 +15,12 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.MountableFile;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Tag("postgres")
 @Testcontainers(disabledWithoutDocker = true)
@@ -64,6 +66,15 @@ class AccountWithdrawalMigrationPostgresTest {
                 SELECT project_id, user_id, status, current_step
                 FROM public.projects WHERE project_id = ?
                 """, projectId);
+        List<Map<String, Object>> legacyEventRowsBefore = jdbc.queryForList("""
+                SELECT event_id, event_type, status, requested_amount, committed_amount,
+                       released_amount, balance_snapshot, idempotency_key
+                FROM public.credit_events WHERE user_id = ? ORDER BY event_id
+                """, userId);
+        List<Map<String, Object>> legacyHistoryRowsBefore = jdbc.queryForList("""
+                SELECT id, type, status, amount, balance_snapshot, description
+                FROM public.credit_history WHERE user_id = ? ORDER BY id
+                """, userId);
         Map<String, Object> countsBefore = jdbc.queryForMap(snapshotCountsSql());
 
         var firstMigration = applySql("2026-07-16-account-withdrawal-lifecycle.sql",
@@ -71,6 +82,34 @@ class AccountWithdrawalMigrationPostgresTest {
         assertThat(firstMigration.getExitCode())
                 .withFailMessage("lifecycle migration first run stderr: %s", firstMigration.getStderr())
                 .isZero();
+        UUID withdrawalEventId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO public.credit_events(
+                    event_id, user_id, event_type, status, requested_amount,
+                    committed_amount, released_amount, balance_snapshot,
+                    idempotency_key, description, version, created_at, updated_at)
+                VALUES (?, ?, 'ACCOUNT_WITHDRAWAL', 'SETTLED', 1, 1, 0, 0, ?,
+                        'migration account withdrawal probe', 0, now(), now())
+                """, withdrawalEventId, userId, "withdrawal-probe-" + withdrawalEventId);
+        jdbc.update("""
+                INSERT INTO public.credit_history(
+                    user_id, type, status, amount, balance_snapshot, description, created_at)
+                VALUES (?, 'ACCOUNT_WITHDRAWAL', 'SUCCESS', -1, 0,
+                        'migration account withdrawal probe', now())
+                """, userId);
+        assertThatThrownBy(() -> jdbc.update("""
+                INSERT INTO public.credit_events(
+                    event_id, user_id, event_type, status, requested_amount,
+                    committed_amount, released_amount, balance_snapshot,
+                    idempotency_key, description, version, created_at, updated_at)
+                VALUES (?, ?, 'UNKNOWN', 'SETTLED', 1, 1, 0, 0, ?, 'unknown probe', 0, now(), now())
+                """, UUID.randomUUID(), userId, "unknown-probe-" + UUID.randomUUID()))
+                .isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> jdbc.update("""
+                INSERT INTO public.credit_history(
+                    user_id, type, status, amount, balance_snapshot, description, created_at)
+                VALUES (?, 'UNKNOWN', 'SUCCESS', -1, 0, 'unknown probe', now())
+                """, userId)).isInstanceOf(RuntimeException.class);
         var secondMigration = applySql("2026-07-16-account-withdrawal-lifecycle.sql",
                 "/tmp/account-withdrawal-lifecycle.sql");
         assertThat(secondMigration.getExitCode())
@@ -100,7 +139,35 @@ class AccountWithdrawalMigrationPostgresTest {
                 SELECT project_id, user_id, status, current_step
                 FROM public.projects WHERE project_id = ?
                 """, projectId)).isEqualTo(projectBefore);
-        assertThat(jdbc.queryForMap(snapshotCountsSql())).isEqualTo(countsBefore);
+        for (Map<String, Object> legacyEvent : legacyEventRowsBefore) {
+            assertThat(jdbc.queryForMap("""
+                    SELECT event_id, event_type, status, requested_amount, committed_amount,
+                           released_amount, balance_snapshot, idempotency_key
+                    FROM public.credit_events WHERE event_id = ?
+                    """, legacyEvent.get("event_id"))).isEqualTo(legacyEvent);
+        }
+        for (Map<String, Object> legacyHistory : legacyHistoryRowsBefore) {
+            assertThat(jdbc.queryForMap("""
+                    SELECT id, type, status, amount, balance_snapshot, description
+                    FROM public.credit_history WHERE id = ?
+                    """, legacyHistory.get("id"))).isEqualTo(legacyHistory);
+        }
+        Map<String, Object> countsAfter = jdbc.queryForMap(snapshotCountsSql());
+        assertThat(countsAfter.get("users_count")).isEqualTo(countsBefore.get("users_count"));
+        assertThat(countsAfter.get("projects_count")).isEqualTo(countsBefore.get("projects_count"));
+        assertThat(countsAfter.get("payments_count")).isEqualTo(countsBefore.get("payments_count"));
+        assertThat(countsAfter.get("roles_count")).isEqualTo(countsBefore.get("roles_count"));
+        assertThat(countsAfter.get("refresh_tokens_count")).isEqualTo(countsBefore.get("refresh_tokens_count"));
+        assertThat(((Number) countsAfter.get("credit_events_count")).longValue())
+                .isEqualTo(((Number) countsBefore.get("credit_events_count")).longValue() + 1L);
+        assertThat(((Number) countsAfter.get("credit_history_count")).longValue())
+                .isEqualTo(((Number) countsBefore.get("credit_history_count")).longValue() + 1L);
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM public.credit_events WHERE event_id = ? AND event_type = 'ACCOUNT_WITHDRAWAL'",
+                Integer.class, withdrawalEventId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM public.credit_history WHERE user_id = ? AND type = 'ACCOUNT_WITHDRAWAL'",
+                Integer.class, userId)).isEqualTo(1);
         assertThat(jdbc.queryForObject(
                 "SELECT beta_initial_grant_eligible FROM public.users WHERE id = ?", Boolean.class, userId))
                 .isTrue();
@@ -188,7 +255,14 @@ class AccountWithdrawalMigrationPostgresTest {
         jdbc.execute("""
                 ALTER TABLE public.credit_events ADD CONSTRAINT ck_credit_events_type CHECK (
                     event_type IN ('GRANT', 'RESERVATION', 'USE', 'SYSTEM_REFUND', 'PURCHASE_REFUND',
-                                   'EXPIRY', 'ADMIN_ADJUSTMENT'))
+                                   'SUBSCRIPTION_REFUND', 'EXPIRY', 'ADMIN_ADJUSTMENT'))
+                """);
+        jdbc.execute("ALTER TABLE public.credit_history DROP CONSTRAINT IF EXISTS ck_credit_history_type");
+        jdbc.execute("ALTER TABLE public.credit_history DROP CONSTRAINT IF EXISTS credit_history_type_check");
+        jdbc.execute("""
+                ALTER TABLE public.credit_history ADD CONSTRAINT credit_history_type_check CHECK (
+                    type IN ('CHARGE', 'USE', 'EVENT', 'REFUND', 'PURCHASE_REFUND',
+                             'SUBSCRIPTION_REFUND', 'ADMIN'))
                 """);
 
         jdbc.execute("ALTER TABLE public.credit_allocations ADD CONSTRAINT fk_credit_allocations_user_id "
@@ -238,13 +312,26 @@ class AccountWithdrawalMigrationPostgresTest {
                         TIMESTAMP '2026-07-15 12:30:00', NULL, TIMESTAMP '2026-07-15 12:30:00',
                         0, TIMESTAMP '2026-07-15 12:29:00', TIMESTAMP '2026-07-15 12:30:00')
                 """, paymentId, userId, "legacy-key-" + paymentId, "manual:" + paymentId);
-        jdbc.update("""
-                INSERT INTO public.credit_events(
-                    event_id, user_id, event_type, status, requested_amount,
-                    committed_amount, released_amount, balance_snapshot,
-                    idempotency_key, description, version, created_at, updated_at)
-                VALUES (?, ?, 'GRANT', 'SETTLED', 3000, 3000, 0, 3000, ?, 'grant', 0, now(), now())
-                """, creditEventId, userId, "grant-" + creditEventId);
+        for (String eventType : List.of("GRANT", "RESERVATION", "USE", "SYSTEM_REFUND",
+                "PURCHASE_REFUND", "SUBSCRIPTION_REFUND", "EXPIRY", "ADMIN_ADJUSTMENT")) {
+            UUID legacyEventId = eventType.equals("GRANT") ? creditEventId : UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO public.credit_events(
+                        event_id, user_id, event_type, status, requested_amount,
+                        committed_amount, released_amount, balance_snapshot,
+                        idempotency_key, description, version, created_at, updated_at)
+                    VALUES (?, ?, ?, 'SETTLED', 3000, 3000, 0, 3000, ?, ?, 0, now(), now())
+                    """, legacyEventId, userId, eventType, "legacy-" + legacyEventId,
+                    "legacy " + eventType);
+        }
+        for (String historyType : List.of("CHARGE", "USE", "EVENT", "REFUND", "PURCHASE_REFUND",
+                "SUBSCRIPTION_REFUND", "ADMIN")) {
+            jdbc.update("""
+                    INSERT INTO public.credit_history(
+                        user_id, type, status, amount, balance_snapshot, description, created_at)
+                    VALUES (?, ?, 'SUCCESS', 3000, 3000, ?, now())
+                    """, userId, historyType, "legacy " + historyType);
+        }
         jdbc.update("""
                 INSERT INTO public.refresh_tokens(
                     token_hash, user_id, family_id, expires_at, created_at, updated_at)
@@ -259,6 +346,7 @@ class AccountWithdrawalMigrationPostgresTest {
                     (SELECT count(*) FROM public.projects) AS projects_count,
                     (SELECT count(*) FROM public.payment_transactions) AS payments_count,
                     (SELECT count(*) FROM public.credit_events) AS credit_events_count,
+                    (SELECT count(*) FROM public.credit_history) AS credit_history_count,
                     (SELECT count(*) FROM public.user_roles) AS roles_count,
                     (SELECT count(*) FROM public.refresh_tokens) AS refresh_tokens_count
                 """;

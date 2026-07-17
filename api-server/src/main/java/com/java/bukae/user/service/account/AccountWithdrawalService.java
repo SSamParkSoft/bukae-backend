@@ -95,9 +95,8 @@ public class AccountWithdrawalService {
                 originalProvider, providerSubjectHash);
         if (existingTombstone.isPresent()) {
             AccountIdentityTombstone tombstone = existingTombstone.get();
-            if (!userId.equals(tombstone.getWithdrawnUserId()) || tombstone.isBetaGranted() != betaGranted) {
-                throw new BusinessException(ErrorCode.SYSTEM_ERROR, "account identity tombstone conflict");
-            }
+            tombstone.reuseForWithdrawal(userId, betaGranted, now);
+            tombstoneRepository.save(tombstone);
         } else {
             tombstoneRepository.save(AccountIdentityTombstone.builder()
                     .tombstoneId(UUID.randomUUID())

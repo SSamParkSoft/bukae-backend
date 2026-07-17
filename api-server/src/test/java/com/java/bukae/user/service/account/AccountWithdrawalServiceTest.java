@@ -35,6 +35,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Collection;
 import java.util.EnumSet;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -263,6 +264,53 @@ class AccountWithdrawalServiceTest {
         order.verify(cleanupRepository).findByUserId(userId);
         order.verify(cleanupRepository).save(any(AccountWithdrawalCleanup.class));
         order.verify(entityManager).flush();
+    }
+
+    @Test
+    void withdraw_reusesExistingTombstoneWithoutIdentityConflictAndMergesBetaGrantMonotonically() {
+        UUID previousUserId = UUID.randomUUID();
+        User user = User.builder().id(userId).status(UserStatus.ACTIVE)
+                .provider("google").providerId("subject").build();
+        AccountIdentityTombstone tombstone = AccountIdentityTombstone.builder()
+                .tombstoneId(UUID.randomUUID())
+                .provider("google")
+                .providerSubjectHash("hash")
+                .withdrawnUserId(previousUserId)
+                .betaGranted(true)
+                .createdAt(Instant.now().minusSeconds(10))
+                .updatedAt(Instant.now().minusSeconds(10))
+                .build();
+        given(userRepository.findByIdForUpdate(userId)).willReturn(Optional.of(user));
+        given(identityHasher.hash("google", "subject")).willReturn("hash");
+        given(tombstoneRepository.findByProviderAndProviderSubjectHash("google", "hash"))
+                .willReturn(Optional.of(tombstone));
+        given(cleanupRepository.findByUserId(userId)).willReturn(Optional.empty());
+
+        assertThat(service.withdraw(userId).allowed()).isTrue();
+
+        assertThat(tombstone.getWithdrawnUserId()).isEqualTo(userId);
+        assertThat(tombstone.isBetaGranted()).isTrue();
+        assertThat(tombstone.getUpdatedAt()).isAfter(tombstone.getCreatedAt());
+        verify(tombstoneRepository).save(tombstone);
+    }
+
+    @Test
+    void tombstoneReuseNeverLowersBetaGrantFlag() {
+        Instant now = Instant.now();
+        AccountIdentityTombstone tombstone = AccountIdentityTombstone.builder()
+                .tombstoneId(UUID.randomUUID())
+                .provider("google")
+                .providerSubjectHash("hash")
+                .withdrawnUserId(UUID.randomUUID())
+                .betaGranted(false)
+                .createdAt(now.minusSeconds(1))
+                .updatedAt(now.minusSeconds(1))
+                .build();
+
+        tombstone.reuseForWithdrawal(UUID.randomUUID(), true, now);
+        tombstone.reuseForWithdrawal(UUID.randomUUID(), false, now.plusSeconds(1));
+
+        assertThat(tombstone.isBetaGranted()).isTrue();
     }
 
     private static Stream<Arguments> refundSources() {
