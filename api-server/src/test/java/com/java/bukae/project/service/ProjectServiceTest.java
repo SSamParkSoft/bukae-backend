@@ -22,6 +22,7 @@ import com.java.bukae.project.entity.GenerationStatus;
 import com.java.bukae.project.entity.BenchmarkSubmission;
 import com.java.bukae.project.entity.BenchmarkPlatformType;
 import com.java.bukae.user.service.credit.CreditService;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.TemporalWorkflowProperties;
 import com.java.bukae.project.workflow.TemporalWorkflowGateway;
@@ -31,6 +32,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -45,6 +47,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.inOrder;
 
 @ExtendWith(MockitoExtension.class)
 class ProjectServiceTest {
@@ -72,6 +75,7 @@ class ProjectServiceTest {
     @Mock private GenerationRequestRepository generationRequestRepository;
     @Mock private BenchmarkSubmissionRepository benchmarkSubmissionRepository;
     @Mock private CreditService creditService;
+    @Mock private AccountLifecycleFence lifecycleFence;
 
     private TemporalWorkflowProperties temporalWorkflowProperties;
 
@@ -95,7 +99,7 @@ class ProjectServiceTest {
                 generationRequestRepository,
                 benchmarkSubmissionRepository,
                 creditService,
-                org.mockito.Mockito.mock(com.java.bukae.user.service.account.AccountLifecycleFence.class)
+                lifecycleFence
         );
     }
 
@@ -121,6 +125,9 @@ class ProjectServiceTest {
         ArgumentCaptor<ProjectWorkflowStartRequest> workflowStartCaptor = ArgumentCaptor.forClass(ProjectWorkflowStartRequest.class);
         verify(projectEventRepository).save(eventCaptor.capture());
         verify(projectWorkflowOutboxService).enqueue(workflowStartCaptor.capture());
+        InOrder lockOrder = inOrder(lifecycleFence, projectRepository);
+        lockOrder.verify(lifecycleFence).lockActive(userId);
+        lockOrder.verify(projectRepository).save(any(Project.class));
 
         assertThat(response.projectId()).isNotNull();
         assertThat(response.status()).isEqualTo(ProjectStatus.CREATED.name());

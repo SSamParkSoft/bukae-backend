@@ -19,6 +19,7 @@ import com.java.bukae.user.service.credit.CreditGrantService;
 import com.java.bukae.user.service.credit.CreditReservationService;
 import com.java.bukae.user.service.credit.CreditLedgerService;
 import com.java.bukae.user.service.credit.CreditExpiryService;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import com.java.bukae.user.service.payment.ManualSubscriptionRefundAdapter;
 import com.java.bukae.user.service.payment.RefundOutcome;
 import com.java.bukae.user.scheduler.SubscriptionCreditScheduler;
@@ -78,7 +79,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         SubscriptionRefundPolicy.class, SubscriptionRefundTransactionService.class,
         SubscriptionRefundApplicationService.class, ManualSubscriptionRefundAdapter.class,
         SubscriptionRefundReconciliationItemService.class, SubscriptionRefundReconciliationService.class,
-        SubscriptionCreditScheduler.class})
+        SubscriptionCreditScheduler.class, AccountLifecycleFence.class})
 class SubscriptionPersistencePostgresTest {
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");

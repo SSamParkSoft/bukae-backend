@@ -24,6 +24,7 @@ import com.java.bukae.user.service.subscription.SubscriptionPeriodUsageFence;
 import com.java.bukae.user.service.subscription.SubscriptionCancellationService;
 import com.java.bukae.user.service.subscription.SubscriptionEndingItemService;
 import com.java.bukae.user.service.subscription.SubscriptionActivationResult;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
@@ -66,7 +67,7 @@ import static org.assertj.core.api.Assertions.*;
         SubscriptionCancellationService.class, SubscriptionEndingItemService.class,
         TopUpEligibilityService.class, TopUpPurchaseTransactionService.class,
         TopUpPurchaseApplicationService.class, ManualPaymentAdapter.class,
-        TopUpPurchasePersistencePostgresTest.BillingTestConfig.class})
+        TopUpPurchasePersistencePostgresTest.BillingTestConfig.class, AccountLifecycleFence.class})
 class TopUpPurchasePersistencePostgresTest {
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");

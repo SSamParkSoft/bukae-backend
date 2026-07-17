@@ -8,6 +8,11 @@ import com.java.bukae.user.service.billing.CreditPolicyCatalogV1;
 import com.java.bukae.user.service.payment.PaymentPort;
 import com.java.bukae.user.service.payment.RefundOutcome;
 import com.java.bukae.user.entity.credit.CreditEvent;
+import com.java.bukae.user.entity.purchase.TopUpPurchase;
+import com.java.bukae.user.entity.purchase.TopUpPurchaseStatus;
+import com.java.bukae.user.entity.subscription.Subscription;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
+import org.mockito.InOrder;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
@@ -18,6 +23,34 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
 class TopUpPurchaseApplicationServiceTest {
+    @Test
+    void request_locksAccountBeforeFirstPurchaseRepositoryMutation() {
+        UUID userId = UUID.randomUUID();
+        UUID subscriptionId = UUID.randomUUID();
+        TopUpEligibilityService eligibility = mock(TopUpEligibilityService.class);
+        TopUpPurchaseRepository repository = mock(TopUpPurchaseRepository.class);
+        PaymentPort paymentPort = mock(PaymentPort.class);
+        TopUpPurchaseTransactionService transactionService = mock(TopUpPurchaseTransactionService.class);
+        AccountLifecycleFence lifecycleFence = mock(AccountLifecycleFence.class);
+        Subscription subscription = mock(Subscription.class);
+        when(subscription.getSubscriptionId()).thenReturn(subscriptionId);
+        when(eligibility.requireEligibleForUpdate(eq(userId), any())).thenReturn(subscription);
+        when(repository.findByIdempotencyKey("topup-order")).thenReturn(java.util.Optional.empty());
+        when(repository.save(any(TopUpPurchase.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(paymentPort.initialize(any(UUID.class), anyLong())).thenReturn("manual:topup-order");
+
+        TopUpPurchaseApplicationService service = new TopUpPurchaseApplicationService(
+                new BillingProperties(true, "manual"), new CreditPolicyCatalogV1(), eligibility,
+                repository, paymentPort, transactionService, Clock.systemUTC(), lifecycleFence);
+
+        TopUpPurchase purchase = service.request(userId, "topup-order");
+
+        assertThat(purchase.getStatus()).isEqualTo(TopUpPurchaseStatus.CREATED);
+        InOrder lockOrder = inOrder(lifecycleFence, repository);
+        lockOrder.verify(lifecycleFence).lockActive(userId);
+        lockOrder.verify(repository).lockIdempotencyKey("topup-order");
+    }
+
     @Test
     void disabledGuard_shouldRunBeforeInputEligibilityRepositoryAndPayment() {
         TopUpEligibilityService eligibility = mock(TopUpEligibilityService.class);

@@ -24,7 +24,8 @@ public class AccountWithdrawalFeatureGate {
     }
 
     public boolean allows(UUID userId) {
-        return enabled && (parsedCanaryUserIds.isEmpty() || parsedCanaryUserIds.contains(userId));
+        return userId != null && enabled
+                && (parsedCanaryUserIds.isEmpty() || parsedCanaryUserIds.contains(userId));
     }
 
     public boolean isAllowed(UUID userId) {

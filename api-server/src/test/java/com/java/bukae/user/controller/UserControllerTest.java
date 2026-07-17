@@ -157,6 +157,20 @@ class UserControllerTest {
         }
 
         @Test
+        void withdraw_whenFeatureDenied_returns404WithoutServiceCall() throws Exception {
+                UUID userId = UUID.randomUUID();
+                UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+
+                mockMvc.perform(delete("/api/v1/users/me")
+                                .with(csrf())
+                                .with(SecurityMockMvcRequestPostProcessors.authentication(
+                                        new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
+                        .andExpect(status().isNotFound());
+
+                verifyNoInteractions(accountWithdrawalService);
+        }
+
+        @Test
         void withdraw_whenBlocked_returns409WithLatestBlockers() throws Exception {
                 UUID userId = UUID.randomUUID();
                 UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
