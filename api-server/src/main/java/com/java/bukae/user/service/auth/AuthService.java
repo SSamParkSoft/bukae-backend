@@ -2,6 +2,7 @@ package com.java.bukae.user.service.auth;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.exception.RefreshTokenTerminalException;
 import com.java.bukae.security.jwt.JwtTokenProvider;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.user.dto.auth.TokenReissueResult;
@@ -48,7 +49,7 @@ public class AuthService {
      * @return TokenReissueResult (신규 AccessToken, RefreshToken 포함)
      * @throws BusinessException 유효하지 않거나 만료된 토큰인 경우
      */
-    @Transactional
+    @Transactional(noRollbackFor = RefreshTokenTerminalException.class)
     public TokenReissueResult reissue(String refreshToken, HttpServletRequest request) {
         UUID userId = refreshSessionService.resolveUserId(refreshToken)
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN));

@@ -2,6 +2,7 @@ package com.java.bukae.user.service;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.exception.RefreshTokenTerminalException;
 import com.java.bukae.security.jwt.JwtTokenProvider;
 import com.java.bukae.user.dto.auth.TokenReissueResult;
 import com.java.bukae.user.entity.account.User;
@@ -118,7 +119,7 @@ class AuthServiceTest {
             given(lifecycleFence.lockActive(userId)).willReturn(User.builder()
                     .id(userId).status(UserStatus.ACTIVE).email("user@test.com").build());
             given(refreshSessionService.requireActiveForRotation(expiredToken))
-                    .willThrow(new BusinessException(ErrorCode.TOKEN_EXPIRED));
+                    .willThrow(new RefreshTokenTerminalException(ErrorCode.TOKEN_EXPIRED));
 
             assertThatThrownBy(() -> authService.reissue(expiredToken, null))
                     .isInstanceOf(BusinessException.class)

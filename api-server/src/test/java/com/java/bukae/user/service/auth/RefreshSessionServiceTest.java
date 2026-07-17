@@ -2,6 +2,7 @@ package com.java.bukae.user.service.auth;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.exception.RefreshTokenTerminalException;
 import com.java.bukae.user.entity.auth.RefreshToken;
 import com.java.bukae.user.repository.auth.RefreshTokenRepository;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
@@ -129,7 +130,7 @@ class RefreshSessionServiceTest {
                 .willReturn(Optional.of(token));
 
         assertThatThrownBy(() -> refreshSessionService.requireActiveForRotation("reused-token"))
-                .isInstanceOfSatisfying(BusinessException.class,
+                .isInstanceOfSatisfying(RefreshTokenTerminalException.class,
                         ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.INVALID_REFRESH_TOKEN));
 
         verify(refreshTokenRepository).revokeFamily(any(UUID.class), any(LocalDateTime.class));
@@ -148,7 +149,7 @@ class RefreshSessionServiceTest {
                 .willReturn(Optional.of(token));
 
         assertThatThrownBy(() -> refreshSessionService.requireActiveForRotation("expired-token"))
-                .isInstanceOfSatisfying(BusinessException.class,
+                .isInstanceOfSatisfying(RefreshTokenTerminalException.class,
                         ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.TOKEN_EXPIRED));
 
         assertThat(token.getRevokedAt()).isNotNull();
