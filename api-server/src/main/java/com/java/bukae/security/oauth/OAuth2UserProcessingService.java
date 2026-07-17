@@ -4,13 +4,17 @@ import com.java.bukae.security.oauth.dto.OAuthAttributes;
 import com.java.bukae.user.entity.account.Role;
 import com.java.bukae.user.entity.account.User;
 import com.java.bukae.user.entity.account.UserStatus;
+import com.java.bukae.user.repository.account.AccountIdentityTombstoneRepository;
 import com.java.bukae.user.repository.account.UserRepository;
+import com.java.bukae.user.service.account.AccountIdentityHasher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Locale;
 
 /**
  * OAuth2 로그인 과정 중 DB 트랜잭션이 필요한 로직을 전담하는 서비스.
@@ -28,6 +32,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class OAuth2UserProcessingService {
 
     private final UserRepository userRepository;
+    private final AccountIdentityTombstoneRepository tombstoneRepository;
+    private final AccountIdentityHasher identityHasher;
 
     /**
      * 사용자 정보 저장 및 갱신 (트랜잭션 보장).
@@ -40,9 +46,30 @@ public class OAuth2UserProcessingService {
      */
     @Transactional
     public User processUser(OAuthAttributes attributes) {
-        return userRepository.findWithRolesByEmail(attributes.email())
-                .map(entity -> validateAndUpdateUser(entity, attributes))
-                .orElseGet(() -> createUser(attributes));
+        String provider = attributes.provider().trim().toLowerCase(Locale.ROOT);
+        String providerId = attributes.providerId();
+
+        User sameIdentity = userRepository.findWithRolesByProviderAndProviderId(provider, providerId)
+                .orElse(null);
+        if (sameIdentity != null && sameIdentity.getStatus() != UserStatus.WITHDRAWN) {
+            return validateAndUpdateUser(sameIdentity, attributes);
+        }
+
+        User sameEmail = userRepository.findByEmail(attributes.email()).orElse(null);
+        if (sameEmail != null && sameEmail.getStatus() != UserStatus.WITHDRAWN) {
+            boolean sameProviderIdentity = provider.equals(sameEmail.getProvider())
+                    && providerId.equals(sameEmail.getProviderId());
+            if (sameProviderIdentity) {
+                return validateAndUpdateUser(sameEmail, attributes);
+            }
+            throw providerMismatch(sameEmail, attributes);
+        }
+
+        String providerSubjectHash = identityHasher.hash(provider, providerId);
+        boolean tombstoned = tombstoneRepository
+                .findByProviderAndProviderSubjectHash(provider, providerSubjectHash)
+                .isPresent();
+        return createUser(attributes, tombstoned);
     }
 
     /**
@@ -50,7 +77,7 @@ public class OAuth2UserProcessingService {
      */
     private User validateAndUpdateUser(User user, OAuthAttributes attributes) {
         // [보안] Provider 불일치 방지 (Account Takeover 방지)
-        if (!user.getProvider().equals(attributes.provider())) {
+        if (!canonicalProvider(user.getProvider()).equals(canonicalProvider(attributes.provider()))) {
             log.warn("[보안경고] 소셜 공급자 불일치 - Email: {}, Original: {}, Try: {}",
                     user.getEmail(), user.getProvider(), attributes.provider());
             throw new OAuth2AuthenticationException(
@@ -81,10 +108,28 @@ public class OAuth2UserProcessingService {
     /**
      * 신규 회원 가입 처리.
      */
-    private User createUser(OAuthAttributes attributes) {
+    private OAuth2AuthenticationException providerMismatch(User user, OAuthAttributes attributes) {
+        log.warn("[보안경고] Provider identity 불일치 - Email: {}, Original: {}, Try: {}",
+                user.getEmail(), user.getProvider(), attributes.provider());
+        return new OAuth2AuthenticationException(
+                new OAuth2Error("invalid_provider"),
+                "이미 " + user.getProvider() + " 계정으로 가입되어 있는 이메일입니다.");
+    }
+
+    private String canonicalProvider(String provider) {
+        if (provider == null || provider.isBlank()) {
+            throw new IllegalArgumentException("provider must not be blank");
+        }
+        return provider.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private User createUser(OAuthAttributes attributes, boolean tombstoned) {
         log.info("[OAuth2] 신규 회원 가입 진행: {}", attributes.email());
 
         User user = attributes.toEntity();
+        if (tombstoned) {
+            user.markBetaInitialGrantIneligible();
+        }
 
         // 초기 권한 설정
         user.addRole(Role.USER);

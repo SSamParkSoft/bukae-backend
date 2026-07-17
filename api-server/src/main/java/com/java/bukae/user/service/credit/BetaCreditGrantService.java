@@ -18,6 +18,7 @@ import com.java.bukae.user.repository.credit.CreditBucketRepository;
 import com.java.bukae.user.repository.credit.CreditEventRepository;
 import com.java.bukae.user.repository.credit.CreditHistoryRepository;
 import com.java.bukae.user.repository.credit.UserCreditRepository;
+import com.java.bukae.user.repository.account.UserRepository;
 import com.java.bukae.user.service.billing.CreditPolicyCatalogV1;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -33,6 +34,7 @@ public class BetaCreditGrantService {
 
     private static final String GRANT_KEY_PREFIX = "beta:v1:";
 
+    private final UserRepository userRepository;
     private final UserCreditRepository userCreditRepository;
     private final CreditBucketRepository creditBucketRepository;
     private final CreditEventRepository creditEventRepository;
@@ -46,9 +48,16 @@ public class BetaCreditGrantService {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
 
+        boolean eligible = userRepository.findBetaInitialGrantEligible(userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.INTERNAL_SERVER_ERROR));
+
         boolean walletCreated = userCreditRepository.insertIfAbsent(userId) == 1;
         UserCredit wallet = userCreditRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.INTERNAL_SERVER_ERROR));
+
+        if (!eligible) {
+            return wallet;
+        }
 
         String grantKey = GRANT_KEY_PREFIX + userId;
         if (creditBucketRepository.existsByGrantKey(grantKey)) {
