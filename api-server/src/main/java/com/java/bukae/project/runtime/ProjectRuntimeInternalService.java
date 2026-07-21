@@ -1068,7 +1068,8 @@ public class ProjectRuntimeInternalService {
             }
         }
 
-        project.markFailed(errorCode, errorMessage);
+        // Keep worker/provider diagnostics internal; project-facing error text is the safe summary.
+        project.markFailed(errorCode, failureSummary);
         projectRepository.save(project);
 
         if ("planning".equalsIgnoreCase(failureSource)) {
@@ -1284,7 +1285,7 @@ public class ProjectRuntimeInternalService {
             return false;
         }
         return Objects.equals(project.getLastErrorCode(), errorCode)
-                && Objects.equals(project.getLastErrorMessage(), errorMessage)
+                && Objects.equals(project.getLastErrorMessage(), failureSummary)
                 && Objects.equals(planningView.getPlanningSessionId(), session.getPlanningSessionId())
                 && planningView.getPlanningStatus() == PlanningStatus.FAILED
                 && Objects.equals(planningView.getLatestSummary(), failureSummary)
@@ -1388,7 +1389,7 @@ public class ProjectRuntimeInternalService {
             return false;
         }
         return Objects.equals(project.getLastErrorCode(), errorCode)
-                && Objects.equals(project.getLastErrorMessage(), errorMessage)
+                && Objects.equals(project.getLastErrorMessage(), failureSummary)
                 && projectView.getStatus() == ProjectStatus.FAILED
                 && Objects.equals(projectView.getLastFailureCategory(), failureCategory)
                 && Objects.equals(projectView.getLastFailureSummary(), failureSummary)
@@ -1995,7 +1996,7 @@ public class ProjectRuntimeInternalService {
 
     private String boundedMachineField(String value, String fallback) {
         String normalized = defaultIfBlank(value, fallback);
-        if (normalized.length() <= 100) {
+        if (normalized.codePointCount(0, normalized.length()) <= 100) {
             return normalized;
         }
         int end = normalized.offsetByCodePoints(0, 100);
