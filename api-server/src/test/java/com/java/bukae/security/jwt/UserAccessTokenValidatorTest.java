@@ -129,7 +129,7 @@ class UserAccessTokenValidatorTest {
         Jwt.Builder builder = Jwt.withTokenValue("token")
                 .header("alg", "HS256")
                 .subject(subject)
-                .expiresAt(Instant.parse("2026-07-18T00:00:00Z"));
+                .expiresAt(Instant.now().plusSeconds(3600));
         if (issuedAt != null) {
             builder.issuedAt(issuedAt);
         }
