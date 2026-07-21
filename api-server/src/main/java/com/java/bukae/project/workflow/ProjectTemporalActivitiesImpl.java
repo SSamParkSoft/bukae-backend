@@ -251,7 +251,7 @@ public class ProjectTemporalActivitiesImpl implements ProjectTemporalActivities 
     }
 
     @Override
-    public void recordProjectFailure(Map<String, Object> request) {
+    public Map<String, Object> recordProjectFailure(Map<String, Object> request) {
         UUID projectId = parseUuid(request, "projectId");
         try (MdcScope ignored = MdcScope.putAll(Map.of(
                 MdcConstants.PROJECT_ID, projectId,
@@ -269,14 +269,20 @@ public class ProjectTemporalActivitiesImpl implements ProjectTemporalActivities 
                     ProjectFailureRecordRequest.class
             );
             try (MdcScope failureScope = MdcScope.put(MdcConstants.FAILURE_CATEGORY, convertedPayload.failureCategory())) {
-                projectRuntimeInternalService.recordProjectFailure(projectId, convertedPayload);
+                Map<String, Object> response = objectMapper.convertValue(
+                        projectRuntimeInternalService.recordProjectFailure(projectId, convertedPayload),
+                        MAP_TYPE
+                );
                 log.info(
-                        "Temporal persistence activity 완료: recordProjectFailure project_id={} source={} category={} retryable={}",
+                        "Temporal persistence activity 완료: recordProjectFailure project_id={} source={} category={} retryable={} status={} credit_status={}",
                         projectId,
                         convertedPayload.source(),
                         convertedPayload.failureCategory(),
-                        convertedPayload.retryable()
+                        convertedPayload.retryable(),
+                        response.get("status"),
+                        response.get("creditStatus")
                 );
+                return response;
             }
         }
     }

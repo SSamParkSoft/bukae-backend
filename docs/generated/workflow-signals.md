@@ -38,9 +38,10 @@
 ## benchmark failure persistence activity
 
 - activity: `recordProjectFailure`
-- input envelope: `{ projectId, payload }`; payload는 `signalName`, `operationName`, `failureStage`, `failureCategory`, `failureSummary`, `retryable`, `suggestedAction`, `source`, `occurredAt`, `errorCode`, `errorMessage`를 포함할 수 있다.
-- benchmark source는 최신 submission/project view를 `FAILED`로 투영하고 `BENCHMARK_ANALYSIS_FAILED` event를 기록한다.
-- callback receipt idempotency key가 이미 있으면 성공/no-op으로 처리하며 refund/event/telemetry를 재생성하지 않는다.
+- input envelope: `{ projectId, payload }`; payload는 `benchmarkSubmissionId`와 `signalName`, `operationName`, `failureStage`, `failureCategory`, `failureSummary`, `retryable`, `suggestedAction`, `source`, `occurredAt`, `errorCode`, `errorMessage`를 포함할 수 있다.
+- benchmark source는 지정된 submission/project view를 `FAILED`로 투영하고 `BENCHMARK_ANALYSIS_FAILED` event를 기록한다. ID가 없는 legacy payload는 단일 `ANALYZING` 후보일 때만 처리한다.
+- callback receipt idempotency key는 `project_failure:v2` namespace를 사용한다. 이미 있으면 `{status: "NOOP_DUPLICATE", projectId, benchmarkSubmissionId, projectStatus, submissionStatus, creditStatus, releasedAmount}` acknowledgement만 반환해 refund/event/telemetry를 재생성하지 않는다.
+- 신규 적용 acknowledgement는 `status: "APPLIED"`; 중복/이미 종료된 benchmark callback만 `NOOP_DUPLICATE`/`NOOP_TERMINAL`을 반환한다. 그 밖의 benchmark `NOOP_*` 또는 알 수 없는 status는 fail-closed한다. creditStatus는 `RELEASED`/`ABSENT`/`ALREADY_SETTLED`이며 `releasedAmount`는 실제 해제액이다. benchmarkSubmissionId는 benchmark ID만 담고 generation/planning에는 null이다.
 - reservation이 없는 failure는 refund 없이도 terminal projection을 커밋하고, 내부 errorMessage/JSON/trace는 사용자 응답에 노출하지 않는다.
 
 ## 사용자 경험 매핑

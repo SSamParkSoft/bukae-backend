@@ -134,8 +134,10 @@
 
 - Temporal `recordProjectFailure` activity는 `{projectId, payload:{...}}` 중첩 envelope를 허용하고 ISO offset timestamp를 application-local `LocalDateTime`으로 정규화한다.
 - `failureCategory`, `source`, `errorCode`, signal/operation/stage 같은 machine field는 영속 컬럼 한도 안으로 bounded canonicalize한다. 원문 exception JSON/trace는 사용자 surface에 저장하지 않는다.
-- benchmark failure는 project/submission/view를 `FAILED`로 투영하고, 동일 callback receipt의 재전달은 event·telemetry·refund를 중복 생성하지 않는다.
-- 해당 benchmark credit reservation이 없으면 refund는 no-op이며 failure projection은 유지된다. 그 외 ledger/DB 오류는 조용히 삼키지 않고 재시도 가능한 실패로 남긴다.
+- benchmark payload는 `benchmarkSubmissionId`를 정본으로 포함하며, backend는 `project FOR UPDATE → benchmark submission FOR UPDATE` 순서로 해당 project에 속한 row만 잠근다. 누락된 ID는 기존 caller 호환을 위해 `ANALYZING` 후보가 정확히 하나일 때만 보완하고, 0개/복수 후보는 fail-closed한다.
+- callback receipt key는 `project_failure:v2`와 project/source/category/error/benchmarkSubmissionId를 포함한다. 동일 key 재전달은 `NOOP_DUPLICATE` acknowledgement로 끝나며 event·telemetry·refund를 중복 생성하지 않는다.
+- benchmark acknowledgement는 `{status, projectId, benchmarkSubmissionId, projectStatus, submissionStatus, creditStatus, releasedAmount}` 구조다. benchmarkSubmissionId에는 benchmark ID만 담고, generation/planning failure에서는 `null`이다. benchmark source가 반환할 수 있는 상태는 `APPLIED`, `NOOP_DUPLICATE`, `NOOP_TERMINAL`뿐이며, 그 밖의 `NOOP_*`나 알 수 없는 상태는 AI 계약에 추가되지 않는 한 fail-closed한다. credit 상태는 `RELEASED`, `ABSENT`, `ALREADY_SETTLED`, `NOT_APPLICABLE`만 사용한다.
+- 해당 benchmark credit reservation이 없으면 `ABSENT` no-op으로 credit release 없이도 project/submission `FAILED` projection을 commit한다. 그 외 ledger/DB 오류는 조용히 삼키지 않고 재시도 가능한 실패로 남긴다.
 
 ## 수정 시 같이 볼 곳
 

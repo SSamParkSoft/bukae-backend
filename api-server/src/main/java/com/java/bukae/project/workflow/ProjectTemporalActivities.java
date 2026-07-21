@@ -36,5 +36,5 @@ public interface ProjectTemporalActivities {
     void persistReferenceTemplatePreparationResult(Map<String, Object> request);
 
     @ActivityMethod(name = "recordProjectFailure")
-    void recordProjectFailure(Map<String, Object> request);
+    Map<String, Object> recordProjectFailure(Map<String, Object> request);
 }

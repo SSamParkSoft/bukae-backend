@@ -8,6 +8,7 @@ import com.java.bukae.project.dto.internal.request.BenchmarkAnalysisCompleteRequ
 import com.java.bukae.project.dto.internal.request.GenerationCompleteRequest;
 import com.java.bukae.project.dto.internal.request.PlanningResultUpsertRequest;
 import com.java.bukae.project.dto.internal.request.ProjectFailureRecordRequest;
+import com.java.bukae.project.dto.internal.response.ProjectFailureRecordResponse;
 import com.java.bukae.project.dto.internal.response.PlanningExecutionContextResponse;
 import com.java.bukae.project.dto.internal.response.PlanningResultPersistenceResponse;
 import com.java.bukae.project.entity.BenchmarkAnalysis;
@@ -158,11 +159,24 @@ class ProjectRuntimeInternalServiceTest {
                 .thenAnswer(invocation -> {
                     Optional<BenchmarkSubmission> owned = benchmarkSubmissionRepository.findByBenchmarkSubmissionIdAndProjectId(
                             invocation.getArgument(0), invocation.getArgument(1));
-                    return owned.isPresent() ? owned : benchmarkSubmissionRepository.findById(invocation.getArgument(0));
+                    if (owned.isPresent()) {
+                        return owned;
+                    }
+                    Optional<BenchmarkSubmission> byId = benchmarkSubmissionRepository.findById(invocation.getArgument(0));
+                    if (byId.isPresent()) {
+                        return byId;
+                    }
+                    return benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(
+                                    invocation.getArgument(1))
+                            .filter(candidate -> candidate.getBenchmarkSubmissionId().equals(invocation.getArgument(0)));
                 });
         org.mockito.Mockito.lenient().when(benchmarkSubmissionRepository.findLatestByProjectIdForUpdate(any(UUID.class)))
                 .thenAnswer(invocation -> benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(
                         invocation.getArgument(0)));
+        org.mockito.Mockito.lenient().when(benchmarkSubmissionRepository.findByProjectIdAndStatusOrderBySubmittedAtDesc(
+                        any(UUID.class), any(BenchmarkSubmissionStatus.class)))
+                .thenAnswer(invocation -> benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(
+                        invocation.getArgument(0)).map(List::of).orElseGet(List::of));
         PlanningExecutionContextAssembler planningExecutionContextAssembler = new PlanningExecutionContextAssembler(
                 planningMessageRepository,
                 generationRequestRepository,
@@ -1590,7 +1604,7 @@ class ProjectRuntimeInternalServiceTest {
 
     @Test
     @DisplayName("benchmark 실패 기록은 submission 실패 상태와 progress_detail에 저장되어야 한다")
-    void recordProjectFailure_shouldPersistBenchmarkFailureOnLatestSubmission() {
+    void recordProjectFailure_shouldPersistBenchmarkFailureOnExactSubmission() {
         UUID userId = UUID.randomUUID();
         Project project = Project.create(userId, "벤치마크 실패 프로젝트");
         project.updateStatus(ProjectStatus.BENCHMARK_ANALYZING, ProjectCurrentStep.BENCHMARK_ANALYSIS);
@@ -1602,11 +1616,12 @@ class ProjectRuntimeInternalServiceTest {
         );
 
         given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
-        given(benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(project.getProjectId()))
+        given(benchmarkSubmissionRepository.findForUpdateByBenchmarkSubmissionIdAndProjectId(
+                submission.getBenchmarkSubmissionId(), project.getProjectId()))
                 .willReturn(Optional.of(submission));
         given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
 
-        projectRuntimeInternalService.recordProjectFailure(
+        ProjectFailureRecordResponse result = projectRuntimeInternalService.recordProjectFailure(
                 project.getProjectId(),
                 new ProjectFailureRecordRequest(
                         "submitBenchmark",
@@ -1621,10 +1636,16 @@ class ProjectRuntimeInternalServiceTest {
                         "benchmark_quality_failed",
                         "scene summary fallback",
                         null,
-                        null
+                        null,
+                        null,
+                        null,
+                        submission.getBenchmarkSubmissionId()
                 )
         );
 
+        assertThat(result.status()).isEqualTo("APPLIED");
+        assertThat(result.benchmarkSubmissionId()).isEqualTo(submission.getBenchmarkSubmissionId());
+        assertThat(result.creditStatus()).isEqualTo("ABSENT");
         assertThat(project.getStatus()).isEqualTo(ProjectStatus.FAILED);
         assertThat(submission.getStatus()).isEqualTo(BenchmarkSubmissionStatus.FAILED);
         assertThat(submission.getFailureCategory()).isEqualTo("benchmark_quality_failed");
@@ -1650,6 +1671,7 @@ class ProjectRuntimeInternalServiceTest {
         Project project = Project.create(userId, "bounded failure 프로젝트");
         String oversized = "x".repeat(240);
 
+        stubBenchmarkSubmission(project);
         given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
         given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
 
@@ -1693,6 +1715,7 @@ class ProjectRuntimeInternalServiceTest {
         String failureSummary = "분석 생성에 실패했습니다. 다시 시도해 주세요.";
         String rawWorkerError = "{\"stack\":\"java.lang.IllegalStateException: provider secret=top-secret\",\"debug\":true}";
 
+        stubBenchmarkSubmission(project);
         given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
         given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
 
@@ -1736,6 +1759,7 @@ class ProjectRuntimeInternalServiceTest {
         String oneHundredOneEmoji = emoji.repeat(101);
 
         Project firstProject = Project.create(UUID.randomUUID(), "51 emoji failure 프로젝트");
+        stubBenchmarkSubmission(firstProject);
         given(projectRepository.findById(firstProject.getProjectId())).willReturn(Optional.of(firstProject));
         given(projectViewRepository.findById(firstProject.getProjectId())).willReturn(Optional.empty());
         projectRuntimeInternalService.recordProjectFailure(
@@ -1744,6 +1768,7 @@ class ProjectRuntimeInternalServiceTest {
         );
 
         Project secondProject = Project.create(UUID.randomUUID(), "101 emoji failure 프로젝트");
+        stubBenchmarkSubmission(secondProject);
         given(projectRepository.findById(secondProject.getProjectId())).willReturn(Optional.of(secondProject));
         given(projectViewRepository.findById(secondProject.getProjectId())).willReturn(Optional.empty());
         projectRuntimeInternalService.recordProjectFailure(
@@ -1764,6 +1789,7 @@ class ProjectRuntimeInternalServiceTest {
     void recordProjectFailure_shouldFallbackMalformedOccurredAt() {
         UUID userId = UUID.randomUUID();
         Project project = Project.create(userId, "malformed occurredAt 프로젝트");
+        stubBenchmarkSubmission(project);
         given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
         given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
 
@@ -1778,24 +1804,19 @@ class ProjectRuntimeInternalServiceTest {
     }
 
     @Test
-    @DisplayName("benchmark submission이 없어도 terminal failure projection은 저장되어야 한다")
-    void recordProjectFailure_shouldBeSafeWithoutSubmission() {
+    @DisplayName("benchmark submission id가 없고 후보가 없으면 fail-closed 해야 한다")
+    void recordProjectFailure_shouldFailClosedWithoutUnambiguousSubmission() {
         UUID userId = UUID.randomUUID();
         Project project = Project.create(userId, "missing reservation failure 프로젝트");
         project.updateStatus(ProjectStatus.BENCHMARK_ANALYZING, ProjectCurrentStep.BENCHMARK_ANALYSIS);
 
         given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
-        given(benchmarkSubmissionRepository.findLatestByProjectIdForUpdate(project.getProjectId()))
-                .willReturn(Optional.empty());
-        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+        assertThatThrownBy(() -> projectRuntimeInternalService.recordProjectFailure(
+                project.getProjectId(), benchmarkFailureRequest()))
+                .isInstanceOf(IllegalArgumentException.class);
 
-        projectRuntimeInternalService.recordProjectFailure(
-                project.getProjectId(),
-                benchmarkFailureRequest()
-        );
-
-        assertThat(project.getStatus()).isEqualTo(ProjectStatus.FAILED);
-        verify(projectEventRepository).save(any(ProjectEvent.class));
+        assertThat(project.getStatus()).isEqualTo(ProjectStatus.BENCHMARK_ANALYZING);
+        verify(projectEventRepository, never()).save(any(ProjectEvent.class));
         verify(creditService, never()).refundCreditIfPresent(any());
     }
 
@@ -1922,6 +1943,21 @@ class ProjectRuntimeInternalServiceTest {
         return benchmarkFailureRequest("2026-05-18T22:28:57.113+09:00");
     }
 
+    private BenchmarkSubmission stubBenchmarkSubmission(Project project) {
+        BenchmarkSubmission submission = BenchmarkSubmission.create(
+                project.getProjectId(),
+                "https://example.com/video",
+                "https://example.com/video",
+                BenchmarkPlatformType.YOUTUBE
+        );
+        org.mockito.Mockito.lenient().when(benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(project.getProjectId()))
+                .thenReturn(Optional.of(submission));
+        org.mockito.Mockito.lenient().when(benchmarkSubmissionRepository.findForUpdateByBenchmarkSubmissionIdAndProjectId(
+                submission.getBenchmarkSubmissionId(), project.getProjectId()))
+                .thenReturn(Optional.of(submission));
+        return submission;
+    }
+
     private ProjectFailureRecordRequest benchmarkFailureRequest(String occurredAt) {
         return new ProjectFailureRecordRequest(
                 "submitBenchmark",
@@ -2006,7 +2042,7 @@ class ProjectRuntimeInternalServiceTest {
         given(generationViewRepository.findById(project.getProjectId())).willReturn(Optional.of(generationView));
         given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(projectView));
 
-        projectRuntimeInternalService.recordProjectFailure(
+        ProjectFailureRecordResponse result = projectRuntimeInternalService.recordProjectFailure(
                 project.getProjectId(),
                 new ProjectFailureRecordRequest(
                         "requestGeneration",
@@ -2025,6 +2061,8 @@ class ProjectRuntimeInternalServiceTest {
                 )
         );
 
+        assertThat(result.status()).isEqualTo("NOOP_DUPLICATE");
+        assertThat(result.benchmarkSubmissionId()).isNull();
         verify(projectRepository, never()).save(any());
         verify(generationRequestRepository, never()).save(any());
         verify(generationViewRepository, never()).save(any());
@@ -2211,7 +2249,8 @@ class ProjectRuntimeInternalServiceTest {
         );
 
         given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
-        given(benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(project.getProjectId()))
+        given(benchmarkSubmissionRepository.findForUpdateByBenchmarkSubmissionIdAndProjectId(
+                submission.getBenchmarkSubmissionId(), project.getProjectId()))
                 .willReturn(Optional.of(submission));
         given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(projectView));
 
@@ -2230,7 +2269,10 @@ class ProjectRuntimeInternalServiceTest {
                         "benchmark_quality_failed",
                         "scene summary failed",
                         null,
-                        null
+                        null,
+                        null,
+                        null,
+                        submission.getBenchmarkSubmissionId()
                 )
         );
 

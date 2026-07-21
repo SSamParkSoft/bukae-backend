@@ -3,13 +3,20 @@ package com.java.bukae.project.runtime;
 import com.java.bukae.config.JpaConfig;
 import com.java.bukae.observability.service.ProductEventRecorder;
 import com.java.bukae.project.dto.internal.request.ProjectFailureRecordRequest;
+import com.java.bukae.project.dto.internal.response.ProjectFailureRecordResponse;
 import com.java.bukae.project.entity.*;
 import com.java.bukae.project.repository.*;
 import com.java.bukae.user.entity.account.User;
 import com.java.bukae.user.entity.credit.CreditEvent;
 import com.java.bukae.user.entity.credit.CreditEventStatus;
 import com.java.bukae.user.entity.credit.CreditEventType;
+import com.java.bukae.user.entity.credit.CreditAllocation;
+import com.java.bukae.user.entity.credit.CreditBucket;
+import com.java.bukae.user.entity.credit.CreditHistory;
+import com.java.bukae.user.entity.credit.CreditType;
 import com.java.bukae.user.repository.account.UserRepository;
+import com.java.bukae.user.repository.credit.CreditAllocationRepository;
+import com.java.bukae.user.repository.credit.CreditBucketRepository;
 import com.java.bukae.user.repository.credit.CreditEventRepository;
 import com.java.bukae.user.repository.credit.CreditHistoryRepository;
 import com.java.bukae.user.repository.credit.UserCreditRepository;
@@ -36,6 +43,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
@@ -77,6 +85,8 @@ class ProjectRuntimeFailurePostgresTest {
     @Autowired private ProjectRuntimeCallbackReceiptRepository callbackReceiptRepository;
     @Autowired private BenchmarkSubmissionRepository benchmarkSubmissionRepository;
     @Autowired private CreditEventRepository creditEventRepository;
+    @Autowired private CreditAllocationRepository creditAllocationRepository;
+    @Autowired private CreditBucketRepository creditBucketRepository;
     @Autowired private CreditHistoryRepository creditHistoryRepository;
     @Autowired private UserCreditRepository userCreditRepository;
     @Autowired private BetaCreditGrantService betaCreditGrantService;
@@ -86,14 +96,99 @@ class ProjectRuntimeFailurePostgresTest {
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void exactBenchmarkFailure_shouldReleaseExactSubmissionAndReturnAppliedAcknowledgement() {
+        User user = createUser();
+        Project project = createProject(user.getId());
+        BenchmarkSubmission target = createSubmission(project.getProjectId());
+        BenchmarkSubmission later = createSubmission(project.getProjectId());
+        long walletBefore = betaCreditGrantService.ensureGranted(user.getId()).getBalance();
+        CreditEvent reservation = creditLedgerService.reserve(
+                user.getId(),
+                400L,
+                "reservation:" + target.getBenchmarkSubmissionId(),
+                target.getBenchmarkSubmissionId(),
+                "benchmark analysis");
+        ProjectRuntimeInternalService runtime = runtimeService();
+
+        ProjectFailureRecordResponse result = recordFailure(runtime, project.getProjectId(), benchmarkFailureRequest(target.getBenchmarkSubmissionId()));
+
+        assertThat(result.status()).isEqualTo("APPLIED");
+        assertThat(result.benchmarkSubmissionId()).isEqualTo(target.getBenchmarkSubmissionId());
+        assertThat(result.projectStatus()).isEqualTo(ProjectStatus.FAILED.name());
+        assertThat(result.submissionStatus()).isEqualTo(BenchmarkSubmissionStatus.FAILED.name());
+        assertThat(result.creditStatus()).isEqualTo("RELEASED");
+        assertThat(result.releasedAmount()).isEqualTo(400L);
+        assertThat(result.projectId()).isEqualTo(project.getProjectId());
+        assertThat(benchmarkSubmissionRepository.findById(target.getBenchmarkSubmissionId()).orElseThrow().getStatus())
+                .isEqualTo(BenchmarkSubmissionStatus.FAILED);
+        assertThat(benchmarkSubmissionRepository.findById(later.getBenchmarkSubmissionId()).orElseThrow().getStatus())
+                .isEqualTo(BenchmarkSubmissionStatus.ANALYZING);
+
+        CreditEvent settled = creditEventRepository.findById(reservation.getEventId()).orElseThrow();
+        assertThat(settled.getStatus()).isEqualTo(CreditEventStatus.SETTLED);
+        assertThat(settled.getCommittedAmount()).isZero();
+        assertThat(settled.getReleasedAmount()).isEqualTo(400L);
+        CreditAllocation allocation = creditAllocationRepository.findAll().stream()
+                .filter(candidate -> candidate.getCreditEventId().equals(reservation.getEventId()))
+                .findFirst().orElseThrow();
+        assertThat(allocation.getReleasedAmount()).isEqualTo(400L);
+        CreditBucket bucket = creditBucketRepository.findById(allocation.getCreditBucketId()).orElseThrow();
+        assertThat(bucket.getReservedAmount()).isZero();
+        assertThat(bucket.getAvailableAmount()).isEqualTo(bucket.getGrantedAmount());
+        assertThat(userCreditRepository.findById(user.getId()).orElseThrow().getBalance())
+                .isEqualTo(walletBefore);
+        assertThat(creditHistoryRepository.findAll().stream()
+                .filter(history -> target.getBenchmarkSubmissionId().equals(history.getReferenceId()))
+                .filter(history -> history.getType() == CreditType.REFUND)
+                .map(CreditHistory::getAmount)
+                .toList()).containsExactly(400L);
+        assertThat(callbackReceiptRepository.findAll().stream()
+                .filter(receipt -> receipt.getProjectId().equals(project.getProjectId())))
+                .singleElement()
+                .satisfies(receipt -> assertThat(receipt.getMetadata())
+                        .containsEntry("benchmarkSubmissionId", target.getBenchmarkSubmissionId().toString()));
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void exactBenchmarkFailure_shouldRejectSubmissionFromAnotherProject() {
+        User user = createUser();
+        Project project = createProject(user.getId());
+        Project otherProject = createProject(user.getId());
+        BenchmarkSubmission foreignSubmission = createSubmission(otherProject.getProjectId());
+        ProjectRuntimeInternalService runtime = runtimeService();
+
+        assertThatThrownBy(() -> recordFailure(
+                runtime,
+                project.getProjectId(),
+                benchmarkFailureRequest(foreignSubmission.getBenchmarkSubmissionId())))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("does not belong to project");
+        assertThat(projectRepository.findById(project.getProjectId()).orElseThrow().getStatus())
+                .isEqualTo(ProjectStatus.BENCHMARK_ANALYZING);
+        assertThat(benchmarkSubmissionRepository.findById(foreignSubmission.getBenchmarkSubmissionId())
+                .orElseThrow().getStatus()).isEqualTo(BenchmarkSubmissionStatus.ANALYZING);
+        assertThat(callbackReceiptRepository.findAll().stream()
+                .filter(receipt -> receipt.getProjectId().equals(project.getProjectId()))).isEmpty();
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void missingReservation_shouldCommitFailedProjectionOnceWithoutRefundRows() {
         User user = createUser();
         Project project = createProject(user.getId());
         BenchmarkSubmission submission = createSubmission(project.getProjectId());
         ProjectRuntimeInternalService runtime = runtimeService();
 
-        recordFailure(runtime, project.getProjectId());
-        recordFailure(runtime, project.getProjectId());
+        ProjectFailureRecordResponse first = recordFailure(
+                runtime, project.getProjectId(), benchmarkFailureRequest(submission.getBenchmarkSubmissionId()));
+        ProjectFailureRecordResponse duplicate = recordFailure(
+                runtime, project.getProjectId(), benchmarkFailureRequest(submission.getBenchmarkSubmissionId()));
+
+        assertThat(first.status()).isEqualTo("APPLIED");
+        assertThat(duplicate.status()).isEqualTo("NOOP_DUPLICATE");
+        assertThat(duplicate.benchmarkSubmissionId()).isEqualTo(submission.getBenchmarkSubmissionId());
+        assertThat(duplicate.submissionStatus()).isEqualTo(BenchmarkSubmissionStatus.FAILED.name());
 
         assertThat(projectRepository.findById(project.getProjectId()).orElseThrow().getStatus())
                 .isEqualTo(ProjectStatus.FAILED);
@@ -125,8 +220,8 @@ class ProjectRuntimeFailurePostgresTest {
                 "benchmark analysis");
         ProjectRuntimeInternalService runtime = runtimeService();
 
-        recordFailure(runtime, project.getProjectId());
-        recordFailure(runtime, project.getProjectId());
+        recordFailure(runtime, project.getProjectId(), benchmarkFailureRequest(submission.getBenchmarkSubmissionId()));
+        recordFailure(runtime, project.getProjectId(), benchmarkFailureRequest(submission.getBenchmarkSubmissionId()));
 
         CreditEvent settled = creditEventRepository.findById(reservation.getEventId()).orElseThrow();
         assertThat(settled.getStatus()).isEqualTo(CreditEventStatus.SETTLED);
@@ -140,11 +235,19 @@ class ProjectRuntimeFailurePostgresTest {
                 .hasSize(1);
         assertThat(creditEventRepository.countByUserIdAndEventType(user.getId(), CreditEventType.RESERVATION))
                 .isEqualTo(1L);
+        assertThat(creditHistoryRepository.findAll().stream()
+                .filter(history -> submission.getBenchmarkSubmissionId().equals(history.getReferenceId()))
+                .filter(history -> history.getType() == CreditType.REFUND)
+                .count()).isEqualTo(1L);
     }
 
-    private void recordFailure(ProjectRuntimeInternalService runtime, UUID projectId) {
-        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
-                runtime.recordProjectFailure(projectId, benchmarkFailureRequest()));
+    private ProjectFailureRecordResponse recordFailure(
+            ProjectRuntimeInternalService runtime,
+            UUID projectId,
+            ProjectFailureRecordRequest request
+    ) {
+        return new TransactionTemplate(transactionManager).execute(status ->
+                runtime.recordProjectFailure(projectId, request));
     }
 
     private ProjectRuntimeInternalService runtimeService() {
@@ -160,6 +263,12 @@ class ProjectRuntimeFailurePostgresTest {
         given(runtimeSubmissionRepository.findLatestByProjectIdForUpdate(any(UUID.class)))
                 .willAnswer(invocation -> benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(
                         invocation.getArgument(0)));
+        given(runtimeSubmissionRepository.findByProjectIdAndStatusOrderBySubmittedAtDesc(any(UUID.class), any(BenchmarkSubmissionStatus.class)))
+                .willAnswer(invocation -> benchmarkSubmissionRepository.findByProjectIdAndStatusOrderBySubmittedAtDesc(
+                        invocation.getArgument(0), invocation.getArgument(1)));
+        given(runtimeSubmissionRepository.findForUpdateByBenchmarkSubmissionIdAndProjectId(any(UUID.class), any(UUID.class)))
+                .willAnswer(invocation -> benchmarkSubmissionRepository.findByBenchmarkSubmissionIdAndProjectId(
+                        invocation.getArgument(0), invocation.getArgument(1)));
         given(runtimeSubmissionRepository.save(any(BenchmarkSubmission.class)))
                 .willAnswer(invocation -> benchmarkSubmissionRepository.save(invocation.getArgument(0)));
         return new ProjectRuntimeInternalService(
@@ -216,7 +325,7 @@ class ProjectRuntimeFailurePostgresTest {
                 BenchmarkPlatformType.YOUTUBE));
     }
 
-    private ProjectFailureRecordRequest benchmarkFailureRequest() {
+    private ProjectFailureRecordRequest benchmarkFailureRequest(UUID benchmarkSubmissionId) {
         return new ProjectFailureRecordRequest(
                 "submitBenchmark",
                 "handle_benchmark_submission",
@@ -232,7 +341,8 @@ class ProjectRuntimeFailurePostgresTest {
                 null,
                 null,
                 null,
-                null
+                null,
+                benchmarkSubmissionId
         );
     }
 }

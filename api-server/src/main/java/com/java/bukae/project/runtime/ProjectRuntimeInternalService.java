@@ -16,6 +16,7 @@ import com.java.bukae.project.dto.internal.response.GenerationExecutionContextRe
 import com.java.bukae.project.dto.internal.response.PlanningExecutionContextResponse;
 import com.java.bukae.project.dto.internal.response.PlanningResultPersistenceResponse;
 import com.java.bukae.project.dto.internal.response.ReferenceTemplatePreparationExecutionContextResponse;
+import com.java.bukae.project.dto.internal.response.ProjectFailureRecordResponse;
 import com.java.bukae.project.entity.BenchmarkAnalysisView;
 import com.java.bukae.project.dto.response.GeneratedArtifactResponse;
 import com.java.bukae.project.entity.BenchmarkAnalysis;
@@ -924,11 +925,14 @@ public class ProjectRuntimeInternalService {
     }
 
     @Transactional
-    public void recordProjectFailure(UUID projectId, ProjectFailureRecordRequest request) {
+    public ProjectFailureRecordResponse recordProjectFailure(UUID projectId, ProjectFailureRecordRequest request) {
         Project project = findProjectForUpdateWithActiveOwner(projectId);
         if (project.getStatus() == ProjectStatus.CANCELLED || project.getStatus() == ProjectStatus.COMPLETED) {
             log.info("종료된 프로젝트의 failure 콜백을 무시합니다: project_id={} status={}", projectId, project.getStatus());
-            return;
+            UUID benchmarkSubmissionId = "benchmark".equalsIgnoreCase(request.source())
+                    ? request.benchmarkSubmissionId()
+                    : null;
+            return failureResponse("NOOP_TERMINAL", projectId, benchmarkSubmissionId, project, null, "NOT_APPLICABLE", 0L);
         }
         LocalDateTime occurredAt = parseOccurredAt(request.occurredAt());
         String failureSummary = defaultIfBlank(request.failureSummary(), "프로젝트 처리 중 오류가 발생했습니다.");
@@ -950,29 +954,51 @@ public class ProjectRuntimeInternalService {
                     errorCode,
                     errorMessage
             );
-            return;
+            return failureResponse("APPLIED_PREPARATION", projectId, null, project, null, "NOT_APPLICABLE", 0L);
         }
         GenerationRequest requestedGenerationRequest = resolveRequestedGenerationFailureRequest(projectId, request, failureSource);
+        UUID requestedBenchmarkSubmissionId = "benchmark".equalsIgnoreCase(failureSource)
+                ? request.benchmarkSubmissionId()
+                : null;
+        BenchmarkSubmission preResolvedBenchmarkSubmission = "benchmark".equalsIgnoreCase(failureSource)
+                && request.benchmarkSubmissionId() != null
+                ? resolveBenchmarkFailureSubmission(projectId, request)
+                : null;
         if (!claimRuntimeCallback(
                 projectId,
-                "project_failure",
+                "project_failure:v2",
                 failureIdempotencyKey(projectId, request, failureSource, failureCategory, errorMessage),
                 Map.of(
                         "source", failureSource,
                         "failureCategory", failureCategory,
-                        "occurredAt", occurredAt.toString()
+                        "occurredAt", occurredAt.toString(),
+                        "benchmarkSubmissionId", requestedBenchmarkSubmissionId != null
+                                ? requestedBenchmarkSubmissionId.toString()
+                                : ""
                 )
         )) {
             log.info("중복 project failure receipt를 무시합니다: project_id={} source={} failure_category={}",
                     projectId, failureSource, failureCategory);
-            return;
+            return failureResponse(
+                    "NOOP_DUPLICATE",
+                    projectId,
+                    preResolvedBenchmarkSubmission != null
+                            ? preResolvedBenchmarkSubmission.getBenchmarkSubmissionId()
+                            : requestedBenchmarkSubmissionId,
+                    project,
+                    preResolvedBenchmarkSubmission,
+                    "NOT_APPLICABLE",
+                    0L
+            );
         }
         PlanningSession failurePlanningSession = null;
         PlanningView failurePlanningView = null;
         GenerationRequest failureGenerationRequest = null;
         GenerationView failureGenerationView = null;
-        BenchmarkSubmission failureBenchmarkSubmission = null;
+        BenchmarkSubmission failureBenchmarkSubmission = preResolvedBenchmarkSubmission;
         ProjectView failureProjectView = null;
+        String benchmarkCreditStatus = "NOT_APPLICABLE";
+        long benchmarkReleasedAmount = 0L;
 
         if ("planning".equalsIgnoreCase(failureSource)) {
             failurePlanningSession = resolvePlanningSession(projectId, request.planningSessionId(), "revise", request.attemptId());
@@ -984,7 +1010,7 @@ public class ProjectRuntimeInternalService {
                         request.attemptId(),
                         failurePlanningSession.getActiveAttemptId(),
                         failureCategory);
-                return;
+                return failureResponse("NOOP_STALE", projectId, null, project, null, "NOT_APPLICABLE", 0L);
             }
             if (isDuplicatePlanningFailure(
                     project,
@@ -1001,7 +1027,7 @@ public class ProjectRuntimeInternalService {
             )) {
                 log.info("중복 planning failure record를 무시합니다: project_id={} planning_session_id={} failure_category={}",
                         projectId, failurePlanningSession.getPlanningSessionId(), failureCategory);
-                return;
+                return failureResponse("NOOP_DUPLICATE", projectId, null, project, null, "NOT_APPLICABLE", 0L);
             }
         }
 
@@ -1018,12 +1044,12 @@ public class ProjectRuntimeInternalService {
             if (generationRequestId == null) {
                 log.warn("generation failure callback ignored because generationRequestId is missing: project_id={} failure_category={}",
                         projectId, failureCategory);
-                return;
+                return failureResponse("NOOP_MISSING_TARGET", projectId, null, project, null, "NOT_APPLICABLE", 0L);
             }
             if (generationRequestId != null && isStaleGenerationFailure(project, failureGenerationView, generationRequestId)) {
                 log.info("stale generation failure callback ignored: project_id={} generation_request_id={} failure_category={}",
                         projectId, generationRequestId, failureCategory);
-                return;
+                return failureResponse("NOOP_STALE", projectId, null, project, null, "NOT_APPLICABLE", 0L);
             }
             if (isDuplicateGenerationFailure(
                     project,
@@ -1041,13 +1067,14 @@ public class ProjectRuntimeInternalService {
             )) {
                 log.info("중복 generation failure record를 무시합니다: project_id={} generation_request_id={} failure_category={}",
                         projectId, generationRequestId, failureCategory);
-                return;
+                return failureResponse("NOOP_DUPLICATE", projectId, null, project, null, "NOT_APPLICABLE", 0L);
             }
         }
 
         if ("benchmark".equalsIgnoreCase(failureSource)) {
-            Optional<BenchmarkSubmission> latestSubmission = benchmarkSubmissionRepository.findLatestByProjectIdForUpdate(projectId);
-            failureBenchmarkSubmission = latestSubmission != null ? latestSubmission.orElse(null) : null;
+            if (failureBenchmarkSubmission == null) {
+                failureBenchmarkSubmission = resolveBenchmarkFailureSubmission(projectId, request);
+            }
             failureProjectView = projectViewRepository.findById(projectId).orElse(null);
             if (isDuplicateBenchmarkFailure(
                     project,
@@ -1064,7 +1091,15 @@ public class ProjectRuntimeInternalService {
             )) {
                 log.info("중복 benchmark failure record를 무시합니다: project_id={} benchmark_submission_id={} failure_category={}",
                         projectId, failureBenchmarkSubmission.getBenchmarkSubmissionId(), failureCategory);
-                return;
+                return failureResponse(
+                        "NOOP_DUPLICATE",
+                        projectId,
+                        failureBenchmarkSubmission.getBenchmarkSubmissionId(),
+                        project,
+                        failureBenchmarkSubmission,
+                        "NOT_APPLICABLE",
+                        0L
+                );
             }
         }
 
@@ -1133,7 +1168,13 @@ public class ProjectRuntimeInternalService {
                         benchmarkFailureProgress(request, failureCategory, failureSummary, occurredAt)
                 );
                 benchmarkSubmissionRepository.save(submission);
-                refundCreditIfReserved(submission.getBenchmarkSubmissionId());
+                Optional<CreditEvent> refunded = Optional.ofNullable(
+                        refundCreditIfReserved(submission.getBenchmarkSubmissionId())
+                );
+                benchmarkCreditStatus = refunded
+                        .map(event -> event.getReleasedAmount() > 0 ? "RELEASED" : "ALREADY_SETTLED")
+                        .orElse("ABSENT");
+                benchmarkReleasedAmount = refunded.map(CreditEvent::getReleasedAmount).orElse(0L);
             }
         }
 
@@ -1200,6 +1241,15 @@ public class ProjectRuntimeInternalService {
                 failureCategory,
                 request.retryable()
         );
+        return failureResponse(
+                "APPLIED",
+                projectId,
+                failureBenchmarkSubmission != null ? failureBenchmarkSubmission.getBenchmarkSubmissionId() : null,
+                project,
+                failureBenchmarkSubmission,
+                benchmarkCreditStatus,
+                benchmarkReleasedAmount
+        );
     }
 
     /**
@@ -1210,11 +1260,65 @@ public class ProjectRuntimeInternalService {
      * Other credit errors remain fatal so the callback is retried/reviewed
      * instead of being silently accepted.
      */
-    private void refundCreditIfReserved(UUID referenceId) {
+    private CreditEvent refundCreditIfReserved(UUID referenceId) {
         if (referenceId == null) {
-            return;
+            return null;
         }
-        creditService.refundCreditIfPresent(referenceId);
+        Optional<CreditEvent> released = creditService.refundCreditIfPresent(referenceId);
+        return released != null ? released.orElse(null) : null;
+    }
+
+    private BenchmarkSubmission resolveBenchmarkFailureSubmission(
+            UUID projectId,
+            ProjectFailureRecordRequest request
+    ) {
+        if (request.benchmarkSubmissionId() != null) {
+            return benchmarkSubmissionRepository
+                    .findForUpdateByBenchmarkSubmissionIdAndProjectId(
+                            request.benchmarkSubmissionId(), projectId)
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "benchmark submission does not belong to project"));
+        }
+
+        List<BenchmarkSubmission> candidates = benchmarkSubmissionRepository
+                .findByProjectIdAndStatusOrderBySubmittedAtDesc(
+                        projectId, BenchmarkSubmissionStatus.ANALYZING);
+        if (candidates == null || candidates.isEmpty()) {
+            candidates = benchmarkSubmissionRepository.findLatestByProjectIdForUpdate(projectId)
+                    .filter(candidate -> candidate.getStatus() == BenchmarkSubmissionStatus.ANALYZING)
+                    .map(List::of)
+                    .orElseGet(List::of);
+        }
+        if (candidates.size() != 1) {
+            throw new IllegalArgumentException(
+                    "benchmark failure callback requires an unambiguous submission id");
+        }
+        BenchmarkSubmission candidate = candidates.get(0);
+        return benchmarkSubmissionRepository
+                .findForUpdateByBenchmarkSubmissionIdAndProjectId(
+                        candidate.getBenchmarkSubmissionId(), projectId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "benchmark submission does not belong to project"));
+    }
+
+    private ProjectFailureRecordResponse failureResponse(
+            String status,
+            UUID projectId,
+            UUID benchmarkSubmissionId,
+            Project project,
+            BenchmarkSubmission submission,
+            String creditStatus,
+            long releasedAmount
+    ) {
+        return new ProjectFailureRecordResponse(
+                status,
+                projectId,
+                benchmarkSubmissionId,
+                project.getStatus().name(),
+                submission != null ? submission.getStatus().name() : null,
+                creditStatus,
+                releasedAmount
+        );
     }
 
     private void recordReferenceTemplatePreparationFailure(
@@ -1426,7 +1530,7 @@ public class ProjectRuntimeInternalService {
         return callbackKey(
                 "benchmark_complete",
                 projectId.toString(),
-                request.benchmarkSubmissionId() != null ? request.benchmarkSubmissionId().toString() : "",
+                request.benchmarkSubmissionId().toString(),
                 defaultIfBlank(request.analysisVersion(), DEFAULT_BENCHMARK_ANALYSIS_VERSION)
         );
     }
@@ -1473,9 +1577,12 @@ public class ProjectRuntimeInternalService {
             String errorMessage
     ) {
         return callbackKey(
-                "project_failure",
+                "project_failure:v2",
                 projectId.toString(),
                 failureSource,
+                "benchmark".equalsIgnoreCase(failureSource) && request.benchmarkSubmissionId() != null
+                        ? request.benchmarkSubmissionId().toString()
+                        : "",
                 boundedMachineField(request.signalName(), ""),
                 boundedMachineField(request.operationName(), ""),
                 request.planningSessionId() != null ? request.planningSessionId().toString() : "",
