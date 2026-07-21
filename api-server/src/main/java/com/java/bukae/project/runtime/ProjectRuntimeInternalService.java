@@ -87,6 +87,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 @Slf4j
@@ -931,11 +932,14 @@ public class ProjectRuntimeInternalService {
         }
         LocalDateTime occurredAt = parseOccurredAt(request.occurredAt());
         String failureSummary = defaultIfBlank(request.failureSummary(), "프로젝트 처리 중 오류가 발생했습니다.");
-        String failureCategory = defaultIfBlank(request.failureCategory(), "unknown");
-        String failureSource = defaultIfBlank(request.source(), "project");
+        String failureCategory = boundedMachineField(request.failureCategory(), "unknown");
+        String failureSource = boundedMachineField(request.source(), "project");
         String suggestedAction = defaultIfBlank(request.suggestedAction(), "설정과 입력값을 확인한 뒤 다시 시도해 주세요.");
-        String errorCode = defaultIfBlank(request.errorCode(), failureCategory);
+        String errorCode = boundedMachineField(request.errorCode(), failureCategory);
         String errorMessage = defaultIfBlank(request.errorMessage(), failureSummary);
+        String signalName = boundedMachineField(request.signalName(), "");
+        String operationName = boundedMachineField(request.operationName(), "");
+        String failureStage = boundedMachineField(request.failureStage(), "");
         if ("reference_template_preparation".equalsIgnoreCase(failureSource)) {
             recordReferenceTemplatePreparationFailure(
                     projectId,
@@ -1042,8 +1046,8 @@ public class ProjectRuntimeInternalService {
         }
 
         if ("benchmark".equalsIgnoreCase(failureSource)) {
-            failureBenchmarkSubmission = benchmarkSubmissionRepository.findLatestByProjectIdForUpdate(projectId)
-                    .orElse(null);
+            Optional<BenchmarkSubmission> latestSubmission = benchmarkSubmissionRepository.findLatestByProjectIdForUpdate(projectId);
+            failureBenchmarkSubmission = latestSubmission != null ? latestSubmission.orElse(null) : null;
             failureProjectView = projectViewRepository.findById(projectId).orElse(null);
             if (isDuplicateBenchmarkFailure(
                     project,
@@ -1099,7 +1103,7 @@ public class ProjectRuntimeInternalService {
                 generationRequestRepository.save(generationRequest);
             }
             if (generationRequestId != null) {
-                creditService.refundCredit(generationRequestId);
+                refundCreditIfReserved(generationRequestId);
             }
 
             GenerationView generationView = failureGenerationView != null
@@ -1128,7 +1132,7 @@ public class ProjectRuntimeInternalService {
                         benchmarkFailureProgress(request, failureCategory, failureSummary, occurredAt)
                 );
                 benchmarkSubmissionRepository.save(submission);
-                creditService.refundCredit(submission.getBenchmarkSubmissionId());
+                refundCreditIfReserved(submission.getBenchmarkSubmissionId());
             }
         }
 
@@ -1159,9 +1163,9 @@ public class ProjectRuntimeInternalService {
                 eventType,
                 failureSummary,
                 Map.of(
-                        "signalName", defaultIfBlank(request.signalName(), ""),
-                        "operationName", defaultIfBlank(request.operationName(), ""),
-                        "failureStage", defaultIfBlank(request.failureStage(), ""),
+                        "signalName", signalName,
+                        "operationName", operationName,
+                        "failureStage", failureStage,
                         "failureCategory", failureCategory,
                         "retryable", request.retryable(),
                         "suggestedAction", suggestedAction,
@@ -1195,6 +1199,29 @@ public class ProjectRuntimeInternalService {
                 failureCategory,
                 request.retryable()
         );
+    }
+
+    /**
+     * A failure callback can arrive after a reservation was never created (for
+     * example, validation failed before the credit debit).  That is a valid
+     * no-op: the failure projection must still be committed and should not be
+     * rolled back by a missing ledger row.  Other credit errors remain fatal so
+     * the callback is retried/reviewed instead of being silently accepted.
+     */
+    private void refundCreditIfReserved(UUID referenceId) {
+        if (referenceId == null) {
+            return;
+        }
+        try {
+            creditService.refundCredit(referenceId);
+        } catch (BusinessException exception) {
+            if (exception.getErrorCode() == ErrorCode.NOT_FOUND
+                    || exception.getErrorCode() == ErrorCode.RESOURCE_NOT_FOUND) {
+                log.info("크레딧 예약이 없어 failure refund를 건너뜁니다: reference_id={}", referenceId);
+                return;
+            }
+            throw exception;
+        }
     }
 
     private void recordReferenceTemplatePreparationFailure(
@@ -1235,9 +1262,9 @@ public class ProjectRuntimeInternalService {
                 ProjectEventType.PROJECT_FAILED,
                 failureSummary,
                 Map.of(
-                        "signalName", defaultIfBlank(request.signalName(), ""),
-                        "operationName", defaultIfBlank(request.operationName(), ""),
-                        "failureStage", defaultIfBlank(request.failureStage(), ""),
+                        "signalName", boundedMachineField(request.signalName(), ""),
+                        "operationName", boundedMachineField(request.operationName(), ""),
+                        "failureStage", boundedMachineField(request.failureStage(), ""),
                         "failureCategory", failureCategory,
                         "retryable", request.retryable(),
                         "suggestedAction", defaultIfBlank(request.suggestedAction(), "처음부터 다시 시도해 주세요."),
@@ -1456,8 +1483,8 @@ public class ProjectRuntimeInternalService {
                 "project_failure",
                 projectId.toString(),
                 failureSource,
-                defaultIfBlank(request.signalName(), ""),
-                defaultIfBlank(request.operationName(), ""),
+                boundedMachineField(request.signalName(), ""),
+                boundedMachineField(request.operationName(), ""),
                 request.planningSessionId() != null ? request.planningSessionId().toString() : "",
                 request.attemptId() != null ? request.attemptId().toString() : "",
                 request.generationRequestId() != null ? request.generationRequestId().toString() : "",
@@ -1492,7 +1519,7 @@ public class ProjectRuntimeInternalService {
             LocalDateTime occurredAt
     ) {
         Map<String, Object> progress = new LinkedHashMap<>();
-        progress.put("stage", defaultIfBlank(request.failureStage(), "benchmark_analysis"));
+        progress.put("stage", boundedMachineField(request.failureStage(), "benchmark_analysis"));
         progress.put("stageLabel", "벤치마크 분석 중 오류가 발생했습니다.");
         progress.put("stageIndex", 0);
         progress.put("stageTotal", BenchmarkSubmission.BENCHMARK_PROGRESS_STAGE_TOTAL);
@@ -1972,6 +1999,15 @@ public class ProjectRuntimeInternalService {
 
     private String defaultIfBlank(String value, String fallback) {
         return hasText(value) ? value.trim() : fallback;
+    }
+
+    private String boundedMachineField(String value, String fallback) {
+        String normalized = defaultIfBlank(value, fallback);
+        if (normalized.length() <= 100) {
+            return normalized;
+        }
+        int end = normalized.offsetByCodePoints(0, 100);
+        return normalized.substring(0, end);
     }
 
     private void logOperationalStageEvent(

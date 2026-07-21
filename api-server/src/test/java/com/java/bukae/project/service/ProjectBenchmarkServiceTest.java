@@ -639,6 +639,110 @@ class ProjectBenchmarkServiceTest {
     }
 
     @Test
+    @DisplayName("씬별 대본 조회는 잘못된 script tracks를 scene fallback 없이 unavailable로 반환해야 한다")
+    void getBenchmarkSceneTranscripts_shouldRejectMalformedScriptTracksWithoutSceneFallback() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+        project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.INTAKE_FORM);
+        BenchmarkSubmission submission = BenchmarkSubmission.create(
+                project.getProjectId(),
+                "https://www.youtube.com/shorts/demo",
+                "https://www.youtube.com/shorts/demo",
+                BenchmarkPlatformType.YOUTUBE
+        );
+        BenchmarkAnalysis analysis = BenchmarkAnalysis.builder()
+                .benchmarkAnalysisId(UUID.randomUUID())
+                .projectId(project.getProjectId())
+                .benchmarkSubmissionId(submission.getBenchmarkSubmissionId())
+                .analysisVersion("temporal.benchmark.v3")
+                .status(BenchmarkAnalysisStatus.COMPLETED)
+                .benchmarkProfile(Map.of())
+                .benchmarkDna(Map.of())
+                .riskReport(Map.of())
+                .analysisRawPayload(Map.of(
+                        "benchmark_script_tracks", Map.of(
+                                "version", "benchmark_script_tracks.v1",
+                                "fixed_overlays", "malformed",
+                                "narration_segments", List.of(),
+                                "screen_text_events", List.of()
+                        ),
+                        "benchmark_scene_transcripts", Map.of(
+                                "language", "ko",
+                                "scenes", List.of(Map.of(
+                                        "scene_number", 1,
+                                        "spoken_transcript", "legacy scene fallback"
+                                ))
+                        )
+                ))
+                .completedAt(LocalDateTime.now())
+                .build();
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(submission));
+        given(benchmarkAnalysisRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(analysis));
+
+        BenchmarkSceneTranscriptsResponse response = projectBenchmarkService.getBenchmarkSceneTranscripts(
+                project.getProjectId(),
+                userId
+        );
+
+        assertThat(response.available()).isFalse();
+        assertThat(response.unavailableReason()).isEqualTo("SCENE_TRANSCRIPTS_NOT_COLLECTED_FOR_ANALYSIS_VERSION");
+        assertThat(response.sceneCount()).isZero();
+        assertThat(response.scenes()).isEmpty();
+        assertThat(response.fixedOverlays()).isEmpty();
+        assertThat(response.narrationSegments()).isEmpty();
+        assertThat(response.screenTextEvents()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("유효한 v1 script tracks는 scene 목록 없이도 available 응답을 반환해야 한다")
+    void getBenchmarkSceneTranscripts_shouldExposeValidTracksWithoutScenes() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "테스트");
+        project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.INTAKE_FORM);
+        BenchmarkSubmission submission = BenchmarkSubmission.create(
+                project.getProjectId(),
+                "https://www.youtube.com/shorts/demo",
+                "https://www.youtube.com/shorts/demo",
+                BenchmarkPlatformType.YOUTUBE
+        );
+        BenchmarkAnalysis analysis = BenchmarkAnalysis.builder()
+                .benchmarkAnalysisId(UUID.randomUUID())
+                .projectId(project.getProjectId())
+                .benchmarkSubmissionId(submission.getBenchmarkSubmissionId())
+                .analysisVersion("temporal.benchmark.v3")
+                .status(BenchmarkAnalysisStatus.COMPLETED)
+                .benchmarkProfile(Map.of())
+                .benchmarkDna(Map.of())
+                .riskReport(Map.of())
+                .analysisRawPayload(Map.of("benchmark_script_tracks", validScriptTracks()))
+                .completedAt(LocalDateTime.now())
+                .build();
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(submission));
+        given(benchmarkAnalysisRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId()))
+                .willReturn(Optional.of(analysis));
+
+        BenchmarkSceneTranscriptsResponse response = projectBenchmarkService.getBenchmarkSceneTranscripts(
+                project.getProjectId(),
+                userId
+        );
+
+        assertThat(response.available()).isTrue();
+        assertThat(response.sceneCount()).isZero();
+        assertThat(response.scenes()).isEmpty();
+        assertThat(response.scriptTracksVersion()).isEqualTo("benchmark_script_tracks.v1");
+        assertThat(response.transcriptMode()).isEqualTo("subtitle_dominant");
+        assertThat(response.narrationSegments()).hasSize(1);
+        assertThat(response.screenTextEvents()).hasSize(1);
+    }
+
+    @Test
     @DisplayName("씬별 대본 조회는 normalized scene_transcript를 typed DTO로 반환해야 한다")
     void getBenchmarkSceneTranscripts_shouldReturnAvailableScenesWhenTranscriptPayloadExists() {
         UUID userId = UUID.randomUUID();
@@ -661,6 +765,7 @@ class ProjectBenchmarkServiceTest {
                 .riskReport(Map.of())
                 .analysisRawPayload(Map.of(
                         "benchmark_scene_transcripts", Map.of("language", "ko"),
+                        "benchmark_script_tracks", validScriptTracks(),
                         "token_probe", Map.of(
                                 "transcript_extraction", Map.of("pipeline_route", "subtitle_dominant")
                         ),
@@ -704,6 +809,15 @@ class ProjectBenchmarkServiceTest {
         assertThat(response.sceneCount()).isEqualTo(1);
         assertThat(response.totalDurationSec()).isEqualTo(13.0);
         assertThat(response.transcriptMode()).isEqualTo("subtitle_dominant");
+        assertThat(response.scriptTracksVersion()).isEqualTo("benchmark_script_tracks.v1");
+        assertThat(response.fixedOverlays()).hasSize(1);
+        assertThat(response.fixedOverlays().getFirst().text()).isEqualTo("고정자막");
+        assertThat(response.narrationSegments()).singleElement()
+                .extracting(segment -> segment.text())
+                .isEqualTo("훅 발화");
+        assertThat(response.screenTextEvents()).singleElement()
+                .extracting(segment -> segment.text())
+                .isEqualTo("훅 자막");
         assertThat(response.scenes().getFirst().sceneNumber()).isEqualTo(1);
         assertThat(response.scenes().getFirst().spokenTranscript()).isEqualTo("와, 진짜 한번만 이렇게 먹어보세요");
         assertThat(response.scenes().getFirst().onScreenText()).containsExactly("고정자막 진짜 한번만");
@@ -800,6 +914,7 @@ class ProjectBenchmarkServiceTest {
                                         )
                                 )
                         ),
+                        "benchmark_script_tracks", validScriptTracks(),
                         "normalized_analysis_tabs", Map.of(
                                 "source", Map.of("metadata", Map.of("duration_sec", 38)),
                                 "structure", Map.of("scenes", List.of(Map.of(
@@ -919,7 +1034,8 @@ class ProjectBenchmarkServiceTest {
                                                 Map.entry("notes", "")
                                         )
                                 )
-                        )
+                        ),
+                        "benchmark_script_tracks", validScriptTracks()
                 ))
                 .completedAt(LocalDateTime.now())
                 .build();
@@ -947,6 +1063,37 @@ class ProjectBenchmarkServiceTest {
         assertThat(response.scenes().get(1).displayScript())
                 .isEqualTo("요즘 좋은 AI들이 너무나도 많이 생겨났어요.");
         assertThat(response.scenes().get(1).displayScriptSource()).isEqualTo("narration");
+    }
+
+    private Map<String, Object> validScriptTracks() {
+        return Map.of(
+                "version", "benchmark_script_tracks.v1",
+                "transcript_mode", "subtitle_dominant",
+                "fixed_overlays", List.of(Map.of(
+                        "id", "overlay-1",
+                        "type", "fixed",
+                        "text", "고정자막",
+                        "first_seen_sec", 0.0,
+                        "appearance_start_secs", List.of(0.0),
+                        "source_unit_ids", List.of("unit-1")
+                )),
+                "narration_segments", List.of(Map.of(
+                        "id", "narration-1",
+                        "start_time_sec", 0.0,
+                        "end_time_sec", 1.0,
+                        "text", "훅 발화",
+                        "source_unit_ids", List.of("unit-1"),
+                        "confidence", "OBSERVED"
+                )),
+                "screen_text_events", List.of(Map.of(
+                        "id", "screen-1",
+                        "start_time_sec", 0.0,
+                        "end_time_sec", 1.0,
+                        "text", "훅 자막",
+                        "source_unit_ids", List.of("unit-1"),
+                        "confidence", "OBSERVED"
+                ))
+        );
     }
 
     private void setAuditFields(Object entity) {

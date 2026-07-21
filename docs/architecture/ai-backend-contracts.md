@@ -48,6 +48,9 @@
   - `scene_transcript`는 실제 관찰된 음성/자막/화면 문구만 담고, 분석 요약이나 추정 멘트를 대본처럼 채우지 않는다.
   - backend는 `GET /api/v1/projects/{projectId}/benchmark-analysis/scene-transcripts`에서 최신 완료 분석의 장면별 대본을 typed DTO로 노출한다.
   - `scene-transcripts` 응답의 top-level `transcriptMode`는 AI transcript pipeline route를 전달하며, `subtitle_dominant`이면 프론트는 나레이션 기반 제작 선택을 막는다.
+  - AI worker는 동일 raw payload의 `benchmark_script_tracks`에 `benchmark_script_tracks.v1` 버전, `transcript_mode`, `fixed_overlays`, `narration_segments`, `screen_text_events`를 저장한다.
+  - backend scene-transcripts 응답은 `scriptTracksVersion`, `fixedOverlays`, `narrationSegments`, `screenTextEvents`를 additive로 노출한다. 지원 버전이 없거나 item shape이 malformed이면 `available=false`와 빈 track 배열을 반환하며 기존 `scenes`로 합성하지 않는다.
+  - 유효한 `benchmark_script_tracks.v1`의 `transcript_mode`가 scene-transcripts 응답의 `transcriptMode`가 된다. 기존 scene fields와 endpoint는 유지하고 DB migration/backfill은 하지 않는다.
   - scene별 고정/반복 자막은 `overlayText`로 노출하고, 사용자 발화/본문 자막에 가까운 `onScreenText`와 분리한다.
   - 기존 `/benchmark-analysis` 응답은 무거운 transcript payload를 포함하지 않고 분석 화면용 primary surface만 유지한다.
   - 프론트 8개 카테고리는 Spring에서 서로 다른 category로 보존한다.
@@ -128,7 +131,14 @@
   - `referenceTemplatePayload`는 backend에서 64KB 이하로 제한하며, 사용자가 최종 화면에서 편집한 슬롯/입력 상태를 담는다.
   - workflow generation signal과 generation execution context는 같은 필드를 포함한다.
   - 기존 요청에서 위 필드를 생략하면 `standard`로 처리되어 기존 generation behavior를 유지한다.
-- generation 결과 surface는 `revision_hints`를 함께 담아 scene/script 재작성 포커스를 추적할 수 있어야 한다.
+  - generation 결과 surface는 `revision_hints`를 함께 담아 scene/script 재작성 포커스를 추적할 수 있어야 한다.
+
+## benchmark failure callback 계약
+
+- Temporal `recordProjectFailure` activity는 `{projectId, payload:{...}}` 중첩 envelope를 허용하고 ISO offset timestamp를 application-local `LocalDateTime`으로 정규화한다.
+- `failureCategory`, `source`, `errorCode`, signal/operation/stage 같은 machine field는 영속 컬럼 한도 안으로 bounded canonicalize한다. 원문 exception JSON/trace는 사용자 surface에 저장하지 않는다.
+- benchmark failure는 project/submission/view를 `FAILED`로 투영하고, 동일 callback receipt의 재전달은 event·telemetry·refund를 중복 생성하지 않는다.
+- 해당 benchmark credit reservation이 없으면 refund는 no-op이며 failure projection은 유지된다. 그 외 ledger/DB 오류는 조용히 삼키지 않고 재시도 가능한 실패로 남긴다.
 
 ## 수정 시 같이 볼 곳
 

@@ -49,3 +49,6 @@
 - planning result/failure callback은 `attemptId`가 현재 active attempt와 일치할 때만 projection을 변경한다.
 - generation result/failure callback은 `generationRequestId`가 현재 active generation view와 일치할 때만 projection을 변경한다.
 - stale callback은 정상적인 비동기 지연으로 보고 project 상태를 변경하지 않는다.
+- benchmark 분석 구조 검증 실패는 `recordProjectFailure` activity가 project와 최신 benchmark submission/project view를 `FAILED`로 투영한다. 중첩 Temporal payload와 offset timestamp는 activity 경계에서 정규화하고 machine field는 저장 길이에 맞춘다.
+- 동일 failure callback은 runtime callback receipt를 기준으로 멱등 처리한다. 이미 receipt가 있으면 failure event, telemetry, credit refund를 다시 만들지 않는다.
+- benchmark reservation이 존재하지 않는 failure는 credit refund를 no-op으로 처리하되 FAILED projection은 보존하고, 실제 ledger/DB 오류는 재시도 대상으로 남긴다.

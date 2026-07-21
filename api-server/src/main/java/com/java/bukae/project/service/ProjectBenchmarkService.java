@@ -5,8 +5,10 @@ import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.observability.service.ProductEventRecorder;
 import com.java.bukae.project.dto.request.SubmitBenchmarkRequest;
 import com.java.bukae.project.dto.response.BenchmarkAnalysisResponse;
+import com.java.bukae.project.dto.response.BenchmarkFixedOverlayResponse;
 import com.java.bukae.project.dto.response.BenchmarkSceneTranscriptItemResponse;
 import com.java.bukae.project.dto.response.BenchmarkSceneTranscriptsResponse;
+import com.java.bukae.project.dto.response.BenchmarkScriptTrackSegmentResponse;
 import com.java.bukae.project.dto.response.BenchmarkSubmissionResponse;
 import com.java.bukae.project.entity.BenchmarkAnalysis;
 import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
@@ -61,6 +63,7 @@ public class ProjectBenchmarkService {
     private static final Duration BENCHMARK_CACHE_TTL = Duration.ofDays(7);
     private static final String SCENE_TRANSCRIPTS_PENDING = "BENCHMARK_ANALYSIS_NOT_COMPLETED";
     private static final String SCENE_TRANSCRIPTS_MISSING = "SCENE_TRANSCRIPTS_NOT_COLLECTED_FOR_ANALYSIS_VERSION";
+    private static final String SCRIPT_TRACKS_V1 = "benchmark_script_tracks.v1";
 
     private static final Set<String> ALLOWED_BENCHMARK_FIXTURES = Set.of(
             "product-hook-proof-fastcut",
@@ -330,14 +333,18 @@ public class ProjectBenchmarkService {
                     0,
                     null,
                     null,
+                    null,
+                    List.of(),
+                    List.of(),
+                    List.of(),
                     List.of()
             );
         }
 
         Map<String, Object> rawPayload = copyMap(analysis.getAnalysisRawPayload());
         Map<String, Object> aggregate = copyMap(rawPayload.get("benchmark_scene_transcripts"));
-        List<BenchmarkSceneTranscriptItemResponse> scenes = extractSceneTranscripts(rawPayload);
-        if (scenes.isEmpty()) {
+        ParsedScriptTracks scriptTracks = parseScriptTracks(rawPayload);
+        if (!scriptTracks.available()) {
             return new BenchmarkSceneTranscriptsResponse(
                     projectId,
                     submission.getBenchmarkSubmissionId(),
@@ -353,7 +360,37 @@ public class ProjectBenchmarkService {
                     SCENE_TRANSCRIPTS_MISSING,
                     0,
                     totalDurationSec(rawPayload, List.of()),
-                    transcriptMode(rawPayload),
+                    scriptTracks.transcriptMode(),
+                    null,
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    List.of()
+            );
+        }
+
+        List<BenchmarkSceneTranscriptItemResponse> scenes = extractSceneTranscripts(rawPayload);
+        if (scenes.isEmpty()) {
+            return new BenchmarkSceneTranscriptsResponse(
+                    projectId,
+                    submission.getBenchmarkSubmissionId(),
+                    analysis.getBenchmarkAnalysisId(),
+                    submission.getStatus().name(),
+                    analysis.getStatus().name(),
+                    analysis.getAnalysisVersion(),
+                    submission.getSourceUrl(),
+                    submission.getNormalizedSourceUrl(),
+                    submission.getPlatformType().name(),
+                    firstText(aggregate.get("language"), "ko"),
+                    true,
+                    null,
+                    0,
+                    totalDurationSec(rawPayload, List.of()),
+                    scriptTracks.transcriptMode(),
+                    scriptTracks.version(),
+                    scriptTracks.fixedOverlays(),
+                    scriptTracks.narrationSegments(),
+                    scriptTracks.screenTextEvents(),
                     List.of()
             );
         }
@@ -373,7 +410,11 @@ public class ProjectBenchmarkService {
                 null,
                 scenes.size(),
                 totalDurationSec(rawPayload, scenes),
-                transcriptMode(rawPayload),
+                scriptTracks.transcriptMode(),
+                scriptTracks.version(),
+                scriptTracks.fixedOverlays(),
+                scriptTracks.narrationSegments(),
+                scriptTracks.screenTextEvents(),
                 scenes
         );
     }
@@ -815,6 +856,158 @@ public class ProjectBenchmarkService {
 
     private String trimToNull(String value) {
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private ParsedScriptTracks parseScriptTracks(Map<String, Object> rawPayload) {
+        Object raw = rawPayload.get("benchmark_script_tracks");
+        if (!(raw instanceof Map<?, ?>)) {
+            return ParsedScriptTracks.unavailable();
+        }
+
+        Map<String, Object> tracks = copyMap(raw);
+        if (!SCRIPT_TRACKS_V1.equals(firstText(tracks.get("version")))) {
+            return ParsedScriptTracks.unavailable();
+        }
+
+        List<BenchmarkFixedOverlayResponse> fixedOverlays = parseFixedOverlays(tracks.get("fixed_overlays"));
+        List<BenchmarkScriptTrackSegmentResponse> narrationSegments = parseScriptTrackSegments(
+                tracks.get("narration_segments")
+        );
+        List<BenchmarkScriptTrackSegmentResponse> screenTextEvents = parseScriptTrackSegments(
+                tracks.get("screen_text_events")
+        );
+        if (fixedOverlays == null || narrationSegments == null || screenTextEvents == null) {
+            return ParsedScriptTracks.unavailable();
+        }
+        return new ParsedScriptTracks(
+                true,
+                SCRIPT_TRACKS_V1,
+                firstText(tracks.get("transcript_mode")),
+                fixedOverlays,
+                narrationSegments,
+                screenTextEvents
+        );
+    }
+
+    private List<BenchmarkFixedOverlayResponse> parseFixedOverlays(Object raw) {
+        if (!(raw instanceof Collection<?> collection)) {
+            return null;
+        }
+        List<BenchmarkFixedOverlayResponse> result = new ArrayList<>();
+        for (Object item : collection) {
+            if (!(item instanceof Map<?, ?>)) {
+                return null;
+            }
+            Map<String, Object> overlay = copyMap(item);
+            String id = firstText(overlay.get("id"));
+            String type = firstText(overlay.get("type"));
+            String text = firstText(overlay.get("text"));
+            Double firstSeenSec = doubleValue(overlay.get("first_seen_sec"));
+            List<Double> appearanceStartSecs = parseDoubleList(overlay.get("appearance_start_secs"));
+            List<String> sourceUnitIds = parseTextList(overlay.get("source_unit_ids"));
+            if (!hasText(id)
+                    || !hasText(type)
+                    || !hasText(text)
+                    || firstSeenSec == null
+                    || firstSeenSec < 0
+                    || appearanceStartSecs == null
+                    || appearanceStartSecs.isEmpty()
+                    || sourceUnitIds == null
+                    || sourceUnitIds.isEmpty()) {
+                return null;
+            }
+            result.add(new BenchmarkFixedOverlayResponse(
+                    id,
+                    type,
+                    text,
+                    firstSeenSec,
+                    appearanceStartSecs,
+                    sourceUnitIds
+            ));
+        }
+        return result;
+    }
+
+    private List<BenchmarkScriptTrackSegmentResponse> parseScriptTrackSegments(Object raw) {
+        if (!(raw instanceof Collection<?> collection)) {
+            return null;
+        }
+        List<BenchmarkScriptTrackSegmentResponse> result = new ArrayList<>();
+        for (Object item : collection) {
+            if (!(item instanceof Map<?, ?>)) {
+                return null;
+            }
+            Map<String, Object> segment = copyMap(item);
+            String id = firstText(segment.get("id"));
+            Double startTimeSec = doubleValue(segment.get("start_time_sec"));
+            Double endTimeSec = doubleValue(segment.get("end_time_sec"));
+            String text = firstText(segment.get("text"));
+            String confidence = firstText(segment.get("confidence"));
+            List<String> sourceUnitIds = parseTextList(segment.get("source_unit_ids"));
+            if (!hasText(id)
+                    || startTimeSec == null
+                    || endTimeSec == null
+                    || startTimeSec < 0
+                    || endTimeSec < 0
+                    || endTimeSec < startTimeSec
+                    || !hasText(text)
+                    || !hasText(confidence)
+                    || sourceUnitIds == null
+                    || sourceUnitIds.isEmpty()) {
+                return null;
+            }
+            result.add(new BenchmarkScriptTrackSegmentResponse(
+                    id,
+                    startTimeSec,
+                    endTimeSec,
+                    text,
+                    sourceUnitIds,
+                    confidence
+            ));
+        }
+        return result;
+    }
+
+    private List<Double> parseDoubleList(Object raw) {
+        if (!(raw instanceof Collection<?> collection)) {
+            return null;
+        }
+        List<Double> result = new ArrayList<>();
+        for (Object value : collection) {
+            Double parsed = doubleValue(value);
+            if (parsed == null || parsed < 0) {
+                return null;
+            }
+            result.add(parsed);
+        }
+        return result;
+    }
+
+    private List<String> parseTextList(Object raw) {
+        if (!(raw instanceof Collection<?> collection)) {
+            return null;
+        }
+        List<String> result = new ArrayList<>();
+        for (Object value : collection) {
+            if (!hasText(value)) {
+                return null;
+            }
+            result.add(value.toString().trim());
+        }
+        return result;
+    }
+
+    private record ParsedScriptTracks(
+            boolean available,
+            String version,
+            String transcriptMode,
+            List<BenchmarkFixedOverlayResponse> fixedOverlays,
+            List<BenchmarkScriptTrackSegmentResponse> narrationSegments,
+            List<BenchmarkScriptTrackSegmentResponse> screenTextEvents
+    ) {
+        private static ParsedScriptTracks unavailable() {
+            return new ParsedScriptTracks(false, null, null, List.of(), List.of(), List.of());
+        }
     }
 
     private List<BenchmarkSceneTranscriptItemResponse> extractSceneTranscripts(Map<String, Object> rawPayload) {

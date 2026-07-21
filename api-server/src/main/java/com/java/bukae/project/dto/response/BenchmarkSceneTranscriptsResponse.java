@@ -19,6 +19,10 @@ public record BenchmarkSceneTranscriptsResponse(
         int sceneCount,
         Double totalDurationSec,
         String transcriptMode,
+        String scriptTracksVersion,
+        List<BenchmarkFixedOverlayResponse> fixedOverlays,
+        List<BenchmarkScriptTrackSegmentResponse> narrationSegments,
+        List<BenchmarkScriptTrackSegmentResponse> screenTextEvents,
         List<BenchmarkSceneTranscriptItemResponse> scenes
 ) {
 }

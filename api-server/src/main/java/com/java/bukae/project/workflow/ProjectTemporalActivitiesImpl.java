@@ -290,11 +290,20 @@ public class ProjectTemporalActivitiesImpl implements ProjectTemporalActivities 
     }
 
     private Map<String, Object> nestedPayload(Map<String, Object> request) {
-        Object payload = request.get("payload");
-        if (payload instanceof Map<?, ?> payloadMap) {
-            return copyMap(payloadMap);
+        Map<String, Object> payload = copyMap(request);
+        // Temporal serializes activity arguments as an envelope.  Depending on
+        // the worker/client version, persistence payloads can be wrapped more
+        // than once (for example {projectId, payload: {payload: {...}}}).
+        // Keep unwrapping only the known envelope key and cap the depth so an
+        // arbitrary user payload cannot cause an unbounded walk.
+        for (int depth = 0; depth < 3; depth++) {
+            Object nested = payload.get("payload");
+            if (!(nested instanceof Map<?, ?> nestedMap)) {
+                break;
+            }
+            payload = copyMap(nestedMap);
         }
-        return copyMap(request);
+        return payload;
     }
 
     private Map<String, Object> copyMap(Map<?, ?> source) {

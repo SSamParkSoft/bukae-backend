@@ -1,6 +1,8 @@
 package com.java.bukae.project.runtime;
 
 import com.java.bukae.observability.service.ProductEventRecorder;
+import com.java.bukae.exception.BusinessException;
+import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.project.dto.internal.request.BenchmarkAnalysisCompleteRequest;
 import com.java.bukae.project.dto.internal.request.GenerationCompleteRequest;
 import com.java.bukae.project.dto.internal.request.PlanningResultUpsertRequest;
@@ -81,6 +83,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.doThrow;
 
 @ExtendWith(MockitoExtension.class)
 class ProjectRuntimeInternalServiceTest {
@@ -1441,6 +1444,21 @@ class ProjectRuntimeInternalServiceTest {
         );
         Map<String, Object> rawPayload = new LinkedHashMap<>();
         rawPayload.put("benchmark_scene_transcripts", Map.of("scenes", List.of()));
+        Map<String, Object> scriptTracks = Map.of(
+                "version", "benchmark_script_tracks.v1",
+                "transcript_mode", "mixed_narration_subtitle",
+                "fixed_overlays", List.of(),
+                "narration_segments", List.of(Map.of(
+                        "id", "narration_001",
+                        "start_time_sec", 1.0,
+                        "end_time_sec", 2.0,
+                        "text", "원문 발화",
+                        "source_unit_ids", List.of("s_001"),
+                        "confidence", "HIGH"
+                )),
+                "screen_text_events", List.of()
+        );
+        rawPayload.put("benchmark_script_tracks", scriptTracks);
         rawPayload.put("benchmark_transcript_unit_trace", tracePayload);
         rawPayload.put("scene_script_resolution_debug", Map.of("last_llm_response", Map.of()));
         rawPayload.put("benchmark_subtitle_ocr_raw_payload", Map.of("chunks", List.of()));
@@ -1480,6 +1498,7 @@ class ProjectRuntimeInternalServiceTest {
         verify(benchmarkAnalysisRepository).save(analysisCaptor.capture());
         assertThat(analysisCaptor.getValue().getAnalysisRawPayload())
                 .containsKey("benchmark_scene_transcripts")
+                .containsEntry("benchmark_script_tracks", scriptTracks)
                 .doesNotContainKeys(
                         "benchmark_transcript_unit_trace",
                         "scene_script_resolution_debug",
@@ -1620,6 +1639,231 @@ class ProjectRuntimeInternalServiceTest {
         ArgumentCaptor<ProjectEvent> eventCaptor = ArgumentCaptor.forClass(ProjectEvent.class);
         verify(projectEventRepository).save(eventCaptor.capture());
         assertThat(eventCaptor.getValue().getEventType()).isEqualTo(ProjectEventType.BENCHMARK_ANALYSIS_FAILED);
+    }
+
+    @Test
+    @DisplayName("failure callback은 offset timestamp를 wall-clock LocalDateTime으로 정규화하고 machine field 길이를 제한해야 한다")
+    void recordProjectFailure_shouldNormalizeOffsetAndBoundMachineFields() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "bounded failure 프로젝트");
+        String oversized = "x".repeat(240);
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+
+        projectRuntimeInternalService.recordProjectFailure(
+                project.getProjectId(),
+                new ProjectFailureRecordRequest(
+                        oversized,
+                        oversized,
+                        oversized,
+                        oversized,
+                        "자연어 실패 설명",
+                        true,
+                        "다시 시도해 주세요.",
+                        oversized,
+                        "2026-05-18T22:28:57.113+09:00",
+                        oversized,
+                        "긴 오류 메시지",
+                        null,
+                        null,
+                        null,
+                        null
+                )
+        );
+
+        assertThat(project.getStatus()).isEqualTo(ProjectStatus.FAILED);
+        assertThat(project.getLastErrorCode()).hasSize(100);
+        ArgumentCaptor<ProjectView> viewCaptor = ArgumentCaptor.forClass(ProjectView.class);
+        verify(projectViewRepository).save(viewCaptor.capture());
+        assertThat(viewCaptor.getValue().getStatus()).isEqualTo(ProjectStatus.FAILED);
+        assertThat(viewCaptor.getValue().getLastFailureCategory()).hasSize(100);
+        assertThat(viewCaptor.getValue().getLastFailureSource()).hasSize(100);
+        assertThat(viewCaptor.getValue().getLastFailureOccurredAt())
+                .isEqualTo(LocalDateTime.parse("2026-05-18T22:28:57.113"));
+    }
+
+    @Test
+    @DisplayName("malformed occurredAt은 failure projection을 중단하지 않고 서버 시각으로 대체해야 한다")
+    void recordProjectFailure_shouldFallbackMalformedOccurredAt() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "malformed occurredAt 프로젝트");
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+
+        projectRuntimeInternalService.recordProjectFailure(
+                project.getProjectId(),
+                benchmarkFailureRequest("not-a-timestamp")
+        );
+
+        ArgumentCaptor<ProjectView> viewCaptor = ArgumentCaptor.forClass(ProjectView.class);
+        verify(projectViewRepository).save(viewCaptor.capture());
+        assertThat(viewCaptor.getValue().getLastFailureOccurredAt()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("benchmark submission이 없어도 terminal failure projection은 저장되어야 한다")
+    void recordProjectFailure_shouldBeSafeWithoutSubmission() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "missing reservation failure 프로젝트");
+        project.updateStatus(ProjectStatus.BENCHMARK_ANALYZING, ProjectCurrentStep.BENCHMARK_ANALYSIS);
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkSubmissionRepository.findLatestByProjectIdForUpdate(project.getProjectId()))
+                .willReturn(Optional.empty());
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+
+        projectRuntimeInternalService.recordProjectFailure(
+                project.getProjectId(),
+                benchmarkFailureRequest()
+        );
+
+        assertThat(project.getStatus()).isEqualTo(ProjectStatus.FAILED);
+        verify(projectEventRepository).save(any(ProjectEvent.class));
+        verify(creditService, never()).refundCredit(any());
+    }
+
+    @Test
+    @DisplayName("benchmark credit reservation이 없으면 refund만 no-op 처리하고 실패 projection을 남겨야 한다")
+    void recordProjectFailure_shouldIgnoreMissingBenchmarkReservation() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "benchmark missing reservation 프로젝트");
+        project.updateStatus(ProjectStatus.BENCHMARK_ANALYZING, ProjectCurrentStep.BENCHMARK_ANALYSIS);
+        BenchmarkSubmission submission = BenchmarkSubmission.create(
+                project.getProjectId(),
+                "https://example.com/video",
+                "https://example.com/video",
+                BenchmarkPlatformType.YOUTUBE
+        );
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(benchmarkSubmissionRepository.findLatestByProjectIdForUpdate(project.getProjectId()))
+                .willReturn(Optional.of(submission));
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+        doThrow(new BusinessException(ErrorCode.NOT_FOUND))
+                .when(creditService).refundCredit(submission.getBenchmarkSubmissionId());
+
+        projectRuntimeInternalService.recordProjectFailure(
+                project.getProjectId(),
+                benchmarkFailureRequest()
+        );
+
+        assertThat(project.getStatus()).isEqualTo(ProjectStatus.FAILED);
+        assertThat(submission.getStatus()).isEqualTo(BenchmarkSubmissionStatus.FAILED);
+        verify(benchmarkSubmissionRepository).save(submission);
+        verify(projectEventRepository).save(any(ProjectEvent.class));
+        verify(creditService).refundCredit(submission.getBenchmarkSubmissionId());
+    }
+
+    @Test
+    @DisplayName("credit reservation이 없는 generation failure는 refund만 no-op 처리하고 실패 projection을 남겨야 한다")
+    void recordProjectFailure_shouldIgnoreMissingGenerationReservation() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "generation missing reservation 프로젝트");
+        project.updateStatus(ProjectStatus.GENERATION_IN_PROGRESS, ProjectCurrentStep.GENERATION);
+        GenerationRequest generationRequest = GenerationRequest.create(
+                project.getProjectId(), UUID.randomUUID(), "single", 1, "prompt", "model");
+        UUID generationRequestId = generationRequest.getGenerationRequestId();
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(generationRequestRepository.findByGenerationRequestIdAndProjectId(
+                generationRequestId, project.getProjectId())).willReturn(Optional.of(generationRequest));
+        given(generationViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+        doThrow(new BusinessException(ErrorCode.NOT_FOUND)).when(creditService).refundCredit(generationRequestId);
+
+        projectRuntimeInternalService.recordProjectFailure(
+                project.getProjectId(),
+                new ProjectFailureRecordRequest(
+                        "requestGeneration",
+                        "handle_generation",
+                        "GENERATION",
+                        "generation_failed",
+                        "생성에 실패했습니다.",
+                        true,
+                        "다시 시도해 주세요.",
+                        "generation",
+                        "2026-05-18T22:28:57.113+09:00",
+                        "generation_failed",
+                        "provider failed",
+                        null,
+                        null,
+                        generationRequestId,
+                        null
+                )
+        );
+
+        assertThat(project.getStatus()).isEqualTo(ProjectStatus.FAILED);
+        assertThat(generationRequest.getStatus()).isEqualTo(GenerationStatus.FAILED);
+        verify(projectEventRepository).save(any(ProjectEvent.class));
+        verify(creditService).refundCredit(generationRequestId);
+    }
+
+    @Test
+    @DisplayName("동일 failure callback은 receipt/event/refund를 한 번만 처리해야 한다")
+    void recordProjectFailure_shouldDeduplicateReceiptEventAndRefund() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "idempotent failure 프로젝트");
+        project.updateStatus(ProjectStatus.GENERATION_IN_PROGRESS, ProjectCurrentStep.GENERATION);
+        GenerationRequest generationRequest = GenerationRequest.create(
+                project.getProjectId(), UUID.randomUUID(), "single", 1, "prompt", "model");
+        UUID generationRequestId = generationRequest.getGenerationRequestId();
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(generationRequestRepository.findByGenerationRequestIdAndProjectId(
+                generationRequestId, project.getProjectId())).willReturn(Optional.of(generationRequest));
+        given(generationViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+        given(callbackReceiptRepository.existsByIdempotencyKey(any())).willReturn(false, true);
+
+        ProjectFailureRecordRequest request = new ProjectFailureRecordRequest(
+                "requestGeneration",
+                "handle_generation",
+                "GENERATION",
+                "generation_failed",
+                "생성에 실패했습니다.",
+                true,
+                "다시 시도해 주세요.",
+                "generation",
+                "2026-05-18T22:28:57.113+09:00",
+                "generation_failed",
+                "provider failed",
+                null,
+                null,
+                generationRequestId,
+                null
+        );
+
+        projectRuntimeInternalService.recordProjectFailure(project.getProjectId(), request);
+        projectRuntimeInternalService.recordProjectFailure(project.getProjectId(), request);
+
+        verify(callbackReceiptRepository, times(1)).saveAndFlush(any());
+        verify(projectEventRepository, times(1)).save(any(ProjectEvent.class));
+        verify(creditService, times(1)).refundCredit(generationRequestId);
+    }
+
+    private ProjectFailureRecordRequest benchmarkFailureRequest() {
+        return benchmarkFailureRequest("2026-05-18T22:28:57.113+09:00");
+    }
+
+    private ProjectFailureRecordRequest benchmarkFailureRequest(String occurredAt) {
+        return new ProjectFailureRecordRequest(
+                "submitBenchmark",
+                "handle_benchmark_submission",
+                "scene_summary",
+                "benchmark_quality_failed",
+                "분석 생성에 실패했습니다.",
+                false,
+                "다시 시도해 주세요.",
+                "benchmark",
+                occurredAt,
+                "benchmark_quality_failed",
+                "scene summary failed",
+                null,
+                null,
+                null,
+                null
+        );
     }
 
     @Test

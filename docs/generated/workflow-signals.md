@@ -35,6 +35,14 @@
 - brief revision 요청
 - generation 요청
 
+## benchmark failure persistence activity
+
+- activity: `recordProjectFailure`
+- input envelope: `{ projectId, payload }`; payload는 `signalName`, `operationName`, `failureStage`, `failureCategory`, `failureSummary`, `retryable`, `suggestedAction`, `source`, `occurredAt`, `errorCode`, `errorMessage`를 포함할 수 있다.
+- benchmark source는 최신 submission/project view를 `FAILED`로 투영하고 `BENCHMARK_ANALYSIS_FAILED` event를 기록한다.
+- callback receipt idempotency key가 이미 있으면 성공/no-op으로 처리하며 refund/event/telemetry를 재생성하지 않는다.
+- reservation이 없는 failure는 refund 없이도 terminal projection을 커밋하고, 내부 errorMessage/JSON/trace는 사용자 응답에 노출하지 않는다.
+
 ## 사용자 경험 매핑
 
 - benchmark 제출
