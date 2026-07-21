@@ -204,6 +204,16 @@ class CreditPolicyPersistencePostgresTest {
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void absentSystemFailureRelease_shouldCommitAsEmptyWithoutCreatingRefundLedgerRows() {
+        UUID absentReference = UUID.randomUUID();
+
+        assertThat(creditLedgerService.releaseSystemFailureIfPresent(absentReference)).isEmpty();
+        assertThat(creditEventRepository.findEventIdByReference(absentReference, CreditEventType.RESERVATION))
+                .isEmpty();
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void insufficientReservation_shouldRollbackBucketWalletAndEvent() {
         UUID userId = createUser();
         betaCreditGrantService.ensureGranted(userId);

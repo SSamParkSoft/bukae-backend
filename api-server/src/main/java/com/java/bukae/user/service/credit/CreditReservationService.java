@@ -84,6 +84,15 @@ public class CreditReservationService {
     }
 
     @Transactional
+    public Optional<CreditEvent> releaseSystemFailureIfPresent(UUID referenceId) {
+        if (referenceId == null) {
+            return Optional.empty();
+        }
+        Optional<UUID> eventId = eventRepository.findEventIdByReference(referenceId, CreditEventType.RESERVATION);
+        return eventId.map(id -> settle(id, 0L, CreditSettlementReason.SYSTEM_FAILURE));
+    }
+
+    @Transactional
     public CreditEvent commitByReference(UUID referenceId) {
         UUID eventId = eventRepository.findEventIdByReference(referenceId, CreditEventType.RESERVATION)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));

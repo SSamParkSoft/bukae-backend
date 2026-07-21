@@ -1204,24 +1204,16 @@ public class ProjectRuntimeInternalService {
     /**
      * A failure callback can arrive after a reservation was never created (for
      * example, validation failed before the credit debit).  That is a valid
-     * no-op: the failure projection must still be committed and should not be
-     * rolled back by a missing ledger row.  Other credit errors remain fatal so
-     * the callback is retried/reviewed instead of being silently accepted.
+     * no-op: the credit ledger owns the absent-safe lookup and keeps the
+     * failure projection transaction free of a caught runtime exception.
+     * Other credit errors remain fatal so the callback is retried/reviewed
+     * instead of being silently accepted.
      */
     private void refundCreditIfReserved(UUID referenceId) {
         if (referenceId == null) {
             return;
         }
-        try {
-            creditService.refundCredit(referenceId);
-        } catch (BusinessException exception) {
-            if (exception.getErrorCode() == ErrorCode.NOT_FOUND
-                    || exception.getErrorCode() == ErrorCode.RESOURCE_NOT_FOUND) {
-                log.info("크레딧 예약이 없어 failure refund를 건너뜁니다: reference_id={}", referenceId);
-                return;
-            }
-            throw exception;
-        }
+        creditService.refundCreditIfPresent(referenceId);
     }
 
     private void recordReferenceTemplatePreparationFailure(

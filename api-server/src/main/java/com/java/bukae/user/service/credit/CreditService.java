@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Optional;
 import java.util.UUID;
 
 import io.github.resilience4j.retry.annotation.Retry;
@@ -111,6 +112,15 @@ public class CreditService {
                 if (jobId == null)
                         throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
                 return creditLedgerService.releaseSystemFailure(jobId);
+        }
+
+        @Transactional
+        @Retry(name = "creditTransaction")
+        public Optional<CreditEvent> refundCreditIfPresent(UUID jobId) {
+                if (jobId == null) {
+                        return Optional.empty();
+                }
+                return creditLedgerService.releaseSystemFailureIfPresent(jobId);
         }
 
         @Transactional

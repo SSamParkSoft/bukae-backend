@@ -83,7 +83,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.doThrow;
 
 @ExtendWith(MockitoExtension.class)
 class ProjectRuntimeInternalServiceTest {
@@ -1635,7 +1634,7 @@ class ProjectRuntimeInternalServiceTest {
 
         verify(projectRepository).save(project);
         verify(benchmarkSubmissionRepository).save(submission);
-        verify(creditService).refundCredit(submission.getBenchmarkSubmissionId());
+        verify(creditService).refundCreditIfPresent(submission.getBenchmarkSubmissionId());
         ArgumentCaptor<ProjectEvent> eventCaptor = ArgumentCaptor.forClass(ProjectEvent.class);
         verify(projectEventRepository).save(eventCaptor.capture());
         assertThat(eventCaptor.getValue().getEventType()).isEqualTo(ProjectEventType.BENCHMARK_ANALYSIS_FAILED);
@@ -1720,7 +1719,7 @@ class ProjectRuntimeInternalServiceTest {
 
         assertThat(project.getStatus()).isEqualTo(ProjectStatus.FAILED);
         verify(projectEventRepository).save(any(ProjectEvent.class));
-        verify(creditService, never()).refundCredit(any());
+        verify(creditService, never()).refundCreditIfPresent(any());
     }
 
     @Test
@@ -1740,8 +1739,8 @@ class ProjectRuntimeInternalServiceTest {
         given(benchmarkSubmissionRepository.findLatestByProjectIdForUpdate(project.getProjectId()))
                 .willReturn(Optional.of(submission));
         given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
-        doThrow(new BusinessException(ErrorCode.NOT_FOUND))
-                .when(creditService).refundCredit(submission.getBenchmarkSubmissionId());
+        given(creditService.refundCreditIfPresent(submission.getBenchmarkSubmissionId()))
+                .willReturn(Optional.empty());
 
         projectRuntimeInternalService.recordProjectFailure(
                 project.getProjectId(),
@@ -1752,7 +1751,7 @@ class ProjectRuntimeInternalServiceTest {
         assertThat(submission.getStatus()).isEqualTo(BenchmarkSubmissionStatus.FAILED);
         verify(benchmarkSubmissionRepository).save(submission);
         verify(projectEventRepository).save(any(ProjectEvent.class));
-        verify(creditService).refundCredit(submission.getBenchmarkSubmissionId());
+        verify(creditService).refundCreditIfPresent(submission.getBenchmarkSubmissionId());
     }
 
     @Test
@@ -1770,7 +1769,7 @@ class ProjectRuntimeInternalServiceTest {
                 generationRequestId, project.getProjectId())).willReturn(Optional.of(generationRequest));
         given(generationViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
         given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
-        doThrow(new BusinessException(ErrorCode.NOT_FOUND)).when(creditService).refundCredit(generationRequestId);
+        given(creditService.refundCreditIfPresent(generationRequestId)).willReturn(Optional.empty());
 
         projectRuntimeInternalService.recordProjectFailure(
                 project.getProjectId(),
@@ -1796,7 +1795,7 @@ class ProjectRuntimeInternalServiceTest {
         assertThat(project.getStatus()).isEqualTo(ProjectStatus.FAILED);
         assertThat(generationRequest.getStatus()).isEqualTo(GenerationStatus.FAILED);
         verify(projectEventRepository).save(any(ProjectEvent.class));
-        verify(creditService).refundCredit(generationRequestId);
+        verify(creditService).refundCreditIfPresent(generationRequestId);
     }
 
     @Test
@@ -1839,7 +1838,7 @@ class ProjectRuntimeInternalServiceTest {
 
         verify(callbackReceiptRepository, times(1)).saveAndFlush(any());
         verify(projectEventRepository, times(1)).save(any(ProjectEvent.class));
-        verify(creditService, times(1)).refundCredit(generationRequestId);
+        verify(creditService, times(1)).refundCreditIfPresent(generationRequestId);
     }
 
     private ProjectFailureRecordRequest benchmarkFailureRequest() {

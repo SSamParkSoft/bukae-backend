@@ -69,6 +69,10 @@ public class CreditLedgerService {
     public CreditEvent releaseSystemFailure(UUID referenceId) {
         return reservationService.settleByReference(referenceId, 0L, CreditSettlementReason.SYSTEM_FAILURE);
     }
+
+    public Optional<CreditEvent> releaseSystemFailureIfPresent(UUID referenceId) {
+        return reservationService.releaseSystemFailureIfPresent(referenceId);
+    }
     public CreditEvent releaseAmount(UUID referenceId, long releasedAmount) {
         return reservationService.settleReleaseAmountByReference(referenceId, releasedAmount);
     }
