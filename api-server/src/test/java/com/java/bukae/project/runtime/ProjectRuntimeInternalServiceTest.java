@@ -1,5 +1,6 @@
 package com.java.bukae.project.runtime;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.observability.service.ProductEventRecorder;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
@@ -56,6 +57,8 @@ import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectRuntimeCallbackReceiptRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
 import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
+import com.java.bukae.project.dto.response.ProjectDetailResponse;
+import com.java.bukae.project.service.ProjectResponseAssembler;
 import com.java.bukae.user.service.credit.CreditCostPolicy;
 import com.java.bukae.user.service.credit.CreditService;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
@@ -1683,6 +1686,80 @@ class ProjectRuntimeInternalServiceTest {
     }
 
     @Test
+    @DisplayName("project public failure response는 raw worker error 대신 safe summary만 노출해야 한다")
+    void recordProjectFailure_shouldKeepRawWorkerErrorOutOfPublicProjectResponse() throws Exception {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "safe failure response 프로젝트");
+        String failureSummary = "분석 생성에 실패했습니다. 다시 시도해 주세요.";
+        String rawWorkerError = "{\"stack\":\"java.lang.IllegalStateException: provider secret=top-secret\",\"debug\":true}";
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+
+        projectRuntimeInternalService.recordProjectFailure(
+                project.getProjectId(),
+                new ProjectFailureRecordRequest(
+                        "submitBenchmark",
+                        "handle_benchmark_submission",
+                        "scene_summary",
+                        "benchmark_quality_failed",
+                        failureSummary,
+                        false,
+                        "다시 시도해 주세요.",
+                        "benchmark",
+                        "2026-05-18T22:28:57.113+09:00",
+                        "benchmark_quality_failed",
+                        rawWorkerError,
+                        null,
+                        null
+                )
+        );
+
+        ArgumentCaptor<ProjectView> viewCaptor = ArgumentCaptor.forClass(ProjectView.class);
+        verify(projectViewRepository).save(viewCaptor.capture());
+        ProjectView savedView = viewCaptor.getValue();
+        ProjectDetailResponse response = new ProjectResponseAssembler(generationViewRepository)
+                .toProjectDetail(project, savedView);
+        String publicJson = new ObjectMapper().findAndRegisterModules().writeValueAsString(response);
+
+        assertThat(project.getLastErrorMessage()).isEqualTo(failureSummary);
+        assertThat(response.lastErrorMessage()).isEqualTo(failureSummary);
+        assertThat(response.failure().message()).isEqualTo(failureSummary);
+        assertThat(publicJson).contains(failureSummary).doesNotContain(rawWorkerError);
+    }
+
+    @Test
+    @DisplayName("bounded machine field는 emoji code point 기준으로 안전하게 절단해야 한다")
+    void boundedMachineField_shouldHandleSurrogatePairsByCodePoint() {
+        String emoji = "\uD83D\uDE00";
+        String fiftyOneEmoji = emoji.repeat(51);
+        String oneHundredOneEmoji = emoji.repeat(101);
+
+        Project firstProject = Project.create(UUID.randomUUID(), "51 emoji failure 프로젝트");
+        given(projectRepository.findById(firstProject.getProjectId())).willReturn(Optional.of(firstProject));
+        given(projectViewRepository.findById(firstProject.getProjectId())).willReturn(Optional.empty());
+        projectRuntimeInternalService.recordProjectFailure(
+                firstProject.getProjectId(),
+                benchmarkFailureRequest(fiftyOneEmoji, fiftyOneEmoji)
+        );
+
+        Project secondProject = Project.create(UUID.randomUUID(), "101 emoji failure 프로젝트");
+        given(projectRepository.findById(secondProject.getProjectId())).willReturn(Optional.of(secondProject));
+        given(projectViewRepository.findById(secondProject.getProjectId())).willReturn(Optional.empty());
+        projectRuntimeInternalService.recordProjectFailure(
+                secondProject.getProjectId(),
+                benchmarkFailureRequest(oneHundredOneEmoji, oneHundredOneEmoji)
+        );
+
+        assertThat(firstProject.getLastErrorCode()).isEqualTo(fiftyOneEmoji);
+        assertThat(firstProject.getLastErrorCode().codePointCount(0, firstProject.getLastErrorCode().length()))
+                .isEqualTo(51);
+        assertThat(secondProject.getLastErrorCode().codePointCount(0, secondProject.getLastErrorCode().length()))
+                .isEqualTo(100);
+        assertThat(secondProject.getLastErrorCode()).isEqualTo(emoji.repeat(100));
+    }
+
+    @Test
     @DisplayName("malformed occurredAt은 failure projection을 중단하지 않고 서버 시각으로 대체해야 한다")
     void recordProjectFailure_shouldFallbackMalformedOccurredAt() {
         UUID userId = UUID.randomUUID();
@@ -1865,12 +1942,30 @@ class ProjectRuntimeInternalServiceTest {
         );
     }
 
+    private ProjectFailureRecordRequest benchmarkFailureRequest(String failureCategory, String errorCode) {
+        return new ProjectFailureRecordRequest(
+                "submitBenchmark",
+                "handle_benchmark_submission",
+                "scene_summary",
+                failureCategory,
+                "분석 생성에 실패했습니다.",
+                false,
+                "다시 시도해 주세요.",
+                "benchmark",
+                "2026-05-18T22:28:57.113+09:00",
+                errorCode,
+                "provider failed",
+                null,
+                null
+        );
+    }
+
     @Test
     @DisplayName("generation 실패 기록 재전송은 실패 이벤트를 다시 저장하지 않아야 한다")
     void recordProjectFailure_shouldIgnoreDuplicateGenerationFailure() {
         UUID userId = UUID.randomUUID();
         Project project = Project.create(userId, "중복 generation 실패 프로젝트");
-        project.markFailed("generation_quality_failed", "script generation failed");
+        project.markFailed("generation_quality_failed", "생성에 실패했습니다. 다시 시도해 주세요.");
         GenerationRequest generationRequest = GenerationRequest.create(
                 project.getProjectId(),
                 UUID.randomUUID(),
@@ -2092,7 +2187,7 @@ class ProjectRuntimeInternalServiceTest {
     void recordProjectFailure_shouldIgnoreDuplicateBenchmarkFailure() {
         UUID userId = UUID.randomUUID();
         Project project = Project.create(userId, "중복 benchmark 실패 프로젝트");
-        project.markFailed("benchmark_quality_failed", "scene summary failed");
+        project.markFailed("benchmark_quality_failed", "분석 생성에 실패했습니다. 다시 시도해 주세요.");
         BenchmarkSubmission submission = BenchmarkSubmission.create(
                 project.getProjectId(),
                 "https://example.com/video",
