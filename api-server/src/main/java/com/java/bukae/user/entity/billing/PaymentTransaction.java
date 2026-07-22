@@ -1,7 +1,6 @@
 package com.java.bukae.user.entity.billing;
 
 import com.java.bukae.common.BaseTimeEntity;
-import com.java.bukae.user.entity.subscription.ProductCode;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -25,9 +24,12 @@ import java.util.UUID;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 @Table(name = "payment_transactions",
-        uniqueConstraints = @UniqueConstraint(
-                name = "uk_payment_transactions_idempotency_key",
-                columnNames = "idempotency_key"))
+        uniqueConstraints = {
+                @UniqueConstraint(name = "uk_payment_transactions_idempotency_key",
+                        columnNames = "idempotency_key"),
+                @UniqueConstraint(name = "uk_payment_transactions_provider_order_id",
+                        columnNames = "provider_order_id")
+        })
 public class PaymentTransaction extends BaseTimeEntity {
     @Id
     @Column(name = "payment_transaction_id", nullable = false, columnDefinition = "uuid")
@@ -38,7 +40,7 @@ public class PaymentTransaction extends BaseTimeEntity {
 
     @Enumerated(EnumType.STRING)
     @Column(name = "product_code", nullable = false, length = 30)
-    private ProductCode productCode;
+    private BillingProductCode productCode;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 30)
@@ -66,6 +68,12 @@ public class PaymentTransaction extends BaseTimeEntity {
     @Column(name = "subscription_id", columnDefinition = "uuid")
     private UUID subscriptionId;
 
+    @Column(name = "provider_order_id", length = 64)
+    private String providerOrderId;
+
+    @Column(name = "top_up_purchase_id", columnDefinition = "uuid")
+    private UUID topUpPurchaseId;
+
     @Column(name = "paid_at")
     private LocalDateTime paidAt;
 
@@ -85,14 +93,41 @@ public class PaymentTransaction extends BaseTimeEntity {
     }
 
     public void markPaid(UUID activatedSubscriptionId, LocalDateTime at) {
+        markPaidForSubscription(activatedSubscriptionId, at);
+    }
+
+    public void markPaidForSubscription(UUID activatedSubscriptionId, LocalDateTime at) {
         if (status == PaymentTransactionStatus.PAID) return;
         if (status != PaymentTransactionStatus.CREATED || activatedSubscriptionId == null || at == null) {
             throw new IllegalStateException("결제 대기 상태만 구독 활성화로 전환할 수 있습니다.");
         }
         this.status = PaymentTransactionStatus.PAID;
         this.subscriptionId = activatedSubscriptionId;
+        this.topUpPurchaseId = null;
         this.paidAt = at;
         this.statusChangedAt = at;
+    }
+
+    public void markPaidForTopUp(UUID purchaseId, LocalDateTime at) {
+        if (status == PaymentTransactionStatus.PAID) return;
+        if (status != PaymentTransactionStatus.CREATED || purchaseId == null || at == null) {
+            throw new IllegalStateException("결제 대기 상태만 충전 확정으로 전환할 수 있습니다.");
+        }
+        this.status = PaymentTransactionStatus.PAID;
+        this.subscriptionId = null;
+        this.topUpPurchaseId = purchaseId;
+        this.paidAt = at;
+        this.statusChangedAt = at;
+    }
+
+    public void attachProviderOrderId(String orderId) {
+        if (orderId == null || orderId.isBlank()) {
+            throw new IllegalArgumentException("provider order id must not be blank");
+        }
+        if (providerOrderId != null && !providerOrderId.equals(orderId)) {
+            throw new IllegalStateException("payment transaction already has a different provider order id");
+        }
+        providerOrderId = orderId;
     }
 
     public void markReviewRequired(String reason) {

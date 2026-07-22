@@ -2,9 +2,9 @@ package com.java.bukae.user.repository.billing;
 
 import com.java.bukae.config.JpaConfig;
 import com.java.bukae.user.entity.billing.PaymentOrigin;
+import com.java.bukae.user.entity.billing.BillingProductCode;
 import com.java.bukae.user.entity.billing.PaymentTransaction;
 import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
-import com.java.bukae.user.entity.subscription.ProductCode;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -45,7 +45,7 @@ class PaymentTransactionRepositoryTest {
         return PaymentTransaction.builder()
                 .paymentTransactionId(UUID.randomUUID())
                 .userId(userId)
-                .productCode(ProductCode.PRO_MONTHLY)
+                .productCode(BillingProductCode.PRO_MONTHLY)
                 .status(PaymentTransactionStatus.PAID)
                 .paymentOrigin(PaymentOrigin.MANUAL_TEST)
                 .amountKrw(13_800L)

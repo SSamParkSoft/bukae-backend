@@ -1,14 +1,14 @@
 package com.java.bukae.user.dto.billing;
 
 import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
-import com.java.bukae.user.entity.subscription.ProductCode;
+import com.java.bukae.user.entity.billing.BillingProductCode;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
 
 public record BillingTransactionSummaryResponse(
         UUID paymentTransactionId,
-        ProductCode productCode,
+        BillingProductCode productCode,
         PaymentTransactionStatus status,
         long amountKrw,
         String currency,

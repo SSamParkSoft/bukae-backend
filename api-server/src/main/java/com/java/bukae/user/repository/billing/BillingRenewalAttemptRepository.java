@@ -1,0 +1,41 @@
+package com.java.bukae.user.repository.billing;
+
+import com.java.bukae.user.entity.billing.BillingRenewalAttempt;
+import com.java.bukae.user.entity.billing.BillingRenewalAttemptStatus;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+public interface BillingRenewalAttemptRepository extends JpaRepository<BillingRenewalAttempt, UUID> {
+
+    Optional<BillingRenewalAttempt> findByLogicalRenewalKeyAndAttemptNumber(
+            String logicalRenewalKey, int attemptNumber);
+
+    Optional<BillingRenewalAttempt> findByProviderOrderId(String providerOrderId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT attempt FROM BillingRenewalAttempt attempt WHERE attempt.renewalAttemptId = :id")
+    Optional<BillingRenewalAttempt> findByIdForUpdate(@Param("id") UUID renewalAttemptId);
+
+    @Query(value = """
+            SELECT *
+            FROM billing_renewal_attempts
+            WHERE status = 'PENDING'
+              AND COALESCE(retry_at, original_due_at) <= :now
+            ORDER BY COALESCE(retry_at, original_due_at), renewal_attempt_id
+            LIMIT :batchSize
+            FOR UPDATE SKIP LOCKED
+            """, nativeQuery = true)
+    List<BillingRenewalAttempt> findDueForUpdateSkipLocked(
+            @Param("now") LocalDateTime now,
+            @Param("batchSize") int batchSize);
+
+    long countByStatus(BillingRenewalAttemptStatus status);
+}

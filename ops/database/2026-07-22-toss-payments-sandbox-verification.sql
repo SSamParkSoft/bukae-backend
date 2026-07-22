@@ -124,6 +124,10 @@ BEGIN
           AND conname = 'ck_billing_payment_methods_status')
        OR NOT EXISTS (
         SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.billing_payment_methods'::regclass
+          AND conname = 'ck_billing_payment_methods_lifecycle')
+       OR NOT EXISTS (
+        SELECT 1 FROM pg_constraint
         WHERE conrelid = 'public.billing_renewal_attempts'::regclass
           AND conname = 'uk_billing_renewal_attempts_logical_attempt')
        OR NOT EXISTS (

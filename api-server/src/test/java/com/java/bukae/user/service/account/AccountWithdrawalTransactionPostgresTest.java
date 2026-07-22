@@ -17,6 +17,7 @@ import com.java.bukae.user.entity.account.UserStatus;
 import com.java.bukae.user.entity.auth.RefreshToken;
 import com.java.bukae.user.entity.billing.PaymentOrigin;
 import com.java.bukae.user.entity.billing.PaymentTransaction;
+import com.java.bukae.user.entity.billing.BillingProductCode;
 import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
 import com.java.bukae.user.entity.credit.CreditAllocation;
 import com.java.bukae.user.entity.credit.CreditBucket;
@@ -442,7 +443,7 @@ class AccountWithdrawalTransactionPostgresTest {
 
     private void seedPayment(UUID userId) {
         paymentRepository.save(PaymentTransaction.builder()
-                .paymentTransactionId(UUID.randomUUID()).userId(userId).productCode(ProductCode.PRO_MONTHLY)
+                .paymentTransactionId(UUID.randomUUID()).userId(userId).productCode(BillingProductCode.PRO_MONTHLY)
                 .status(PaymentTransactionStatus.PAID).paymentOrigin(PaymentOrigin.MANUAL_TEST)
                 .amountKrw(13_800L).currency("KRW").idempotencyKey("payment:" + UUID.randomUUID())
                 .statusChangedAt(LocalDateTime.now()).paidAt(LocalDateTime.now()).build());

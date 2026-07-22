@@ -132,6 +132,12 @@ CREATE TABLE IF NOT EXISTS public.billing_payment_methods (
         CHECK (provider = 'TOSS'),
     CONSTRAINT ck_billing_payment_methods_status
         CHECK (status IN ('ACTIVE', 'DISABLED', 'DELETED')),
+    CONSTRAINT ck_billing_payment_methods_lifecycle
+        CHECK (
+            (status = 'ACTIVE' AND active AND deleted_at IS NULL)
+            OR (status = 'DISABLED' AND NOT active AND deleted_at IS NULL)
+            OR (status = 'DELETED' AND NOT active AND deleted_at IS NOT NULL)
+        ),
     CONSTRAINT fk_billing_payment_methods_user
         FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE RESTRICT
 );

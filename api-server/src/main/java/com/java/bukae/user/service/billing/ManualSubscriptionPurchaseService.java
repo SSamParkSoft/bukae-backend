@@ -5,6 +5,7 @@ import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.user.config.BillingProperties;
 import com.java.bukae.user.dto.billing.SubscriptionPurchaseResponse;
 import com.java.bukae.user.entity.billing.PaymentOrigin;
+import com.java.bukae.user.entity.billing.BillingProductCode;
 import com.java.bukae.user.entity.billing.PaymentTransaction;
 import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
 import com.java.bukae.user.entity.subscription.ProductCode;
@@ -52,7 +53,8 @@ public class ManualSubscriptionPurchaseService {
         transactionRepository.lockIdempotencyKey(idempotencyKey);
         var existing = transactionRepository.findByIdempotencyKeyForUpdate(idempotencyKey);
         existing.ifPresent(found -> {
-            if (!found.getUserId().equals(userId) || found.getProductCode() != productCode) {
+            if (!found.getUserId().equals(userId)
+                    || found.getProductCode() != billingProductCode(productCode)) {
                 throw new BusinessException(ErrorCode.CREDIT_IDEMPOTENCY_CONFLICT);
             }
         });
@@ -61,7 +63,7 @@ public class ManualSubscriptionPurchaseService {
                 .orElseGet(() -> transactionRepository.save(PaymentTransaction.builder()
                         .paymentTransactionId(UUID.randomUUID())
                         .userId(userId)
-                        .productCode(productCode)
+                        .productCode(billingProductCode(productCode))
                         .status(PaymentTransactionStatus.CREATED)
                         .paymentOrigin(PaymentOrigin.MANUAL_TEST)
                         .amountKrw(priceOf(productCode))
@@ -128,11 +130,28 @@ public class ManualSubscriptionPurchaseService {
                 : catalog.proSixMonth().monthlyCredits();
     }
 
+    private long creditsOf(BillingProductCode productCode) {
+        return productCode == BillingProductCode.PRO_MONTHLY
+                ? catalog.proMonthly().monthlyCredits()
+                : catalog.proSixMonth().monthlyCredits();
+    }
+
+    private BillingProductCode billingProductCode(ProductCode productCode) {
+        return BillingProductCode.valueOf(productCode.name());
+    }
+
+    private ProductCode subscriptionProductCode(BillingProductCode productCode) {
+        if (productCode == BillingProductCode.TOP_UP_7000) {
+            throw new IllegalStateException("top-up transaction cannot be returned as a subscription purchase");
+        }
+        return ProductCode.valueOf(productCode.name());
+    }
+
     private SubscriptionPurchaseResponse response(PaymentTransaction transaction, long grantedCredits) {
         return new SubscriptionPurchaseResponse(
                 transaction.getPaymentTransactionId(),
                 transaction.getSubscriptionId(),
-                transaction.getProductCode(),
+                subscriptionProductCode(transaction.getProductCode()),
                 transaction.getStatus(),
                 transaction.getAmountKrw(),
                 grantedCredits);

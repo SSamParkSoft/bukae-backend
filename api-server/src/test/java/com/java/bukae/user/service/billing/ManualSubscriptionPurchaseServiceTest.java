@@ -4,6 +4,7 @@ import com.java.bukae.exception.BusinessException;
 import com.java.bukae.user.config.BillingProperties;
 import com.java.bukae.user.dto.billing.SubscriptionPurchaseResponse;
 import com.java.bukae.user.entity.billing.PaymentTransaction;
+import com.java.bukae.user.entity.billing.BillingProductCode;
 import com.java.bukae.user.entity.billing.PaymentOrigin;
 import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
 import com.java.bukae.user.entity.subscription.ProductCode;
@@ -147,7 +148,8 @@ class ManualSubscriptionPurchaseServiceTest {
 
     private PaymentTransaction newTransaction(UUID userId, ProductCode productCode, String key, long amount) {
         return PaymentTransaction.builder()
-                .paymentTransactionId(UUID.randomUUID()).userId(userId).productCode(productCode)
+                .paymentTransactionId(UUID.randomUUID()).userId(userId)
+                .productCode(BillingProductCode.valueOf(productCode.name()))
                 .status(PaymentTransactionStatus.CREATED).paymentOrigin(PaymentOrigin.MANUAL_TEST)
                 .amountKrw(amount).currency("KRW").idempotencyKey(key)
                 .statusChangedAt(LocalDateTime.of(2026, 7, 15, 13, 0)).build();

@@ -16,6 +16,7 @@ import com.java.bukae.user.dto.billing.BillingTransactionPageResponse;
 import com.java.bukae.user.dto.billing.BillingTransactionSummaryResponse;
 import com.java.bukae.user.dto.billing.BillingRefundStatus;
 import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
+import com.java.bukae.user.entity.billing.BillingProductCode;
 import com.java.bukae.user.entity.subscription.ProductCode;
 import com.java.bukae.user.service.billing.BillingTransactionQueryService;
 import io.github.bucket4j.Bucket;
@@ -108,7 +109,7 @@ class BillingHistoryControllerTest {
     void returnsAuthenticatedTransactionListEvenWhenPurchaseIsDisabled() throws Exception {
         UUID transactionId = UUID.randomUUID();
         BillingTransactionSummaryResponse item = new BillingTransactionSummaryResponse(
-                transactionId, ProductCode.PRO_MONTHLY, PaymentTransactionStatus.PAID,
+                transactionId, BillingProductCode.PRO_MONTHLY, PaymentTransactionStatus.PAID,
                 13_800L, "KRW", LocalDateTime.of(2026, 7, 15, 12, 30),
                 LocalDateTime.of(2026, 7, 15, 12, 29), true);
         given(queryService.getTransactions(principal.getId(), 0, 20))
@@ -125,7 +126,7 @@ class BillingHistoryControllerTest {
     void returnsTransactionDetail() throws Exception {
         UUID transactionId = UUID.randomUUID();
         BillingTransactionDetailResponse detail = new BillingTransactionDetailResponse(
-                transactionId, "BKA-12345678", ProductCode.PRO_MONTHLY, PaymentTransactionStatus.PAID,
+                transactionId, "BKA-12345678", BillingProductCode.PRO_MONTHLY, PaymentTransactionStatus.PAID,
                 13_800L, "KRW", LocalDateTime.of(2026, 7, 15, 12, 30),
                 LocalDateTime.of(2026, 7, 15, 12, 29), LocalDateTime.of(2026, 7, 15, 12, 30),
                 LocalDateTime.of(2026, 7, 15, 12, 30), LocalDateTime.of(2026, 8, 15, 12, 30),

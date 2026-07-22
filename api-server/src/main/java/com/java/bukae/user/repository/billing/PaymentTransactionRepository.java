@@ -24,6 +24,14 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
     Optional<PaymentTransaction> findByPaymentTransactionIdAndUserId(
             UUID paymentTransactionId, UUID userId);
 
+    Optional<PaymentTransaction> findByProviderOrderId(String providerOrderId);
+
+    Optional<PaymentTransaction> findByTopUpPurchaseId(UUID topUpPurchaseId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT payment FROM PaymentTransaction payment WHERE payment.providerOrderId = :providerOrderId")
+    Optional<PaymentTransaction> findByProviderOrderIdForUpdate(@Param("providerOrderId") String providerOrderId);
+
     @Query(value = "SELECT pg_advisory_xact_lock(hashtextextended(CAST(:key AS text), 935))", nativeQuery = true)
     void lockIdempotencyKey(@Param("key") String key);
 

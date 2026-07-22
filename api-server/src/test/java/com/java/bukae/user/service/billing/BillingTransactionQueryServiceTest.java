@@ -6,6 +6,7 @@ import com.java.bukae.user.dto.billing.BillingRefundStatus;
 import com.java.bukae.user.dto.billing.BillingTransactionDetailResponse;
 import com.java.bukae.user.dto.billing.BillingTransactionPageResponse;
 import com.java.bukae.user.entity.billing.PaymentOrigin;
+import com.java.bukae.user.entity.billing.BillingProductCode;
 import com.java.bukae.user.entity.billing.PaymentTransaction;
 import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
 import com.java.bukae.user.entity.subscription.ProductCode;
@@ -55,7 +56,7 @@ class BillingTransactionQueryServiceTest {
         assertThat(response.items()).singleElement().satisfies(item -> {
             assertThat(item.currency()).isEqualTo("KRW");
             assertThat(item.testPayment()).isTrue();
-            assertThat(item.productCode()).isEqualTo(ProductCode.PRO_SIX_MONTH);
+            assertThat(item.productCode()).isEqualTo(BillingProductCode.PRO_SIX_MONTH);
         });
     }
 
@@ -86,7 +87,7 @@ class BillingTransactionQueryServiceTest {
         payment = PaymentTransaction.builder()
                 .paymentTransactionId(paymentId)
                 .userId(userId)
-                .productCode(ProductCode.PRO_SIX_MONTH)
+                .productCode(BillingProductCode.PRO_SIX_MONTH)
                 .status(PaymentTransactionStatus.PAID)
                 .amountKrw(41_400L)
                 .idempotencyKey("test-key")
@@ -171,7 +172,7 @@ class BillingTransactionQueryServiceTest {
         return PaymentTransaction.builder()
                 .paymentTransactionId(UUID.randomUUID())
                 .userId(userId)
-                .productCode(ProductCode.PRO_SIX_MONTH)
+                .productCode(BillingProductCode.PRO_SIX_MONTH)
                 .status(PaymentTransactionStatus.PAID)
                 .amountKrw(41_400L)
                 .idempotencyKey(UUID.randomUUID().toString())

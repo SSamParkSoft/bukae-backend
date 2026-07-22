@@ -102,6 +102,13 @@ class TossBillingSchemaPostgresTest {
         insertPaymentMethod(jdbc, paymentMethodId, userId);
         assertThatThrownBy(() -> insertPaymentMethod(jdbc, UUID.randomUUID(), userId))
                 .isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> jdbc.update("""
+                INSERT INTO public.billing_payment_methods(
+                    payment_method_id, user_id, provider, customer_key, billing_key_ciphertext,
+                    encryption_key_version, status, active, registered_at, created_at, updated_at, version)
+                VALUES (?, ?, 'TOSS', ?, 'v1:encrypted', 1, 'DISABLED', true, now(), now(), now(), 0)
+                """, UUID.randomUUID(), userId, "customer-invalid-lifecycle-" + userId))
+                .isInstanceOf(RuntimeException.class);
 
         insertRenewalAttempt(jdbc, subscriptionId, paymentMethodId, "renewal-1", "renewal-order-1");
         assertThatThrownBy(() -> insertRenewalAttempt(
@@ -127,6 +134,10 @@ class TossBillingSchemaPostgresTest {
                        subscription_id, paid_at, receipt_url, status_changed_at, version
                 FROM public.payment_transactions WHERE payment_transaction_id = ?
                 """, paymentId)).isEqualTo(legacyPayment);
+
+        try (ConfigurableApplicationContext validation = startApplication("validate")) {
+            assertThat(validation.isActive()).isTrue();
+        }
 
         org.testcontainers.containers.Container.ExecResult verification = executeSql(
                 "2026-07-22-toss-payments-sandbox-verification.sql",
