@@ -12,4 +12,12 @@ public record BillingProperties(
             paymentAdapter = "disabled";
         }
     }
+
+    public boolean tossEnabled() {
+        return purchaseEnabled && "toss".equalsIgnoreCase(paymentAdapter);
+    }
+
+    public boolean tossAdapterSelected() {
+        return "toss".equalsIgnoreCase(paymentAdapter);
+    }
 }

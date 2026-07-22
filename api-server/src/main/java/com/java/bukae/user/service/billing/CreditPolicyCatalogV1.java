@@ -1,5 +1,6 @@
 package com.java.bukae.user.service.billing;
 
+import com.java.bukae.user.entity.billing.BillingProductCode;
 import org.springframework.stereotype.Component;
 
 import java.time.Period;
@@ -45,6 +46,20 @@ public class CreditPolicyCatalogV1 {
 
     public TopUpProduct topUp() {
         return TOP_UP;
+    }
+
+    public long priceKrw(BillingProductCode productCode) {
+        return switch (productCode) {
+            case PRO_MONTHLY -> 13_800L;
+            case PRO_SIX_MONTH -> 41_400L;
+            case TOP_UP_7000 -> 10_000L;
+        };
+    }
+
+    public long credits(BillingProductCode productCode) {
+        return switch (productCode) {
+            case PRO_MONTHLY, PRO_SIX_MONTH, TOP_UP_7000 -> 7_000L;
+        };
     }
 
     public record BetaPlan(long initialCredits) {
