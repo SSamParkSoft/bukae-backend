@@ -9,10 +9,13 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.client.RestClient;
+import com.java.bukae.user.config.TossPaymentsProperties;
 
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.net.URI;
 import java.util.Objects;
 
 /**
@@ -31,6 +34,7 @@ import java.util.Objects;
 public class AppConfig {
 
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
+    public static final Duration TOSS_REST_READ_TIMEOUT = Duration.ofSeconds(65);
 
     /**
      * <h3>[기본] 일반용 RestTemplate</h3>
@@ -46,6 +50,16 @@ public class AppConfig {
     @Primary
     public RestTemplate restTemplate(RestTemplateBuilder builder) {
         return createRestTemplate(builder, Duration.ofSeconds(10), "Default");
+    }
+
+    @Bean(name = "tossRestClient")
+    public RestClient tossRestClient(TossPaymentsProperties properties) {
+        URI apiBaseUrl = Objects.requireNonNull(properties.apiBaseUrl(),
+                "Toss API base URL must be configured");
+        return RestClient.builder()
+                .baseUrl(apiBaseUrl.toString())
+                .requestFactory(createJdkRequestFactory(TOSS_REST_READ_TIMEOUT))
+                .build();
     }
 
     @Bean(name = "slackRestTemplate")
