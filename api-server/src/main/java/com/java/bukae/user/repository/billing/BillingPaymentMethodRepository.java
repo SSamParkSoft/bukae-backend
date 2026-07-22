@@ -24,4 +24,9 @@ public interface BillingPaymentMethodRepository extends JpaRepository<BillingPay
     Optional<BillingPaymentMethod> findActiveByUserIdAndProviderForUpdate(
             @Param("userId") UUID userId,
             @Param("provider") String provider);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT method FROM BillingPaymentMethod method WHERE method.checkoutSessionId = :checkoutSessionId")
+    Optional<BillingPaymentMethod> findByCheckoutSessionIdForUpdate(
+            @Param("checkoutSessionId") UUID checkoutSessionId);
 }

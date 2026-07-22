@@ -34,6 +34,9 @@ public class BillingPaymentMethod extends BaseTimeEntity {
     @Column(name = "user_id", nullable = false, columnDefinition = "uuid")
     private UUID userId;
 
+    @Column(name = "checkout_session_id", columnDefinition = "uuid")
+    private UUID checkoutSessionId;
+
     @Column(name = "provider", nullable = false, length = 30)
     private String provider;
 

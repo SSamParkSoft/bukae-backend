@@ -99,8 +99,11 @@ class TossBillingSchemaPostgresTest {
                 .isInstanceOf(RuntimeException.class);
 
         UUID paymentMethodId = UUID.randomUUID();
-        insertPaymentMethod(jdbc, paymentMethodId, userId);
-        assertThatThrownBy(() -> insertPaymentMethod(jdbc, UUID.randomUUID(), userId))
+        insertPaymentMethod(jdbc, paymentMethodId, userId, checkoutId);
+        assertThat(jdbc.queryForObject(
+                "SELECT checkout_session_id FROM public.billing_payment_methods WHERE payment_method_id = ?",
+                UUID.class, paymentMethodId)).isEqualTo(checkoutId);
+        assertThatThrownBy(() -> insertPaymentMethod(jdbc, UUID.randomUUID(), userId, checkoutId))
                 .isInstanceOf(RuntimeException.class);
         assertThatThrownBy(() -> jdbc.update("""
                 INSERT INTO public.billing_payment_methods(
@@ -223,13 +226,15 @@ class TossBillingSchemaPostgresTest {
                 """, checkoutId, userId, "customer-" + userId, providerOrderId, idempotencyKey);
     }
 
-    private void insertPaymentMethod(JdbcTemplate jdbc, UUID paymentMethodId, UUID userId) {
+    private void insertPaymentMethod(
+            JdbcTemplate jdbc, UUID paymentMethodId, UUID userId, UUID checkoutSessionId) {
         jdbc.update("""
                 INSERT INTO public.billing_payment_methods(
                     payment_method_id, user_id, provider, customer_key, billing_key_ciphertext,
-                    encryption_key_version, status, active, registered_at, created_at, updated_at, version)
-                VALUES (?, ?, 'TOSS', ?, 'v1:encrypted', 1, 'ACTIVE', true, now(), now(), now(), 0)
-                """, paymentMethodId, userId, "customer-" + userId);
+                    encryption_key_version, status, active, registered_at, created_at, updated_at, version,
+                    checkout_session_id)
+                VALUES (?, ?, 'TOSS', ?, 'v1:encrypted', 1, 'ACTIVE', true, now(), now(), now(), 0, ?)
+                """, paymentMethodId, userId, "customer-" + userId, checkoutSessionId);
     }
 
     private void seedSubscription(JdbcTemplate jdbc, UUID subscriptionId, UUID userId) {

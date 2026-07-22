@@ -96,7 +96,10 @@ public class BillingCheckoutSession extends BaseTimeEntity {
     }
 
     public void markAuthenticated() {
-        requireStatus(BillingCheckoutStatus.CREATED);
+        if (status == BillingCheckoutStatus.AUTHENTICATED) return;
+        if (status != BillingCheckoutStatus.CREATED && status != BillingCheckoutStatus.CONFIRMING) {
+            throw new IllegalStateException("checkout session is not authenticatable");
+        }
         status = BillingCheckoutStatus.AUTHENTICATED;
     }
 
@@ -121,6 +124,14 @@ public class BillingCheckoutSession extends BaseTimeEntity {
         }
         status = BillingCheckoutStatus.FAILED;
         failureCode = code == null || code.isBlank() ? "PAYMENT_FAILED" : code;
+    }
+
+    public void markReviewRequired(String code) {
+        if (status == BillingCheckoutStatus.PAID) {
+            throw new IllegalStateException("paid checkout session cannot require review");
+        }
+        status = BillingCheckoutStatus.REVIEW_REQUIRED;
+        failureCode = code == null || code.isBlank() ? "BILLING_REVIEW_REQUIRED" : code;
     }
 
     public void expire() {

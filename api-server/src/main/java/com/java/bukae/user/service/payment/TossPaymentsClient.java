@@ -117,6 +117,23 @@ public final class TossPaymentsClient {
                 .body(Map.of("cancelAmount", amount, "cancelReason", reason)));
     }
 
+    public void deleteBillingKey(String billingKey) {
+        requireText(billingKey, "billing key");
+        try {
+            restClient.delete()
+                    .uri("/v1/billing/{billingKey}", billingKey)
+                    .headers(this::applyHeaders)
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (RestClientResponseException exception) {
+            throw providerFailure(exception);
+        } catch (ResourceAccessException exception) {
+            throw unknown("NETWORK_TIMEOUT", exception);
+        } catch (RestClientException exception) {
+            throw unknown("CLIENT_ERROR", exception);
+        }
+    }
+
     private BillingAuthorization executeAuthorization(RestClient.RequestHeadersSpec<?> request) {
         try {
             BillingAuthorization response = request.retrieve().body(BillingAuthorization.class);
@@ -227,7 +244,22 @@ public final class TossPaymentsClient {
     public record BillingAuthorization(
             String billingKey,
             String customerKey,
-            String authenticatedAt
+            String authenticatedAt,
+            Card card
     ) {
+        public BillingAuthorization(String billingKey, String customerKey, String authenticatedAt) {
+            this(billingKey, customerKey, authenticatedAt, null);
+        }
+
+        public String cardCompany() {
+            return card == null ? null : card.company();
+        }
+
+        public String cardNumber() {
+            return card == null ? null : card.number();
+        }
+    }
+
+    public record Card(String company, String number) {
     }
 }

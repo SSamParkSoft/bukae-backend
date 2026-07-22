@@ -50,7 +50,7 @@ class TossPaymentsClientTest {
                         {"authKey":"auth-key","customerKey":"bukae_c_customer"}
                         """))
                 .andRespond(withSuccess("""
-                        {"billingKey":"billing-key","customerKey":"bukae_c_customer","authenticatedAt":"2026-07-22T10:00:00Z"}
+                        {"billingKey":"billing-key","customerKey":"bukae_c_customer","authenticatedAt":"2026-07-22T10:00:00Z","card":{"company":"현대","number":"1234-****-****-5678"}}
                         """, MediaType.APPLICATION_JSON));
 
         TossPaymentsClient.BillingAuthorization authorization = client.issueBillingKey(
@@ -58,6 +58,8 @@ class TossPaymentsClientTest {
 
         assertThat(authorization.billingKey()).isEqualTo("billing-key");
         assertThat(authorization.customerKey()).isEqualTo("bukae_c_customer");
+        assertThat(authorization.cardCompany()).isEqualTo("현대");
+        assertThat(authorization.cardNumber()).isEqualTo("1234-****-****-5678");
         server.verify();
     }
 
@@ -103,6 +105,10 @@ class TossPaymentsClientTest {
                         {"cancelAmount":3000,"cancelReason":"user request"}
                         """))
                 .andRespond(withSuccess(paymentJson, MediaType.APPLICATION_JSON));
+        server.expect(requestTo("https://api.toss.test/v1/billing/billing-key"))
+                .andExpect(method(org.springframework.http.HttpMethod.DELETE))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, BASIC))
+                .andRespond(withStatus(HttpStatus.NO_CONTENT));
 
         assertThat(client.chargeBilling("billing-key", "bukae_c_customer", "order-1", "Pro monthly", 13800)
                 .orderId()).isEqualTo("order-1");
@@ -115,6 +121,7 @@ class TossPaymentsClientTest {
         assertThat(client.getPaymentByOrderId("order-1").totalAmount()).isEqualTo(13800);
         assertThat(client.cancel("payment-key", 3000, "user request", "refund-attempt-1").currency())
                 .isEqualTo("KRW");
+        client.deleteBillingKey("billing-key");
         server.verify();
     }
 

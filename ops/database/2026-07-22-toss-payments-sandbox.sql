@@ -113,6 +113,7 @@ CREATE TABLE IF NOT EXISTS public.billing_checkout_sessions (
 CREATE TABLE IF NOT EXISTS public.billing_payment_methods (
     payment_method_id uuid PRIMARY KEY,
     user_id uuid NOT NULL,
+    checkout_session_id uuid,
     provider varchar(30) NOT NULL,
     customer_key varchar(64) NOT NULL,
     billing_key_ciphertext text NOT NULL,
@@ -139,12 +140,19 @@ CREATE TABLE IF NOT EXISTS public.billing_payment_methods (
             OR (status = 'DELETED' AND NOT active AND deleted_at IS NOT NULL)
         ),
     CONSTRAINT fk_billing_payment_methods_user
-        FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE RESTRICT
+        FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_billing_payment_methods_checkout_session
+        FOREIGN KEY (checkout_session_id)
+        REFERENCES public.billing_checkout_sessions(checkout_session_id) ON DELETE RESTRICT
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS ux_billing_payment_methods_active_user_provider
     ON public.billing_payment_methods (user_id, provider)
     WHERE active;
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_billing_payment_methods_checkout_session
+    ON public.billing_payment_methods (checkout_session_id)
+    WHERE checkout_session_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS public.billing_renewal_attempts (
     renewal_attempt_id uuid PRIMARY KEY,
