@@ -12,6 +12,9 @@ import java.util.UUID;
 
 public interface BillingCheckoutSessionRepository extends JpaRepository<BillingCheckoutSession, UUID> {
 
+    @Query(value = "SELECT pg_advisory_xact_lock(hashtextextended(CAST(:key AS text), 934))", nativeQuery = true)
+    void lockIdempotencyKey(@Param("key") String key);
+
     Optional<BillingCheckoutSession> findByUserIdAndIdempotencyKey(UUID userId, String idempotencyKey);
 
     Optional<BillingCheckoutSession> findByProviderOrderId(String providerOrderId);
