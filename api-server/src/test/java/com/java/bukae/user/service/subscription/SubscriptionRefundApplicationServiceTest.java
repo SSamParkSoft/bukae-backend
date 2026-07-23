@@ -13,6 +13,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
@@ -86,7 +87,7 @@ class SubscriptionRefundApplicationServiceTest {
         when(transactions.prepare(eq(subscriptionId), any())).thenReturn(prepared);
         when(transactions.markProviderCallStarted(subscriptionId, attemptId)).thenReturn(started);
         when(port.refund(subscriptionId, 41_400L, attemptId)).thenReturn(RefundOutcome.UNKNOWN);
-        when(port.status(subscriptionId, attemptId)).thenReturn(RefundOutcome.UNKNOWN);
+        when(port.status(subscriptionId, 41_400L, attemptId)).thenReturn(RefundOutcome.UNKNOWN);
         when(transactions.recordProviderStatus(eq(subscriptionId), eq(attemptId),
                 eq(SubscriptionRefundProviderStatus.UNKNOWN), anyString())).thenReturn(unknown);
         when(transactions.markReviewRequired(eq(subscriptionId), eq(attemptId), anyString())).thenReturn(review);
@@ -97,9 +98,38 @@ class SubscriptionRefundApplicationServiceTest {
         service.reconcileRefund(subscriptionId);
 
         verify(port, times(1)).refund(subscriptionId, 41_400L, attemptId);
-        verify(port, times(1)).status(subscriptionId, attemptId);
+        verify(port, times(1)).status(subscriptionId, 41_400L, attemptId);
         verify(transactions, never()).complete(any(), any(), any());
         verify(transactions, never()).compensate(any(), any(), any());
+    }
+
+    @Test
+    void permanentProviderRejectionReturnsRestoredSubscriptionWithExplicitReasonPath() {
+        SubscriptionRefundTransactionService transactions = mock(SubscriptionRefundTransactionService.class);
+        SubscriptionRefundPort port = mock(SubscriptionRefundPort.class);
+        when(port.enabled()).thenReturn(true);
+        UUID subscriptionId = UUID.randomUUID();
+        UUID attemptId = UUID.randomUUID();
+        var prepared = new SubscriptionRefundPreparation(
+                subscriptionId, attemptId, 6_900L, SubscriptionRefundProviderStatus.PREPARED);
+        var started = new SubscriptionRefundPreparation(
+                subscriptionId, attemptId, 6_900L, SubscriptionRefundProviderStatus.CALL_STARTED);
+        var failed = new SubscriptionRefundPreparation(
+                subscriptionId, attemptId, 6_900L, SubscriptionRefundProviderStatus.FAILED);
+        Subscription restored = mock(Subscription.class);
+        when(transactions.prepare(eq(subscriptionId), any())).thenReturn(prepared);
+        when(transactions.markProviderCallStarted(subscriptionId, attemptId)).thenReturn(started);
+        when(port.refund(subscriptionId, 6_900L, attemptId)).thenReturn(RefundOutcome.FAILED);
+        when(transactions.recordProviderStatus(eq(subscriptionId), eq(attemptId),
+                eq(SubscriptionRefundProviderStatus.FAILED), anyString())).thenReturn(failed);
+        when(transactions.compensate(eq(subscriptionId), eq(attemptId), any(), anyString()))
+                .thenReturn(restored);
+
+        Subscription result = service(transactions, port).requestRefund(subscriptionId);
+
+        assertThat(result).isSameAs(restored);
+        verify(transactions).compensate(eq(subscriptionId), eq(attemptId), any(),
+                eq("SUBSCRIPTION_REFUND_PROVIDER_REJECTED"));
     }
 
     private SubscriptionRefundApplicationService service(

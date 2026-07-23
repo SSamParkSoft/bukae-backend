@@ -70,7 +70,7 @@ class TossPaymentsClientTest {
         TossPaymentsClient client = new TossPaymentsClient(
                 builder.baseUrl("https://api.toss.test").build(), properties());
         String paymentJson = """
-                {"paymentKey":"payment-key","orderId":"order-1","status":"DONE","totalAmount":13800,"currency":"KRW","receipt":{"url":"https://receipt.toss.test/payment-key"}}
+                {"paymentKey":"payment-key","orderId":"order-1","status":"DONE","totalAmount":13800,"balanceAmount":10800,"currency":"KRW","receipt":{"url":"https://receipt.toss.test/payment-key"},"cancels":[{"transactionKey":"cancel-1","cancelAmount":3000,"cancelReason":"user request","canceledAt":"2026-07-22T11:00:00+09:00","cancelStatus":"DONE"}]}
                 """;
 
         server.expect(requestTo("https://api.toss.test/v1/billing/billing-key"))
@@ -108,7 +108,7 @@ class TossPaymentsClientTest {
         server.expect(requestTo("https://api.toss.test/v1/billing/billing-key"))
                 .andExpect(method(org.springframework.http.HttpMethod.DELETE))
                 .andExpect(header(HttpHeaders.AUTHORIZATION, BASIC))
-                .andRespond(withStatus(HttpStatus.NO_CONTENT));
+                .andRespond(withStatus(HttpStatus.OK));
 
         assertThat(client.chargeBilling("billing-key", "bukae_c_customer", "order-1", "Pro monthly", 13800)
                 .orderId()).isEqualTo("order-1");
@@ -118,6 +118,13 @@ class TossPaymentsClientTest {
         assertThat(lookedUpPayment.status()).isEqualTo("DONE");
         assertThat(lookedUpPayment.receiptUrl())
                 .isEqualTo("https://receipt.toss.test/payment-key");
+        assertThat(lookedUpPayment.balanceAmount()).isEqualTo(10_800L);
+        assertThat(lookedUpPayment.cancels()).singleElement()
+                .satisfies(cancel -> {
+                    assertThat(cancel.transactionKey()).isEqualTo("cancel-1");
+                    assertThat(cancel.cancelAmount()).isEqualTo(3_000L);
+                    assertThat(cancel.cancelStatus()).isEqualTo("DONE");
+                });
         assertThat(client.getPaymentByOrderId("order-1").totalAmount()).isEqualTo(13800);
         assertThat(client.cancel("payment-key", 3000, "user request", "refund-attempt-1").currency())
                 .isEqualTo("KRW");

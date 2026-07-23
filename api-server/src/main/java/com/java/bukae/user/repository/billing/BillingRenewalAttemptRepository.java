@@ -47,6 +47,9 @@ public interface BillingRenewalAttemptRepository extends JpaRepository<BillingRe
     boolean existsBySourceSubscriptionIdAndStatusIn(
             UUID sourceSubscriptionId, java.util.Collection<BillingRenewalAttemptStatus> statuses);
 
+    boolean existsByPaymentMethodIdAndStatusIn(
+            UUID paymentMethodId, java.util.Collection<BillingRenewalAttemptStatus> statuses);
+
     @Query(value = """
             SELECT EXISTS (
                 SELECT 1 FROM billing_renewal_attempts

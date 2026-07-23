@@ -14,9 +14,13 @@ import java.util.Collection;
 import java.util.UUID;
 
 import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
+import com.java.bukae.user.entity.billing.PaymentOrigin;
 
 public interface PaymentTransactionRepository extends JpaRepository<PaymentTransaction, UUID> {
     boolean existsByUserIdAndStatusIn(UUID userId, Collection<PaymentTransactionStatus> statuses);
+
+    Optional<PaymentTransaction> findTopBySubscriptionIdAndStatusAndPaymentOriginOrderByPaidAtDesc(
+            UUID subscriptionId, PaymentTransactionStatus status, PaymentOrigin paymentOrigin);
 
     Page<PaymentTransaction> findByUserIdAndSubscriptionIdIsNotNullOrderByCreatedAtDescPaymentTransactionIdDesc(
             UUID userId, Pageable pageable);

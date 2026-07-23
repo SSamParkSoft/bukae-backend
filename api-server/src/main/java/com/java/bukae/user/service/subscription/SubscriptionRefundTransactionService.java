@@ -3,6 +3,8 @@ package com.java.bukae.user.service.subscription;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.user.entity.subscription.*;
+import com.java.bukae.user.entity.billing.BillingRenewalAttemptStatus;
+import com.java.bukae.user.repository.billing.BillingRenewalAttemptRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionPeriodRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import com.java.bukae.user.service.credit.CreditLedgerService;
@@ -13,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.EnumSet;
 import java.util.UUID;
 
 @Service
@@ -23,15 +26,31 @@ public class SubscriptionRefundTransactionService {
     private final CreditLedgerService creditLedgerService;
     private final SubscriptionRefundPolicy refundPolicy;
     private final AccountLifecycleFence lifecycleFence;
+    private final BillingRenewalAttemptRepository renewalAttemptRepository;
+
+    private static final EnumSet<BillingRenewalAttemptStatus> RENEWAL_BLOCKERS = EnumSet.of(
+            BillingRenewalAttemptStatus.PENDING,
+            BillingRenewalAttemptStatus.PROCESSING,
+            BillingRenewalAttemptStatus.REVIEW_REQUIRED);
 
     @Transactional
     public SubscriptionRefundPreparation prepare(UUID subscriptionId, LocalDateTime now) {
         UUID userId = subscriptionRepository.findById(subscriptionId)
                 .map(Subscription::getUserId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        lifecycleFence.lockActive(userId);
+        return prepare(userId, subscriptionId, now);
+    }
+
+    @Transactional
+    public SubscriptionRefundPreparation prepare(UUID userId, UUID subscriptionId, LocalDateTime now) {
+        if (userId == null || subscriptionId == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+        }
+        lifecycleFence.requireActiveForAccountMutation(userId);
         Subscription subscription = lock(subscriptionId);
-        List<SubscriptionPeriod> periods = periodRepository.findBySubscriptionIdForUpdate(subscriptionId);
+        if (!userId.equals(subscription.getUserId())) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
         if (subscription.getStatus() == SubscriptionStatus.REFUNDED
                 && subscription.getRefundAttemptId() != null && subscription.getRefundAmountKrw() != null) {
             return new SubscriptionRefundPreparation(subscriptionId, subscription.getRefundAttemptId(),
@@ -43,6 +62,10 @@ public class SubscriptionRefundTransactionService {
             return new SubscriptionRefundPreparation(subscriptionId, subscription.getRefundAttemptId(),
                     subscription.getRefundAmountKrw(), subscription.getRefundProviderStatus());
         }
+        if (renewalAttemptRepository.existsBySourceSubscriptionIdAndStatusIn(subscriptionId, RENEWAL_BLOCKERS)) {
+            throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
+        }
+        List<SubscriptionPeriod> periods = periodRepository.findBySubscriptionIdForUpdate(subscriptionId);
         if (subscription.getProductCode() != ProductCode.PRO_SIX_MONTH
                 || (subscription.getStatus() != SubscriptionStatus.ACTIVE
                     && subscription.getStatus() != SubscriptionStatus.CANCEL_SCHEDULED)) {
@@ -99,6 +122,17 @@ public class SubscriptionRefundTransactionService {
     public SubscriptionRefundPreparation reconciliation(UUID subscriptionId) {
         Subscription subscription = subscriptionRepository.findById(subscriptionId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        return reconciliation(subscription.getUserId(), subscriptionId);
+    }
+
+    @Transactional(readOnly = true)
+    public SubscriptionRefundPreparation reconciliation(UUID userId, UUID subscriptionId) {
+        if (userId == null || subscriptionId == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+        }
+        Subscription subscription = subscriptionRepository.findById(subscriptionId)
+                .filter(candidate -> userId.equals(candidate.getUserId()))
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         if (subscription.getRefundAttemptId() == null || subscription.getRefundProviderStatus() == null) {
             throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
         }
@@ -123,6 +157,11 @@ public class SubscriptionRefundTransactionService {
 
     @Transactional
     public Subscription compensate(UUID subscriptionId, UUID attemptId, LocalDateTime now) {
+        return compensate(subscriptionId, attemptId, now, null);
+    }
+
+    @Transactional
+    public Subscription compensate(UUID subscriptionId, UUID attemptId, LocalDateTime now, String reason) {
         Subscription subscription = requireAttempt(lock(subscriptionId), attemptId);
         List<SubscriptionPeriod> periods = periodRepository.findBySubscriptionIdForUpdate(subscriptionId);
         List<SubscriptionPeriod> refunding = refunding(periods, attemptId);
@@ -132,7 +171,7 @@ public class SubscriptionRefundTransactionService {
                     preparedCurrent.getSubscriptionPeriodId(), attemptId, now);
         }
         refunding.forEach(SubscriptionPeriod::compensateRefund);
-        subscription.compensateRefund();
+        subscription.compensateRefund(reason);
         return subscription;
     }
 

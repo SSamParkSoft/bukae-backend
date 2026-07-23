@@ -15,6 +15,7 @@ import com.java.bukae.user.repository.credit.CreditHistoryRepository;
 import com.java.bukae.user.repository.credit.UserCreditRepository;
 import com.java.bukae.user.repository.purchase.TopUpPurchaseRepository;
 import com.java.bukae.user.repository.billing.BillingCheckoutSessionRepository;
+import com.java.bukae.user.repository.billing.BillingRenewalAttemptRepository;
 import com.java.bukae.user.repository.billing.PaymentTransactionRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionPeriodRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
@@ -100,12 +101,12 @@ class AccountWithdrawalFenceOrderingTest {
         when(periods.findBySubscriptionIdForUpdate(subscriptionId)).thenReturn(List.of());
 
         SubscriptionRefundTransactionService service = new SubscriptionRefundTransactionService(
-                subscriptions, periods, ledger, policy, fence);
+                subscriptions, periods, ledger, policy, fence, mock(BillingRenewalAttemptRepository.class));
         service.prepare(subscriptionId, LocalDateTime.now());
 
         InOrder order = inOrder(subscriptions, fence);
         order.verify(subscriptions).findById(subscriptionId);
-        order.verify(fence).lockActive(userId);
+        order.verify(fence).requireActiveForAccountMutation(userId);
         order.verify(subscriptions).findByIdForUpdate(subscriptionId);
     }
 

@@ -41,4 +41,19 @@ public class AccountLifecycleFence {
         }
         return user;
     }
+
+    /**
+     * Serializes account mutations without taking the user row lock. Credit-period grants
+     * legitimately lock subscription/period rows before the wallet; taking the user row here
+     * would create a reverse lock order. The advisory fence still coordinates with withdrawal.
+     */
+    public User requireActiveForAccountMutation(UUID userId) {
+        lock(userId);
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
+        if (user.getStatus() != UserStatus.ACTIVE) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
+        return user;
+    }
 }

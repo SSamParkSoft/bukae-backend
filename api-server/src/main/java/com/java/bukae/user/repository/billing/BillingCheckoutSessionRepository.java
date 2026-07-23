@@ -9,6 +9,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.Optional;
 import java.util.UUID;
+import java.util.Collection;
 
 public interface BillingCheckoutSessionRepository extends JpaRepository<BillingCheckoutSession, UUID> {
 
@@ -19,6 +20,8 @@ public interface BillingCheckoutSessionRepository extends JpaRepository<BillingC
 
     boolean existsByUserIdAndStatusAndCheckoutSessionIdNot(
             UUID userId, com.java.bukae.user.entity.billing.BillingCheckoutStatus status, UUID checkoutSessionId);
+
+    boolean existsByUserIdAndStatusIn(UUID userId, Collection<com.java.bukae.user.entity.billing.BillingCheckoutStatus> statuses);
 
     Optional<BillingCheckoutSession> findByProviderOrderId(String providerOrderId);
 

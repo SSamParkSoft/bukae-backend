@@ -105,9 +105,9 @@ class BillingTransactionQueryServiceTest {
 
         assertThat(response.displayReference()).isEqualTo("BKA-" + paymentId.toString().replace("-", "").substring(0, 8).toUpperCase());
         assertThat(response.receiptUrl()).isEqualTo("https://pg.example/receipt/abc");
-        assertThat(response.refundedAmountKrw()).isEqualTo(6_900L);
-        assertThat(response.remainingAmountKrw()).isEqualTo(34_500L);
-        assertThat(response.refundStatus()).isEqualTo(BillingRefundStatus.COMPLETED);
+        assertThat(response.refundedAmountKrw()).isZero();
+        assertThat(response.remainingAmountKrw()).isEqualTo(41_400L);
+        assertThat(response.refundStatus()).isEqualTo(BillingRefundStatus.REVIEW_REQUIRED);
         assertThat(response.serviceStartAt()).isEqualTo(subscription.getServiceStartAt());
     }
 

@@ -42,7 +42,7 @@ public class ManualSubscriptionRefundAdapter implements SubscriptionRefundPort {
     }
 
     @Override
-    public RefundOutcome status(UUID subscriptionId, UUID attemptId) {
+    public RefundOutcome status(UUID subscriptionId, long amountKrw, UUID attemptId) {
         if (subscriptionId == null || attemptId == null || !attemptId.equals(attempts.get(subscriptionId))) {
             throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
         }

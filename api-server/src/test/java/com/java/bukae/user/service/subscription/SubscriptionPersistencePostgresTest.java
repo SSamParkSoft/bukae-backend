@@ -4,6 +4,9 @@ import com.java.bukae.config.ApplicationClockConfig;
 import com.java.bukae.config.JpaConfig;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.user.entity.account.User;
+import com.java.bukae.user.entity.billing.BillingPaymentMethod;
+import com.java.bukae.user.entity.billing.BillingRenewalAttempt;
+import com.java.bukae.user.entity.billing.BillingRenewalAttemptStatus;
 import com.java.bukae.user.entity.subscription.*;
 import com.java.bukae.user.repository.account.UserRepository;
 import com.java.bukae.user.repository.credit.CreditBucketRepository;
@@ -13,6 +16,8 @@ import com.java.bukae.user.entity.credit.CreditEventType;
 import com.java.bukae.user.repository.credit.UserCreditRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionPeriodRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
+import com.java.bukae.user.repository.billing.BillingPaymentMethodRepository;
+import com.java.bukae.user.repository.billing.BillingRenewalAttemptRepository;
 import com.java.bukae.user.service.billing.CreditPolicyCatalogV1;
 import com.java.bukae.user.service.credit.BetaCreditGrantService;
 import com.java.bukae.user.service.credit.CreditGrantService;
@@ -104,6 +109,8 @@ class SubscriptionPersistencePostgresTest {
     @Autowired CreditHistoryRepository creditHistoryRepository;
     @Autowired BetaCreditGrantService betaCreditGrantService;
     @Autowired SubscriptionRepository subscriptionRepository;
+    @Autowired BillingPaymentMethodRepository paymentMethodRepository;
+    @Autowired BillingRenewalAttemptRepository renewalAttemptRepository;
     @Autowired SubscriptionPeriodRepository periodRepository;
     @Autowired LocalSubscriptionActivationService activationService;
     @Autowired SubscriptionPeriodGrantService periodGrantService;
@@ -503,6 +510,73 @@ class SubscriptionPersistencePostgresTest {
         }
         assertThat(subscriptionRepository.findById(activation.subscription().getSubscriptionId()).orElseThrow().getStatus())
                 .isEqualTo(SubscriptionStatus.CANCEL_SCHEDULED);
+        assertThat(periodRepository.findById(period.getSubscriptionPeriodId()).orElseThrow().getStatus())
+                .isEqualTo(SubscriptionPeriodStatus.GRANTED);
+
+        UUID resumeUserId = createUser("resume-grant-race");
+        SubscriptionActivationResult resumeActivation = activationService.activate(resumeUserId, ProductCode.PRO_MONTHLY);
+        Subscription scheduled = cancellationService.cancel(resumeUserId);
+        SubscriptionPeriod resumePeriod = resumeActivation.periods().getFirst();
+        CountDownLatch resumeStart = new CountDownLatch(1);
+        try (ExecutorService resumeExecutor = Executors.newFixedThreadPool(2)) {
+            Future<?> resume = resumeExecutor.submit(() -> {
+                resumeStart.await();
+                return cancellationService.resume(resumeUserId, scheduled.getSubscriptionId());
+            });
+            Future<?> resumeGrant = resumeExecutor.submit(() -> {
+                resumeStart.await();
+                return periodGrantItemService.grantIfDue(
+                        resumePeriod.getSubscriptionPeriodId(), LocalDateTime.now().plusMinutes(1));
+            });
+            resumeStart.countDown();
+            resume.get(10, TimeUnit.SECONDS);
+            assertThat(resumeGrant.get(10, TimeUnit.SECONDS)).isEqualTo(true);
+        }
+        assertThat(subscriptionRepository.findById(scheduled.getSubscriptionId()).orElseThrow().getStatus())
+                .isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(periodRepository.findById(resumePeriod.getSubscriptionPeriodId()).orElseThrow().getStatus())
+                .isEqualTo(SubscriptionPeriodStatus.GRANTED);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void ownerRefundPrepareAndDueGrantRace_usesAdvisoryFenceWithoutReverseUserLock() throws Exception {
+        UUID userId = createUser("refund-grant-race");
+        SubscriptionActivationResult activation = activationService.activate(userId, ProductCode.PRO_SIX_MONTH);
+        Subscription source = activation.subscription();
+        BillingPaymentMethod method = paymentMethodRepository.saveAndFlush(BillingPaymentMethod.builder()
+                .paymentMethodId(UUID.randomUUID()).userId(userId).provider("TOSS")
+                .customerKey("customer-" + userId).billingKeyCiphertext("v1:encrypted")
+                .encryptionKeyVersion(1).status("ACTIVE").active(true)
+                .registeredAt(LocalDateTime.now()).build());
+        renewalAttemptRepository.saveAndFlush(BillingRenewalAttempt.builder()
+                .renewalAttemptId(UUID.randomUUID()).sourceSubscriptionId(source.getSubscriptionId())
+                .paymentMethodId(method.getPaymentMethodId()).logicalRenewalKey("race:" + source.getSubscriptionId())
+                .attemptNumber(0).providerOrderId("race-order-" + UUID.randomUUID())
+                .originalDueAt(source.getServiceEndAt()).status(BillingRenewalAttemptStatus.PENDING).build());
+        SubscriptionPeriod period = activation.periods().getFirst();
+        CountDownLatch start = new CountDownLatch(1);
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<Boolean> refund = executor.submit(() -> {
+                start.await();
+                try {
+                    refundService.requestRefund(userId, source.getSubscriptionId());
+                    return false;
+                } catch (BusinessException expected) {
+                    return true;
+                }
+            });
+            Future<?> grant = executor.submit(() -> {
+                start.await();
+                return periodGrantItemService.grantIfDue(
+                        period.getSubscriptionPeriodId(), LocalDateTime.now().plusMinutes(1));
+            });
+            start.countDown();
+            assertThat(refund.get(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(grant.get(10, TimeUnit.SECONDS)).isEqualTo(true);
+        }
+        assertThat(subscriptionRepository.findById(source.getSubscriptionId()).orElseThrow().getStatus())
+                .isEqualTo(SubscriptionStatus.ACTIVE);
         assertThat(periodRepository.findById(period.getSubscriptionPeriodId()).orElseThrow().getStatus())
                 .isEqualTo(SubscriptionPeriodStatus.GRANTED);
     }

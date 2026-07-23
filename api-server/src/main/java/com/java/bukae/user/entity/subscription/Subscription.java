@@ -82,6 +82,22 @@ public class Subscription extends BaseTimeEntity {
         cancelRequestedAt = at;
     }
 
+    public void resumeCancellation() {
+        resumeCancellation(LocalDateTime.now());
+    }
+
+    public void resumeCancellation(LocalDateTime now) {
+        if (status == SubscriptionStatus.ACTIVE) return;
+        if (status != SubscriptionStatus.CANCEL_SCHEDULED) {
+            throw new IllegalStateException("취소 예약 구독만 취소를 철회할 수 있습니다.");
+        }
+        if (now == null || serviceEndAt == null || !serviceEndAt.isAfter(now)) {
+            throw new IllegalStateException("서비스 기간이 끝난 구독은 취소를 철회할 수 없습니다.");
+        }
+        status = SubscriptionStatus.ACTIVE;
+        cancelRequestedAt = null;
+    }
+
     public void end() {
         end(LocalDateTime.now());
     }
@@ -168,6 +184,10 @@ public class Subscription extends BaseTimeEntity {
     }
 
     public void compensateRefund() {
+        compensateRefund(null);
+    }
+
+    public void compensateRefund(String reason) {
         if (status != SubscriptionStatus.REFUND_PENDING && status != SubscriptionStatus.REVIEW_REQUIRED) {
             throw new IllegalStateException("환불 준비 구독만 복구할 수 있습니다.");
         }
@@ -175,7 +195,7 @@ public class Subscription extends BaseTimeEntity {
         refundRequestedAt = null;
         refundAttemptId = null;
         refundAmountKrw = null;
-        refundReviewReason = null;
+        refundReviewReason = reason == null || reason.isBlank() ? null : reason;
         refundPreviousStatus = null;
         refundCurrentPeriodId = null;
         refundEntitlementEndAt = null;

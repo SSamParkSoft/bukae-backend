@@ -29,6 +29,9 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, UUID
     }
     boolean existsByUserIdAndStatusIn(UUID userId, Collection<SubscriptionStatus> statuses);
     Optional<Subscription> findTopByUserIdOrderByCreatedAtDesc(UUID userId);
+    Optional<Subscription> findTopByUserIdOrderByServiceEndAtDesc(UUID userId);
+    Optional<Subscription> findTopByUserIdAndStatusInOrderByServiceEndAtDesc(
+            UUID userId, Collection<SubscriptionStatus> statuses);
 
     @Query("SELECT subscription.userId FROM Subscription subscription WHERE subscription.subscriptionId = :subscriptionId")
     Optional<UUID> findUserIdBySubscriptionId(@Param("subscriptionId") UUID subscriptionId);

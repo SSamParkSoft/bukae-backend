@@ -14,6 +14,8 @@ public interface BillingPaymentMethodRepository extends JpaRepository<BillingPay
 
     Optional<BillingPaymentMethod> findByUserIdAndProviderAndActiveTrue(UUID userId, String provider);
 
+    Optional<BillingPaymentMethod> findTopByUserIdOrderByRegisteredAtDesc(UUID userId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT method FROM BillingPaymentMethod method WHERE method.paymentMethodId = :id")
     Optional<BillingPaymentMethod> findByIdForUpdate(@Param("id") UUID paymentMethodId);

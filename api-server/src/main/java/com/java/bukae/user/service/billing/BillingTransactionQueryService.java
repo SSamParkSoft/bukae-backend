@@ -100,13 +100,13 @@ public class BillingTransactionQueryService {
         if (subscription == null || subscription.getRefundAttemptId() == null) {
             return new RefundProjection(0L, BillingRefundStatus.NONE);
         }
+        if (subscription.getStatus() == SubscriptionStatus.REVIEW_REQUIRED) {
+            return new RefundProjection(0L, BillingRefundStatus.REVIEW_REQUIRED);
+        }
         if (subscription.getRefundProviderStatus() == SubscriptionRefundProviderStatus.SUCCEEDED) {
             return new RefundProjection(
                     Optional.ofNullable(subscription.getRefundAmountKrw()).orElse(0L),
                     BillingRefundStatus.COMPLETED);
-        }
-        if (subscription.getStatus() == SubscriptionStatus.REVIEW_REQUIRED) {
-            return new RefundProjection(0L, BillingRefundStatus.REVIEW_REQUIRED);
         }
         return new RefundProjection(0L, BillingRefundStatus.PROCESSING);
     }
