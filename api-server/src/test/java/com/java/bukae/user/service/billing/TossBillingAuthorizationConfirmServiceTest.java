@@ -66,7 +66,7 @@ class TossBillingAuthorizationConfirmServiceTest {
         TossBillingAuthorizationConfirmResponse response = service.confirm(
                 USER_ID, new TossBillingAuthorizationConfirmRequest(SESSION_ID, "auth", CUSTOMER_KEY));
 
-        assertThat(response.status()).isEqualTo("DONE");
+        assertThat(response.status()).isEqualTo("PAID");
         assertThat(response.paymentTransactionId()).isEqualTo(TX_ID);
         assertThat(response.subscriptionId()).isEqualTo(SUBSCRIPTION_ID);
         assertThat(response.grantedCredits()).isEqualTo(7_000L);
@@ -86,7 +86,7 @@ class TossBillingAuthorizationConfirmServiceTest {
         TossBillingAuthorizationConfirmResponse response = service.confirm(
                 USER_ID, new TossBillingAuthorizationConfirmRequest(SESSION_ID, "auth", CUSTOMER_KEY));
 
-        assertThat(response.status()).isEqualTo("DONE");
+        assertThat(response.status()).isEqualTo("PAID");
         assertThat(response.grantedCredits()).isEqualTo(7_000L);
         verifyNoProviderCalls();
     }
@@ -109,7 +109,7 @@ class TossBillingAuthorizationConfirmServiceTest {
         var response = service.confirm(USER_ID,
                 new TossBillingAuthorizationConfirmRequest(SESSION_ID, "auth", CUSTOMER_KEY));
 
-        assertThat(response.status()).isEqualTo("DONE");
+        assertThat(response.status()).isEqualTo("PAID");
         verify(tossClient).chargeBilling("billing-key", CUSTOMER_KEY, ORDER_ID,
                 "Bukae Pro 6개월", 41_400L);
     }
@@ -132,7 +132,7 @@ class TossBillingAuthorizationConfirmServiceTest {
         TossBillingAuthorizationConfirmResponse response = service.confirm(
                 USER_ID, new TossBillingAuthorizationConfirmRequest(SESSION_ID, "auth", CUSTOMER_KEY));
 
-        assertThat(response.status()).isEqualTo("DONE");
+        assertThat(response.status()).isEqualTo("PAID");
         verify(tossClient).getPaymentByOrderId(ORDER_ID);
         verify(tossClient, never()).chargeBilling(any(), any(), any(), any(), any(Long.class));
     }
@@ -218,7 +218,7 @@ class TossBillingAuthorizationConfirmServiceTest {
         var response = service.confirm(USER_ID,
                 new TossBillingAuthorizationConfirmRequest(SESSION_ID, "auth", CUSTOMER_KEY));
 
-        assertThat(response.status()).isEqualTo("DONE");
+        assertThat(response.status()).isEqualTo("PAID");
         verify(tossClient).getPaymentByOrderId(ORDER_ID);
         verify(tossClient, times(1)).chargeBilling(any(), any(), any(), any(), eq(13_800L));
     }

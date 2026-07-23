@@ -67,6 +67,48 @@ public class TopUpPurchaseApplicationService {
         return purchase;
     }
 
+    /**
+     * Creates the local purchase row for a Toss one-time checkout without
+     * calling the legacy/manual payment port.  The caller owns the lifecycle
+     * fence and qualifying-subscription lock.
+     */
+    @Transactional
+    public TopUpPurchase createForBillingCheckout(
+            UUID userId,
+            UUID qualifyingSubscriptionId,
+            UUID checkoutSessionId,
+            String providerOrderId,
+            LocalDateTime now
+    ) {
+        if (userId == null || qualifyingSubscriptionId == null || checkoutSessionId == null
+                || providerOrderId == null || providerOrderId.isBlank() || now == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+        }
+        String idempotencyKey = "billing-checkout:" + checkoutSessionId;
+        purchaseRepository.lockIdempotencyKey(idempotencyKey);
+        TopUpPurchase duplicate = purchaseRepository.findByIdempotencyKey(idempotencyKey).orElse(null);
+        if (duplicate != null) {
+            if (!userId.equals(duplicate.getUserId())
+                    || !qualifyingSubscriptionId.equals(duplicate.getQualifyingSubscriptionId())
+                    || (duplicate.getPaymentReference() != null
+                    && !providerOrderId.equals(duplicate.getPaymentReference()))) {
+                throw new BusinessException(ErrorCode.CREDIT_IDEMPOTENCY_CONFLICT);
+            }
+            return duplicate;
+        }
+        CreditPolicyCatalogV1.TopUpProduct product = catalog.topUp();
+        return purchaseRepository.save(TopUpPurchase.builder()
+                .purchaseId(UUID.randomUUID())
+                .userId(userId)
+                .qualifyingSubscriptionId(qualifyingSubscriptionId)
+                .status(TopUpPurchaseStatus.CREATED)
+                .policyVersion(catalog.version())
+                .priceKrw(product.priceKrw())
+                .creditAmount(product.credits())
+                .idempotencyKey(idempotencyKey)
+                .build());
+    }
+
     public Optional<CreditEvent> settle(UUID purchaseId, String paymentReference) {
         PaymentSnapshot payment = paymentPort.status(paymentReference);
         return transactionService.settle(purchaseId, paymentReference, payment, now());

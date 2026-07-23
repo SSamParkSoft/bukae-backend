@@ -96,7 +96,7 @@ class TossBillingAuthorizationControllerTest {
     @Test
     void returnsOnlyConfirmResponseContract() throws Exception {
         given(service.confirm(eq(USER_ID), any())).willReturn(new TossBillingAuthorizationConfirmResponse(
-                SESSION_ID, "DONE", UUID.randomUUID(), UUID.randomUUID(), 7_000L));
+                SESSION_ID, "PAID", UUID.randomUUID(), UUID.randomUUID(), 7_000L));
 
         mockMvc.perform(post("/api/v1/user/billing/toss/billing-authorizations/confirm")
                         .with(authenticated())
@@ -104,7 +104,7 @@ class TossBillingAuthorizationControllerTest {
                         .content("{\"checkoutSessionId\":\"" + SESSION_ID + "\",\"authKey\":\"auth\",\"customerKey\":\"customer\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.checkoutSessionId").value(SESSION_ID.toString()))
-                .andExpect(jsonPath("$.status").value("DONE"))
+                .andExpect(jsonPath("$.status").value("PAID"))
                 .andExpect(jsonPath("$.grantedCredits").value(7_000));
     }
 

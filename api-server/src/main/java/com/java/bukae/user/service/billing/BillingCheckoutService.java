@@ -14,6 +14,9 @@ import com.java.bukae.user.entity.billing.BillingProductCode;
 import com.java.bukae.user.repository.billing.BillingCheckoutSessionRepository;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
 import com.java.bukae.user.service.payment.BillingCustomerKeyFactory;
+import com.java.bukae.user.service.purchase.TopUpEligibilityService;
+import com.java.bukae.user.service.purchase.TopUpPurchaseApplicationService;
+import com.java.bukae.user.entity.subscription.Subscription;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,6 +39,8 @@ public class BillingCheckoutService {
     private final BillingCheckoutSessionRepository sessionRepository;
     private final AccountLifecycleFence lifecycleFence;
     private final BillingCustomerKeyFactory customerKeyFactory;
+    private final TopUpEligibilityService topUpEligibilityService;
+    private final TopUpPurchaseApplicationService topUpPurchaseApplicationService;
     private final Clock applicationClock;
 
     @Transactional
@@ -58,11 +63,17 @@ public class BillingCheckoutService {
         Instant now = applicationClock.instant();
         LocalDateTime expiresAt = LocalDateTime.ofInstant(
                 now.plusSeconds(SESSION_TTL_SECONDS), ApplicationClockConfig.SEOUL_ZONE);
+        Subscription qualifyingSubscription = null;
+        if (productCode == BillingProductCode.TOP_UP_7000) {
+            qualifyingSubscription = topUpEligibilityService.requireEligibleForUpdate(
+                    userId, LocalDateTime.ofInstant(now, ApplicationClockConfig.SEOUL_ZONE));
+        }
+        UUID checkoutSessionId = UUID.randomUUID();
         BillingCheckoutSession session = sessionRepository.save(BillingCheckoutSession.builder()
-                .checkoutSessionId(UUID.randomUUID())
+                .checkoutSessionId(checkoutSessionId)
                 .userId(userId)
                 .productCode(productCode)
-                .flow(BillingFlow.BILLING_AUTH)
+                .flow(flow(productCode))
                 .provider(PROVIDER)
                 .customerKey(customerKeyFactory.forUser(userId))
                 .providerOrderId(newProviderOrderId())
@@ -72,6 +83,14 @@ public class BillingCheckoutService {
                 .status(BillingCheckoutStatus.CREATED)
                 .expiresAt(expiresAt)
                 .build());
+        if (productCode == BillingProductCode.TOP_UP_7000) {
+            topUpPurchaseApplicationService.createForBillingCheckout(
+                    userId,
+                    qualifyingSubscription.getSubscriptionId(),
+                    checkoutSessionId,
+                    session.getProviderOrderId(),
+                    LocalDateTime.ofInstant(now, ApplicationClockConfig.SEOUL_ZONE));
+        }
         return toSessionResponse(session);
     }
 
@@ -94,7 +113,9 @@ public class BillingCheckoutService {
                 || idempotencyKey.length() > 200) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
-        if (productCode != BillingProductCode.PRO_MONTHLY && productCode != BillingProductCode.PRO_SIX_MONTH) {
+        if (productCode != BillingProductCode.PRO_MONTHLY
+                && productCode != BillingProductCode.PRO_SIX_MONTH
+                && productCode != BillingProductCode.TOP_UP_7000) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
     }
@@ -110,8 +131,8 @@ public class BillingCheckoutService {
                 orderName(session.getProductCode()),
                 session.getAmountKrw(),
                 session.getCurrency(),
-                returnUrl("success"),
-                returnUrl("fail"),
+                returnUrl("success", session.getCheckoutSessionId()),
+                returnUrl("fail", session.getCheckoutSessionId()),
                 toInstant(session.getExpiresAt()));
     }
 
@@ -127,21 +148,28 @@ public class BillingCheckoutService {
                 orderName(session.getProductCode()),
                 session.getAmountKrw(),
                 session.getCurrency(),
-                returnUrl("success"),
-                returnUrl("fail"),
+                returnUrl("success", session.getCheckoutSessionId()),
+                returnUrl("fail", session.getCheckoutSessionId()),
                 toInstant(session.getExpiresAt()),
                 session.getFailureCode());
     }
 
-    private String orderName(BillingProductCode productCode) {
-        return productCode == BillingProductCode.PRO_MONTHLY
-                ? "Bukae Pro 월간"
-                : "Bukae Pro 6개월";
+    private BillingFlow flow(BillingProductCode productCode) {
+        return productCode == BillingProductCode.TOP_UP_7000
+                ? BillingFlow.ONE_TIME_PAYMENT : BillingFlow.BILLING_AUTH;
     }
 
-    private String returnUrl(String suffix) {
+    private String orderName(BillingProductCode productCode) {
+        return switch (productCode) {
+            case PRO_MONTHLY -> "Bukae Pro 월간";
+            case PRO_SIX_MONTH -> "Bukae Pro 6개월";
+            case TOP_UP_7000 -> "Bukae Pro 크레딧 7,000 충전";
+        };
+    }
+
+    private String returnUrl(String suffix, UUID checkoutSessionId) {
         String base = tossPaymentsProperties.returnBaseUrl().toString().replaceFirst("/+$", "");
-        return base + "/" + suffix;
+        return base + "/" + suffix + "?checkoutSessionId=" + checkoutSessionId;
     }
 
     private Instant toInstant(LocalDateTime value) {

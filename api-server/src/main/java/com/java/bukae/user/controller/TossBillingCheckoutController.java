@@ -4,7 +4,10 @@ import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.user.dto.billing.BillingCheckoutSessionRequest;
 import com.java.bukae.user.dto.billing.BillingCheckoutSessionResponse;
 import com.java.bukae.user.dto.billing.BillingCheckoutStatusResponse;
+import com.java.bukae.user.dto.billing.OneTimePaymentConfirmRequest;
+import com.java.bukae.user.dto.billing.TossBillingAuthorizationConfirmResponse;
 import com.java.bukae.user.service.billing.BillingCheckoutService;
+import com.java.bukae.user.service.billing.TopUpPaymentConfirmationService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +30,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class TossBillingCheckoutController {
     private final BillingCheckoutService checkoutService;
+    private final TopUpPaymentConfirmationService topUpPaymentConfirmationService;
 
     @PostMapping("/checkout-sessions")
     public ResponseEntity<BillingCheckoutSessionResponse> createSession(
@@ -42,5 +46,12 @@ public class TossBillingCheckoutController {
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable UUID checkoutSessionId) {
         return ResponseEntity.ok(checkoutService.getSession(principal.getId(), checkoutSessionId));
+    }
+
+    @PostMapping("/toss/payments/confirm")
+    public ResponseEntity<TossBillingAuthorizationConfirmResponse> confirmOneTimePayment(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody OneTimePaymentConfirmRequest request) {
+        return ResponseEntity.ok(topUpPaymentConfirmationService.confirm(principal.getId(), request));
     }
 }

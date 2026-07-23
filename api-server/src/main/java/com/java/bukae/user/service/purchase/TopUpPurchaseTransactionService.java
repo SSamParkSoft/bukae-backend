@@ -5,20 +5,32 @@ import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.user.entity.credit.CreditEvent;
 import com.java.bukae.user.entity.purchase.TopUpPurchase;
 import com.java.bukae.user.entity.purchase.TopUpPurchaseStatus;
+import com.java.bukae.user.entity.billing.BillingCheckoutSession;
+import com.java.bukae.user.entity.billing.BillingCheckoutStatus;
+import com.java.bukae.user.entity.billing.BillingFlow;
+import com.java.bukae.user.entity.billing.BillingProductCode;
+import com.java.bukae.user.entity.billing.PaymentOrigin;
+import com.java.bukae.user.entity.billing.PaymentTransaction;
+import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
 import com.java.bukae.user.entity.subscription.Subscription;
 import com.java.bukae.user.repository.credit.CreditEventRepository;
+import com.java.bukae.user.repository.billing.BillingCheckoutSessionRepository;
+import com.java.bukae.user.repository.billing.PaymentTransactionRepository;
 import com.java.bukae.user.repository.purchase.TopUpPurchaseRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import com.java.bukae.user.service.credit.CreditLedgerService;
 import com.java.bukae.user.service.payment.PaymentSnapshot;
 import com.java.bukae.user.service.payment.PaymentStatus;
+import com.java.bukae.user.service.payment.TossPaymentResponse;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.config.ApplicationClockConfig;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -32,6 +44,9 @@ public class TopUpPurchaseTransactionService {
     private final CreditEventRepository eventRepository;
     private final CreditLedgerService creditLedgerService;
     private final AccountLifecycleFence lifecycleFence;
+    private final BillingCheckoutSessionRepository checkoutSessionRepository;
+    private final PaymentTransactionRepository paymentTransactionRepository;
+    private final Clock applicationClock;
 
     @Transactional
     public Optional<CreditEvent> settle(
@@ -68,6 +83,278 @@ public class TopUpPurchaseTransactionService {
         purchase.markPaid(now);
         return Optional.of(event);
     }
+
+    @Transactional
+    public OneTimeClaim claimBillingPayment(
+            UUID userId, UUID checkoutSessionId, String orderId, long amount, LocalDateTime now) {
+        requireIds(userId, checkoutSessionId);
+        lifecycleFence.lockActive(userId);
+        BillingCheckoutSession session = lockCheckoutSession(userId, checkoutSessionId);
+        if (!validCheckout(session, orderId, amount)) {
+            return review(session, null, "CHECKOUT_STATE_MISMATCH");
+        }
+        if (session.getStatus() == BillingCheckoutStatus.PAID) {
+            PaymentTransaction transaction = paymentTransactionRepository.findByProviderOrderId(orderId).orElse(null);
+            if (transaction == null || !matchesSession(transaction, session)) {
+                return reviewSessionOnly(session, "PAYMENT_TRANSACTION_MISMATCH");
+            }
+            TopUpPurchase purchase = transaction.getTopUpPurchaseId() == null ? null
+                    : purchaseRepository.findById(transaction.getTopUpPurchaseId()).orElse(null);
+            if (purchase == null) return reviewSessionOnly(session, "TOP_UP_PURCHASE_MISSING");
+            return new OneTimeClaim(OneTimeOutcome.PAID, session.getCheckoutSessionId(),
+                    transaction.getPaymentTransactionId(), transaction.getTopUpPurchaseId(), purchase.getCreditAmount());
+        }
+        if (session.getStatus() == BillingCheckoutStatus.CONFIRMING) {
+            return new OneTimeClaim(OneTimeOutcome.RECONCILE, session.getCheckoutSessionId(), null, null, 0L);
+        }
+        if (session.getStatus() != BillingCheckoutStatus.CREATED) {
+            return review(session, null, "CHECKOUT_NOT_CONFIRMABLE");
+        }
+        if (session.getExpiresAt() == null || !session.getExpiresAt().isAfter(now)) {
+            session.expire();
+            return new OneTimeClaim(OneTimeOutcome.EXPIRED, session.getCheckoutSessionId(), null, null, 0L);
+        }
+
+        TopUpPurchase purchase = purchaseRepository.findByIdempotencyKey(
+                        "billing-checkout:" + checkoutSessionId)
+                .orElse(null);
+        if (purchase == null || !userId.equals(purchase.getUserId())) {
+            return reviewSessionOnly(session, "TOP_UP_PURCHASE_MISSING");
+        }
+        Subscription subscription = subscriptionRepository.findByIdForUpdate(
+                        purchase.getQualifyingSubscriptionId())
+                .orElse(null);
+        if (subscription == null || !eligibilityService.isEligible(subscription, userId, now)) {
+            return reviewSessionOnly(session, "TOP_UP_NOT_ELIGIBLE");
+        }
+
+        paymentTransactionRepository.lockIdempotencyKey(orderId);
+        PaymentTransaction transaction = paymentTransactionRepository.findByProviderOrderIdForUpdate(orderId)
+                .or(() -> paymentTransactionRepository.findByIdempotencyKeyForUpdate(orderId))
+                .orElse(null);
+        if (transaction != null) {
+            if (!matchesSession(transaction, session) || !purchase.getPurchaseId().equals(transaction.getTopUpPurchaseId())) {
+                return reviewSessionOnly(session, "PAYMENT_TRANSACTION_MISMATCH");
+            }
+            if (transaction.getStatus() == PaymentTransactionStatus.PAID) {
+                TopUpPurchase paidPurchase = purchaseRepository.findById(transaction.getTopUpPurchaseId()).orElse(null);
+                if (paidPurchase == null) return reviewSessionOnly(session, "TOP_UP_PURCHASE_MISSING");
+                return new OneTimeClaim(OneTimeOutcome.PAID, session.getCheckoutSessionId(),
+                        transaction.getPaymentTransactionId(), transaction.getTopUpPurchaseId(), paidPurchase.getCreditAmount());
+            }
+            if (transaction.getStatus() == PaymentTransactionStatus.FAILED) {
+                if (session.getStatus() != BillingCheckoutStatus.PAID
+                        && session.getStatus() != BillingCheckoutStatus.FAILED) {
+                    session.markFailed(transaction.getReviewReason());
+                }
+                return new OneTimeClaim(OneTimeOutcome.FAILED, session.getCheckoutSessionId(),
+                        transaction.getPaymentTransactionId(), transaction.getTopUpPurchaseId(), 0L);
+            }
+            if (transaction.getStatus() == PaymentTransactionStatus.REVIEW_REQUIRED) {
+                return review(session, transaction, "PAYMENT_TRANSACTION_TERMINAL");
+            }
+        } else {
+            transaction = paymentTransactionRepository.save(PaymentTransaction.builder()
+                    .paymentTransactionId(UUID.randomUUID())
+                    .userId(userId)
+                    .productCode(BillingProductCode.TOP_UP_7000)
+                    .status(PaymentTransactionStatus.CREATED)
+                    .paymentOrigin(PaymentOrigin.PG)
+                    .amountKrw(session.getAmountKrw())
+                    .currency(session.getCurrency())
+                    .idempotencyKey(orderId)
+                    .providerOrderId(orderId)
+                    .topUpPurchaseId(purchase.getPurchaseId())
+                    .statusChangedAt(now)
+                    .build());
+        }
+        session.beginConfirm();
+        return new OneTimeClaim(OneTimeOutcome.CLAIMED, session.getCheckoutSessionId(),
+                transaction.getPaymentTransactionId(), purchase.getPurchaseId(), 0L);
+    }
+
+    @Transactional
+    public OneTimeSettlement settleBillingPayment(
+            UUID userId,
+            UUID checkoutSessionId,
+            String orderId,
+            long amount,
+            TossPaymentResponse payment,
+            LocalDateTime now
+    ) {
+        requireIds(userId, checkoutSessionId);
+        lifecycleFence.lockActive(userId);
+        BillingCheckoutSession session = lockCheckoutSession(userId, checkoutSessionId);
+        paymentTransactionRepository.lockIdempotencyKey(orderId);
+        PaymentTransaction transaction = paymentTransactionRepository.findByProviderOrderIdForUpdate(orderId)
+                .orElse(null);
+        if (!validCheckout(session, orderId, amount) || transaction == null) {
+            return reviewSettlementSessionOnly(session, "PAYMENT_RESPONSE_MISMATCH");
+        }
+        if (!matchesSession(transaction, session)) {
+            return reviewSettlementSessionOnly(session, "PAYMENT_TRANSACTION_MISMATCH");
+        }
+        if (transaction.getStatus() == PaymentTransactionStatus.PAID) {
+            TopUpPurchase paidPurchase = transaction.getTopUpPurchaseId() == null ? null
+                    : purchaseRepository.findById(transaction.getTopUpPurchaseId()).orElse(null);
+            if (paidPurchase == null) return reviewSettlementSessionOnly(session, "TOP_UP_PURCHASE_MISSING");
+            return new OneTimeSettlement(OneTimeOutcome.PAID, session.getCheckoutSessionId(),
+                    transaction.getPaymentTransactionId(), transaction.getTopUpPurchaseId(), paidPurchase.getCreditAmount());
+        }
+        if (!validApprovedPayment(payment, session)) {
+            transaction.markReviewRequired("PAYMENT_RESPONSE_MISMATCH", now);
+            if (session.getStatus() != BillingCheckoutStatus.PAID) session.markReviewRequired("PAYMENT_RESPONSE_MISMATCH");
+            return new OneTimeSettlement(OneTimeOutcome.REVIEW_REQUIRED, session.getCheckoutSessionId(),
+                    transaction.getPaymentTransactionId(), transaction.getTopUpPurchaseId(), 0L);
+        }
+        if (session.getStatus() != BillingCheckoutStatus.CONFIRMING) {
+            transaction.markReviewRequired("CHECKOUT_STATE_MISMATCH", now);
+            if (session.getStatus() != BillingCheckoutStatus.PAID) session.markReviewRequired("CHECKOUT_STATE_MISMATCH");
+            return new OneTimeSettlement(OneTimeOutcome.REVIEW_REQUIRED, session.getCheckoutSessionId(),
+                    transaction.getPaymentTransactionId(), transaction.getTopUpPurchaseId(), 0L);
+        }
+        TopUpPurchase purchase = purchaseRepository.findByIdForUpdate(transaction.getTopUpPurchaseId())
+                .orElse(null);
+        if (purchase == null || !userId.equals(purchase.getUserId())) {
+            transaction.markReviewRequired("TOP_UP_PURCHASE_MISSING", now);
+            session.markReviewRequired("TOP_UP_PURCHASE_MISSING");
+            return new OneTimeSettlement(OneTimeOutcome.REVIEW_REQUIRED, session.getCheckoutSessionId(),
+                    transaction.getPaymentTransactionId(), transaction.getTopUpPurchaseId(), 0L);
+        }
+        Subscription subscription = subscriptionRepository.findByIdForUpdate(purchase.getQualifyingSubscriptionId())
+                .orElse(null);
+        if (subscription == null || !eligibilityService.isEligible(subscription, userId, now)) {
+            transaction.markReviewRequired("TOP_UP_NOT_ELIGIBLE", now);
+            session.markReviewRequired("TOP_UP_NOT_ELIGIBLE");
+            return new OneTimeSettlement(OneTimeOutcome.REVIEW_REQUIRED, session.getCheckoutSessionId(),
+                    transaction.getPaymentTransactionId(), transaction.getTopUpPurchaseId(), 0L);
+        }
+        if (purchase.getPaymentReference() != null && !purchase.getPaymentReference().equals(payment.paymentKey())) {
+            transaction.markReviewRequired("PAYMENT_KEY_MISMATCH", now);
+            session.markReviewRequired("PAYMENT_KEY_MISMATCH");
+            return new OneTimeSettlement(OneTimeOutcome.REVIEW_REQUIRED, session.getCheckoutSessionId(),
+                    transaction.getPaymentTransactionId(), transaction.getTopUpPurchaseId(), 0L);
+        }
+        if (purchase.getStatus() == TopUpPurchaseStatus.PAID) {
+            transaction.recordProviderApproval(payment.paymentKey(), payment.receiptUrl());
+            transaction.markPaidForTopUp(purchase.getPurchaseId(), now);
+            session.markPaid();
+            return new OneTimeSettlement(OneTimeOutcome.PAID, session.getCheckoutSessionId(),
+                    transaction.getPaymentTransactionId(), transaction.getTopUpPurchaseId(), purchase.getCreditAmount());
+        }
+        if (purchase.getStatus() != TopUpPurchaseStatus.CREATED) {
+            transaction.markReviewRequired("TOP_UP_PURCHASE_TERMINAL", now);
+            session.markReviewRequired("TOP_UP_PURCHASE_TERMINAL");
+            return new OneTimeSettlement(OneTimeOutcome.REVIEW_REQUIRED, session.getCheckoutSessionId(),
+                    transaction.getPaymentTransactionId(), transaction.getTopUpPurchaseId(), 0L);
+        }
+        purchase.attachPaymentReference(payment.paymentKey());
+        CreditEvent event = creditLedgerService.grantTopUp(userId, purchase.getPurchaseId(), purchase.getCreditAmount(), now);
+        purchase.markPaid(now);
+        transaction.recordProviderApproval(payment.paymentKey(), payment.receiptUrl());
+        transaction.markPaidForTopUp(purchase.getPurchaseId(), now);
+        session.markPaid();
+        return new OneTimeSettlement(OneTimeOutcome.PAID, session.getCheckoutSessionId(),
+                transaction.getPaymentTransactionId(), transaction.getTopUpPurchaseId(), event.getRequestedAmount());
+    }
+
+    @Transactional
+    public void recordBillingTerminal(UUID userId, UUID checkoutSessionId, BillingCheckoutStatus target, String reason) {
+        lifecycleFence.lockActive(userId);
+        BillingCheckoutSession session = lockCheckoutSession(userId, checkoutSessionId);
+        PaymentTransaction transaction = session.getProviderOrderId() == null
+                ? null
+                : paymentTransactionRepository.findByProviderOrderIdForUpdate(session.getProviderOrderId()).orElse(null);
+        if (target == BillingCheckoutStatus.FAILED) {
+            if (session.getStatus() != BillingCheckoutStatus.PAID) session.markFailed(reason);
+            if (transaction != null && transaction.getStatus() != PaymentTransactionStatus.PAID) {
+                transaction.markFailed(reason, now());
+            }
+        } else if (session.getStatus() != BillingCheckoutStatus.PAID) {
+            session.markReviewRequired(reason);
+            if (transaction != null && transaction.getStatus() != PaymentTransactionStatus.PAID) {
+                transaction.markReviewRequired(reason, now());
+            }
+        }
+    }
+
+    private BillingCheckoutSession lockCheckoutSession(UUID userId, UUID checkoutSessionId) {
+        BillingCheckoutSession session = checkoutSessionRepository.findByIdForUpdate(checkoutSessionId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (!userId.equals(session.getUserId())) throw new BusinessException(ErrorCode.NOT_FOUND);
+        return session;
+    }
+
+    private static boolean validCheckout(BillingCheckoutSession session, String orderId, long amount) {
+        return session.getFlow() == BillingFlow.ONE_TIME_PAYMENT
+                && "TOSS".equals(session.getProvider())
+                && session.getProductCode() == BillingProductCode.TOP_UP_7000
+                && "KRW".equals(session.getCurrency())
+                && orderId != null && orderId.equals(session.getProviderOrderId())
+                && session.getAmountKrw() == amount;
+    }
+
+    private static boolean matchesSession(PaymentTransaction transaction, BillingCheckoutSession session) {
+        return session.getUserId().equals(transaction.getUserId())
+                && session.getProductCode() == transaction.getProductCode()
+                && session.getAmountKrw().equals(transaction.getAmountKrw())
+                && session.getCurrency().equals(transaction.getCurrency())
+                && session.getProviderOrderId().equals(transaction.getProviderOrderId());
+    }
+
+    private static boolean validApprovedPayment(TossPaymentResponse payment, BillingCheckoutSession session) {
+        return payment != null && "DONE".equals(payment.status())
+                && payment.paymentKey() != null && !payment.paymentKey().isBlank()
+                && session.getProviderOrderId().equals(payment.orderId())
+                && session.getAmountKrw() == payment.totalAmount()
+                && "KRW".equals(payment.currency());
+    }
+
+    private OneTimeClaim review(BillingCheckoutSession session, PaymentTransaction transaction, String reason) {
+        if (session.getStatus() != BillingCheckoutStatus.PAID) session.markReviewRequired(reason);
+        if (transaction != null && transaction.getStatus() != PaymentTransactionStatus.PAID) {
+            transaction.markReviewRequired(reason, now());
+        }
+        return new OneTimeClaim(OneTimeOutcome.REVIEW_REQUIRED, session.getCheckoutSessionId(),
+                transaction == null ? null : transaction.getPaymentTransactionId(),
+                transaction == null ? null : transaction.getTopUpPurchaseId(), 0L);
+    }
+
+    private OneTimeClaim reviewSessionOnly(BillingCheckoutSession session, String reason) {
+        if (session.getStatus() != BillingCheckoutStatus.PAID) session.markReviewRequired(reason);
+        return new OneTimeClaim(OneTimeOutcome.REVIEW_REQUIRED, session.getCheckoutSessionId(), null, null, 0L);
+    }
+
+    private OneTimeSettlement reviewSettlementSessionOnly(BillingCheckoutSession session, String reason) {
+        if (session.getStatus() != BillingCheckoutStatus.PAID) session.markReviewRequired(reason);
+        return new OneTimeSettlement(OneTimeOutcome.REVIEW_REQUIRED, session.getCheckoutSessionId(), null, null, 0L);
+    }
+
+    private LocalDateTime now() {
+        return LocalDateTime.ofInstant(applicationClock.instant(), ApplicationClockConfig.SEOUL_ZONE);
+    }
+
+    private static void requireIds(UUID userId, UUID checkoutSessionId) {
+        if (userId == null || checkoutSessionId == null) throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+    }
+
+    public enum OneTimeOutcome { CLAIMED, RECONCILE, PAID, FAILED, EXPIRED, REVIEW_REQUIRED }
+
+    public record OneTimeClaim(
+            OneTimeOutcome outcome,
+            UUID checkoutSessionId,
+            UUID paymentTransactionId,
+            UUID topUpPurchaseId,
+            long grantedCredits
+    ) { }
+
+    public record OneTimeSettlement(
+            OneTimeOutcome outcome,
+            UUID checkoutSessionId,
+            UUID paymentTransactionId,
+            UUID topUpPurchaseId,
+            long grantedCredits
+    ) { }
 
     @Transactional
     public TopUpRefundPreparation prepareRefund(UUID purchaseId, String paymentReference, LocalDateTime now) {

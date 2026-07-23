@@ -22,7 +22,6 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class TossBillingAuthorizationConfirmService {
     private static final String CURRENCY = "KRW";
-    private static final String DONE = "DONE";
 
     private final BillingProperties billingProperties;
     private final BillingAuthorizationService authorizationService;
@@ -133,7 +132,7 @@ public class TossBillingAuthorizationConfirmService {
 
     private boolean validDone(TossPaymentResponse payment,
                               TossSubscriptionChargeTransactionService.Claim claim) {
-        return payment != null && DONE.equals(payment.status())
+        return payment != null && "DONE".equals(payment.status())
                 && claim.orderId().equals(payment.orderId())
                 && claim.amountKrw() == payment.totalAmount()
                 && CURRENCY.equals(payment.currency())
@@ -160,7 +159,7 @@ public class TossBillingAuthorizationConfirmService {
     private static TossBillingAuthorizationConfirmResponse response(
             UUID sessionId, BillingCheckoutStatus status, UUID paymentTransactionId,
             UUID subscriptionId, long grantedCredits) {
-        String publicStatus = status == BillingCheckoutStatus.PAID ? DONE : status.name();
+        String publicStatus = status.name();
         return new TossBillingAuthorizationConfirmResponse(
                 sessionId, publicStatus, paymentTransactionId, subscriptionId, grantedCredits);
     }

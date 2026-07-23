@@ -14,6 +14,9 @@ import com.java.bukae.user.entity.billing.BillingProductCode;
 import com.java.bukae.user.repository.billing.BillingCheckoutSessionRepository;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
 import com.java.bukae.user.service.payment.BillingCustomerKeyFactory;
+import com.java.bukae.user.service.purchase.TopUpEligibilityService;
+import com.java.bukae.user.service.purchase.TopUpPurchaseApplicationService;
+import com.java.bukae.user.entity.subscription.Subscription;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -53,6 +56,8 @@ class BillingCheckoutServiceTest {
     private BillingCheckoutSessionRepository repository;
     private AccountLifecycleFence lifecycleFence;
     private BillingCustomerKeyFactory customerKeyFactory;
+    private TopUpEligibilityService topUpEligibilityService;
+    private TopUpPurchaseApplicationService topUpPurchaseApplicationService;
     private BillingCheckoutService service;
 
     @BeforeEach
@@ -60,6 +65,8 @@ class BillingCheckoutServiceTest {
         repository = mock(BillingCheckoutSessionRepository.class);
         lifecycleFence = mock(AccountLifecycleFence.class);
         customerKeyFactory = mock(BillingCustomerKeyFactory.class);
+        topUpEligibilityService = mock(TopUpEligibilityService.class);
+        topUpPurchaseApplicationService = mock(TopUpPurchaseApplicationService.class);
         given(customerKeyFactory.forUser(USER_ID)).willReturn(CUSTOMER_KEY);
         given(repository.save(any(BillingCheckoutSession.class)))
                 .willAnswer(invocation -> invocation.getArgument(0));
@@ -70,6 +77,8 @@ class BillingCheckoutServiceTest {
                 repository,
                 lifecycleFence,
                 customerKeyFactory,
+                topUpEligibilityService,
+                topUpPurchaseApplicationService,
                 Clock.fixed(NOW, ApplicationClockConfig.SEOUL_ZONE));
     }
 
@@ -88,8 +97,8 @@ class BillingCheckoutServiceTest {
         assertThat(response.orderName()).isEqualTo("Bukae Pro 월간");
         assertThat(response.amount()).isEqualTo(13_800L);
         assertThat(response.currency()).isEqualTo("KRW");
-        assertThat(response.successUrl()).isEqualTo("https://sandbox.bukae.app/billing/toss/success");
-        assertThat(response.failUrl()).isEqualTo("https://sandbox.bukae.app/billing/toss/fail");
+        assertThat(response.successUrl()).isEqualTo("https://sandbox.bukae.app/billing/toss/success?checkoutSessionId=" + response.checkoutSessionId());
+        assertThat(response.failUrl()).isEqualTo("https://sandbox.bukae.app/billing/toss/fail?checkoutSessionId=" + response.checkoutSessionId());
         assertThat(response.expiresAt()).isEqualTo(NOW.plusSeconds(30 * 60L));
         assertThat(response.orderId()).matches("[A-Za-z0-9_-]{6,64}");
 
@@ -144,11 +153,22 @@ class BillingCheckoutServiceTest {
     }
 
     @Test
-    void rejectsTopUpProductForBillingAuthorizationCheckout() {
-        assertThatThrownBy(() -> service.createSession(USER_ID, BillingProductCode.TOP_UP_7000, IDEMPOTENCY_KEY))
-                .isInstanceOf(BusinessException.class)
-                .extracting(ex -> ((BusinessException) ex).getErrorCode())
-                .isEqualTo(ErrorCode.INVALID_INPUT_VALUE);
+    void createsTopUpCheckoutOnlyForEligibleProUser() {
+        Subscription subscription = mock(Subscription.class);
+        UUID subscriptionId = UUID.randomUUID();
+        given(subscription.getSubscriptionId()).willReturn(subscriptionId);
+        given(topUpEligibilityService.requireEligibleForUpdate(eq(USER_ID), any())).willReturn(subscription);
+
+        BillingCheckoutSessionResponse response = service.createSession(
+                USER_ID, BillingProductCode.TOP_UP_7000, IDEMPOTENCY_KEY);
+
+        assertThat(response.flow()).isEqualTo(BillingFlow.ONE_TIME_PAYMENT);
+        assertThat(response.amount()).isEqualTo(10_000L);
+        assertThat(response.orderName()).isEqualTo("Bukae Pro 크레딧 7,000 충전");
+        assertThat(response.successUrl()).contains("checkoutSessionId=" + response.checkoutSessionId());
+        verify(topUpPurchaseApplicationService).createForBillingCheckout(
+                eq(USER_ID), eq(subscriptionId), eq(response.checkoutSessionId()),
+                eq(response.orderId()), any());
     }
 
     @Test
@@ -160,6 +180,8 @@ class BillingCheckoutServiceTest {
                 repository,
                 lifecycleFence,
                 customerKeyFactory,
+                topUpEligibilityService,
+                topUpPurchaseApplicationService,
                 Clock.fixed(NOW, ApplicationClockConfig.SEOUL_ZONE));
 
         assertThatThrownBy(() -> disabled.createSession(USER_ID, BillingProductCode.PRO_MONTHLY, IDEMPOTENCY_KEY))

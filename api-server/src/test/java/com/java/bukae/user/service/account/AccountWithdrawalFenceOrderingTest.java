@@ -14,6 +14,8 @@ import com.java.bukae.user.repository.credit.CreditEventRepository;
 import com.java.bukae.user.repository.credit.CreditHistoryRepository;
 import com.java.bukae.user.repository.credit.UserCreditRepository;
 import com.java.bukae.user.repository.purchase.TopUpPurchaseRepository;
+import com.java.bukae.user.repository.billing.BillingCheckoutSessionRepository;
+import com.java.bukae.user.repository.billing.PaymentTransactionRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionPeriodRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import com.java.bukae.user.service.billing.CreditPolicyCatalogV1;
@@ -29,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 
 import java.time.LocalDateTime;
+import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -63,7 +66,9 @@ class AccountWithdrawalFenceOrderingTest {
         when(events.findByIdempotencyKey(any())).thenReturn(Optional.of(mock(CreditEvent.class)));
 
         TopUpPurchaseTransactionService service = new TopUpPurchaseTransactionService(
-                purchases, subscriptions, eligibility, events, ledger, fence);
+                purchases, subscriptions, eligibility, events, ledger, fence,
+                mock(BillingCheckoutSessionRepository.class), mock(PaymentTransactionRepository.class),
+                Clock.systemUTC());
         service.prepareRefund(purchaseId, "payment", LocalDateTime.now());
 
         InOrder order = inOrder(purchases, fence);
