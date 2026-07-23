@@ -1,11 +1,13 @@
 package com.java.bukae.user.service.billing;
 
+import com.java.bukae.user.entity.billing.PaymentTransaction;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
+import org.springframework.orm.jpa.persistenceunit.PersistenceManagedTypes;
 import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -65,6 +67,8 @@ class BillingTransactionReadModelPostgresTest {
                 "2026-07-16-billing-transaction-read-model.sql").normalize();
         assertThat(executePsql(additive, "/tmp/payment-transaction-read-model.sql").getExitCode()).isZero();
         assertThat(executePsql(additive, "/tmp/payment-transaction-read-model.sql").getExitCode()).isZero();
+        jdbc.execute("ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS provider_order_id varchar(64)");
+        jdbc.execute("ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS top_up_purchase_id uuid");
 
         Map<String, Object> row = jdbc.queryForMap("""
                 SELECT payment_transaction_id, status, amount_krw, idempotency_key,
@@ -117,7 +121,7 @@ class BillingTransactionReadModelPostgresTest {
         LocalContainerEntityManagerFactoryBean factory = new LocalContainerEntityManagerFactoryBean();
         factory.setPersistenceUnitName("billing-transaction-read-model-validation");
         factory.setDataSource(dataSource);
-        factory.setPackagesToScan("com.java.bukae.user.entity.billing");
+        factory.setManagedTypes(PersistenceManagedTypes.of(PaymentTransaction.class.getName()));
         factory.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
         factory.setJpaPropertyMap(Map.of(
                 "hibernate.hbm2ddl.auto", "validate",
