@@ -23,8 +23,32 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, UUID
         UUID getSubscriptionId();
         LocalDateTime getRequestedAt();
     }
+    interface RenewalCandidate {
+        UUID getSubscriptionId();
+        LocalDateTime getServiceEndAt();
+    }
     boolean existsByUserIdAndStatusIn(UUID userId, Collection<SubscriptionStatus> statuses);
     Optional<Subscription> findTopByUserIdOrderByCreatedAtDesc(UUID userId);
+
+    @Query("SELECT subscription.userId FROM Subscription subscription WHERE subscription.subscriptionId = :subscriptionId")
+    Optional<UUID> findUserIdBySubscriptionId(@Param("subscriptionId") UUID subscriptionId);
+
+    @Query(value = """
+            SELECT subscription_id AS "subscriptionId", service_end_at AS "serviceEndAt"
+            FROM subscriptions
+            WHERE status = 'ACTIVE'
+              AND product_code IN ('PRO_MONTHLY', 'PRO_SIX_MONTH')
+              AND service_end_at <= :now
+              AND NOT EXISTS (
+                  SELECT 1 FROM billing_renewal_attempts attempt
+                  WHERE attempt.source_subscription_id = subscriptions.subscription_id
+                    AND attempt.attempt_number = 0
+              )
+            ORDER BY service_end_at, subscription_id
+            LIMIT :batchSize
+            """, nativeQuery = true)
+    List<RenewalCandidate> findDueRenewalCandidates(
+            @Param("now") LocalDateTime now, @Param("batchSize") int batchSize);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT subscription FROM Subscription subscription WHERE subscription.subscriptionId = :subscriptionId")

@@ -14,6 +14,7 @@ import com.java.bukae.user.entity.subscription.SubscriptionPeriod;
 import com.java.bukae.user.entity.subscription.SubscriptionStatus;
 import com.java.bukae.user.repository.credit.CreditBucketRepository;
 import com.java.bukae.user.repository.credit.UserCreditRepository;
+import com.java.bukae.user.repository.billing.BillingRenewalAttemptRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionPeriodRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import com.java.bukae.user.service.billing.CreditPolicyCatalogV1;
@@ -40,6 +41,7 @@ public class CreditAccountQueryService {
     private final CreditPolicyCatalogV1 catalog;
     private final BillingProperties billingProperties;
     private final TopUpEligibilityService topUpEligibilityService;
+    private final BillingRenewalAttemptRepository renewalAttemptRepository;
     private final Clock applicationClock;
 
     @Transactional(readOnly = true)
@@ -67,8 +69,20 @@ public class CreditAccountQueryService {
     }
 
     private Optional<Subscription> currentSubscription(UUID userId, LocalDateTime now) {
-        return subscriptionRepository.findTopByUserIdOrderByCreatedAtDesc(userId)
-                .filter(subscription -> isCurrent(subscription, now));
+        Optional<Subscription> latest = subscriptionRepository.findTopByUserIdOrderByCreatedAtDesc(userId);
+        if (latest.isEmpty()) return Optional.empty();
+        Subscription subscription = latest.get();
+        if (isCurrent(subscription, now)) return latest;
+        return isGrace(subscription)
+                ? latest
+                : Optional.empty();
+    }
+
+    private boolean isGrace(Subscription subscription) {
+        return (subscription.getStatus() == SubscriptionStatus.ACTIVE
+                || subscription.getStatus() == SubscriptionStatus.CANCEL_SCHEDULED)
+                && renewalAttemptRepository.existsGraceRenewalBySourceSubscriptionId(
+                subscription.getSubscriptionId());
     }
 
     private boolean isCurrent(Subscription subscription, LocalDateTime now) {

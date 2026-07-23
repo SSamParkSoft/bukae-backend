@@ -20,6 +20,10 @@ public interface BillingRenewalAttemptRepository extends JpaRepository<BillingRe
 
     Optional<BillingRenewalAttempt> findByProviderOrderId(String providerOrderId);
 
+    @Query("SELECT attempt.sourceSubscriptionId FROM BillingRenewalAttempt attempt "
+            + "WHERE attempt.renewalAttemptId = :id")
+    Optional<UUID> findSourceSubscriptionIdByRenewalAttemptId(@Param("id") UUID renewalAttemptId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT attempt FROM BillingRenewalAttempt attempt WHERE attempt.renewalAttemptId = :id")
     Optional<BillingRenewalAttempt> findByIdForUpdate(@Param("id") UUID renewalAttemptId);
@@ -36,6 +40,22 @@ public interface BillingRenewalAttemptRepository extends JpaRepository<BillingRe
     List<BillingRenewalAttempt> findDueForUpdateSkipLocked(
             @Param("now") LocalDateTime now,
             @Param("batchSize") int batchSize);
+
+    List<BillingRenewalAttempt> findTop50ByStatusAndUpdatedAtBeforeOrderByUpdatedAtAsc(
+            BillingRenewalAttemptStatus status, LocalDateTime updatedAt);
+
+    boolean existsBySourceSubscriptionIdAndStatusIn(
+            UUID sourceSubscriptionId, java.util.Collection<BillingRenewalAttemptStatus> statuses);
+
+    @Query(value = """
+            SELECT EXISTS (
+                SELECT 1 FROM billing_renewal_attempts
+                WHERE source_subscription_id = :subscriptionId
+                  AND attempt_number = 1
+                  AND status IN ('PENDING', 'PROCESSING')
+            )
+            """, nativeQuery = true)
+    boolean existsGraceRenewalBySourceSubscriptionId(@Param("subscriptionId") UUID subscriptionId);
 
     long countByStatus(BillingRenewalAttemptStatus status);
 }

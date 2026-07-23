@@ -95,6 +95,19 @@ public class BillingRenewalAttempt extends BaseTimeEntity {
         paymentTransactionId = transactionId;
     }
 
+    public void reconcilePaid(UUID transactionId) {
+        if (status == BillingRenewalAttemptStatus.SUCCEEDED) {
+            if (paymentTransactionId == null) paymentTransactionId = transactionId;
+            return;
+        }
+        if (status != BillingRenewalAttemptStatus.PENDING
+                && status != BillingRenewalAttemptStatus.PROCESSING) {
+            throw new IllegalStateException("only an open renewal attempt can reconcile a paid transaction");
+        }
+        status = BillingRenewalAttemptStatus.SUCCEEDED;
+        paymentTransactionId = transactionId;
+    }
+
     public void markFailed(String category, String code, LocalDateTime nextRetryAt) {
         if (status != BillingRenewalAttemptStatus.PROCESSING) {
             throw new IllegalStateException("processing renewal attempt is required");
@@ -106,6 +119,10 @@ public class BillingRenewalAttempt extends BaseTimeEntity {
     }
 
     public void markReviewRequired(String category, String code) {
+        if (status == BillingRenewalAttemptStatus.SUCCEEDED
+                || status == BillingRenewalAttemptStatus.FAILED) {
+            return;
+        }
         status = BillingRenewalAttemptStatus.REVIEW_REQUIRED;
         failureCategory = category;
         failureCode = code;

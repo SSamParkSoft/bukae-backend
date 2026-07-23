@@ -13,6 +13,7 @@ import com.java.bukae.user.entity.subscription.SubscriptionPeriodStatus;
 import com.java.bukae.user.entity.subscription.SubscriptionStatus;
 import com.java.bukae.user.repository.credit.CreditBucketRepository;
 import com.java.bukae.user.repository.credit.UserCreditRepository;
+import com.java.bukae.user.repository.billing.BillingRenewalAttemptRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionPeriodRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import com.java.bukae.user.service.billing.CreditPolicyCatalogV1;
@@ -38,6 +39,7 @@ class CreditAccountQueryServiceTest {
         SubscriptionRepository subscriptions = mock(SubscriptionRepository.class);
         SubscriptionPeriodRepository periods = mock(SubscriptionPeriodRepository.class);
         TopUpEligibilityService topUpEligibility = mock(TopUpEligibilityService.class);
+        BillingRenewalAttemptRepository renewalAttempts = mock(BillingRenewalAttemptRepository.class);
         LocalDateTime now = LocalDateTime.of(2026, 7, 14, 12, 0);
         Clock clock = Clock.fixed(now.atZone(ApplicationClockConfig.SEOUL_ZONE).toInstant(), ApplicationClockConfig.SEOUL_ZONE);
         UUID userId = UUID.randomUUID();
@@ -72,7 +74,7 @@ class CreditAccountQueryServiceTest {
 
         CreditAccountQueryService service = new CreditAccountQueryService(
                 wallets, buckets, subscriptions, periods, new CreditPolicyCatalogV1(),
-                new BillingProperties(true, "manual"), topUpEligibility, clock);
+                new BillingProperties(true, "manual"), topUpEligibility, renewalAttempts, clock);
 
         CreditAccountResponse response = service.getAccount(userId);
 
@@ -96,6 +98,7 @@ class CreditAccountQueryServiceTest {
         SubscriptionRepository subscriptions = mock(SubscriptionRepository.class);
         SubscriptionPeriodRepository periods = mock(SubscriptionPeriodRepository.class);
         TopUpEligibilityService topUpEligibility = mock(TopUpEligibilityService.class);
+        BillingRenewalAttemptRepository renewalAttempts = mock(BillingRenewalAttemptRepository.class);
         Clock clock = Clock.fixed(java.time.Instant.parse("2026-07-14T03:00:00Z"), ApplicationClockConfig.SEOUL_ZONE);
         UUID userId = UUID.randomUUID();
         given(wallets.findById(userId)).willReturn(Optional.empty());
@@ -104,12 +107,73 @@ class CreditAccountQueryServiceTest {
 
         CreditAccountResponse response = new CreditAccountQueryService(
                 wallets, buckets, subscriptions, periods, new CreditPolicyCatalogV1(),
-                new BillingProperties(false, "disabled"), topUpEligibility, clock).getAccount(userId);
+                new BillingProperties(false, "disabled"), topUpEligibility, renewalAttempts, clock).getAccount(userId);
 
         assertThat(response.balance()).isZero();
         assertThat(response.planName()).isEqualTo("beta");
         assertThat(response.currentSubscription()).isNull();
         assertThat(response.topUpEligibility().reason())
                 .isEqualTo(CreditAccountResponse.TopUpEligibilityReason.PURCHASE_DISABLED);
+    }
+
+    @Test
+    void temporaryRenewalGrace_keepsProDisplayButBlocksTopUp() {
+        UserCreditRepository wallets = mock(UserCreditRepository.class);
+        CreditBucketRepository buckets = mock(CreditBucketRepository.class);
+        SubscriptionRepository subscriptions = mock(SubscriptionRepository.class);
+        SubscriptionPeriodRepository periods = mock(SubscriptionPeriodRepository.class);
+        TopUpEligibilityService topUpEligibility = mock(TopUpEligibilityService.class);
+        BillingRenewalAttemptRepository renewalAttempts = mock(BillingRenewalAttemptRepository.class);
+        UUID userId = UUID.randomUUID();
+        UUID subscriptionId = UUID.randomUUID();
+        LocalDateTime now = LocalDateTime.of(2026, 7, 24, 12, 0);
+        Subscription expired = Subscription.builder().subscriptionId(subscriptionId).userId(userId)
+                .productCode(ProductCode.PRO_MONTHLY).status(SubscriptionStatus.ACTIVE)
+                .serviceStartAt(now.minusMonths(1)).serviceEndAt(now.minusMinutes(1))
+                .totalPriceKrw(13_800L).monthlyCredits(7_000L).termMonths(1).periodCount(1)
+                .refundPerPeriodKrw(13_800L).policyVersion("v1").build();
+        Clock clock = Clock.fixed(now.atZone(ApplicationClockConfig.SEOUL_ZONE).toInstant(), ApplicationClockConfig.SEOUL_ZONE);
+        given(wallets.findById(userId)).willReturn(Optional.empty());
+        given(subscriptions.findTopByUserIdOrderByCreatedAtDesc(userId)).willReturn(Optional.of(expired));
+        given(renewalAttempts.existsGraceRenewalBySourceSubscriptionId(subscriptionId)).willReturn(true);
+        given(buckets.findByUserId(userId)).willReturn(List.of());
+        given(topUpEligibility.isEligible(expired, userId, now)).willReturn(false);
+
+        CreditAccountResponse response = new CreditAccountQueryService(
+                wallets, buckets, subscriptions, periods, new CreditPolicyCatalogV1(),
+                new BillingProperties(true, "manual"), topUpEligibility, renewalAttempts, clock).getAccount(userId);
+
+        assertThat(response.planName()).isEqualTo("pro");
+        assertThat(response.topUpEligibility().eligible()).isFalse();
+    }
+
+    @Test
+    void finalD1Failure_doesNotKeepExpiredSourceInGrace() {
+        UserCreditRepository wallets = mock(UserCreditRepository.class);
+        CreditBucketRepository buckets = mock(CreditBucketRepository.class);
+        SubscriptionRepository subscriptions = mock(SubscriptionRepository.class);
+        SubscriptionPeriodRepository periods = mock(SubscriptionPeriodRepository.class);
+        TopUpEligibilityService topUpEligibility = mock(TopUpEligibilityService.class);
+        BillingRenewalAttemptRepository renewalAttempts = mock(BillingRenewalAttemptRepository.class);
+        UUID userId = UUID.randomUUID();
+        UUID subscriptionId = UUID.randomUUID();
+        LocalDateTime now = LocalDateTime.of(2026, 7, 25, 12, 0);
+        Subscription expired = Subscription.builder().subscriptionId(subscriptionId).userId(userId)
+                .productCode(ProductCode.PRO_MONTHLY).status(SubscriptionStatus.ACTIVE)
+                .serviceStartAt(now.minusMonths(1)).serviceEndAt(now.minusDays(1))
+                .totalPriceKrw(13_800L).monthlyCredits(7_000L).termMonths(1).periodCount(1)
+                .refundPerPeriodKrw(13_800L).policyVersion("v1").build();
+        Clock clock = Clock.fixed(now.atZone(ApplicationClockConfig.SEOUL_ZONE).toInstant(), ApplicationClockConfig.SEOUL_ZONE);
+        given(wallets.findById(userId)).willReturn(Optional.empty());
+        given(subscriptions.findTopByUserIdOrderByCreatedAtDesc(userId)).willReturn(Optional.of(expired));
+        given(renewalAttempts.existsGraceRenewalBySourceSubscriptionId(subscriptionId)).willReturn(false);
+        given(buckets.findByUserId(userId)).willReturn(List.of());
+
+        CreditAccountResponse response = new CreditAccountQueryService(
+                wallets, buckets, subscriptions, periods, new CreditPolicyCatalogV1(),
+                new BillingProperties(true, "manual"), topUpEligibility, renewalAttempts, clock).getAccount(userId);
+
+        assertThat(response.planName()).isEqualTo("beta");
+        assertThat(response.currentSubscription()).isNull();
     }
 }
