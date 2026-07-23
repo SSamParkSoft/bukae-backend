@@ -84,6 +84,16 @@ public class BillingWebhookEvent extends BaseTimeEntity {
         failureReason = null;
     }
 
+    public void markProcessing() {
+        if (!"RECEIVED".equals(processingStatus)) return;
+        processingStatus = "PROCESSING";
+    }
+
+    public void markReviewRequired(String reason) {
+        processingStatus = "REVIEW_REQUIRED";
+        failureReason = reason == null || reason.isBlank() ? "WEBHOOK_RECONCILIATION_REQUIRED" : reason;
+    }
+
     public void markFailed(String reason) {
         processingStatus = "FAILED";
         failureReason = reason == null || reason.isBlank() ? "WEBHOOK_PROCESSING_FAILED" : reason;

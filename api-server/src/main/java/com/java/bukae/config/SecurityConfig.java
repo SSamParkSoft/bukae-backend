@@ -224,6 +224,10 @@ public class SecurityConfig {
                                                                 "/api/internal/observability/**")
                                                 .permitAll()
 
+                                                // Toss webhook은 provider callback이므로 인증 없이 durable ingest만 허용한다.
+                                                .requestMatchers("/api/v1/billing/webhooks/toss")
+                                                .permitAll()
+
                                                 // 관리자 API
                                                 .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
 

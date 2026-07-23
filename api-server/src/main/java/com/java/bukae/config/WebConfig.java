@@ -38,7 +38,7 @@ public class WebConfig implements WebMvcConfigurer {
         CommonsRequestLoggingFilter loggingFilter = new CommonsRequestLoggingFilter();
 
         loggingFilter.setIncludeQueryString(true); // 쿼리 스트링(?id=1) 포함 여부
-        loggingFilter.setIncludePayload(true); // Request Body 포함 여부 (디버깅 시 매우 유용)
+        loggingFilter.setIncludePayload(false); // authKey/billingKey 원문 유출 방지
         loggingFilter.setIncludeHeaders(false); // [보안] 인증 헤더 로깅 차단 (필수)
         loggingFilter.setMaxPayloadLength(1000); // 대용량 페이로드로 인한 로그 가독성 저하 방지
         loggingFilter.setAfterMessagePrefix("[HTTP Request] "); // 로그 검색용 프리픽스

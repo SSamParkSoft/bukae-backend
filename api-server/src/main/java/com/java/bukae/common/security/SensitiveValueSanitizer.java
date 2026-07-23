@@ -33,6 +33,10 @@ public final class SensitiveValueSanitizer {
             "apikey",
             "servicerolekey",
             "supabasekey",
+            "billingkey",
+            "authkey",
+            "customerkey",
+            "paymentkey",
             "cookie",
             "setcookie");
 
