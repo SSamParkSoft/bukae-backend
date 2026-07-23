@@ -92,6 +92,19 @@ public class PaymentTransaction extends BaseTimeEntity {
         this.paymentReference = reference;
     }
 
+    public void recordProviderApproval(String paymentKey, String receiptUrl) {
+        if (paymentKey == null || paymentKey.isBlank()) {
+            throw new IllegalArgumentException("payment key must not be blank");
+        }
+        if (paymentReference != null && !paymentReference.equals(paymentKey)) {
+            throw new IllegalStateException("payment transaction already has a different payment key");
+        }
+        paymentReference = paymentKey;
+        if (receiptUrl != null && !receiptUrl.isBlank()) {
+            this.receiptUrl = receiptUrl;
+        }
+    }
+
     public void markPaid(UUID activatedSubscriptionId, LocalDateTime at) {
         markPaidForSubscription(activatedSubscriptionId, at);
     }
