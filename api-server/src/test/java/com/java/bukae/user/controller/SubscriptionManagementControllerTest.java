@@ -11,6 +11,7 @@ import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
 import com.java.bukae.user.dto.billing.SubscriptionManagementResponse;
 import com.java.bukae.user.service.billing.SubscriptionManagementService;
+import com.java.bukae.user.service.subscription.SubscriptionRefundQuoteService;
 import com.java.bukae.user.entity.subscription.ProductCode;
 import com.java.bukae.user.entity.subscription.SubscriptionStatus;
 import io.github.bucket4j.Bucket;
@@ -38,6 +39,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
 
 @WebMvcTest(SubscriptionManagementController.class)
 @Import(SecurityConfig.class)
@@ -56,6 +58,7 @@ class SubscriptionManagementControllerTest {
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private SubscriptionManagementService managementService;
+    @MockitoBean private SubscriptionRefundQuoteService refundQuoteService;
     @MockitoBean private JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
     @MockitoBean private JwtAccessDeniedHandler jwtAccessDeniedHandler;
     @MockitoBean private CustomOAuth2UserService customOAuth2UserService;
@@ -120,5 +123,19 @@ class SubscriptionManagementControllerTest {
                                 new UsernamePasswordAuthenticationToken(PRINCIPAL, null, PRINCIPAL.getAuthorities()))))
                 .andExpect(status().isOk());
         Mockito.verify(managementService).cancel(USER_ID, SUBSCRIPTION_ID);
+    }
+
+    @Test
+    void refundRequiresExpectedAmountAndPassesAuthenticatedOwner() throws Exception {
+        given(managementService.requestRefund(USER_ID, SUBSCRIPTION_ID, 6900L))
+                .willReturn(SubscriptionManagementResponse.empty());
+
+        mockMvc.perform(post("/api/v1/user/billing/subscriptions/{id}/refund", SUBSCRIPTION_ID)
+                        .with(SecurityMockMvcRequestPostProcessors.authentication(
+                                new UsernamePasswordAuthenticationToken(PRINCIPAL, null, PRINCIPAL.getAuthorities())))
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"expectedAmountKrw\":6900}"))
+                .andExpect(status().isOk());
+        Mockito.verify(managementService).requestRefund(USER_ID, SUBSCRIPTION_ID, 6900L);
     }
 }

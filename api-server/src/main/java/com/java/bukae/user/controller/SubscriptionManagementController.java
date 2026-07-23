@@ -2,8 +2,12 @@ package com.java.bukae.user.controller;
 
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.user.dto.billing.SubscriptionManagementResponse;
+import com.java.bukae.user.dto.billing.SubscriptionRefundQuoteResponse;
+import com.java.bukae.user.dto.billing.SubscriptionRefundRequest;
+import jakarta.validation.Valid;
 import com.java.bukae.user.service.billing.BillingPaymentMethodRemovalService;
 import com.java.bukae.user.service.billing.SubscriptionManagementService;
+import com.java.bukae.user.service.subscription.SubscriptionRefundQuoteService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -21,6 +25,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class SubscriptionManagementController {
     private final SubscriptionManagementService managementService;
+    private final SubscriptionRefundQuoteService refundQuoteService;
 
     @GetMapping("/subscription")
     public ResponseEntity<SubscriptionManagementResponse> current(
@@ -53,8 +58,10 @@ public class SubscriptionManagementController {
     @PostMapping("/subscriptions/{subscriptionId}/refund")
     public ResponseEntity<SubscriptionManagementResponse> requestRefund(
             @AuthenticationPrincipal UserPrincipal principal,
-            @PathVariable UUID subscriptionId) {
-        return ResponseEntity.ok(managementService.requestRefund(principal.getId(), subscriptionId));
+            @PathVariable UUID subscriptionId,
+            @Valid @org.springframework.web.bind.annotation.RequestBody SubscriptionRefundRequest request) {
+        return ResponseEntity.ok(managementService.requestRefund(
+                principal.getId(), subscriptionId, request.expectedAmountKrw()));
     }
 
     @GetMapping("/subscriptions/{subscriptionId}/refund")
@@ -62,5 +69,12 @@ public class SubscriptionManagementController {
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable UUID subscriptionId) {
         return ResponseEntity.ok(managementService.get(principal.getId(), subscriptionId));
+    }
+
+    @GetMapping("/subscriptions/{subscriptionId}/refund-quote")
+    public ResponseEntity<SubscriptionRefundQuoteResponse> refundQuote(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable UUID subscriptionId) {
+        return ResponseEntity.ok(refundQuoteService.quote(principal.getId(), subscriptionId));
     }
 }

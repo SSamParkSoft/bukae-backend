@@ -15,6 +15,7 @@ import com.java.bukae.user.dto.billing.BillingCheckoutStatusResponse;
 import com.java.bukae.user.dto.billing.BillingRefundStatus;
 import com.java.bukae.user.dto.billing.OneTimePaymentConfirmRequest;
 import com.java.bukae.user.dto.billing.SubscriptionManagementResponse;
+import com.java.bukae.user.dto.billing.SubscriptionRefundQuoteResponse;
 import com.java.bukae.user.dto.billing.TossBillingAuthorizationConfirmRequest;
 import com.java.bukae.user.dto.billing.TossBillingAuthorizationConfirmResponse;
 import com.java.bukae.user.entity.billing.BillingCheckoutStatus;
@@ -26,6 +27,7 @@ import com.java.bukae.user.service.billing.BillingCheckoutService;
 import com.java.bukae.user.service.billing.SubscriptionManagementService;
 import com.java.bukae.user.service.billing.TopUpPaymentConfirmationService;
 import com.java.bukae.user.service.billing.TossBillingAuthorizationConfirmService;
+import com.java.bukae.user.service.subscription.SubscriptionRefundQuoteService;
 import io.github.bucket4j.Bucket;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.BeforeEach;
@@ -88,6 +90,7 @@ class TossBillingContractTest {
     @MockitoBean private TopUpPaymentConfirmationService topUpPaymentConfirmationService;
     @MockitoBean private TossBillingAuthorizationConfirmService authorizationConfirmService;
     @MockitoBean private SubscriptionManagementService managementService;
+    @MockitoBean private SubscriptionRefundQuoteService refundQuoteService;
     @MockitoBean private JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
     @MockitoBean private JwtAccessDeniedHandler jwtAccessDeniedHandler;
     @MockitoBean private CustomOAuth2UserService customOAuth2UserService;
@@ -220,6 +223,20 @@ class TossBillingContractTest {
         mockMvc.perform(get("/api/v1/user/billing/subscription")
                         .with(authenticatedPrincipal()))
                 .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void refundQuoteExposesReadOnlyEligibilityContract() throws Exception {
+        given(refundQuoteService.quote(USER_ID, SUBSCRIPTION_ID))
+                .willReturn(new SubscriptionRefundQuoteResponse(false, 0L, "NO_REFUNDABLE_PERIODS"));
+
+        mockMvc.perform(get("/api/v1/user/billing/subscriptions/{id}/refund-quote", SUBSCRIPTION_ID)
+                        .with(authenticatedPrincipal()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.eligible").value(false))
+                .andExpect(jsonPath("$.amountKrw").value(0))
+                .andExpect(jsonPath("$.reason").value("NO_REFUNDABLE_PERIODS"));
+        Mockito.verify(refundQuoteService).quote(USER_ID, SUBSCRIPTION_ID);
     }
 
     private RequestPostProcessor authenticatedPrincipal() {

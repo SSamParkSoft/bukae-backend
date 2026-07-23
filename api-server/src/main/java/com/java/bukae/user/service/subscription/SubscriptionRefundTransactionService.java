@@ -43,6 +43,12 @@ public class SubscriptionRefundTransactionService {
 
     @Transactional
     public SubscriptionRefundPreparation prepare(UUID userId, UUID subscriptionId, LocalDateTime now) {
+        return prepare(userId, subscriptionId, now, null);
+    }
+
+    @Transactional
+    public SubscriptionRefundPreparation prepare(UUID userId, UUID subscriptionId,
+                                                 LocalDateTime now, Long expectedAmountKrw) {
         if (userId == null || subscriptionId == null) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
@@ -53,12 +59,14 @@ public class SubscriptionRefundTransactionService {
         }
         if (subscription.getStatus() == SubscriptionStatus.REFUNDED
                 && subscription.getRefundAttemptId() != null && subscription.getRefundAmountKrw() != null) {
+            requireExpectedAmount(expectedAmountKrw, subscription.getRefundAmountKrw());
             return new SubscriptionRefundPreparation(subscriptionId, subscription.getRefundAttemptId(),
                     subscription.getRefundAmountKrw(), subscription.getRefundProviderStatus());
         }
         if ((subscription.getStatus() == SubscriptionStatus.REFUND_PENDING
                 || subscription.getStatus() == SubscriptionStatus.REVIEW_REQUIRED)
                 && subscription.getRefundAttemptId() != null) {
+            requireExpectedAmount(expectedAmountKrw, subscription.getRefundAmountKrw());
             return new SubscriptionRefundPreparation(subscriptionId, subscription.getRefundAttemptId(),
                     subscription.getRefundAmountKrw(), subscription.getRefundProviderStatus());
         }
@@ -82,6 +90,7 @@ public class SubscriptionRefundTransactionService {
         List<SubscriptionPeriod> refundable = decision.periods();
         if (refundable.isEmpty()) throw new BusinessException(ErrorCode.SUBSCRIPTION_REFUND_NOT_ALLOWED);
         long amount = decision.amountKrw();
+        requireExpectedAmount(expectedAmountKrw, amount);
         UUID attemptId = UUID.randomUUID();
         for (SubscriptionPeriod period : refundable) period.prepareRefund(attemptId);
         boolean currentRefunded = current != null && refundable.contains(current);
@@ -218,5 +227,11 @@ public class SubscriptionRefundTransactionService {
         return new SubscriptionRefundPreparation(
                 subscription.getSubscriptionId(), subscription.getRefundAttemptId(),
                 subscription.getRefundAmountKrw(), subscription.getRefundProviderStatus());
+    }
+
+    private static void requireExpectedAmount(Long expectedAmountKrw, long calculatedAmountKrw) {
+        if (expectedAmountKrw != null && expectedAmountKrw != calculatedAmountKrw) {
+            throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
+        }
     }
 }

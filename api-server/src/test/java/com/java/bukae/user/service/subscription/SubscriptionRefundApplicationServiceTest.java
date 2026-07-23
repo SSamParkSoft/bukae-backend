@@ -132,6 +132,25 @@ class SubscriptionRefundApplicationServiceTest {
                 eq("SUBSCRIPTION_REFUND_PROVIDER_REJECTED"));
     }
 
+    @Test
+    void mismatchedExpectedAmountFailsBeforeProviderOrCreditMutation() {
+        SubscriptionRefundTransactionService transactions = mock(SubscriptionRefundTransactionService.class);
+        SubscriptionRefundPort port = mock(SubscriptionRefundPort.class);
+        when(port.enabled()).thenReturn(true);
+        UUID userId = UUID.randomUUID();
+        UUID subscriptionId = UUID.randomUUID();
+        when(transactions.prepare(eq(userId), eq(subscriptionId), any(), eq(6900L)))
+                .thenThrow(new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT));
+
+        assertThatThrownBy(() -> service(transactions, port)
+                .requestRefund(userId, subscriptionId, 6900L))
+                .isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getErrorCode())
+                .isEqualTo(ErrorCode.PAYMENT_STATE_CONFLICT);
+        verify(port, never()).refund(any(), anyLong(), any());
+        verify(port, never()).status(any(), anyLong(), any());
+    }
+
     private SubscriptionRefundApplicationService service(
             SubscriptionRefundTransactionService transactions, SubscriptionRefundPort port) {
         Clock clock = Clock.fixed(Instant.parse("2026-07-14T01:00:00Z"), ApplicationClockConfig.SEOUL_ZONE);

@@ -26,12 +26,25 @@ public class SubscriptionRefundApplicationService {
     }
 
     public Subscription requestRefund(UUID userId, UUID subscriptionId) {
+        return requestRefund(userId, subscriptionId, null);
+    }
+
+    public Subscription requestRefund(UUID userId, UUID subscriptionId, long expectedAmountKrw) {
+        return requestRefund(userId, subscriptionId, Long.valueOf(expectedAmountKrw));
+    }
+
+    private Subscription requestRefund(UUID userId, UUID subscriptionId, Long expectedAmountKrw) {
         if (!refundPort.enabled()) {
             throw new BusinessException(ErrorCode.SUBSCRIPTION_REFUND_DISABLED);
         }
-        SubscriptionRefundPreparation preparation = userId == null
-                ? transactionService.prepare(subscriptionId, now())
-                : transactionService.prepare(userId, subscriptionId, now());
+        SubscriptionRefundPreparation preparation;
+        if (userId == null) {
+            preparation = transactionService.prepare(subscriptionId, now());
+        } else if (expectedAmountKrw == null) {
+            preparation = transactionService.prepare(userId, subscriptionId, now());
+        } else {
+            preparation = transactionService.prepare(userId, subscriptionId, now(), expectedAmountKrw);
+        }
         if (preparation.providerStatus() != SubscriptionRefundProviderStatus.PREPARED) {
             return userId == null ? reconcileRefund(subscriptionId) : reconcileRefund(userId, subscriptionId);
         }

@@ -64,6 +64,11 @@ public class SubscriptionManagementService {
         return response(userId, refundService.requestRefund(userId, subscriptionId));
     }
 
+    public SubscriptionManagementResponse requestRefund(UUID userId, UUID subscriptionId,
+                                                        long expectedAmountKrw) {
+        return response(userId, refundService.requestRefund(userId, subscriptionId, expectedAmountKrw));
+    }
+
     public BillingPaymentMethodRemovalService.RemovalResult removePaymentMethod(
             UUID userId, UUID paymentMethodId) {
         return paymentMethodRemovalService.remove(userId, paymentMethodId);
