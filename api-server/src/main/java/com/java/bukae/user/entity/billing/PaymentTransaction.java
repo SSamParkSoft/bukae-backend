@@ -153,4 +153,13 @@ public class PaymentTransaction extends BaseTimeEntity {
         reviewReason = reason == null || reason.isBlank() ? "payment reconciliation required" : reason;
         statusChangedAt = at;
     }
+
+    public void markFailed(String reason, LocalDateTime at) {
+        if (status == PaymentTransactionStatus.PAID || status == PaymentTransactionStatus.REFUNDED) {
+            throw new IllegalStateException("settled payment transaction cannot fail");
+        }
+        status = PaymentTransactionStatus.FAILED;
+        reviewReason = reason;
+        statusChangedAt = at;
+    }
 }

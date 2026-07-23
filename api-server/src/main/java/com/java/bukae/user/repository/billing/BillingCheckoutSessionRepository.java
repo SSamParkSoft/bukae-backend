@@ -17,6 +17,9 @@ public interface BillingCheckoutSessionRepository extends JpaRepository<BillingC
 
     Optional<BillingCheckoutSession> findByUserIdAndIdempotencyKey(UUID userId, String idempotencyKey);
 
+    boolean existsByUserIdAndStatusAndCheckoutSessionIdNot(
+            UUID userId, com.java.bukae.user.entity.billing.BillingCheckoutStatus status, UUID checkoutSessionId);
+
     Optional<BillingCheckoutSession> findByProviderOrderId(String providerOrderId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

@@ -106,6 +106,20 @@ class BillingAuthorizationTransactionServiceTest {
     }
 
     @Test
+    void paidSessionIsReusableForDuplicateConfirmationEvenAfterExpiry() {
+        BillingCheckoutSession paid = BillingCheckoutSession.builder()
+                .checkoutSessionId(SESSION_ID).userId(USER_ID).productCode(BillingProductCode.PRO_MONTHLY)
+                .flow(BillingFlow.BILLING_AUTH).provider("TOSS").customerKey(CUSTOMER_KEY)
+                .providerOrderId("bukae_order").amountKrw(13_800L).currency("KRW")
+                .idempotencyKey("key").status(BillingCheckoutStatus.PAID)
+                .expiresAt(LocalDateTime.ofInstant(NOW.minusSeconds(1), ApplicationClockConfig.SEOUL_ZONE)).build();
+        given(sessionRepository.findByIdForUpdate(SESSION_ID)).willReturn(Optional.of(paid));
+
+        assertThat(service.claim(USER_ID, SESSION_ID, CUSTOMER_KEY).outcome())
+                .isEqualTo(BillingAuthorizationTransactionService.ClaimOutcome.AUTHENTICATED);
+    }
+
+    @Test
     void finalizeEncryptsLinksAndAuthenticatesWhileDisablingOldMethod() {
         BillingCheckoutSession session = session(BillingCheckoutStatus.CONFIRMING);
         BillingPaymentMethod old = paymentMethod(UUID.randomUUID());

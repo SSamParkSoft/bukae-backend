@@ -40,6 +40,9 @@ public class BillingAuthorizationTransactionService {
         lifecycleFence.lockActive(userId);
         BillingCheckoutSession session = lockSession(userId, sessionId);
         validateSession(session, customerKey);
+        if (session.getStatus() == BillingCheckoutStatus.PAID) {
+            return new Claim(ClaimOutcome.AUTHENTICATED, sessionId, session.getCustomerKey());
+        }
         if (!notExpired(session)) {
             session.expire();
             throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
