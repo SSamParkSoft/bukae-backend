@@ -1,6 +1,7 @@
 package com.java.bukae.user.service.billing;
 
 import com.java.bukae.exception.BusinessException;
+import com.java.bukae.user.entity.billing.BillingCheckoutStatus;
 import com.java.bukae.user.entity.billing.BillingPaymentMethod;
 import com.java.bukae.user.repository.billing.BillingCheckoutSessionRepository;
 import com.java.bukae.user.repository.billing.BillingPaymentMethodRepository;
@@ -18,6 +19,7 @@ import org.springframework.transaction.support.DefaultTransactionStatus;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -74,6 +76,35 @@ class BillingPaymentMethodRemovalServiceTest {
         verifyNoInteractions(fixture.client);
     }
 
+    @Test
+    void createdCheckoutDoesNotBlockAndRetainedCheckoutStatesStillBlock() {
+        BillingPaymentMethod method = method();
+        Fixture fixture = fixture(method);
+        when(fixture.checkoutSessionRepository.existsByUserIdAndStatusIn(eq(USER_ID), any()))
+                .thenAnswer(invocation -> {
+                    Collection<BillingCheckoutStatus> statuses = invocation.getArgument(1);
+                    assertThat(statuses).containsExactlyInAnyOrder(
+                            BillingCheckoutStatus.AUTHENTICATED,
+                            BillingCheckoutStatus.CONFIRMING,
+                            BillingCheckoutStatus.REVIEW_REQUIRED);
+                    return false;
+                });
+
+        BillingPaymentMethodRemovalService.RemovalResult result = fixture.service.remove(USER_ID, METHOD_ID);
+
+        assertThat(result.status()).isEqualTo("DELETED");
+        verify(fixture.client).deleteBillingKey("billing-key");
+
+        BillingPaymentMethod blockedMethod = method();
+        Fixture blockedFixture = fixture(blockedMethod);
+        when(blockedFixture.checkoutSessionRepository.existsByUserIdAndStatusIn(eq(USER_ID), any()))
+                .thenReturn(true);
+
+        assertThatThrownBy(() -> blockedFixture.service.remove(USER_ID, METHOD_ID))
+                .isInstanceOf(BusinessException.class);
+        verifyNoInteractions(blockedFixture.client);
+    }
+
     private Fixture fixture(BillingPaymentMethod method) {
         BillingPaymentMethodRepository methods = mock(BillingPaymentMethodRepository.class);
         when(methods.findByIdForUpdate(METHOD_ID)).thenReturn(java.util.Optional.of(method));
@@ -88,7 +119,7 @@ class BillingPaymentMethodRemovalServiceTest {
         Clock clock = Clock.fixed(Instant.parse("2026-07-23T00:00:00Z"), ZoneOffset.UTC);
         return new Fixture(new BillingPaymentMethodRemovalService(methods, subscriptions, sessions, renewals,
                 transactions, cipher, client, fence, clock, new ImmediateTransactionManager()),
-                client, subscriptions);
+                client, subscriptions, sessions);
     }
 
     private BillingPaymentMethod method() {
@@ -101,7 +132,8 @@ class BillingPaymentMethodRemovalServiceTest {
 
     private record Fixture(BillingPaymentMethodRemovalService service,
                            TossPaymentsClient client,
-                           SubscriptionRepository subscriptionRepository) { }
+                           SubscriptionRepository subscriptionRepository,
+                           BillingCheckoutSessionRepository checkoutSessionRepository) { }
 
     private static final class ImmediateTransactionManager extends AbstractPlatformTransactionManager {
         @Override protected Object doGetTransaction() { return new Object(); }

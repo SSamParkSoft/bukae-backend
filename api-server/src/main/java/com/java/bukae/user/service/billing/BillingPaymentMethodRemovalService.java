@@ -32,7 +32,7 @@ public class BillingPaymentMethodRemovalService {
             SubscriptionStatus.ACTIVE, SubscriptionStatus.CANCEL_SCHEDULED,
             SubscriptionStatus.REFUND_PENDING, SubscriptionStatus.REVIEW_REQUIRED);
     private static final EnumSet<BillingCheckoutStatus> CHECKOUT_BLOCKERS = EnumSet.of(
-            BillingCheckoutStatus.CREATED, BillingCheckoutStatus.AUTHENTICATED,
+            BillingCheckoutStatus.AUTHENTICATED,
             BillingCheckoutStatus.CONFIRMING, BillingCheckoutStatus.REVIEW_REQUIRED);
     private static final EnumSet<PaymentTransactionStatus> PAYMENT_BLOCKERS = EnumSet.of(
             PaymentTransactionStatus.CREATED, PaymentTransactionStatus.REFUND_PENDING,

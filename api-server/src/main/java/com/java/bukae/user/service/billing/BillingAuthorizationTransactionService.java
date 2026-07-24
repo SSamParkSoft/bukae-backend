@@ -85,7 +85,10 @@ public class BillingAuthorizationTransactionService {
         }
 
         paymentMethodRepository.findActiveByUserIdAndProviderForUpdate(userId, PROVIDER)
-                .ifPresent(method -> method.disable(now()));
+                .ifPresent(method -> {
+                    method.disable(now());
+                    paymentMethodRepository.flush();
+                });
         BillingPaymentMethod method = BillingPaymentMethod.builder()
                 .paymentMethodId(UUID.randomUUID())
                 .userId(userId)
