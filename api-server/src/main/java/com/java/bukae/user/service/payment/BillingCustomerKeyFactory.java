@@ -21,7 +21,7 @@ public final class BillingCustomerKeyFactory {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             byte[] hash = digest.digest(("bukae-customer:" + userId)
                     .getBytes(StandardCharsets.UTF_8));
-            return PREFIX + HexFormat.of().formatHex(hash, 0, 24);
+            return PREFIX + HexFormat.of().formatHex(hash, 0, 20);
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("customer key hashing is unavailable");
         }

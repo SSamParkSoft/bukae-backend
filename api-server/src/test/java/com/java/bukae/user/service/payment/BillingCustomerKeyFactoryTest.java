@@ -20,7 +20,8 @@ class BillingCustomerKeyFactoryTest {
         assertThat(first).isEqualTo(second);
         assertThat(first).startsWith("bukae_c_");
         assertThat(first).doesNotContain(userId.toString());
-        assertThat(first).matches("[A-Za-z0-9_-]{8,64}");
+        assertThat(first).hasSize(48);
+        assertThat(first).matches("[A-Za-z0-9_-]{2,50}");
         assertThat(first).isNotEqualTo(factory.forUser(UUID.randomUUID()));
     }
 
