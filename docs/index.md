@@ -41,12 +41,9 @@
 - `quality/review-checklists.md`
 - `quality/test-structure.md`
 
-## Plans
+## Operations
 
-- `plans/README.md`
-- `plans/active/README.md`
-- `plans/completed/README.md`
-- `plans/tech-debt.md`
+- `operations/open-items.md`
 
 ## Generated
 

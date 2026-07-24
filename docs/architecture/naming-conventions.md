@@ -78,12 +78,6 @@
 - `*runtime*`
   - 실제 runtime orchestration 의미가 맞으면 유지
 
-### 후속 정리 후보
-
-- `worker/scripts/prototype_spin.py`
-  - `prototype` 용어가 남아 있어 목적이 불명확하다.
-  - 사용 중이면 역할 기반 이름으로 변경하고, 미사용이면 archive 또는 삭제 후보로 본다.
-
 ### 변경하지 않을 항목
 
 - 기존 Flyway migration 파일명

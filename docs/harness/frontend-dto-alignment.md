@@ -2,12 +2,12 @@
 
 Status: reference
 Owner: `bukae-backend`
-Follow-up plan: `docs/plans/completed/2026-04-21-frontend-dto-alignment-followup.md`
 
 ## 현재 역할
 
-이 문서는 프론트 요구사항과 backend canonical API 사이의 DTO alignment 기준표다.  
-미완료 체크리스트는 직접 실행 계획으로 취급하지 않고, 위 follow-up plan에서 우선순위를 관리한다.
+이 문서는 프론트 요구사항과 backend canonical API 사이의 DTO alignment 기준표다.
+미완료 체크리스트는 별도 계획 문서가 아니라 현재 architecture/product/quality 문서와 구현을
+기준으로 재평가한다.
 
 ## 문서 목적
 

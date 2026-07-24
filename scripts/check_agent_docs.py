@@ -18,10 +18,6 @@ REQUIRED_DOCS = [
     "docs/quality/planning-eval-rubric.md",
     "docs/quality/generation-eval-rubric.md",
     "docs/quality/review-checklists.md",
-    "docs/plans/README.md",
-    "docs/plans/active/README.md",
-    "docs/plans/completed/README.md",
-    "docs/plans/tech-debt.md",
     "docs/generated/api-shapes.md",
     "docs/generated/workflow-signals.md",
     "docs/references/harness-engineering.md",
@@ -61,13 +57,6 @@ def main() -> int:
         if required_ref not in index_lines:
             print(f"FAIL: docs/index.md missing reference to {required_ref}")
             return 1
-    harness_rollout_paths = (
-        repo / "docs/plans/active/agent-harness-rollout.md",
-        repo / "docs/plans/completed/agent-harness-rollout.md",
-    )
-    if not any(path.exists() for path in harness_rollout_paths):
-        print("FAIL: missing harness rollout plan")
-        return 1
     contract_check = subprocess.run(
         [sys.executable, str(repo / "scripts/check_project_contracts.py")],
         cwd=repo,
