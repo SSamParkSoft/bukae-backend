@@ -61,6 +61,7 @@ import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
 import com.java.bukae.project.dto.response.ProjectDetailResponse;
 import com.java.bukae.project.service.ProjectResponseAssembler;
 import com.java.bukae.project.service.ProjectRetentionSnapshotService;
+import com.java.bukae.project.service.ProjectRetentionGuard;
 import com.java.bukae.user.service.credit.CreditCostPolicy;
 import com.java.bukae.user.service.credit.CreditService;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
@@ -144,11 +145,15 @@ class ProjectRuntimeInternalServiceTest {
     private AccountLifecycleFence lifecycleFence;
     @Mock
     private ProjectRetentionSnapshotService projectRetentionSnapshotService;
+    @Mock
+    private ProjectRetentionGuard projectRetentionGuard;
 
     private ProjectRuntimeInternalService projectRuntimeInternalService;
 
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(projectRetentionGuard.allowRuntimeWrite(any(Project.class)))
+                .thenReturn(true);
         org.mockito.Mockito.lenient().when(projectRepository.findByIdForUpdate(any(UUID.class)))
                 .thenAnswer(invocation -> projectRepository.findById(invocation.getArgument(0)));
         org.mockito.Mockito.lenient().when(projectRepository.findUserIdByProjectId(any(UUID.class)))
@@ -212,7 +217,8 @@ class ProjectRuntimeInternalServiceTest {
                 creditService,
                 creditCostPolicy,
                 lifecycleFence,
-                projectRetentionSnapshotService
+                projectRetentionSnapshotService,
+                projectRetentionGuard
         );
     }
 
@@ -1140,6 +1146,34 @@ class ProjectRuntimeInternalServiceTest {
         assertThat(generationRequest.getStatus()).isEqualTo(com.java.bukae.project.entity.GenerationStatus.COMPLETED);
         assertThat(project.getStatus()).isEqualTo(ProjectStatus.COMPLETED);
         assertThat(project.getCurrentStep()).isEqualTo(ProjectCurrentStep.RESULT);
+    }
+
+    @Test
+    @DisplayName("만료 프로젝트의 late generation callback은 terminal no-op이고 credit/receipt/artifact를 만들지 않아야 한다")
+    void completeGeneration_shouldFenceLateCallbackBeforeAnyMutation() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "만료 프로젝트");
+        project.updateStatus(ProjectStatus.GENERATION_IN_PROGRESS, ProjectCurrentStep.GENERATION);
+        GenerationRequest generationRequest = GenerationRequest.create(
+                project.getProjectId(), UUID.randomUUID(), "single", 1,
+                "mvp.prompt.v1", "template.route.v1"
+        );
+        generationRequest.updateStatus(GenerationStatus.PREPARING);
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        org.mockito.Mockito.lenient().when(projectRetentionGuard.allowRuntimeWrite(any(Project.class))).thenReturn(false);
+
+        projectRuntimeInternalService.completeGeneration(
+                project.getProjectId(),
+                generationRequest.getGenerationRequestId(),
+                new GenerationCompleteRequest(Map.of("filming_guide", Map.of("title", "late")), "script")
+        );
+
+        verify(creditService, never()).commitCredit(any(UUID.class));
+        verify(callbackReceiptRepository, never()).saveAndFlush(any());
+        verify(generatedArtifactRepository, never()).save(any(GeneratedArtifact.class));
+        verify(projectRetentionSnapshotService, never()).captureOnProjectCompletion(any(), any());
+        verify(projectRepository, never()).save(any(Project.class));
     }
 
     @Test

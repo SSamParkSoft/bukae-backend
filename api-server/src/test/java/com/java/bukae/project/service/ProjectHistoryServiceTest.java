@@ -12,12 +12,15 @@ import com.java.bukae.project.entity.GenerationView;
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectCurrentStep;
 import com.java.bukae.project.entity.ProjectStatus;
+import com.java.bukae.project.entity.ProjectRetentionPlan;
+import com.java.bukae.project.entity.ProjectRetentionStatus;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
 import com.java.bukae.project.repository.GeneratedArtifactRepository;
 import com.java.bukae.project.repository.GenerationViewRepository;
-import com.java.bukae.project.repository.ProjectRepository;
+import com.java.bukae.project.repository.ProjectHistoryQueryRepository;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -26,12 +29,16 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 
@@ -39,7 +46,11 @@ import static org.mockito.Mockito.verify;
 class ProjectHistoryServiceTest {
 
     @Mock
-    private ProjectRepository projectRepository;
+    private ProjectHistoryQueryRepository projectHistoryQueryRepository;
+    @Mock
+    private ProjectRetentionFeatureGate projectRetentionFeatureGate;
+    @Mock
+    private Clock applicationClock;
     @Mock
     private GenerationViewRepository generationViewRepository;
     @Mock
@@ -53,8 +64,22 @@ class ProjectHistoryServiceTest {
     @Mock
     private ProjectStorageAssetService projectStorageAssetService;
 
-    @InjectMocks
     private ProjectHistoryService projectHistoryService;
+
+    @BeforeEach
+    void setUp() {
+        projectHistoryService = new ProjectHistoryService(
+                projectHistoryQueryRepository,
+                generationViewRepository,
+                generatedArtifactRepository,
+                benchmarkAnalysisRepository,
+                benchmarkSubmissionRepository,
+                referenceCaptureUrlHydrator,
+                projectStorageAssetService,
+                projectRetentionFeatureGate,
+                applicationClock
+        );
+    }
 
     @Test
     @DisplayName("완료 히스토리는 대표 썸네일, 메인 텍스트, 영상 길이를 포함해야 한다")
@@ -127,10 +152,10 @@ class ProjectHistoryServiceTest {
                 .sourceDurationSec(67.4)
                 .build();
 
-        given(projectRepository.findByUserIdAndStatusOrderByUpdatedAtDesc(
-                userId,
-                ProjectStatus.COMPLETED,
-                PageRequest.of(0, 5)
+        given(projectRetentionFeatureGate.enforcementEnabled()).willReturn(false);
+        given(applicationClock.instant()).willReturn(Instant.parse("2026-07-26T00:00:00Z"));
+        given(projectHistoryQueryRepository.findCompletedHistory(
+                any(), any(), any(), any(Boolean.TYPE), any(), any()
         )).willReturn(new PageImpl<>(List.of(project), PageRequest.of(0, 5), 12));
         given(generationViewRepository.findById(projectId)).willReturn(Optional.of(generationView));
         given(generatedArtifactRepository.findByGenerationRequestIdAndProjectIdAndArtifactType(
@@ -206,10 +231,10 @@ class ProjectHistoryServiceTest {
                 Map.of("content", guideContent)
         );
 
-        given(projectRepository.findByUserIdAndStatusOrderByUpdatedAtDesc(
-                userId,
-                ProjectStatus.COMPLETED,
-                PageRequest.of(0, 5)
+        given(projectRetentionFeatureGate.enforcementEnabled()).willReturn(false);
+        given(applicationClock.instant()).willReturn(Instant.parse("2026-07-26T00:00:00Z"));
+        given(projectHistoryQueryRepository.findCompletedHistory(
+                any(), any(), any(), any(Boolean.TYPE), any(), any()
         )).willReturn(new PageImpl<>(List.of(project), PageRequest.of(0, 5), 1));
         given(generationViewRepository.findById(projectId)).willReturn(Optional.of(generationView));
         given(generatedArtifactRepository.findByGenerationRequestIdAndProjectIdAndArtifactType(
@@ -232,5 +257,77 @@ class ProjectHistoryServiceTest {
         assertThat(item.mainText()).isEqualTo("완료 프로젝트");
         assertThat(item.durationSeconds()).isEqualTo(4.0);
         verify(referenceCaptureUrlHydrator).hydrateReferenceCaptureUrls(guideContent, projectId, generationRequestId);
+    }
+
+    @Test
+    @DisplayName("히스토리는 platform/sort와 snapshot 기준 positive remainingDays를 전달해야 한다")
+    void getCompletedHistory_shouldUseFrozenHistoryContract() {
+        UUID userId = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        UUID generationRequestId = UUID.randomUUID();
+        UUID analysisId = UUID.randomUUID();
+        UUID submissionId = UUID.randomUUID();
+        java.time.LocalDateTime completedAt = java.time.LocalDateTime.of(2026, 7, 25, 9, 0);
+        java.time.LocalDateTime expiresAt = java.time.LocalDateTime.of(2026, 7, 27, 9, 0);
+        Project project = Project.builder()
+                .projectId(projectId)
+                .userId(userId)
+                .status(ProjectStatus.COMPLETED)
+                .currentStep(ProjectCurrentStep.RESULT)
+                .title("보관 프로젝트")
+                .retentionAnalysisId(analysisId)
+                .retentionPlan(ProjectRetentionPlan.PRO)
+                .retentionStartedAt(completedAt)
+                .retentionExpiresAt(expiresAt)
+                .retentionStatus(ProjectRetentionStatus.ACTIVE)
+                .build();
+        GenerationView generationView = GenerationView.builder()
+                .projectId(projectId)
+                .generationRequestId(generationRequestId)
+                .generationStatus(GenerationStatus.COMPLETED)
+                .build();
+        BenchmarkAnalysis analysis = BenchmarkAnalysis.builder()
+                .benchmarkAnalysisId(analysisId)
+                .projectId(projectId)
+                .benchmarkSubmissionId(submissionId)
+                .analysisVersion("v1")
+                .status(BenchmarkAnalysisStatus.COMPLETED)
+                .benchmarkProfile(Map.of())
+                .benchmarkDna(Map.of())
+                .riskReport(Map.of())
+                .completedAt(completedAt)
+                .build();
+        BenchmarkSubmission submission = BenchmarkSubmission.builder()
+                .benchmarkSubmissionId(submissionId)
+                .projectId(projectId)
+                .platformType(com.java.bukae.project.entity.BenchmarkPlatformType.YOUTUBE)
+                .status(com.java.bukae.project.entity.BenchmarkSubmissionStatus.COMPLETED)
+                .submittedAt(completedAt)
+                .build();
+
+        given(projectRetentionFeatureGate.enforcementEnabled()).willReturn(true);
+        given(applicationClock.instant()).willReturn(Instant.parse("2026-07-26T00:00:00Z"));
+        given(projectHistoryQueryRepository.findCompletedHistory(
+                eq(userId), eq("YOUTUBE"), eq("OLDEST"), eq(true), any(), eq(PageRequest.of(0, 5))
+        )).willReturn(new PageImpl<>(List.of(project), PageRequest.of(0, 5), 1));
+        given(generationViewRepository.findById(projectId)).willReturn(Optional.of(generationView));
+        given(benchmarkAnalysisRepository.findById(analysisId)).willReturn(Optional.of(analysis));
+        given(benchmarkSubmissionRepository.findById(submissionId)).willReturn(Optional.of(submission));
+
+        ProjectHistoryPageResponse response = projectHistoryService.getCompletedHistory(
+                userId,
+                com.java.bukae.project.dto.ProjectHistoryPlatform.YOUTUBE,
+                com.java.bukae.project.dto.ProjectHistorySort.OLDEST,
+                0,
+                5
+        );
+
+        ProjectHistoryItemResponse item = response.items().getFirst();
+        assertThat(item.platformType()).isEqualTo("YOUTUBE");
+        assertThat(item.analysisCompletedAt()).isEqualTo(completedAt);
+        assertThat(item.retentionPlan()).isEqualTo("PRO");
+        assertThat(item.expiresAt()).isEqualTo(expiresAt);
+        assertThat(item.remainingDays()).isPositive();
+        assertThat(item.retentionStatus()).isEqualTo("ACTIVE");
     }
 }

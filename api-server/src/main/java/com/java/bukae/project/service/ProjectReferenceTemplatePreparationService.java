@@ -28,6 +28,7 @@ import java.util.UUID;
 public class ProjectReferenceTemplatePreparationService {
 
     private final ProjectRepository projectRepository;
+    private final ProjectRetentionGuard projectRetentionGuard;
     private final BenchmarkAnalysisRepository benchmarkAnalysisRepository;
     private final ReferenceTemplatePreparationRepository preparationRepository;
     private final ProjectWorkflowOutboxService projectWorkflowOutboxService;
@@ -130,11 +131,9 @@ public class ProjectReferenceTemplatePreparationService {
     }
 
     private Project findOwnedProjectOrThrow(UUID projectId, UUID userId) {
-        Project project = projectRepository.findById(projectId)
+        Project project = projectRetentionGuard.requireOwnedAndAccessible(projectId, userId);
+        return project != null ? project : projectRepository.findById(projectId)
+                .filter(candidate -> userId.equals(candidate.getUserId()))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "프로젝트를 찾을 수 없습니다."));
-        if (!project.getUserId().equals(userId)) {
-            throw new BusinessException(ErrorCode.ACCESS_DENIED, "해당 프로젝트에 접근할 권한이 없습니다.");
-        }
-        return project;
     }
 }

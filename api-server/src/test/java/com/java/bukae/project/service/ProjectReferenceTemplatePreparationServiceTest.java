@@ -40,6 +40,8 @@ class ProjectReferenceTemplatePreparationServiceTest {
     @Mock
     private ProjectRepository projectRepository;
     @Mock
+    private ProjectRetentionGuard projectRetentionGuard;
+    @Mock
     private BenchmarkAnalysisRepository benchmarkAnalysisRepository;
     @Mock
     private ReferenceTemplatePreparationRepository preparationRepository;

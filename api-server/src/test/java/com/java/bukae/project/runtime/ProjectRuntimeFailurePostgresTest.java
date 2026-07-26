@@ -25,6 +25,7 @@ import com.java.bukae.user.service.billing.CreditPolicyCatalogV1;
 import com.java.bukae.user.service.credit.*;
 import com.java.bukae.user.service.subscription.SubscriptionPeriodUsageFence;
 import com.java.bukae.project.service.ProjectRetentionSnapshotService;
+import com.java.bukae.project.service.ProjectRetentionGuard;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -272,6 +273,8 @@ class ProjectRuntimeFailurePostgresTest {
                         invocation.getArgument(0), invocation.getArgument(1)));
         given(runtimeSubmissionRepository.save(any(BenchmarkSubmission.class)))
                 .willAnswer(invocation -> benchmarkSubmissionRepository.save(invocation.getArgument(0)));
+        ProjectRetentionGuard retentionGuard = mock(ProjectRetentionGuard.class);
+        given(retentionGuard.allowRuntimeWrite(any(Project.class))).willReturn(true);
         return new ProjectRuntimeInternalService(
                 projectRepository,
                 projectViewRepository,
@@ -299,7 +302,8 @@ class ProjectRuntimeFailurePostgresTest {
                 creditService,
                 creditCostPolicy,
                 lifecycleFence,
-                mock(ProjectRetentionSnapshotService.class)
+                mock(ProjectRetentionSnapshotService.class),
+                retentionGuard
         );
     }
 

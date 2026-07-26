@@ -98,6 +98,16 @@ public class Project extends BaseTimeEntity {
     @Column(name = "retention_purge_claimed_at")
     private java.time.LocalDateTime retentionPurgeClaimedAt;
 
+    @Column(name = "retention_purge_attempts", nullable = false)
+    @Builder.Default
+    private int retentionPurgeAttempts = 0;
+
+    @Column(name = "retention_purge_next_attempt_at")
+    private java.time.LocalDateTime retentionPurgeNextAttemptAt;
+
+    @Column(name = "retention_purge_last_error", length = 120)
+    private String retentionPurgeLastError;
+
     public static Project create(UUID userId, String title) {
         return Project.builder()
                 .projectId(UUID.randomUUID())

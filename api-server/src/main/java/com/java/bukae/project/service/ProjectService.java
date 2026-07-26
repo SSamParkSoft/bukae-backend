@@ -43,6 +43,7 @@ import java.util.UUID;
 public class ProjectService {
 
     private final ProjectRepository projectRepository;
+    private final ProjectRetentionGuard projectRetentionGuard;
     private final ProjectViewRepository projectViewRepository;
     private final ProjectEventRepository projectEventRepository;
     private final ProjectWorkflowOutboxService projectWorkflowOutboxService;
@@ -104,8 +105,9 @@ public class ProjectService {
 
     public ProjectDetailResponse getProject(UUID projectId, UUID userId) {
         Project project = findOwnedProjectOrThrow(projectId, userId);
+        Project ownedProject = project;
         ProjectView projectView = projectViewRepository.findById(projectId)
-                .orElseGet(() -> ProjectView.from(project));
+                .orElseGet(() -> ProjectView.from(ownedProject));
 
         return projectResponseAssembler.toProjectDetail(project, projectView);
     }
@@ -119,11 +121,15 @@ public class ProjectService {
     @Transactional
     public ProjectDetailResponse cancelProject(UUID projectId, UUID userId) {
         lifecycleFence.lockActive(userId);
-        Project project = projectRepository.findByIdForUpdate(projectId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "프로젝트를 찾을 수 없습니다."));
-        requireOwner(project, userId);
+        Project project = projectRetentionGuard.requireOwnedAndAccessibleForUpdate(projectId, userId);
+        if (project == null) {
+            project = projectRepository.findByIdForUpdate(projectId)
+                    .filter(candidate -> userId.equals(candidate.getUserId()))
+                    .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "프로젝트를 찾을 수 없습니다."));
+        }
+        Project ownedProject = project;
         ProjectView projectView = projectViewRepository.findById(projectId)
-                .orElseGet(() -> ProjectView.from(project));
+                .orElseGet(() -> ProjectView.from(ownedProject));
 
         if (project.getStatus() == com.java.bukae.project.entity.ProjectStatus.CANCELLED) {
             return projectResponseAssembler.toProjectDetail(project, projectView);
@@ -170,19 +176,13 @@ public class ProjectService {
     }
 
     private Project findOwnedProjectOrThrow(UUID projectId, UUID userId) {
-        Project project = projectRepository.findById(projectId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "프로젝트를 찾을 수 없습니다."));
-
-        requireOwner(project, userId);
-        return project;
-    }
-
-    private void requireOwner(Project project, UUID userId) {
-        if (!project.getUserId().equals(userId)) {
-            log.warn("프로젝트 접근 차단: project_id={}, requester={}, owner={}",
-                    project.getProjectId(), userId, project.getUserId());
-            throw new BusinessException(ErrorCode.ACCESS_DENIED, "해당 프로젝트에 접근할 권한이 없습니다.");
+        Project project = projectRetentionGuard.requireOwnedAndAccessible(projectId, userId);
+        if (project != null) {
+            return project;
         }
+        return projectRepository.findById(projectId)
+                .filter(candidate -> userId.equals(candidate.getUserId()))
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "프로젝트를 찾을 수 없습니다."));
     }
 
     private void releaseActiveCreditReservations(UUID projectId) {

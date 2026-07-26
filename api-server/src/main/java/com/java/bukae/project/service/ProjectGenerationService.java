@@ -61,6 +61,7 @@ public class ProjectGenerationService {
     private static final int MAX_REFERENCE_TEMPLATE_PAYLOAD_BYTES = 65_536;
 
     private final ProjectRepository projectRepository;
+    private final ProjectRetentionGuard projectRetentionGuard;
     private final ProjectViewRepository projectViewRepository;
     private final ProjectEventRepository projectEventRepository;
     private final BriefVersionRepository briefVersionRepository;
@@ -489,12 +490,9 @@ public class ProjectGenerationService {
     }
 
     private Project findOwnedProjectOrThrow(UUID projectId, UUID userId) {
-        Project project = projectRepository.findById(projectId)
+        Project project = projectRetentionGuard.requireOwnedAndAccessible(projectId, userId);
+        return project != null ? project : projectRepository.findById(projectId)
+                .filter(candidate -> userId.equals(candidate.getUserId()))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "프로젝트를 찾을 수 없습니다."));
-
-        if (!project.getUserId().equals(userId)) {
-            throw new BusinessException(ErrorCode.ACCESS_DENIED, "해당 프로젝트에 접근할 권한이 없습니다.");
-        }
-        return project;
     }
 }

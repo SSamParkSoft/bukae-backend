@@ -8,6 +8,7 @@ import com.java.bukae.project.dto.response.StorageAssetResponse;
 import com.java.bukae.project.repository.ProjectRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -41,6 +42,7 @@ public class ProjectStorageAssetService {
     private static final int STORAGE_DELETE_BATCH_SIZE = 100;
 
     private final ProjectRepository projectRepository;
+    private final ProjectRetentionGuard projectRetentionGuard;
     private final RestTemplate restTemplate;
 
     @Value("${app.supabase.url:}")
@@ -55,12 +57,19 @@ public class ProjectStorageAssetService {
     @Value("${app.supabase.signed-url-ttl-seconds:900}")
     private int signedUrlTtlSeconds;
 
+    @Autowired
     public ProjectStorageAssetService(
             ProjectRepository projectRepository,
-            RestTemplate restTemplate
+            RestTemplate restTemplate,
+            ProjectRetentionGuard projectRetentionGuard
     ) {
         this.projectRepository = projectRepository;
         this.restTemplate = restTemplate;
+        this.projectRetentionGuard = projectRetentionGuard;
+    }
+
+    public ProjectStorageAssetService(ProjectRepository projectRepository, RestTemplate restTemplate) {
+        this(projectRepository, restTemplate, null);
     }
 
     public StorageAssetListResponse listBucketAssets(UUID projectId, UUID userId) {
@@ -140,6 +149,10 @@ public class ProjectStorageAssetService {
     }
 
     private void ensureOwnedProject(UUID projectId, UUID userId) {
+        if (projectRetentionGuard != null) {
+            projectRetentionGuard.requireOwnedAndAccessible(projectId, userId);
+            return;
+        }
         projectRepository.findByProjectIdAndUserId(projectId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "project를 찾을 수 없습니다."));
     }

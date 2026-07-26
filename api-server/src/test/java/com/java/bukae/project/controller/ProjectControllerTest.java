@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.config.RateLimitConfig;
 import com.java.bukae.config.SecurityConfig;
 import com.java.bukae.project.dto.request.ProjectCreateRequest;
+import com.java.bukae.project.dto.ProjectHistorySort;
 import com.java.bukae.project.dto.response.ProjectDetailResponse;
 import com.java.bukae.project.dto.response.ProjectHistoryItemResponse;
 import com.java.bukae.project.dto.response.ProjectHistoryPageResponse;
@@ -197,7 +198,7 @@ class ProjectControllerTest {
         UUID generationRequestId = UUID.randomUUID();
         UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
 
-        given(projectHistoryService.getCompletedHistory(userId, 2, 5))
+        given(projectHistoryService.getCompletedHistory(userId, null, ProjectHistorySort.NEWEST, 2, 5))
                 .willReturn(new ProjectHistoryPageResponse(
                         List.of(new ProjectHistoryItemResponse(
                                 projectId,

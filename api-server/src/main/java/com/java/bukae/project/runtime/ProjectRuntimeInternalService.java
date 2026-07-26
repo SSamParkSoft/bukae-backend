@@ -69,6 +69,7 @@ import com.java.bukae.project.repository.ProjectRuntimeCallbackReceiptRepository
 import com.java.bukae.project.repository.ProjectViewRepository;
 import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
 import com.java.bukae.project.service.ProjectRetentionSnapshotService;
+import com.java.bukae.project.service.ProjectRetentionGuard;
 import com.java.bukae.user.service.credit.CreditCostPolicy;
 import com.java.bukae.user.service.credit.CreditService;
 import com.java.bukae.user.service.credit.CreditTier;
@@ -138,9 +139,11 @@ public class ProjectRuntimeInternalService {
     private final CreditCostPolicy creditCostPolicy;
     private final AccountLifecycleFence lifecycleFence;
     private final ProjectRetentionSnapshotService projectRetentionSnapshotService;
+    private final ProjectRetentionGuard projectRetentionGuard;
 
     public BenchmarkExecutionContextResponse getBenchmarkExecutionContext(UUID projectId) {
         Project project = findProject(projectId);
+        projectRetentionGuard.requireAccessible(project);
         BenchmarkSubmission submission = benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark submission을 찾을 수 없습니다."));
         return benchmarkExecutionContextAssembler.assemble(project, submission);
@@ -149,6 +152,10 @@ public class ProjectRuntimeInternalService {
     @Transactional
     public void completeBenchmarkAnalysis(UUID projectId, BenchmarkAnalysisCompleteRequest request) {
         Project project = findProjectForUpdateWithActiveOwner(projectId);
+        if (!projectRetentionGuard.allowRuntimeWrite(project)) {
+            log.info("만료 프로젝트의 benchmark analysis 완료 콜백을 무시합니다: project_id={}", projectId);
+            return;
+        }
         if (project.getStatus() == ProjectStatus.CANCELLED || project.getStatus() == ProjectStatus.FAILED) {
             log.info("종료된 프로젝트의 benchmark analysis 완료를 무시합니다: project_id={} status={}",
                     projectId, project.getStatus());
@@ -272,6 +279,7 @@ public class ProjectRuntimeInternalService {
 
     public PlanningExecutionContextResponse getPlanningExecutionContext(UUID projectId) {
         Project project = findProject(projectId);
+        projectRetentionGuard.requireAccessible(project);
         BenchmarkAnalysis benchmarkAnalysis = benchmarkAnalysisRepository.findTopByProjectIdAndStatusOrderByCompletedAtDesc(
                         projectId,
                         BenchmarkAnalysisStatus.COMPLETED
@@ -308,6 +316,10 @@ public class ProjectRuntimeInternalService {
     @Transactional
     public PlanningResultPersistenceResponse upsertPlanningResult(UUID projectId, PlanningResultUpsertRequest request) {
         Project project = findProjectForUpdateWithActiveOwner(projectId);
+        if (!projectRetentionGuard.allowRuntimeWrite(project)) {
+            log.info("만료 프로젝트의 planning result 콜백을 무시합니다: project_id={}", projectId);
+            return ignoredPlanningResponse("PROJECT_EXPIRED", project, null, request);
+        }
         if (isCancelled(project)) {
             log.info("취소된 프로젝트의 planning result upsert를 무시합니다: project_id={}", projectId);
             return ignoredPlanningResponse("PROJECT_CANCELLED", project, null, request);
@@ -655,6 +667,7 @@ public class ProjectRuntimeInternalService {
     }
 
     public GenerationExecutionContextResponse getGenerationExecutionContext(UUID projectId, UUID generationRequestId) {
+        projectRetentionGuard.requireAccessible(findProject(projectId));
         GenerationRequest generationRequest = generationRequestRepository.findByGenerationRequestIdAndProjectId(generationRequestId, projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "generation request를 찾을 수 없습니다."));
         BriefVersion briefVersion = briefVersionRepository.findByBriefVersionIdAndProjectId(
@@ -704,6 +717,7 @@ public class ProjectRuntimeInternalService {
             UUID projectId,
             UUID preparationId
     ) {
+        projectRetentionGuard.requireAccessible(findProject(projectId));
         ReferenceTemplatePreparation preparation = referenceTemplatePreparationRepository
                 .findByPreparationIdAndProjectId(preparationId, projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "레퍼런스 템플릿 준비 요청을 찾을 수 없습니다."));
@@ -738,6 +752,12 @@ public class ProjectRuntimeInternalService {
             ReferenceTemplatePreparationCompleteRequest request
     ) {
         lockActiveForProject(projectId);
+        Project project = projectRepository.findByIdForUpdate(projectId).orElse(null);
+        if (project != null && !projectRetentionGuard.allowRuntimeWrite(project)) {
+            log.info("만료 프로젝트의 reference template preparation 콜백을 무시합니다: project_id={} preparation_id={}",
+                    projectId, preparationId);
+            return;
+        }
         ReferenceTemplatePreparation preparation = referenceTemplatePreparationRepository
                 .findByPreparationIdAndProjectId(preparationId, projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "레퍼런스 템플릿 준비 요청을 찾을 수 없습니다."));
@@ -758,6 +778,11 @@ public class ProjectRuntimeInternalService {
     @Transactional
     public void completeGeneration(UUID projectId, UUID generationRequestId, GenerationCompleteRequest request) {
         Project project = findProjectForUpdateWithActiveOwner(projectId);
+        if (!projectRetentionGuard.allowRuntimeWrite(project)) {
+            log.info("만료 프로젝트의 generation 완료 콜백을 무시합니다: project_id={} generation_request_id={}",
+                    projectId, generationRequestId);
+            return;
+        }
         if (project.getStatus() == ProjectStatus.CANCELLED || project.getStatus() == ProjectStatus.FAILED) {
             log.info("종료된 프로젝트의 generation 완료를 무시합니다: project_id={}, generation_request_id={}, status={}",
                     projectId, generationRequestId, project.getStatus());
@@ -893,6 +918,12 @@ public class ProjectRuntimeInternalService {
     @Transactional
     public void updateBenchmarkProgress(UUID projectId, UUID benchmarkSubmissionId, Map<String, Object> progressDetail) {
         lockActiveForProject(projectId);
+        Project project = projectRepository.findByIdForUpdate(projectId).orElse(null);
+        if (project != null && !projectRetentionGuard.allowRuntimeWrite(project)) {
+            log.info("만료 프로젝트의 benchmark progress 콜백을 무시합니다: project_id={} benchmark_submission_id={}",
+                    projectId, benchmarkSubmissionId);
+            return;
+        }
         BenchmarkSubmission submission = benchmarkSubmissionRepository.findForUpdateByBenchmarkSubmissionIdAndProjectId(
                         benchmarkSubmissionId,
                         projectId
@@ -931,6 +962,11 @@ public class ProjectRuntimeInternalService {
     @Transactional
     public ProjectFailureRecordResponse recordProjectFailure(UUID projectId, ProjectFailureRecordRequest request) {
         Project project = findProjectForUpdateWithActiveOwner(projectId);
+        if (!projectRetentionGuard.allowRuntimeWrite(project)) {
+            log.info("만료 프로젝트의 failure 콜백을 무시합니다: project_id={} source={}", projectId, request.source());
+            return failureResponse("PROJECT_EXPIRED", projectId, request.benchmarkSubmissionId(), project, null,
+                    "NOT_APPLICABLE", 0L);
+        }
         if (project.getStatus() == ProjectStatus.CANCELLED || project.getStatus() == ProjectStatus.COMPLETED) {
             log.info("종료된 프로젝트의 failure 콜백을 무시합니다: project_id={} status={}", projectId, project.getStatus());
             UUID benchmarkSubmissionId = "benchmark".equalsIgnoreCase(request.source())

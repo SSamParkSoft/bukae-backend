@@ -76,6 +76,7 @@ class ProjectServiceTest {
     @Mock private BenchmarkSubmissionRepository benchmarkSubmissionRepository;
     @Mock private CreditService creditService;
     @Mock private AccountLifecycleFence lifecycleFence;
+    @Mock private ProjectRetentionGuard projectRetentionGuard;
 
     private TemporalWorkflowProperties temporalWorkflowProperties;
 
@@ -89,6 +90,7 @@ class ProjectServiceTest {
         projectResponseAssembler = new ProjectResponseAssembler(generationViewRepository);
         projectService = new ProjectService(
                 projectRepository,
+                projectRetentionGuard,
                 projectViewRepository,
                 projectEventRepository,
                 projectWorkflowOutboxService,
@@ -143,7 +145,7 @@ class ProjectServiceTest {
     }
 
     @Test
-    @DisplayName("타인 프로젝트 조회는 접근 거부 예외를 반환해야 한다")
+    @DisplayName("타인 프로젝트 조회는 존재 여부를 숨긴 404를 반환해야 한다")
     void getProject_shouldThrowWhenUserDoesNotOwnProject() {
         UUID ownerId = UUID.randomUUID();
         UUID requesterId = UUID.randomUUID();
@@ -153,7 +155,7 @@ class ProjectServiceTest {
 
         assertThatThrownBy(() -> projectService.getProject(project.getProjectId(), requesterId))
                 .isInstanceOf(BusinessException.class)
-                .hasMessage("해당 프로젝트에 접근할 권한이 없습니다.");
+                .hasMessage("프로젝트를 찾을 수 없습니다.");
     }
 
     @Test

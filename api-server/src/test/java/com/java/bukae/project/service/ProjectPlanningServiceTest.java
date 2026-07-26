@@ -49,6 +49,8 @@ class ProjectPlanningServiceTest {
     @Mock
     private ProjectRepository projectRepository;
     @Mock
+    private ProjectRetentionGuard projectRetentionGuard;
+    @Mock
     private ProjectViewRepository projectViewRepository;
     @Mock
     private IntakeSubmissionRepository intakeSubmissionRepository;

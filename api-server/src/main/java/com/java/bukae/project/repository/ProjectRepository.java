@@ -14,13 +14,20 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-public interface ProjectRepository extends JpaRepository<Project, UUID> {
+public interface ProjectRepository extends JpaRepository<Project, UUID>, ProjectHistoryQueryRepository {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Project p where p.projectId = :projectId")
     Optional<Project> findByIdForUpdate(@Param("projectId") UUID projectId);
 
     Optional<Project> findByProjectIdAndUserId(UUID projectId, UUID userId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Project p where p.projectId = :projectId and p.userId = :userId")
+    Optional<Project> findByProjectIdAndUserIdForUpdate(
+            @Param("projectId") UUID projectId,
+            @Param("userId") UUID userId
+    );
 
     @Query("select p.projectId from Project p where p.userId = :userId")
     List<UUID> findIdsByUserId(@Param("userId") UUID userId);

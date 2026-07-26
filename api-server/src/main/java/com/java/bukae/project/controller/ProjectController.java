@@ -1,6 +1,8 @@
 package com.java.bukae.project.controller;
 
 import com.java.bukae.project.dto.request.ProjectCreateRequest;
+import com.java.bukae.project.dto.ProjectHistoryPlatform;
+import com.java.bukae.project.dto.ProjectHistorySort;
 import com.java.bukae.project.dto.response.ProjectDetailResponse;
 import com.java.bukae.project.dto.response.ProjectHistoryItemResponse;
 import com.java.bukae.project.dto.response.ProjectHistoryPageResponse;
@@ -56,10 +58,12 @@ public class ProjectController {
     @GetMapping("/history")
     public ResponseEntity<ProjectHistoryPageResponse> getCompletedHistory(
             @AuthenticationPrincipal UserPrincipal principal,
+            @RequestParam(required = false) ProjectHistoryPlatform platform,
+            @RequestParam(defaultValue = "NEWEST") ProjectHistorySort sort,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "5") int size
     ) {
-        return ResponseEntity.ok(projectHistoryService.getCompletedHistory(principal.getId(), page, size));
+        return ResponseEntity.ok(projectHistoryService.getCompletedHistory(principal.getId(), platform, sort, page, size));
     }
 
     @GetMapping("/{projectId}/timeline")

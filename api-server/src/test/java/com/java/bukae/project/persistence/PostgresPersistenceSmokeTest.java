@@ -10,13 +10,21 @@ import com.java.bukae.observability.repository.ProductEventRepository;
 import com.java.bukae.project.entity.BenchmarkAnalysis;
 import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
 import com.java.bukae.project.entity.BenchmarkAnalysisView;
+import com.java.bukae.project.entity.BenchmarkPlatformType;
+import com.java.bukae.project.entity.BenchmarkSubmission;
+import com.java.bukae.project.entity.Project;
+import com.java.bukae.project.entity.ProjectCurrentStep;
+import com.java.bukae.project.entity.ProjectRetentionPlan;
+import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectCommandReservation;
 import com.java.bukae.project.entity.ProjectRuntimeCallbackReceipt;
 import com.java.bukae.project.entity.ProjectWorkflowOutbox;
 import com.java.bukae.project.entity.ProjectWorkflowOutboxSignalType;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.BenchmarkAnalysisViewRepository;
+import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
 import com.java.bukae.project.repository.ProjectCommandReservationRepository;
+import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectRuntimeCallbackReceiptRepository;
 import com.java.bukae.project.repository.ProjectWorkflowOutboxRepository;
 import com.java.bukae.user.entity.auth.RefreshToken;
@@ -28,6 +36,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -84,6 +93,12 @@ class PostgresPersistenceSmokeTest {
     private BenchmarkAnalysisViewRepository benchmarkAnalysisViewRepository;
 
     @Autowired
+    private BenchmarkSubmissionRepository benchmarkSubmissionRepository;
+
+    @Autowired
+    private ProjectRepository projectRepository;
+
+    @Autowired
     private ProductEventRepository productEventRepository;
 
     @Autowired
@@ -94,6 +109,56 @@ class PostgresPersistenceSmokeTest {
 
     @Autowired
     private EntityManager entityManager;
+
+    @Test
+    void projectHistoryQuery_shouldFilterAllowedPlatformsAndUseStableRetentionSort() {
+        UUID userId = UUID.randomUUID();
+        LocalDateTime oldestStartedAt = LocalDateTime.of(2026, 7, 1, 10, 0);
+        LocalDateTime newestStartedAt = oldestStartedAt.plusDays(1);
+        Project oldest = completedHistoryProject(userId, "oldest", BenchmarkPlatformType.YOUTUBE, oldestStartedAt);
+        Project newest = completedHistoryProject(userId, "newest", BenchmarkPlatformType.TIKTOK, newestStartedAt);
+        completedHistoryProject(userId, "unsupported", BenchmarkPlatformType.OTHER, newestStartedAt.plusDays(1));
+
+        entityManager.clear();
+
+        assertThat(projectRepository.findCompletedHistory(
+                userId, null, "NEWEST", false, LocalDateTime.of(2026, 7, 26, 10, 0), PageRequest.of(0, 10))
+        ).extracting(Project::getProjectId).containsExactly(newest.getProjectId(), oldest.getProjectId());
+        assertThat(projectRepository.findCompletedHistory(
+                userId, "YOUTUBE", "OLDEST", false, LocalDateTime.of(2026, 7, 26, 10, 0), PageRequest.of(0, 10))
+        ).extracting(Project::getProjectId).containsExactly(oldest.getProjectId());
+    }
+
+    private Project completedHistoryProject(
+            UUID userId,
+            String title,
+            BenchmarkPlatformType platform,
+            LocalDateTime startedAt
+    ) {
+        Project project = Project.create(userId, title);
+        project.updateStatus(ProjectStatus.COMPLETED, ProjectCurrentStep.RESULT);
+        BenchmarkSubmission submission = benchmarkSubmissionRepository.saveAndFlush(BenchmarkSubmission.create(
+                project.getProjectId(),
+                "https://example.com/" + title,
+                "https://example.com/" + title,
+                platform
+        ));
+        UUID analysisId = UUID.randomUUID();
+        benchmarkAnalysisRepository.saveAndFlush(BenchmarkAnalysis.builder()
+                .benchmarkAnalysisId(analysisId)
+                .projectId(project.getProjectId())
+                .benchmarkSubmissionId(submission.getBenchmarkSubmissionId())
+                .analysisVersion("history.test")
+                .status(BenchmarkAnalysisStatus.COMPLETED)
+                .benchmarkProfile(Map.of())
+                .benchmarkDna(Map.of())
+                .riskReport(Map.of())
+                .completedAt(startedAt)
+                .build());
+        project.captureRetentionSnapshot(
+                analysisId, ProjectRetentionPlan.BETA, startedAt, startedAt.plusDays(30));
+        return projectRepository.saveAndFlush(project);
+    }
 
     @Test
     void benchmarkEditPace_shouldRoundTripDescriptionsLongerThanFiftyCharacters() {

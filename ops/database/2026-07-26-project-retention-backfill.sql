@@ -6,29 +6,43 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 CREATE TEMP TABLE project_retention_backfill_candidates ON COMMIT DROP AS
+WITH final_completed_generation AS (
+    SELECT
+        p.project_id,
+        p.user_id,
+        gr.generation_request_id,
+        gr.benchmark_analysis_id,
+        gr.completed_at,
+        ROW_NUMBER() OVER (
+            PARTITION BY p.project_id
+            ORDER BY gr.completed_at DESC NULLS FIRST, gr.generation_request_id DESC
+        ) AS candidate_rank
+    FROM public.projects p
+    LEFT JOIN public.generation_views gv
+        ON gv.project_id = p.project_id
+       AND gv.generation_status = 'COMPLETED'
+    LEFT JOIN public.generation_requests gr
+        ON gr.generation_request_id = gv.generation_request_id
+       AND gr.project_id = p.project_id
+       AND gr.status = 'COMPLETED'
+    WHERE p.status = 'COMPLETED'
+)
 SELECT
-    p.project_id,
-    p.user_id,
-    gv.generation_request_id,
-    gr.benchmark_analysis_id,
+    c.project_id,
+    c.user_id,
+    c.generation_request_id,
+    c.benchmark_analysis_id,
     ba.completed_at,
     bs.platform_type
-FROM public.projects p
-LEFT JOIN public.generation_views gv
-    ON gv.project_id = p.project_id
-   AND gv.generation_status = 'COMPLETED'
-LEFT JOIN public.generation_requests gr
-    ON gr.generation_request_id = gv.generation_request_id
-   AND gr.project_id = p.project_id
-   AND gr.status = 'COMPLETED'
+FROM final_completed_generation c
 LEFT JOIN public.benchmark_analyses ba
-    ON ba.benchmark_analysis_id = gr.benchmark_analysis_id
-   AND ba.project_id = p.project_id
+    ON ba.benchmark_analysis_id = c.benchmark_analysis_id
+   AND ba.project_id = c.project_id
    AND ba.status = 'COMPLETED'
 LEFT JOIN public.benchmark_submissions bs
     ON bs.benchmark_submission_id = ba.benchmark_submission_id
-   AND bs.project_id = p.project_id
-WHERE p.status = 'COMPLETED';
+   AND bs.project_id = c.project_id
+WHERE c.candidate_rank = 1;
 
 DO $$
 BEGIN
@@ -49,6 +63,15 @@ BEGIN
         WHERE platform_type NOT IN ('INSTAGRAM', 'YOUTUBE', 'TIKTOK')
     ) THEN
         RAISE EXCEPTION 'project retention backfill stopped: unsupported completed project submission platform exists';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+        FROM project_retention_backfill_candidates
+        GROUP BY project_id
+        HAVING count(*) <> 1
+    ) THEN
+        RAISE EXCEPTION 'project retention backfill stopped: candidate cardinality is not one row per project';
     END IF;
 
     IF EXISTS (

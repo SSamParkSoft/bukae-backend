@@ -49,6 +49,7 @@ public enum ErrorCode {
     ACCESS_DENIED(HttpStatus.FORBIDDEN, "A003", "접근 권한이 없습니다."),
     INVALID_REDIRECT_URI(HttpStatus.BAD_REQUEST, "A004", "허용되지 않은 리다이렉트 URI 입니다."),
     TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED, "A005", "토큰이 만료되었습니다. 다시 로그인해주세요."),
+    PROJECT_EXPIRED(HttpStatus.GONE, "PROJECT_EXPIRED", "보관기간이 만료되어 삭제된 프로젝트입니다."),
 
     // =========================================================================
     // User (사용자)

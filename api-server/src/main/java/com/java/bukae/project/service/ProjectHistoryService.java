@@ -2,6 +2,8 @@ package com.java.bukae.project.service;
 
 import com.java.bukae.project.dto.response.ProjectHistoryItemResponse;
 import com.java.bukae.project.dto.response.ProjectHistoryPageResponse;
+import com.java.bukae.project.dto.ProjectHistoryPlatform;
+import com.java.bukae.project.dto.ProjectHistorySort;
 import com.java.bukae.project.entity.BenchmarkAnalysis;
 import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
 import com.java.bukae.project.entity.BenchmarkSubmission;
@@ -9,12 +11,11 @@ import com.java.bukae.project.entity.GeneratedArtifact;
 import com.java.bukae.project.entity.GeneratedArtifactType;
 import com.java.bukae.project.entity.GenerationView;
 import com.java.bukae.project.entity.Project;
-import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
 import com.java.bukae.project.repository.GeneratedArtifactRepository;
 import com.java.bukae.project.repository.GenerationViewRepository;
-import com.java.bukae.project.repository.ProjectRepository;
+import com.java.bukae.project.repository.ProjectHistoryQueryRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -27,26 +28,47 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import com.java.bukae.config.ApplicationClockConfig;
 
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class ProjectHistoryService {
 
-    private final ProjectRepository projectRepository;
+    private final ProjectHistoryQueryRepository projectHistoryQueryRepository;
     private final GenerationViewRepository generationViewRepository;
     private final GeneratedArtifactRepository generatedArtifactRepository;
     private final BenchmarkAnalysisRepository benchmarkAnalysisRepository;
     private final BenchmarkSubmissionRepository benchmarkSubmissionRepository;
     private final ReferenceCaptureUrlHydrator referenceCaptureUrlHydrator;
     private final ProjectStorageAssetService projectStorageAssetService;
+    private final ProjectRetentionFeatureGate projectRetentionFeatureGate;
+    private final Clock applicationClock;
 
     public ProjectHistoryPageResponse getCompletedHistory(UUID userId, int page, int size) {
+        return getCompletedHistory(userId, null, ProjectHistorySort.NEWEST, page, size);
+    }
+
+    public ProjectHistoryPageResponse getCompletedHistory(
+            UUID userId,
+            ProjectHistoryPlatform platform,
+            ProjectHistorySort sort,
+            int page,
+            int size
+    ) {
         int normalizedPage = Math.max(0, page);
         int normalizedSize = Math.min(20, Math.max(1, size));
-        Page<Project> projectPage = projectRepository.findByUserIdAndStatusOrderByUpdatedAtDesc(
+        ProjectHistorySort normalizedSort = sort == null ? ProjectHistorySort.NEWEST : sort;
+        Page<Project> projectPage = projectHistoryQueryRepository.findCompletedHistory(
                 userId,
-                ProjectStatus.COMPLETED,
+                platform != null ? platform.name() : null,
+                normalizedSort.name(),
+                projectRetentionFeatureGate.enforcementEnabled(),
+                now(),
                 PageRequest.of(normalizedPage, normalizedSize)
         );
         List<ProjectHistoryItemResponse> items = projectPage.getContent()
@@ -68,19 +90,20 @@ public class ProjectHistoryService {
     private ProjectHistoryItemResponse toHistoryItem(Project project) {
         GenerationView generationView = generationViewRepository.findById(project.getProjectId()).orElse(null);
         UUID generationRequestId = generationView != null ? generationView.getGenerationRequestId() : null;
-        Optional<BenchmarkAnalysis> benchmarkAnalysis = benchmarkAnalysisRepository.findTopByProjectIdAndStatusOrderByCompletedAtDesc(
-                project.getProjectId(),
-                BenchmarkAnalysisStatus.COMPLETED
-        );
+        Optional<BenchmarkAnalysis> benchmarkAnalysis = resolveRetentionAnalysis(project);
         Map<String, Object> benchmarkRawPayload = benchmarkAnalysis
                 .map(BenchmarkAnalysis::getAnalysisRawPayload)
                 .orElse(Map.of());
         Map<String, Object> guidePreview = generationRequestId != null
                 ? extractGuidePreview(project.getProjectId(), generationRequestId)
                 : Map.of();
-        Double durationSeconds = benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(project.getProjectId())
+        Optional<BenchmarkSubmission> submission = resolveRetentionSubmission(project, benchmarkAnalysis);
+        Double durationSeconds = submission
                 .map(BenchmarkSubmission::getSourceDurationSec)
                 .orElseGet(() -> totalSceneDurationSeconds(guidePreview));
+        LocalDateTime analysisCompletedAt = project.getRetentionStartedAt() != null
+                ? project.getRetentionStartedAt()
+                : benchmarkAnalysis.map(BenchmarkAnalysis::getCompletedAt).orElse(null);
 
         return new ProjectHistoryItemResponse(
                 project.getProjectId(),
@@ -94,8 +117,55 @@ public class ProjectHistoryService {
                         ? generationView.getGenerationStatus().name()
                         : null,
                 project.getCreatedAt(),
-                project.getUpdatedAt()
+                project.getUpdatedAt(),
+                submission.map(BenchmarkSubmission::getPlatformType)
+                        .map(Enum::name)
+                        .orElse(null),
+                analysisCompletedAt,
+                project.getRetentionPlan() != null ? project.getRetentionPlan().name() : null,
+                project.getRetentionExpiresAt(),
+                remainingDays(project.getRetentionExpiresAt()),
+                project.getRetentionStatus() != null ? project.getRetentionStatus().name() : null
         );
+    }
+
+    private Optional<BenchmarkAnalysis> resolveRetentionAnalysis(Project project) {
+        if (project.getRetentionAnalysisId() != null) {
+            return benchmarkAnalysisRepository.findById(project.getRetentionAnalysisId())
+                    .filter(analysis -> project.getProjectId().equals(analysis.getProjectId()));
+        }
+        return benchmarkAnalysisRepository.findTopByProjectIdAndStatusOrderByCompletedAtDesc(
+                project.getProjectId(), BenchmarkAnalysisStatus.COMPLETED);
+    }
+
+    private Optional<BenchmarkSubmission> resolveRetentionSubmission(
+            Project project,
+            Optional<BenchmarkAnalysis> analysis
+    ) {
+        if (project.getRetentionAnalysisId() != null
+                && analysis.isPresent()
+                && analysis.get().getBenchmarkSubmissionId() != null) {
+            return benchmarkSubmissionRepository.findById(analysis.get().getBenchmarkSubmissionId())
+                    .filter(submission -> project.getProjectId().equals(submission.getProjectId()));
+        }
+        return benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(project.getProjectId());
+    }
+
+    private int remainingDays(LocalDateTime expiresAt) {
+        if (expiresAt == null) {
+            return 1;
+        }
+        LocalDateTime current = now();
+        long nanos = Duration.between(current, expiresAt).toNanos();
+        if (nanos <= 0) {
+            return 1;
+        }
+        long dayNanos = ChronoUnit.DAYS.getDuration().toNanos();
+        return Math.max(1, Math.toIntExact((nanos + dayNanos - 1) / dayNanos));
+    }
+
+    private LocalDateTime now() {
+        return LocalDateTime.ofInstant(applicationClock.instant(), ApplicationClockConfig.SEOUL_ZONE);
     }
 
     private String extractBenchmarkThumbnailUrl(Map<String, Object> rawPayload) {

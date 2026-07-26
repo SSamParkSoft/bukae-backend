@@ -60,7 +60,8 @@ class ProjectRetentionMigrationPostgresTest {
                     generation_request_id uuid PRIMARY KEY,
                     project_id uuid NOT NULL,
                     benchmark_analysis_id uuid,
-                    status varchar(50) NOT NULL
+                    status varchar(50) NOT NULL,
+                    completed_at timestamp without time zone
                 )
                 """);
         jdbc.execute("""
@@ -86,6 +87,14 @@ class ProjectRetentionMigrationPostgresTest {
         executeSql("2026-07-26-project-retention.sql");
         executeSql("2026-07-26-project-retention.sql");
 
+        assertThat(jdbc.queryForObject("""
+                SELECT column_default
+                FROM information_schema.columns
+                WHERE table_schema = 'public'
+                  AND table_name = 'projects'
+                  AND column_name = 'retention_purge_attempts'
+                """, String.class)).contains("0");
+
         UUID projectId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
         UUID usedAnalysisId = UUID.randomUUID();
@@ -93,10 +102,14 @@ class ProjectRetentionMigrationPostgresTest {
         UUID usedSubmissionId = UUID.randomUUID();
         UUID unusedSubmissionId = UUID.randomUUID();
         UUID generationRequestId = UUID.randomUUID();
+        UUID olderGenerationRequestId = UUID.randomUUID();
         LocalDateTime usedCompletedAt = LocalDateTime.of(2026, 7, 1, 10, 0);
 
         jdbc.update("INSERT INTO projects(project_id, user_id, status) VALUES (?, ?, 'COMPLETED')",
                 projectId, userId);
+        assertThat(jdbc.queryForObject(
+                "SELECT retention_purge_attempts FROM projects WHERE project_id = ?", Integer.class, projectId))
+                .isEqualTo(0);
         jdbc.update("INSERT INTO benchmark_submissions(benchmark_submission_id, project_id, platform_type) VALUES (?, ?, ?)",
                 usedSubmissionId, projectId, "YOUTUBE");
         jdbc.update("INSERT INTO benchmark_submissions(benchmark_submission_id, project_id, platform_type) VALUES (?, ?, ?)",
@@ -113,9 +126,17 @@ class ProjectRetentionMigrationPostgresTest {
                 """, newerUnusedAnalysisId, projectId, unusedSubmissionId,
                 Timestamp.valueOf(usedCompletedAt.plusDays(10)));
         jdbc.update("""
-                INSERT INTO generation_requests(generation_request_id, project_id, benchmark_analysis_id, status)
-                VALUES (?, ?, ?, 'COMPLETED')
-                """, generationRequestId, projectId, usedAnalysisId);
+                INSERT INTO generation_requests(
+                    generation_request_id, project_id, benchmark_analysis_id, status, completed_at)
+                VALUES (?, ?, ?, 'COMPLETED', ?)
+                """, olderGenerationRequestId, projectId, newerUnusedAnalysisId,
+                Timestamp.valueOf(usedCompletedAt.minusDays(1)));
+        jdbc.update("""
+                INSERT INTO generation_requests(
+                    generation_request_id, project_id, benchmark_analysis_id, status, completed_at)
+                VALUES (?, ?, ?, 'COMPLETED', ?)
+                """, generationRequestId, projectId, usedAnalysisId,
+                Timestamp.valueOf(usedCompletedAt));
         jdbc.update("""
                 INSERT INTO generation_views(project_id, generation_request_id, generation_status)
                 VALUES (?, ?, 'COMPLETED')
@@ -190,9 +211,11 @@ class ProjectRetentionMigrationPostgresTest {
                 """, analysisId, projectId, submissionId,
                 completedAtPresent ? Timestamp.valueOf(LocalDateTime.of(2026, 7, 1, 10, 0)) : null);
         jdbc.update("""
-                INSERT INTO generation_requests(generation_request_id, project_id, benchmark_analysis_id, status)
-                VALUES (?, ?, ?, 'COMPLETED')
-                """, generationRequestId, projectId, analysisId);
+                INSERT INTO generation_requests(
+                    generation_request_id, project_id, benchmark_analysis_id, status, completed_at)
+                VALUES (?, ?, ?, 'COMPLETED', ?)
+                """, generationRequestId, projectId, analysisId,
+                completedAtPresent ? Timestamp.valueOf(LocalDateTime.of(2026, 7, 1, 10, 0)) : null);
         jdbc.update("""
                 INSERT INTO generation_views(project_id, generation_request_id, generation_status)
                 VALUES (?, ?, 'COMPLETED')
