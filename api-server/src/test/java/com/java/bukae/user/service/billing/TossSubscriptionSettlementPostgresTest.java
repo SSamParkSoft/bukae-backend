@@ -148,7 +148,7 @@ class TossSubscriptionSettlementPostgresTest {
     }
 
     private UUID createSession(UUID userId, BillingProductCode product) {
-        long amount = product == BillingProductCode.PRO_MONTHLY ? 13_800L : 41_400L;
+        long amount = product == BillingProductCode.PRO_MONTHLY ? 15_900L : 59_400L;
         UUID sessionId = UUID.randomUUID();
         checkoutSessionRepository.saveAndFlush(BillingCheckoutSession.builder()
                 .checkoutSessionId(sessionId).userId(userId).productCode(product).flow(BillingFlow.BILLING_AUTH)
@@ -161,7 +161,7 @@ class TossSubscriptionSettlementPostgresTest {
     }
 
     private ApprovedPayment approved(BillingProductCode product, UUID sessionId) {
-        long amount = product == BillingProductCode.PRO_MONTHLY ? 13_800L : 41_400L;
+        long amount = product == BillingProductCode.PRO_MONTHLY ? 15_900L : 59_400L;
         return new ApprovedPayment("payment-" + sessionId, "order-" + sessionId, amount, "KRW",
                 "https://receipt.toss.test/" + sessionId, APPROVED_AT);
     }

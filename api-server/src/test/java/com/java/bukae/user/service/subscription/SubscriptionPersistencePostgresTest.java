@@ -212,8 +212,8 @@ class SubscriptionPersistencePostgresTest {
                 .subscriptionId(UUID.randomUUID()).userId(userId).productCode(ProductCode.PRO_MONTHLY)
                 .status(SubscriptionStatus.CANCEL_SCHEDULED)
                 .serviceStartAt(original.getServiceStartAt()).serviceEndAt(original.getServiceEndAt())
-                .totalPriceKrw(13_800L).monthlyCredits(7_000L).termMonths(1).periodCount(1)
-                .refundPerPeriodKrw(13_800L).policyVersion("v1").build();
+                .totalPriceKrw(15_900L).monthlyCredits(7_000L).termMonths(1).periodCount(1)
+                .refundPerPeriodKrw(15_900L).policyVersion("v1").build();
         assertThatThrownBy(() -> subscriptionRepository.saveAndFlush(duplicate))
                 .isInstanceOf(DataIntegrityViolationException.class);
 
@@ -221,7 +221,7 @@ class SubscriptionPersistencePostgresTest {
         SubscriptionPeriod duplicatePeriod = SubscriptionPeriod.builder()
                 .subscriptionPeriodId(UUID.randomUUID()).subscriptionId(original.getSubscriptionId()).userId(userId)
                 .periodIndex(1).periodStartAt(first.getPeriodStartAt()).periodEndAt(first.getPeriodEndAt())
-                .status(SubscriptionPeriodStatus.SCHEDULED).creditAmount(7_000L).refundAmountKrw(13_800L).build();
+                .status(SubscriptionPeriodStatus.SCHEDULED).creditAmount(7_000L).refundAmountKrw(15_900L).build();
         assertThatThrownBy(() -> periodRepository.saveAndFlush(duplicatePeriod))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
@@ -593,7 +593,7 @@ class SubscriptionPersistencePostgresTest {
         Subscription review = refundService.requestRefund(activation.subscription().getSubscriptionId());
         assertThat(review.getStatus()).isEqualTo(SubscriptionStatus.REVIEW_REQUIRED);
         UUID attemptId = review.getRefundAttemptId();
-        assertThat(review.getRefundAmountKrw()).isEqualTo(41_400L);
+        assertThat(review.getRefundAmountKrw()).isEqualTo(59_400L);
         assertThat(creditBucketRepository.findByGrantKey(
                 "plan:v1:" + activation.subscription().getSubscriptionId() + ":1").orElseThrow())
                 .satisfies(bucket -> {
@@ -839,16 +839,16 @@ class SubscriptionPersistencePostgresTest {
                 .subscriptionId(subscriptionId).userId(userId).productCode(
                         months == 1 ? ProductCode.PRO_MONTHLY : ProductCode.PRO_SIX_MONTH)
                 .status(status).serviceStartAt(startAt).serviceEndAt(startAt.plusMonths(months))
-                .totalPriceKrw(months == 1 ? 13_800L : 41_400L).monthlyCredits(7_000L)
+                .totalPriceKrw(months == 1 ? 15_900L : 59_400L).monthlyCredits(7_000L)
                 .termMonths(months).periodCount(months)
-                .refundPerPeriodKrw(months == 1 ? 13_800L : 6_900L).policyVersion("v1").build());
+                .refundPerPeriodKrw(months == 1 ? 15_900L : 9_900L).policyVersion("v1").build());
         List<SubscriptionPeriod> periods = new ArrayList<>();
         for (int index = 1; index <= months; index++) {
             periods.add(SubscriptionPeriod.builder()
                     .subscriptionPeriodId(UUID.randomUUID()).subscriptionId(subscriptionId).userId(userId)
                     .periodIndex(index).periodStartAt(startAt.plusMonths(index - 1L))
                     .periodEndAt(startAt.plusMonths(index)).status(SubscriptionPeriodStatus.SCHEDULED)
-                    .creditAmount(7_000L).refundAmountKrw(months == 1 ? 13_800L : 6_900L).build());
+                    .creditAmount(7_000L).refundAmountKrw(months == 1 ? 15_900L : 9_900L).build());
         }
         periodRepository.saveAllAndFlush(periods);
         return subscription;
