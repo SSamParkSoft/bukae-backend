@@ -100,6 +100,12 @@ public class Project extends BaseTimeEntity {
     @Column(name = "retention_status", length = 30)
     private ProjectRetentionStatus retentionStatus;
 
+    @Column(name = "retention_display_main_text", columnDefinition = "text")
+    private String retentionDisplayMainText;
+
+    @Column(name = "retention_display_thumbnail_storage_key", columnDefinition = "text")
+    private String retentionDisplayThumbnailStorageKey;
+
     @Column(name = "purged_at")
     private java.time.LocalDateTime purgedAt;
 
@@ -228,6 +234,17 @@ public class Project extends BaseTimeEntity {
         retentionPurgeLastError = null;
     }
 
+    public void captureRetentionDisplaySnapshot(String mainText, String thumbnailStorageKey) {
+        if (retentionDisplayMainText == null && mainText != null && !mainText.isBlank()) {
+            retentionDisplayMainText = mainText;
+        }
+        if (retentionDisplayThumbnailStorageKey == null
+                && thumbnailStorageKey != null
+                && !thumbnailStorageKey.isBlank()) {
+            retentionDisplayThumbnailStorageKey = thumbnailStorageKey;
+        }
+    }
+
     public boolean ownsRetentionPurgeClaim(UUID claimToken) {
         return retentionStatus == ProjectRetentionStatus.PURGING
                 && retentionPurgeClaimToken != null
@@ -251,6 +268,8 @@ public class Project extends BaseTimeEntity {
         }
         retentionStatus = ProjectRetentionStatus.PURGED;
         retentionAnalysisId = null;
+        retentionDisplayMainText = null;
+        retentionDisplayThumbnailStorageKey = null;
         this.purgedAt = purgedAt;
         title = null;
         benchmarkUrl = null;

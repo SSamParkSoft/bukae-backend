@@ -137,6 +137,34 @@ class ProjectRetentionPurgePostgresTest {
                 purgeDataRepository.deleteProjectChildren(UUID.randomUUID()));
     }
 
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void purgedTombstone_shouldScrubDisplaySnapshotAndKeepRetentionMetadata() {
+        Project project = new TransactionTemplate(transactionManager).execute(status -> {
+            Project created = persistExpiredProject();
+            created.captureRetentionDisplaySnapshot(
+                    "benchmark display",
+                    "users/" + created.getUserId() + "/projects/" + created.getProjectId() + "/thumbnail.jpg"
+            );
+            entityManager.flush();
+            return created;
+        });
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            Project loaded = purgeRepository.findByIdForUpdate(project.getProjectId()).orElseThrow();
+            loaded.redactAsPurged(NOW);
+            purgeRepository.flush();
+        });
+
+        Project tombstone = projectRepository.findById(project.getProjectId()).orElseThrow();
+        assertThat(tombstone.getRetentionStatus()).isEqualTo(ProjectRetentionStatus.PURGED);
+        assertThat(tombstone.getRetentionPlan()).isEqualTo(ProjectRetentionPlan.BETA);
+        assertThat(tombstone.getRetentionStartedAt()).isNotNull();
+        assertThat(tombstone.getRetentionExpiresAt()).isNotNull();
+        assertThat(tombstone.getRetentionDisplayMainText()).isNull();
+        assertThat(tombstone.getRetentionDisplayThumbnailStorageKey()).isNull();
+    }
+
     private Project persistExpiredProject() {
         Project project = Project.create(UUID.randomUUID(), "purge test");
         project.updateStatus(ProjectStatus.COMPLETED, ProjectCurrentStep.RESULT);

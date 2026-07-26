@@ -80,6 +80,8 @@ class ProjectRetentionPurgeServiceTest {
         assertThat(project.getBenchmarkUrl()).isNull();
         assertThat(project.getActiveWorkflowId()).isNull();
         assertThat(project.getRetentionAnalysisId()).isNull();
+        assertThat(project.getRetentionDisplayMainText()).isNull();
+        assertThat(project.getRetentionDisplayThumbnailStorageKey()).isNull();
         verify(storageAssetService).deleteCanonicalProjectAssets(project.getUserId(), project.getProjectId());
         verify(purgeDataRepository).deleteProjectChildren(project.getProjectId());
     }
@@ -99,6 +101,8 @@ class ProjectRetentionPurgeServiceTest {
         assertThat(project.getRetentionPurgeAttempts()).isEqualTo(1);
         assertThat(project.getRetentionPurgeNextAttemptAt()).isEqualTo(NOW.plusSeconds(30));
         assertThat(project.getRetentionPurgeLastError()).isEqualTo("IllegalStateException");
+        assertThat(project.getRetentionDisplayMainText()).isEqualTo("benchmark display");
+        assertThat(project.getRetentionDisplayThumbnailStorageKey()).isNotNull();
         verify(purgeDataRepository, never()).deleteProjectChildren(any());
     }
 
@@ -184,6 +188,10 @@ class ProjectRetentionPurgeServiceTest {
         project.captureRetentionSnapshot(
                 UUID.randomUUID(), ProjectPlatformType.YOUTUBE, null, ProjectRetentionPlan.BETA,
                 NOW.minusDays(31), NOW.minusDays(1));
+        project.captureRetentionDisplaySnapshot(
+                "benchmark display",
+                "users/" + project.getUserId() + "/projects/" + project.getProjectId() + "/thumbnail.jpg"
+        );
         return project;
     }
 

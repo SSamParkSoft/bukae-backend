@@ -1,12 +1,12 @@
 package com.java.bukae.project.service;
 
-import com.java.bukae.project.dto.response.ProjectHistoryItemResponse;
-import com.java.bukae.project.dto.response.ProjectHistoryPageResponse;
+import com.java.bukae.config.ApplicationClockConfig;
 import com.java.bukae.project.dto.ProjectHistoryPlatform;
 import com.java.bukae.project.dto.ProjectHistorySort;
-import com.java.bukae.project.entity.GeneratedArtifact;
-import com.java.bukae.project.entity.GeneratedArtifactType;
+import com.java.bukae.project.dto.response.ProjectHistoryItemResponse;
+import com.java.bukae.project.dto.response.ProjectHistoryPageResponse;
 import com.java.bukae.project.entity.GenerationView;
+import com.java.bukae.project.entity.GeneratedArtifact;
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
@@ -20,16 +20,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.UUID;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
-import com.java.bukae.config.ApplicationClockConfig;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 
 @Service
 @Transactional(readOnly = true)
@@ -38,7 +36,7 @@ public class ProjectHistoryService {
     private final ProjectHistoryQueryRepository projectHistoryQueryRepository;
     private final GenerationViewRepository generationViewRepository;
     private final GeneratedArtifactRepository generatedArtifactRepository;
-    private final ReferenceCaptureUrlHydrator referenceCaptureUrlHydrator;
+    private final ProjectStorageAssetService projectStorageAssetService;
     private final ProjectRetentionFeatureGate projectRetentionFeatureGate;
     private final Clock applicationClock;
 
@@ -47,14 +45,14 @@ public class ProjectHistoryService {
             ProjectHistoryQueryRepository projectHistoryQueryRepository,
             GenerationViewRepository generationViewRepository,
             GeneratedArtifactRepository generatedArtifactRepository,
-            ReferenceCaptureUrlHydrator referenceCaptureUrlHydrator,
+            ProjectStorageAssetService projectStorageAssetService,
             ProjectRetentionFeatureGate projectRetentionFeatureGate,
             Clock applicationClock
     ) {
         this.projectHistoryQueryRepository = projectHistoryQueryRepository;
         this.generationViewRepository = generationViewRepository;
         this.generatedArtifactRepository = generatedArtifactRepository;
-        this.referenceCaptureUrlHydrator = referenceCaptureUrlHydrator;
+        this.projectStorageAssetService = projectStorageAssetService;
         this.projectRetentionFeatureGate = projectRetentionFeatureGate;
         this.applicationClock = applicationClock;
     }
@@ -62,16 +60,17 @@ public class ProjectHistoryService {
     public ProjectHistoryService(
             ProjectHistoryQueryRepository projectHistoryQueryRepository,
             GenerationViewRepository generationViewRepository,
-            GeneratedArtifactRepository generatedArtifactRepository,
+            com.java.bukae.project.repository.GeneratedArtifactRepository ignoredGeneratedArtifactRepository,
             BenchmarkAnalysisRepository ignoredAnalysisRepository,
             BenchmarkSubmissionRepository ignoredSubmissionRepository,
-            ReferenceCaptureUrlHydrator referenceCaptureUrlHydrator,
-            ProjectStorageAssetService ignoredStorageAssetService,
+            ReferenceCaptureUrlHydrator ignoredReferenceCaptureUrlHydrator,
+            ProjectStorageAssetService projectStorageAssetService,
             ProjectRetentionFeatureGate projectRetentionFeatureGate,
             Clock applicationClock
     ) {
-        this(projectHistoryQueryRepository, generationViewRepository, generatedArtifactRepository,
-                referenceCaptureUrlHydrator, projectRetentionFeatureGate, applicationClock);
+        this(projectHistoryQueryRepository, generationViewRepository, ignoredGeneratedArtifactRepository,
+                projectStorageAssetService,
+                projectRetentionFeatureGate, applicationClock);
     }
 
     public ProjectHistoryPageResponse getCompletedHistory(UUID userId, int page, int size) {
@@ -114,17 +113,22 @@ public class ProjectHistoryService {
     private ProjectHistoryItemResponse toHistoryItem(Project project) {
         GenerationView generationView = generationViewRepository.findById(project.getProjectId()).orElse(null);
         UUID generationRequestId = project.getRetentionSourceGenerationRequestId();
-        Map<String, Object> guidePreview = generationRequestId != null
-                ? extractGuidePreview(project.getProjectId(), generationRequestId)
-                : Map.of();
-        Double durationSeconds = totalSceneDurationSeconds(guidePreview);
+        Double durationSeconds = generationRequestId != null
+                ? extractRootSceneDurationSeconds(project.getProjectId(), generationRequestId)
+                : null;
+        String thumbnailUrl = project.getRetentionDisplayThumbnailStorageKey() != null
+                ? projectStorageAssetService.createSignedProjectAssetUrl(
+                project.getUserId(),
+                project.getProjectId(),
+                project.getRetentionDisplayThumbnailStorageKey())
+                : null;
 
         return new ProjectHistoryItemResponse(
                 project.getProjectId(),
                 project.getTitle(),
                 project.getBenchmarkUrl(),
-                extractReferenceCaptureThumbnailUrl(guidePreview),
-                project.getTitle(),
+                StringUtils.hasText(thumbnailUrl) ? thumbnailUrl : null,
+                project.getRetentionDisplayMainText(),
                 durationSeconds,
                 generationRequestId,
                 generationView != null && generationView.getGenerationStatus() != null
@@ -160,38 +164,18 @@ public class ProjectHistoryService {
         return LocalDateTime.ofInstant(applicationClock.instant(), ApplicationClockConfig.SEOUL_ZONE);
     }
 
-    private Map<String, Object> extractGuidePreview(UUID projectId, UUID generationRequestId) {
-        return generatedArtifactRepository.findByGenerationRequestIdAndProjectIdAndArtifactType(
+    private Double extractRootSceneDurationSeconds(UUID projectId, UUID generationRequestId) {
+        Optional<Map<String, Object>> guideContent = generatedArtifactRepository
+                .findByGenerationRequestIdAndProjectIdAndArtifactType(
                         generationRequestId,
                         projectId,
-                        GeneratedArtifactType.GUIDE_JSON
+                        com.java.bukae.project.entity.GeneratedArtifactType.GUIDE_JSON
                 )
                 .map(GeneratedArtifact::getMetadata)
                 .map(metadata -> metadata.get("content"))
                 .filter(Map.class::isInstance)
-                .map(Map.class::cast)
-                .map(this::copyStringKeyMap)
-                .map(content -> referenceCaptureUrlHydrator.hydrateReferenceCaptureUrls(
-                        content,
-                        projectId,
-                        generationRequestId
-                ))
-                .orElse(Map.of());
-    }
-
-    private String extractReferenceCaptureThumbnailUrl(Map<String, Object> guidePreview) {
-        Map<String, Object> firstCapture = firstReferenceCapture(guidePreview);
-        return firstNonBlank(
-                stringValue(firstCapture.get("image_url")),
-                stringValue(firstCapture.get("imageUrl")),
-                stringValue(firstCapture.get("public_url")),
-                stringValue(firstCapture.get("publicUrl"))
-        );
-    }
-
-    private Double totalSceneDurationSeconds(Map<String, Object> guidePreview) {
-        Object scenesValue = guidePreview.get("scenes");
-        if (!(scenesValue instanceof List<?> scenes)) {
+                .map(Map.class::cast);
+        if (guideContent.isEmpty() || !(guideContent.get().get("scenes") instanceof List<?> scenes)) {
             return null;
         }
         double total = 0;
@@ -199,78 +183,12 @@ public class ProjectHistoryService {
             if (!(sceneValue instanceof Map<?, ?> scene)) {
                 continue;
             }
-            Double duration = doubleValue(firstNonBlank(
-                    stringValue(scene.get("duration_sec")),
-                    stringValue(scene.get("durationSec"))
-            ));
-            if (duration != null && duration > 0) {
-                total += duration;
-            }
-        }
-        return total > 0 ? total : null;
-    }
-
-    private Map<String, Object> firstScene(Map<String, Object> guidePreview) {
-        Object scenesValue = guidePreview.get("scenes");
-        if (scenesValue instanceof List<?> scenes) {
-            for (Object sceneValue : scenes) {
-                if (sceneValue instanceof Map<?, ?> scene) {
-                    return copyStringKeyMap(scene);
-                }
-            }
-        }
-        return Map.of();
-    }
-
-    private Map<String, Object> firstReferenceCapture(Map<String, Object> guidePreview) {
-        for (Object sceneValue : listValue(guidePreview.get("scenes"))) {
-            if (!(sceneValue instanceof Map<?, ?> scene)) {
+            Object durationValue = scene.get("duration_sec");
+            if (!(durationValue instanceof Number duration) || duration.doubleValue() <= 0) {
                 continue;
             }
-            for (Object captureValue : listValue(scene.get("reference_captures"))) {
-                if (captureValue instanceof Map<?, ?> capture) {
-                    return copyStringKeyMap(capture);
-                }
-            }
+            total += duration.doubleValue();
         }
-        return Map.of();
-    }
-
-    private List<?> listValue(Object value) {
-        return value instanceof List<?> list ? list : List.of();
-    }
-
-    private Map<String, Object> copyStringKeyMap(Map<?, ?> source) {
-        Map<String, Object> result = new LinkedHashMap<>();
-        for (Map.Entry<?, ?> entry : source.entrySet()) {
-            if (entry.getKey() != null) {
-                result.put(entry.getKey().toString(), entry.getValue());
-            }
-        }
-        return result;
-    }
-
-    private String firstNonBlank(String... values) {
-        for (String value : values) {
-            if (StringUtils.hasText(value)) {
-                return value.trim();
-            }
-        }
-        return null;
-    }
-
-    private String stringValue(Object value) {
-        return value != null ? value.toString().trim() : "";
-    }
-
-    private Double doubleValue(String value) {
-        if (!StringUtils.hasText(value)) {
-            return null;
-        }
-        try {
-            return Double.parseDouble(value.trim());
-        } catch (NumberFormatException ignored) {
-            return null;
-        }
+        return total > 0 ? total : null;
     }
 }

@@ -263,3 +263,18 @@ v3 backfill은 candidate 생성·fail-closed 검증·update·최종 검증을 �
 원자적으로 실행하며, 성공 시 명시적으로 임시 테이블을 제거합니다. 운영 실행 전에는 별도
 승인과 read-only candidate 진단을 완료하고, strict/enforcement/purge flag는 별도 승인 전까지
 false로 유지합니다.
+
+### Project retention v4 display snapshot (approval required)
+
+`2026-07-26-project-retention-v4-display.sql`은 기존 v2/v3를 수정하지 않는 additive migration입니다.
+`retention_display_main_text`와 `retention_display_thumbnail_storage_key`를 nullable로 추가하고,
+thumbnail key의 project scope 및 `LEGACY_EXEMPT`/`PURGED` tombstone null residue를 DB에서 검증합니다.
+
+적용 순서는 v2 schema → v3 backfill 완료 확인 → v4 display schema → compatibility writer 배포 →
+read-only aggregate gate → v4 display backfill입니다. `2026-07-26-project-retention-v4-display-backfill.sql`은
+시작 시 ACTIVE이면서 display가 비어 있는 project 집합을 row lock으로 캡처하고, exact retention
+generation request와 연결된 benchmark analysis만 사용합니다. 전체 행 수를 고정하지 않으며, 새 completion은
+writer가 처리합니다. 후보 부재·invalid·ambiguous·storage object missing은 해당 field를 NULL로 남깁니다.
+
+v4 DDL/backfill은 운영 승인 전 실행하지 않습니다. strict platform, enforcement, purge flag는 계속 false로
+유지하며, purge 성공 tombstone은 두 display field를 NULL로 scrub해야 합니다.

@@ -16,6 +16,7 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Tag("postgres")
 @Testcontainers(disabledWithoutDocker = true)
@@ -30,6 +31,8 @@ class ProjectRetentionMigrationPostgresTest {
     void setUp() {
         jdbc = new JdbcTemplate(new DriverManagerDataSource(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
+        jdbc.execute("DROP SCHEMA IF EXISTS storage CASCADE");
+        jdbc.execute("CREATE SCHEMA storage");
         jdbc.execute("DROP TABLE IF EXISTS public.subscriptions, public.generation_views, "
                 + "public.generation_requests, public.benchmark_analyses, "
                 + "public.benchmark_submissions, public.projects CASCADE");
@@ -53,6 +56,10 @@ class ProjectRetentionMigrationPostgresTest {
                     project_id uuid NOT NULL,
                     benchmark_submission_id uuid,
                     status varchar(50) NOT NULL,
+                    benchmark_profile jsonb NOT NULL DEFAULT '{}'::jsonb,
+                    benchmark_dna jsonb NOT NULL DEFAULT '{}'::jsonb,
+                    risk_report jsonb NOT NULL DEFAULT '{}'::jsonb,
+                    analysis_raw_payload jsonb,
                     completed_at timestamp without time zone
                 )
                 """);
@@ -79,6 +86,16 @@ class ProjectRetentionMigrationPostgresTest {
                     product_code varchar(30) NOT NULL,
                     service_start_at timestamp without time zone NOT NULL,
                     service_end_at timestamp without time zone NOT NULL
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE storage.objects (
+                    id uuid PRIMARY KEY,
+                    bucket_id varchar(100) NOT NULL,
+                    name text NOT NULL,
+                    created_at timestamp,
+                    updated_at timestamp,
+                    metadata jsonb
                 )
                 """);
     }
@@ -367,6 +384,94 @@ class ProjectRetentionMigrationPostgresTest {
                 WHERE project_id IN (?, ?)
                   AND retention_source_generation_request_id IS NULL
                 """, Integer.class, validProjectId, invalidProjectId)).isEqualTo(2);
+    }
+
+    @Test
+    void v4DisplayBackfill_shouldCaptureDynamicMissingSetAndRemainIdempotent() throws Exception {
+        executeSql("2026-07-26-project-retention.sql");
+        executeSql("2026-07-26-project-retention-v2.sql");
+        executeSql("2026-07-26-project-retention-v4-display.sql");
+        executeSql("2026-07-26-project-retention-v4-display.sql");
+
+        UUID projectId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID generationRequestId = UUID.randomUUID();
+        UUID analysisId = UUID.randomUUID();
+        LocalDateTime completedAt = LocalDateTime.of(2026, 7, 26, 12, 0);
+        String thumbnailKey = "users/" + userId + "/projects/" + projectId + "/benchmark/thumbnail.jpg";
+        jdbc.update("""
+                INSERT INTO projects(
+                    project_id, user_id, status, platform_type,
+                    retention_source_generation_request_id, retention_platform_type,
+                    retention_plan, retention_started_at, retention_expires_at, retention_status)
+                VALUES (?, ?, 'COMPLETED', 'YOUTUBE', ?, 'YOUTUBE', 'BETA', ?, ?, 'ACTIVE')
+                """, projectId, userId, generationRequestId,
+                Timestamp.valueOf(completedAt), Timestamp.valueOf(completedAt.plusDays(30)));
+        jdbc.update("""
+                INSERT INTO generation_requests(
+                    generation_request_id, project_id, benchmark_analysis_id, status, completed_at)
+                VALUES (?, ?, ?, 'COMPLETED', ?)
+                """, generationRequestId, projectId, analysisId, Timestamp.valueOf(completedAt));
+        jdbc.update("""
+                INSERT INTO benchmark_analyses(
+                    benchmark_analysis_id, project_id, status, benchmark_profile,
+                    benchmark_dna, risk_report, analysis_raw_payload, completed_at)
+                VALUES (?, ?, 'COMPLETED', '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, ?::jsonb, ?)
+                """, analysisId, projectId,
+                "{\"normalized_analysis_tabs\":{\"thumbnail\":{\"mainText\":\"  원본   대표 문구 \",\"storageKey\":\"" + thumbnailKey + "\"}}}",
+                Timestamp.valueOf(completedAt));
+        jdbc.update("""
+                INSERT INTO storage.objects(id, bucket_id, name)
+                VALUES (?, 'bukae-project-artifacts', ?)
+                """, UUID.randomUUID(), thumbnailKey);
+
+        UUID missingProjectId = UUID.randomUUID();
+        UUID missingUserId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO projects(
+                    project_id, user_id, status, platform_type,
+                    retention_source_generation_request_id, retention_platform_type,
+                    retention_plan, retention_started_at, retention_expires_at, retention_status)
+                VALUES (?, ?, 'COMPLETED', 'INSTAGRAM', ?, 'INSTAGRAM', 'BETA', ?, ?, 'ACTIVE')
+                """, missingProjectId, missingUserId, UUID.randomUUID(),
+                Timestamp.valueOf(completedAt), Timestamp.valueOf(completedAt.plusDays(30)));
+
+        executeSqlAsSingleStatement("2026-07-26-project-retention-v4-display-backfill.sql");
+        executeSqlAsSingleStatement("2026-07-26-project-retention-v4-display-backfill.sql");
+
+        var snapshot = jdbc.queryForMap("""
+                SELECT retention_display_main_text, retention_display_thumbnail_storage_key
+                FROM projects WHERE project_id = ?
+                """, projectId);
+        assertThat(snapshot.get("retention_display_main_text")).isEqualTo("원본 대표 문구");
+        assertThat(snapshot.get("retention_display_thumbnail_storage_key")).isEqualTo(thumbnailKey);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM projects
+                WHERE project_id = ?
+                  AND retention_display_main_text IS NULL
+                  AND retention_display_thumbnail_storage_key IS NULL
+                """, Integer.class, missingProjectId)).isEqualTo(1);
+    }
+
+    @Test
+    void v4DisplayMigration_shouldRejectDisplayResidueOnLegacyAndPurgedRows() throws Exception {
+        executeSql("2026-07-26-project-retention.sql");
+        executeSql("2026-07-26-project-retention-v2.sql");
+        executeSql("2026-07-26-project-retention-v4-display.sql");
+        UUID projectId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID generationRequestId = UUID.randomUUID();
+        LocalDateTime completedAt = LocalDateTime.of(2026, 7, 26, 12, 0);
+        jdbc.update("""
+                INSERT INTO projects(
+                    project_id, user_id, status, retention_source_generation_request_id,
+                    retention_started_at, retention_status)
+                VALUES (?, ?, 'COMPLETED', ?, ?, 'LEGACY_EXEMPT')
+                """, projectId, userId, generationRequestId, Timestamp.valueOf(completedAt));
+
+        assertThatThrownBy(() -> jdbc.update(
+                "UPDATE projects SET retention_display_main_text = 'residue' WHERE project_id = ?",
+                projectId)).isInstanceOf(Exception.class);
     }
 
     private UUID seedCompletedProject(String platform, boolean completedAtPresent) {

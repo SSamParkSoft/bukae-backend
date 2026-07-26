@@ -1,10 +1,13 @@
 package com.java.bukae.project.service;
 
+import com.java.bukae.project.entity.BenchmarkAnalysis;
+import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
 import com.java.bukae.project.entity.GenerationRequest;
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectPlatformType;
 import com.java.bukae.project.entity.ProjectRetentionPlan;
 import com.java.bukae.project.entity.ProjectRetentionStatus;
+import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.DisplayName;
@@ -28,6 +31,12 @@ class ProjectRetentionSnapshotServiceTest {
 
     @Mock
     private SubscriptionRepository subscriptionRepository;
+
+    @Mock
+    private BenchmarkAnalysisRepository benchmarkAnalysisRepository;
+
+    @Mock
+    private ProjectStorageAssetService projectStorageAssetService;
 
     @Test
     @DisplayName("최종 generation이 실제 사용한 analysis와 완료 당시 Pro 플랜으로 snapshot을 고정한다")
@@ -124,5 +133,111 @@ class ProjectRetentionSnapshotServiceTest {
         service.captureOnProjectCompletion(project, generationRequest);
         assertThat(project.getRetentionAnalysisId()).isNull();
         assertThat(project.getRetentionStatus()).isNull();
+    }
+
+    @Test
+    @DisplayName("완료시 exact benchmark analysis display snapshot만 저장해야 한다")
+    void captureOnProjectCompletion_shouldCaptureExactBenchmarkDisplaySnapshot() {
+        ProjectRetentionSnapshotService service = new ProjectRetentionSnapshotService(
+                benchmarkAnalysisRepository,
+                subscriptionRepository,
+                projectStorageAssetService,
+                new SimpleMeterRegistry()
+        );
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "프로젝트 제목");
+        project.capturePlatformSnapshot(ProjectPlatformType.YOUTUBE);
+        UUID analysisId = UUID.randomUUID();
+        UUID generationRequestId = UUID.randomUUID();
+        LocalDateTime completedAt = LocalDateTime.of(2026, 7, 26, 10, 0);
+        String storageKey = "users/" + userId + "/projects/" + project.getProjectId() + "/benchmark/thumbnail.jpg";
+        GenerationRequest generationRequest = GenerationRequest.create(
+                project.getProjectId(), UUID.randomUUID(), "single", 1,
+                "prompt.v1", "route.v1", null, analysisId,
+                ProjectPlatformType.YOUTUBE, null, Map.of()
+        );
+        generationRequest.markCompleted(completedAt);
+        BenchmarkAnalysis analysis = BenchmarkAnalysis.builder()
+                .benchmarkAnalysisId(analysisId)
+                .projectId(project.getProjectId())
+                .analysisVersion("v1")
+                .status(BenchmarkAnalysisStatus.COMPLETED)
+                .benchmarkProfile(Map.of())
+                .benchmarkDna(Map.of())
+                .riskReport(Map.of())
+                .analysisRawPayload(Map.of(
+                        "normalized_analysis_tabs", Map.of(
+                                "thumbnail", Map.of(
+                                        "mainText", "  벤치마크   대표 문구  ",
+                                        "storageKey", storageKey
+                                )
+                        )
+                ))
+                .completedAt(completedAt)
+                .build();
+        given(subscriptionRepository
+                .existsByUserIdAndProductCodeInAndServiceStartAtLessThanEqualAndServiceEndAtGreaterThan(
+                        any(), any(), any(), any()))
+                .willReturn(false);
+        given(benchmarkAnalysisRepository.findByBenchmarkAnalysisIdAndProjectId(analysisId, project.getProjectId()))
+                .willReturn(Optional.of(analysis));
+        given(projectStorageAssetService.isProjectScopedObjectPresent(userId, project.getProjectId(), storageKey))
+                .willReturn(true);
+
+        service.captureOnProjectCompletion(project, generationRequest);
+
+        assertThat(project.getRetentionDisplayMainText()).isEqualTo("벤치마크 대표 문구");
+        assertThat(project.getRetentionDisplayThumbnailStorageKey()).isEqualTo(storageKey);
+    }
+
+    @Test
+    @DisplayName("완료시 storage object가 없으면 mainText만 저장하고 thumbnail은 추론하지 않아야 한다")
+    void captureOnProjectCompletion_shouldKeepMissingThumbnailNullable() {
+        ProjectRetentionSnapshotService service = new ProjectRetentionSnapshotService(
+                benchmarkAnalysisRepository,
+                subscriptionRepository,
+                projectStorageAssetService,
+                new SimpleMeterRegistry()
+        );
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "프로젝트 제목");
+        project.capturePlatformSnapshot(ProjectPlatformType.INSTAGRAM);
+        UUID analysisId = UUID.randomUUID();
+        LocalDateTime completedAt = LocalDateTime.of(2026, 7, 26, 10, 0);
+        GenerationRequest generationRequest = GenerationRequest.create(
+                project.getProjectId(), UUID.randomUUID(), "single", 1,
+                "prompt.v1", "route.v1", null, analysisId,
+                ProjectPlatformType.INSTAGRAM, null, Map.of()
+        );
+        generationRequest.markCompleted(completedAt);
+        String storageKey = "users/" + userId + "/projects/" + project.getProjectId() + "/benchmark/thumbnail.jpg";
+        BenchmarkAnalysis analysis = BenchmarkAnalysis.builder()
+                .benchmarkAnalysisId(analysisId)
+                .projectId(project.getProjectId())
+                .analysisVersion("v1")
+                .status(BenchmarkAnalysisStatus.COMPLETED)
+                .benchmarkProfile(Map.of())
+                .benchmarkDna(Map.of())
+                .riskReport(Map.of())
+                .analysisRawPayload(Map.of(
+                        "normalized_analysis_tabs", Map.of(
+                                "thumbnail", Map.of("mainText", "원본 대표 문구", "storageKey", storageKey)
+                        )
+                ))
+                .completedAt(completedAt)
+                .build();
+        given(subscriptionRepository
+                .existsByUserIdAndProductCodeInAndServiceStartAtLessThanEqualAndServiceEndAtGreaterThan(
+                        any(), any(), any(), any()))
+                .willReturn(false);
+        given(benchmarkAnalysisRepository.findByBenchmarkAnalysisIdAndProjectId(analysisId, project.getProjectId()))
+                .willReturn(Optional.of(analysis));
+        given(projectStorageAssetService.isProjectScopedObjectPresent(userId, project.getProjectId(), storageKey))
+                .willReturn(false);
+
+        service.captureOnProjectCompletion(project, generationRequest);
+
+        assertThat(project.getRetentionDisplayMainText()).isEqualTo("원본 대표 문구");
+        assertThat(project.getRetentionDisplayThumbnailStorageKey()).isNull();
     }
 }

@@ -98,6 +98,8 @@ class ProjectHistoryServiceTest {
                 .retentionSourceGenerationRequestId(generationRequestId)
                 .platformType(ProjectPlatformType.YOUTUBE)
                 .retentionPlatformType(ProjectPlatformType.YOUTUBE)
+                .retentionDisplayMainText("인스타 빠르게 성장하는 2가지 방법")
+                .retentionDisplayThumbnailStorageKey("users/" + userId + "/projects/" + projectId + "/benchmark/thumbnail.jpg")
                 .retentionStartedAt(java.time.LocalDateTime.of(2026, 7, 25, 9, 0))
                 .retentionStatus(ProjectRetentionStatus.ACTIVE)
                 .build();
@@ -170,7 +172,11 @@ class ProjectHistoryServiceTest {
                 projectId,
                 GeneratedArtifactType.GUIDE_JSON
         )).willReturn(Optional.of(artifact));
-        given(referenceCaptureUrlHydrator.hydrateReferenceCaptureUrls(guideContent, projectId, generationRequestId)).willReturn(hydratedGuide);
+        given(projectStorageAssetService.createSignedProjectAssetUrl(
+                userId,
+                projectId,
+                "users/" + userId + "/projects/" + projectId + "/benchmark/thumbnail.jpg"
+        )).willReturn("https://storage.test/signed.webp");
 
         ProjectHistoryPageResponse response = projectHistoryService.getCompletedHistory(userId, 0, 5);
 
@@ -183,14 +189,18 @@ class ProjectHistoryServiceTest {
         assertThat(response.hasNext()).isTrue();
         ProjectHistoryItemResponse item = response.items().getFirst();
         assertThat(item.thumbnailUrl()).isEqualTo("https://storage.test/signed.webp");
-        assertThat(item.mainText()).isEqualTo("프로젝트 제목");
+        assertThat(item.mainText()).isEqualTo("인스타 빠르게 성장하는 2가지 방법");
         assertThat(item.durationSeconds()).isEqualTo(4.0);
-        verify(referenceCaptureUrlHydrator).hydrateReferenceCaptureUrls(guideContent, projectId, generationRequestId);
+        verify(projectStorageAssetService).createSignedProjectAssetUrl(
+                userId,
+                projectId,
+                "users/" + userId + "/projects/" + projectId + "/benchmark/thumbnail.jpg"
+        );
     }
 
     @Test
-    @DisplayName("완료 히스토리는 capture image_url 제거 후에도 scene duration으로 응답해야 한다")
-    void getCompletedHistory_shouldSucceedWhenHydratorRemovesImageUrl() {
+    @DisplayName("완료 히스토리는 exact GUIDE_JSON root scenes duration을 유지해야 한다")
+    void getCompletedHistory_shouldUseExactGuideRootSceneDuration() {
         UUID userId = UUID.randomUUID();
         UUID projectId = UUID.randomUUID();
         UUID generationRequestId = UUID.randomUUID();
@@ -201,6 +211,7 @@ class ProjectHistoryServiceTest {
                 .currentStep(ProjectCurrentStep.RESULT)
                 .title("완료 프로젝트")
                 .retentionSourceGenerationRequestId(generationRequestId)
+                .retentionDisplayMainText("벤치마크 대표 문구")
                 .platformType(ProjectPlatformType.INSTAGRAM)
                 .retentionPlatformType(ProjectPlatformType.INSTAGRAM)
                 .retentionStartedAt(java.time.LocalDateTime.of(2026, 7, 25, 9, 0))
@@ -251,16 +262,14 @@ class ProjectHistoryServiceTest {
                 projectId,
                 GeneratedArtifactType.GUIDE_JSON
         )).willReturn(Optional.of(artifact));
-        given(referenceCaptureUrlHydrator.hydrateReferenceCaptureUrls(guideContent, projectId, generationRequestId))
-                .willReturn(hydratedGuide);
-
         ProjectHistoryPageResponse response = projectHistoryService.getCompletedHistory(userId, 0, 5);
 
         ProjectHistoryItemResponse item = response.items().getFirst();
         assertThat(item.thumbnailUrl()).isNull();
-        assertThat(item.mainText()).isEqualTo("완료 프로젝트");
+        assertThat(item.mainText()).isEqualTo("벤치마크 대표 문구");
         assertThat(item.durationSeconds()).isEqualTo(4.0);
-        verify(referenceCaptureUrlHydrator).hydrateReferenceCaptureUrls(guideContent, projectId, generationRequestId);
+        verify(projectStorageAssetService, org.mockito.Mockito.never())
+                .createSignedProjectAssetUrl(any(), any(), any());
     }
 
     @Test

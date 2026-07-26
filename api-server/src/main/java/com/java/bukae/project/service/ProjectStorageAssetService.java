@@ -141,6 +141,42 @@ public class ProjectStorageAssetService {
         return signedUrl(path);
     }
 
+    public String createSignedProjectAssetUrl(UUID userId, UUID projectId, String rawPath) {
+        String path = normalizeObjectPath("", rawPath);
+        if (!isPathUnderPrefix(path, projectPrefix(userId, projectId))) {
+            return "";
+        }
+        return createSignedAssetUrl(path);
+    }
+
+    public boolean isProjectScopedObjectPresent(UUID userId, UUID projectId, String rawPath) {
+        if (!isConfigured()) {
+            return false;
+        }
+        String path = normalizeObjectPath("", rawPath);
+        String projectPrefix = projectPrefix(userId, projectId);
+        if (!isPathUnderPrefix(path, projectPrefix) || path.equals(projectPrefix)) {
+            return false;
+        }
+        int separator = path.lastIndexOf('/');
+        String parentPrefix = separator > 0 ? path.substring(0, separator) : projectPrefix;
+        String expectedPath = path;
+        int offset = 0;
+        while (true) {
+            List<Map<String, Object>> objects = listObjects(parentPrefix, STORAGE_LIST_PAGE_SIZE, offset);
+            for (Map<String, Object> object : objects) {
+                String candidatePath = normalizeObjectPath(parentPrefix, stringValue(object.get("name")));
+                if (expectedPath.equals(candidatePath) && !isFolderObject(object)) {
+                    return true;
+                }
+            }
+            if (objects.size() < STORAGE_LIST_PAGE_SIZE) {
+                return false;
+            }
+            offset += STORAGE_LIST_PAGE_SIZE;
+        }
+    }
+
     private void ensureOwnedProject(UUID projectId, UUID userId) {
         projectRetentionGuard.requireOwnedAndAccessible(projectId, userId);
     }
