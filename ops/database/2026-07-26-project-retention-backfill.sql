@@ -26,6 +26,7 @@ WITH final_completed_generation AS (
        AND gr.project_id = p.project_id
        AND gr.status = 'COMPLETED'
     WHERE p.status = 'COMPLETED'
+      AND p.retention_status IS DISTINCT FROM 'PURGED'
 )
 SELECT
     c.project_id,
@@ -78,6 +79,7 @@ BEGIN
         SELECT 1
         FROM public.projects
         WHERE status = 'COMPLETED'
+          AND retention_status IS DISTINCT FROM 'PURGED'
           AND (
               CASE WHEN retention_analysis_id IS NULL THEN 1 ELSE 0 END
               + CASE WHEN retention_plan IS NULL THEN 1 ELSE 0 END
@@ -126,6 +128,7 @@ BEGIN
         SELECT 1
         FROM public.projects
         WHERE status = 'COMPLETED'
+          AND retention_status IS DISTINCT FROM 'PURGED'
           AND (
               retention_analysis_id IS NULL
               OR retention_plan IS NULL

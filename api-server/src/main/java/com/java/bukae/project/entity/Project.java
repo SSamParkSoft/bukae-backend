@@ -165,6 +165,57 @@ public class Project extends BaseTimeEntity {
         retentionStatus = ProjectRetentionStatus.ACTIVE;
     }
 
+    public void claimRetentionPurge(UUID claimToken, java.time.LocalDateTime claimedAt) {
+        if (claimToken == null || claimedAt == null) {
+            throw new IllegalArgumentException("purge claim token과 시각이 필요합니다.");
+        }
+        retentionStatus = ProjectRetentionStatus.PURGING;
+        retentionPurgeClaimToken = claimToken;
+        retentionPurgeClaimedAt = claimedAt;
+        retentionPurgeAttempts = Math.min(10, retentionPurgeAttempts + 1);
+        retentionPurgeNextAttemptAt = null;
+        retentionPurgeLastError = null;
+    }
+
+    public boolean ownsRetentionPurgeClaim(UUID claimToken) {
+        return retentionStatus == ProjectRetentionStatus.PURGING
+                && retentionPurgeClaimToken != null
+                && retentionPurgeClaimToken.equals(claimToken);
+    }
+
+    public void markRetentionPurgeFailed(
+            java.time.LocalDateTime nextAttemptAt,
+            String lastError
+    ) {
+        retentionStatus = ProjectRetentionStatus.PURGE_FAILED;
+        retentionPurgeClaimToken = null;
+        retentionPurgeClaimedAt = null;
+        retentionPurgeNextAttemptAt = nextAttemptAt;
+        retentionPurgeLastError = lastError;
+    }
+
+    public void redactAsPurged(java.time.LocalDateTime purgedAt) {
+        if (purgedAt == null) {
+            throw new IllegalArgumentException("purgedAt이 필요합니다.");
+        }
+        retentionStatus = ProjectRetentionStatus.PURGED;
+        retentionAnalysisId = null;
+        this.purgedAt = purgedAt;
+        title = null;
+        benchmarkUrl = null;
+        category = null;
+        activeBriefVersionId = null;
+        activeWorkflowId = null;
+        activeRunId = null;
+        lastErrorCode = null;
+        lastErrorMessage = null;
+        currentStep = ProjectCurrentStep.RESULT;
+        retentionPurgeClaimToken = null;
+        retentionPurgeClaimedAt = null;
+        retentionPurgeNextAttemptAt = null;
+        retentionPurgeLastError = null;
+    }
+
     public void updateWorkflowBinding(String activeWorkflowId, String activeRunId) {
         this.activeWorkflowId = activeWorkflowId;
         this.activeRunId = activeRunId;

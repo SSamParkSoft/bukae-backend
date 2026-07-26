@@ -110,6 +110,14 @@ class ProjectRetentionMigrationPostgresTest {
         assertThat(jdbc.queryForObject(
                 "SELECT retention_purge_attempts FROM projects WHERE project_id = ?", Integer.class, projectId))
                 .isEqualTo(0);
+        UUID purgedProjectId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO projects(
+                    project_id, user_id, status, retention_status, retention_plan,
+                    retention_started_at, retention_expires_at)
+                VALUES (?, ?, 'COMPLETED', 'PURGED', 'BETA', ?, ?)
+                """, purgedProjectId, UUID.randomUUID(),
+                Timestamp.valueOf(usedCompletedAt), Timestamp.valueOf(usedCompletedAt.plusDays(30)));
         jdbc.update("INSERT INTO benchmark_submissions(benchmark_submission_id, project_id, platform_type) VALUES (?, ?, ?)",
                 usedSubmissionId, projectId, "YOUTUBE");
         jdbc.update("INSERT INTO benchmark_submissions(benchmark_submission_id, project_id, platform_type) VALUES (?, ?, ?)",

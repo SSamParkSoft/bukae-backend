@@ -5,7 +5,6 @@ import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.project.dto.response.DeleteStorageAssetsResponse;
 import com.java.bukae.project.dto.response.StorageAssetListResponse;
 import com.java.bukae.project.dto.response.StorageAssetResponse;
-import com.java.bukae.project.repository.ProjectRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,6 +17,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriUtils;
 
@@ -41,7 +41,6 @@ public class ProjectStorageAssetService {
     private static final int STORAGE_LIST_PAGE_SIZE = 100;
     private static final int STORAGE_DELETE_BATCH_SIZE = 100;
 
-    private final ProjectRepository projectRepository;
     private final ProjectRetentionGuard projectRetentionGuard;
     private final RestTemplate restTemplate;
 
@@ -59,17 +58,11 @@ public class ProjectStorageAssetService {
 
     @Autowired
     public ProjectStorageAssetService(
-            ProjectRepository projectRepository,
             RestTemplate restTemplate,
             ProjectRetentionGuard projectRetentionGuard
     ) {
-        this.projectRepository = projectRepository;
         this.restTemplate = restTemplate;
         this.projectRetentionGuard = projectRetentionGuard;
-    }
-
-    public ProjectStorageAssetService(ProjectRepository projectRepository, RestTemplate restTemplate) {
-        this(projectRepository, restTemplate, null);
     }
 
     public StorageAssetListResponse listBucketAssets(UUID projectId, UUID userId) {
@@ -149,12 +142,7 @@ public class ProjectStorageAssetService {
     }
 
     private void ensureOwnedProject(UUID projectId, UUID userId) {
-        if (projectRetentionGuard != null) {
-            projectRetentionGuard.requireOwnedAndAccessible(projectId, userId);
-            return;
-        }
-        projectRepository.findByProjectIdAndUserId(projectId, userId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "project를 찾을 수 없습니다."));
+        projectRetentionGuard.requireOwnedAndAccessible(projectId, userId);
     }
 
     private String projectPrefix(UUID userId, UUID projectId) {
@@ -262,6 +250,9 @@ public class ProjectStorageAssetService {
             );
 
             return response.getBody() != null ? response.getBody() : List.of();
+        } catch (HttpClientErrorException.NotFound missing) {
+            log.info("Supabase asset prefix is already absent. prefix={}", prefix);
+            return List.of();
         } catch (RestClientException error) {
             log.warn("Supabase asset list failed. prefix={}", prefix, error);
             throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, "Supabase Storage asset 목록을 불러오지 못했습니다.");
@@ -283,6 +274,9 @@ public class ProjectStorageAssetService {
                     .map(object -> toAsset("", object))
                     .filter(Objects::nonNull)
                     .toList();
+        } catch (HttpClientErrorException.NotFound missing) {
+            log.info("Supabase assets are already absent. paths={}", paths);
+            return List.of();
         } catch (RestClientException error) {
             log.warn("Supabase asset delete failed. paths={}", paths, error);
             throw new BusinessException(ErrorCode.EXTERNAL_API_ERROR, "Supabase Storage asset 삭제에 실패했습니다.");

@@ -1,6 +1,5 @@
 package com.java.bukae.project.service;
 
-import com.java.bukae.project.repository.ProjectRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -30,12 +29,12 @@ import static org.mockito.Mockito.times;
 @ExtendWith(MockitoExtension.class)
 class ProjectStorageAssetServiceTest {
 
-    @Mock private ProjectRepository projectRepository;
+    @Mock private ProjectRetentionGuard projectRetentionGuard;
     @Mock private RestTemplate restTemplate;
 
     @Test
     void canonicalCleanup_deletes201ObjectsIn100PathBatches() {
-        ProjectStorageAssetService service = new ProjectStorageAssetService(projectRepository, restTemplate);
+        ProjectStorageAssetService service = new ProjectStorageAssetService(restTemplate, projectRetentionGuard);
         ReflectionTestUtils.setField(service, "supabaseUrl", "https://storage.example.test");
         ReflectionTestUtils.setField(service, "supabaseServiceKey", "secret");
         ReflectionTestUtils.setField(service, "bucket", "bukae-project-artifacts");

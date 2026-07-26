@@ -43,6 +43,10 @@ ALTER TABLE public.projects
         (retention_analysis_id IS NULL AND retention_plan IS NULL
             AND retention_started_at IS NULL AND retention_expires_at IS NULL)
         OR
+        (retention_status = 'PURGED' AND retention_analysis_id IS NULL
+            AND retention_plan IS NOT NULL AND retention_started_at IS NOT NULL
+            AND retention_expires_at IS NOT NULL AND retention_expires_at > retention_started_at)
+        OR
         (retention_analysis_id IS NOT NULL AND retention_plan IS NOT NULL
             AND retention_started_at IS NOT NULL AND retention_expires_at IS NOT NULL
             AND retention_expires_at > retention_started_at)
