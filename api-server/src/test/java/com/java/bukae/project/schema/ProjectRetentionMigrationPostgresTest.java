@@ -1,0 +1,222 @@
+package com.java.bukae.project.schema;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.nio.file.Path;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@Tag("postgres")
+@Testcontainers(disabledWithoutDocker = true)
+class ProjectRetentionMigrationPostgresTest {
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
+
+    private JdbcTemplate jdbc;
+
+    @BeforeEach
+    void setUp() {
+        jdbc = new JdbcTemplate(new DriverManagerDataSource(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
+        jdbc.execute("DROP TABLE IF EXISTS public.subscriptions, public.generation_views, "
+                + "public.generation_requests, public.benchmark_analyses, "
+                + "public.benchmark_submissions, public.projects CASCADE");
+        jdbc.execute("""
+                CREATE TABLE public.projects (
+                    project_id uuid PRIMARY KEY,
+                    user_id uuid NOT NULL,
+                    status varchar(50) NOT NULL
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE public.benchmark_submissions (
+                    benchmark_submission_id uuid PRIMARY KEY,
+                    project_id uuid NOT NULL,
+                    platform_type varchar(50)
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE public.benchmark_analyses (
+                    benchmark_analysis_id uuid PRIMARY KEY,
+                    project_id uuid NOT NULL,
+                    benchmark_submission_id uuid,
+                    status varchar(50) NOT NULL,
+                    completed_at timestamp without time zone
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE public.generation_requests (
+                    generation_request_id uuid PRIMARY KEY,
+                    project_id uuid NOT NULL,
+                    benchmark_analysis_id uuid,
+                    status varchar(50) NOT NULL
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE public.generation_views (
+                    project_id uuid PRIMARY KEY,
+                    generation_request_id uuid,
+                    generation_status varchar(50)
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE public.subscriptions (
+                    subscription_id uuid PRIMARY KEY,
+                    user_id uuid NOT NULL,
+                    product_code varchar(30) NOT NULL,
+                    service_start_at timestamp without time zone NOT NULL,
+                    service_end_at timestamp without time zone NOT NULL
+                )
+                """);
+    }
+
+    @Test
+    void backfill_shouldUseFinalGenerationAnalysisInsteadOfNewestUnusedAnalysis() throws Exception {
+        executeSql("2026-07-26-project-retention.sql");
+        executeSql("2026-07-26-project-retention.sql");
+
+        UUID projectId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID usedAnalysisId = UUID.randomUUID();
+        UUID newerUnusedAnalysisId = UUID.randomUUID();
+        UUID usedSubmissionId = UUID.randomUUID();
+        UUID unusedSubmissionId = UUID.randomUUID();
+        UUID generationRequestId = UUID.randomUUID();
+        LocalDateTime usedCompletedAt = LocalDateTime.of(2026, 7, 1, 10, 0);
+
+        jdbc.update("INSERT INTO projects(project_id, user_id, status) VALUES (?, ?, 'COMPLETED')",
+                projectId, userId);
+        jdbc.update("INSERT INTO benchmark_submissions(benchmark_submission_id, project_id, platform_type) VALUES (?, ?, ?)",
+                usedSubmissionId, projectId, "YOUTUBE");
+        jdbc.update("INSERT INTO benchmark_submissions(benchmark_submission_id, project_id, platform_type) VALUES (?, ?, ?)",
+                unusedSubmissionId, projectId, "INSTAGRAM");
+        jdbc.update("""
+                INSERT INTO benchmark_analyses(
+                    benchmark_analysis_id, project_id, benchmark_submission_id, status, completed_at)
+                VALUES (?, ?, ?, 'COMPLETED', ?)
+                """, usedAnalysisId, projectId, usedSubmissionId, Timestamp.valueOf(usedCompletedAt));
+        jdbc.update("""
+                INSERT INTO benchmark_analyses(
+                    benchmark_analysis_id, project_id, benchmark_submission_id, status, completed_at)
+                VALUES (?, ?, ?, 'COMPLETED', ?)
+                """, newerUnusedAnalysisId, projectId, unusedSubmissionId,
+                Timestamp.valueOf(usedCompletedAt.plusDays(10)));
+        jdbc.update("""
+                INSERT INTO generation_requests(generation_request_id, project_id, benchmark_analysis_id, status)
+                VALUES (?, ?, ?, 'COMPLETED')
+                """, generationRequestId, projectId, usedAnalysisId);
+        jdbc.update("""
+                INSERT INTO generation_views(project_id, generation_request_id, generation_status)
+                VALUES (?, ?, 'COMPLETED')
+                """, projectId, generationRequestId);
+        jdbc.update("""
+                INSERT INTO subscriptions(
+                    subscription_id, user_id, product_code, service_start_at, service_end_at)
+                VALUES (?, ?, 'PRO_MONTHLY', ?, ?)
+                """, UUID.randomUUID(), userId,
+                Timestamp.valueOf(usedCompletedAt.minusDays(1)),
+                Timestamp.valueOf(usedCompletedAt.plusDays(1)));
+
+        executeSql("2026-07-26-project-retention-backfill.sql");
+
+        var snapshot = jdbc.queryForMap("""
+                SELECT retention_analysis_id, retention_plan, retention_started_at, retention_expires_at
+                FROM projects WHERE project_id = ?
+                """, projectId);
+        assertThat(snapshot.get("retention_analysis_id")).isEqualTo(usedAnalysisId);
+        assertThat(snapshot.get("retention_plan")).isEqualTo("PRO");
+        assertThat(snapshot.get("retention_started_at")).isEqualTo(Timestamp.valueOf(usedCompletedAt));
+        assertThat(snapshot.get("retention_expires_at")).isEqualTo(Timestamp.valueOf(usedCompletedAt.plusDays(60)));
+
+        executeSql("2026-07-26-project-retention-backfill.sql");
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM projects WHERE retention_analysis_id = ?", Integer.class, usedAnalysisId))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void backfill_shouldAbortAllRowsWhenOneCompletedProjectHasUnsupportedPlatform() throws Exception {
+        executeSql("2026-07-26-project-retention.sql");
+        UUID validProjectId = seedCompletedProject("YOUTUBE", true);
+        UUID invalidProjectId = seedCompletedProject("FIXTURE", true);
+
+        var result = executeSqlResult("2026-07-26-project-retention-backfill.sql");
+
+        assertThat(result.getExitCode()).isNotZero();
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM projects WHERE project_id IN (?, ?) AND retention_analysis_id IS NULL",
+                Integer.class, validProjectId, invalidProjectId)).isEqualTo(2);
+    }
+
+    @Test
+    void backfill_shouldAbortAllRowsWhenOneCompletedAnalysisHasNoCompletedAt() throws Exception {
+        executeSql("2026-07-26-project-retention.sql");
+        UUID validProjectId = seedCompletedProject("YOUTUBE", true);
+        UUID invalidProjectId = seedCompletedProject("TIKTOK", false);
+
+        var result = executeSqlResult("2026-07-26-project-retention-backfill.sql");
+
+        assertThat(result.getExitCode()).isNotZero();
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM projects WHERE project_id IN (?, ?) AND retention_analysis_id IS NULL",
+                Integer.class, validProjectId, invalidProjectId)).isEqualTo(2);
+    }
+
+    private UUID seedCompletedProject(String platform, boolean completedAtPresent) {
+        UUID projectId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID submissionId = UUID.randomUUID();
+        UUID analysisId = UUID.randomUUID();
+        UUID generationRequestId = UUID.randomUUID();
+        jdbc.update("INSERT INTO projects(project_id, user_id, status) VALUES (?, ?, 'COMPLETED')",
+                projectId, userId);
+        jdbc.update("INSERT INTO benchmark_submissions(benchmark_submission_id, project_id, platform_type) VALUES (?, ?, ?)",
+                submissionId, projectId, platform);
+        jdbc.update("""
+                INSERT INTO benchmark_analyses(
+                    benchmark_analysis_id, project_id, benchmark_submission_id, status, completed_at)
+                VALUES (?, ?, ?, 'COMPLETED', ?)
+                """, analysisId, projectId, submissionId,
+                completedAtPresent ? Timestamp.valueOf(LocalDateTime.of(2026, 7, 1, 10, 0)) : null);
+        jdbc.update("""
+                INSERT INTO generation_requests(generation_request_id, project_id, benchmark_analysis_id, status)
+                VALUES (?, ?, ?, 'COMPLETED')
+                """, generationRequestId, projectId, analysisId);
+        jdbc.update("""
+                INSERT INTO generation_views(project_id, generation_request_id, generation_status)
+                VALUES (?, ?, 'COMPLETED')
+                """, projectId, generationRequestId);
+        return projectId;
+    }
+
+    private void executeSql(String fileName) throws Exception {
+        var result = executeSqlResult(fileName);
+        assertThat(result.getExitCode())
+                .withFailMessage("%s: %s", fileName, result.getStderr())
+                .isZero();
+    }
+
+    private org.testcontainers.containers.Container.ExecResult executeSqlResult(String fileName) throws Exception {
+        Path hostFile = Path.of(System.getProperty("user.dir"), "..", "ops", "database", fileName).normalize();
+        String containerFile = "/tmp/" + fileName;
+        POSTGRES.copyFileToContainer(
+                org.testcontainers.utility.MountableFile.forHostPath(hostFile), containerFile);
+        return POSTGRES.execInContainer(
+                "psql",
+                "--username", POSTGRES.getUsername(),
+                "--dbname", POSTGRES.getDatabaseName(),
+                "--set", "ON_ERROR_STOP=1",
+                "--file", containerFile);
+    }
+}

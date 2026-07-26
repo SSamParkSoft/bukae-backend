@@ -1,5 +1,6 @@
 package com.java.bukae.user.repository.subscription;
 
+import com.java.bukae.user.entity.subscription.ProductCode;
 import com.java.bukae.user.entity.subscription.Subscription;
 import com.java.bukae.user.entity.subscription.SubscriptionStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -32,6 +33,13 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, UUID
     Optional<Subscription> findTopByUserIdOrderByServiceEndAtDesc(UUID userId);
     Optional<Subscription> findTopByUserIdAndStatusInOrderByServiceEndAtDesc(
             UUID userId, Collection<SubscriptionStatus> statuses);
+
+    boolean existsByUserIdAndProductCodeInAndServiceStartAtLessThanEqualAndServiceEndAtGreaterThan(
+            UUID userId,
+            Collection<ProductCode> productCodes,
+            LocalDateTime at,
+            LocalDateTime after
+    );
 
     @Query("SELECT subscription.userId FROM Subscription subscription WHERE subscription.subscriptionId = :subscriptionId")
     Optional<UUID> findUserIdBySubscriptionId(@Param("subscriptionId") UUID subscriptionId);

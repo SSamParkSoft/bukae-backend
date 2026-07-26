@@ -22,7 +22,8 @@ import java.util.UUID;
 @Table(name = "projects", indexes = {
         @Index(name = "idx_projects_user_id", columnList = "user_id"),
         @Index(name = "idx_projects_status", columnList = "status"),
-        @Index(name = "idx_projects_active_workflow_id", columnList = "active_workflow_id")
+        @Index(name = "idx_projects_active_workflow_id", columnList = "active_workflow_id"),
+        @Index(name = "idx_projects_retention_expiry", columnList = "retention_status, retention_expires_at")
 })
 @Access(AccessType.FIELD)
 @Getter
@@ -71,6 +72,32 @@ public class Project extends BaseTimeEntity {
     @Column(name = "last_error_message", columnDefinition = "TEXT")
     private String lastErrorMessage;
 
+    @Column(name = "retention_analysis_id", columnDefinition = "uuid")
+    private UUID retentionAnalysisId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "retention_plan", length = 20)
+    private ProjectRetentionPlan retentionPlan;
+
+    @Column(name = "retention_started_at")
+    private java.time.LocalDateTime retentionStartedAt;
+
+    @Column(name = "retention_expires_at")
+    private java.time.LocalDateTime retentionExpiresAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "retention_status", length = 30)
+    private ProjectRetentionStatus retentionStatus;
+
+    @Column(name = "purged_at")
+    private java.time.LocalDateTime purgedAt;
+
+    @Column(name = "retention_purge_claim_token", columnDefinition = "uuid")
+    private UUID retentionPurgeClaimToken;
+
+    @Column(name = "retention_purge_claimed_at")
+    private java.time.LocalDateTime retentionPurgeClaimedAt;
+
     public static Project create(UUID userId, String title) {
         return Project.builder()
                 .projectId(UUID.randomUUID())
@@ -100,6 +127,32 @@ public class Project extends BaseTimeEntity {
 
     public void cacheBenchmarkUrl(String benchmarkUrl) {
         this.benchmarkUrl = benchmarkUrl;
+    }
+
+    public void captureRetentionSnapshot(
+            UUID analysisId,
+            ProjectRetentionPlan plan,
+            java.time.LocalDateTime startedAt,
+            java.time.LocalDateTime expiresAt
+    ) {
+        if (analysisId == null || plan == null || startedAt == null || expiresAt == null
+                || !expiresAt.isAfter(startedAt)) {
+            throw new IllegalArgumentException("완전한 retention snapshot이 필요합니다.");
+        }
+        if (retentionAnalysisId != null) {
+            if (retentionAnalysisId.equals(analysisId)
+                    && retentionPlan == plan
+                    && startedAt.equals(retentionStartedAt)
+                    && expiresAt.equals(retentionExpiresAt)) {
+                return;
+            }
+            throw new IllegalStateException("retention snapshot은 변경할 수 없습니다.");
+        }
+        retentionAnalysisId = analysisId;
+        retentionPlan = plan;
+        retentionStartedAt = startedAt;
+        retentionExpiresAt = expiresAt;
+        retentionStatus = ProjectRetentionStatus.ACTIVE;
     }
 
     public void updateWorkflowBinding(String activeWorkflowId, String activeRunId) {

@@ -24,6 +24,7 @@ import com.java.bukae.user.service.account.AccountLifecycleFence;
 import com.java.bukae.user.service.billing.CreditPolicyCatalogV1;
 import com.java.bukae.user.service.credit.*;
 import com.java.bukae.user.service.subscription.SubscriptionPeriodUsageFence;
+import com.java.bukae.project.service.ProjectRetentionSnapshotService;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -297,7 +298,8 @@ class ProjectRuntimeFailurePostgresTest {
                 mock(ProductEventRecorder.class),
                 creditService,
                 creditCostPolicy,
-                lifecycleFence
+                lifecycleFence,
+                mock(ProjectRetentionSnapshotService.class)
         );
     }
 

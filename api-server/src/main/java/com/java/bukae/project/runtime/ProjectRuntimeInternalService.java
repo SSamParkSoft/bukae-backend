@@ -68,6 +68,7 @@ import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectRuntimeCallbackReceiptRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
 import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
+import com.java.bukae.project.service.ProjectRetentionSnapshotService;
 import com.java.bukae.user.service.credit.CreditCostPolicy;
 import com.java.bukae.user.service.credit.CreditService;
 import com.java.bukae.user.service.credit.CreditTier;
@@ -136,6 +137,7 @@ public class ProjectRuntimeInternalService {
     private final CreditService creditService;
     private final CreditCostPolicy creditCostPolicy;
     private final AccountLifecycleFence lifecycleFence;
+    private final ProjectRetentionSnapshotService projectRetentionSnapshotService;
 
     public BenchmarkExecutionContextResponse getBenchmarkExecutionContext(UUID projectId) {
         Project project = findProject(projectId);
@@ -792,6 +794,8 @@ public class ProjectRuntimeInternalService {
                     projectId, generationRequestId, project.getStatus(), project.getCurrentStep());
             return;
         }
+
+        projectRetentionSnapshotService.captureOnProjectCompletion(project, generationRequest);
 
         CreditEvent creditSettlement = creditService.commitCredit(generationRequestId);
         if (creditSettlement != null

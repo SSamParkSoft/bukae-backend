@@ -60,6 +60,7 @@ import com.java.bukae.project.repository.ProjectViewRepository;
 import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
 import com.java.bukae.project.dto.response.ProjectDetailResponse;
 import com.java.bukae.project.service.ProjectResponseAssembler;
+import com.java.bukae.project.service.ProjectRetentionSnapshotService;
 import com.java.bukae.user.service.credit.CreditCostPolicy;
 import com.java.bukae.user.service.credit.CreditService;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
@@ -141,6 +142,8 @@ class ProjectRuntimeInternalServiceTest {
     private CreditCostPolicy creditCostPolicy;
     @Mock
     private AccountLifecycleFence lifecycleFence;
+    @Mock
+    private ProjectRetentionSnapshotService projectRetentionSnapshotService;
 
     private ProjectRuntimeInternalService projectRuntimeInternalService;
 
@@ -208,7 +211,8 @@ class ProjectRuntimeInternalServiceTest {
                 productEventRecorder,
                 creditService,
                 creditCostPolicy,
-                lifecycleFence
+                lifecycleFence,
+                projectRetentionSnapshotService
         );
     }
 
@@ -1126,6 +1130,7 @@ class ProjectRuntimeInternalServiceTest {
         ArgumentCaptor<GeneratedArtifact> artifactCaptor = ArgumentCaptor.forClass(GeneratedArtifact.class);
         verify(generatedArtifactRepository, times(2)).save(artifactCaptor.capture());
         verify(creditService).commitCredit(generationRequest.getGenerationRequestId());
+        verify(projectRetentionSnapshotService).captureOnProjectCompletion(project, generationRequest);
 
         GeneratedArtifact scriptArtifact = artifactCaptor.getAllValues().stream()
                 .filter(artifact -> artifact.getArtifactType() == GeneratedArtifactType.SCRIPT_MD)
