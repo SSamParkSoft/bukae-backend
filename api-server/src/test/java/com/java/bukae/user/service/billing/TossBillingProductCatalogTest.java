@@ -11,9 +11,9 @@ class TossBillingProductCatalogTest {
     void approvedProducts_haveAuthoritativePricesAndCreditAmounts() {
         CreditPolicyCatalogV1 catalog = new CreditPolicyCatalogV1();
 
-        assertThat(catalog.priceKrw(BillingProductCode.PRO_MONTHLY)).isEqualTo(13_800L);
+        assertThat(catalog.priceKrw(BillingProductCode.PRO_MONTHLY)).isEqualTo(15_900L);
         assertThat(catalog.credits(BillingProductCode.PRO_MONTHLY)).isEqualTo(7_000L);
-        assertThat(catalog.priceKrw(BillingProductCode.PRO_SIX_MONTH)).isEqualTo(41_400L);
+        assertThat(catalog.priceKrw(BillingProductCode.PRO_SIX_MONTH)).isEqualTo(59_400L);
         assertThat(catalog.credits(BillingProductCode.PRO_SIX_MONTH)).isEqualTo(7_000L);
         assertThat(catalog.priceKrw(BillingProductCode.TOP_UP_7000)).isEqualTo(10_000L);
         assertThat(catalog.credits(BillingProductCode.TOP_UP_7000)).isEqualTo(7_000L);

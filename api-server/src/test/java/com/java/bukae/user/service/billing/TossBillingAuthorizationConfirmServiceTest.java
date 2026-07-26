@@ -54,10 +54,10 @@ class TossBillingAuthorizationConfirmServiceTest {
         when(authorizationService.authorize(USER_ID, SESSION_ID, "auth", CUSTOMER_KEY))
                 .thenReturn(new BillingAuthorizationService.AuthorizationResult(
                         BillingCheckoutStatus.AUTHENTICATED, UUID.randomUUID()));
-        TossSubscriptionChargeTransactionService.Claim claim = claimed(BillingProductCode.PRO_MONTHLY, 13_800L);
+        TossSubscriptionChargeTransactionService.Claim claim = claimed(BillingProductCode.PRO_MONTHLY, 15_900L);
         when(chargeService.claim(USER_ID, SESSION_ID, CUSTOMER_KEY)).thenReturn(claim);
-        when(tossClient.chargeBilling("billing-key", CUSTOMER_KEY, ORDER_ID, "Bukae Pro 월간", 13_800L))
-                .thenReturn(done(13_800L));
+        when(tossClient.chargeBilling("billing-key", CUSTOMER_KEY, ORDER_ID, "Bukae Pro 월간", 15_900L))
+                .thenReturn(done(15_900L));
         when(settlementService.settle(eq(USER_ID), eq(SESSION_ID), any(ApprovedPayment.class)))
                 .thenReturn(new TossSubscriptionSettlementTransactionService.SettlementResult(
                         TossSubscriptionSettlementTransactionService.SettlementStatus.PAID,
@@ -80,7 +80,7 @@ class TossBillingAuthorizationConfirmServiceTest {
         when(chargeService.claim(USER_ID, SESSION_ID, CUSTOMER_KEY)).thenReturn(
                 new TossSubscriptionChargeTransactionService.Claim(
                         TossSubscriptionChargeTransactionService.ClaimOutcome.PAID, SESSION_ID, CUSTOMER_KEY,
-                        ORDER_ID, 41_400L, "KRW", BillingProductCode.PRO_SIX_MONTH, null,
+                        ORDER_ID, 59_400L, "KRW", BillingProductCode.PRO_SIX_MONTH, null,
                         TX_ID, SUBSCRIPTION_ID, 7_000L));
 
         TossBillingAuthorizationConfirmResponse response = service.confirm(
@@ -97,10 +97,10 @@ class TossBillingAuthorizationConfirmServiceTest {
                 .thenReturn(new BillingAuthorizationService.AuthorizationResult(
                         BillingCheckoutStatus.AUTHENTICATED, UUID.randomUUID()));
         TossSubscriptionChargeTransactionService.Claim claim = claimed(
-                BillingProductCode.PRO_SIX_MONTH, 41_400L);
+                BillingProductCode.PRO_SIX_MONTH, 59_400L);
         when(chargeService.claim(USER_ID, SESSION_ID, CUSTOMER_KEY)).thenReturn(claim);
         when(tossClient.chargeBilling("billing-key", CUSTOMER_KEY, ORDER_ID,
-                "Bukae Pro 6개월", 41_400L)).thenReturn(done(41_400L));
+                "Bukae Pro 6개월", 59_400L)).thenReturn(done(59_400L));
         when(settlementService.settle(eq(USER_ID), eq(SESSION_ID), any(ApprovedPayment.class)))
                 .thenReturn(new TossSubscriptionSettlementTransactionService.SettlementResult(
                         TossSubscriptionSettlementTransactionService.SettlementStatus.PAID,
@@ -111,7 +111,7 @@ class TossBillingAuthorizationConfirmServiceTest {
 
         assertThat(response.status()).isEqualTo("PAID");
         verify(tossClient).chargeBilling("billing-key", CUSTOMER_KEY, ORDER_ID,
-                "Bukae Pro 6개월", 41_400L);
+                "Bukae Pro 6개월", 59_400L);
     }
 
     @Test
@@ -121,9 +121,9 @@ class TossBillingAuthorizationConfirmServiceTest {
                         BillingCheckoutStatus.CONFIRMING, null));
         TossSubscriptionChargeTransactionService.Claim claim = new TossSubscriptionChargeTransactionService.Claim(
                 TossSubscriptionChargeTransactionService.ClaimOutcome.RECONCILE, SESSION_ID, CUSTOMER_KEY,
-                ORDER_ID, 13_800L, "KRW", BillingProductCode.PRO_MONTHLY, null, TX_ID, null, 0L);
+                ORDER_ID, 15_900L, "KRW", BillingProductCode.PRO_MONTHLY, null, TX_ID, null, 0L);
         when(chargeService.claim(USER_ID, SESSION_ID, CUSTOMER_KEY)).thenReturn(claim);
-        when(tossClient.getPaymentByOrderId(ORDER_ID)).thenReturn(done(13_800L));
+        when(tossClient.getPaymentByOrderId(ORDER_ID)).thenReturn(done(15_900L));
         when(settlementService.settle(eq(USER_ID), eq(SESSION_ID), any(ApprovedPayment.class)))
                 .thenReturn(new TossSubscriptionSettlementTransactionService.SettlementResult(
                         TossSubscriptionSettlementTransactionService.SettlementStatus.PAID,
@@ -142,9 +142,9 @@ class TossBillingAuthorizationConfirmServiceTest {
         when(authorizationService.authorize(USER_ID, SESSION_ID, "auth", CUSTOMER_KEY))
                 .thenReturn(new BillingAuthorizationService.AuthorizationResult(
                         BillingCheckoutStatus.AUTHENTICATED, UUID.randomUUID()));
-        TossSubscriptionChargeTransactionService.Claim claim = claimed(BillingProductCode.PRO_MONTHLY, 13_800L);
+        TossSubscriptionChargeTransactionService.Claim claim = claimed(BillingProductCode.PRO_MONTHLY, 15_900L);
         when(chargeService.claim(USER_ID, SESSION_ID, CUSTOMER_KEY)).thenReturn(claim);
-        when(tossClient.chargeBilling(any(), any(), any(), any(), eq(13_800L)))
+        when(tossClient.chargeBilling(any(), any(), any(), any(), eq(15_900L)))
                 .thenThrow(new TossPaymentFailure(TossPaymentFailure.Category.PERMANENT, "REJECT_CARD_PAYMENT", 400));
 
         TossBillingAuthorizationConfirmResponse response = service.confirm(
@@ -161,9 +161,9 @@ class TossBillingAuthorizationConfirmServiceTest {
         when(authorizationService.authorize(USER_ID, SESSION_ID, "auth", CUSTOMER_KEY))
                 .thenReturn(new BillingAuthorizationService.AuthorizationResult(
                         BillingCheckoutStatus.AUTHENTICATED, UUID.randomUUID()));
-        TossSubscriptionChargeTransactionService.Claim claim = claimed(BillingProductCode.PRO_MONTHLY, 13_800L);
+        TossSubscriptionChargeTransactionService.Claim claim = claimed(BillingProductCode.PRO_MONTHLY, 15_900L);
         when(chargeService.claim(USER_ID, SESSION_ID, CUSTOMER_KEY)).thenReturn(claim);
-        when(tossClient.chargeBilling(any(), any(), any(), any(), eq(13_800L)))
+        when(tossClient.chargeBilling(any(), any(), any(), any(), eq(15_900L)))
                 .thenThrow(new TossPaymentFailure(TossPaymentFailure.Category.TEMPORARY,
                         "REJECT_CARD_PAYMENT", 429));
 
@@ -181,9 +181,9 @@ class TossBillingAuthorizationConfirmServiceTest {
         when(authorizationService.authorize(USER_ID, SESSION_ID, "auth", CUSTOMER_KEY))
                 .thenReturn(new BillingAuthorizationService.AuthorizationResult(
                         BillingCheckoutStatus.AUTHENTICATED, UUID.randomUUID()));
-        TossSubscriptionChargeTransactionService.Claim claim = claimed(BillingProductCode.PRO_MONTHLY, 13_800L);
+        TossSubscriptionChargeTransactionService.Claim claim = claimed(BillingProductCode.PRO_MONTHLY, 15_900L);
         when(chargeService.claim(USER_ID, SESSION_ID, CUSTOMER_KEY)).thenReturn(claim);
-        when(tossClient.chargeBilling(any(), any(), any(), any(), eq(13_800L)))
+        when(tossClient.chargeBilling(any(), any(), any(), any(), eq(15_900L)))
                 .thenThrow(new TossPaymentFailure(TossPaymentFailure.Category.UNKNOWN, "NETWORK_TIMEOUT", 0));
         when(tossClient.getPaymentByOrderId(ORDER_ID))
                 .thenThrow(new TossPaymentFailure(TossPaymentFailure.Category.UNKNOWN, "NETWORK_TIMEOUT", 0));
@@ -203,13 +203,13 @@ class TossBillingAuthorizationConfirmServiceTest {
         when(authorizationService.authorize(USER_ID, SESSION_ID, "auth", CUSTOMER_KEY))
                 .thenReturn(new BillingAuthorizationService.AuthorizationResult(
                         BillingCheckoutStatus.AUTHENTICATED, UUID.randomUUID()));
-        TossSubscriptionChargeTransactionService.Claim claim = claimed(BillingProductCode.PRO_MONTHLY, 13_800L);
+        TossSubscriptionChargeTransactionService.Claim claim = claimed(BillingProductCode.PRO_MONTHLY, 15_900L);
         when(chargeService.claim(USER_ID, SESSION_ID, CUSTOMER_KEY)).thenReturn(claim);
-        when(tossClient.chargeBilling(any(), any(), any(), any(), eq(13_800L)))
+        when(tossClient.chargeBilling(any(), any(), any(), any(), eq(15_900L)))
                 .thenThrow(new TossPaymentFailure(TossPaymentFailure.Category.PERMANENT, "CARD_DECLINED", 400));
         org.mockito.Mockito.doThrow(new TossPaymentFailure(TossPaymentFailure.Category.UNKNOWN, "NETWORK_TIMEOUT", 0))
                 .when(tossClient).deleteBillingKey("billing-key");
-        when(tossClient.getPaymentByOrderId(ORDER_ID)).thenReturn(done(13_800L));
+        when(tossClient.getPaymentByOrderId(ORDER_ID)).thenReturn(done(15_900L));
         when(settlementService.settle(eq(USER_ID), eq(SESSION_ID), any(ApprovedPayment.class)))
                 .thenReturn(new TossSubscriptionSettlementTransactionService.SettlementResult(
                         TossSubscriptionSettlementTransactionService.SettlementStatus.PAID,
@@ -220,7 +220,7 @@ class TossBillingAuthorizationConfirmServiceTest {
 
         assertThat(response.status()).isEqualTo("PAID");
         verify(tossClient).getPaymentByOrderId(ORDER_ID);
-        verify(tossClient, times(1)).chargeBilling(any(), any(), any(), any(), eq(13_800L));
+        verify(tossClient, times(1)).chargeBilling(any(), any(), any(), any(), eq(15_900L));
     }
 
     private TossSubscriptionChargeTransactionService.Claim claimed(BillingProductCode productCode, long amount) {

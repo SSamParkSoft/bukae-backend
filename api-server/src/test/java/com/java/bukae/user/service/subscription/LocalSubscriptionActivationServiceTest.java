@@ -31,7 +31,7 @@ class LocalSubscriptionActivationServiceTest {
 
         assertThat(result.subscription().getProductCode()).isEqualTo(ProductCode.PRO_MONTHLY);
         assertThat(result.subscription().getStatus()).isEqualTo(SubscriptionStatus.ACTIVE);
-        assertThat(result.subscription().getTotalPriceKrw()).isEqualTo(13_800L);
+        assertThat(result.subscription().getTotalPriceKrw()).isEqualTo(15_900L);
         assertThat(result.subscription().getMonthlyCredits()).isEqualTo(7_000L);
         assertThat(result.subscription().getTermMonths()).isEqualTo(1);
         assertThat(result.subscription().getPeriodCount()).isEqualTo(1);
@@ -39,7 +39,7 @@ class LocalSubscriptionActivationServiceTest {
         assertThat(result.periods()).singleElement().satisfies(period -> {
             assertThat(period.getStatus()).isEqualTo(SubscriptionPeriodStatus.SCHEDULED);
             assertThat(period.getCreditAmount()).isEqualTo(7_000L);
-            assertThat(period.getRefundAmountKrw()).isEqualTo(13_800L);
+            assertThat(period.getRefundAmountKrw()).isEqualTo(15_900L);
         });
     }
 
@@ -55,7 +55,7 @@ class LocalSubscriptionActivationServiceTest {
 
         SubscriptionActivationResult result = harness.service.activate(UUID.randomUUID(), ProductCode.PRO_SIX_MONTH);
 
-        assertThat(result.subscription().getTotalPriceKrw()).isEqualTo(41_400L);
+        assertThat(result.subscription().getTotalPriceKrw()).isEqualTo(59_400L);
         assertThat(result.subscription().getPeriodCount()).isEqualTo(6);
         assertThat(result.periods()).hasSize(6);
         assertThat(result.periods().get(0).getPeriodStartAt()).isEqualTo(activatedAt);
@@ -65,7 +65,7 @@ class LocalSubscriptionActivationServiceTest {
         assertThat(result.periods()).allSatisfy(period -> {
             assertThat(period.getStatus()).isEqualTo(SubscriptionPeriodStatus.SCHEDULED);
             assertThat(period.getCreditAmount()).isEqualTo(7_000L);
-            assertThat(period.getRefundAmountKrw()).isEqualTo(6_900L);
+            assertThat(period.getRefundAmountKrw()).isEqualTo(9_900L);
         });
     }
 

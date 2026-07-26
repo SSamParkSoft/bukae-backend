@@ -110,7 +110,7 @@ class SubscriptionRenewalServiceTest {
         TossPaymentFailure failure = new TossPaymentFailure(
                 TossPaymentFailure.Category.TEMPORARY, "REJECT_CARD_PAYMENT", 402);
         given(toss.chargeBilling("billing-key", method.getCustomerKey(), attempt.getProviderOrderId(),
-                "Bukae Pro 월간", 13_800L)).willThrow(failure);
+                "Bukae Pro 월간", 15_900L)).willThrow(failure);
 
         var result = service.processAttempt(ATTEMPT_ID);
 
@@ -164,7 +164,7 @@ class SubscriptionRenewalServiceTest {
         stubClaim(source, attempt, method, transaction);
         given(toss.chargeBilling(anyString(), anyString(), anyString(), anyString(), any(Long.class)))
                 .willReturn(new TossPaymentResponse("foreign-payment", "foreign-order", "FAILED",
-                        13_800L, "KRW", null, null));
+                        15_900L, "KRW", null, null));
 
         var result = service.processAttempt(ATTEMPT_ID);
 
@@ -191,12 +191,12 @@ class SubscriptionRenewalServiceTest {
         SubscriptionPeriod first = SubscriptionPeriod.builder()
                 .subscriptionPeriodId(UUID.randomUUID()).subscriptionId(UUID.randomUUID()).userId(USER_ID)
                 .periodIndex(1).periodStartAt(D0).periodEndAt(D0.plusMonths(1))
-                .status(SubscriptionPeriodStatus.SCHEDULED).creditAmount(7_000L).refundAmountKrw(13_800L).build();
+                .status(SubscriptionPeriodStatus.SCHEDULED).creditAmount(7_000L).refundAmountKrw(15_900L).build();
         given(periods.saveAll(any())).willReturn(List.of(first));
         given(ledger.grantPlan(any(), any(), anyInt(), any(), any(Long.class), any())).willReturn(mock(CreditEvent.class));
         given(toss.chargeBilling("billing-key", method.getCustomerKey(), attempt.getProviderOrderId(),
-                "Bukae Pro 월간", 13_800L)).willReturn(
-                new TossPaymentResponse("payment-key", attempt.getProviderOrderId(), "DONE", 13_800L,
+                "Bukae Pro 월간", 15_900L)).willReturn(
+                new TossPaymentResponse("payment-key", attempt.getProviderOrderId(), "DONE", 15_900L,
                         "KRW", "2026-07-23T10:30:00+09:00", null));
 
         var result = service.processAttempt(ATTEMPT_ID);
@@ -264,13 +264,13 @@ class SubscriptionRenewalServiceTest {
         given(methods.findByIdForUpdate(METHOD_ID)).willReturn(Optional.of(method()));
         given(payments.findByProviderOrderIdForUpdate(attempt.getProviderOrderId())).willReturn(Optional.of(transaction));
         given(toss.getPaymentByOrderId(attempt.getProviderOrderId())).willReturn(
-                new TossPaymentResponse("payment-key", attempt.getProviderOrderId(), "DONE", 13_800L,
+                new TossPaymentResponse("payment-key", attempt.getProviderOrderId(), "DONE", 15_900L,
                         "KRW", "2026-07-23T09:00:00+09:00", new TossPaymentResponse.Receipt(null)));
         given(subscriptions.save(any(Subscription.class))).willAnswer(invocation -> invocation.getArgument(0));
         SubscriptionPeriod first = SubscriptionPeriod.builder()
                 .subscriptionPeriodId(UUID.randomUUID()).subscriptionId(UUID.randomUUID()).userId(USER_ID)
                 .periodIndex(1).periodStartAt(D0).periodEndAt(D0.plusMonths(1))
-                .status(SubscriptionPeriodStatus.SCHEDULED).creditAmount(7_000L).refundAmountKrw(13_800L).build();
+                .status(SubscriptionPeriodStatus.SCHEDULED).creditAmount(7_000L).refundAmountKrw(15_900L).build();
         given(periods.saveAll(any())).willReturn(List.of(first));
         given(ledger.grantPlan(any(), any(), anyInt(), any(), any(Long.class), any())).willReturn(mock(CreditEvent.class));
 
@@ -294,7 +294,7 @@ class SubscriptionRenewalServiceTest {
         given(methods.findByIdForUpdate(METHOD_ID)).willReturn(Optional.of(method));
         given(payments.findByProviderOrderIdForUpdate(attempt.getProviderOrderId())).willReturn(Optional.of(transaction));
         given(toss.getPaymentByOrderId(attempt.getProviderOrderId())).willReturn(
-                new TossPaymentResponse("payment-key", attempt.getProviderOrderId(), "PARTIAL_CANCELED", 13_800L,
+                new TossPaymentResponse("payment-key", attempt.getProviderOrderId(), "PARTIAL_CANCELED", 15_900L,
                         "KRW", "2026-07-23T09:00:00+09:00", null));
 
         var result = service.recoverStaleAttempt(ATTEMPT_ID, D0.minusMinutes(10));
@@ -337,7 +337,7 @@ class SubscriptionRenewalServiceTest {
         stubClaim(source, attempt, method, transaction);
         given(toss.chargeBilling(anyString(), anyString(), anyString(), anyString(), any(Long.class)))
                 .willReturn(new TossPaymentResponse("payment-key", attempt.getProviderOrderId(), "DONE",
-                        13_800L, "KRW", null, null));
+                        15_900L, "KRW", null, null));
 
         var result = service.processAttempt(ATTEMPT_ID);
 
@@ -385,13 +385,13 @@ class SubscriptionRenewalServiceTest {
                 .subscriptionPeriodId(UUID.randomUUID()).subscriptionId(UUID.randomUUID()).userId(USER_ID)
                 .periodIndex(1).periodStartAt(D0).periodEndAt(D0.plusMonths(1))
                 .status(SubscriptionPeriodStatus.SCHEDULED).creditAmount(7_000L)
-                .refundAmountKrw(13_800L).build();
+                .refundAmountKrw(15_900L).build();
         given(periods.saveAll(any())).willReturn(List.of(first));
         given(ledger.grantPlan(any(), any(), anyInt(), any(), any(Long.class), any()))
                 .willReturn(mock(CreditEvent.class));
         given(toss.chargeBilling("billing-key", method.getCustomerKey(), attempt.getProviderOrderId(),
-                "Bukae Pro 월간", 13_800L)).willReturn(new TossPaymentResponse(
-                "payment-key", attempt.getProviderOrderId(), "DONE", 13_800L, "KRW",
+                "Bukae Pro 월간", 15_900L)).willReturn(new TossPaymentResponse(
+                "payment-key", attempt.getProviderOrderId(), "DONE", 15_900L, "KRW",
                 "2026-07-24T10:30:00+09:00", null));
 
         var result = service.processAttempt(ATTEMPT_ID);
@@ -408,13 +408,13 @@ class SubscriptionRenewalServiceTest {
         Subscription source = Subscription.builder().subscriptionId(SOURCE_ID).userId(USER_ID)
                 .productCode(ProductCode.PRO_SIX_MONTH).status(SubscriptionStatus.ACTIVE)
                 .serviceStartAt(D0.minusMonths(6)).serviceEndAt(D0)
-                .totalPriceKrw(41_400L).monthlyCredits(7_000L).termMonths(6).periodCount(6)
-                .refundPerPeriodKrw(6_900L).policyVersion("v1").build();
+                .totalPriceKrw(59_400L).monthlyCredits(7_000L).termMonths(6).periodCount(6)
+                .refundPerPeriodKrw(9_900L).policyVersion("v1").build();
         BillingRenewalAttempt attempt = attempt(BillingRenewalAttemptStatus.PENDING, 1);
         BillingPaymentMethod method = method();
         PaymentTransaction transaction = PaymentTransaction.builder().paymentTransactionId(UUID.randomUUID())
                 .userId(USER_ID).productCode(BillingProductCode.PRO_SIX_MONTH).status(PaymentTransactionStatus.CREATED)
-                .paymentOrigin(PaymentOrigin.PG).amountKrw(41_400L).currency("KRW")
+                .paymentOrigin(PaymentOrigin.PG).amountKrw(59_400L).currency("KRW")
                 .idempotencyKey(attempt.getProviderOrderId()).providerOrderId(attempt.getProviderOrderId())
                 .statusChangedAt(D0).build();
         stubClaim(source, attempt, method, transaction);
@@ -425,14 +425,14 @@ class SubscriptionRenewalServiceTest {
                     .subscriptionId(UUID.randomUUID()).userId(USER_ID).periodIndex(index)
                     .periodStartAt(D0.plusMonths(index - 1L)).periodEndAt(D0.plusMonths(index))
                     .status(SubscriptionPeriodStatus.SCHEDULED).creditAmount(7_000L)
-                    .refundAmountKrw(6_900L).build());
+                    .refundAmountKrw(9_900L).build());
         }
         given(periods.saveAll(any())).willReturn(sixPeriods);
         given(ledger.grantPlan(any(), any(), anyInt(), any(), any(Long.class), any()))
                 .willReturn(mock(CreditEvent.class));
         given(toss.chargeBilling("billing-key", method.getCustomerKey(), attempt.getProviderOrderId(),
-                "Bukae Pro 6개월", 41_400L)).willReturn(new TossPaymentResponse(
-                "payment-key", attempt.getProviderOrderId(), "DONE", 41_400L, "KRW",
+                "Bukae Pro 6개월", 59_400L)).willReturn(new TossPaymentResponse(
+                "payment-key", attempt.getProviderOrderId(), "DONE", 59_400L, "KRW",
                 "2026-07-24T10:30:00+09:00", null));
 
         var result = service.processAttempt(ATTEMPT_ID);
@@ -462,8 +462,8 @@ class SubscriptionRenewalServiceTest {
         return Subscription.builder().subscriptionId(SOURCE_ID).userId(USER_ID)
                 .productCode(ProductCode.PRO_MONTHLY).status(SubscriptionStatus.ACTIVE)
                 .serviceStartAt(D0.minusMonths(1)).serviceEndAt(D0)
-                .totalPriceKrw(13_800L).monthlyCredits(7_000L).termMonths(1).periodCount(1)
-                .refundPerPeriodKrw(13_800L).policyVersion("v1").build();
+                .totalPriceKrw(15_900L).monthlyCredits(7_000L).termMonths(1).periodCount(1)
+                .refundPerPeriodKrw(15_900L).policyVersion("v1").build();
     }
 
     private BillingRenewalAttempt attempt(BillingRenewalAttemptStatus status, int attemptNumber) {
@@ -484,7 +484,7 @@ class SubscriptionRenewalServiceTest {
     private PaymentTransaction transaction(String orderId) {
         return PaymentTransaction.builder().paymentTransactionId(UUID.randomUUID()).userId(USER_ID)
                 .productCode(BillingProductCode.PRO_MONTHLY).status(PaymentTransactionStatus.CREATED)
-                .paymentOrigin(PaymentOrigin.PG).amountKrw(13_800L).currency("KRW")
+                .paymentOrigin(PaymentOrigin.PG).amountKrw(15_900L).currency("KRW")
                 .idempotencyKey(orderId).providerOrderId(orderId).statusChangedAt(D0).build();
     }
 

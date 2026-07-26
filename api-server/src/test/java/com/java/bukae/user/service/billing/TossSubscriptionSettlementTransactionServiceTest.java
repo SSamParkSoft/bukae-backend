@@ -173,7 +173,7 @@ class TossSubscriptionSettlementTransactionServiceTest {
     }
 
     private BillingCheckoutSession session(BillingProductCode product) {
-        long amount = product == BillingProductCode.PRO_MONTHLY ? 13_800L : 41_400L;
+        long amount = product == BillingProductCode.PRO_MONTHLY ? 15_900L : 59_400L;
         return BillingCheckoutSession.builder()
                 .checkoutSessionId(SESSION_ID).userId(USER_ID).productCode(product)
                 .flow(com.java.bukae.user.entity.billing.BillingFlow.BILLING_AUTH).provider("TOSS")
@@ -184,7 +184,7 @@ class TossSubscriptionSettlementTransactionServiceTest {
     }
 
     private ApprovedPayment approved(BillingProductCode product) {
-        long amount = product == BillingProductCode.PRO_MONTHLY ? 13_800L : 41_400L;
+        long amount = product == BillingProductCode.PRO_MONTHLY ? 15_900L : 59_400L;
         return new ApprovedPayment("payment-1", "order-1", amount, "KRW",
                 "https://receipt.toss.test/payment-1", APPROVED_AT);
     }
@@ -193,7 +193,7 @@ class TossSubscriptionSettlementTransactionServiceTest {
         return PaymentTransaction.builder()
                 .paymentTransactionId(UUID.randomUUID()).userId(USER_ID).productCode(BillingProductCode.PRO_MONTHLY)
                 .status(status).paymentOrigin(com.java.bukae.user.entity.billing.PaymentOrigin.PG)
-                .amountKrw(13_800L).currency("KRW").idempotencyKey("order-1")
+                .amountKrw(15_900L).currency("KRW").idempotencyKey("order-1")
                 .providerOrderId("order-1").subscriptionId(subscriptionId)
                 .statusChangedAt(LocalDateTime.ofInstant(APPROVED_AT, ApplicationClockConfig.SEOUL_ZONE)).build();
     }

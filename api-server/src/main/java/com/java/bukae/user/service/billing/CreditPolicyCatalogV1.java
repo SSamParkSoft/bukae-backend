@@ -13,18 +13,18 @@ public class CreditPolicyCatalogV1 {
 
     private static final BetaPlan BETA = new BetaPlan(3_000L);
     private static final ProMonthlyPlan PRO_MONTHLY = new ProMonthlyPlan(
-            13_800L,
+            15_900L,
             7_000L,
             1,
             1,
-            13_800L,
+            15_900L,
             PLAN_CREDIT_VALIDITY);
     private static final ProSixMonthPlan PRO_SIX_MONTH = new ProSixMonthPlan(
-            41_400L,
+            59_400L,
             7_000L,
             6,
             6,
-            6_900L,
+            9_900L,
             PLAN_CREDIT_VALIDITY);
     private static final TopUpProduct TOP_UP = new TopUpProduct(10_000L, 7_000L);
 
@@ -50,8 +50,8 @@ public class CreditPolicyCatalogV1 {
 
     public long priceKrw(BillingProductCode productCode) {
         return switch (productCode) {
-            case PRO_MONTHLY -> 13_800L;
-            case PRO_SIX_MONTH -> 41_400L;
+            case PRO_MONTHLY -> 15_900L;
+            case PRO_SIX_MONTH -> 59_400L;
             case TOP_UP_7000 -> 10_000L;
         };
     }

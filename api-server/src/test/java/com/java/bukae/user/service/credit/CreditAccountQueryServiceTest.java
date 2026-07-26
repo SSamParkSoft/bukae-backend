@@ -85,7 +85,10 @@ class CreditAccountQueryServiceTest {
         assertThat(response.currentSubscription().currentPeriod().periodIndex()).isEqualTo(2);
         assertThat(response.currentSubscription().termMonths()).isEqualTo(6);
         assertThat(response.currentSubscription().cancellationScheduled()).isTrue();
-        assertThat(response.catalog().proSixMonth().refundPerPeriodKrw()).isEqualTo(6_900L);
+        assertThat(response.catalog().proMonthly().priceKrw()).isEqualTo(15_900L);
+        assertThat(response.catalog().proMonthly().refundPerPeriodKrw()).isEqualTo(15_900L);
+        assertThat(response.catalog().proSixMonth().priceKrw()).isEqualTo(59_400L);
+        assertThat(response.catalog().proSixMonth().refundPerPeriodKrw()).isEqualTo(9_900L);
         assertThat(response.bucketTotals().proPlan().available()).isEqualTo(6_000L);
         assertThat(response.bucketTotals().proPlan().reserved()).isEqualTo(1_000L);
         assertThat(response.nearestExpiry()).isEqualTo(now.plusMonths(3));

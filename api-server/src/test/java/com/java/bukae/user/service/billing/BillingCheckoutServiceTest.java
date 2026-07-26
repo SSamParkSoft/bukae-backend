@@ -95,7 +95,7 @@ class BillingCheckoutServiceTest {
         assertThat(response.clientKey()).isEqualTo("test-client-key");
         assertThat(response.customerKey()).isEqualTo(CUSTOMER_KEY);
         assertThat(response.orderName()).isEqualTo("Bukae Pro 월간");
-        assertThat(response.amount()).isEqualTo(13_800L);
+        assertThat(response.amount()).isEqualTo(15_900L);
         assertThat(response.currency()).isEqualTo("KRW");
         assertThat(response.successUrl()).isEqualTo("https://sandbox.bukae.app/billing/toss/success?checkoutSessionId=" + response.checkoutSessionId());
         assertThat(response.failUrl()).isEqualTo("https://sandbox.bukae.app/billing/toss/fail?checkoutSessionId=" + response.checkoutSessionId());
@@ -121,7 +121,7 @@ class BillingCheckoutServiceTest {
         BillingCheckoutSessionResponse response = service.createSession(
                 USER_ID, BillingProductCode.PRO_SIX_MONTH, IDEMPOTENCY_KEY);
 
-        assertThat(response.amount()).isEqualTo(41_400L);
+        assertThat(response.amount()).isEqualTo(59_400L);
         assertThat(response.orderName()).isEqualTo("Bukae Pro 6개월");
     }
 
@@ -238,7 +238,7 @@ class BillingCheckoutServiceTest {
                 .provider("TOSS")
                 .customerKey(CUSTOMER_KEY)
                 .providerOrderId("bukae_existing_order_1")
-                .amountKrw(productCode == BillingProductCode.PRO_MONTHLY ? 13_800L : 41_400L)
+                .amountKrw(productCode == BillingProductCode.PRO_MONTHLY ? 15_900L : 59_400L)
                 .currency("KRW")
                 .idempotencyKey(idempotencyKey)
                 .status(BillingCheckoutStatus.CREATED)
