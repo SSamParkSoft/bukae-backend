@@ -168,7 +168,7 @@ class TossBillingCheckoutControllerTest {
                         .with(authenticated())
                         .contentType("application/json")
                         .content("{\"checkoutSessionId\":\"" + SESSION_ID
-                                + "\",\"paymentKey\":\"payment-key\",\"orderId\":\"bukae_order_123\",\"amount\":10000}"))
+                                + "\",\"paymentKey\":\"payment-key\",\"orderId\":\"bukae_order_123\",\"amount\":9900}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PAID"))
                 .andExpect(jsonPath("$.grantedCredits").value(7000));
@@ -179,7 +179,7 @@ class TossBillingCheckoutControllerTest {
         given(checkoutService.createSession(USER_ID, BillingProductCode.TOP_UP_7000, IDEMPOTENCY_KEY))
                 .willReturn(new BillingCheckoutSessionResponse(
                         SESSION_ID, "TOSS", BillingFlow.ONE_TIME_PAYMENT, "test-client-key", "bukae_c_customer",
-                        "bukae_topup_order", "Bukae Pro 크레딧 7,000 충전", 10_000L, "KRW",
+                        "bukae_topup_order", "Bukae Pro 크레딧 7,000 충전", 9_900L, "KRW",
                         "https://sandbox.bukae.app/billing/toss/success?checkoutSessionId=" + SESSION_ID,
                         "https://sandbox.bukae.app/billing/toss/fail?checkoutSessionId=" + SESSION_ID,
                         Instant.parse("2026-07-22T00:30:00Z")));
@@ -191,7 +191,7 @@ class TossBillingCheckoutControllerTest {
                         .content("{\"productCode\":\"TOP_UP_7000\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.flow").value("ONE_TIME_PAYMENT"))
-                .andExpect(jsonPath("$.amount").value(10000))
+                .andExpect(jsonPath("$.amount").value(9900))
                 .andExpect(jsonPath("$.successUrl").value(
                         "https://sandbox.bukae.app/billing/toss/success?checkoutSessionId=" + SESSION_ID));
     }

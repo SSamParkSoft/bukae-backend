@@ -22,7 +22,7 @@ import java.util.UUID;
                 @Index(name = "idx_top_up_purchases_user_created", columnList = "user_id, created_at"),
                 @Index(name = "idx_top_up_purchases_subscription", columnList = "qualifying_subscription_id")
         })
-@Check(constraints = "price_krw = 10000 and credit_amount = 7000 and policy_version = 'v1'")
+@Check(constraints = "policy_version = 'v1' and credit_amount = 7000 and price_krw in (9900, 10000)")
 public class TopUpPurchase extends BaseTimeEntity {
     @Id
     @Column(name = "purchase_id", nullable = false, columnDefinition = "uuid")

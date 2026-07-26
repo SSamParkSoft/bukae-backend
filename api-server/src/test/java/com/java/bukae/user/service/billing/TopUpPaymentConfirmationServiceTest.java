@@ -51,9 +51,9 @@ class TopUpPaymentConfirmationServiceTest {
     void directConfirmRequiresProviderPaymentKeyToMatchRequest() {
         OneTimePaymentConfirmRequest request = request("request-payment-key");
         when(transactionService.claimBillingPayment(
-                eq(USER_ID), eq(SESSION_ID), eq(ORDER_ID), eq(10_000L), any()))
+                eq(USER_ID), eq(SESSION_ID), eq(ORDER_ID), eq(9_900L), any()))
                 .thenReturn(claim(TopUpPurchaseTransactionService.OneTimeOutcome.CLAIMED, 0L));
-        when(tossPaymentsClient.confirmPayment("request-payment-key", ORDER_ID, 10_000L))
+        when(tossPaymentsClient.confirmPayment("request-payment-key", ORDER_ID, 9_900L))
                 .thenReturn(done("different-provider-key"));
 
         var response = service.confirm(USER_ID, request);
@@ -70,12 +70,12 @@ class TopUpPaymentConfirmationServiceTest {
     void matchingDirectConfirmSettlesAndReturnsPaid() {
         OneTimePaymentConfirmRequest request = request("payment-key");
         when(transactionService.claimBillingPayment(
-                eq(USER_ID), eq(SESSION_ID), eq(ORDER_ID), eq(10_000L), any()))
+                eq(USER_ID), eq(SESSION_ID), eq(ORDER_ID), eq(9_900L), any()))
                 .thenReturn(claim(TopUpPurchaseTransactionService.OneTimeOutcome.CLAIMED, 0L));
         TossPaymentResponse payment = done("payment-key");
-        when(tossPaymentsClient.confirmPayment("payment-key", ORDER_ID, 10_000L)).thenReturn(payment);
+        when(tossPaymentsClient.confirmPayment("payment-key", ORDER_ID, 9_900L)).thenReturn(payment);
         when(transactionService.settleBillingPayment(
-                eq(USER_ID), eq(SESSION_ID), eq(ORDER_ID), eq(10_000L), eq(payment), any()))
+                eq(USER_ID), eq(SESSION_ID), eq(ORDER_ID), eq(9_900L), eq(payment), any()))
                 .thenReturn(settlement(TopUpPurchaseTransactionService.OneTimeOutcome.PAID, 7_000L));
 
         var response = service.confirm(USER_ID, request);
@@ -88,14 +88,14 @@ class TopUpPaymentConfirmationServiceTest {
     void unknownConfirmReconcilesByOrderWithoutSecondConfirm() {
         OneTimePaymentConfirmRequest request = request("request-payment-key");
         when(transactionService.claimBillingPayment(
-                eq(USER_ID), eq(SESSION_ID), eq(ORDER_ID), eq(10_000L), any()))
+                eq(USER_ID), eq(SESSION_ID), eq(ORDER_ID), eq(9_900L), any()))
                 .thenReturn(claim(TopUpPurchaseTransactionService.OneTimeOutcome.CLAIMED, 0L));
-        when(tossPaymentsClient.confirmPayment("request-payment-key", ORDER_ID, 10_000L))
+        when(tossPaymentsClient.confirmPayment("request-payment-key", ORDER_ID, 9_900L))
                 .thenThrow(new TossPaymentFailure(TossPaymentFailure.Category.UNKNOWN, "NETWORK_TIMEOUT", 0));
         TossPaymentResponse providerPayment = done("provider-payment-key");
         when(tossPaymentsClient.getPaymentByOrderId(ORDER_ID)).thenReturn(providerPayment);
         when(transactionService.settleBillingPayment(
-                eq(USER_ID), eq(SESSION_ID), eq(ORDER_ID), eq(10_000L), eq(providerPayment), any()))
+                eq(USER_ID), eq(SESSION_ID), eq(ORDER_ID), eq(9_900L), eq(providerPayment), any()))
                 .thenReturn(settlement(TopUpPurchaseTransactionService.OneTimeOutcome.PAID, 7_000L));
 
         var response = service.confirm(USER_ID, request);
@@ -108,7 +108,7 @@ class TopUpPaymentConfirmationServiceTest {
     void duplicatePaidUsesPersistedCreditAmountAndDoesNotCallProvider() {
         OneTimePaymentConfirmRequest request = request("payment-key");
         when(transactionService.claimBillingPayment(
-                eq(USER_ID), eq(SESSION_ID), eq(ORDER_ID), eq(10_000L), any()))
+                eq(USER_ID), eq(SESSION_ID), eq(ORDER_ID), eq(9_900L), any()))
                 .thenReturn(claim(TopUpPurchaseTransactionService.OneTimeOutcome.PAID, 7_000L));
 
         var response = service.confirm(USER_ID, request);
@@ -122,7 +122,7 @@ class TopUpPaymentConfirmationServiceTest {
     void duplicateFailedReturnsFailedWithoutMutatingToReview() {
         OneTimePaymentConfirmRequest request = request("payment-key");
         when(transactionService.claimBillingPayment(
-                eq(USER_ID), eq(SESSION_ID), eq(ORDER_ID), eq(10_000L), any()))
+                eq(USER_ID), eq(SESSION_ID), eq(ORDER_ID), eq(9_900L), any()))
                 .thenReturn(claim(TopUpPurchaseTransactionService.OneTimeOutcome.FAILED, 0L));
 
         var response = service.confirm(USER_ID, request);
@@ -136,7 +136,7 @@ class TopUpPaymentConfirmationServiceTest {
     void expiredCheckoutKeepsExpiredStatus() {
         OneTimePaymentConfirmRequest request = request("payment-key");
         when(transactionService.claimBillingPayment(
-                eq(USER_ID), eq(SESSION_ID), eq(ORDER_ID), eq(10_000L), any()))
+                eq(USER_ID), eq(SESSION_ID), eq(ORDER_ID), eq(9_900L), any()))
                 .thenReturn(claim(TopUpPurchaseTransactionService.OneTimeOutcome.EXPIRED, 0L));
 
         var response = service.confirm(USER_ID, request);
@@ -146,7 +146,7 @@ class TopUpPaymentConfirmationServiceTest {
     }
 
     private OneTimePaymentConfirmRequest request(String paymentKey) {
-        return new OneTimePaymentConfirmRequest(SESSION_ID, paymentKey, ORDER_ID, 10_000L);
+        return new OneTimePaymentConfirmRequest(SESSION_ID, paymentKey, ORDER_ID, 9_900L);
     }
 
     private TopUpPurchaseTransactionService.OneTimeClaim claim(
@@ -160,7 +160,7 @@ class TopUpPaymentConfirmationServiceTest {
     }
 
     private TossPaymentResponse done(String paymentKey) {
-        return new TossPaymentResponse(paymentKey, ORDER_ID, "DONE", 10_000L, "KRW",
+        return new TossPaymentResponse(paymentKey, ORDER_ID, "DONE", 9_900L, "KRW",
                 "2026-07-23T09:00:00+09:00", null);
     }
 

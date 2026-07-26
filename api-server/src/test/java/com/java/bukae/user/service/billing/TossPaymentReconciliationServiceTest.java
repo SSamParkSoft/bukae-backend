@@ -132,32 +132,32 @@ class TossPaymentReconciliationServiceTest {
         UUID eventId = UUID.randomUUID();
         BillingCheckoutSession session = BillingCheckoutSession.builder().checkoutSessionId(SESSION_ID).userId(USER_ID)
                 .productCode(BillingProductCode.TOP_UP_7000).flow(BillingFlow.ONE_TIME_PAYMENT).provider("TOSS")
-                .customerKey("customer").providerOrderId(ORDER_ID).amountKrw(10_000L).currency("KRW")
+                .customerKey("customer").providerOrderId(ORDER_ID).amountKrw(9_900L).currency("KRW")
                 .idempotencyKey("idempotency").status(BillingCheckoutStatus.CREATED)
                 .expiresAt(java.time.LocalDateTime.now().plusMinutes(10)).build();
         TossPaymentResponse payment = new TossPaymentResponse(
-                "payment-topup", ORDER_ID, "DONE", 10_000L, "KRW", "2026-07-23T00:00:00Z", null);
+                "payment-topup", ORDER_ID, "DONE", 9_900L, "KRW", "2026-07-23T00:00:00Z", null);
         given(ingestion.claimForProcessing(eventId)).willReturn(new TossWebhookIngestionService.EventClaim(
                 eventId, "PAYMENT_STATUS_CHANGED", "payment-topup", ORDER_ID, "DONE",
                 new ObjectMapper().createObjectNode()));
         given(tossClient.getPaymentByOrderId(ORDER_ID)).willReturn(payment);
         given(sessionRepository.findByProviderOrderId(ORDER_ID)).willReturn(Optional.of(session));
         given(transactionRepository.findByProviderOrderId(ORDER_ID)).willReturn(Optional.empty());
-        given(topUpTransaction.claimBillingPayment(eq(USER_ID), eq(SESSION_ID), eq(ORDER_ID), eq(10_000L), any()))
+        given(topUpTransaction.claimBillingPayment(eq(USER_ID), eq(SESSION_ID), eq(ORDER_ID), eq(9_900L), any()))
                 .willReturn(new TopUpPurchaseTransactionService.OneTimeClaim(
                         TopUpPurchaseTransactionService.OneTimeOutcome.CLAIMED, SESSION_ID,
                         UUID.randomUUID(), UUID.randomUUID(), 0L));
         given(topUpTransaction.settleBillingPayment(eq(USER_ID), eq(SESSION_ID), eq(ORDER_ID),
-                eq(10_000L), eq(payment), any()))
+                eq(9_900L), eq(payment), any()))
                 .willReturn(new TopUpPurchaseTransactionService.OneTimeSettlement(
                         TopUpPurchaseTransactionService.OneTimeOutcome.PAID, SESSION_ID,
                         UUID.randomUUID(), UUID.randomUUID(), 7_000L));
 
         service.reconcile(eventId);
 
-        verify(topUpTransaction).claimBillingPayment(eq(USER_ID), eq(SESSION_ID), eq(ORDER_ID), eq(10_000L), any());
+        verify(topUpTransaction).claimBillingPayment(eq(USER_ID), eq(SESSION_ID), eq(ORDER_ID), eq(9_900L), any());
         verify(topUpTransaction).settleBillingPayment(eq(USER_ID), eq(SESSION_ID), eq(ORDER_ID),
-                eq(10_000L), eq(payment), any());
+                eq(9_900L), eq(payment), any());
         verify(ingestion).markProcessed(eventId);
     }
 

@@ -167,7 +167,7 @@ class TossBillingContractTest {
                         .with(authenticatedPrincipal())
                         .contentType(APPLICATION_JSON)
                         .content("{\"checkoutSessionId\":\"" + SESSION_ID
-                                + "\",\"paymentKey\":\"payment-redacted\",\"orderId\":\"order-contract\",\"amount\":10000}"))
+                                + "\",\"paymentKey\":\"payment-redacted\",\"orderId\":\"order-contract\",\"amount\":9900}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("REVIEW_REQUIRED"))
                 .andExpect(jsonPath("$.paymentTransactionId").value(TRANSACTION_ID.toString()))
@@ -260,7 +260,7 @@ class TossBillingContractTest {
         return switch (product) {
             case PRO_MONTHLY -> 13_800L;
             case PRO_SIX_MONTH -> 41_400L;
-            case TOP_UP_7000 -> 10_000L;
+            case TOP_UP_7000 -> 9_900L;
         };
     }
 }

@@ -163,7 +163,7 @@ class BillingCheckoutServiceTest {
                 USER_ID, BillingProductCode.TOP_UP_7000, IDEMPOTENCY_KEY);
 
         assertThat(response.flow()).isEqualTo(BillingFlow.ONE_TIME_PAYMENT);
-        assertThat(response.amount()).isEqualTo(10_000L);
+        assertThat(response.amount()).isEqualTo(9_900L);
         assertThat(response.orderName()).isEqualTo("Bukae Pro 크레딧 7,000 충전");
         assertThat(response.successUrl()).contains("checkoutSessionId=" + response.checkoutSessionId());
         verify(topUpPurchaseApplicationService).createForBillingCheckout(

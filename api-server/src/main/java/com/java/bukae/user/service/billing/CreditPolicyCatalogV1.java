@@ -26,7 +26,7 @@ public class CreditPolicyCatalogV1 {
             6,
             9_900L,
             PLAN_CREDIT_VALIDITY);
-    private static final TopUpProduct TOP_UP = new TopUpProduct(10_000L, 7_000L);
+    private static final TopUpProduct TOP_UP = new TopUpProduct(9_900L, 7_000L);
 
     public String version() {
         return VERSION;
@@ -52,7 +52,7 @@ public class CreditPolicyCatalogV1 {
         return switch (productCode) {
             case PRO_MONTHLY -> 15_900L;
             case PRO_SIX_MONTH -> 59_400L;
-            case TOP_UP_7000 -> 10_000L;
+            case TOP_UP_7000 -> 9_900L;
         };
     }
 

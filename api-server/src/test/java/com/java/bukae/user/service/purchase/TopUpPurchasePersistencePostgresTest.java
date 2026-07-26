@@ -157,12 +157,36 @@ class TopUpPurchasePersistencePostgresTest {
                 "2026-07-14-credit-policy-v1-phase3d-subscription-lifecycle.sql").normalize();
         var phase3dUpgrade = executePsql(phase3d, "/tmp/phase3d-subscription-lifecycle.sql");
         assertThat(phase3dUpgrade.getExitCode()).withFailMessage(phase3dUpgrade.getStderr()).isZero();
+        Path dualPrice = Path.of(System.getProperty("user.dir"), "..", "ops", "database",
+                "2026-07-27-credit-policy-v1-top-up-dual-price.sql").normalize();
+        var dualPriceUpgrade = executePsql(dualPrice, "/tmp/credit-policy-v1-top-up-dual-price.sql");
+        assertThat(dualPriceUpgrade.getExitCode()).withFailMessage(dualPriceUpgrade.getStderr()).isZero();
         validatePhase3cSchema();
         TopUpPurchase purchase = purchaseRepository.findById(legacyPurchaseId).orElseThrow();
         assertThat(purchase.getPaymentReference()).isEqualTo(legacyPaymentReference);
         assertThat(purchase.getStatus()).isEqualTo(TopUpPurchaseStatus.CREATED);
+        assertThat(purchase.getPriceKrw()).isEqualTo(10_000L);
+        assertThat(purchase.getCreditAmount()).isEqualTo(7_000L);
         assertThat(subscriptionRepository.findById(active.subscription().getSubscriptionId())).isPresent();
         assertThat(walletRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(balance);
+
+        UUID newPurchaseId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO top_up_purchases (purchase_id,user_id,qualifying_subscription_id,status,policy_version,
+                    price_krw,credit_amount,idempotency_key,version,created_at,updated_at)
+                VALUES (?, ?, ?, 'CREATED', 'v1', 9900, 7000, ?, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, newPurchaseId, userId, active.subscription().getSubscriptionId(),
+                "new-dual-price:" + newPurchaseId);
+        TopUpPurchase newPurchase = purchaseRepository.findById(newPurchaseId).orElseThrow();
+        assertThat(newPurchase.getPriceKrw()).isEqualTo(9_900L);
+        assertThat(newPurchase.getCreditAmount()).isEqualTo(7_000L);
+        String snapshotConstraint = jdbcTemplate.queryForObject("""
+                SELECT pg_get_constraintdef(oid)
+                FROM pg_constraint
+                WHERE conrelid = 'public.top_up_purchases'::regclass
+                  AND conname = 'ck_top_up_purchases_snapshot'
+                """, String.class);
+        assertThat(snapshotConstraint).contains("9900", "10000", "7000", "v1");
 
         assertThatThrownBy(() -> purchaseRepository.saveAndFlush(TopUpPurchase.builder()
                 .purchaseId(UUID.randomUUID()).userId(userId)
@@ -176,6 +200,8 @@ class TopUpPurchasePersistencePostgresTest {
                 VALUES (?, ?, ?, 'CREATED', 'v1', 9999, 7000, ?, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
                 """, UUID.randomUUID(), userId, active.subscription().getSubscriptionId(), "bad:" + UUID.randomUUID()))
                 .isInstanceOf(Exception.class);
+        assertTopUpSnapshotRejected(userId, active.subscription().getSubscriptionId(), 9900, 7001, "v1");
+        assertTopUpSnapshotRejected(userId, active.subscription().getSubscriptionId(), 9900, 7000, "v2");
     }
 
     @Test
@@ -263,29 +289,29 @@ class TopUpPurchasePersistencePostgresTest {
         BillingCheckoutSession session = checkoutSessionRepository.save(BillingCheckoutSession.builder()
                 .checkoutSessionId(sessionId).userId(userId).productCode(BillingProductCode.TOP_UP_7000)
                 .flow(BillingFlow.ONE_TIME_PAYMENT).provider("TOSS").customerKey("customer-key")
-                .providerOrderId(orderId).amountKrw(10_000L).currency("KRW")
+                .providerOrderId(orderId).amountKrw(9_900L).currency("KRW")
                 .idempotencyKey("toss-checkout:" + sessionId).status(BillingCheckoutStatus.CREATED)
                 .expiresAt(now.plusMinutes(30)).build());
         TopUpPurchase purchase = purchaseRepository.save(TopUpPurchase.builder()
                 .purchaseId(UUID.randomUUID()).userId(userId)
                 .qualifyingSubscriptionId(active.subscription().getSubscriptionId())
                 .status(TopUpPurchaseStatus.CREATED).policyVersion("v1")
-                .priceKrw(10_000L).creditAmount(7_000L)
+                .priceKrw(9_900L).creditAmount(7_000L)
                 .idempotencyKey("billing-checkout:" + sessionId).build());
 
         TopUpPurchaseTransactionService.OneTimeClaim claim = transactionService.claimBillingPayment(
-                userId, sessionId, orderId, 10_000L, now);
+                userId, sessionId, orderId, 9_900L, now);
         assertThat(claim.outcome()).isEqualTo(TopUpPurchaseTransactionService.OneTimeOutcome.CLAIMED);
 
         TossPaymentResponse approved = new TossPaymentResponse(
-                "toss-payment-key", orderId, "DONE", 10_000L, "KRW", null, null);
+                "toss-payment-key", orderId, "DONE", 9_900L, "KRW", null, null);
         TopUpPurchaseTransactionService.OneTimeSettlement settled = transactionService.settleBillingPayment(
-                userId, sessionId, orderId, 10_000L, approved, now);
+                userId, sessionId, orderId, 9_900L, approved, now);
         assertThat(settled.outcome()).isEqualTo(TopUpPurchaseTransactionService.OneTimeOutcome.PAID);
         assertThat(settled.grantedCredits()).isEqualTo(7_000L);
 
         TopUpPurchaseTransactionService.OneTimeSettlement duplicate = transactionService.settleBillingPayment(
-                userId, sessionId, orderId, 10_000L, approved, now.plusSeconds(1));
+                userId, sessionId, orderId, 9_900L, approved, now.plusSeconds(1));
         assertThat(duplicate.outcome()).isEqualTo(TopUpPurchaseTransactionService.OneTimeOutcome.PAID);
         assertThat(duplicate.grantedCredits()).isEqualTo(7_000L);
         assertThat(checkoutSessionRepository.findById(sessionId).orElseThrow().getStatus())
@@ -403,7 +429,7 @@ class TopUpPurchasePersistencePostgresTest {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void failedCallbackAfterPaid_shouldReturnPaymentConflictInsteadOfRawStateException() {
         TopUpPurchase purchase = paidPurchase("late-failure");
-        PaymentSnapshot failed = new PaymentSnapshot(PaymentStatus.FAILED, 10_000L, "KRW");
+        PaymentSnapshot failed = new PaymentSnapshot(PaymentStatus.FAILED, 9_900L, "KRW");
         assertThatThrownBy(() -> transactionService.fail(
                 purchase.getPurchaseId(), purchase.getPaymentReference(), failed))
                 .isInstanceOf(BusinessException.class)
@@ -595,7 +621,7 @@ class TopUpPurchasePersistencePostgresTest {
         Optional<Long> balanceBefore = walletRepository.findById(userId).map(wallet -> wallet.getBalance());
         long bucketsBefore = bucketRepository.countByUserId(userId);
         long grantsBefore = eventRepository.countByUserIdAndEventType(userId, CreditEventType.GRANT);
-        PaymentSnapshot providerPaid = new PaymentSnapshot(PaymentStatus.PAID, 10_000L, "KRW");
+        PaymentSnapshot providerPaid = new PaymentSnapshot(PaymentStatus.PAID, 9_900L, "KRW");
 
         assertThat(transactionService.settle(
                 failed.getPurchaseId(), failed.getPaymentReference(), providerPaid, LocalDateTime.now())).isEmpty();
@@ -620,7 +646,7 @@ class TopUpPurchasePersistencePostgresTest {
     @Order(16)
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void providerPaidConflict_shouldPreserveRefundPendingHoldAndRefundedTerminal() {
-        PaymentSnapshot providerPaid = new PaymentSnapshot(PaymentStatus.PAID, 10_000L, "KRW");
+        PaymentSnapshot providerPaid = new PaymentSnapshot(PaymentStatus.PAID, 9_900L, "KRW");
         TopUpPurchase pending = paidPurchase("paid-refund-pending");
         TopUpRefundPreparation preparation = transactionService.prepareRefund(
                 pending.getPurchaseId(), pending.getPaymentReference(), LocalDateTime.now());
@@ -705,6 +731,16 @@ class TopUpPurchasePersistencePostgresTest {
                 .isEqualTo(ErrorCode.TOP_UP_REFUND_NOT_ALLOWED);
         assertThat(purchaseRepository.findById(purchase.getPurchaseId()).orElseThrow().getStatus())
                 .isEqualTo(TopUpPurchaseStatus.PAID);
+    }
+
+    private void assertTopUpSnapshotRejected(UUID userId, UUID subscriptionId, long priceKrw,
+                                              long creditAmount, String policyVersion) {
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                INSERT INTO top_up_purchases (purchase_id,user_id,qualifying_subscription_id,status,policy_version,
+                    price_krw,credit_amount,idempotency_key,version,created_at,updated_at)
+                VALUES (?, ?, ?, 'CREATED', ?, ?, ?, ?, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, UUID.randomUUID(), userId, subscriptionId, policyVersion, priceKrw, creditAmount,
+                "invalid-snapshot:" + UUID.randomUUID())).isInstanceOf(Exception.class);
     }
 
     private UUID eligibleUser(String prefix, SubscriptionStatus status, LocalDateTime start, LocalDateTime end) {

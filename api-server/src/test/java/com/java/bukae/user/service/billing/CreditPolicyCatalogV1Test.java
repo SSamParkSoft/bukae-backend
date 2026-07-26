@@ -29,7 +29,7 @@ class CreditPolicyCatalogV1Test {
         assertThat(catalog.proSixMonth().refundPerPeriodKrw()).isEqualTo(9_900L);
         assertThat(catalog.proSixMonth().creditValidity()).isEqualTo(Period.ofMonths(3));
 
-        assertThat(catalog.topUp().priceKrw()).isEqualTo(10_000L);
+        assertThat(catalog.topUp().priceKrw()).isEqualTo(9_900L);
         assertThat(catalog.topUp().credits()).isEqualTo(7_000L);
     }
 }
