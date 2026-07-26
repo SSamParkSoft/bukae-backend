@@ -2,6 +2,7 @@ package com.java.bukae.project.persistence;
 
 import com.java.bukae.config.JpaConfig;
 import com.java.bukae.project.entity.Project;
+import com.java.bukae.project.entity.ProjectPlatformType;
 import com.java.bukae.project.entity.ProjectCurrentStep;
 import com.java.bukae.project.entity.ProjectRetentionPlan;
 import com.java.bukae.project.entity.ProjectRetentionStatus;
@@ -140,7 +141,7 @@ class ProjectRetentionPurgePostgresTest {
         Project project = Project.create(UUID.randomUUID(), "purge test");
         project.updateStatus(ProjectStatus.COMPLETED, ProjectCurrentStep.RESULT);
         project.captureRetentionSnapshot(
-                UUID.randomUUID(), ProjectRetentionPlan.BETA,
+                UUID.randomUUID(), ProjectPlatformType.YOUTUBE, null, ProjectRetentionPlan.BETA,
                 NOW.minusDays(31), NOW.minusDays(1));
         return new TransactionTemplate(transactionManager).execute(status -> {
             entityManager.persist(project);

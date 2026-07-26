@@ -49,6 +49,12 @@ public class ProjectRetentionGuard {
         if (!featureGate.enforcementEnabled()) {
             return false;
         }
+        if (project.getStatus() != com.java.bukae.project.entity.ProjectStatus.COMPLETED) {
+            return false;
+        }
+        if (project.getRetentionStatus() == ProjectRetentionStatus.LEGACY_EXEMPT) {
+            return false;
+        }
         if (project.getRetentionStatus() != ProjectRetentionStatus.ACTIVE
                 || project.getRetentionExpiresAt() == null) {
             return true;

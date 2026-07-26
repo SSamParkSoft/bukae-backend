@@ -1,16 +1,12 @@
 package com.java.bukae.project.service;
 
-import com.java.bukae.project.entity.BenchmarkAnalysis;
-import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
-import com.java.bukae.project.entity.BenchmarkPlatformType;
-import com.java.bukae.project.entity.BenchmarkSubmission;
 import com.java.bukae.project.entity.GenerationRequest;
 import com.java.bukae.project.entity.Project;
+import com.java.bukae.project.entity.ProjectPlatformType;
 import com.java.bukae.project.entity.ProjectRetentionPlan;
 import com.java.bukae.project.entity.ProjectRetentionStatus;
-import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
-import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -31,39 +27,25 @@ import static org.mockito.BDDMockito.given;
 class ProjectRetentionSnapshotServiceTest {
 
     @Mock
-    private BenchmarkAnalysisRepository benchmarkAnalysisRepository;
-    @Mock
-    private BenchmarkSubmissionRepository benchmarkSubmissionRepository;
-    @Mock
     private SubscriptionRepository subscriptionRepository;
 
     @Test
     @DisplayName("최종 generation이 실제 사용한 analysis와 완료 당시 Pro 플랜으로 snapshot을 고정한다")
     void captureOnProjectCompletion_shouldUseGenerationAnalysisAndProPlan() {
         ProjectRetentionSnapshotService service = new ProjectRetentionSnapshotService(
-                benchmarkAnalysisRepository,
-                benchmarkSubmissionRepository,
-                subscriptionRepository
+                subscriptionRepository,
+                new SimpleMeterRegistry()
         );
         UUID userId = UUID.randomUUID();
         Project project = Project.create(userId, "보관 프로젝트");
         UUID analysisId = UUID.randomUUID();
         LocalDateTime completedAt = LocalDateTime.of(2026, 7, 1, 10, 0);
-        BenchmarkAnalysis analysis = analysis(analysisId, project.getProjectId(), completedAt);
-        BenchmarkSubmission submission = BenchmarkSubmission.create(
-                project.getProjectId(),
-                "https://www.youtube.com/shorts/used",
-                "https://www.youtube.com/shorts/used",
-                BenchmarkPlatformType.YOUTUBE
-        );
+        project.capturePlatformSnapshot(ProjectPlatformType.YOUTUBE);
         GenerationRequest generationRequest = GenerationRequest.create(
                 project.getProjectId(), UUID.randomUUID(), "single", 1,
-                "prompt.v1", "route.v1", null, analysisId, null, Map.of()
+                "prompt.v1", "route.v1", null, analysisId, ProjectPlatformType.YOUTUBE, null, Map.of()
         );
-
-        given(benchmarkAnalysisRepository.findById(analysisId)).willReturn(Optional.of(analysis));
-        given(benchmarkSubmissionRepository.findById(analysis.getBenchmarkSubmissionId()))
-                .willReturn(Optional.of(submission));
+        generationRequest.markCompleted(completedAt);
         given(subscriptionRepository
                 .existsByUserIdAndProductCodeInAndServiceStartAtLessThanEqualAndServiceEndAtGreaterThan(
                         any(), any(), any(), any()))
@@ -82,26 +64,18 @@ class ProjectRetentionSnapshotServiceTest {
     @DisplayName("완료시점에 Pro가 아니면 Beta 30일 snapshot을 기록한다")
     void captureOnProjectCompletion_shouldUseBetaPlanWhenNoProEntitlement() {
         ProjectRetentionSnapshotService service = new ProjectRetentionSnapshotService(
-                benchmarkAnalysisRepository,
-                benchmarkSubmissionRepository,
-                subscriptionRepository
+                subscriptionRepository,
+                new SimpleMeterRegistry()
         );
         Project project = Project.create(UUID.randomUUID(), "Beta 보관 프로젝트");
         UUID analysisId = UUID.randomUUID();
         LocalDateTime completedAt = LocalDateTime.of(2026, 7, 1, 10, 0);
-        BenchmarkAnalysis analysis = analysis(analysisId, project.getProjectId(), completedAt);
-        BenchmarkSubmission submission = BenchmarkSubmission.create(
-                project.getProjectId(), "https://www.instagram.com/reel/used", "https://www.instagram.com/reel/used",
-                BenchmarkPlatformType.INSTAGRAM
-        );
+        project.capturePlatformSnapshot(ProjectPlatformType.INSTAGRAM);
         GenerationRequest generationRequest = GenerationRequest.create(
                 project.getProjectId(), UUID.randomUUID(), "single", 1,
-                "prompt.v1", "route.v1", null, analysisId, null, Map.of()
+                "prompt.v1", "route.v1", null, analysisId, ProjectPlatformType.INSTAGRAM, null, Map.of()
         );
-
-        given(benchmarkAnalysisRepository.findById(analysisId)).willReturn(Optional.of(analysis));
-        given(benchmarkSubmissionRepository.findById(analysis.getBenchmarkSubmissionId()))
-                .willReturn(Optional.of(submission));
+        generationRequest.markCompleted(completedAt);
         given(subscriptionRepository
                 .existsByUserIdAndProductCodeInAndServiceStartAtLessThanEqualAndServiceEndAtGreaterThan(
                         any(), any(), any(), any()))
@@ -117,18 +91,15 @@ class ProjectRetentionSnapshotServiceTest {
     @DisplayName("completedAt 또는 지원하지 않는 platform이 없으면 snapshot을 확정하지 않는다")
     void captureOnProjectCompletion_shouldFailClosedForIncompleteEvidence() {
         ProjectRetentionSnapshotService service = new ProjectRetentionSnapshotService(
-                benchmarkAnalysisRepository,
-                benchmarkSubmissionRepository,
-                subscriptionRepository
+                subscriptionRepository,
+                new SimpleMeterRegistry()
         );
         Project project = Project.create(UUID.randomUUID(), "검증 실패 프로젝트");
-        UUID analysisId = UUID.randomUUID();
-        BenchmarkAnalysis analysis = analysis(analysisId, project.getProjectId(), null);
+        project.capturePlatformSnapshot(ProjectPlatformType.INSTAGRAM);
         GenerationRequest generationRequest = GenerationRequest.create(
                 project.getProjectId(), UUID.randomUUID(), "single", 1,
-                "prompt.v1", "route.v1", null, analysisId, null, Map.of()
+                "prompt.v1", "route.v1", null, null, ProjectPlatformType.INSTAGRAM, null, Map.of()
         );
-        given(benchmarkAnalysisRepository.findById(analysisId)).willReturn(Optional.of(analysis));
 
         assertThatThrownBy(() -> service.captureOnProjectCompletion(project, generationRequest))
                 .isInstanceOf(IllegalStateException.class)
@@ -137,47 +108,21 @@ class ProjectRetentionSnapshotServiceTest {
     }
 
     @Test
-    @DisplayName("지원하지 않는 submission platform이면 snapshot을 확정하지 않는다")
-    void captureOnProjectCompletion_shouldFailClosedForUnsupportedPlatform() {
+    @DisplayName("compatibility 기간에 explicit platform이 없으면 ACTIVE snapshot을 만들지 않는다")
+    void captureOnProjectCompletion_shouldObserveMissingPlatformWithoutSnapshot() {
         ProjectRetentionSnapshotService service = new ProjectRetentionSnapshotService(
-                benchmarkAnalysisRepository,
-                benchmarkSubmissionRepository,
-                subscriptionRepository
+                subscriptionRepository,
+                new SimpleMeterRegistry()
         );
-        Project project = Project.create(UUID.randomUUID(), "지원 불가 platform 프로젝트");
-        UUID analysisId = UUID.randomUUID();
-        BenchmarkAnalysis analysis = analysis(
-                analysisId, project.getProjectId(), LocalDateTime.of(2026, 7, 1, 10, 0));
-        BenchmarkSubmission submission = BenchmarkSubmission.create(
-                project.getProjectId(), "https://example.com/video", "https://example.com/video",
-                BenchmarkPlatformType.FIXTURE
-        );
+        Project project = Project.create(UUID.randomUUID(), "platform 누락 프로젝트");
         GenerationRequest generationRequest = GenerationRequest.create(
                 project.getProjectId(), UUID.randomUUID(), "single", 1,
-                "prompt.v1", "route.v1", null, analysisId, null, Map.of()
+                "prompt.v1", "route.v1", null, null, null, null, Map.of()
         );
+        generationRequest.markCompleted(LocalDateTime.of(2026, 7, 1, 10, 0));
 
-        given(benchmarkAnalysisRepository.findById(analysisId)).willReturn(Optional.of(analysis));
-        given(benchmarkSubmissionRepository.findById(analysis.getBenchmarkSubmissionId()))
-                .willReturn(Optional.of(submission));
-
-        assertThatThrownBy(() -> service.captureOnProjectCompletion(project, generationRequest))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("platform");
+        service.captureOnProjectCompletion(project, generationRequest);
         assertThat(project.getRetentionAnalysisId()).isNull();
-    }
-
-    private BenchmarkAnalysis analysis(UUID analysisId, UUID projectId, LocalDateTime completedAt) {
-        return BenchmarkAnalysis.builder()
-                .benchmarkAnalysisId(analysisId)
-                .projectId(projectId)
-                .benchmarkSubmissionId(UUID.randomUUID())
-                .analysisVersion("temporal.benchmark.v3")
-                .status(BenchmarkAnalysisStatus.COMPLETED)
-                .benchmarkProfile(Map.of())
-                .benchmarkDna(Map.of())
-                .riskReport(Map.of())
-                .completedAt(completedAt)
-                .build();
+        assertThat(project.getRetentionStatus()).isNull();
     }
 }

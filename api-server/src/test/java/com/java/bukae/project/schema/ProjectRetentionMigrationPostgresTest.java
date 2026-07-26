@@ -202,6 +202,119 @@ class ProjectRetentionMigrationPostgresTest {
                 Integer.class, validProjectId, invalidProjectId)).isEqualTo(2);
     }
 
+    @Test
+    void v2Backfill_shouldUseExactGenerationCompletedAtAndExplicitPlatform() throws Exception {
+        executeSql("2026-07-26-project-retention.sql");
+        executeSql("2026-07-26-project-retention-v2.sql");
+        executeSql("2026-07-26-project-retention-v2.sql");
+
+        UUID projectId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID generationRequestId = UUID.randomUUID();
+        LocalDateTime generationCompletedAt = LocalDateTime.of(2026, 7, 26, 12, 0);
+        jdbc.update("INSERT INTO projects(project_id, user_id, status) VALUES (?, ?, 'COMPLETED')",
+                projectId, userId);
+        jdbc.update("""
+                INSERT INTO generation_requests(
+                    generation_request_id, project_id, status, completed_at, platform_type)
+                VALUES (?, ?, 'COMPLETED', ?, 'YOUTUBE')
+                """, generationRequestId, projectId, Timestamp.valueOf(generationCompletedAt));
+        jdbc.update("""
+                INSERT INTO generation_views(project_id, generation_request_id, generation_status)
+                VALUES (?, ?, 'COMPLETED')
+                """, projectId, generationRequestId);
+
+        executeSql("2026-07-26-project-retention-v2-backfill.sql");
+        executeSql("2026-07-26-project-retention-v2-backfill.sql");
+
+        var snapshot = jdbc.queryForMap("""
+                SELECT retention_source_generation_request_id, platform_type,
+                       retention_platform_type, retention_started_at,
+                       retention_plan, retention_expires_at, retention_status
+                FROM projects WHERE project_id = ?
+                """, projectId);
+        assertThat(snapshot.get("retention_source_generation_request_id")).isEqualTo(generationRequestId);
+        assertThat(snapshot.get("platform_type")).isEqualTo("YOUTUBE");
+        assertThat(snapshot.get("retention_platform_type")).isEqualTo("YOUTUBE");
+        assertThat(snapshot.get("retention_started_at")).isEqualTo(Timestamp.valueOf(generationCompletedAt));
+        assertThat(snapshot.get("retention_plan")).isEqualTo("BETA");
+        assertThat(snapshot.get("retention_expires_at")).isEqualTo(Timestamp.valueOf(generationCompletedAt.plusDays(30)));
+        assertThat(snapshot.get("retention_status")).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void v2Backfill_shouldMarkMissingPlatformAsLegacyExemptWithoutInference() throws Exception {
+        executeSql("2026-07-26-project-retention.sql");
+        executeSql("2026-07-26-project-retention-v2.sql");
+
+        UUID projectId = UUID.randomUUID();
+        UUID generationRequestId = UUID.randomUUID();
+        LocalDateTime generationCompletedAt = LocalDateTime.of(2026, 7, 26, 12, 0);
+        jdbc.update("INSERT INTO projects(project_id, user_id, status) VALUES (?, ?, 'COMPLETED')",
+                projectId, UUID.randomUUID());
+        jdbc.update("""
+                INSERT INTO generation_requests(
+                    generation_request_id, project_id, status, completed_at)
+                VALUES (?, ?, 'COMPLETED', ?)
+                """, generationRequestId, projectId, Timestamp.valueOf(generationCompletedAt));
+        jdbc.update("""
+                INSERT INTO generation_views(project_id, generation_request_id, generation_status)
+                VALUES (?, ?, 'COMPLETED')
+                """, projectId, generationRequestId);
+
+        executeSql("2026-07-26-project-retention-v2-backfill.sql");
+
+        var snapshot = jdbc.queryForMap("""
+                SELECT retention_source_generation_request_id, platform_type,
+                       retention_platform_type, retention_started_at,
+                       retention_plan, retention_expires_at, retention_status
+                FROM projects WHERE project_id = ?
+                """, projectId);
+        assertThat(snapshot.get("retention_source_generation_request_id")).isEqualTo(generationRequestId);
+        assertThat(snapshot.get("platform_type")).isNull();
+        assertThat(snapshot.get("retention_platform_type")).isNull();
+        assertThat(snapshot.get("retention_started_at")).isEqualTo(Timestamp.valueOf(generationCompletedAt));
+        assertThat(snapshot.get("retention_plan")).isNull();
+        assertThat(snapshot.get("retention_expires_at")).isNull();
+        assertThat(snapshot.get("retention_status")).isEqualTo("LEGACY_EXEMPT");
+    }
+
+    @Test
+    void v2Backfill_shouldAbortUnsupportedExactLinkedPlatform() throws Exception {
+        executeSql("2026-07-26-project-retention.sql");
+        executeSql("2026-07-26-project-retention-v2.sql");
+
+        UUID projectId = UUID.randomUUID();
+        UUID submissionId = UUID.randomUUID();
+        UUID analysisId = UUID.randomUUID();
+        UUID generationRequestId = UUID.randomUUID();
+        LocalDateTime completedAt = LocalDateTime.of(2026, 7, 26, 12, 0);
+        jdbc.update("INSERT INTO projects(project_id, user_id, status) VALUES (?, ?, 'COMPLETED')",
+                projectId, UUID.randomUUID());
+        jdbc.update("INSERT INTO benchmark_submissions(benchmark_submission_id, project_id, platform_type) VALUES (?, ?, 'FIXTURE')",
+                submissionId, projectId);
+        jdbc.update("""
+                INSERT INTO benchmark_analyses(
+                    benchmark_analysis_id, project_id, benchmark_submission_id, status, completed_at)
+                VALUES (?, ?, ?, 'COMPLETED', ?)
+                """, analysisId, projectId, submissionId, Timestamp.valueOf(completedAt));
+        jdbc.update("""
+                INSERT INTO generation_requests(
+                    generation_request_id, project_id, benchmark_analysis_id, status, completed_at)
+                VALUES (?, ?, ?, 'COMPLETED', ?)
+                """, generationRequestId, projectId, analysisId, Timestamp.valueOf(completedAt));
+        jdbc.update("""
+                INSERT INTO generation_views(project_id, generation_request_id, generation_status)
+                VALUES (?, ?, 'COMPLETED')
+                """, projectId, generationRequestId);
+
+        var result = executeSqlResult("2026-07-26-project-retention-v2-backfill.sql");
+        assertThat(result.getExitCode()).isNotZero();
+        assertThat(jdbc.queryForObject(
+                "SELECT retention_source_generation_request_id FROM projects WHERE project_id = ?",
+                UUID.class, projectId)).isNull();
+    }
+
     private UUID seedCompletedProject(String platform, boolean completedAtPresent) {
         UUID projectId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();

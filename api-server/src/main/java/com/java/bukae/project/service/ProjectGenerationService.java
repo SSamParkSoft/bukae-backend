@@ -8,6 +8,8 @@ import com.java.bukae.project.dto.response.FailureSurfaceResponse;
 import com.java.bukae.project.dto.response.GeneratedArtifactResponse;
 import com.java.bukae.project.dto.response.GenerationResponse;
 import com.java.bukae.project.entity.BriefStatus;
+import com.java.bukae.project.entity.BenchmarkAnalysis;
+import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
 import com.java.bukae.project.entity.BenchmarkSubmission;
 import com.java.bukae.project.entity.BriefVersion;
 import com.java.bukae.project.entity.GeneratedArtifact;
@@ -17,6 +19,7 @@ import com.java.bukae.project.entity.GenerationStatus;
 import com.java.bukae.project.entity.GenerationView;
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectCurrentStep;
+import com.java.bukae.project.entity.ProjectPlatformType;
 import com.java.bukae.project.entity.ProjectEvent;
 import com.java.bukae.project.entity.ProjectEventType;
 import com.java.bukae.project.entity.ProjectStatus;
@@ -25,6 +28,7 @@ import com.java.bukae.project.entity.ReferenceTemplatePreparation;
 import com.java.bukae.project.entity.ReferenceTemplatePreparationStatus;
 import com.java.bukae.project.entity.SelectedCreationMode;
 import com.java.bukae.project.repository.BriefVersionRepository;
+import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
 import com.java.bukae.project.repository.GeneratedArtifactRepository;
 import com.java.bukae.project.repository.GenerationRequestRepository;
@@ -40,6 +44,7 @@ import com.java.bukae.user.service.credit.CreditService;
 import com.java.bukae.user.service.credit.CreditTier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -65,6 +70,7 @@ public class ProjectGenerationService {
     private final ProjectViewRepository projectViewRepository;
     private final ProjectEventRepository projectEventRepository;
     private final BriefVersionRepository briefVersionRepository;
+    private final BenchmarkAnalysisRepository benchmarkAnalysisRepository;
     private final BenchmarkSubmissionRepository benchmarkSubmissionRepository;
     private final GenerationRequestRepository generationRequestRepository;
     private final GeneratedArtifactRepository generatedArtifactRepository;
@@ -77,15 +83,31 @@ public class ProjectGenerationService {
     private final CreditService creditService;
     private final CreditCostPolicy creditCostPolicy;
 
+    @Value("${app.project-retention.require-generation-platform:false}")
+    private boolean requireGenerationPlatform;
+
     @Transactional
     public GenerationResponse createGeneration(UUID projectId, UUID userId, CreateGenerationRequest request) {
         Project project = findOwnedProjectOrThrow(projectId, userId);
         if (project.getStatus() == ProjectStatus.COMPLETED) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "완료된 프로젝트는 다시 생성할 수 없습니다.");
         }
+        ProjectPlatformType platformType = request != null ? request.platformType() : null;
+        if (project.getPlatformType() == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "project platform snapshot이 없어 generation을 재개할 수 없습니다.");
+        }
+        if (platformType == null && requireGenerationPlatform) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "platformType은 필수입니다.");
+        }
+        if (platformType == null) {
+            log.warn("generation platform 누락을 compatibility mode로 저장합니다: project_id={}", projectId);
+        } else if (project.getPlatformType() != platformType) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "platformType과 project platform snapshot이 일치하지 않습니다.");
+        }
         int variantCount = request.variantCount() != null ? request.variantCount() : 1;
         String generationMode = hasText(request.generationMode()) ? request.generationMode().trim() : "single";
         GenerationCreationContext creationContext = resolveCreationContext(projectId, request);
+        validatePlatformConsistency(projectId, platformType, creationContext.benchmarkAnalysisId());
 
         if (project.getStatus() == ProjectStatus.GENERATION_IN_PROGRESS) {
             return resolveDuplicateInFlightGeneration(
@@ -130,6 +152,7 @@ public class ProjectGenerationService {
                 MODEL_ROUTE_VERSION,
                 creationContext.selectedCreationMode(),
                 creationContext.benchmarkAnalysisId(),
+                platformType,
                 creationContext.referenceTemplatePreparationId(),
                 creationContext.referenceTemplatePayload()
         );
@@ -320,6 +343,32 @@ public class ProjectGenerationService {
                 preparation.getPreparationId(),
                 referenceTemplatePayload
         );
+    }
+
+    private void validatePlatformConsistency(
+            UUID projectId,
+            ProjectPlatformType requestedPlatform,
+            UUID benchmarkAnalysisId
+    ) {
+        if (benchmarkAnalysisId == null || requestedPlatform == null) {
+            return;
+        }
+        BenchmarkAnalysis analysis = benchmarkAnalysisRepository.findById(benchmarkAnalysisId)
+                .filter(candidate -> projectId.equals(candidate.getProjectId()))
+                .filter(candidate -> candidate.getStatus() == BenchmarkAnalysisStatus.COMPLETED)
+                .orElseThrow(() -> new BusinessException(
+                        ErrorCode.INVALID_INPUT_VALUE,
+                        "benchmarkAnalysisId가 프로젝트의 완료 분석과 일치하지 않습니다."
+                ));
+        if (analysis.getBenchmarkSubmissionId() == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "reference template의 platform 증거가 없습니다.");
+        }
+        BenchmarkSubmission submission = benchmarkSubmissionRepository.findById(analysis.getBenchmarkSubmissionId())
+                .filter(candidate -> projectId.equals(candidate.getProjectId()))
+                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "reference template의 submission 연결이 없습니다."));
+        if (submission.getPlatformType() == null || !requestedPlatform.name().equals(submission.getPlatformType().name())) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "platformType과 reference template source가 일치하지 않습니다.");
+        }
     }
 
     private SelectedCreationMode resolveSelectedCreationMode(String rawMode) {

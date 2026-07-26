@@ -14,6 +14,7 @@ import com.java.bukae.project.entity.BenchmarkAnalysisView;
 import com.java.bukae.project.entity.BenchmarkPlatformType;
 import com.java.bukae.project.entity.BenchmarkSubmission;
 import com.java.bukae.project.entity.BenchmarkSubmissionStatus;
+import com.java.bukae.project.entity.ProjectPlatformType;
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectCurrentStep;
 import com.java.bukae.project.entity.ProjectEvent;
@@ -99,6 +100,17 @@ public class ProjectBenchmarkService {
 
         if (platformType == BenchmarkPlatformType.OTHER) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "지원하지 않는 벤치마크 플랫폼입니다.");
+        }
+        ProjectPlatformType projectPlatformType = platformType == BenchmarkPlatformType.FIXTURE
+                ? null
+                : ProjectPlatformType.valueOf(platformType.name());
+        if (projectPlatformType != null) {
+            if (project.getPlatformType() != null && project.getPlatformType() != projectPlatformType) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "프로젝트 platform snapshot과 제출 platform이 일치하지 않습니다.");
+            }
+            project.capturePlatformSnapshot(projectPlatformType);
+        } else if (project.getPlatformType() != null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "프로젝트 platform snapshot과 제출 platform이 일치하지 않습니다.");
         }
         validateSingleBenchmarkContentUrl(projectId, normalizedSourceUrl, platformType);
 

@@ -30,7 +30,10 @@ public interface ProjectGenerationControllerDocs {
             **전제 조건**
             - `finalize_planning` 완료 후 생성된 최종 기획안이 있어야 합니다.
             - MVP에서는 별도 사용자 승인 화면을 노출하지 않습니다. `REVIEW_READY` 기획안은 이 API 진입 시 내부 승인 처리됩니다.
-            - request body를 생략하면 active brief, `generationMode=single`, `variantCount=1`로 시작합니다.
+            - `platformType`은 프로젝트 상세의 immutable `platformType` snapshot과 동일한
+              `INSTAGRAM`, `YOUTUBE`, `TIKTOK` 중 하나를 전달해야 합니다.
+            - compatibility rollout 동안 누락 요청은 관찰만 하며 retention ACTIVE snapshot을 만들지 않습니다.
+              프로젝트 snapshot이 없는 재개 요청은 400/C001로 거절합니다.
 
             **응답 처리**
             - 응답의 `generationRequestId`를 저장하고 `GET /generations/{generationRequestId}`를 polling합니다.
@@ -47,15 +50,20 @@ public interface ProjectGenerationControllerDocs {
             @Parameter(description = "Project UUID", required = true) @PathVariable UUID projectId,
             @RequestBody(required = false)
             @io.swagger.v3.oas.annotations.parameters.RequestBody(
-                    description = "generation 실행 옵션. body를 생략하면 active brief, generationMode=single, variantCount=1로 처리된다.",
-                    required = false,
+                    description = "generation 실행 옵션. platformType은 프로젝트 상세 snapshot과 일치해야 한다.",
+                    required = true,
                     content = @Content(schema = @Schema(implementation = CreateGenerationRequest.class), examples = {
-                            @ExampleObject(name = "Default generation", description = "body 생략 가능", value = "{}"),
+                            @ExampleObject(name = "Default generation", value = """
+                                    {
+                                      "platformType": "INSTAGRAM"
+                                    }
+                                    """),
                             @ExampleObject(name = "Specific brief", value = """
                                     {
                                       "briefVersionId": "550e8400-e29b-41d4-a716-446655440000",
                                       "generationMode": "single",
-                                      "variantCount": 1
+                                      "variantCount": 1,
+                                      "platformType": "INSTAGRAM"
                                     }
                                     """)
                     })

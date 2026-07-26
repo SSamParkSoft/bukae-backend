@@ -16,6 +16,7 @@ public record ProjectDetailResponse(
         String category,
         String title,
         String benchmarkUrl,
+        String platformType,
         UUID activeBriefVersionId,
         String activeWorkflowId,
         String activeRunId,
@@ -28,7 +29,7 @@ public record ProjectDetailResponse(
         FailureSurfaceResponse failure,
         LocalDateTime createdAt,
         LocalDateTime updatedAt
-) {
+    ) {
 
     public static ProjectDetailResponse from(Project project, ProjectView projectView) {
         return new ProjectDetailResponse(
@@ -39,6 +40,7 @@ public record ProjectDetailResponse(
                 project.getCategory() != null ? project.getCategory().canonicalName() : null,
                 project.getTitle(),
                 project.getBenchmarkUrl(),
+                project.getPlatformType() != null ? project.getPlatformType().name() : null,
                 project.getActiveBriefVersionId(),
                 project.getActiveWorkflowId(),
                 project.getActiveRunId(),
@@ -66,5 +68,32 @@ public record ProjectDetailResponse(
                 project.getCreatedAt(),
                 project.getUpdatedAt()
         );
+    }
+
+    public ProjectDetailResponse(
+            UUID projectId,
+            UUID userId,
+            String status,
+            String currentStep,
+            String category,
+            String title,
+            String benchmarkUrl,
+            UUID activeBriefVersionId,
+            String activeWorkflowId,
+            String activeRunId,
+            UUID activeGenerationRequestId,
+            String lastErrorCode,
+            String lastErrorMessage,
+            String briefStatus,
+            String generationStatus,
+            String lastSummary,
+            FailureSurfaceResponse failure,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt
+    ) {
+        this(projectId, userId, status, currentStep, category, title, benchmarkUrl, null,
+                activeBriefVersionId, activeWorkflowId, activeRunId, activeGenerationRequestId,
+                lastErrorCode, lastErrorMessage, briefStatus, generationStatus, lastSummary,
+                failure, createdAt, updatedAt);
     }
 }

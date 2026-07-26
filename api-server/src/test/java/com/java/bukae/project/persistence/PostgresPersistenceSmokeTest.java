@@ -13,6 +13,7 @@ import com.java.bukae.project.entity.BenchmarkAnalysisView;
 import com.java.bukae.project.entity.BenchmarkPlatformType;
 import com.java.bukae.project.entity.BenchmarkSubmission;
 import com.java.bukae.project.entity.Project;
+import com.java.bukae.project.entity.ProjectPlatformType;
 import com.java.bukae.project.entity.ProjectCurrentStep;
 import com.java.bukae.project.entity.ProjectRetentionPlan;
 import com.java.bukae.project.entity.ProjectStatus;
@@ -155,8 +156,15 @@ class PostgresPersistenceSmokeTest {
                 .riskReport(Map.of())
                 .completedAt(startedAt)
                 .build());
-        project.captureRetentionSnapshot(
-                analysisId, ProjectRetentionPlan.BETA, startedAt, startedAt.plusDays(30));
+        if (platform == BenchmarkPlatformType.INSTAGRAM
+                || platform == BenchmarkPlatformType.YOUTUBE
+                || platform == BenchmarkPlatformType.TIKTOK) {
+            ProjectPlatformType snapshotPlatform = ProjectPlatformType.valueOf(platform.name());
+            project.capturePlatformSnapshot(snapshotPlatform);
+            project.captureRetentionSnapshot(
+                    analysisId, snapshotPlatform, analysisId, ProjectRetentionPlan.BETA,
+                    startedAt, startedAt.plusDays(30));
+        }
         return projectRepository.saveAndFlush(project);
     }
 

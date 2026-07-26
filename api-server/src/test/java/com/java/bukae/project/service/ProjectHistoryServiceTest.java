@@ -11,6 +11,7 @@ import com.java.bukae.project.entity.GenerationStatus;
 import com.java.bukae.project.entity.GenerationView;
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectCurrentStep;
+import com.java.bukae.project.entity.ProjectPlatformType;
 import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectRetentionPlan;
 import com.java.bukae.project.entity.ProjectRetentionStatus;
@@ -94,6 +95,11 @@ class ProjectHistoryServiceTest {
                 .currentStep(ProjectCurrentStep.RESULT)
                 .title("프로젝트 제목")
                 .benchmarkUrl("https://example.com/video")
+                .retentionSourceGenerationRequestId(generationRequestId)
+                .platformType(ProjectPlatformType.YOUTUBE)
+                .retentionPlatformType(ProjectPlatformType.YOUTUBE)
+                .retentionStartedAt(java.time.LocalDateTime.of(2026, 7, 25, 9, 0))
+                .retentionStatus(ProjectRetentionStatus.ACTIVE)
                 .build();
         GenerationView generationView = GenerationView.builder()
                 .projectId(projectId)
@@ -113,6 +119,7 @@ class ProjectHistoryServiceTest {
         Map<String, Object> hydratedGuide = Map.of(
                 "title", "가이드 대표 문구",
                 "scenes", List.of(Map.of(
+                        "duration_sec", 4,
                         "reference_captures", List.of(Map.of(
                                 "image_url", "https://storage.test/signed.webp"
                         ))
@@ -164,9 +171,6 @@ class ProjectHistoryServiceTest {
                 GeneratedArtifactType.GUIDE_JSON
         )).willReturn(Optional.of(artifact));
         given(referenceCaptureUrlHydrator.hydrateReferenceCaptureUrls(guideContent, projectId, generationRequestId)).willReturn(hydratedGuide);
-        given(benchmarkAnalysisRepository.findTopByProjectIdAndStatusOrderByCompletedAtDesc(projectId, BenchmarkAnalysisStatus.COMPLETED))
-                .willReturn(Optional.of(analysis));
-        given(benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(projectId)).willReturn(Optional.of(submission));
 
         ProjectHistoryPageResponse response = projectHistoryService.getCompletedHistory(userId, 0, 5);
 
@@ -179,8 +183,8 @@ class ProjectHistoryServiceTest {
         assertThat(response.hasNext()).isTrue();
         ProjectHistoryItemResponse item = response.items().getFirst();
         assertThat(item.thumbnailUrl()).isEqualTo("https://storage.test/signed.webp");
-        assertThat(item.mainText()).isEqualTo("인스타 빠르게 성장하는 2가지 방법");
-        assertThat(item.durationSeconds()).isEqualTo(67.4);
+        assertThat(item.mainText()).isEqualTo("프로젝트 제목");
+        assertThat(item.durationSeconds()).isEqualTo(4.0);
         verify(referenceCaptureUrlHydrator).hydrateReferenceCaptureUrls(guideContent, projectId, generationRequestId);
     }
 
@@ -196,6 +200,11 @@ class ProjectHistoryServiceTest {
                 .status(ProjectStatus.COMPLETED)
                 .currentStep(ProjectCurrentStep.RESULT)
                 .title("완료 프로젝트")
+                .retentionSourceGenerationRequestId(generationRequestId)
+                .platformType(ProjectPlatformType.INSTAGRAM)
+                .retentionPlatformType(ProjectPlatformType.INSTAGRAM)
+                .retentionStartedAt(java.time.LocalDateTime.of(2026, 7, 25, 9, 0))
+                .retentionStatus(ProjectRetentionStatus.ACTIVE)
                 .build();
         GenerationView generationView = GenerationView.builder()
                 .projectId(projectId)
@@ -244,11 +253,6 @@ class ProjectHistoryServiceTest {
         )).willReturn(Optional.of(artifact));
         given(referenceCaptureUrlHydrator.hydrateReferenceCaptureUrls(guideContent, projectId, generationRequestId))
                 .willReturn(hydratedGuide);
-        given(benchmarkAnalysisRepository.findTopByProjectIdAndStatusOrderByCompletedAtDesc(
-                projectId, BenchmarkAnalysisStatus.COMPLETED
-        )).willReturn(Optional.empty());
-        given(benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(projectId))
-                .willReturn(Optional.empty());
 
         ProjectHistoryPageResponse response = projectHistoryService.getCompletedHistory(userId, 0, 5);
 
@@ -275,6 +279,9 @@ class ProjectHistoryServiceTest {
                 .status(ProjectStatus.COMPLETED)
                 .currentStep(ProjectCurrentStep.RESULT)
                 .title("보관 프로젝트")
+                .platformType(ProjectPlatformType.YOUTUBE)
+                .retentionSourceGenerationRequestId(generationRequestId)
+                .retentionPlatformType(ProjectPlatformType.YOUTUBE)
                 .retentionAnalysisId(analysisId)
                 .retentionPlan(ProjectRetentionPlan.PRO)
                 .retentionStartedAt(completedAt)
@@ -311,9 +318,6 @@ class ProjectHistoryServiceTest {
                 eq(userId), eq("YOUTUBE"), eq("OLDEST"), eq(true), any(), eq(PageRequest.of(0, 5))
         )).willReturn(new PageImpl<>(List.of(project), PageRequest.of(0, 5), 1));
         given(generationViewRepository.findById(projectId)).willReturn(Optional.of(generationView));
-        given(benchmarkAnalysisRepository.findById(analysisId)).willReturn(Optional.of(analysis));
-        given(benchmarkSubmissionRepository.findById(submissionId)).willReturn(Optional.of(submission));
-
         ProjectHistoryPageResponse response = projectHistoryService.getCompletedHistory(
                 userId,
                 com.java.bukae.project.dto.ProjectHistoryPlatform.YOUTUBE,
@@ -329,5 +333,44 @@ class ProjectHistoryServiceTest {
         assertThat(item.expiresAt()).isEqualTo(expiresAt);
         assertThat(item.remainingDays()).isPositive();
         assertThat(item.retentionStatus()).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    @DisplayName("LEGACY_EXEMPT history는 All에만 노출되고 retention 필드를 추론하지 않아야 한다")
+    void getCompletedHistory_shouldKeepLegacyExemptNullable() {
+        UUID userId = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        UUID generationRequestId = UUID.randomUUID();
+        java.time.LocalDateTime completedAt = java.time.LocalDateTime.of(2026, 7, 20, 9, 0);
+        Project project = Project.builder()
+                .projectId(projectId)
+                .userId(userId)
+                .status(ProjectStatus.COMPLETED)
+                .currentStep(ProjectCurrentStep.RESULT)
+                .title("legacy 프로젝트")
+                .retentionSourceGenerationRequestId(generationRequestId)
+                .retentionStartedAt(completedAt)
+                .retentionStatus(ProjectRetentionStatus.LEGACY_EXEMPT)
+                .build();
+
+        given(projectRetentionFeatureGate.enforcementEnabled()).willReturn(true);
+        given(applicationClock.instant()).willReturn(Instant.parse("2026-07-26T00:00:00Z"));
+        given(projectHistoryQueryRepository.findCompletedHistory(
+                eq(userId), eq(null), eq("NEWEST"), eq(true), any(), eq(PageRequest.of(0, 5))
+        )).willReturn(new PageImpl<>(List.of(project), PageRequest.of(0, 5), 1));
+        given(generationViewRepository.findById(projectId)).willReturn(Optional.empty());
+
+        ProjectHistoryItemResponse item = projectHistoryService
+                .getCompletedHistory(userId, null, null, 0, 5)
+                .items()
+                .getFirst();
+
+        assertThat(item.generationRequestId()).isEqualTo(generationRequestId);
+        assertThat(item.generationCompletedAt()).isEqualTo(completedAt);
+        assertThat(item.platformType()).isNull();
+        assertThat(item.retentionPlan()).isNull();
+        assertThat(item.expiresAt()).isNull();
+        assertThat(item.remainingDays()).isNull();
+        assertThat(item.retentionStatus()).isEqualTo("LEGACY_EXEMPT");
     }
 }

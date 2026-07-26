@@ -29,6 +29,7 @@ public class ProjectResponseAssembler {
                 project.getCategory() != null ? project.getCategory().canonicalName() : null,
                 project.getTitle(),
                 project.getBenchmarkUrl(),
+                project.getPlatformType() != null ? project.getPlatformType().name() : null,
                 project.getActiveBriefVersionId(),
                 project.getActiveWorkflowId(),
                 project.getActiveRunId(),

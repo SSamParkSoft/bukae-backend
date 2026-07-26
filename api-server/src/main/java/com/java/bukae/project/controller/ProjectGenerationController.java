@@ -39,7 +39,9 @@ public class ProjectGenerationController implements ProjectGenerationControllerD
             @PathVariable UUID projectId,
             @Valid @RequestBody(required = false) CreateGenerationRequest request
     ) {
-        CreateGenerationRequest resolvedRequest = request != null ? request : new CreateGenerationRequest(null, null, null);
+        CreateGenerationRequest resolvedRequest = request != null
+                ? request
+                : new CreateGenerationRequest(null, null, null, null, null, null, null, null);
         return ResponseEntity.ok(projectGenerationService.createGeneration(projectId, principal.getId(), resolvedRequest));
     }
 

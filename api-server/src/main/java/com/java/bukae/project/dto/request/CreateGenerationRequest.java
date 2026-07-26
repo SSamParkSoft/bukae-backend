@@ -3,6 +3,7 @@ package com.java.bukae.project.dto.request;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import com.java.bukae.project.entity.ProjectPlatformType;
 
 import java.util.Map;
 import java.util.UUID;
@@ -20,6 +21,9 @@ public record CreateGenerationRequest(
         @Schema(description = "생성 variant 수", example = "1")
         Integer variantCount,
 
+        @Schema(description = "retention 및 generation 결과의 권위 있는 플랫폼", example = "INSTAGRAM", requiredMode = Schema.RequiredMode.REQUIRED)
+        ProjectPlatformType platformType,
+
         @Schema(description = "제작 방식. 생략 시 기존 standard 생성", example = "reference_template")
         String selectedCreationMode,
 
@@ -32,7 +36,21 @@ public record CreateGenerationRequest(
         @Schema(description = "프론트가 편집한 레퍼런스 템플릿 슬롯/입력 payload. backend에서 크기를 제한한다.")
         Map<String, Object> referenceTemplatePayload
 ) {
+    public CreateGenerationRequest(
+            UUID briefVersionId,
+            String generationMode,
+            Integer variantCount,
+            String selectedCreationMode,
+            UUID benchmarkAnalysisId,
+            UUID referenceTemplatePreparationId,
+            Map<String, Object> referenceTemplatePayload
+    ) {
+        this(briefVersionId, generationMode, variantCount, null,
+                selectedCreationMode, benchmarkAnalysisId, referenceTemplatePreparationId,
+                referenceTemplatePayload);
+    }
+
     public CreateGenerationRequest(UUID briefVersionId, String generationMode, Integer variantCount) {
-        this(briefVersionId, generationMode, variantCount, null, null, null, null);
+        this(briefVersionId, generationMode, variantCount, null, null, null, null, null);
     }
 }

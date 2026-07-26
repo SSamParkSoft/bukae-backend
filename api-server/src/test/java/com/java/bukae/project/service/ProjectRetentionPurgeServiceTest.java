@@ -2,6 +2,7 @@ package com.java.bukae.project.service;
 
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectCurrentStep;
+import com.java.bukae.project.entity.ProjectPlatformType;
 import com.java.bukae.project.entity.ProjectRetentionPlan;
 import com.java.bukae.project.entity.ProjectRetentionStatus;
 import com.java.bukae.project.entity.ProjectStatus;
@@ -181,7 +182,7 @@ class ProjectRetentionPurgeServiceTest {
         project.updateWorkflowBinding("workflow", "run");
         project.updateStatus(ProjectStatus.COMPLETED, ProjectCurrentStep.RESULT);
         project.captureRetentionSnapshot(
-                UUID.randomUUID(), ProjectRetentionPlan.BETA,
+                UUID.randomUUID(), ProjectPlatformType.YOUTUBE, null, ProjectRetentionPlan.BETA,
                 NOW.minusDays(31), NOW.minusDays(1));
         return project;
     }

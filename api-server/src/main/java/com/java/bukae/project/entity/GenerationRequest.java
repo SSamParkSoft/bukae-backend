@@ -69,6 +69,10 @@ public class GenerationRequest extends BaseTimeEntity {
     @Column(name = "benchmark_analysis_id", columnDefinition = "uuid")
     private UUID benchmarkAnalysisId;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "platform_type", length = 20)
+    private ProjectPlatformType platformType;
+
     @Column(name = "reference_template_preparation_id", columnDefinition = "uuid")
     private UUID referenceTemplatePreparationId;
 
@@ -109,6 +113,7 @@ public class GenerationRequest extends BaseTimeEntity {
                 SelectedCreationMode.STANDARD,
                 null,
                 null,
+                null,
                 null
         );
     }
@@ -122,6 +127,7 @@ public class GenerationRequest extends BaseTimeEntity {
             String modelRouteVersion,
             SelectedCreationMode selectedCreationMode,
             UUID benchmarkAnalysisId,
+            ProjectPlatformType platformType,
             UUID referenceTemplatePreparationId,
             Map<String, Object> referenceTemplatePayload
     ) {
@@ -136,10 +142,31 @@ public class GenerationRequest extends BaseTimeEntity {
                 .modelRouteVersion(modelRouteVersion)
                 .selectedCreationMode(SelectedCreationMode.defaultIfNull(selectedCreationMode))
                 .benchmarkAnalysisId(benchmarkAnalysisId)
+                .platformType(platformType)
                 .referenceTemplatePreparationId(referenceTemplatePreparationId)
                 .referenceTemplatePayload(referenceTemplatePayload)
                 .startedAt(LocalDateTime.now())
                 .build();
+    }
+
+    public static GenerationRequest create(
+            UUID projectId,
+            UUID briefVersionId,
+            String generationMode,
+            int variantCount,
+            String promptBundleVersion,
+            String modelRouteVersion,
+            SelectedCreationMode selectedCreationMode,
+            UUID benchmarkAnalysisId,
+            UUID referenceTemplatePreparationId,
+            Map<String, Object> referenceTemplatePayload
+    ) {
+        return create(
+                projectId, briefVersionId, generationMode, variantCount,
+                promptBundleVersion, modelRouteVersion, selectedCreationMode,
+                benchmarkAnalysisId, null,
+                referenceTemplatePreparationId, referenceTemplatePayload
+        );
     }
 
     public void updateStatus(GenerationStatus status) {
@@ -150,6 +177,17 @@ public class GenerationRequest extends BaseTimeEntity {
             this.lastErrorCode = null;
             this.lastErrorMessage = null;
         }
+    }
+
+    public void markCompleted(java.time.LocalDateTime completedAt) {
+        if (completedAt == null) {
+            throw new IllegalArgumentException("generation completedAt이 필요합니다.");
+        }
+        this.status = GenerationStatus.COMPLETED;
+        this.completedAt = completedAt;
+        this.failedAt = null;
+        this.lastErrorCode = null;
+        this.lastErrorMessage = null;
     }
 
     public void markFailed(String errorCode, String errorMessage) {

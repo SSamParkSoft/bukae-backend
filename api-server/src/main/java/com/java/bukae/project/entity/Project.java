@@ -57,6 +57,10 @@ public class Project extends BaseTimeEntity {
     @Column(name = "benchmark_url", columnDefinition = "TEXT")
     private String benchmarkUrl;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "platform_type", length = 20)
+    private ProjectPlatformType platformType;
+
     @Column(name = "active_brief_version_id", columnDefinition = "uuid")
     private UUID activeBriefVersionId;
 
@@ -74,6 +78,13 @@ public class Project extends BaseTimeEntity {
 
     @Column(name = "retention_analysis_id", columnDefinition = "uuid")
     private UUID retentionAnalysisId;
+
+    @Column(name = "retention_source_generation_request_id", columnDefinition = "uuid")
+    private UUID retentionSourceGenerationRequestId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "retention_platform_type", length = 20)
+    private ProjectPlatformType retentionPlatformType;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "retention_plan", length = 20)
@@ -139,18 +150,32 @@ public class Project extends BaseTimeEntity {
         this.benchmarkUrl = benchmarkUrl;
     }
 
+    public void capturePlatformSnapshot(ProjectPlatformType platformType) {
+        if (platformType == null) {
+            throw new IllegalArgumentException("platform snapshot이 필요합니다.");
+        }
+        if (this.platformType != null && this.platformType != platformType) {
+            throw new IllegalStateException("project platform snapshot은 변경할 수 없습니다.");
+        }
+        this.platformType = platformType;
+    }
+
     public void captureRetentionSnapshot(
+            UUID sourceGenerationRequestId,
+            ProjectPlatformType platformType,
             UUID analysisId,
             ProjectRetentionPlan plan,
             java.time.LocalDateTime startedAt,
             java.time.LocalDateTime expiresAt
     ) {
-        if (analysisId == null || plan == null || startedAt == null || expiresAt == null
+        if (sourceGenerationRequestId == null || platformType == null || plan == null || startedAt == null || expiresAt == null
                 || !expiresAt.isAfter(startedAt)) {
             throw new IllegalArgumentException("완전한 retention snapshot이 필요합니다.");
         }
-        if (retentionAnalysisId != null) {
-            if (retentionAnalysisId.equals(analysisId)
+        if (retentionSourceGenerationRequestId != null) {
+            if (retentionSourceGenerationRequestId.equals(sourceGenerationRequestId)
+                    && retentionPlatformType == platformType
+                    && java.util.Objects.equals(retentionAnalysisId, analysisId)
                     && retentionPlan == plan
                     && startedAt.equals(retentionStartedAt)
                     && expiresAt.equals(retentionExpiresAt)) {
@@ -158,11 +183,37 @@ public class Project extends BaseTimeEntity {
             }
             throw new IllegalStateException("retention snapshot은 변경할 수 없습니다.");
         }
+        retentionSourceGenerationRequestId = sourceGenerationRequestId;
+        retentionPlatformType = platformType;
         retentionAnalysisId = analysisId;
         retentionPlan = plan;
         retentionStartedAt = startedAt;
         retentionExpiresAt = expiresAt;
         retentionStatus = ProjectRetentionStatus.ACTIVE;
+    }
+
+    public void captureLegacyRetentionSnapshot(
+            UUID sourceGenerationRequestId,
+            java.time.LocalDateTime generationCompletedAt
+    ) {
+        if (sourceGenerationRequestId == null || generationCompletedAt == null) {
+            throw new IllegalArgumentException("legacy retention snapshot source와 completedAt이 필요합니다.");
+        }
+        if (retentionSourceGenerationRequestId != null) {
+            if (retentionSourceGenerationRequestId.equals(sourceGenerationRequestId)
+                    && retentionStatus == ProjectRetentionStatus.LEGACY_EXEMPT
+                    && generationCompletedAt.equals(retentionStartedAt)) {
+                return;
+            }
+            throw new IllegalStateException("retention snapshot은 변경할 수 없습니다.");
+        }
+        retentionSourceGenerationRequestId = sourceGenerationRequestId;
+        retentionPlatformType = null;
+        retentionAnalysisId = null;
+        retentionPlan = null;
+        retentionStartedAt = generationCompletedAt;
+        retentionExpiresAt = null;
+        retentionStatus = ProjectRetentionStatus.LEGACY_EXEMPT;
     }
 
     public void claimRetentionPurge(UUID claimToken, java.time.LocalDateTime claimedAt) {

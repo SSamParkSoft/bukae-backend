@@ -14,6 +14,7 @@ import com.java.bukae.project.entity.BenchmarkPlatformType;
 import com.java.bukae.project.entity.BenchmarkSubmission;
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectCurrentStep;
+import com.java.bukae.project.entity.ProjectPlatformType;
 import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectView;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
@@ -109,6 +110,7 @@ class ProjectBenchmarkServiceTest {
         assertThat(response.currentStep()).isEqualTo(ProjectCurrentStep.BENCHMARK_ANALYSIS.name());
         assertThat(response.normalizedSourceUrl()).isEqualTo("https://www.youtube.com/shorts/abcd1234?feature=share");
         assertThat(signalCaptor.getValue().platformType()).isEqualTo(BenchmarkPlatformType.YOUTUBE.name());
+        assertThat(project.getPlatformType()).isEqualTo(ProjectPlatformType.YOUTUBE);
     }
 
     @Test

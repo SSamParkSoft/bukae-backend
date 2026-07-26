@@ -820,6 +820,7 @@ public class ProjectRuntimeInternalService {
             return;
         }
 
+        generationRequest.markCompleted(LocalDateTime.now());
         projectRetentionSnapshotService.captureOnProjectCompletion(project, generationRequest);
 
         CreditEvent creditSettlement = creditService.commitCredit(generationRequestId);
@@ -858,7 +859,6 @@ public class ProjectRuntimeInternalService {
         );
         generatedArtifactRepository.save(scriptArtifact);
 
-        generationRequest.updateStatus(GenerationStatus.COMPLETED);
         generationRequestRepository.save(generationRequest);
 
         GenerationView generationView = generationViewRepository.findById(projectId)

@@ -6,6 +6,10 @@ import com.java.bukae.project.dto.request.CreateGenerationRequest;
 import com.java.bukae.project.dto.response.GenerationResponse;
 import com.java.bukae.project.entity.BriefStatus;
 import com.java.bukae.project.entity.BriefVersion;
+import com.java.bukae.project.entity.BenchmarkAnalysis;
+import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
+import com.java.bukae.project.entity.BenchmarkPlatformType;
+import com.java.bukae.project.entity.BenchmarkSubmission;
 import com.java.bukae.project.entity.GeneratedArtifact;
 import com.java.bukae.project.entity.GeneratedArtifactType;
 import com.java.bukae.project.entity.GenerationRequest;
@@ -13,11 +17,13 @@ import com.java.bukae.project.entity.GenerationStatus;
 import com.java.bukae.project.entity.GenerationView;
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectCurrentStep;
+import com.java.bukae.project.entity.ProjectPlatformType;
 import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectView;
 import com.java.bukae.project.entity.ReferenceTemplatePreparation;
 import com.java.bukae.project.entity.SelectedCreationMode;
 import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
+import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.BriefVersionRepository;
 import com.java.bukae.project.repository.GeneratedArtifactRepository;
 import com.java.bukae.project.repository.GenerationRequestRepository;
@@ -69,6 +75,8 @@ class ProjectGenerationServiceTest {
     private BriefVersionRepository briefVersionRepository;
     @Mock
     private BenchmarkSubmissionRepository benchmarkSubmissionRepository;
+    @Mock
+    private BenchmarkAnalysisRepository benchmarkAnalysisRepository;
     @Mock
     private GenerationRequestRepository generationRequestRepository;
     @Mock
@@ -135,6 +143,44 @@ class ProjectGenerationServiceTest {
     }
 
     @Test
+    @DisplayName("project platform snapshot이 없는 resume은 compatibility 누락 허용과 무관하게 C001로 거절해야 한다")
+    void createGeneration_shouldRejectResumeWithoutProjectPlatformSnapshot() {
+        Fixture fixture = Fixture.create();
+        Project projectWithoutSnapshot = Project.create(fixture.userId, "기존 프로젝트");
+        projectWithoutSnapshot.updateStatus(ProjectStatus.BRIEF_APPROVED, ProjectCurrentStep.GENERATION);
+        projectWithoutSnapshot.updateActiveBriefVersion(fixture.briefVersion.getBriefVersionId());
+        given(projectRetentionGuard.requireOwnedAndAccessible(projectWithoutSnapshot.getProjectId(), fixture.userId))
+                .willReturn(projectWithoutSnapshot);
+
+        assertThatThrownBy(() -> projectGenerationService.createGeneration(
+                projectWithoutSnapshot.getProjectId(),
+                fixture.userId,
+                new CreateGenerationRequest(null, null, null, null, null, null, null, null)
+        ))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("project platform snapshot이 없어");
+        verify(generationRequestRepository, never()).save(any(GenerationRequest.class));
+    }
+
+    @Test
+    @DisplayName("generation platform이 project immutable snapshot과 다르면 C001로 거절해야 한다")
+    void createGeneration_shouldRejectTamperedPlatform() {
+        Fixture fixture = Fixture.create();
+        given(projectRetentionGuard.requireOwnedAndAccessible(fixture.project.getProjectId(), fixture.userId))
+                .willReturn(fixture.project);
+
+        assertThatThrownBy(() -> projectGenerationService.createGeneration(
+                fixture.project.getProjectId(),
+                fixture.userId,
+                new CreateGenerationRequest(null, null, null, ProjectPlatformType.TIKTOK,
+                        null, null, null, null)
+        ))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("platform snapshot이 일치하지 않습니다");
+        verify(generationRequestRepository, never()).save(any(GenerationRequest.class));
+    }
+
+    @Test
     @DisplayName("reference_template generation은 preparation ID와 사용자 payload를 request와 signal에 전달해야 한다")
     void createGeneration_shouldPropagateReferenceTemplateContext() {
         Fixture fixture = Fixture.create();
@@ -148,6 +194,26 @@ class ProjectGenerationServiceTest {
         );
         preparation.complete(Map.of("generationContext", Map.of("template", "ready")));
         setAuditFields(preparation);
+        UUID submissionId = UUID.randomUUID();
+        given(benchmarkAnalysisRepository.findById(benchmarkAnalysisId)).willReturn(Optional.of(
+                BenchmarkAnalysis.builder()
+                        .benchmarkAnalysisId(benchmarkAnalysisId)
+                        .projectId(fixture.project.getProjectId())
+                        .benchmarkSubmissionId(submissionId)
+                        .analysisVersion("test")
+                        .status(BenchmarkAnalysisStatus.COMPLETED)
+                        .benchmarkProfile(Map.of())
+                        .benchmarkDna(Map.of())
+                        .riskReport(Map.of())
+                        .build()
+        ));
+        given(benchmarkSubmissionRepository.findById(submissionId)).willReturn(Optional.of(
+                BenchmarkSubmission.builder()
+                        .benchmarkSubmissionId(submissionId)
+                        .projectId(fixture.project.getProjectId())
+                        .platformType(BenchmarkPlatformType.INSTAGRAM)
+                        .build()
+        ));
 
         given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
         given(referenceTemplatePreparationRepository.findByPreparationIdAndProjectId(
@@ -176,6 +242,7 @@ class ProjectGenerationServiceTest {
                         fixture.briefVersion.getBriefVersionId(),
                         "single",
                         1,
+                        ProjectPlatformType.INSTAGRAM,
                         "reference_template",
                         benchmarkAnalysisId,
                         preparation.getPreparationId(),
@@ -555,6 +622,7 @@ class ProjectGenerationServiceTest {
             Fixture fixture = new Fixture();
             fixture.userId = UUID.randomUUID();
             fixture.project = Project.create(fixture.userId, "테스트");
+            fixture.project.capturePlatformSnapshot(ProjectPlatformType.INSTAGRAM);
             fixture.briefVersion = BriefVersion.create(
                     fixture.project.getProjectId(),
                     UUID.randomUUID(),

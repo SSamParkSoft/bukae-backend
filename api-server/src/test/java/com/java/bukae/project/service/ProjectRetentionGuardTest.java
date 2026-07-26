@@ -80,6 +80,53 @@ class ProjectRetentionGuardTest {
         assertThat(guard.requireOwnedAndAccessible(PROJECT_ID, OWNER_ID)).isSameAs(expired);
     }
 
+    @Test
+    void owner_can_access_legacy_exempt_project_when_enforcement_is_enabled() {
+        Project legacy = Project.builder()
+                .projectId(PROJECT_ID)
+                .userId(OWNER_ID)
+                .status(ProjectStatus.COMPLETED)
+                .currentStep(ProjectCurrentStep.RESULT)
+                .retentionStatus(ProjectRetentionStatus.LEGACY_EXEMPT)
+                .build();
+        ProjectRetentionGuard guard = guard(true);
+        given(projectRepository.findByProjectIdAndUserId(PROJECT_ID, OWNER_ID)).willReturn(Optional.of(legacy));
+
+        assertThat(guard.requireOwnedAndAccessible(PROJECT_ID, OWNER_ID)).isSameAs(legacy);
+    }
+
+    @Test
+    void in_progress_project_and_runtime_callback_remain_accessible_before_completion_snapshot() {
+        Project inProgress = Project.builder()
+                .projectId(PROJECT_ID)
+                .userId(OWNER_ID)
+                .status(ProjectStatus.GENERATION_IN_PROGRESS)
+                .currentStep(ProjectCurrentStep.GENERATION)
+                .build();
+        ProjectRetentionGuard guard = guard(true);
+        given(projectRepository.findByProjectIdAndUserId(PROJECT_ID, OWNER_ID)).willReturn(Optional.of(inProgress));
+
+        assertThat(guard.requireOwnedAndAccessible(PROJECT_ID, OWNER_ID)).isSameAs(inProgress);
+        assertThat(guard.allowRuntimeWrite(inProgress)).isTrue();
+    }
+
+    @Test
+    void completed_project_without_retention_snapshot_is_blocked_when_enforcement_is_enabled() {
+        Project incompleteSnapshot = Project.builder()
+                .projectId(PROJECT_ID)
+                .userId(OWNER_ID)
+                .status(ProjectStatus.COMPLETED)
+                .currentStep(ProjectCurrentStep.RESULT)
+                .build();
+        ProjectRetentionGuard guard = guard(true);
+        given(projectRepository.findByProjectIdAndUserId(PROJECT_ID, OWNER_ID))
+                .willReturn(Optional.of(incompleteSnapshot));
+
+        assertThatThrownBy(() -> guard.requireOwnedAndAccessible(PROJECT_ID, OWNER_ID))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.PROJECT_EXPIRED));
+    }
+
     private ProjectRetentionGuard guard(boolean enabled) {
         return new ProjectRetentionGuard(projectRepository, new ProjectRetentionFeatureGate(enabled), CLOCK);
     }

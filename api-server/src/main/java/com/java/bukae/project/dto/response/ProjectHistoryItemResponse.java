@@ -15,12 +15,17 @@ public record ProjectHistoryItemResponse(
         LocalDateTime createdAt,
         LocalDateTime updatedAt,
         String platformType,
-        LocalDateTime analysisCompletedAt,
+        LocalDateTime generationCompletedAt,
         String retentionPlan,
         LocalDateTime expiresAt,
-        int remainingDays,
+        Integer remainingDays,
         String retentionStatus
 ) {
+    @Deprecated
+    public LocalDateTime analysisCompletedAt() {
+        return generationCompletedAt;
+    }
+
     public ProjectHistoryItemResponse(
             UUID projectId,
             String title,
@@ -35,6 +40,6 @@ public record ProjectHistoryItemResponse(
     ) {
         this(projectId, title, benchmarkUrl, thumbnailUrl, mainText, durationSeconds,
                 generationRequestId, generationStatus, createdAt, updatedAt,
-                null, null, null, null, 1, null);
+                null, null, null, null, null, null);
     }
 }
