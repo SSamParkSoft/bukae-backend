@@ -244,5 +244,22 @@ SPRING_JPA_HIBERNATE_DDL_AUTO=validate ./gradlew -p api-server test
 
 키 변경은 일반 secret 교체가 아닙니다. current+legacy dual-read, 이전 digest 검증·migration,
 `account_identity_tombstones` 충돌 및 재가입 검증을 포함한 별도 승인 없이는 금지합니다.
+
 old key 폐기 전 tombstone/backfill 검증을 완료하고, 이 계약을 만족하지 못하면 배포를 중단합니다.
 key-version 컬럼이나 별도 key-version schema는 추가하지 않습니다.
+
+### Project retention v3 backfill (Query Editor canonical)
+
+`2026-07-26-project-retention-v2-backfill.sql`은 Query Editor의 statement/transaction 경계에서
+`ON COMMIT DROP` 임시 테이블이 사라지는 문제가 확인되어 superseded 되었습니다. 이 파일은 다시
+실행하지 않습니다. 기존 v2 파일은 이력 보존용으로 남아 있습니다.
+
+운영 canonical 순서는 다음과 같습니다.
+
+1. `2026-07-26-project-retention-v2.sql`을 먼저 적용합니다.
+2. 적용 성공을 확인한 뒤 `2026-07-26-project-retention-v3-backfill.sql`을 실행합니다.
+
+v3 backfill은 candidate 생성·fail-closed 검증·update·최종 검증을 하나의 `DO` statement로
+원자적으로 실행하며, 성공 시 명시적으로 임시 테이블을 제거합니다. 운영 실행 전에는 별도
+승인과 read-only candidate 진단을 완료하고, strict/enforcement/purge flag는 별도 승인 전까지
+false로 유지합니다.

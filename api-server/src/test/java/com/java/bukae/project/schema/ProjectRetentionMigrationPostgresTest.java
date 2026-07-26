@@ -9,6 +9,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
@@ -315,6 +316,59 @@ class ProjectRetentionMigrationPostgresTest {
                 UUID.class, projectId)).isNull();
     }
 
+    @Test
+    void v3Backfill_shouldRunAsOneQueryEditorStatementAndRemainIdempotent() throws Exception {
+        executeSql("2026-07-26-project-retention.sql");
+        executeSql("2026-07-26-project-retention-v2.sql");
+
+        UUID projectId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID generationRequestId = UUID.randomUUID();
+        LocalDateTime completedAt = LocalDateTime.of(2026, 7, 26, 12, 0);
+        jdbc.update("INSERT INTO projects(project_id, user_id, status) VALUES (?, ?, 'COMPLETED')",
+                projectId, userId);
+        jdbc.update("""
+                INSERT INTO generation_requests(
+                    generation_request_id, project_id, status, completed_at, platform_type)
+                VALUES (?, ?, 'COMPLETED', ?, 'INSTAGRAM')
+                """, generationRequestId, projectId, Timestamp.valueOf(completedAt));
+        jdbc.update("""
+                INSERT INTO generation_views(project_id, generation_request_id, generation_status)
+                VALUES (?, ?, 'COMPLETED')
+                """, projectId, generationRequestId);
+
+        executeSqlAsSingleStatement("2026-07-26-project-retention-v3-backfill.sql");
+        executeSqlAsSingleStatement("2026-07-26-project-retention-v3-backfill.sql");
+
+        var snapshot = jdbc.queryForMap("""
+                SELECT retention_source_generation_request_id, retention_platform_type,
+                       retention_started_at, retention_status
+                FROM projects WHERE project_id = ?
+                """, projectId);
+        assertThat(snapshot.get("retention_source_generation_request_id")).isEqualTo(generationRequestId);
+        assertThat(snapshot.get("retention_platform_type")).isEqualTo("INSTAGRAM");
+        assertThat(snapshot.get("retention_started_at")).isEqualTo(Timestamp.valueOf(completedAt));
+        assertThat(snapshot.get("retention_status")).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void v3Backfill_shouldRollbackAsOneQueryEditorStatementWhenValidationFails() throws Exception {
+        executeSql("2026-07-26-project-retention.sql");
+        executeSql("2026-07-26-project-retention-v2.sql");
+        UUID validProjectId = seedCompletedProject("YOUTUBE", true);
+        UUID invalidProjectId = seedCompletedProject("FIXTURE", true);
+
+        var result = executeSqlAsSingleStatement("2026-07-26-project-retention-v3-backfill.sql");
+
+        assertThat(result.getExitCode()).isNotZero();
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*)
+                FROM projects
+                WHERE project_id IN (?, ?)
+                  AND retention_source_generation_request_id IS NULL
+                """, Integer.class, validProjectId, invalidProjectId)).isEqualTo(2);
+    }
+
     private UUID seedCompletedProject(String platform, boolean completedAtPresent) {
         UUID projectId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
@@ -362,5 +416,17 @@ class ProjectRetentionMigrationPostgresTest {
                 "--dbname", POSTGRES.getDatabaseName(),
                 "--set", "ON_ERROR_STOP=1",
                 "--file", containerFile);
+    }
+
+    private org.testcontainers.containers.Container.ExecResult executeSqlAsSingleStatement(String fileName)
+            throws Exception {
+        Path hostFile = Path.of(System.getProperty("user.dir"), "..", "ops", "database", fileName).normalize();
+        String sql = Files.readString(hostFile);
+        return POSTGRES.execInContainer(
+                "psql",
+                "--username", POSTGRES.getUsername(),
+                "--dbname", POSTGRES.getDatabaseName(),
+                "--set", "ON_ERROR_STOP=1",
+                "--command", sql);
     }
 }
