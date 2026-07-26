@@ -109,7 +109,7 @@ public class Project extends BaseTimeEntity {
     @Column(name = "retention_purge_claimed_at")
     private java.time.LocalDateTime retentionPurgeClaimedAt;
 
-    @Column(name = "retention_purge_attempts", nullable = false)
+    @Column(name = "retention_purge_attempts", nullable = false, columnDefinition = "integer default 0")
     @Builder.Default
     private int retentionPurgeAttempts = 0;
 
