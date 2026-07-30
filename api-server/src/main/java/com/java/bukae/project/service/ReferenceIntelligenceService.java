@@ -1,0 +1,548 @@
+package com.java.bukae.project.service;
+
+import com.java.bukae.exception.BusinessException;
+import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.project.dto.request.CreateCommonReferenceAnalysisRequest;
+import com.java.bukae.project.dto.request.CreateReferenceAnalysisRequest;
+import com.java.bukae.project.dto.request.CreateReferenceCategoryRequest;
+import com.java.bukae.project.dto.request.CreateReferencePromptRequest;
+import com.java.bukae.project.dto.response.CommonReferenceAnalysisResponse;
+import com.java.bukae.project.dto.response.ReferenceAnalysisHistoryItemResponse;
+import com.java.bukae.project.dto.response.ReferenceAnalysisHistoryPageResponse;
+import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
+import com.java.bukae.project.dto.response.ReferenceCategoryResponse;
+import com.java.bukae.project.dto.response.ReferenceCleanupReceiptResponse;
+import com.java.bukae.project.dto.response.ReferencePromptResponse;
+import com.java.bukae.project.entity.CommonReferenceAnalysis;
+import com.java.bukae.project.entity.ReferenceAnalysis;
+import com.java.bukae.project.entity.ReferenceAnalysisStatus;
+import com.java.bukae.project.entity.ReferenceCategory;
+import com.java.bukae.project.entity.ReferenceCleanupStatus;
+import com.java.bukae.project.entity.ReferenceCleanupTrigger;
+import com.java.bukae.project.entity.ReferenceFailure;
+import com.java.bukae.project.entity.ReferencePrompt;
+import com.java.bukae.project.entity.ReferencePromptStatus;
+import com.java.bukae.project.entity.ReferenceSourceType;
+import com.java.bukae.project.repository.CommonReferenceAnalysisRepository;
+import com.java.bukae.project.repository.ReferenceAnalysisRepository;
+import com.java.bukae.project.repository.ReferenceCategoryRepository;
+import com.java.bukae.project.repository.ReferenceCleanupReceiptRepository;
+import com.java.bukae.project.repository.ReferencePromptRepository;
+import com.java.bukae.project.entity.ReferenceCleanupReceipt;
+import com.java.bukae.project.workflow.reference.ReferenceIntelligenceTemporalContract;
+import com.java.bukae.project.workflow.reference.ReferenceWorkFileDeletePayload;
+import com.java.bukae.user.entity.account.User;
+import com.java.bukae.user.entity.account.UserGrade;
+import com.java.bukae.user.repository.account.UserRepository;
+import com.java.bukae.user.service.credit.CreditCostPolicy;
+import com.java.bukae.user.service.credit.CreditService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+@Service
+@RequiredArgsConstructor
+public class ReferenceIntelligenceService {
+
+    private static final int MAX_CATEGORY_COUNT = 50;
+    private static final int MAX_ANALYSIS_CATEGORY_COUNT = 10;
+    private static final int MAX_COMMON_SOURCE_COUNT = 5;
+    private static final double MAX_DURATION_SEC = 180.0d;
+    private static final Pattern YOUTUBE_ID = Pattern.compile("(?:shorts/|embed/|live/|v=)([A-Za-z0-9_-]{3,})");
+    private static final Pattern INSTAGRAM_ID = Pattern.compile("(?:reel|reels|p|tv)/([A-Za-z0-9_-]{3,})");
+    private static final Pattern TIKTOK_ID = Pattern.compile("(?:video/)([0-9]+)");
+
+    private final ReferenceAnalysisRepository referenceAnalysisRepository;
+    private final CommonReferenceAnalysisRepository commonReferenceAnalysisRepository;
+    private final ReferencePromptRepository referencePromptRepository;
+    private final ReferenceCategoryRepository referenceCategoryRepository;
+    private final ReferenceCleanupReceiptRepository referenceCleanupReceiptRepository;
+    private final UserRepository userRepository;
+    private final CreditService creditService;
+    private final CreditCostPolicy creditCostPolicy;
+
+    @Transactional
+    public ReferenceAnalysisResponse createIndividual(
+            UUID userId,
+            CreateReferenceAnalysisRequest request,
+            String idempotencyKey
+    ) {
+        requireUserId(userId);
+        String key = requireIdempotencyKey(idempotencyKey);
+        ReferenceAnalysis existing = referenceAnalysisRepository.findByUserIdAndIdempotencyKey(userId, key).orElse(null);
+        if (existing != null) {
+            return ReferenceAnalysisResponse.from(existing);
+        }
+        if (request.categoryIds().size() > MAX_ANALYSIS_CATEGORY_COUNT) {
+            throw invalid("분석 categoryIds는 최대 10개까지 허용됩니다.");
+        }
+        ParsedSource source = parseSource(request.sourceUrl());
+        Set<ReferenceCategory> categories = ownedCategories(userId, request.categoryIds());
+        ReferenceAnalysis analysis = ReferenceAnalysis.create(
+                userId,
+                UUID.randomUUID(),
+                source.normalizedUrl(),
+                source.platform(),
+                source.videoId(),
+                request.title().trim(),
+                trimToNull(request.memo()),
+                key,
+                categories
+        );
+        return ReferenceAnalysisResponse.from(referenceAnalysisRepository.save(analysis));
+    }
+
+    @Transactional(readOnly = true)
+    public ReferenceAnalysisResponse getIndividual(UUID userId, UUID referenceAnalysisId) {
+        return ReferenceAnalysisResponse.from(ownedIndividual(userId, referenceAnalysisId));
+    }
+
+    @Transactional(readOnly = true)
+    public ReferenceAnalysisHistoryPageResponse history(
+            UUID userId,
+            int page,
+            int size,
+            ReferenceAnalysisStatus status,
+            String sort,
+            UUID categoryId
+    ) {
+        requireUserId(userId);
+        int normalizedPage = Math.max(0, page);
+        int normalizedSize = Math.min(20, Math.max(1, size));
+        Sort.Direction direction = "CREATED_AT_ASC".equalsIgnoreCase(sort)
+                ? Sort.Direction.ASC
+                : Sort.Direction.DESC;
+        Page<ReferenceAnalysis> result = referenceAnalysisRepository.findHistory(
+                userId,
+                status,
+                categoryId,
+                PageRequest.of(normalizedPage, normalizedSize, Sort.by(direction, "createdAt"))
+        );
+        List<ReferenceAnalysisHistoryItemResponse> items = result.getContent().stream()
+                .map(ReferenceAnalysisHistoryItemResponse::from)
+                .toList();
+        return new ReferenceAnalysisHistoryPageResponse(
+                items,
+                result.getNumber(),
+                result.getSize(),
+                result.getTotalElements(),
+                result.getTotalPages(),
+                result.hasNext(),
+                result.hasPrevious()
+        );
+    }
+
+    @Transactional
+    public CommonReferenceAnalysisResponse createCommon(
+            UUID userId,
+            CreateCommonReferenceAnalysisRequest request,
+            String idempotencyKey
+    ) {
+        requireUserId(userId);
+        String key = requireIdempotencyKey(idempotencyKey);
+        CommonReferenceAnalysis existing = commonReferenceAnalysisRepository.findByUserIdAndIdempotencyKey(userId, key).orElse(null);
+        if (existing != null) {
+            return CommonReferenceAnalysisResponse.from(existing);
+        }
+        List<UUID> sourceIds = uniqueIds(request.sourceIds());
+        int requiredMin = isPro(userId) ? 2 : 2;
+        int allowedMax = isPro(userId) ? MAX_COMMON_SOURCE_COUNT : 2;
+        if (sourceIds.size() < requiredMin || sourceIds.size() > allowedMax) {
+            throw invalid("공통 분석 sourceIds는 Beta 정확히 2개, Pro 2~5개여야 합니다.");
+        }
+        List<ReferenceAnalysis> sources = referenceAnalysisRepository.findAllBySourceIdInAndUserId(sourceIds, userId);
+        if (sources.size() != sourceIds.size()
+                || sources.stream().anyMatch(source -> source.getStatus() != ReferenceAnalysisStatus.COMPLETED)) {
+            throw invalid("완료된 본인 소스만 공통 분석에 사용할 수 있습니다.");
+        }
+        CommonReferenceAnalysis analysis = CommonReferenceAnalysis.create(userId, sourceIds, trimToNull(request.title()), key);
+        return CommonReferenceAnalysisResponse.from(commonReferenceAnalysisRepository.save(analysis));
+    }
+
+    @Transactional(readOnly = true)
+    public CommonReferenceAnalysisResponse getCommon(UUID userId, UUID commonAnalysisId) {
+        return CommonReferenceAnalysisResponse.from(commonReferenceAnalysisRepository.findByCommonAnalysisIdAndUserId(commonAnalysisId, userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "공통 분석을 찾을 수 없습니다.")));
+    }
+
+    @Transactional
+    public ReferencePromptResponse createPrompt(UUID userId, CreateReferencePromptRequest request, String idempotencyKey) {
+        requireUserId(userId);
+        String key = requireIdempotencyKey(idempotencyKey);
+        ReferencePrompt existing = referencePromptRepository.findByUserIdAndIdempotencyKey(userId, key).orElse(null);
+        if (existing != null) {
+            return ReferencePromptResponse.from(existing);
+        }
+        if (request.sourceType() == ReferenceSourceType.INDIVIDUAL) {
+            ReferenceAnalysis source = ownedIndividual(userId, request.sourceId());
+            if (source.getStatus() != ReferenceAnalysisStatus.COMPLETED) {
+                throw invalid("완료된 individual analysis만 prompt source로 사용할 수 있습니다.");
+            }
+        } else {
+            CommonReferenceAnalysis source = commonReferenceAnalysisRepository.findByCommonAnalysisIdAndUserId(request.sourceId(), userId)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "공통 분석을 찾을 수 없습니다."));
+            if (source.getStatus() != com.java.bukae.project.entity.CommonReferenceAnalysisStatus.COMPLETED) {
+                throw invalid("완료된 common analysis만 prompt source로 사용할 수 있습니다.");
+            }
+        }
+        ReferencePrompt prompt = ReferencePrompt.create(
+                userId,
+                request.sourceType(),
+                request.sourceId(),
+                request.phase(),
+                request.questionNumber(),
+                key
+        );
+        return ReferencePromptResponse.from(referencePromptRepository.save(prompt));
+    }
+
+    @Transactional(readOnly = true)
+    public ReferencePromptResponse getPrompt(UUID userId, UUID promptId) {
+        return ReferencePromptResponse.from(referencePromptRepository.findByPromptIdAndUserId(promptId, userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "prompt를 찾을 수 없습니다.")));
+    }
+
+    @Transactional
+    public List<ReferenceCategoryResponse> listCategories(UUID userId) {
+        requireUserId(userId);
+        return referenceCategoryRepository.findAllByUserIdOrderByNameAsc(userId).stream()
+                .map(ReferenceCategoryResponse::from)
+                .toList();
+    }
+
+    @Transactional
+    public ReferenceCategoryResponse createCategory(UUID userId, CreateReferenceCategoryRequest request) {
+        requireUserId(userId);
+        List<ReferenceCategory> categories = referenceCategoryRepository.findAllByUserIdOrderByNameAsc(userId);
+        String name = request.name().trim();
+        String normalized = name.toLowerCase(Locale.ROOT);
+        if (categories.size() >= MAX_CATEGORY_COUNT) {
+            throw invalid("사용자 category는 최대 50개까지 생성할 수 있습니다.");
+        }
+        if (referenceCategoryRepository.findByUserIdAndNormalizedName(userId, normalized).isPresent()) {
+            throw invalid("동일한 category 이름이 이미 존재합니다.");
+        }
+        return ReferenceCategoryResponse.from(referenceCategoryRepository.save(ReferenceCategory.create(userId, name, normalized)));
+    }
+
+    /**
+     * Temporal fetchReferenceMetadata callback boundary. This is the only credit gate.
+     */
+    @Transactional
+    public ReferenceAnalysisResponse authorizeAfterMetadata(
+            UUID userId,
+            UUID referenceAnalysisId,
+            double durationSec,
+            List<Map<String, Object>> timecodes
+    ) {
+        ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
+        analysis.markMetadataPending();
+        validateDurationAndTimecodes(durationSec, timecodes);
+        creditService.deductCredit(
+                userId,
+                creditCostPolicy.maxAnalysisCost(),
+                "reference intelligence individual analysis",
+                referenceAnalysisId
+        );
+        analysis.authorizeMetadata(durationSec, timecodes);
+        return ReferenceAnalysisResponse.from(referenceAnalysisRepository.save(analysis));
+    }
+
+    @Transactional
+    public ReferenceAnalysisResponse persistIndividualResult(
+            UUID userId,
+            UUID referenceAnalysisId,
+            Map<String, Object> resultPayload,
+            List<Map<String, Object>> timecodes
+    ) {
+        ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
+        validateDurationAndTimecodes(Objects.requireNonNull(analysis.getDurationSec()), timecodes);
+        analysis.markPersisting();
+        analysis.complete(resultPayload);
+        return ReferenceAnalysisResponse.from(referenceAnalysisRepository.save(analysis));
+    }
+
+    @Transactional
+    public CommonReferenceAnalysisResponse persistCommonResult(
+            UUID userId,
+            UUID commonAnalysisId,
+            Map<String, Object> resultPayload
+    ) {
+        CommonReferenceAnalysis analysis = commonReferenceAnalysisRepository.findByCommonAnalysisIdAndUserId(commonAnalysisId, userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "공통 분석을 찾을 수 없습니다."));
+        analysis.complete(resultPayload);
+        return CommonReferenceAnalysisResponse.from(commonReferenceAnalysisRepository.save(analysis));
+    }
+
+    @Transactional
+    public ReferenceCleanupReceiptResponse recordCleanupReceipt(ReferenceCleanupReceiptResponse receipt) {
+        requireCleanupReceipt(receipt);
+        ReferenceCleanupReceipt existingReceipt = referenceCleanupReceiptRepository
+                .findBySourceIdAndWorkFileIdAndReceiptVersion(
+                        receipt.sourceId(), receipt.workFileId(), receipt.receiptVersion())
+                .orElse(null);
+        if (existingReceipt != null) {
+            if (!existingReceipt.getIdempotencyKey().equals(receipt.idempotencyKey())) {
+                throw invalid("cleanup receipt idempotencyKey가 기존 receipt와 다릅니다.");
+            }
+            return toResponse(existingReceipt);
+        }
+        ReferenceAnalysis analysis = referenceAnalysisRepository.findBySourceId(receipt.sourceId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "cleanup source를 찾을 수 없습니다."));
+        ReferenceCleanupReceipt storedReceipt = ReferenceCleanupReceipt.received(
+                receipt.receiptVersion(), receipt.sourceId(), receipt.workFileId(), receipt.cleanupStatus(),
+                receipt.idempotencyKey(), receipt.deadlineAt(), receipt.recordedAt(), receipt.attempt(),
+                receipt.deletedAt(), receipt.error());
+        referenceCleanupReceiptRepository.save(storedReceipt);
+        analysis.recordCleanup(
+                receipt.cleanupStatus(),
+                receipt.idempotencyKey(),
+                receipt.recordedAt(),
+                receipt.deletedAt(),
+                receipt.attempt(),
+                receipt.error()
+        );
+        referenceAnalysisRepository.save(analysis);
+        return receipt;
+    }
+
+    /**
+     * Records durable cleanup intent and returns the exact AI-owned delete payload.
+     * This method only persists/dispatches the contract; it never touches the file.
+     */
+    @Transactional
+    public ReferenceWorkFileDeletePayload prepareReferenceCleanup(
+            UUID userId,
+            UUID referenceAnalysisId,
+            String workFileId,
+            String workFilePath,
+            UUID persistenceAckId,
+            LocalDateTime failedAt,
+            ReferenceCleanupTrigger trigger,
+            int attempt
+    ) {
+        ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
+        if (!StringUtils.hasText(workFileId) || !StringUtils.hasText(workFilePath) || attempt < 1) {
+            throw invalid("cleanup work file와 attempt가 필요합니다.");
+        }
+        if (trigger != ReferenceCleanupTrigger.persistence_ack && failedAt == null) {
+            throw invalid("failure cleanup에는 failedAt이 필요합니다.");
+        }
+        LocalDateTime deadlineAt = failedAt != null ? failedAt.plusHours(24) : LocalDateTime.now().plusHours(24);
+        if (trigger == ReferenceCleanupTrigger.persistence_ack) {
+            if (analysis.getStatus() != ReferenceAnalysisStatus.COMPLETED || persistenceAckId == null) {
+                throw invalid("persistence_ack는 완료 결과와 persistenceAckId가 필요합니다.");
+            }
+            analysis.prepareCleanup(ReferenceCleanupStatus.PENDING_ACK, workFileId, workFilePath,
+                    persistenceAckId, deadlineAt, attempt);
+        } else if (trigger == ReferenceCleanupTrigger.failure_expiry) {
+            if (analysis.getStatus() != ReferenceAnalysisStatus.FAILED || persistenceAckId != null) {
+                throw invalid("failure_expiry는 ACK 없는 실패 결과에만 허용됩니다.");
+            }
+            analysis.prepareCleanup(ReferenceCleanupStatus.DELETE_PENDING, workFileId, workFilePath,
+                    null, deadlineAt, attempt);
+        } else if (trigger == ReferenceCleanupTrigger.durable_expiry) {
+            if (analysis.getCleanupStatus() != ReferenceCleanupStatus.FAILED_RETRYABLE
+                    || analysis.getCleanupDeadlineAt() == null) {
+                throw invalid("durable_expiry는 첫 물리 삭제 실패 이후에만 허용됩니다.");
+            }
+            deadlineAt = analysis.getCleanupDeadlineAt();
+            analysis.prepareCleanup(ReferenceCleanupStatus.DELETE_PENDING, workFileId, workFilePath,
+                    analysis.getPersistenceAckId(), deadlineAt, attempt);
+        } else {
+            throw invalid("cleanup trigger가 올바르지 않습니다.");
+        }
+        referenceAnalysisRepository.save(analysis);
+        UUID effectivePersistenceAckId = trigger == ReferenceCleanupTrigger.durable_expiry
+                ? analysis.getPersistenceAckId() : persistenceAckId;
+        return new ReferenceWorkFileDeletePayload(
+                ReferenceIntelligenceTemporalContract.DELETE_PAYLOAD_VERSION,
+                analysis.getSourceId(), workFileId, workFilePath, trigger.name(), effectivePersistenceAckId,
+                deadlineAt, "reference-cleanup:" + analysis.getSourceId() + ":" + attempt);
+    }
+
+    private void requireCleanupReceipt(ReferenceCleanupReceiptResponse receipt) {
+        if (receipt == null
+                || !ReferenceIntelligenceTemporalContract.CLEANUP_RECEIPT_VERSION.equals(receipt.receiptVersion())
+                || receipt.sourceId() == null
+                || !StringUtils.hasText(receipt.workFileId())
+                || !StringUtils.hasText(receipt.idempotencyKey())
+                || receipt.deadlineAt() == null
+                || receipt.recordedAt() == null
+                || receipt.attempt() < 0
+                || receipt.cleanupStatus() == null
+                || receipt.cleanupStatus() == ReferenceCleanupStatus.NOT_APPLICABLE
+                || receipt.cleanupStatus() == ReferenceCleanupStatus.PENDING_ACK
+                || receipt.cleanupStatus() == ReferenceCleanupStatus.DELETE_PENDING) {
+            throw invalid("cleanup receipt payload가 올바르지 않습니다.");
+        }
+    }
+
+    private ReferenceCleanupReceiptResponse toResponse(ReferenceCleanupReceipt receipt) {
+        return new ReferenceCleanupReceiptResponse(
+                receipt.getReceiptVersion(), receipt.getSourceId(), receipt.getWorkFileId(),
+                receipt.getCleanupStatus(), receipt.getIdempotencyKey(), receipt.getDeadlineAt(),
+                receipt.getRecordedAt(), receipt.getAttempt(), receipt.getDeletedAt(), receipt.getError());
+    }
+
+    private ReferenceAnalysis ownedIndividual(UUID userId, UUID id) {
+        requireUserId(userId);
+        return referenceAnalysisRepository.findByReferenceAnalysisIdAndUserId(id, userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "individual analysis를 찾을 수 없습니다."));
+    }
+
+    private Set<ReferenceCategory> ownedCategories(UUID userId, Collection<UUID> categoryIds) {
+        LinkedHashSet<ReferenceCategory> categories = new LinkedHashSet<>();
+        for (UUID categoryId : new LinkedHashSet<>(categoryIds)) {
+            categories.add(referenceCategoryRepository.findByCategoryIdAndUserId(categoryId, userId)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "category를 찾을 수 없습니다.")));
+        }
+        if (categories.size() != categoryIds.size()) {
+            throw invalid("categoryIds는 중복될 수 없습니다.");
+        }
+        return categories;
+    }
+
+    private boolean isPro(UUID userId) {
+        return userRepository.findById(userId)
+                .map(User::getMembership)
+                .map(membership -> membership.getGrade() == UserGrade.PRO || membership.getGrade() == UserGrade.PREMIUM)
+                .orElse(false);
+    }
+
+    private void validateDurationAndTimecodes(double durationSec, List<Map<String, Object>> timecodes) {
+        if (!Double.isFinite(durationSec) || durationSec <= 0 || durationSec > MAX_DURATION_SEC) {
+            throw invalid(durationSec > MAX_DURATION_SEC ? "DURATION_EXCEEDED" : "METADATA_UNAVAILABLE");
+        }
+        double previousEnd = 0;
+        if (timecodes == null) {
+            return;
+        }
+        for (Map<String, Object> timecode : timecodes) {
+            double start = number(timecode.get("startTimeSec"));
+            double end = number(timecode.get("endTimeSec"));
+            if (!Double.isFinite(start) || !Double.isFinite(end) || start < 0 || start >= end || end > durationSec || start < previousEnd) {
+                throw invalid("timecode invariant이 올바르지 않습니다.");
+            }
+            previousEnd = end;
+        }
+    }
+
+    private double number(Object value) {
+        if (value instanceof Number number) {
+            return number.doubleValue();
+        }
+        return Double.NaN;
+    }
+
+    private ParsedSource parseSource(String rawUrl) {
+        String value = rawUrl.trim();
+        URI uri;
+        try {
+            uri = URI.create(value);
+        } catch (IllegalArgumentException exception) {
+            throw invalid("sourceUrl 형식이 올바르지 않습니다.");
+        }
+        if (!"https".equalsIgnoreCase(uri.getScheme()) && !"http".equalsIgnoreCase(uri.getScheme())) {
+            throw invalid("http/https URL만 허용됩니다.");
+        }
+        String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.ROOT) : "";
+        String path = uri.getPath() != null ? uri.getPath() : "";
+        String videoId = null;
+        String platform = null;
+        if (host.endsWith("youtube.com") || host.equals("youtu.be")) {
+            platform = "YOUTUBE";
+            videoId = host.equals("youtu.be") ? firstSegment(path) : match(YOUTUBE_ID, path + "?" + uri.getQuery());
+            if (videoId == null && uri.getQuery() != null) {
+                videoId = queryValue(uri.getQuery(), "v");
+            }
+        } else if (host.endsWith("instagram.com")) {
+            platform = "INSTAGRAM";
+            videoId = match(INSTAGRAM_ID, path);
+        } else if (host.endsWith("tiktok.com")) {
+            platform = "TIKTOK";
+            videoId = match(TIKTOK_ID, path);
+        }
+        if (platform == null || !StringUtils.hasText(videoId)) {
+            throw invalid("지원하지 않는 플랫폼 또는 개별 영상 URL입니다.");
+        }
+        return new ParsedSource(value, platform, videoId);
+    }
+
+    private String match(Pattern pattern, String value) {
+        Matcher matcher = pattern.matcher(value != null ? value : "");
+        return matcher.find() ? matcher.group(1) : null;
+    }
+
+    private String firstSegment(String path) {
+        if (path == null) return null;
+        return List.of(path.split("/"))
+                .stream()
+                .filter(StringUtils::hasText)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private String queryValue(String query, String name) {
+        for (String part : query.split("&")) {
+            String[] pair = part.split("=", 2);
+            if (pair.length == 2 && name.equals(pair[0])) {
+                return URLDecoder.decode(pair[1], StandardCharsets.UTF_8);
+            }
+        }
+        return null;
+    }
+
+    private List<UUID> uniqueIds(List<UUID> ids) {
+        List<UUID> unique = new ArrayList<>(new LinkedHashSet<>(ids));
+        if (unique.size() != ids.size()) {
+            throw invalid("sourceIds는 중복될 수 없습니다.");
+        }
+        return unique;
+    }
+
+    private String requireIdempotencyKey(String value) {
+        if (!StringUtils.hasText(value) || value.trim().length() > 128) {
+            throw invalid("Idempotency-Key가 필요합니다.");
+        }
+        return value.trim();
+    }
+
+    private void requireUserId(UUID userId) {
+        if (userId == null) {
+            throw new BusinessException(ErrorCode.LOGIN_REQUIRED);
+        }
+    }
+
+    private String trimToNull(String value) {
+        return StringUtils.hasText(value) ? value.trim() : null;
+    }
+
+    private BusinessException invalid(String message) {
+        return new BusinessException(ErrorCode.INVALID_INPUT_VALUE, message);
+    }
+
+    private record ParsedSource(String normalizedUrl, String platform, String videoId) {
+    }
+}

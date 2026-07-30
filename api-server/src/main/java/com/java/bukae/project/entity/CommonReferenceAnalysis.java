@@ -1,0 +1,92 @@
+package com.java.bukae.project.entity;
+
+import com.java.bukae.common.BaseTimeEntity;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Index;
+import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+@Entity
+@Table(name = "common_reference_analyses", indexes = {
+        @Index(name = "idx_common_reference_analyses_user_created", columnList = "user_id, created_at"),
+        @Index(name = "uk_common_reference_analyses_idempotency", columnList = "user_id, idempotency_key", unique = true)
+})
+@Getter
+@Builder
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@AllArgsConstructor(access = AccessLevel.PRIVATE)
+public class CommonReferenceAnalysis extends BaseTimeEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    @Column(name = "common_analysis_id", nullable = false, columnDefinition = "uuid")
+    private UUID commonAnalysisId;
+
+    @Column(name = "user_id", nullable = false, columnDefinition = "uuid")
+    private UUID userId;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "source_ids", nullable = false, columnDefinition = "jsonb")
+    private List<UUID> sourceIds;
+
+    @Column(length = 200)
+    private String title;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 30)
+    @Builder.Default
+    private CommonReferenceAnalysisStatus status = CommonReferenceAnalysisStatus.QUEUED;
+
+    @Enumerated(EnumType.STRING)
+    @Column(length = 40)
+    private ReferenceFailure failure;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "result_payload", columnDefinition = "jsonb")
+    private Map<String, Object> resultPayload;
+
+    @Column(name = "idempotency_key", nullable = false, length = 128)
+    private String idempotencyKey;
+
+    public static CommonReferenceAnalysis create(
+            UUID userId,
+            List<UUID> sourceIds,
+            String title,
+            String idempotencyKey
+    ) {
+        return CommonReferenceAnalysis.builder()
+                .commonAnalysisId(UUID.randomUUID())
+                .userId(userId)
+                .sourceIds(List.copyOf(sourceIds))
+                .title(title)
+                .idempotencyKey(idempotencyKey)
+                .build();
+    }
+
+    public void complete(Map<String, Object> resultPayload) {
+        this.resultPayload = resultPayload;
+        this.status = CommonReferenceAnalysisStatus.COMPLETED;
+        this.failure = null;
+    }
+
+    public void fail(ReferenceFailure failure) {
+        this.status = CommonReferenceAnalysisStatus.FAILED;
+        this.failure = failure;
+    }
+}

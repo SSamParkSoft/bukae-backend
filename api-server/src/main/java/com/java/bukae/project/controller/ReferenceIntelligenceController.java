@@ -1,0 +1,98 @@
+package com.java.bukae.project.controller;
+
+import com.java.bukae.project.dto.request.CreateCommonReferenceAnalysisRequest;
+import com.java.bukae.project.dto.request.CreateReferenceAnalysisRequest;
+import com.java.bukae.project.dto.request.CreateReferencePromptRequest;
+import com.java.bukae.project.dto.response.CommonReferenceAnalysisResponse;
+import com.java.bukae.project.dto.response.ReferenceAnalysisHistoryPageResponse;
+import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
+import com.java.bukae.project.dto.response.ReferencePromptResponse;
+import com.java.bukae.project.entity.ReferenceAnalysisStatus;
+import com.java.bukae.project.service.ReferenceIntelligenceService;
+import com.java.bukae.security.principal.UserPrincipal;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/v1/reference-analyses")
+@RequiredArgsConstructor
+public class ReferenceIntelligenceController {
+
+    private final ReferenceIntelligenceService referenceIntelligenceService;
+
+    @PostMapping
+    public ResponseEntity<ReferenceAnalysisResponse> createIndividual(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody CreateReferenceAnalysisRequest request
+    ) {
+        return ResponseEntity.ok(referenceIntelligenceService.createIndividual(principal.getId(), request, idempotencyKey));
+    }
+
+    @GetMapping("/{referenceAnalysisId}")
+    public ResponseEntity<ReferenceAnalysisResponse> getIndividual(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable UUID referenceAnalysisId
+    ) {
+        return ResponseEntity.ok(referenceIntelligenceService.getIndividual(principal.getId(), referenceAnalysisId));
+    }
+
+    @GetMapping
+    public ResponseEntity<ReferenceAnalysisHistoryPageResponse> history(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) ReferenceAnalysisStatus status,
+            @RequestParam(defaultValue = "CREATED_AT_DESC") String sort,
+            @RequestParam(required = false) UUID categoryId
+    ) {
+        return ResponseEntity.ok(referenceIntelligenceService.history(
+                principal.getId(), page, size, status, sort, categoryId));
+    }
+
+    @PostMapping("/common")
+    public ResponseEntity<CommonReferenceAnalysisResponse> createCommon(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody CreateCommonReferenceAnalysisRequest request
+    ) {
+        return ResponseEntity.ok(referenceIntelligenceService.createCommon(principal.getId(), request, idempotencyKey));
+    }
+
+    @GetMapping("/common/{commonAnalysisId}")
+    public ResponseEntity<CommonReferenceAnalysisResponse> getCommon(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable UUID commonAnalysisId
+    ) {
+        return ResponseEntity.ok(referenceIntelligenceService.getCommon(principal.getId(), commonAnalysisId));
+    }
+
+    @PostMapping("/prompts")
+    public ResponseEntity<ReferencePromptResponse> createPrompt(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody CreateReferencePromptRequest request
+    ) {
+        return ResponseEntity.ok(referenceIntelligenceService.createPrompt(principal.getId(), request, idempotencyKey));
+    }
+
+    @GetMapping("/prompts/{promptId}")
+    public ResponseEntity<ReferencePromptResponse> getPrompt(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable UUID promptId
+    ) {
+        return ResponseEntity.ok(referenceIntelligenceService.getPrompt(principal.getId(), promptId));
+    }
+}

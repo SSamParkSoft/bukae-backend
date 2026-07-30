@@ -1,0 +1,14 @@
+package com.java.bukae.project.entity;
+
+public enum ReferenceFailure {
+    INVALID_INPUT,
+    UNSUPPORTED_PLATFORM,
+    METADATA_UNAVAILABLE,
+    DURATION_EXCEEDED,
+    SOURCE_UNAVAILABLE,
+    ANALYSIS_FAILED,
+    PERSISTENCE_FAILED,
+    CLEANUP_FAILED,
+    EXPIRED,
+    INTERNAL
+}

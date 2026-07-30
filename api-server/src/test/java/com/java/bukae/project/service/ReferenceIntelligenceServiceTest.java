@@ -1,0 +1,181 @@
+package com.java.bukae.project.service;
+
+import com.java.bukae.exception.BusinessException;
+import com.java.bukae.project.dto.request.CreateCommonReferenceAnalysisRequest;
+import com.java.bukae.project.dto.response.ReferenceCleanupReceiptResponse;
+import com.java.bukae.project.entity.ReferenceAnalysis;
+import com.java.bukae.project.entity.ReferenceAnalysisStatus;
+import com.java.bukae.project.entity.ReferenceCleanupStatus;
+import com.java.bukae.project.entity.ReferenceCleanupTrigger;
+import com.java.bukae.project.entity.ReferenceFailure;
+import com.java.bukae.project.entity.ReferenceCategory;
+import com.java.bukae.project.repository.CommonReferenceAnalysisRepository;
+import com.java.bukae.project.repository.ReferenceAnalysisRepository;
+import com.java.bukae.project.repository.ReferenceCategoryRepository;
+import com.java.bukae.project.repository.ReferenceCleanupReceiptRepository;
+import com.java.bukae.project.repository.ReferencePromptRepository;
+import com.java.bukae.project.workflow.reference.ReferenceIntelligenceTemporalContract;
+import com.java.bukae.user.entity.account.Membership;
+import com.java.bukae.user.entity.account.User;
+import com.java.bukae.user.entity.account.UserGrade;
+import com.java.bukae.user.repository.account.UserRepository;
+import com.java.bukae.user.service.credit.CreditCostPolicy;
+import com.java.bukae.user.service.credit.CreditService;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+
+@ExtendWith(MockitoExtension.class)
+class ReferenceIntelligenceServiceTest {
+
+    @Mock private ReferenceAnalysisRepository referenceAnalysisRepository;
+    @Mock private CommonReferenceAnalysisRepository commonReferenceAnalysisRepository;
+    @Mock private ReferencePromptRepository referencePromptRepository;
+    @Mock private ReferenceCategoryRepository referenceCategoryRepository;
+    @Mock private ReferenceCleanupReceiptRepository referenceCleanupReceiptRepository;
+    @Mock private UserRepository userRepository;
+    @Mock private CreditService creditService;
+    @Mock private CreditCostPolicy creditCostPolicy;
+
+    @InjectMocks private ReferenceIntelligenceService service;
+
+    @Test
+    void commonAnalysis_requiresExactlyTwoSourcesForBetaAndAllowsThreeForPro() {
+        UUID betaUser = UUID.randomUUID();
+        UUID source1 = UUID.randomUUID();
+        UUID source2 = UUID.randomUUID();
+        given(userRepository.findById(betaUser)).willReturn(Optional.empty());
+        given(referenceAnalysisRepository.findAllBySourceIdInAndUserId(any(), any()))
+                .willReturn(List.of(completed(source1), completed(source2)));
+        given(commonReferenceAnalysisRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+
+        assertThatThrownBy(() -> service.createCommon(betaUser,
+                new CreateCommonReferenceAnalysisRequest(List.of(source1), null), "beta-one"))
+                .isInstanceOf(BusinessException.class);
+        service.createCommon(betaUser,
+                new CreateCommonReferenceAnalysisRequest(List.of(source1, source2), null), "beta-two");
+
+        UUID proUser = UUID.randomUUID();
+        UUID source3 = UUID.randomUUID();
+        User pro = User.builder()
+                .id(proUser).email("pro@example.com").name("pro")
+                .provider("test").providerId("pro")
+                .membership(new Membership(UserGrade.PRO, LocalDateTime.now().plusDays(1), false))
+                .build();
+        given(userRepository.findById(proUser)).willReturn(Optional.of(pro));
+        given(referenceAnalysisRepository.findAllBySourceIdInAndUserId(any(), any()))
+                .willReturn(List.of(completed(source1), completed(source2), completed(source3)));
+        service.createCommon(proUser,
+                new CreateCommonReferenceAnalysisRequest(List.of(source1, source2, source3), null), "pro-three");
+    }
+
+    @Test
+    void metadataGate_rejectsBeforeCreditAndValidMetadataAuthorizesExistingBenchmarkCreditPath() {
+        UUID userId = UUID.randomUUID();
+        UUID analysisId = UUID.randomUUID();
+        ReferenceAnalysis analysis = ReferenceAnalysis.create(
+                userId, UUID.randomUUID(), "https://youtu.be/video", "YOUTUBE", "video",
+                "title", null, "key", Set.of());
+        given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserId(analysisId, userId))
+                .willReturn(Optional.of(analysis));
+        given(referenceAnalysisRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        given(creditCostPolicy.maxAnalysisCost()).willReturn(100L);
+
+        assertThatThrownBy(() -> service.authorizeAfterMetadata(userId, analysisId, 181, List.of()))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("DURATION_EXCEEDED");
+        verify(creditService, never()).deductCredit(any(), any(), any(), any());
+
+        service.authorizeAfterMetadata(userId, analysisId, 120, List.of(
+                Map.of("startTimeSec", 0, "endTimeSec", 10)));
+        verify(creditService).deductCredit(userId, 100L,
+                "reference intelligence individual analysis", analysisId);
+        assertThat(analysis.getStatus()).isEqualTo(ReferenceAnalysisStatus.ANALYZING);
+    }
+
+    @Test
+    void cleanupLifecycle_keepsBackendDurableAndPreservesSourceIdAcrossBothBranches() {
+        UUID userId = UUID.randomUUID();
+        UUID analysisId = UUID.randomUUID();
+        UUID sourceId = UUID.randomUUID();
+        UUID ackId = UUID.randomUUID();
+        ReferenceAnalysis completed = completed(sourceId);
+        given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserId(analysisId, userId))
+                .willReturn(Optional.of(completed));
+        given(referenceAnalysisRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+
+        var successDispatch = service.prepareReferenceCleanup(userId, analysisId, "wf-1", "/tmp/ai/wf-1",
+                ackId, null, ReferenceCleanupTrigger.persistence_ack, 1);
+        assertThat(successDispatch.sourceId()).isEqualTo(sourceId);
+        assertThat(successDispatch.trigger()).isEqualTo("persistence_ack");
+        assertThat(successDispatch.persistenceAckId()).isEqualTo(ackId);
+
+        ReferenceAnalysis failed = ReferenceAnalysis.create(
+                userId, sourceId, "https://youtu.be/video", "YOUTUBE", "video",
+                "title", null, "key-failed", Set.of());
+        failed.fail(ReferenceFailure.ANALYSIS_FAILED);
+        given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserId(analysisId, userId))
+                .willReturn(Optional.of(failed));
+        LocalDateTime failedAt = LocalDateTime.of(2026, 7, 30, 12, 0);
+        var failureDispatch = service.prepareReferenceCleanup(userId, analysisId, "wf-2", "/tmp/ai/wf-2",
+                null, failedAt, ReferenceCleanupTrigger.failure_expiry, 1);
+        assertThat(failureDispatch.sourceId()).isEqualTo(sourceId);
+        assertThat(failureDispatch.persistenceAckId()).isNull();
+        assertThat(failureDispatch.expiresAt()).isEqualTo(failedAt.plusHours(24));
+
+        failed.recordCleanup(ReferenceCleanupStatus.FAILED_RETRYABLE, "retry-key",
+                failedAt.plusHours(1), null, 1, "AI unavailable");
+        var retryDispatch = service.prepareReferenceCleanup(userId, analysisId, "wf-2", "/tmp/ai/wf-2",
+                null, failedAt, ReferenceCleanupTrigger.durable_expiry, 2);
+        assertThat(retryDispatch.trigger()).isEqualTo("durable_expiry");
+        assertThat(retryDispatch.sourceId()).isEqualTo(sourceId);
+    }
+
+    @Test
+    void cleanupReceipt_isIdempotentAndStoresCanonicalVersion() {
+        UUID sourceId = UUID.randomUUID();
+        ReferenceAnalysis analysis = completed(sourceId);
+        given(referenceCleanupReceiptRepository.findBySourceIdAndWorkFileIdAndReceiptVersion(
+                sourceId, "wf-1", ReferenceIntelligenceTemporalContract.CLEANUP_RECEIPT_VERSION))
+                .willReturn(Optional.empty());
+        given(referenceAnalysisRepository.findBySourceId(sourceId)).willReturn(Optional.of(analysis));
+        given(referenceCleanupReceiptRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        given(referenceAnalysisRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        LocalDateTime now = LocalDateTime.now();
+        ReferenceCleanupReceiptResponse receipt = new ReferenceCleanupReceiptResponse(
+                ReferenceIntelligenceTemporalContract.CLEANUP_RECEIPT_VERSION, sourceId, "wf-1",
+                ReferenceCleanupStatus.DELETED, "receipt-key", now.plusHours(24), now, 1, now, null);
+
+        assertThat(service.recordCleanupReceipt(receipt)).isEqualTo(receipt);
+        assertThat(analysis.getCleanupStatus()).isEqualTo(ReferenceCleanupStatus.DELETED);
+        verify(referenceCleanupReceiptRepository).save(any());
+    }
+
+    private ReferenceAnalysis completed(UUID sourceId) {
+        ReferenceAnalysis analysis = ReferenceAnalysis.create(
+                UUID.randomUUID(), sourceId, "https://youtu.be/video", "YOUTUBE", "video",
+                "title", null, "key-" + sourceId, Set.<ReferenceCategory>of());
+        analysis.authorizeMetadata(120, List.of());
+        analysis.markPersisting();
+        analysis.complete(Map.of(
+                "schemaVersion", "reference-individual.v1",
+                "summary3Lines", List.of("one", "two", "three")));
+        return analysis;
+    }
+}
