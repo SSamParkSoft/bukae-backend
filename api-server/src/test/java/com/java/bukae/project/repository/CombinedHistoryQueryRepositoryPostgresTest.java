@@ -1,0 +1,191 @@
+package com.java.bukae.project.repository;
+
+import com.java.bukae.config.JpaConfig;
+import com.java.bukae.project.entity.Project;
+import com.java.bukae.project.entity.ProjectCurrentStep;
+import com.java.bukae.project.entity.ProjectPlatformType;
+import com.java.bukae.project.entity.ProjectRetentionPlan;
+import com.java.bukae.project.entity.ProjectStatus;
+import com.java.bukae.project.entity.ReferenceAnalysis;
+import com.java.bukae.project.entity.ReferenceCategory;
+import com.java.bukae.project.repository.ReferenceCategoryRepository;
+import com.java.bukae.user.entity.account.User;
+import com.java.bukae.user.repository.account.UserRepository;
+import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@Tag("postgres")
+@DataJpaTest
+@Testcontainers(disabledWithoutDocker = true)
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@Import(JpaConfig.class)
+class CombinedHistoryQueryRepositoryPostgresTest {
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
+
+    @DynamicPropertySource
+    static void registerPostgresProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("spring.datasource.driver-class-name", POSTGRES::getDriverClassName);
+        registry.add("spring.jpa.database-platform", () -> "org.hibernate.dialect.PostgreSQLDialect");
+        registry.add("spring.jpa.hibernate.ddl-auto", () -> "create");
+        registry.add("spring.flyway.enabled", () -> "false");
+    }
+
+    @Autowired
+    private ProjectRepository projectRepository;
+    @Autowired
+    private UserRepository userRepository;
+    @Autowired
+    private ReferenceCategoryRepository referenceCategoryRepository;
+    @Autowired
+    private EntityManager entityManager;
+
+    @Test
+    void combinedHistory_shouldUseGlobalUnionPaginationAndOneDistinctReferenceRow() {
+        UUID userId = persistUser();
+        LocalDateTime projectStartedAt = LocalDateTime.of(2026, 7, 25, 9, 0);
+        UUID projectGenerationId = UUID.randomUUID();
+        Project project = Project.create(userId, "project-history");
+        project.updateStatus(ProjectStatus.COMPLETED, ProjectCurrentStep.RESULT);
+        project.capturePlatformSnapshot(ProjectPlatformType.YOUTUBE);
+        project.captureRetentionSnapshot(
+                projectGenerationId,
+                ProjectPlatformType.YOUTUBE,
+                projectGenerationId,
+                ProjectRetentionPlan.BETA,
+                projectStartedAt,
+                projectStartedAt.plusDays(30));
+        projectRepository.saveAndFlush(project);
+
+        ReferenceCategory firstCategory = persistCategory(userId, "first");
+        ReferenceCategory secondCategory = persistCategory(userId, "second");
+        ReferenceAnalysis reference = ReferenceAnalysis.create(
+                userId,
+                UUID.randomUUID(),
+                "https://youtu.be/reference",
+                "YOUTUBE",
+                "video-1",
+                "reference-history",
+                null,
+                "history-reference-1",
+                Set.of(secondCategory, firstCategory));
+        ReferenceAnalysis otherReference = ReferenceAnalysis.create(
+                userId,
+                UUID.randomUUID(),
+                "https://www.instagram.com/reel/reference",
+                "INSTAGRAM",
+                "reel-1",
+                "other-reference",
+                null,
+                "history-reference-2",
+                Set.of());
+        entityManager.persist(reference);
+        entityManager.persist(otherReference);
+        entityManager.flush();
+        entityManager.createNativeQuery("""
+                UPDATE reference_analyses
+                SET created_at = CASE WHEN reference_analysis_id = :referenceId
+                                      THEN TIMESTAMP '2026-07-26 09:00:00'
+                                      ELSE TIMESTAMP '2026-07-27 09:00:00' END,
+                    updated_at = created_at
+                WHERE reference_analysis_id IN (:referenceId, :otherReferenceId)
+                """)
+                .setParameter("referenceId", reference.getReferenceAnalysisId())
+                .setParameter("otherReferenceId", otherReference.getReferenceAnalysisId())
+                .executeUpdate();
+        entityManager.clear();
+
+        Page<CombinedHistoryRowProjection> page = projectRepository.findCombinedHistory(
+                userId,
+                null,
+                "NEWEST",
+                false,
+                LocalDateTime.of(2026, 8, 1, 0, 0),
+                PageRequest.of(0, 2));
+
+        assertThat(page.getTotalElements()).isEqualTo(3);
+        assertThat(page.getContent()).hasSize(2);
+        CombinedHistoryRowProjection newestReference = page.getContent().getFirst();
+        assertThat(newestReference.getItemType()).isEqualTo("REFERENCE");
+        assertThat(newestReference.getReferenceAnalysisId()).isEqualTo(otherReference.getReferenceAnalysisId());
+
+        Page<CombinedHistoryRowProjection> secondPage = projectRepository.findCombinedHistory(
+                userId,
+                null,
+                "NEWEST",
+                false,
+                LocalDateTime.of(2026, 8, 1, 0, 0),
+                PageRequest.of(1, 2));
+        assertThat(secondPage.getTotalElements()).isEqualTo(3);
+        assertThat(secondPage.getContent()).hasSize(1);
+
+        CombinedHistoryRowProjection referenceRow = findReference(page, secondPage, reference.getReferenceAnalysisId());
+        assertThat(referenceRow.getCategoryIds())
+                .containsExactlyInAnyOrder(firstCategory.getCategoryId(), secondCategory.getCategoryId());
+
+        Page<CombinedHistoryRowProjection> youtubeOnly = projectRepository.findCombinedHistory(
+                userId,
+                "YOUTUBE",
+                "OLDEST",
+                false,
+                LocalDateTime.of(2026, 8, 1, 0, 0),
+                PageRequest.of(0, 20));
+        assertThat(youtubeOnly.getTotalElements()).isEqualTo(2);
+        assertThat(youtubeOnly.getContent())
+                .extracting(CombinedHistoryRowProjection::getItemType)
+                .containsExactly("PROJECT", "REFERENCE");
+    }
+
+    private CombinedHistoryRowProjection findReference(
+            Page<CombinedHistoryRowProjection> firstPage,
+            Page<CombinedHistoryRowProjection> secondPage,
+            UUID referenceAnalysisId
+    ) {
+        return java.util.stream.Stream.concat(firstPage.getContent().stream(), secondPage.getContent().stream())
+                .filter(row -> referenceAnalysisId.equals(row.getReferenceAnalysisId()))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private UUID persistUser() {
+        String unique = UUID.randomUUID().toString();
+        return userRepository.saveAndFlush(User.builder()
+                .email("combined-history-" + unique + "@example.com")
+                .name("combined-history")
+                .provider("test")
+                .providerId("combined-history-" + unique)
+                .build()).getId();
+    }
+
+    private ReferenceCategory persistCategory(UUID userId, String suffix) {
+        String name = "category-" + suffix + "-" + UUID.randomUUID().toString().substring(0, 8);
+        ReferenceCategory category = ReferenceCategory.create(
+                userId,
+                name,
+                name);
+        return referenceCategoryRepository.saveAndFlush(category);
+    }
+}

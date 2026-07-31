@@ -267,3 +267,32 @@ POST /api/v1/projects/{projectId}/generations
 retry attempt id는 backend/AI worker 내부 계약이다. 프론트는 `attemptId`를 생성하거나 전달하지 않는다.
 retry API가 200을 반환하면 기존 failure는 clear된 것으로 보고 같은 조회 API polling을 재개한다.
 늦게 도착한 이전 attempt callback은 backend에서 stale callback으로 무시된다.
+
+## 통합 History
+
+인증된 사용자의 완료 Project와 진행 중·완료·실패·만료 Reference 분석을 하나의 전역 페이지로 조회한다.
+기존 Project 전용 history와 Reference history endpoint는 호환성을 위해 유지한다.
+
+```http
+GET /api/v1/history?page=0&size=5&platform=YOUTUBE&sort=NEWEST
+```
+
+- `page`: 0-based, 기본값 `0`
+- `size`: `1..20`, 기본값 `5`
+- `platform`: 선택값 `INSTAGRAM|YOUTUBE|TIKTOK`; 생략하면 전체 플랫폼
+- `sort`: `NEWEST|OLDEST`, 기본값 `NEWEST`
+- 모든 필터·정렬·페이지 계산은 Project와 Reference를 합친 결과에 한 번 적용한다.
+- 같은 `occurredAt`에서는 `itemType ASC`, `itemId ASC`를 tie-breaker로 사용한다.
+
+응답 item은 `itemType=PROJECT|REFERENCE` discriminator를 가진다.
+
+- `PROJECT`: `project` 안에 기존 `ProjectHistoryItemResponse`의 모든 표시 필드를 유지한다.
+  `project.generationRequestId`는 필수 UUID이며 Frontend는
+  `/shooting-guide?projectId={projectId}&generationRequestId={generationRequestId}&mode=history`로 이동한다.
+- `REFERENCE`: `reference.referenceAnalysisId`, `sourceId`, title, platform, platformVideoId,
+  status, failure, createdAt, updatedAt, categoryIds를 제공하며 Frontend는
+  `/reference?referenceAnalysisId={referenceAnalysisId}`로 이동한다.
+- transport에는 Frontend navigation `href`를 넣지 않는다.
+- Reference category join은 서버에서 `DISTINCT` UUID 배열로 집계하므로 category 수에 따라 item/count/page가 중복되지 않는다.
+- Reference status는 `QUEUED|METADATA_PENDING|ANALYZING|PERSISTING|COMPLETED|FAILED|EXPIRED`를 그대로 전달한다.
+- 응답 envelope는 `items`, `page`, `size`, `totalElements`, `totalPages`, `hasPrevious`, `hasNext`를 포함한다.

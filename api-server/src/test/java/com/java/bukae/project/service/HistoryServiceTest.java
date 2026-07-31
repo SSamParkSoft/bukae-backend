@@ -1,0 +1,130 @@
+package com.java.bukae.project.service;
+
+import com.java.bukae.project.dto.ProjectHistoryPlatform;
+import com.java.bukae.project.dto.ProjectHistorySort;
+import com.java.bukae.project.dto.response.CombinedHistoryItemResponse;
+import com.java.bukae.project.dto.response.CombinedHistoryPageResponse;
+import com.java.bukae.project.dto.response.ProjectHistoryItemResponse;
+import com.java.bukae.project.entity.Project;
+import com.java.bukae.project.repository.CombinedHistoryRowProjection;
+import com.java.bukae.project.repository.ProjectRepository;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+
+@ExtendWith(MockitoExtension.class)
+class HistoryServiceTest {
+
+    @Mock
+    private ProjectRepository projectRepository;
+    @Mock
+    private ProjectRetentionFeatureGate projectRetentionFeatureGate;
+    @Mock
+    private ProjectHistoryItemMapper projectHistoryItemMapper;
+    @Mock
+    private Clock applicationClock;
+
+    @Test
+    void getHistory_shouldMapProjectAndReferenceUnionWithGlobalPageMetadata() {
+        UUID userId = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        UUID generationRequestId = UUID.randomUUID();
+        UUID referenceAnalysisId = UUID.randomUUID();
+        UUID sourceId = UUID.randomUUID();
+        UUID categoryA = UUID.randomUUID();
+        UUID categoryB = UUID.randomUUID();
+        LocalDateTime now = LocalDateTime.of(2026, 8, 1, 12, 0);
+        Project project = Project.builder()
+                .projectId(projectId)
+                .userId(userId)
+                .build();
+        ProjectHistoryItemResponse projectResponse = new ProjectHistoryItemResponse(
+                projectId,
+                "프로젝트 제목",
+                "https://example.com/project",
+                "https://storage.example/thumb.jpg",
+                "대표 문구",
+                12.5,
+                generationRequestId,
+                "COMPLETED",
+                now.minusDays(2),
+                now.minusDays(1),
+                "YOUTUBE",
+                now.minusDays(1),
+                "BETA",
+                now.plusDays(28),
+                28,
+                "ACTIVE"
+        );
+        CombinedHistoryRowProjection projectRow = mock(CombinedHistoryRowProjection.class);
+        given(projectRow.getItemType()).willReturn("PROJECT");
+        given(projectRow.getItemId()).willReturn(projectId);
+        given(projectRow.getProjectId()).willReturn(projectId);
+        given(projectRow.getOccurredAt()).willReturn(now.minusDays(2));
+
+        CombinedHistoryRowProjection referenceRow = mock(CombinedHistoryRowProjection.class);
+        given(referenceRow.getItemType()).willReturn("REFERENCE");
+        given(referenceRow.getItemId()).willReturn(referenceAnalysisId);
+        given(referenceRow.getReferenceAnalysisId()).willReturn(referenceAnalysisId);
+        given(referenceRow.getSourceId()).willReturn(sourceId);
+        given(referenceRow.getReferenceTitle()).willReturn("레퍼런스 제목");
+        given(referenceRow.getReferencePlatform()).willReturn("YOUTUBE");
+        given(referenceRow.getReferencePlatformVideoId()).willReturn("video-1");
+        given(referenceRow.getReferenceStatus()).willReturn("QUEUED");
+        given(referenceRow.getReferenceCreatedAt()).willReturn(now.minusDays(1));
+        given(referenceRow.getReferenceUpdatedAt()).willReturn(now.minusHours(1));
+        given(referenceRow.getOccurredAt()).willReturn(now.minusDays(1));
+        given(referenceRow.getCategoryIds()).willReturn(new UUID[]{categoryB, categoryA, categoryB});
+
+        PageRequest pageRequest = PageRequest.of(0, 2);
+        given(projectRetentionFeatureGate.enforcementEnabled()).willReturn(false);
+        given(applicationClock.instant()).willReturn(Instant.parse("2026-08-01T03:00:00Z"));
+        given(projectRepository.findCombinedHistory(
+                userId, "YOUTUBE", "OLDEST", false, now, pageRequest
+        )).willReturn(new PageImpl<>(List.of(projectRow, referenceRow), pageRequest, 7));
+        given(projectRepository.findAllById(List.of(projectId))).willReturn(List.of(project));
+        given(projectHistoryItemMapper.toResponse(project)).willReturn(projectResponse);
+
+        CombinedHistoryPageResponse response = new HistoryService(
+                projectRepository,
+                projectRetentionFeatureGate,
+                projectHistoryItemMapper,
+                applicationClock
+        ).getHistory(userId, ProjectHistoryPlatform.YOUTUBE, ProjectHistorySort.OLDEST, -1, 2);
+
+        assertThat(response.page()).isZero();
+        assertThat(response.size()).isEqualTo(2);
+        assertThat(response.totalElements()).isEqualTo(7);
+        assertThat(response.totalPages()).isEqualTo(4);
+        assertThat(response.hasPrevious()).isFalse();
+        assertThat(response.hasNext()).isTrue();
+        assertThat(response.items()).hasSize(2);
+        assertThat(response.items().get(0).itemType()).isEqualTo(CombinedHistoryItemResponse.ItemType.PROJECT);
+        assertThat(response.items().get(0).project()).isSameAs(projectResponse);
+        assertThat(response.items().get(0).project().generationRequestId()).isEqualTo(generationRequestId);
+        assertThat(response.items().get(1).itemType()).isEqualTo(CombinedHistoryItemResponse.ItemType.REFERENCE);
+        assertThat(response.items().get(1).status()).isEqualTo("QUEUED");
+        assertThat(response.items().get(1).reference().categoryIds())
+                .containsExactlyElementsOf(List.of(categoryA, categoryB).stream().sorted().toList());
+        assertThat(response.items().get(1).reference().failure()).isNull();
+        verify(projectRepository).findCombinedHistory(
+                userId, "YOUTUBE", "OLDEST", false, now, pageRequest
+        );
+    }
+}

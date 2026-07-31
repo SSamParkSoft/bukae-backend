@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-public interface ProjectRepository extends JpaRepository<Project, UUID>, ProjectHistoryQueryRepository {
+public interface ProjectRepository extends JpaRepository<Project, UUID>, ProjectHistoryQueryRepository, CombinedHistoryQueryRepository {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Project p where p.projectId = :projectId")

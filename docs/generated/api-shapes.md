@@ -95,3 +95,68 @@
 - `FailureSurfaceResponse`
 
 자세한 필드는 실제 DTO 클래스를 기준으로 본다.
+
+## CombinedHistoryPageResponse
+
+`GET /api/v1/history`의 인증된 사용자 전역 history 응답이다.
+
+```json
+{
+  "items": [
+    {
+      "itemType": "PROJECT|REFERENCE",
+      "itemId": "uuid",
+      "status": "COMPLETED|QUEUED|METADATA_PENDING|ANALYZING|PERSISTING|FAILED|EXPIRED",
+      "occurredAt": "2026-08-01T12:00:00",
+      "project": {
+        "projectId": "uuid",
+        "title": "string|null",
+        "benchmarkUrl": "string|null",
+        "thumbnailUrl": "string|null",
+        "mainText": "string|null",
+        "durationSeconds": 12.5,
+        "generationRequestId": "uuid",
+        "generationStatus": "COMPLETED",
+        "createdAt": "2026-08-01T12:00:00",
+        "updatedAt": "2026-08-01T12:00:00",
+        "platformType": "YOUTUBE|null",
+        "generationCompletedAt": "2026-08-01T12:00:00|null",
+        "retentionPlan": "BETA|null",
+        "expiresAt": "2026-08-31T12:00:00|null",
+        "remainingDays": 30,
+        "retentionStatus": "ACTIVE|null"
+      },
+      "reference": null
+    },
+    {
+      "itemType": "REFERENCE",
+      "itemId": "uuid",
+      "status": "QUEUED",
+      "occurredAt": "2026-08-01T12:00:00",
+      "project": null,
+      "reference": {
+        "referenceAnalysisId": "uuid",
+        "sourceId": "uuid",
+        "title": "string",
+        "platform": "YOUTUBE",
+        "platformVideoId": "string",
+        "status": "QUEUED",
+        "failure": null,
+        "createdAt": "2026-08-01T12:00:00",
+        "updatedAt": "2026-08-01T12:00:00",
+        "categoryIds": ["uuid"]
+      }
+    }
+  ],
+  "page": 0,
+  "size": 5,
+  "totalElements": 2,
+  "totalPages": 1,
+  "hasPrevious": false,
+  "hasNext": false
+}
+```
+
+`href`는 transport field가 아니다. Frontend navigation은 Project의 필수
+`generationRequestId`로 `/shooting-guide?projectId={projectId}&generationRequestId={generationRequestId}&mode=history`,
+Reference의 `referenceAnalysisId`로 `/reference?referenceAnalysisId={referenceAnalysisId}`를 구성한다.
