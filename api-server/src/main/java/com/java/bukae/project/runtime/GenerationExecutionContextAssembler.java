@@ -39,7 +39,10 @@ public class GenerationExecutionContextAssembler {
                 referenceTemplatePreparation != null && referenceTemplatePreparation.getResultPayload() != null
                         ? referenceTemplatePreparation.getResultPayload()
                         : Map.of(),
-                generationRequest.getReferenceTemplatePayload() != null ? generationRequest.getReferenceTemplatePayload() : Map.of(),
+                directBenchmarkAuditMetadata(generationRequest) ? Map.of()
+                        : generationRequest.getReferenceTemplatePayload() != null
+                        ? generationRequest.getReferenceTemplatePayload()
+                        : Map.of(),
                 generationRequest.getPromptBundleVersion(),
                 generationRequest.getModelRouteVersion(),
                 briefVersion.getProjectBrief() != null ? briefVersion.getProjectBrief() : Map.of(),
@@ -51,5 +54,11 @@ public class GenerationExecutionContextAssembler {
                 benchmarkAnalysis.getAnalysisRawPayload() != null ? benchmarkAnalysis.getAnalysisRawPayload() : Map.of(),
                 factSheet.getFactSheetPayload() != null ? factSheet.getFactSheetPayload() : Map.of()
         );
+    }
+
+    private boolean directBenchmarkAuditMetadata(GenerationRequest generationRequest) {
+        return "DIRECT_BENCHMARK_V1".equals(generationRequest.getGenerationMode())
+                && generationRequest.getReferenceTemplatePayload() != null
+                && generationRequest.getReferenceTemplatePayload().containsKey("directIdempotencyKey");
     }
 }

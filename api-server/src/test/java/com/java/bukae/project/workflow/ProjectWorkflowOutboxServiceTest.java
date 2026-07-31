@@ -259,6 +259,40 @@ class ProjectWorkflowOutboxServiceTest {
     }
 
     @Test
+    void enqueue_shouldDeduplicateDirectBenchmarkSignalByIdempotencyHashAndPreserveVersionMetadata() {
+        List<ProjectWorkflowOutbox> savedOutboxes = stubOutboxDedupeStore();
+
+        UUID projectId = UUID.randomUUID();
+        UUID generationRequestId = UUID.randomUUID();
+        UUID briefVersionId = UUID.randomUUID();
+        UUID benchmarkAnalysisId = UUID.randomUUID();
+        ProjectWorkflowCreateGenerationSignal signal = new ProjectWorkflowCreateGenerationSignal(
+                projectId,
+                generationRequestId,
+                briefVersionId,
+                "DIRECT_BENCHMARK_V1",
+                1,
+                "standard",
+                benchmarkAnalysisId,
+                null,
+                Map.of("directIdempotencyKey", "direct-key", "directRequestHash", "hash"),
+                "direct-benchmark-generation.v1",
+                "BENCHMARK",
+                "SHOOTING_GUIDE_SCRIPT_V1"
+        );
+
+        UUID firstOutboxId = service.enqueue(signal, "direct-key:hash");
+        UUID secondOutboxId = service.enqueue(signal, "direct-key:hash");
+
+        assertThat(secondOutboxId).isEqualTo(firstOutboxId);
+        assertThat(savedOutboxes).hasSize(1);
+        assertThat(savedOutboxes.getFirst().getPayload())
+                .containsEntry("payloadVersion", "direct-benchmark-generation.v1")
+                .containsEntry("sourceType", "BENCHMARK")
+                .containsEntry("outputProfile", "SHOOTING_GUIDE_SCRIPT_V1");
+    }
+
+    @Test
     void dispatchDueOutbox_shouldRecoverStaleDispatchingRows() {
         ProjectWorkflowOutbox stale = pendingOutbox();
         stale.markDispatching();

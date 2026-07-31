@@ -17,6 +17,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -37,11 +38,20 @@ public class ProjectGenerationController implements ProjectGenerationControllerD
     public ResponseEntity<GenerationResponse> createGeneration(
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable UUID projectId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody(required = false) CreateGenerationRequest request
     ) {
         CreateGenerationRequest resolvedRequest = request != null
                 ? request
-                : new CreateGenerationRequest(null, null, null, null, null, null, null, null);
+                : new CreateGenerationRequest(null, null, null, null, null, null, null, null, null, null);
+        if (resolvedRequest.isDirectBenchmark()) {
+            return ResponseEntity.ok(projectGenerationService.createGeneration(
+                    projectId,
+                    principal.getId(),
+                    resolvedRequest,
+                    idempotencyKey
+            ));
+        }
         return ResponseEntity.ok(projectGenerationService.createGeneration(projectId, principal.getId(), resolvedRequest));
     }
 

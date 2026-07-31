@@ -46,10 +46,13 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.HexFormat;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -59,6 +62,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.ArgumentMatchers.anyString;
 
 @ExtendWith(MockitoExtension.class)
 class ProjectGenerationServiceTest {
@@ -140,6 +144,150 @@ class ProjectGenerationServiceTest {
         assertThat(response.generationStatus()).isEqualTo(GenerationStatus.PREPARING.name());
         assertThat(response.projectStatus()).isEqualTo(ProjectStatus.GENERATION_IN_PROGRESS.name());
         assertThat(signalCaptor.getValue().briefVersionId()).isEqualTo(fixture.briefVersion.getBriefVersionId());
+    }
+
+    @Test
+    @DisplayName("direct benchmark generation은 완료 분석을 서버에서 검증하고 versioned signal과 idempotency metadata를 남겨야 한다")
+    void createGeneration_shouldStartDirectBenchmarkWithVersionedSignalAndIdempotencyMetadata() {
+        Fixture fixture = Fixture.create();
+        fixture.project.updateStatus(ProjectStatus.BRIEF_APPROVED, ProjectCurrentStep.GENERATION);
+        fixture.project.updateActiveBriefVersion(fixture.briefVersion.getBriefVersionId());
+        UUID benchmarkAnalysisId = UUID.randomUUID();
+        BenchmarkAnalysis analysis = BenchmarkAnalysis.builder()
+                .benchmarkAnalysisId(benchmarkAnalysisId)
+                .projectId(fixture.project.getProjectId())
+                .analysisVersion("benchmark.v1")
+                .status(BenchmarkAnalysisStatus.COMPLETED)
+                .benchmarkProfile(Map.of("hook", "proof"))
+                .benchmarkDna(Map.of("pace", "fast"))
+                .riskReport(Map.of())
+                .build();
+
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(benchmarkAnalysisRepository.findById(benchmarkAnalysisId)).willReturn(Optional.of(analysis));
+        given(briefVersionRepository.findByBriefVersionIdAndProjectId(
+                fixture.briefVersion.getBriefVersionId(), fixture.project.getProjectId()
+        )).willReturn(Optional.of(fixture.briefVersion));
+        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(ProjectView.from(fixture.project)));
+        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(generationRequestRepository.save(any(GenerationRequest.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(projectEventRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        given(generationViewRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(GenerationView.create(fixture.project.getProjectId())));
+        given(generationViewRepository.save(any(GenerationView.class))).willAnswer(invocation -> invocation.getArgument(0));
+
+        String idempotencyKey = "direct-benchmark-1";
+        GenerationResponse response = projectGenerationService.createGeneration(
+                fixture.project.getProjectId(),
+                fixture.userId,
+                CreateGenerationRequest.directBenchmark(benchmarkAnalysisId),
+                idempotencyKey
+        );
+
+        ArgumentCaptor<GenerationRequest> requestCaptor = ArgumentCaptor.forClass(GenerationRequest.class);
+        ArgumentCaptor<ProjectWorkflowCreateGenerationSignal> signalCaptor =
+                ArgumentCaptor.forClass(ProjectWorkflowCreateGenerationSignal.class);
+        verify(generationRequestRepository).save(requestCaptor.capture());
+        verify(projectWorkflowOutboxService).enqueue(signalCaptor.capture(), eq(idempotencyKey + ":" + requestCaptor.getValue().getReferenceTemplatePayload().get("directRequestHash")));
+        verify(creditService).deductCredit(any(), any(), any(), eq(requestCaptor.getValue().getGenerationRequestId()));
+
+        assertThat(response.generationMode()).isEqualTo("DIRECT_BENCHMARK_V1");
+        assertThat(response.benchmarkAnalysisId()).isEqualTo(benchmarkAnalysisId);
+        assertThat(requestCaptor.getValue().getReferenceTemplatePayload())
+                .containsEntry("directSourceType", "BENCHMARK")
+                .containsEntry("directOutputProfile", "SHOOTING_GUIDE_SCRIPT_V1")
+                .containsEntry("directPayloadVersion", "direct-benchmark-generation.v1")
+                .containsEntry("directIdempotencyKey", idempotencyKey)
+                .containsKey("directRequestHash");
+        assertThat(signalCaptor.getValue().generationMode()).isEqualTo("DIRECT_BENCHMARK_V1");
+        assertThat(signalCaptor.getValue().payloadVersion()).isEqualTo("direct-benchmark-generation.v1");
+        assertThat(signalCaptor.getValue().sourceType()).isEqualTo("BENCHMARK");
+        assertThat(signalCaptor.getValue().outputProfile()).isEqualTo("SHOOTING_GUIDE_SCRIPT_V1");
+    }
+
+    @Test
+    @DisplayName("direct benchmark generation idempotency hash가 다르면 기존 key를 재사용하지 않아야 한다")
+    void createGeneration_shouldRejectDirectBenchmarkWhenIdempotencyHashDiffers() {
+        Fixture fixture = Fixture.create();
+        fixture.project.updateStatus(ProjectStatus.BRIEF_APPROVED, ProjectCurrentStep.GENERATION);
+        GenerationRequest existing = GenerationRequest.create(
+                fixture.project.getProjectId(),
+                fixture.briefVersion.getBriefVersionId(),
+                "DIRECT_BENCHMARK_V1",
+                1,
+                "mvp.prompt.v1",
+                "template.route.v1",
+                SelectedCreationMode.STANDARD,
+                UUID.randomUUID(),
+                fixture.project.getPlatformType(),
+                null,
+                Map.of(
+                        "directSourceType", "BENCHMARK",
+                        "directOutputProfile", "SHOOTING_GUIDE_SCRIPT_V1",
+                        "directPayloadVersion", "direct-benchmark-generation.v1",
+                        "directIdempotencyKey", "direct-replay-1",
+                        "directRequestHash", "hash-for-replay"
+                )
+        );
+        existing.updateStatus(GenerationStatus.PREPARING);
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(generationRequestRepository.findDirectByProjectIdAndGenerationModeAndIdempotencyKey(
+                fixture.project.getProjectId(), "DIRECT_BENCHMARK_V1", "direct-replay-1"
+        )).willReturn(Optional.of(existing));
+
+        CreateGenerationRequest request = CreateGenerationRequest.directBenchmark(existing.getBenchmarkAnalysisId());
+        assertThatThrownBy(() -> projectGenerationService.createGeneration(
+                fixture.project.getProjectId(), fixture.userId, request, "direct-replay-1"
+        ))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("다른 direct benchmark generation");
+
+        verify(creditService, never()).deductCredit(any(), any(), any(), any());
+        verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowCreateGenerationSignal.class), anyString());
+    }
+
+    @Test
+    @DisplayName("direct benchmark generation idempotency replay는 기존 request를 반환하고 credit/signal을 중복 생성하지 않아야 한다")
+    void createGeneration_shouldReplayDirectBenchmarkByIdempotencyKey() {
+        Fixture fixture = Fixture.create();
+        UUID benchmarkAnalysisId = UUID.randomUUID();
+        String idempotencyKey = "direct-replay-1";
+        GenerationRequest existing = GenerationRequest.create(
+                fixture.project.getProjectId(),
+                fixture.briefVersion.getBriefVersionId(),
+                "DIRECT_BENCHMARK_V1",
+                1,
+                "mvp.prompt.v1",
+                "template.route.v1",
+                SelectedCreationMode.STANDARD,
+                benchmarkAnalysisId,
+                fixture.project.getPlatformType(),
+                null,
+                Map.of(
+                        "directSourceType", "BENCHMARK",
+                        "directOutputProfile", "SHOOTING_GUIDE_SCRIPT_V1",
+                        "directPayloadVersion", "direct-benchmark-generation.v1",
+                        "directIdempotencyKey", idempotencyKey,
+                        "directRequestHash", directRequestHash(fixture.project.getProjectId(), benchmarkAnalysisId)
+                )
+        );
+        existing.updateStatus(GenerationStatus.PREPARING);
+        given(projectRepository.findById(fixture.project.getProjectId())).willReturn(Optional.of(fixture.project));
+        given(generationRequestRepository.findDirectByProjectIdAndGenerationModeAndIdempotencyKey(
+                fixture.project.getProjectId(), "DIRECT_BENCHMARK_V1", idempotencyKey
+        )).willReturn(Optional.of(existing));
+
+        GenerationResponse response = projectGenerationService.createGeneration(
+                fixture.project.getProjectId(),
+                fixture.userId,
+                CreateGenerationRequest.directBenchmark(benchmarkAnalysisId),
+                idempotencyKey
+        );
+
+        assertThat(response.generationRequestId()).isEqualTo(existing.getGenerationRequestId());
+        verify(creditService, never()).deductCredit(any(), any(), any(), any());
+        verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowCreateGenerationSignal.class), anyString());
+        verify(generationRequestRepository, never()).save(any(GenerationRequest.class));
     }
 
     @Test
@@ -640,6 +788,19 @@ class ProjectGenerationServiceTest {
                     "planning 요약"
             );
             return fixture;
+        }
+    }
+
+    private static String directRequestHash(UUID projectId, UUID benchmarkAnalysisId) {
+        String canonicalRequest = "{\"sourceType\":\"BENCHMARK\","
+                + "\"projectId\":\"" + projectId + "\","
+                + "\"benchmarkAnalysisId\":\"" + benchmarkAnalysisId + "\","
+                + "\"outputProfile\":\"SHOOTING_GUIDE_SCRIPT_V1\"}";
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(canonicalRequest.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception exception) {
+            throw new IllegalStateException(exception);
         }
     }
 

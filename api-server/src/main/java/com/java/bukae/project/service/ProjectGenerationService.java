@@ -48,12 +48,15 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.HexFormat;
 
 @Slf4j
 @Service
@@ -64,6 +67,11 @@ public class ProjectGenerationService {
     private static final String PROMPT_BUNDLE_VERSION = "mvp.prompt.v1";
     private static final String MODEL_ROUTE_VERSION = "template.route.v1";
     private static final int MAX_REFERENCE_TEMPLATE_PAYLOAD_BYTES = 65_536;
+    private static final String DIRECT_SOURCE_TYPE = "BENCHMARK";
+    private static final String DIRECT_OUTPUT_PROFILE = "SHOOTING_GUIDE_SCRIPT_V1";
+    private static final String DIRECT_GENERATION_MODE = "DIRECT_BENCHMARK_V1";
+    private static final String DIRECT_PAYLOAD_VERSION = "direct-benchmark-generation.v1";
+    private static final String DIRECT_OPERATION = "DIRECT_BENCHMARK_GENERATION";
 
     private final ProjectRepository projectRepository;
     private final ProjectRetentionGuard projectRetentionGuard;
@@ -88,7 +96,42 @@ public class ProjectGenerationService {
 
     @Transactional
     public GenerationResponse createGeneration(UUID projectId, UUID userId, CreateGenerationRequest request) {
+        return createGeneration(projectId, userId, request, null);
+    }
+
+    @Transactional
+    public GenerationResponse createGeneration(
+            UUID projectId,
+            UUID userId,
+            CreateGenerationRequest request,
+            String idempotencyKey
+    ) {
+        if (request == null) {
+            request = new CreateGenerationRequest(null, null, null);
+        }
         Project project = findOwnedProjectOrThrow(projectId, userId);
+        DirectRequestMetadata directRequest = request.isDirectBenchmark()
+                ? resolveDirectRequestMetadata(projectId, request, idempotencyKey)
+                : null;
+        if (directRequest != null) {
+            Optional<GenerationRequest> existing = generationRequestRepository
+                    .findDirectByProjectIdAndGenerationModeAndIdempotencyKey(
+                            projectId,
+                            DIRECT_GENERATION_MODE,
+                            directRequest.idempotencyKey()
+                    );
+            if (existing.isPresent()) {
+                GenerationRequest existingRequest = existing.get();
+                String existingHash = directMetadataValue(existingRequest, "directRequestHash");
+                if (!Objects.equals(existingHash, directRequest.requestHash())) {
+                    throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE,
+                            "동일한 Idempotency-Key에 다른 direct benchmark generation 요청이 사용되었습니다.");
+                }
+                log.info("direct benchmark generation idempotency replay: project_id={} generation_request_id={}",
+                        projectId, existingRequest.getGenerationRequestId());
+                return generationResponse(existingRequest, project);
+            }
+        }
         if (project.getStatus() == ProjectStatus.COMPLETED) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "완료된 프로젝트는 다시 생성할 수 없습니다.");
         }
@@ -96,18 +139,25 @@ public class ProjectGenerationService {
         if (project.getPlatformType() == null) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "project platform snapshot이 없어 generation을 재개할 수 없습니다.");
         }
-        if (platformType == null && requireGenerationPlatform) {
+        if (!directRequestPresent(request) && platformType == null && requireGenerationPlatform) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "platformType은 필수입니다.");
         }
-        if (platformType == null) {
+        if (platformType == null && !directRequestPresent(request)) {
             log.warn("generation platform 누락을 compatibility mode로 저장합니다: project_id={}", projectId);
-        } else if (project.getPlatformType() != platformType) {
+        } else if (!directRequestPresent(request) && project.getPlatformType() != platformType) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "platformType과 project platform snapshot이 일치하지 않습니다.");
         }
-        int variantCount = request.variantCount() != null ? request.variantCount() : 1;
-        String generationMode = hasText(request.generationMode()) ? request.generationMode().trim() : "single";
-        GenerationCreationContext creationContext = resolveCreationContext(projectId, request);
-        validatePlatformConsistency(projectId, platformType, creationContext.benchmarkAnalysisId());
+        boolean directBenchmark = directRequest != null;
+        int variantCount = directBenchmark ? 1 : (request.variantCount() != null ? request.variantCount() : 1);
+        String generationMode = directBenchmark
+                ? DIRECT_GENERATION_MODE
+                : (hasText(request.generationMode()) ? request.generationMode().trim() : "single");
+        GenerationCreationContext creationContext = directBenchmark
+                ? resolveDirectBenchmarkContext(projectId, request, directRequest)
+                : resolveCreationContext(projectId, request);
+        if (!directBenchmark) {
+            validatePlatformConsistency(projectId, platformType, creationContext.benchmarkAnalysisId());
+        }
 
         if (project.getStatus() == ProjectStatus.GENERATION_IN_PROGRESS) {
             return resolveDuplicateInFlightGeneration(
@@ -124,12 +174,14 @@ public class ProjectGenerationService {
         commandReservationService.reserveOrThrow(
                 projectId,
                 userId,
-                "request_generation",
-                Map.of(
-                        "briefVersionId", briefVersion.getBriefVersionId().toString(),
-                        "generationMode", generationMode,
-                        "variantCount", variantCount,
-                        "selectedCreationMode", creationContext.selectedCreationMode().wireValue()
+                directBenchmark ? DIRECT_OPERATION : "request_generation",
+                reservationPayload(
+                        projectId,
+                        briefVersion,
+                        generationMode,
+                        variantCount,
+                        creationContext,
+                        directRequest
                 )
         );
 
@@ -166,29 +218,32 @@ public class ProjectGenerationService {
                 generationRequest.getGenerationRequestId()
         );
 
+        Map<String, Object> generationAuditMetadata = generationAuditMetadata(creationContext);
+        Map<String, Object> projectEventPayload = new LinkedHashMap<>();
+        projectEventPayload.put("generationRequestId", generationRequest.getGenerationRequestId().toString());
+        projectEventPayload.put("briefVersionId", briefVersion.getBriefVersionId().toString());
+        projectEventPayload.put("selectedCreationMode", creationContext.selectedCreationMode().wireValue());
+        projectEventPayload.putAll(generationAuditMetadata);
         projectEventRepository.save(ProjectEvent.create(
                 projectId,
                 ProjectEventType.GENERATION_STARTED,
                 "생성이 시작되었습니다.",
-                Map.of(
-                        "generationRequestId", generationRequest.getGenerationRequestId().toString(),
-                        "briefVersionId", briefVersion.getBriefVersionId().toString(),
-                        "selectedCreationMode", creationContext.selectedCreationMode().wireValue()
-                )
+                projectEventPayload
         ));
+        Map<String, Object> productEventPayload = new LinkedHashMap<>();
+        productEventPayload.put("generation_request_id", generationRequest.getGenerationRequestId().toString());
+        productEventPayload.put("brief_version_id", briefVersion.getBriefVersionId().toString());
+        productEventPayload.put("generation_mode", generationMode);
+        productEventPayload.put("variant_count", variantCount);
+        productEventPayload.put("selected_creation_mode", creationContext.selectedCreationMode().wireValue());
+        productEventPayload.putAll(generationAuditMetadata);
         productEventRecorder.recordProjectEvent(
                 "generation:start",
                 userId,
                 projectId,
                 project.getCurrentStep().name(),
                 project.getCategory() != null ? project.getCategory().canonicalName() : null,
-                Map.of(
-                        "generation_request_id", generationRequest.getGenerationRequestId().toString(),
-                        "brief_version_id", briefVersion.getBriefVersionId().toString(),
-                        "generation_mode", generationMode,
-                        "variant_count", variantCount,
-                        "selected_creation_mode", creationContext.selectedCreationMode().wireValue()
-                )
+                productEventPayload
         );
 
         GenerationView generationView = generationViewRepository.findById(projectId)
@@ -217,9 +272,19 @@ public class ProjectGenerationService {
                 creationContext.selectedCreationMode().wireValue(),
                 creationContext.benchmarkAnalysisId(),
                 creationContext.referenceTemplatePreparationId(),
-                creationContext.referenceTemplatePayload()
+                creationContext.referenceTemplatePayload(),
+                directBenchmark ? DIRECT_PAYLOAD_VERSION : null,
+                directBenchmark ? DIRECT_SOURCE_TYPE : null,
+                directBenchmark ? DIRECT_OUTPUT_PROFILE : null
         );
-        projectWorkflowOutboxService.enqueue(generationSignal);
+        if (directRequest != null) {
+            projectWorkflowOutboxService.enqueue(
+                    generationSignal,
+                    directRequest.idempotencyKey() + ":" + directRequest.requestHash()
+            );
+        } else {
+            projectWorkflowOutboxService.enqueue(generationSignal);
+        }
 
         return GenerationResponse.from(
                 generationRequest,
@@ -232,6 +297,131 @@ public class ProjectGenerationService {
                 project.getStatus().name(),
                 project.getCurrentStep().name()
         );
+    }
+
+    private GenerationResponse generationResponse(GenerationRequest generationRequest, Project project) {
+        return GenerationResponse.from(
+                generationRequest,
+                null,
+                null,
+                Map.of(),
+                "",
+                List.of(),
+                null,
+                project.getStatus().name(),
+                project.getCurrentStep().name()
+        );
+    }
+
+    private boolean directRequestPresent(CreateGenerationRequest request) {
+        return request != null && request.isDirectBenchmark();
+    }
+
+    private DirectRequestMetadata resolveDirectRequestMetadata(
+            UUID projectId,
+            CreateGenerationRequest request,
+            String idempotencyKey
+    ) {
+        if (!DIRECT_SOURCE_TYPE.equals(request.sourceType())) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "sourceType은 BENCHMARK만 지원합니다.");
+        }
+        if (!DIRECT_OUTPUT_PROFILE.equals(request.outputProfile())) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "outputProfile은 SHOOTING_GUIDE_SCRIPT_V1만 지원합니다.");
+        }
+        if (request.benchmarkAnalysisId() == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "direct benchmark generation에는 benchmarkAnalysisId가 필요합니다.");
+        }
+        if (request.briefVersionId() != null
+                || request.generationMode() != null
+                || request.variantCount() != null
+                || request.platformType() != null
+                || request.selectedCreationMode() != null
+                || request.referenceTemplatePreparationId() != null
+                || request.referenceTemplatePayload() != null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE,
+                    "direct benchmark generation은 sourceType, benchmarkAnalysisId, outputProfile만 받습니다.");
+        }
+        String normalizedKey = normalizeIdempotencyKey(idempotencyKey);
+        return new DirectRequestMetadata(normalizedKey, directRequestHash(projectId, request.benchmarkAnalysisId()));
+    }
+
+    private String normalizeIdempotencyKey(String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "direct benchmark generation에는 Idempotency-Key가 필요합니다.");
+        }
+        String normalized = idempotencyKey.trim();
+        if (normalized.getBytes(StandardCharsets.UTF_8).length > 128
+                || normalized.chars().anyMatch(value -> value < 0x20 || value > 0x7e)) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "Idempotency-Key는 1-128 ASCII bytes여야 합니다.");
+        }
+        return normalized;
+    }
+
+    private String directRequestHash(UUID projectId, UUID benchmarkAnalysisId) {
+        String canonicalRequest = "{\"sourceType\":\"BENCHMARK\","
+                + "\"projectId\":\"" + projectId + "\","
+                + "\"benchmarkAnalysisId\":\"" + benchmarkAnalysisId + "\","
+                + "\"outputProfile\":\"SHOOTING_GUIDE_SCRIPT_V1\"}";
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(canonicalRequest.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception exception) {
+            throw new IllegalStateException("direct benchmark generation request hash 생성에 실패했습니다.", exception);
+        }
+    }
+
+    private GenerationCreationContext resolveDirectBenchmarkContext(
+            UUID projectId,
+            CreateGenerationRequest request,
+            DirectRequestMetadata directRequest
+    ) {
+        BenchmarkAnalysis analysis = benchmarkAnalysisRepository.findById(request.benchmarkAnalysisId())
+                .filter(candidate -> projectId.equals(candidate.getProjectId()))
+                .filter(candidate -> candidate.getStatus() == BenchmarkAnalysisStatus.COMPLETED)
+                .orElseThrow(() -> new BusinessException(
+                        ErrorCode.INVALID_INPUT_VALUE,
+                        "프로젝트의 완료된 benchmark analysis만 direct generation에 사용할 수 있습니다."
+                ));
+        return new GenerationCreationContext(
+                SelectedCreationMode.STANDARD,
+                analysis.getBenchmarkAnalysisId(),
+                null,
+                directRequest.auditMetadata()
+        );
+    }
+
+    private Map<String, Object> reservationPayload(
+            UUID projectId,
+            BriefVersion briefVersion,
+            String generationMode,
+            int variantCount,
+            GenerationCreationContext creationContext,
+            DirectRequestMetadata directRequest
+    ) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("projectId", projectId.toString());
+        payload.put("briefVersionId", briefVersion.getBriefVersionId().toString());
+        payload.put("generationMode", generationMode);
+        payload.put("variantCount", variantCount);
+        payload.put("selectedCreationMode", creationContext.selectedCreationMode().wireValue());
+        if (directRequest != null) {
+            payload.putAll(directRequest.auditMetadata());
+        }
+        return payload;
+    }
+
+    private Map<String, Object> generationAuditMetadata(GenerationCreationContext creationContext) {
+        if (creationContext.referenceTemplatePayload() == null
+                || !creationContext.referenceTemplatePayload().containsKey("directIdempotencyKey")) {
+            return Map.of();
+        }
+        return new LinkedHashMap<>(creationContext.referenceTemplatePayload());
+    }
+
+    private String directMetadataValue(GenerationRequest generationRequest, String key) {
+        Map<String, Object> payload = generationRequest.getReferenceTemplatePayload();
+        Object value = payload != null ? payload.get(key) : null;
+        return value != null ? value.toString() : null;
     }
 
     private GenerationResponse resolveDuplicateInFlightGeneration(
@@ -536,6 +726,19 @@ public class ProjectGenerationService {
             UUID referenceTemplatePreparationId,
             Map<String, Object> referenceTemplatePayload
     ) {
+    }
+
+    private record DirectRequestMetadata(String idempotencyKey, String requestHash) {
+
+        private Map<String, Object> auditMetadata() {
+            Map<String, Object> metadata = new LinkedHashMap<>();
+            metadata.put("directSourceType", DIRECT_SOURCE_TYPE);
+            metadata.put("directOutputProfile", DIRECT_OUTPUT_PROFILE);
+            metadata.put("directPayloadVersion", DIRECT_PAYLOAD_VERSION);
+            metadata.put("directIdempotencyKey", idempotencyKey);
+            metadata.put("directRequestHash", requestHash);
+            return metadata;
+        }
     }
 
     private Project findOwnedProjectOrThrow(UUID projectId, UUID userId) {

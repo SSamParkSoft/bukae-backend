@@ -125,6 +125,18 @@ public class ProjectWorkflowOutboxService {
         return enqueue(ProjectWorkflowOutboxSignalType.REQUEST_GENERATION, signal.projectId(), "request_generation", signal);
     }
 
+    public UUID enqueue(ProjectWorkflowCreateGenerationSignal signal, String idempotencyKey) {
+        Map<String, Object> payload = objectMapper.convertValue(signal, MAP_TYPE);
+        return enqueue(new ProjectWorkflowCommandEnvelope(
+                ProjectWorkflowOutboxSignalType.REQUEST_GENERATION,
+                signal.projectId(),
+                "request_generation",
+                idempotencyKey,
+                payload,
+                stableDedupePayload(payload)
+        ));
+    }
+
     @Scheduled(fixedDelayString = "${app.temporal.outbox.dispatch-interval-ms:5000}")
     public void dispatchDueOutbox() {
         if (!enabled) {

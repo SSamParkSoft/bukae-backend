@@ -100,5 +100,33 @@ class GenerationExecutionContextAssemblerTest {
         assertThat(response.referenceTemplatePreparationId()).isEqualTo(preparationId);
         assertThat(response.referenceTemplatePayload()).isEqualTo(userPayload);
         assertThat(response.referenceTemplatePreparation()).containsKey("generationContext");
+
+        GenerationRequest directRequest = GenerationRequest.create(
+                projectId,
+                briefVersion.getBriefVersionId(),
+                "DIRECT_BENCHMARK_V1",
+                1,
+                "mvp.prompt.v1",
+                "template.route.v1",
+                SelectedCreationMode.STANDARD,
+                benchmarkAnalysisId,
+                null,
+                Map.of(
+                        "directIdempotencyKey", "direct-key",
+                        "directRequestHash", "hash"
+                )
+        );
+        GenerationExecutionContextResponse directResponse = assembler.assemble(
+                projectId,
+                directRequest.getGenerationRequestId(),
+                directRequest,
+                briefVersion,
+                benchmarkAnalysis,
+                factSheet,
+                null,
+                preparation
+        );
+
+        assertThat(directResponse.referenceTemplatePayload()).isEmpty();
     }
 }

@@ -16,6 +16,21 @@ public interface GenerationRequestRepository extends JpaRepository<GenerationReq
 
     Optional<GenerationRequest> findByGenerationRequestIdAndProjectId(UUID generationRequestId, UUID projectId);
 
+    @Query(value = """
+            select *
+            from generation_requests
+            where project_id = :projectId
+              and generation_mode = :generationMode
+              and reference_template_payload ->> 'directIdempotencyKey' = :idempotencyKey
+            order by created_at desc
+            limit 1
+            """, nativeQuery = true)
+    Optional<GenerationRequest> findDirectByProjectIdAndGenerationModeAndIdempotencyKey(
+            @Param("projectId") UUID projectId,
+            @Param("generationMode") String generationMode,
+            @Param("idempotencyKey") String idempotencyKey
+    );
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<GenerationRequest> findForUpdateByGenerationRequestIdAndProjectId(UUID generationRequestId, UUID projectId);
 

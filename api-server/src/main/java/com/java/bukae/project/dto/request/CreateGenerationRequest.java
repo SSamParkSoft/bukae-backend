@@ -1,5 +1,6 @@
 package com.java.bukae.project.dto.request;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
@@ -34,7 +35,13 @@ public record CreateGenerationRequest(
         UUID referenceTemplatePreparationId,
 
         @Schema(description = "프론트가 편집한 레퍼런스 템플릿 슬롯/입력 payload. backend에서 크기를 제한한다.")
-        Map<String, Object> referenceTemplatePayload
+        Map<String, Object> referenceTemplatePayload,
+
+        @Schema(description = "직접 생성 요청 source type. 현재는 BENCHMARK만 지원한다.", example = "BENCHMARK")
+        String sourceType,
+
+        @Schema(description = "직접 생성 출력 profile. 현재는 SHOOTING_GUIDE_SCRIPT_V1만 지원한다.", example = "SHOOTING_GUIDE_SCRIPT_V1")
+        String outputProfile
 ) {
     public CreateGenerationRequest(
             UUID briefVersionId,
@@ -47,10 +54,45 @@ public record CreateGenerationRequest(
     ) {
         this(briefVersionId, generationMode, variantCount, null,
                 selectedCreationMode, benchmarkAnalysisId, referenceTemplatePreparationId,
-                referenceTemplatePayload);
+                referenceTemplatePayload, null, null);
     }
 
     public CreateGenerationRequest(UUID briefVersionId, String generationMode, Integer variantCount) {
-        this(briefVersionId, generationMode, variantCount, null, null, null, null, null);
+        this(briefVersionId, generationMode, variantCount, null, null, null, null, null, null, null);
+    }
+
+    public CreateGenerationRequest(
+            UUID briefVersionId,
+            String generationMode,
+            Integer variantCount,
+            ProjectPlatformType platformType,
+            String selectedCreationMode,
+            UUID benchmarkAnalysisId,
+            UUID referenceTemplatePreparationId,
+            Map<String, Object> referenceTemplatePayload
+    ) {
+        this(briefVersionId, generationMode, variantCount, platformType,
+                selectedCreationMode, benchmarkAnalysisId, referenceTemplatePreparationId,
+                referenceTemplatePayload, null, null);
+    }
+
+    public static CreateGenerationRequest directBenchmark(UUID benchmarkAnalysisId) {
+        return new CreateGenerationRequest(
+                null,
+                null,
+                null,
+                null,
+                null,
+                benchmarkAnalysisId,
+                null,
+                null,
+                "BENCHMARK",
+                "SHOOTING_GUIDE_SCRIPT_V1"
+        );
+    }
+
+    @JsonIgnore
+    public boolean isDirectBenchmark() {
+        return sourceType != null && !sourceType.isBlank();
     }
 }

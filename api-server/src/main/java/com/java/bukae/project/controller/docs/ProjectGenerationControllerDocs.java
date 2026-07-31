@@ -17,6 +17,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestBody;
 
 import java.util.UUID;
@@ -38,6 +39,12 @@ public interface ProjectGenerationControllerDocs {
             **응답 처리**
             - 응답의 `generationRequestId`를 저장하고 `GET /generations/{generationRequestId}`를 polling합니다.
             - 완료 조건은 `generationStatus=COMPLETED`입니다.
+
+            **직접 benchmark generation v1**
+            - 완료된 기존 benchmark analysis만 사용하며 `sourceType=BENCHMARK`를 전달합니다.
+            - `benchmarkAnalysisId`와 `outputProfile=SHOOTING_GUIDE_SCRIPT_V1`를 전달하고 `Idempotency-Key` header를 필수로 사용합니다.
+            - Backend가 project/benchmark 기반 generation context와 brief를 서버에서 resolve합니다.
+            - intake/planning/subtitle/narration/script-edit 단계는 호출하지 않습니다.
             """, security = @SecurityRequirement(name = "bearerAuth"))
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "generation 요청 큐잉 성공", content = @Content(schema = @Schema(implementation = GenerationResponse.class))),
@@ -48,6 +55,8 @@ public interface ProjectGenerationControllerDocs {
     ResponseEntity<GenerationResponse> createGeneration(
             @Parameter(hidden = true) UserPrincipal principal,
             @Parameter(description = "Project UUID", required = true) @PathVariable UUID projectId,
+            @Parameter(description = "Direct benchmark generation idempotency key")
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestBody(required = false)
             @io.swagger.v3.oas.annotations.parameters.RequestBody(
                     description = "generation 실행 옵션. platformType은 프로젝트 상세 snapshot과 일치해야 한다.",
@@ -65,8 +74,15 @@ public interface ProjectGenerationControllerDocs {
                                       "variantCount": 1,
                                       "platformType": "INSTAGRAM"
                                     }
+                                    """),
+                            @ExampleObject(name = "Direct benchmark generation v1", value = """
+                                    {
+                                      "sourceType": "BENCHMARK",
+                                      "benchmarkAnalysisId": "550e8400-e29b-41d4-a716-446655440000",
+                                      "outputProfile": "SHOOTING_GUIDE_SCRIPT_V1"
+                                    }
                                     """)
-                    })
+                            })
             )
             CreateGenerationRequest request
     );

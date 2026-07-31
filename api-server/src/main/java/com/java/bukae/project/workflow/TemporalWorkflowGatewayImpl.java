@@ -170,16 +170,26 @@ public class TemporalWorkflowGatewayImpl implements TemporalWorkflowGateway {
 
     @Override
     public void requestGeneration(ProjectWorkflowCreateGenerationSignal request) {
+        Map<String, Object> signalMetadata = new LinkedHashMap<>(Map.of(
+                "generationRequestId", request.generationRequestId(),
+                "briefVersionId", request.briefVersionId(),
+                "generationMode", request.generationMode(),
+                "variantCount", request.variantCount()
+        ));
+        if (request.payloadVersion() != null) {
+            signalMetadata.put("payloadVersion", request.payloadVersion());
+        }
+        if (request.sourceType() != null) {
+            signalMetadata.put("sourceType", request.sourceType());
+        }
+        if (request.outputProfile() != null) {
+            signalMetadata.put("outputProfile", request.outputProfile());
+        }
         dispatchSignal(
                 request.projectId(),
                 "requestGeneration",
                 signalWorkflow(request.projectId())::requestGeneration,
-                Map.of(
-                        "generationRequestId", request.generationRequestId(),
-                        "briefVersionId", request.briefVersionId(),
-                        "generationMode", request.generationMode(),
-                        "variantCount", request.variantCount()
-                ),
+                signalMetadata,
                 request
         );
     }

@@ -156,6 +156,59 @@ class ProjectGenerationControllerTest {
     }
 
     @Test
+    @DisplayName("direct benchmark generation은 기존 project route와 Idempotency-Key를 사용해야 한다")
+    void createGeneration_shouldForwardDirectBenchmarkRequestWithIdempotencyKey() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        UUID benchmarkAnalysisId = UUID.randomUUID();
+        UUID generationRequestId = UUID.randomUUID();
+        UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+        String idempotencyKey = "direct-benchmark-controller-1";
+
+        given(projectGenerationService.createGeneration(
+                eq(projectId), eq(userId), any(CreateGenerationRequest.class), eq(idempotencyKey)
+        )).willReturn(new GenerationResponse(
+                projectId,
+                generationRequestId,
+                UUID.randomUUID(),
+                "PREPARING",
+                "DIRECT_BENCHMARK_V1",
+                1,
+                "mvp.prompt.v1",
+                "template.route.v1",
+                null,
+                null,
+                Map.of(),
+                "",
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                List.of(),
+                null,
+                null,
+                null,
+                "GENERATION_IN_PROGRESS",
+                "GENERATION",
+                LocalDateTime.now(),
+                null,
+                LocalDateTime.now()
+        ));
+
+        mockMvc.perform(post("/api/v1/projects/{projectId}/generations", projectId)
+                        .with(Objects.requireNonNull(SecurityMockMvcRequestPostProcessors.authentication(
+                                new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
+                        .with(csrf())
+                        .header("Idempotency-Key", idempotencyKey)
+                        .contentType("application/json")
+                        .content(objectMapper.writeValueAsString(CreateGenerationRequest.directBenchmark(benchmarkAnalysisId))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.generationRequestId").value(generationRequestId.toString()))
+                .andExpect(jsonPath("$.generationMode").value("DIRECT_BENCHMARK_V1"));
+    }
+
+    @Test
     @DisplayName("generation 조회 API는 preview와 artifact 링크를 반환해야 한다")
     void getGeneration_shouldReturnPreviewPayload() throws Exception {
         UUID userId = UUID.randomUUID();
