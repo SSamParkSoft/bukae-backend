@@ -43,7 +43,6 @@ public class ReferenceCategory extends BaseTimeEntity {
 
     public static ReferenceCategory create(UUID userId, String name, String normalizedName) {
         return ReferenceCategory.builder()
-                .categoryId(UUID.randomUUID())
                 .userId(userId)
                 .name(name)
                 .normalizedName(normalizedName)

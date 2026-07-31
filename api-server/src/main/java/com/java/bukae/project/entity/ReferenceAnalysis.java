@@ -149,7 +149,6 @@ public class ReferenceAnalysis extends BaseTimeEntity {
             Set<ReferenceCategory> categories
     ) {
         ReferenceAnalysis analysis = ReferenceAnalysis.builder()
-                .referenceAnalysisId(UUID.randomUUID())
                 .userId(userId)
                 .sourceId(sourceId)
                 .sourceUrl(sourceUrl)

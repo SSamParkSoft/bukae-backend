@@ -75,7 +75,6 @@ public class ReferencePrompt extends BaseTimeEntity {
             String idempotencyKey
     ) {
         return ReferencePrompt.builder()
-                .promptId(UUID.randomUUID())
                 .userId(userId)
                 .sourceType(sourceType)
                 .sourceId(sourceId)

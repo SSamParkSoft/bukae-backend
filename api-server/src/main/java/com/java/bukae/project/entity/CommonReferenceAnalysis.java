@@ -71,7 +71,6 @@ public class CommonReferenceAnalysis extends BaseTimeEntity {
             String idempotencyKey
     ) {
         return CommonReferenceAnalysis.builder()
-                .commonAnalysisId(UUID.randomUUID())
                 .userId(userId)
                 .sourceIds(List.copyOf(sourceIds))
                 .title(title)
