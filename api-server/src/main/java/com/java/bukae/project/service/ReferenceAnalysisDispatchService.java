@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -138,7 +139,7 @@ public class ReferenceAnalysisDispatchService {
     }
 
     private DispatchCommand claim(UUID dispatchId) {
-        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        TransactionTemplate transaction = newDispatchTransactionTemplate();
         return transaction.execute(status -> dispatchRepository.findByIdForUpdate(dispatchId)
                 .filter(dispatch -> dispatch.isDispatchable(LocalDateTime.now()))
                 .map(dispatch -> {
@@ -155,7 +156,7 @@ public class ReferenceAnalysisDispatchService {
         LocalDateTime now = LocalDateTime.now();
         dispatchRepository.findTop20ByStatusAndLeaseExpiresAtLessThanEqualOrderByLeaseExpiresAtAsc(
                         ReferenceAnalysisDispatchStatus.DISPATCHING, now)
-                .forEach(item -> new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                .forEach(item -> newDispatchTransactionTemplate().executeWithoutResult(status ->
                         dispatchRepository.findByIdForUpdate(item.getDispatchId())
                                 .filter(dispatch -> dispatch.isLeaseExpired(now))
                                 .ifPresent(dispatch -> dispatchRepository.saveAndFlush(markLeaseExpired(dispatch, now)))
@@ -168,7 +169,7 @@ public class ReferenceAnalysisDispatchService {
     }
 
     private void markDispatched(UUID dispatchId, String runId) {
-        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+        newDispatchTransactionTemplate().executeWithoutResult(status ->
                 dispatchRepository.findByIdForUpdate(dispatchId).ifPresent(dispatch -> {
                     dispatch.markDispatched(runId, LocalDateTime.now());
                     dispatchRepository.save(dispatch);
@@ -176,7 +177,7 @@ public class ReferenceAnalysisDispatchService {
     }
 
     private boolean markFailed(UUID dispatchId, RuntimeException exception) {
-        return Boolean.TRUE.equals(new TransactionTemplate(transactionManager).execute(status ->
+        return Boolean.TRUE.equals(newDispatchTransactionTemplate().execute(status ->
                 dispatchRepository.findByIdForUpdate(dispatchId).map(dispatch -> {
                     boolean deadLettered = dispatch.markFailed(rootMessage(exception),
                             LocalDateTime.now().plusSeconds(Math.min(300L, 5L * (1L << Math.min(dispatch.getAttemptCount(), 5)))));
@@ -218,6 +219,14 @@ public class ReferenceAnalysisDispatchService {
                 dispatchById(dispatchId);
             }
         });
+    }
+
+    private TransactionTemplate newDispatchTransactionTemplate() {
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        // afterCommit callbacks run before Spring fully clears the committing transaction resources.
+        // A fresh transaction is required before executing pessimistic locks or status writes.
+        transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return transaction;
     }
 
     private String rootMessage(Throwable error) {

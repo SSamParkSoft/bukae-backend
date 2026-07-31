@@ -7,15 +7,21 @@ import com.java.bukae.project.entity.ReferenceAnalysisDispatchStatus;
 import com.java.bukae.project.repository.ReferenceAnalysisDispatchRepository;
 import com.java.bukae.project.repository.ReferenceAnalysisRepository;
 import com.java.bukae.project.service.ReferenceAnalysisDispatchService;
+import com.java.bukae.project.workflow.ProjectWorkflowStartResult;
 import com.java.bukae.user.service.credit.CreditService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.AbstractPlatformTransactionManager;
+import org.springframework.transaction.support.DefaultTransactionStatus;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -33,10 +39,23 @@ class ReferenceAnalysisDispatchServiceTest {
     @Mock private ReferenceAnalysisDispatchRepository dispatchRepository;
     @Mock private ReferenceAnalysisRepository referenceAnalysisRepository;
     @Mock private ReferenceAnalysisTemporalGateway temporalGateway;
-    @Mock private PlatformTransactionManager transactionManager;
     @Mock private CreditService creditService;
     @Spy private ObjectMapper objectMapper = new ObjectMapper();
-    @InjectMocks private ReferenceAnalysisDispatchService service;
+    private TestTransactionManager transactionManager;
+    private ReferenceAnalysisDispatchService service;
+
+    @BeforeEach
+    void setUp() {
+        transactionManager = new TestTransactionManager();
+        service = new ReferenceAnalysisDispatchService(
+                dispatchRepository,
+                referenceAnalysisRepository,
+                temporalGateway,
+                objectMapper,
+                transactionManager,
+                creditService
+        );
+    }
 
     @Test
     void admission_createsOneDeterministicProjectlessDispatchInput() {
@@ -112,5 +131,96 @@ class ReferenceAnalysisDispatchServiceTest {
         assertThat(dispatch.markFailed("final failure", now.plusSeconds(100))).isTrue();
         assertThat(dispatch.getStatus()).isEqualTo(ReferenceAnalysisDispatchStatus.DEAD_LETTERED);
         assertThat(dispatch.isDispatchable(now.plusSeconds(101))).isFalse();
+    }
+
+    @Test
+    void dispatchById_usesRequiresNewForClaimAndSuccessfulStateWrite() {
+        UUID dispatchId = UUID.randomUUID();
+        ReferenceAnalysisDispatch dispatch = dispatchFor(UUID.randomUUID());
+        given(dispatchRepository.findByIdForUpdate(dispatchId)).willReturn(Optional.of(dispatch));
+        given(temporalGateway.startWorkflow(any()))
+                .willReturn(ProjectWorkflowStartResult.started(dispatch.getWorkflowId(), "run-1"));
+        ReflectionTestUtils.setField(service, "enabled", true);
+
+        service.dispatchById(dispatchId);
+
+        assertThat(transactionManager.propagationBehaviors())
+                .containsExactly(
+                        TransactionDefinition.PROPAGATION_REQUIRES_NEW,
+                        TransactionDefinition.PROPAGATION_REQUIRES_NEW
+                );
+        assertThat(dispatch.getStatus()).isEqualTo(ReferenceAnalysisDispatchStatus.DISPATCHED);
+        assertThat(dispatch.getLastRunId()).isEqualTo("run-1");
+        verify(temporalGateway).startWorkflow(any());
+    }
+
+    @Test
+    void dispatchById_usesRequiresNewForClaimAndFailureStateWrite() {
+        UUID dispatchId = UUID.randomUUID();
+        ReferenceAnalysisDispatch dispatch = dispatchFor(UUID.randomUUID());
+        given(dispatchRepository.findByIdForUpdate(dispatchId)).willReturn(Optional.of(dispatch));
+        given(temporalGateway.startWorkflow(any()))
+                .willThrow(new IllegalStateException("Temporal unavailable"));
+        ReflectionTestUtils.setField(service, "enabled", true);
+
+        service.dispatchById(dispatchId);
+
+        assertThat(transactionManager.propagationBehaviors())
+                .containsExactly(
+                        TransactionDefinition.PROPAGATION_REQUIRES_NEW,
+                        TransactionDefinition.PROPAGATION_REQUIRES_NEW
+                );
+        assertThat(dispatch.getStatus()).isEqualTo(ReferenceAnalysisDispatchStatus.FAILED);
+        verify(temporalGateway).startWorkflow(any());
+    }
+
+    private ReferenceAnalysisDispatch dispatchFor(UUID referenceAnalysisId) {
+        ReferenceAnalysis analysis = ReferenceAnalysis.builder()
+                .referenceAnalysisId(referenceAnalysisId)
+                .userId(UUID.randomUUID())
+                .sourceId(UUID.randomUUID())
+                .sourceUrl("https://youtu.be/video")
+                .platform("YOUTUBE")
+                .platformVideoId("video")
+                .title("title")
+                .idempotencyKey("key")
+                .categories(Set.of())
+                .build();
+        Map<String, Object> input = service.workflowInput(analysis);
+        input.put("requestHash", "request-hash");
+        return ReferenceAnalysisDispatch.pending(
+                referenceAnalysisId,
+                analysis.getUserId(),
+                analysis.getIdempotencyKey(),
+                "request-hash",
+                "reference-analysis:" + referenceAnalysisId,
+                input
+        );
+    }
+
+    private static class TestTransactionManager extends AbstractPlatformTransactionManager {
+        private final List<Integer> propagationBehaviors = new ArrayList<>();
+
+        @Override
+        protected Object doGetTransaction() {
+            return new Object();
+        }
+
+        @Override
+        protected void doBegin(Object transaction, TransactionDefinition definition) {
+            propagationBehaviors.add(definition.getPropagationBehavior());
+        }
+
+        @Override
+        protected void doCommit(DefaultTransactionStatus status) {
+        }
+
+        @Override
+        protected void doRollback(DefaultTransactionStatus status) {
+        }
+
+        private List<Integer> propagationBehaviors() {
+            return propagationBehaviors;
+        }
     }
 }
