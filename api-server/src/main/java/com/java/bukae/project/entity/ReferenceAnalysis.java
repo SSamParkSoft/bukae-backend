@@ -185,9 +185,29 @@ public class ReferenceAnalysis extends BaseTimeEntity {
         this.failure = null;
     }
 
+    public void complete(Map<String, Object> resultPayload, UUID persistenceAckId) {
+        this.persistenceAckId = persistenceAckId;
+        complete(resultPayload);
+    }
+
     public void fail(ReferenceFailure failure) {
         this.status = ReferenceAnalysisStatus.FAILED;
         this.failure = failure;
+    }
+
+    public void expire() {
+        this.status = ReferenceAnalysisStatus.EXPIRED;
+        this.failure = ReferenceFailure.EXPIRED;
+    }
+
+    public boolean isTerminal() {
+        return status == ReferenceAnalysisStatus.COMPLETED
+                || status == ReferenceAnalysisStatus.FAILED
+                || status == ReferenceAnalysisStatus.EXPIRED;
+    }
+
+    public void revokeCreditAuthorization() {
+        this.creditAuthorized = false;
     }
 
     public void prepareCleanup(

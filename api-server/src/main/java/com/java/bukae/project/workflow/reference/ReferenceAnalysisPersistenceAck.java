@@ -1,0 +1,22 @@
+package com.java.bukae.project.workflow.reference;
+
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+public record ReferenceAnalysisPersistenceAck(
+        String schemaVersion,
+        UUID referenceAnalysisId,
+        UUID sourceId,
+        String status,
+        String resultStatus,
+        String creditStatus,
+        UUID persistenceAckId,
+        LocalDateTime recordedAt,
+        String error
+) {
+    public ReferenceAnalysisPersistenceAck {
+        if (!ReferenceIntelligenceTemporalContract.PERSIST_ANALYSIS_ACK_VERSION.equals(schemaVersion)) {
+            throw new IllegalArgumentException("invalid persistence ACK version");
+        }
+    }
+}

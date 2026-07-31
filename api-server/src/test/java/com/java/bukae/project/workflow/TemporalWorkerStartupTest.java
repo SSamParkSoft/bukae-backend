@@ -1,5 +1,10 @@
 package com.java.bukae.project.workflow;
 
+import com.java.bukae.project.workflow.reference.ReferenceAnalysisPipelineWorkflow;
+import com.java.bukae.project.workflow.reference.ReferenceAnalysisPipelineWorkflowImpl;
+import com.java.bukae.project.workflow.reference.ReferenceAnalysisTemporalActivities;
+import io.temporal.activity.ActivityInterface;
+import io.temporal.workflow.WorkflowInterface;
 import io.temporal.worker.WorkerFactory;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -11,6 +16,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.assertj.core.api.Assertions.assertThat;
 
 class TemporalWorkerStartupTest {
 
@@ -30,6 +36,21 @@ class TemporalWorkerStartupTest {
 
         verify(workerFactory).start();
         startup.shutdown();
+    }
+
+    @Test
+    @DisplayName("Reference workflow와 persistence activity는 기존 worker 분리 경계에 등록 가능한 계약이어야 한다")
+    void referenceWorkflowRegistration_shouldExposeVersionedInterfaces() {
+        assertThat(ReferenceAnalysisPipelineWorkflow.class.getAnnotation(WorkflowInterface.class))
+                .isNotNull();
+        assertThat(ReferenceAnalysisPipelineWorkflowImpl.class)
+                .isAssignableTo(ReferenceAnalysisPipelineWorkflow.class);
+        assertThat(ReferenceAnalysisTemporalActivities.class.getAnnotation(ActivityInterface.class))
+                .isNotNull();
+        assertThat(TemporalWorkflowConfig.class.getDeclaredMethods())
+                .anyMatch(method -> method.getName().equals("temporalWorkerFactory")
+                        && java.util.Arrays.asList(method.getParameterTypes())
+                        .contains(ReferenceAnalysisTemporalActivities.class));
     }
 
     private static final class DirectExecutorService extends AbstractExecutorService {

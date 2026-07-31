@@ -28,8 +28,8 @@ class ReferenceIntelligenceMigrationPostgresTest {
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())) {
             try (var statement = connection.createStatement()) {
                 statement.execute("CREATE TABLE users (id uuid PRIMARY KEY)");
-                String migration = Files.readString(Path.of("../ops/database/2026-07-30-reference-intelligence-schema.sql"));
-                statement.execute(migration);
+                statement.execute(Files.readString(Path.of("../ops/database/2026-07-30-reference-intelligence-schema.sql")));
+                statement.execute(Files.readString(Path.of("../ops/database/2026-08-01-reference-analysis-dispatch.sql")));
             }
 
             UUID userId = UUID.randomUUID();
@@ -68,6 +68,39 @@ class ReferenceIntelligenceMigrationPostgresTest {
                             VALUES ('%s','reference_cleanup_receipt.v1','%s','work-1','DELETED','receipt-duplicate',
                                 CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
                             """.formatted(UUID.randomUUID(), sourceId));
+                }
+            }).isInstanceOf(SQLException.class);
+
+            UUID dispatchId = UUID.randomUUID();
+            try (var statement = connection.createStatement()) {
+                statement.executeUpdate("""
+                        INSERT INTO reference_analysis_dispatches(
+                            reference_analysis_dispatch_id,reference_analysis_id,user_id,idempotency_key,
+                            request_hash,workflow_id,workflow_input,status,attempt_count,next_attempt_at,
+                            created_at,updated_at)
+                        VALUES ('%s','%s','%s','dispatch-key','hash','reference-analysis:%s',
+                            '{"schemaVersion":"reference-analysis-pipeline.v1"}'::jsonb,'PENDING',0,
+                            CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+                        """.formatted(dispatchId, analysisId, userId, analysisId));
+                try (var result = statement.executeQuery(
+                        "SELECT reference_analysis_id, status, attempt_count FROM reference_analysis_dispatches WHERE reference_analysis_dispatch_id='" + dispatchId + "'")) {
+                    assertThat(result.next()).isTrue();
+                    assertThat(result.getObject("reference_analysis_id", UUID.class)).isEqualTo(analysisId);
+                    assertThat(result.getString("status")).isEqualTo("PENDING");
+                    assertThat(result.getInt("attempt_count")).isZero();
+                }
+            }
+
+            assertThatThrownBy(() -> {
+                try (var statement = connection.createStatement()) {
+                    statement.executeUpdate("""
+                            INSERT INTO reference_analysis_dispatches(
+                                reference_analysis_dispatch_id,reference_analysis_id,user_id,idempotency_key,
+                                request_hash,workflow_id,workflow_input,status,attempt_count,next_attempt_at,
+                                created_at,updated_at)
+                            VALUES ('%s','%s','%s','dispatch-key-2','hash-2','reference-analysis:%s-2',
+                                '{}'::jsonb,'PENDING',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+                            """.formatted(UUID.randomUUID(), analysisId, userId, analysisId));
                 }
             }).isInstanceOf(SQLException.class);
         }

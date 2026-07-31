@@ -6,6 +6,8 @@ import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.serviceclient.WorkflowServiceStubsOptions;
 import io.temporal.worker.Worker;
 import io.temporal.worker.WorkerFactory;
+import com.java.bukae.project.workflow.reference.ReferenceAnalysisPipelineWorkflowImpl;
+import com.java.bukae.project.workflow.reference.ReferenceAnalysisTemporalActivities;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -63,11 +65,18 @@ public class TemporalWorkflowConfig {
     public WorkerFactory temporalWorkerFactory(
             WorkflowClient workflowClient,
             TemporalWorkflowProperties properties,
-            ProjectTemporalActivities projectTemporalActivities
+            ProjectTemporalActivities projectTemporalActivities,
+            ReferenceAnalysisTemporalActivities referenceAnalysisTemporalActivities
     ) {
         WorkerFactory workerFactory = WorkerFactory.newInstance(workflowClient);
+        Worker lifecycleWorker = workerFactory.newWorker(properties.getProjectTaskQueue());
+        lifecycleWorker.registerWorkflowImplementationTypes(ReferenceAnalysisPipelineWorkflowImpl.class);
+        log.info("Reference analysis workflow 등록: taskQueue={}", properties.getProjectTaskQueue());
         Worker persistenceWorker = workerFactory.newWorker(properties.getProjectPersistenceTaskQueue());
-        persistenceWorker.registerActivitiesImplementations(projectTemporalActivities);
+        persistenceWorker.registerActivitiesImplementations(
+                projectTemporalActivities,
+                referenceAnalysisTemporalActivities
+        );
         log.info("Temporal persistence worker 등록: taskQueue={}", properties.getProjectPersistenceTaskQueue());
         return workerFactory;
     }

@@ -1,0 +1,233 @@
+package com.java.bukae.project.service;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.java.bukae.project.entity.ReferenceAnalysis;
+import com.java.bukae.project.entity.ReferenceAnalysisDispatch;
+import com.java.bukae.project.entity.ReferenceAnalysisDispatchStatus;
+import com.java.bukae.project.entity.ReferenceAnalysisStatus;
+import com.java.bukae.project.repository.ReferenceAnalysisDispatchRepository;
+import com.java.bukae.project.repository.ReferenceAnalysisRepository;
+import com.java.bukae.project.workflow.ProjectWorkflowStartResult;
+import com.java.bukae.project.workflow.reference.ReferenceAnalysisPipelineRequest;
+import com.java.bukae.project.workflow.reference.ReferenceAnalysisTemporalGateway;
+import com.java.bukae.user.service.credit.CreditService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.LocalDateTime;
+import java.util.Comparator;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class ReferenceAnalysisDispatchService {
+
+    private final ReferenceAnalysisDispatchRepository dispatchRepository;
+    private final ReferenceAnalysisRepository referenceAnalysisRepository;
+    private final ReferenceAnalysisTemporalGateway temporalGateway;
+    private final ObjectMapper objectMapper;
+    private final PlatformTransactionManager transactionManager;
+    private final CreditService creditService;
+
+    @Value("${app.temporal.enabled:false}")
+    private boolean enabled;
+
+    @Transactional
+    public ReferenceAnalysisDispatch createPending(ReferenceAnalysis analysis) {
+        ReferenceAnalysisDispatch existing = dispatchRepository
+                .findByReferenceAnalysisId(analysis.getReferenceAnalysisId())
+                .orElse(null);
+        if (existing != null) {
+            return existing;
+        }
+        Map<String, Object> input = workflowInput(analysis);
+        String requestHash = hash(input);
+        input.put("requestHash", requestHash);
+        String workflowId = "reference-analysis:" + analysis.getReferenceAnalysisId();
+        ReferenceAnalysisDispatch dispatch = ReferenceAnalysisDispatch.pending(
+                analysis.getReferenceAnalysisId(),
+                analysis.getUserId(),
+                analysis.getIdempotencyKey(),
+                requestHash,
+                workflowId,
+                input
+        );
+        ReferenceAnalysisDispatch saved = dispatchRepository.save(dispatch);
+        registerAfterCommit(saved.getDispatchId());
+        return saved;
+    }
+
+    @Scheduled(fixedDelayString = "${app.temporal.reference-dispatch-interval-ms:5000}")
+    public void dispatchDue() {
+        if (!enabled) {
+            return;
+        }
+        recoverExpiredLeases();
+        dispatchRepository.findTop20ByStatusInAndNextAttemptAtLessThanEqualOrderByCreatedAtAsc(
+                        List.of(ReferenceAnalysisDispatchStatus.PENDING, ReferenceAnalysisDispatchStatus.FAILED),
+                        LocalDateTime.now())
+                .forEach(item -> dispatchById(item.getDispatchId()));
+    }
+
+    public void dispatchById(UUID dispatchId) {
+        if (!enabled) {
+            return;
+        }
+        DispatchCommand command = claim(dispatchId);
+        if (command == null) {
+            return;
+        }
+        try {
+            ProjectWorkflowStartResult result = temporalGateway.startWorkflow(command.request());
+            markDispatched(dispatchId, result.runId());
+        } catch (RuntimeException exception) {
+            boolean deadLettered = markFailed(dispatchId, exception);
+            log.warn("Reference workflow dispatch failed: dispatch_id={} reference_analysis_id={} dead_lettered={}",
+                    dispatchId, command.request().referenceAnalysisId(), deadLettered, exception);
+        }
+    }
+
+    public Map<String, Object> workflowInput(ReferenceAnalysis analysis) {
+        List<UUID> categoryIds = analysis.getCategories().stream()
+                .map(category -> category.getCategoryId())
+                .sorted(Comparator.comparing(UUID::toString))
+                .toList();
+        Map<String, Object> source = new LinkedHashMap<>();
+        source.put("originalUrl", analysis.getSourceUrl());
+        source.put("platform", analysis.getPlatform());
+        source.put("platformVideoId", analysis.getPlatformVideoId());
+        source.put("title", analysis.getTitle());
+        source.put("memo", analysis.getMemo());
+        source.put("categoryIds", categoryIds);
+        Map<String, Object> input = new LinkedHashMap<>();
+        input.put("schemaVersion", "reference-analysis-pipeline.v1");
+        input.put("referenceAnalysisId", analysis.getReferenceAnalysisId());
+        input.put("sourceId", analysis.getSourceId());
+        input.put("userId", analysis.getUserId());
+        input.put("source", source);
+        input.put("requestHash", "");
+        input.put("workflowId", "reference-analysis:" + analysis.getReferenceAnalysisId());
+        return input;
+    }
+
+    private String hash(Map<String, Object> input) {
+        try {
+            Map<String, Object> canonical = new LinkedHashMap<>(input);
+            canonical.remove("requestHash");
+            byte[] bytes = objectMapper.writeValueAsString(canonical).getBytes(StandardCharsets.UTF_8);
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (JsonProcessingException | java.security.NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("reference dispatch request hash failed", exception);
+        }
+    }
+
+    private DispatchCommand claim(UUID dispatchId) {
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        return transaction.execute(status -> dispatchRepository.findByIdForUpdate(dispatchId)
+                .filter(dispatch -> dispatch.isDispatchable(LocalDateTime.now()))
+                .map(dispatch -> {
+                    dispatch.markDispatching(LocalDateTime.now());
+                    dispatchRepository.save(dispatch);
+                    ReferenceAnalysisPipelineRequest request = objectMapper.convertValue(
+                            dispatch.getWorkflowInput(), ReferenceAnalysisPipelineRequest.class);
+                    return new DispatchCommand(request);
+                })
+                .orElse(null));
+    }
+
+    private void recoverExpiredLeases() {
+        LocalDateTime now = LocalDateTime.now();
+        dispatchRepository.findTop20ByStatusAndLeaseExpiresAtLessThanEqualOrderByLeaseExpiresAtAsc(
+                        ReferenceAnalysisDispatchStatus.DISPATCHING, now)
+                .forEach(item -> new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                        dispatchRepository.findByIdForUpdate(item.getDispatchId())
+                                .filter(dispatch -> dispatch.isLeaseExpired(now))
+                                .ifPresent(dispatch -> dispatchRepository.saveAndFlush(markLeaseExpired(dispatch, now)))
+                ));
+    }
+
+    private ReferenceAnalysisDispatch markLeaseExpired(ReferenceAnalysisDispatch dispatch, LocalDateTime now) {
+        dispatch.markLeaseExpired(now);
+        return dispatch;
+    }
+
+    private void markDispatched(UUID dispatchId, String runId) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                dispatchRepository.findByIdForUpdate(dispatchId).ifPresent(dispatch -> {
+                    dispatch.markDispatched(runId, LocalDateTime.now());
+                    dispatchRepository.save(dispatch);
+                }));
+    }
+
+    private boolean markFailed(UUID dispatchId, RuntimeException exception) {
+        return Boolean.TRUE.equals(new TransactionTemplate(transactionManager).execute(status ->
+                dispatchRepository.findByIdForUpdate(dispatchId).map(dispatch -> {
+                    boolean deadLettered = dispatch.markFailed(rootMessage(exception),
+                            LocalDateTime.now().plusSeconds(Math.min(300L, 5L * (1L << Math.min(dispatch.getAttemptCount(), 5)))));
+                    dispatchRepository.save(dispatch);
+                    if (deadLettered) {
+                        failAnalysisAfterDispatch(dispatch.getReferenceAnalysisId());
+                    }
+                    return deadLettered;
+                }).orElse(false)));
+    }
+
+    private void failAnalysisAfterDispatch(UUID referenceAnalysisId) {
+        referenceAnalysisRepository.findById(referenceAnalysisId).ifPresent(analysis -> {
+            if (analysis.getStatus() == ReferenceAnalysisStatus.COMPLETED
+                    || analysis.getStatus() == ReferenceAnalysisStatus.FAILED
+                    || analysis.getStatus() == ReferenceAnalysisStatus.EXPIRED) {
+                return;
+            }
+            if (analysis.isCreditAuthorized()) {
+                creditService.refundCreditIfPresent(referenceAnalysisId);
+                analysis.revokeCreditAuthorization();
+            }
+            analysis.fail(com.java.bukae.project.entity.ReferenceFailure.INTERNAL);
+            referenceAnalysisRepository.save(analysis);
+        });
+    }
+
+    private void registerAfterCommit(UUID dispatchId) {
+        if (!enabled) {
+            return;
+        }
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            dispatchById(dispatchId);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                dispatchById(dispatchId);
+            }
+        });
+    }
+
+    private String rootMessage(Throwable error) {
+        Throwable current = error;
+        while (current.getCause() != null && current.getCause() != current) {
+            current = current.getCause();
+        }
+        return current.getMessage() != null ? current.getMessage() : current.getClass().getSimpleName();
+    }
+
+    private record DispatchCommand(ReferenceAnalysisPipelineRequest request) {
+    }
+}

@@ -3,12 +3,14 @@ package com.java.bukae.project.persistence;
 import com.java.bukae.config.JpaConfig;
 import com.java.bukae.project.entity.CommonReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceAnalysis;
+import com.java.bukae.project.entity.ReferenceAnalysisDispatch;
 import com.java.bukae.project.entity.ReferenceCategory;
 import com.java.bukae.project.entity.ReferencePrompt;
 import com.java.bukae.project.entity.ReferencePromptPhase;
 import com.java.bukae.project.entity.ReferenceSourceType;
 import com.java.bukae.project.repository.CommonReferenceAnalysisRepository;
 import com.java.bukae.project.repository.ReferenceAnalysisRepository;
+import com.java.bukae.project.repository.ReferenceAnalysisDispatchRepository;
 import com.java.bukae.project.repository.ReferenceCategoryRepository;
 import com.java.bukae.project.repository.ReferencePromptRepository;
 import com.java.bukae.user.entity.account.User;
@@ -27,6 +29,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -57,6 +60,7 @@ class ReferenceGeneratedIdPersistencePostgresTest {
     @Autowired private UserRepository userRepository;
     @Autowired private ReferenceCategoryRepository referenceCategoryRepository;
     @Autowired private ReferenceAnalysisRepository referenceAnalysisRepository;
+    @Autowired private ReferenceAnalysisDispatchRepository referenceAnalysisDispatchRepository;
     @Autowired private CommonReferenceAnalysisRepository commonReferenceAnalysisRepository;
     @Autowired private ReferencePromptRepository referencePromptRepository;
 
@@ -127,6 +131,32 @@ class ReferenceGeneratedIdPersistencePostgresTest {
         assertThat(loaded.getSourceId()).isEqualTo(sourceId);
         assertThat(loaded.getPhase()).isEqualTo(ReferencePromptPhase.PHASE_1);
         assertThat(loaded.getQuestionNumber()).isEqualTo(1);
+    }
+
+    @Test
+    void referenceAnalysisDispatchFactory_persistsWithGeneratedUuidAndLeaseState() {
+        User user = persistUser("dispatch");
+        UUID referenceAnalysisId = UUID.randomUUID();
+        ReferenceAnalysisDispatch saved = referenceAnalysisDispatchRepository.saveAndFlush(
+                ReferenceAnalysisDispatch.pending(
+                        referenceAnalysisId,
+                        user.getId(),
+                        "dispatch-idempotency",
+                        "dispatch-request-hash",
+                        "reference-analysis:" + referenceAnalysisId,
+                        Map.of("schemaVersion", "reference-analysis-pipeline.v1")));
+
+        assertThat(saved.getDispatchId()).isNotNull();
+        assertThat(saved.getReferenceAnalysisId()).isEqualTo(referenceAnalysisId);
+        entityManager.clear();
+
+        ReferenceAnalysisDispatch loaded = referenceAnalysisDispatchRepository
+                .findById(saved.getDispatchId())
+                .orElseThrow();
+        assertThat(loaded.getStatus().name()).isEqualTo("PENDING");
+        assertThat(loaded.getAttemptCount()).isZero();
+        assertThat(loaded.getWorkflowInput())
+                .containsEntry("schemaVersion", "reference-analysis-pipeline.v1");
     }
 
     private User persistUser(String suffix) {

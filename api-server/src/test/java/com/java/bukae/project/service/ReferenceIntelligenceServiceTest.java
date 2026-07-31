@@ -3,6 +3,7 @@ package com.java.bukae.project.service;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.project.dto.request.CreateCommonReferenceAnalysisRequest;
 import com.java.bukae.project.dto.response.ReferenceCleanupReceiptResponse;
+import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
 import com.java.bukae.project.entity.ReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.entity.ReferenceCleanupStatus;
@@ -52,6 +53,7 @@ class ReferenceIntelligenceServiceTest {
     @Mock private UserRepository userRepository;
     @Mock private CreditService creditService;
     @Mock private CreditCostPolicy creditCostPolicy;
+    @Mock private ReferenceAnalysisDispatchService referenceAnalysisDispatchService;
 
     @InjectMocks private ReferenceIntelligenceService service;
 
@@ -107,6 +109,47 @@ class ReferenceIntelligenceServiceTest {
         verify(creditService).deductCredit(userId, 100L,
                 "reference intelligence individual analysis", analysisId);
         assertThat(analysis.getStatus()).isEqualTo(ReferenceAnalysisStatus.ANALYZING);
+    }
+
+    @Test
+    void resultPersistence_commitsCreditOnlyAfterDurableResultAndReturnsAckIdentity() {
+        UUID userId = UUID.randomUUID();
+        UUID analysisId = UUID.randomUUID();
+        ReferenceAnalysis analysis = ReferenceAnalysis.create(
+                userId, UUID.randomUUID(), "https://youtu.be/video", "YOUTUBE", "video",
+                "title", null, "key", Set.of());
+        analysis.authorizeMetadata(120, List.of());
+        given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserId(analysisId, userId))
+                .willReturn(Optional.of(analysis));
+        given(referenceAnalysisRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+
+        ReferenceAnalysisResponse response = service.persistIndividualResult(
+                userId, analysisId,
+                Map.of("schemaVersion", "reference-individual.v1"), List.of(), UUID.randomUUID());
+
+        verify(creditService).commitCredit(analysisId);
+        assertThat(response.status()).isEqualTo(ReferenceAnalysisStatus.COMPLETED);
+        assertThat(analysis.getPersistenceAckId()).isNotNull();
+    }
+
+    @Test
+    void malformedFailure_afterReservation_releasesExactlyOnceAndCannotRemainReserved() {
+        UUID userId = UUID.randomUUID();
+        UUID analysisId = UUID.randomUUID();
+        ReferenceAnalysis analysis = ReferenceAnalysis.create(
+                userId, UUID.randomUUID(), "https://youtu.be/video", "YOUTUBE", "video",
+                "title", null, "key", Set.of());
+        analysis.authorizeMetadata(120, List.of());
+        given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserId(analysisId, userId))
+                .willReturn(Optional.of(analysis));
+        given(referenceAnalysisRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+
+        service.recordFailure(userId, analysisId, ReferenceFailure.INTERNAL);
+        service.recordFailure(userId, analysisId, ReferenceFailure.INTERNAL);
+
+        verify(creditService).refundCreditIfPresent(analysisId);
+        assertThat(analysis.getStatus()).isEqualTo(ReferenceAnalysisStatus.FAILED);
+        assertThat(analysis.isCreditAuthorized()).isFalse();
     }
 
     @Test

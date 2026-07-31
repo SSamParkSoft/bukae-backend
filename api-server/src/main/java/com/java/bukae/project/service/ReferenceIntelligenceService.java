@@ -81,6 +81,7 @@ public class ReferenceIntelligenceService {
     private final UserRepository userRepository;
     private final CreditService creditService;
     private final CreditCostPolicy creditCostPolicy;
+    private final ReferenceAnalysisDispatchService referenceAnalysisDispatchService;
 
     @Transactional
     public ReferenceAnalysisResponse createIndividual(
@@ -110,7 +111,9 @@ public class ReferenceIntelligenceService {
                 key,
                 categories
         );
-        return ReferenceAnalysisResponse.from(referenceAnalysisRepository.save(analysis));
+        ReferenceAnalysis saved = referenceAnalysisRepository.save(analysis);
+        referenceAnalysisDispatchService.createPending(saved);
+        return ReferenceAnalysisResponse.from(saved);
     }
 
     @Transactional(readOnly = true)
@@ -250,6 +253,19 @@ public class ReferenceIntelligenceService {
      * Temporal fetchReferenceMetadata callback boundary. This is the only credit gate.
      */
     @Transactional
+    public ReferenceAnalysisResponse markMetadataPending(UUID userId, UUID referenceAnalysisId) {
+        ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
+        if (analysis.isTerminal()) {
+            return ReferenceAnalysisResponse.from(analysis);
+        }
+        analysis.markMetadataPending();
+        return ReferenceAnalysisResponse.from(referenceAnalysisRepository.save(analysis));
+    }
+
+    /**
+     * Authorizes a validated metadata result and reserves the existing individual-analysis credit cost once.
+     */
+    @Transactional
     public ReferenceAnalysisResponse authorizeAfterMetadata(
             UUID userId,
             UUID referenceAnalysisId,
@@ -257,6 +273,9 @@ public class ReferenceIntelligenceService {
             List<Map<String, Object>> timecodes
     ) {
         ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
+        if (analysis.isTerminal() || analysis.isCreditAuthorized()) {
+            return ReferenceAnalysisResponse.from(analysis);
+        }
         analysis.markMetadataPending();
         validateDurationAndTimecodes(durationSec, timecodes);
         creditService.deductCredit(
@@ -276,10 +295,48 @@ public class ReferenceIntelligenceService {
             Map<String, Object> resultPayload,
             List<Map<String, Object>> timecodes
     ) {
+        return persistIndividualResult(userId, referenceAnalysisId, resultPayload, timecodes, UUID.randomUUID());
+    }
+
+    @Transactional
+    public ReferenceAnalysisResponse persistIndividualResult(
+            UUID userId,
+            UUID referenceAnalysisId,
+            Map<String, Object> resultPayload,
+            List<Map<String, Object>> timecodes,
+            UUID persistenceAckId
+    ) {
         ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
+        if (analysis.isTerminal()) {
+            return ReferenceAnalysisResponse.from(analysis);
+        }
         validateDurationAndTimecodes(Objects.requireNonNull(analysis.getDurationSec()), timecodes);
         analysis.markPersisting();
-        analysis.complete(resultPayload);
+        analysis.complete(resultPayload, persistenceAckId);
+        ReferenceAnalysis saved = referenceAnalysisRepository.save(analysis);
+        creditService.commitCredit(referenceAnalysisId);
+        return ReferenceAnalysisResponse.from(saved);
+    }
+
+    @Transactional
+    public ReferenceAnalysisResponse recordFailure(
+            UUID userId,
+            UUID referenceAnalysisId,
+            ReferenceFailure failure
+    ) {
+        ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
+        if (analysis.isTerminal()) {
+            return ReferenceAnalysisResponse.from(analysis);
+        }
+        if (analysis.isCreditAuthorized()) {
+            creditService.refundCreditIfPresent(referenceAnalysisId);
+            analysis.revokeCreditAuthorization();
+        }
+        if (failure == ReferenceFailure.EXPIRED) {
+            analysis.expire();
+        } else {
+            analysis.fail(failure != null ? failure : ReferenceFailure.INTERNAL);
+        }
         return ReferenceAnalysisResponse.from(referenceAnalysisRepository.save(analysis));
     }
 
