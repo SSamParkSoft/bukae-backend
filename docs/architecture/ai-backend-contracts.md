@@ -145,3 +145,9 @@
 - `docs/architecture/workflow-lifecycle.md`
 - `docs/index.md`
 - gateway 및 DTO 구현
+
+## Common reference analysis P2 계약
+
+- 공개 route는 `POST/GET /api/v1/history/common`이며, 요청은 `{items:[{itemType:PROJECT|REFERENCE|COMMON,itemId:UUID}],title?}`와 필수 ASCII `Idempotency-Key`를 사용한다. 최종 leaf는 Backend가 request 순서대로 확장하고 first-seen 순서로 중복 제거한다. Beta는 최종 2개, Pro는 최종 2~5개이며 Common 재귀 depth는 8이다.
+- AI 입력은 `reference-common-analysis.v1` `{schemaVersion,commonAnalysisId,plan,sourceIds,individualResults}`이고, AI raw 출력은 `reference-common.v1` `{schemaVersion,commonAnalysisId,sourceIds,patterns,alternatives,sourceSummaries,generatedAt}`다. Backend persistence activity envelope만 `common-reference-analysis-persist.v1`로 감싸며, raw 결과와 private storage identity를 public DTO에 섞지 않는다.
+- Common은 credit event를 생성하지 않는다. admission은 Common row/ordered lineage/pending dispatch를 한 transaction으로 commit한 뒤 workflow를 dispatch하고, persistence activity는 별도 transaction에서 `QUEUED→ANALYZING→PERSISTING→COMPLETED` 또는 `FAILED|EXPIRED`를 기록한다. Reference/Common lifecycle queue는 `reference-intelligence-lifecycle`, persistence queue는 `reference-intelligence-persistence`, AI activity queue는 `reference-intelligence-analysis`다.

@@ -82,3 +82,11 @@
 `POST /planning/refresh-options`는 별도 workflow signal이 아니라 `refresh_request` 타입의 planning message로 변환되어 전달된다.
 
 gateway 구현과 ai 저장소의 workflow spec을 함께 참고한다.
+
+## Common reference analysis
+
+- workflow: `CommonReferenceAnalysisWorkflow`
+- lifecycle queue: `reference-intelligence-lifecycle`
+- persistence queue: `reference-intelligence-persistence`
+- AI activity queue: `reference-intelligence-analysis`
+- input: `reference-common-analysis.v1`; raw result: `reference-common.v1`; Backend persistence envelope: `common-reference-analysis-persist.v1`

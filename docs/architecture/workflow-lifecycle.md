@@ -53,3 +53,8 @@
 - 동일 failure callback은 `project_failure:v2` runtime callback receipt를 기준으로 멱등 처리한다. 이미 receipt가 있으면 `NOOP_DUPLICATE` acknowledgement를 반환하고 failure event, telemetry, credit refund를 다시 만들지 않는다.
 - benchmark ID가 없는 legacy callback은 `ANALYZING` submission 후보가 정확히 하나인 경우에만 호환 처리하고, 0개/복수면 fail-closed한다. acknowledgement의 `benchmarkSubmissionId`에는 generationRequestId를 넣지 않는다.
 - benchmark reservation이 존재하지 않는 failure는 credit 상태 `ABSENT` no-op으로 처리하되 FAILED projection은 보존하고, 실제 ledger/DB 오류는 재시도 대상으로 남긴다.
+
+## Common reference lifecycle
+
+- Common admission은 선택 card를 최종 distinct Reference leaf로 확장하고 ordered lineage와 idempotent dispatch row를 함께 저장한다. Common 상태는 `QUEUED`, `ANALYZING`, `PERSISTING`, `COMPLETED`, `FAILED`, `EXPIRED`만 사용한다.
+- Common workflow는 기존 `project-lifecycle` worker와 분리된 `reference-intelligence-lifecycle`에서 실행하고, 상태 변경/결과/실패 persistence activity는 `reference-intelligence-persistence`에서 실행한다. Common에는 credit 예약·정산·환불이 없다.

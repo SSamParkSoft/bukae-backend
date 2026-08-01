@@ -17,6 +17,7 @@ import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -129,6 +130,16 @@ public class GlobalExceptionHandler {
                                 ex.getName(), ex.getValue());
                 return createErrorResponseEntity(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_TYPE_VALUE.getCode(),
                                 "요청 파라미터의 타입이 올바르지 않습니다.", request);
+        }
+
+        @ExceptionHandler(MissingRequestHeaderException.class)
+        public ResponseEntity<ErrorResponse> handleMissingRequestHeaderException(
+                        MissingRequestHeaderException ex, HttpServletRequest request) {
+                ErrorCode errorCode = "Idempotency-Key".equalsIgnoreCase(ex.getHeaderName())
+                                ? ErrorCode.COMMON_IDEMPOTENCY_KEY_REQUIRED
+                                : ErrorCode.INVALID_INPUT_VALUE;
+                return createErrorResponseEntity(errorCode.getStatus(), errorCode.getCode(),
+                                errorCode.getMessage(), request);
         }
 
         /**

@@ -50,6 +50,18 @@ public enum ErrorCode {
     HISTORY_BATCH_LIMIT_EXCEEDED(HttpStatus.BAD_REQUEST, "HISTORY_BATCH_LIMIT_EXCEEDED", "history batch 항목은 1~20개여야 합니다."),
     HISTORY_IDEMPOTENCY_KEY_REQUIRED(HttpStatus.BAD_REQUEST, "HISTORY_IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key가 필요합니다."),
     HISTORY_IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "HISTORY_IDEMPOTENCY_KEY_REUSED", "동일한 Idempotency-Key가 다른 요청에 사용되었습니다."),
+    COMMON_SELECTION_EMPTY(HttpStatus.BAD_REQUEST, "COMMON_SELECTION_EMPTY", "Common 선택 항목이 필요합니다."),
+    COMMON_SELECTION_CARDINALITY(HttpStatus.BAD_REQUEST, "COMMON_SELECTION_CARDINALITY", "Common 선택 항목 수가 올바르지 않습니다."),
+    COMMON_SELECTION_DUPLICATE(HttpStatus.BAD_REQUEST, "COMMON_SELECTION_DUPLICATE", "Common 선택 항목이 중복되었습니다."),
+    COMMON_SELECTION_NOT_COMPLETED(HttpStatus.BAD_REQUEST, "COMMON_SELECTION_NOT_COMPLETED", "Common 선택 항목이 완료되지 않았습니다."),
+    COMMON_ITEM_NOT_FOUND(HttpStatus.NOT_FOUND, "COMMON_ITEM_NOT_FOUND", "Common 선택 항목을 찾을 수 없습니다."),
+    COMMON_ITEM_NOT_OWNED(HttpStatus.NOT_FOUND, "COMMON_ITEM_NOT_OWNED", "Common 선택 항목을 찾을 수 없습니다."),
+    COMMON_LINEAGE_CYCLE(HttpStatus.BAD_REQUEST, "COMMON_LINEAGE_CYCLE", "Common lineage cycle이 감지되었습니다."),
+    COMMON_LINEAGE_DEPTH_EXCEEDED(HttpStatus.BAD_REQUEST, "COMMON_LINEAGE_DEPTH_EXCEEDED", "Common lineage depth가 제한을 초과했습니다."),
+    COMMON_LEAF_UNAVAILABLE(HttpStatus.BAD_REQUEST, "COMMON_LEAF_UNAVAILABLE", "Common leaf를 사용할 수 없습니다."),
+    COMMON_IDEMPOTENCY_KEY_REQUIRED(HttpStatus.BAD_REQUEST, "COMMON_IDEMPOTENCY_KEY_REQUIRED", "Common Idempotency-Key가 필요합니다."),
+    COMMON_IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "COMMON_IDEMPOTENCY_KEY_REUSED", "Common Idempotency-Key가 재사용되었습니다."),
+    COMMON_INTERNAL(HttpStatus.INTERNAL_SERVER_ERROR, "COMMON_INTERNAL", "Common 분석을 처리할 수 없습니다."),
 
     // =========================================================================
     // Auth & Security (인증/권한)

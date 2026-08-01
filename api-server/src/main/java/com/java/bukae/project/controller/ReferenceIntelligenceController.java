@@ -1,9 +1,7 @@
 package com.java.bukae.project.controller;
 
-import com.java.bukae.project.dto.request.CreateCommonReferenceAnalysisRequest;
 import com.java.bukae.project.dto.request.CreateReferenceAnalysisRequest;
 import com.java.bukae.project.dto.request.CreateReferencePromptRequest;
-import com.java.bukae.project.dto.response.CommonReferenceAnalysisResponse;
 import com.java.bukae.project.dto.response.ReferenceAnalysisHistoryPageResponse;
 import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
 import com.java.bukae.project.dto.response.ReferencePromptResponse;
@@ -60,23 +58,6 @@ public class ReferenceIntelligenceController {
     ) {
         return ResponseEntity.ok(referenceIntelligenceService.history(
                 principal.getId(), page, size, status, sort, categoryId));
-    }
-
-    @PostMapping("/common")
-    public ResponseEntity<CommonReferenceAnalysisResponse> createCommon(
-            @AuthenticationPrincipal UserPrincipal principal,
-            @RequestHeader("Idempotency-Key") String idempotencyKey,
-            @Valid @RequestBody CreateCommonReferenceAnalysisRequest request
-    ) {
-        return ResponseEntity.ok(referenceIntelligenceService.createCommon(principal.getId(), request, idempotencyKey));
-    }
-
-    @GetMapping("/common/{commonAnalysisId}")
-    public ResponseEntity<CommonReferenceAnalysisResponse> getCommon(
-            @AuthenticationPrincipal UserPrincipal principal,
-            @PathVariable UUID commonAnalysisId
-    ) {
-        return ResponseEntity.ok(referenceIntelligenceService.getCommon(principal.getId(), commonAnalysisId));
     }
 
     @PostMapping("/prompts")

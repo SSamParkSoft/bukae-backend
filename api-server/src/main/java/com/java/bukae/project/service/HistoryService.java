@@ -36,6 +36,7 @@ public class HistoryService {
     private final ProjectHistoryItemMapper projectHistoryItemMapper;
     private final Clock applicationClock;
     private final ReferenceThumbnailStorageService referenceThumbnailStorageService;
+    private final CommonReferenceThumbnailAssembler commonReferenceThumbnailAssembler;
 
     @Autowired
     public HistoryService(
@@ -43,13 +44,15 @@ public class HistoryService {
             ProjectRetentionFeatureGate projectRetentionFeatureGate,
             ProjectHistoryItemMapper projectHistoryItemMapper,
             Clock applicationClock,
-            ReferenceThumbnailStorageService referenceThumbnailStorageService
+            ReferenceThumbnailStorageService referenceThumbnailStorageService,
+            CommonReferenceThumbnailAssembler commonReferenceThumbnailAssembler
     ) {
         this.projectRepository = projectRepository;
         this.projectRetentionFeatureGate = projectRetentionFeatureGate;
         this.projectHistoryItemMapper = projectHistoryItemMapper;
         this.applicationClock = applicationClock;
         this.referenceThumbnailStorageService = referenceThumbnailStorageService;
+        this.commonReferenceThumbnailAssembler = commonReferenceThumbnailAssembler;
     }
 
     // Kept for focused unit tests and small callers that do not need media signing.
@@ -59,7 +62,7 @@ public class HistoryService {
             ProjectHistoryItemMapper projectHistoryItemMapper,
             Clock applicationClock
     ) {
-        this(projectRepository, projectRetentionFeatureGate, projectHistoryItemMapper, applicationClock, null);
+        this(projectRepository, projectRetentionFeatureGate, projectHistoryItemMapper, applicationClock, null, null);
     }
 
     @Transactional(readOnly = true)
@@ -151,18 +154,12 @@ public class HistoryService {
             List<String> platforms = stringList(row.getCommonPlatforms());
             List<UUID> categoryIds = uuidList(row.getCommonCategoryIds());
             List<CombinedHistoryItemResponse.CommonThumbnailSlot> mosaic = List.of();
-            if (status == CommonReferenceAnalysisStatus.COMPLETED && referenceThumbnailStorageService != null) {
-                String[] keys = row.getCommonThumbnailStorageKeys();
-                List<CombinedHistoryItemResponse.CommonThumbnailSlot> slots = new java.util.ArrayList<>();
-                for (int index = 0; index < Math.min(sourceIds.size(), referenceAnalysisIds.size()); index++) {
-                    String key = keys != null && index < keys.length ? keys[index] : null;
-                    slots.add(new CombinedHistoryItemResponse.CommonThumbnailSlot(
-                            sourceIds.get(index),
-                            index < platforms.size() ? platforms.get(index) : null,
-                            referenceThumbnailStorageService.signForOwner(
-                                    userId, referenceAnalysisIds.get(index), key)));
-                }
-                mosaic = List.copyOf(slots);
+            if (status == CommonReferenceAnalysisStatus.COMPLETED && commonReferenceThumbnailAssembler != null) {
+                mosaic = commonReferenceThumbnailAssembler.assemble(
+                                userId, row.getCommonAnalysisId(), sourceIds, status).stream()
+                        .map(slot -> new CombinedHistoryItemResponse.CommonThumbnailSlot(
+                                slot.sourceId(), slot.platform(), slot.thumbnailUrl()))
+                        .toList();
             }
             CombinedHistoryItemResponse.CommonHistory common = new CombinedHistoryItemResponse.CommonHistory(
                     row.getCommonAnalysisId(), row.getCommonTitle(), sourceIds, referenceAnalysisIds,

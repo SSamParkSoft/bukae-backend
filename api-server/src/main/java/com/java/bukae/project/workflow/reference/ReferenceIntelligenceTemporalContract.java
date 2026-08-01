@@ -11,9 +11,9 @@ public final class ReferenceIntelligenceTemporalContract {
     public static final String WORKFLOW_INPUT_VERSION = "reference-analysis-pipeline.v1";
     public static final String WORKFLOW_RESULT_VERSION = "reference-analysis-pipeline-result.v1";
     public static final String WORKFLOW_ID_PREFIX = "reference-analysis:";
-    public static final String WORKFLOW_TASK_QUEUE = "project-lifecycle";
+    public static final String WORKFLOW_TASK_QUEUE = "reference-intelligence-lifecycle";
     public static final String AI_ANALYSIS_TASK_QUEUE = "reference-intelligence-analysis";
-    public static final String BACKEND_PERSISTENCE_TASK_QUEUE = "project-persistence";
+    public static final String BACKEND_PERSISTENCE_TASK_QUEUE = "reference-intelligence-persistence";
     public static final String AI_LIFECYCLE_TASK_QUEUE = WORKFLOW_TASK_QUEUE;
 
     public static final String BACKEND_WORKER = "ReferenceIntelligencePersistenceWorker";

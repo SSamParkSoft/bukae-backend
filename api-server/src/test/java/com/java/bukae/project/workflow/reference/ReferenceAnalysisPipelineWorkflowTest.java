@@ -99,9 +99,9 @@ class ReferenceAnalysisPipelineWorkflowTest {
                 "recordReferenceAnalysisFailure",
                 ReferenceIntelligenceTemporalContract.RECORD_REFERENCE_ANALYSIS_FAILURE);
         assertThat(ReferenceIntelligenceTemporalContract.WORKFLOW_TASK_QUEUE)
-                .isEqualTo("project-lifecycle");
+                .isEqualTo("reference-intelligence-lifecycle");
         assertThat(ReferenceIntelligenceTemporalContract.BACKEND_PERSISTENCE_TASK_QUEUE)
-                .isEqualTo("project-persistence");
+                .isEqualTo("reference-intelligence-persistence");
         assertThat(ReferenceIntelligenceTemporalContract.AI_ANALYSIS_TASK_QUEUE)
                 .isEqualTo("reference-intelligence-analysis");
     }

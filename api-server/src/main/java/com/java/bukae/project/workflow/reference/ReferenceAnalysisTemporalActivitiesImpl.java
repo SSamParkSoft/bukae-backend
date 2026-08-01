@@ -62,14 +62,12 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
         Map<String, Object> result = map(request.get("result"));
         String thumbnailStorageKey = result.get("thumbnailStorageKey") == null
                 ? null : String.valueOf(result.get("thumbnailStorageKey"));
-        ReferenceAnalysisResponse response = referenceIntelligenceService.persistIndividualResult(
-                userId,
-                referenceAnalysisId,
-                result,
-                maps(request.get("timecodes")),
-                persistenceAckId,
-                thumbnailStorageKey
-        );
+        ReferenceAnalysisResponse response = thumbnailStorageKey == null
+                ? referenceIntelligenceService.persistIndividualResult(
+                        userId, referenceAnalysisId, result, maps(request.get("timecodes")), persistenceAckId)
+                : referenceIntelligenceService.persistIndividualResult(
+                        userId, referenceAnalysisId, result, maps(request.get("timecodes")), persistenceAckId,
+                        thumbnailStorageKey);
         String status = response.status() == ReferenceAnalysisStatus.COMPLETED ? "APPLIED" : "TERMINAL";
         String creditStatus = response.status() == ReferenceAnalysisStatus.COMPLETED
                 ? "COMMITTED" : "ALREADY_SETTLED";

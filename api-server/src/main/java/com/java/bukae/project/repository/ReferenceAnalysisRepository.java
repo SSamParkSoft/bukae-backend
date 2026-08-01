@@ -7,6 +7,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 
 import java.util.Collection;
 import java.util.List;
@@ -21,6 +23,20 @@ public interface ReferenceAnalysisRepository extends JpaRepository<ReferenceAnal
     Optional<ReferenceAnalysis> findBySourceIdAndUserId(UUID sourceId, UUID userId);
 
     Optional<ReferenceAnalysis> findBySourceId(UUID sourceId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select analysis from ReferenceAnalysis analysis where analysis.referenceAnalysisId = :id and analysis.userId = :userId")
+    Optional<ReferenceAnalysis> findByReferenceAnalysisIdAndUserIdForUpdate(
+            @Param("id") UUID id,
+            @Param("userId") UUID userId
+    );
+
+    Optional<ReferenceAnalysis> findByUserIdAndOriginTypeAndOriginProjectIdAndOriginBenchmarkAnalysisId(
+            UUID userId,
+            com.java.bukae.project.entity.ReferenceAnalysisOriginType originType,
+            UUID originProjectId,
+            UUID originBenchmarkAnalysisId
+    );
 
     List<ReferenceAnalysis> findAllBySourceIdInAndUserId(Collection<UUID> sourceIds, UUID userId);
 

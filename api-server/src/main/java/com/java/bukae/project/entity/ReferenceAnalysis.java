@@ -113,6 +113,17 @@ public class ReferenceAnalysis extends BaseTimeEntity {
     private String thumbnailStorageKey;
 
     @Enumerated(EnumType.STRING)
+    @Column(name = "origin_type", nullable = false, length = 30)
+    @Builder.Default
+    private ReferenceAnalysisOriginType originType = ReferenceAnalysisOriginType.REFERENCE;
+
+    @Column(name = "origin_project_id", columnDefinition = "uuid")
+    private UUID originProjectId;
+
+    @Column(name = "origin_benchmark_analysis_id", columnDefinition = "uuid")
+    private UUID originBenchmarkAnalysisId;
+
+    @Enumerated(EnumType.STRING)
     @Column(name = "history_visibility", nullable = false, length = 10)
     @Builder.Default
     private HistoryVisibility historyVisibility = HistoryVisibility.VISIBLE;
@@ -168,6 +179,42 @@ public class ReferenceAnalysis extends BaseTimeEntity {
                 .categories(new LinkedHashSet<>(categories))
                 .build();
         return analysis;
+    }
+
+    public static ReferenceAnalysis createProjectBenchmarkSnapshot(
+            UUID userId,
+            UUID sourceId,
+            UUID projectId,
+            UUID benchmarkAnalysisId,
+            String sourceUrl,
+            String platform,
+            String platformVideoId,
+            String title,
+            Map<String, Object> resultPayload,
+            Double durationSec,
+            String idempotencyKey
+    ) {
+        return ReferenceAnalysis.builder()
+                .userId(userId)
+                .sourceId(sourceId)
+                .sourceUrl(sourceUrl)
+                .platform(platform)
+                .platformVideoId(platformVideoId)
+                .title(title)
+                .memo(null)
+                .idempotencyKey(idempotencyKey)
+                .resultPayload(resultPayload)
+                .durationSec(durationSec)
+                .timecodes(List.of())
+                .status(ReferenceAnalysisStatus.COMPLETED)
+                .originType(ReferenceAnalysisOriginType.PROJECT_BENCHMARK)
+                .originProjectId(projectId)
+                .originBenchmarkAnalysisId(benchmarkAnalysisId)
+                .historyVisibility(HistoryVisibility.HIDDEN)
+                .creditAuthorized(false)
+                .cleanupStatus(ReferenceCleanupStatus.NOT_APPLICABLE)
+                .categories(new LinkedHashSet<>())
+                .build();
     }
 
     public void markMetadataPending() {

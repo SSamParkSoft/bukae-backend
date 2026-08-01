@@ -34,18 +34,17 @@ public interface CombinedHistoryQueryRepository {
                        cra.failure,
                        cra.created_at,
                        cra.updated_at,
-                       source.ordinality - 1 AS ordinal,
-                       source.source_id::uuid AS source_id,
+                       lineage.ordinal AS ordinal,
+                       lineage.leaf_source_id AS source_id,
                        ra.reference_analysis_id,
                        ra.platform,
                        ra.thumbnail_storage_key
                 FROM common_reference_analyses cra
-                CROSS JOIN LATERAL jsonb_array_elements_text(cra.source_ids)
-                    WITH ORDINALITY AS source(source_id, ordinality)
+                JOIN common_reference_analysis_lineage lineage
+                  ON lineage.common_analysis_id = cra.common_analysis_id
                 JOIN reference_analyses ra
-                  ON ra.source_id = source.source_id::uuid
+                  ON ra.source_id = lineage.leaf_source_id
                  AND ra.user_id = cra.user_id
-                 AND ra.history_visibility = 'VISIBLE'
                 WHERE cra.user_id = :userId
                   AND cra.history_visibility = 'VISIBLE'
             ), common_source_aggregates AS (
@@ -221,17 +220,16 @@ public interface CombinedHistoryQueryRepository {
             countQuery = """
             WITH common_leaf_base AS (
                 SELECT cra.common_analysis_id,
-                       source.ordinality - 1 AS ordinal,
-                       source.source_id::uuid AS source_id,
+                       lineage.ordinal AS ordinal,
+                       lineage.leaf_source_id AS source_id,
                        ra.reference_analysis_id,
                        ra.platform
                 FROM common_reference_analyses cra
-                CROSS JOIN LATERAL jsonb_array_elements_text(cra.source_ids)
-                    WITH ORDINALITY AS source(source_id, ordinality)
+                JOIN common_reference_analysis_lineage lineage
+                  ON lineage.common_analysis_id = cra.common_analysis_id
                 JOIN reference_analyses ra
-                  ON ra.source_id = source.source_id::uuid
-                 AND ra.user_id = cra.user_id
-                 AND ra.history_visibility = 'VISIBLE'
+                  ON ra.user_id = cra.user_id
+                 AND ra.source_id = lineage.leaf_source_id
                 WHERE cra.user_id = :userId
                   AND cra.history_visibility = 'VISIBLE'
             ), common_aggregates AS (

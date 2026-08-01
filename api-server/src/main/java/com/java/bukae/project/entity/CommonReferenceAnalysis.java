@@ -89,9 +89,27 @@ public class CommonReferenceAnalysis extends BaseTimeEntity {
         this.failure = null;
     }
 
+    public void markAnalyzing() {
+        if (status == CommonReferenceAnalysisStatus.QUEUED) {
+            status = CommonReferenceAnalysisStatus.ANALYZING;
+            failure = null;
+        }
+    }
+
+    public void markPersisting() {
+        if (status == CommonReferenceAnalysisStatus.ANALYZING) {
+            status = CommonReferenceAnalysisStatus.PERSISTING;
+        }
+    }
+
     public void fail(ReferenceFailure failure) {
         this.status = CommonReferenceAnalysisStatus.FAILED;
         this.failure = failure;
+    }
+
+    public void expire() {
+        this.status = CommonReferenceAnalysisStatus.EXPIRED;
+        this.failure = ReferenceFailure.EXPIRED;
     }
 
     public void updateTitle(String title) {
