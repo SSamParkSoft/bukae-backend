@@ -300,8 +300,9 @@ class AccountWithdrawalMigrationPostgresTest {
                 """, userId, "existing-" + userId + "@example.test");
         jdbc.update("INSERT INTO public.user_roles(user_id, role) VALUES (?, 'USER')", userId);
         jdbc.update("""
-                INSERT INTO public.projects(project_id, user_id, status, current_step, created_at, updated_at)
-                VALUES (?, ?, 'CREATED', 'PROJECT_CREATED', now(), now())
+                INSERT INTO public.projects(
+                    project_id, user_id, status, current_step, history_visibility, created_at, updated_at)
+                VALUES (?, ?, 'CREATED', 'PROJECT_CREATED', 'VISIBLE', now(), now())
                 """, projectId, userId);
         jdbc.update("""
                 INSERT INTO public.payment_transactions(
