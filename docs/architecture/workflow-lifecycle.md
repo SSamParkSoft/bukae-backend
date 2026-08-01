@@ -34,6 +34,14 @@
 8. generation feedback 기반 재기획
   - 산출물 피드백이 다시 planning revision으로 돌아가도록 연결한다.
 
+## Direct Reference guide generation lifecycle
+
+- 완료된 `REFERENCE_V1` 분석에서만 owner-scoped guide generation을 admission한다.
+- 숨김 Project/승인 BriefVersion/`START_PROJECT` outbox를 먼저 commit하고, durable workflow start 이후 generation request와 기존 credit fence를 한 transaction으로 연결한다.
+- 공개 Generation 상태는 기존 `QUEUED | PREPARING | GENERATING_GUIDE | GENERATING_SCRIPT | REVIEWING | COMPLETED | FAILED | CANCELLED`를 그대로 사용한다.
+- START_PROJECT와 REQUEST_GENERATION 사이 crash window는 `workflow_started_at ASC, operation_id ASC` bounded scan으로 복구한다. `START_RECOVERY_REQUIRED`는 workflow run/time이 존재하고 generation request, credit event, request outbox가 모두 없는 상태만 허용한다.
+- Reference direct branch는 기존 `ProjectWorkflow`와 AI renderer를 재사용하며, standard/benchmark project flow의 lifecycle 의미를 바꾸지 않는다.
+
 ## backend 책임
 
 - 단계별 write model과 project status를 유지한다.

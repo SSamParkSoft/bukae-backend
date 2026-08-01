@@ -77,7 +77,16 @@
     - `benchmarkAnalysisId`
     - `referenceTemplatePreparationId`
     - `referenceTemplatePayload`
-  - `reference_template` 요청의 execution context에는 저장된 preparation 결과와 프론트가 보낸 bounded payload가 함께 포함된다.
+- `reference_template` 요청의 execution context에는 저장된 preparation 결과와 프론트가 보낸 bounded payload가 함께 포함된다.
+
+## Direct Reference guide generation
+
+- route: `POST /api/v1/reference-analyses/{referenceAnalysisId}/guide-generations`
+- required header/body: nonempty ASCII `Idempotency-Key`, `{outputProfile:"SHOOTING_GUIDE_SCRIPT_V1"}`
+- existing `ProjectWorkflow` signal: `generationMode=single`, `variantCount=1`, `selectedCreationMode=reference_template`, `benchmarkAnalysisId=null`, `referenceTemplatePreparationId=null`, `referenceTemplatePayload=<reference_template.v1>`
+- lifecycle: `QUEUED | PREPARING | GENERATING_GUIDE | GENERATING_SCRIPT | REVIEWING | COMPLETED | FAILED | CANCELLED`
+- the Backend creates hidden internal Project/BriefVersion and starts `START_PROJECT` before creating the GenerationRequest, credit fence, and `REQUEST_GENERATION` outbox. Recovery scans ordered `WORKFLOW_STARTED` rows and preserves the bounded `START_RECOVERY_REQUIRED` invariant.
+- this route uses the existing `project-lifecycle` and AI renderer path; it introduces no AI production contract.
 
 `POST /planning/refresh-options`는 별도 workflow signal이 아니라 `refresh_request` 타입의 planning message로 변환되어 전달된다.
 

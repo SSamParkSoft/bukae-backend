@@ -128,7 +128,16 @@
   - `referenceTemplatePayload`는 backend에서 64KB 이하로 제한하며, 사용자가 최종 화면에서 편집한 슬롯/입력 상태를 담는다.
   - workflow generation signal과 generation execution context는 같은 필드를 포함한다.
   - 기존 요청에서 위 필드를 생략하면 `standard`로 처리되어 기존 generation behavior를 유지한다.
-  - generation 결과 surface는 `revision_hints`를 함께 담아 scene/script 재작성 포커스를 추적할 수 있어야 한다.
+- generation 결과 surface는 `revision_hints`를 함께 담아 scene/script 재작성 포커스를 추적할 수 있어야 한다.
+
+## Direct Reference guide generation P3 계약
+
+- 공개 API는 완료된 `REFERENCE_V1` 분석에 대한 `POST /api/v1/reference-analyses/{referenceAnalysisId}/guide-generations`와 `GET /api/v1/reference-analyses/{referenceAnalysisId}/guide-generations/{generationRequestId}`다.
+- POST는 비어 있지 않은 ASCII `Idempotency-Key`와 `{outputProfile:"SHOOTING_GUIDE_SCRIPT_V1"}`만 받는다. 응답은 `referenceAnalysisId`, `projectId`, `generationRequestId`, `status`, `guideArtifact`, `scriptArtifact`, `failure`, `createdAt`, `updatedAt`를 포함한다.
+- Backend는 숨김 `Project`와 승인된 `BriefVersion`을 먼저 만들고 `START_PROJECT` outbox를 저장한다. workflow run이 durable해진 뒤 별도 transaction에서 하나의 `GenerationRequest`, 기존 generation credit fence, `REQUEST_GENERATION` outbox를 생성한다.
+- 내부 operation 상태는 `ADMISSION_PENDING | WORKFLOW_STARTED | GENERATION_ENQUEUED | COMPLETED | FAILED | CANCELLED | EXPIRED | START_RECOVERY_REQUIRED`다. `START_RECOVERY_REQUIRED`는 workflow run/time이 있고 generation/credit/request outbox가 모두 null인 경우에만 유효하다.
+- 기존 `ProjectWorkflow`/`project-lifecycle` 경로를 사용한다. signal은 `generationMode=single`, `variantCount=1`, `selectedCreationMode=reference_template`, `benchmarkAnalysisId=null`, `referenceTemplatePreparationId=null`, full `reference_template.v1` payload를 사용한다.
+- Reference execution context는 top-level `referenceTemplate`와 동일 envelope의 `referenceTemplatePayload`를 제공하고 BenchmarkAnalysis/ProductFactSheet를 요구하지 않는다. 기존 standard/benchmark generation 경로는 변경하지 않는다.
 
 ## benchmark failure callback 계약
 

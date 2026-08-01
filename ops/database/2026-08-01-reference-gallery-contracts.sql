@@ -6,6 +6,62 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
 
+-- P3 direct Reference guide generation operation. This is created first on a
+-- fresh schema so every later ALTER/constraint lookup sees the final table.
+CREATE TABLE public.reference_guide_generation_operations (
+    reference_guide_generation_operation_id uuid PRIMARY KEY,
+    user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
+    reference_analysis_id uuid NOT NULL
+        REFERENCES public.reference_analyses(reference_analysis_id) ON DELETE RESTRICT,
+    idempotency_key varchar(128) NOT NULL,
+    request_hash varchar(64) NOT NULL,
+    output_profile varchar(80) NOT NULL,
+    project_id uuid NOT NULL REFERENCES public.projects(project_id) ON DELETE RESTRICT,
+    brief_version_id uuid NOT NULL REFERENCES public.brief_versions(brief_version_id) ON DELETE RESTRICT,
+    start_project_outbox_id uuid NOT NULL
+        REFERENCES public.project_workflow_outbox(outbox_id) ON DELETE RESTRICT,
+    workflow_run_id varchar(200),
+    workflow_started_at timestamp,
+    generation_request_id uuid REFERENCES public.generation_requests(generation_request_id) ON DELETE RESTRICT,
+    credit_event_id uuid REFERENCES public.credit_events(event_id) ON DELETE RESTRICT,
+    request_generation_outbox_id uuid
+        REFERENCES public.project_workflow_outbox(outbox_id) ON DELETE RESTRICT,
+    status varchar(40) NOT NULL DEFAULT 'ADMISSION_PENDING',
+    response_payload jsonb,
+    created_at timestamp NOT NULL,
+    updated_at timestamp NOT NULL,
+    CONSTRAINT uk_reference_guide_generation_user_idempotency
+        UNIQUE (user_id, idempotency_key),
+    CONSTRAINT ck_reference_guide_generation_status CHECK (
+        status IN ('ADMISSION_PENDING', 'WORKFLOW_STARTED', 'GENERATION_ENQUEUED',
+                   'COMPLETED', 'FAILED', 'CANCELLED', 'EXPIRED', 'START_RECOVERY_REQUIRED')
+    ),
+    CONSTRAINT ck_reference_guide_generation_workflow_pair CHECK (
+        (workflow_run_id IS NULL) IS NOT DISTINCT FROM (workflow_started_at IS NULL)
+    ),
+    CONSTRAINT ck_reference_guide_generation_state CHECK (
+        project_id IS NOT NULL
+        AND brief_version_id IS NOT NULL
+        AND start_project_outbox_id IS NOT NULL
+        AND (
+            (status = 'ADMISSION_PENDING'
+             AND workflow_run_id IS NULL AND workflow_started_at IS NULL
+             AND generation_request_id IS NULL AND credit_event_id IS NULL
+             AND request_generation_outbox_id IS NULL)
+            OR
+            (status IN ('WORKFLOW_STARTED', 'START_RECOVERY_REQUIRED')
+             AND workflow_run_id IS NOT NULL AND workflow_started_at IS NOT NULL
+             AND generation_request_id IS NULL AND credit_event_id IS NULL
+             AND request_generation_outbox_id IS NULL)
+            OR
+            (status IN ('GENERATION_ENQUEUED', 'COMPLETED', 'FAILED', 'CANCELLED', 'EXPIRED')
+             AND workflow_run_id IS NOT NULL AND workflow_started_at IS NOT NULL
+             AND generation_request_id IS NOT NULL AND credit_event_id IS NOT NULL
+             AND request_generation_outbox_id IS NOT NULL)
+        )
+    )
+);
+
 DO $$
 DECLARE
     missing_relations text;
@@ -139,6 +195,38 @@ CREATE INDEX IF NOT EXISTS idx_common_reference_dispatch_due
 CREATE INDEX IF NOT EXISTS idx_common_reference_dispatch_lease
     ON public.common_reference_analysis_dispatches (status, lease_expires_at);
 
+ALTER TABLE public.generation_requests
+    ADD COLUMN IF NOT EXISTS reference_analysis_id uuid;
+
+CREATE INDEX IF NOT EXISTS idx_reference_guide_generation_reference_analysis
+    ON public.reference_guide_generation_operations (user_id, reference_analysis_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_reference_guide_generation_request
+    ON public.reference_guide_generation_operations (generation_request_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_reference_guide_generation_workflow_run
+    ON public.reference_guide_generation_operations (workflow_run_id)
+    WHERE workflow_run_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uk_reference_guide_generation_project
+    ON public.reference_guide_generation_operations (project_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_reference_guide_generation_brief_version
+    ON public.reference_guide_generation_operations (brief_version_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_reference_guide_generation_request
+    ON public.reference_guide_generation_operations (generation_request_id)
+    WHERE generation_request_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uk_reference_guide_generation_credit_event
+    ON public.reference_guide_generation_operations (credit_event_id)
+    WHERE credit_event_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uk_reference_guide_generation_request_outbox
+    ON public.reference_guide_generation_operations (request_generation_outbox_id)
+    WHERE request_generation_outbox_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_reference_guide_generation_recovery
+    ON public.reference_guide_generation_operations (workflow_started_at ASC, reference_guide_generation_operation_id ASC)
+    WHERE status = 'WORKFLOW_STARTED'
+      AND workflow_run_id IS NOT NULL
+      AND workflow_started_at IS NOT NULL
+      AND generation_request_id IS NULL
+      AND credit_event_id IS NULL
+      AND request_generation_outbox_id IS NULL;
+
 COMMIT;
 
 SELECT table_name, column_name, data_type, is_nullable
@@ -177,3 +265,33 @@ WHERE lineage.ordinal < 0
        SELECT 1 FROM public.reference_analyses reference
        WHERE reference.source_id = lineage.leaf_source_id
    );
+
+SELECT COUNT(*) AS invalid_reference_guide_operation_state_rows
+FROM public.reference_guide_generation_operations
+WHERE project_id IS NULL
+   OR brief_version_id IS NULL
+   OR start_project_outbox_id IS NULL
+   OR ((workflow_run_id IS NULL) IS DISTINCT FROM (workflow_started_at IS NULL))
+   OR (status = 'ADMISSION_PENDING'
+       AND (workflow_run_id IS NOT NULL OR workflow_started_at IS NOT NULL
+            OR generation_request_id IS NOT NULL OR credit_event_id IS NOT NULL
+            OR request_generation_outbox_id IS NOT NULL))
+   OR (status IN ('WORKFLOW_STARTED', 'START_RECOVERY_REQUIRED')
+       AND (workflow_run_id IS NULL OR workflow_started_at IS NULL
+            OR generation_request_id IS NOT NULL OR credit_event_id IS NOT NULL
+            OR request_generation_outbox_id IS NOT NULL))
+   OR (status IN ('GENERATION_ENQUEUED', 'COMPLETED', 'FAILED', 'CANCELLED', 'EXPIRED')
+       AND (workflow_run_id IS NULL OR workflow_started_at IS NULL
+            OR generation_request_id IS NULL OR credit_event_id IS NULL
+            OR request_generation_outbox_id IS NULL));
+
+SELECT reference_guide_generation_operation_id, workflow_started_at
+FROM public.reference_guide_generation_operations
+WHERE status = 'WORKFLOW_STARTED'
+  AND workflow_run_id IS NOT NULL
+  AND workflow_started_at IS NOT NULL
+  AND generation_request_id IS NULL
+  AND credit_event_id IS NULL
+  AND request_generation_outbox_id IS NULL
+ORDER BY workflow_started_at ASC, reference_guide_generation_operation_id ASC
+LIMIT 100;

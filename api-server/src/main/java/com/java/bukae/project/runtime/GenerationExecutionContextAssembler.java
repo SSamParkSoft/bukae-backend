@@ -36,6 +36,7 @@ public class GenerationExecutionContextAssembler {
                         .wireValue(),
                 generationRequest.getBenchmarkAnalysisId(),
                 generationRequest.getReferenceTemplatePreparationId(),
+                referenceTemplateFromBrief(briefVersion),
                 referenceTemplatePreparation != null && referenceTemplatePreparation.getResultPayload() != null
                         ? referenceTemplatePreparation.getResultPayload()
                         : Map.of(),
@@ -54,6 +55,24 @@ public class GenerationExecutionContextAssembler {
                 benchmarkAnalysis.getAnalysisRawPayload() != null ? benchmarkAnalysis.getAnalysisRawPayload() : Map.of(),
                 factSheet.getFactSheetPayload() != null ? factSheet.getFactSheetPayload() : Map.of()
         );
+    }
+
+    private Map<String, Object> referenceTemplateFromBrief(BriefVersion briefVersion) {
+        if (briefVersion.getProjectBrief() == null) {
+            return Map.of();
+        }
+        Object value = briefVersion.getProjectBrief().get("referenceTemplate");
+        return value instanceof Map<?, ?> raw ? copyObjectMap(raw) : Map.of();
+    }
+
+    private Map<String, Object> copyObjectMap(Map<?, ?> raw) {
+        Map<String, Object> result = new java.util.LinkedHashMap<>();
+        raw.forEach((key, value) -> {
+            if (key != null) {
+                result.put(key.toString(), value);
+            }
+        });
+        return result;
     }
 
     private boolean directBenchmarkAuditMetadata(GenerationRequest generationRequest) {

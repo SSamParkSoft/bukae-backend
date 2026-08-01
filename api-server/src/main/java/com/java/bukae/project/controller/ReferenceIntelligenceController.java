@@ -2,11 +2,14 @@ package com.java.bukae.project.controller;
 
 import com.java.bukae.project.dto.request.CreateReferenceAnalysisRequest;
 import com.java.bukae.project.dto.request.CreateReferencePromptRequest;
+import com.java.bukae.project.dto.request.ReferenceGuideGenerationRequest;
 import com.java.bukae.project.dto.response.ReferenceAnalysisHistoryPageResponse;
 import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
 import com.java.bukae.project.dto.response.ReferencePromptResponse;
+import com.java.bukae.project.dto.response.ReferenceGuideGenerationResponse;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.service.ReferenceIntelligenceService;
+import com.java.bukae.project.service.ReferenceGuideGenerationService;
 import com.java.bukae.security.principal.UserPrincipal;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -29,6 +32,7 @@ import java.util.UUID;
 public class ReferenceIntelligenceController {
 
     private final ReferenceIntelligenceService referenceIntelligenceService;
+    private final ReferenceGuideGenerationService referenceGuideGenerationService;
 
     @PostMapping
     public ResponseEntity<ReferenceAnalysisResponse> createIndividual(
@@ -45,6 +49,27 @@ public class ReferenceIntelligenceController {
             @PathVariable UUID referenceAnalysisId
     ) {
         return ResponseEntity.ok(referenceIntelligenceService.getIndividual(principal.getId(), referenceAnalysisId));
+    }
+
+    @PostMapping("/{referenceAnalysisId}/guide-generations")
+    public ResponseEntity<ReferenceGuideGenerationResponse> createGuideGeneration(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable UUID referenceAnalysisId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody ReferenceGuideGenerationRequest request
+    ) {
+        return ResponseEntity.ok(referenceGuideGenerationService.begin(
+                principal.getId(), referenceAnalysisId, request, idempotencyKey));
+    }
+
+    @GetMapping("/{referenceAnalysisId}/guide-generations/{generationRequestId}")
+    public ResponseEntity<ReferenceGuideGenerationResponse> getGuideGeneration(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable UUID referenceAnalysisId,
+            @PathVariable UUID generationRequestId
+    ) {
+        return ResponseEntity.ok(referenceGuideGenerationService.get(
+                principal.getId(), referenceAnalysisId, generationRequestId));
     }
 
     @GetMapping

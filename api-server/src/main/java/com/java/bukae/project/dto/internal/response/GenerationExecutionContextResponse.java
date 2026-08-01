@@ -12,6 +12,7 @@ public record GenerationExecutionContextResponse(
         String selectedCreationMode,
         UUID benchmarkAnalysisId,
         UUID referenceTemplatePreparationId,
+        Map<String, Object> referenceTemplate,
         Map<String, Object> referenceTemplatePreparation,
         Map<String, Object> referenceTemplatePayload,
         String promptBundleVersion,

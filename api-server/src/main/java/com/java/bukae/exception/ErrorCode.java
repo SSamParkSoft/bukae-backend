@@ -62,6 +62,8 @@ public enum ErrorCode {
     COMMON_IDEMPOTENCY_KEY_REQUIRED(HttpStatus.BAD_REQUEST, "COMMON_IDEMPOTENCY_KEY_REQUIRED", "Common Idempotency-Key가 필요합니다."),
     COMMON_IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "COMMON_IDEMPOTENCY_KEY_REUSED", "Common Idempotency-Key가 재사용되었습니다."),
     COMMON_INTERNAL(HttpStatus.INTERNAL_SERVER_ERROR, "COMMON_INTERNAL", "Common 분석을 처리할 수 없습니다."),
+    GENERATION_IDEMPOTENCY_KEY_REQUIRED(HttpStatus.BAD_REQUEST, "GENERATION_IDEMPOTENCY_KEY_REQUIRED", "Generation Idempotency-Key가 필요합니다."),
+    GENERATION_IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "GENERATION_IDEMPOTENCY_KEY_REUSED", "동일한 Generation Idempotency-Key가 다른 요청에 사용되었습니다."),
 
     // =========================================================================
     // Auth & Security (인증/권한)
