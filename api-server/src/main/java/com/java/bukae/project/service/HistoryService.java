@@ -6,11 +6,13 @@ import com.java.bukae.project.dto.ProjectHistorySort;
 import com.java.bukae.project.dto.response.CombinedHistoryItemResponse;
 import com.java.bukae.project.dto.response.CombinedHistoryPageResponse;
 import com.java.bukae.project.dto.response.ProjectHistoryItemResponse;
+import com.java.bukae.project.entity.CommonReferenceAnalysisStatus;
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.entity.ReferenceFailure;
 import com.java.bukae.project.repository.CombinedHistoryRowProjection;
 import com.java.bukae.project.repository.ProjectRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -33,17 +35,31 @@ public class HistoryService {
     private final ProjectRetentionFeatureGate projectRetentionFeatureGate;
     private final ProjectHistoryItemMapper projectHistoryItemMapper;
     private final Clock applicationClock;
+    private final ReferenceThumbnailStorageService referenceThumbnailStorageService;
 
+    @Autowired
+    public HistoryService(
+            ProjectRepository projectRepository,
+            ProjectRetentionFeatureGate projectRetentionFeatureGate,
+            ProjectHistoryItemMapper projectHistoryItemMapper,
+            Clock applicationClock,
+            ReferenceThumbnailStorageService referenceThumbnailStorageService
+    ) {
+        this.projectRepository = projectRepository;
+        this.projectRetentionFeatureGate = projectRetentionFeatureGate;
+        this.projectHistoryItemMapper = projectHistoryItemMapper;
+        this.applicationClock = applicationClock;
+        this.referenceThumbnailStorageService = referenceThumbnailStorageService;
+    }
+
+    // Kept for focused unit tests and small callers that do not need media signing.
     public HistoryService(
             ProjectRepository projectRepository,
             ProjectRetentionFeatureGate projectRetentionFeatureGate,
             ProjectHistoryItemMapper projectHistoryItemMapper,
             Clock applicationClock
     ) {
-        this.projectRepository = projectRepository;
-        this.projectRetentionFeatureGate = projectRetentionFeatureGate;
-        this.projectHistoryItemMapper = projectHistoryItemMapper;
-        this.applicationClock = applicationClock;
+        this(projectRepository, projectRetentionFeatureGate, projectHistoryItemMapper, applicationClock, null);
     }
 
     @Transactional(readOnly = true)
@@ -54,17 +70,38 @@ public class HistoryService {
             int page,
             int size
     ) {
+        return getHistory(userId, platform, sort, null, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public CombinedHistoryPageResponse getHistory(
+            UUID userId,
+            ProjectHistoryPlatform platform,
+            ProjectHistorySort sort,
+            UUID categoryId,
+            int page,
+            int size
+    ) {
         int normalizedPage = Math.max(0, page);
         int normalizedSize = Math.min(20, Math.max(1, size));
         ProjectHistorySort normalizedSort = sort == null ? ProjectHistorySort.NEWEST : sort;
-        Page<CombinedHistoryRowProjection> result = projectRepository.findCombinedHistory(
-                userId,
-                platform != null ? platform.name() : null,
-                normalizedSort.name(),
-                projectRetentionFeatureGate.enforcementEnabled(),
-                now(),
-                PageRequest.of(normalizedPage, normalizedSize)
-        );
+        PageRequest pageRequest = PageRequest.of(normalizedPage, normalizedSize);
+        Page<CombinedHistoryRowProjection> result = categoryId == null
+                ? projectRepository.findCombinedHistory(
+                        userId,
+                        platform != null ? platform.name() : null,
+                        normalizedSort.name(),
+                        projectRetentionFeatureGate.enforcementEnabled(),
+                        now(),
+                        pageRequest)
+                : projectRepository.findCombinedHistory(
+                        userId,
+                        platform != null ? platform.name() : null,
+                        normalizedSort.name(),
+                        categoryId,
+                        projectRetentionFeatureGate.enforcementEnabled(),
+                        now(),
+                        pageRequest);
 
         Map<UUID, Project> projectsById = projectRepository.findAllById(
                         result.getContent().stream()
@@ -75,7 +112,7 @@ public class HistoryService {
                 .collect(Collectors.toMap(Project::getProjectId, Function.identity()));
 
         List<CombinedHistoryItemResponse> items = result.getContent().stream()
-                .map(row -> toItem(row, projectsById))
+                .map(row -> toItem(userId, row, projectsById))
                 .toList();
         return new CombinedHistoryPageResponse(
                 items,
@@ -89,6 +126,7 @@ public class HistoryService {
     }
 
     private CombinedHistoryItemResponse toItem(
+            UUID userId,
             CombinedHistoryRowProjection row,
             Map<UUID, Project> projectsById
     ) {
@@ -102,43 +140,67 @@ public class HistoryService {
             if (projectItem.generationRequestId() == null) {
                 throw new IllegalStateException("combined history project requires generationRequestId");
             }
-            return new CombinedHistoryItemResponse(
-                    itemType,
-                    row.getItemId(),
-                    "COMPLETED",
-                    row.getOccurredAt(),
-                    projectItem,
-                    null
-            );
+            return new CombinedHistoryItemResponse(itemType, row.getItemId(), "COMPLETED", row.getOccurredAt(), projectItem, null);
+        }
+
+        if (itemType == CombinedHistoryItemResponse.ItemType.COMMON) {
+            CommonReferenceAnalysisStatus status = CommonReferenceAnalysisStatus.valueOf(row.getCommonStatus());
+            ReferenceFailure failure = row.getCommonFailure() == null ? null : ReferenceFailure.valueOf(row.getCommonFailure());
+            List<UUID> sourceIds = orderedUuidList(row.getCommonSourceIds());
+            List<UUID> referenceAnalysisIds = orderedUuidList(row.getCommonReferenceAnalysisIds());
+            List<String> platforms = stringList(row.getCommonPlatforms());
+            List<UUID> categoryIds = uuidList(row.getCommonCategoryIds());
+            List<CombinedHistoryItemResponse.CommonThumbnailSlot> mosaic = List.of();
+            if (status == CommonReferenceAnalysisStatus.COMPLETED && referenceThumbnailStorageService != null) {
+                String[] keys = row.getCommonThumbnailStorageKeys();
+                List<CombinedHistoryItemResponse.CommonThumbnailSlot> slots = new java.util.ArrayList<>();
+                for (int index = 0; index < Math.min(sourceIds.size(), referenceAnalysisIds.size()); index++) {
+                    String key = keys != null && index < keys.length ? keys[index] : null;
+                    slots.add(new CombinedHistoryItemResponse.CommonThumbnailSlot(
+                            sourceIds.get(index),
+                            index < platforms.size() ? platforms.get(index) : null,
+                            referenceThumbnailStorageService.signForOwner(
+                                    userId, referenceAnalysisIds.get(index), key)));
+                }
+                mosaic = List.copyOf(slots);
+            }
+            CombinedHistoryItemResponse.CommonHistory common = new CombinedHistoryItemResponse.CommonHistory(
+                    row.getCommonAnalysisId(), row.getCommonTitle(), sourceIds, referenceAnalysisIds,
+                    categoryIds, platforms, status, failure, row.getCommonCreatedAt(), row.getCommonUpdatedAt(), mosaic);
+            return new CombinedHistoryItemResponse(itemType, row.getItemId(), status.name(), row.getOccurredAt(), null, null, common);
         }
 
         ReferenceAnalysisStatus status = ReferenceAnalysisStatus.valueOf(row.getReferenceStatus());
-        ReferenceFailure failure = row.getReferenceFailure() == null
-                ? null
-                : ReferenceFailure.valueOf(row.getReferenceFailure());
-        List<UUID> categoryIds = row.getCategoryIds() == null
-                ? List.of()
-                : Arrays.stream(row.getCategoryIds()).filter(Objects::nonNull).distinct().sorted().toList();
+        ReferenceFailure failure = row.getReferenceFailure() == null ? null : ReferenceFailure.valueOf(row.getReferenceFailure());
+        List<UUID> categoryIds = uuidList(row.getCategoryIds());
         CombinedHistoryItemResponse.ReferenceHistory reference = new CombinedHistoryItemResponse.ReferenceHistory(
                 row.getReferenceAnalysisId(),
                 row.getSourceId(),
                 row.getReferenceTitle(),
+                row.getReferenceMemo(),
                 row.getReferencePlatform(),
                 row.getReferencePlatformVideoId(),
+                referenceThumbnailStorageService == null ? null : referenceThumbnailStorageService.signForOwner(
+                        userId, row.getReferenceAnalysisId(), row.getReferenceThumbnailStorageKey()),
                 status,
                 failure,
                 row.getReferenceCreatedAt(),
                 row.getReferenceUpdatedAt(),
                 categoryIds
         );
-        return new CombinedHistoryItemResponse(
-                itemType,
-                row.getItemId(),
-                status.name(),
-                row.getOccurredAt(),
-                null,
-                reference
-        );
+        return new CombinedHistoryItemResponse(itemType, row.getItemId(), status.name(), row.getOccurredAt(), null, reference, null);
+    }
+
+    private List<UUID> uuidList(UUID[] values) {
+        return values == null ? List.of() : Arrays.stream(values).filter(Objects::nonNull).distinct().sorted().toList();
+    }
+
+    private List<UUID> orderedUuidList(UUID[] values) {
+        return values == null ? List.of() : Arrays.stream(values).filter(Objects::nonNull).toList();
+    }
+
+    private List<String> stringList(String[] values) {
+        return values == null ? List.of() : Arrays.stream(values).filter(Objects::nonNull).toList();
     }
 
     private LocalDateTime now() {

@@ -41,6 +41,16 @@ public enum ErrorCode {
     TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "C504", "요청 횟수가 너무 많습니다. 잠시 후 다시 시도해주세요."),
     EXTERNAL_API_LIMIT_EXCEEDED(HttpStatus.SERVICE_UNAVAILABLE, "C505", "외부 API 요청 한도를 초과했습니다. 잠시 후 다시 시도해주세요."),
 
+    HISTORY_MUTATION_EMPTY(HttpStatus.BAD_REQUEST, "HISTORY_MUTATION_EMPTY", "history mutation 항목이 필요합니다."),
+    HISTORY_ITEM_TYPE_INVALID(HttpStatus.BAD_REQUEST, "HISTORY_ITEM_TYPE_INVALID", "history itemType이 올바르지 않습니다."),
+    HISTORY_ITEM_ID_INVALID(HttpStatus.BAD_REQUEST, "HISTORY_ITEM_ID_INVALID", "history itemId가 올바르지 않습니다."),
+    HISTORY_ITEM_NOT_FOUND(HttpStatus.NOT_FOUND, "HISTORY_ITEM_NOT_FOUND", "history 항목을 찾을 수 없습니다."),
+    HISTORY_TITLE_INVALID(HttpStatus.BAD_REQUEST, "HISTORY_TITLE_INVALID", "history title은 1~200자여야 합니다."),
+    HISTORY_VISIBILITY_INVALID(HttpStatus.BAD_REQUEST, "HISTORY_VISIBILITY_INVALID", "history visibility가 올바르지 않습니다."),
+    HISTORY_BATCH_LIMIT_EXCEEDED(HttpStatus.BAD_REQUEST, "HISTORY_BATCH_LIMIT_EXCEEDED", "history batch 항목은 1~20개여야 합니다."),
+    HISTORY_IDEMPOTENCY_KEY_REQUIRED(HttpStatus.BAD_REQUEST, "HISTORY_IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key가 필요합니다."),
+    HISTORY_IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "HISTORY_IDEMPOTENCY_KEY_REUSED", "동일한 Idempotency-Key가 다른 요청에 사용되었습니다."),
+
     // =========================================================================
     // Auth & Security (인증/권한)
     // =========================================================================

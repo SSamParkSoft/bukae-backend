@@ -10,15 +10,83 @@ import java.util.UUID;
 
 public interface CombinedHistoryQueryRepository {
 
+    default Page<CombinedHistoryRowProjection> findCombinedHistory(
+            UUID userId,
+            String platform,
+            String sort,
+            boolean enforcementEnabled,
+            LocalDateTime now,
+            Pageable pageable
+    ) {
+        return findCombinedHistory(userId, platform, sort, null, enforcementEnabled, now, pageable);
+    }
+
     @Query(value = """
             WITH reference_category_ids AS (
                 SELECT rac.reference_analysis_id,
-                       COALESCE(
-                           array_agg(DISTINCT rac.category_id ORDER BY rac.category_id),
-                           ARRAY[]::uuid[]
-                       ) AS category_ids
+                       array_agg(DISTINCT rac.category_id ORDER BY rac.category_id) AS category_ids
                 FROM reference_analysis_categories rac
                 GROUP BY rac.reference_analysis_id
+            ), common_leaf_base AS (
+                SELECT cra.common_analysis_id,
+                       cra.title,
+                       cra.status,
+                       cra.failure,
+                       cra.created_at,
+                       cra.updated_at,
+                       source.ordinality - 1 AS ordinal,
+                       source.source_id::uuid AS source_id,
+                       ra.reference_analysis_id,
+                       ra.platform,
+                       ra.thumbnail_storage_key
+                FROM common_reference_analyses cra
+                CROSS JOIN LATERAL jsonb_array_elements_text(cra.source_ids)
+                    WITH ORDINALITY AS source(source_id, ordinality)
+                JOIN reference_analyses ra
+                  ON ra.source_id = source.source_id::uuid
+                 AND ra.user_id = cra.user_id
+                 AND ra.history_visibility = 'VISIBLE'
+                WHERE cra.user_id = :userId
+                  AND cra.history_visibility = 'VISIBLE'
+            ), common_source_aggregates AS (
+                SELECT common_analysis_id,
+                       max(title) AS title,
+                       max(status) AS status,
+                       max(failure) AS failure,
+                       max(created_at) AS created_at,
+                       max(updated_at) AS updated_at,
+                       array_agg(source_id ORDER BY ordinal) AS source_ids,
+                       array_agg(reference_analysis_id ORDER BY ordinal) AS reference_analysis_ids,
+                       array_agg(DISTINCT platform ORDER BY platform) AS platforms,
+                       array_agg(thumbnail_storage_key ORDER BY ordinal) AS thumbnail_storage_keys
+                FROM common_leaf_base
+                GROUP BY common_analysis_id
+            ), common_category_aggregates AS (
+                SELECT leaf.common_analysis_id,
+                       COALESCE(
+                           array_agg(DISTINCT rac.category_id ORDER BY rac.category_id)
+                               FILTER (WHERE rac.category_id IS NOT NULL),
+                           ARRAY[]::uuid[]
+                       ) AS category_ids
+                FROM common_leaf_base leaf
+                LEFT JOIN reference_analysis_categories rac
+                  ON rac.reference_analysis_id = leaf.reference_analysis_id
+                GROUP BY leaf.common_analysis_id
+            ), common_aggregates AS (
+                SELECT source.common_analysis_id,
+                       source.title,
+                       source.status,
+                       source.failure,
+                       source.created_at,
+                       source.updated_at,
+                       source.source_ids,
+                       source.reference_analysis_ids,
+                       source.platforms,
+                       source.thumbnail_storage_keys,
+                       category.category_ids
+                FROM common_source_aggregates source
+                JOIN common_category_aggregates category
+                  ON category.common_analysis_id = source.common_analysis_id
             ), combined AS (
                 SELECT
                     'PROJECT' AS "itemType",
@@ -28,15 +96,29 @@ public interface CombinedHistoryQueryRepository {
                     CAST(NULL AS uuid) AS "referenceAnalysisId",
                     CAST(NULL AS uuid) AS "sourceId",
                     CAST(NULL AS varchar) AS "referenceTitle",
+                    CAST(NULL AS varchar) AS "referenceMemo",
                     CAST(NULL AS varchar) AS "referencePlatform",
                     CAST(NULL AS varchar) AS "referencePlatformVideoId",
+                    CAST(NULL AS varchar) AS "referenceThumbnailStorageKey",
                     CAST(NULL AS varchar) AS "referenceStatus",
                     CAST(NULL AS varchar) AS "referenceFailure",
                     CAST(NULL AS timestamp) AS "referenceCreatedAt",
                     CAST(NULL AS timestamp) AS "referenceUpdatedAt",
-                    ARRAY[]::uuid[] AS "categoryIds"
+                    ARRAY[]::uuid[] AS "categoryIds",
+                    CAST(NULL AS uuid) AS "commonAnalysisId",
+                    CAST(NULL AS uuid[]) AS "commonSourceIds",
+                    CAST(NULL AS uuid[]) AS "commonReferenceAnalysisIds",
+                    CAST(NULL AS varchar[]) AS "commonPlatforms",
+                    CAST(NULL AS varchar[]) AS "commonThumbnailStorageKeys",
+                    CAST(NULL AS varchar) AS "commonTitle",
+                    CAST(NULL AS varchar) AS "commonStatus",
+                    CAST(NULL AS varchar) AS "commonFailure",
+                    CAST(NULL AS timestamp) AS "commonCreatedAt",
+                    CAST(NULL AS timestamp) AS "commonUpdatedAt",
+                    CAST(NULL AS uuid[]) AS "commonCategoryIds"
                 FROM projects p
                 WHERE p.user_id = :userId
+                  AND p.history_visibility = 'VISIBLE'
                   AND p.status = 'COMPLETED'
                   AND p.retention_status IN ('ACTIVE', 'LEGACY_EXEMPT')
                   AND p.retention_source_generation_request_id IS NOT NULL
@@ -49,28 +131,84 @@ public interface CombinedHistoryQueryRepository {
                   AND (CAST(:platform AS varchar) IS NULL
                        OR (p.retention_status = 'ACTIVE'
                            AND p.retention_platform_type = CAST(:platform AS varchar)))
+                  AND CAST(:categoryId AS uuid) IS NULL
                 UNION ALL
                 SELECT
                     'REFERENCE',
                     ra.reference_analysis_id,
                     ra.created_at,
-                    CAST(NULL AS uuid) AS project_id,
+                    CAST(NULL AS uuid),
                     ra.reference_analysis_id,
                     ra.source_id,
                     ra.title,
+                    ra.memo,
                     ra.platform,
                     ra.platform_video_id,
+                    ra.thumbnail_storage_key,
                     ra.status,
                     ra.failure,
                     ra.created_at,
                     ra.updated_at,
-                    COALESCE(rci.category_ids, ARRAY[]::uuid[])
+                    COALESCE(rci.category_ids, ARRAY[]::uuid[]),
+                    CAST(NULL AS uuid),
+                    CAST(NULL AS uuid[]),
+                    CAST(NULL AS uuid[]),
+                    CAST(NULL AS varchar[]),
+                    CAST(NULL AS varchar[]),
+                    CAST(NULL AS varchar),
+                    CAST(NULL AS varchar),
+                    CAST(NULL AS varchar),
+                    CAST(NULL AS timestamp),
+                    CAST(NULL AS timestamp),
+                    CAST(NULL AS uuid[])
                 FROM reference_analyses ra
                 LEFT JOIN reference_category_ids rci
                   ON rci.reference_analysis_id = ra.reference_analysis_id
                 WHERE ra.user_id = :userId
+                  AND ra.history_visibility = 'VISIBLE'
                   AND (CAST(:platform AS varchar) IS NULL
                        OR ra.platform = CAST(:platform AS varchar))
+                  AND (CAST(:categoryId AS uuid) IS NULL
+                       OR EXISTS (
+                           SELECT 1
+                           FROM reference_analysis_categories filter_category
+                           WHERE filter_category.reference_analysis_id = ra.reference_analysis_id
+                             AND filter_category.category_id = CAST(:categoryId AS uuid)
+                       ))
+                UNION ALL
+                SELECT
+                    'COMMON',
+                    common.common_analysis_id,
+                    common.created_at,
+                    CAST(NULL AS uuid),
+                    CAST(NULL AS uuid),
+                    CAST(NULL AS uuid),
+                    CAST(NULL AS varchar),
+                    CAST(NULL AS varchar),
+                    CAST(NULL AS varchar),
+                    CAST(NULL AS varchar),
+                    CAST(NULL AS varchar),
+                    CAST(NULL AS varchar),
+                    CAST(NULL AS varchar),
+                    CAST(NULL AS timestamp),
+                    CAST(NULL AS timestamp),
+                    common.category_ids,
+                    common.common_analysis_id,
+                    common.source_ids,
+                    common.reference_analysis_ids,
+                    common.platforms,
+                    common.thumbnail_storage_keys,
+                    common.title,
+                    common.status,
+                    common.failure,
+                    common.created_at,
+                    common.updated_at,
+                    common.category_ids
+                FROM common_aggregates common
+                WHERE (CAST(:platform AS varchar) IS NULL
+                       OR CAST(:platform AS varchar) = ANY(common.platforms))
+                  AND (CAST(:categoryId AS uuid) IS NULL
+                       OR CAST(:categoryId AS uuid) = ANY(common.category_ids))
             )
             SELECT *
             FROM combined
@@ -81,10 +219,38 @@ public interface CombinedHistoryQueryRepository {
                 "itemId" ASC
             """,
             countQuery = """
-            WITH combined AS (
+            WITH common_leaf_base AS (
+                SELECT cra.common_analysis_id,
+                       source.ordinality - 1 AS ordinal,
+                       source.source_id::uuid AS source_id,
+                       ra.reference_analysis_id,
+                       ra.platform
+                FROM common_reference_analyses cra
+                CROSS JOIN LATERAL jsonb_array_elements_text(cra.source_ids)
+                    WITH ORDINALITY AS source(source_id, ordinality)
+                JOIN reference_analyses ra
+                  ON ra.source_id = source.source_id::uuid
+                 AND ra.user_id = cra.user_id
+                 AND ra.history_visibility = 'VISIBLE'
+                WHERE cra.user_id = :userId
+                  AND cra.history_visibility = 'VISIBLE'
+            ), common_aggregates AS (
+                SELECT leaf.common_analysis_id,
+                       array_agg(DISTINCT leaf.platform ORDER BY leaf.platform) AS platforms,
+                       COALESCE(
+                           array_agg(DISTINCT rac.category_id ORDER BY rac.category_id)
+                               FILTER (WHERE rac.category_id IS NOT NULL),
+                           ARRAY[]::uuid[]
+                       ) AS category_ids
+                FROM common_leaf_base leaf
+                LEFT JOIN reference_analysis_categories rac
+                  ON rac.reference_analysis_id = leaf.reference_analysis_id
+                GROUP BY leaf.common_analysis_id
+            ), combined AS (
                 SELECT p.project_id AS item_id
                 FROM projects p
                 WHERE p.user_id = :userId
+                  AND p.history_visibility = 'VISIBLE'
                   AND p.status = 'COMPLETED'
                   AND p.retention_status IN ('ACTIVE', 'LEGACY_EXEMPT')
                   AND p.retention_source_generation_request_id IS NOT NULL
@@ -97,21 +263,34 @@ public interface CombinedHistoryQueryRepository {
                   AND (CAST(:platform AS varchar) IS NULL
                        OR (p.retention_status = 'ACTIVE'
                            AND p.retention_platform_type = CAST(:platform AS varchar)))
+                  AND CAST(:categoryId AS uuid) IS NULL
                 UNION ALL
-                SELECT ra.reference_analysis_id AS item_id
+                SELECT ra.reference_analysis_id
                 FROM reference_analyses ra
                 WHERE ra.user_id = :userId
-                  AND (CAST(:platform AS varchar) IS NULL
-                       OR ra.platform = CAST(:platform AS varchar))
+                  AND ra.history_visibility = 'VISIBLE'
+                  AND (CAST(:platform AS varchar) IS NULL OR ra.platform = CAST(:platform AS varchar))
+                  AND (CAST(:categoryId AS uuid) IS NULL OR EXISTS (
+                      SELECT 1 FROM reference_analysis_categories filter_category
+                      WHERE filter_category.reference_analysis_id = ra.reference_analysis_id
+                        AND filter_category.category_id = CAST(:categoryId AS uuid)
+                  ))
+                UNION ALL
+                SELECT common.common_analysis_id
+                FROM common_aggregates common
+                WHERE (CAST(:platform AS varchar) IS NULL
+                       OR CAST(:platform AS varchar) = ANY(common.platforms))
+                  AND (CAST(:categoryId AS uuid) IS NULL
+                       OR CAST(:categoryId AS uuid) = ANY(common.category_ids))
             )
-            SELECT COUNT(*)
-            FROM combined
+            SELECT COUNT(*) FROM combined
             """,
             nativeQuery = true)
     Page<CombinedHistoryRowProjection> findCombinedHistory(
             @Param("userId") UUID userId,
             @Param("platform") String platform,
             @Param("sort") String sort,
+            @Param("categoryId") UUID categoryId,
             @Param("enforcementEnabled") boolean enforcementEnabled,
             @Param("now") LocalDateTime now,
             Pageable pageable

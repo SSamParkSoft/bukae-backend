@@ -59,12 +59,16 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
         UUID sourceId = uuid(request, "sourceId");
         UUID persistenceAckId = request.get("persistenceAckId") == null
                 ? UUID.randomUUID() : uuid(request, "persistenceAckId");
+        Map<String, Object> result = map(request.get("result"));
+        String thumbnailStorageKey = result.get("thumbnailStorageKey") == null
+                ? null : String.valueOf(result.get("thumbnailStorageKey"));
         ReferenceAnalysisResponse response = referenceIntelligenceService.persistIndividualResult(
                 userId,
                 referenceAnalysisId,
-                map(request.get("result")),
+                result,
                 maps(request.get("timecodes")),
-                persistenceAckId
+                persistenceAckId,
+                thumbnailStorageKey
         );
         String status = response.status() == ReferenceAnalysisStatus.COMPLETED ? "APPLIED" : "TERMINAL";
         String creditStatus = response.status() == ReferenceAnalysisStatus.COMPLETED

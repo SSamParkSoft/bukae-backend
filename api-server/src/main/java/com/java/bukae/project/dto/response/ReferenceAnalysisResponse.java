@@ -3,6 +3,7 @@ package com.java.bukae.project.dto.response;
 import com.java.bukae.project.entity.ReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceFailure;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
+import com.java.bukae.project.service.ReferenceResultPublicMapper;
 
 import java.time.LocalDateTime;
 import java.util.Map;
@@ -35,7 +36,7 @@ public record ReferenceAnalysisResponse(
                 analysis.getMemo(),
                 analysis.getStatus(),
                 analysis.getFailure(),
-                analysis.getResultPayload(),
+                ReferenceResultPublicMapper.withoutPrivateMediaIdentity(analysis.getResultPayload()),
                 analysis.getCreatedAt(),
                 analysis.getUpdatedAt()
         );

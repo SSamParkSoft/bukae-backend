@@ -306,16 +306,41 @@ public class ReferenceIntelligenceService {
             List<Map<String, Object>> timecodes,
             UUID persistenceAckId
     ) {
+        return persistIndividualResult(userId, referenceAnalysisId, resultPayload, timecodes, persistenceAckId, null);
+    }
+
+    @Transactional
+    public ReferenceAnalysisResponse persistIndividualResult(
+            UUID userId,
+            UUID referenceAnalysisId,
+            Map<String, Object> resultPayload,
+            List<Map<String, Object>> timecodes,
+            UUID persistenceAckId,
+            String thumbnailStorageKey
+    ) {
         ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
         if (analysis.isTerminal()) {
             return ReferenceAnalysisResponse.from(analysis);
         }
         validateDurationAndTimecodes(Objects.requireNonNull(analysis.getDurationSec()), timecodes);
+        if (thumbnailStorageKey != null && !thumbnailStorageKey.isBlank()
+                && !isExpectedThumbnailKey(userId, referenceAnalysisId, thumbnailStorageKey)) {
+            throw invalid("thumbnailStorageKey가 Reference 소유 경로와 일치하지 않습니다.");
+        }
         analysis.markPersisting();
-        analysis.complete(resultPayload, persistenceAckId);
+        analysis.attachThumbnailStorageKey(thumbnailStorageKey);
+        analysis.complete(ReferenceResultPublicMapper.withoutPrivateMediaIdentity(resultPayload), persistenceAckId);
         ReferenceAnalysis saved = referenceAnalysisRepository.save(analysis);
         creditService.commitCredit(referenceAnalysisId);
         return ReferenceAnalysisResponse.from(saved);
+    }
+
+    private boolean isExpectedThumbnailKey(UUID userId, UUID referenceAnalysisId, String thumbnailStorageKey) {
+        return thumbnailStorageKey.equals(
+                "users/" + userId
+                        + "/projects/reference-" + referenceAnalysisId
+                        + "/benchmark/submissions/reference-" + referenceAnalysisId
+                        + "/thumbnail.jpg");
     }
 
     @Transactional

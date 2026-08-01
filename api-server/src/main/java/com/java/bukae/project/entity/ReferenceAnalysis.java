@@ -109,6 +109,14 @@ public class ReferenceAnalysis extends BaseTimeEntity {
     @Column(name = "persistence_ack_id", columnDefinition = "uuid")
     private UUID persistenceAckId;
 
+    @Column(name = "thumbnail_storage_key", columnDefinition = "text")
+    private String thumbnailStorageKey;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "history_visibility", nullable = false, length = 10)
+    @Builder.Default
+    private HistoryVisibility historyVisibility = HistoryVisibility.VISIBLE;
+
     @Column(name = "cleanup_deadline_at")
     private LocalDateTime cleanupDeadlineAt;
 
@@ -188,6 +196,23 @@ public class ReferenceAnalysis extends BaseTimeEntity {
     public void complete(Map<String, Object> resultPayload, UUID persistenceAckId) {
         this.persistenceAckId = persistenceAckId;
         complete(resultPayload);
+    }
+
+    public void updateTitle(String title) {
+        this.title = title;
+    }
+
+    public void updateHistoryVisibility(HistoryVisibility visibility) {
+        this.historyVisibility = java.util.Objects.requireNonNull(visibility, "history visibility가 필요합니다.");
+    }
+
+    public void attachThumbnailStorageKey(String thumbnailStorageKey) {
+        if (thumbnailStorageKey == null || thumbnailStorageKey.isBlank()) {
+            return;
+        }
+        if (this.thumbnailStorageKey == null) {
+            this.thumbnailStorageKey = thumbnailStorageKey;
+        }
     }
 
     public void fail(ReferenceFailure failure) {
