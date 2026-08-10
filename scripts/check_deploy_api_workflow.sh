@@ -73,6 +73,7 @@ required_variables=(
 for variable_name in "${required_variables[@]}"; do
   export "${variable_name}=fixture-${variable_name}"
 done
+export TEMPORAL_TARGET_HOST=127.0.0.1:7233
 
 parameters_json=$($PARAMETER_BUILDER)
 jq -e '
@@ -91,6 +92,12 @@ jq -e '
     and any($commands[]; contains("SMOKE_CHECK_SOURCE_SYNC=STAGED_SHA256_VERIFIED"))
     and any($commands[]; contains("SMOKE_CHECK_SOURCE_SYNC=INSTALLED_SHA256_VERIFIED"))
     and any($commands[]; contains("SMOKE_CHECK_SOURCE_SYNC=INVOKING"))
+    and any($commands[]; contains("APP_TEMPORAL_DISPATCH_ENABLED=true"))
+    and any($commands[]; contains("APP_TEMPORAL_TARGET=127.0.0.1:7233"))
+    and any($commands[]; contains("APP_TEMPORAL_TARGET contract mismatch (redacted)"))
+    and any($commands[]; contains("/actuator/health/liveness"))
+    and any($commands[]; contains("/actuator/health/reference-analysis"))
+    and any($commands[]; contains("REFERENCE_ANALYSIS_READINESS=BLOCKED"))
     and any($commands[]; contains("/home/ubuntu/monitoring/smoke-check.sh"))
     and any($commands[]; contains("stat -c"))
     and any($commands[]; contains("base64 --decode"))
@@ -108,14 +115,15 @@ command_index() {
 
 lock_index=$(command_index 'Backend deployment lock acquired')
 health_index=$(command_index 'API health check passed: docker=$DOCKER_HEALTH')
+readiness_index=$(command_index 'REFERENCE_ANALYSIS_READINESS=')
 stage_index=$(command_index 'SMOKE_CHECK_SOURCE_SYNC=STAGED')
 staged_digest_index=$(command_index 'SMOKE_CHECK_SOURCE_SYNC=STAGED_SHA256_VERIFIED')
 installed_digest_index=$(command_index 'SMOKE_CHECK_SOURCE_SYNC=INSTALLED_SHA256_VERIFIED')
 smoke_invocation_marker='SMOKE_CHECK_SOURCE_SYNC=INVOKING'
 smoke_index=$(command_index "$smoke_invocation_marker")
 prune_index=$(command_index 'sudo docker image prune')
-[[ -n "$lock_index" && -n "$health_index" && -n "$stage_index" && -n "$staged_digest_index" && -n "$installed_digest_index" && -n "$smoke_index" && -n "$prune_index" ]] || fail "source-sync ordering markers are missing"
-(( lock_index < health_index && health_index < stage_index && stage_index < staged_digest_index && staged_digest_index < installed_digest_index && installed_digest_index < smoke_index && smoke_index < prune_index )) || fail "source-sync command order is invalid"
+[[ -n "$lock_index" && -n "$health_index" && -n "$readiness_index" && -n "$stage_index" && -n "$staged_digest_index" && -n "$installed_digest_index" && -n "$smoke_index" && -n "$prune_index" ]] || fail "source-sync ordering markers are missing"
+(( lock_index < health_index && health_index < readiness_index && readiness_index < stage_index && stage_index < staged_digest_index && staged_digest_index < installed_digest_index && installed_digest_index < smoke_index && smoke_index < prune_index )) || fail "source-sync command order is invalid"
 [[ "$(jq -r --arg marker "$smoke_invocation_marker" '[.commands[] | select(contains($marker))] | length' <<<"$parameters_json")" == "1" ]] || fail "smoke invocation must occur exactly once"
 
 echo "deploy workflow contract check: PASS"

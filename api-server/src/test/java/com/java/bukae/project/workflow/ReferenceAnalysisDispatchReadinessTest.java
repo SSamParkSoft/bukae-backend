@@ -30,4 +30,18 @@ class ReferenceAnalysisDispatchReadinessTest {
         assertThat(readiness.isDispatchEnabled()).isTrue();
         assertThat(readiness.snapshot().code()).isEqualTo("TEMPORAL_DISPATCH_READY");
     }
+
+    @Test
+    void blockingAfterActivationClosesDispatchAndRecordsReason() {
+        TemporalWorkflowProperties properties = new TemporalWorkflowProperties();
+        properties.setDispatchEnabled(true);
+        ReferenceAnalysisDispatchReadiness readiness = new ReferenceAnalysisDispatchReadiness(properties);
+
+        readiness.activate("TEMPORAL_DISPATCH_READY");
+        readiness.block("AI_POLLER_NOT_READY");
+
+        assertThat(readiness.isDispatchEnabled()).isFalse();
+        assertThat(readiness.snapshot().code()).isEqualTo("AI_POLLER_NOT_READY");
+        assertThat(readiness.snapshot().latch()).isFalse();
+    }
 }

@@ -50,4 +50,4 @@ ENTRYPOINT ["/usr/bin/dumb-init", "--", \
 
 # 애플리케이션 헬스체크 (Actuator 사용)
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:8080/actuator/health | grep -q '"status":"UP"' || exit 1
+  CMD wget -qO- http://127.0.0.1:8080/actuator/health/liveness | grep -q '"status":"UP"' || exit 1
