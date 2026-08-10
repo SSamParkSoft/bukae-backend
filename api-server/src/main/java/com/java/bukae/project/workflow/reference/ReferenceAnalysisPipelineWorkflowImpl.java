@@ -7,6 +7,7 @@ import io.temporal.activity.ActivityMethod;
 import io.temporal.activity.ActivityOptions;
 import io.temporal.common.RetryOptions;
 import io.temporal.failure.ActivityFailure;
+import io.temporal.failure.ApplicationFailure;
 import io.temporal.workflow.Workflow;
 import lombok.extern.slf4j.Slf4j;
 
@@ -38,20 +39,19 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
             ReferenceAnalysisAiActivities.class,
             ActivityOptions.newBuilder()
                     .setTaskQueue(ReferenceIntelligenceTemporalContract.AI_ANALYSIS_TASK_QUEUE)
-                    .setStartToCloseTimeout(Duration.ofSeconds(600))
-                    .setScheduleToCloseTimeout(Duration.ofMinutes(30))
+                    .setStartToCloseTimeout(Duration.ofSeconds(1800))
+                    .setScheduleToCloseTimeout(Duration.ofSeconds(1860))
                     .setRetryOptions(RetryOptions.newBuilder()
-                            .setInitialInterval(Duration.ofSeconds(2))
-                            .setBackoffCoefficient(2.0)
-                            .setMaximumInterval(Duration.ofSeconds(30))
-                            .setMaximumAttempts(3)
+                            .setMaximumAttempts(1)
                             .build())
                     .build());
 
     @Override
     public ReferenceAnalysisPipelineResult run(ReferenceAnalysisPipelineRequest request) {
         try {
-            persistenceActivities.markReferenceAnalysisMetadataPending(baseRequest(request, "METADATA_PENDING"));
+            Map<String, Object> metadataPending = baseRequest(request, "METADATA_PENDING");
+            metadataPending.put("schemaVersion", ReferenceIntelligenceTemporalContract.METADATA_PAYLOAD_VERSION);
+            persistenceActivities.markReferenceAnalysisMetadataPending(metadataPending);
 
             Map<String, Object> metadataRequest = new LinkedHashMap<>();
             metadataRequest.put("schemaVersion", ReferenceIntelligenceTemporalContract.METADATA_PAYLOAD_VERSION);
@@ -70,7 +70,7 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
             ReferenceAnalysisAuthorizationAck authorizationAck =
                     persistenceActivities.authorizeReferenceAnalysis(authorization);
             if (!"AUTHORIZED".equals(authorizationAck.status())) {
-                return failureResult(request, ReferenceFailure.INTERNAL, "authorization did not reserve credit");
+                return failureResult(request, FailureDescriptor.internal("authorization did not reserve credit"));
             }
 
             Map<String, Object> analysisRequest = new LinkedHashMap<>();
@@ -87,7 +87,7 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
             analysisRequest.put("analysisContext", analysisContext(request));
             Map<String, Object> result = aiActivities.analyzeIndividualReference(analysisRequest);
 
-            UUID persistenceAckId = java.util.UUID.randomUUID();
+            UUID persistenceAckId = UUID.randomUUID();
             Map<String, Object> persistenceRequest = baseRequest(request, "PERSISTENCE");
             persistenceRequest.put("schemaVersion", ReferenceIntelligenceTemporalContract.PERSIST_ANALYSIS_PAYLOAD_VERSION);
             persistenceRequest.put("result", result);
@@ -97,7 +97,7 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
             ReferenceAnalysisPersistenceAck persistenceAck =
                     persistenceActivities.persistReferenceAnalysisResult(persistenceRequest);
             if (!"COMPLETED".equals(persistenceAck.resultStatus())) {
-                return failureResult(request, ReferenceFailure.PERSISTENCE_FAILED, "result persistence did not complete");
+                return failureResult(request, FailureDescriptor.internal("result persistence did not complete"));
             }
             return new ReferenceAnalysisPipelineResult(
                     ReferenceIntelligenceTemporalContract.WORKFLOW_RESULT_VERSION,
@@ -108,21 +108,20 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
                     null
             );
         } catch (Throwable failure) {
-            ReferenceFailure referenceFailure = classify(failure);
-            return failureResult(request, referenceFailure, failureMessage(failure));
+            return failureResult(request, classify(request, failure));
         }
     }
 
     private ReferenceAnalysisPipelineResult failureResult(
             ReferenceAnalysisPipelineRequest request,
-            ReferenceFailure failure,
-            String message
+            FailureDescriptor failure
     ) {
-        Map<String, Object> failureRequest = baseRequest(request, stageFor(failure));
+        Map<String, Object> failureRequest = baseRequest(request, failure.stage());
         failureRequest.put("schemaVersion", ReferenceIntelligenceTemporalContract.FAILURE_PAYLOAD_VERSION);
-        failureRequest.put("failure", failure.name());
-        failureRequest.put("retryable", failure == ReferenceFailure.SOURCE_UNAVAILABLE);
-        failureRequest.put("error", message);
+        failureRequest.put("failure", Map.of(
+                "code", failure.code(),
+                "message", failure.message(),
+                "retryable", failure.retryable()));
         ReferenceAnalysisFailureAck ack = persistenceActivities.recordReferenceAnalysisFailure(failureRequest);
         ReferenceAnalysisStatus status = "EXPIRED".equals(ack.resultStatus())
                 ? ReferenceAnalysisStatus.EXPIRED : ReferenceAnalysisStatus.FAILED;
@@ -132,7 +131,7 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
                 request.sourceId(),
                 status,
                 null,
-                failure
+                toReferenceFailure(failure.code())
         );
     }
 
@@ -160,48 +159,75 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
         return context;
     }
 
-    private ReferenceFailure classify(Throwable failure) {
-        String text = failureMessage(failure);
-        if (text.contains("DURATION_EXCEEDED")) {
-            return ReferenceFailure.DURATION_EXCEEDED;
+    private FailureDescriptor classify(ReferenceAnalysisPipelineRequest request, Throwable failure) {
+        ApplicationFailure applicationFailure = applicationFailure(failure);
+        if (applicationFailure != null
+                && ReferenceIntelligenceTemporalContract.ACTIVITY_FAILURE_TYPE.equals(applicationFailure.getType())) {
+            try {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> details = applicationFailure.getDetails().get(0, Map.class);
+                if (details != null
+                        && details.keySet().equals(java.util.Set.of(
+                        "schemaVersion", "code", "retryable", "referenceAnalysisId", "sourceId",
+                        "applicationAttempt", "stage"))
+                        && ReferenceIntelligenceTemporalContract.ACTIVITY_ERROR_VERSION.equals(details.get("schemaVersion"))
+                        && details.get("retryable") instanceof Boolean
+                        && request.referenceAnalysisId().toString().equals(String.valueOf(details.get("referenceAnalysisId")))
+                        && request.sourceId().toString().equals(String.valueOf(details.get("sourceId")))) {
+                    String code = code(details.get("code"));
+                    String stage = stage(details.get("stage"));
+                    int applicationAttempt = applicationAttempt(details.get("applicationAttempt"));
+                    if (code != null && stage != null && applicationAttempt > 0) {
+                        return FailureDescriptor.terminal(code, stage, applicationAttempt);
+                    }
+                }
+            } catch (RuntimeException ignored) {
+                // Malformed/unknown ApplicationError is deliberately INTERNAL.
+            }
         }
-        if (text.contains("METADATA_UNAVAILABLE")) {
-            return ReferenceFailure.METADATA_UNAVAILABLE;
-        }
-        if (text.contains("SOURCE_UNAVAILABLE")) {
-            return ReferenceFailure.SOURCE_UNAVAILABLE;
-        }
-        if (failure instanceof io.temporal.failure.CanceledFailure) {
-            return ReferenceFailure.EXPIRED;
-        }
-        return ReferenceFailure.INTERNAL;
+        return FailureDescriptor.internal("reference analysis failed");
     }
 
-    private String stageFor(ReferenceFailure failure) {
-        return switch (failure) {
-            case METADATA_UNAVAILABLE, DURATION_EXCEEDED -> "METADATA";
-            case SOURCE_UNAVAILABLE, ANALYSIS_FAILED, INTERNAL -> "ANALYSIS";
-            case PERSISTENCE_FAILED -> "PERSISTENCE";
-            case EXPIRED -> "TIMEOUT";
-            default -> "ANALYSIS";
+    private ApplicationFailure applicationFailure(Throwable failure) {
+        Throwable current = failure;
+        while (current != null) {
+            if (current instanceof ApplicationFailure applicationFailure) {
+                return applicationFailure;
+            }
+            current = current instanceof ActivityFailure activityFailure && activityFailure.getCause() != null
+                    ? activityFailure.getCause() : current.getCause();
+        }
+        return null;
+    }
+
+    private String code(Object value) {
+        return switch (String.valueOf(value)) {
+            case "PROVIDER_RATE_LIMITED", "SOURCE_UNAVAILABLE", "INTERNAL" -> String.valueOf(value);
+            default -> null;
         };
     }
 
-    private String failureMessage(Throwable failure) {
-        Throwable current = failure;
-        StringBuilder message = new StringBuilder();
-        while (current != null) {
-            if (!message.isEmpty()) {
-                message.append(" | ");
-            }
-            if (current instanceof ActivityFailure activityFailure && activityFailure.getCause() != null) {
-                message.append(activityFailure.getCause().getMessage());
-            } else if (current.getMessage() != null) {
-                message.append(current.getMessage());
-            }
-            current = current.getCause();
+    private String stage(Object value) {
+        return switch (String.valueOf(value)) {
+            case "GEMINI", "MATERIALIZATION", "VALIDATION", "INTERNAL" -> String.valueOf(value);
+            default -> null;
+        };
+    }
+
+    private int applicationAttempt(Object value) {
+        if (!(value instanceof Number number)) {
+            return -1;
         }
-        return message.length() > 2000 ? message.substring(0, 2000) : message.toString();
+        int attempt = number.intValue();
+        return attempt == 1 || attempt == 2 ? attempt : -1;
+    }
+
+    private ReferenceFailure toReferenceFailure(String code) {
+        return switch (code) {
+            case "PROVIDER_RATE_LIMITED" -> ReferenceFailure.PROVIDER_RATE_LIMITED;
+            case "SOURCE_UNAVAILABLE" -> ReferenceFailure.SOURCE_UNAVAILABLE;
+            default -> ReferenceFailure.INTERNAL;
+        };
     }
 
     @ActivityInterface
@@ -211,5 +237,26 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
 
         @ActivityMethod(name = ReferenceIntelligenceTemporalContract.ANALYZE_INDIVIDUAL_REFERENCE)
         Map<String, Object> analyzeIndividualReference(Map<String, Object> request);
+    }
+
+    private record FailureDescriptor(
+            String code,
+            String stage,
+            boolean retryable,
+            String message,
+            int applicationAttempt
+    ) {
+        private static FailureDescriptor terminal(String code, String stage, int applicationAttempt) {
+            String message = switch (code) {
+                case "PROVIDER_RATE_LIMITED" -> "AI provider rate limit이 발생했습니다.";
+                case "SOURCE_UNAVAILABLE" -> "원본 영상을 준비할 수 없습니다.";
+                default -> "Reference analysis를 처리하지 못했습니다.";
+            };
+            return new FailureDescriptor(code, stage, false, message, applicationAttempt);
+        }
+
+        private static FailureDescriptor internal(String message) {
+            return new FailureDescriptor("INTERNAL", "INTERNAL", false, message, 1);
+        }
     }
 }

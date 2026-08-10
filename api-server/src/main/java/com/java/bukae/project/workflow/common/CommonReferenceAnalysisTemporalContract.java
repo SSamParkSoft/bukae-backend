@@ -3,7 +3,7 @@ package com.java.bukae.project.workflow.common;
 public final class CommonReferenceAnalysisTemporalContract {
     public static final String WORKFLOW = "CommonReferenceAnalysisWorkflow";
     public static final String WORKFLOW_INPUT_VERSION = "common-reference-analysis-workflow.v1";
-    public static final String INPUT_VERSION = "reference-common-analysis.v1";
+    public static final String INPUT_VERSION = "reference-common-analysis.v2";
     public static final String RAW_RESULT_VERSION = "reference-common.v1";
     public static final String PERSISTENCE_VERSION = "common-reference-analysis-persist.v1";
     public static final String PERSISTENCE_ACK_VERSION = "common-reference-analysis-persist-ack.v1";

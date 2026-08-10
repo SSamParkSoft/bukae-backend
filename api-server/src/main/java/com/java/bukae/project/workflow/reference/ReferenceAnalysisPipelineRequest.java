@@ -14,7 +14,8 @@ public record ReferenceAnalysisPipelineRequest(
 ) {
     public ReferenceAnalysisPipelineRequest {
         if (!ReferenceIntelligenceTemporalContract.WORKFLOW_INPUT_VERSION.equals(schemaVersion)) {
-            throw new IllegalArgumentException("schemaVersion must be reference-analysis-pipeline.v1");
+            throw new IllegalArgumentException("schemaVersion must be "
+                    + ReferenceIntelligenceTemporalContract.WORKFLOW_INPUT_VERSION);
         }
         if (referenceAnalysisId == null || sourceId == null || userId == null || source == null
                 || requestHash == null || workflowId == null) {

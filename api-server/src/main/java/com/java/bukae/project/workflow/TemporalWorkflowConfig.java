@@ -73,9 +73,9 @@ public class TemporalWorkflowConfig {
             CommonReferenceAnalysisTemporalActivities commonReferenceAnalysisTemporalActivities
     ) {
         WorkerFactory workerFactory = WorkerFactory.newInstance(workflowClient);
-        Worker lifecycleWorker = workerFactory.newWorker(properties.getProjectTaskQueue());
-        lifecycleWorker.registerWorkflowImplementationTypes();
-        log.info("Project workflow worker 등록: taskQueue={}", properties.getProjectTaskQueue());
+        // ProjectWorkflow is owned and polled by the AI worker on project-lifecycle.
+        // Backend keeps the queue in properties for gateway start/signal routing but
+        // must not create a second ProjectWorkflow poller.
         Worker referenceLifecycleWorker = workerFactory.newWorker(properties.getReferenceIntelligenceLifecycleTaskQueue());
         referenceLifecycleWorker.registerWorkflowImplementationTypes(
                 ReferenceAnalysisPipelineWorkflowImpl.class,

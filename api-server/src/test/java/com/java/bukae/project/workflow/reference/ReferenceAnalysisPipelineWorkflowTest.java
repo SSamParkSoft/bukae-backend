@@ -69,12 +69,12 @@ class ReferenceAnalysisPipelineWorkflowTest {
                 "reference-analysis.v0", referenceAnalysisId, sourceId, userId,
                 Map.of("originalUrl", "https://youtu.be/short"), "hash", "reference-analysis:" + referenceAnalysisId))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("reference-analysis-pipeline.v1");
+                .hasMessageContaining(ReferenceIntelligenceTemporalContract.WORKFLOW_INPUT_VERSION);
         assertThatThrownBy(() -> new ReferenceAnalysisPipelineResult(
                 "reference-analysis.v0", referenceAnalysisId, sourceId,
                 ReferenceAnalysisStatus.FAILED, null, ReferenceFailure.INTERNAL))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("reference-analysis-pipeline-result.v1");
+                .hasMessageContaining(ReferenceIntelligenceTemporalContract.WORKFLOW_RESULT_VERSION);
     }
 
     @Test

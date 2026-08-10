@@ -1,6 +1,7 @@
 package com.java.bukae.project.workflow;
 
 import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
+import com.java.bukae.project.ReferenceAnalysisV1Fixture;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.entity.ReferenceFailure;
 import com.java.bukae.project.service.ReferenceIntelligenceService;
@@ -45,6 +46,7 @@ class ReferenceTemporalActivitiesTest {
                 "referenceAnalysisId", referenceAnalysisId,
                 "sourceId", sourceId,
                 "userId", userId,
+                "stage", "AUTHORIZATION",
                 "metadata", Map.of("durationSec", 120.0d),
                 "timecodes", List.of()));
 
@@ -63,10 +65,11 @@ class ReferenceTemporalActivitiesTest {
         UUID sourceId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
         UUID persistenceAckId = UUID.randomUUID();
-        when(referenceIntelligenceService.persistIndividualResult(
-                eq(userId), eq(referenceAnalysisId), eq(Map.of("schemaVersion", "reference-individual.v1")),
-                eq(List.of()), eq(persistenceAckId)))
-                .thenReturn(response(referenceAnalysisId, sourceId, ReferenceAnalysisStatus.COMPLETED));
+        when(referenceIntelligenceService.persistIndividualResultOutcome(
+                eq(userId), eq(referenceAnalysisId), eq(ReferenceAnalysisV1Fixture.result()),
+                eq(List.of()), eq(persistenceAckId), eq(null)))
+                .thenReturn(new ReferenceIntelligenceService.ReferencePersistenceOutcome(
+                        response(referenceAnalysisId, sourceId, ReferenceAnalysisStatus.COMPLETED), "COMMITTED"));
 
         ReferenceAnalysisPersistenceAck ack = activities.persistReferenceAnalysisResult(Map.of(
                 "schemaVersion", ReferenceIntelligenceTemporalContract.PERSIST_ANALYSIS_PAYLOAD_VERSION,
@@ -74,7 +77,8 @@ class ReferenceTemporalActivitiesTest {
                 "sourceId", sourceId,
                 "userId", userId,
                 "persistenceAckId", persistenceAckId,
-                "result", Map.of("schemaVersion", "reference-individual.v1"),
+                "stage", "PERSISTENCE",
+                "result", wrapper(referenceAnalysisId, sourceId),
                 "timecodes", List.of()));
 
         assertThat(ack.status()).isEqualTo("APPLIED");
@@ -90,19 +94,21 @@ class ReferenceTemporalActivitiesTest {
         UUID referenceAnalysisId = UUID.randomUUID();
         UUID sourceId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
-        when(referenceIntelligenceService.recordFailure(
+        when(referenceIntelligenceService.recordFailureOutcome(
                 userId, referenceAnalysisId, ReferenceFailure.INTERNAL))
-                .thenReturn(response(referenceAnalysisId, sourceId, ReferenceAnalysisStatus.FAILED));
+                .thenReturn(new ReferenceIntelligenceService.ReferenceFailureOutcome(
+                        response(referenceAnalysisId, sourceId, ReferenceAnalysisStatus.FAILED), "RELEASED"));
 
         ReferenceAnalysisFailureAck ack = activities.recordReferenceAnalysisFailure(Map.of(
                 "schemaVersion", ReferenceIntelligenceTemporalContract.FAILURE_PAYLOAD_VERSION,
                 "referenceAnalysisId", referenceAnalysisId,
                 "sourceId", sourceId,
                 "userId", userId,
-                "failure", "UNKNOWN_FAILURE",
-                "retryable", false));
+                "attempt", 1,
+                "stage", "INTERNAL",
+                "failure", Map.of("code", "UNKNOWN_FAILURE", "message", "ignored", "retryable", false)));
 
-        verify(referenceIntelligenceService).recordFailure(
+        verify(referenceIntelligenceService).recordFailureOutcome(
                 userId, referenceAnalysisId, ReferenceFailure.INTERNAL);
         assertThat(ack.schemaVersion()).isEqualTo(ReferenceIntelligenceTemporalContract.FAILURE_ACK_VERSION);
         assertThat(ack.status()).isEqualTo("APPLIED");
@@ -116,7 +122,22 @@ class ReferenceTemporalActivitiesTest {
             ReferenceAnalysisStatus status
     ) {
         return new ReferenceAnalysisResponse(
-                referenceAnalysisId, sourceId, "reference-individual.v1", "https://youtu.be/short",
+                ReferenceAnalysisResponse.SCHEMA_VERSION, referenceAnalysisId, sourceId, "https://youtu.be/short",
                 "YOUTUBE", "short", "title", null, status, null, null, null, null);
+    }
+
+    private Map<String, Object> wrapper(UUID referenceAnalysisId, UUID sourceId) {
+        Map<String, Object> privateThumbnail = new java.util.LinkedHashMap<>();
+        privateThumbnail.put("schemaVersion", "reference-analysis-thumbnail.v1");
+        privateThumbnail.put("thumbnailStorageKey", null);
+        return Map.of(
+                "schemaVersion", ReferenceIntelligenceTemporalContract.ACTIVITY_RESULT_VERSION,
+                "referenceAnalysisId", referenceAnalysisId,
+                "sourceId", sourceId,
+                "workflowId", "reference-analysis:" + referenceAnalysisId,
+                "runId", "run-1",
+                "applicationAttempt", 1,
+                "result", ReferenceAnalysisV1Fixture.result(),
+                "privateThumbnail", privateThumbnail);
     }
 }

@@ -3,6 +3,7 @@ package com.java.bukae.project.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.project.dto.request.ReferenceGuideGenerationRequest;
+import com.java.bukae.project.ReferenceAnalysisV1Fixture;
 import com.java.bukae.project.entity.ReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.entity.ReferenceGuideGenerationOperation;
@@ -86,7 +87,9 @@ class ReferenceGuideGenerationServiceTest {
         ReferenceAnalysis reference = ReferenceAnalysis.create(
                 userId, UUID.randomUUID(), "https://www.youtube.com/shorts/demo", "YOUTUBE", "demo",
                 "Reference", null, "reference-key", java.util.Set.of());
-        reference.complete(result(reference.getSourceId()));
+        reference.authorizeMetadata(1.0d, List.of());
+        reference.markPersisting();
+        reference.complete(ReferenceAnalysisV1Fixture.result());
         given(operationRepository.findByUserIdAndIdempotencyKey(userId, "key")).willReturn(Optional.empty());
         given(referenceRepository.findByReferenceAnalysisIdAndUserId(referenceId, userId)).willReturn(Optional.of(reference));
         given(projectRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
@@ -117,14 +120,4 @@ class ReferenceGuideGenerationServiceTest {
                 new ObjectMapper());
     }
 
-    private Map<String, Object> result(UUID sourceId) {
-        Map<String, Object> source = new LinkedHashMap<>(Map.of("sourceId", sourceId.toString()));
-        Map<String, Object> scene = new LinkedHashMap<>(Map.of("startTimeSec", 0.0d, "endTimeSec", 1.0d));
-        return new LinkedHashMap<>(Map.of(
-                "schemaVersion", "reference-individual.v1",
-                "source", source,
-                "summary3Lines", List.of("one", "two", "three"),
-                "timeline", List.of(scene),
-                "frameworkSteps", Map.of(), "style", Map.of(), "lenses", List.of()));
-    }
 }

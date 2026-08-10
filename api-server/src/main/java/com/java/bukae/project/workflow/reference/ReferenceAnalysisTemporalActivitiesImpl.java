@@ -7,10 +7,12 @@ import com.java.bukae.project.service.ReferenceIntelligenceService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Slf4j
@@ -22,15 +24,18 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
 
     @Override
     public void markReferenceAnalysisMetadataPending(Map<String, Object> request) {
+        requireVersion(request, ReferenceIntelligenceTemporalContract.METADATA_PAYLOAD_VERSION);
         referenceIntelligenceService.markMetadataPending(
                 uuid(request, "userId"), uuid(request, "referenceAnalysisId"));
     }
 
     @Override
     public ReferenceAnalysisAuthorizationAck authorizeReferenceAnalysis(Map<String, Object> request) {
+        requireVersion(request, ReferenceIntelligenceTemporalContract.AUTHORIZATION_PAYLOAD_VERSION);
         UUID userId = uuid(request, "userId");
         UUID referenceAnalysisId = uuid(request, "referenceAnalysisId");
         UUID sourceId = uuid(request, "sourceId");
+        requireStage(request, "AUTHORIZATION");
         Map<String, Object> metadata = map(request.get("metadata"));
         double durationSec = number(metadata.get("durationSec"));
         List<Map<String, Object>> timecodes = maps(request.get("timecodes"));
@@ -54,31 +59,32 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
 
     @Override
     public ReferenceAnalysisPersistenceAck persistReferenceAnalysisResult(Map<String, Object> request) {
+        requireVersion(request, ReferenceIntelligenceTemporalContract.PERSIST_ANALYSIS_PAYLOAD_VERSION);
+        requireStage(request, "PERSISTENCE");
         UUID userId = uuid(request, "userId");
         UUID referenceAnalysisId = uuid(request, "referenceAnalysisId");
         UUID sourceId = uuid(request, "sourceId");
         UUID persistenceAckId = request.get("persistenceAckId") == null
                 ? UUID.randomUUID() : uuid(request, "persistenceAckId");
-        Map<String, Object> result = map(request.get("result"));
-        String thumbnailStorageKey = result.get("thumbnailStorageKey") == null
-                ? null : String.valueOf(result.get("thumbnailStorageKey"));
-        ReferenceAnalysisResponse response = thumbnailStorageKey == null
-                ? referenceIntelligenceService.persistIndividualResult(
-                        userId, referenceAnalysisId, result, maps(request.get("timecodes")), persistenceAckId)
-                : referenceIntelligenceService.persistIndividualResult(
-                        userId, referenceAnalysisId, result, maps(request.get("timecodes")), persistenceAckId,
-                        thumbnailStorageKey);
-        String status = response.status() == ReferenceAnalysisStatus.COMPLETED ? "APPLIED" : "TERMINAL";
-        String creditStatus = response.status() == ReferenceAnalysisStatus.COMPLETED
-                ? "COMMITTED" : "ALREADY_SETTLED";
+        ActivityResultPayload payload = unwrapActivityResult(
+                map(request.get("result")), referenceAnalysisId, sourceId);
+        ReferenceIntelligenceService.ReferencePersistenceOutcome outcome =
+                referenceIntelligenceService.persistIndividualResultOutcome(
+                        userId,
+                        referenceAnalysisId,
+                        payload.result(),
+                        maps(request.get("timecodes")),
+                        persistenceAckId,
+                        payload.thumbnailStorageKey());
+        String status = outcome.response().status() == ReferenceAnalysisStatus.COMPLETED ? "APPLIED" : "TERMINAL";
         return new ReferenceAnalysisPersistenceAck(
                 ReferenceIntelligenceTemporalContract.PERSIST_ANALYSIS_ACK_VERSION,
                 referenceAnalysisId,
                 sourceId,
                 status,
-                response.status().name(),
-                creditStatus,
-                response.status() == ReferenceAnalysisStatus.COMPLETED ? persistenceAckId : null,
+                outcome.response().status().name(),
+                outcome.creditStatus(),
+                outcome.response().status() == ReferenceAnalysisStatus.COMPLETED ? persistenceAckId : null,
                 LocalDateTime.now(),
                 null
         );
@@ -86,34 +92,95 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
 
     @Override
     public ReferenceAnalysisFailureAck recordReferenceAnalysisFailure(Map<String, Object> request) {
+        requireVersion(request, ReferenceIntelligenceTemporalContract.FAILURE_PAYLOAD_VERSION);
         UUID userId = uuid(request, "userId");
         UUID referenceAnalysisId = uuid(request, "referenceAnalysisId");
         UUID sourceId = uuid(request, "sourceId");
-        ReferenceFailure failure = parseFailure(request.get("failure"));
-        ReferenceAnalysisResponse response = referenceIntelligenceService.recordFailure(
-                userId, referenceAnalysisId, failure);
-        String resultStatus = response.status() == ReferenceAnalysisStatus.EXPIRED ? "EXPIRED" : "FAILED";
+        requireStage(request, "GEMINI", "MATERIALIZATION", "VALIDATION", "INTERNAL");
+        if (!(request.get("attempt") instanceof Number attempt) || attempt.intValue() < 1) {
+            throw new IllegalArgumentException("Backend Temporal attempt is required");
+        }
+        Map<String, Object> failure = map(request.get("failure"));
+        ReferenceFailure parsedFailure = parseFailure(failure.get("code"));
+        ReferenceIntelligenceService.ReferenceFailureOutcome outcome =
+                referenceIntelligenceService.recordFailureOutcome(userId, referenceAnalysisId, parsedFailure);
+        String resultStatus = outcome.response().status() == ReferenceAnalysisStatus.EXPIRED ? "EXPIRED" : "FAILED";
         return new ReferenceAnalysisFailureAck(
                 ReferenceIntelligenceTemporalContract.FAILURE_ACK_VERSION,
                 referenceAnalysisId,
                 sourceId,
-                response.status() == ReferenceAnalysisStatus.FAILED || response.status() == ReferenceAnalysisStatus.EXPIRED
+                outcome.response().status() == ReferenceAnalysisStatus.FAILED
+                                || outcome.response().status() == ReferenceAnalysisStatus.EXPIRED
                         ? "APPLIED" : "TERMINAL",
                 resultStatus,
-                "RELEASED",
+                outcome.creditStatus(),
                 LocalDateTime.now(),
                 null
         );
     }
 
-    private ReferenceFailure parseFailure(Object raw) {
-        if (raw instanceof ReferenceFailure failure) {
-            return failure;
+    private ActivityResultPayload unwrapActivityResult(
+            Map<String, Object> wrapper,
+            UUID expectedReferenceAnalysisId,
+            UUID expectedSourceId
+    ) {
+        requireVersion(wrapper, ReferenceIntelligenceTemporalContract.ACTIVITY_RESULT_VERSION);
+        requireKeys(wrapper, Set.of(
+                "schemaVersion", "referenceAnalysisId", "sourceId", "workflowId", "runId",
+                "applicationAttempt", "result", "privateThumbnail"));
+        if (!expectedReferenceAnalysisId.equals(uuid(wrapper, "referenceAnalysisId"))
+                || !expectedSourceId.equals(uuid(wrapper, "sourceId"))
+                || !StringUtils.hasText(string(wrapper.get("workflowId")))
+                || !StringUtils.hasText(string(wrapper.get("runId")))) {
+            throw new IllegalArgumentException("activity result identity is invalid");
         }
-        try {
-            return ReferenceFailure.valueOf(String.valueOf(raw));
-        } catch (RuntimeException ignored) {
-            return ReferenceFailure.INTERNAL;
+        Object applicationAttempt = wrapper.get("applicationAttempt");
+        if (!(applicationAttempt instanceof Number number)
+                || (number.intValue() != 1 && number.intValue() != 2)) {
+            throw new IllegalArgumentException("applicationAttempt must be 1 or 2");
+        }
+        Map<String, Object> result = map(wrapper.get("result"));
+        Map<String, Object> thumbnail = map(wrapper.get("privateThumbnail"));
+        requireVersion(thumbnail, "reference-analysis-thumbnail.v1");
+        requireKeys(thumbnail, Set.of("schemaVersion", "thumbnailStorageKey"));
+        if (!thumbnail.containsKey("thumbnailStorageKey")) {
+            throw new IllegalArgumentException("thumbnailStorageKey is required");
+        }
+        Object rawKey = thumbnail.get("thumbnailStorageKey");
+        if (rawKey != null && !(rawKey instanceof String)) {
+            throw new IllegalArgumentException("thumbnailStorageKey must be null or string");
+        }
+        return new ActivityResultPayload(result, (String) rawKey);
+    }
+
+    private ReferenceFailure parseFailure(Object raw) {
+        return switch (String.valueOf(raw)) {
+            case "PROVIDER_RATE_LIMITED" -> ReferenceFailure.PROVIDER_RATE_LIMITED;
+            case "SOURCE_UNAVAILABLE" -> ReferenceFailure.SOURCE_UNAVAILABLE;
+            case "INTERNAL" -> ReferenceFailure.INTERNAL;
+            default -> ReferenceFailure.INTERNAL;
+        };
+    }
+
+    private void requireStage(Map<String, Object> request, String... allowed) {
+        String stage = string(request.get("stage"));
+        for (String candidate : allowed) {
+            if (candidate.equals(stage)) {
+                return;
+            }
+        }
+        throw new IllegalArgumentException("invalid reference activity stage");
+    }
+
+    private void requireVersion(Map<String, Object> request, String expected) {
+        if (!expected.equals(request.get("schemaVersion"))) {
+            throw new IllegalArgumentException("schemaVersion must be " + expected);
+        }
+    }
+
+    private void requireKeys(Map<String, Object> request, Set<String> expected) {
+        if (!request.keySet().equals(expected)) {
+            throw new IllegalArgumentException("payload keys are not exact");
         }
     }
 
@@ -127,15 +194,31 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
 
     @SuppressWarnings("unchecked")
     private Map<String, Object> map(Object raw) {
-        return raw instanceof Map<?, ?> value ? (Map<String, Object>) value : Map.of();
+        if (!(raw instanceof Map<?, ?> value)) {
+            throw new IllegalArgumentException("Map payload is required");
+        }
+        return (Map<String, Object>) value;
     }
 
     @SuppressWarnings("unchecked")
     private List<Map<String, Object>> maps(Object raw) {
-        return raw instanceof List<?> value ? (List<Map<String, Object>>) value : List.of();
+        if (raw == null) {
+            return List.of();
+        }
+        if (!(raw instanceof List<?> value)) {
+            throw new IllegalArgumentException("List payload is required");
+        }
+        return (List<Map<String, Object>>) value;
+    }
+
+    private String string(Object raw) {
+        return raw instanceof String value ? value : "";
     }
 
     private double number(Object raw) {
         return raw instanceof Number value ? value.doubleValue() : Double.NaN;
+    }
+
+    private record ActivityResultPayload(Map<String, Object> result, String thumbnailStorageKey) {
     }
 }

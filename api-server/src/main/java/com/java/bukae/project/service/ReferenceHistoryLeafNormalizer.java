@@ -70,22 +70,49 @@ public class ReferenceHistoryLeafNormalizer {
         Map<String, Object> raw = analysis.getAnalysisRawPayload() == null ? Map.of() : analysis.getAnalysisRawPayload();
         List<String> summary = summary3Lines(raw);
         List<Map<String, Object>> scenes = scenes(raw, submission.getSourceDurationSec());
-        Map<String, Object> source = new LinkedHashMap<>();
-        source.put("originalUrl", submission.getSourceUrl().trim());
-        source.put("platform", platform(submission, project));
-        source.put("platformVideoId", platformVideoId(submission.getSourceUrl()));
-        source.put("durationSec", submission.getSourceDurationSec());
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("schemaVersion", "reference-individual.v1");
-        result.put("source", source);
-        result.put("summary3Lines", summary);
-        result.put("timeline", scenes);
-        result.put("frameworkSteps", frameworkSteps(scenes, raw));
-        result.put("style", style(raw));
-        result.put("lenses", lenses(raw));
-        result.put("generatedAt", analysis.getCompletedAt() != null
-                ? analysis.getCompletedAt().toInstant(java.time.ZoneOffset.UTC).toString()
-                : Instant.now().toString());
+        result.put("schemaVersion", "reference_analysis.v1");
+        result.put("videoSummary", new LinkedHashMap<>(Map.of(
+                "content", summary.getFirst(),
+                "flow", summary.get(1),
+                "threeLineSummary", summary)));
+        result.put("transcriptSegments", List.of());
+        result.put("frameworkStages", canonicalStages(scenes));
+        result.put("overallStyle", new LinkedHashMap<>(Map.of(
+                "summary", "Benchmark reference style",
+                "visualTone", "Reference visual tone",
+                "editingRhythm", "Reference editing rhythm",
+                "captionStrategy", "Reference caption strategy",
+                "soundStrategy", "Reference sound strategy",
+                "emotionalArc", "Reference emotional arc")));
+        result.put("exportPrompt", "Preserve the benchmark reference scene flow.");
+        return result;
+    }
+
+    private List<Map<String, Object>> canonicalStages(List<Map<String, Object>> scenes) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (int index = 0; index < scenes.size(); index++) {
+            Map<String, Object> scene = scenes.get(index);
+            Map<String, Object> style = new LinkedHashMap<>();
+            style.put("camera", List.of());
+            style.put("composition", List.of());
+            style.put("editing", List.of());
+            style.put("caption", List.of());
+            style.put("bgm", List.of());
+            style.put("soundEffects", List.of());
+            style.put("emotion", List.of());
+            Map<String, Object> stage = new LinkedHashMap<>();
+            stage.put("id", "benchmark-stage-" + (index + 1));
+            stage.put("name", "Scene " + (index + 1));
+            stage.put("startSec", scene.get("startTimeSec"));
+            stage.put("endSec", scene.get("endTimeSec"));
+            stage.put("role", "reference");
+            stage.put("contentSummary", StringUtils.hasText(String.valueOf(scene.get("label")))
+                    ? String.valueOf(scene.get("label")) : "Reference scene " + (index + 1));
+            stage.put("transcriptSegmentIds", List.of());
+            stage.put("style", style);
+            result.add(stage);
+        }
         return result;
     }
 

@@ -82,6 +82,8 @@ public class ReferenceIntelligenceService {
     private final CreditService creditService;
     private final CreditCostPolicy creditCostPolicy;
     private final ReferenceAnalysisDispatchService referenceAnalysisDispatchService;
+    private final ReferenceAnalysisCanonicalResultValidator canonicalResultValidator =
+            new ReferenceAnalysisCanonicalResultValidator();
 
     @Transactional
     public ReferenceAnalysisResponse createIndividual(
@@ -318,10 +320,24 @@ public class ReferenceIntelligenceService {
             UUID persistenceAckId,
             String thumbnailStorageKey
     ) {
+        return persistIndividualResultOutcome(
+                userId, referenceAnalysisId, resultPayload, timecodes, persistenceAckId, thumbnailStorageKey).response();
+    }
+
+    @Transactional
+    public ReferencePersistenceOutcome persistIndividualResultOutcome(
+            UUID userId,
+            UUID referenceAnalysisId,
+            Map<String, Object> resultPayload,
+            List<Map<String, Object>> timecodes,
+            UUID persistenceAckId,
+            String thumbnailStorageKey
+    ) {
         ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
         if (analysis.isTerminal()) {
-            return ReferenceAnalysisResponse.from(analysis);
+            return new ReferencePersistenceOutcome(ReferenceAnalysisResponse.from(analysis), "ALREADY_SETTLED");
         }
+        canonicalResultValidator.validate(resultPayload);
         validateDurationAndTimecodes(Objects.requireNonNull(analysis.getDurationSec()), timecodes);
         if (thumbnailStorageKey != null && !thumbnailStorageKey.isBlank()
                 && !isExpectedThumbnailKey(userId, referenceAnalysisId, thumbnailStorageKey)) {
@@ -332,7 +348,7 @@ public class ReferenceIntelligenceService {
         analysis.complete(ReferenceResultPublicMapper.withoutPrivateMediaIdentity(resultPayload), persistenceAckId);
         ReferenceAnalysis saved = referenceAnalysisRepository.save(analysis);
         creditService.commitCredit(referenceAnalysisId);
-        return ReferenceAnalysisResponse.from(saved);
+        return new ReferencePersistenceOutcome(ReferenceAnalysisResponse.from(saved), "COMMITTED");
     }
 
     private boolean isExpectedThumbnailKey(UUID userId, UUID referenceAnalysisId, String thumbnailStorageKey) {
@@ -349,10 +365,20 @@ public class ReferenceIntelligenceService {
             UUID referenceAnalysisId,
             ReferenceFailure failure
     ) {
+        return recordFailureOutcome(userId, referenceAnalysisId, failure).response();
+    }
+
+    @Transactional
+    public ReferenceFailureOutcome recordFailureOutcome(
+            UUID userId,
+            UUID referenceAnalysisId,
+            ReferenceFailure failure
+    ) {
         ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
         if (analysis.isTerminal()) {
-            return ReferenceAnalysisResponse.from(analysis);
+            return new ReferenceFailureOutcome(ReferenceAnalysisResponse.from(analysis), "ALREADY_SETTLED");
         }
+        boolean wasAuthorized = analysis.isCreditAuthorized();
         if (analysis.isCreditAuthorized()) {
             creditService.refundCreditIfPresent(referenceAnalysisId);
             analysis.revokeCreditAuthorization();
@@ -362,7 +388,15 @@ public class ReferenceIntelligenceService {
         } else {
             analysis.fail(failure != null ? failure : ReferenceFailure.INTERNAL);
         }
-        return ReferenceAnalysisResponse.from(referenceAnalysisRepository.save(analysis));
+        return new ReferenceFailureOutcome(
+                ReferenceAnalysisResponse.from(referenceAnalysisRepository.save(analysis)),
+                wasAuthorized ? "RELEASED" : "ABSENT");
+    }
+
+    public record ReferencePersistenceOutcome(ReferenceAnalysisResponse response, String creditStatus) {
+    }
+
+    public record ReferenceFailureOutcome(ReferenceAnalysisResponse response, String creditStatus) {
     }
 
     @Transactional

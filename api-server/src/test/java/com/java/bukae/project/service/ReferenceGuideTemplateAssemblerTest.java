@@ -2,11 +2,13 @@ package com.java.bukae.project.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.exception.BusinessException;
+import com.java.bukae.project.ReferenceAnalysisV1Fixture;
 import org.junit.jupiter.api.Test;
 
-import java.util.LinkedHashMap;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -17,59 +19,86 @@ class ReferenceGuideTemplateAssemblerTest {
     private final ReferenceGuideTemplateAssembler assembler = new ReferenceGuideTemplateAssembler(new ObjectMapper());
 
     @Test
-    void assemble_shouldProduceReferenceTemplateV1WithRequiredTransitionAndIds() {
+    void assemble_shouldMatchExistingAiReferenceTemplateV1GoldenEnvelope() throws Exception {
         UUID analysisId = UUID.randomUUID();
-        UUID sourceId = UUID.randomUUID();
-        Map<String, Object> result = result(sourceId);
+        Map<String, Object> envelope = assembler.assemble(
+                analysisId, ReferenceAnalysisV1Fixture.result(), "YOUTUBE", "demo", 1.5d);
 
-        Map<String, Object> envelope = assembler.assemble(analysisId, result);
+        assertThat(envelope.keySet()).containsExactly(
+                "contractVersion", "displayFramework", "slots", "sourceMappings",
+                "replacementDirectives", "sceneAdaptationDrafts", "adaptedScenes",
+                "fixedOverlayNote", "generationContext");
+        assertThat(envelope.get("contractVersion")).isEqualTo("reference_template.v1");
+        assertThat(envelope.get("slots")).isEqualTo(List.of());
+        assertThat(envelope.get("sourceMappings")).isEqualTo(List.of());
+        assertThat(envelope.get("replacementDirectives")).isEqualTo(List.of());
+        assertThat(envelope.get("sceneAdaptationDrafts")).isEqualTo(List.of());
+        assertThat(envelope.get("adaptedScenes")).isEqualTo(List.of());
+        assertThat(envelope.get("fixedOverlayNote")).isEqualTo(Map.of(
+                "cardRole", "", "editingGuidance", "", "sourceSpecificElements", List.of()));
 
-        assertThat(envelope).containsEntry("contractVersion", "reference_template.v1");
-        assertThat(envelope).containsEntry("referenceAnalysisId", analysisId.toString());
-        assertThat(envelope).containsEntry("sourceId", sourceId.toString());
-        Map<String, Object> framework = (Map<String, Object>) envelope.get("displayFramework");
-        List<Map<String, Object>> scenes = (List<Map<String, Object>>) framework.get("scenes");
+        Map<String, Object> framework = object(envelope.get("displayFramework"));
+        List<Map<String, Object>> scenes = list(framework.get("scenes"));
         assertThat(scenes).hasSize(1);
-        assertThat(scenes.getFirst()).containsKey("sceneId");
-        assertThat(scenes.getFirst()).containsEntry("sceneNumber", 1);
-        Map<String, Object> transition = (Map<String, Object>) scenes.getFirst().get("transition");
-        assertThat(transition)
-                .containsEntry("type", "unknown")
-                .containsEntry("label", "전환 방식 판단 불가")
-                .containsEntry("confidence", 0.0d);
-        Map<String, Object> generationContext = (Map<String, Object>) envelope.get("generationContext");
-        List<String> summary3Lines = (List<String>) generationContext.get("summary3Lines");
-        assertThat(summary3Lines)
-                .containsExactly("one", "two", "three");
+        assertThat(scenes.getFirst().keySet()).containsExactly(
+                "sceneId", "sceneNumber", "timeRange", "role", "subtitle",
+                "spokenTranscript", "scriptSource", "visualSummary", "transition", "slotIds");
+        assertThat(scenes.getFirst()).containsEntry("sceneId", "stage-1")
+                .containsEntry("sceneNumber", 1)
+                .containsEntry("timeRange", "0.000s-1.500s")
+                .containsEntry("role", "hook")
+                .containsEntry("subtitle", "first line")
+                .containsEntry("spokenTranscript", "")
+                .containsEntry("scriptSource", "subtitle")
+                .containsEntry("visualSummary", "Opening visual")
+                .containsEntry("slotIds", List.of());
+        assertThat(scenes.getFirst().get("transition")).isEqualTo(Map.of(
+                "type", "unknown", "label", "전환 방식 판단 불가", "evidence", "", "confidence", 0.0d));
+
+        Map<String, Object> generationContext = object(envelope.get("generationContext"));
+        assertThat(generationContext.keySet()).containsExactly(
+                "version", "templateIntent", "scriptSourceChoice", "source", "videoSummary",
+                "overallStyle", "exportPrompt", "stageCount", "transcriptSegmentCount");
+        assertThat(generationContext).containsEntry("version", "reference_template.v1")
+                .containsEntry("templateIntent", "preserve_reference_subtitle_and_scene_flow_with_user_replacements")
+                .containsEntry("scriptSourceChoice", "subtitle")
+                .containsEntry("stageCount", 1)
+                .containsEntry("transcriptSegmentCount", 1)
+                .doesNotContainKey("analysisRawPayload");
+        assertThat(new ObjectMapper().writeValueAsBytes(generationContext).length)
+                .isLessThanOrEqualTo(12_000);
     }
 
     @Test
-    void assemble_shouldRejectMissingSummaryOrTimeline() {
-        UUID analysisId = UUID.randomUUID();
-        UUID sourceId = UUID.randomUUID();
-        Map<String, Object> invalid = result(sourceId);
-        invalid.put("summary3Lines", List.of("one", "two"));
+    void assemble_shouldRejectInvalidCanonicalShapeBeforeRenderer() {
+        Map<String, Object> invalid = ReferenceAnalysisV1Fixture.result();
+        invalid.remove("videoSummary");
 
-        assertThatThrownBy(() -> assembler.assemble(analysisId, invalid))
-                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> assembler.assemble(
+                UUID.randomUUID(), invalid, "YOUTUBE", "demo", 1.5d))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("key set");
     }
 
-    private Map<String, Object> result(UUID sourceId) {
-        Map<String, Object> source = new LinkedHashMap<>();
-        source.put("sourceId", sourceId.toString());
-        source.put("originalUrl", "https://www.youtube.com/shorts/demo");
-        Map<String, Object> scene = new LinkedHashMap<>();
-        scene.put("startTimeSec", 0.0d);
-        scene.put("endTimeSec", 2.0d);
-        scene.put("visualSummary", "hook");
-        return new LinkedHashMap<>(Map.of(
-                "schemaVersion", "reference-individual.v1",
-                "source", source,
-                "summary3Lines", List.of("one", "two", "three"),
-                "timeline", List.of(scene),
-                "frameworkSteps", Map.of(),
-                "style", Map.of(),
-                "lenses", List.of()
-        ));
+    @Test
+    void assemble_shouldFailClosedWhenGenerationContextExceedsUtf8ByteLimit() {
+        Map<String, Object> oversized = ReferenceAnalysisV1Fixture.result();
+        Map<String, Object> summary = (Map<String, Object>) oversized.get("videoSummary");
+        summary.put("content", "가".repeat(20_000));
+
+        assertThatThrownBy(() -> assembler.assemble(
+                UUID.randomUUID(), oversized, "YOUTUBE", "demo", 1.5d))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("12,000 UTF-8 bytes");
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> object(Object value) {
+        return (Map<String, Object>) value;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> list(Object value) {
+        return (List<Map<String, Object>>) value;
     }
 }

@@ -57,6 +57,8 @@ public class CommonReferenceAnalysisService {
     private final CommonReferenceThumbnailAssembler thumbnailAssembler;
     private final CommonReferenceAnalysisDispatchService dispatchService;
     private final com.java.bukae.user.repository.account.UserRepository userRepository;
+    private final ReferenceAnalysisCanonicalResultValidator canonicalResultValidator =
+            new ReferenceAnalysisCanonicalResultValidator();
 
     @Transactional
     public CommonReferenceAnalysisResponse admit(UUID userId, CreateCommonHistoryRequest request, String idempotencyKey) {
@@ -220,16 +222,33 @@ public class CommonReferenceAnalysisService {
 
     private Map<String, Object> workflowInput(CommonReferenceAnalysis analysis, UUID userId, String plan,
                                               List<UUID> sourceIds, String requestHash) {
-        List<Map<String, Object>> individualResults = sourceIds.stream()
+        List<Map<String, Object>> leaves = sourceIds.stream()
                 .map(sourceId -> referenceRepository.findBySourceIdAndUserId(sourceId, userId)
-                        .map(ReferenceAnalysis::getResultPayload).orElseThrow(() -> error(ErrorCode.COMMON_LEAF_UNAVAILABLE)))
+                        .map(reference -> {
+                            try {
+                                canonicalResultValidator.validate(reference.getResultPayload());
+                            } catch (RuntimeException exception) {
+                                throw error(ErrorCode.COMMON_LEAF_UNAVAILABLE);
+                            }
+                            Map<String, Object> source = new LinkedHashMap<>();
+                            source.put("originalUrl", reference.getSourceUrl());
+                            source.put("platform", reference.getPlatform());
+                            source.put("durationSec", reference.getDurationSec());
+                            source.put("platformVideoId", reference.getPlatformVideoId());
+                            Map<String, Object> leaf = new LinkedHashMap<>();
+                            leaf.put("referenceAnalysisId", reference.getReferenceAnalysisId());
+                            leaf.put("sourceId", reference.getSourceId());
+                            leaf.put("source", source);
+                            leaf.put("result", reference.getResultPayload());
+                            return leaf;
+                        }).orElseThrow(() -> error(ErrorCode.COMMON_LEAF_UNAVAILABLE)))
                 .toList();
         Map<String, Object> input = new LinkedHashMap<>();
         input.put("schemaVersion", CommonReferenceAnalysisTemporalContract.INPUT_VERSION);
         input.put("commonAnalysisId", analysis.getCommonAnalysisId());
         input.put("plan", plan);
         input.put("sourceIds", sourceIds);
-        input.put("individualResults", individualResults);
+        input.put("leaves", leaves);
         input.put("requestHash", requestHash);
         input.put("userId", userId);
         input.put("idempotencyKey", analysis.getIdempotencyKey());

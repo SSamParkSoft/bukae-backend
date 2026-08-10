@@ -82,7 +82,7 @@ class ReferenceAnalysisDispatchServiceTest {
         assertThat(dispatch.getWorkflowId()).isEqualTo("reference-analysis:" + analysisId);
         assertThat(dispatch.getRequestHash()).hasSize(64);
         assertThat(dispatch.getWorkflowInput())
-                .containsEntry("schemaVersion", "reference-analysis-pipeline.v1")
+                .containsEntry("schemaVersion", "reference-analysis-pipeline.v2")
                 .containsEntry("referenceAnalysisId", analysisId)
                 .containsEntry("sourceId", sourceId)
                 .containsEntry("userId", userId)

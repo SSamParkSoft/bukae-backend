@@ -7,6 +7,7 @@ import com.java.bukae.project.dto.request.CreateCommonHistoryRequest;
 import com.java.bukae.project.dto.response.CommonReferenceAnalysisResponse;
 import com.java.bukae.project.entity.CommonReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceAnalysis;
+import com.java.bukae.project.ReferenceAnalysisV1Fixture;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
@@ -111,7 +112,7 @@ class CommonReferenceAnalysisServiceTest {
         ReferenceAnalysis result = ReferenceAnalysis.create(
                 userId, sourceId, "https://youtu.be/video", "YOUTUBE", "video", "title", null, UUID.randomUUID().toString(), Set.of());
         result.markPersisting();
-        result.complete(java.util.Map.of("schemaVersion", "reference-individual.v1"));
+        result.complete(ReferenceAnalysisV1Fixture.result());
         return result;
     }
 }

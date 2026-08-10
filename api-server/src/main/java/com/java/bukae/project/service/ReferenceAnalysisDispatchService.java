@@ -11,6 +11,7 @@ import com.java.bukae.project.repository.ReferenceAnalysisRepository;
 import com.java.bukae.project.workflow.ProjectWorkflowStartResult;
 import com.java.bukae.project.workflow.reference.ReferenceAnalysisPipelineRequest;
 import com.java.bukae.project.workflow.reference.ReferenceAnalysisTemporalGateway;
+import com.java.bukae.project.workflow.reference.ReferenceIntelligenceTemporalContract;
 import com.java.bukae.user.service.credit.CreditService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -117,7 +118,7 @@ public class ReferenceAnalysisDispatchService {
         source.put("memo", analysis.getMemo());
         source.put("categoryIds", categoryIds);
         Map<String, Object> input = new LinkedHashMap<>();
-        input.put("schemaVersion", "reference-analysis-pipeline.v1");
+        input.put("schemaVersion", ReferenceIntelligenceTemporalContract.WORKFLOW_INPUT_VERSION);
         input.put("referenceAnalysisId", analysis.getReferenceAnalysisId());
         input.put("sourceId", analysis.getSourceId());
         input.put("userId", analysis.getUserId());

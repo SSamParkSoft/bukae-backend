@@ -110,7 +110,7 @@ public class ReferenceGuideGenerationService {
                     "완료된 reference analysis만 guide generation을 시작할 수 있습니다.");
         }
         Map<String, Object> referenceTemplate = templateAssembler.assemble(
-                referenceAnalysisId, referenceAnalysis.getResultPayload());
+                referenceAnalysisId, referenceAnalysis);
 
         Project project = Project.create(userId, referenceAnalysis.getTitle());
         project.updateHistoryVisibility(HistoryVisibility.HIDDEN);
