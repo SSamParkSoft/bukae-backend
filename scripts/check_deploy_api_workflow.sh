@@ -83,8 +83,13 @@ jq -e '
     and ([$commands[] | select(type != "string" or length == 0)] | length == 0)
     and ([$commands[] | select(contains("__API_") or contains("__DB_") or contains("__APP_") or contains("__SUPABASE_") or contains("__CREDIT_") or contains("__BILLING_") or contains("__PROJECT_") or contains("__GOOGLE_") or contains("__OAUTH_") or contains("__SLACK_") or contains("__TEMPORAL_") or contains("__API_DOCKER_") or contains("__APP_ACCOUNT_") or contains("__APP_TOSS_") or contains("__APP_BILLING_") or test("__SMOKE_CHECK_|__SMOKE_SOURCE_(SHA256|BASE64)__|BASE64_SOURCE_BYTES"))] | length == 0)
     and any($commands[]; contains("exec 9>/var/lock/bukae-deploy.lock"))
+    and any($commands[]; contains("Backend deployment lock acquired"))
     and any($commands[]; contains("SMOKE_CHECK_SOURCE_SYNC=PASS"))
     and any($commands[]; contains("SMOKE_CHECK_SOURCE_SYNC=FAIL reason=PROVENANCE"))
+    and any($commands[]; contains("SMOKE_CHECK_SOURCE_SYNC=STAGED"))
+    and any($commands[]; contains("SMOKE_CHECK_SOURCE_SYNC=STAGED_SHA256_VERIFIED"))
+    and any($commands[]; contains("SMOKE_CHECK_SOURCE_SYNC=INSTALLED_SHA256_VERIFIED"))
+    and any($commands[]; contains("SMOKE_CHECK_SOURCE_SYNC=INVOKING"))
     and any($commands[]; contains("/home/ubuntu/monitoring/smoke-check.sh"))
     and any($commands[]; contains("stat -c"))
     and any($commands[]; contains("base64 --decode"))
@@ -100,12 +105,12 @@ command_index() {
   jq -r --arg marker "$marker" '.commands | to_entries | map(select(.value | contains($marker)) | .key) | .[0] // empty' <<<"$parameters_json"
 }
 
-lock_index=$(command_index 'exec 9>/var/lock/bukae-deploy.lock')
+lock_index=$(command_index 'Backend deployment lock acquired')
 health_index=$(command_index 'API health check passed: docker=$DOCKER_HEALTH')
-stage_index=$(command_index 'SMOKE_TMP=$(sudo mktemp "$SMOKE_DIR/.smoke-check.sh.XXXXXX"')
-staged_digest_index=$(command_index 'SMOKE_STAGED_SHA=$(sudo sha256sum "$SMOKE_TMP"')
-installed_digest_index=$(command_index 'SMOKE_INSTALLED_SHA=$(sudo sha256sum "$SMOKE_PATH"')
-smoke_invocation_marker='if [[ -x "$SMOKE_PATH" ]]'
+stage_index=$(command_index 'SMOKE_CHECK_SOURCE_SYNC=STAGED')
+staged_digest_index=$(command_index 'SMOKE_CHECK_SOURCE_SYNC=STAGED_SHA256_VERIFIED')
+installed_digest_index=$(command_index 'SMOKE_CHECK_SOURCE_SYNC=INSTALLED_SHA256_VERIFIED')
+smoke_invocation_marker='SMOKE_CHECK_SOURCE_SYNC=INVOKING'
 smoke_index=$(command_index "$smoke_invocation_marker")
 prune_index=$(command_index 'sudo docker image prune')
 [[ -n "$lock_index" && -n "$health_index" && -n "$stage_index" && -n "$staged_digest_index" && -n "$installed_digest_index" && -n "$smoke_index" && -n "$prune_index" ]] || fail "source-sync ordering markers are missing"

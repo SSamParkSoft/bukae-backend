@@ -60,6 +60,7 @@ commands_template=$(cat <<'COMMANDS'
 set -e
 exec 9>/var/lock/bukae-deploy.lock
 if ! flock -w 30 9; then echo 'Backend deployment lock acquisition failed'; exit 1; fi
+echo 'Backend deployment lock acquired'
 SMOKE_SOURCE_SHA256='__SMOKE_SOURCE_SHA256__'
 SMOKE_SOURCE_BASE64='__SMOKE_SOURCE_BASE64__'
 SMOKE_DIR=/home/ubuntu/monitoring
@@ -105,16 +106,20 @@ SMOKE_GROUP=$(sudo stat -c '%g' "$SMOKE_PATH" 2>/dev/null) || fail_smoke_source_
 [[ "$SMOKE_GROUP" =~ ^[0-9]+$ ]] || fail_smoke_source_sync
 SMOKE_TMP=$(sudo mktemp "$SMOKE_DIR/.smoke-check.sh.XXXXXX" 2>/dev/null) || fail_smoke_source_sync
 printf '%s' "$SMOKE_SOURCE_BASE64" | base64 --decode | sudo tee "$SMOKE_TMP" >/dev/null || fail_smoke_source_sync
+echo 'SMOKE_CHECK_SOURCE_SYNC=STAGED'
 SMOKE_STAGED_SHA=$(sudo sha256sum "$SMOKE_TMP" 2>/dev/null | awk '{print $1}') || fail_smoke_source_sync
 [[ "$SMOKE_STAGED_SHA" == "$SMOKE_SOURCE_SHA256" ]] || fail_smoke_source_sync
+echo 'SMOKE_CHECK_SOURCE_SYNC=STAGED_SHA256_VERIFIED'
 sudo chmod 0755 "$SMOKE_TMP" || fail_smoke_source_sync
 sudo chown "$SMOKE_OWNER:$SMOKE_GROUP" "$SMOKE_TMP" || fail_smoke_source_sync
 sudo mv -f "$SMOKE_TMP" "$SMOKE_PATH" || fail_smoke_source_sync
 SMOKE_TMP=
 SMOKE_INSTALLED_SHA=$(sudo sha256sum "$SMOKE_PATH" 2>/dev/null | awk '{print $1}') || fail_smoke_source_sync
 [[ "$SMOKE_INSTALLED_SHA" == "$SMOKE_SOURCE_SHA256" ]] || fail_smoke_source_sync
+echo 'SMOKE_CHECK_SOURCE_SYNC=INSTALLED_SHA256_VERIFIED'
 printf '%s source_sha256=%s installed_sha256=%s\n' "$SMOKE_SYNC_PASS" "$SMOKE_SOURCE_SHA256" "$SMOKE_INSTALLED_SHA"
 if [[ -x "$SMOKE_PATH" ]]; then
+  echo 'SMOKE_CHECK_SOURCE_SYNC=INVOKING'
   "$SMOKE_PATH"
 else
   fail_smoke_source_sync
