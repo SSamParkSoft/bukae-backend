@@ -7,6 +7,7 @@ import com.java.bukae.project.repository.ReferenceAnalysisDispatchRepository;
 import com.java.bukae.project.repository.ReferenceAnalysisRepository;
 import com.java.bukae.project.service.ReferenceAnalysisDispatchService;
 import com.java.bukae.project.workflow.ProjectWorkflowStartResult;
+import com.java.bukae.project.workflow.ReferenceAnalysisDispatchReadiness;
 import com.java.bukae.project.workflow.reference.ReferenceAnalysisPipelineRequest;
 import com.java.bukae.project.workflow.reference.ReferenceAnalysisTemporalGateway;
 import com.java.bukae.user.entity.account.User;
@@ -37,7 +38,10 @@ import static org.mockito.Mockito.verify;
 @ActiveProfiles("test")
 @Transactional
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
-@TestPropertySource(properties = "spring.task.scheduling.enabled=false")
+@TestPropertySource(properties = {
+        "spring.task.scheduling.enabled=false",
+        "app.temporal.dispatch-enabled=true"
+})
 class ReferenceAnalysisAfterCommitDispatchIntegrationTest {
 
     @Autowired
@@ -51,6 +55,9 @@ class ReferenceAnalysisAfterCommitDispatchIntegrationTest {
 
     @Autowired
     private ReferenceAnalysisDispatchService dispatchService;
+
+    @Autowired
+    private ReferenceAnalysisDispatchReadiness dispatchReadiness;
 
     @MockitoBean
     private ReferenceAnalysisTemporalGateway temporalGateway;
@@ -81,6 +88,7 @@ class ReferenceAnalysisAfterCommitDispatchIntegrationTest {
                         "run-after-commit"
                 ));
         ReflectionTestUtils.setField(dispatchService, "enabled", true);
+        dispatchReadiness.activate("test-ready");
 
         dispatchService.createPending(analysis);
 
