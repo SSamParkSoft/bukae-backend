@@ -52,6 +52,9 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Check deployment workflow contract
+        run: bash scripts/check_deploy_api_workflow.sh
+
       - name: Login to Docker Hub
         uses: docker/login-action@v3
         with:
@@ -83,40 +86,94 @@ jobs:
       # APP_ACCOUNT_IDENTITY_PEPPER is a stable production key; rotation requires
       # the dual-read/tombstone verification gate documented in ops/database/README.md.
       - name: Deploy to EC2 (API Server) via SSM
+        env:
+          API_JAVA_MAX_RAM_PERCENTAGE: ${{ secrets.API_JAVA_MAX_RAM_PERCENTAGE || '60.0' }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          TEMPORAL_TARGET_HOST: ${{ secrets.TEMPORAL_TARGET_HOST }}
+          APP_INTERNAL_WORKER_PROGRESS_TOKEN: ${{ secrets.APP_INTERNAL_WORKER_PROGRESS_TOKEN }}
+          APP_MONITORING_PROMETHEUS_BASE_URL: ${{ secrets.APP_MONITORING_PROMETHEUS_BASE_URL || 'http://127.0.0.1:9090' }}
+          APP_MONITORING_PROMETHEUS_TIMEOUT_MILLIS: ${{ secrets.APP_MONITORING_PROMETHEUS_TIMEOUT_MILLIS || '1500' }}
+          APP_MONITORING_LOKI_BASE_URL: ${{ secrets.APP_MONITORING_LOKI_BASE_URL || 'http://127.0.0.1:3100' }}
+          APP_MONITORING_LOKI_TIMEOUT_MILLIS: ${{ secrets.APP_MONITORING_LOKI_TIMEOUT_MILLIS || '1500' }}
+          APP_MONITORING_GRAFANA_BASE_URL: ${{ secrets.APP_MONITORING_GRAFANA_BASE_URL || 'http://127.0.0.1:3000' }}
+          APP_MONITORING_LOG_ALERT_ENABLED: ${{ secrets.APP_MONITORING_LOG_ALERT_ENABLED || 'true' }}
+          APP_MONITORING_LOG_ALERT_INTERVAL_MS: ${{ secrets.APP_MONITORING_LOG_ALERT_INTERVAL_MS || '300000' }}
+          APP_MONITORING_LOG_ALERT_COOLDOWN_MINUTES: ${{ secrets.APP_MONITORING_LOG_ALERT_COOLDOWN_MINUTES || '30' }}
+          APP_ADMIN_SWAGGER_ENABLED: ${{ secrets.APP_ADMIN_SWAGGER_ENABLED || 'false' }}
+          APP_CORS_ALLOWED_ORIGINS: ${{ secrets.APP_CORS_ALLOWED_ORIGINS || 'http://localhost:3000,http://localhost:3002,https://bukae.co.kr,https://www.bukae.co.kr' }}
+          APP_JWT_SECRET: ${{ secrets.APP_JWT_SECRET }}
+          APP_JWT_ISSUER: ${{ secrets.APP_JWT_ISSUER || 'https://api.bukae.app' }}
+          APP_JWT_AUDIENCE: ${{ secrets.APP_JWT_AUDIENCE || 'bukae-api' }}
+          APP_JWT_CLOCK_SKEW_SECONDS: ${{ secrets.APP_JWT_CLOCK_SKEW_SECONDS || '60' }}
+          APP_REFRESH_TOKEN_PEPPER: ${{ secrets.APP_REFRESH_TOKEN_PEPPER }}
+          APP_COOKIE_SIGNING_SECRET: ${{ secrets.APP_COOKIE_SIGNING_SECRET }}
+          APP_SECURITY_REFRESH_ORIGIN_CHECK_ENABLED: ${{ secrets.APP_SECURITY_REFRESH_ORIGIN_CHECK_ENABLED || 'true' }}
+          APP_SECURITY_REFRESH_ORIGIN_CHECK_ALLOW_MISSING: ${{ secrets.APP_SECURITY_REFRESH_ORIGIN_CHECK_ALLOW_MISSING || 'false' }}
+          APP_COOKIE_SAME_SITE: ${{ secrets.APP_COOKIE_SAME_SITE || 'Lax' }}
+          APP_COOKIE_SECURE: ${{ secrets.APP_COOKIE_SECURE || 'true' }}
+          GOOGLE_LOGIN_CLIENT_ID: ${{ secrets.GOOGLE_LOGIN_CLIENT_ID }}
+          GOOGLE_LOGIN_CLIENT_SECRET: ${{ secrets.GOOGLE_LOGIN_CLIENT_SECRET }}
+          OAUTH_REDIRECT_URIS: ${{ secrets.OAUTH_REDIRECT_URIS }}
+          APP_OAUTH_ACCESS_TOKEN_QUERY_ENABLED: ${{ secrets.APP_OAUTH_ACCESS_TOKEN_QUERY_ENABLED || 'false' }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY || secrets.SUPABASE_KEY }}
+          SUPABASE_BUCKET_NAME: ${{ secrets.SUPABASE_BUCKET_NAME || 'bukae-project-artifacts' }}
+          SUPABASE_SIGNED_URL_TTL_SECONDS: ${{ secrets.SUPABASE_SIGNED_URL_TTL_SECONDS || '900' }}
+          CREDIT_INITIAL_GRANT: ${{ vars.CREDIT_INITIAL_GRANT }}
+          CREDIT_ANALYSIS_1M: ${{ vars.CREDIT_ANALYSIS_1M }}
+          CREDIT_GENERATION_1M: ${{ vars.CREDIT_GENERATION_1M }}
+          CREDIT_ANALYSIS_2M: ${{ vars.CREDIT_ANALYSIS_2M }}
+          CREDIT_GENERATION_2M: ${{ vars.CREDIT_GENERATION_2M }}
+          CREDIT_ANALYSIS_3M: ${{ vars.CREDIT_ANALYSIS_3M }}
+          CREDIT_GENERATION_3M: ${{ vars.CREDIT_GENERATION_3M }}
+          BILLING_PURCHASE_ENABLED: ${{ vars.BILLING_PURCHASE_ENABLED }}
+          BILLING_PAYMENT_ADAPTER: ${{ vars.BILLING_PAYMENT_ADAPTER }}
+          APP_TOSS_CLIENT_KEY: ${{ secrets.APP_TOSS_CLIENT_KEY }}
+          APP_TOSS_SECRET_KEY: ${{ secrets.APP_TOSS_SECRET_KEY }}
+          APP_BILLING_RETURN_BASE_URL: ${{ vars.APP_BILLING_RETURN_BASE_URL }}
+          APP_BILLING_KEY_ENCRYPTION_KEY: ${{ secrets.APP_BILLING_KEY_ENCRYPTION_KEY }}
+          APP_BILLING_KEY_ENCRYPTION_KEY_VERSION: ${{ vars.APP_BILLING_KEY_ENCRYPTION_KEY_VERSION || '1' }}
+          PROJECT_RETENTION_REQUIRE_GENERATION_PLATFORM: ${{ vars.PROJECT_RETENTION_REQUIRE_GENERATION_PLATFORM || 'false' }}
+          PROJECT_RETENTION_ENFORCEMENT_ENABLED: ${{ vars.PROJECT_RETENTION_ENFORCEMENT_ENABLED || 'false' }}
+          PROJECT_RETENTION_PURGE_ENABLED: ${{ vars.PROJECT_RETENTION_PURGE_ENABLED || 'false' }}
+          APP_ACCOUNT_IDENTITY_PEPPER: ${{ secrets.APP_ACCOUNT_IDENTITY_PEPPER }}
+          APP_ACCOUNT_WITHDRAWAL_ENABLED: ${{ secrets.APP_ACCOUNT_WITHDRAWAL_ENABLED || 'false' }}
+          APP_ACCOUNT_WITHDRAWAL_CANARY_USER_IDS: ${{ secrets.APP_ACCOUNT_WITHDRAWAL_CANARY_USER_IDS || '' }}
+          API_DEPLOY_MIN_AVAILABLE_MB: ${{ secrets.API_DEPLOY_MIN_AVAILABLE_MB || '350' }}
+          API_DOCKER_MEMORY_LIMIT: ${{ secrets.API_DOCKER_MEMORY_LIMIT || '1100m' }}
+          API_DOCKER_MEMORY_RESERVATION: ${{ secrets.API_DOCKER_MEMORY_RESERVATION || '850m' }}
+          API_DOCKER_MEMORY_SWAP: ${{ secrets.API_DOCKER_MEMORY_SWAP || '1536m' }}
+          API_DOCKER_LOG_MAX_SIZE: ${{ secrets.API_DOCKER_LOG_MAX_SIZE || '50m' }}
+          API_DOCKER_LOG_MAX_FILE: ${{ secrets.API_DOCKER_LOG_MAX_FILE || '5' }}
         run: |
-          COMMAND_ID=$(aws ssm send-command \
+          set -euo pipefail
+
+          PARAMETERS_JSON="$(scripts/build_api_ssm_parameters.sh)"
+          if ! jq -e '.commands | type == "array" and length > 0 and all(.[]; type == "string" and length > 0)' <<<"${PARAMETERS_JSON}" >/dev/null; then
+            echo "SSM command payload validation failed"
+            exit 1
+          fi
+
+          if ! COMMAND_ID=$(aws ssm send-command \
             --document-name "AWS-RunShellScript" \
             --targets "Key=instanceids,Values=${{ secrets.EC2_API_INSTANCE_ID }}" \
             --comment "Deploy API Server" \
-            --parameters '{"commands":[
-              "set -e",
-              "exec 9>/var/lock/bukae-deploy.lock",
-              "if ! flock -w 30 9; then echo 'Backend deployment lock acquisition failed'; exit 1; fi",
-              "trap 'flock -u 9 || true; exec 9>&- || true' EXIT",
-              "OLD_IMAGE=$(sudo docker inspect --format='\''{{.Config.Image}}'\'' bukae-api-server 2>/dev/null || true)",
-              "echo '\''API deploy preflight: current memory/container snapshot'\''",
-              "free -h",
-              "sudo docker stats --no-stream bukae-api-server || true",
-              "sudo docker inspect --format='\''Memory={{.HostConfig.Memory}} MemorySwap={{.HostConfig.MemorySwap}} OOMKilled={{.State.OOMKilled}} Health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} Image={{.Config.Image}}'\'' bukae-api-server || true",
-              "sudo docker inspect --format='\''{{range .Config.Env}}{{println .}}{{end}}'\'' bukae-api-server 2>/dev/null | sudo tee /tmp/bukae-api-old.env >/dev/null || true",
-              "sudo docker pull ${{ env.API_IMAGE }}:${{ env.API_IMAGE_TAG }}",
-              "printf '\''%s\n'\'' '\''TZ=Asia/Seoul'\'' '\''SPRING_PROFILES_ACTIVE=prod'\'' '\''SERVER_ADDRESS=127.0.0.1'\'' '\''JAVA_MAX_RAM_PERCENTAGE=${{ secrets.API_JAVA_MAX_RAM_PERCENTAGE || '60.0' }}'\'' '\''POSTGRES_HOST=${{ secrets.DB_HOST }}'\'' '\''POSTGRES_PORT=${{ secrets.DB_PORT }}'\'' '\''POSTGRES_DB=${{ secrets.DB_NAME }}'\'' '\''POSTGRES_USER=${{ secrets.DB_USER }}'\'' '\''POSTGRES_PASSWORD=${{ secrets.DB_PASSWORD }}'\'' '\''SPRING_JPA_HIBERNATE_DDL_AUTO=validate'\'' '\''APP_TEMPORAL_ENABLED=true'\'' '\''APP_TEMPORAL_TARGET=${{ secrets.TEMPORAL_TARGET_HOST }}'\'' '\''APP_TEMPORAL_NAMESPACE=default'\'' '\''APP_TEMPORAL_PROJECT_TASK_QUEUE=project-lifecycle'\'' '\''APP_TEMPORAL_PROJECT_PERSISTENCE_TASK_QUEUE=project-persistence'\'' '\''APP_TEMPORAL_PROJECT_WORKFLOW_ID_PREFIX=project'\'' '\''APP_INTERNAL_WORKER_PROGRESS_TOKEN=${{ secrets.APP_INTERNAL_WORKER_PROGRESS_TOKEN }}'\'' '\''APP_MONITORING_PROMETHEUS_BASE_URL=${{ secrets.APP_MONITORING_PROMETHEUS_BASE_URL || 'http://127.0.0.1:9090' }}'\'' '\''APP_MONITORING_PROMETHEUS_TIMEOUT_MILLIS=${{ secrets.APP_MONITORING_PROMETHEUS_TIMEOUT_MILLIS || '1500' }}'\'' '\''APP_MONITORING_LOKI_BASE_URL=${{ secrets.APP_MONITORING_LOKI_BASE_URL || 'http://127.0.0.1:3100' }}'\'' '\''APP_MONITORING_LOKI_TIMEOUT_MILLIS=${{ secrets.APP_MONITORING_LOKI_TIMEOUT_MILLIS || '1500' }}'\'' '\''APP_MONITORING_GRAFANA_BASE_URL=${{ secrets.APP_MONITORING_GRAFANA_BASE_URL || 'http://127.0.0.1:3000' }}'\'' '\''APP_MONITORING_LOG_ALERT_ENABLED=${{ secrets.APP_MONITORING_LOG_ALERT_ENABLED || 'true' }}'\'' '\''APP_MONITORING_LOG_ALERT_INTERVAL_MS=${{ secrets.APP_MONITORING_LOG_ALERT_INTERVAL_MS || '300000' }}'\'' '\''APP_MONITORING_LOG_ALERT_COOLDOWN_MINUTES=${{ secrets.APP_MONITORING_LOG_ALERT_COOLDOWN_MINUTES || '30' }}'\'' '\''APP_ADMIN_SWAGGER_ENABLED=${{ secrets.APP_ADMIN_SWAGGER_ENABLED || 'false' }}'\'' '\''APP_CORS_ALLOWED_ORIGINS=${{ secrets.APP_CORS_ALLOWED_ORIGINS || 'http://localhost:3000,http://localhost:3002,https://bukae.co.kr,https://www.bukae.co.kr' }}'\'' '\''APP_JWT_SECRET=${{ secrets.APP_JWT_SECRET }}'\'' '\''APP_JWT_ISSUER=${{ secrets.APP_JWT_ISSUER || 'https://api.bukae.app' }}'\'' '\''APP_JWT_AUDIENCE=${{ secrets.APP_JWT_AUDIENCE || 'bukae-api' }}'\'' '\''APP_JWT_CLOCK_SKEW_SECONDS=${{ secrets.APP_JWT_CLOCK_SKEW_SECONDS || '60' }}'\'' '\''APP_REFRESH_TOKEN_PEPPER=${{ secrets.APP_REFRESH_TOKEN_PEPPER }}'\'' '\''APP_COOKIE_SIGNING_SECRET=${{ secrets.APP_COOKIE_SIGNING_SECRET }}'\'' '\''APP_SECURITY_REFRESH_ORIGIN_CHECK_ENABLED=${{ secrets.APP_SECURITY_REFRESH_ORIGIN_CHECK_ENABLED || 'true' }}'\'' '\''APP_SECURITY_REFRESH_ORIGIN_CHECK_ALLOW_MISSING=${{ secrets.APP_SECURITY_REFRESH_ORIGIN_CHECK_ALLOW_MISSING || 'false' }}'\'' '\''APP_JWT_ACCESS_TOKEN_EXPIRATION_MS=3600000'\'' '\''APP_JWT_REFRESH_TOKEN_EXPIRATION_MS=604800000'\'' '\''APP_COOKIE_SAME_SITE=${{ secrets.APP_COOKIE_SAME_SITE || 'Lax' }}'\'' '\''APP_COOKIE_SECURE=${{ secrets.APP_COOKIE_SECURE || 'true' }}'\'' '\''GOOGLE_LOGIN_CLIENT_ID=${{ secrets.GOOGLE_LOGIN_CLIENT_ID }}'\'' '\''GOOGLE_LOGIN_CLIENT_SECRET=${{ secrets.GOOGLE_LOGIN_CLIENT_SECRET }}'\'' '\''OAUTH_REDIRECT_URIS=${{ secrets.OAUTH_REDIRECT_URIS }}'\'' '\''APP_OAUTH_ACCESS_TOKEN_QUERY_ENABLED=${{ secrets.APP_OAUTH_ACCESS_TOKEN_QUERY_ENABLED || 'false' }}'\'' '\''SLACK_WEBHOOK_URL=${{ secrets.SLACK_WEBHOOK_URL }}'\'' '\''SUPABASE_URL=${{ secrets.SUPABASE_URL }}'\'' '\''SUPABASE_SERVICE_ROLE_KEY=${{ secrets.SUPABASE_SERVICE_ROLE_KEY || secrets.SUPABASE_KEY }}'\'' '\''SUPABASE_BUCKET_NAME=${{ secrets.SUPABASE_BUCKET_NAME || 'bukae-project-artifacts' }}'\'' '\''SUPABASE_SIGNED_URL_TTL_SECONDS=${{ secrets.SUPABASE_SIGNED_URL_TTL_SECONDS || '900' }}'\'' '\''CREDIT_INITIAL_GRANT=${{ vars.CREDIT_INITIAL_GRANT }}'\'' '\''CREDIT_ANALYSIS_1M=${{ vars.CREDIT_ANALYSIS_1M }}'\'' '\''CREDIT_GENERATION_1M=${{ vars.CREDIT_GENERATION_1M }}'\'' '\''CREDIT_ANALYSIS_2M=${{ vars.CREDIT_ANALYSIS_2M }}'\'' '\''CREDIT_GENERATION_2M=${{ vars.CREDIT_GENERATION_2M }}'\'' '\''CREDIT_ANALYSIS_3M=${{ vars.CREDIT_ANALYSIS_3M }}'\'' '\''CREDIT_GENERATION_3M=${{ vars.CREDIT_GENERATION_3M }}'\'' '\''BILLING_PURCHASE_ENABLED=${{ vars.BILLING_PURCHASE_ENABLED }}'\'' '\''BILLING_PAYMENT_ADAPTER=${{ vars.BILLING_PAYMENT_ADAPTER }}'\'' '\''APP_TOSS_CLIENT_KEY=${{ secrets.APP_TOSS_CLIENT_KEY }}'\'' '\''APP_TOSS_SECRET_KEY=${{ secrets.APP_TOSS_SECRET_KEY }}'\'' '\''APP_BILLING_RETURN_BASE_URL=${{ vars.APP_BILLING_RETURN_BASE_URL }}'\'' '\''APP_BILLING_KEY_ENCRYPTION_KEY=${{ secrets.APP_BILLING_KEY_ENCRYPTION_KEY }}'\'' '\''APP_BILLING_KEY_ENCRYPTION_KEY_VERSION=${{ vars.APP_BILLING_KEY_ENCRYPTION_KEY_VERSION || '1' }}'\'' | sudo tee /tmp/bukae-api.env >/dev/null",
-              "REQUIRED_API_VARS='\''CREDIT_INITIAL_GRANT CREDIT_ANALYSIS_1M CREDIT_GENERATION_1M CREDIT_ANALYSIS_2M CREDIT_GENERATION_2M CREDIT_ANALYSIS_3M CREDIT_GENERATION_3M BILLING_PURCHASE_ENABLED BILLING_PAYMENT_ADAPTER'\''; for KEY in $REQUIRED_API_VARS; do if ! sudo grep -Eq \"^${KEY}=.+$\" /tmp/bukae-api.env; then echo \"Missing or blank required API variable: ${KEY}\"; exit 1; fi; done; echo \"Required API variable preflight passed\"",
-              "if ! sudo grep -qx \"SPRING_JPA_HIBERNATE_DDL_AUTO=validate\" /tmp/bukae-api.env; then echo \"DDL auto must be exactly validate\"; exit 1; fi",
-              "printf '%s\\n' 'PROJECT_RETENTION_REQUIRE_GENERATION_PLATFORM=${{ vars.PROJECT_RETENTION_REQUIRE_GENERATION_PLATFORM || 'false' }}' 'PROJECT_RETENTION_ENFORCEMENT_ENABLED=${{ vars.PROJECT_RETENTION_ENFORCEMENT_ENABLED || 'false' }}' 'PROJECT_RETENTION_PURGE_ENABLED=${{ vars.PROJECT_RETENTION_PURGE_ENABLED || 'false' }}' | sudo tee -a /tmp/bukae-api.env >/dev/null",
-              "sudo chmod 600 /tmp/bukae-api.env /tmp/bukae-api-old.env 2>/dev/null || true",
-              "printf '\''%s\\n'\'' '\''APP_ACCOUNT_IDENTITY_PEPPER=${{ secrets.APP_ACCOUNT_IDENTITY_PEPPER }}'\'' '\''APP_ACCOUNT_WITHDRAWAL_ENABLED=${{ secrets.APP_ACCOUNT_WITHDRAWAL_ENABLED || 'false' }}'\'' '\''APP_ACCOUNT_WITHDRAWAL_CANARY_USER_IDS=${{ secrets.APP_ACCOUNT_WITHDRAWAL_CANARY_USER_IDS || '' }}'\'' | sudo tee -a /tmp/bukae-api.env >/dev/null; if ! sudo grep -Eq \"^APP_ACCOUNT_IDENTITY_PEPPER=.+$\" /tmp/bukae-api.env; then echo \"Missing or blank required API variable: APP_ACCOUNT_IDENTITY_PEPPER\"; exit 1; fi",
-              "REQUIRED_TOSS_VARS='\''APP_TOSS_CLIENT_KEY APP_TOSS_SECRET_KEY APP_BILLING_RETURN_BASE_URL APP_BILLING_KEY_ENCRYPTION_KEY APP_BILLING_KEY_ENCRYPTION_KEY_VERSION'\''; for KEY in $REQUIRED_TOSS_VARS; do if ! sudo grep -Eq \"^${KEY}=.+$\" /tmp/bukae-api.env; then echo \"Missing or blank required Toss variable: ${KEY}\"; exit 1; fi; done; RETURN_BASE_URL=$(sudo sed -n '\''s/^APP_BILLING_RETURN_BASE_URL=//p'\'' /tmp/bukae-api.env); if ! printf '\''%s'\'' \"${RETURN_BASE_URL}\" | grep -Eq '\''^https://[^/?[:space:]]+([/?][^[:space:]]*)?$'\''; then echo '\''APP_BILLING_RETURN_BASE_URL must be HTTPS with a host'\''; exit 1; fi; ENCRYPTION_KEY=$(sudo sed -n '\''s/^APP_BILLING_KEY_ENCRYPTION_KEY=//p'\'' /tmp/bukae-api.env); KEY_FILE=/tmp/bukae-billing-key.bin; rm -f \"${KEY_FILE}\"; if ! printf '\''%s'\'' \"${ENCRYPTION_KEY}\" | base64 --decode > \"${KEY_FILE}\" 2>/dev/null; then rm -f \"${KEY_FILE}\"; echo '\''APP_BILLING_KEY_ENCRYPTION_KEY must be valid Base64'\''; exit 1; fi; DECODED_BYTES=$(wc -c < \"${KEY_FILE}\"); rm -f \"${KEY_FILE}\"; if [ \"${DECODED_BYTES}\" -ne 32 ]; then echo '\''APP_BILLING_KEY_ENCRYPTION_KEY must decode to exactly 32 bytes'\''; exit 1; fi; KEY_VERSION=$(sudo sed -n '\''s/^APP_BILLING_KEY_ENCRYPTION_KEY_VERSION=//p'\'' /tmp/bukae-api.env); if ! printf '\''%s'\'' \"${KEY_VERSION}\" | grep -Eq \"^[1-9][0-9]*$\"; then echo '\''APP_BILLING_KEY_ENCRYPTION_KEY_VERSION must be positive'\''; exit 1; fi; echo '\''Toss configuration preflight passed (values redacted)'\''",
-              "API_DEPLOY_MIN_AVAILABLE_MB=${{ secrets.API_DEPLOY_MIN_AVAILABLE_MB || '350' }}; AVAILABLE_MB=$(awk '\''/MemAvailable:/ {print int($2/1024)}'\'' /proc/meminfo); echo API deploy memory preflight: available=${AVAILABLE_MB}MiB required=${API_DEPLOY_MIN_AVAILABLE_MB}MiB; if [ ${AVAILABLE_MB} -lt ${API_DEPLOY_MIN_AVAILABLE_MB} ]; then echo Not enough available memory before API replacement; exit 1; fi",
-              "sudo docker stop bukae-api-server || true",
-              "sudo docker rm bukae-api-server || true",
-              "if ! sudo docker run -d --name bukae-api-server --network host --restart always --memory=${{ secrets.API_DOCKER_MEMORY_LIMIT || '1100m' }} --memory-reservation=${{ secrets.API_DOCKER_MEMORY_RESERVATION || '850m' }} --memory-swap=${{ secrets.API_DOCKER_MEMORY_SWAP || '1536m' }} --log-driver json-file --log-opt max-size=${{ secrets.API_DOCKER_LOG_MAX_SIZE || '50m' }} --log-opt max-file=${{ secrets.API_DOCKER_LOG_MAX_FILE || '5' }} --env-file /tmp/bukae-api.env ${{ env.API_IMAGE }}:${{ env.API_IMAGE_TAG }}; then echo \"API container start command failed\"; sudo docker inspect --format='\''OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}} Error={{.State.Error}}'\'' bukae-api-server 2>/dev/null || true; if [ -n \"$OLD_IMAGE\" ]; then echo \"Rolling back to $OLD_IMAGE after start command failure\"; sudo docker rm -f bukae-api-server 2>/dev/null || true; if [ -s /tmp/bukae-api-old.env ]; then sudo docker run -d --name bukae-api-server --network host --restart always --memory=${{ secrets.API_DOCKER_MEMORY_LIMIT || '1100m' }} --memory-reservation=${{ secrets.API_DOCKER_MEMORY_RESERVATION || '850m' }} --memory-swap=${{ secrets.API_DOCKER_MEMORY_SWAP || '1536m' }} --log-driver json-file --log-opt max-size=${{ secrets.API_DOCKER_LOG_MAX_SIZE || '50m' }} --log-opt max-file=${{ secrets.API_DOCKER_LOG_MAX_FILE || '5' }} --env-file /tmp/bukae-api-old.env \"$OLD_IMAGE\" || true; else sudo docker run -d --name bukae-api-server --network host --restart always --memory=${{ secrets.API_DOCKER_MEMORY_LIMIT || '1100m' }} --memory-reservation=${{ secrets.API_DOCKER_MEMORY_RESERVATION || '850m' }} --memory-swap=${{ secrets.API_DOCKER_MEMORY_SWAP || '1536m' }} --log-driver json-file --log-opt max-size=${{ secrets.API_DOCKER_LOG_MAX_SIZE || '50m' }} --log-opt max-file=${{ secrets.API_DOCKER_LOG_MAX_FILE || '5' }} --env-file /tmp/bukae-api.env \"$OLD_IMAGE\" || true; fi; fi; exit 1; fi",
-              "HEALTHY=0; for i in $(seq 1 40); do DOCKER_HEALTH=$(sudo docker inspect --format='\''{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}'\'' bukae-api-server 2>/dev/null || true); if [ \"$DOCKER_HEALTH\" = \"healthy\" ]; then HEALTHY=1; echo \"API health check passed: docker=$DOCKER_HEALTH\"; break; fi; echo \"Waiting for API health: attempt=$i docker=${DOCKER_HEALTH:-unknown}\"; sleep 3; done; if [ \"$HEALTHY\" != \"1\" ]; then echo \"API health check failed\"; sudo docker logs --tail 300 bukae-api-server || true; sudo docker inspect --format='\''OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}} Error={{.State.Error}}'\'' bukae-api-server || true; dmesg -T 2>/dev/null | tail -100 | grep -Ei '\''oom|out of memory|killed process'\'' || true; sudo docker rm -f bukae-api-server || true; if [ -n \"$OLD_IMAGE\" ]; then if [ -s /tmp/bukae-api-old.env ]; then echo \"Rolling back to $OLD_IMAGE with previous env snapshot\"; sudo docker run -d --name bukae-api-server --network host --restart always --memory=${{ secrets.API_DOCKER_MEMORY_LIMIT || '1100m' }} --memory-reservation=${{ secrets.API_DOCKER_MEMORY_RESERVATION || '850m' }} --memory-swap=${{ secrets.API_DOCKER_MEMORY_SWAP || '1536m' }} --log-driver json-file --log-opt max-size=${{ secrets.API_DOCKER_LOG_MAX_SIZE || '50m' }} --log-opt max-file=${{ secrets.API_DOCKER_LOG_MAX_FILE || '5' }} --env-file /tmp/bukae-api-old.env \"$OLD_IMAGE\" || true; else echo \"Rolling back to $OLD_IMAGE with new env because previous env snapshot is unavailable\"; sudo docker run -d --name bukae-api-server --network host --restart always --memory=${{ secrets.API_DOCKER_MEMORY_LIMIT || '1100m' }} --memory-reservation=${{ secrets.API_DOCKER_MEMORY_RESERVATION || '850m' }} --memory-swap=${{ secrets.API_DOCKER_MEMORY_SWAP || '1536m' }} --log-driver json-file --log-opt max-size=${{ secrets.API_DOCKER_LOG_MAX_SIZE || '50m' }} --log-opt max-file=${{ secrets.API_DOCKER_LOG_MAX_FILE || '5' }} --env-file /tmp/bukae-api.env \"$OLD_IMAGE\" || true; fi; fi; exit 1; fi",
-              "if [ -x /home/ubuntu/monitoring/smoke-check.sh ]; then /home/ubuntu/monitoring/smoke-check.sh; else echo \"Monitoring smoke check script is missing: /home/ubuntu/monitoring/smoke-check.sh\"; exit 1; fi",
-              "sudo docker image prune -af --filter until=24h"
-            ]}' \
+            --parameters "${PARAMETERS_JSON}" \
             --query "Command.CommandId" \
-            --output text)
+            --output text); then
+            echo "SSM send-command failed; no command id available"
+            exit 1
+          fi
+
+          if [[ -z "${COMMAND_ID}" || "${COMMAND_ID}" == "None" || "${COMMAND_ID}" == "null" ]]; then
+            echo "SSM send-command returned an empty command id"
+            exit 1
+          fi
 
           echo "SSM command id: ${COMMAND_ID}"
           DEADLINE=$((SECONDS + 300))

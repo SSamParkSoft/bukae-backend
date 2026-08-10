@@ -25,6 +25,9 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Check deployment workflow contract
+        run: ../scripts/check_deploy_api_workflow.sh
+
       - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
@@ -40,6 +43,3 @@ jobs:
 
       - name: Build executable jar
         run: ./gradlew --no-daemon bootJar
-
-      - name: Check deployment lock contract
-        run: python3 ../scripts/check_deploy_lock_contract.py
