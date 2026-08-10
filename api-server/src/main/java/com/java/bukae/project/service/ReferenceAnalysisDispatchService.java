@@ -9,8 +9,10 @@ import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.repository.ReferenceAnalysisDispatchRepository;
 import com.java.bukae.project.repository.ReferenceAnalysisRepository;
 import com.java.bukae.project.workflow.ProjectWorkflowStartResult;
+import com.java.bukae.project.workflow.ReferenceAnalysisDispatchReadiness;
 import com.java.bukae.project.workflow.reference.ReferenceAnalysisPipelineRequest;
 import com.java.bukae.project.workflow.reference.ReferenceAnalysisTemporalGateway;
+import com.java.bukae.project.workflow.reference.ReferenceDispatchFailure;
 import com.java.bukae.project.workflow.reference.ReferenceIntelligenceTemporalContract;
 import com.java.bukae.user.service.credit.CreditService;
 import lombok.RequiredArgsConstructor;
@@ -46,6 +48,7 @@ public class ReferenceAnalysisDispatchService {
     private final ObjectMapper objectMapper;
     private final PlatformTransactionManager transactionManager;
     private final CreditService creditService;
+    private final ReferenceAnalysisDispatchReadiness readiness;
 
     @Value("${app.temporal.enabled:false}")
     private boolean enabled;
@@ -77,7 +80,7 @@ public class ReferenceAnalysisDispatchService {
 
     @Scheduled(fixedDelayString = "${app.temporal.reference-dispatch-interval-ms:5000}")
     public void dispatchDue() {
-        if (!enabled) {
+        if (!enabled || !readiness.isDispatchEnabled()) {
             return;
         }
         recoverExpiredLeases();
@@ -88,7 +91,7 @@ public class ReferenceAnalysisDispatchService {
     }
 
     public void dispatchById(UUID dispatchId) {
-        if (!enabled) {
+        if (!enabled || !readiness.isDispatchEnabled()) {
             return;
         }
         DispatchCommand command = claim(dispatchId);
@@ -180,7 +183,7 @@ public class ReferenceAnalysisDispatchService {
     private boolean markFailed(UUID dispatchId, RuntimeException exception) {
         return Boolean.TRUE.equals(newDispatchTransactionTemplate().execute(status ->
                 dispatchRepository.findByIdForUpdate(dispatchId).map(dispatch -> {
-                    boolean deadLettered = dispatch.markFailed(rootMessage(exception),
+                    boolean deadLettered = dispatch.markFailed(sanitizedFailure(exception),
                             LocalDateTime.now().plusSeconds(Math.min(300L, 5L * (1L << Math.min(dispatch.getAttemptCount(), 5)))));
                     dispatchRepository.save(dispatch);
                     if (deadLettered) {
@@ -207,7 +210,7 @@ public class ReferenceAnalysisDispatchService {
     }
 
     private void registerAfterCommit(UUID dispatchId) {
-        if (!enabled) {
+        if (!enabled || !readiness.isDispatchEnabled()) {
             return;
         }
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
@@ -217,7 +220,9 @@ public class ReferenceAnalysisDispatchService {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                dispatchById(dispatchId);
+                if (readiness.isDispatchEnabled()) {
+                    dispatchById(dispatchId);
+                }
             }
         });
     }
@@ -236,6 +241,13 @@ public class ReferenceAnalysisDispatchService {
             current = current.getCause();
         }
         return current.getMessage() != null ? current.getMessage() : current.getClass().getSimpleName();
+    }
+
+    private String sanitizedFailure(RuntimeException error) {
+        if (error instanceof ReferenceDispatchFailure classified) {
+            return "code=" + classified.code().name();
+        }
+        return "code=" + ReferenceDispatchFailure.Code.UNKNOWN_START_RESULT.name();
     }
 
     private record DispatchCommand(ReferenceAnalysisPipelineRequest request) {

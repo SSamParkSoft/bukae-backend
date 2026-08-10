@@ -2,6 +2,7 @@ package com.java.bukae.project.workflow.reference;
 
 import com.java.bukae.project.workflow.ProjectWorkflowStartResult;
 import com.java.bukae.project.workflow.TemporalWorkflowProperties;
+import io.temporal.api.workflowservice.v1.GetSystemInfoRequest;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowExecutionAlreadyStarted;
 import io.temporal.client.WorkflowOptions;
@@ -34,10 +35,19 @@ public class ReferenceAnalysisTemporalGateway {
         ReferenceAnalysisPipelineWorkflow workflow = workflowClient.newWorkflowStub(
                 ReferenceAnalysisPipelineWorkflow.class, options);
         try {
+            workflowClient.getWorkflowServiceStubs().blockingStub()
+                    .withDeadlineAfter(5, java.util.concurrent.TimeUnit.SECONDS)
+                    .getSystemInfo(GetSystemInfoRequest.newBuilder().build());
+        } catch (RuntimeException preflightFailure) {
+            throw ReferenceDispatchFailure.preAccept(preflightFailure);
+        }
+        try {
             WorkflowClient.start(workflow::run, request);
         } catch (WorkflowExecutionAlreadyStarted alreadyStarted) {
             log.info("Reference workflow already started: workflow_id={}", request.workflowId());
             return ProjectWorkflowStartResult.started(request.workflowId(), null);
+        } catch (RuntimeException startFailure) {
+            throw ReferenceDispatchFailure.unknownStartResult(startFailure);
         }
         var execution = WorkflowStub.fromTyped(workflow).getExecution();
         String runId = execution != null ? execution.getRunId() : null;

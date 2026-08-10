@@ -10,13 +10,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class TemporalWorkflowProperties {
 
     private boolean enabled = false;
-    private String target = "127.0.0.1:7233";
+    private String target = "";
+    private boolean dispatchEnabled = false;
     private String namespace = "default";
     private String projectTaskQueue = "project-lifecycle";
     private String projectPersistenceTaskQueue = "project-persistence";
     private String projectWorkflowIdPrefix = "project";
     private String referenceIntelligenceLifecycleTaskQueue = "reference-intelligence-lifecycle";
     private String referenceIntelligencePersistenceTaskQueue = "reference-intelligence-persistence";
+    private String referenceIntelligenceAnalysisTaskQueue = "reference-intelligence-analysis";
     private long workerStartRetryDelayMs = 5000L;
 
     public String buildProjectWorkflowId(String projectId) {

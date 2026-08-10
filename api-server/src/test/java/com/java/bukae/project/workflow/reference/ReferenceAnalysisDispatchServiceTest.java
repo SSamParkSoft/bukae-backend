@@ -8,6 +8,8 @@ import com.java.bukae.project.repository.ReferenceAnalysisDispatchRepository;
 import com.java.bukae.project.repository.ReferenceAnalysisRepository;
 import com.java.bukae.project.service.ReferenceAnalysisDispatchService;
 import com.java.bukae.project.workflow.ProjectWorkflowStartResult;
+import com.java.bukae.project.workflow.ReferenceAnalysisDispatchReadiness;
+import com.java.bukae.project.workflow.TemporalWorkflowProperties;
 import com.java.bukae.user.service.credit.CreditService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -53,8 +55,17 @@ class ReferenceAnalysisDispatchServiceTest {
                 temporalGateway,
                 objectMapper,
                 transactionManager,
-                creditService
+                creditService,
+                readiness(true)
         );
+    }
+
+    private ReferenceAnalysisDispatchReadiness readiness(boolean enabled) {
+        TemporalWorkflowProperties properties = new TemporalWorkflowProperties();
+        properties.setDispatchEnabled(enabled);
+        ReferenceAnalysisDispatchReadiness readiness = new ReferenceAnalysisDispatchReadiness(properties);
+        readiness.activate("test");
+        return readiness;
     }
 
     @Test
@@ -152,6 +163,23 @@ class ReferenceAnalysisDispatchServiceTest {
         assertThat(dispatch.getStatus()).isEqualTo(ReferenceAnalysisDispatchStatus.DISPATCHED);
         assertThat(dispatch.getLastRunId()).isEqualTo("run-1");
         verify(temporalGateway).startWorkflow(any());
+    }
+
+    @Test
+    void dispatchById_doesNothingWhileReadinessLatchIsClosed() {
+        UUID dispatchId = UUID.randomUUID();
+        ReferenceAnalysisDispatch dispatch = dispatchFor(UUID.randomUUID());
+        TemporalWorkflowProperties properties = new TemporalWorkflowProperties();
+        properties.setDispatchEnabled(true);
+        ReferenceAnalysisDispatchReadiness blocked = new ReferenceAnalysisDispatchReadiness(properties);
+        service = new ReferenceAnalysisDispatchService(
+                dispatchRepository, referenceAnalysisRepository, temporalGateway,
+                objectMapper, transactionManager, creditService, blocked);
+
+        service.dispatchById(dispatchId);
+
+        assertThat(dispatch.getStatus()).isEqualTo(ReferenceAnalysisDispatchStatus.PENDING);
+        org.mockito.Mockito.verifyNoInteractions(temporalGateway);
     }
 
     @Test

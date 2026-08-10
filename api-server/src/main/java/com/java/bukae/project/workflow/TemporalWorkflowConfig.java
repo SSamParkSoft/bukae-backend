@@ -28,6 +28,9 @@ public class TemporalWorkflowConfig {
     @Bean(destroyMethod = "shutdown")
     @ConditionalOnProperty(prefix = "app.temporal", name = "enabled", havingValue = "true")
     public WorkflowServiceStubs temporalWorkflowServiceStubs(TemporalWorkflowProperties properties) {
+        if (properties.getTarget() == null || properties.getTarget().isBlank()) {
+            throw new IllegalStateException("APP_TEMPORAL_TARGET must be set when Temporal is enabled");
+        }
         log.info("Temporal service stubs 생성: target={}", properties.getTarget());
         WorkflowServiceStubsOptions options = WorkflowServiceStubsOptions.newBuilder()
                 .setTarget(properties.getTarget())
@@ -111,7 +114,8 @@ public class TemporalWorkflowConfig {
             org.springframework.beans.factory.ObjectProvider<WorkflowServiceStubs> workflowServiceStubsProvider,
             org.springframework.beans.factory.ObjectProvider<WorkflowClient> workflowClientProvider,
             org.springframework.beans.factory.ObjectProvider<WorkerFactory> workerFactoryProvider,
-            org.springframework.beans.factory.ObjectProvider<TemporalWorkerStartup> temporalWorkerStartupProvider
+            org.springframework.beans.factory.ObjectProvider<TemporalWorkerStartup> temporalWorkerStartupProvider,
+            ReferenceAnalysisDispatchReadiness dispatchReadiness
     ) {
         return new TemporalRuntimeDiagnostics(
                 applicationContext,
@@ -119,7 +123,8 @@ public class TemporalWorkflowConfig {
                 workflowServiceStubsProvider,
                 workflowClientProvider,
                 workerFactoryProvider,
-                temporalWorkerStartupProvider
+                temporalWorkerStartupProvider,
+                dispatchReadiness
         );
     }
 

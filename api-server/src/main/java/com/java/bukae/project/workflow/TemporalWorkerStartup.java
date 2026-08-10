@@ -53,6 +53,10 @@ public class TemporalWorkerStartup {
         executor.submit(this::runStartLoop);
     }
 
+    public boolean isStarted() {
+        return started.get();
+    }
+
     private void runStartLoop() {
         long retryDelayMs = Math.max(1000L, properties.getWorkerStartRetryDelayMs());
 
