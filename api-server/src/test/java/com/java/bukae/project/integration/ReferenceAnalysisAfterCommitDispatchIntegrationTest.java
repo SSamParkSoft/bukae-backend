@@ -8,6 +8,7 @@ import com.java.bukae.project.repository.ReferenceAnalysisRepository;
 import com.java.bukae.project.service.ReferenceAnalysisDispatchService;
 import com.java.bukae.project.workflow.ProjectWorkflowStartResult;
 import com.java.bukae.project.workflow.ReferenceAnalysisDispatchReadiness;
+import com.java.bukae.project.workflow.TemporalRuntimeDiagnostics;
 import com.java.bukae.project.workflow.reference.ReferenceAnalysisPipelineRequest;
 import com.java.bukae.project.workflow.reference.ReferenceAnalysisTemporalGateway;
 import com.java.bukae.user.entity.account.User;
@@ -58,6 +59,9 @@ class ReferenceAnalysisAfterCommitDispatchIntegrationTest {
 
     @Autowired
     private ReferenceAnalysisDispatchReadiness dispatchReadiness;
+
+    @MockitoBean
+    private TemporalRuntimeDiagnostics temporalRuntimeDiagnostics;
 
     @MockitoBean
     private ReferenceAnalysisTemporalGateway temporalGateway;
