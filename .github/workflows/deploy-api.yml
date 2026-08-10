@@ -6,6 +6,8 @@ on:
     branches: [ "main" ]
     paths:
       - 'api-server/**'
+      - 'ops/monitoring/smoke-check.sh'
+      - 'scripts/build_api_ssm_parameters.sh'
       - '.github/workflows/deploy-api.yml'
 
 permissions:
