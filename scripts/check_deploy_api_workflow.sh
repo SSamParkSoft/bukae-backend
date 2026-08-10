@@ -15,6 +15,8 @@ fail() {
 
 grep -Fq 'PARAMETERS_JSON=' "$WORKFLOW_FILE" || fail "workflow does not build PARAMETERS_JSON"
 grep -Fq -- '--parameters "${PARAMETERS_JSON}"' "$WORKFLOW_FILE" || fail "workflow does not pass one quoted JSON argument"
+grep -Fq -- "- 'ops/monitoring/smoke-check.sh'" "$WORKFLOW_FILE" || fail "workflow does not trigger for smoke source"
+grep -Fq -- "- 'scripts/build_api_ssm_parameters.sh'" "$WORKFLOW_FILE" || fail "workflow does not trigger for smoke builder"
 if grep -Fq -- '--parameters '\''{"commands"' "$WORKFLOW_FILE"; then
   fail "workflow still contains raw single-quoted commands JSON"
 fi
@@ -27,7 +29,13 @@ if grep -Fq 'aws ssm ' "$PARAMETER_BUILDER"; then
   fail "parameter builder must not call AWS"
 fi
 grep -Fq 'exec 9>/var/lock/bukae-deploy.lock' "$PARAMETER_BUILDER" || fail "shared lock command is missing"
-grep -Fq "trap 'flock -u 9 || true; exec 9>&- || true' EXIT" "$PARAMETER_BUILDER" || fail "lock release trap is missing"
+grep -Fq 'cleanup_smoke_source_sync() {' "$PARAMETER_BUILDER" || fail "source-sync cleanup function is missing"
+grep -Fq 'trap cleanup_smoke_source_sync EXIT' "$PARAMETER_BUILDER" || fail "source-sync cleanup trap is missing"
+grep -Fq 'flock -u 9 || true' "$PARAMETER_BUILDER" || fail "lock release is missing from cleanup"
+grep -Fq 'exec 9>&- || true' "$PARAMETER_BUILDER" || fail "lock descriptor cleanup is missing"
+grep -Fq 'SMOKE_SOURCE="$ROOT_DIR/ops/monitoring/smoke-check.sh"' "$PARAMETER_BUILDER" || fail "tracked smoke source is missing"
+grep -Fq 'SMOKE_SOURCE_SHA256=$(sha256sum "$SMOKE_SOURCE"' "$PARAMETER_BUILDER" || fail "source digest preflight is missing"
+grep -Fq 'SMOKE_SOURCE_BASE64=$(base64 < "$SMOKE_SOURCE"' "$PARAMETER_BUILDER" || fail "source base64 preflight is missing"
 
 send_command_line=$(grep -nF 'aws ssm send-command' "$WORKFLOW_FILE" | head -1 | cut -d: -f1)
 empty_guard_line=$(grep -nF 'if [[ -z "${COMMAND_ID}"' "$WORKFLOW_FILE" | head -1 | cut -d: -f1)
@@ -69,22 +77,39 @@ done
 parameters_json=$($PARAMETER_BUILDER)
 jq -e '
   type == "object"
-  and (.commands | type == "array" and length == 25)
-  and ([.commands[] | select(type != "string" or length == 0)] | length == 0)
-  and ([.commands[] | select(contains("__API_") or contains("__DB_") or contains("__APP_") or contains("__SUPABASE_") or contains("__CREDIT_") or contains("__BILLING_") or contains("__PROJECT_") or contains("__GOOGLE_") or contains("__OAUTH_") or contains("__SLACK_") or contains("__TEMPORAL_") or contains("__API_DOCKER_") or contains("__APP_ACCOUNT_") or contains("__APP_TOSS_") or contains("__APP_BILLING_"))] | length == 0)
-' <<<"$parameters_json" >/dev/null || fail "builder emitted invalid JSON or unresolved placeholders"
+  and (.commands | type == "array")
+  and (.commands as $commands
+    | ($commands | length > 0)
+    and ([$commands[] | select(type != "string" or length == 0)] | length == 0)
+    and ([$commands[] | select(contains("__API_") or contains("__DB_") or contains("__APP_") or contains("__SUPABASE_") or contains("__CREDIT_") or contains("__BILLING_") or contains("__PROJECT_") or contains("__GOOGLE_") or contains("__OAUTH_") or contains("__SLACK_") or contains("__TEMPORAL_") or contains("__API_DOCKER_") or contains("__APP_ACCOUNT_") or contains("__APP_TOSS_") or contains("__APP_BILLING_") or test("__SMOKE_CHECK_|__SMOKE_SOURCE_(SHA256|BASE64)__|BASE64_SOURCE_BYTES"))] | length == 0)
+    and any($commands[]; contains("exec 9>/var/lock/bukae-deploy.lock"))
+    and any($commands[]; contains("SMOKE_CHECK_SOURCE_SYNC=PASS"))
+    and any($commands[]; contains("SMOKE_CHECK_SOURCE_SYNC=FAIL reason=PROVENANCE"))
+    and any($commands[]; contains("/home/ubuntu/monitoring/smoke-check.sh"))
+    and any($commands[]; contains("stat -c"))
+    and any($commands[]; contains("base64 --decode"))
+    and any($commands[]; contains("sha256sum"))
+    and any($commands[]; contains("chown"))
+    and any($commands[]; contains("chmod 0755"))
+    and any($commands[]; contains("mv -f"))
+    and any($commands[]; contains("docker image prune")))
+' <<<"$parameters_json" >/dev/null || fail "builder emitted invalid or incomplete source-sync contract"
 
-jq -e '
-  .commands
-  | any(contains("exec 9>/var/lock/bukae-deploy.lock"))
-  and any(contains("Backend deployment lock acquisition failed"))
-  and any(contains("docker pull fixture-API_IMAGE:fixture-API_IMAGE_TAG"))
-  and any(contains("docker stop bukae-api-server"))
-  and any(contains("docker rm bukae-api-server"))
-  and any(contains("docker run -d --name bukae-api-server"))
-  and any(contains("API health check failed"))
-  and any(contains("monitoring/smoke-check.sh"))
-  and any(contains("docker image prune"))
-' <<<"$parameters_json" >/dev/null || fail "builder command contract is incomplete"
+command_index() {
+  local marker="$1"
+  jq -r --arg marker "$marker" '.commands | to_entries | map(select(.value | contains($marker)) | .key) | .[0] // empty' <<<"$parameters_json"
+}
+
+lock_index=$(command_index 'exec 9>/var/lock/bukae-deploy.lock')
+health_index=$(command_index 'API health check passed: docker=$DOCKER_HEALTH')
+stage_index=$(command_index 'SMOKE_TMP=$(sudo mktemp "$SMOKE_DIR/.smoke-check.sh.XXXXXX"')
+staged_digest_index=$(command_index 'SMOKE_STAGED_SHA=$(sudo sha256sum "$SMOKE_TMP"')
+installed_digest_index=$(command_index 'SMOKE_INSTALLED_SHA=$(sudo sha256sum "$SMOKE_PATH"')
+smoke_invocation_marker='if [[ -x "$SMOKE_PATH" ]]'
+smoke_index=$(command_index "$smoke_invocation_marker")
+prune_index=$(command_index 'sudo docker image prune')
+[[ -n "$lock_index" && -n "$health_index" && -n "$stage_index" && -n "$staged_digest_index" && -n "$installed_digest_index" && -n "$smoke_index" && -n "$prune_index" ]] || fail "source-sync ordering markers are missing"
+(( lock_index < health_index && health_index < stage_index && stage_index < staged_digest_index && staged_digest_index < installed_digest_index && installed_digest_index < smoke_index && smoke_index < prune_index )) || fail "source-sync command order is invalid"
+[[ "$(jq -r --arg marker "$smoke_invocation_marker" '[.commands[] | select(contains($marker))] | length' <<<"$parameters_json")" == "1" ]] || fail "smoke invocation must occur exactly once"
 
 echo "deploy workflow contract check: PASS"
