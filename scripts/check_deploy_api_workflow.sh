@@ -81,6 +81,7 @@ jq -e '
   and (.commands as $commands
     | ($commands | length > 0)
     and ([$commands[] | select(type != "string" or length == 0)] | length == 0)
+    and ([$commands[] | select(contains("[["))] | length == 0)
     and ([$commands[] | select(contains("__API_") or contains("__DB_") or contains("__APP_") or contains("__SUPABASE_") or contains("__CREDIT_") or contains("__BILLING_") or contains("__PROJECT_") or contains("__GOOGLE_") or contains("__OAUTH_") or contains("__SLACK_") or contains("__TEMPORAL_") or contains("__API_DOCKER_") or contains("__APP_ACCOUNT_") or contains("__APP_TOSS_") or contains("__APP_BILLING_") or test("__SMOKE_CHECK_|__SMOKE_SOURCE_(SHA256|BASE64)__|BASE64_SOURCE_BYTES"))] | length == 0)
     and any($commands[]; contains("exec 9>/var/lock/bukae-deploy.lock"))
     and any($commands[]; contains("Backend deployment lock acquired"))

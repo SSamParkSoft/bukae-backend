@@ -73,7 +73,7 @@ fail_smoke_source_sync() {
   exit 1
 }
 cleanup_smoke_source_sync() {
-  if [[ -n "$SMOKE_TMP" ]]; then
+  if [ -n "$SMOKE_TMP" ]; then
     sudo rm -f "$SMOKE_TMP" >/dev/null 2>&1 || true
   fi
   flock -u 9 || true
@@ -99,26 +99,26 @@ sudo docker stop bukae-api-server || true
 sudo docker rm bukae-api-server || true
 if ! sudo docker run -d --name bukae-api-server --network host --restart always --memory=__API_DOCKER_MEMORY_LIMIT__ --memory-reservation=__API_DOCKER_MEMORY_RESERVATION__ --memory-swap=__API_DOCKER_MEMORY_SWAP__ --log-driver json-file --log-opt max-size=__API_DOCKER_LOG_MAX_SIZE__ --log-opt max-file=__API_DOCKER_LOG_MAX_FILE__ --env-file /tmp/bukae-api.env __API_IMAGE__:__API_IMAGE_TAG__; then echo 'API container start command failed'; sudo docker inspect --format='OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}} Error={{.State.Error}}' bukae-api-server 2>/dev/null || true; if [ -n "$OLD_IMAGE" ]; then echo "Rolling back to $OLD_IMAGE after start command failure"; sudo docker rm -f bukae-api-server 2>/dev/null || true; if [ -s /tmp/bukae-api-old.env ]; then sudo docker run -d --name bukae-api-server --network host --restart always --memory=__API_DOCKER_MEMORY_LIMIT__ --memory-reservation=__API_DOCKER_MEMORY_RESERVATION__ --memory-swap=__API_DOCKER_MEMORY_SWAP__ --log-driver json-file --log-opt max-size=__API_DOCKER_LOG_MAX_SIZE__ --log-opt max-file=__API_DOCKER_LOG_MAX_FILE__ --env-file /tmp/bukae-api-old.env "$OLD_IMAGE" || true; else sudo docker run -d --name bukae-api-server --network host --restart always --memory=__API_DOCKER_MEMORY_LIMIT__ --memory-reservation=__API_DOCKER_MEMORY_RESERVATION__ --memory-swap=__API_DOCKER_MEMORY_SWAP__ --log-driver json-file --log-opt max-size=__API_DOCKER_LOG_MAX_SIZE__ --log-opt max-file=__API_DOCKER_LOG_MAX_FILE__ --env-file /tmp/bukae-api.env "$OLD_IMAGE" || true; fi; fi; exit 1; fi
 HEALTHY=0; for i in $(seq 1 40); do DOCKER_HEALTH=$(sudo docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' bukae-api-server 2>/dev/null || true); if [ "$DOCKER_HEALTH" = "healthy" ]; then HEALTHY=1; echo "API health check passed: docker=$DOCKER_HEALTH"; break; fi; echo "Waiting for API health: attempt=$i docker=${DOCKER_HEALTH:-unknown}"; sleep 3; done; if [ "$HEALTHY" != "1" ]; then echo 'API health check failed'; sudo docker logs --tail 300 bukae-api-server || true; sudo docker inspect --format='OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}} Error={{.State.Error}}' bukae-api-server || true; dmesg -T 2>/dev/null | tail -100 | grep -Ei 'oom|out of memory|killed process' || true; sudo docker rm -f bukae-api-server || true; if [ -n "$OLD_IMAGE" ]; then if [ -s /tmp/bukae-api-old.env ]; then echo 'Rolling back to $OLD_IMAGE with previous env snapshot'; sudo docker run -d --name bukae-api-server --network host --restart always --memory=__API_DOCKER_MEMORY_LIMIT__ --memory-reservation=__API_DOCKER_MEMORY_RESERVATION__ --memory-swap=__API_DOCKER_MEMORY_SWAP__ --log-driver json-file --log-opt max-size=__API_DOCKER_LOG_MAX_SIZE__ --log-opt max-file=__API_DOCKER_LOG_MAX_FILE__ --env-file /tmp/bukae-api-old.env "$OLD_IMAGE" || true; else echo 'Rolling back to $OLD_IMAGE with new env because previous env snapshot is unavailable'; sudo docker run -d --name bukae-api-server --network host --restart always --memory=__API_DOCKER_MEMORY_LIMIT__ --memory-reservation=__API_DOCKER_MEMORY_RESERVATION__ --memory-swap=__API_DOCKER_MEMORY_SWAP__ --log-driver json-file --log-opt max-size=__API_DOCKER_LOG_MAX_SIZE__ --log-opt max-file=__API_DOCKER_LOG_MAX_FILE__ --env-file /tmp/bukae-api.env "$OLD_IMAGE" || true; fi; fi; exit 1; fi
-[[ -f "$SMOKE_PATH" ]] || fail_smoke_source_sync
+[ -f "$SMOKE_PATH" ] || fail_smoke_source_sync
 SMOKE_OWNER=$(sudo stat -c '%u' "$SMOKE_PATH" 2>/dev/null) || fail_smoke_source_sync
 SMOKE_GROUP=$(sudo stat -c '%g' "$SMOKE_PATH" 2>/dev/null) || fail_smoke_source_sync
-[[ "$SMOKE_OWNER" =~ ^[0-9]+$ ]] || fail_smoke_source_sync
-[[ "$SMOKE_GROUP" =~ ^[0-9]+$ ]] || fail_smoke_source_sync
+printf '%s' "$SMOKE_OWNER" | grep -Eq '^[0-9]+$' || fail_smoke_source_sync
+printf '%s' "$SMOKE_GROUP" | grep -Eq '^[0-9]+$' || fail_smoke_source_sync
 SMOKE_TMP=$(sudo mktemp "$SMOKE_DIR/.smoke-check.sh.XXXXXX" 2>/dev/null) || fail_smoke_source_sync
 printf '%s' "$SMOKE_SOURCE_BASE64" | base64 --decode | sudo tee "$SMOKE_TMP" >/dev/null || fail_smoke_source_sync
 echo 'SMOKE_CHECK_SOURCE_SYNC=STAGED'
 SMOKE_STAGED_SHA=$(sudo sha256sum "$SMOKE_TMP" 2>/dev/null | awk '{print $1}') || fail_smoke_source_sync
-[[ "$SMOKE_STAGED_SHA" == "$SMOKE_SOURCE_SHA256" ]] || fail_smoke_source_sync
+[ "$SMOKE_STAGED_SHA" = "$SMOKE_SOURCE_SHA256" ] || fail_smoke_source_sync
 echo 'SMOKE_CHECK_SOURCE_SYNC=STAGED_SHA256_VERIFIED'
 sudo chmod 0755 "$SMOKE_TMP" || fail_smoke_source_sync
 sudo chown "$SMOKE_OWNER:$SMOKE_GROUP" "$SMOKE_TMP" || fail_smoke_source_sync
 sudo mv -f "$SMOKE_TMP" "$SMOKE_PATH" || fail_smoke_source_sync
 SMOKE_TMP=
 SMOKE_INSTALLED_SHA=$(sudo sha256sum "$SMOKE_PATH" 2>/dev/null | awk '{print $1}') || fail_smoke_source_sync
-[[ "$SMOKE_INSTALLED_SHA" == "$SMOKE_SOURCE_SHA256" ]] || fail_smoke_source_sync
+[ "$SMOKE_INSTALLED_SHA" = "$SMOKE_SOURCE_SHA256" ] || fail_smoke_source_sync
 echo 'SMOKE_CHECK_SOURCE_SYNC=INSTALLED_SHA256_VERIFIED'
 printf '%s source_sha256=%s installed_sha256=%s\n' "$SMOKE_SYNC_PASS" "$SMOKE_SOURCE_SHA256" "$SMOKE_INSTALLED_SHA"
-if [[ -x "$SMOKE_PATH" ]]; then
+if [ -x "$SMOKE_PATH" ]; then
   echo 'SMOKE_CHECK_SOURCE_SYNC=INVOKING'
   "$SMOKE_PATH"
 else
