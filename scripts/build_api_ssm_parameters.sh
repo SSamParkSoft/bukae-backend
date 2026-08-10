@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if ! command -v jq >/dev/null 2>&1; then
+  echo "jq is required to build SSM parameters" >&2
+  exit 1
+fi
+
+required_variables=(
+  API_IMAGE API_IMAGE_TAG API_JAVA_MAX_RAM_PERCENTAGE
+  DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD TEMPORAL_TARGET_HOST
+  APP_INTERNAL_WORKER_PROGRESS_TOKEN APP_MONITORING_PROMETHEUS_BASE_URL
+  APP_MONITORING_PROMETHEUS_TIMEOUT_MILLIS APP_MONITORING_LOKI_BASE_URL
+  APP_MONITORING_LOKI_TIMEOUT_MILLIS APP_MONITORING_GRAFANA_BASE_URL
+  APP_MONITORING_LOG_ALERT_ENABLED APP_MONITORING_LOG_ALERT_INTERVAL_MS
+  APP_MONITORING_LOG_ALERT_COOLDOWN_MINUTES APP_ADMIN_SWAGGER_ENABLED
+  APP_CORS_ALLOWED_ORIGINS APP_JWT_SECRET APP_JWT_ISSUER APP_JWT_AUDIENCE
+  APP_JWT_CLOCK_SKEW_SECONDS APP_REFRESH_TOKEN_PEPPER APP_COOKIE_SIGNING_SECRET
+  APP_SECURITY_REFRESH_ORIGIN_CHECK_ENABLED APP_SECURITY_REFRESH_ORIGIN_CHECK_ALLOW_MISSING
+  APP_COOKIE_SAME_SITE APP_COOKIE_SECURE GOOGLE_LOGIN_CLIENT_ID
+  GOOGLE_LOGIN_CLIENT_SECRET OAUTH_REDIRECT_URIS APP_OAUTH_ACCESS_TOKEN_QUERY_ENABLED
+  SLACK_WEBHOOK_URL SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY SUPABASE_BUCKET_NAME
+  SUPABASE_SIGNED_URL_TTL_SECONDS CREDIT_INITIAL_GRANT CREDIT_ANALYSIS_1M
+  CREDIT_GENERATION_1M CREDIT_ANALYSIS_2M CREDIT_GENERATION_2M CREDIT_ANALYSIS_3M
+  CREDIT_GENERATION_3M BILLING_PURCHASE_ENABLED BILLING_PAYMENT_ADAPTER
+  APP_TOSS_CLIENT_KEY APP_TOSS_SECRET_KEY APP_BILLING_RETURN_BASE_URL
+  APP_BILLING_KEY_ENCRYPTION_KEY APP_BILLING_KEY_ENCRYPTION_KEY_VERSION
+  PROJECT_RETENTION_REQUIRE_GENERATION_PLATFORM PROJECT_RETENTION_ENFORCEMENT_ENABLED
+  PROJECT_RETENTION_PURGE_ENABLED APP_ACCOUNT_IDENTITY_PEPPER
+  APP_ACCOUNT_WITHDRAWAL_ENABLED APP_ACCOUNT_WITHDRAWAL_CANARY_USER_IDS
+  API_DEPLOY_MIN_AVAILABLE_MB API_DOCKER_MEMORY_LIMIT
+  API_DOCKER_MEMORY_RESERVATION API_DOCKER_MEMORY_SWAP API_DOCKER_LOG_MAX_SIZE
+  API_DOCKER_LOG_MAX_FILE
+)
+
+for variable_name in "${required_variables[@]}"; do
+  if [[ -z "${!variable_name+x}" ]]; then
+    echo "Missing required SSM parameter input: ${variable_name}" >&2
+    exit 1
+  fi
+  variable_value=${!variable_name}
+  if [[ "$variable_value" == *$'\n'* || "$variable_value" == *$'\r'* ]]; then
+    echo "SSM parameter input must be single-line: ${variable_name}" >&2
+    exit 1
+  fi
+  export "BUKAE_SSM_${variable_name}=${variable_value}"
+done
+
+commands_template=$(cat <<'COMMANDS'
+set -e
+exec 9>/var/lock/bukae-deploy.lock
+if ! flock -w 30 9; then echo 'Backend deployment lock acquisition failed'; exit 1; fi
+trap 'flock -u 9 || true; exec 9>&- || true' EXIT
+OLD_IMAGE=$(sudo docker inspect --format='{{.Config.Image}}' bukae-api-server 2>/dev/null || true)
+echo 'API deploy preflight: current memory/container snapshot'
+free -h
+sudo docker stats --no-stream bukae-api-server || true
+sudo docker inspect --format='Memory={{.HostConfig.Memory}} MemorySwap={{.HostConfig.MemorySwap}} OOMKilled={{.State.OOMKilled}} Health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} Image={{.Config.Image}}' bukae-api-server || true
+sudo docker inspect --format='{{range .Config.Env}}{{println .}}{{end}}' bukae-api-server 2>/dev/null | sudo tee /tmp/bukae-api-old.env >/dev/null || true
+sudo docker pull __API_IMAGE__:__API_IMAGE_TAG__
+printf '%s\n' 'TZ=Asia/Seoul' 'SPRING_PROFILES_ACTIVE=prod' 'SERVER_ADDRESS=127.0.0.1' 'JAVA_MAX_RAM_PERCENTAGE=__API_JAVA_MAX_RAM_PERCENTAGE__' 'POSTGRES_HOST=__DB_HOST__' 'POSTGRES_PORT=__DB_PORT__' 'POSTGRES_DB=__DB_NAME__' 'POSTGRES_USER=__DB_USER__' 'POSTGRES_PASSWORD=__DB_PASSWORD__' 'SPRING_JPA_HIBERNATE_DDL_AUTO=validate' 'APP_TEMPORAL_ENABLED=true' 'APP_TEMPORAL_TARGET=__TEMPORAL_TARGET_HOST__' 'APP_TEMPORAL_NAMESPACE=default' 'APP_TEMPORAL_PROJECT_TASK_QUEUE=project-lifecycle' 'APP_TEMPORAL_PROJECT_PERSISTENCE_TASK_QUEUE=project-persistence' 'APP_TEMPORAL_PROJECT_WORKFLOW_ID_PREFIX=project' 'APP_INTERNAL_WORKER_PROGRESS_TOKEN=__APP_INTERNAL_WORKER_PROGRESS_TOKEN__' 'APP_MONITORING_PROMETHEUS_BASE_URL=__APP_MONITORING_PROMETHEUS_BASE_URL__' 'APP_MONITORING_PROMETHEUS_TIMEOUT_MILLIS=__APP_MONITORING_PROMETHEUS_TIMEOUT_MILLIS__' 'APP_MONITORING_LOKI_BASE_URL=__APP_MONITORING_LOKI_BASE_URL__' 'APP_MONITORING_LOKI_TIMEOUT_MILLIS=__APP_MONITORING_LOKI_TIMEOUT_MILLIS__' 'APP_MONITORING_GRAFANA_BASE_URL=__APP_MONITORING_GRAFANA_BASE_URL__' 'APP_MONITORING_LOG_ALERT_ENABLED=__APP_MONITORING_LOG_ALERT_ENABLED__' 'APP_MONITORING_LOG_ALERT_INTERVAL_MS=__APP_MONITORING_LOG_ALERT_INTERVAL_MS__' 'APP_MONITORING_LOG_ALERT_COOLDOWN_MINUTES=__APP_MONITORING_LOG_ALERT_COOLDOWN_MINUTES__' 'APP_ADMIN_SWAGGER_ENABLED=__APP_ADMIN_SWAGGER_ENABLED__' 'APP_CORS_ALLOWED_ORIGINS=__APP_CORS_ALLOWED_ORIGINS__' 'APP_JWT_SECRET=__APP_JWT_SECRET__' 'APP_JWT_ISSUER=__APP_JWT_ISSUER__' 'APP_JWT_AUDIENCE=__APP_JWT_AUDIENCE__' 'APP_JWT_CLOCK_SKEW_SECONDS=__APP_JWT_CLOCK_SKEW_SECONDS__' 'APP_REFRESH_TOKEN_PEPPER=__APP_REFRESH_TOKEN_PEPPER__' 'APP_COOKIE_SIGNING_SECRET=__APP_COOKIE_SIGNING_SECRET__' 'APP_SECURITY_REFRESH_ORIGIN_CHECK_ENABLED=__APP_SECURITY_REFRESH_ORIGIN_CHECK_ENABLED__' 'APP_SECURITY_REFRESH_ORIGIN_CHECK_ALLOW_MISSING=__APP_SECURITY_REFRESH_ORIGIN_CHECK_ALLOW_MISSING__' 'APP_JWT_ACCESS_TOKEN_EXPIRATION_MS=3600000' 'APP_JWT_REFRESH_TOKEN_EXPIRATION_MS=604800000' 'APP_COOKIE_SAME_SITE=__APP_COOKIE_SAME_SITE__' 'APP_COOKIE_SECURE=__APP_COOKIE_SECURE__' 'GOOGLE_LOGIN_CLIENT_ID=__GOOGLE_LOGIN_CLIENT_ID__' 'GOOGLE_LOGIN_CLIENT_SECRET=__GOOGLE_LOGIN_CLIENT_SECRET__' 'OAUTH_REDIRECT_URIS=__OAUTH_REDIRECT_URIS__' 'APP_OAUTH_ACCESS_TOKEN_QUERY_ENABLED=__APP_OAUTH_ACCESS_TOKEN_QUERY_ENABLED__' 'SLACK_WEBHOOK_URL=__SLACK_WEBHOOK_URL__' 'SUPABASE_URL=__SUPABASE_URL__' 'SUPABASE_SERVICE_ROLE_KEY=__SUPABASE_SERVICE_ROLE_KEY__' 'SUPABASE_BUCKET_NAME=__SUPABASE_BUCKET_NAME__' 'SUPABASE_SIGNED_URL_TTL_SECONDS=__SUPABASE_SIGNED_URL_TTL_SECONDS__' 'CREDIT_INITIAL_GRANT=__CREDIT_INITIAL_GRANT__' 'CREDIT_ANALYSIS_1M=__CREDIT_ANALYSIS_1M__' 'CREDIT_GENERATION_1M=__CREDIT_GENERATION_1M__' 'CREDIT_ANALYSIS_2M=__CREDIT_ANALYSIS_2M__' 'CREDIT_GENERATION_2M=__CREDIT_GENERATION_2M__' 'CREDIT_ANALYSIS_3M=__CREDIT_ANALYSIS_3M__' 'CREDIT_GENERATION_3M=__CREDIT_GENERATION_3M__' 'BILLING_PURCHASE_ENABLED=__BILLING_PURCHASE_ENABLED__' 'BILLING_PAYMENT_ADAPTER=__BILLING_PAYMENT_ADAPTER__' 'APP_TOSS_CLIENT_KEY=__APP_TOSS_CLIENT_KEY__' 'APP_TOSS_SECRET_KEY=__APP_TOSS_SECRET_KEY__' 'APP_BILLING_RETURN_BASE_URL=__APP_BILLING_RETURN_BASE_URL__' 'APP_BILLING_KEY_ENCRYPTION_KEY=__APP_BILLING_KEY_ENCRYPTION_KEY__' 'APP_BILLING_KEY_ENCRYPTION_KEY_VERSION=__APP_BILLING_KEY_ENCRYPTION_KEY_VERSION__' | sudo tee /tmp/bukae-api.env >/dev/null
+REQUIRED_API_VARS='CREDIT_INITIAL_GRANT CREDIT_ANALYSIS_1M CREDIT_GENERATION_1M CREDIT_ANALYSIS_2M CREDIT_GENERATION_2M CREDIT_ANALYSIS_3M CREDIT_GENERATION_3M BILLING_PURCHASE_ENABLED BILLING_PAYMENT_ADAPTER'; for KEY in $REQUIRED_API_VARS; do if ! sudo grep -Eq "^${KEY}=.+$" /tmp/bukae-api.env; then echo "Missing or blank required API variable: ${KEY}"; exit 1; fi; done; echo 'Required API variable preflight passed'
+if ! sudo grep -qx "SPRING_JPA_HIBERNATE_DDL_AUTO=validate" /tmp/bukae-api.env; then echo 'DDL auto must be exactly validate'; exit 1; fi
+printf '%s\n' 'PROJECT_RETENTION_REQUIRE_GENERATION_PLATFORM=__PROJECT_RETENTION_REQUIRE_GENERATION_PLATFORM__' 'PROJECT_RETENTION_ENFORCEMENT_ENABLED=__PROJECT_RETENTION_ENFORCEMENT_ENABLED__' 'PROJECT_RETENTION_PURGE_ENABLED=__PROJECT_RETENTION_PURGE_ENABLED__' | sudo tee -a /tmp/bukae-api.env >/dev/null
+sudo chmod 600 /tmp/bukae-api.env /tmp/bukae-api-old.env 2>/dev/null || true
+printf '%s\n' 'APP_ACCOUNT_IDENTITY_PEPPER=__APP_ACCOUNT_IDENTITY_PEPPER__' 'APP_ACCOUNT_WITHDRAWAL_ENABLED=__APP_ACCOUNT_WITHDRAWAL_ENABLED__' 'APP_ACCOUNT_WITHDRAWAL_CANARY_USER_IDS=__APP_ACCOUNT_WITHDRAWAL_CANARY_USER_IDS__' | sudo tee -a /tmp/bukae-api.env >/dev/null; if ! sudo grep -Eq "^APP_ACCOUNT_IDENTITY_PEPPER=.+$" /tmp/bukae-api.env; then echo 'Missing or blank required API variable: APP_ACCOUNT_IDENTITY_PEPPER'; exit 1; fi
+REQUIRED_TOSS_VARS='APP_TOSS_CLIENT_KEY APP_TOSS_SECRET_KEY APP_BILLING_RETURN_BASE_URL APP_BILLING_KEY_ENCRYPTION_KEY APP_BILLING_KEY_ENCRYPTION_KEY_VERSION'; for KEY in $REQUIRED_TOSS_VARS; do if ! sudo grep -Eq "^${KEY}=.+$" /tmp/bukae-api.env; then echo "Missing or blank required Toss variable: ${KEY}"; exit 1; fi; done; RETURN_BASE_URL=$(sudo sed -n 's/^APP_BILLING_RETURN_BASE_URL=//p' /tmp/bukae-api.env); if ! printf '%s' "${RETURN_BASE_URL}" | grep -Eq '^https://[^/?[:space:]]+([/?][^[:space:]]*)?$'; then echo 'APP_BILLING_RETURN_BASE_URL must be HTTPS with a host'; exit 1; fi; ENCRYPTION_KEY=$(sudo sed -n 's/^APP_BILLING_KEY_ENCRYPTION_KEY=//p' /tmp/bukae-api.env); KEY_FILE=/tmp/bukae-billing-key.bin; rm -f "${KEY_FILE}"; if ! printf '%s' "${ENCRYPTION_KEY}" | base64 --decode > "${KEY_FILE}" 2>/dev/null; then rm -f "${KEY_FILE}"; echo 'APP_BILLING_KEY_ENCRYPTION_KEY must be valid Base64'; exit 1; fi; DECODED_BYTES=$(wc -c < "${KEY_FILE}"); rm -f "${KEY_FILE}"; if [ "${DECODED_BYTES}" -ne 32 ]; then echo 'APP_BILLING_KEY_ENCRYPTION_KEY must decode to exactly 32 bytes'; exit 1; fi; KEY_VERSION=$(sudo sed -n 's/^APP_BILLING_KEY_ENCRYPTION_KEY_VERSION=//p' /tmp/bukae-api.env); if ! printf '%s' "${KEY_VERSION}" | grep -Eq '^[1-9][0-9]*$'; then echo 'APP_BILLING_KEY_ENCRYPTION_KEY_VERSION must be positive'; exit 1; fi; echo 'Toss configuration preflight passed (values redacted)'
+API_DEPLOY_MIN_AVAILABLE_MB=__API_DEPLOY_MIN_AVAILABLE_MB__; AVAILABLE_MB=$(awk '/MemAvailable:/ {print int($2/1024)}' /proc/meminfo); echo API deploy memory preflight: available=${AVAILABLE_MB}MiB required=${API_DEPLOY_MIN_AVAILABLE_MB}MiB; if [ ${AVAILABLE_MB} -lt ${API_DEPLOY_MIN_AVAILABLE_MB} ]; then echo 'Not enough available memory before API replacement'; exit 1; fi
+sudo docker stop bukae-api-server || true
+sudo docker rm bukae-api-server || true
+if ! sudo docker run -d --name bukae-api-server --network host --restart always --memory=__API_DOCKER_MEMORY_LIMIT__ --memory-reservation=__API_DOCKER_MEMORY_RESERVATION__ --memory-swap=__API_DOCKER_MEMORY_SWAP__ --log-driver json-file --log-opt max-size=__API_DOCKER_LOG_MAX_SIZE__ --log-opt max-file=__API_DOCKER_LOG_MAX_FILE__ --env-file /tmp/bukae-api.env __API_IMAGE__:__API_IMAGE_TAG__; then echo 'API container start command failed'; sudo docker inspect --format='OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}} Error={{.State.Error}}' bukae-api-server 2>/dev/null || true; if [ -n "$OLD_IMAGE" ]; then echo "Rolling back to $OLD_IMAGE after start command failure"; sudo docker rm -f bukae-api-server 2>/dev/null || true; if [ -s /tmp/bukae-api-old.env ]; then sudo docker run -d --name bukae-api-server --network host --restart always --memory=__API_DOCKER_MEMORY_LIMIT__ --memory-reservation=__API_DOCKER_MEMORY_RESERVATION__ --memory-swap=__API_DOCKER_MEMORY_SWAP__ --log-driver json-file --log-opt max-size=__API_DOCKER_LOG_MAX_SIZE__ --log-opt max-file=__API_DOCKER_LOG_MAX_FILE__ --env-file /tmp/bukae-api-old.env "$OLD_IMAGE" || true; else sudo docker run -d --name bukae-api-server --network host --restart always --memory=__API_DOCKER_MEMORY_LIMIT__ --memory-reservation=__API_DOCKER_MEMORY_RESERVATION__ --memory-swap=__API_DOCKER_MEMORY_SWAP__ --log-driver json-file --log-opt max-size=__API_DOCKER_LOG_MAX_SIZE__ --log-opt max-file=__API_DOCKER_LOG_MAX_FILE__ --env-file /tmp/bukae-api.env "$OLD_IMAGE" || true; fi; fi; exit 1; fi
+HEALTHY=0; for i in $(seq 1 40); do DOCKER_HEALTH=$(sudo docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' bukae-api-server 2>/dev/null || true); if [ "$DOCKER_HEALTH" = "healthy" ]; then HEALTHY=1; echo "API health check passed: docker=$DOCKER_HEALTH"; break; fi; echo "Waiting for API health: attempt=$i docker=${DOCKER_HEALTH:-unknown}"; sleep 3; done; if [ "$HEALTHY" != "1" ]; then echo 'API health check failed'; sudo docker logs --tail 300 bukae-api-server || true; sudo docker inspect --format='OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}} Error={{.State.Error}}' bukae-api-server || true; dmesg -T 2>/dev/null | tail -100 | grep -Ei 'oom|out of memory|killed process' || true; sudo docker rm -f bukae-api-server || true; if [ -n "$OLD_IMAGE" ]; then if [ -s /tmp/bukae-api-old.env ]; then echo 'Rolling back to $OLD_IMAGE with previous env snapshot'; sudo docker run -d --name bukae-api-server --network host --restart always --memory=__API_DOCKER_MEMORY_LIMIT__ --memory-reservation=__API_DOCKER_MEMORY_RESERVATION__ --memory-swap=__API_DOCKER_MEMORY_SWAP__ --log-driver json-file --log-opt max-size=__API_DOCKER_LOG_MAX_SIZE__ --log-opt max-file=__API_DOCKER_LOG_MAX_FILE__ --env-file /tmp/bukae-api-old.env "$OLD_IMAGE" || true; else echo 'Rolling back to $OLD_IMAGE with new env because previous env snapshot is unavailable'; sudo docker run -d --name bukae-api-server --network host --restart always --memory=__API_DOCKER_MEMORY_LIMIT__ --memory-reservation=__API_DOCKER_MEMORY_RESERVATION__ --memory-swap=__API_DOCKER_MEMORY_SWAP__ --log-driver json-file --log-opt max-size=__API_DOCKER_LOG_MAX_SIZE__ --log-opt max-file=__API_DOCKER_LOG_MAX_FILE__ --env-file /tmp/bukae-api.env "$OLD_IMAGE" || true; fi; fi; exit 1; fi
+if [ -x /home/ubuntu/monitoring/smoke-check.sh ]; then /home/ubuntu/monitoring/smoke-check.sh; else echo 'Monitoring smoke check script is missing: /home/ubuntu/monitoring/smoke-check.sh'; exit 1; fi
+sudo docker image prune -af --filter until=24h
+COMMANDS
+)
+
+jq -cn --arg template "$commands_template" '
+  ($template | split("\n") | map(
+    select(length > 0)
+    | reduce (env | to_entries[] | select(.key | startswith("BUKAE_SSM_"))) as $item
+        (.;
+         (($item.key | sub("^BUKAE_SSM_"; "") | "__" + . + "__")) as $placeholder
+         | gsub($placeholder; $item.value)
+        )
+  ) | {commands: .})
+'
