@@ -1,0 +1,151 @@
+package com.java.bukae.project.controller;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.java.bukae.config.RateLimitConfig;
+import com.java.bukae.config.SecurityConfig;
+import com.java.bukae.project.dto.request.ReferenceGuideGenerationRequest;
+import com.java.bukae.project.dto.response.ReferenceGuideGenerationResponse;
+import com.java.bukae.project.service.ReferenceGuideGenerationService;
+import com.java.bukae.project.service.ReferenceIntelligenceService;
+import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
+import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
+import com.java.bukae.security.jwt.JwtAccessDeniedHandler;
+import com.java.bukae.security.jwt.JwtAuthenticationEntryPoint;
+import com.java.bukae.security.oauth.CustomOAuth2UserService;
+import com.java.bukae.security.principal.UserPrincipal;
+import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
+import io.github.bucket4j.Bucket;
+import jakarta.servlet.http.HttpServletResponse;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.time.LocalDateTime;
+import java.util.Collections;
+import java.util.Objects;
+import java.util.UUID;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willAnswer;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(ReferenceIntelligenceController.class)
+@Import(SecurityConfig.class)
+@TestPropertySource(properties = {
+        "spring.security.oauth2.client.registration.google.client-id=dummy",
+        "spring.security.oauth2.client.registration.google.client-secret=dummy",
+        "app.cors.allowed-origins=http://localhost:3000"
+})
+class ReferenceIntelligenceControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @MockitoBean
+    private ReferenceIntelligenceService referenceIntelligenceService;
+
+    @MockitoBean
+    private ReferenceGuideGenerationService referenceGuideGenerationService;
+
+    @MockitoBean
+    private JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
+    @MockitoBean
+    private JwtAccessDeniedHandler jwtAccessDeniedHandler;
+    @MockitoBean
+    private CustomOAuth2UserService customOAuth2UserService;
+    @MockitoBean
+    private OAuth2AuthenticationSuccessHandler oAuth2SuccessHandler;
+    @MockitoBean
+    private OAuth2AuthenticationFailureHandler oAuth2FailureHandler;
+    @MockitoBean
+    private HttpCookieOAuth2AuthorizationRequestRepository httpCookieOAuth2AuthorizationRequestRepository;
+    @MockitoBean
+    private org.springframework.security.oauth2.client.registration.ClientRegistrationRepository clientRegistrationRepository;
+    @MockitoBean
+    private RateLimitConfig rateLimitConfig;
+    @MockitoBean
+    private com.java.bukae.security.jwt.UserAccessTokenValidator userAccessTokenValidator;
+    @MockitoBean
+    private com.java.bukae.common.notification.SlackWebhookService slackWebhookService;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        Bucket bucket = Mockito.mock(Bucket.class);
+        given(bucket.tryConsume(1)).willReturn(true);
+        given(rateLimitConfig.resolveBucket()).willReturn(bucket);
+        willAnswer(invocation -> {
+            HttpServletResponse response = invocation.getArgument(1);
+            response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+            return null;
+        }).given(jwtAuthenticationEntryPoint).commence(any(), any(), any());
+        willAnswer(invocation -> {
+            HttpServletResponse response = invocation.getArgument(1);
+            response.sendError(HttpServletResponse.SC_FORBIDDEN);
+            return null;
+        }).given(jwtAccessDeniedHandler).handle(any(), any(), any());
+    }
+
+    @Test
+    void createGuideGeneration_shouldRejectMissingIdempotencyKey() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID referenceAnalysisId = UUID.randomUUID();
+        UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+
+        mockMvc.perform(post("/api/v1/reference-analyses/{id}/guide-generations", referenceAnalysisId)
+                        .with(Objects.requireNonNull(authentication(
+                                new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
+                        .with(csrf())
+                        .contentType("application/json")
+                        .content(objectMapper.writeValueAsString(
+                                new ReferenceGuideGenerationRequest("SHOOTING_GUIDE_SCRIPT_V1"))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void createGuideGeneration_shouldReturnFrozenResponseFields() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID referenceAnalysisId = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        UUID generationRequestId = UUID.randomUUID();
+        LocalDateTime now = LocalDateTime.now();
+        UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+        given(referenceGuideGenerationService.begin(any(), any(), any(), any()))
+                .willReturn(new ReferenceGuideGenerationResponse(
+                        referenceAnalysisId, projectId, generationRequestId, "PREPARING",
+                        null, null, null, now, now));
+
+        mockMvc.perform(post("/api/v1/reference-analyses/{id}/guide-generations", referenceAnalysisId)
+                        .with(Objects.requireNonNull(authentication(
+                                new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
+                        .with(csrf())
+                        .header("Idempotency-Key", "guide-controller-1")
+                        .contentType("application/json")
+                        .content(objectMapper.writeValueAsString(
+                                new ReferenceGuideGenerationRequest("SHOOTING_GUIDE_SCRIPT_V1"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.referenceAnalysisId").value(referenceAnalysisId.toString()))
+                .andExpect(jsonPath("$.projectId").value(projectId.toString()))
+                .andExpect(jsonPath("$.generationRequestId").value(generationRequestId.toString()))
+                .andExpect(jsonPath("$.status").value("PREPARING"))
+                .andExpect(jsonPath("$.guideArtifact").doesNotExist())
+                .andExpect(jsonPath("$.scriptArtifact").doesNotExist())
+                .andExpect(jsonPath("$.failure").doesNotExist())
+                .andExpect(jsonPath("$.createdAt").exists())
+                .andExpect(jsonPath("$.updatedAt").exists());
+    }
+}

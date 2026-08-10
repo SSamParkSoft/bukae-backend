@@ -41,6 +41,31 @@ public enum ErrorCode {
     TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "C504", "요청 횟수가 너무 많습니다. 잠시 후 다시 시도해주세요."),
     EXTERNAL_API_LIMIT_EXCEEDED(HttpStatus.SERVICE_UNAVAILABLE, "C505", "외부 API 요청 한도를 초과했습니다. 잠시 후 다시 시도해주세요."),
 
+    HISTORY_MUTATION_EMPTY(HttpStatus.BAD_REQUEST, "HISTORY_MUTATION_EMPTY", "history mutation 항목이 필요합니다."),
+    HISTORY_ITEM_TYPE_INVALID(HttpStatus.BAD_REQUEST, "HISTORY_ITEM_TYPE_INVALID", "history itemType이 올바르지 않습니다."),
+    HISTORY_ITEM_ID_INVALID(HttpStatus.BAD_REQUEST, "HISTORY_ITEM_ID_INVALID", "history itemId가 올바르지 않습니다."),
+    HISTORY_ITEM_NOT_FOUND(HttpStatus.NOT_FOUND, "HISTORY_ITEM_NOT_FOUND", "history 항목을 찾을 수 없습니다."),
+    HISTORY_TITLE_INVALID(HttpStatus.BAD_REQUEST, "HISTORY_TITLE_INVALID", "history title은 1~200자여야 합니다."),
+    HISTORY_VISIBILITY_INVALID(HttpStatus.BAD_REQUEST, "HISTORY_VISIBILITY_INVALID", "history visibility가 올바르지 않습니다."),
+    HISTORY_BATCH_LIMIT_EXCEEDED(HttpStatus.BAD_REQUEST, "HISTORY_BATCH_LIMIT_EXCEEDED", "history batch 항목은 1~20개여야 합니다."),
+    HISTORY_IDEMPOTENCY_KEY_REQUIRED(HttpStatus.BAD_REQUEST, "HISTORY_IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key가 필요합니다."),
+    HISTORY_IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "HISTORY_IDEMPOTENCY_KEY_REUSED", "동일한 Idempotency-Key가 다른 요청에 사용되었습니다."),
+    COMMON_SELECTION_EMPTY(HttpStatus.BAD_REQUEST, "COMMON_SELECTION_EMPTY", "Common 선택 항목이 필요합니다."),
+    COMMON_SELECTION_CARDINALITY(HttpStatus.BAD_REQUEST, "COMMON_SELECTION_CARDINALITY", "Common 선택 항목 수가 올바르지 않습니다."),
+    COMMON_SELECTION_DUPLICATE(HttpStatus.BAD_REQUEST, "COMMON_SELECTION_DUPLICATE", "Common 선택 항목이 중복되었습니다."),
+    COMMON_SELECTION_NOT_COMPLETED(HttpStatus.BAD_REQUEST, "COMMON_SELECTION_NOT_COMPLETED", "Common 선택 항목이 완료되지 않았습니다."),
+    COMMON_ITEM_NOT_FOUND(HttpStatus.NOT_FOUND, "COMMON_ITEM_NOT_FOUND", "Common 선택 항목을 찾을 수 없습니다."),
+    COMMON_ITEM_NOT_OWNED(HttpStatus.NOT_FOUND, "COMMON_ITEM_NOT_OWNED", "Common 선택 항목을 찾을 수 없습니다."),
+    COMMON_LINEAGE_CYCLE(HttpStatus.BAD_REQUEST, "COMMON_LINEAGE_CYCLE", "Common lineage cycle이 감지되었습니다."),
+    COMMON_LINEAGE_DEPTH_EXCEEDED(HttpStatus.BAD_REQUEST, "COMMON_LINEAGE_DEPTH_EXCEEDED", "Common lineage depth가 제한을 초과했습니다."),
+    COMMON_LEAF_UNAVAILABLE(HttpStatus.BAD_REQUEST, "COMMON_LEAF_UNAVAILABLE", "Common leaf를 사용할 수 없습니다."),
+    COMMON_IDEMPOTENCY_KEY_REQUIRED(HttpStatus.BAD_REQUEST, "COMMON_IDEMPOTENCY_KEY_REQUIRED", "Common Idempotency-Key가 필요합니다."),
+    COMMON_IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "COMMON_IDEMPOTENCY_KEY_REUSED", "Common Idempotency-Key가 재사용되었습니다."),
+    COMMON_INTERNAL(HttpStatus.INTERNAL_SERVER_ERROR, "COMMON_INTERNAL", "Common 분석을 처리할 수 없습니다."),
+    GENERATION_IDEMPOTENCY_KEY_REQUIRED(HttpStatus.BAD_REQUEST, "GENERATION_IDEMPOTENCY_KEY_REQUIRED", "Generation Idempotency-Key가 필요합니다."),
+    GENERATION_IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "GENERATION_IDEMPOTENCY_KEY_REUSED", "동일한 Generation Idempotency-Key가 다른 요청에 사용되었습니다."),
+    REFERENCE_TEMPLATE_INVALID(HttpStatus.BAD_REQUEST, "REFERENCE_TEMPLATE_INVALID", "Reference template을 만들 수 없습니다."),
+
     // =========================================================================
     // Auth & Security (인증/권한)
     // =========================================================================

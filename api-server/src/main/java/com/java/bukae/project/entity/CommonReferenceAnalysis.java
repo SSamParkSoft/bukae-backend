@@ -64,6 +64,11 @@ public class CommonReferenceAnalysis extends BaseTimeEntity {
     @Column(name = "idempotency_key", nullable = false, length = 128)
     private String idempotencyKey;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "history_visibility", nullable = false, length = 10)
+    @Builder.Default
+    private HistoryVisibility historyVisibility = HistoryVisibility.VISIBLE;
+
     public static CommonReferenceAnalysis create(
             UUID userId,
             List<UUID> sourceIds,
@@ -84,8 +89,34 @@ public class CommonReferenceAnalysis extends BaseTimeEntity {
         this.failure = null;
     }
 
+    public void markAnalyzing() {
+        if (status == CommonReferenceAnalysisStatus.QUEUED) {
+            status = CommonReferenceAnalysisStatus.ANALYZING;
+            failure = null;
+        }
+    }
+
+    public void markPersisting() {
+        if (status == CommonReferenceAnalysisStatus.ANALYZING) {
+            status = CommonReferenceAnalysisStatus.PERSISTING;
+        }
+    }
+
     public void fail(ReferenceFailure failure) {
         this.status = CommonReferenceAnalysisStatus.FAILED;
         this.failure = failure;
+    }
+
+    public void expire() {
+        this.status = CommonReferenceAnalysisStatus.EXPIRED;
+        this.failure = ReferenceFailure.EXPIRED;
+    }
+
+    public void updateTitle(String title) {
+        this.title = title;
+    }
+
+    public void updateHistoryVisibility(HistoryVisibility visibility) {
+        this.historyVisibility = java.util.Objects.requireNonNull(visibility, "history visibility가 필요합니다.");
     }
 }

@@ -25,6 +25,7 @@ public interface HistoryControllerDocs {
             `page`는 0-based이며 `size`는 1 이상 20 이하입니다. 기본값은 각각 0과 5입니다.
             `platform`은 INSTAGRAM, YOUTUBE, TIKTOK 중 하나이며 생략하면 전체 플랫폼입니다.
             `sort`는 NEWEST 또는 OLDEST이며 기본값은 NEWEST입니다.
+            `categoryId`를 지정하면 Reference/Common의 category membership으로 전역 union을 필터링합니다.
 
             응답의 `itemType=PROJECT` 항목은 기존 ProjectHistoryItemResponse의 모든 표시 필드를
             `project` 안에 유지하고, `project.generationRequestId`를 반드시 포함합니다.
@@ -49,6 +50,8 @@ public interface HistoryControllerDocs {
             @Parameter(description = "global ordering", schema = @Schema(allowableValues = {
                     "NEWEST", "OLDEST"
             }))
-            @RequestParam(defaultValue = "NEWEST") ProjectHistorySort sort
+            @RequestParam(defaultValue = "NEWEST") ProjectHistorySort sort,
+            @Parameter(description = "optional Reference/Common category filter")
+            @RequestParam(required = false) java.util.UUID categoryId
     );
 }

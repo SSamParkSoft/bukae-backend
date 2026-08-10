@@ -40,3 +40,6 @@ jobs:
 
       - name: Build executable jar
         run: ./gradlew --no-daemon bootJar
+
+      - name: Check deployment lock contract
+        run: python3 ../scripts/check_deploy_lock_contract.py

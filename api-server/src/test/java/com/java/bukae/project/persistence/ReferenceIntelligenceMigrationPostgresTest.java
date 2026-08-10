@@ -28,8 +28,14 @@ class ReferenceIntelligenceMigrationPostgresTest {
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())) {
             try (var statement = connection.createStatement()) {
                 statement.execute("CREATE TABLE users (id uuid PRIMARY KEY)");
+                statement.execute("CREATE TABLE projects (project_id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES users(id), updated_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP)");
+                statement.execute("CREATE TABLE brief_versions (brief_version_id uuid PRIMARY KEY)");
+                statement.execute("CREATE TABLE project_workflow_outbox (outbox_id uuid PRIMARY KEY)");
+                statement.execute("CREATE TABLE generation_requests (generation_request_id uuid PRIMARY KEY)");
+                statement.execute("CREATE TABLE credit_events (event_id uuid PRIMARY KEY)");
                 statement.execute(Files.readString(Path.of("../ops/database/2026-07-30-reference-intelligence-schema.sql")));
                 statement.execute(Files.readString(Path.of("../ops/database/2026-08-01-reference-analysis-dispatch.sql")));
+                statement.execute(Files.readString(Path.of("../ops/database/2026-08-01-reference-gallery-contracts.sql")));
             }
 
             UUID userId = UUID.randomUUID();

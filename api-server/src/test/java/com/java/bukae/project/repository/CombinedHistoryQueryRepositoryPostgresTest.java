@@ -8,6 +8,9 @@ import com.java.bukae.project.entity.ProjectRetentionPlan;
 import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceCategory;
+import com.java.bukae.project.entity.CommonReferenceAnalysis;
+import com.java.bukae.project.entity.CommonReferenceAnalysisLineage;
+import com.java.bukae.project.entity.HistoryItemType;
 import com.java.bukae.project.repository.ReferenceCategoryRepository;
 import com.java.bukae.user.entity.account.User;
 import com.java.bukae.user.repository.account.UserRepository;
@@ -62,6 +65,10 @@ class CombinedHistoryQueryRepositoryPostgresTest {
     private ReferenceCategoryRepository referenceCategoryRepository;
     @Autowired
     private EntityManager entityManager;
+    @Autowired
+    private CommonReferenceAnalysisRepository commonReferenceAnalysisRepository;
+    @Autowired
+    private CommonReferenceAnalysisLineageRepository commonReferenceAnalysisLineageRepository;
 
     @Test
     void combinedHistory_shouldUseGlobalUnionPaginationAndOneDistinctReferenceRow() {
@@ -157,6 +164,35 @@ class CombinedHistoryQueryRepositoryPostgresTest {
         assertThat(youtubeOnly.getContent())
                 .extracting(CombinedHistoryRowProjection::getItemType)
                 .containsExactly("PROJECT", "REFERENCE");
+    }
+
+    @Test
+    void combinedHistory_commonUsesPersistedLineageOrderAndAggregatedPlatform() {
+        UUID userId = persistUser();
+        UUID firstSourceId = UUID.randomUUID();
+        UUID secondSourceId = UUID.randomUUID();
+        ReferenceAnalysis first = ReferenceAnalysis.create(
+                userId, firstSourceId, "https://youtu.be/first", "YOUTUBE", "first", "first", null, "common-first", Set.of());
+        ReferenceAnalysis second = ReferenceAnalysis.create(
+                userId, secondSourceId, "https://www.instagram.com/reel/second", "INSTAGRAM", "second", "second", null, "common-second", Set.of());
+        entityManager.persist(first);
+        entityManager.persist(second);
+        entityManager.flush();
+        CommonReferenceAnalysis common = CommonReferenceAnalysis.create(
+                userId, List.of(secondSourceId, firstSourceId), "common", "common-key");
+        commonReferenceAnalysisRepository.saveAndFlush(common);
+        commonReferenceAnalysisLineageRepository.saveAllAndFlush(List.of(
+                CommonReferenceAnalysisLineage.of(common.getCommonAnalysisId(), 0, secondSourceId, HistoryItemType.REFERENCE, second.getReferenceAnalysisId()),
+                CommonReferenceAnalysisLineage.of(common.getCommonAnalysisId(), 1, firstSourceId, HistoryItemType.REFERENCE, first.getReferenceAnalysisId())));
+
+        Page<CombinedHistoryRowProjection> page = projectRepository.findCombinedHistory(
+                userId, "INSTAGRAM", "NEWEST", null, false,
+                LocalDateTime.of(2026, 8, 1, 0, 0), PageRequest.of(0, 20));
+
+        CombinedHistoryRowProjection row = page.getContent().stream()
+                .filter(item -> "COMMON".equals(item.getItemType())).findFirst().orElseThrow();
+        assertThat(row.getCommonSourceIds()).containsExactly(secondSourceId, firstSourceId);
+        assertThat(row.getCommonPlatforms()).containsExactly("INSTAGRAM", "YOUTUBE");
     }
 
     private CombinedHistoryRowProjection findReference(

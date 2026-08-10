@@ -63,7 +63,15 @@ public class TemporalWorkflowGatewayImpl implements TemporalWorkflowGateway {
             WorkflowClient.start(workflow::run, request);
         } catch (WorkflowExecutionAlreadyStarted alreadyStarted) {
             log.info("Temporal project workflow 이미 시작됨: workflow_id={} project_id={}", workflowId, request.projectId());
-            return ProjectWorkflowStartResult.started(workflowId, null);
+            try {
+                WorkflowExecution execution = WorkflowStub.fromTyped(workflow).getExecution();
+                return ProjectWorkflowStartResult.started(
+                        workflowId, execution != null ? execution.getRunId() : null);
+            } catch (RuntimeException lookupFailure) {
+                log.warn("Temporal project workflow 기존 run 조회 실패: workflow_id={} project_id={}",
+                        workflowId, request.projectId(), lookupFailure);
+                return ProjectWorkflowStartResult.started(workflowId, null);
+            }
         }
 
         WorkflowExecution execution = WorkflowStub.fromTyped(workflow).getExecution();

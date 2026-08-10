@@ -90,6 +90,9 @@ jobs:
             --comment "Deploy API Server" \
             --parameters '{"commands":[
               "set -e",
+              "exec 9>/var/lock/bukae-deploy.lock",
+              "if ! flock -w 30 9; then echo 'Backend deployment lock acquisition failed'; exit 1; fi",
+              "trap 'flock -u 9 || true; exec 9>&- || true' EXIT",
               "OLD_IMAGE=$(sudo docker inspect --format='\''{{.Config.Image}}'\'' bukae-api-server 2>/dev/null || true)",
               "echo '\''API deploy preflight: current memory/container snapshot'\''",
               "free -h",

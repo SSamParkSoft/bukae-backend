@@ -27,7 +27,7 @@ public class ReferenceAnalysisTemporalGateway {
             throw new IllegalStateException("Temporal client is not available");
         }
         WorkflowOptions options = WorkflowOptions.newBuilder()
-                .setTaskQueue(properties.getProjectTaskQueue())
+                .setTaskQueue(properties.getReferenceIntelligenceLifecycleTaskQueue())
                 .setWorkflowId(request.workflowId())
                 .setWorkflowRunTimeout(Duration.ofHours(24))
                 .build();

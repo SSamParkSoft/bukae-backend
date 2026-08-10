@@ -106,6 +106,11 @@ public class Project extends BaseTimeEntity {
     @Column(name = "retention_display_thumbnail_storage_key", columnDefinition = "text")
     private String retentionDisplayThumbnailStorageKey;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "history_visibility", nullable = false, length = 10)
+    @Builder.Default
+    private HistoryVisibility historyVisibility = HistoryVisibility.VISIBLE;
+
     @Column(name = "purged_at")
     private java.time.LocalDateTime purgedAt;
 
@@ -150,6 +155,10 @@ public class Project extends BaseTimeEntity {
 
     public void updateTitle(String title) {
         this.title = title;
+    }
+
+    public void updateHistoryVisibility(HistoryVisibility visibility) {
+        this.historyVisibility = java.util.Objects.requireNonNull(visibility, "history visibility가 필요합니다.");
     }
 
     public void cacheBenchmarkUrl(String benchmarkUrl) {

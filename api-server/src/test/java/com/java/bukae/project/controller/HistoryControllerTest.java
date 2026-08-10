@@ -8,6 +8,7 @@ import com.java.bukae.project.dto.response.CombinedHistoryItemResponse;
 import com.java.bukae.project.dto.response.CombinedHistoryPageResponse;
 import com.java.bukae.project.dto.response.ProjectHistoryItemResponse;
 import com.java.bukae.project.service.HistoryService;
+import com.java.bukae.project.service.CommonReferenceAnalysisService;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
 import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
 import com.java.bukae.security.jwt.JwtAccessDeniedHandler;
@@ -40,11 +41,13 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willAnswer;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(HistoryController.class)
+@WebMvcTest({HistoryController.class, HistoryCommonController.class})
 @Import(SecurityConfig.class)
 @TestPropertySource(properties = {
         "spring.security.oauth2.client.registration.google.client-id=dummy",
@@ -56,8 +59,10 @@ class HistoryControllerTest {
     @Autowired
     private MockMvc mockMvc;
 
-    @MockitoBean
+@MockitoBean
     private HistoryService historyService;
+    @MockitoBean
+    private CommonReferenceAnalysisService commonReferenceAnalysisService;
     @MockitoBean
     private JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
     @MockitoBean
@@ -165,5 +170,17 @@ class HistoryControllerTest {
     void getHistory_shouldRequireAuthentication() throws Exception {
         mockMvc.perform(get("/api/v1/history"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void createCommon_shouldRejectMissingIdempotencyHeader() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+        mockMvc.perform(post("/api/v1/history/common")
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"items\":[]}")
+                        .with(authentication(new UsernamePasswordAuthenticationToken(
+                                principal, null, principal.getAuthorities()))))
+                .andExpect(status().isBadRequest());
     }
 }

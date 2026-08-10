@@ -13,25 +13,77 @@ public record CombinedHistoryItemResponse(
         String status,
         LocalDateTime occurredAt,
         ProjectHistoryItemResponse project,
-        ReferenceHistory reference
+        ReferenceHistory reference,
+        CommonHistory common
 ) {
+
+    public CombinedHistoryItemResponse(
+            ItemType itemType,
+            UUID itemId,
+            String status,
+            LocalDateTime occurredAt,
+            ProjectHistoryItemResponse project,
+            ReferenceHistory reference
+    ) {
+        this(itemType, itemId, status, occurredAt, project, reference, null);
+    }
 
     public enum ItemType {
         PROJECT,
-        REFERENCE
+        REFERENCE,
+        COMMON
     }
 
     public record ReferenceHistory(
             UUID referenceAnalysisId,
             UUID sourceId,
             String title,
+            String memo,
             String platform,
             String platformVideoId,
+            String thumbnailUrl,
             ReferenceAnalysisStatus status,
             ReferenceFailure failure,
             LocalDateTime createdAt,
             LocalDateTime updatedAt,
             List<UUID> categoryIds
+    ) {
+        public ReferenceHistory(
+                UUID referenceAnalysisId,
+                UUID sourceId,
+                String title,
+                String platform,
+                String platformVideoId,
+                ReferenceAnalysisStatus status,
+                ReferenceFailure failure,
+                LocalDateTime createdAt,
+                LocalDateTime updatedAt,
+                List<UUID> categoryIds
+        ) {
+            this(referenceAnalysisId, sourceId, title, null, platform, platformVideoId, null, status, failure,
+                    createdAt, updatedAt, categoryIds);
+        }
+    }
+
+    public record CommonHistory(
+            UUID commonAnalysisId,
+            String title,
+            List<UUID> sourceIds,
+            List<UUID> referenceAnalysisIds,
+            List<UUID> categoryIds,
+            List<String> platforms,
+            com.java.bukae.project.entity.CommonReferenceAnalysisStatus status,
+            ReferenceFailure failure,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt,
+            List<CommonThumbnailSlot> thumbnailMosaic
+    ) {
+    }
+
+    public record CommonThumbnailSlot(
+            UUID sourceId,
+            String platform,
+            String thumbnailUrl
     ) {
     }
 }

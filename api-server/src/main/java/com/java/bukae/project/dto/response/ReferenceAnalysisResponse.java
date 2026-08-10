@@ -3,41 +3,63 @@ package com.java.bukae.project.dto.response;
 import com.java.bukae.project.entity.ReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceFailure;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
+import com.java.bukae.project.service.ReferenceResultPublicMapper;
 
 import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.UUID;
 
 public record ReferenceAnalysisResponse(
+        String schemaVersion,
         UUID referenceAnalysisId,
         UUID sourceId,
-        String schemaVersion,
         String sourceUrl,
         String platform,
         String platformVideoId,
         String title,
         String memo,
         ReferenceAnalysisStatus status,
-        ReferenceFailure failure,
+        ReferenceAnalysisFailureResponse failure,
         Map<String, Object> result,
         LocalDateTime createdAt,
         LocalDateTime updatedAt
 ) {
+    public static final String SCHEMA_VERSION = "reference-analysis-response.v1";
+
     public static ReferenceAnalysisResponse from(ReferenceAnalysis analysis) {
         return new ReferenceAnalysisResponse(
+                SCHEMA_VERSION,
                 analysis.getReferenceAnalysisId(),
                 analysis.getSourceId(),
-                "reference-individual.v1",
                 analysis.getSourceUrl(),
                 analysis.getPlatform(),
                 analysis.getPlatformVideoId(),
                 analysis.getTitle(),
                 analysis.getMemo(),
                 analysis.getStatus(),
-                analysis.getFailure(),
-                analysis.getResultPayload(),
+                failure(analysis.getFailure()),
+                analysis.getStatus() == ReferenceAnalysisStatus.COMPLETED
+                        ? ReferenceResultPublicMapper.withoutPrivateMediaIdentity(analysis.getResultPayload())
+                        : null,
                 analysis.getCreatedAt(),
                 analysis.getUpdatedAt()
         );
+    }
+
+    private static ReferenceAnalysisFailureResponse failure(ReferenceFailure failure) {
+        if (failure == null) {
+            return null;
+        }
+        String code = switch (failure) {
+            case PROVIDER_RATE_LIMITED -> "PROVIDER_RATE_LIMITED";
+            case SOURCE_UNAVAILABLE -> "SOURCE_UNAVAILABLE";
+            default -> "INTERNAL";
+        };
+        String message = switch (code) {
+            case "PROVIDER_RATE_LIMITED" -> "AI provider rate limit이 발생했습니다.";
+            case "SOURCE_UNAVAILABLE" -> "원본 영상을 준비할 수 없습니다.";
+            default -> "Reference analysis를 처리하지 못했습니다.";
+        };
+        return new ReferenceAnalysisFailureResponse(code, message, false);
     }
 }

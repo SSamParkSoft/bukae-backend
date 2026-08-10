@@ -5,6 +5,7 @@ import com.java.bukae.project.dto.request.CreateCommonReferenceAnalysisRequest;
 import com.java.bukae.project.dto.response.ReferenceCleanupReceiptResponse;
 import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
 import com.java.bukae.project.entity.ReferenceAnalysis;
+import com.java.bukae.project.ReferenceAnalysisV1Fixture;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.entity.ReferenceCleanupStatus;
 import com.java.bukae.project.entity.ReferenceCleanupTrigger;
@@ -125,7 +126,7 @@ class ReferenceIntelligenceServiceTest {
 
         ReferenceAnalysisResponse response = service.persistIndividualResult(
                 userId, analysisId,
-                Map.of("schemaVersion", "reference-individual.v1"), List.of(), UUID.randomUUID());
+                ReferenceAnalysisV1Fixture.result(), List.of(), UUID.randomUUID());
 
         verify(creditService).commitCredit(analysisId);
         assertThat(response.status()).isEqualTo(ReferenceAnalysisStatus.COMPLETED);

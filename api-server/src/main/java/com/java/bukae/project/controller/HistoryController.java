@@ -14,6 +14,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.UUID;
+
 @RestController
 @RequestMapping("/api/v1/history")
 @RequiredArgsConstructor
@@ -28,8 +30,11 @@ public class HistoryController implements HistoryControllerDocs {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "5") int size,
             @RequestParam(required = false) ProjectHistoryPlatform platform,
-            @RequestParam(defaultValue = "NEWEST") ProjectHistorySort sort
+            @RequestParam(defaultValue = "NEWEST") ProjectHistorySort sort,
+            @RequestParam(required = false) UUID categoryId
     ) {
-        return ResponseEntity.ok(historyService.getHistory(principal.getId(), platform, sort, page, size));
+        return ResponseEntity.ok(categoryId == null
+                ? historyService.getHistory(principal.getId(), platform, sort, page, size)
+                : historyService.getHistory(principal.getId(), platform, sort, categoryId, page, size));
     }
 }

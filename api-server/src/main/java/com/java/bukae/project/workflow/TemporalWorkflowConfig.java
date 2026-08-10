@@ -9,6 +9,9 @@ import io.temporal.worker.WorkerFactory;
 import com.java.bukae.project.workflow.reference.ReferenceAnalysisPipelineWorkflowImpl;
 import com.java.bukae.project.workflow.reference.ReferenceAnalysisTemporalActivities;
 import lombok.extern.slf4j.Slf4j;
+import com.java.bukae.project.workflow.common.CommonReferenceAnalysisTemporalActivities;
+import com.java.bukae.project.workflow.common.CommonReferenceAnalysisTemporalActivitiesImpl;
+import com.java.bukae.project.workflow.common.CommonReferenceAnalysisWorkflowImpl;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -66,18 +69,24 @@ public class TemporalWorkflowConfig {
             WorkflowClient workflowClient,
             TemporalWorkflowProperties properties,
             ProjectTemporalActivities projectTemporalActivities,
-            ReferenceAnalysisTemporalActivities referenceAnalysisTemporalActivities
+            ReferenceAnalysisTemporalActivities referenceAnalysisTemporalActivities,
+            CommonReferenceAnalysisTemporalActivities commonReferenceAnalysisTemporalActivities
     ) {
         WorkerFactory workerFactory = WorkerFactory.newInstance(workflowClient);
-        Worker lifecycleWorker = workerFactory.newWorker(properties.getProjectTaskQueue());
-        lifecycleWorker.registerWorkflowImplementationTypes(ReferenceAnalysisPipelineWorkflowImpl.class);
-        log.info("Reference analysis workflow 등록: taskQueue={}", properties.getProjectTaskQueue());
+        // ProjectWorkflow is owned and polled by the AI worker on project-lifecycle.
+        // Backend keeps the queue in properties for gateway start/signal routing but
+        // must not create a second ProjectWorkflow poller.
+        Worker referenceLifecycleWorker = workerFactory.newWorker(properties.getReferenceIntelligenceLifecycleTaskQueue());
+        referenceLifecycleWorker.registerWorkflowImplementationTypes(
+                ReferenceAnalysisPipelineWorkflowImpl.class,
+                CommonReferenceAnalysisWorkflowImpl.class);
+        log.info("Reference/Common workflow worker 등록: taskQueue={}", properties.getReferenceIntelligenceLifecycleTaskQueue());
         Worker persistenceWorker = workerFactory.newWorker(properties.getProjectPersistenceTaskQueue());
-        persistenceWorker.registerActivitiesImplementations(
-                projectTemporalActivities,
-                referenceAnalysisTemporalActivities
-        );
-        log.info("Temporal persistence worker 등록: taskQueue={}", properties.getProjectPersistenceTaskQueue());
+        persistenceWorker.registerActivitiesImplementations(projectTemporalActivities);
+        Worker referencePersistenceWorker = workerFactory.newWorker(properties.getReferenceIntelligencePersistenceTaskQueue());
+        referencePersistenceWorker.registerActivitiesImplementations(
+                referenceAnalysisTemporalActivities, commonReferenceAnalysisTemporalActivities);
+        log.info("Reference/Common persistence worker 등록: taskQueue={}", properties.getReferenceIntelligencePersistenceTaskQueue());
         return workerFactory;
     }
 

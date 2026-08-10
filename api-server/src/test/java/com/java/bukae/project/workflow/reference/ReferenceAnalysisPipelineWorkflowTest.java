@@ -69,12 +69,12 @@ class ReferenceAnalysisPipelineWorkflowTest {
                 "reference-analysis.v0", referenceAnalysisId, sourceId, userId,
                 Map.of("originalUrl", "https://youtu.be/short"), "hash", "reference-analysis:" + referenceAnalysisId))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("reference-analysis-pipeline.v1");
+                .hasMessageContaining(ReferenceIntelligenceTemporalContract.WORKFLOW_INPUT_VERSION);
         assertThatThrownBy(() -> new ReferenceAnalysisPipelineResult(
                 "reference-analysis.v0", referenceAnalysisId, sourceId,
                 ReferenceAnalysisStatus.FAILED, null, ReferenceFailure.INTERNAL))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("reference-analysis-pipeline-result.v1");
+                .hasMessageContaining(ReferenceIntelligenceTemporalContract.WORKFLOW_RESULT_VERSION);
     }
 
     @Test
@@ -99,9 +99,9 @@ class ReferenceAnalysisPipelineWorkflowTest {
                 "recordReferenceAnalysisFailure",
                 ReferenceIntelligenceTemporalContract.RECORD_REFERENCE_ANALYSIS_FAILURE);
         assertThat(ReferenceIntelligenceTemporalContract.WORKFLOW_TASK_QUEUE)
-                .isEqualTo("project-lifecycle");
+                .isEqualTo("reference-intelligence-lifecycle");
         assertThat(ReferenceIntelligenceTemporalContract.BACKEND_PERSISTENCE_TASK_QUEUE)
-                .isEqualTo("project-persistence");
+                .isEqualTo("reference-intelligence-persistence");
         assertThat(ReferenceIntelligenceTemporalContract.AI_ANALYSIS_TASK_QUEUE)
                 .isEqualTo("reference-intelligence-analysis");
     }

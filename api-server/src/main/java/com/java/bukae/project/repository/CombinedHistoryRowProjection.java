@@ -19,9 +19,13 @@ public interface CombinedHistoryRowProjection {
 
     String getReferenceTitle();
 
+    String getReferenceMemo();
+
     String getReferencePlatform();
 
     String getReferencePlatformVideoId();
+
+    String getReferenceThumbnailStorageKey();
 
     String getReferenceStatus();
 
@@ -32,4 +36,26 @@ public interface CombinedHistoryRowProjection {
     LocalDateTime getReferenceUpdatedAt();
 
     UUID[] getCategoryIds();
+
+    UUID getCommonAnalysisId();
+
+    UUID[] getCommonSourceIds();
+
+    UUID[] getCommonReferenceAnalysisIds();
+
+    String[] getCommonPlatforms();
+
+    String[] getCommonThumbnailStorageKeys();
+
+    String getCommonTitle();
+
+    String getCommonStatus();
+
+    String getCommonFailure();
+
+    LocalDateTime getCommonCreatedAt();
+
+    LocalDateTime getCommonUpdatedAt();
+
+    UUID[] getCommonCategoryIds();
 }

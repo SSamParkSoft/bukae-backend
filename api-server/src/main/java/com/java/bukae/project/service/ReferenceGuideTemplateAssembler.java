@@ -1,0 +1,247 @@
+package com.java.bukae.project.service;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.java.bukae.exception.BusinessException;
+import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.project.entity.ReferenceAnalysis;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Maps the canonical Backend result to the existing AI renderer envelope.
+ * This is an internal preparation payload and is never a public response DTO.
+ */
+@Service
+public class ReferenceGuideTemplateAssembler {
+
+    private static final String TEMPLATE_SCHEMA = "reference_template.v1";
+    private static final int MAX_GENERATION_CONTEXT_BYTES = 12_000;
+
+    private final ObjectMapper objectMapper;
+    private final ReferenceAnalysisCanonicalResultValidator validator;
+
+    public ReferenceGuideTemplateAssembler(ObjectMapper objectMapper) {
+        this(objectMapper, new ReferenceAnalysisCanonicalResultValidator());
+    }
+
+    @Autowired
+    public ReferenceGuideTemplateAssembler(
+            ObjectMapper objectMapper,
+            ReferenceAnalysisCanonicalResultValidator validator
+    ) {
+        this.objectMapper = objectMapper;
+        this.validator = validator;
+    }
+
+    public Map<String, Object> assemble(UUID referenceAnalysisId, ReferenceAnalysis referenceAnalysis) {
+        if (referenceAnalysis == null) {
+            throw invalid("reference analysis가 필요합니다.");
+        }
+        return assemble(
+                referenceAnalysisId,
+                referenceAnalysis.getResultPayload(),
+                referenceAnalysis.getPlatform(),
+                referenceAnalysis.getPlatformVideoId(),
+                referenceAnalysis.getDurationSec());
+    }
+
+    /**
+     * Kept as a small adapter for focused callers. Canonical results do not
+     * contain source metadata, so callers using this overload must provide it
+     * in a source object; production Backend uses the ReferenceAnalysis overload.
+     */
+    public Map<String, Object> assemble(UUID referenceAnalysisId, Map<String, Object> resultPayload) {
+        Map<String, Object> source = objectMap(resultPayload != null ? resultPayload.get("source") : null);
+        return assemble(
+                referenceAnalysisId,
+                resultPayload,
+                string(source.get("platform"), "source.platform"),
+                string(source.get("platformVideoId"), "source.platformVideoId"),
+                number(source.get("durationSec"), "source.durationSec"));
+    }
+
+    public Map<String, Object> assemble(
+            UUID referenceAnalysisId,
+            Map<String, Object> resultPayload,
+            String platform,
+            String platformVideoId,
+            Double durationSec
+    ) {
+        if (referenceAnalysisId == null) {
+            throw invalid("referenceAnalysisId가 필요합니다.");
+        }
+        validator.validate(resultPayload);
+        if (!StringUtils.hasText(platform) || !StringUtils.hasText(platformVideoId)
+                || durationSec == null || !Double.isFinite(durationSec) || durationSec <= 0.0d) {
+            throw invalid("reference source metadata가 올바르지 않습니다.");
+        }
+
+        List<Map<String, Object>> transcriptSegments = objectList(resultPayload.get("transcriptSegments"));
+        Map<String, Map<String, Object>> transcriptById = new LinkedHashMap<>();
+        for (Map<String, Object> transcript : transcriptSegments) {
+            transcriptById.put((String) transcript.get("id"), transcript);
+        }
+
+        List<Map<String, Object>> stages = objectList(resultPayload.get("frameworkStages"));
+        List<Map<String, Object>> scenes = new ArrayList<>();
+        for (int index = 0; index < stages.size(); index++) {
+            Map<String, Object> stage = stages.get(index);
+            List<String> transcriptSegmentIds = stringList(stage.get("transcriptSegmentIds"));
+            List<String> transcriptTexts = new ArrayList<>();
+            for (String transcriptSegmentId : transcriptSegmentIds) {
+                Map<String, Object> transcript = transcriptById.get(transcriptSegmentId);
+                if (transcript == null || !StringUtils.hasText((String) transcript.get("text"))) {
+                    throw invalid("frameworkStage transcript mapping이 올바르지 않습니다.");
+                }
+                transcriptTexts.add(((String) transcript.get("text")).trim());
+            }
+            String subtitle = String.join(" ", transcriptTexts);
+            Map<String, Object> transition = new LinkedHashMap<>();
+            transition.put("type", "unknown");
+            transition.put("label", "전환 방식 판단 불가");
+            transition.put("evidence", "");
+            transition.put("confidence", 0.0d);
+
+            Map<String, Object> scene = new LinkedHashMap<>();
+            scene.put("sceneId", stage.get("id"));
+            scene.put("sceneNumber", index + 1);
+            scene.put("timeRange", String.format(
+                    Locale.ROOT,
+                    "%.3fs-%.3fs",
+                    ((Number) stage.get("startSec")).doubleValue(),
+                    ((Number) stage.get("endSec")).doubleValue()));
+            scene.put("role", stage.get("role"));
+            scene.put("subtitle", subtitle);
+            scene.put("spokenTranscript", "");
+            scene.put("scriptSource", "subtitle");
+            scene.put("visualSummary", stage.get("contentSummary"));
+            scene.put("transition", transition);
+            scene.put("slotIds", List.of());
+            scenes.add(scene);
+        }
+
+        Map<String, Object> displayFramework = new LinkedHashMap<>();
+        displayFramework.put("scenes", List.copyOf(scenes));
+
+        Map<String, Object> fixedOverlayNote = new LinkedHashMap<>();
+        fixedOverlayNote.put("cardRole", "");
+        fixedOverlayNote.put("editingGuidance", "");
+        fixedOverlayNote.put("sourceSpecificElements", List.of());
+
+        Map<String, Object> source = new LinkedHashMap<>();
+        source.put("platform", platform);
+        source.put("platformVideoId", platformVideoId);
+        source.put("durationSec", durationSec);
+
+        Map<String, Object> generationContext = new LinkedHashMap<>();
+        generationContext.put("version", TEMPLATE_SCHEMA);
+        generationContext.put("templateIntent", "preserve_reference_subtitle_and_scene_flow_with_user_replacements");
+        generationContext.put("scriptSourceChoice", "subtitle");
+        generationContext.put("source", source);
+        generationContext.put("videoSummary", copyObject(resultPayload.get("videoSummary")));
+        generationContext.put("overallStyle", copyObject(resultPayload.get("overallStyle")));
+        generationContext.put("exportPrompt", resultPayload.get("exportPrompt"));
+        generationContext.put("stageCount", stages.size());
+        generationContext.put("transcriptSegmentCount", transcriptSegments.size());
+        assertContextSize(generationContext);
+
+        Map<String, Object> envelope = new LinkedHashMap<>();
+        envelope.put("contractVersion", TEMPLATE_SCHEMA);
+        envelope.put("displayFramework", displayFramework);
+        envelope.put("slots", List.of());
+        envelope.put("sourceMappings", List.of());
+        envelope.put("replacementDirectives", List.of());
+        envelope.put("sceneAdaptationDrafts", List.of());
+        envelope.put("adaptedScenes", List.of());
+        envelope.put("fixedOverlayNote", fixedOverlayNote);
+        envelope.put("generationContext", generationContext);
+        return envelope;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> objectList(Object value) {
+        if (!(value instanceof List<?> list)) {
+            throw invalid("reference result array가 필요합니다.");
+        }
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Object item : list) {
+            if (!(item instanceof Map<?, ?> map)) {
+                throw invalid("reference result object가 필요합니다.");
+            }
+            result.add((Map<String, Object>) map);
+        }
+        return result;
+    }
+
+    private List<String> stringList(Object value) {
+        if (!(value instanceof List<?> list)) {
+            throw invalid("transcriptSegmentIds array가 필요합니다.");
+        }
+        List<String> result = new ArrayList<>();
+        for (Object item : list) {
+            if (!(item instanceof String text) || !StringUtils.hasText(text)) {
+                throw invalid("transcriptSegmentIds에는 nonblank 문자열만 허용됩니다.");
+            }
+            result.add(text);
+        }
+        return result;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> objectMap(Object value) {
+        if (!(value instanceof Map<?, ?> map)) {
+            throw invalid("source metadata가 필요합니다.");
+        }
+        return (Map<String, Object>) map;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> copyObject(Object value) {
+        if (!(value instanceof Map<?, ?> map)) {
+            throw invalid("generationContext object가 필요합니다.");
+        }
+        return new LinkedHashMap<>((Map<String, Object>) map);
+    }
+
+    private String string(Object value, String field) {
+        if (!(value instanceof String text) || !StringUtils.hasText(text)) {
+            throw invalid(field + "가 필요합니다.");
+        }
+        return text;
+    }
+
+    private Double number(Object value, String field) {
+        if (!(value instanceof Number number) || !Double.isFinite(number.doubleValue())) {
+            throw invalid(field + "가 필요합니다.");
+        }
+        return number.doubleValue();
+    }
+
+    private void assertContextSize(Map<String, Object> context) {
+        try {
+            byte[] bytes = objectMapper.copy()
+                    .disable(SerializationFeature.INDENT_OUTPUT)
+                    .writeValueAsBytes(context);
+            if (bytes.length > MAX_GENERATION_CONTEXT_BYTES) {
+                throw invalid("generationContext가 12,000 UTF-8 bytes를 초과합니다.");
+            }
+        } catch (JsonProcessingException exception) {
+            throw invalid("generationContext를 deterministic JSON으로 만들 수 없습니다.");
+        }
+    }
+
+    private BusinessException invalid(String message) {
+        return new BusinessException(ErrorCode.REFERENCE_TEMPLATE_INVALID, message);
+    }
+}

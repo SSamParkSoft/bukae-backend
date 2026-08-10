@@ -17,18 +17,32 @@ public record CommonReferenceAnalysisResponse(
         ReferenceFailure failure,
         Map<String, Object> result,
         LocalDateTime createdAt,
-        LocalDateTime updatedAt
+        LocalDateTime updatedAt,
+        List<CommonThumbnailSlot> thumbnailMosaic
 ) {
+    public static final String SCHEMA_VERSION = "reference-common.v1";
+
+    public record CommonThumbnailSlot(UUID sourceId, String platform, String thumbnailUrl) {
+    }
+
     public static CommonReferenceAnalysisResponse from(CommonReferenceAnalysis analysis) {
+        return from(analysis, List.of());
+    }
+
+    public static CommonReferenceAnalysisResponse from(
+            CommonReferenceAnalysis analysis,
+            List<CommonThumbnailSlot> thumbnailMosaic
+    ) {
         return new CommonReferenceAnalysisResponse(
                 analysis.getCommonAnalysisId(),
-                "reference-common.v1",
-                analysis.getSourceIds(),
+                SCHEMA_VERSION,
+                List.copyOf(analysis.getSourceIds()),
                 analysis.getStatus(),
                 analysis.getFailure(),
                 analysis.getResultPayload(),
                 analysis.getCreatedAt(),
-                analysis.getUpdatedAt()
+                analysis.getUpdatedAt(),
+                thumbnailMosaic == null ? List.of() : List.copyOf(thumbnailMosaic)
         );
     }
 }

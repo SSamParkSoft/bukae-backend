@@ -24,6 +24,8 @@
 
 - AWS `api-server`가 Temporal client와 persistence worker를 함께 실행한다.
 - GPU 서버의 `bukae-ai` worker가 `project-lifecycle` queue를 소비한다.
+- Backend는 `project-lifecycle`에 ProjectWorkflow worker를 등록하지 않는다. Gateway는 해당 queue로 start/signal만 라우팅하고, ProjectWorkflow poller의 단일 owner는 AI worker다.
+- Backend는 Reference/Common workflow를 `reference-intelligence-lifecycle`, Project activities를 `project-persistence`, Reference/Common persistence activities를 `reference-intelligence-persistence`에서 등록한다.
 - 배포 환경에서는 `APP_TEMPORAL_ENABLED=true`가 전제이며, 꺼져 있으면 backend는 fail-fast로 거절한다.
 
 ## 현재 핵심 계약
@@ -128,7 +130,25 @@
   - `referenceTemplatePayload`는 backend에서 64KB 이하로 제한하며, 사용자가 최종 화면에서 편집한 슬롯/입력 상태를 담는다.
   - workflow generation signal과 generation execution context는 같은 필드를 포함한다.
   - 기존 요청에서 위 필드를 생략하면 `standard`로 처리되어 기존 generation behavior를 유지한다.
-  - generation 결과 surface는 `revision_hints`를 함께 담아 scene/script 재작성 포커스를 추적할 수 있어야 한다.
+- generation 결과 surface는 `revision_hints`를 함께 담아 scene/script 재작성 포커스를 추적할 수 있어야 한다.
+
+## Reference analysis single-call pivot 계약
+
+- Reference 활동 이름과 queue는 `fetchReferenceMetadata` → `analyzeIndividualReference`, `reference-intelligence-analysis`를 유지한다. Backend lifecycle/persistence queue는 각각 `reference-intelligence-lifecycle`/`reference-intelligence-persistence`다.
+- AI canonical result는 closed `reference_analysis.v1`이며 `schemaVersion`, `videoSummary`, `transcriptSegments`, `frameworkStages`, `overallStyle`, `exportPrompt`만 허용한다. Transcript/stage IDs는 nonblank unique string이고 style blocks는 observation object `{startSec,endSec,description,role,intensity:low|medium|high}` 배열이다.
+- Backend persistence payload는 `reference-analysis-persist.v2`다. AI activity private wrapper는 `reference-analysis-activity-result.v2`이고 `privateThumbnail.thumbnailStorageKey`는 owner/prefix 검증 후 side metadata로만 저장한다. Raw key는 canonical/persist/public DTO에 포함하지 않는다.
+- Public base response는 `reference-analysis-response.v1`이며 `thumbnailUrl` 없이 `schemaVersion`, identity/source fields, `status`, structured `failure`, `result`, `createdAt`, `updatedAt`를 제공한다. `COMPLETED` 외 status의 result는 `null`이다.
+- AI failure transport는 `REFERENCE_ANALYSIS_FAILURE`와 exact `reference-analysis-error.v1` details를 사용한다. `PROVIDER_RATE_LIMITED`는 Gemini HTTP 429만, `SOURCE_UNAVAILABLE`은 실제 source/materialization만, 나머지 timeout/HTTP/validation/auth/malformed는 `INTERNAL`이다. AI whole-call/application attempt는 최대 2회이고 Backend Temporal attempt와 별개다.
+- Existing AI internal `reference_template.v1` mapping은 frameworkStages 순서를 유지하고 `sceneId=stage.id`, 1-based `sceneNumber`, Locale.ROOT 3-decimal `timeRange`, listed transcript IDs의 nonblank text ASCII-space join `subtitle`, empty `spokenTranscript`, `scriptSource=subtitle`, default unknown transition, empty `slotIds`/`fixedOverlayNote`를 사용한다. generationContext는 frozen exact key set의 deterministic minified JSON이며 UTF-8 12,000 byte 초과/invalid mapping은 `REFERENCE_TEMPLATE_INVALID`로 fail-closed한다.
+
+## Direct Reference guide generation P3 계약
+
+- 공개 API는 완료된 `REFERENCE_V1` 분석에 대한 `POST /api/v1/reference-analyses/{referenceAnalysisId}/guide-generations`와 `GET /api/v1/reference-analyses/{referenceAnalysisId}/guide-generations/{generationRequestId}`다.
+- POST는 비어 있지 않은 ASCII `Idempotency-Key`와 `{outputProfile:"SHOOTING_GUIDE_SCRIPT_V1"}`만 받는다. 응답은 `referenceAnalysisId`, `projectId`, `generationRequestId`, `status`, `guideArtifact`, `scriptArtifact`, `failure`, `createdAt`, `updatedAt`를 포함한다.
+- Backend는 숨김 `Project`와 승인된 `BriefVersion`을 먼저 만들고 `START_PROJECT` outbox를 저장한다. workflow run이 durable해진 뒤 별도 transaction에서 하나의 `GenerationRequest`, 기존 generation credit fence, `REQUEST_GENERATION` outbox를 생성한다.
+- 내부 operation 상태는 `ADMISSION_PENDING | WORKFLOW_STARTED | GENERATION_ENQUEUED | COMPLETED | FAILED | CANCELLED | EXPIRED | START_RECOVERY_REQUIRED`다. `START_RECOVERY_REQUIRED`는 workflow run/time이 있고 generation/credit/request outbox가 모두 null인 경우에만 유효하다.
+- 기존 `ProjectWorkflow`/`project-lifecycle` 경로를 사용한다. signal은 `generationMode=single`, `variantCount=1`, `selectedCreationMode=reference_template`, `benchmarkAnalysisId=null`, `referenceTemplatePreparationId=null`, full `reference_template.v1` payload를 사용한다.
+- Reference execution context는 top-level `referenceTemplate`와 동일 envelope의 `referenceTemplatePayload`를 제공하고 BenchmarkAnalysis/ProductFactSheet를 요구하지 않는다. 기존 standard/benchmark generation 경로는 변경하지 않는다.
 
 ## benchmark failure callback 계약
 
@@ -145,3 +165,9 @@
 - `docs/architecture/workflow-lifecycle.md`
 - `docs/index.md`
 - gateway 및 DTO 구현
+
+## Common reference analysis P2 계약
+
+- 공개 route는 `POST/GET /api/v1/history/common`이며, 요청은 `{items:[{itemType:PROJECT|REFERENCE|COMMON,itemId:UUID}],title?}`와 필수 ASCII `Idempotency-Key`를 사용한다. 최종 leaf는 Backend가 request 순서대로 확장하고 first-seen 순서로 중복 제거한다. Beta는 최종 2개, Pro는 최종 2~5개이며 Common 재귀 depth는 8이다.
+- AI 입력은 `reference-common-analysis.v2`이며 final leaf는 `{referenceAnalysisId,sourceId,source:{originalUrl,platform,durationSec,platformVideoId},result:{schemaVersion:"reference_analysis.v1",...}}`를 listed order로 보낸다. AI raw 출력은 기존 `reference-common.v1`을 유지하고, Backend persistence activity envelope만 `common-reference-analysis-persist.v1`로 감싸며 raw 결과와 private storage identity를 public DTO에 섞지 않는다. 이전 Common v1 의미는 HISTORICAL_SUPERSEDED다.
+- Common은 credit event를 생성하지 않는다. admission은 Common row/ordered lineage/pending dispatch를 한 transaction으로 commit한 뒤 workflow를 dispatch하고, persistence activity는 별도 transaction에서 `QUEUED→ANALYZING→PERSISTING→COMPLETED` 또는 `FAILED|EXPIRED`를 기록한다. Reference/Common lifecycle queue는 `reference-intelligence-lifecycle`, persistence queue는 `reference-intelligence-persistence`, AI activity queue는 `reference-intelligence-analysis`다.

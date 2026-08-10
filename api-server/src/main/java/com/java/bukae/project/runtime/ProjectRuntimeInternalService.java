@@ -47,6 +47,7 @@ import com.java.bukae.project.entity.ProjectRuntimeCallbackReceipt;
 import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectView;
 import com.java.bukae.project.entity.ReferenceTemplatePreparation;
+import com.java.bukae.project.entity.ReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceTemplatePreparationStatus;
 import com.java.bukae.user.entity.credit.CreditEvent;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
@@ -68,6 +69,7 @@ import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectRuntimeCallbackReceiptRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
 import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
+import com.java.bukae.project.repository.ReferenceAnalysisRepository;
 import com.java.bukae.project.service.ProjectRetentionSnapshotService;
 import com.java.bukae.project.service.ProjectRetentionGuard;
 import com.java.bukae.user.service.credit.CreditCostPolicy;
@@ -75,6 +77,7 @@ import com.java.bukae.user.service.credit.CreditService;
 import com.java.bukae.user.service.credit.CreditTier;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -131,9 +134,13 @@ public class ProjectRuntimeInternalService {
     private final GeneratedArtifactRepository generatedArtifactRepository;
     private final GenerationViewRepository generationViewRepository;
     private final ReferenceTemplatePreparationRepository referenceTemplatePreparationRepository;
+    @Autowired(required = false)
+    private ReferenceAnalysisRepository referenceAnalysisRepository;
     private final BenchmarkExecutionContextAssembler benchmarkExecutionContextAssembler;
     private final PlanningExecutionContextAssembler planningExecutionContextAssembler;
     private final GenerationExecutionContextAssembler generationExecutionContextAssembler;
+    @Autowired(required = false)
+    private ReferenceGenerationExecutionContextAssembler referenceGenerationExecutionContextAssembler;
     private final ProductEventRecorder productEventRecorder;
     private final CreditService creditService;
     private final CreditCostPolicy creditCostPolicy;
@@ -675,6 +682,15 @@ public class ProjectRuntimeInternalService {
                         projectId
                 )
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "brief version을 찾을 수 없습니다."));
+        if (generationRequest.getReferenceAnalysisId() != null
+                && generationRequest.getSelectedCreationMode() == com.java.bukae.project.entity.SelectedCreationMode.REFERENCE_TEMPLATE) {
+            ReferenceAnalysis referenceAnalysis = referenceAnalysisRepository
+                    .findByReferenceAnalysisIdAndUserId(generationRequest.getReferenceAnalysisId(), findProject(projectId).getUserId())
+                    .filter(candidate -> candidate.getStatus() == com.java.bukae.project.entity.ReferenceAnalysisStatus.COMPLETED)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "reference analysis를 찾을 수 없습니다."));
+            return referenceGenerationExecutionContextAssembler.assemble(
+                    projectId, generationRequestId, generationRequest, briefVersion, referenceAnalysis);
+        }
         BenchmarkAnalysis benchmarkAnalysis = resolveGenerationBenchmarkAnalysis(projectId, generationRequest);
         ProductFactSheet factSheet = productFactSheetRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "product fact sheet를 찾을 수 없습니다."));
