@@ -42,6 +42,7 @@ grep -Fq 'sudo timeout 3s "${TEMPORAL_READINESS_PATH}"' "$PARAMETER_BUILDER" || 
 grep -Fq "TEMPORAL_PRECHECK=BLOCKED" "$PARAMETER_BUILDER" || fail "Temporal readiness fail-closed marker is missing"
 grep -Fq 'TEMPORAL_PRECHECK=BLOCKED reason=%s' "$PARAMETER_BUILDER" || fail "Temporal readiness reason marker is missing"
 grep -Fq 'TEMPORAL_PRECHECK_REASON_CANDIDATE' "$PARAMETER_BUILDER" || fail "Temporal readiness reason capture is missing"
+grep -Fq 'BLOCKED:([a-z0-9_]+)' "$PARAMETER_BUILDER" || fail "Temporal readiness reason token contract is missing"
 grep -Fq 'TEMPORAL_PRECHECK_RESULT=$(sudo timeout 3s "${TEMPORAL_READINESS_PATH}" 2>&1 || true)' "$PARAMETER_BUILDER" || fail "Temporal readiness stderr capture is missing"
 if grep -Fq 'TEMPORAL_PRECHECK_RESULT=$(sudo timeout 3s "${TEMPORAL_READINESS_PATH}" 2>/dev/null' "$PARAMETER_BUILDER"; then
   fail "Temporal readiness stderr must not be discarded before parsing"
