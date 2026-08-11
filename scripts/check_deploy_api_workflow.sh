@@ -40,6 +40,12 @@ grep -Fq 'TEMPORAL_READINESS_PATH=/usr/local/sbin/bukae-temporal-only-readiness'
 grep -Fq 'TEMPORAL_PRECHECK_ATTEMPTS=24' "$PARAMETER_BUILDER" || fail "Temporal readiness preflight bound is missing"
 grep -Fq 'sudo timeout 3s "${TEMPORAL_READINESS_PATH}"' "$PARAMETER_BUILDER" || fail "Temporal readiness timeout is missing"
 grep -Fq "TEMPORAL_PRECHECK=BLOCKED" "$PARAMETER_BUILDER" || fail "Temporal readiness fail-closed marker is missing"
+grep -Fq 'TEMPORAL_PRECHECK=BLOCKED reason=%s' "$PARAMETER_BUILDER" || fail "Temporal readiness reason marker is missing"
+grep -Fq 'TEMPORAL_PRECHECK_REASON_CANDIDATE' "$PARAMETER_BUILDER" || fail "Temporal readiness reason capture is missing"
+grep -Fq 'TEMPORAL_PRECHECK_RESULT=$(sudo timeout 3s "${TEMPORAL_READINESS_PATH}" 2>&1 || true)' "$PARAMETER_BUILDER" || fail "Temporal readiness stderr capture is missing"
+if grep -Fq 'TEMPORAL_PRECHECK_RESULT=$(sudo timeout 3s "${TEMPORAL_READINESS_PATH}" 2>/dev/null' "$PARAMETER_BUILDER"; then
+  fail "Temporal readiness stderr must not be discarded before parsing"
+fi
 grep -Fq "TEMPORAL_PRECHECK=PASS" "$PARAMETER_BUILDER" || fail "Temporal readiness success marker is missing"
 if grep -Fq 'echo "${TEMPORAL_PRECHECK_RESULT}"' "$PARAMETER_BUILDER"; then
   fail "Temporal readiness output must remain sanitized"
