@@ -36,6 +36,14 @@ grep -Fq 'exec 9>&- || true' "$PARAMETER_BUILDER" || fail "lock descriptor clean
 grep -Fq 'SMOKE_SOURCE="$ROOT_DIR/ops/monitoring/smoke-check.sh"' "$PARAMETER_BUILDER" || fail "tracked smoke source is missing"
 grep -Fq 'SMOKE_SOURCE_SHA256=$(sha256sum "$SMOKE_SOURCE"' "$PARAMETER_BUILDER" || fail "source digest preflight is missing"
 grep -Fq 'SMOKE_SOURCE_BASE64=$(base64 < "$SMOKE_SOURCE"' "$PARAMETER_BUILDER" || fail "source base64 preflight is missing"
+grep -Fq 'TEMPORAL_READINESS_PATH=/usr/local/sbin/bukae-temporal-only-readiness' "$PARAMETER_BUILDER" || fail "Temporal readiness preflight path is missing"
+grep -Fq 'TEMPORAL_PRECHECK_ATTEMPTS=24' "$PARAMETER_BUILDER" || fail "Temporal readiness preflight bound is missing"
+grep -Fq 'sudo timeout 3s "${TEMPORAL_READINESS_PATH}"' "$PARAMETER_BUILDER" || fail "Temporal readiness timeout is missing"
+grep -Fq "TEMPORAL_PRECHECK=BLOCKED" "$PARAMETER_BUILDER" || fail "Temporal readiness fail-closed marker is missing"
+grep -Fq "TEMPORAL_PRECHECK=PASS" "$PARAMETER_BUILDER" || fail "Temporal readiness success marker is missing"
+if grep -Fq 'echo "${TEMPORAL_PRECHECK_RESULT}"' "$PARAMETER_BUILDER"; then
+  fail "Temporal readiness output must remain sanitized"
+fi
 
 send_command_line=$(grep -nF 'aws ssm send-command' "$WORKFLOW_FILE" | head -1 | cut -d: -f1)
 empty_guard_line=$(grep -nF 'if [[ -z "${COMMAND_ID}"' "$WORKFLOW_FILE" | head -1 | cut -d: -f1)
@@ -116,14 +124,17 @@ command_index() {
 lock_index=$(command_index 'Backend deployment lock acquired')
 health_index=$(command_index 'API health check passed: docker=$DOCKER_HEALTH')
 readiness_index=$(command_index 'REFERENCE_ANALYSIS_READINESS=')
+temporal_precheck_index=$(command_index 'TEMPORAL_PRECHECK=PASS')
+api_stop_index=$(command_index 'sudo docker stop bukae-api-server')
+api_start_index=$(command_index 'sudo docker run -d --name bukae-api-server')
 stage_index=$(command_index 'SMOKE_CHECK_SOURCE_SYNC=STAGED')
 staged_digest_index=$(command_index 'SMOKE_CHECK_SOURCE_SYNC=STAGED_SHA256_VERIFIED')
 installed_digest_index=$(command_index 'SMOKE_CHECK_SOURCE_SYNC=INSTALLED_SHA256_VERIFIED')
 smoke_invocation_marker='SMOKE_CHECK_SOURCE_SYNC=INVOKING'
 smoke_index=$(command_index "$smoke_invocation_marker")
 prune_index=$(command_index 'sudo docker image prune')
-[[ -n "$lock_index" && -n "$health_index" && -n "$readiness_index" && -n "$stage_index" && -n "$staged_digest_index" && -n "$installed_digest_index" && -n "$smoke_index" && -n "$prune_index" ]] || fail "source-sync ordering markers are missing"
-(( lock_index < health_index && health_index < readiness_index && readiness_index < stage_index && stage_index < staged_digest_index && staged_digest_index < installed_digest_index && installed_digest_index < smoke_index && smoke_index < prune_index )) || fail "source-sync command order is invalid"
+[[ -n "$lock_index" && -n "$health_index" && -n "$readiness_index" && -n "$temporal_precheck_index" && -n "$api_stop_index" && -n "$api_start_index" && -n "$stage_index" && -n "$staged_digest_index" && -n "$installed_digest_index" && -n "$smoke_index" && -n "$prune_index" ]] || fail "source-sync ordering markers are missing"
+(( lock_index < temporal_precheck_index && temporal_precheck_index < api_stop_index && api_stop_index < api_start_index && api_start_index < health_index && health_index < readiness_index && readiness_index < stage_index && stage_index < staged_digest_index && staged_digest_index < installed_digest_index && installed_digest_index < smoke_index && smoke_index < prune_index )) || fail "source-sync command order is invalid"
 [[ "$(jq -r --arg marker "$smoke_invocation_marker" '[.commands[] | select(contains($marker))] | length' <<<"$parameters_json")" == "1" ]] || fail "smoke invocation must occur exactly once"
 
 echo "deploy workflow contract check: PASS"
