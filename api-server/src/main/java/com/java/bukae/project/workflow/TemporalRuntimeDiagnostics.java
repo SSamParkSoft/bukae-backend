@@ -23,6 +23,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class TemporalRuntimeDiagnostics {
 
+    static final long POLLER_FRESHNESS_SECONDS = 30L;
+
     private final ApplicationContext applicationContext;
     private final TemporalWorkflowProperties properties;
     private final ObjectProvider<WorkflowServiceStubs> workflowServiceStubsProvider;
@@ -125,7 +127,7 @@ public class TemporalRuntimeDiagnostics {
         }
     }
 
-    private boolean hasFreshPoller(WorkflowServiceStubs stubs, String queue, TaskQueueType queueType) {
+    boolean hasFreshPoller(WorkflowServiceStubs stubs, String queue, TaskQueueType queueType) {
         var response = stubs.blockingStub()
                 .withDeadlineAfter(5, java.util.concurrent.TimeUnit.SECONDS)
                 .describeTaskQueue(DescribeTaskQueueRequest.newBuilder()
@@ -134,7 +136,7 @@ public class TemporalRuntimeDiagnostics {
                         .setTaskQueueType(queueType)
                         .setReportPollers(true)
                         .build());
-        java.time.Instant cutoff = java.time.Instant.now().minusSeconds(30);
+        java.time.Instant cutoff = java.time.Instant.now().minusSeconds(POLLER_FRESHNESS_SECONDS);
         return response.getPollersList().stream()
                 .map(PollerInfo::getLastAccessTime)
                 .filter(timestamp -> timestamp.getSeconds() != 0 || timestamp.getNanos() != 0)

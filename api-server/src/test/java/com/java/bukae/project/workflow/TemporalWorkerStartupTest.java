@@ -39,6 +39,24 @@ class TemporalWorkerStartupTest {
     }
 
     @Test
+    @DisplayName("worker startup state는 start 성공 후 true이고 shutdown 후 false여야 한다")
+    void lifecycleState_shouldReflectShutdown() {
+        WorkerFactory workerFactory = mock(WorkerFactory.class);
+        TemporalWorkflowProperties properties = new TemporalWorkflowProperties();
+        TemporalWorkerStartup startup = new TemporalWorkerStartup(
+                workerFactory,
+                properties,
+                new DirectExecutorService()
+        );
+
+        startup.startAsync();
+
+        assertThat(startup.isStarted()).isTrue();
+        startup.shutdown();
+        assertThat(startup.isStarted()).isFalse();
+    }
+
+    @Test
     @DisplayName("Reference workflow와 persistence activity는 기존 worker 분리 경계에 등록 가능한 계약이어야 한다")
     void referenceWorkflowRegistration_shouldExposeVersionedInterfaces() {
         assertThat(ReferenceAnalysisPipelineWorkflow.class.getAnnotation(WorkflowInterface.class))

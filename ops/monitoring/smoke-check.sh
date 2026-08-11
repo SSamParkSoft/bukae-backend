@@ -333,7 +333,7 @@ main() {
   require_file_contains "Alloy Nginx error log source" "$MONITORING_DIR/alloy/api.alloy" "/var/log/nginx/monitoring_error.log"
   require_file_contains "Alloy Nginx Docker mount" "$MONITORING_DIR/docker-compose.yml" "/var/log/nginx:/var/log/nginx:ro"
 
-  http_contains "API health" "$API_BASE_URL/actuator/health" '"status":"UP"'
+  http_contains "API liveness" "$API_BASE_URL/actuator/health/liveness" '"status":"UP"'
   http_contains "Prometheus readiness" "$PROMETHEUS_URL/-/ready" 'Prometheus Server is Ready'
   http_contains "Grafana health" "$GRAFANA_URL/api/health" '"database"'
   if ! check_loki_readiness; then

@@ -101,6 +101,7 @@ public class TemporalWorkerStartup {
         if (started.get()) {
             log.info("Temporal worker shutdown 시작");
             workerFactory.shutdown();
+            started.set(false);
         } else {
             log.info("Temporal worker shutdown: workerFactory는 아직 시작되지 않았습니다.");
         }
