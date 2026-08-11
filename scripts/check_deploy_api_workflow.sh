@@ -38,14 +38,19 @@ grep -Fq 'SMOKE_SOURCE_SHA256=$(sha256sum "$SMOKE_SOURCE"' "$PARAMETER_BUILDER" 
 grep -Fq 'SMOKE_SOURCE_BASE64=$(base64 < "$SMOKE_SOURCE"' "$PARAMETER_BUILDER" || fail "source base64 preflight is missing"
 grep -Fq 'TEMPORAL_READINESS_PATH=/usr/local/sbin/bukae-temporal-only-readiness' "$PARAMETER_BUILDER" || fail "Temporal readiness preflight path is missing"
 grep -Fq 'TEMPORAL_PRECHECK_ATTEMPTS=8' "$PARAMETER_BUILDER" || fail "Temporal readiness preflight bound is missing"
-grep -Fq 'sudo timeout 15s "${TEMPORAL_READINESS_PATH}"' "$PARAMETER_BUILDER" || fail "Temporal readiness timeout is missing"
+grep -Fq 'timeout 15s "${TEMPORAL_READINESS_PATH}"' "$PARAMETER_BUILDER" || fail "Temporal readiness timeout is missing"
+TEMPORAL_AI_IMAGE_REFERENCE_PLACEHOLDER='diagnostic/disabled@sha256:0000000000000000000000000000000000000000000000000000000000000000'
+[[ "${TEMPORAL_AI_IMAGE_REFERENCE_PLACEHOLDER}" =~ ^diagnostic/disabled@sha256:[0-9a-f]{64}$ ]] || fail "Temporal AI image reference placeholder format is invalid"
+[[ "${#TEMPORAL_AI_IMAGE_REFERENCE_PLACEHOLDER}" -eq 91 ]] || fail "Temporal AI image reference placeholder length is invalid"
+grep -Fq "sudo env AI_IMAGE_REFERENCE=${TEMPORAL_AI_IMAGE_REFERENCE_PLACEHOLDER} timeout 15s" "$PARAMETER_BUILDER" || fail "Temporal AI image reference placeholder injection is missing"
 grep -Fq 'if [ "${TEMPORAL_PRECHECK_ATTEMPT}" -lt "${TEMPORAL_PRECHECK_ATTEMPTS}" ]; then sleep 2; fi' "$PARAMETER_BUILDER" || fail "Temporal readiness retry sleep is missing"
 grep -Fq "TEMPORAL_PRECHECK=BLOCKED" "$PARAMETER_BUILDER" || fail "Temporal readiness fail-closed marker is missing"
 grep -Fq 'TEMPORAL_PRECHECK=BLOCKED reason=%s' "$PARAMETER_BUILDER" || fail "Temporal readiness reason marker is missing"
 grep -Fq 'TEMPORAL_PRECHECK_REASON_CANDIDATE' "$PARAMETER_BUILDER" || fail "Temporal readiness reason capture is missing"
 grep -Fq 'BLOCKED:([a-z0-9_]+)' "$PARAMETER_BUILDER" || fail "Temporal readiness reason token contract is missing"
-grep -Fq 'TEMPORAL_PRECHECK_RESULT=$(sudo timeout 15s "${TEMPORAL_READINESS_PATH}" 2>&1 || true)' "$PARAMETER_BUILDER" || fail "Temporal readiness stderr capture is missing"
-if grep -Fq 'TEMPORAL_PRECHECK_RESULT=$(sudo timeout 15s "${TEMPORAL_READINESS_PATH}" 2>/dev/null' "$PARAMETER_BUILDER"; then
+grep -Fq 'TEMPORAL_PRECHECK_RESULT=$(sudo env AI_IMAGE_REFERENCE=' "$PARAMETER_BUILDER" || fail "Temporal readiness stderr capture is missing"
+grep -Fq ' timeout 15s "${TEMPORAL_READINESS_PATH}" 2>&1 || true)' "$PARAMETER_BUILDER" || fail "Temporal readiness stderr capture is missing"
+if grep -Fq 'TEMPORAL_PRECHECK_RESULT=$(sudo env AI_IMAGE_REFERENCE=' "$PARAMETER_BUILDER" && grep -Fq ' timeout 15s "${TEMPORAL_READINESS_PATH}" 2>/dev/null' "$PARAMETER_BUILDER"; then
   fail "Temporal readiness stderr must not be discarded before parsing"
 fi
 grep -Fq "TEMPORAL_PRECHECK=PASS" "$PARAMETER_BUILDER" || fail "Temporal readiness success marker is missing"
