@@ -37,20 +37,26 @@ grep -Fq 'SMOKE_SOURCE="$ROOT_DIR/ops/monitoring/smoke-check.sh"' "$PARAMETER_BU
 grep -Fq 'SMOKE_SOURCE_SHA256=$(sha256sum "$SMOKE_SOURCE"' "$PARAMETER_BUILDER" || fail "source digest preflight is missing"
 grep -Fq 'SMOKE_SOURCE_BASE64=$(base64 < "$SMOKE_SOURCE"' "$PARAMETER_BUILDER" || fail "source base64 preflight is missing"
 grep -Fq 'TEMPORAL_READINESS_PATH=/usr/local/sbin/bukae-temporal-only-readiness' "$PARAMETER_BUILDER" || fail "Temporal readiness preflight path is missing"
-grep -Fq 'TEMPORAL_PRECHECK_ATTEMPTS=24' "$PARAMETER_BUILDER" || fail "Temporal readiness preflight bound is missing"
-grep -Fq 'sudo timeout 3s "${TEMPORAL_READINESS_PATH}"' "$PARAMETER_BUILDER" || fail "Temporal readiness timeout is missing"
+grep -Fq 'TEMPORAL_PRECHECK_ATTEMPTS=8' "$PARAMETER_BUILDER" || fail "Temporal readiness preflight bound is missing"
+grep -Fq 'sudo timeout 15s "${TEMPORAL_READINESS_PATH}"' "$PARAMETER_BUILDER" || fail "Temporal readiness timeout is missing"
+grep -Fq 'if [ "${TEMPORAL_PRECHECK_ATTEMPT}" -lt "${TEMPORAL_PRECHECK_ATTEMPTS}" ]; then sleep 2; fi' "$PARAMETER_BUILDER" || fail "Temporal readiness retry sleep is missing"
 grep -Fq "TEMPORAL_PRECHECK=BLOCKED" "$PARAMETER_BUILDER" || fail "Temporal readiness fail-closed marker is missing"
 grep -Fq 'TEMPORAL_PRECHECK=BLOCKED reason=%s' "$PARAMETER_BUILDER" || fail "Temporal readiness reason marker is missing"
 grep -Fq 'TEMPORAL_PRECHECK_REASON_CANDIDATE' "$PARAMETER_BUILDER" || fail "Temporal readiness reason capture is missing"
 grep -Fq 'BLOCKED:([a-z0-9_]+)' "$PARAMETER_BUILDER" || fail "Temporal readiness reason token contract is missing"
-grep -Fq 'TEMPORAL_PRECHECK_RESULT=$(sudo timeout 3s "${TEMPORAL_READINESS_PATH}" 2>&1 || true)' "$PARAMETER_BUILDER" || fail "Temporal readiness stderr capture is missing"
-if grep -Fq 'TEMPORAL_PRECHECK_RESULT=$(sudo timeout 3s "${TEMPORAL_READINESS_PATH}" 2>/dev/null' "$PARAMETER_BUILDER"; then
+grep -Fq 'TEMPORAL_PRECHECK_RESULT=$(sudo timeout 15s "${TEMPORAL_READINESS_PATH}" 2>&1 || true)' "$PARAMETER_BUILDER" || fail "Temporal readiness stderr capture is missing"
+if grep -Fq 'TEMPORAL_PRECHECK_RESULT=$(sudo timeout 15s "${TEMPORAL_READINESS_PATH}" 2>/dev/null' "$PARAMETER_BUILDER"; then
   fail "Temporal readiness stderr must not be discarded before parsing"
 fi
 grep -Fq "TEMPORAL_PRECHECK=PASS" "$PARAMETER_BUILDER" || fail "Temporal readiness success marker is missing"
 if grep -Fq 'echo "${TEMPORAL_PRECHECK_RESULT}"' "$PARAMETER_BUILDER"; then
   fail "Temporal readiness output must remain sanitized"
 fi
+TEMPORAL_PRECHECK_ATTEMPTS_FIXTURE=8
+TEMPORAL_PRECHECK_TIMEOUT_SECONDS_FIXTURE=15
+TEMPORAL_PRECHECK_SLEEP_SECONDS_FIXTURE=2
+TEMPORAL_PRECHECK_BUDGET_SECONDS=$((TEMPORAL_PRECHECK_ATTEMPTS_FIXTURE * TEMPORAL_PRECHECK_TIMEOUT_SECONDS_FIXTURE + (TEMPORAL_PRECHECK_ATTEMPTS_FIXTURE - 1) * TEMPORAL_PRECHECK_SLEEP_SECONDS_FIXTURE))
+[[ "$TEMPORAL_PRECHECK_BUDGET_SECONDS" -eq 134 ]] || fail "Temporal readiness timeout budget is invalid"
 
 send_command_line=$(grep -nF 'aws ssm send-command' "$WORKFLOW_FILE" | head -1 | cut -d: -f1)
 empty_guard_line=$(grep -nF 'if [[ -z "${COMMAND_ID}"' "$WORKFLOW_FILE" | head -1 | cut -d: -f1)
