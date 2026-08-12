@@ -694,6 +694,41 @@
       ],
       "title": "Benchmark Invalid URL Type Hits",
       "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "Loki"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 33
+      },
+      "id": 12,
+      "options": {
+        "dedupStrategy": "none",
+        "enableLogDetails": true,
+        "prettifyJSON": false,
+        "showCommonLabels": false,
+        "showLabels": false,
+        "showTime": true,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "Loki"
+          },
+          "expr": "{service=\"bukae-ai-worker\",host_role=\"api\",source=\"docker\",log_type=\"worker\"} |~ \"${reference_analysis_id:raw}\"",
+          "refId": "A"
+        }
+      ],
+      "title": "Worker Logs By Reference Analysis ID",
+      "type": "logs"
     }
   ],
   "refresh": "30s",
@@ -706,6 +741,20 @@
   ],
   "templating": {
     "list": [
+      {
+        "current": {
+          "selected": false,
+          "text": "^$",
+          "value": "^$"
+        },
+        "hide": 0,
+        "label": "Reference Analysis ID",
+        "name": "reference_analysis_id",
+        "options": [],
+        "query": "^$",
+        "regex": "^(?:\\^\\$|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+        "type": "textbox"
+      },
       {
         "current": {
           "selected": false,
