@@ -24,6 +24,7 @@ need "$WORKFLOW" '--cli-input-json "file://$REQUEST_FILE"'
 ! grep -Fq -- '--parameters "$PARAMETERS_JSON"' "$WORKFLOW" || fail 'workflow must not pass generated JSON as a shell argument'
 need "$BUILDER" 'MAX_SSM_COMMAND_CHARS=4096'
 need "$BUILDER" 'MAX_SSM_PARAMETERS_JSON_BYTES=48000'
+need "$BUILDER" 'set -Eeuo pipefail'
 need "$BUILDER" 'STATE=INSTALLING'
 need "$BUILDER" 'timeout --signal=TERM 290'
 need "$BUILDER" 'PHASE_DEADLINE_MONOTONIC'
@@ -65,6 +66,10 @@ jq -e '
   and all(.Parameters.commands[]; type == "string" and length > 0 and length <= 4096)
   and (.Parameters.executionTimeout == ["360"])
 ' "$REQUEST_FILE" >/dev/null || fail 'assembled request JSON contract failed'
+outer_prelude=$(jq -r '.Parameters.commands[0]' "$REQUEST_FILE")
+[[ "$outer_prelude" == 'set -eu' ]] || fail 'SSM outer prelude must be POSIX-safe set -eu'
+[[ "$outer_prelude" != *pipefail* ]] || fail 'SSM outer prelude must not use pipefail'
+printf '%s\n' "$outer_prelude" | /bin/sh -n || fail 'SSM outer prelude is not /bin/sh compatible'
 [[ 4096 -le 4096 ]] || fail '4096 command fixture must be accepted'
 [[ 4097 -gt 4096 ]] || fail '4097 command fixture must be rejected'
 
