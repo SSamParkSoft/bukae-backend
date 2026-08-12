@@ -72,6 +72,20 @@ public class AuthService {
         log.info("[AUTH] 리프레시 세션 무효화 완료 - UserID: {}", userId);
     }
 
+    @Transactional
+    public TokenReissueResult issueLoginTokens(User user, HttpServletRequest request) {
+        Authentication authentication = createAuthentication(user);
+        RefreshSessionService.IssuedRefreshToken issuedRefreshToken = refreshSessionService.issueForLogin(
+                user.getId(), request);
+        String accessToken = tokenProvider.generateAccessToken(authentication);
+
+        return TokenReissueResult.of(
+                accessToken,
+                accessTokenExpirationMs / 1000,
+                issuedRefreshToken.rawToken(),
+                issuedRefreshToken.expiresInSeconds());
+    }
+
     private Authentication createAuthentication(User user) {
         UserPrincipal principal = UserPrincipal.create(user, null);
         return new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities());

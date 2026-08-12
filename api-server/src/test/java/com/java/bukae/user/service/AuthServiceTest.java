@@ -53,6 +53,34 @@ class AuthServiceTest {
     }
 
     @Nested
+    @DisplayName("로그인 토큰 발급 로직 (Test Login)")
+    class LoginTokenTest {
+
+        @Test
+        void issueLoginTokens_shouldReuseRefreshSessionAndExistingJwtResponse() {
+            UUID userId = UUID.randomUUID();
+            User user = User.builder()
+                    .id(userId)
+                    .email("test@example.com")
+                    .name("Test User")
+                    .status(UserStatus.ACTIVE)
+                    .build();
+            given(refreshSessionService.issueForLogin(userId, null))
+                    .willReturn(new RefreshSessionService.IssuedRefreshToken("refresh", 604800L, 1L));
+            given(tokenProvider.generateAccessToken(nullable(Authentication.class))).willReturn("access");
+
+            TokenReissueResult result = authService.issueLoginTokens(user, null);
+
+            assertThat(result.accessToken()).isEqualTo("access");
+            assertThat(result.accessExpiresIn()).isEqualTo(1800L);
+            assertThat(result.refreshToken()).isEqualTo("refresh");
+            assertThat(result.refreshExpiresIn()).isEqualTo(604800L);
+            verify(refreshSessionService).issueForLogin(userId, null);
+            verify(tokenProvider).generateAccessToken(nullable(Authentication.class));
+        }
+    }
+
+    @Nested
     @DisplayName("토큰 재발급 로직 (Reissue)")
     class ReissueTokenTest {
 
