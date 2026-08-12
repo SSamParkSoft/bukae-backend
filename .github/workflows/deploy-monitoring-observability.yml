@@ -1,0 +1,104 @@
+name: Deploy Monitoring Observability
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'ops/monitoring/**'
+      - 'scripts/build_monitoring_observability_ssm_parameters.sh'
+      - 'scripts/check_deploy_monitoring_observability_workflow.sh'
+      - 'scripts/test_alloy_worker_observability_contract.sh'
+      - 'scripts/test_loki_readiness.sh'
+      - '.github/workflows/deploy-monitoring-observability.yml'
+  push:
+    branches: [ "main" ]
+    paths:
+      - 'ops/monitoring/**'
+      - 'scripts/build_monitoring_observability_ssm_parameters.sh'
+      - 'scripts/check_deploy_monitoring_observability_workflow.sh'
+      - 'scripts/test_alloy_worker_observability_contract.sh'
+      - 'scripts/test_loki_readiness.sh'
+      - '.github/workflows/deploy-monitoring-observability.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-monitoring-observability-main
+  cancel-in-progress: false
+
+jobs:
+  classify:
+    runs-on: ubuntu-latest
+    outputs:
+      apply: ${{ steps.classify.outputs.apply }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
+            echo 'apply=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$EVENT_NAME" != push || -z "$BEFORE" || "$BEFORE" =~ ^0+$ ]] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            echo 'apply=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changes=$(git diff --name-only "$BEFORE" "$GITHUB_SHA") || { echo 'apply=true' >> "$GITHUB_OUTPUT"; exit 0; }
+          if grep -Eq '^(ops/monitoring/|scripts/build_monitoring_observability_ssm_parameters.sh$|\.github/workflows/deploy-monitoring-observability.yml$)' <<< "$changes"; then
+            echo 'apply=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'apply=false' >> "$GITHUB_OUTPUT"
+          fi
+
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/test_alloy_worker_observability_contract.sh
+      - run: bash scripts/test_loki_readiness.sh
+      - run: bash scripts/check_deploy_monitoring_observability_workflow.sh
+      - run: jq -e . ops/monitoring/grafana/dashboards/bukae-failure-investigation.json >/dev/null
+      - run: bash -n scripts/build_monitoring_observability_ssm_parameters.sh scripts/check_deploy_monitoring_observability_workflow.sh
+      - run: git diff --check
+
+  apply-monitoring:
+    if: github.event_name != 'pull_request' && needs.classify.outputs.apply == 'true'
+    needs: [classify, verify]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+      - name: Apply monitoring artifacts through SSM
+        env:
+          EC2_API_INSTANCE_ID: ${{ secrets.EC2_API_INSTANCE_ID }}
+        run: |
+          set -euo pipefail
+          PARAMETERS_JSON=$(scripts/build_monitoring_observability_ssm_parameters.sh)
+          jq -e '.commands | type == "array" and length > 0 and all(.[]; type == "string" and length > 0 and length <= 4096)' <<< "$PARAMETERS_JSON" >/dev/null
+          COMMAND_ID=$(aws ssm send-command --document-name AWS-RunShellScript --targets "Key=instanceids,Values=$EC2_API_INSTANCE_ID" --comment 'Deploy monitoring observability artifacts' --parameters "$PARAMETERS_JSON" --query 'Command.CommandId' --output text)
+          [[ -n "$COMMAND_ID" && "$COMMAND_ID" != None && "$COMMAND_ID" != null ]]
+          deadline=$((SECONDS + 420))
+          status=Pending
+          invocation=''
+          while (( SECONDS < deadline )); do
+            invocation=$(timeout 10 aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "$EC2_API_INSTANCE_ID" --output json 2>/dev/null || true)
+            if [[ -n "$invocation" ]]; then status=$(jq -r '.Status // "Pending"' <<< "$invocation"); fi
+            case "$status" in Success|Cancelled|TimedOut|Failed) break ;; esac
+            sleep 5
+          done
+          [[ -n "$invocation" ]] || { echo 'MONITORING_DELIVERY=FAILED reason=SSM_STATUS'; exit 1; }
+          output=$(jq -r '(.StandardOutputContent // "") + "\n" + (.StandardErrorContent // "")' <<< "$invocation")
+          printf '%s\n' "$output" | grep -E '^(ALLOY_AI_WORKER_SOCKET_PROOF|MONITORING_(ARTIFACT_SYNC|DELIVERY|ROLLBACK_INTEGRITY|OBSERVABILITY))=' || true
+          marker_count=$(printf '%s\n' "$output" | grep -Ec '^MONITORING_DELIVERY=(PASS|SKIPPED reason=[A-Z0-9_]+)$' || true)
+          [[ "$status" == Success && "$marker_count" == 1 ]] || exit 1
