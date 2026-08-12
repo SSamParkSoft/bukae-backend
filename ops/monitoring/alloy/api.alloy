@@ -7,7 +7,7 @@ discovery.relabel "bukae_containers" {
 
   rule {
     source_labels = ["__meta_docker_container_name"]
-    regex         = "/?(bukae-api-server|bukae-prometheus|bukae-grafana|bukae-node-exporter|bukae-cadvisor|bukae-loki|bukae-alloy-api)"
+    regex         = "/?(bukae-api-server|bukae-ai-worker|bukae-prometheus|bukae-grafana|bukae-node-exporter|bukae-cadvisor|bukae-loki|bukae-alloy-api)"
     action        = "keep"
   }
 
@@ -52,6 +52,13 @@ discovery.relabel "bukae_containers" {
 
   rule {
     source_labels = ["container"]
+    regex         = "bukae-ai-worker"
+    target_label  = "service"
+    replacement   = "bukae-ai-worker"
+  }
+
+  rule {
+    source_labels = ["container"]
     regex         = "bukae-(prometheus|grafana|node-exporter|cadvisor|loki|alloy-api)"
     target_label  = "service"
     replacement   = "monitoring"
@@ -62,6 +69,13 @@ discovery.relabel "bukae_containers" {
     regex         = "bukae-api-server"
     target_label  = "log_type"
     replacement   = "application"
+  }
+
+  rule {
+    source_labels = ["container"]
+    regex         = "bukae-ai-worker"
+    target_label  = "log_type"
+    replacement   = "worker"
   }
 
   rule {

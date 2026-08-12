@@ -294,6 +294,38 @@ query_loki() {
   fi
 }
 
+query_loki_worker_observability() {
+  local query='sum(count_over_time({service="bukae-ai-worker",host_role="api",source="docker",log_type="worker"}[5m]))'
+  local body count
+
+  if ! body="$(curl -G -fsS --max-time 5 "$LOKI_URL/loki/api/v1/query" --data-urlencode "query=$query")"; then
+    warn 'AI_WORKER_LOG_OBSERVABILITY=BLOCKED reason=LOKI_TRANSPORT'
+    return 0
+  fi
+
+  if ! count="$(printf '%s' "$body" | jq -er '
+    if .status == "success"
+      and (.data.resultType == "vector")
+      and (.data.result | type == "array" and length == 1)
+      and (.data.result[0].value | type == "array" and length == 2)
+      and (.data.result[0].value[1] | type == "string")
+      and (.data.result[0].value[1] | test("^(0|[1-9][0-9]*)$"))
+    then .data.result[0].value[1]
+    else error("invalid worker observability result")
+    end
+  ' 2>/dev/null)"; then
+    warn 'AI_WORKER_LOG_OBSERVABILITY=BLOCKED reason=LOKI_QUERY'
+    return 0
+  fi
+
+  if [[ "$count" == 0 ]]; then
+    warn 'AI_WORKER_LOG_OBSERVABILITY=BLOCKED reason=WORKER_LOG_STREAM_ABSENT'
+  else
+    ok 'AI_WORKER_LOG_OBSERVABILITY=PASS'
+  fi
+  return 0
+}
+
 check_api_docker_log_rotation() {
   if ! command -v docker >/dev/null 2>&1; then
     warn "docker command missing; skipping API Docker log rotation check"
@@ -353,6 +385,7 @@ main() {
   query_loki 'sum(count_over_time({service="api-server"}[5m]))'
   query_loki 'sum(count_over_time({service="monitoring"}[5m]))'
   query_loki 'sum(count_over_time({service="nginx"}[5m]))'
+  query_loki_worker_observability
   check_api_docker_log_rotation
 
   if (( failures > 0 )); then
