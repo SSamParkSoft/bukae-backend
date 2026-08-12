@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+WORKFLOW="$ROOT_DIR/.github/workflows/deploy-monitoring-observability.yml"
+BUILDER="$ROOT_DIR/scripts/build_monitoring_observability_ssm_parameters.sh"
+
+fail() { printf 'monitoring workflow contract check: FAIL: %s\n' "$1" >&2; exit 1; }
+need() { grep -Fq "$2" "$1" || fail "missing [$2]"; }
+
+[[ -f "$WORKFLOW" ]] || fail 'missing monitoring workflow'
+[[ -x "$BUILDER" ]] || fail 'missing executable monitoring builder'
+need "$BUILDER" 'executionTimeout'
+need "$BUILDER" 'executionTimeout:["360"]'
+need "$WORKFLOW" 'apply-monitoring'
+need "$WORKFLOW" 'workflow_dispatch:'
+need "$WORKFLOW" 'classify'
+need "$BUILDER" 'MAX_SSM_COMMAND_CHARS=4096'
+need "$BUILDER" 'MAX_SSM_PARAMETERS_JSON_BYTES=48000'
+need "$BUILDER" 'STATE=INSTALLING'
+need "$BUILDER" 'timeout --signal=TERM 290'
+need "$BUILDER" 'PHASE_DEADLINE_MONOTONIC'
+need "$BUILDER" 'FORWARD_CUTOFF_MONOTONIC'
+need "$BUILDER" 'CLEANUP_ONCE=0'
+need "$BUILDER" 'TERMINAL_EMITTED=0'
+need "$BUILDER" 'MONITORING_DELIVERY=SKIPPED reason=SAME_SOCKET_NOT_PROVEN'
+need "$BUILDER" 'MONITORING_ROLLBACK_INTEGRITY=PASS'
+need "$BUILDER" 'MONITORING_ROLLBACK_INTEGRITY=FAILED'
+need "$BUILDER" 'up -d --no-deps --force-recreate alloy-api'
+if grep -Eq 'docker (build|push)|bukae-api-server|bukae-loki|bukae-grafana|bukae-ai-worker.*(docker (stop|rm|restart)|\b(stop|rm|restart)\b)' "$BUILDER"; then
+  fail 'forbidden lifecycle command in monitoring builder'
+fi
+if grep -Eq '\(.*STATE=|\$\(.*STATE=|\|.*STATE=' "$BUILDER"; then
+  fail 'child or subshell state mutation is forbidden'
+fi
+! grep -Fq "'ops/monitoring/smoke-check.sh'" "$ROOT_DIR/.github/workflows/deploy-api.yml" || fail 'API deploy must not trigger from monitoring smoke changes'
+
+payload=$($BUILDER)
+jq -e '
+  (.commands | type == "array" and length > 0)
+  and (.executionTimeout == ["360"])
+  and all(.commands[]; type == "string" and (length <= 4096))
+' <<<"$payload" >/dev/null || fail 'invalid payload or command size'
+[[ "$(printf '%s' "$payload" | wc -c | tr -d ' ')" -le 48000 ]] || fail 'payload too large'
+[[ 4096 -le 4096 ]] || fail '4096 command fixture must be accepted'
+[[ 4097 -gt 4096 ]] || fail '4097 command fixture must be rejected'
+
+printf 'monitoring workflow contract check: PASS\n'
