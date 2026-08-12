@@ -206,7 +206,7 @@ RUNNER=${RUNNER//__DASHBOARD_SHA__/$DASHBOARD_SHA}
 RUNNER=${RUNNER//__SMOKE_SHA__/$SMOKE_SHA}
 RUNNER_B64=$(printf '%s' "$RUNNER" | gzip -n -c | base64 | tr -d '\r\n')
 
-commands=('set -euo pipefail' 'RUNNER_B64_FILE=$(mktemp /var/tmp/bukae-monitoring-runner.XXXXXX)')
+commands=('set -eu' 'RUNNER_B64_FILE=$(mktemp /var/tmp/bukae-monitoring-runner.XXXXXX)')
 for ((offset=0; offset<${#RUNNER_B64}; offset+=3000)); do
   commands+=("printf '%s' '${RUNNER_B64:offset:3000}' >> \"\$RUNNER_B64_FILE\"")
 done
