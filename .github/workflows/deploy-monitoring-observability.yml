@@ -86,7 +86,13 @@ jobs:
           set -euo pipefail
           PARAMETERS_JSON=$(scripts/build_monitoring_observability_ssm_parameters.sh)
           jq -e '.commands | type == "array" and length > 0 and all(.[]; type == "string" and length > 0 and length <= 4096)' <<< "$PARAMETERS_JSON" >/dev/null
-          COMMAND_ID=$(aws ssm send-command --document-name AWS-RunShellScript --targets "Key=instanceids,Values=$EC2_API_INSTANCE_ID" --comment 'Deploy monitoring observability artifacts' --parameters "$PARAMETERS_JSON" --query 'Command.CommandId' --output text)
+          REQUEST_FILE=$(mktemp)
+          trap 'rm -f "$REQUEST_FILE"' EXIT
+          jq -cn --arg instance_id "$EC2_API_INSTANCE_ID" --argjson parameters "$PARAMETERS_JSON" \
+            '{DocumentName:"AWS-RunShellScript",Targets:[{Key:"instanceids",Values:[$instance_id]}],Comment:"Deploy monitoring observability artifacts",Parameters:$parameters}' \
+            > "$REQUEST_FILE"
+          jq -e '.DocumentName == "AWS-RunShellScript" and (.Targets | length == 1) and (.Parameters.commands | length > 0)' "$REQUEST_FILE" >/dev/null
+          COMMAND_ID=$(aws ssm send-command --cli-input-json "file://$REQUEST_FILE" --query 'Command.CommandId' --output text)
           [[ -n "$COMMAND_ID" && "$COMMAND_ID" != None && "$COMMAND_ID" != null ]]
           deadline=$((SECONDS + 420))
           status=Pending

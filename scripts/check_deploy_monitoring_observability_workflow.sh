@@ -6,7 +6,7 @@ WORKFLOW="$ROOT_DIR/.github/workflows/deploy-monitoring-observability.yml"
 BUILDER="$ROOT_DIR/scripts/build_monitoring_observability_ssm_parameters.sh"
 
 fail() { printf 'monitoring workflow contract check: FAIL: %s\n' "$1" >&2; exit 1; }
-need() { grep -Fq "$2" "$1" || fail "missing [$2]"; }
+need() { grep -Fq -- "$2" "$1" || fail "missing [$2]"; }
 
 [[ -f "$WORKFLOW" ]] || fail 'missing monitoring workflow'
 [[ -x "$BUILDER" ]] || fail 'missing executable monitoring builder'
@@ -15,6 +15,10 @@ need "$BUILDER" 'executionTimeout:["360"]'
 need "$WORKFLOW" 'apply-monitoring'
 need "$WORKFLOW" 'workflow_dispatch:'
 need "$WORKFLOW" 'classify'
+need "$WORKFLOW" 'REQUEST_FILE=$(mktemp)'
+need "$WORKFLOW" 'trap '\''rm -f "$REQUEST_FILE"'\'' EXIT'
+need "$WORKFLOW" '--argjson parameters "$PARAMETERS_JSON"'
+need "$WORKFLOW" '--cli-input-json "file://$REQUEST_FILE"'
 need "$BUILDER" 'MAX_SSM_COMMAND_CHARS=4096'
 need "$BUILDER" 'MAX_SSM_PARAMETERS_JSON_BYTES=48000'
 need "$BUILDER" 'STATE=INSTALLING'
@@ -34,6 +38,7 @@ if grep -Eq '\(.*STATE=|\$\(.*STATE=|\|.*STATE=' "$BUILDER"; then
   fail 'child or subshell state mutation is forbidden'
 fi
 ! grep -Fq "'ops/monitoring/smoke-check.sh'" "$ROOT_DIR/.github/workflows/deploy-api.yml" || fail 'API deploy must not trigger from monitoring smoke changes'
+! grep -Fq -- '--parameters "$PARAMETERS_JSON"' "$WORKFLOW" || fail 'SSM parameters must use the assembled request file'
 
 payload=$($BUILDER)
 jq -e '
