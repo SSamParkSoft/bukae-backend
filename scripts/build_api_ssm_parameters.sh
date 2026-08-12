@@ -129,7 +129,41 @@ if [ -x "$SMOKE_PATH" ]; then
 else
   fail_smoke_source_sync
 fi
-sudo docker image prune -af --filter until=24h
+API_IMAGE_REPOSITORY='__API_IMAGE__'
+API_IMAGE_DEPLOYED_REF="${API_IMAGE_REPOSITORY}:__API_IMAGE_TAG__"
+API_RUNNING_IMAGE_ID=$(sudo docker inspect --format='{{.Image}}' bukae-api-server 2>/dev/null || true)
+API_DEPLOYED_IMAGE_ID=$(sudo docker image inspect --format='{{.Id}}' "${API_IMAGE_DEPLOYED_REF}" 2>/dev/null || true)
+if [ -z "${API_RUNNING_IMAGE_ID}" ] || [ -z "${API_DEPLOYED_IMAGE_ID}" ] || [ "${API_RUNNING_IMAGE_ID}" != "${API_DEPLOYED_IMAGE_ID}" ]; then
+  echo 'API_IMAGE_RETENTION=BLOCKED reason=RUNNING_IMAGE_MISMATCH'
+  exit 1
+fi
+API_RETENTION_REPOSITORY_IDS=$(sudo docker image ls --no-trunc --format '{{.Repository}} {{.ID}}' "${API_IMAGE_REPOSITORY}" 2>/dev/null | awk -v repository="${API_IMAGE_REPOSITORY}" '$1 == repository { print $2 }' | sort -u)
+API_IMAGES_REMOVED=0
+for API_RETENTION_CANDIDATE_ID in ${API_RETENTION_REPOSITORY_IDS}; do
+  if [ "${API_RETENTION_CANDIDATE_ID}" = "${API_RUNNING_IMAGE_ID}" ]; then
+    continue
+  fi
+  if [ -n "$(sudo docker container ls -aq --filter "ancestor=${API_RETENTION_CANDIDATE_ID}" 2>/dev/null || true)" ]; then
+    echo 'API_IMAGE_RETENTION=BLOCKED reason=IMAGE_IN_USE'
+    exit 1
+  fi
+done
+for API_RETENTION_CANDIDATE_ID in ${API_RETENTION_REPOSITORY_IDS}; do
+  if [ "${API_RETENTION_CANDIDATE_ID}" = "${API_RUNNING_IMAGE_ID}" ]; then
+    continue
+  fi
+  if ! sudo docker image rm "${API_RETENTION_CANDIDATE_ID}" >/dev/null 2>&1; then
+    echo 'API_IMAGE_RETENTION=BLOCKED reason=IMAGE_REMOVE_FAILED'
+    exit 1
+  fi
+  API_IMAGES_REMOVED=$((API_IMAGES_REMOVED + 1))
+done
+API_RETENTION_FINAL_IDS=$(sudo docker image ls --no-trunc --format '{{.Repository}} {{.ID}}' "${API_IMAGE_REPOSITORY}" 2>/dev/null | awk -v repository="${API_IMAGE_REPOSITORY}" '$1 == repository { print $2 }' | sort -u)
+if [ "${API_RETENTION_FINAL_IDS}" != "${API_RUNNING_IMAGE_ID}" ]; then
+  echo 'API_IMAGE_RETENTION=BLOCKED reason=IMAGE_REMOVE_FAILED'
+  exit 1
+fi
+echo "API_IMAGE_RETENTION=PASS removed_image_count=${API_IMAGES_REMOVED}"
 COMMANDS
 )
 

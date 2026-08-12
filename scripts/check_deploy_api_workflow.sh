@@ -52,6 +52,23 @@ grep -Fq "TEMPORAL_PRECHECK=PASS" "$PARAMETER_BUILDER" || fail "Temporal readine
 if grep -Fq 'echo "${TEMPORAL_PRECHECK_RESULT}"' "$PARAMETER_BUILDER"; then
   fail "Temporal readiness output must remain sanitized"
 fi
+grep -Fq "API_IMAGE_REPOSITORY='__API_IMAGE__'" "$PARAMETER_BUILDER" || fail "API image repository retention scope is missing"
+grep -Fq "API_IMAGE_DEPLOYED_REF=\"\${API_IMAGE_REPOSITORY}:__API_IMAGE_TAG__\"" "$PARAMETER_BUILDER" || fail "deployed API image reference is missing"
+grep -Fq "sudo docker inspect --format='{{.Image}}' bukae-api-server" "$PARAMETER_BUILDER" || fail "running API image identity check is missing"
+grep -Fq "sudo docker image inspect --format='{{.Id}}' \"\${API_IMAGE_DEPLOYED_REF}\"" "$PARAMETER_BUILDER" || fail "deployed API image identity check is missing"
+grep -Fq "sudo docker image ls --no-trunc --format '{{.Repository}} {{.ID}}' \"\${API_IMAGE_REPOSITORY}\"" "$PARAMETER_BUILDER" || fail "repository-scoped API image listing is missing"
+grep -Fq 'sudo docker container ls -aq --filter "ancestor=${API_RETENTION_CANDIDATE_ID}"' "$PARAMETER_BUILDER" || fail "API image in-use preflight is missing"
+grep -Fq 'sudo docker image rm "${API_RETENTION_CANDIDATE_ID}"' "$PARAMETER_BUILDER" || fail "non-force API image removal is missing"
+grep -Fq 'API_IMAGE_RETENTION=PASS removed_image_count=${API_IMAGES_REMOVED}' "$PARAMETER_BUILDER" || fail "API image retention success marker is missing"
+grep -Fq 'API_IMAGE_RETENTION=BLOCKED reason=RUNNING_IMAGE_MISMATCH' "$PARAMETER_BUILDER" || fail "running image mismatch marker is missing"
+grep -Fq 'API_IMAGE_RETENTION=BLOCKED reason=IMAGE_IN_USE' "$PARAMETER_BUILDER" || fail "image-in-use marker is missing"
+grep -Fq 'API_IMAGE_RETENTION=BLOCKED reason=IMAGE_REMOVE_FAILED' "$PARAMETER_BUILDER" || fail "image removal failure marker is missing"
+if grep -Fq 'docker image prune' "$PARAMETER_BUILDER"; then
+  fail "broad Docker image prune must not be used for API retention"
+fi
+if grep -Eq 'docker image rm[[:space:]]+(-f|--force)' "$PARAMETER_BUILDER"; then
+  fail "API image retention must not force-remove images"
+fi
 TEMPORAL_PRECHECK_ATTEMPTS_FIXTURE=8
 TEMPORAL_PRECHECK_TIMEOUT_SECONDS_FIXTURE=15
 TEMPORAL_PRECHECK_SLEEP_SECONDS_FIXTURE=2
@@ -126,7 +143,15 @@ jq -e '
     and any($commands[]; contains("chown"))
     and any($commands[]; contains("chmod 0755"))
     and any($commands[]; contains("mv -f"))
-    and any($commands[]; contains("docker image prune")))
+    and any($commands[]; contains("API_IMAGE_RETENTION=PASS removed_image_count=${API_IMAGES_REMOVED}"))
+    and any($commands[]; contains("API_IMAGE_RETENTION=BLOCKED reason=RUNNING_IMAGE_MISMATCH"))
+    and any($commands[]; contains("API_IMAGE_RETENTION=BLOCKED reason=IMAGE_IN_USE"))
+    and any($commands[]; contains("API_IMAGE_RETENTION=BLOCKED reason=IMAGE_REMOVE_FAILED"))
+    and any($commands[]; contains("docker image ls --no-trunc"))
+    and any($commands[]; contains("docker container ls -aq --filter"))
+    and any($commands[]; contains("docker image rm \"${API_RETENTION_CANDIDATE_ID}\""))
+    and ([$commands[] | select(contains("docker image prune"))] | length == 0)
+    and ([$commands[] | select(test("docker image rm[[:space:]]+(-f|--force)"))] | length == 0))
 ' <<<"$parameters_json" >/dev/null || fail "builder emitted invalid or incomplete source-sync contract"
 
 command_index() {
@@ -145,9 +170,10 @@ staged_digest_index=$(command_index 'SMOKE_CHECK_SOURCE_SYNC=STAGED_SHA256_VERIF
 installed_digest_index=$(command_index 'SMOKE_CHECK_SOURCE_SYNC=INSTALLED_SHA256_VERIFIED')
 smoke_invocation_marker='SMOKE_CHECK_SOURCE_SYNC=INVOKING'
 smoke_index=$(command_index "$smoke_invocation_marker")
-prune_index=$(command_index 'sudo docker image prune')
-[[ -n "$lock_index" && -n "$health_index" && -n "$readiness_index" && -n "$temporal_precheck_index" && -n "$api_stop_index" && -n "$api_start_index" && -n "$stage_index" && -n "$staged_digest_index" && -n "$installed_digest_index" && -n "$smoke_index" && -n "$prune_index" ]] || fail "source-sync ordering markers are missing"
-(( lock_index < temporal_precheck_index && temporal_precheck_index < api_stop_index && api_stop_index < api_start_index && api_start_index < health_index && health_index < readiness_index && readiness_index < stage_index && stage_index < staged_digest_index && staged_digest_index < installed_digest_index && installed_digest_index < smoke_index && smoke_index < prune_index )) || fail "source-sync command order is invalid"
+retention_index=$(command_index 'API_IMAGE_RETENTION=PASS removed_image_count=${API_IMAGES_REMOVED}')
+[[ -n "$lock_index" && -n "$health_index" && -n "$readiness_index" && -n "$temporal_precheck_index" && -n "$api_stop_index" && -n "$api_start_index" && -n "$stage_index" && -n "$staged_digest_index" && -n "$installed_digest_index" && -n "$smoke_index" && -n "$retention_index" ]] || fail "source-sync ordering markers are missing"
+(( lock_index < temporal_precheck_index && temporal_precheck_index < api_stop_index && api_stop_index < api_start_index && api_start_index < health_index && health_index < readiness_index && readiness_index < stage_index && stage_index < staged_digest_index && staged_digest_index < installed_digest_index && installed_digest_index < smoke_index && smoke_index < retention_index )) || fail "source-sync command order is invalid"
 [[ "$(jq -r --arg marker "$smoke_invocation_marker" '[.commands[] | select(contains($marker))] | length' <<<"$parameters_json")" == "1" ]] || fail "smoke invocation must occur exactly once"
+[[ "$(jq -r '[.commands[] | select(contains("API_IMAGE_RETENTION=PASS removed_image_count=${API_IMAGES_REMOVED}"))] | length' <<<"$parameters_json")" == "1" ]] || fail "API image retention must occur exactly once"
 
 echo "deploy workflow contract check: PASS"
