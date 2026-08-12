@@ -6,9 +6,11 @@ import com.java.bukae.security.csrf.RefreshOriginValidator;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.security.util.CookieUtils;
 import com.java.bukae.user.controller.docs.AuthControllerDocs;
+import com.java.bukae.user.dto.auth.LoginRequest;
 import com.java.bukae.user.dto.auth.TokenReissueResult;
 import com.java.bukae.user.dto.auth.TokenResponse;
 import com.java.bukae.user.service.auth.AuthService;
+import com.java.bukae.user.service.auth.TestLoginService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -16,6 +18,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.RequestBody;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -27,7 +31,20 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController implements AuthControllerDocs {
 
     private final AuthService authService;
+    private final TestLoginService testLoginService;
     private final RefreshOriginValidator refreshOriginValidator;
+
+    @Override
+    @PostMapping("/login")
+    public ResponseEntity<TokenResponse> login(
+            @Valid @RequestBody LoginRequest request,
+            HttpServletRequest httpRequest,
+            HttpServletResponse response) {
+        TokenReissueResult result = testLoginService.login(request, httpRequest);
+        CookieUtils.addCookie(httpRequest, response, "refresh_token", result.refreshToken(),
+                result.refreshExpiresIn());
+        return ResponseEntity.ok(result.toTokenResponse());
+    }
 
     @Override
     @PostMapping("/refresh")

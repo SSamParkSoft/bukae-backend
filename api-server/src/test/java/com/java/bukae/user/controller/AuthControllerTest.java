@@ -12,6 +12,7 @@ import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
 import com.java.bukae.user.dto.auth.TokenReissueResult;
 import com.java.bukae.user.service.auth.AuthService;
+import com.java.bukae.user.service.auth.TestLoginService;
 import io.github.bucket4j.Bucket;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,6 +34,7 @@ import java.util.Collections;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -60,6 +62,8 @@ class AuthControllerTest {
 
         @MockitoBean
         private AuthService authService;
+        @MockitoBean
+        private TestLoginService testLoginService;
 
         // --- [Security Infrastructure Mocks] ---
         @MockitoBean
@@ -94,6 +98,59 @@ class AuthControllerTest {
                 Bucket mockBucket = Mockito.mock(Bucket.class);
                 given(mockBucket.tryConsume(1)).willReturn(true);
                 given(rateLimitConfig.resolveBucket()).willReturn(mockBucket);
+        }
+
+        @Nested
+        @DisplayName("Test Login API")
+        class LoginTest {
+
+                @Test
+                @DisplayName("login_shouldReturn200_andSetRefreshCookie: 고정 테스트 계정 로그인 성공 시 access token만 본문에 반환한다")
+                void login_shouldReturn200_andSetRefreshCookie() throws Exception {
+                        TokenReissueResult result = TokenReissueResult.of(
+                                        "login-access-token", 3600L, "login-refresh-token", 604800L);
+                        given(testLoginService.login(any(), any())).willReturn(result);
+
+                        mockMvc.perform(post("/api/v1/auth/login")
+                                        .contentType("application/json")
+                                        .content("{\"id\":\"test\",\"password\":\"test1234\"}")
+                                        .with(csrf()))
+                                        .andExpect(status().isOk())
+                                        .andExpect(jsonPath("$.accessToken").value("login-access-token"))
+                                        .andExpect(jsonPath("$.accessExpiresIn").value(3600))
+                                        .andExpect(jsonPath("$.tokenType").value("Bearer"))
+                                        .andExpect(jsonPath("$.refreshToken").doesNotExist())
+                                        .andExpect(jsonPath("$.refreshExpiresIn").doesNotExist())
+                                        .andExpect(cookie().value("refresh_token", "login-refresh-token"));
+                }
+
+                @Test
+                @DisplayName("login_shouldReturn400_withoutCredentialFields: 빈 credential 필드는 C001 validation response를 반환한다")
+                void login_shouldReturn400_withoutCredentialFields() throws Exception {
+                        mockMvc.perform(post("/api/v1/auth/login")
+                                        .contentType("application/json")
+                                        .content("{\"id\":\"\",\"password\":\"\"}")
+                                        .with(csrf()))
+                                        .andExpect(status().isBadRequest())
+                                        .andExpect(jsonPath("$.code").value("C001"));
+                }
+
+                @Test
+                @DisplayName("login_shouldReturn401_withoutCredentialEcho: 인증 실패는 generic A006 response를 반환한다")
+                void login_shouldReturn401_withoutCredentialEcho() throws Exception {
+                        given(testLoginService.login(any(), any()))
+                                        .willThrow(new com.java.bukae.exception.BusinessException(
+                                                        com.java.bukae.exception.ErrorCode.LOGIN_FAILED));
+
+                        mockMvc.perform(post("/api/v1/auth/login")
+                                        .contentType("application/json")
+                                        .content("{\"id\":\"wrong\",\"password\":\"wrong-secret\"}")
+                                        .with(csrf()))
+                                        .andExpect(status().isUnauthorized())
+                                        .andExpect(jsonPath("$.code").value("A006"))
+                                        .andExpect(jsonPath("$.message").value("아이디 또는 비밀번호가 올바르지 않습니다."))
+                                        .andExpect(jsonPath("$.validationErrors").doesNotExist());
+                }
         }
 
         @Nested

@@ -2,6 +2,7 @@ package com.java.bukae.user.controller.docs;
 
 import com.java.bukae.exception.ErrorResponse;
 import com.java.bukae.security.principal.UserPrincipal;
+import com.java.bukae.user.dto.auth.LoginRequest;
 import com.java.bukae.user.dto.auth.TokenResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -22,6 +23,18 @@ import org.springframework.http.ResponseEntity;
  */
 @Tag(name = "User - Auth", description = "사용자 인증 및 보안 관리 (토큰 발급/갱신/폐기)")
 public interface AuthControllerDocs {
+
+        @Operation(summary = "테스트 계정 로그인", description = """
+                        사전 프로비저닝된 단일 ACTIVE 테스트 사용자에 대해 로그인하고 JWT와 refresh cookie를 발급합니다.
+                        응답 본문에는 access token만 포함되며 refresh token은 HttpOnly cookie로만 내려갑니다.
+                        """)
+        @ApiResponses(value = {
+                        @ApiResponse(responseCode = "200", description = "로그인 성공", content = @Content(mediaType = "application/json", schema = @Schema(implementation = TokenResponse.class))),
+                        @ApiResponse(responseCode = "400", description = "입력값 오류", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
+                        @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+        })
+        ResponseEntity<TokenResponse> login(LoginRequest request, HttpServletRequest httpRequest,
+                        HttpServletResponse response);
 
         @Operation(summary = "액세스 토큰 재발급 (RTR 적용)", description = """
                         기존 Access Token이 만료되었을 때, **Refresh Token**을 검증하여 새 Access Token을 발급합니다.
