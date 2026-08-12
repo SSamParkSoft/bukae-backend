@@ -83,7 +83,7 @@ rollback_and_exit() {
   if restore_all; then
     printf '%s\n' 'MONITORING_ROLLBACK_INTEGRITY=PASS'
     if [[ "$reason" == ALLOY_RECREATE ]]; then
-      if timeout --signal=TERM 40 sudo docker compose --project-name bukae-monitoring --file /home/ubuntu/monitoring/docker-compose.yml up -d --no-deps --force-recreate alloy-api; then
+      if timeout --signal=TERM 40 sudo docker compose --project-name monitoring --file /home/ubuntu/monitoring/docker-compose.yml up -d --no-deps --force-recreate alloy-api; then
         emit_delivery 'MONITORING_DELIVERY=FAILED reason=ALLOY_RECREATE rollback=RESTORED'
       else
         emit_delivery 'MONITORING_DELIVERY=FAILED reason=ROLLBACK_RESTART'
@@ -176,10 +176,10 @@ done
 STATE=INSTALLED
 printf '%s\n' 'MONITORING_ARTIFACT_SYNC=INSTALLED_SHA256_VERIFIED'
 require_forward_budget
-timeout --signal=TERM 15 sudo docker compose --project-name bukae-monitoring --file /home/ubuntu/monitoring/docker-compose.yml config -q || rollback_and_exit COMPOSE_CONFIG
+timeout --signal=TERM 15 sudo docker compose --project-name monitoring --file /home/ubuntu/monitoring/docker-compose.yml config -q || rollback_and_exit COMPOSE_CONFIG
 STATE=RECREATE_STARTED
 require_forward_budget
-timeout --signal=TERM 40 sudo docker compose --project-name bukae-monitoring --file /home/ubuntu/monitoring/docker-compose.yml up -d --no-deps --force-recreate alloy-api || rollback_and_exit ALLOY_RECREATE
+timeout --signal=TERM 40 sudo docker compose --project-name monitoring --file /home/ubuntu/monitoring/docker-compose.yml up -d --no-deps --force-recreate alloy-api || rollback_and_exit ALLOY_RECREATE
 running=0
 for attempt in $(seq 1 7); do
   [[ "$(timeout --signal=TERM 5 sudo docker inspect --format '{{.State.Running}}' bukae-alloy-api 2>/dev/null || true)" == true ]] && { running=1; break; }
