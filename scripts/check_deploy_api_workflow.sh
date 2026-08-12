@@ -15,7 +15,9 @@ fail() {
 
 grep -Fq 'PARAMETERS_JSON=' "$WORKFLOW_FILE" || fail "workflow does not build PARAMETERS_JSON"
 grep -Fq -- '--parameters "${PARAMETERS_JSON}"' "$WORKFLOW_FILE" || fail "workflow does not pass one quoted JSON argument"
-grep -Fq -- "- 'ops/monitoring/smoke-check.sh'" "$WORKFLOW_FILE" || fail "workflow does not trigger for smoke source"
+if grep -Fq -- "- 'ops/monitoring/smoke-check.sh'" "$WORKFLOW_FILE"; then
+  fail "API workflow must not trigger from monitoring smoke-only changes"
+fi
 grep -Fq -- "- 'scripts/build_api_ssm_parameters.sh'" "$WORKFLOW_FILE" || fail "workflow does not trigger for smoke builder"
 if grep -Fq -- '--parameters '\''{"commands"' "$WORKFLOW_FILE"; then
   fail "workflow still contains raw single-quoted commands JSON"
