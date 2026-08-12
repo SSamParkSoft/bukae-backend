@@ -84,12 +84,13 @@ jobs:
           EC2_API_INSTANCE_ID: ${{ secrets.EC2_API_INSTANCE_ID }}
         run: |
           set -euo pipefail
-          PARAMETERS_JSON=$(scripts/build_monitoring_observability_ssm_parameters.sh)
-          jq -e '.commands | type == "array" and length > 0 and all(.[]; type == "string" and length > 0 and length <= 4096)' <<< "$PARAMETERS_JSON" >/dev/null
+          PARAMETERS_FILE=$(mktemp)
           REQUEST_FILE=$(mktemp)
-          trap 'rm -f "$REQUEST_FILE"' EXIT
-          jq -cn --arg instance_id "$EC2_API_INSTANCE_ID" --argjson parameters "$PARAMETERS_JSON" \
-            '{DocumentName:"AWS-RunShellScript",Targets:[{Key:"instanceids",Values:[$instance_id]}],Comment:"Deploy monitoring observability artifacts",Parameters:$parameters}' \
+          trap 'rm -f "$PARAMETERS_FILE" "$REQUEST_FILE"' EXIT
+          scripts/build_monitoring_observability_ssm_parameters.sh > "$PARAMETERS_FILE"
+          jq -e '.commands | type == "array" and length > 0 and all(.[]; type == "string" and length > 0 and length <= 4096)' "$PARAMETERS_FILE" >/dev/null
+          jq -cn --arg instance_id "$EC2_API_INSTANCE_ID" --slurpfile parameters "$PARAMETERS_FILE" \
+            '{DocumentName:"AWS-RunShellScript",Targets:[{Key:"instanceids",Values:[$instance_id]}],Comment:"Deploy monitoring observability artifacts",Parameters:$parameters[0]}' \
             > "$REQUEST_FILE"
           jq -e '.DocumentName == "AWS-RunShellScript" and (.Targets | length == 1) and (.Parameters.commands | length > 0)' "$REQUEST_FILE" >/dev/null
           COMMAND_ID=$(aws ssm send-command --cli-input-json "file://$REQUEST_FILE" --query 'Command.CommandId' --output text)
