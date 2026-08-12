@@ -15,10 +15,13 @@ need "$BUILDER" 'executionTimeout:["360"]'
 need "$WORKFLOW" 'apply-monitoring'
 need "$WORKFLOW" 'workflow_dispatch:'
 need "$WORKFLOW" 'classify'
-need "$WORKFLOW" 'REQUEST_FILE=$(mktemp)'
-need "$WORKFLOW" 'trap '\''rm -f "$REQUEST_FILE"'\'' EXIT'
-need "$WORKFLOW" '--argjson parameters "$PARAMETERS_JSON"'
+need "$WORKFLOW" 'PARAMETERS_FILE=$(mktemp)'
+need "$WORKFLOW" 'scripts/build_monitoring_observability_ssm_parameters.sh > "$PARAMETERS_FILE"'
+need "$WORKFLOW" '--slurpfile parameters "$PARAMETERS_FILE"'
+need "$WORKFLOW" 'trap '\''rm -f "$PARAMETERS_FILE" "$REQUEST_FILE"'\'' EXIT'
 need "$WORKFLOW" '--cli-input-json "file://$REQUEST_FILE"'
+! grep -Fq 'PARAMETERS_JSON=$(' "$WORKFLOW" || fail 'workflow must not capture generated JSON in a shell variable'
+! grep -Fq -- '--parameters "$PARAMETERS_JSON"' "$WORKFLOW" || fail 'workflow must not pass generated JSON as a shell argument'
 need "$BUILDER" 'MAX_SSM_COMMAND_CHARS=4096'
 need "$BUILDER" 'MAX_SSM_PARAMETERS_JSON_BYTES=48000'
 need "$BUILDER" 'STATE=INSTALLING'
@@ -40,13 +43,28 @@ fi
 ! grep -Fq "'ops/monitoring/smoke-check.sh'" "$ROOT_DIR/.github/workflows/deploy-api.yml" || fail 'API deploy must not trigger from monitoring smoke changes'
 ! grep -Fq -- '--parameters "$PARAMETERS_JSON"' "$WORKFLOW" || fail 'SSM parameters must use the assembled request file'
 
-payload=$($BUILDER)
+PARAMETERS_FILE=$(mktemp)
+REQUEST_FILE=$(mktemp)
+trap 'rm -f "$PARAMETERS_FILE" "$REQUEST_FILE"' EXIT
+"$BUILDER" > "$PARAMETERS_FILE"
 jq -e '
   (.commands | type == "array" and length > 0)
   and (.executionTimeout == ["360"])
   and all(.commands[]; type == "string" and (length <= 4096))
-' <<<"$payload" >/dev/null || fail 'invalid payload or command size'
-[[ "$(printf '%s' "$payload" | wc -c | tr -d ' ')" -le 48000 ]] || fail 'payload too large'
+' "$PARAMETERS_FILE" >/dev/null || fail 'invalid payload or command size'
+[[ "$(wc -c < "$PARAMETERS_FILE" | tr -d ' ')" -le 48000 ]] || fail 'payload too large'
+jq -cn --arg instance_id fixture-instance --slurpfile parameters "$PARAMETERS_FILE" \
+  '{DocumentName:"AWS-RunShellScript",Targets:[{Key:"instanceids",Values:[$instance_id]}],Comment:"Deploy monitoring observability artifacts",Parameters:$parameters[0]}' \
+  > "$REQUEST_FILE" || fail 'request JSON assembly failed'
+jq -e '
+  .DocumentName == "AWS-RunShellScript"
+  and (.Targets | length == 1)
+  and (.Targets[0].Key == "instanceids")
+  and (.Targets[0].Values == ["fixture-instance"])
+  and (.Parameters.commands | type == "array" and length > 0)
+  and all(.Parameters.commands[]; type == "string" and length > 0 and length <= 4096)
+  and (.Parameters.executionTimeout == ["360"])
+' "$REQUEST_FILE" >/dev/null || fail 'assembled request JSON contract failed'
 [[ 4096 -le 4096 ]] || fail '4096 command fixture must be accepted'
 [[ 4097 -gt 4096 ]] || fail '4097 command fixture must be rejected'
 
