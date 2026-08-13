@@ -102,6 +102,40 @@ class ReferenceAnalysisDispatchServiceTest {
     }
 
     @Test
+    void workflowInput_preservesCanonicalSourceMappingWhenOptionalMetadataIsNull() {
+        UUID analysisId = UUID.randomUUID();
+        UUID sourceId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        String sourceUrl = "https://youtu.be/source-only";
+        ReferenceAnalysis analysis = ReferenceAnalysis.builder()
+                .referenceAnalysisId(analysisId)
+                .userId(userId)
+                .sourceId(sourceId)
+                .sourceUrl(sourceUrl)
+                .platform("YOUTUBE")
+                .platformVideoId("source-only")
+                .title(null)
+                .idempotencyKey("source-only")
+                .categories(Set.of())
+                .build();
+
+        Map<String, Object> input = service.workflowInput(analysis);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> source = (Map<String, Object>) input.get("source");
+
+        assertThat(input)
+                .containsEntry("referenceAnalysisId", analysisId)
+                .containsEntry("sourceId", sourceId);
+        assertThat(source)
+                .containsEntry("originalUrl", sourceUrl)
+                .containsEntry("platform", "YOUTUBE")
+                .containsEntry("platformVideoId", "source-only")
+                .containsEntry("title", null)
+                .containsEntry("memo", null)
+                .containsEntry("categoryIds", List.of());
+    }
+
+    @Test
     void duplicateReferenceDispatch_returnsExistingRowWithoutSecondInsert() {
         ReferenceAnalysisDispatch existing = ReferenceAnalysisDispatch.pending(
                 UUID.randomUUID(), UUID.randomUUID(), "key", "hash", "reference-analysis:id", Map.of());

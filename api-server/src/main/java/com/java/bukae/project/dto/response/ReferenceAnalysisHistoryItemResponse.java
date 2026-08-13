@@ -2,6 +2,7 @@ package com.java.bukae.project.dto.response;
 
 import com.java.bukae.project.entity.ReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -10,7 +11,7 @@ import java.util.UUID;
 public record ReferenceAnalysisHistoryItemResponse(
         UUID referenceAnalysisId,
         UUID sourceId,
-        String title,
+        @Schema(nullable = true) String title,
         String platform,
         String platformVideoId,
         ReferenceAnalysisStatus status,

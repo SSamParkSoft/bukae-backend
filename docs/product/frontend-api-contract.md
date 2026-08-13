@@ -289,7 +289,7 @@ GET /api/v1/history?page=0&size=5&platform=YOUTUBE&sort=NEWEST
 - `PROJECT`: `project` 안에 기존 `ProjectHistoryItemResponse`의 모든 표시 필드를 유지한다.
   `project.generationRequestId`는 필수 UUID이며 Frontend는
   `/shooting-guide?projectId={projectId}&generationRequestId={generationRequestId}&mode=history`로 이동한다.
-- `REFERENCE`: `reference.referenceAnalysisId`, `sourceId`, title, platform, platformVideoId,
+- `REFERENCE`: `reference.referenceAnalysisId`, `sourceId`, nullable title, platform, platformVideoId,
   status, failure, createdAt, updatedAt, categoryIds를 제공하며 Frontend는
   `/reference?referenceAnalysisId={referenceAnalysisId}`로 이동한다.
 - transport에는 Frontend navigation `href`를 넣지 않는다.

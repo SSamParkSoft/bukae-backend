@@ -184,7 +184,8 @@ tasks.register('postgresTest', Test) {
             file('../ops/database/2026-07-26-project-retention-v3-backfill.sql'),
             file('../ops/database/2026-07-26-project-retention-v4-display.sql'),
             file('../ops/database/2026-07-26-project-retention-v4-display-backfill.sql'),
-            file('../ops/database/2026-07-30-reference-intelligence-schema.sql'))
+            file('../ops/database/2026-07-30-reference-intelligence-schema.sql'),
+            file('../ops/database/2026-08-14-reference-analysis-title-nullable.sql'))
 
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath
