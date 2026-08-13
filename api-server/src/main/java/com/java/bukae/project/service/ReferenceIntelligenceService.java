@@ -97,18 +97,19 @@ public class ReferenceIntelligenceService {
         if (existing != null) {
             return ReferenceAnalysisResponse.from(existing);
         }
-        if (request.categoryIds().size() > MAX_ANALYSIS_CATEGORY_COUNT) {
+        List<UUID> categoryIds = request.categoryIds() == null ? List.of() : request.categoryIds();
+        if (categoryIds.size() > MAX_ANALYSIS_CATEGORY_COUNT) {
             throw invalid("분석 categoryIds는 최대 10개까지 허용됩니다.");
         }
         ParsedSource source = parseSource(request.sourceUrl());
-        Set<ReferenceCategory> categories = ownedCategories(userId, request.categoryIds());
+        Set<ReferenceCategory> categories = ownedCategories(userId, categoryIds);
         ReferenceAnalysis analysis = ReferenceAnalysis.create(
                 userId,
                 UUID.randomUUID(),
                 source.normalizedUrl(),
                 source.platform(),
                 source.videoId(),
-                request.title().trim(),
+                trimToNull(request.title()),
                 trimToNull(request.memo()),
                 key,
                 categories

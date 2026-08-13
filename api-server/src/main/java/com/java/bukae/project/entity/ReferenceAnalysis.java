@@ -62,7 +62,7 @@ public class ReferenceAnalysis extends BaseTimeEntity {
     @Column(name = "platform_video_id", nullable = false, length = 200)
     private String platformVideoId;
 
-    @Column(nullable = false, length = 200)
+    @Column(length = 200)
     private String title;
 
     @Column(columnDefinition = "text")

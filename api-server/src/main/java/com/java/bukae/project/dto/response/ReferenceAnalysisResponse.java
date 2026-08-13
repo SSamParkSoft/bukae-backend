@@ -4,6 +4,7 @@ import com.java.bukae.project.entity.ReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceFailure;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.service.ReferenceResultPublicMapper;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.LocalDateTime;
 import java.util.Map;
@@ -16,8 +17,8 @@ public record ReferenceAnalysisResponse(
         String sourceUrl,
         String platform,
         String platformVideoId,
-        String title,
-        String memo,
+        @Schema(nullable = true) String title,
+        @Schema(nullable = true) String memo,
         ReferenceAnalysisStatus status,
         ReferenceAnalysisFailureResponse failure,
         Map<String, Object> result,

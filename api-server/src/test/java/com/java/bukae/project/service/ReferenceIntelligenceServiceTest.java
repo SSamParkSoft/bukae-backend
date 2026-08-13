@@ -2,8 +2,10 @@ package com.java.bukae.project.service;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.project.dto.request.CreateCommonReferenceAnalysisRequest;
+import com.java.bukae.project.dto.request.CreateReferenceAnalysisRequest;
 import com.java.bukae.project.dto.response.ReferenceCleanupReceiptResponse;
 import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
+import com.java.bukae.project.dto.response.ReferenceAnalysisHistoryItemResponse;
 import com.java.bukae.project.entity.ReferenceAnalysis;
 import com.java.bukae.project.ReferenceAnalysisV1Fixture;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
@@ -26,6 +28,7 @@ import com.java.bukae.user.service.credit.CreditService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -57,6 +60,73 @@ class ReferenceIntelligenceServiceTest {
     @Mock private ReferenceAnalysisDispatchService referenceAnalysisDispatchService;
 
     @InjectMocks private ReferenceIntelligenceService service;
+
+    @Test
+    void individualAnalysis_sourceUrlOnlyNormalizesOptionalFieldsAndPersistsNoCategories() {
+        UUID userId = UUID.randomUUID();
+        given(referenceAnalysisRepository.findByUserIdAndIdempotencyKey(userId, "source-only"))
+                .willReturn(Optional.empty());
+        given(referenceAnalysisRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+
+        ReferenceAnalysisResponse response = service.createIndividual(
+                userId,
+                new CreateReferenceAnalysisRequest("https://youtu.be/video", null, null, null),
+                "source-only");
+
+        ArgumentCaptor<ReferenceAnalysis> captor = ArgumentCaptor.forClass(ReferenceAnalysis.class);
+        verify(referenceAnalysisRepository).save(captor.capture());
+        ReferenceAnalysis saved = captor.getValue();
+        assertThat(saved.getTitle()).isNull();
+        assertThat(saved.getMemo()).isNull();
+        assertThat(saved.getCategories()).isEmpty();
+        assertThat(response.title()).isNull();
+        assertThat(response.memo()).isNull();
+        assertThat(ReferenceAnalysisHistoryItemResponse.from(saved).title()).isNull();
+        verify(referenceAnalysisDispatchService).createPending(saved);
+    }
+
+    @Test
+    void individualAnalysis_emptyOptionalFieldsNormalizeToNullAndEmptyCollection() {
+        UUID userId = UUID.randomUUID();
+        given(referenceAnalysisRepository.findByUserIdAndIdempotencyKey(userId, "empty-optionals"))
+                .willReturn(Optional.empty());
+        given(referenceAnalysisRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+
+        service.createIndividual(
+                userId,
+                new CreateReferenceAnalysisRequest("https://youtu.be/video", "   ", List.of(), "   "),
+                "empty-optionals");
+
+        ArgumentCaptor<ReferenceAnalysis> captor = ArgumentCaptor.forClass(ReferenceAnalysis.class);
+        verify(referenceAnalysisRepository).save(captor.capture());
+        assertThat(captor.getValue().getTitle()).isNull();
+        assertThat(captor.getValue().getMemo()).isNull();
+        assertThat(captor.getValue().getCategories()).isEmpty();
+    }
+
+    @Test
+    void individualAnalysis_populatedLegacyOptionalFieldsRemainTrimmedAndValidated() {
+        UUID userId = UUID.randomUUID();
+        UUID categoryId = UUID.randomUUID();
+        ReferenceCategory category = ReferenceCategory.create(userId, "Demo", "demo");
+        given(referenceAnalysisRepository.findByUserIdAndIdempotencyKey(userId, "legacy"))
+                .willReturn(Optional.empty());
+        given(referenceCategoryRepository.findByCategoryIdAndUserId(categoryId, userId))
+                .willReturn(Optional.of(category));
+        given(referenceAnalysisRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+
+        service.createIndividual(
+                userId,
+                new CreateReferenceAnalysisRequest("https://youtu.be/video", "  legacy title  ",
+                        List.of(categoryId), "  legacy memo  "),
+                "legacy");
+
+        ArgumentCaptor<ReferenceAnalysis> captor = ArgumentCaptor.forClass(ReferenceAnalysis.class);
+        verify(referenceAnalysisRepository).save(captor.capture());
+        assertThat(captor.getValue().getTitle()).isEqualTo("legacy title");
+        assertThat(captor.getValue().getMemo()).isEqualTo("legacy memo");
+        assertThat(captor.getValue().getCategories()).containsExactly(category);
+    }
 
     @Test
     void commonAnalysis_requiresExactlyTwoSourcesForBetaAndAllowsThreeForPro() {

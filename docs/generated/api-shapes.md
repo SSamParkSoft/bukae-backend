@@ -137,7 +137,7 @@
       "reference": {
         "referenceAnalysisId": "uuid",
         "sourceId": "uuid",
-        "title": "string",
+        "title": "string|null",
         "platform": "YOUTUBE",
         "platformVideoId": "string",
         "status": "QUEUED",

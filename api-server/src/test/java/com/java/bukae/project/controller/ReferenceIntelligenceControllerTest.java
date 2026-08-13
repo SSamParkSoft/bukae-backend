@@ -4,7 +4,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.config.RateLimitConfig;
 import com.java.bukae.config.SecurityConfig;
 import com.java.bukae.project.dto.request.ReferenceGuideGenerationRequest;
+import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
 import com.java.bukae.project.dto.response.ReferenceGuideGenerationResponse;
+import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.service.ReferenceGuideGenerationService;
 import com.java.bukae.project.service.ReferenceIntelligenceService;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
@@ -33,6 +35,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willAnswer;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -114,6 +117,38 @@ class ReferenceIntelligenceControllerTest {
                         .content(objectMapper.writeValueAsString(
                                 new ReferenceGuideGenerationRequest("SHOOTING_GUIDE_SCRIPT_V1"))))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void createIndividual_acceptsSourceUrlOnlyRequest() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID referenceAnalysisId = UUID.randomUUID();
+        UUID sourceId = UUID.randomUUID();
+        UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+        given(referenceIntelligenceService.createIndividual(any(), any(), eq("source-only-controller")))
+                .willReturn(new ReferenceAnalysisResponse(
+                        ReferenceAnalysisResponse.SCHEMA_VERSION,
+                        referenceAnalysisId,
+                        sourceId,
+                        "https://youtu.be/source-only",
+                        "YOUTUBE",
+                        "source-only",
+                        null,
+                        null,
+                        ReferenceAnalysisStatus.QUEUED,
+                        null,
+                        null,
+                        LocalDateTime.now(),
+                        LocalDateTime.now()));
+
+        mockMvc.perform(post("/api/v1/reference-analyses")
+                        .with(Objects.requireNonNull(authentication(
+                                new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
+                        .with(csrf())
+                        .header("Idempotency-Key", "source-only-controller")
+                        .contentType("application/json")
+                        .content("{\"sourceUrl\":\"https://youtu.be/source-only\"}"))
+                .andExpect(status().isOk());
     }
 
     @Test

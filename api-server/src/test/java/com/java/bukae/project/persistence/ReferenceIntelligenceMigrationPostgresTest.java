@@ -34,6 +34,7 @@ class ReferenceIntelligenceMigrationPostgresTest {
                 statement.execute("CREATE TABLE generation_requests (generation_request_id uuid PRIMARY KEY)");
                 statement.execute("CREATE TABLE credit_events (event_id uuid PRIMARY KEY)");
                 statement.execute(Files.readString(Path.of("../ops/database/2026-07-30-reference-intelligence-schema.sql")));
+                statement.execute(Files.readString(Path.of("../ops/database/2026-08-14-reference-analysis-title-nullable.sql")));
                 statement.execute(Files.readString(Path.of("../ops/database/2026-08-01-reference-analysis-dispatch.sql")));
                 statement.execute(Files.readString(Path.of("../ops/database/2026-08-01-reference-gallery-contracts.sql")));
             }
@@ -41,6 +42,8 @@ class ReferenceIntelligenceMigrationPostgresTest {
             UUID userId = UUID.randomUUID();
             UUID sourceId = UUID.randomUUID();
             UUID analysisId = UUID.randomUUID();
+            UUID nullTitleAnalysisId = UUID.randomUUID();
+            UUID nullTitleSourceId = UUID.randomUUID();
             try (var statement = connection.createStatement()) {
                 statement.executeUpdate("INSERT INTO users(id) VALUES ('" + userId + "')");
                 statement.executeUpdate("""
@@ -50,6 +53,18 @@ class ReferenceIntelligenceMigrationPostgresTest {
                         VALUES ('%s','%s','%s','https://youtu.be/reference','YOUTUBE','reference',
                             'historical reference','COMPLETED','migration-test',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
                         """.formatted(analysisId, userId, sourceId));
+                statement.executeUpdate("""
+                        INSERT INTO reference_analyses(
+                            reference_analysis_id,user_id,source_id,source_url,platform,platform_video_id,
+                            title,status,idempotency_key,created_at,updated_at)
+                        VALUES ('%s','%s','%s','https://youtu.be/source-only','YOUTUBE','source-only',
+                            NULL,'QUEUED','migration-null-title',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+                        """.formatted(nullTitleAnalysisId, userId, nullTitleSourceId));
+                try (var result = statement.executeQuery(
+                        "SELECT title FROM reference_analyses WHERE reference_analysis_id='" + nullTitleAnalysisId + "'")) {
+                    assertThat(result.next()).isTrue();
+                    assertThat(result.getString("title")).isNull();
+                }
                 statement.executeUpdate("""
                         INSERT INTO reference_cleanup_receipts(
                             receipt_id,receipt_version,source_id,work_file_id,cleanup_status,idempotency_key,
