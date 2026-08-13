@@ -114,6 +114,9 @@ dependencies {
     testImplementation 'org.testcontainers:junit-jupiter'
     testImplementation 'org.testcontainers:postgresql'
 
+    // ✔ Temporal workflow-context identity fixture
+    testImplementation 'io.temporal:temporal-testing:1.28.1'
+
     // ✔ JUnit 플랫폼 런처
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 

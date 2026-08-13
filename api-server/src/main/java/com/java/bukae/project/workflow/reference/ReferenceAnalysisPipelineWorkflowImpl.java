@@ -77,6 +77,8 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
             analysisRequest.put("schemaVersion", ReferenceIntelligenceTemporalContract.INDIVIDUAL_ANALYSIS_PAYLOAD_VERSION);
             analysisRequest.put("referenceAnalysisId", request.referenceAnalysisId());
             analysisRequest.put("sourceId", request.sourceId());
+            analysisRequest.put("workflowId", request.workflowId());
+            analysisRequest.put("runId", Workflow.getInfo().getRunId());
             Map<String, Object> source = new LinkedHashMap<>();
             source.put("originalUrl", request.source().get("originalUrl"));
             source.put("platform", request.source().get("platform"));
