@@ -14,19 +14,25 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class ReferenceAnalysisDispatchReadiness {
 
     private final boolean masterGate;
+    private final boolean referenceV2Gate;
     private final AtomicBoolean latch = new AtomicBoolean(false);
     private volatile Snapshot snapshot = Snapshot.blocked("TEMPORAL_NOT_READY", false);
 
     public ReferenceAnalysisDispatchReadiness(TemporalWorkflowProperties properties) {
         this.masterGate = properties.isDispatchEnabled();
+        this.referenceV2Gate = properties.isReferenceV2Enabled();
     }
 
     public boolean isDispatchEnabled() {
-        return masterGate && latch.get();
+        return masterGate && referenceV2Gate && latch.get();
     }
 
     public boolean isMasterGateEnabled() {
         return masterGate;
+    }
+
+    public boolean isReferenceV2GateEnabled() {
+        return referenceV2Gate;
     }
 
     public Snapshot snapshot() {
@@ -38,19 +44,27 @@ public class ReferenceAnalysisDispatchReadiness {
             snapshot = Snapshot.blocked("DISPATCH_MASTER_GATE_DISABLED", masterGate);
             return;
         }
+        if (!referenceV2Gate) {
+            snapshot = Snapshot.blocked("REFERENCE_V2_GATE_DISABLED", masterGate, referenceV2Gate);
+            return;
+        }
         if (latch.compareAndSet(false, true)) {
-            snapshot = new Snapshot("TEMPORAL_DISPATCH_READY", true, true, Instant.now());
+            snapshot = new Snapshot("TEMPORAL_DISPATCH_READY", true, true, true, Instant.now());
         }
     }
 
     public void block(String code) {
         latch.set(false);
-        snapshot = new Snapshot(code, masterGate, false, Instant.now());
+        snapshot = new Snapshot(code, masterGate, referenceV2Gate, false, Instant.now());
     }
 
-    public record Snapshot(String code, boolean masterGate, boolean latch, Instant observedAt) {
+    public record Snapshot(String code, boolean masterGate, boolean referenceV2Gate, boolean latch, Instant observedAt) {
         static Snapshot blocked(String code, boolean masterGate) {
-            return new Snapshot(code, masterGate, false, Instant.now());
+            return new Snapshot(code, masterGate, false, false, Instant.now());
+        }
+
+        static Snapshot blocked(String code, boolean masterGate, boolean referenceV2Gate) {
+            return new Snapshot(code, masterGate, referenceV2Gate, false, Instant.now());
         }
     }
 }

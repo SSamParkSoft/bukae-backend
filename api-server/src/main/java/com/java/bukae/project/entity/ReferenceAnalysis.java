@@ -23,6 +23,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -78,7 +79,7 @@ public class ReferenceAnalysis extends BaseTimeEntity {
     private ReferenceFailure failure;
 
     @Column(name = "duration_sec")
-    private Double durationSec;
+    private BigDecimal durationSec;
 
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "result_payload", columnDefinition = "jsonb")
@@ -204,7 +205,7 @@ public class ReferenceAnalysis extends BaseTimeEntity {
                 .memo(null)
                 .idempotencyKey(idempotencyKey)
                 .resultPayload(resultPayload)
-                .durationSec(durationSec)
+                .durationSec(durationSec == null ? null : BigDecimal.valueOf(durationSec))
                 .timecodes(List.of())
                 .status(ReferenceAnalysisStatus.COMPLETED)
                 .originType(ReferenceAnalysisOriginType.PROJECT_BENCHMARK)
@@ -222,12 +223,16 @@ public class ReferenceAnalysis extends BaseTimeEntity {
         this.failure = null;
     }
 
-    public void authorizeMetadata(double durationSec, List<Map<String, Object>> timecodes) {
+    public void authorizeMetadata(BigDecimal durationSec, List<Map<String, Object>> timecodes) {
         this.durationSec = durationSec;
         this.timecodes = timecodes != null ? new ArrayList<>(timecodes) : List.of();
         this.creditAuthorized = true;
         this.status = ReferenceAnalysisStatus.ANALYZING;
         this.failure = null;
+    }
+
+    public void authorizeMetadata(double durationSec, List<Map<String, Object>> timecodes) {
+        authorizeMetadata(BigDecimal.valueOf(durationSec), timecodes);
     }
 
     public void markPersisting() {

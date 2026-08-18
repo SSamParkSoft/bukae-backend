@@ -12,6 +12,7 @@ public class TemporalWorkflowProperties {
     private boolean enabled = false;
     private String target = "";
     private boolean dispatchEnabled = false;
+    private boolean referenceV2Enabled = false;
     private String namespace = "default";
     private String projectTaskQueue = "project-lifecycle";
     private String projectPersistenceTaskQueue = "project-persistence";

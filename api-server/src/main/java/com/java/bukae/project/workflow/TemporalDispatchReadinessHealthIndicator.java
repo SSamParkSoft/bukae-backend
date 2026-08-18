@@ -23,6 +23,7 @@ public class TemporalDispatchReadinessHealthIndicator implements HealthIndicator
         return builder
                 .withDetail("code", state.code())
                 .withDetail("masterGate", state.masterGate())
+                .withDetail("referenceV2Gate", state.referenceV2Gate())
                 .withDetail("latch", state.latch())
                 .withDetail("observedAt", state.observedAt().toString())
                 .build();

@@ -10,6 +10,7 @@ class TemporalDispatchReadinessHealthIndicatorTest {
     void closedLatchReportsCapabilityOutOfServiceWithoutLeakingTarget() {
         TemporalWorkflowProperties properties = new TemporalWorkflowProperties();
         properties.setDispatchEnabled(true);
+        properties.setReferenceV2Enabled(true);
         ReferenceAnalysisDispatchReadiness readiness = new ReferenceAnalysisDispatchReadiness(properties);
 
         var health = new TemporalDispatchReadinessHealthIndicator(readiness).health();
@@ -23,6 +24,7 @@ class TemporalDispatchReadinessHealthIndicatorTest {
     void activatedLatchReportsCapabilityUp() {
         TemporalWorkflowProperties properties = new TemporalWorkflowProperties();
         properties.setDispatchEnabled(true);
+        properties.setReferenceV2Enabled(true);
         ReferenceAnalysisDispatchReadiness readiness = new ReferenceAnalysisDispatchReadiness(properties);
         readiness.activate("TEMPORAL_DISPATCH_READY");
 

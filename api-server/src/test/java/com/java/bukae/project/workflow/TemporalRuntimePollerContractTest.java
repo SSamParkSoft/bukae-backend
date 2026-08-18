@@ -67,6 +67,7 @@ class TemporalRuntimePollerContractTest {
         TemporalWorkflowProperties properties = new TemporalWorkflowProperties();
         properties.setEnabled(true);
         properties.setDispatchEnabled(true);
+        properties.setReferenceV2Enabled(true);
         return new TemporalRuntimeDiagnostics(
                 mock(org.springframework.context.ApplicationContext.class),
                 properties,

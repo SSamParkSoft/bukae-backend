@@ -1,6 +1,6 @@
 package com.java.bukae.project.integration;
 
-import com.java.bukae.project.ReferenceAnalysisV1Fixture;
+import com.java.bukae.project.ReferenceAnalysisV2Fixture;
 import com.java.bukae.project.entity.GenerationStatus;
 import com.java.bukae.project.entity.ProjectWorkflowOutboxSignalType;
 import com.java.bukae.project.entity.ProjectWorkflowOutboxStatus;
@@ -90,7 +90,7 @@ class ReferenceGuideGenerationAfterCommitDispatchIntegrationTest {
                 Set.of());
         referenceAnalysis.authorizeMetadata(60.0d, List.of());
         referenceAnalysis.markPersisting();
-        referenceAnalysis.complete(ReferenceAnalysisV1Fixture.result());
+        referenceAnalysis.complete(ReferenceAnalysisV2Fixture.result());
         referenceAnalysisRepository.saveAndFlush(referenceAnalysis);
         UUID referenceAnalysisId = referenceAnalysis.getReferenceAnalysisId();
 

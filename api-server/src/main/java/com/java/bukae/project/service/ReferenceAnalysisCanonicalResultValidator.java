@@ -5,6 +5,7 @@ import com.java.bukae.exception.ErrorCode;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+import java.math.BigDecimal;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +34,10 @@ public class ReferenceAnalysisCanonicalResultValidator {
             "summary", "visualTone", "editingRhythm", "captionStrategy", "soundStrategy", "emotionalArc");
 
     public void validate(Map<String, Object> result) {
+        validate(result, null);
+    }
+
+    public void validate(Map<String, Object> result, BigDecimal authoritativeDurationSec) {
         if (result == null) {
             invalid("result가 필요합니다.");
         }
@@ -51,14 +56,14 @@ public class ReferenceAnalysisCanonicalResultValidator {
 
         List<?> transcripts = list(result.get("transcriptSegments"), "transcriptSegments");
         Set<String> transcriptIds = new HashSet<>();
-        double previousTranscriptEnd = -1.0d;
+        BigDecimal previousTranscriptEnd = null;
         for (Object value : transcripts) {
             Map<String, Object> transcript = object(value, "transcriptSegment");
             keys(transcript, TRANSCRIPT_KEYS, "transcriptSegment");
             String id = uniqueText(transcript.get("id"), transcriptIds, "transcriptSegment.id");
-            double start = finiteNumber(transcript.get("startSec"), "transcriptSegment.startSec");
-            double end = finiteNumber(transcript.get("endSec"), "transcriptSegment.endSec");
-            orderedRange(start, end, previousTranscriptEnd, "transcriptSegment");
+            BigDecimal start = decimalNumber(transcript.get("startSec"), "transcriptSegment.startSec");
+            BigDecimal end = decimalNumber(transcript.get("endSec"), "transcriptSegment.endSec");
+            orderedRange(start, end, previousTranscriptEnd, authoritativeDurationSec, "transcriptSegment");
             previousTranscriptEnd = end;
             text(transcript.get("text"), "transcriptSegment.text");
             if (id == null) {
@@ -71,14 +76,14 @@ public class ReferenceAnalysisCanonicalResultValidator {
             invalid("frameworkStages는 비어 있을 수 없습니다.");
         }
         Set<String> stageIds = new HashSet<>();
-        double previousStageEnd = -1.0d;
+        BigDecimal previousStageEnd = null;
         for (Object value : stages) {
             Map<String, Object> stage = object(value, "frameworkStage");
             keys(stage, STAGE_KEYS, "frameworkStage");
             String id = uniqueText(stage.get("id"), stageIds, "frameworkStage.id");
-            double start = finiteNumber(stage.get("startSec"), "frameworkStage.startSec");
-            double end = finiteNumber(stage.get("endSec"), "frameworkStage.endSec");
-            orderedRange(start, end, previousStageEnd, "frameworkStage");
+            BigDecimal start = decimalNumber(stage.get("startSec"), "frameworkStage.startSec");
+            BigDecimal end = decimalNumber(stage.get("endSec"), "frameworkStage.endSec");
+            orderedRange(start, end, previousStageEnd, authoritativeDurationSec, "frameworkStage");
             previousStageEnd = end;
             text(stage.get("name"), "frameworkStage.name");
             text(stage.get("role"), "frameworkStage.role");
@@ -93,7 +98,7 @@ public class ReferenceAnalysisCanonicalResultValidator {
             });
             Map<String, Object> style = object(stage.get("style"), "frameworkStage.style");
             keys(style, STYLE_KEYS, "frameworkStage.style");
-            STYLE_KEYS.forEach(key -> observations(style.get(key), "frameworkStage.style." + key));
+            STYLE_KEYS.forEach(key -> observations(style.get(key), "frameworkStage.style." + key, authoritativeDurationSec));
             if (id == null) {
                 invalid("frameworkStage.id가 필요합니다.");
             }
@@ -105,14 +110,14 @@ public class ReferenceAnalysisCanonicalResultValidator {
         text(result.get("exportPrompt"), "exportPrompt");
     }
 
-    private void observations(Object value, String field) {
+    private void observations(Object value, String field, BigDecimal authoritativeDurationSec) {
         List<?> values = list(value, field);
         values.forEach(item -> {
             Map<String, Object> observation = object(item, field);
             keys(observation, OBSERVATION_KEYS, field);
-            double start = finiteNumber(observation.get("startSec"), field + ".startSec");
-            double end = finiteNumber(observation.get("endSec"), field + ".endSec");
-            orderedRange(start, end, -1.0d, field);
+            BigDecimal start = decimalNumber(observation.get("startSec"), field + ".startSec");
+            BigDecimal end = decimalNumber(observation.get("endSec"), field + ".endSec");
+            orderedRange(start, end, null, authoritativeDurationSec, field);
             text(observation.get("description"), field + ".description");
             text(observation.get("role"), field + ".role");
             String intensity = text(observation.get("intensity"), field + ".intensity");
@@ -168,16 +173,28 @@ public class ReferenceAnalysisCanonicalResultValidator {
         }
     }
 
-    private double finiteNumber(Object value, String field) {
-        if (!(value instanceof Number number) || !Double.isFinite(number.doubleValue())) {
+    private BigDecimal decimalNumber(Object value, String field) {
+        try {
+            return ReferenceDurationCanonicalizer.decimal(value);
+        } catch (ReferenceDurationContractException exception) {
             invalid(field + "는 finite number여야 합니다.");
+            return null;
         }
-        return ((Number) value).doubleValue();
     }
 
-    private void orderedRange(double start, double end, double previousEnd, String field) {
-        if (start < 0.0d || end <= start || (previousEnd >= 0.0d && start < previousEnd)) {
+    private void orderedRange(
+            BigDecimal start,
+            BigDecimal end,
+            BigDecimal previousEnd,
+            BigDecimal authoritativeDurationSec,
+            String field
+    ) {
+        if (start.signum() < 0 || end.compareTo(start) <= 0
+                || (previousEnd != null && start.compareTo(previousEnd) < 0)) {
             invalid(field + " 시간 범위가 ordered/non-overlapping이어야 합니다.");
+        }
+        if (authoritativeDurationSec != null && end.compareTo(authoritativeDurationSec) > 0) {
+            throw new ReferenceDurationContractException(ReferenceDurationContractException.PUBLIC_CODE);
         }
     }
 

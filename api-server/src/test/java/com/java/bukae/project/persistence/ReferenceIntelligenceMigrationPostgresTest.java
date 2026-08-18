@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.math.BigDecimal;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -49,10 +50,16 @@ class ReferenceIntelligenceMigrationPostgresTest {
                 statement.executeUpdate("""
                         INSERT INTO reference_analyses(
                             reference_analysis_id,user_id,source_id,source_url,platform,platform_video_id,
-                            title,status,idempotency_key,created_at,updated_at)
+                            title,duration_sec,status,idempotency_key,created_at,updated_at)
                         VALUES ('%s','%s','%s','https://youtu.be/reference','YOUTUBE','reference',
-                            'historical reference','COMPLETED','migration-test',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+                            'historical reference',84.123,'COMPLETED','migration-test',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
                         """.formatted(analysisId, userId, sourceId));
+                try (var result = statement.executeQuery(
+                        "SELECT duration_sec FROM reference_analyses WHERE reference_analysis_id='" + analysisId + "'")) {
+                    assertThat(result.next()).isTrue();
+                    assertThat(result.getBigDecimal("duration_sec"))
+                            .isEqualByComparingTo(new BigDecimal("84.123"));
+                }
                 statement.executeUpdate("""
                         INSERT INTO reference_analyses(
                             reference_analysis_id,user_id,source_id,source_url,platform,platform_video_id,

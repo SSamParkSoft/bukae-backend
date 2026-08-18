@@ -100,6 +100,10 @@ public class TemporalRuntimeDiagnostics {
             dispatchReadiness.block("DISPATCH_MASTER_GATE_DISABLED");
             return;
         }
+        if (!dispatchReadiness.isReferenceV2GateEnabled()) {
+            dispatchReadiness.block("REFERENCE_V2_GATE_DISABLED");
+            return;
+        }
         TemporalWorkerStartup startup = temporalWorkerStartupProvider.getIfAvailable();
         WorkflowServiceStubs stubs = workflowServiceStubsProvider.getIfAvailable();
         if (startup == null || !startup.isStarted()) {

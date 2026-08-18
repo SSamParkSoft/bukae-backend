@@ -63,6 +63,7 @@ class ReferenceAnalysisDispatchServiceTest {
     private ReferenceAnalysisDispatchReadiness readiness(boolean enabled) {
         TemporalWorkflowProperties properties = new TemporalWorkflowProperties();
         properties.setDispatchEnabled(enabled);
+        properties.setReferenceV2Enabled(enabled);
         ReferenceAnalysisDispatchReadiness readiness = new ReferenceAnalysisDispatchReadiness(properties);
         readiness.activate("test");
         return readiness;
