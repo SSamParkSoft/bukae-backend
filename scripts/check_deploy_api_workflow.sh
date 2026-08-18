@@ -59,6 +59,20 @@ grep -Fq "TEMPORAL_PRECHECK=PASS" "$PARAMETER_BUILDER" || fail "Temporal readine
 if grep -Fq 'echo "${TEMPORAL_PRECHECK_RESULT}"' "$PARAMETER_BUILDER"; then
   fail "Temporal readiness output must remain sanitized"
 fi
+grep -Fq 'rollback_api_deploy() {' "$PARAMETER_BUILDER" || fail "bounded API rollback function is missing"
+grep -Fq 'fail_api_deploy() {' "$PARAMETER_BUILDER" || fail "API deployment failure function is missing"
+grep -Fq 'API_DEPLOY_ROLLBACK_ATTEMPTED' "$PARAMETER_BUILDER" || fail "API rollback attempt marker is missing"
+grep -Fq 'API_DEPLOY_ROLLBACK_RESTORED' "$PARAMETER_BUILDER" || fail "API rollback restored marker is missing"
+grep -Fq 'API_DEPLOY_ROLLBACK_FAILED reason=' "$PARAMETER_BUILDER" || fail "API rollback failure marker is missing"
+grep -Fq 'API_DEPLOY_FIRST_DEPLOY_NO_PREVIOUS_IMAGE' "$PARAMETER_BUILDER" || fail "first-deploy no-rollback marker is missing"
+grep -Fq 'fail_api_deploy start_command' "$PARAMETER_BUILDER" || fail "start failure must enter rollback"
+grep -Fq 'fail_api_deploy docker_health' "$PARAMETER_BUILDER" || fail "Docker health failure must enter rollback"
+grep -Fq 'fail_api_deploy api_liveness' "$PARAMETER_BUILDER" || fail "API liveness failure must enter rollback"
+grep -Fq 'fail_api_deploy reference_readiness' "$PARAMETER_BUILDER" || fail "Reference readiness failure must enter rollback"
+grep -Fq -- '--env-file /tmp/bukae-api-old.env "$OLD_IMAGE"' "$PARAMETER_BUILDER" || fail "rollback must restore the old image with the old env"
+if grep -Fq -- '--env-file /tmp/bukae-api.env "$OLD_IMAGE"' "$PARAMETER_BUILDER"; then
+  fail "rollback must not run the old image with the new V2 env"
+fi
 grep -Fq "API_IMAGE_REPOSITORY='__API_IMAGE__'" "$PARAMETER_BUILDER" || fail "API image repository retention scope is missing"
 grep -Fq "API_IMAGE_DEPLOYED_REF=\"\${API_IMAGE_REPOSITORY}:__API_IMAGE_TAG__\"" "$PARAMETER_BUILDER" || fail "deployed API image reference is missing"
 grep -Fq "sudo docker inspect --format='{{.Image}}' bukae-api-server" "$PARAMETER_BUILDER" || fail "running API image identity check is missing"
@@ -140,6 +154,10 @@ jq -e '
     and any($commands[]; contains("APP_TEMPORAL_DISPATCH_ENABLED=true"))
     and any($commands[]; contains("APP_TEMPORAL_REFERENCE_V2_ENABLED=true"))
     and any($commands[]; contains("--env-file /tmp/bukae-api-old.env"))
+    and any($commands[]; contains("API_DEPLOY_ROLLBACK_ATTEMPTED"))
+    and any($commands[]; contains("API_DEPLOY_ROLLBACK_RESTORED"))
+    and any($commands[]; contains("API_DEPLOY_ROLLBACK_FAILED reason="))
+    and any($commands[]; contains("API_DEPLOY_FIRST_DEPLOY_NO_PREVIOUS_IMAGE"))
     and any($commands[]; contains("APP_TEMPORAL_TARGET=127.0.0.1:7233"))
     and any($commands[]; contains("APP_TEMPORAL_TARGET contract mismatch (redacted)"))
     and any($commands[]; contains("/actuator/health/liveness"))
@@ -173,15 +191,23 @@ health_index=$(command_index 'API health check passed: docker=$DOCKER_HEALTH')
 readiness_index=$(command_index 'REFERENCE_ANALYSIS_READINESS=')
 temporal_precheck_index=$(command_index 'TEMPORAL_PRECHECK=PASS')
 api_stop_index=$(command_index 'sudo docker stop bukae-api-server')
-api_start_index=$(command_index 'sudo docker run -d --name bukae-api-server')
+api_start_index=$(command_index '--env-file /tmp/bukae-api.env')
 stage_index=$(command_index 'SMOKE_CHECK_SOURCE_SYNC=STAGED')
 staged_digest_index=$(command_index 'SMOKE_CHECK_SOURCE_SYNC=STAGED_SHA256_VERIFIED')
 installed_digest_index=$(command_index 'SMOKE_CHECK_SOURCE_SYNC=INSTALLED_SHA256_VERIFIED')
 smoke_invocation_marker='SMOKE_CHECK_SOURCE_SYNC=INVOKING'
 smoke_index=$(command_index "$smoke_invocation_marker")
 retention_index=$(command_index 'API_IMAGE_RETENTION=PASS removed_image_count=${API_IMAGES_REMOVED}')
-[[ -n "$lock_index" && -n "$health_index" && -n "$readiness_index" && -n "$temporal_precheck_index" && -n "$api_stop_index" && -n "$api_start_index" && -n "$stage_index" && -n "$staged_digest_index" && -n "$installed_digest_index" && -n "$smoke_index" && -n "$retention_index" ]] || fail "source-sync ordering markers are missing"
+start_failure_index=$(command_index 'fail_api_deploy start_command')
+health_failure_index=$(command_index 'fail_api_deploy docker_health')
+liveness_index=$(command_index 'API_LIVENESS=')
+liveness_failure_index=$(command_index 'fail_api_deploy api_liveness')
+reference_failure_index=$(command_index 'fail_api_deploy reference_readiness')
+rollback_index=$(command_index 'API_DEPLOY_ROLLBACK_ATTEMPTED')
+rollback_restored_index=$(command_index 'API_DEPLOY_ROLLBACK_RESTORED')
+[[ -n "$lock_index" && -n "$health_index" && -n "$readiness_index" && -n "$temporal_precheck_index" && -n "$api_stop_index" && -n "$api_start_index" && -n "$start_failure_index" && -n "$health_failure_index" && -n "$liveness_index" && -n "$liveness_failure_index" && -n "$reference_failure_index" && -n "$rollback_index" && -n "$rollback_restored_index" && -n "$stage_index" && -n "$staged_digest_index" && -n "$installed_digest_index" && -n "$smoke_index" && -n "$retention_index" ]] || fail "source-sync ordering markers are missing"
 (( lock_index < temporal_precheck_index && temporal_precheck_index < api_stop_index && api_stop_index < api_start_index && api_start_index < health_index && health_index < readiness_index && readiness_index < stage_index && stage_index < staged_digest_index && staged_digest_index < installed_digest_index && installed_digest_index < smoke_index && smoke_index < retention_index )) || fail "source-sync command order is invalid"
+(( rollback_index < api_start_index && api_start_index <= start_failure_index && health_index < health_failure_index && health_index < liveness_index && liveness_index <= liveness_failure_index && liveness_index < readiness_index && readiness_index <= reference_failure_index && reference_failure_index < stage_index && rollback_restored_index > rollback_index )) || fail "health/readiness rollback control order is invalid"
 [[ "$(jq -r --arg marker "$smoke_invocation_marker" '[.commands[] | select(contains($marker))] | length' <<<"$parameters_json")" == "1" ]] || fail "smoke invocation must occur exactly once"
 [[ "$(jq -r '[.commands[] | select(contains("API_IMAGE_RETENTION=PASS removed_image_count=${API_IMAGES_REMOVED}"))] | length' <<<"$parameters_json")" == "1" ]] || fail "API image retention must occur exactly once"
 
