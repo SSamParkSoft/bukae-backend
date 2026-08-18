@@ -6,8 +6,9 @@
 
 **Goal:** Integrate the complete approved Backend and AI candidates into fresh
 live-main promotion branches, verify existing gates and immutable artifacts, and
-deploy AI before Backend through the existing GitHub Actions, Docker Hub, AWS
-OIDC, and SSM paths.
+document the existing AI-before-Backend hard-cutover release procedure. This
+docs/plan-only task performs no deployment; a later release authorization uses
+the accepted V1-loss consequence through the existing paths.
 
 **Architecture:** Each repository keeps its existing runtime and deployment
 surface. A whole-history promotion branch is created from a freshly observed
@@ -29,13 +30,20 @@ and the existing Backend/AI deployment scripts.
   selectively copy, or omit commits.
 - A merge conflict is a hard stop. Do not resolve it under this plan and do not
   substitute a filtered history.
-- Fix only a CI/build/deploy blocker that an existing gate reproduces. The fix
-  must be the smallest change to the affected existing surface and must pass
-  the same gate again. No V1 drain, transition gate, compatibility layer, new
-  health API, deployment framework, or new abstraction is allowed.
+- Do not edit a CI/build/deploy blocker during this reviewed execution. If a
+  reproduced blocker requires an edit, create a new candidate and digest and
+  obtain a new plan, Peer agreement, and Main review. No V1 drain, transition
+  gate, compatibility layer, new health API, deployment framework, or new
+  abstraction is allowed.
 - Frontend and cleanup are excluded.
 - This plan-only task changes no product code, resources, tests, workflows,
   branches, remotes, images, or production state.
+- The current task ends after documentation review and performs no promotion,
+  publish, deploy, traffic enablement, or rollback. For a later authorized
+  hard cutover, the old AI worker is stopped/replaced and queued/running V1
+  analyses may fail or be abandoned; no stored files/resources are deleted.
+  This is an accepted runtime consequence, not a new transition gate or
+  infrastructure change.
 - Do not print credentials, cookies, provider payloads, database values, raw
   SSM secrets, or unredacted production logs in evidence.
 
@@ -49,7 +57,7 @@ and the existing Backend/AI deployment scripts.
 - AI advisor-context:
   `/Users/phw/bukae-ai/.bukae-memory/cache/20260818170737-ca892d/advisor-context.md`.
   Its SHA-256 is
-  `11cb10234bb1011e3cd7d1405e4c03aaf30a0e363677e4cc1894c41851195ec2`.
+  `8f0a73e2a94431eb41140b8cd55cc9e34f9a4e659f6c4d047ba3db30d34844e2`.
   The AI Lead owns this file and must keep the fixed headings `현재 구조`,
   `관련 symbol`, `필요 범위`, `제외 범위`, `계약`, `검증`, and `위험`.
 - Shared contract and fixture digests remain unchanged from the approved design;
@@ -73,11 +81,16 @@ approval of an earlier one.
 2. Create promotion worktrees and merge the full candidates.
 3. Push promotion branches or open/merge a required PR into remote `main`.
 4. Publish Docker Hub images and record immutable digests.
-5. Dispatch the existing AI deployment workflow.
-6. Dispatch the existing Backend deployment workflow.
-7. Execute an existing service rollback after a failed health gate.
+5. Obtain separate production deployment authorization for the accepted hard
+   cutover consequence.
+6. Dispatch the existing AI deployment workflow, which stops/replaces the old
+   worker.
+7. Dispatch the existing Backend deployment workflow.
+8. Execute an existing service rollback after a failed health gate.
 
-No boundary above is crossed while creating or reviewing this plan.
+This current docs/plan-only task crosses none of the operational boundaries.
+The later production deployment and rollback boundaries remain separate and
+require explicit authorization.
 
 ## Task 1 — Refresh provenance and create isolated promotion worktrees
 
@@ -154,7 +167,7 @@ with unmerged paths, stop immediately and report `git status --short` and the
 conflicting paths. Do not run tests on a conflicted tree, resolve files, abort
 over user-owned changes, or continue to the other repository's publish stage.
 
-## Task 3 — Run existing repository gates and handle only reproduced blockers
+## Task 3 — Run existing repository gates and stop on blockers
 
 ### Backend gates
 
@@ -203,12 +216,10 @@ workflow's existing build/publish surface is `.github/workflows/deploy-api.yml`
 with `docker/build-push-action@v5`, tags `${{ github.sha }}` and `latest`, and
 `push: true` only in the existing publish job.
 
-If a gate fails, reproduce it with the same command first. Only a reproduced
-CI/build/deploy blocker may lead to a minimal edit in the affected existing
-workflow, builder, or contract-check file. Stop and request a revised plan if
-the proposed fix would touch product behavior, V1 resources, another repo, or
-introduce a new abstraction. Run the complete affected gate after the fix and
-record the exact diff and result.
+If a gate fails, record the exact command and stop. Do not edit the affected
+workflow, builder, contract checker, or product surface in this reviewed
+candidate. A required edit creates a new candidate/digest and requires a new
+plan, Peer agreement, and Main review.
 
 ## Task 4 — Promotion branch evidence and artifact preparation
 
@@ -265,13 +276,16 @@ existing protected-branch mechanism and record the exact resulting remote
 do not push a promotion branch over an existing ref and do not force-update
 `main`.
 
-## Task 6 — Deploy AI first through its existing action
+## Task 6 — AI-first hard-cutover deployment procedure (reserved)
 
 After exact promoted remote AI `main` SHA, AI image repository, and immutable
-digest are recorded, obtain the separate AI deployment authorization. Confirm
+digest are recorded, obtain the separate production deployment authorization.
+Confirm
 the existing repository variable and dispatch the workflow at that exact ref:
 
 ```bash
+# Reserved for a separately authorized production release; do not run in this
+# docs/plan-only task.
 gh variable get AI_CD_ENABLED --repo SSamParkSoft/bukae-ai
 gh workflow run deploy-ai-worker.yml --repo SSamParkSoft/bukae-ai --ref "$AI_MAIN_SHA"
 gh run list --repo SSamParkSoft/bukae-ai --workflow deploy-ai-worker.yml \
@@ -298,16 +312,22 @@ The helpers are `/usr/local/sbin/bukae-temporal-only-readiness` and
 `temporal:7233`, the default namespace, and 168-hour retention. The Temporal endpoint is
 `temporal:7233` with host binding `127.0.0.1:7233->7233/tcp`.
 
-Any digest mismatch, failed marker, restart, OOM, failed SSM invocation, or
-ambiguous health result stops before Backend deployment.
+The existing action stops/replaces the old AI worker. The accepted consequence
+is that queued/running V1 analyses may fail or be abandoned; there is no
+requirement to preserve or finish them, and no stored files/resources are
+deleted. Any digest mismatch, failed marker, restart, OOM, failed SSM
+invocation, or ambiguous health result stops before Backend deployment.
 
-## Task 7 — Deploy Backend second through its existing action
+## Task 7 — Backend-second deployment procedure (reserved)
 
-After AI passes and the separate Backend deployment authorization is granted,
+After the authorized AI hard cutover passes and the separate Backend deployment
+authorization is granted,
 dispatch the existing Backend workflow at the exact promoted Backend `main`
 SHA:
 
 ```bash
+# Reserved for a separately authorized production release; do not run in this
+# docs/plan-only task.
 gh workflow run deploy-api.yml --repo SSamParkSoft/bukae-backend --ref "$BACKEND_MAIN_SHA"
 gh run list --repo SSamParkSoft/bukae-backend --workflow deploy-api.yml \
   --commit "$BACKEND_MAIN_SHA" --limit 1 \
@@ -335,9 +355,10 @@ from `http://127.0.0.1:8080/actuator/health/liveness`, and
 preflight must report `TEMPORAL_PRECHECK=PASS`; source synchronization must
 report `SMOKE_CHECK_SOURCE_SYNC=PASS` and its staged/installed SHA markers.
 
-## Task 8 — Existing rollback and final handoff
+## Task 8 — Existing rollback and final handoff (reserved)
 
-On any AI health failure, use the existing AI deployment helper rollback path;
+If the separately authorized deployment reaches runtime, an AI health failure
+uses the existing AI deployment helper rollback path;
 do not manually replace a container or invent a fallback. The helper's
 authoritative markers are `APPLIED`, `ROLLBACK_ATTEMPTED`,
 `RESTORED_PREVIOUS_IMAGE`, and `FIRST_DEPLOY_NO_PREVIOUS_IMAGE`, with rollback
@@ -359,16 +380,18 @@ If rollback evidence is missing, the prior image cannot be identified, or the
 restored service does not pass its existing health checks, the release remains
 blocked and requires separate operator direction.
 
-Final handoff must include exact promoted remote Backend/AI SHAs, exact image
-digests, workflow and SSM evidence, health markers, rollback markers if any,
-worktree status, all changed files, and confirmation that no unapproved
-production mutation occurred.
+Current docs/plan-only handoff must include the plan/spec commits, peer/Main
+review digests, worktree status, all changed files, and confirmation that no
+deployment or production mutation occurred. A future release handoff includes
+the accepted V1-loss consequence, exact promoted SHAs, image digests, workflow
+and SSM evidence, health markers, and rollback markers.
 
 ## Expected files and ownership
 
-This plan-only task commits only this plan file. A future execution may touch
-only an existing CI/build/deploy blocker reproduced by the named gates; it may
-not touch product behavior, V1 resources, Frontend, cleanup, or another
+This task commits only the amended design and plan documents. No future
+execution may edit the reviewed candidate in place; a required CI/build/deploy
+fix needs a new candidate, digest, plan, Peer agreement, and Main review. It
+may not touch product behavior, V1 resources, Frontend, cleanup, or another
 unapproved repository. AI-owned implementation and evidence remain under the
 AI Lead's repository and advisor-context.
 
@@ -381,6 +404,10 @@ AI Lead's repository and advisor-context.
       health, SSM, digest, monitoring, and rollback evidence is named.
 - [x] AI-before-Backend order and every irreversible authorization boundary are
       explicit.
+- [x] The current task is docs/plan-only, while the later AI-first hard cutover
+      and Backend deployment remain separately authorized procedures.
+- [x] The accepted consequence is explicit: old AI worker stop/replace, V1
+      queued/running loss allowed, and stored files/resources not deleted.
 - [x] No deletion, V1 drain, transition gate, compatibility layer, new
       abstraction, Frontend work, or cleanup is proposed.
 - [x] No unresolved placeholder, unknown future SHA, or mutable-only artifact

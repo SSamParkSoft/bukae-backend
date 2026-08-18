@@ -40,15 +40,23 @@ publication or deployment authorization.
 ## 2. Preservation and change boundary
 
 Every existing Backend and AI commit, resource, test, workflow, and V1 file is
-preserved. Nothing is deleted, renamed, disabled, filtered, or replaced as part
-of this design. Frontend work and cleanup work are outside this design.
+preserved. Nothing is deleted, renamed, disabled, filtered, or replaced in the
+source tree as part of this design. Frontend work and cleanup work are outside
+this design.
 
-During later verification, an existing CI/build/deploy blocker may be fixed only
-when all of the following are true: the blocker is reproduced by an existing
-gate, the smallest fix is confined to the affected existing CI/build/deploy
-surface, the fix introduces no new abstraction or compatibility layer, and the
-same gate is rerun successfully. No V1 drain mechanism, transition gate, or
-additional deployment framework may be added.
+### Accepted hard-cutover consequence
+
+The user explicitly accepts a simple hard cutover. The existing deployment
+action stops and replaces the old AI worker; queued or running V1 analyses may
+fail or be abandoned, with no requirement to preserve or finish them. This is a
+runtime consequence only: no stored files, stored resources, source files, V1
+tests, or fixtures are deleted. No V1 drain, in-flight check, transition gate,
+compatibility layer, dual path, or new abstraction is added.
+
+The reviewed candidate and existing CI/build/deploy surfaces are immutable for
+this design review. A reproduced blocker that would require an edit creates a
+new candidate and requires a new plan, peer agreement, and Main review; it is
+not edited during this execution.
 
 ## 3. Existing verification gates
 
@@ -137,19 +145,24 @@ The deployment design is successful only when every condition below is recorded:
 3. Existing Backend and AI test, forbidden-legacy, and image-build gates pass.
 4. Published Backend and AI images have exact immutable digests, and deployment
    references those digests rather than a mutable tag.
-5. AI deploys and passes all existing worker, Temporal, metrics, and container
-   health checks before Backend deployment is accepted.
-6. Backend then deploys and passes all existing API health and reference-analysis
+5. AI deployment stops/replaces the old worker through the existing action; the
+   accepted V1 failure/abandonment consequence is recorded and no stored
+   files/resources are deleted.
+6. AI passes all existing worker, Temporal, metrics, and container health checks
+   before Backend deployment is accepted.
+7. Backend then deploys and passes all existing API health and reference-analysis
    readiness checks.
-7. If any health gate fails, existing rollback restores the prior image and
+8. If any health gate fails, existing rollback restores the prior image and
    environment and records the required Docker identity evidence.
-8. Frontend and cleanup remain untouched and out of scope.
+9. Frontend and cleanup remain untouched and out of scope.
 
 ## 7. Explicit non-goals and no-deletion constraint
 
 This design does not authorize or require:
 
 - deletion or cleanup of V1 code, resources, tests, workflows, or fixtures;
+- a requirement to preserve or finish queued/running V1 analyses during the
+  hard cutover; they may fail or be abandoned;
 - a V1 drain or in-flight transition mechanism;
 - a transition gate, compatibility layer, new abstraction, or new health API;
 - Frontend deployment or Frontend code changes;
@@ -165,6 +178,9 @@ This design does not authorize or require:
   order, health markers, and rollback markers are explicit.
 - The document contains no unresolved marker or placeholder.
 - The design preserves all existing files and commits and permits only a
-  reproduced, minimal fix to an existing CI/build/deploy blocker during later
-  verification.
+  new candidate and fresh review when a CI/build/deploy blocker requires an
+  edit; no reviewed candidate is edited in place.
+- The accepted hard-cutover consequence is explicit: the old AI worker is
+  stopped/replaced, V1 queued/running work may fail or be abandoned, and stored
+  files/resources remain undeleted.
 - No product implementation is included in this documentation-only change.
