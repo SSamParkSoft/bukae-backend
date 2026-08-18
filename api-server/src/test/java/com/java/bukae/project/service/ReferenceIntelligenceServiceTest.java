@@ -7,7 +7,7 @@ import com.java.bukae.project.dto.response.ReferenceCleanupReceiptResponse;
 import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
 import com.java.bukae.project.dto.response.ReferenceAnalysisHistoryItemResponse;
 import com.java.bukae.project.entity.ReferenceAnalysis;
-import com.java.bukae.project.ReferenceAnalysisV1Fixture;
+import com.java.bukae.project.ReferenceAnalysisV2Fixture;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.entity.ReferenceCleanupStatus;
 import com.java.bukae.project.entity.ReferenceCleanupTrigger;
@@ -171,8 +171,8 @@ class ReferenceIntelligenceServiceTest {
         given(creditCostPolicy.maxAnalysisCost()).willReturn(100L);
 
         assertThatThrownBy(() -> service.authorizeAfterMetadata(userId, analysisId, 181, List.of()))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("DURATION_EXCEEDED");
+                .isInstanceOf(ReferenceDurationContractException.class)
+                .hasMessageContaining(ReferenceDurationContractException.PUBLIC_CODE);
         verify(creditService, never()).deductCredit(any(), any(), any(), any());
 
         service.authorizeAfterMetadata(userId, analysisId, 120, List.of(
@@ -196,7 +196,7 @@ class ReferenceIntelligenceServiceTest {
 
         ReferenceAnalysisResponse response = service.persistIndividualResult(
                 userId, analysisId,
-                ReferenceAnalysisV1Fixture.result(), List.of(), UUID.randomUUID());
+                ReferenceAnalysisV2Fixture.result(), List.of(), UUID.randomUUID());
 
         verify(creditService).commitCredit(analysisId);
         assertThat(response.status()).isEqualTo(ReferenceAnalysisStatus.COMPLETED);

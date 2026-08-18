@@ -2,7 +2,7 @@ package com.java.bukae.project.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.exception.BusinessException;
-import com.java.bukae.project.ReferenceAnalysisV1Fixture;
+import com.java.bukae.project.ReferenceAnalysisV2Fixture;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -19,10 +19,10 @@ class ReferenceGuideTemplateAssemblerTest {
     private final ReferenceGuideTemplateAssembler assembler = new ReferenceGuideTemplateAssembler(new ObjectMapper());
 
     @Test
-    void assemble_shouldMatchExistingAiReferenceTemplateV1GoldenEnvelope() throws Exception {
+    void assemble_shouldMatchExistingAiReferenceTemplateV2GoldenEnvelope() throws Exception {
         UUID analysisId = UUID.randomUUID();
         Map<String, Object> envelope = assembler.assemble(
-                analysisId, ReferenceAnalysisV1Fixture.result(), "YOUTUBE", "demo", 1.5d);
+                analysisId, ReferenceAnalysisV2Fixture.result(), "YOUTUBE", "demo", 1.5d);
 
         assertThat(envelope.keySet()).containsExactly(
                 "contractVersion", "displayFramework", "slots", "sourceMappings",
@@ -43,7 +43,7 @@ class ReferenceGuideTemplateAssemblerTest {
         assertThat(scenes.getFirst().keySet()).containsExactly(
                 "sceneId", "sceneNumber", "timeRange", "role", "subtitle",
                 "spokenTranscript", "scriptSource", "visualSummary", "transition", "slotIds");
-        assertThat(scenes.getFirst()).containsEntry("sceneId", "stage-1")
+        assertThat(scenes.getFirst()).containsEntry("sceneId", "scene-1")
                 .containsEntry("sceneNumber", 1)
                 .containsEntry("timeRange", "0.000s-1.500s")
                 .containsEntry("role", "hook")
@@ -71,7 +71,7 @@ class ReferenceGuideTemplateAssemblerTest {
 
     @Test
     void assemble_shouldRejectInvalidCanonicalShapeBeforeRenderer() {
-        Map<String, Object> invalid = ReferenceAnalysisV1Fixture.result();
+        Map<String, Object> invalid = ReferenceAnalysisV2Fixture.result();
         invalid.remove("videoSummary");
 
         assertThatThrownBy(() -> assembler.assemble(
@@ -82,7 +82,7 @@ class ReferenceGuideTemplateAssemblerTest {
 
     @Test
     void assemble_shouldFailClosedWhenGenerationContextExceedsUtf8ByteLimit() {
-        Map<String, Object> oversized = ReferenceAnalysisV1Fixture.result();
+        Map<String, Object> oversized = ReferenceAnalysisV2Fixture.result();
         Map<String, Object> summary = (Map<String, Object>) oversized.get("videoSummary");
         summary.put("content", "가".repeat(20_000));
 

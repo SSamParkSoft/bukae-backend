@@ -46,6 +46,7 @@ import org.springframework.util.StringUtils;
 
 import java.net.URI;
 import java.net.URLDecoder;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -82,8 +83,8 @@ public class ReferenceIntelligenceService {
     private final CreditService creditService;
     private final CreditCostPolicy creditCostPolicy;
     private final ReferenceAnalysisDispatchService referenceAnalysisDispatchService;
-    private final ReferenceAnalysisCanonicalResultValidator canonicalResultValidator =
-            new ReferenceAnalysisCanonicalResultValidator();
+    private final ReferenceAnalysisV2CanonicalResultValidator canonicalResultValidator =
+            new ReferenceAnalysisV2CanonicalResultValidator();
 
     @Transactional
     public ReferenceAnalysisResponse createIndividual(
@@ -95,7 +96,7 @@ public class ReferenceIntelligenceService {
         String key = requireIdempotencyKey(idempotencyKey);
         ReferenceAnalysis existing = referenceAnalysisRepository.findByUserIdAndIdempotencyKey(userId, key).orElse(null);
         if (existing != null) {
-            return ReferenceAnalysisResponse.from(existing);
+            return response(existing);
         }
         List<UUID> categoryIds = request.categoryIds() == null ? List.of() : request.categoryIds();
         if (categoryIds.size() > MAX_ANALYSIS_CATEGORY_COUNT) {
@@ -116,12 +117,12 @@ public class ReferenceIntelligenceService {
         );
         ReferenceAnalysis saved = referenceAnalysisRepository.save(analysis);
         referenceAnalysisDispatchService.createPending(saved);
-        return ReferenceAnalysisResponse.from(saved);
+        return response(saved);
     }
 
     @Transactional(readOnly = true)
     public ReferenceAnalysisResponse getIndividual(UUID userId, UUID referenceAnalysisId) {
-        return ReferenceAnalysisResponse.from(ownedIndividual(userId, referenceAnalysisId));
+        return response(ownedIndividual(userId, referenceAnalysisId));
     }
 
     @Transactional(readOnly = true)
@@ -141,7 +142,7 @@ public class ReferenceIntelligenceService {
                 : Sort.Direction.DESC;
         Page<ReferenceAnalysis> result = referenceAnalysisRepository.findHistory(
                 userId,
-                status,
+                status == null ? null : status.name(),
                 categoryId,
                 PageRequest.of(normalizedPage, normalizedSize, Sort.by(direction, "createdAt"))
         );
@@ -259,10 +260,10 @@ public class ReferenceIntelligenceService {
     public ReferenceAnalysisResponse markMetadataPending(UUID userId, UUID referenceAnalysisId) {
         ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
         if (analysis.isTerminal()) {
-            return ReferenceAnalysisResponse.from(analysis);
+            return response(analysis);
         }
         analysis.markMetadataPending();
-        return ReferenceAnalysisResponse.from(referenceAnalysisRepository.save(analysis));
+        return response(referenceAnalysisRepository.save(analysis));
     }
 
     /**
@@ -275,9 +276,23 @@ public class ReferenceIntelligenceService {
             double durationSec,
             List<Map<String, Object>> timecodes
     ) {
+        return authorizeAfterMetadata(
+                userId,
+                referenceAnalysisId,
+                ReferenceDurationCanonicalizer.validateCanonical(durationSec),
+                timecodes);
+    }
+
+    @Transactional
+    public ReferenceAnalysisResponse authorizeAfterMetadata(
+            UUID userId,
+            UUID referenceAnalysisId,
+            BigDecimal durationSec,
+            List<Map<String, Object>> timecodes
+    ) {
         ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
         if (analysis.isTerminal() || analysis.isCreditAuthorized()) {
-            return ReferenceAnalysisResponse.from(analysis);
+            return response(analysis);
         }
         analysis.markMetadataPending();
         validateDurationAndTimecodes(durationSec, timecodes);
@@ -288,7 +303,7 @@ public class ReferenceIntelligenceService {
                 referenceAnalysisId
         );
         analysis.authorizeMetadata(durationSec, timecodes);
-        return ReferenceAnalysisResponse.from(referenceAnalysisRepository.save(analysis));
+        return response(referenceAnalysisRepository.save(analysis));
     }
 
     @Transactional
@@ -336,10 +351,14 @@ public class ReferenceIntelligenceService {
     ) {
         ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
         if (analysis.isTerminal()) {
-            return new ReferencePersistenceOutcome(ReferenceAnalysisResponse.from(analysis), "ALREADY_SETTLED");
+            return new ReferencePersistenceOutcome(response(analysis), "ALREADY_SETTLED");
         }
-        canonicalResultValidator.validate(resultPayload);
-        validateDurationAndTimecodes(Objects.requireNonNull(analysis.getDurationSec()), timecodes);
+        BigDecimal durationSec = analysis.getDurationSec();
+        if (durationSec == null) {
+            throw invalid("ANALYZING/PERSISTING 결과에는 known positive durationSec가 필요합니다.");
+        }
+        canonicalResultValidator.validate(resultPayload, durationSec);
+        validateDurationAndTimecodes(durationSec, timecodes);
         if (thumbnailStorageKey != null && !thumbnailStorageKey.isBlank()
                 && !isExpectedThumbnailKey(userId, referenceAnalysisId, thumbnailStorageKey)) {
             throw invalid("thumbnailStorageKey가 Reference 소유 경로와 일치하지 않습니다.");
@@ -349,7 +368,7 @@ public class ReferenceIntelligenceService {
         analysis.complete(ReferenceResultPublicMapper.withoutPrivateMediaIdentity(resultPayload), persistenceAckId);
         ReferenceAnalysis saved = referenceAnalysisRepository.save(analysis);
         creditService.commitCredit(referenceAnalysisId);
-        return new ReferencePersistenceOutcome(ReferenceAnalysisResponse.from(saved), "COMMITTED");
+        return new ReferencePersistenceOutcome(response(saved), "COMMITTED");
     }
 
     private boolean isExpectedThumbnailKey(UUID userId, UUID referenceAnalysisId, String thumbnailStorageKey) {
@@ -377,7 +396,7 @@ public class ReferenceIntelligenceService {
     ) {
         ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
         if (analysis.isTerminal()) {
-            return new ReferenceFailureOutcome(ReferenceAnalysisResponse.from(analysis), "ALREADY_SETTLED");
+            return new ReferenceFailureOutcome(response(analysis), "ALREADY_SETTLED");
         }
         boolean wasAuthorized = analysis.isCreditAuthorized();
         if (analysis.isCreditAuthorized()) {
@@ -390,7 +409,7 @@ public class ReferenceIntelligenceService {
             analysis.fail(failure != null ? failure : ReferenceFailure.INTERNAL);
         }
         return new ReferenceFailureOutcome(
-                ReferenceAnalysisResponse.from(referenceAnalysisRepository.save(analysis)),
+                response(referenceAnalysisRepository.save(analysis)),
                 wasAuthorized ? "RELEASED" : "ABSENT");
     }
 
@@ -529,6 +548,21 @@ public class ReferenceIntelligenceService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "individual analysis를 찾을 수 없습니다."));
     }
 
+    private ReferenceAnalysisResponse response(ReferenceAnalysis analysis) {
+        if (analysis.getStatus() != ReferenceAnalysisStatus.COMPLETED) {
+            return ReferenceAnalysisResponse.from(analysis, true);
+        }
+        if (analysis.getDurationSec() == null) {
+            return ReferenceAnalysisResponse.from(analysis, false);
+        }
+        try {
+            canonicalResultValidator.validate(analysis.getResultPayload(), analysis.getDurationSec());
+            return ReferenceAnalysisResponse.from(analysis, true);
+        } catch (RuntimeException invalidV2Result) {
+            return ReferenceAnalysisResponse.from(analysis, false);
+        }
+    }
+
     private Set<ReferenceCategory> ownedCategories(UUID userId, Collection<UUID> categoryIds) {
         LinkedHashSet<ReferenceCategory> categories = new LinkedHashSet<>();
         for (UUID categoryId : new LinkedHashSet<>(categoryIds)) {
@@ -548,29 +582,34 @@ public class ReferenceIntelligenceService {
                 .orElse(false);
     }
 
-    private void validateDurationAndTimecodes(double durationSec, List<Map<String, Object>> timecodes) {
-        if (!Double.isFinite(durationSec) || durationSec <= 0 || durationSec > MAX_DURATION_SEC) {
-            throw invalid(durationSec > MAX_DURATION_SEC ? "DURATION_EXCEEDED" : "METADATA_UNAVAILABLE");
+    private void validateDurationAndTimecodes(BigDecimal durationSec, List<Map<String, Object>> timecodes) {
+        BigDecimal canonicalDuration;
+        try {
+            canonicalDuration = ReferenceDurationCanonicalizer.validateCanonical(durationSec);
+        } catch (ReferenceDurationContractException exception) {
+            throw exception;
         }
-        double previousEnd = 0;
+        BigDecimal previousEnd = BigDecimal.ZERO;
         if (timecodes == null) {
             return;
         }
         for (Map<String, Object> timecode : timecodes) {
-            double start = number(timecode.get("startTimeSec"));
-            double end = number(timecode.get("endTimeSec"));
-            if (!Double.isFinite(start) || !Double.isFinite(end) || start < 0 || start >= end || end > durationSec || start < previousEnd) {
-                throw invalid("timecode invariant이 올바르지 않습니다.");
+            BigDecimal start = decimal(timecode.get("startTimeSec"));
+            BigDecimal end = decimal(timecode.get("endTimeSec"));
+            if (start == null || end == null || start.signum() < 0 || start.compareTo(end) >= 0
+                    || end.compareTo(canonicalDuration) > 0 || start.compareTo(previousEnd) < 0) {
+                throw new ReferenceDurationContractException(ReferenceDurationContractException.PUBLIC_CODE);
             }
             previousEnd = end;
         }
     }
 
-    private double number(Object value) {
-        if (value instanceof Number number) {
-            return number.doubleValue();
+    private BigDecimal decimal(Object value) {
+        try {
+            return value == null ? null : ReferenceDurationCanonicalizer.decimal(value);
+        } catch (ReferenceDurationContractException exception) {
+            return null;
         }
-        return Double.NaN;
     }
 
     private ParsedSource parseSource(String rawUrl) {

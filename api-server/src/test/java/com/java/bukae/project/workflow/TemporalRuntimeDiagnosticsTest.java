@@ -46,6 +46,7 @@ class TemporalRuntimeDiagnosticsTest {
         TemporalWorkflowProperties properties = new TemporalWorkflowProperties();
         properties.setEnabled(true);
         properties.setDispatchEnabled(true);
+        properties.setReferenceV2Enabled(true);
         ReferenceAnalysisDispatchReadiness readiness = new ReferenceAnalysisDispatchReadiness(properties);
         TemporalWorkerStartup startup = mock(TemporalWorkerStartup.class);
         when(startup.isStarted()).thenReturn(false);

@@ -99,3 +99,10 @@ gateway 구현과 ai 저장소의 workflow spec을 함께 참고한다.
 - persistence queue: `reference-intelligence-persistence`
 - AI activity queue: `reference-intelligence-analysis`
 - input: `reference-common-analysis.v2` final leaves `{referenceAnalysisId, sourceId, source, result: reference_analysis.v1}`; raw result: `reference-common.v1`; Backend persistence envelope: `common-reference-analysis-persist.v1`
+
+## Individual reference analysis V2
+
+- public envelope: HTTP 200 `reference-analysis-response.v2`; nested accepted result: closed `reference_analysis.v2`.
+- lifecycle: `QUEUED | METADATA_PENDING | ANALYZING | PERSISTING | COMPLETED | FAILED | EXPIRED`; no `RUNNING` literal.
+- duration: `QUEUED`/`METADATA_PENDING` null, `ANALYZING`/`PERSISTING`/`COMPLETED` known positive, `FAILED`/`EXPIRED` known positive or null. Unknown `ANALYZING`/`PERSISTING` duration is rejected/not admitted.
+- stored completed V1 projects to `FAILED` with `REFERENCE_ANALYSIS_VERSION_UNSUPPORTED`, null result, and is omitted from ordinary/combined/completed-only history and guide/report/PDF/player surfaces.

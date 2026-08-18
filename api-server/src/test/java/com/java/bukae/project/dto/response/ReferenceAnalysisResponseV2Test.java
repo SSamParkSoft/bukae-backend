@@ -1,0 +1,84 @@
+package com.java.bukae.project.dto.response;
+
+import com.java.bukae.project.ReferenceAnalysisV1Fixture;
+import com.java.bukae.project.ReferenceAnalysisV2Fixture;
+import com.java.bukae.project.entity.ReferenceAnalysis;
+import com.java.bukae.project.entity.ReferenceAnalysisStatus;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class ReferenceAnalysisResponseV2Test {
+
+    @Test
+    void completedLegacyV1ProjectsToFailedV2EnvelopeWithoutResult() {
+        ReferenceAnalysis analysis = completed(ReferenceAnalysisV1Fixture.result(), 10.0d);
+
+        ReferenceAnalysisResponse response = ReferenceAnalysisResponse.from(analysis);
+
+        assertThat(response.schemaVersion()).isEqualTo("reference-analysis-response.v2");
+        assertThat(response.status()).isEqualTo(ReferenceAnalysisStatus.FAILED);
+        assertThat(response.result()).isNull();
+        assertThat(response.durationSec()).isEqualByComparingTo("10.0");
+        assertThat(response.failure()).isEqualTo(new ReferenceAnalysisFailureResponse(
+                "REFERENCE_ANALYSIS_VERSION_UNSUPPORTED",
+                "Reference analysis V2 결과를 사용할 수 없습니다.",
+                false));
+    }
+
+    @Test
+    void completedV2KeepsResultAndCompletedStatus() {
+        ReferenceAnalysis analysis = completed(ReferenceAnalysisV2Fixture.result(), 1.5d);
+
+        ReferenceAnalysisResponse response = ReferenceAnalysisResponse.from(analysis);
+
+        assertThat(response.status()).isEqualTo(ReferenceAnalysisStatus.COMPLETED);
+        assertThat(response.failure()).isNull();
+        assertThat(response.result()).isNotNull();
+    }
+
+    @Test
+    void queuedAndMetadataPendingProjectUnknownDurationAsNull() {
+        ReferenceAnalysis analysis = ReferenceAnalysis.create(
+                UUID.randomUUID(), UUID.randomUUID(), "https://youtu.be/queued", "YOUTUBE", "queued",
+                null, null, "queued-key", Set.of());
+
+        ReferenceAnalysisResponse queued = ReferenceAnalysisResponse.from(analysis);
+        analysis.markMetadataPending();
+        ReferenceAnalysisResponse metadataPending = ReferenceAnalysisResponse.from(analysis);
+
+        assertThat(queued.status()).isEqualTo(ReferenceAnalysisStatus.QUEUED);
+        assertThat(queued.durationSec()).isNull();
+        assertThat(metadataPending.status()).isEqualTo(ReferenceAnalysisStatus.METADATA_PENDING);
+        assertThat(metadataPending.durationSec()).isNull();
+    }
+
+    @Test
+    void completedWithoutAuthoritativeDurationIsUnavailable() {
+        ReferenceAnalysis analysis = ReferenceAnalysis.create(
+                UUID.randomUUID(), UUID.randomUUID(), "https://youtu.be/no-duration", "YOUTUBE", "no-duration",
+                null, null, "no-duration-key", Set.of());
+        analysis.markPersisting();
+        analysis.complete(ReferenceAnalysisV2Fixture.result());
+
+        ReferenceAnalysisResponse response = ReferenceAnalysisResponse.from(analysis);
+
+        assertThat(response.status()).isEqualTo(ReferenceAnalysisStatus.FAILED);
+        assertThat(response.durationSec()).isNull();
+        assertThat(response.result()).isNull();
+    }
+
+    private ReferenceAnalysis completed(java.util.Map<String, Object> result, double durationSec) {
+        ReferenceAnalysis analysis = ReferenceAnalysis.create(
+                UUID.randomUUID(), UUID.randomUUID(), "https://youtu.be/reference", "YOUTUBE", "reference",
+                "Reference", null, UUID.randomUUID().toString(), Set.of());
+        analysis.authorizeMetadata(durationSec, List.of());
+        analysis.markPersisting();
+        analysis.complete(result);
+        return analysis;
+    }
+}

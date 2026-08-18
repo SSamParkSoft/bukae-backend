@@ -22,6 +22,7 @@ class ReferenceAnalysisDispatchReadinessTest {
     void latchCanOpenOnlyAfterExplicitActivation() {
         TemporalWorkflowProperties properties = new TemporalWorkflowProperties();
         properties.setDispatchEnabled(true);
+        properties.setReferenceV2Enabled(true);
         ReferenceAnalysisDispatchReadiness readiness = new ReferenceAnalysisDispatchReadiness(properties);
 
         assertThat(readiness.isDispatchEnabled()).isFalse();
@@ -32,9 +33,26 @@ class ReferenceAnalysisDispatchReadinessTest {
     }
 
     @Test
+    void referenceV2GateKeepsDispatchBlockedBeforeAtomicEnablement() {
+        TemporalWorkflowProperties properties = new TemporalWorkflowProperties();
+        properties.setDispatchEnabled(true);
+        properties.setReferenceV2Enabled(false);
+        ReferenceAnalysisDispatchReadiness readiness = new ReferenceAnalysisDispatchReadiness(properties);
+
+        readiness.activate("TEMPORAL_DISPATCH_READY");
+
+        assertThat(readiness.isDispatchEnabled()).isFalse();
+        assertThat(readiness.snapshot().code()).isEqualTo("REFERENCE_V2_GATE_DISABLED");
+        assertThat(readiness.snapshot().masterGate()).isTrue();
+        assertThat(readiness.snapshot().referenceV2Gate()).isFalse();
+        assertThat(readiness.snapshot().latch()).isFalse();
+    }
+
+    @Test
     void blockingAfterActivationClosesDispatchAndRecordsReason() {
         TemporalWorkflowProperties properties = new TemporalWorkflowProperties();
         properties.setDispatchEnabled(true);
+        properties.setReferenceV2Enabled(true);
         ReferenceAnalysisDispatchReadiness readiness = new ReferenceAnalysisDispatchReadiness(properties);
 
         readiness.activate("TEMPORAL_DISPATCH_READY");
