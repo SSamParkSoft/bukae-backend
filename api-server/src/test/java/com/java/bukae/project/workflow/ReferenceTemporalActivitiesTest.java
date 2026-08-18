@@ -103,7 +103,7 @@ class ReferenceTemporalActivitiesTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> embeddedResult = (Map<String, Object>) activityResult.get("result");
         assertThat(embeddedResult).containsOnlyKeys(
-                "schemaVersion", "videoSummary", "transcriptSegments", "frameworkStages",
+                "schemaVersion", "videoSummary", "transcriptSegments", "scenes", "frameworkStages",
                 "overallStyle", "exportPrompt");
 
         ReferenceAnalysisPersistenceAck ack = activities.persistReferenceAnalysisResult(Map.of(
