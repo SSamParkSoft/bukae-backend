@@ -4,12 +4,14 @@ import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.entity.ReferenceFailure;
 import com.java.bukae.project.service.ReferenceIntelligenceService;
+import com.java.bukae.project.service.ReferenceDurationContractException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -37,10 +39,17 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
         UUID sourceId = uuid(request, "sourceId");
         requireStage(request, "AUTHORIZATION");
         Map<String, Object> metadata = map(request.get("metadata"));
-        double durationSec = number(metadata.get("durationSec"));
         List<Map<String, Object>> timecodes = maps(request.get("timecodes"));
-        ReferenceAnalysisResponse response = referenceIntelligenceService.authorizeAfterMetadata(
-                userId, referenceAnalysisId, durationSec, timecodes);
+        ReferenceAnalysisResponse response;
+        try {
+            BigDecimal durationSec = com.java.bukae.project.service.ReferenceDurationCanonicalizer
+                    .validateCanonical(metadata.get("durationSec"));
+            response = referenceIntelligenceService.authorizeAfterMetadata(
+                    userId, referenceAnalysisId, durationSec, timecodes);
+        } catch (ReferenceDurationContractException exception) {
+            response = referenceIntelligenceService.recordFailureOutcome(
+                    userId, referenceAnalysisId, ReferenceFailure.DURATION_CONTRACT_INVALID).response();
+        }
         boolean terminal = response.status() == ReferenceAnalysisStatus.FAILED
                 || response.status() == ReferenceAnalysisStatus.EXPIRED
                 || response.status() == ReferenceAnalysisStatus.COMPLETED;
@@ -68,14 +77,30 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
                 ? UUID.randomUUID() : uuid(request, "persistenceAckId");
         ActivityResultPayload payload = unwrapActivityResult(
                 map(request.get("result")), referenceAnalysisId, sourceId);
-        ReferenceIntelligenceService.ReferencePersistenceOutcome outcome =
-                referenceIntelligenceService.persistIndividualResultOutcome(
-                        userId,
-                        referenceAnalysisId,
-                        payload.result(),
-                        maps(request.get("timecodes")),
-                        persistenceAckId,
-                        payload.thumbnailStorageKey());
+        ReferenceIntelligenceService.ReferencePersistenceOutcome outcome;
+        try {
+            outcome = referenceIntelligenceService.persistIndividualResultOutcome(
+                    userId,
+                    referenceAnalysisId,
+                    payload.result(),
+                    maps(request.get("timecodes")),
+                    persistenceAckId,
+                    payload.thumbnailStorageKey());
+        } catch (ReferenceDurationContractException exception) {
+            ReferenceIntelligenceService.ReferenceFailureOutcome failure =
+                    referenceIntelligenceService.recordFailureOutcome(
+                            userId, referenceAnalysisId, ReferenceFailure.DURATION_CONTRACT_INVALID);
+            return new ReferenceAnalysisPersistenceAck(
+                    ReferenceIntelligenceTemporalContract.PERSIST_ANALYSIS_ACK_VERSION,
+                    referenceAnalysisId,
+                    sourceId,
+                    "TERMINAL",
+                    failure.response().status().name(),
+                    failure.creditStatus(),
+                    null,
+                    LocalDateTime.now(),
+                    ReferenceDurationContractException.PUBLIC_CODE);
+        }
         String status = outcome.response().status() == ReferenceAnalysisStatus.COMPLETED ? "APPLIED" : "TERMINAL";
         return new ReferenceAnalysisPersistenceAck(
                 ReferenceIntelligenceTemporalContract.PERSIST_ANALYSIS_ACK_VERSION,
@@ -157,6 +182,8 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
         return switch (String.valueOf(raw)) {
             case "PROVIDER_RATE_LIMITED" -> ReferenceFailure.PROVIDER_RATE_LIMITED;
             case "SOURCE_UNAVAILABLE" -> ReferenceFailure.SOURCE_UNAVAILABLE;
+            case "DURATION_CONTRACT_INVALID", "REFERENCE_DURATION_CONTRACT_INVALID" ->
+                    ReferenceFailure.DURATION_CONTRACT_INVALID;
             case "INTERNAL" -> ReferenceFailure.INTERNAL;
             default -> ReferenceFailure.INTERNAL;
         };
@@ -215,8 +242,8 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
         return raw instanceof String value ? value : "";
     }
 
-    private double number(Object raw) {
-        return raw instanceof Number value ? value.doubleValue() : Double.NaN;
+    private BigDecimal decimal(Object raw) {
+        return com.java.bukae.project.service.ReferenceDurationCanonicalizer.decimal(raw);
     }
 
     private record ActivityResultPayload(Map<String, Object> result, String thumbnailStorageKey) {

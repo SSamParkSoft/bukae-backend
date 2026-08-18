@@ -46,6 +46,7 @@ import org.springframework.util.StringUtils;
 
 import java.net.URI;
 import java.net.URLDecoder;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -275,6 +276,20 @@ public class ReferenceIntelligenceService {
             double durationSec,
             List<Map<String, Object>> timecodes
     ) {
+        return authorizeAfterMetadata(
+                userId,
+                referenceAnalysisId,
+                ReferenceDurationCanonicalizer.validateCanonical(durationSec),
+                timecodes);
+    }
+
+    @Transactional
+    public ReferenceAnalysisResponse authorizeAfterMetadata(
+            UUID userId,
+            UUID referenceAnalysisId,
+            BigDecimal durationSec,
+            List<Map<String, Object>> timecodes
+    ) {
         ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
         if (analysis.isTerminal() || analysis.isCreditAuthorized()) {
             return ReferenceAnalysisResponse.from(analysis);
@@ -338,8 +353,9 @@ public class ReferenceIntelligenceService {
         if (analysis.isTerminal()) {
             return new ReferencePersistenceOutcome(ReferenceAnalysisResponse.from(analysis), "ALREADY_SETTLED");
         }
-        canonicalResultValidator.validate(resultPayload);
-        validateDurationAndTimecodes(Objects.requireNonNull(analysis.getDurationSec()), timecodes);
+        BigDecimal durationSec = Objects.requireNonNull(analysis.getDurationSec());
+        canonicalResultValidator.validate(resultPayload, durationSec);
+        validateDurationAndTimecodes(durationSec, timecodes);
         if (thumbnailStorageKey != null && !thumbnailStorageKey.isBlank()
                 && !isExpectedThumbnailKey(userId, referenceAnalysisId, thumbnailStorageKey)) {
             throw invalid("thumbnailStorageKey가 Reference 소유 경로와 일치하지 않습니다.");
@@ -548,29 +564,34 @@ public class ReferenceIntelligenceService {
                 .orElse(false);
     }
 
-    private void validateDurationAndTimecodes(double durationSec, List<Map<String, Object>> timecodes) {
-        if (!Double.isFinite(durationSec) || durationSec <= 0 || durationSec > MAX_DURATION_SEC) {
-            throw invalid(durationSec > MAX_DURATION_SEC ? "DURATION_EXCEEDED" : "METADATA_UNAVAILABLE");
+    private void validateDurationAndTimecodes(BigDecimal durationSec, List<Map<String, Object>> timecodes) {
+        BigDecimal canonicalDuration;
+        try {
+            canonicalDuration = ReferenceDurationCanonicalizer.validateCanonical(durationSec);
+        } catch (ReferenceDurationContractException exception) {
+            throw exception;
         }
-        double previousEnd = 0;
+        BigDecimal previousEnd = BigDecimal.ZERO;
         if (timecodes == null) {
             return;
         }
         for (Map<String, Object> timecode : timecodes) {
-            double start = number(timecode.get("startTimeSec"));
-            double end = number(timecode.get("endTimeSec"));
-            if (!Double.isFinite(start) || !Double.isFinite(end) || start < 0 || start >= end || end > durationSec || start < previousEnd) {
-                throw invalid("timecode invariant이 올바르지 않습니다.");
+            BigDecimal start = decimal(timecode.get("startTimeSec"));
+            BigDecimal end = decimal(timecode.get("endTimeSec"));
+            if (start == null || end == null || start.signum() < 0 || start.compareTo(end) >= 0
+                    || end.compareTo(canonicalDuration) > 0 || start.compareTo(previousEnd) < 0) {
+                throw new ReferenceDurationContractException(ReferenceDurationContractException.PUBLIC_CODE);
             }
             previousEnd = end;
         }
     }
 
-    private double number(Object value) {
-        if (value instanceof Number number) {
-            return number.doubleValue();
+    private BigDecimal decimal(Object value) {
+        try {
+            return value == null ? null : ReferenceDurationCanonicalizer.decimal(value);
+        } catch (ReferenceDurationContractException exception) {
+            return null;
         }
-        return Double.NaN;
     }
 
     private ParsedSource parseSource(String rawUrl) {

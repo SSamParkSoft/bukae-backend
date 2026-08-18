@@ -6,6 +6,7 @@ import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.service.ReferenceResultPublicMapper;
 import io.swagger.v3.oas.annotations.media.Schema;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.UUID;
@@ -17,6 +18,7 @@ public record ReferenceAnalysisResponse(
         String sourceUrl,
         String platform,
         String platformVideoId,
+        @Schema(nullable = true) BigDecimal durationSec,
         @Schema(nullable = true) String title,
         @Schema(nullable = true) String memo,
         ReferenceAnalysisStatus status,
@@ -35,6 +37,7 @@ public record ReferenceAnalysisResponse(
                 analysis.getSourceUrl(),
                 analysis.getPlatform(),
                 analysis.getPlatformVideoId(),
+                analysis.getDurationSec(),
                 analysis.getTitle(),
                 analysis.getMemo(),
                 analysis.getStatus(),
@@ -54,11 +57,13 @@ public record ReferenceAnalysisResponse(
         String code = switch (failure) {
             case PROVIDER_RATE_LIMITED -> "PROVIDER_RATE_LIMITED";
             case SOURCE_UNAVAILABLE -> "SOURCE_UNAVAILABLE";
+            case DURATION_CONTRACT_INVALID -> "REFERENCE_DURATION_CONTRACT_INVALID";
             default -> "INTERNAL";
         };
         String message = switch (code) {
             case "PROVIDER_RATE_LIMITED" -> "AI provider rate limit이 발생했습니다.";
             case "SOURCE_UNAVAILABLE" -> "원본 영상을 준비할 수 없습니다.";
+            case "REFERENCE_DURATION_CONTRACT_INVALID" -> "원본 영상 duration 계약이 올바르지 않습니다.";
             default -> "Reference analysis를 처리하지 못했습니다.";
         };
         return new ReferenceAnalysisFailureResponse(code, message, false);

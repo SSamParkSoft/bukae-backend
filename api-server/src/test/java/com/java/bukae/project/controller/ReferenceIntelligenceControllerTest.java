@@ -30,6 +30,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.LocalDateTime;
+import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.Objects;
 import java.util.UUID;
@@ -135,6 +136,7 @@ class ReferenceIntelligenceControllerTest {
                         "source-only",
                         null,
                         null,
+                        null,
                         ReferenceAnalysisStatus.QUEUED,
                         null,
                         null,
@@ -149,6 +151,30 @@ class ReferenceIntelligenceControllerTest {
                         .contentType("application/json")
                         .content("{\"sourceUrl\":\"https://youtu.be/source-only\"}"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void createIndividual_serializesTopLevelCanonicalDuration() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID referenceAnalysisId = UUID.randomUUID();
+        UUID sourceId = UUID.randomUUID();
+        UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+        given(referenceIntelligenceService.createIndividual(any(), any(), eq("duration-controller")))
+                .willReturn(new ReferenceAnalysisResponse(
+                        ReferenceAnalysisResponse.SCHEMA_VERSION, referenceAnalysisId, sourceId,
+                        "https://youtu.be/duration", "YOUTUBE", "duration", new BigDecimal("84.123"),
+                        "title", null, ReferenceAnalysisStatus.QUEUED, null, null,
+                        LocalDateTime.now(), LocalDateTime.now()));
+
+        mockMvc.perform(post("/api/v1/reference-analyses")
+                        .with(Objects.requireNonNull(authentication(
+                                new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
+                        .with(csrf())
+                        .header("Idempotency-Key", "duration-controller")
+                        .contentType("application/json")
+                        .content("{\"sourceUrl\":\"https://youtu.be/duration\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.durationSec").value(84.123));
     }
 
     @Test

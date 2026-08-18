@@ -1,6 +1,7 @@
 package com.java.bukae.project.workflow.reference;
 
 import java.util.UUID;
+import java.math.BigDecimal;
 
 public record ReferenceMetadataPayload(
         String schemaVersion,
@@ -9,7 +10,7 @@ public record ReferenceMetadataPayload(
         String sourceUrl,
         String platform,
         String platformVideoId,
-        double durationSec
+        BigDecimal durationSec
 ) {
     public ReferenceMetadataPayload {
         if (!ReferenceIntelligenceTemporalContract.METADATA_PAYLOAD_VERSION.equals(schemaVersion)) {

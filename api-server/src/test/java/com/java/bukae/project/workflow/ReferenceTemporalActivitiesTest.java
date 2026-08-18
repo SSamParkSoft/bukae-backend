@@ -18,10 +18,12 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.math.BigDecimal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -38,7 +40,7 @@ class ReferenceTemporalActivitiesTest {
         UUID sourceId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
         when(referenceIntelligenceService.authorizeAfterMetadata(
-                eq(userId), eq(referenceAnalysisId), eq(120.0d), eq(List.of())))
+                eq(userId), eq(referenceAnalysisId), eq(BigDecimal.valueOf(120).setScale(3)), eq(List.of())))
                 .thenReturn(response(referenceAnalysisId, sourceId, ReferenceAnalysisStatus.ANALYZING));
 
         ReferenceAnalysisAuthorizationAck ack = activities.authorizeReferenceAnalysis(Map.of(
@@ -51,10 +53,33 @@ class ReferenceTemporalActivitiesTest {
                 "timecodes", List.of()));
 
         verify(referenceIntelligenceService).authorizeAfterMetadata(
-                userId, referenceAnalysisId, 120.0d, List.of());
+                userId, referenceAnalysisId, BigDecimal.valueOf(120).setScale(3), List.of());
         assertThat(ack.schemaVersion()).isEqualTo(ReferenceIntelligenceTemporalContract.AUTHORIZATION_ACK_VERSION);
         assertThat(ack.status()).isEqualTo("AUTHORIZED");
         assertThat(ack.creditStatus()).isEqualTo("RESERVED");
+    }
+
+    @Test
+    void authorizeActivity_recordsDurationFailureWithoutAttemptingCreditReservation() {
+        ReferenceAnalysisTemporalActivitiesImpl activities =
+                new ReferenceAnalysisTemporalActivitiesImpl(referenceIntelligenceService);
+        UUID referenceAnalysisId = UUID.randomUUID();
+        UUID sourceId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        when(referenceIntelligenceService.recordFailureOutcome(
+                eq(userId), eq(referenceAnalysisId), eq(ReferenceFailure.DURATION_CONTRACT_INVALID)))
+                .thenReturn(new com.java.bukae.project.service.ReferenceIntelligenceService.ReferenceFailureOutcome(
+                        response(referenceAnalysisId, sourceId, ReferenceAnalysisStatus.FAILED), "ABSENT"));
+
+        ReferenceAnalysisAuthorizationAck ack = activities.authorizeReferenceAnalysis(Map.of(
+                "schemaVersion", ReferenceIntelligenceTemporalContract.AUTHORIZATION_PAYLOAD_VERSION,
+                "referenceAnalysisId", referenceAnalysisId, "sourceId", sourceId, "userId", userId,
+                "stage", "AUTHORIZATION", "metadata", Map.of("durationSec", 181.0d), "timecodes", List.of()));
+
+        verify(referenceIntelligenceService, never()).authorizeAfterMetadata(
+                eq(userId), eq(referenceAnalysisId), eq(new BigDecimal("181.000")), eq(List.of()));
+        assertThat(ack.status()).isEqualTo("TERMINAL");
+        assertThat(ack.creditStatus()).isEqualTo("ABSENT");
     }
 
     @Test
@@ -123,7 +148,7 @@ class ReferenceTemporalActivitiesTest {
     ) {
         return new ReferenceAnalysisResponse(
                 ReferenceAnalysisResponse.SCHEMA_VERSION, referenceAnalysisId, sourceId, "https://youtu.be/short",
-                "YOUTUBE", "short", "title", null, status, null, null, null, null);
+                "YOUTUBE", "short", BigDecimal.valueOf(120), "title", null, status, null, null, null, null);
     }
 
     private Map<String, Object> wrapper(UUID referenceAnalysisId, UUID sourceId) {

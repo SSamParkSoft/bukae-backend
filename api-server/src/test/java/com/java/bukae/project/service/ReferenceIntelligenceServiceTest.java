@@ -171,8 +171,8 @@ class ReferenceIntelligenceServiceTest {
         given(creditCostPolicy.maxAnalysisCost()).willReturn(100L);
 
         assertThatThrownBy(() -> service.authorizeAfterMetadata(userId, analysisId, 181, List.of()))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("DURATION_EXCEEDED");
+                .isInstanceOf(ReferenceDurationContractException.class)
+                .hasMessageContaining(ReferenceDurationContractException.PUBLIC_CODE);
         verify(creditService, never()).deductCredit(any(), any(), any(), any());
 
         service.authorizeAfterMetadata(userId, analysisId, 120, List.of(

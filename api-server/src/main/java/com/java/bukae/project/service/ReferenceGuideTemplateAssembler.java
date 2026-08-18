@@ -11,6 +11,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -68,7 +70,7 @@ public class ReferenceGuideTemplateAssembler {
                 resultPayload,
                 string(source.get("platform"), "source.platform"),
                 string(source.get("platformVideoId"), "source.platformVideoId"),
-                number(source.get("durationSec"), "source.durationSec"));
+                canonicalDuration(source.get("durationSec"), "source.durationSec"));
     }
 
     public Map<String, Object> assemble(
@@ -76,14 +78,14 @@ public class ReferenceGuideTemplateAssembler {
             Map<String, Object> resultPayload,
             String platform,
             String platformVideoId,
-            Double durationSec
+            BigDecimal durationSec
     ) {
         if (referenceAnalysisId == null) {
             throw invalid("referenceAnalysisId가 필요합니다.");
         }
-        validator.validate(resultPayload);
+        validator.validate(resultPayload, durationSec);
         if (!StringUtils.hasText(platform) || !StringUtils.hasText(platformVideoId)
-                || durationSec == null || !Double.isFinite(durationSec) || durationSec <= 0.0d) {
+                || durationSec == null) {
             throw invalid("reference source metadata가 올바르지 않습니다.");
         }
 
@@ -118,9 +120,9 @@ public class ReferenceGuideTemplateAssembler {
             scene.put("sceneNumber", index + 1);
             scene.put("timeRange", String.format(
                     Locale.ROOT,
-                    "%.3fs-%.3fs",
-                    ((Number) stage.get("startSec")).doubleValue(),
-                    ((Number) stage.get("endSec")).doubleValue()));
+                    "%ss-%ss",
+                    formatTimestamp(stage.get("startSec")),
+                    formatTimestamp(stage.get("endSec"))));
             scene.put("role", stage.get("role"));
             scene.put("subtitle", subtitle);
             scene.put("spokenTranscript", "");
@@ -167,6 +169,17 @@ public class ReferenceGuideTemplateAssembler {
         envelope.put("fixedOverlayNote", fixedOverlayNote);
         envelope.put("generationContext", generationContext);
         return envelope;
+    }
+
+    public Map<String, Object> assemble(
+            UUID referenceAnalysisId,
+            Map<String, Object> resultPayload,
+            String platform,
+            String platformVideoId,
+            Double durationSec
+    ) {
+        return assemble(referenceAnalysisId, resultPayload, platform, platformVideoId,
+                canonicalDuration(durationSec, "durationSec"));
     }
 
     @SuppressWarnings("unchecked")
@@ -221,11 +234,22 @@ public class ReferenceGuideTemplateAssembler {
         return text;
     }
 
-    private Double number(Object value, String field) {
-        if (!(value instanceof Number number) || !Double.isFinite(number.doubleValue())) {
+    private BigDecimal canonicalDuration(Object value, String field) {
+        try {
+            return ReferenceDurationCanonicalizer.validateCanonical(value);
+        } catch (ReferenceDurationContractException exception) {
             throw invalid(field + "가 필요합니다.");
         }
-        return number.doubleValue();
+    }
+
+    private String formatTimestamp(Object value) {
+        try {
+            return ReferenceDurationCanonicalizer.decimal(value)
+                    .setScale(3, RoundingMode.UNNECESSARY)
+                    .toPlainString();
+        } catch (ArithmeticException | ReferenceDurationContractException exception) {
+            throw invalid("timestamp는 최대 3자리 소수여야 합니다.");
+        }
     }
 
     private void assertContextSize(Map<String, Object> context) {
