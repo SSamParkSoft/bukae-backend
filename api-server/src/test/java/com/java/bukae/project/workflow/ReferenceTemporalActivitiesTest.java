@@ -117,7 +117,7 @@ class ReferenceTemporalActivitiesTest {
                 "timecodes", List.of()));
 
         verify(referenceIntelligenceService).persistIndividualResultOutcome(
-                userId, referenceAnalysisId, ReferenceAnalysisV1Fixture.result(),
+                userId, referenceAnalysisId, ReferenceAnalysisV2Fixture.result(),
                 List.of(), persistenceAckId, null);
         assertThat(ack.status()).isEqualTo("APPLIED");
         assertThat(ack.resultStatus()).isEqualTo("COMPLETED");
