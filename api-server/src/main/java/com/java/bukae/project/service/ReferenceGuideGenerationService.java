@@ -109,6 +109,7 @@ public class ReferenceGuideGenerationService {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE,
                     "완료된 reference analysis만 guide generation을 시작할 수 있습니다.");
         }
+        requireV2Compatible(referenceAnalysis);
         Map<String, Object> referenceTemplate = templateAssembler.assemble(
                 referenceAnalysisId, referenceAnalysis);
 
@@ -164,6 +165,11 @@ public class ReferenceGuideGenerationService {
                 .filter(candidate -> candidate.getReferenceAnalysisId().equals(referenceAnalysisId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND,
                         "reference guide generation을 찾을 수 없습니다."));
+        ReferenceAnalysis referenceAnalysis = referenceAnalysisRepository
+                .findByReferenceAnalysisIdAndUserId(referenceAnalysisId, userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND,
+                        "reference analysis를 찾을 수 없습니다."));
+        requireV2Compatible(referenceAnalysis);
         return toResponse(operation);
     }
 
@@ -212,6 +218,7 @@ public class ReferenceGuideGenerationService {
         ReferenceAnalysis referenceAnalysis = referenceAnalysisRepository
                 .findByReferenceAnalysisIdAndUserId(operation.getReferenceAnalysisId(), operation.getUserId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "reference analysis를 찾을 수 없습니다."));
+        requireV2Compatible(referenceAnalysis);
         Map<String, Object> referenceTemplate = objectMap(briefVersion.getProjectBrief().get("referenceTemplate"));
 
         GenerationRequest generationRequest = GenerationRequest.createReferenceGuide(
@@ -337,6 +344,12 @@ public class ReferenceGuideGenerationService {
             throw new BusinessException(ErrorCode.GENERATION_IDEMPOTENCY_KEY_REQUIRED);
         }
         return normalized;
+    }
+
+    private void requireV2Compatible(ReferenceAnalysis referenceAnalysis) {
+        if (!templateAssembler.isV2Compatible(referenceAnalysis)) {
+            throw new BusinessException(ErrorCode.REFERENCE_ANALYSIS_VERSION_UNSUPPORTED);
+        }
     }
 
     private String requestHash(UUID userId, UUID referenceAnalysisId, String outputProfile, String key) {

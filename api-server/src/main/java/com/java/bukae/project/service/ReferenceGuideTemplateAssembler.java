@@ -31,16 +31,16 @@ public class ReferenceGuideTemplateAssembler {
     private static final int MAX_GENERATION_CONTEXT_BYTES = 12_000;
 
     private final ObjectMapper objectMapper;
-    private final ReferenceAnalysisCanonicalResultValidator validator;
+    private final ReferenceAnalysisV2CanonicalResultValidator validator;
 
     public ReferenceGuideTemplateAssembler(ObjectMapper objectMapper) {
-        this(objectMapper, new ReferenceAnalysisCanonicalResultValidator());
+        this(objectMapper, new ReferenceAnalysisV2CanonicalResultValidator());
     }
 
     @Autowired
     public ReferenceGuideTemplateAssembler(
             ObjectMapper objectMapper,
-            ReferenceAnalysisCanonicalResultValidator validator
+            ReferenceAnalysisV2CanonicalResultValidator validator
     ) {
         this.objectMapper = objectMapper;
         this.validator = validator;
@@ -56,6 +56,20 @@ public class ReferenceGuideTemplateAssembler {
                 referenceAnalysis.getPlatform(),
                 referenceAnalysis.getPlatformVideoId(),
                 referenceAnalysis.getDurationSec());
+    }
+
+    public boolean isV2Compatible(ReferenceAnalysis referenceAnalysis) {
+        if (referenceAnalysis == null
+                || referenceAnalysis.getDurationSec() == null
+                || referenceAnalysis.getResultPayload() == null) {
+            return false;
+        }
+        try {
+            validator.validate(referenceAnalysis.getResultPayload(), referenceAnalysis.getDurationSec());
+            return true;
+        } catch (RuntimeException invalidV2Result) {
+            return false;
+        }
     }
 
     /**
@@ -96,9 +110,14 @@ public class ReferenceGuideTemplateAssembler {
         }
 
         List<Map<String, Object>> stages = objectList(resultPayload.get("frameworkStages"));
+        List<Map<String, Object>> canonicalScenes = objectList(resultPayload.get("scenes"));
+        Map<String, Map<String, Object>> scenesById = new LinkedHashMap<>();
+        for (Map<String, Object> scene : canonicalScenes) {
+            scenesById.put((String) scene.get("id"), scene);
+        }
         List<Map<String, Object>> scenes = new ArrayList<>();
-        for (int index = 0; index < stages.size(); index++) {
-            Map<String, Object> stage = stages.get(index);
+        int sceneNumber = 1;
+        for (Map<String, Object> stage : stages) {
             List<String> transcriptSegmentIds = stringList(stage.get("transcriptSegmentIds"));
             List<String> transcriptTexts = new ArrayList<>();
             for (String transcriptSegmentId : transcriptSegmentIds) {
@@ -109,28 +128,28 @@ public class ReferenceGuideTemplateAssembler {
                 transcriptTexts.add(((String) transcript.get("text")).trim());
             }
             String subtitle = String.join(" ", transcriptTexts);
-            Map<String, Object> transition = new LinkedHashMap<>();
-            transition.put("type", "unknown");
-            transition.put("label", "전환 방식 판단 불가");
-            transition.put("evidence", "");
-            transition.put("confidence", 0.0d);
-
-            Map<String, Object> scene = new LinkedHashMap<>();
-            scene.put("sceneId", stage.get("id"));
-            scene.put("sceneNumber", index + 1);
-            scene.put("timeRange", String.format(
-                    Locale.ROOT,
-                    "%ss-%ss",
-                    formatTimestamp(stage.get("startSec")),
-                    formatTimestamp(stage.get("endSec"))));
-            scene.put("role", stage.get("role"));
-            scene.put("subtitle", subtitle);
-            scene.put("spokenTranscript", "");
-            scene.put("scriptSource", "subtitle");
-            scene.put("visualSummary", stage.get("contentSummary"));
-            scene.put("transition", transition);
-            scene.put("slotIds", List.of());
-            scenes.add(scene);
+            for (String sceneId : stringList(stage.get("sceneIds"))) {
+                Map<String, Object> canonicalScene = scenesById.get(sceneId);
+                if (canonicalScene == null) {
+                    throw invalid("frameworkStage scene mapping이 올바르지 않습니다.");
+                }
+                Map<String, Object> displayScene = new LinkedHashMap<>();
+                displayScene.put("sceneId", canonicalScene.get("id"));
+                displayScene.put("sceneNumber", sceneNumber++);
+                displayScene.put("timeRange", String.format(
+                        Locale.ROOT,
+                        "%ss-%ss",
+                        formatTimestamp(canonicalScene.get("startSec")),
+                        formatTimestamp(canonicalScene.get("endSec"))));
+                displayScene.put("role", stage.get("role"));
+                displayScene.put("subtitle", subtitle);
+                displayScene.put("spokenTranscript", "");
+                displayScene.put("scriptSource", "subtitle");
+                displayScene.put("visualSummary", canonicalScene.get("visibleContent"));
+                displayScene.put("transition", defaultTransition());
+                displayScene.put("slotIds", List.of());
+                scenes.add(displayScene);
+            }
         }
 
         Map<String, Object> displayFramework = new LinkedHashMap<>();
@@ -169,6 +188,15 @@ public class ReferenceGuideTemplateAssembler {
         envelope.put("fixedOverlayNote", fixedOverlayNote);
         envelope.put("generationContext", generationContext);
         return envelope;
+    }
+
+    private Map<String, Object> defaultTransition() {
+        Map<String, Object> transition = new LinkedHashMap<>();
+        transition.put("type", "unknown");
+        transition.put("label", "전환 방식 판단 불가");
+        transition.put("evidence", "");
+        transition.put("confidence", 0.0d);
+        return transition;
     }
 
     public Map<String, Object> assemble(

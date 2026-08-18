@@ -41,7 +41,8 @@ import static org.mockito.Mockito.verify;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @TestPropertySource(properties = {
         "spring.task.scheduling.enabled=false",
-        "app.temporal.dispatch-enabled=true"
+        "app.temporal.dispatch-enabled=true",
+        "app.temporal.reference-v2-enabled=true"
 })
 class ReferenceAnalysisAfterCommitDispatchIntegrationTest {
 

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.project.dto.request.ReferenceGuideGenerationRequest;
 import com.java.bukae.project.ReferenceAnalysisV1Fixture;
+import com.java.bukae.project.ReferenceAnalysisV2Fixture;
 import com.java.bukae.project.entity.ReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.entity.ReferenceGuideGenerationOperation;
@@ -87,9 +88,9 @@ class ReferenceGuideGenerationServiceTest {
         ReferenceAnalysis reference = ReferenceAnalysis.create(
                 userId, UUID.randomUUID(), "https://www.youtube.com/shorts/demo", "YOUTUBE", "demo",
                 "Reference", null, "reference-key", java.util.Set.of());
-        reference.authorizeMetadata(1.0d, List.of());
+        reference.authorizeMetadata(1.5d, List.of());
         reference.markPersisting();
-        reference.complete(ReferenceAnalysisV1Fixture.result());
+        reference.complete(ReferenceAnalysisV2Fixture.result());
         given(operationRepository.findByUserIdAndIdempotencyKey(userId, "key")).willReturn(Optional.empty());
         given(referenceRepository.findByReferenceAnalysisIdAndUserId(referenceId, userId)).willReturn(Optional.of(reference));
         given(projectRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
@@ -109,6 +110,31 @@ class ReferenceGuideGenerationServiceTest {
         assertThat(captor.getValue().getStartProjectOutboxId()).isEqualTo(startOutboxId);
         assertThat(captor.getValue().getProjectId()).isNotNull();
         assertThat(captor.getValue().getBriefVersionId()).isNotNull();
+    }
+
+    @Test
+    void begin_shouldRejectCompletedLegacyV1WithoutCreatingProjectOrOperation() {
+        UUID userId = UUID.randomUUID();
+        UUID referenceId = UUID.randomUUID();
+        ReferenceAnalysis reference = ReferenceAnalysis.create(
+                userId, UUID.randomUUID(), "https://www.youtube.com/shorts/demo", "YOUTUBE", "demo",
+                "Reference", null, "reference-key-v1", java.util.Set.of());
+        reference.authorizeMetadata(1.5d, List.of());
+        reference.markPersisting();
+        reference.complete(ReferenceAnalysisV1Fixture.result());
+        given(operationRepository.findByUserIdAndIdempotencyKey(userId, "key-v1"))
+                .willReturn(Optional.empty());
+        given(referenceRepository.findByReferenceAnalysisIdAndUserId(referenceId, userId))
+                .willReturn(Optional.of(reference));
+        ReferenceGuideGenerationService service = service();
+
+        assertThatThrownBy(() -> service.begin(userId, referenceId,
+                new ReferenceGuideGenerationRequest(ReferenceGuideGenerationService.OUTPUT_PROFILE), "key-v1"))
+                .isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getErrorCode())
+                .isEqualTo(com.java.bukae.exception.ErrorCode.REFERENCE_ANALYSIS_VERSION_UNSUPPORTED);
+        verify(projectRepository, org.mockito.Mockito.never()).save(any());
+        verify(operationRepository, org.mockito.Mockito.never()).save(any());
     }
 
     private ReferenceGuideGenerationService service() {

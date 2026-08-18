@@ -3,6 +3,7 @@ package com.java.bukae.project.dto.response;
 import com.java.bukae.project.entity.ReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceFailure;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
+import com.java.bukae.project.service.ReferenceAnalysisV2CanonicalResultValidator;
 import com.java.bukae.project.service.ReferenceResultPublicMapper;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -27,9 +28,20 @@ public record ReferenceAnalysisResponse(
         LocalDateTime createdAt,
         LocalDateTime updatedAt
 ) {
-    public static final String SCHEMA_VERSION = "reference-analysis-response.v1";
+    public static final String SCHEMA_VERSION = "reference-analysis-response.v2";
+    public static final String CANONICAL_RESULT_SCHEMA_VERSION = "reference_analysis.v2";
+    public static final String VERSION_UNSUPPORTED_CODE = "REFERENCE_ANALYSIS_VERSION_UNSUPPORTED";
+    private static final String VERSION_UNSUPPORTED_MESSAGE = "Reference analysis V2 결과를 사용할 수 없습니다.";
 
     public static ReferenceAnalysisResponse from(ReferenceAnalysis analysis) {
+        return from(analysis, isV2Schema(analysis));
+    }
+
+    public static ReferenceAnalysisResponse from(ReferenceAnalysis analysis, boolean v2Compatible) {
+        boolean versionUnsupported = analysis.getStatus() == ReferenceAnalysisStatus.COMPLETED && !v2Compatible;
+        ReferenceAnalysisStatus publicStatus = versionUnsupported
+                ? ReferenceAnalysisStatus.FAILED
+                : analysis.getStatus();
         return new ReferenceAnalysisResponse(
                 SCHEMA_VERSION,
                 analysis.getReferenceAnalysisId(),
@@ -37,17 +49,43 @@ public record ReferenceAnalysisResponse(
                 analysis.getSourceUrl(),
                 analysis.getPlatform(),
                 analysis.getPlatformVideoId(),
-                analysis.getDurationSec(),
+                duration(analysis),
                 analysis.getTitle(),
                 analysis.getMemo(),
-                analysis.getStatus(),
-                failure(analysis.getFailure()),
-                analysis.getStatus() == ReferenceAnalysisStatus.COMPLETED
+                publicStatus,
+                versionUnsupported ? versionUnsupportedFailure() : failure(analysis.getFailure()),
+                publicStatus == ReferenceAnalysisStatus.COMPLETED
                         ? ReferenceResultPublicMapper.withoutPrivateMediaIdentity(analysis.getResultPayload())
                         : null,
                 analysis.getCreatedAt(),
                 analysis.getUpdatedAt()
         );
+    }
+
+    private static boolean isV2Schema(ReferenceAnalysis analysis) {
+        if (analysis.getStatus() != ReferenceAnalysisStatus.COMPLETED
+                || analysis.getDurationSec() == null
+                || analysis.getResultPayload() == null) {
+            return false;
+        }
+        try {
+            new ReferenceAnalysisV2CanonicalResultValidator().validate(
+                    analysis.getResultPayload(), analysis.getDurationSec());
+            return true;
+        } catch (RuntimeException invalidV2Result) {
+            return false;
+        }
+    }
+
+    private static BigDecimal duration(ReferenceAnalysis analysis) {
+        return switch (analysis.getStatus()) {
+            case QUEUED, METADATA_PENDING -> null;
+            default -> analysis.getDurationSec();
+        };
+    }
+
+    private static ReferenceAnalysisFailureResponse versionUnsupportedFailure() {
+        return new ReferenceAnalysisFailureResponse(VERSION_UNSUPPORTED_CODE, VERSION_UNSUPPORTED_MESSAGE, false);
     }
 
     private static ReferenceAnalysisFailureResponse failure(ReferenceFailure failure) {

@@ -1,5 +1,6 @@
 package com.java.bukae.project.workflow.reference;
 
+import com.java.bukae.exception.BusinessException;
 import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.entity.ReferenceFailure;
@@ -100,6 +101,20 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
                     null,
                     LocalDateTime.now(),
                     ReferenceDurationContractException.PUBLIC_CODE);
+        } catch (BusinessException exception) {
+            ReferenceIntelligenceService.ReferenceFailureOutcome failure =
+                    referenceIntelligenceService.recordFailureOutcome(
+                            userId, referenceAnalysisId, ReferenceFailure.ANALYSIS_FAILED);
+            return new ReferenceAnalysisPersistenceAck(
+                    ReferenceIntelligenceTemporalContract.PERSIST_ANALYSIS_ACK_VERSION,
+                    referenceAnalysisId,
+                    sourceId,
+                    "TERMINAL",
+                    failure.response().status().name(),
+                    failure.creditStatus(),
+                    null,
+                    LocalDateTime.now(),
+                    null);
         }
         String status = outcome.response().status() == ReferenceAnalysisStatus.COMPLETED ? "APPLIED" : "TERMINAL";
         return new ReferenceAnalysisPersistenceAck(

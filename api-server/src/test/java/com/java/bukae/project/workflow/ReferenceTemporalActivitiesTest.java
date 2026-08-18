@@ -1,7 +1,7 @@
 package com.java.bukae.project.workflow;
 
 import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
-import com.java.bukae.project.ReferenceAnalysisV1Fixture;
+import com.java.bukae.project.ReferenceAnalysisV2Fixture;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.entity.ReferenceFailure;
 import com.java.bukae.project.service.ReferenceIntelligenceService;
@@ -91,7 +91,7 @@ class ReferenceTemporalActivitiesTest {
         UUID userId = UUID.randomUUID();
         UUID persistenceAckId = UUID.randomUUID();
         when(referenceIntelligenceService.persistIndividualResultOutcome(
-                eq(userId), eq(referenceAnalysisId), eq(ReferenceAnalysisV1Fixture.result()),
+                eq(userId), eq(referenceAnalysisId), eq(ReferenceAnalysisV2Fixture.result()),
                 eq(List.of()), eq(persistenceAckId), eq(null)))
                 .thenReturn(new ReferenceIntelligenceService.ReferencePersistenceOutcome(
                         response(referenceAnalysisId, sourceId, ReferenceAnalysisStatus.COMPLETED), "COMMITTED"));
@@ -162,7 +162,7 @@ class ReferenceTemporalActivitiesTest {
                 "workflowId", "reference-analysis:" + referenceAnalysisId,
                 "runId", "run-1",
                 "applicationAttempt", 1,
-                "result", ReferenceAnalysisV1Fixture.result(),
+                "result", ReferenceAnalysisV2Fixture.result(),
                 "privateThumbnail", privateThumbnail);
     }
 }

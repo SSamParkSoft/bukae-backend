@@ -83,8 +83,8 @@ public class ReferenceIntelligenceService {
     private final CreditService creditService;
     private final CreditCostPolicy creditCostPolicy;
     private final ReferenceAnalysisDispatchService referenceAnalysisDispatchService;
-    private final ReferenceAnalysisCanonicalResultValidator canonicalResultValidator =
-            new ReferenceAnalysisCanonicalResultValidator();
+    private final ReferenceAnalysisV2CanonicalResultValidator canonicalResultValidator =
+            new ReferenceAnalysisV2CanonicalResultValidator();
 
     @Transactional
     public ReferenceAnalysisResponse createIndividual(
@@ -96,7 +96,7 @@ public class ReferenceIntelligenceService {
         String key = requireIdempotencyKey(idempotencyKey);
         ReferenceAnalysis existing = referenceAnalysisRepository.findByUserIdAndIdempotencyKey(userId, key).orElse(null);
         if (existing != null) {
-            return ReferenceAnalysisResponse.from(existing);
+            return response(existing);
         }
         List<UUID> categoryIds = request.categoryIds() == null ? List.of() : request.categoryIds();
         if (categoryIds.size() > MAX_ANALYSIS_CATEGORY_COUNT) {
@@ -117,12 +117,12 @@ public class ReferenceIntelligenceService {
         );
         ReferenceAnalysis saved = referenceAnalysisRepository.save(analysis);
         referenceAnalysisDispatchService.createPending(saved);
-        return ReferenceAnalysisResponse.from(saved);
+        return response(saved);
     }
 
     @Transactional(readOnly = true)
     public ReferenceAnalysisResponse getIndividual(UUID userId, UUID referenceAnalysisId) {
-        return ReferenceAnalysisResponse.from(ownedIndividual(userId, referenceAnalysisId));
+        return response(ownedIndividual(userId, referenceAnalysisId));
     }
 
     @Transactional(readOnly = true)
@@ -142,7 +142,7 @@ public class ReferenceIntelligenceService {
                 : Sort.Direction.DESC;
         Page<ReferenceAnalysis> result = referenceAnalysisRepository.findHistory(
                 userId,
-                status,
+                status == null ? null : status.name(),
                 categoryId,
                 PageRequest.of(normalizedPage, normalizedSize, Sort.by(direction, "createdAt"))
         );
@@ -260,10 +260,10 @@ public class ReferenceIntelligenceService {
     public ReferenceAnalysisResponse markMetadataPending(UUID userId, UUID referenceAnalysisId) {
         ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
         if (analysis.isTerminal()) {
-            return ReferenceAnalysisResponse.from(analysis);
+            return response(analysis);
         }
         analysis.markMetadataPending();
-        return ReferenceAnalysisResponse.from(referenceAnalysisRepository.save(analysis));
+        return response(referenceAnalysisRepository.save(analysis));
     }
 
     /**
@@ -292,7 +292,7 @@ public class ReferenceIntelligenceService {
     ) {
         ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
         if (analysis.isTerminal() || analysis.isCreditAuthorized()) {
-            return ReferenceAnalysisResponse.from(analysis);
+            return response(analysis);
         }
         analysis.markMetadataPending();
         validateDurationAndTimecodes(durationSec, timecodes);
@@ -303,7 +303,7 @@ public class ReferenceIntelligenceService {
                 referenceAnalysisId
         );
         analysis.authorizeMetadata(durationSec, timecodes);
-        return ReferenceAnalysisResponse.from(referenceAnalysisRepository.save(analysis));
+        return response(referenceAnalysisRepository.save(analysis));
     }
 
     @Transactional
@@ -351,9 +351,12 @@ public class ReferenceIntelligenceService {
     ) {
         ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
         if (analysis.isTerminal()) {
-            return new ReferencePersistenceOutcome(ReferenceAnalysisResponse.from(analysis), "ALREADY_SETTLED");
+            return new ReferencePersistenceOutcome(response(analysis), "ALREADY_SETTLED");
         }
-        BigDecimal durationSec = Objects.requireNonNull(analysis.getDurationSec());
+        BigDecimal durationSec = analysis.getDurationSec();
+        if (durationSec == null) {
+            throw invalid("ANALYZING/PERSISTING 결과에는 known positive durationSec가 필요합니다.");
+        }
         canonicalResultValidator.validate(resultPayload, durationSec);
         validateDurationAndTimecodes(durationSec, timecodes);
         if (thumbnailStorageKey != null && !thumbnailStorageKey.isBlank()
@@ -365,7 +368,7 @@ public class ReferenceIntelligenceService {
         analysis.complete(ReferenceResultPublicMapper.withoutPrivateMediaIdentity(resultPayload), persistenceAckId);
         ReferenceAnalysis saved = referenceAnalysisRepository.save(analysis);
         creditService.commitCredit(referenceAnalysisId);
-        return new ReferencePersistenceOutcome(ReferenceAnalysisResponse.from(saved), "COMMITTED");
+        return new ReferencePersistenceOutcome(response(saved), "COMMITTED");
     }
 
     private boolean isExpectedThumbnailKey(UUID userId, UUID referenceAnalysisId, String thumbnailStorageKey) {
@@ -393,7 +396,7 @@ public class ReferenceIntelligenceService {
     ) {
         ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
         if (analysis.isTerminal()) {
-            return new ReferenceFailureOutcome(ReferenceAnalysisResponse.from(analysis), "ALREADY_SETTLED");
+            return new ReferenceFailureOutcome(response(analysis), "ALREADY_SETTLED");
         }
         boolean wasAuthorized = analysis.isCreditAuthorized();
         if (analysis.isCreditAuthorized()) {
@@ -406,7 +409,7 @@ public class ReferenceIntelligenceService {
             analysis.fail(failure != null ? failure : ReferenceFailure.INTERNAL);
         }
         return new ReferenceFailureOutcome(
-                ReferenceAnalysisResponse.from(referenceAnalysisRepository.save(analysis)),
+                response(referenceAnalysisRepository.save(analysis)),
                 wasAuthorized ? "RELEASED" : "ABSENT");
     }
 
@@ -543,6 +546,21 @@ public class ReferenceIntelligenceService {
         requireUserId(userId);
         return referenceAnalysisRepository.findByReferenceAnalysisIdAndUserId(id, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "individual analysis를 찾을 수 없습니다."));
+    }
+
+    private ReferenceAnalysisResponse response(ReferenceAnalysis analysis) {
+        if (analysis.getStatus() != ReferenceAnalysisStatus.COMPLETED) {
+            return ReferenceAnalysisResponse.from(analysis, true);
+        }
+        if (analysis.getDurationSec() == null) {
+            return ReferenceAnalysisResponse.from(analysis, false);
+        }
+        try {
+            canonicalResultValidator.validate(analysis.getResultPayload(), analysis.getDurationSec());
+            return ReferenceAnalysisResponse.from(analysis, true);
+        } catch (RuntimeException invalidV2Result) {
+            return ReferenceAnalysisResponse.from(analysis, false);
+        }
     }
 
     private Set<ReferenceCategory> ownedCategories(UUID userId, Collection<UUID> categoryIds) {

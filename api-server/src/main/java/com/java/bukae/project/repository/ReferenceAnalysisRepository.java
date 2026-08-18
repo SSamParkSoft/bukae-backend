@@ -40,17 +40,36 @@ public interface ReferenceAnalysisRepository extends JpaRepository<ReferenceAnal
 
     List<ReferenceAnalysis> findAllBySourceIdInAndUserId(Collection<UUID> sourceIds, UUID userId);
 
-    @Query("""
-            select distinct analysis
-            from ReferenceAnalysis analysis
-            left join analysis.categories category
-            where analysis.userId = :userId
-              and (:status is null or analysis.status = :status)
-              and (:categoryId is null or category.categoryId = :categoryId)
-            """)
+    @Query(value = """
+            SELECT DISTINCT analysis.*
+            FROM reference_analyses analysis
+            LEFT JOIN reference_analysis_categories category
+              ON category.reference_analysis_id = analysis.reference_analysis_id
+            WHERE analysis.user_id = :userId
+              AND (CAST(:status AS varchar) IS NULL OR analysis.status = CAST(:status AS varchar))
+              AND (CAST(:categoryId AS uuid) IS NULL OR category.category_id = CAST(:categoryId AS uuid))
+              AND (
+                    analysis.status <> 'COMPLETED'
+                    OR analysis.result_payload ->> 'schemaVersion' = 'reference_analysis.v2'
+              )
+            """,
+            countQuery = """
+            SELECT COUNT(DISTINCT analysis.reference_analysis_id)
+            FROM reference_analyses analysis
+            LEFT JOIN reference_analysis_categories category
+              ON category.reference_analysis_id = analysis.reference_analysis_id
+            WHERE analysis.user_id = :userId
+              AND (CAST(:status AS varchar) IS NULL OR analysis.status = CAST(:status AS varchar))
+              AND (CAST(:categoryId AS uuid) IS NULL OR category.category_id = CAST(:categoryId AS uuid))
+              AND (
+                    analysis.status <> 'COMPLETED'
+                    OR analysis.result_payload ->> 'schemaVersion' = 'reference_analysis.v2'
+              )
+            """,
+            nativeQuery = true)
     Page<ReferenceAnalysis> findHistory(
             @Param("userId") UUID userId,
-            @Param("status") ReferenceAnalysisStatus status,
+            @Param("status") String status,
             @Param("categoryId") UUID categoryId,
             Pageable pageable
     );

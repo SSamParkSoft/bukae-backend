@@ -47,6 +47,10 @@ public interface CombinedHistoryQueryRepository {
                  AND ra.user_id = cra.user_id
                 WHERE cra.user_id = :userId
                   AND cra.history_visibility = 'VISIBLE'
+                  AND (
+                        ra.status <> 'COMPLETED'
+                        OR ra.result_payload ->> 'schemaVersion' = 'reference_analysis.v2'
+                  )
             ), common_source_aggregates AS (
                 SELECT common_analysis_id,
                        max(title) AS title,
@@ -165,6 +169,10 @@ public interface CombinedHistoryQueryRepository {
                   ON rci.reference_analysis_id = ra.reference_analysis_id
                 WHERE ra.user_id = :userId
                   AND ra.history_visibility = 'VISIBLE'
+                  AND (
+                        ra.status <> 'COMPLETED'
+                        OR ra.result_payload ->> 'schemaVersion' = 'reference_analysis.v2'
+                  )
                   AND (CAST(:platform AS varchar) IS NULL
                        OR ra.platform = CAST(:platform AS varchar))
                   AND (CAST(:categoryId AS uuid) IS NULL
@@ -232,6 +240,10 @@ public interface CombinedHistoryQueryRepository {
                  AND ra.source_id = lineage.leaf_source_id
                 WHERE cra.user_id = :userId
                   AND cra.history_visibility = 'VISIBLE'
+                  AND (
+                        ra.status <> 'COMPLETED'
+                        OR ra.result_payload ->> 'schemaVersion' = 'reference_analysis.v2'
+                  )
             ), common_aggregates AS (
                 SELECT leaf.common_analysis_id,
                        array_agg(DISTINCT leaf.platform ORDER BY leaf.platform) AS platforms,
@@ -267,6 +279,10 @@ public interface CombinedHistoryQueryRepository {
                 FROM reference_analyses ra
                 WHERE ra.user_id = :userId
                   AND ra.history_visibility = 'VISIBLE'
+                  AND (
+                        ra.status <> 'COMPLETED'
+                        OR ra.result_payload ->> 'schemaVersion' = 'reference_analysis.v2'
+                  )
                   AND (CAST(:platform AS varchar) IS NULL OR ra.platform = CAST(:platform AS varchar))
                   AND (CAST(:categoryId AS uuid) IS NULL OR EXISTS (
                       SELECT 1 FROM reference_analysis_categories filter_category

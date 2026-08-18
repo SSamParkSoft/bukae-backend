@@ -1,6 +1,8 @@
 package com.java.bukae.project.repository;
 
 import com.java.bukae.config.JpaConfig;
+import com.java.bukae.project.ReferenceAnalysisV1Fixture;
+import com.java.bukae.project.ReferenceAnalysisV2Fixture;
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectCurrentStep;
 import com.java.bukae.project.entity.ProjectPlatformType;
@@ -69,6 +71,50 @@ class CombinedHistoryQueryRepositoryPostgresTest {
     private CommonReferenceAnalysisRepository commonReferenceAnalysisRepository;
     @Autowired
     private CommonReferenceAnalysisLineageRepository commonReferenceAnalysisLineageRepository;
+    @Autowired
+    private ReferenceAnalysisRepository referenceAnalysisRepository;
+
+    @Test
+    void historyAndCombinedHistory_excludeCompletedLegacyV1ButKeepV2AndNonterminal() {
+        UUID userId = persistUser();
+        ReferenceAnalysis legacy = ReferenceAnalysis.create(
+                userId, UUID.randomUUID(), "https://youtu.be/legacy", "YOUTUBE", "legacy",
+                "legacy", null, "history-legacy", Set.of());
+        legacy.authorizeMetadata(10.0d, List.of());
+        legacy.markPersisting();
+        legacy.complete(ReferenceAnalysisV1Fixture.result());
+
+        ReferenceAnalysis completedV2 = ReferenceAnalysis.create(
+                userId, UUID.randomUUID(), "https://youtu.be/v2", "YOUTUBE", "v2",
+                "v2", null, "history-v2", Set.of());
+        completedV2.authorizeMetadata(1.5d, List.of());
+        completedV2.markPersisting();
+        completedV2.complete(ReferenceAnalysisV2Fixture.result());
+
+        ReferenceAnalysis nonterminal = ReferenceAnalysis.create(
+                userId, UUID.randomUUID(), "https://youtu.be/queued", "YOUTUBE", "queued",
+                "queued", null, "history-queued", Set.of());
+        entityManager.persist(legacy);
+        entityManager.persist(completedV2);
+        entityManager.persist(nonterminal);
+        entityManager.flush();
+        entityManager.clear();
+
+        Page<ReferenceAnalysis> history = referenceAnalysisRepository.findHistory(
+                userId, null, null, PageRequest.of(0, 20));
+        assertThat(history.getTotalElements()).isEqualTo(2);
+        assertThat(history.getContent())
+                .extracting(ReferenceAnalysis::getReferenceAnalysisId)
+                .containsExactlyInAnyOrder(completedV2.getReferenceAnalysisId(), nonterminal.getReferenceAnalysisId());
+
+        Page<CombinedHistoryRowProjection> combined = projectRepository.findCombinedHistory(
+                userId, null, "NEWEST", false,
+                LocalDateTime.of(2026, 8, 1, 0, 0), PageRequest.of(0, 20));
+        assertThat(combined.getTotalElements()).isEqualTo(2);
+        assertThat(combined.getContent())
+                .extracting(CombinedHistoryRowProjection::getReferenceAnalysisId)
+                .containsExactlyInAnyOrder(completedV2.getReferenceAnalysisId(), nonterminal.getReferenceAnalysisId());
+    }
 
     @Test
     void combinedHistory_shouldUseGlobalUnionPaginationAndOneDistinctReferenceRow() {
