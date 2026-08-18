@@ -7,8 +7,9 @@
 **Goal:** Integrate the complete approved Backend and AI candidates into fresh
 live-main promotion branches, verify existing gates and immutable artifacts, and
 document the existing AI-before-Backend hard-cutover release procedure. This
-docs/plan-only task performs no deployment; a later release authorization uses
-the accepted V1-loss consequence through the existing paths.
+Backend+AI-only docs/plan task performs no deployment; the user accepts that
+Frontend analysis/result/status UI may fail until a later separate Frontend
+release.
 
 **Architecture:** Each repository keeps its existing runtime and deployment
 surface. A whole-history promotion branch is created from a freshly observed
@@ -30,12 +31,21 @@ and the existing Backend/AI deployment scripts.
   selectively copy, or omit commits.
 - A merge conflict is a hard stop. Do not resolve it under this plan and do not
   substitute a filtered history.
-- Do not edit a CI/build/deploy blocker during this reviewed execution. If a
-  reproduced blocker requires an edit, create a new candidate and digest and
-  obtain a new plan, Peer agreement, and Main review. No V1 drain, transition
-  gate, compatibility layer, new health API, deployment framework, or new
-  abstraction is allowed.
-- Frontend and cleanup are excluded.
+- Do not edit a CI/build/deploy blocker during this planning task. The later
+  implementation stage must fix only the reproduced Backend V2 blocker through
+  the existing workflow/builder/SSM path: emit
+  `APP_TEMPORAL_DISPATCH_ENABLED=true` and
+  `APP_TEMPORAL_REFERENCE_V2_ENABLED=true` together in the deployed env file,
+  preserve the application defaults as false elsewhere, restore the captured
+  old env with the old image on rollback, and extend the existing deploy
+  contract assertion to require both markers. This is a new candidate and
+  requires fresh Peer/Main review before implementation. No V1 drain,
+  transition gate, compatibility layer, new health API, deployment framework,
+  resource, gate type, or abstraction is allowed.
+- Frontend deployment, code, tests, and readiness work are excluded. The user
+  explicitly accepts the blast radius that the current Frontend may reject the
+  V2 envelope and its analysis/result/status UI may fail until a later separate
+  Frontend release; this is not a release blocker for this Backend+AI-only plan.
 - This plan-only task changes no product code, resources, tests, workflows,
   branches, remotes, images, or production state.
 - The current task ends after documentation review and performs no promotion,
@@ -51,13 +61,19 @@ and the existing Backend/AI deployment scripts.
 
 - Approved design:
   `/Users/phw/bukae-backend/docs/superpowers/specs/2026-08-19-minimal-backend-ai-deployment-design.md`
-  at `44b8c6eba3e6ead114b1d32a3db77205111ccb3a`.
+  at `05267c3c14b1069e167f325cd64aac501772f74f`.
+  Approved design file SHA-256 at that commit:
+  `171d692592095e4ad13380bc8e2e60aa5ee3a72c4a851a99657430fe503a9146`.
+  Current amended design file SHA-256 for this review:
+  `71e0393300d0bf24c4c0eb407aafecd7bf4a284a8fc2447fcca9d328b0095611`.
 - Backend advisor-context:
   `/Users/phw/bukae-backend/.bukae-memory/cache/20260818170737-ca892d/advisor-context.md`.
+  Its SHA-256 for this review is
+  `29bdc1080c5ff2700c312d77a373dd223f9e5c40a17f0d3fd3420247fdc4862d`.
 - AI advisor-context:
   `/Users/phw/bukae-ai/.bukae-memory/cache/20260818170737-ca892d/advisor-context.md`.
   Its SHA-256 is
-  `8f0a73e2a94431eb41140b8cd55cc9e34f9a4e659f6c4d047ba3db30d34844e2`.
+  `b57a71206f8b03e825b1dff6f4ec49be70a6569d816ca66a1144957ce9540550`.
   The AI Lead owns this file and must keep the fixed headings `현재 구조`,
   `관련 symbol`, `필요 범위`, `제외 범위`, `계약`, `검증`, and `위험`.
 - Shared contract and fixture digests remain unchanged from the approved design;
@@ -74,23 +90,32 @@ and the existing Backend/AI deployment scripts.
 
 ## Irreversible authorization boundaries
 
-Each boundary is explicit and independent. A later boundary is not implied by
-approval of an earlier one.
+Promotion-branch and PR preparation are reversible. Under the current
+workflows, merging a qualifying PR to protected `main` is the irreversible
+publish/deploy trigger, so the exact release authorization must precede that
+merge. A later boundary is not implied by an earlier reversible stage.
 
-1. Approve this plan and peer/Main contract review.
+1. Approve this plan and peer/Main review.
 2. Create promotion worktrees and merge the full candidates.
-3. Push promotion branches or open/merge a required PR into remote `main`.
-4. Publish Docker Hub images and record immutable digests.
-5. Obtain separate production deployment authorization for the accepted hard
-   cutover consequence.
-6. Dispatch the existing AI deployment workflow, which stops/replaces the old
-   worker.
-7. Dispatch the existing Backend deployment workflow.
-8. Execute an existing service rollback after a failed health gate.
+3. Push only non-main promotion branches and create PRs through the non-force
+   path.
+4. Obtain explicit production release authorization for the exact AI-then-
+   Backend protected-main merges, including accepted V1 loss and Frontend
+   analysis/result/status failure.
+5. Merge the AI promotion PR to protected `main`. Its existing workflow
+   publishes on the main push and deploys when `AI_CD_ENABLED` is exactly
+   `true`; if that variable is not true, the main push publishes but skips the
+   AI deploy job. A separately authorized workflow dispatch at the exact AI
+   main SHA has the same variable-controlled effect.
+6. After AI health succeeds, merge the Backend promotion PR to protected
+   `main`. Its existing workflow publishes and deploys automatically on the
+   main push; the existing workflow dispatch also publishes and deploys, and
+   neither path provides an independent later deploy approval.
+7. Execute an existing service rollback after a failed health gate.
 
 This current docs/plan-only task crosses none of the operational boundaries.
-The later production deployment and rollback boundaries remain separate and
-require explicit authorization.
+The protected-main merge for each repository and any rollback remain
+separately authorized operational actions.
 
 ## Task 1 — Refresh provenance and create isolated promotion worktrees
 
@@ -235,7 +260,8 @@ git -C /private/tmp/bukae-ai-promotion-20260818170737-ca892d \
 ```
 
 Before publishing, both image builds must pass with no production push. After
-the separate publish authorization, record:
+the combined protected-main/workflow release authorization, record the digest
+emitted before the deployment step and:
 
 - exact repository name and source `github.sha` for each image;
 - Docker Hub `RepoDigest` and immutable
@@ -258,6 +284,17 @@ The current Backend workflow contract is exact and unchanged by this plan:
 - the workflow runs API tests, PostgreSQL smoke tests, `bootJar`, the deploy
   contract checker, Docker Hub login, Buildx publish, AWS credentials, and SSM
   send/polling.
+- A protected `main` push runs this publish/deploy workflow automatically. The
+  current candidate builder writes `APP_TEMPORAL_DISPATCH_ENABLED=true` but
+  does not write `APP_TEMPORAL_REFERENCE_V2_ENABLED`; the application default
+  for the latter is false. Therefore the named existing
+  `REFERENCE_ANALYSIS_READINESS=PASS` prerequisite and V2 readiness cannot be
+  claimed from this candidate. The later implementation stage must add the
+  minimal existing-surface propagation described in Global constraints:
+  builder output, existing SSM `--parameters`, deployed env-file assertion,
+  and rollback to the captured old env. It must update only the existing
+  focused deploy-contract assertion, produce a new candidate/digest, and
+  receive fresh Peer/Main review before execution.
 
 The AI workflow contract and its inputs are authoritative from the AI Peer
 context. `AI_IMAGE_REPOSITORY` is `vars.AI_IMAGE_REPOSITORY` or the existing
@@ -270,18 +307,23 @@ polls `aws ssm get-command-invocation` up to 72 times at 5-second intervals and
 requires terminal `Success`. No new workflow input or deployment path is
 invented.
 
-After separate authorization to merge promotion branches, merge through the
-existing protected-branch mechanism and record the exact resulting remote
-`main` SHA for each repository. If a PR is required, use the non-force PR path;
-do not push a promotion branch over an existing ref and do not force-update
-`main`.
+After the exact release authorization in boundary 4, merge the AI promotion PR
+to protected `main` first and record the resulting remote SHA and workflow run.
+Only after the AI workflow and existing health checks pass, merge the Backend
+promotion PR and record its resulting remote SHA and workflow run. If a PR is
+required for preparation, use the reversible non-force PR path; never push a
+promotion branch over an existing ref or force-update `main`. The main merge
+itself is the combined publish/deploy boundary and is not executed by this
+task.
 
 ## Task 6 — AI-first hard-cutover deployment procedure (reserved)
 
-After exact promoted remote AI `main` SHA, AI image repository, and immutable
-digest are recorded, obtain the separate production deployment authorization.
-Confirm
-the existing repository variable and dispatch the workflow at that exact ref:
+The release authorization in boundary 4 must be granted before the AI
+protected-main merge. With `AI_CD_ENABLED=true`, that merge publishes and
+deploys automatically. If the release instead uses the existing dispatch path,
+the exact promoted AI `main` SHA, image repository, and immutable digest must
+be recorded first, and the same release authorization must cover the dispatch.
+Confirm the existing repository variable before dispatching at that exact ref:
 
 ```bash
 # Reserved for a separately authorized production release; do not run in this
@@ -317,12 +359,17 @@ is that queued/running V1 analyses may fail or be abandoned; there is no
 requirement to preserve or finish them, and no stored files/resources are
 deleted. Any digest mismatch, failed marker, restart, OOM, failed SSM
 invocation, or ambiguous health result stops before Backend deployment.
+The user has explicitly accepted that the current Frontend may reject the V2
+envelope and that its analysis/result/status UI may fail. No Frontend artifact,
+deployment, readiness check, or code change is part of this plan; the accepted
+blast radius is carried as a release risk for a later separate Frontend release.
 
 ## Task 7 — Backend-second deployment procedure (reserved)
 
-After the authorized AI hard cutover passes and the separate Backend deployment
-authorization is granted,
-dispatch the existing Backend workflow at the exact promoted Backend `main`
+After the authorized AI hard cutover passes, merge the Backend promotion PR to
+protected `main`; its existing workflow publishes and deploys automatically.
+If the release instead uses the existing dispatch path, the release
+authorization must cover that dispatch at the exact promoted Backend `main`
 SHA:
 
 ```bash
@@ -405,10 +452,12 @@ AI Lead's repository and advisor-context.
 - [x] AI-before-Backend order and every irreversible authorization boundary are
       explicit.
 - [x] The current task is docs/plan-only, while the later AI-first hard cutover
-      and Backend deployment remain separately authorized procedures.
+      and Backend deployment are authorized only at their actual protected-main
+      publish/deploy triggers.
 - [x] The accepted consequence is explicit: old AI worker stop/replace, V1
       queued/running loss allowed, and stored files/resources not deleted.
 - [x] No deletion, V1 drain, transition gate, compatibility layer, new
-      abstraction, Frontend work, or cleanup is proposed.
+      abstraction, Frontend work, or cleanup is proposed; the accepted Frontend
+      failure blast radius is explicit.
 - [x] No unresolved placeholder, unknown future SHA, or mutable-only artifact
       reference remains in the plan.
