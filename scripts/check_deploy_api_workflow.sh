@@ -138,6 +138,8 @@ jq -e '
     and any($commands[]; contains("SMOKE_CHECK_SOURCE_SYNC=INSTALLED_SHA256_VERIFIED"))
     and any($commands[]; contains("SMOKE_CHECK_SOURCE_SYNC=INVOKING"))
     and any($commands[]; contains("APP_TEMPORAL_DISPATCH_ENABLED=true"))
+    and any($commands[]; contains("APP_TEMPORAL_REFERENCE_V2_ENABLED=true"))
+    and any($commands[]; contains("--env-file /tmp/bukae-api-old.env"))
     and any($commands[]; contains("APP_TEMPORAL_TARGET=127.0.0.1:7233"))
     and any($commands[]; contains("APP_TEMPORAL_TARGET contract mismatch (redacted)"))
     and any($commands[]; contains("/actuator/health/liveness"))
