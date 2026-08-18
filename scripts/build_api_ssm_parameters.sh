@@ -88,11 +88,21 @@ sudo docker inspect --format='Memory={{.HostConfig.Memory}} MemorySwap={{.HostCo
 sudo docker inspect --format='{{range .Config.Env}}{{println .}}{{end}}' bukae-api-server 2>/dev/null | sudo tee /tmp/bukae-api-old.env >/dev/null || true
 rollback_api_deploy() {
   printf '%s\n' 'API_DEPLOY_ROLLBACK_ATTEMPTED'
+  sudo docker rm -f bukae-api-server >/dev/null 2>&1 || true
+  REMOVAL_INSPECT_STATUS=0
+  REMOVAL_INSPECT_OUTPUT=$(sudo docker inspect bukae-api-server 2>&1) || REMOVAL_INSPECT_STATUS=$?
+  if [ "$REMOVAL_INSPECT_STATUS" -eq 0 ]; then
+    printf '%s\n' 'API_DEPLOY_ROLLBACK_FAILED reason=FAILED_CONTAINER_REMOVE'
+    return 1
+  fi
+  if ! printf '%s' "$REMOVAL_INSPECT_OUTPUT" | grep -Eqi 'no such object|no such container'; then
+    printf '%s\n' 'API_DEPLOY_ROLLBACK_FAILED reason=FAILED_CONTAINER_REMOVE'
+    return 1
+  fi
   if [ -z "$OLD_IMAGE" ] || [ ! -s /tmp/bukae-api-old.env ]; then
     printf '%s\n' 'API_DEPLOY_FIRST_DEPLOY_NO_PREVIOUS_IMAGE'
     return 1
   fi
-  sudo docker rm -f bukae-api-server >/dev/null 2>&1 || true
   if ! sudo docker run -d --name bukae-api-server --network host --restart always --memory=__API_DOCKER_MEMORY_LIMIT__ --memory-reservation=__API_DOCKER_MEMORY_RESERVATION__ --memory-swap=__API_DOCKER_MEMORY_SWAP__ --log-driver json-file --log-opt max-size=__API_DOCKER_LOG_MAX_SIZE__ --log-opt max-file=__API_DOCKER_LOG_MAX_FILE__ --env-file /tmp/bukae-api-old.env "$OLD_IMAGE" >/dev/null; then
     printf '%s\n' 'API_DEPLOY_ROLLBACK_FAILED reason=RESTORE_START'
     return 1
