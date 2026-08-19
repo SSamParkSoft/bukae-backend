@@ -74,22 +74,44 @@ fail_smoke_source_sync() {
   exit 1
 }
 cleanup_smoke_source_sync() {
+  DEPLOY_EXIT_STATUS=$?
+  if [ "$DEPLOY_EXIT_STATUS" -ne 0 ]; then
+    DEPLOY_PRESERVE_EVIDENCE=1
+  fi
   if [ -n "$SMOKE_TMP" ]; then
     sudo rm -f "$SMOKE_TMP" >/dev/null 2>&1 || true
   fi
   if [ -n "$REFERENCE_READINESS_BODY_FILE" ]; then
     rm -f "$REFERENCE_READINESS_BODY_FILE" >/dev/null 2>&1 || true
   fi
+  if [ "${DEPLOY_PRESERVE_EVIDENCE:-0}" = "0" ] && [ -n "${DEPLOY_EVIDENCE_DIR:-}" ]; then
+    sudo rm -rf "$DEPLOY_EVIDENCE_DIR" >/dev/null 2>&1 || true
+  fi
   flock -u 9 || true
   exec 9>&- || true
 }
 trap cleanup_smoke_source_sync EXIT
 OLD_IMAGE=$(sudo docker inspect --format='{{.Config.Image}}' bukae-api-server 2>/dev/null || true)
+OLD_QUARANTINE_NAME="bukae-api-server-previous-__API_IMAGE_TAG__"
+DEPLOY_EVIDENCE_DIR=$(sudo mktemp -d /tmp/bukae-api-deploy.XXXXXX)
+sudo chmod 700 "$DEPLOY_EVIDENCE_DIR"
+DEPLOY_PRESERVE_EVIDENCE=0
+OLD_QUARANTINED=0
 echo 'API deploy preflight: current memory/container snapshot'
 free -h
 sudo docker stats --no-stream bukae-api-server || true
 sudo docker inspect --format='Memory={{.HostConfig.Memory}} MemorySwap={{.HostConfig.MemorySwap}} OOMKilled={{.State.OOMKilled}} Health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} Image={{.Config.Image}}' bukae-api-server || true
-sudo docker inspect --format='{{range .Config.Env}}{{println .}}{{end}}' bukae-api-server 2>/dev/null | sudo tee /tmp/bukae-api-old.env >/dev/null || true
+if [ -n "$OLD_IMAGE" ]; then
+  sudo docker inspect bukae-api-server > "$DEPLOY_EVIDENCE_DIR/old.inspect.json"
+  sudo docker inspect --format='{{range .Config.Env}}{{println .}}{{end}}' bukae-api-server > "$DEPLOY_EVIDENCE_DIR/old.env"
+  sudo docker logs --timestamps --tail 500 bukae-api-server > "$DEPLOY_EVIDENCE_DIR/old.log" 2>&1 || true
+  sudo chmod 600 "$DEPLOY_EVIDENCE_DIR/old.inspect.json" "$DEPLOY_EVIDENCE_DIR/old.env" "$DEPLOY_EVIDENCE_DIR/old.log"
+  if sudo docker inspect "$OLD_QUARANTINE_NAME" >/dev/null 2>&1; then
+    echo "API_DEPLOY_QUARANTINE_BLOCKED reason=NAME_IN_USE name=$OLD_QUARANTINE_NAME"
+    DEPLOY_PRESERVE_EVIDENCE=1
+    exit 1
+  fi
+fi
 rollback_api_deploy() {
   printf '%s\n' 'API_DEPLOY_ROLLBACK_ATTEMPTED'
   sudo docker rm -f bukae-api-server >/dev/null 2>&1 || true
@@ -103,11 +125,16 @@ rollback_api_deploy() {
     printf '%s\n' 'API_DEPLOY_ROLLBACK_FAILED reason=FAILED_CONTAINER_REMOVE'
     return 1
   fi
-  if [ -z "$OLD_IMAGE" ] || [ ! -s /tmp/bukae-api-old.env ]; then
+  if [ -z "$OLD_IMAGE" ] || [ "$OLD_QUARANTINED" != "1" ]; then
     printf '%s\n' 'API_DEPLOY_FIRST_DEPLOY_NO_PREVIOUS_IMAGE'
     return 1
   fi
-  if ! sudo docker run -d --name bukae-api-server --network host --restart always --memory=__API_DOCKER_MEMORY_LIMIT__ --memory-reservation=__API_DOCKER_MEMORY_RESERVATION__ --memory-swap=__API_DOCKER_MEMORY_SWAP__ --log-driver json-file --log-opt max-size=__API_DOCKER_LOG_MAX_SIZE__ --log-opt max-file=__API_DOCKER_LOG_MAX_FILE__ --env-file /tmp/bukae-api-old.env "$OLD_IMAGE" >/dev/null; then
+  if ! sudo docker rename "$OLD_QUARANTINE_NAME" bukae-api-server; then
+    printf '%s\n' 'API_DEPLOY_ROLLBACK_FAILED reason=RESTORE_START'
+    return 1
+  fi
+  OLD_QUARANTINED=0
+  if ! sudo docker start bukae-api-server >/dev/null; then
     printf '%s\n' 'API_DEPLOY_ROLLBACK_FAILED reason=RESTORE_START'
     return 1
   fi
@@ -116,9 +143,22 @@ rollback_api_deploy() {
     printf '%s\n' 'API_DEPLOY_ROLLBACK_FAILED reason=RESTORED_IMAGE_MISMATCH'
     return 1
   fi
+  ROLLBACK_HEALTH=0
+  for ROLLBACK_HEALTH_ATTEMPT in $(seq 1 40); do
+    ROLLBACK_HEALTH_BODY=$(sudo docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' bukae-api-server 2>/dev/null || true)
+    if [ "$ROLLBACK_HEALTH_BODY" = "healthy" ]; then
+      ROLLBACK_HEALTH=1
+      break
+    fi
+    if [ "$ROLLBACK_HEALTH_ATTEMPT" -lt 40 ]; then sleep 3; fi
+  done
+  if [ "$ROLLBACK_HEALTH" != "1" ]; then
+    printf '%s\n' 'API_DEPLOY_ROLLBACK_FAILED reason=RESTORED_HEALTH'
+    return 1
+  fi
   ROLLBACK_LIVENESS=0
   for ROLLBACK_ATTEMPT in $(seq 1 40); do
-    ROLLBACK_LIVENESS_BODY=$(sudo docker exec bukae-api-server wget -qO- http://127.0.0.1:8080/actuator/health/liveness 2>/dev/null || true)
+    ROLLBACK_LIVENESS_BODY=$(timeout 5s sudo docker exec bukae-api-server wget -qO- http://127.0.0.1:8080/actuator/health/liveness 2>/dev/null || true)
     if printf '%s' "$ROLLBACK_LIVENESS_BODY" | grep -q '"status":"UP"'; then
       ROLLBACK_LIVENESS=1
       break
@@ -134,7 +174,12 @@ rollback_api_deploy() {
 }
 fail_api_deploy() {
   printf 'API_DEPLOY_FAILED reason=%s\n' "$1"
+  DEPLOY_PRESERVE_EVIDENCE=1
+  sudo docker inspect bukae-api-server > "$DEPLOY_EVIDENCE_DIR/candidate.inspect.json" 2>/dev/null || true
+  sudo docker logs --timestamps --tail 500 bukae-api-server > "$DEPLOY_EVIDENCE_DIR/candidate.log" 2>&1 || true
+  sudo chmod 600 "$DEPLOY_EVIDENCE_DIR/candidate.inspect.json" "$DEPLOY_EVIDENCE_DIR/candidate.log" 2>/dev/null || true
   rollback_api_deploy || true
+  printf 'API_DEPLOY_EVIDENCE_DIR=%s\n' "$DEPLOY_EVIDENCE_DIR"
   exit 1
 }
 sudo docker pull __API_IMAGE__:__API_IMAGE_TAG__
@@ -144,17 +189,21 @@ if ! sudo grep -qx "SPRING_JPA_HIBERNATE_DDL_AUTO=validate" /tmp/bukae-api.env; 
 printf '%s\n' 'PROJECT_RETENTION_REQUIRE_GENERATION_PLATFORM=__PROJECT_RETENTION_REQUIRE_GENERATION_PLATFORM__' 'PROJECT_RETENTION_ENFORCEMENT_ENABLED=__PROJECT_RETENTION_ENFORCEMENT_ENABLED__' 'PROJECT_RETENTION_PURGE_ENABLED=__PROJECT_RETENTION_PURGE_ENABLED__' | sudo tee -a /tmp/bukae-api.env >/dev/null
 printf '%s\n' 'APP_TEMPORAL_DISPATCH_ENABLED=true' 'APP_TEMPORAL_REFERENCE_V2_ENABLED=true' | sudo tee -a /tmp/bukae-api.env >/dev/null
 if ! sudo grep -qx 'APP_TEMPORAL_TARGET=127.0.0.1:7233' /tmp/bukae-api.env; then echo 'APP_TEMPORAL_TARGET contract mismatch (redacted)'; exit 1; fi
-sudo chmod 600 /tmp/bukae-api.env /tmp/bukae-api-old.env 2>/dev/null || true
+sudo chmod 600 /tmp/bukae-api.env "$DEPLOY_EVIDENCE_DIR/old.env" 2>/dev/null || true
 printf '%s\n' 'APP_ACCOUNT_IDENTITY_PEPPER=__APP_ACCOUNT_IDENTITY_PEPPER__' 'APP_ACCOUNT_WITHDRAWAL_ENABLED=__APP_ACCOUNT_WITHDRAWAL_ENABLED__' 'APP_ACCOUNT_WITHDRAWAL_CANARY_USER_IDS=__APP_ACCOUNT_WITHDRAWAL_CANARY_USER_IDS__' | sudo tee -a /tmp/bukae-api.env >/dev/null; if ! sudo grep -Eq "^APP_ACCOUNT_IDENTITY_PEPPER=.+$" /tmp/bukae-api.env; then echo 'Missing or blank required API variable: APP_ACCOUNT_IDENTITY_PEPPER'; exit 1; fi
 REQUIRED_TOSS_VARS='APP_TOSS_CLIENT_KEY APP_TOSS_SECRET_KEY APP_BILLING_RETURN_BASE_URL APP_BILLING_KEY_ENCRYPTION_KEY APP_BILLING_KEY_ENCRYPTION_KEY_VERSION'; for KEY in $REQUIRED_TOSS_VARS; do if ! sudo grep -Eq "^${KEY}=.+$" /tmp/bukae-api.env; then echo "Missing or blank required Toss variable: ${KEY}"; exit 1; fi; done; RETURN_BASE_URL=$(sudo sed -n 's/^APP_BILLING_RETURN_BASE_URL=//p' /tmp/bukae-api.env); if ! printf '%s' "${RETURN_BASE_URL}" | grep -Eq '^https://[^/?[:space:]]+([/?][^[:space:]]*)?$'; then echo 'APP_BILLING_RETURN_BASE_URL must be HTTPS with a host'; exit 1; fi; ENCRYPTION_KEY=$(sudo sed -n 's/^APP_BILLING_KEY_ENCRYPTION_KEY=//p' /tmp/bukae-api.env); KEY_FILE=/tmp/bukae-billing-key.bin; rm -f "${KEY_FILE}"; if ! printf '%s' "${ENCRYPTION_KEY}" | base64 --decode > "${KEY_FILE}" 2>/dev/null; then rm -f "${KEY_FILE}"; echo 'APP_BILLING_KEY_ENCRYPTION_KEY must be valid Base64'; exit 1; fi; DECODED_BYTES=$(wc -c < "${KEY_FILE}"); rm -f "${KEY_FILE}"; if [ "${DECODED_BYTES}" -ne 32 ]; then echo 'APP_BILLING_KEY_ENCRYPTION_KEY must decode to exactly 32 bytes'; exit 1; fi; KEY_VERSION=$(sudo sed -n 's/^APP_BILLING_KEY_ENCRYPTION_KEY_VERSION=//p' /tmp/bukae-api.env); if ! printf '%s' "${KEY_VERSION}" | grep -Eq '^[1-9][0-9]*$'; then echo 'APP_BILLING_KEY_ENCRYPTION_KEY_VERSION must be positive'; exit 1; fi; echo 'Toss configuration preflight passed (values redacted)'
 API_DEPLOY_MIN_AVAILABLE_MB=__API_DEPLOY_MIN_AVAILABLE_MB__; AVAILABLE_MB=$(awk '/MemAvailable:/ {print int($2/1024)}' /proc/meminfo); echo API deploy memory preflight: available=${AVAILABLE_MB}MiB required=${API_DEPLOY_MIN_AVAILABLE_MB}MiB; if [ ${AVAILABLE_MB} -lt ${API_DEPLOY_MIN_AVAILABLE_MB} ]; then echo 'Not enough available memory before API replacement'; exit 1; fi
 TEMPORAL_READINESS_PATH=/usr/local/sbin/bukae-temporal-only-readiness; TEMPORAL_PRECHECK_ATTEMPTS=8; TEMPORAL_PRECHECK_PASS=0; TEMPORAL_PRECHECK_REASON=; for TEMPORAL_PRECHECK_ATTEMPT in $(seq 1 "${TEMPORAL_PRECHECK_ATTEMPTS}"); do if [ -x "${TEMPORAL_READINESS_PATH}" ]; then TEMPORAL_PRECHECK_RESULT=$(sudo env AI_IMAGE_REFERENCE=diagnostic/disabled@sha256:0000000000000000000000000000000000000000000000000000000000000000 timeout 15s "${TEMPORAL_READINESS_PATH}" 2>&1 || true); TEMPORAL_PRECHECK_REASON_CANDIDATE=$(printf '%s\n' "${TEMPORAL_PRECHECK_RESULT}" | sed -nE 's/^TEMPORAL_ONLY_READINESS=BLOCKED:([a-z0-9_]+) *$/\1/p; s/^TEMPORAL_READINESS=BLOCKED:([a-z0-9_]+) *$/\1/p' | head -n 1); if [ -n "${TEMPORAL_PRECHECK_REASON_CANDIDATE}" ]; then TEMPORAL_PRECHECK_REASON=${TEMPORAL_PRECHECK_REASON_CANDIDATE}; fi; if printf '%s\n' "${TEMPORAL_PRECHECK_RESULT}" | grep -Eq '^TEMPORAL_ONLY_READINESS=PASS *$|^TEMPORAL_READINESS=PASS *$'; then TEMPORAL_PRECHECK_PASS=1; break; fi; fi; if [ "${TEMPORAL_PRECHECK_ATTEMPT}" -lt "${TEMPORAL_PRECHECK_ATTEMPTS}" ]; then sleep 2; fi; done; if [ "${TEMPORAL_PRECHECK_PASS}" != "1" ]; then if [ -n "${TEMPORAL_PRECHECK_REASON}" ]; then printf 'TEMPORAL_PRECHECK=BLOCKED reason=%s\n' "${TEMPORAL_PRECHECK_REASON}"; else echo 'TEMPORAL_PRECHECK=BLOCKED'; fi; exit 1; fi; echo 'TEMPORAL_PRECHECK=PASS'
-sudo docker stop bukae-api-server || true
-sudo docker rm bukae-api-server || true
+if [ -n "$OLD_IMAGE" ]; then
+  sudo docker stop bukae-api-server || true
+  sudo docker rename bukae-api-server "$OLD_QUARANTINE_NAME"
+  OLD_QUARANTINED=1
+  printf 'API_DEPLOY_PREVIOUS_QUARANTINED name=%s image=%s\n' "$OLD_QUARANTINE_NAME" "$OLD_IMAGE"
+fi
 if ! sudo docker run -d --name bukae-api-server --network host --restart always --memory=__API_DOCKER_MEMORY_LIMIT__ --memory-reservation=__API_DOCKER_MEMORY_RESERVATION__ --memory-swap=__API_DOCKER_MEMORY_SWAP__ --log-driver json-file --log-opt max-size=__API_DOCKER_LOG_MAX_SIZE__ --log-opt max-file=__API_DOCKER_LOG_MAX_FILE__ --env-file /tmp/bukae-api.env __API_IMAGE__:__API_IMAGE_TAG__; then echo 'API container start command failed'; sudo docker inspect --format='OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}} Error={{.State.Error}}' bukae-api-server 2>/dev/null || true; fail_api_deploy start_command; fi
 HEALTHY=0; for i in $(seq 1 40); do DOCKER_HEALTH=$(sudo docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' bukae-api-server 2>/dev/null || true); if [ "$DOCKER_HEALTH" = "healthy" ]; then HEALTHY=1; echo "API health check passed: docker=$DOCKER_HEALTH"; break; fi; echo "Waiting for API health: attempt=$i docker=${DOCKER_HEALTH:-unknown}"; sleep 3; done; if [ "$HEALTHY" != "1" ]; then echo 'API health check failed'; sudo docker logs --tail 300 bukae-api-server || true; sudo docker inspect --format='OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}} Error={{.State.Error}}' bukae-api-server || true; dmesg -T 2>/dev/null | tail -100 | grep -Ei 'oom|out of memory|killed process' || true; fi
 if [ "$HEALTHY" != "1" ]; then fail_api_deploy docker_health; fi
-API_LIVENESS=$(sudo docker exec bukae-api-server wget -qO- http://127.0.0.1:8080/actuator/health/liveness 2>/dev/null || true); if printf '%s' "$API_LIVENESS" | grep -q '"status":"UP"'; then echo 'API_LIVENESS=PASS'; else echo 'API_LIVENESS=BLOCKED'; fail_api_deploy api_liveness; fi
+API_LIVENESS=$(timeout 5s sudo docker exec bukae-api-server wget -qO- http://127.0.0.1:8080/actuator/health/liveness 2>/dev/null || true); if printf '%s' "$API_LIVENESS" | grep -q '"status":"UP"'; then echo 'API_LIVENESS=PASS'; else echo 'API_LIVENESS=BLOCKED'; fail_api_deploy api_liveness; fi
 REFERENCE_READINESS_BODY_FILE=$(mktemp /tmp/bukae-reference-readiness.XXXXXX)
 reference_readiness_monotonic_ms() { awk '{print int($1 * 1000)}' /proc/uptime; }
 parse_reference_readiness() {
@@ -333,39 +382,49 @@ if [ -x "$SMOKE_PATH" ]; then
 else
   fail_smoke_source_sync
 fi
+API_IMAGES_REMOVED=0
 API_IMAGE_REPOSITORY='__API_IMAGE__'
 API_IMAGE_DEPLOYED_REF="${API_IMAGE_REPOSITORY}:__API_IMAGE_TAG__"
 API_RUNNING_IMAGE_ID=$(sudo docker inspect --format='{{.Image}}' bukae-api-server 2>/dev/null || true)
 API_DEPLOYED_IMAGE_ID=$(sudo docker image inspect --format='{{.Id}}' "${API_IMAGE_DEPLOYED_REF}" 2>/dev/null || true)
 if [ -z "${API_RUNNING_IMAGE_ID}" ] || [ -z "${API_DEPLOYED_IMAGE_ID}" ] || [ "${API_RUNNING_IMAGE_ID}" != "${API_DEPLOYED_IMAGE_ID}" ]; then
   echo 'API_IMAGE_RETENTION=BLOCKED reason=RUNNING_IMAGE_MISMATCH'
+  DEPLOY_PRESERVE_EVIDENCE=1
   exit 1
 fi
-API_RETENTION_REPOSITORY_IDS=$(sudo docker image ls --no-trunc --format '{{.Repository}} {{.ID}}' "${API_IMAGE_REPOSITORY}" 2>/dev/null | awk -v repository="${API_IMAGE_REPOSITORY}" '$1 == repository { print $2 }' | sort -u)
-API_IMAGES_REMOVED=0
-for API_RETENTION_CANDIDATE_ID in ${API_RETENTION_REPOSITORY_IDS}; do
-  if [ "${API_RETENTION_CANDIDATE_ID}" = "${API_RUNNING_IMAGE_ID}" ]; then
-    continue
+if [ -n "$OLD_IMAGE" ] && [ "$OLD_QUARANTINED" = "1" ]; then
+  OLD_IMAGE_ID=$(sudo docker image inspect --format='{{.Id}}' "$OLD_IMAGE" 2>/dev/null || true)
+  if [ -z "$OLD_IMAGE_ID" ] || [ "$OLD_IMAGE_ID" = "$API_RUNNING_IMAGE_ID" ]; then
+    echo 'API_IMAGE_RETENTION=BLOCKED reason=SAME_IMAGE_ID'
+    DEPLOY_PRESERVE_EVIDENCE=1
+    exit 1
   fi
-  if [ -n "$(sudo docker container ls -aq --filter "ancestor=${API_RETENTION_CANDIDATE_ID}" 2>/dev/null || true)" ]; then
+  for API_RETENTION_CONTAINER_ID in $(sudo docker container ls -aq --filter "ancestor=${OLD_IMAGE_ID}" 2>/dev/null || true); do
+    API_RETENTION_CONTAINER_NAME=$(sudo docker inspect --format='{{.Name}}' "$API_RETENTION_CONTAINER_ID" | sed 's#^/##')
+    if [ "$API_RETENTION_CONTAINER_NAME" != "$OLD_QUARANTINE_NAME" ]; then
+      echo 'API_IMAGE_RETENTION=BLOCKED reason=IMAGE_IN_USE'
+      DEPLOY_PRESERVE_EVIDENCE=1
+      exit 1
+    fi
+  done
+  if ! sudo docker rm "$OLD_QUARANTINE_NAME" >/dev/null 2>&1; then
+    echo 'API_DEPLOY_PREVIOUS_CONTAINER=BLOCKED reason=REMOVE_FAILED'
+    DEPLOY_PRESERVE_EVIDENCE=1
+    exit 1
+  fi
+  OLD_QUARANTINED=0
+  if [ -n "$(sudo docker container ls -aq --filter "ancestor=${OLD_IMAGE_ID}" 2>/dev/null || true)" ]; then
     echo 'API_IMAGE_RETENTION=BLOCKED reason=IMAGE_IN_USE'
+    DEPLOY_PRESERVE_EVIDENCE=1
     exit 1
   fi
-done
-for API_RETENTION_CANDIDATE_ID in ${API_RETENTION_REPOSITORY_IDS}; do
-  if [ "${API_RETENTION_CANDIDATE_ID}" = "${API_RUNNING_IMAGE_ID}" ]; then
-    continue
-  fi
-  if ! sudo docker image rm "${API_RETENTION_CANDIDATE_ID}" >/dev/null 2>&1; then
+  if ! sudo docker image rm "$OLD_IMAGE" >/dev/null 2>&1; then
     echo 'API_IMAGE_RETENTION=BLOCKED reason=IMAGE_REMOVE_FAILED'
+    DEPLOY_PRESERVE_EVIDENCE=1
     exit 1
   fi
-  API_IMAGES_REMOVED=$((API_IMAGES_REMOVED + 1))
-done
-API_RETENTION_FINAL_IDS=$(sudo docker image ls --no-trunc --format '{{.Repository}} {{.ID}}' "${API_IMAGE_REPOSITORY}" 2>/dev/null | awk -v repository="${API_IMAGE_REPOSITORY}" '$1 == repository { print $2 }' | sort -u)
-if [ "${API_RETENTION_FINAL_IDS}" != "${API_RUNNING_IMAGE_ID}" ]; then
-  echo 'API_IMAGE_RETENTION=BLOCKED reason=IMAGE_REMOVE_FAILED'
-  exit 1
+  API_IMAGES_REMOVED=1
+  printf 'API_DEPLOY_PREVIOUS_REMOVED container=%s image=%s\n' "$OLD_QUARANTINE_NAME" "$OLD_IMAGE"
 fi
 echo "API_IMAGE_RETENTION=PASS removed_image_count=${API_IMAGES_REMOVED}"
 COMMANDS
