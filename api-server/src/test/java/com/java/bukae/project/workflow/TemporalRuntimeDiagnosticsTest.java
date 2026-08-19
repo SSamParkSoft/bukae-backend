@@ -11,8 +11,16 @@ import io.temporal.worker.WorkerFactory;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.ApplicationListener;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 
 import java.time.Instant;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -91,6 +99,27 @@ class TemporalRuntimeDiagnosticsTest {
 
         assertThat(readiness.snapshot().code()).isEqualTo("TEMPORAL_DISPATCH_READY");
         assertThat(readiness.isDispatchEnabled()).isTrue();
+    }
+
+    @Test
+    void springApplicationEventDeliveryRefreshesReadinessAfterWorkerStart() {
+        try (AnnotationConfigApplicationContext context =
+                     new AnnotationConfigApplicationContext(SpringEventWiringTestConfiguration.class)) {
+            ReferenceAnalysisDispatchReadiness readiness =
+                    context.getBean(ReferenceAnalysisDispatchReadiness.class);
+            TemporalRuntimeDiagnostics diagnostics = context.getBean(TemporalRuntimeDiagnostics.class);
+
+            assertThat(readiness.snapshot().code()).isEqualTo("TEMPORAL_NOT_READY");
+            assertThat(context.getBeansOfType(ApplicationListener.class).values().stream()
+                    .map(listener -> (Object) listener)
+                    .toList())
+                    .contains(diagnostics);
+
+            context.getBean(TemporalWorkerStartup.class).startAsync();
+
+            assertThat(readiness.snapshot().code()).isEqualTo("TEMPORAL_DISPATCH_READY");
+            assertThat(readiness.isDispatchEnabled()).isTrue();
+        }
     }
 
     @Test
@@ -219,5 +248,129 @@ class TemporalRuntimeDiagnosticsTest {
                 startupProvider,
                 readiness
         );
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class SpringEventWiringTestConfiguration {
+
+        @Bean
+        TemporalWorkflowProperties temporalWorkflowProperties() {
+            TemporalWorkflowProperties properties = new TemporalWorkflowProperties();
+            properties.setEnabled(true);
+            properties.setDispatchEnabled(true);
+            properties.setReferenceV2Enabled(true);
+            return properties;
+        }
+
+        @Bean
+        ReferenceAnalysisDispatchReadiness referenceAnalysisDispatchReadiness(
+                TemporalWorkflowProperties properties
+        ) {
+            return new ReferenceAnalysisDispatchReadiness(properties);
+        }
+
+        @Bean
+        WorkerFactory workerFactory() {
+            return mock(WorkerFactory.class);
+        }
+
+        @Bean
+        WorkflowServiceStubs workflowServiceStubs() {
+            WorkflowServiceStubs stubs = mock(WorkflowServiceStubs.class);
+            WorkflowServiceGrpc.WorkflowServiceBlockingStub blockingStub =
+                    mock(WorkflowServiceGrpc.WorkflowServiceBlockingStub.class);
+            when(stubs.blockingStub()).thenReturn(blockingStub);
+            when(blockingStub.withDeadlineAfter(anyLong(), any(TimeUnit.class))).thenReturn(blockingStub);
+            when(blockingStub.getSystemInfo(any())).thenReturn(GetSystemInfoResponse.newBuilder().build());
+            when(blockingStub.describeTaskQueue(any()))
+                    .thenReturn(pollerResponse(Instant.now()))
+                    .thenReturn(pollerResponse(Instant.now()))
+                    .thenReturn(pollerResponse(Instant.now()));
+            return stubs;
+        }
+
+        @Bean
+        WorkflowClient workflowClient() {
+            return mock(WorkflowClient.class);
+        }
+
+        @Bean
+        TemporalWorkerStartup temporalWorkerStartup(
+                WorkerFactory workerFactory,
+                TemporalWorkflowProperties properties,
+                ApplicationEventPublisher eventPublisher
+        ) {
+            return new TemporalWorkerStartup(
+                    workerFactory,
+                    properties,
+                    new DirectExecutorService(),
+                    eventPublisher
+            );
+        }
+
+        @Bean
+        TemporalRuntimeDiagnostics temporalRuntimeDiagnostics(
+                ApplicationContext applicationContext,
+                TemporalWorkflowProperties properties,
+                ObjectProvider<WorkflowServiceStubs> workflowServiceStubsProvider,
+                ObjectProvider<WorkflowClient> workflowClientProvider,
+                ObjectProvider<WorkerFactory> workerFactoryProvider,
+                ObjectProvider<TemporalWorkerStartup> temporalWorkerStartupProvider,
+                ReferenceAnalysisDispatchReadiness dispatchReadiness
+        ) {
+            return new TemporalRuntimeDiagnostics(
+                    applicationContext,
+                    properties,
+                    workflowServiceStubsProvider,
+                    workflowClientProvider,
+                    workerFactoryProvider,
+                    temporalWorkerStartupProvider,
+                    dispatchReadiness
+            );
+        }
+
+        private static DescribeTaskQueueResponse pollerResponse(Instant lastAccess) {
+            return DescribeTaskQueueResponse.newBuilder()
+                    .addPollers(PollerInfo.newBuilder()
+                            .setLastAccessTime(Timestamps.fromMillis(lastAccess.toEpochMilli()))
+                            .build())
+                    .build();
+        }
+    }
+
+    private static final class DirectExecutorService extends AbstractExecutorService {
+
+        private boolean shutdown;
+
+        @Override
+        public void shutdown() {
+            shutdown = true;
+        }
+
+        @Override
+        public List<Runnable> shutdownNow() {
+            shutdown = true;
+            return Collections.emptyList();
+        }
+
+        @Override
+        public boolean isShutdown() {
+            return shutdown;
+        }
+
+        @Override
+        public boolean isTerminated() {
+            return shutdown;
+        }
+
+        @Override
+        public boolean awaitTermination(long timeout, TimeUnit unit) {
+            return shutdown;
+        }
+
+        @Override
+        public void execute(Runnable command) {
+            command.run();
+        }
     }
 }
