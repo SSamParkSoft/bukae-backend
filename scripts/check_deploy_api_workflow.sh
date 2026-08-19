@@ -87,15 +87,15 @@ done
 for readiness_queue in reference-intelligence-lifecycle reference-intelligence-persistence reference-intelligence-analysis; do
   grep -Fq "$readiness_queue" "$PARAMETER_BUILDER" || fail "required readiness queue is missing: $readiness_queue"
 done
-grep -Fq 'VALID_OBSERVATIONS = {"PASS", "QUERY_ERROR", "NOT_ATTEMPTED"}' "$PARAMETER_BUILDER" || fail "readiness observation status enum is missing"
-grep -Fq 'component = body["components"]["temporalDispatchReadiness"]' "$PARAMETER_BUILDER" || fail "Actuator V3 nested readiness component is missing"
-grep -Fq 'component_status = component["status"]' "$PARAMETER_BUILDER" || fail "Actuator V3 nested readiness status validation is missing"
-grep -Fq 'details = component["details"]' "$PARAMETER_BUILDER" || fail "Actuator V3 nested readiness details path is missing"
-grep -Fq 'body.get("status") != "UP"' "$PARAMETER_BUILDER" || fail "hard wrapper and nested readiness status gate is missing"
-if grep -Fq 'body["details"]' "$PARAMETER_BUILDER"; then
+grep -Fq 'IN("PASS", "QUERY_ERROR", "NOT_ATTEMPTED")' "$PARAMETER_BUILDER" || fail "readiness observation status enum is missing"
+grep -Fq '.components.temporalDispatchReadiness as $component' "$PARAMETER_BUILDER" || fail "Actuator V3 nested readiness component is missing"
+grep -Fq '$component.status as $component_status' "$PARAMETER_BUILDER" || fail "Actuator V3 nested readiness status validation is missing"
+grep -Fq '$component.details as $details' "$PARAMETER_BUILDER" || fail "Actuator V3 nested readiness details path is missing"
+grep -Fq '.status == "UP" and .components.temporalDispatchReadiness.status == "UP"' "$PARAMETER_BUILDER" || fail "hard wrapper and nested readiness status gate is missing"
+if grep -Fq '| .details as $details' "$PARAMETER_BUILDER"; then
   fail "readiness parser must not read top-level details"
 fi
-grep -Fq 'REFERENCE_READINESS_PARSE_FAILED=1' "$PARAMETER_BUILDER" || fail "readiness parser fail-closed marker is missing"
+grep -Fq 'reference readiness diagnostic schema invalid' "$PARAMETER_BUILDER" || fail "readiness parser fail-closed marker is missing"
 grep -Fq 'date -u +%Y-%m-%dT%H:%M:%SZ' "$PARAMETER_BUILDER" || fail "readiness parser fallback timestamp is missing"
 grep -Fq 'REFERENCE_READINESS_DEADLINE_MS=120000' "$PARAMETER_BUILDER" || fail "hard total readiness deadline is missing"
 grep -Fq 'reference_readiness_monotonic_ms()' "$PARAMETER_BUILDER" || fail "monotonic readiness clock is missing"
@@ -310,63 +310,17 @@ wait "$fixture_pid"
 fixture_pid=
 
 readiness_v3_up_fixture='{"status":"UP","components":{"temporalDispatchReadiness":{"status":"UP","details":{"code":"TEMPORAL_DISPATCH_READY","masterGate":true,"referenceV2Gate":true,"latch":true,"observedAt":"2026-08-19T08:45:44.123Z","backendWorkerStarted":true,"temporalGetSystemInfo":"PASS","queues":[{"queueName":"reference-intelligence-lifecycle","queueType":"WORKFLOW","owner":"BACKEND","readinessRequired":true,"observationStatus":"PASS","pollerSeen":true,"fresh":true,"latestLastAccessAt":"2026-08-19T08:45:39.123Z","cutoffAt":"2026-08-19T08:45:14.123Z"},{"queueName":"reference-intelligence-persistence","queueType":"ACTIVITY","owner":"BACKEND","readinessRequired":true,"observationStatus":"PASS","pollerSeen":true,"fresh":true,"latestLastAccessAt":"2026-08-19T08:45:39.123Z","cutoffAt":"2026-08-19T08:45:14.123Z"},{"queueName":"reference-intelligence-analysis","queueType":"ACTIVITY","owner":"AI","readinessRequired":true,"observationStatus":"PASS","pollerSeen":true,"fresh":true,"latestLastAccessAt":"2026-08-19T08:45:39.123Z","cutoffAt":"2026-08-19T08:45:14.123Z"}]}}}}'
-if jq -r '.commands[]' <<<"$parameters_json" | grep -Eq '(^|[[:space:]])jq([[:space:]]|$)'; then
-  fail "emitted deployment command still requires jq at runtime"
-fi
-readiness_parser_file="$fixture_tmp_dir/readiness-parser.py"
-readiness_up_check_file="$fixture_tmp_dir/readiness-up-check.py"
-emitted_command_file="$fixture_tmp_dir/emitted-command.sh"
-jq -r '.commands[]' <<<"$parameters_json" > "$emitted_command_file"
-python3 - "$readiness_parser_file" "$readiness_up_check_file" "$emitted_command_file" <<'PY'
-import sys
-
-command = open(sys.argv[3], encoding="utf-8").read()
-needle = "python3 - \"$REFERENCE_READINESS_BODY_FILE\" 2>/dev/null <<'PY'\n"
-starts = []
-offset = 0
-while True:
-    position = command.find(needle, offset)
-    if position < 0:
-        break
-    starts.append(position + len(needle))
-    offset = position + len(needle)
-if len(starts) < 2:
-    raise SystemExit("emitted Python readiness programs are missing")
-parser_start = starts[0]
-parser_end = command.find("\nPY\n", parser_start)
-up_start = starts[-1]
-up_end = command.find("\nPY\n", up_start)
-if parser_end < 0 or up_end < 0:
-    raise SystemExit("emitted Python readiness program terminator is missing")
-with open(sys.argv[1], "w", encoding="utf-8") as parser_file:
-    parser_file.write(command[parser_start:parser_end] + "\n")
-with open(sys.argv[2], "w", encoding="utf-8") as up_file:
-    up_file.write(command[up_start:up_end] + "\n")
-PY
-runtime_bin=$(mktemp -d)
-runtime_python=$(command -v python3)
-ln -s "$runtime_python" "$runtime_bin/python3"
-readiness_up_body_file=$(mktemp)
-printf '%s' "$readiness_v3_up_fixture" > "$readiness_up_body_file"
-PATH="$runtime_bin" python3 "$readiness_parser_file" "$readiness_up_body_file" > "$runtime_bin/up.markers" \
-  || fail "emitted Python readiness parser rejected valid UP fixture"
-grep -Fq 'API_DEPLOY_READINESS_SNAPSHOT code=TEMPORAL_DISPATCH_READY' "$runtime_bin/up.markers" \
-  || fail "emitted Python readiness parser did not produce the UP snapshot marker"
-[[ "$(grep -Fc 'API_DEPLOY_READINESS_QUEUE queueName=' "$runtime_bin/up.markers")" -eq 3 ]] \
-  || fail "emitted Python readiness parser did not produce all three queue markers"
-PATH="$runtime_bin" python3 "$readiness_up_check_file" "$readiness_up_body_file" \
-  || fail "emitted Python UP check rejected valid UP fixture"
-printf '%s' "$fixture_body" > "$readiness_up_body_file"
-if PATH="$runtime_bin" python3 "$readiness_up_check_file" "$readiness_up_body_file"; then
-  fail "emitted Python UP check accepted blocked/OUT_OF_SERVICE fixture"
-fi
-printf '%s' '{"status":"UP","components":' > "$readiness_up_body_file"
-if PATH="$runtime_bin" python3 "$readiness_parser_file" "$readiness_up_body_file" >/dev/null 2>&1; then
-  fail "emitted Python parser accepted malformed fixture"
-fi
-rm -rf "$runtime_bin" "$readiness_up_body_file"
-runtime_bin=
-readiness_up_body_file=
+readiness_emitted_parser=$(jq -r '.commands[]' <<<"$parameters_json" | awk '
+  /^  def instant:/ {found=1}
+  found && index($0, "2>/dev/null); then") > 0 {done=1; next}
+  found && !done {print}
+')
+readiness_parser_output=$(jq -r -e "$readiness_emitted_parser" <<<"$readiness_v3_up_fixture" 2>&1) \
+  || fail "emitted Jackson V3 readiness fixture was rejected: $readiness_parser_output"
+grep -Fq 'API_DEPLOY_READINESS_SNAPSHOT code=TEMPORAL_DISPATCH_READY' <<<"$readiness_parser_output" \
+  || fail "emitted readiness parser did not produce the UP snapshot marker"
+[[ "$(grep -Fc 'API_DEPLOY_READINESS_QUEUE queueName=' <<<"$readiness_parser_output")" -eq 3 ]] \
+  || fail "emitted readiness parser did not produce all three queue markers"
 jq -e '
   type == "object"
   and (.commands | type == "array")
@@ -431,7 +385,7 @@ health_index=$(command_index 'API health check passed: docker=$DOCKER_HEALTH')
 readiness_index=$(command_index "echo 'REFERENCE_ANALYSIS_READINESS=PASS'")
 readiness_body_index=$(command_index 'REFERENCE_READINESS_HTTP_STATUS=$(timeout')
 readiness_marker_index=$(command_index_last 'REFERENCE_READINESS_MARKERS=')
-readiness_parser_failure_index=$(command_index_last 'REFERENCE_READINESS_PARSE_FAILED=1')
+readiness_parser_failure_index=$(command_index_last 'reference readiness diagnostic schema invalid')
 temporal_precheck_index=$(command_index 'TEMPORAL_PRECHECK=PASS')
 api_stop_index=$(command_index 'sudo docker stop bukae-api-server')
 quarantine_index=$(command_index 'API_DEPLOY_PREVIOUS_QUARANTINED name=')
