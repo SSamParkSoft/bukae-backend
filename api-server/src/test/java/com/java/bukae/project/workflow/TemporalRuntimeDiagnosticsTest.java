@@ -27,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class TemporalRuntimeDiagnosticsTest {
@@ -86,6 +87,7 @@ class TemporalRuntimeDiagnosticsTest {
         WorkflowServiceGrpc.WorkflowServiceBlockingStub blockingStub = mock(WorkflowServiceGrpc.WorkflowServiceBlockingStub.class);
         when(stubs.blockingStub()).thenReturn(blockingStub);
         when(blockingStub.withDeadlineAfter(anyLong(), any(TimeUnit.class))).thenReturn(blockingStub);
+        when(blockingStub.withWaitForReady()).thenReturn(blockingStub);
         when(blockingStub.getSystemInfo(any())).thenReturn(GetSystemInfoResponse.newBuilder().build());
         when(blockingStub.describeTaskQueue(any()))
                 .thenReturn(pollerResponse(Instant.now()))
@@ -99,6 +101,8 @@ class TemporalRuntimeDiagnosticsTest {
 
         assertThat(readiness.snapshot().code()).isEqualTo("TEMPORAL_DISPATCH_READY");
         assertThat(readiness.isDispatchEnabled()).isTrue();
+        verify(blockingStub).withDeadlineAfter(15L, TimeUnit.SECONDS);
+        verify(blockingStub).withWaitForReady();
     }
 
     @Test
@@ -132,6 +136,7 @@ class TemporalRuntimeDiagnosticsTest {
         WorkflowServiceGrpc.WorkflowServiceBlockingStub blockingStub = mock(WorkflowServiceGrpc.WorkflowServiceBlockingStub.class);
         when(stubs.blockingStub()).thenReturn(blockingStub);
         when(blockingStub.withDeadlineAfter(anyLong(), any(TimeUnit.class))).thenReturn(blockingStub);
+        when(blockingStub.withWaitForReady()).thenReturn(blockingStub);
         when(blockingStub.getSystemInfo(any())).thenReturn(GetSystemInfoResponse.newBuilder().build());
         when(blockingStub.describeTaskQueue(any()))
                 .thenReturn(noPollerResponse())
@@ -165,6 +170,7 @@ class TemporalRuntimeDiagnosticsTest {
         WorkflowServiceGrpc.WorkflowServiceBlockingStub blockingStub = mock(WorkflowServiceGrpc.WorkflowServiceBlockingStub.class);
         when(stubs.blockingStub()).thenReturn(blockingStub);
         when(blockingStub.withDeadlineAfter(anyLong(), any(TimeUnit.class))).thenReturn(blockingStub);
+        when(blockingStub.withWaitForReady()).thenReturn(blockingStub);
         when(blockingStub.getSystemInfo(any())).thenReturn(GetSystemInfoResponse.newBuilder().build());
         when(blockingStub.describeTaskQueue(any()))
                 .thenThrow(new IllegalStateException("query unavailable"));
@@ -193,6 +199,7 @@ class TemporalRuntimeDiagnosticsTest {
         WorkflowServiceGrpc.WorkflowServiceBlockingStub blockingStub = mock(WorkflowServiceGrpc.WorkflowServiceBlockingStub.class);
         when(stubs.blockingStub()).thenReturn(blockingStub);
         when(blockingStub.withDeadlineAfter(anyLong(), any(TimeUnit.class))).thenReturn(blockingStub);
+        when(blockingStub.withWaitForReady()).thenReturn(blockingStub);
         when(blockingStub.getSystemInfo(any())).thenThrow(new IllegalStateException("frontend unavailable"));
         TemporalRuntimeDiagnostics diagnostics = diagnostics(properties, readiness, startup, stubs);
 
@@ -281,6 +288,7 @@ class TemporalRuntimeDiagnosticsTest {
                     mock(WorkflowServiceGrpc.WorkflowServiceBlockingStub.class);
             when(stubs.blockingStub()).thenReturn(blockingStub);
             when(blockingStub.withDeadlineAfter(anyLong(), any(TimeUnit.class))).thenReturn(blockingStub);
+            when(blockingStub.withWaitForReady()).thenReturn(blockingStub);
             when(blockingStub.getSystemInfo(any())).thenReturn(GetSystemInfoResponse.newBuilder().build());
             when(blockingStub.describeTaskQueue(any()))
                     .thenReturn(pollerResponse(Instant.now()))
