@@ -151,7 +151,84 @@ if ! sudo docker run -d --name bukae-api-server --network host --restart always 
 HEALTHY=0; for i in $(seq 1 40); do DOCKER_HEALTH=$(sudo docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' bukae-api-server 2>/dev/null || true); if [ "$DOCKER_HEALTH" = "healthy" ]; then HEALTHY=1; echo "API health check passed: docker=$DOCKER_HEALTH"; break; fi; echo "Waiting for API health: attempt=$i docker=${DOCKER_HEALTH:-unknown}"; sleep 3; done; if [ "$HEALTHY" != "1" ]; then echo 'API health check failed'; sudo docker logs --tail 300 bukae-api-server || true; sudo docker inspect --format='OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}} Error={{.State.Error}}' bukae-api-server || true; dmesg -T 2>/dev/null | tail -100 | grep -Ei 'oom|out of memory|killed process' || true; fi
 if [ "$HEALTHY" != "1" ]; then fail_api_deploy docker_health; fi
 API_LIVENESS=$(sudo docker exec bukae-api-server wget -qO- http://127.0.0.1:8080/actuator/health/liveness 2>/dev/null || true); if printf '%s' "$API_LIVENESS" | grep -q '"status":"UP"'; then echo 'API_LIVENESS=PASS'; else echo 'API_LIVENESS=BLOCKED'; fail_api_deploy api_liveness; fi
-REFERENCE_READINESS=$(sudo docker exec bukae-api-server wget -qO- http://127.0.0.1:8080/actuator/health/reference-analysis 2>/dev/null || true); if printf '%s' "$REFERENCE_READINESS" | grep -q '"status":"UP"'; then echo 'REFERENCE_ANALYSIS_READINESS=PASS'; else echo 'REFERENCE_ANALYSIS_READINESS=BLOCKED'; fail_api_deploy reference_readiness; fi
+REFERENCE_READINESS=$(sudo docker exec bukae-api-server wget -qO- http://127.0.0.1:8080/actuator/health/reference-analysis 2>/dev/null || true)
+REFERENCE_READINESS_PARSE_FAILED=0
+if ! REFERENCE_READINESS_MARKERS=$(printf '%s' "$REFERENCE_READINESS" | jq -r '
+  def instant: type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$");
+  def bool: type == "boolean";
+  def valid_code: type == "string" and IN(
+    "TEMPORAL_NOT_READY", "TEMPORAL_DISABLED", "DISPATCH_MASTER_GATE_DISABLED",
+    "REFERENCE_V2_GATE_DISABLED", "BACKEND_WORKER_NOT_READY",
+    "TEMPORAL_FRONTEND_UNAVAILABLE", "AI_POLLER_NOT_READY", "POLL_QUERY_FAILED",
+    "TEMPORAL_DISPATCH_READY"
+  );
+  def valid_queue($name; $type; $owner):
+    type == "object"
+    and .queueName == $name
+    and .queueType == $type
+    and .owner == $owner
+    and .readinessRequired == true
+    and (.observationStatus | IN("PASS", "QUERY_ERROR", "NOT_ATTEMPTED"))
+    and (.pollerSeen | bool)
+    and (.fresh | bool)
+    and (.cutoffAt | instant)
+    and (.latestLastAccessAt == null or (.latestLastAccessAt | instant))
+    and (if .observationStatus == "QUERY_ERROR"
+         then (.pollerSeen == false and .fresh == false and .latestLastAccessAt == null)
+         elif .observationStatus == "NOT_ATTEMPTED"
+         then (.pollerSeen == false and .fresh == false and .latestLastAccessAt == null)
+         elif .pollerSeen == false
+         then (.fresh == false and .latestLastAccessAt == null)
+         elif .latestLastAccessAt == null
+         then (.fresh == false)
+         else true end);
+  .status as $status
+  | .details as $details
+  | $details.queues as $queues
+  | if (($status | IN("UP", "OUT_OF_SERVICE"))
+        and ($details.code | valid_code)
+        and ($details.masterGate | bool)
+        and ($details.referenceV2Gate | bool)
+        and ($details.latch | bool)
+        and ($details.observedAt | instant)
+        and ($details.backendWorkerStarted | bool)
+        and ($details.temporalGetSystemInfo | IN("PASS", "BLOCKED", "NOT_ATTEMPTED"))
+        and ($queues | type == "array" and length == 3)
+        and ([$queues[] | select(valid_queue("reference-intelligence-lifecycle"; "WORKFLOW"; "BACKEND"))] | length == 1)
+        and ([$queues[] | select(valid_queue("reference-intelligence-persistence"; "ACTIVITY"; "BACKEND"))] | length == 1)
+        and ([$queues[] | select(valid_queue("reference-intelligence-analysis"; "ACTIVITY"; "AI"))] | length == 1)
+        and (([$queues[] | .queueName] | sort) == ["reference-intelligence-analysis", "reference-intelligence-lifecycle", "reference-intelligence-persistence"])
+        and ((any($queues[]; .observationStatus == "QUERY_ERROR") | not) or $details.code == "POLL_QUERY_FAILED"))
+     then [
+       ("API_DEPLOY_READINESS_SNAPSHOT code=" + $details.code
+        + " masterGate=" + ($details.masterGate | tostring)
+        + " referenceV2Gate=" + ($details.referenceV2Gate | tostring)
+        + " latch=" + ($details.latch | tostring)
+        + " observedAt=" + $details.observedAt
+        + " backendWorkerStarted=" + ($details.backendWorkerStarted | tostring)
+        + " temporalGetSystemInfo=" + $details.temporalGetSystemInfo),
+       ($queues[] |
+        "API_DEPLOY_READINESS_QUEUE queueName=" + .queueName
+        + " queueType=" + .queueType
+        + " owner=" + .owner
+        + " readinessRequired=" + (.readinessRequired | tostring)
+        + " observationStatus=" + .observationStatus
+        + " pollerSeen=" + (.pollerSeen | tostring)
+        + " fresh=" + (.fresh | tostring)
+        + " latestLastAccessAt=" + (if .latestLastAccessAt == null then "null" else .latestLastAccessAt end)
+        + " cutoffAt=" + .cutoffAt)
+     ] | .[]
+     else error("reference readiness diagnostic schema invalid") end
+  ' 2>/dev/null); then
+  printf '%s\n' "API_DEPLOY_READINESS_SNAPSHOT code=POLL_QUERY_FAILED masterGate=false referenceV2Gate=false latch=false observedAt=$(date -u +%Y-%m-%dT%H:%M:%SZ) backendWorkerStarted=false temporalGetSystemInfo=BLOCKED"
+  REFERENCE_READINESS_PARSE_FAILED=1
+elif [ -z "$REFERENCE_READINESS_MARKERS" ]; then
+  printf '%s\n' "API_DEPLOY_READINESS_SNAPSHOT code=POLL_QUERY_FAILED masterGate=false referenceV2Gate=false latch=false observedAt=$(date -u +%Y-%m-%dT%H:%M:%SZ) backendWorkerStarted=false temporalGetSystemInfo=BLOCKED"
+  REFERENCE_READINESS_PARSE_FAILED=1
+else
+  printf '%s\n' "$REFERENCE_READINESS_MARKERS"
+fi
+if [ "$REFERENCE_READINESS_PARSE_FAILED" = "0" ] && printf '%s' "$REFERENCE_READINESS" | jq -e '.status == "UP"' >/dev/null 2>&1; then echo 'REFERENCE_ANALYSIS_READINESS=PASS'; else echo 'REFERENCE_ANALYSIS_READINESS=BLOCKED'; fail_api_deploy reference_readiness; fi
 [ -f "$SMOKE_PATH" ] || fail_smoke_source_sync
 SMOKE_OWNER=$(sudo stat -c '%u' "$SMOKE_PATH" 2>/dev/null) || fail_smoke_source_sync
 SMOKE_GROUP=$(sudo stat -c '%g' "$SMOKE_PATH" 2>/dev/null) || fail_smoke_source_sync
