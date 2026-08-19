@@ -13,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.ApplicationListener;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 
@@ -22,7 +23,7 @@ import java.util.List;
 
 @Slf4j
 @RequiredArgsConstructor
-public class TemporalRuntimeDiagnostics {
+public class TemporalRuntimeDiagnostics implements ApplicationListener<TemporalWorkerStartup.WorkerStartedEvent> {
 
     static final long POLLER_FRESHNESS_SECONDS = 30L;
 
@@ -91,7 +92,11 @@ public class TemporalRuntimeDiagnostics {
         );
     }
 
-    @EventListener(TemporalWorkerStartup.WorkerStartedEvent.class)
+    @Override
+    public void onApplicationEvent(TemporalWorkerStartup.WorkerStartedEvent event) {
+        refreshAfterWorkerStarted(event);
+    }
+
     public void refreshAfterWorkerStarted(TemporalWorkerStartup.WorkerStartedEvent event) {
         refreshDispatchReadiness();
     }

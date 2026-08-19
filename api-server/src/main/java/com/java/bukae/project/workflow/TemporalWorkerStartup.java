@@ -3,6 +3,7 @@ package com.java.bukae.project.workflow;
 import io.temporal.worker.WorkerFactory;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.ApplicationEventPublisher;
@@ -155,15 +156,13 @@ public class TemporalWorkerStartup {
         return current;
     }
 
-    public static final class WorkerStartedEvent {
-        private final TemporalWorkerStartup source;
-
+    public static final class WorkerStartedEvent extends ApplicationEvent {
         public WorkerStartedEvent(TemporalWorkerStartup source) {
-            this.source = source;
+            super(source);
         }
 
         public TemporalWorkerStartup source() {
-            return source;
+            return (TemporalWorkerStartup) getSource();
         }
     }
 }
