@@ -183,9 +183,13 @@ if ! REFERENCE_READINESS_MARKERS=$(printf '%s' "$REFERENCE_READINESS" | jq -r '
          then (.fresh == false)
          else true end);
   .status as $status
-  | .details as $details
+  | .components.temporalDispatchReadiness as $component
+  | $component.status as $component_status
+  | $component.details as $details
   | $details.queues as $queues
   | if (($status | IN("UP", "OUT_OF_SERVICE"))
+        and ($component_status | IN("UP", "OUT_OF_SERVICE"))
+        and ($status == $component_status)
         and ($details.code | valid_code)
         and ($details.masterGate | bool)
         and ($details.referenceV2Gate | bool)
@@ -228,7 +232,7 @@ elif [ -z "$REFERENCE_READINESS_MARKERS" ]; then
 else
   printf '%s\n' "$REFERENCE_READINESS_MARKERS"
 fi
-if [ "$REFERENCE_READINESS_PARSE_FAILED" = "0" ] && printf '%s' "$REFERENCE_READINESS" | jq -e '.status == "UP"' >/dev/null 2>&1; then echo 'REFERENCE_ANALYSIS_READINESS=PASS'; else echo 'REFERENCE_ANALYSIS_READINESS=BLOCKED'; fail_api_deploy reference_readiness; fi
+if [ "$REFERENCE_READINESS_PARSE_FAILED" = "0" ] && printf '%s' "$REFERENCE_READINESS" | jq -e '.status == "UP" and .components.temporalDispatchReadiness.status == "UP"' >/dev/null 2>&1; then echo 'REFERENCE_ANALYSIS_READINESS=PASS'; else echo 'REFERENCE_ANALYSIS_READINESS=BLOCKED'; fail_api_deploy reference_readiness; fi
 [ -f "$SMOKE_PATH" ] || fail_smoke_source_sync
 SMOKE_OWNER=$(sudo stat -c '%u' "$SMOKE_PATH" 2>/dev/null) || fail_smoke_source_sync
 SMOKE_GROUP=$(sudo stat -c '%g' "$SMOKE_PATH" 2>/dev/null) || fail_smoke_source_sync
