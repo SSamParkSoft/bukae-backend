@@ -16,6 +16,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -92,59 +93,244 @@ public class TemporalRuntimeDiagnostics {
 
     @Scheduled(fixedDelayString = "${app.temporal.readiness-interval-ms:5000}")
     public void refreshDispatchReadiness() {
+        Instant observedAt = Instant.now();
         if (!properties.isEnabled()) {
-            dispatchReadiness.block("TEMPORAL_DISABLED");
+            dispatchReadiness.block(
+                    "TEMPORAL_DISABLED",
+                    false,
+                    ReferenceAnalysisDispatchReadiness.SystemInfoStatus.NOT_ATTEMPTED,
+                    notAttemptedObservations(observedAt),
+                    observedAt
+            );
             return;
         }
         if (!dispatchReadiness.isMasterGateEnabled()) {
-            dispatchReadiness.block("DISPATCH_MASTER_GATE_DISABLED");
+            dispatchReadiness.block(
+                    "DISPATCH_MASTER_GATE_DISABLED",
+                    false,
+                    ReferenceAnalysisDispatchReadiness.SystemInfoStatus.NOT_ATTEMPTED,
+                    notAttemptedObservations(observedAt),
+                    observedAt
+            );
             return;
         }
         if (!dispatchReadiness.isReferenceV2GateEnabled()) {
-            dispatchReadiness.block("REFERENCE_V2_GATE_DISABLED");
+            dispatchReadiness.block(
+                    "REFERENCE_V2_GATE_DISABLED",
+                    false,
+                    ReferenceAnalysisDispatchReadiness.SystemInfoStatus.NOT_ATTEMPTED,
+                    notAttemptedObservations(observedAt),
+                    observedAt
+            );
             return;
         }
         TemporalWorkerStartup startup = temporalWorkerStartupProvider.getIfAvailable();
         WorkflowServiceStubs stubs = workflowServiceStubsProvider.getIfAvailable();
         if (startup == null || !startup.isStarted()) {
-            dispatchReadiness.block("BACKEND_WORKER_NOT_READY");
+            dispatchReadiness.block(
+                    "BACKEND_WORKER_NOT_READY",
+                    false,
+                    ReferenceAnalysisDispatchReadiness.SystemInfoStatus.NOT_ATTEMPTED,
+                    notAttemptedObservations(observedAt),
+                    observedAt
+            );
             return;
         }
         if (stubs == null) {
-            dispatchReadiness.block("TEMPORAL_FRONTEND_UNAVAILABLE");
+            dispatchReadiness.block(
+                    "TEMPORAL_FRONTEND_UNAVAILABLE",
+                    true,
+                    ReferenceAnalysisDispatchReadiness.SystemInfoStatus.NOT_ATTEMPTED,
+                    notAttemptedObservations(observedAt),
+                    observedAt
+            );
             return;
         }
+
+        ReferenceAnalysisDispatchReadiness.SystemInfoStatus systemInfoStatus;
         try {
             stubs.blockingStub()
                     .withDeadlineAfter(5, java.util.concurrent.TimeUnit.SECONDS)
                     .getSystemInfo(GetSystemInfoRequest.newBuilder().build());
-            if (!hasFreshPoller(stubs, properties.getReferenceIntelligenceLifecycleTaskQueue(), TaskQueueType.TASK_QUEUE_TYPE_WORKFLOW)
-                    || !hasFreshPoller(stubs, properties.getReferenceIntelligencePersistenceTaskQueue(), TaskQueueType.TASK_QUEUE_TYPE_ACTIVITY)
-                    || !hasFreshPoller(stubs, properties.getReferenceIntelligenceAnalysisTaskQueue(), TaskQueueType.TASK_QUEUE_TYPE_ACTIVITY)) {
-                dispatchReadiness.block("AI_POLLER_NOT_READY");
-                return;
-            }
-            dispatchReadiness.activate("TEMPORAL_DISPATCH_READY");
+            systemInfoStatus = ReferenceAnalysisDispatchReadiness.SystemInfoStatus.PASS;
         } catch (RuntimeException error) {
-            dispatchReadiness.block("POLL_QUERY_FAILED");
+            dispatchReadiness.block(
+                    "POLL_QUERY_FAILED",
+                    true,
+                    ReferenceAnalysisDispatchReadiness.SystemInfoStatus.BLOCKED,
+                    notAttemptedObservations(observedAt),
+                    observedAt
+            );
             log.warn("Temporal dispatch readiness probe failed: code=POLL_QUERY_FAILED", error);
+            return;
+        }
+
+        List<ReferenceAnalysisDispatchReadiness.QueueObservation> observations = new ArrayList<>();
+        observations.add(observeQueue(
+                stubs,
+                properties.getReferenceIntelligenceLifecycleTaskQueue(),
+                "WORKFLOW",
+                "BACKEND",
+                observedAt
+        ));
+        observations.add(observeQueue(
+                stubs,
+                properties.getReferenceIntelligencePersistenceTaskQueue(),
+                "ACTIVITY",
+                "BACKEND",
+                observedAt
+        ));
+        observations.add(observeQueue(
+                stubs,
+                properties.getReferenceIntelligenceAnalysisTaskQueue(),
+                "ACTIVITY",
+                "AI",
+                observedAt
+        ));
+
+        boolean queryError = observations.stream()
+                .anyMatch(observation -> observation.observationStatus()
+                        == ReferenceAnalysisDispatchReadiness.ObservationStatus.QUERY_ERROR);
+        boolean allFresh = observations.stream().allMatch(
+                ReferenceAnalysisDispatchReadiness.QueueObservation::fresh
+        );
+        if (queryError) {
+            dispatchReadiness.block(
+                    "POLL_QUERY_FAILED",
+                    true,
+                    systemInfoStatus,
+                    observations,
+                    observedAt
+            );
+        } else if (!allFresh) {
+            dispatchReadiness.block(
+                    "AI_POLLER_NOT_READY",
+                    true,
+                    systemInfoStatus,
+                    observations,
+                    observedAt
+            );
+        } else {
+            dispatchReadiness.activate(
+                    "TEMPORAL_DISPATCH_READY",
+                    true,
+                    systemInfoStatus,
+                    observations,
+                    observedAt
+            );
         }
     }
 
     boolean hasFreshPoller(WorkflowServiceStubs stubs, String queue, TaskQueueType queueType) {
-        var response = stubs.blockingStub()
-                .withDeadlineAfter(5, java.util.concurrent.TimeUnit.SECONDS)
-                .describeTaskQueue(DescribeTaskQueueRequest.newBuilder()
-                        .setNamespace(properties.getNamespace())
-                        .setTaskQueue(TaskQueue.newBuilder().setName(queue).build())
-                        .setTaskQueueType(queueType)
-                        .setReportPollers(true)
-                        .build());
-        java.time.Instant cutoff = java.time.Instant.now().minusSeconds(POLLER_FRESHNESS_SECONDS);
-        return response.getPollersList().stream()
-                .map(PollerInfo::getLastAccessTime)
-                .filter(timestamp -> timestamp.getSeconds() != 0 || timestamp.getNanos() != 0)
-                .map(timestamp -> java.time.Instant.ofEpochSecond(timestamp.getSeconds(), timestamp.getNanos()))
-                .anyMatch(lastAccess -> !lastAccess.isBefore(cutoff));
+        return observeQueue(
+                stubs,
+                queue,
+                queueType == TaskQueueType.TASK_QUEUE_TYPE_WORKFLOW ? "WORKFLOW" : "ACTIVITY",
+                "BACKEND",
+                Instant.now()
+        ).fresh();
+    }
+
+    private ReferenceAnalysisDispatchReadiness.QueueObservation observeQueue(
+            WorkflowServiceStubs stubs,
+            String queue,
+            String queueType,
+            String owner,
+            Instant observedAt
+    ) {
+        Instant cutoff = observedAt.minusSeconds(POLLER_FRESHNESS_SECONDS);
+        try {
+            TaskQueueType temporalQueueType = "WORKFLOW".equals(queueType)
+                    ? TaskQueueType.TASK_QUEUE_TYPE_WORKFLOW
+                    : TaskQueueType.TASK_QUEUE_TYPE_ACTIVITY;
+            var response = stubs.blockingStub()
+                    .withDeadlineAfter(5, java.util.concurrent.TimeUnit.SECONDS)
+                    .describeTaskQueue(DescribeTaskQueueRequest.newBuilder()
+                            .setNamespace(properties.getNamespace())
+                            .setTaskQueue(TaskQueue.newBuilder().setName(queue).build())
+                            .setTaskQueueType(temporalQueueType)
+                            .setReportPollers(true)
+                            .build());
+            boolean pollerSeen = !response.getPollersList().isEmpty();
+            Instant latestLastAccessAt = null;
+            for (PollerInfo poller : response.getPollersList()) {
+                var timestamp = poller.getLastAccessTime();
+                if (timestamp.getSeconds() == 0 && timestamp.getNanos() == 0) {
+                    continue;
+                }
+                Instant lastAccessAt = Instant.ofEpochSecond(timestamp.getSeconds(), timestamp.getNanos());
+                if (latestLastAccessAt == null || lastAccessAt.isAfter(latestLastAccessAt)) {
+                    latestLastAccessAt = lastAccessAt;
+                }
+            }
+            boolean fresh = latestLastAccessAt != null && !latestLastAccessAt.isBefore(cutoff);
+            return new ReferenceAnalysisDispatchReadiness.QueueObservation(
+                    queue,
+                    queueType,
+                    owner,
+                    true,
+                    ReferenceAnalysisDispatchReadiness.ObservationStatus.PASS,
+                    pollerSeen,
+                    fresh,
+                    latestLastAccessAt,
+                    cutoff
+            );
+        } catch (RuntimeException error) {
+            log.warn("Temporal queue readiness probe failed: queue={} code=POLL_QUERY_FAILED", queue, error);
+            return new ReferenceAnalysisDispatchReadiness.QueueObservation(
+                    queue,
+                    queueType,
+                    owner,
+                    true,
+                    ReferenceAnalysisDispatchReadiness.ObservationStatus.QUERY_ERROR,
+                    false,
+                    false,
+                    null,
+                    cutoff
+            );
+        }
+    }
+
+    private List<ReferenceAnalysisDispatchReadiness.QueueObservation> notAttemptedObservations(Instant observedAt) {
+        Instant cutoff = observedAt.minusSeconds(POLLER_FRESHNESS_SECONDS);
+        return List.of(
+                notAttempted(
+                        properties.getReferenceIntelligenceLifecycleTaskQueue(),
+                        "WORKFLOW",
+                        "BACKEND",
+                        cutoff
+                ),
+                notAttempted(
+                        properties.getReferenceIntelligencePersistenceTaskQueue(),
+                        "ACTIVITY",
+                        "BACKEND",
+                        cutoff
+                ),
+                notAttempted(
+                        properties.getReferenceIntelligenceAnalysisTaskQueue(),
+                        "ACTIVITY",
+                        "AI",
+                        cutoff
+                )
+        );
+    }
+
+    private ReferenceAnalysisDispatchReadiness.QueueObservation notAttempted(
+            String queue,
+            String queueType,
+            String owner,
+            Instant cutoff
+    ) {
+        return new ReferenceAnalysisDispatchReadiness.QueueObservation(
+                queue,
+                queueType,
+                owner,
+                true,
+                ReferenceAnalysisDispatchReadiness.ObservationStatus.NOT_ATTEMPTED,
+                false,
+                false,
+                null,
+                cutoff
+        );
     }
 }

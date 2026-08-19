@@ -70,6 +70,18 @@ grep -Fq 'fail_api_deploy start_command' "$PARAMETER_BUILDER" || fail "start fai
 grep -Fq 'fail_api_deploy docker_health' "$PARAMETER_BUILDER" || fail "Docker health failure must enter rollback"
 grep -Fq 'fail_api_deploy api_liveness' "$PARAMETER_BUILDER" || fail "API liveness failure must enter rollback"
 grep -Fq 'fail_api_deploy reference_readiness' "$PARAMETER_BUILDER" || fail "Reference readiness failure must enter rollback"
+grep -Fq 'REFERENCE_READINESS_MARKERS=' "$PARAMETER_BUILDER" || fail "readiness diagnostic marker capture is missing"
+grep -Fq 'API_DEPLOY_READINESS_SNAPSHOT' "$PARAMETER_BUILDER" || fail "readiness snapshot marker is missing"
+grep -Fq 'API_DEPLOY_READINESS_QUEUE' "$PARAMETER_BUILDER" || fail "readiness queue marker is missing"
+for readiness_field in queueName queueType owner readinessRequired observationStatus pollerSeen fresh latestLastAccessAt cutoffAt; do
+  grep -Fq "$readiness_field" "$PARAMETER_BUILDER" || fail "readiness diagnostic field is missing: $readiness_field"
+done
+for readiness_queue in reference-intelligence-lifecycle reference-intelligence-persistence reference-intelligence-analysis; do
+  grep -Fq "$readiness_queue" "$PARAMETER_BUILDER" || fail "required readiness queue is missing: $readiness_queue"
+done
+grep -Fq 'IN("PASS", "QUERY_ERROR", "NOT_ATTEMPTED")' "$PARAMETER_BUILDER" || fail "readiness observation status enum is missing"
+grep -Fq 'reference readiness diagnostic schema invalid' "$PARAMETER_BUILDER" || fail "readiness parser fail-closed marker is missing"
+grep -Fq 'date -u +%Y-%m-%dT%H:%M:%SZ' "$PARAMETER_BUILDER" || fail "readiness parser fallback timestamp is missing"
 grep -Fq -- '--env-file /tmp/bukae-api-old.env "$OLD_IMAGE"' "$PARAMETER_BUILDER" || fail "rollback must restore the old image with the old env"
 if grep -Fq -- '--env-file /tmp/bukae-api.env "$OLD_IMAGE"' "$PARAMETER_BUILDER"; then
   fail "rollback must not run the old image with the new V2 env"
@@ -191,6 +203,9 @@ command_index() {
 lock_index=$(command_index 'Backend deployment lock acquired')
 health_index=$(command_index 'API health check passed: docker=$DOCKER_HEALTH')
 readiness_index=$(command_index 'REFERENCE_ANALYSIS_READINESS=')
+readiness_body_index=$(command_index 'REFERENCE_READINESS=$(sudo docker exec')
+readiness_marker_index=$(command_index 'REFERENCE_READINESS_MARKERS=')
+readiness_parser_failure_index=$(command_index 'reference readiness diagnostic schema invalid')
 temporal_precheck_index=$(command_index 'TEMPORAL_PRECHECK=PASS')
 api_stop_index=$(command_index 'sudo docker stop bukae-api-server')
 api_start_index=$(command_index '--env-file /tmp/bukae-api.env')
@@ -212,8 +227,8 @@ previous_state_index=$(command_index 'if [ -z "$OLD_IMAGE" ] || [ ! -s /tmp/buka
 first_deploy_index=$(command_index 'API_DEPLOY_FIRST_DEPLOY_NO_PREVIOUS_IMAGE')
 rollback_restored_index=$(command_index 'API_DEPLOY_ROLLBACK_RESTORED')
 [[ "$(grep -Ec 'fail_api_deploy (start_command|docker_health|api_liveness|reference_readiness)' "$PARAMETER_BUILDER")" == "4" ]] || fail "all four deployment failure sites must use the common rollback path"
-[[ -n "$lock_index" && -n "$health_index" && -n "$readiness_index" && -n "$temporal_precheck_index" && -n "$api_stop_index" && -n "$api_start_index" && -n "$start_failure_index" && -n "$health_failure_index" && -n "$liveness_index" && -n "$liveness_failure_index" && -n "$reference_failure_index" && -n "$rollback_index" && -n "$rollback_remove_index" && -n "$removal_check_index" && -n "$previous_state_index" && -n "$first_deploy_index" && -n "$rollback_restored_index" && -n "$stage_index" && -n "$staged_digest_index" && -n "$installed_digest_index" && -n "$smoke_index" && -n "$retention_index" ]] || fail "source-sync ordering markers are missing"
-(( lock_index < temporal_precheck_index && temporal_precheck_index < api_stop_index && api_stop_index < api_start_index && api_start_index < health_index && health_index < readiness_index && readiness_index < stage_index && stage_index < staged_digest_index && staged_digest_index < installed_digest_index && installed_digest_index < smoke_index && smoke_index < retention_index )) || fail "source-sync command order is invalid"
+[[ -n "$lock_index" && -n "$health_index" && -n "$readiness_index" && -n "$readiness_body_index" && -n "$readiness_marker_index" && -n "$readiness_parser_failure_index" && -n "$temporal_precheck_index" && -n "$api_stop_index" && -n "$api_start_index" && -n "$start_failure_index" && -n "$health_failure_index" && -n "$liveness_index" && -n "$liveness_failure_index" && -n "$reference_failure_index" && -n "$rollback_index" && -n "$rollback_remove_index" && -n "$removal_check_index" && -n "$previous_state_index" && -n "$first_deploy_index" && -n "$rollback_restored_index" && -n "$stage_index" && -n "$staged_digest_index" && -n "$installed_digest_index" && -n "$smoke_index" && -n "$retention_index" ]] || fail "source-sync ordering markers are missing"
+(( lock_index < temporal_precheck_index && temporal_precheck_index < api_stop_index && api_stop_index < api_start_index && api_start_index < health_index && health_index < readiness_body_index && readiness_body_index < readiness_marker_index && readiness_marker_index < readiness_index && readiness_parser_failure_index < reference_failure_index && readiness_index < stage_index && stage_index < staged_digest_index && staged_digest_index < installed_digest_index && installed_digest_index < smoke_index && smoke_index < retention_index )) || fail "source-sync command order is invalid"
 (( rollback_index < rollback_remove_index && rollback_remove_index < removal_check_index && removal_check_index < previous_state_index && previous_state_index < first_deploy_index && rollback_index < api_start_index && api_start_index <= start_failure_index && health_index < health_failure_index && health_index < liveness_index && liveness_index <= liveness_failure_index && liveness_index < readiness_index && readiness_index <= reference_failure_index && reference_failure_index < stage_index && rollback_restored_index > rollback_index )) || fail "health/readiness rollback control order is invalid"
 [[ "$(jq -r --arg marker "$smoke_invocation_marker" '[.commands[] | select(contains($marker))] | length' <<<"$parameters_json")" == "1" ]] || fail "smoke invocation must occur exactly once"
 [[ "$(jq -r '[.commands[] | select(contains("API_IMAGE_RETENTION=PASS removed_image_count=${API_IMAGES_REMOVED}"))] | length' <<<"$parameters_json")" == "1" ]] || fail "API image retention must occur exactly once"
