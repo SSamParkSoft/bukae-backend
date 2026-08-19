@@ -201,6 +201,19 @@ done
 export TEMPORAL_TARGET_HOST=127.0.0.1:7233
 
 parameters_json=$($PARAMETER_BUILDER)
+
+readiness_v3_up_fixture='{"status":"UP","components":{"temporalDispatchReadiness":{"status":"UP","details":{"code":"TEMPORAL_DISPATCH_READY","masterGate":true,"referenceV2Gate":true,"latch":true,"observedAt":"2026-08-19T08:45:44.123Z","backendWorkerStarted":true,"temporalGetSystemInfo":"PASS","queues":[{"queueName":"reference-intelligence-lifecycle","queueType":"WORKFLOW","owner":"BACKEND","readinessRequired":true,"observationStatus":"PASS","pollerSeen":true,"fresh":true,"latestLastAccessAt":"2026-08-19T08:45:39.123Z","cutoffAt":"2026-08-19T08:45:14.123Z"},{"queueName":"reference-intelligence-persistence","queueType":"ACTIVITY","owner":"BACKEND","readinessRequired":true,"observationStatus":"PASS","pollerSeen":true,"fresh":true,"latestLastAccessAt":"2026-08-19T08:45:39.123Z","cutoffAt":"2026-08-19T08:45:14.123Z"},{"queueName":"reference-intelligence-analysis","queueType":"ACTIVITY","owner":"AI","readinessRequired":true,"observationStatus":"PASS","pollerSeen":true,"fresh":true,"latestLastAccessAt":"2026-08-19T08:45:39.123Z","cutoffAt":"2026-08-19T08:45:14.123Z"}]}}}}'
+readiness_emitted_parser=$(jq -r '.commands[]' <<<"$parameters_json" | awk '
+  /^  def instant:/ {found=1}
+  found && index($0, "2>/dev/null); then") > 0 {exit}
+  found {print}
+')
+readiness_parser_output=$(jq -r -e "$readiness_emitted_parser" <<<"$readiness_v3_up_fixture" 2>&1) \
+  || fail "emitted Jackson V3 readiness fixture was rejected: $readiness_parser_output"
+grep -Fq 'API_DEPLOY_READINESS_SNAPSHOT code=TEMPORAL_DISPATCH_READY' <<<"$readiness_parser_output" \
+  || fail "emitted readiness parser did not produce the UP snapshot marker"
+[[ "$(grep -Fc 'API_DEPLOY_READINESS_QUEUE queueName=' <<<"$readiness_parser_output")" -eq 3 ]] \
+  || fail "emitted readiness parser did not produce all three queue markers"
 jq -e '
   type == "object"
   and (.commands | type == "array")
