@@ -89,6 +89,33 @@ if grep -Fq '| .details as $details' "$PARAMETER_BUILDER"; then
 fi
 grep -Fq 'reference readiness diagnostic schema invalid' "$PARAMETER_BUILDER" || fail "readiness parser fail-closed marker is missing"
 grep -Fq 'date -u +%Y-%m-%dT%H:%M:%SZ' "$PARAMETER_BUILDER" || fail "readiness parser fallback timestamp is missing"
+grep -Fq 'REFERENCE_READINESS_DEADLINE_MS=120000' "$PARAMETER_BUILDER" || fail "hard total readiness deadline is missing"
+grep -Fq 'reference_readiness_monotonic_ms()' "$PARAMETER_BUILDER" || fail "monotonic readiness clock is missing"
+grep -Fq 'REQUEST_TIMEOUT_MS=$(( REFERENCE_READINESS_REMAINING_MS < 5000 ? REFERENCE_READINESS_REMAINING_MS : 5000 ))' "$PARAMETER_BUILDER" || fail "bounded readiness request timeout is missing"
+grep -Fq 'REQUEST_TIMEOUT_SECONDS=$(awk -v ms="$REQUEST_TIMEOUT_MS"' "$PARAMETER_BUILDER" || fail "readiness request timeout conversion is missing"
+grep -Fq 'SLEEP_SECONDS=$(awk -v ms="$SLEEP_MS"' "$PARAMETER_BUILDER" || fail "readiness sleep conversion is missing"
+grep -Fq 'API_DEPLOY_READINESS_RETRY attempt=' "$PARAMETER_BUILDER" || fail "readiness retry marker is missing"
+grep -Fq 'API_DEPLOY_READINESS_TIMEOUT attempt=' "$PARAMETER_BUILDER" || fail "readiness timeout marker is missing"
+grep -Fq 'not_up' "$PARAMETER_BUILDER" || fail "not_up retry reason is missing"
+grep -Fq 'transport' "$PARAMETER_BUILDER" || fail "transport retry reason is missing"
+grep -Fq 'empty' "$PARAMETER_BUILDER" || fail "empty retry reason is missing"
+grep -Fq 'schema' "$PARAMETER_BUILDER" || fail "schema retry reason is missing"
+if grep -Fq 'REFERENCE_READINESS=$(sudo docker exec' "$PARAMETER_BUILDER"; then
+  fail "reference readiness must not remain a single unbounded request"
+fi
+
+readiness_budget_fixture_start_ms=1000000
+readiness_budget_fixture_now_ms=1001250
+readiness_budget_fixture_remaining_ms=$((120000 - (readiness_budget_fixture_now_ms - readiness_budget_fixture_start_ms)))
+[[ "$readiness_budget_fixture_remaining_ms" -eq 118750 ]] || fail "readiness remaining budget fixture is invalid"
+readiness_request_timeout_fixture_ms=$(( readiness_budget_fixture_remaining_ms < 5000 ? readiness_budget_fixture_remaining_ms : 5000 ))
+[[ "$readiness_request_timeout_fixture_ms" -eq 5000 ]] || fail "readiness request timeout fixture is invalid"
+readiness_sleep_fixture_ms=$(( readiness_budget_fixture_remaining_ms < 3000 ? readiness_budget_fixture_remaining_ms : 3000 ))
+[[ "$readiness_sleep_fixture_ms" -eq 3000 ]] || fail "readiness sleep fixture is invalid"
+readiness_boundary_fixture_remaining_ms=250
+readiness_boundary_timeout_fixture_ms=$(( readiness_boundary_fixture_remaining_ms < 5000 ? readiness_boundary_fixture_remaining_ms : 5000 ))
+readiness_boundary_sleep_fixture_ms=$(( readiness_boundary_fixture_remaining_ms < 3000 ? readiness_boundary_fixture_remaining_ms : 3000 ))
+[[ "$readiness_boundary_timeout_fixture_ms" -eq 250 && "$readiness_boundary_sleep_fixture_ms" -eq 250 ]] || fail "readiness boundary conversion fixture is invalid"
 
 readiness_v3_schema='type == "object" and (.status | IN("UP", "OUT_OF_SERVICE")) and (.components.temporalDispatchReadiness.status | IN("UP", "OUT_OF_SERVICE")) and (.status == .components.temporalDispatchReadiness.status) and (.components.temporalDispatchReadiness.details | type == "object")'
 readiness_v3_up_fixture='{"status":"UP","components":{"temporalDispatchReadiness":{"status":"UP","details":{"queues":[]}}}}'
@@ -226,12 +253,17 @@ command_index() {
   jq -r --arg marker "$marker" '.commands | to_entries | map(select(.value | contains($marker)) | .key) | .[0] // empty' <<<"$parameters_json"
 }
 
+command_index_last() {
+  local marker="$1"
+  jq -r --arg marker "$marker" '.commands | to_entries | map(select(.value | contains($marker)) | .key) | .[-1] // empty' <<<"$parameters_json"
+}
+
 lock_index=$(command_index 'Backend deployment lock acquired')
 health_index=$(command_index 'API health check passed: docker=$DOCKER_HEALTH')
-readiness_index=$(command_index 'REFERENCE_ANALYSIS_READINESS=')
-readiness_body_index=$(command_index 'REFERENCE_READINESS=$(sudo docker exec')
-readiness_marker_index=$(command_index 'REFERENCE_READINESS_MARKERS=')
-readiness_parser_failure_index=$(command_index 'reference readiness diagnostic schema invalid')
+readiness_index=$(command_index "echo 'REFERENCE_ANALYSIS_READINESS=PASS'")
+readiness_body_index=$(command_index 'REFERENCE_READINESS=$(timeout')
+readiness_marker_index=$(command_index_last 'REFERENCE_READINESS_MARKERS=')
+readiness_parser_failure_index=$(command_index_last 'reference readiness diagnostic schema invalid')
 temporal_precheck_index=$(command_index 'TEMPORAL_PRECHECK=PASS')
 api_stop_index=$(command_index 'sudo docker stop bukae-api-server')
 api_start_index=$(command_index '--env-file /tmp/bukae-api.env')
