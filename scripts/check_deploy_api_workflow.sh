@@ -80,8 +80,34 @@ for readiness_queue in reference-intelligence-lifecycle reference-intelligence-p
   grep -Fq "$readiness_queue" "$PARAMETER_BUILDER" || fail "required readiness queue is missing: $readiness_queue"
 done
 grep -Fq 'IN("PASS", "QUERY_ERROR", "NOT_ATTEMPTED")' "$PARAMETER_BUILDER" || fail "readiness observation status enum is missing"
+grep -Fq '.components.temporalDispatchReadiness as $component' "$PARAMETER_BUILDER" || fail "Actuator V3 nested readiness component is missing"
+grep -Fq '$component.status as $component_status' "$PARAMETER_BUILDER" || fail "Actuator V3 nested readiness status validation is missing"
+grep -Fq '$component.details as $details' "$PARAMETER_BUILDER" || fail "Actuator V3 nested readiness details path is missing"
+grep -Fq '.status == "UP" and .components.temporalDispatchReadiness.status == "UP"' "$PARAMETER_BUILDER" || fail "hard wrapper and nested readiness status gate is missing"
+if grep -Fq '| .details as $details' "$PARAMETER_BUILDER"; then
+  fail "readiness parser must not read top-level details"
+fi
 grep -Fq 'reference readiness diagnostic schema invalid' "$PARAMETER_BUILDER" || fail "readiness parser fail-closed marker is missing"
 grep -Fq 'date -u +%Y-%m-%dT%H:%M:%SZ' "$PARAMETER_BUILDER" || fail "readiness parser fallback timestamp is missing"
+
+readiness_v3_schema='type == "object" and (.status | IN("UP", "OUT_OF_SERVICE")) and (.components.temporalDispatchReadiness.status | IN("UP", "OUT_OF_SERVICE")) and (.status == .components.temporalDispatchReadiness.status) and (.components.temporalDispatchReadiness.details | type == "object")'
+readiness_v3_up_fixture='{"status":"UP","components":{"temporalDispatchReadiness":{"status":"UP","details":{"queues":[]}}}}'
+readiness_v3_missing_component_fixture='{"status":"UP","components":{}}'
+readiness_v3_malformed_details_fixture='{"status":"UP","components":{"temporalDispatchReadiness":{"status":"UP","details":"invalid"}}}'
+readiness_v3_degraded_component_fixture='{"status":"UP","components":{"temporalDispatchReadiness":{"status":"OUT_OF_SERVICE","details":{"queues":[]}}}}'
+jq -e "$readiness_v3_schema" <<<"$readiness_v3_up_fixture" >/dev/null || fail "valid Actuator V3 wrapper/nested readiness fixture was rejected"
+if jq -e "$readiness_v3_schema" <<<"$readiness_v3_missing_component_fixture" >/dev/null; then
+  fail "missing Actuator V3 nested readiness component was accepted"
+fi
+if jq -e "$readiness_v3_schema" <<<"$readiness_v3_malformed_details_fixture" >/dev/null; then
+  fail "malformed Actuator V3 nested readiness details were accepted"
+fi
+if jq -e "$readiness_v3_schema" <<<"$readiness_v3_degraded_component_fixture" >/dev/null; then
+  fail "mismatched Actuator V3 wrapper/nested readiness status was accepted"
+fi
+if jq -e '.status == "UP" and .components.temporalDispatchReadiness.status == "UP"' <<<"$readiness_v3_degraded_component_fixture" >/dev/null; then
+  fail "degraded Actuator V3 nested readiness status passed the hard gate"
+fi
 grep -Fq -- '--env-file /tmp/bukae-api-old.env "$OLD_IMAGE"' "$PARAMETER_BUILDER" || fail "rollback must restore the old image with the old env"
 if grep -Fq -- '--env-file /tmp/bukae-api.env "$OLD_IMAGE"' "$PARAMETER_BUILDER"; then
   fail "rollback must not run the old image with the new V2 env"
