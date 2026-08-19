@@ -208,77 +208,108 @@ REFERENCE_READINESS_BODY_FILE=$(mktemp /tmp/bukae-reference-readiness.XXXXXX)
 reference_readiness_monotonic_ms() { awk '{print int($1 * 1000)}' /proc/uptime; }
 parse_reference_readiness() {
 REFERENCE_READINESS_PARSE_FAILED=0
-if ! REFERENCE_READINESS_MARKERS=$(printf '%s' "$REFERENCE_READINESS" | jq -r '
-  def instant: type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$");
-  def bool: type == "boolean";
-  def valid_code: type == "string" and IN(
+if ! REFERENCE_READINESS_MARKERS=$(python3 - "$REFERENCE_READINESS_BODY_FILE" 2>/dev/null <<'PY'
+import json
+import re
+import sys
+
+INSTANT = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z$")
+VALID_CODES = {
     "TEMPORAL_NOT_READY", "TEMPORAL_DISABLED", "DISPATCH_MASTER_GATE_DISABLED",
     "REFERENCE_V2_GATE_DISABLED", "BACKEND_WORKER_NOT_READY",
     "TEMPORAL_FRONTEND_UNAVAILABLE", "AI_POLLER_NOT_READY", "POLL_QUERY_FAILED",
-    "TEMPORAL_DISPATCH_READY"
-  );
-  def valid_queue($name; $queue_type; $owner):
-    type == "object"
-    and .queueName == $name
-    and .queueType == $queue_type
-    and .owner == $owner
-    and .readinessRequired == true
-    and (.observationStatus | IN("PASS", "QUERY_ERROR", "NOT_ATTEMPTED"))
-    and (.pollerSeen | bool)
-    and (.fresh | bool)
-    and (.cutoffAt | instant)
-    and (.latestLastAccessAt == null or (.latestLastAccessAt | instant))
-    and (if .observationStatus == "QUERY_ERROR"
-         then (.pollerSeen == false and .fresh == false and .latestLastAccessAt == null)
-         elif .observationStatus == "NOT_ATTEMPTED"
-         then (.pollerSeen == false and .fresh == false and .latestLastAccessAt == null)
-         elif .pollerSeen == false
-         then (.fresh == false and .latestLastAccessAt == null)
-         elif .latestLastAccessAt == null
-         then (.fresh == false)
-         else true end);
-  .status as $status
-  | .components.temporalDispatchReadiness as $component
-  | $component.status as $component_status
-  | $component.details as $details
-  | $details.queues as $queues
-  | if (($status | IN("UP", "OUT_OF_SERVICE"))
-        and ($component_status | IN("UP", "OUT_OF_SERVICE"))
-        and ($status == $component_status)
-        and ($details.code | valid_code)
-        and ($details.masterGate | bool)
-        and ($details.referenceV2Gate | bool)
-        and ($details.latch | bool)
-        and ($details.observedAt | instant)
-        and ($details.backendWorkerStarted | bool)
-        and ($details.temporalGetSystemInfo | IN("PASS", "BLOCKED", "NOT_ATTEMPTED"))
-        and ($queues | type == "array" and length == 3)
-        and ([$queues[] | select(valid_queue("reference-intelligence-lifecycle"; "WORKFLOW"; "BACKEND"))] | length == 1)
-        and ([$queues[] | select(valid_queue("reference-intelligence-persistence"; "ACTIVITY"; "BACKEND"))] | length == 1)
-        and ([$queues[] | select(valid_queue("reference-intelligence-analysis"; "ACTIVITY"; "AI"))] | length == 1)
-        and (([$queues[] | .queueName] | sort) == ["reference-intelligence-analysis", "reference-intelligence-lifecycle", "reference-intelligence-persistence"])
-        and ((any($queues[]; .observationStatus == "QUERY_ERROR") | not) or $details.code == "POLL_QUERY_FAILED"))
-     then [
-       ("API_DEPLOY_READINESS_SNAPSHOT code=" + $details.code
-        + " masterGate=" + ($details.masterGate | tostring)
-        + " referenceV2Gate=" + ($details.referenceV2Gate | tostring)
-        + " latch=" + ($details.latch | tostring)
-        + " observedAt=" + $details.observedAt
-        + " backendWorkerStarted=" + ($details.backendWorkerStarted | tostring)
-        + " temporalGetSystemInfo=" + $details.temporalGetSystemInfo),
-       ($queues[] |
-        "API_DEPLOY_READINESS_QUEUE queueName=" + .queueName
-        + " queueType=" + .queueType
-        + " owner=" + .owner
-        + " readinessRequired=" + (.readinessRequired | tostring)
-        + " observationStatus=" + .observationStatus
-        + " pollerSeen=" + (.pollerSeen | tostring)
-        + " fresh=" + (.fresh | tostring)
-        + " latestLastAccessAt=" + (if .latestLastAccessAt == null then "null" else .latestLastAccessAt end)
-        + " cutoffAt=" + .cutoffAt)
-     ] | .[]
-     else error("reference readiness diagnostic schema invalid") end
-  ' 2>/dev/null); then
+    "TEMPORAL_DISPATCH_READY",
+}
+VALID_OBSERVATIONS = {"PASS", "QUERY_ERROR", "NOT_ATTEMPTED"}
+EXPECTED_QUEUES = {
+    ("reference-intelligence-lifecycle", "WORKFLOW", "BACKEND"),
+    ("reference-intelligence-persistence", "ACTIVITY", "BACKEND"),
+    ("reference-intelligence-analysis", "ACTIVITY", "AI"),
+}
+
+def is_instant(value):
+    return isinstance(value, str) and INSTANT.fullmatch(value) is not None
+
+def is_bool(value):
+    return type(value) is bool
+
+def valid_queue(queue, expected_name, expected_type, expected_owner):
+    if not isinstance(queue, dict):
+        return False
+    if queue.get("queueName") != expected_name or queue.get("queueType") != expected_type or queue.get("owner") != expected_owner:
+        return False
+    if queue.get("readinessRequired") is not True or queue.get("observationStatus") not in VALID_OBSERVATIONS:
+        return False
+    if not is_bool(queue.get("pollerSeen")) or not is_bool(queue.get("fresh")):
+        return False
+    if not is_instant(queue.get("cutoffAt")):
+        return False
+    latest = queue.get("latestLastAccessAt")
+    if latest is not None and not is_instant(latest):
+        return False
+    observation = queue["observationStatus"]
+    if observation in {"QUERY_ERROR", "NOT_ATTEMPTED"}:
+        return queue["pollerSeen"] is False and queue["fresh"] is False and latest is None
+    if queue["pollerSeen"] is False:
+        return queue["fresh"] is False and latest is None
+    if latest is None:
+        return queue["fresh"] is False
+    return True
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as body_file:
+        body = json.load(body_file)
+    if not isinstance(body, dict):
+        raise ValueError("root")
+    status = body["status"]
+    component = body["components"]["temporalDispatchReadiness"]
+    component_status = component["status"]
+    details = component["details"]
+    queues = details["queues"]
+    if status not in {"UP", "OUT_OF_SERVICE"} or component_status not in {"UP", "OUT_OF_SERVICE"} or status != component_status:
+        raise ValueError("status")
+    if not isinstance(details, dict) or details["code"] not in VALID_CODES:
+        raise ValueError("details")
+    if not is_bool(details["masterGate"]) or not is_bool(details["referenceV2Gate"]) or not is_bool(details["latch"]):
+        raise ValueError("gate")
+    if not is_instant(details["observedAt"]) or not is_bool(details["backendWorkerStarted"]):
+        raise ValueError("observed")
+    if details["temporalGetSystemInfo"] not in {"PASS", "BLOCKED", "NOT_ATTEMPTED"}:
+        raise ValueError("system_info")
+    if not isinstance(queues, list) or len(queues) != 3:
+        raise ValueError("queues")
+    if sum(valid_queue(queue, "reference-intelligence-lifecycle", "WORKFLOW", "BACKEND") for queue in queues) != 1:
+        raise ValueError("lifecycle")
+    if sum(valid_queue(queue, "reference-intelligence-persistence", "ACTIVITY", "BACKEND") for queue in queues) != 1:
+        raise ValueError("persistence")
+    if sum(valid_queue(queue, "reference-intelligence-analysis", "ACTIVITY", "AI") for queue in queues) != 1:
+        raise ValueError("analysis")
+    if sorted(queue.get("queueName") for queue in queues) != sorted(name for name, _, _ in EXPECTED_QUEUES):
+        raise ValueError("queue_names")
+    if any(queue.get("observationStatus") == "QUERY_ERROR" for queue in queues) and details["code"] != "POLL_QUERY_FAILED":
+        raise ValueError("query_error_code")
+    print("API_DEPLOY_READINESS_SNAPSHOT code=" + details["code"]
+          + " masterGate=" + str(details["masterGate"]).lower()
+          + " referenceV2Gate=" + str(details["referenceV2Gate"]).lower()
+          + " latch=" + str(details["latch"]).lower()
+          + " observedAt=" + details["observedAt"]
+          + " backendWorkerStarted=" + str(details["backendWorkerStarted"]).lower()
+          + " temporalGetSystemInfo=" + details["temporalGetSystemInfo"])
+    for queue in queues:
+        latest = "null" if queue["latestLastAccessAt"] is None else queue["latestLastAccessAt"]
+        print("API_DEPLOY_READINESS_QUEUE queueName=" + queue["queueName"]
+              + " queueType=" + queue["queueType"]
+              + " owner=" + queue["owner"]
+              + " readinessRequired=" + str(queue["readinessRequired"]).lower()
+              + " observationStatus=" + queue["observationStatus"]
+              + " pollerSeen=" + str(queue["pollerSeen"]).lower()
+              + " fresh=" + str(queue["fresh"]).lower()
+              + " latestLastAccessAt=" + latest
+              + " cutoffAt=" + queue["cutoffAt"])
+except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+    sys.exit(1)
+PY
+); then
   REFERENCE_READINESS_MARKERS="API_DEPLOY_READINESS_SNAPSHOT code=POLL_QUERY_FAILED masterGate=false referenceV2Gate=false latch=false observedAt=$(date -u +%Y-%m-%dT%H:%M:%SZ) backendWorkerStarted=false temporalGetSystemInfo=BLOCKED"
   REFERENCE_READINESS_PARSE_FAILED=1
 elif [ -z "$REFERENCE_READINESS_MARKERS" ]; then
@@ -334,7 +365,19 @@ while :; do
   REFERENCE_READINESS_REMAINING_MS=$(( REFERENCE_READINESS_DEADLINE_MS - REFERENCE_READINESS_ELAPSED_MS ))
   if [ "$REFERENCE_READINESS_REMAINING_MS" -lt 0 ]; then REFERENCE_READINESS_REMAINING_MS=0; fi
   printf '%s\n' "$REFERENCE_READINESS_MARKERS"
-  if [ "$REFERENCE_READINESS_REQUEST_EXIT" -eq 0 ] && [ "$REFERENCE_READINESS_HTTP_STATUS" = "200" ] && [ "$REFERENCE_READINESS_PARSE_FAILED" = "0" ] && printf '%s' "$REFERENCE_READINESS" | jq -e '.status == "UP" and .components.temporalDispatchReadiness.status == "UP"' >/dev/null 2>&1; then
+  if [ "$REFERENCE_READINESS_REQUEST_EXIT" -eq 0 ] && [ "$REFERENCE_READINESS_HTTP_STATUS" = "200" ] && [ "$REFERENCE_READINESS_PARSE_FAILED" = "0" ] && python3 - "$REFERENCE_READINESS_BODY_FILE" 2>/dev/null <<'PY'
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as body_file:
+        body = json.load(body_file)
+    if body.get("status") != "UP" or body["components"]["temporalDispatchReadiness"].get("status") != "UP":
+        raise ValueError("not up")
+except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+    sys.exit(1)
+PY
+  then
     REFERENCE_READINESS_PASS=1
     echo 'REFERENCE_ANALYSIS_READINESS=PASS'
     break
