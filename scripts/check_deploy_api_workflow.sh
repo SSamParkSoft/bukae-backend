@@ -291,8 +291,8 @@ fixture_pid=
 readiness_v3_up_fixture='{"status":"UP","components":{"temporalDispatchReadiness":{"status":"UP","details":{"code":"TEMPORAL_DISPATCH_READY","masterGate":true,"referenceV2Gate":true,"latch":true,"observedAt":"2026-08-19T08:45:44.123Z","backendWorkerStarted":true,"temporalGetSystemInfo":"PASS","queues":[{"queueName":"reference-intelligence-lifecycle","queueType":"WORKFLOW","owner":"BACKEND","readinessRequired":true,"observationStatus":"PASS","pollerSeen":true,"fresh":true,"latestLastAccessAt":"2026-08-19T08:45:39.123Z","cutoffAt":"2026-08-19T08:45:14.123Z"},{"queueName":"reference-intelligence-persistence","queueType":"ACTIVITY","owner":"BACKEND","readinessRequired":true,"observationStatus":"PASS","pollerSeen":true,"fresh":true,"latestLastAccessAt":"2026-08-19T08:45:39.123Z","cutoffAt":"2026-08-19T08:45:14.123Z"},{"queueName":"reference-intelligence-analysis","queueType":"ACTIVITY","owner":"AI","readinessRequired":true,"observationStatus":"PASS","pollerSeen":true,"fresh":true,"latestLastAccessAt":"2026-08-19T08:45:39.123Z","cutoffAt":"2026-08-19T08:45:14.123Z"}]}}}}'
 readiness_emitted_parser=$(jq -r '.commands[]' <<<"$parameters_json" | awk '
   /^  def instant:/ {found=1}
-  found && index($0, "2>/dev/null); then") > 0 {exit}
-  found {print}
+  found && index($0, "2>/dev/null); then") > 0 {done=1; next}
+  found && !done {print}
 ')
 readiness_parser_output=$(jq -r -e "$readiness_emitted_parser" <<<"$readiness_v3_up_fixture" 2>&1) \
   || fail "emitted Jackson V3 readiness fixture was rejected: $readiness_parser_output"
