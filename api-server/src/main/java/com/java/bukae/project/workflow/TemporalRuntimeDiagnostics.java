@@ -91,6 +91,11 @@ public class TemporalRuntimeDiagnostics {
         );
     }
 
+    @EventListener(TemporalWorkerStartup.WorkerStartedEvent.class)
+    public void refreshAfterWorkerStarted(TemporalWorkerStartup.WorkerStartedEvent event) {
+        refreshDispatchReadiness();
+    }
+
     @Scheduled(fixedDelayString = "${app.temporal.readiness-interval-ms:5000}")
     public void refreshDispatchReadiness() {
         Instant observedAt = Instant.now();

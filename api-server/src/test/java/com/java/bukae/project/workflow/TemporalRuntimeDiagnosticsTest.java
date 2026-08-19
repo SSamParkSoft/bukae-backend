@@ -69,6 +69,31 @@ class TemporalRuntimeDiagnosticsTest {
     }
 
     @Test
+    void workerStartedEventImmediatelyRefreshesReadiness() {
+        TemporalWorkflowProperties properties = enabledProperties();
+        ReferenceAnalysisDispatchReadiness readiness = new ReferenceAnalysisDispatchReadiness(properties);
+        TemporalWorkerStartup startup = mock(TemporalWorkerStartup.class);
+        when(startup.isStarted()).thenReturn(true);
+        WorkflowServiceStubs stubs = mock(WorkflowServiceStubs.class);
+        WorkflowServiceGrpc.WorkflowServiceBlockingStub blockingStub = mock(WorkflowServiceGrpc.WorkflowServiceBlockingStub.class);
+        when(stubs.blockingStub()).thenReturn(blockingStub);
+        when(blockingStub.withDeadlineAfter(anyLong(), any(TimeUnit.class))).thenReturn(blockingStub);
+        when(blockingStub.getSystemInfo(any())).thenReturn(GetSystemInfoResponse.newBuilder().build());
+        when(blockingStub.describeTaskQueue(any()))
+                .thenReturn(pollerResponse(Instant.now()))
+                .thenReturn(pollerResponse(Instant.now()))
+                .thenReturn(pollerResponse(Instant.now()));
+        TemporalRuntimeDiagnostics diagnostics = diagnostics(properties, readiness, startup, stubs);
+
+        assertThat(readiness.snapshot().code()).isEqualTo("TEMPORAL_NOT_READY");
+
+        diagnostics.refreshAfterWorkerStarted(new TemporalWorkerStartup.WorkerStartedEvent(startup));
+
+        assertThat(readiness.snapshot().code()).isEqualTo("TEMPORAL_DISPATCH_READY");
+        assertThat(readiness.isDispatchEnabled()).isTrue();
+    }
+
+    @Test
     void readinessSnapshotReportsRequiredQueuePollerEvidence() {
         TemporalWorkflowProperties properties = enabledProperties();
         ReferenceAnalysisDispatchReadiness readiness = new ReferenceAnalysisDispatchReadiness(properties);

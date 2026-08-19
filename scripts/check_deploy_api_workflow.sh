@@ -103,6 +103,12 @@ grep -Fq 'schema' "$PARAMETER_BUILDER" || fail "schema retry reason is missing"
 if grep -Fq 'REFERENCE_READINESS=$(sudo docker exec' "$PARAMETER_BUILDER"; then
   fail "reference readiness must not remain a single unbounded request"
 fi
+grep -Fq 'REFERENCE_READINESS_HTTP_STATUS=$(timeout' "$PARAMETER_BUILDER" || fail "host curl readiness status capture is missing"
+grep -Fq 'curl --silent --show-error --output "$REFERENCE_READINESS_BODY_FILE" --write-out '\''%{http_code}'\''' "$PARAMETER_BUILDER" \
+  || fail "host curl readiness body/status capture is missing"
+if grep -F 'actuator/health/reference-analysis' "$PARAMETER_BUILDER" | grep -Eq 'docker exec|wget'; then
+  fail "reference readiness must use host curl rather than container wget"
+fi
 
 readiness_budget_fixture_start_ms=1000000
 readiness_budget_fixture_now_ms=1001250
@@ -202,6 +208,86 @@ export TEMPORAL_TARGET_HOST=127.0.0.1:7233
 
 parameters_json=$($PARAMETER_BUILDER)
 
+fixture_tmp_dir=$(mktemp -d)
+fixture_port_file="$fixture_tmp_dir/port"
+fixture_body_file="$fixture_tmp_dir/body"
+fixture_pid=
+cleanup_fixture() {
+  if [ -n "$fixture_pid" ]; then kill "$fixture_pid" >/dev/null 2>&1 || true; fi
+  rm -rf "$fixture_tmp_dir"
+}
+trap cleanup_fixture EXIT
+python3 - "$fixture_port_file" "$fixture_body_file" <<'PY' &
+import json
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+port_path, body_path = sys.argv[1:]
+payload = {
+    "status": "OUT_OF_SERVICE",
+    "components": {
+        "temporalDispatchReadiness": {
+            "status": "OUT_OF_SERVICE",
+            "details": {
+                "code": "BACKEND_WORKER_NOT_READY",
+                "masterGate": True,
+                "referenceV2Gate": True,
+                "latch": False,
+                "observedAt": "2026-08-19T08:45:44.123Z",
+                "backendWorkerStarted": False,
+                "temporalGetSystemInfo": "NOT_ATTEMPTED",
+                "queues": [
+                    {"queueName": "reference-intelligence-lifecycle", "queueType": "WORKFLOW", "owner": "BACKEND", "readinessRequired": True, "observationStatus": "NOT_ATTEMPTED", "pollerSeen": False, "fresh": False, "latestLastAccessAt": None, "cutoffAt": "2026-08-19T08:45:14.123Z"},
+                    {"queueName": "reference-intelligence-persistence", "queueType": "ACTIVITY", "owner": "BACKEND", "readinessRequired": True, "observationStatus": "NOT_ATTEMPTED", "pollerSeen": False, "fresh": False, "latestLastAccessAt": None, "cutoffAt": "2026-08-19T08:45:14.123Z"},
+                    {"queueName": "reference-intelligence-analysis", "queueType": "ACTIVITY", "owner": "AI", "readinessRequired": True, "observationStatus": "NOT_ATTEMPTED", "pollerSeen": False, "fresh": False, "latestLastAccessAt": None, "cutoffAt": "2026-08-19T08:45:14.123Z"},
+                ],
+            },
+        },
+    },
+}
+body = json.dumps(payload, separators=(",", ":"))
+open(body_path, "w", encoding="utf-8").write(body)
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        response = open(body_path, encoding="utf-8").read().encode()
+        self.send_response(503)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(response)))
+        self.end_headers()
+        self.wfile.write(response)
+
+    def log_message(self, *_args):
+        pass
+
+server = HTTPServer(("127.0.0.1", 0), Handler)
+open(port_path, "w", encoding="utf-8").write(str(server.server_port))
+server.handle_request()
+PY
+fixture_pid=$!
+for _ in $(seq 1 50); do [ -s "$fixture_port_file" ] && break; sleep 0.02; done
+[ -s "$fixture_port_file" ] || fail "503 fixture server did not start"
+fixture_port=$(cat "$fixture_port_file")
+emitted_fetch_index=$(jq -r '.commands | to_entries | map(select(.value | contains("REFERENCE_READINESS_HTTP_STATUS=$(timeout"))) | .[0].key // empty' <<<"$parameters_json")
+[ -n "$emitted_fetch_index" ] || fail "emitted host curl readiness fragment is missing"
+emitted_fetch_command=$(jq -r --argjson index "$emitted_fetch_index" '.commands[$index:($index + 6)] | join("\n")' <<<"$parameters_json")
+fixture_fetch_command=${emitted_fetch_command//127.0.0.1:8080/127.0.0.1:${fixture_port}}
+REFERENCE_READINESS_BODY_FILE=$(mktemp)
+REQUEST_TIMEOUT_SECONDS=5.000
+eval "$fixture_fetch_command"
+fixture_body=$(cat "$fixture_body_file")
+[[ "$REFERENCE_READINESS_REQUEST_EXIT" -eq 0 ]] || fail "503 fixture curl transport failed"
+[[ "$REFERENCE_READINESS_HTTP_STATUS" == "503" ]] || fail "503 fixture status was not preserved: $REFERENCE_READINESS_HTTP_STATUS"
+[[ "$REFERENCE_READINESS" == "$fixture_body" ]] || fail "503 fixture body was not preserved exactly"
+[[ "$REFERENCE_READINESS" == *'"status":"OUT_OF_SERVICE"'* ]] || fail "503 fixture body is not the expected Actuator response"
+if jq -e '.status == "UP" and .components.temporalDispatchReadiness.status == "UP"' <<<"$REFERENCE_READINESS" >/dev/null; then
+  fail "HTTP 503 fixture crossed the hard readiness gate"
+fi
+rm -f "$REFERENCE_READINESS_BODY_FILE"
+REFERENCE_READINESS_BODY_FILE=
+wait "$fixture_pid"
+fixture_pid=
+
 readiness_v3_up_fixture='{"status":"UP","components":{"temporalDispatchReadiness":{"status":"UP","details":{"code":"TEMPORAL_DISPATCH_READY","masterGate":true,"referenceV2Gate":true,"latch":true,"observedAt":"2026-08-19T08:45:44.123Z","backendWorkerStarted":true,"temporalGetSystemInfo":"PASS","queues":[{"queueName":"reference-intelligence-lifecycle","queueType":"WORKFLOW","owner":"BACKEND","readinessRequired":true,"observationStatus":"PASS","pollerSeen":true,"fresh":true,"latestLastAccessAt":"2026-08-19T08:45:39.123Z","cutoffAt":"2026-08-19T08:45:14.123Z"},{"queueName":"reference-intelligence-persistence","queueType":"ACTIVITY","owner":"BACKEND","readinessRequired":true,"observationStatus":"PASS","pollerSeen":true,"fresh":true,"latestLastAccessAt":"2026-08-19T08:45:39.123Z","cutoffAt":"2026-08-19T08:45:14.123Z"},{"queueName":"reference-intelligence-analysis","queueType":"ACTIVITY","owner":"AI","readinessRequired":true,"observationStatus":"PASS","pollerSeen":true,"fresh":true,"latestLastAccessAt":"2026-08-19T08:45:39.123Z","cutoffAt":"2026-08-19T08:45:14.123Z"}]}}}}'
 readiness_emitted_parser=$(jq -r '.commands[]' <<<"$parameters_json" | awk '
   /^  def instant:/ {found=1}
@@ -274,7 +360,7 @@ command_index_last() {
 lock_index=$(command_index 'Backend deployment lock acquired')
 health_index=$(command_index 'API health check passed: docker=$DOCKER_HEALTH')
 readiness_index=$(command_index "echo 'REFERENCE_ANALYSIS_READINESS=PASS'")
-readiness_body_index=$(command_index 'REFERENCE_READINESS=$(timeout')
+readiness_body_index=$(command_index 'REFERENCE_READINESS_HTTP_STATUS=$(timeout')
 readiness_marker_index=$(command_index_last 'REFERENCE_READINESS_MARKERS=')
 readiness_parser_failure_index=$(command_index_last 'reference readiness diagnostic schema invalid')
 temporal_precheck_index=$(command_index 'TEMPORAL_PRECHECK=PASS')
