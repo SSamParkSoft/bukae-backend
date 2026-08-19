@@ -27,6 +27,13 @@ grep -Fq '[[ -z "${COMMAND_ID}"' "$WORKFLOW_FILE" || fail "empty command-id guar
 grep -Fq '"${COMMAND_ID}" == "None"' "$WORKFLOW_FILE" || fail "None command-id guard is missing"
 grep -Fq '"${COMMAND_ID}" == "null"' "$WORKFLOW_FILE" || fail "null command-id guard is missing"
 grep -Fq 'aws ssm get-command-invocation' "$WORKFLOW_FILE" || fail "bounded polling was removed"
+grep -Fq -- '--timeout-seconds 900' "$WORKFLOW_FILE" || fail "SSM remote timeout must be 900 seconds"
+grep -Fq 'SSM_COMMAND_TIMEOUT_SECONDS=900' "$WORKFLOW_FILE" || fail "SSM timeout contract variable is missing"
+grep -Fq 'SSM_POLL_WINDOW_SECONDS=960' "$WORKFLOW_FILE" || fail "SSM polling window must be 960 seconds"
+grep -Fq 'SSM_POLL_WINDOW_EXPIRED command_id=' "$WORKFLOW_FILE" || fail "SSM observation timeout marker is missing"
+if grep -Fq 'DEADLINE=$((SECONDS + 300))' "$WORKFLOW_FILE"; then
+  fail "SSM polling window remains 300 seconds"
+fi
 if grep -Fq 'aws ssm ' "$PARAMETER_BUILDER"; then
   fail "parameter builder must not call AWS"
 fi
@@ -65,6 +72,7 @@ grep -Fq 'API_DEPLOY_ROLLBACK_ATTEMPTED' "$PARAMETER_BUILDER" || fail "API rollb
 grep -Fq 'API_DEPLOY_ROLLBACK_RESTORED' "$PARAMETER_BUILDER" || fail "API rollback restored marker is missing"
 grep -Fq 'API_DEPLOY_ROLLBACK_FAILED reason=' "$PARAMETER_BUILDER" || fail "API rollback failure marker is missing"
 grep -Fq 'API_DEPLOY_ROLLBACK_FAILED reason=FAILED_CONTAINER_REMOVE' "$PARAMETER_BUILDER" || fail "failed-container removal marker is missing"
+grep -Fq 'API_DEPLOY_ROLLBACK_FAILED reason=RESTORED_HEALTH' "$PARAMETER_BUILDER" || fail "restored health failure marker is missing"
 grep -Fq 'API_DEPLOY_FIRST_DEPLOY_NO_PREVIOUS_IMAGE' "$PARAMETER_BUILDER" || fail "first-deploy no-rollback marker is missing"
 grep -Fq 'fail_api_deploy start_command' "$PARAMETER_BUILDER" || fail "start failure must enter rollback"
 grep -Fq 'fail_api_deploy docker_health' "$PARAMETER_BUILDER" || fail "Docker health failure must enter rollback"
@@ -141,21 +149,34 @@ fi
 if jq -e '.status == "UP" and .components.temporalDispatchReadiness.status == "UP"' <<<"$readiness_v3_degraded_component_fixture" >/dev/null; then
   fail "degraded Actuator V3 nested readiness status passed the hard gate"
 fi
-grep -Fq -- '--env-file /tmp/bukae-api-old.env "$OLD_IMAGE"' "$PARAMETER_BUILDER" || fail "rollback must restore the old image with the old env"
-if grep -Fq -- '--env-file /tmp/bukae-api.env "$OLD_IMAGE"' "$PARAMETER_BUILDER"; then
-  fail "rollback must not run the old image with the new V2 env"
+grep -Fq 'APP_TEMPORAL_REFERENCE_V2_ENABLED=true' "$PARAMETER_BUILDER" || fail "candidate V2 env flag is missing"
+grep -Fq 'OLD_QUARANTINE_NAME=' "$PARAMETER_BUILDER" || fail "previous container quarantine name is missing"
+grep -Fq 'API_DEPLOY_PREVIOUS_QUARANTINED name=' "$PARAMETER_BUILDER" || fail "previous container quarantine marker is missing"
+grep -Fq 'sudo docker rename bukae-api-server "$OLD_QUARANTINE_NAME"' "$PARAMETER_BUILDER" || fail "previous container rename is missing"
+grep -Fq 'sudo docker rename "$OLD_QUARANTINE_NAME" bukae-api-server' "$PARAMETER_BUILDER" || fail "previous container restore rename is missing"
+grep -Fq 'sudo docker start bukae-api-server' "$PARAMETER_BUILDER" || fail "previous container restore start is missing"
+grep -Fq 'API_DEPLOY_PREVIOUS_REMOVED container=' "$PARAMETER_BUILDER" || fail "previous container removal marker is missing"
+grep -Fq 'DEPLOY_EVIDENCE_DIR=' "$PARAMETER_BUILDER" || fail "deployment evidence directory is missing"
+grep -Fq 'sudo chmod 600 "$DEPLOY_EVIDENCE_DIR/old.inspect.json" "$DEPLOY_EVIDENCE_DIR/old.env" "$DEPLOY_EVIDENCE_DIR/old.log"' "$PARAMETER_BUILDER" || fail "old env evidence permissions are missing"
+if grep -Fq '/tmp/bukae-api-old.env' "$PARAMETER_BUILDER"; then
+  fail "fixed old env path must not be used"
 fi
 grep -Fq "API_IMAGE_REPOSITORY='__API_IMAGE__'" "$PARAMETER_BUILDER" || fail "API image repository retention scope is missing"
 grep -Fq "API_IMAGE_DEPLOYED_REF=\"\${API_IMAGE_REPOSITORY}:__API_IMAGE_TAG__\"" "$PARAMETER_BUILDER" || fail "deployed API image reference is missing"
 grep -Fq "sudo docker inspect --format='{{.Image}}' bukae-api-server" "$PARAMETER_BUILDER" || fail "running API image identity check is missing"
 grep -Fq "sudo docker image inspect --format='{{.Id}}' \"\${API_IMAGE_DEPLOYED_REF}\"" "$PARAMETER_BUILDER" || fail "deployed API image identity check is missing"
-grep -Fq "sudo docker image ls --no-trunc --format '{{.Repository}} {{.ID}}' \"\${API_IMAGE_REPOSITORY}\"" "$PARAMETER_BUILDER" || fail "repository-scoped API image listing is missing"
-grep -Fq 'sudo docker container ls -aq --filter "ancestor=${API_RETENTION_CANDIDATE_ID}"' "$PARAMETER_BUILDER" || fail "API image in-use preflight is missing"
-grep -Fq 'sudo docker image rm "${API_RETENTION_CANDIDATE_ID}"' "$PARAMETER_BUILDER" || fail "non-force API image removal is missing"
+grep -Fq 'sudo docker container ls -aq --filter "ancestor=${OLD_IMAGE_ID}"' "$PARAMETER_BUILDER" || fail "superseded image in-use preflight is missing"
+grep -Fq 'sudo docker image rm "$OLD_IMAGE"' "$PARAMETER_BUILDER" || fail "exact superseded API image removal is missing"
 grep -Fq 'API_IMAGE_RETENTION=PASS removed_image_count=${API_IMAGES_REMOVED}' "$PARAMETER_BUILDER" || fail "API image retention success marker is missing"
-grep -Fq 'API_IMAGE_RETENTION=BLOCKED reason=RUNNING_IMAGE_MISMATCH' "$PARAMETER_BUILDER" || fail "running image mismatch marker is missing"
 grep -Fq 'API_IMAGE_RETENTION=BLOCKED reason=IMAGE_IN_USE' "$PARAMETER_BUILDER" || fail "image-in-use marker is missing"
 grep -Fq 'API_IMAGE_RETENTION=BLOCKED reason=IMAGE_REMOVE_FAILED' "$PARAMETER_BUILDER" || fail "image removal failure marker is missing"
+grep -Fq 'API_IMAGE_RETENTION=BLOCKED reason=RUNNING_IMAGE_MISMATCH' "$PARAMETER_BUILDER" || fail "running image mismatch marker is missing"
+if grep -Fq 'API_RETENTION_CANDIDATE_ID' "$PARAMETER_BUILDER"; then
+  fail "retention must not iterate over the whole repository"
+fi
+if grep -Fq 'docker image ls --no-trunc' "$PARAMETER_BUILDER"; then
+  fail "retention must not scan and remove the whole repository"
+fi
 if grep -Fq 'docker image prune' "$PARAMETER_BUILDER"; then
   fail "broad Docker image prune must not be used for API retention"
 fi
@@ -318,7 +339,10 @@ jq -e '
     and any($commands[]; contains("SMOKE_CHECK_SOURCE_SYNC=INVOKING"))
     and any($commands[]; contains("APP_TEMPORAL_DISPATCH_ENABLED=true"))
     and any($commands[]; contains("APP_TEMPORAL_REFERENCE_V2_ENABLED=true"))
-    and any($commands[]; contains("--env-file /tmp/bukae-api-old.env"))
+    and any($commands[]; contains("APP_TEMPORAL_REFERENCE_V2_ENABLED=true"))
+    and any($commands[]; contains("API_DEPLOY_PREVIOUS_QUARANTINED name="))
+    and any($commands[]; contains("API_DEPLOY_PREVIOUS_REMOVED container="))
+    and any($commands[]; contains("DEPLOY_EVIDENCE_DIR="))
     and any($commands[]; contains("API_DEPLOY_ROLLBACK_ATTEMPTED"))
     and any($commands[]; contains("API_DEPLOY_ROLLBACK_RESTORED"))
     and any($commands[]; contains("API_DEPLOY_ROLLBACK_FAILED reason="))
@@ -340,9 +364,8 @@ jq -e '
     and any($commands[]; contains("API_IMAGE_RETENTION=BLOCKED reason=RUNNING_IMAGE_MISMATCH"))
     and any($commands[]; contains("API_IMAGE_RETENTION=BLOCKED reason=IMAGE_IN_USE"))
     and any($commands[]; contains("API_IMAGE_RETENTION=BLOCKED reason=IMAGE_REMOVE_FAILED"))
-    and any($commands[]; contains("docker image ls --no-trunc"))
     and any($commands[]; contains("docker container ls -aq --filter"))
-    and any($commands[]; contains("docker image rm \"${API_RETENTION_CANDIDATE_ID}\""))
+    and any($commands[]; contains("docker image rm \"$OLD_IMAGE\""))
     and ([$commands[] | select(contains("docker image prune"))] | length == 0)
     and ([$commands[] | select(test("docker image rm[[:space:]]+(-f|--force)"))] | length == 0))
 ' <<<"$parameters_json" >/dev/null || fail "builder emitted invalid or incomplete source-sync contract"
@@ -365,6 +388,7 @@ readiness_marker_index=$(command_index_last 'REFERENCE_READINESS_MARKERS=')
 readiness_parser_failure_index=$(command_index_last 'reference readiness diagnostic schema invalid')
 temporal_precheck_index=$(command_index 'TEMPORAL_PRECHECK=PASS')
 api_stop_index=$(command_index 'sudo docker stop bukae-api-server')
+quarantine_index=$(command_index 'API_DEPLOY_PREVIOUS_QUARANTINED name=')
 api_start_index=$(command_index '--env-file /tmp/bukae-api.env')
 stage_index=$(command_index 'SMOKE_CHECK_SOURCE_SYNC=STAGED')
 staged_digest_index=$(command_index 'SMOKE_CHECK_SOURCE_SYNC=STAGED_SHA256_VERIFIED')
@@ -380,12 +404,14 @@ reference_failure_index=$(command_index 'fail_api_deploy reference_readiness')
 rollback_index=$(command_index 'API_DEPLOY_ROLLBACK_ATTEMPTED')
 rollback_remove_index=$(command_index 'sudo docker rm -f bukae-api-server >/dev/null 2>&1 || true')
 removal_check_index=$(command_index 'REMOVAL_INSPECT_STATUS=0')
-previous_state_index=$(command_index 'if [ -z "$OLD_IMAGE" ] || [ ! -s /tmp/bukae-api-old.env ]; then')
+previous_state_index=$(command_index 'if [ -z "$OLD_IMAGE" ] || [ "$OLD_QUARANTINED" != "1" ]; then')
 first_deploy_index=$(command_index 'API_DEPLOY_FIRST_DEPLOY_NO_PREVIOUS_IMAGE')
 rollback_restored_index=$(command_index 'API_DEPLOY_ROLLBACK_RESTORED')
+previous_remove_index=$(command_index 'API_DEPLOY_PREVIOUS_REMOVED container=')
+image_remove_index=$(command_index 'sudo docker image rm "$OLD_IMAGE"')
 [[ "$(grep -Ec 'fail_api_deploy (start_command|docker_health|api_liveness|reference_readiness)' "$PARAMETER_BUILDER")" == "4" ]] || fail "all four deployment failure sites must use the common rollback path"
-[[ -n "$lock_index" && -n "$health_index" && -n "$readiness_index" && -n "$readiness_body_index" && -n "$readiness_marker_index" && -n "$readiness_parser_failure_index" && -n "$temporal_precheck_index" && -n "$api_stop_index" && -n "$api_start_index" && -n "$start_failure_index" && -n "$health_failure_index" && -n "$liveness_index" && -n "$liveness_failure_index" && -n "$reference_failure_index" && -n "$rollback_index" && -n "$rollback_remove_index" && -n "$removal_check_index" && -n "$previous_state_index" && -n "$first_deploy_index" && -n "$rollback_restored_index" && -n "$stage_index" && -n "$staged_digest_index" && -n "$installed_digest_index" && -n "$smoke_index" && -n "$retention_index" ]] || fail "source-sync ordering markers are missing"
-(( lock_index < temporal_precheck_index && temporal_precheck_index < api_stop_index && api_stop_index < api_start_index && api_start_index < health_index && health_index < readiness_body_index && readiness_body_index < readiness_marker_index && readiness_marker_index < readiness_index && readiness_parser_failure_index < reference_failure_index && readiness_index < stage_index && stage_index < staged_digest_index && staged_digest_index < installed_digest_index && installed_digest_index < smoke_index && smoke_index < retention_index )) || fail "source-sync command order is invalid"
+[[ -n "$lock_index" && -n "$health_index" && -n "$readiness_index" && -n "$readiness_body_index" && -n "$readiness_marker_index" && -n "$readiness_parser_failure_index" && -n "$temporal_precheck_index" && -n "$api_stop_index" && -n "$quarantine_index" && -n "$api_start_index" && -n "$start_failure_index" && -n "$health_failure_index" && -n "$liveness_index" && -n "$liveness_failure_index" && -n "$reference_failure_index" && -n "$rollback_index" && -n "$rollback_remove_index" && -n "$removal_check_index" && -n "$previous_state_index" && -n "$first_deploy_index" && -n "$rollback_restored_index" && -n "$stage_index" && -n "$staged_digest_index" && -n "$installed_digest_index" && -n "$smoke_index" && -n "$retention_index" && -n "$previous_remove_index" && -n "$image_remove_index" ]] || fail "source-sync ordering markers are missing"
+(( lock_index < temporal_precheck_index && temporal_precheck_index < api_stop_index && api_stop_index <= quarantine_index && quarantine_index < api_start_index && api_start_index < health_index && health_index < readiness_body_index && readiness_body_index < readiness_marker_index && readiness_marker_index < readiness_index && readiness_parser_failure_index < reference_failure_index && readiness_index < stage_index && stage_index < staged_digest_index && staged_digest_index < installed_digest_index && installed_digest_index < smoke_index && smoke_index < image_remove_index && image_remove_index < previous_remove_index && previous_remove_index < retention_index )) || fail "source-sync command order is invalid"
 (( rollback_index < rollback_remove_index && rollback_remove_index < removal_check_index && removal_check_index < previous_state_index && previous_state_index < first_deploy_index && rollback_index < api_start_index && api_start_index <= start_failure_index && health_index < health_failure_index && health_index < liveness_index && liveness_index <= liveness_failure_index && liveness_index < readiness_index && readiness_index <= reference_failure_index && reference_failure_index < stage_index && rollback_restored_index > rollback_index )) || fail "health/readiness rollback control order is invalid"
 [[ "$(jq -r --arg marker "$smoke_invocation_marker" '[.commands[] | select(contains($marker))] | length' <<<"$parameters_json")" == "1" ]] || fail "smoke invocation must occur exactly once"
 [[ "$(jq -r '[.commands[] | select(contains("API_IMAGE_RETENTION=PASS removed_image_count=${API_IMAGES_REMOVED}"))] | length' <<<"$parameters_json")" == "1" ]] || fail "API image retention must occur exactly once"
