@@ -160,7 +160,7 @@ public class TemporalRuntimeDiagnostics implements ApplicationListener<TemporalW
         ReferenceAnalysisDispatchReadiness.SystemInfoStatus systemInfoStatus;
         try {
             stubs.blockingStub()
-                    .withDeadlineAfter(5, java.util.concurrent.TimeUnit.SECONDS)
+                    .withDeadlineAfter(15, java.util.concurrent.TimeUnit.SECONDS)
                     .getSystemInfo(GetSystemInfoRequest.newBuilder().build());
             systemInfoStatus = ReferenceAnalysisDispatchReadiness.SystemInfoStatus.PASS;
         } catch (RuntimeException error) {
