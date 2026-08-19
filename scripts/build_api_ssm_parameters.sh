@@ -163,10 +163,10 @@ if ! REFERENCE_READINESS_MARKERS=$(printf '%s' "$REFERENCE_READINESS" | jq -r '
     "TEMPORAL_FRONTEND_UNAVAILABLE", "AI_POLLER_NOT_READY", "POLL_QUERY_FAILED",
     "TEMPORAL_DISPATCH_READY"
   );
-  def valid_queue($name; $type; $owner):
+  def valid_queue($name; $queue_type; $owner):
     type == "object"
     and .queueName == $name
-    and .queueType == $type
+    and .queueType == $queue_type
     and .owner == $owner
     and .readinessRequired == true
     and (.observationStatus | IN("PASS", "QUERY_ERROR", "NOT_ATTEMPTED"))
