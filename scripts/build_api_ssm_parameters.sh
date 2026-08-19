@@ -151,7 +151,8 @@ if ! sudo docker run -d --name bukae-api-server --network host --restart always 
 HEALTHY=0; for i in $(seq 1 40); do DOCKER_HEALTH=$(sudo docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' bukae-api-server 2>/dev/null || true); if [ "$DOCKER_HEALTH" = "healthy" ]; then HEALTHY=1; echo "API health check passed: docker=$DOCKER_HEALTH"; break; fi; echo "Waiting for API health: attempt=$i docker=${DOCKER_HEALTH:-unknown}"; sleep 3; done; if [ "$HEALTHY" != "1" ]; then echo 'API health check failed'; sudo docker logs --tail 300 bukae-api-server || true; sudo docker inspect --format='OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}} Error={{.State.Error}}' bukae-api-server || true; dmesg -T 2>/dev/null | tail -100 | grep -Ei 'oom|out of memory|killed process' || true; fi
 if [ "$HEALTHY" != "1" ]; then fail_api_deploy docker_health; fi
 API_LIVENESS=$(sudo docker exec bukae-api-server wget -qO- http://127.0.0.1:8080/actuator/health/liveness 2>/dev/null || true); if printf '%s' "$API_LIVENESS" | grep -q '"status":"UP"'; then echo 'API_LIVENESS=PASS'; else echo 'API_LIVENESS=BLOCKED'; fail_api_deploy api_liveness; fi
-REFERENCE_READINESS=$(sudo docker exec bukae-api-server wget -qO- http://127.0.0.1:8080/actuator/health/reference-analysis 2>/dev/null || true)
+reference_readiness_monotonic_ms() { awk '{print int($1 * 1000)}' /proc/uptime; }
+parse_reference_readiness() {
 REFERENCE_READINESS_PARSE_FAILED=0
 if ! REFERENCE_READINESS_MARKERS=$(printf '%s' "$REFERENCE_READINESS" | jq -r '
   def instant: type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$");
@@ -224,15 +225,77 @@ if ! REFERENCE_READINESS_MARKERS=$(printf '%s' "$REFERENCE_READINESS" | jq -r '
      ] | .[]
      else error("reference readiness diagnostic schema invalid") end
   ' 2>/dev/null); then
-  printf '%s\n' "API_DEPLOY_READINESS_SNAPSHOT code=POLL_QUERY_FAILED masterGate=false referenceV2Gate=false latch=false observedAt=$(date -u +%Y-%m-%dT%H:%M:%SZ) backendWorkerStarted=false temporalGetSystemInfo=BLOCKED"
+  REFERENCE_READINESS_MARKERS="API_DEPLOY_READINESS_SNAPSHOT code=POLL_QUERY_FAILED masterGate=false referenceV2Gate=false latch=false observedAt=$(date -u +%Y-%m-%dT%H:%M:%SZ) backendWorkerStarted=false temporalGetSystemInfo=BLOCKED"
   REFERENCE_READINESS_PARSE_FAILED=1
 elif [ -z "$REFERENCE_READINESS_MARKERS" ]; then
-  printf '%s\n' "API_DEPLOY_READINESS_SNAPSHOT code=POLL_QUERY_FAILED masterGate=false referenceV2Gate=false latch=false observedAt=$(date -u +%Y-%m-%dT%H:%M:%SZ) backendWorkerStarted=false temporalGetSystemInfo=BLOCKED"
+  REFERENCE_READINESS_MARKERS="API_DEPLOY_READINESS_SNAPSHOT code=POLL_QUERY_FAILED masterGate=false latch=false observedAt=$(date -u +%Y-%m-%dT%H:%M:%SZ) backendWorkerStarted=false temporalGetSystemInfo=BLOCKED"
   REFERENCE_READINESS_PARSE_FAILED=1
-else
-  printf '%s\n' "$REFERENCE_READINESS_MARKERS"
 fi
-if [ "$REFERENCE_READINESS_PARSE_FAILED" = "0" ] && printf '%s' "$REFERENCE_READINESS" | jq -e '.status == "UP" and .components.temporalDispatchReadiness.status == "UP"' >/dev/null 2>&1; then echo 'REFERENCE_ANALYSIS_READINESS=PASS'; else echo 'REFERENCE_ANALYSIS_READINESS=BLOCKED'; fail_api_deploy reference_readiness; fi
+}
+REFERENCE_READINESS_DEADLINE_MS=120000
+REFERENCE_READINESS_MAX_ATTEMPTS=41
+REFERENCE_READINESS_START_MS=$(reference_readiness_monotonic_ms)
+REFERENCE_READINESS_ATTEMPT=0
+REFERENCE_READINESS_PASS=0
+REFERENCE_READINESS_TIMEOUT_REASON=deadline
+while :; do
+  REFERENCE_READINESS_NOW_MS=$(reference_readiness_monotonic_ms)
+  REFERENCE_READINESS_ELAPSED_MS=$(( REFERENCE_READINESS_NOW_MS - REFERENCE_READINESS_START_MS ))
+  REFERENCE_READINESS_REMAINING_MS=$(( REFERENCE_READINESS_DEADLINE_MS - REFERENCE_READINESS_ELAPSED_MS ))
+  if [ "$REFERENCE_READINESS_REMAINING_MS" -le 0 ]; then
+    REFERENCE_READINESS_TIMEOUT_REASON=deadline
+    break
+  fi
+  if [ "$REFERENCE_READINESS_ATTEMPT" -ge "$REFERENCE_READINESS_MAX_ATTEMPTS" ]; then
+    REFERENCE_READINESS_TIMEOUT_REASON=attempt_limit
+    break
+  fi
+  REFERENCE_READINESS_ATTEMPT=$(( REFERENCE_READINESS_ATTEMPT + 1 ))
+  REQUEST_TIMEOUT_MS=$(( REFERENCE_READINESS_REMAINING_MS < 5000 ? REFERENCE_READINESS_REMAINING_MS : 5000 ))
+  REQUEST_TIMEOUT_SECONDS=$(awk -v ms="$REQUEST_TIMEOUT_MS" 'BEGIN { printf "%.3f", ms / 1000 }')
+  REFERENCE_READINESS_REQUEST_EXIT=0
+  if REFERENCE_READINESS=$(timeout "${REQUEST_TIMEOUT_SECONDS}s" sudo docker exec bukae-api-server wget -qO- http://127.0.0.1:8080/actuator/health/reference-analysis 2>/dev/null); then
+    REFERENCE_READINESS_REQUEST_EXIT=0
+  else
+    REFERENCE_READINESS_REQUEST_EXIT=$?
+  fi
+  REFERENCE_READINESS_REASON=not_up
+  if [ -z "$REFERENCE_READINESS" ]; then
+    if [ "$REFERENCE_READINESS_REQUEST_EXIT" -ne 0 ]; then REFERENCE_READINESS_REASON=transport; else REFERENCE_READINESS_REASON=empty; fi
+    REFERENCE_READINESS_MARKERS="API_DEPLOY_READINESS_SNAPSHOT code=POLL_QUERY_FAILED masterGate=false referenceV2Gate=false latch=false observedAt=$(date -u +%Y-%m-%dT%H:%M:%SZ) backendWorkerStarted=false temporalGetSystemInfo=BLOCKED"
+    REFERENCE_READINESS_PARSE_FAILED=1
+  else
+    parse_reference_readiness
+    if [ "$REFERENCE_READINESS_PARSE_FAILED" = "1" ]; then REFERENCE_READINESS_REASON=schema; fi
+  fi
+  REFERENCE_READINESS_NOW_MS=$(reference_readiness_monotonic_ms)
+  REFERENCE_READINESS_ELAPSED_MS=$(( REFERENCE_READINESS_NOW_MS - REFERENCE_READINESS_START_MS ))
+  REFERENCE_READINESS_REMAINING_MS=$(( REFERENCE_READINESS_DEADLINE_MS - REFERENCE_READINESS_ELAPSED_MS ))
+  if [ "$REFERENCE_READINESS_REMAINING_MS" -lt 0 ]; then REFERENCE_READINESS_REMAINING_MS=0; fi
+  printf '%s\n' "$REFERENCE_READINESS_MARKERS"
+  if [ "$REFERENCE_READINESS_PARSE_FAILED" = "0" ] && printf '%s' "$REFERENCE_READINESS" | jq -e '.status == "UP" and .components.temporalDispatchReadiness.status == "UP"' >/dev/null 2>&1; then
+    REFERENCE_READINESS_PASS=1
+    echo 'REFERENCE_ANALYSIS_READINESS=PASS'
+    break
+  fi
+  printf 'API_DEPLOY_READINESS_RETRY attempt=%s elapsed_ms=%s remaining_ms=%s reason=%s observed_at=%s\n' "$REFERENCE_READINESS_ATTEMPT" "$REFERENCE_READINESS_ELAPSED_MS" "$REFERENCE_READINESS_REMAINING_MS" "$REFERENCE_READINESS_REASON" "$REFERENCE_READINESS_NOW_MS"
+  if [ "$REFERENCE_READINESS_REMAINING_MS" -le 0 ] || [ "$REFERENCE_READINESS_ATTEMPT" -ge "$REFERENCE_READINESS_MAX_ATTEMPTS" ]; then
+    if [ "$REFERENCE_READINESS_ATTEMPT" -ge "$REFERENCE_READINESS_MAX_ATTEMPTS" ] && [ "$REFERENCE_READINESS_REMAINING_MS" -gt 0 ]; then REFERENCE_READINESS_TIMEOUT_REASON=attempt_limit; else REFERENCE_READINESS_TIMEOUT_REASON=deadline; fi
+    break
+  fi
+  SLEEP_MS=$(( REFERENCE_READINESS_REMAINING_MS < 3000 ? REFERENCE_READINESS_REMAINING_MS : 3000 ))
+  SLEEP_SECONDS=$(awk -v ms="$SLEEP_MS" 'BEGIN { printf "%.3f", ms / 1000 }')
+  sleep "$SLEEP_SECONDS"
+done
+if [ "$REFERENCE_READINESS_PASS" != "1" ]; then
+  REFERENCE_READINESS_NOW_MS=$(reference_readiness_monotonic_ms)
+  REFERENCE_READINESS_ELAPSED_MS=$(( REFERENCE_READINESS_NOW_MS - REFERENCE_READINESS_START_MS ))
+  REFERENCE_READINESS_REMAINING_MS=$(( REFERENCE_READINESS_DEADLINE_MS - REFERENCE_READINESS_ELAPSED_MS ))
+  if [ "$REFERENCE_READINESS_REMAINING_MS" -lt 0 ]; then REFERENCE_READINESS_REMAINING_MS=0; fi
+  printf 'API_DEPLOY_READINESS_TIMEOUT attempt=%s elapsed_ms=%s remaining_ms=%s reason=%s observed_at=%s\n' "$REFERENCE_READINESS_ATTEMPT" "$REFERENCE_READINESS_ELAPSED_MS" "$REFERENCE_READINESS_REMAINING_MS" "$REFERENCE_READINESS_TIMEOUT_REASON" "$REFERENCE_READINESS_NOW_MS"
+  echo 'REFERENCE_ANALYSIS_READINESS=BLOCKED'
+  fail_api_deploy reference_readiness
+fi
 [ -f "$SMOKE_PATH" ] || fail_smoke_source_sync
 SMOKE_OWNER=$(sudo stat -c '%u' "$SMOKE_PATH" 2>/dev/null) || fail_smoke_source_sync
 SMOKE_GROUP=$(sudo stat -c '%g' "$SMOKE_PATH" 2>/dev/null) || fail_smoke_source_sync
