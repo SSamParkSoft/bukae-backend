@@ -26,12 +26,24 @@ public record ReferenceAnalysisResponse(
         ReferenceAnalysisFailureResponse failure,
         Map<String, Object> result,
         LocalDateTime createdAt,
-        LocalDateTime updatedAt
+        LocalDateTime updatedAt,
+        boolean promptUnlocked,
+        boolean reportUnlocked
 ) {
     public static final String SCHEMA_VERSION = "reference-analysis-response.v2";
     public static final String CANONICAL_RESULT_SCHEMA_VERSION = "reference_analysis.v2";
     public static final String VERSION_UNSUPPORTED_CODE = "REFERENCE_ANALYSIS_VERSION_UNSUPPORTED";
     private static final String VERSION_UNSUPPORTED_MESSAGE = "Reference analysis V2 결과를 사용할 수 없습니다.";
+
+    public ReferenceAnalysisResponse(
+            String schemaVersion, UUID referenceAnalysisId, UUID sourceId, String sourceUrl,
+            String platform, String platformVideoId, BigDecimal durationSec, String title, String memo,
+            ReferenceAnalysisStatus status, ReferenceAnalysisFailureResponse failure, Map<String, Object> result,
+            LocalDateTime createdAt, LocalDateTime updatedAt
+    ) {
+        this(schemaVersion, referenceAnalysisId, sourceId, sourceUrl, platform, platformVideoId,
+                durationSec, title, memo, status, failure, result, createdAt, updatedAt, false, false);
+    }
 
     public static ReferenceAnalysisResponse from(ReferenceAnalysis analysis) {
         return from(analysis, isV2Schema(analysis));
@@ -58,7 +70,9 @@ public record ReferenceAnalysisResponse(
                         ? ReferenceResultPublicMapper.withoutPrivateMediaIdentity(analysis.getResultPayload())
                         : null,
                 analysis.getCreatedAt(),
-                analysis.getUpdatedAt()
+                analysis.getUpdatedAt(),
+                analysis.isPromptUnlocked(),
+                analysis.isReportUnlocked()
         );
     }
 

@@ -156,7 +156,7 @@ class ProjectJourneyControllerTest {
     }
 
     @Test
-    @DisplayName("project happy path API 여정은 benchmark부터 generation preview까지 끊기지 않아야 한다")
+    @DisplayName("project happy path API 여정은 제거된 benchmark entry 뒤에도 planning부터 generation preview까지 이어져야 한다")
     void agentTestHappyPathJourney_shouldStayConnectedAcrossApiSequence() throws Exception {
         JourneyFixture fixture = JourneyFixture.create();
         UserPrincipal principal = fixture.principal();
@@ -200,16 +200,11 @@ class ProjectJourneyControllerTest {
                         .content(objectMapper.writeValueAsString(
                                 new SubmitBenchmarkRequest("https://www.youtube.com/shorts/demo123")
                         )))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.benchmarkSubmissionId").value(fixture.benchmarkSubmissionId.toString()))
-                .andExpect(jsonPath("$.projectStatus").value("BENCHMARK_ANALYSIS_IN_PROGRESS"));
+                .andExpect(status().isNotFound());
 
         mockMvc.perform(get("/api/v1/projects/{projectId}/benchmark-analysis", fixture.projectId)
                         .with(authentication(principal)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.readyForIntake").value(true))
-                .andExpect(jsonPath("$.hookSummary").value("첫 1초 안에 청소기 무게 차이를 보여준다"))
-                .andExpect(jsonPath("$.adaptableElements[0]").value("문제 제기 직후 비교 컷"));
+                .andExpect(status().isNotFound());
 
         mockMvc.perform(post("/api/v1/projects/{projectId}/intake", fixture.projectId)
                         .with(authentication(principal))

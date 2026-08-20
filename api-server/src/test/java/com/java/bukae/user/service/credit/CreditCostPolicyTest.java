@@ -30,6 +30,12 @@ class CreditCostPolicyTest {
         assertTierAndCosts(120D, CreditTier.TWO_MINUTE, 350L, 500L);
         assertTierAndCosts(121D, CreditTier.THREE_MINUTE, 400L, 600L);
         assertTierAndCosts(180D, CreditTier.THREE_MINUTE, 400L, 600L);
+        assertThat(policy.referenceAnalysisCost(CreditTier.ONE_MINUTE)).isEqualTo(200L);
+        assertThat(policy.referenceAnalysisCost(CreditTier.TWO_MINUTE)).isEqualTo(250L);
+        assertThat(policy.referenceAnalysisCost(CreditTier.THREE_MINUTE)).isEqualTo(300L);
+        assertThat(policy.maxReferenceAnalysisCost()).isEqualTo(300L);
+        assertThat(policy.referencePromptUnlockCost()).isEqualTo(200L);
+        assertThat(policy.referenceReportUnlockCost()).isEqualTo(100L);
     }
 
     private void assertTierAndCosts(
