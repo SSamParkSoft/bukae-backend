@@ -140,12 +140,18 @@ public class ReferenceIntelligenceService {
         Sort.Direction direction = "CREATED_AT_ASC".equalsIgnoreCase(sort)
                 ? Sort.Direction.ASC
                 : Sort.Direction.DESC;
-        Page<ReferenceAnalysis> result = referenceAnalysisRepository.findHistory(
-                userId,
-                status == null ? null : status.name(),
-                categoryId,
-                PageRequest.of(normalizedPage, normalizedSize, Sort.by(direction, "createdAt"))
-        );
+        PageRequest pageRequest = PageRequest.of(normalizedPage, normalizedSize, Sort.unsorted());
+        Page<ReferenceAnalysis> result = direction == Sort.Direction.ASC
+                ? referenceAnalysisRepository.findHistoryCreatedAtAsc(
+                        userId,
+                        status == null ? null : status.name(),
+                        categoryId,
+                        pageRequest)
+                : referenceAnalysisRepository.findHistoryCreatedAtDesc(
+                        userId,
+                        status == null ? null : status.name(),
+                        categoryId,
+                        pageRequest);
         List<ReferenceAnalysisHistoryItemResponse> items = result.getContent().stream()
                 .map(ReferenceAnalysisHistoryItemResponse::from)
                 .toList();

@@ -3,8 +3,10 @@ package com.java.bukae.project.workflow;
 import io.temporal.worker.WorkerFactory;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -17,6 +19,7 @@ public class TemporalWorkerStartup {
     private final WorkerFactory workerFactory;
     private final TemporalWorkflowProperties properties;
     private final ExecutorService executor;
+    private final ApplicationEventPublisher eventPublisher;
     private final AtomicBoolean started = new AtomicBoolean(false);
     private final AtomicBoolean stopped = new AtomicBoolean(false);
 
@@ -28,7 +31,19 @@ public class TemporalWorkerStartup {
             Thread thread = new Thread(task, "temporal-worker-startup");
             thread.setDaemon(true);
             return thread;
-        }));
+        }), event -> { });
+    }
+
+    public TemporalWorkerStartup(
+            WorkerFactory workerFactory,
+            TemporalWorkflowProperties properties,
+            ApplicationEventPublisher eventPublisher
+    ) {
+        this(workerFactory, properties, Executors.newSingleThreadExecutor((task) -> {
+            Thread thread = new Thread(task, "temporal-worker-startup");
+            thread.setDaemon(true);
+            return thread;
+        }), eventPublisher);
     }
 
     TemporalWorkerStartup(
@@ -36,9 +51,19 @@ public class TemporalWorkerStartup {
             TemporalWorkflowProperties properties,
             ExecutorService executor
     ) {
+        this(workerFactory, properties, executor, event -> { });
+    }
+
+    TemporalWorkerStartup(
+            WorkerFactory workerFactory,
+            TemporalWorkflowProperties properties,
+            ExecutorService executor,
+            ApplicationEventPublisher eventPublisher
+    ) {
         this.workerFactory = workerFactory;
         this.properties = properties;
         this.executor = executor;
+        this.eventPublisher = eventPublisher;
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -70,6 +95,7 @@ public class TemporalWorkerStartup {
                 );
                 workerFactory.start();
                 started.set(true);
+                eventPublisher.publishEvent(new WorkerStartedEvent(this));
                 log.info(
                         "Temporal worker 시작 완료: persistenceTaskQueue={}",
                         properties.getProjectPersistenceTaskQueue()
@@ -128,5 +154,15 @@ public class TemporalWorkerStartup {
             current = current.getCause();
         }
         return current;
+    }
+
+    public static final class WorkerStartedEvent extends ApplicationEvent {
+        public WorkerStartedEvent(TemporalWorkerStartup source) {
+            super(source);
+        }
+
+        public TemporalWorkerStartup source() {
+            return (TemporalWorkerStartup) getSource();
+        }
     }
 }

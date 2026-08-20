@@ -78,7 +78,7 @@ public class ReferenceAnalysis extends BaseTimeEntity {
     @Column(length = 40)
     private ReferenceFailure failure;
 
-    @Column(name = "duration_sec")
+    @Column(name = "duration_sec", precision = 8, scale = 3)
     private BigDecimal durationSec;
 
     @JdbcTypeCode(SqlTypes.JSON)

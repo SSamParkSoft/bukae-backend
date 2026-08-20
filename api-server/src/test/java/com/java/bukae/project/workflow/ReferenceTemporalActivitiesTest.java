@@ -101,6 +101,11 @@ class ReferenceTemporalActivitiesTest {
         assertThat(activityResult).containsOnlyKeys(
                 "schemaVersion", "referenceAnalysisId", "sourceId", "workflowId", "runId",
                 "applicationAttempt", "durationSec", "result", "privateThumbnail");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> embeddedResult = (Map<String, Object>) activityResult.get("result");
+        assertThat(embeddedResult).containsOnlyKeys(
+                "schemaVersion", "videoSummary", "transcriptSegments", "scenes", "frameworkStages",
+                "overallStyle", "exportPrompt");
 
         ReferenceAnalysisPersistenceAck ack = activities.persistReferenceAnalysisResult(Map.of(
                 "schemaVersion", ReferenceIntelligenceTemporalContract.PERSIST_ANALYSIS_PAYLOAD_VERSION,
@@ -112,6 +117,9 @@ class ReferenceTemporalActivitiesTest {
                 "result", activityResult,
                 "timecodes", List.of()));
 
+        verify(referenceIntelligenceService).persistIndividualResultOutcome(
+                userId, referenceAnalysisId, ReferenceAnalysisV2Fixture.result(),
+                List.of(), persistenceAckId, null);
         assertThat(ack.status()).isEqualTo("APPLIED");
         assertThat(ack.resultStatus()).isEqualTo("COMPLETED");
         assertThat(ack.creditStatus()).isEqualTo("COMMITTED");

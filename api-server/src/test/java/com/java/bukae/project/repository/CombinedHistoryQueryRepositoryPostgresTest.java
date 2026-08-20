@@ -25,6 +25,7 @@ import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -32,6 +33,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -100,7 +102,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
         entityManager.flush();
         entityManager.clear();
 
-        Page<ReferenceAnalysis> history = referenceAnalysisRepository.findHistory(
+        Page<ReferenceAnalysis> history = referenceAnalysisRepository.findHistoryCreatedAtDesc(
                 userId, null, null, PageRequest.of(0, 20));
         assertThat(history.getTotalElements()).isEqualTo(2);
         assertThat(history.getContent())
@@ -114,6 +116,117 @@ class CombinedHistoryQueryRepositoryPostgresTest {
         assertThat(combined.getContent())
                 .extracting(CombinedHistoryRowProjection::getReferenceAnalysisId)
                 .containsExactlyInAnyOrder(completedV2.getReferenceAnalysisId(), nonterminal.getReferenceAnalysisId());
+    }
+
+    @Test
+    void nativeHistoryCreatedAtSort_isStableAcrossDirectionsAndPageBoundaries() {
+        UUID userId = persistUser();
+        ReferenceCategory category = persistCategory(userId, "history-sort");
+        LocalDateTime sameCreatedAt = LocalDateTime.of(2026, 8, 1, 12, 0);
+        UUID earlier = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID id1 = UUID.fromString("00000000-0000-0000-0000-000000000011");
+        UUID id2 = UUID.fromString("00000000-0000-0000-0000-000000000012");
+        UUID id3 = UUID.fromString("00000000-0000-0000-0000-000000000013");
+        UUID id4 = UUID.fromString("00000000-0000-0000-0000-000000000014");
+        UUID later = UUID.fromString("00000000-0000-0000-0000-000000000020");
+
+        persistCompletedV2(userId, earlier, sameCreatedAt.minusHours(1), Set.of());
+        persistCompletedV2(userId, id1, sameCreatedAt, Set.of(category));
+        persistCompletedV2(userId, id2, sameCreatedAt, Set.of());
+        persistCompletedV2(userId, id3, sameCreatedAt, Set.of());
+        persistCompletedV2(userId, id4, sameCreatedAt, Set.of());
+        persistCompletedV2(userId, later, sameCreatedAt.plusHours(1), Set.of());
+        entityManager.flush();
+        entityManager.clear();
+
+        Page<ReferenceAnalysis> ascPage0 = referenceAnalysisRepository.findHistoryCreatedAtAsc(
+                userId, null, null, PageRequest.of(0, 3, Sort.unsorted()));
+        Page<ReferenceAnalysis> ascPage1 = referenceAnalysisRepository.findHistoryCreatedAtAsc(
+                userId, null, null, PageRequest.of(1, 3, Sort.unsorted()));
+        Page<ReferenceAnalysis> descPage0 = referenceAnalysisRepository.findHistoryCreatedAtDesc(
+                userId, null, null, PageRequest.of(0, 3, Sort.unsorted()));
+        Page<ReferenceAnalysis> descPage1 = referenceAnalysisRepository.findHistoryCreatedAtDesc(
+                userId, null, null, PageRequest.of(1, 3, Sort.unsorted()));
+
+        assertThat(ascPage0.getTotalElements()).isEqualTo(6);
+        assertThat(ascPage1.getTotalElements()).isEqualTo(6);
+        assertThat(descPage0.getTotalElements()).isEqualTo(6);
+        assertThat(descPage1.getTotalElements()).isEqualTo(6);
+        assertThat(ascPage0.getContent()).extracting(ReferenceAnalysis::getReferenceAnalysisId)
+                .containsExactly(earlier, id1, id2);
+        assertThat(ascPage1.getContent()).extracting(ReferenceAnalysis::getReferenceAnalysisId)
+                .containsExactly(id3, id4, later);
+        assertThat(descPage0.getContent()).extracting(ReferenceAnalysis::getReferenceAnalysisId)
+                .containsExactly(later, id1, id2);
+        assertThat(descPage1.getContent()).extracting(ReferenceAnalysis::getReferenceAnalysisId)
+                .containsExactly(id3, id4, earlier);
+
+        List<UUID> ascIds = new ArrayList<>();
+        ascIds.addAll(ascPage0.getContent().stream().map(ReferenceAnalysis::getReferenceAnalysisId).toList());
+        ascIds.addAll(ascPage1.getContent().stream().map(ReferenceAnalysis::getReferenceAnalysisId).toList());
+        List<UUID> descIds = new ArrayList<>();
+        descIds.addAll(descPage0.getContent().stream().map(ReferenceAnalysis::getReferenceAnalysisId).toList());
+        descIds.addAll(descPage1.getContent().stream().map(ReferenceAnalysis::getReferenceAnalysisId).toList());
+        assertThat(ascIds).containsExactly(earlier, id1, id2, id3, id4, later).doesNotHaveDuplicates();
+        assertThat(descIds).containsExactly(later, id1, id2, id3, id4, earlier).doesNotHaveDuplicates();
+
+        Page<ReferenceAnalysis> completedOnly = referenceAnalysisRepository.findHistoryCreatedAtAsc(
+                userId, "COMPLETED", null, PageRequest.of(0, 20, Sort.unsorted()));
+        assertThat(completedOnly.getTotalElements()).isEqualTo(6);
+        Page<ReferenceAnalysis> categoryFiltered = referenceAnalysisRepository.findHistoryCreatedAtAsc(
+                userId, null, category.getCategoryId(), PageRequest.of(0, 20, Sort.unsorted()));
+        assertThat(categoryFiltered.getTotalElements()).isEqualTo(1);
+        assertThat(categoryFiltered.getContent()).extracting(ReferenceAnalysis::getReferenceAnalysisId)
+                .containsExactly(id1);
+    }
+
+    private void persistCompletedV2(
+            UUID userId,
+            UUID referenceAnalysisId,
+            LocalDateTime createdAt,
+            Set<ReferenceCategory> categories
+    ) {
+        ReferenceAnalysis analysis = ReferenceAnalysis.create(
+                userId,
+                UUID.randomUUID(),
+                "https://youtu.be/sort-" + referenceAnalysisId,
+                "YOUTUBE",
+                "sort-" + referenceAnalysisId,
+                "sort-" + referenceAnalysisId,
+                null,
+                "history-sort-" + referenceAnalysisId,
+                categories);
+        analysis.authorizeMetadata(1.5d, List.of());
+        analysis.markPersisting();
+        analysis.complete(ReferenceAnalysisV2Fixture.result());
+        entityManager.persist(analysis);
+        entityManager.flush();
+        entityManager.createNativeQuery("""
+                DELETE FROM reference_analysis_categories
+                WHERE reference_analysis_id = :generatedId
+                """)
+                .setParameter("generatedId", analysis.getReferenceAnalysisId())
+                .executeUpdate();
+        entityManager.createNativeQuery("""
+                UPDATE reference_analyses
+                SET reference_analysis_id = :referenceAnalysisId,
+                    created_at = :createdAt,
+                    updated_at = :createdAt
+                WHERE reference_analysis_id = :generatedId
+                """)
+                .setParameter("referenceAnalysisId", referenceAnalysisId)
+                .setParameter("createdAt", createdAt)
+                .setParameter("generatedId", analysis.getReferenceAnalysisId())
+                .executeUpdate();
+        for (ReferenceCategory category : categories) {
+            entityManager.createNativeQuery("""
+                    INSERT INTO reference_analysis_categories(category_id, reference_analysis_id)
+                    VALUES (:categoryId, :referenceAnalysisId)
+                    """)
+                    .setParameter("categoryId", category.getCategoryId())
+                    .setParameter("referenceAnalysisId", referenceAnalysisId)
+                    .executeUpdate();
+        }
     }
 
     @Test

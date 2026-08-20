@@ -27,6 +27,13 @@ grep -Fq '[[ -z "${COMMAND_ID}"' "$WORKFLOW_FILE" || fail "empty command-id guar
 grep -Fq '"${COMMAND_ID}" == "None"' "$WORKFLOW_FILE" || fail "None command-id guard is missing"
 grep -Fq '"${COMMAND_ID}" == "null"' "$WORKFLOW_FILE" || fail "null command-id guard is missing"
 grep -Fq 'aws ssm get-command-invocation' "$WORKFLOW_FILE" || fail "bounded polling was removed"
+grep -Fq -- '--timeout-seconds 900' "$WORKFLOW_FILE" || fail "SSM remote timeout must be 900 seconds"
+grep -Fq 'SSM_COMMAND_TIMEOUT_SECONDS=900' "$WORKFLOW_FILE" || fail "SSM timeout contract variable is missing"
+grep -Fq 'SSM_POLL_WINDOW_SECONDS=960' "$WORKFLOW_FILE" || fail "SSM polling window must be 960 seconds"
+grep -Fq 'SSM_POLL_WINDOW_EXPIRED command_id=' "$WORKFLOW_FILE" || fail "SSM observation timeout marker is missing"
+if grep -Fq 'DEADLINE=$((SECONDS + 300))' "$WORKFLOW_FILE"; then
+  fail "SSM polling window remains 300 seconds"
+fi
 if grep -Fq 'aws ssm ' "$PARAMETER_BUILDER"; then
   fail "parameter builder must not call AWS"
 fi
@@ -65,26 +72,111 @@ grep -Fq 'API_DEPLOY_ROLLBACK_ATTEMPTED' "$PARAMETER_BUILDER" || fail "API rollb
 grep -Fq 'API_DEPLOY_ROLLBACK_RESTORED' "$PARAMETER_BUILDER" || fail "API rollback restored marker is missing"
 grep -Fq 'API_DEPLOY_ROLLBACK_FAILED reason=' "$PARAMETER_BUILDER" || fail "API rollback failure marker is missing"
 grep -Fq 'API_DEPLOY_ROLLBACK_FAILED reason=FAILED_CONTAINER_REMOVE' "$PARAMETER_BUILDER" || fail "failed-container removal marker is missing"
+grep -Fq 'API_DEPLOY_ROLLBACK_FAILED reason=RESTORED_HEALTH' "$PARAMETER_BUILDER" || fail "restored health failure marker is missing"
 grep -Fq 'API_DEPLOY_FIRST_DEPLOY_NO_PREVIOUS_IMAGE' "$PARAMETER_BUILDER" || fail "first-deploy no-rollback marker is missing"
 grep -Fq 'fail_api_deploy start_command' "$PARAMETER_BUILDER" || fail "start failure must enter rollback"
 grep -Fq 'fail_api_deploy docker_health' "$PARAMETER_BUILDER" || fail "Docker health failure must enter rollback"
 grep -Fq 'fail_api_deploy api_liveness' "$PARAMETER_BUILDER" || fail "API liveness failure must enter rollback"
 grep -Fq 'fail_api_deploy reference_readiness' "$PARAMETER_BUILDER" || fail "Reference readiness failure must enter rollback"
-grep -Fq -- '--env-file /tmp/bukae-api-old.env "$OLD_IMAGE"' "$PARAMETER_BUILDER" || fail "rollback must restore the old image with the old env"
-if grep -Fq -- '--env-file /tmp/bukae-api.env "$OLD_IMAGE"' "$PARAMETER_BUILDER"; then
-  fail "rollback must not run the old image with the new V2 env"
+grep -Fq 'REFERENCE_READINESS_MARKERS=' "$PARAMETER_BUILDER" || fail "readiness diagnostic marker capture is missing"
+grep -Fq 'API_DEPLOY_READINESS_SNAPSHOT' "$PARAMETER_BUILDER" || fail "readiness snapshot marker is missing"
+grep -Fq 'API_DEPLOY_READINESS_QUEUE' "$PARAMETER_BUILDER" || fail "readiness queue marker is missing"
+for readiness_field in queueName queueType owner readinessRequired observationStatus pollerSeen fresh latestLastAccessAt cutoffAt; do
+  grep -Fq "$readiness_field" "$PARAMETER_BUILDER" || fail "readiness diagnostic field is missing: $readiness_field"
+done
+for readiness_queue in reference-intelligence-lifecycle reference-intelligence-persistence reference-intelligence-analysis; do
+  grep -Fq "$readiness_queue" "$PARAMETER_BUILDER" || fail "required readiness queue is missing: $readiness_queue"
+done
+grep -Fq 'VALID_OBSERVATIONS = {"PASS", "QUERY_ERROR", "NOT_ATTEMPTED"}' "$PARAMETER_BUILDER" || fail "readiness observation status enum is missing"
+grep -Fq 'component = body["components"]["temporalDispatchReadiness"]' "$PARAMETER_BUILDER" || fail "Actuator V3 nested readiness component is missing"
+grep -Fq 'component_status = component["status"]' "$PARAMETER_BUILDER" || fail "Actuator V3 nested readiness status validation is missing"
+grep -Fq 'details = component["details"]' "$PARAMETER_BUILDER" || fail "Actuator V3 nested readiness details path is missing"
+grep -Fq 'body.get("status") != "UP"' "$PARAMETER_BUILDER" || fail "hard wrapper and nested readiness status gate is missing"
+if grep -Fq 'body["details"]' "$PARAMETER_BUILDER"; then
+  fail "readiness parser must not read top-level details"
+fi
+grep -Fq 'REFERENCE_READINESS_PARSE_FAILED=1' "$PARAMETER_BUILDER" || fail "readiness parser fail-closed marker is missing"
+grep -Fq 'date -u +%Y-%m-%dT%H:%M:%SZ' "$PARAMETER_BUILDER" || fail "readiness parser fallback timestamp is missing"
+grep -Fq 'REFERENCE_READINESS_DEADLINE_MS=120000' "$PARAMETER_BUILDER" || fail "hard total readiness deadline is missing"
+grep -Fq 'reference_readiness_monotonic_ms()' "$PARAMETER_BUILDER" || fail "monotonic readiness clock is missing"
+grep -Fq 'REQUEST_TIMEOUT_MS=$(( REFERENCE_READINESS_REMAINING_MS < 5000 ? REFERENCE_READINESS_REMAINING_MS : 5000 ))' "$PARAMETER_BUILDER" || fail "bounded readiness request timeout is missing"
+grep -Fq 'REQUEST_TIMEOUT_SECONDS=$(awk -v ms="$REQUEST_TIMEOUT_MS"' "$PARAMETER_BUILDER" || fail "readiness request timeout conversion is missing"
+grep -Fq 'SLEEP_SECONDS=$(awk -v ms="$SLEEP_MS"' "$PARAMETER_BUILDER" || fail "readiness sleep conversion is missing"
+grep -Fq 'API_DEPLOY_READINESS_RETRY attempt=' "$PARAMETER_BUILDER" || fail "readiness retry marker is missing"
+grep -Fq 'API_DEPLOY_READINESS_TIMEOUT attempt=' "$PARAMETER_BUILDER" || fail "readiness timeout marker is missing"
+grep -Fq 'not_up' "$PARAMETER_BUILDER" || fail "not_up retry reason is missing"
+grep -Fq 'transport' "$PARAMETER_BUILDER" || fail "transport retry reason is missing"
+grep -Fq 'empty' "$PARAMETER_BUILDER" || fail "empty retry reason is missing"
+grep -Fq 'schema' "$PARAMETER_BUILDER" || fail "schema retry reason is missing"
+if grep -Fq 'REFERENCE_READINESS=$(sudo docker exec' "$PARAMETER_BUILDER"; then
+  fail "reference readiness must not remain a single unbounded request"
+fi
+grep -Fq 'REFERENCE_READINESS_HTTP_STATUS=$(timeout' "$PARAMETER_BUILDER" || fail "host curl readiness status capture is missing"
+grep -Fq 'curl --silent --show-error --output "$REFERENCE_READINESS_BODY_FILE" --write-out '\''%{http_code}'\''' "$PARAMETER_BUILDER" \
+  || fail "host curl readiness body/status capture is missing"
+if grep -F 'actuator/health/reference-analysis' "$PARAMETER_BUILDER" | grep -Eq 'docker exec|wget'; then
+  fail "reference readiness must use host curl rather than container wget"
+fi
+
+readiness_budget_fixture_start_ms=1000000
+readiness_budget_fixture_now_ms=1001250
+readiness_budget_fixture_remaining_ms=$((120000 - (readiness_budget_fixture_now_ms - readiness_budget_fixture_start_ms)))
+[[ "$readiness_budget_fixture_remaining_ms" -eq 118750 ]] || fail "readiness remaining budget fixture is invalid"
+readiness_request_timeout_fixture_ms=$(( readiness_budget_fixture_remaining_ms < 5000 ? readiness_budget_fixture_remaining_ms : 5000 ))
+[[ "$readiness_request_timeout_fixture_ms" -eq 5000 ]] || fail "readiness request timeout fixture is invalid"
+readiness_sleep_fixture_ms=$(( readiness_budget_fixture_remaining_ms < 3000 ? readiness_budget_fixture_remaining_ms : 3000 ))
+[[ "$readiness_sleep_fixture_ms" -eq 3000 ]] || fail "readiness sleep fixture is invalid"
+readiness_boundary_fixture_remaining_ms=250
+readiness_boundary_timeout_fixture_ms=$(( readiness_boundary_fixture_remaining_ms < 5000 ? readiness_boundary_fixture_remaining_ms : 5000 ))
+readiness_boundary_sleep_fixture_ms=$(( readiness_boundary_fixture_remaining_ms < 3000 ? readiness_boundary_fixture_remaining_ms : 3000 ))
+[[ "$readiness_boundary_timeout_fixture_ms" -eq 250 && "$readiness_boundary_sleep_fixture_ms" -eq 250 ]] || fail "readiness boundary conversion fixture is invalid"
+
+readiness_v3_schema='type == "object" and (.status | IN("UP", "OUT_OF_SERVICE")) and (.components.temporalDispatchReadiness.status | IN("UP", "OUT_OF_SERVICE")) and (.status == .components.temporalDispatchReadiness.status) and (.components.temporalDispatchReadiness.details | type == "object")'
+readiness_v3_up_fixture='{"status":"UP","components":{"temporalDispatchReadiness":{"status":"UP","details":{"queues":[]}}}}'
+readiness_v3_missing_component_fixture='{"status":"UP","components":{}}'
+readiness_v3_malformed_details_fixture='{"status":"UP","components":{"temporalDispatchReadiness":{"status":"UP","details":"invalid"}}}'
+readiness_v3_degraded_component_fixture='{"status":"UP","components":{"temporalDispatchReadiness":{"status":"OUT_OF_SERVICE","details":{"queues":[]}}}}'
+jq -e "$readiness_v3_schema" <<<"$readiness_v3_up_fixture" >/dev/null || fail "valid Actuator V3 wrapper/nested readiness fixture was rejected"
+if jq -e "$readiness_v3_schema" <<<"$readiness_v3_missing_component_fixture" >/dev/null; then
+  fail "missing Actuator V3 nested readiness component was accepted"
+fi
+if jq -e "$readiness_v3_schema" <<<"$readiness_v3_malformed_details_fixture" >/dev/null; then
+  fail "malformed Actuator V3 nested readiness details were accepted"
+fi
+if jq -e "$readiness_v3_schema" <<<"$readiness_v3_degraded_component_fixture" >/dev/null; then
+  fail "mismatched Actuator V3 wrapper/nested readiness status was accepted"
+fi
+if jq -e '.status == "UP" and .components.temporalDispatchReadiness.status == "UP"' <<<"$readiness_v3_degraded_component_fixture" >/dev/null; then
+  fail "degraded Actuator V3 nested readiness status passed the hard gate"
+fi
+grep -Fq 'APP_TEMPORAL_REFERENCE_V2_ENABLED=true' "$PARAMETER_BUILDER" || fail "candidate V2 env flag is missing"
+grep -Fq 'OLD_QUARANTINE_NAME=' "$PARAMETER_BUILDER" || fail "previous container quarantine name is missing"
+grep -Fq 'API_DEPLOY_PREVIOUS_QUARANTINED name=' "$PARAMETER_BUILDER" || fail "previous container quarantine marker is missing"
+grep -Fq 'sudo docker rename bukae-api-server "$OLD_QUARANTINE_NAME"' "$PARAMETER_BUILDER" || fail "previous container rename is missing"
+grep -Fq 'sudo docker rename "$OLD_QUARANTINE_NAME" bukae-api-server' "$PARAMETER_BUILDER" || fail "previous container restore rename is missing"
+grep -Fq 'sudo docker start bukae-api-server' "$PARAMETER_BUILDER" || fail "previous container restore start is missing"
+grep -Fq 'API_DEPLOY_PREVIOUS_REMOVED container=' "$PARAMETER_BUILDER" || fail "previous container removal marker is missing"
+grep -Fq 'DEPLOY_EVIDENCE_DIR=' "$PARAMETER_BUILDER" || fail "deployment evidence directory is missing"
+grep -Fq 'sudo chmod 600 "$DEPLOY_EVIDENCE_DIR/old.inspect.json" "$DEPLOY_EVIDENCE_DIR/old.env" "$DEPLOY_EVIDENCE_DIR/old.log"' "$PARAMETER_BUILDER" || fail "old env evidence permissions are missing"
+if grep -Fq '/tmp/bukae-api-old.env' "$PARAMETER_BUILDER"; then
+  fail "fixed old env path must not be used"
 fi
 grep -Fq "API_IMAGE_REPOSITORY='__API_IMAGE__'" "$PARAMETER_BUILDER" || fail "API image repository retention scope is missing"
 grep -Fq "API_IMAGE_DEPLOYED_REF=\"\${API_IMAGE_REPOSITORY}:__API_IMAGE_TAG__\"" "$PARAMETER_BUILDER" || fail "deployed API image reference is missing"
 grep -Fq "sudo docker inspect --format='{{.Image}}' bukae-api-server" "$PARAMETER_BUILDER" || fail "running API image identity check is missing"
 grep -Fq "sudo docker image inspect --format='{{.Id}}' \"\${API_IMAGE_DEPLOYED_REF}\"" "$PARAMETER_BUILDER" || fail "deployed API image identity check is missing"
-grep -Fq "sudo docker image ls --no-trunc --format '{{.Repository}} {{.ID}}' \"\${API_IMAGE_REPOSITORY}\"" "$PARAMETER_BUILDER" || fail "repository-scoped API image listing is missing"
-grep -Fq 'sudo docker container ls -aq --filter "ancestor=${API_RETENTION_CANDIDATE_ID}"' "$PARAMETER_BUILDER" || fail "API image in-use preflight is missing"
-grep -Fq 'sudo docker image rm "${API_RETENTION_CANDIDATE_ID}"' "$PARAMETER_BUILDER" || fail "non-force API image removal is missing"
+grep -Fq 'sudo docker container ls -aq --filter "ancestor=${OLD_IMAGE_ID}"' "$PARAMETER_BUILDER" || fail "superseded image in-use preflight is missing"
+grep -Fq 'sudo docker image rm "$OLD_IMAGE"' "$PARAMETER_BUILDER" || fail "exact superseded API image removal is missing"
 grep -Fq 'API_IMAGE_RETENTION=PASS removed_image_count=${API_IMAGES_REMOVED}' "$PARAMETER_BUILDER" || fail "API image retention success marker is missing"
-grep -Fq 'API_IMAGE_RETENTION=BLOCKED reason=RUNNING_IMAGE_MISMATCH' "$PARAMETER_BUILDER" || fail "running image mismatch marker is missing"
 grep -Fq 'API_IMAGE_RETENTION=BLOCKED reason=IMAGE_IN_USE' "$PARAMETER_BUILDER" || fail "image-in-use marker is missing"
 grep -Fq 'API_IMAGE_RETENTION=BLOCKED reason=IMAGE_REMOVE_FAILED' "$PARAMETER_BUILDER" || fail "image removal failure marker is missing"
+grep -Fq 'API_IMAGE_RETENTION=BLOCKED reason=RUNNING_IMAGE_MISMATCH' "$PARAMETER_BUILDER" || fail "running image mismatch marker is missing"
+if grep -Fq 'API_RETENTION_CANDIDATE_ID' "$PARAMETER_BUILDER"; then
+  fail "retention must not iterate over the whole repository"
+fi
+if grep -Fq 'docker image ls --no-trunc' "$PARAMETER_BUILDER"; then
+  fail "retention must not scan and remove the whole repository"
+fi
 if grep -Fq 'docker image prune' "$PARAMETER_BUILDER"; then
   fail "broad Docker image prune must not be used for API retention"
 fi
@@ -136,6 +228,145 @@ done
 export TEMPORAL_TARGET_HOST=127.0.0.1:7233
 
 parameters_json=$($PARAMETER_BUILDER)
+
+fixture_tmp_dir=$(mktemp -d)
+fixture_port_file="$fixture_tmp_dir/port"
+fixture_body_file="$fixture_tmp_dir/body"
+fixture_pid=
+cleanup_fixture() {
+  if [ -n "$fixture_pid" ]; then kill "$fixture_pid" >/dev/null 2>&1 || true; fi
+  rm -rf "$fixture_tmp_dir"
+}
+trap cleanup_fixture EXIT
+python3 - "$fixture_port_file" "$fixture_body_file" <<'PY' &
+import json
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+port_path, body_path = sys.argv[1:]
+payload = {
+    "status": "OUT_OF_SERVICE",
+    "components": {
+        "temporalDispatchReadiness": {
+            "status": "OUT_OF_SERVICE",
+            "details": {
+                "code": "BACKEND_WORKER_NOT_READY",
+                "masterGate": True,
+                "referenceV2Gate": True,
+                "latch": False,
+                "observedAt": "2026-08-19T08:45:44.123Z",
+                "backendWorkerStarted": False,
+                "temporalGetSystemInfo": "NOT_ATTEMPTED",
+                "queues": [
+                    {"queueName": "reference-intelligence-lifecycle", "queueType": "WORKFLOW", "owner": "BACKEND", "readinessRequired": True, "observationStatus": "NOT_ATTEMPTED", "pollerSeen": False, "fresh": False, "latestLastAccessAt": None, "cutoffAt": "2026-08-19T08:45:14.123Z"},
+                    {"queueName": "reference-intelligence-persistence", "queueType": "ACTIVITY", "owner": "BACKEND", "readinessRequired": True, "observationStatus": "NOT_ATTEMPTED", "pollerSeen": False, "fresh": False, "latestLastAccessAt": None, "cutoffAt": "2026-08-19T08:45:14.123Z"},
+                    {"queueName": "reference-intelligence-analysis", "queueType": "ACTIVITY", "owner": "AI", "readinessRequired": True, "observationStatus": "NOT_ATTEMPTED", "pollerSeen": False, "fresh": False, "latestLastAccessAt": None, "cutoffAt": "2026-08-19T08:45:14.123Z"},
+                ],
+            },
+        },
+    },
+}
+body = json.dumps(payload, separators=(",", ":"))
+open(body_path, "w", encoding="utf-8").write(body)
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        response = open(body_path, encoding="utf-8").read().encode()
+        self.send_response(503)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(response)))
+        self.end_headers()
+        self.wfile.write(response)
+
+    def log_message(self, *_args):
+        pass
+
+server = HTTPServer(("127.0.0.1", 0), Handler)
+open(port_path, "w", encoding="utf-8").write(str(server.server_port))
+server.handle_request()
+PY
+fixture_pid=$!
+for _ in $(seq 1 50); do [ -s "$fixture_port_file" ] && break; sleep 0.02; done
+[ -s "$fixture_port_file" ] || fail "503 fixture server did not start"
+fixture_port=$(cat "$fixture_port_file")
+emitted_fetch_index=$(jq -r '.commands | to_entries | map(select(.value | contains("REFERENCE_READINESS_HTTP_STATUS=$(timeout"))) | .[0].key // empty' <<<"$parameters_json")
+[ -n "$emitted_fetch_index" ] || fail "emitted host curl readiness fragment is missing"
+emitted_fetch_command=$(jq -r --argjson index "$emitted_fetch_index" '.commands[$index:($index + 6)] | join("\n")' <<<"$parameters_json")
+fixture_fetch_command=${emitted_fetch_command//127.0.0.1:8080/127.0.0.1:${fixture_port}}
+REFERENCE_READINESS_BODY_FILE=$(mktemp)
+REQUEST_TIMEOUT_SECONDS=5.000
+eval "$fixture_fetch_command"
+fixture_body=$(cat "$fixture_body_file")
+[[ "$REFERENCE_READINESS_REQUEST_EXIT" -eq 0 ]] || fail "503 fixture curl transport failed"
+[[ "$REFERENCE_READINESS_HTTP_STATUS" == "503" ]] || fail "503 fixture status was not preserved: $REFERENCE_READINESS_HTTP_STATUS"
+[[ "$REFERENCE_READINESS" == "$fixture_body" ]] || fail "503 fixture body was not preserved exactly"
+[[ "$REFERENCE_READINESS" == *'"status":"OUT_OF_SERVICE"'* ]] || fail "503 fixture body is not the expected Actuator response"
+if jq -e '.status == "UP" and .components.temporalDispatchReadiness.status == "UP"' <<<"$REFERENCE_READINESS" >/dev/null; then
+  fail "HTTP 503 fixture crossed the hard readiness gate"
+fi
+rm -f "$REFERENCE_READINESS_BODY_FILE"
+REFERENCE_READINESS_BODY_FILE=
+wait "$fixture_pid"
+fixture_pid=
+
+readiness_v3_up_fixture='{"status":"UP","components":{"temporalDispatchReadiness":{"status":"UP","details":{"code":"TEMPORAL_DISPATCH_READY","masterGate":true,"referenceV2Gate":true,"latch":true,"observedAt":"2026-08-19T08:45:44.123Z","backendWorkerStarted":true,"temporalGetSystemInfo":"PASS","queues":[{"queueName":"reference-intelligence-lifecycle","queueType":"WORKFLOW","owner":"BACKEND","readinessRequired":true,"observationStatus":"PASS","pollerSeen":true,"fresh":true,"latestLastAccessAt":"2026-08-19T08:45:39.123Z","cutoffAt":"2026-08-19T08:45:14.123Z"},{"queueName":"reference-intelligence-persistence","queueType":"ACTIVITY","owner":"BACKEND","readinessRequired":true,"observationStatus":"PASS","pollerSeen":true,"fresh":true,"latestLastAccessAt":"2026-08-19T08:45:39.123Z","cutoffAt":"2026-08-19T08:45:14.123Z"},{"queueName":"reference-intelligence-analysis","queueType":"ACTIVITY","owner":"AI","readinessRequired":true,"observationStatus":"PASS","pollerSeen":true,"fresh":true,"latestLastAccessAt":"2026-08-19T08:45:39.123Z","cutoffAt":"2026-08-19T08:45:14.123Z"}]}}}}'
+if jq -r '.commands[]' <<<"$parameters_json" | grep -Eq '(^|[[:space:]])jq([[:space:]]|$)'; then
+  fail "emitted deployment command still requires jq at runtime"
+fi
+readiness_parser_file="$fixture_tmp_dir/readiness-parser.py"
+readiness_up_check_file="$fixture_tmp_dir/readiness-up-check.py"
+emitted_command_file="$fixture_tmp_dir/emitted-command.sh"
+jq -r '.commands[]' <<<"$parameters_json" > "$emitted_command_file"
+python3 - "$readiness_parser_file" "$readiness_up_check_file" "$emitted_command_file" <<'PY'
+import sys
+
+command = open(sys.argv[3], encoding="utf-8").read()
+needle = "python3 - \"$REFERENCE_READINESS_BODY_FILE\" 2>/dev/null <<'PY'\n"
+starts = []
+offset = 0
+while True:
+    position = command.find(needle, offset)
+    if position < 0:
+        break
+    starts.append(position + len(needle))
+    offset = position + len(needle)
+if len(starts) < 2:
+    raise SystemExit("emitted Python readiness programs are missing")
+parser_start = starts[0]
+parser_end = command.find("\nPY\n", parser_start)
+up_start = starts[-1]
+up_end = command.find("\nPY\n", up_start)
+if parser_end < 0 or up_end < 0:
+    raise SystemExit("emitted Python readiness program terminator is missing")
+with open(sys.argv[1], "w", encoding="utf-8") as parser_file:
+    parser_file.write(command[parser_start:parser_end] + "\n")
+with open(sys.argv[2], "w", encoding="utf-8") as up_file:
+    up_file.write(command[up_start:up_end] + "\n")
+PY
+runtime_bin=$(mktemp -d)
+runtime_python=$(command -v python3)
+ln -s "$runtime_python" "$runtime_bin/python3"
+readiness_up_body_file=$(mktemp)
+printf '%s' "$readiness_v3_up_fixture" > "$readiness_up_body_file"
+PATH="$runtime_bin" python3 "$readiness_parser_file" "$readiness_up_body_file" > "$runtime_bin/up.markers" \
+  || fail "emitted Python readiness parser rejected valid UP fixture"
+grep -Fq 'API_DEPLOY_READINESS_SNAPSHOT code=TEMPORAL_DISPATCH_READY' "$runtime_bin/up.markers" \
+  || fail "emitted Python readiness parser did not produce the UP snapshot marker"
+[[ "$(grep -Fc 'API_DEPLOY_READINESS_QUEUE queueName=' "$runtime_bin/up.markers")" -eq 3 ]] \
+  || fail "emitted Python readiness parser did not produce all three queue markers"
+PATH="$runtime_bin" python3 "$readiness_up_check_file" "$readiness_up_body_file" \
+  || fail "emitted Python UP check rejected valid UP fixture"
+printf '%s' "$fixture_body" > "$readiness_up_body_file"
+if PATH="$runtime_bin" python3 "$readiness_up_check_file" "$readiness_up_body_file"; then
+  fail "emitted Python UP check accepted blocked/OUT_OF_SERVICE fixture"
+fi
+printf '%s' '{"status":"UP","components":' > "$readiness_up_body_file"
+if PATH="$runtime_bin" python3 "$readiness_parser_file" "$readiness_up_body_file" >/dev/null 2>&1; then
+  fail "emitted Python parser accepted malformed fixture"
+fi
+rm -rf "$runtime_bin" "$readiness_up_body_file"
+runtime_bin=
+readiness_up_body_file=
 jq -e '
   type == "object"
   and (.commands | type == "array")
@@ -154,7 +385,10 @@ jq -e '
     and any($commands[]; contains("SMOKE_CHECK_SOURCE_SYNC=INVOKING"))
     and any($commands[]; contains("APP_TEMPORAL_DISPATCH_ENABLED=true"))
     and any($commands[]; contains("APP_TEMPORAL_REFERENCE_V2_ENABLED=true"))
-    and any($commands[]; contains("--env-file /tmp/bukae-api-old.env"))
+    and any($commands[]; contains("APP_TEMPORAL_REFERENCE_V2_ENABLED=true"))
+    and any($commands[]; contains("API_DEPLOY_PREVIOUS_QUARANTINED name="))
+    and any($commands[]; contains("API_DEPLOY_PREVIOUS_REMOVED container="))
+    and any($commands[]; contains("DEPLOY_EVIDENCE_DIR="))
     and any($commands[]; contains("API_DEPLOY_ROLLBACK_ATTEMPTED"))
     and any($commands[]; contains("API_DEPLOY_ROLLBACK_RESTORED"))
     and any($commands[]; contains("API_DEPLOY_ROLLBACK_FAILED reason="))
@@ -176,9 +410,8 @@ jq -e '
     and any($commands[]; contains("API_IMAGE_RETENTION=BLOCKED reason=RUNNING_IMAGE_MISMATCH"))
     and any($commands[]; contains("API_IMAGE_RETENTION=BLOCKED reason=IMAGE_IN_USE"))
     and any($commands[]; contains("API_IMAGE_RETENTION=BLOCKED reason=IMAGE_REMOVE_FAILED"))
-    and any($commands[]; contains("docker image ls --no-trunc"))
     and any($commands[]; contains("docker container ls -aq --filter"))
-    and any($commands[]; contains("docker image rm \"${API_RETENTION_CANDIDATE_ID}\""))
+    and any($commands[]; contains("docker image rm \"$OLD_IMAGE\""))
     and ([$commands[] | select(contains("docker image prune"))] | length == 0)
     and ([$commands[] | select(test("docker image rm[[:space:]]+(-f|--force)"))] | length == 0))
 ' <<<"$parameters_json" >/dev/null || fail "builder emitted invalid or incomplete source-sync contract"
@@ -188,11 +421,20 @@ command_index() {
   jq -r --arg marker "$marker" '.commands | to_entries | map(select(.value | contains($marker)) | .key) | .[0] // empty' <<<"$parameters_json"
 }
 
+command_index_last() {
+  local marker="$1"
+  jq -r --arg marker "$marker" '.commands | to_entries | map(select(.value | contains($marker)) | .key) | .[-1] // empty' <<<"$parameters_json"
+}
+
 lock_index=$(command_index 'Backend deployment lock acquired')
 health_index=$(command_index 'API health check passed: docker=$DOCKER_HEALTH')
-readiness_index=$(command_index 'REFERENCE_ANALYSIS_READINESS=')
+readiness_index=$(command_index "echo 'REFERENCE_ANALYSIS_READINESS=PASS'")
+readiness_body_index=$(command_index 'REFERENCE_READINESS_HTTP_STATUS=$(timeout')
+readiness_marker_index=$(command_index_last 'REFERENCE_READINESS_MARKERS=')
+readiness_parser_failure_index=$(command_index_last 'REFERENCE_READINESS_PARSE_FAILED=1')
 temporal_precheck_index=$(command_index 'TEMPORAL_PRECHECK=PASS')
 api_stop_index=$(command_index 'sudo docker stop bukae-api-server')
+quarantine_index=$(command_index 'API_DEPLOY_PREVIOUS_QUARANTINED name=')
 api_start_index=$(command_index '--env-file /tmp/bukae-api.env')
 stage_index=$(command_index 'SMOKE_CHECK_SOURCE_SYNC=STAGED')
 staged_digest_index=$(command_index 'SMOKE_CHECK_SOURCE_SYNC=STAGED_SHA256_VERIFIED')
@@ -208,12 +450,14 @@ reference_failure_index=$(command_index 'fail_api_deploy reference_readiness')
 rollback_index=$(command_index 'API_DEPLOY_ROLLBACK_ATTEMPTED')
 rollback_remove_index=$(command_index 'sudo docker rm -f bukae-api-server >/dev/null 2>&1 || true')
 removal_check_index=$(command_index 'REMOVAL_INSPECT_STATUS=0')
-previous_state_index=$(command_index 'if [ -z "$OLD_IMAGE" ] || [ ! -s /tmp/bukae-api-old.env ]; then')
+previous_state_index=$(command_index 'if [ -z "$OLD_IMAGE" ] || [ "$OLD_QUARANTINED" != "1" ]; then')
 first_deploy_index=$(command_index 'API_DEPLOY_FIRST_DEPLOY_NO_PREVIOUS_IMAGE')
 rollback_restored_index=$(command_index 'API_DEPLOY_ROLLBACK_RESTORED')
+previous_remove_index=$(command_index 'API_DEPLOY_PREVIOUS_REMOVED container=')
+image_remove_index=$(command_index 'sudo docker image rm "$OLD_IMAGE"')
 [[ "$(grep -Ec 'fail_api_deploy (start_command|docker_health|api_liveness|reference_readiness)' "$PARAMETER_BUILDER")" == "4" ]] || fail "all four deployment failure sites must use the common rollback path"
-[[ -n "$lock_index" && -n "$health_index" && -n "$readiness_index" && -n "$temporal_precheck_index" && -n "$api_stop_index" && -n "$api_start_index" && -n "$start_failure_index" && -n "$health_failure_index" && -n "$liveness_index" && -n "$liveness_failure_index" && -n "$reference_failure_index" && -n "$rollback_index" && -n "$rollback_remove_index" && -n "$removal_check_index" && -n "$previous_state_index" && -n "$first_deploy_index" && -n "$rollback_restored_index" && -n "$stage_index" && -n "$staged_digest_index" && -n "$installed_digest_index" && -n "$smoke_index" && -n "$retention_index" ]] || fail "source-sync ordering markers are missing"
-(( lock_index < temporal_precheck_index && temporal_precheck_index < api_stop_index && api_stop_index < api_start_index && api_start_index < health_index && health_index < readiness_index && readiness_index < stage_index && stage_index < staged_digest_index && staged_digest_index < installed_digest_index && installed_digest_index < smoke_index && smoke_index < retention_index )) || fail "source-sync command order is invalid"
+[[ -n "$lock_index" && -n "$health_index" && -n "$readiness_index" && -n "$readiness_body_index" && -n "$readiness_marker_index" && -n "$readiness_parser_failure_index" && -n "$temporal_precheck_index" && -n "$api_stop_index" && -n "$quarantine_index" && -n "$api_start_index" && -n "$start_failure_index" && -n "$health_failure_index" && -n "$liveness_index" && -n "$liveness_failure_index" && -n "$reference_failure_index" && -n "$rollback_index" && -n "$rollback_remove_index" && -n "$removal_check_index" && -n "$previous_state_index" && -n "$first_deploy_index" && -n "$rollback_restored_index" && -n "$stage_index" && -n "$staged_digest_index" && -n "$installed_digest_index" && -n "$smoke_index" && -n "$retention_index" && -n "$previous_remove_index" && -n "$image_remove_index" ]] || fail "source-sync ordering markers are missing"
+(( lock_index < temporal_precheck_index && temporal_precheck_index < api_stop_index && api_stop_index <= quarantine_index && quarantine_index < api_start_index && api_start_index < health_index && health_index < readiness_body_index && readiness_body_index < readiness_marker_index && readiness_marker_index < readiness_index && readiness_parser_failure_index < reference_failure_index && readiness_index < stage_index && stage_index < staged_digest_index && staged_digest_index < installed_digest_index && installed_digest_index < smoke_index && smoke_index < image_remove_index && image_remove_index < previous_remove_index && previous_remove_index < retention_index )) || fail "source-sync command order is invalid"
 (( rollback_index < rollback_remove_index && rollback_remove_index < removal_check_index && removal_check_index < previous_state_index && previous_state_index < first_deploy_index && rollback_index < api_start_index && api_start_index <= start_failure_index && health_index < health_failure_index && health_index < liveness_index && liveness_index <= liveness_failure_index && liveness_index < readiness_index && readiness_index <= reference_failure_index && reference_failure_index < stage_index && rollback_restored_index > rollback_index )) || fail "health/readiness rollback control order is invalid"
 [[ "$(jq -r --arg marker "$smoke_invocation_marker" '[.commands[] | select(contains($marker))] | length' <<<"$parameters_json")" == "1" ]] || fail "smoke invocation must occur exactly once"
 [[ "$(jq -r '[.commands[] | select(contains("API_IMAGE_RETENTION=PASS removed_image_count=${API_IMAGES_REMOVED}"))] | length' <<<"$parameters_json")" == "1" ]] || fail "API image retention must occur exactly once"
