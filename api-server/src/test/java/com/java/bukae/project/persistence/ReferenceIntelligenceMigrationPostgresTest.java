@@ -45,6 +45,7 @@ class ReferenceIntelligenceMigrationPostgresTest {
                 statement.execute(Files.readString(Path.of("../ops/database/2026-08-14-reference-analysis-title-nullable.sql")));
                 statement.execute(Files.readString(Path.of("../ops/database/2026-08-01-reference-analysis-dispatch.sql")));
                 statement.execute(Files.readString(Path.of("../ops/database/2026-08-01-reference-gallery-contracts.sql")));
+                statement.execute(Files.readString(Path.of("../ops/database/2026-08-20-reference-artifact-entitlements.sql")));
             }
 
             UUID userId = UUID.randomUUID();
