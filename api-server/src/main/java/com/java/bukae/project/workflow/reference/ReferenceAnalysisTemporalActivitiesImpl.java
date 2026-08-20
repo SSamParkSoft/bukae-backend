@@ -76,10 +76,10 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
         UUID sourceId = uuid(request, "sourceId");
         UUID persistenceAckId = request.get("persistenceAckId") == null
                 ? UUID.randomUUID() : uuid(request, "persistenceAckId");
-        ActivityResultPayload payload = unwrapActivityResult(
-                map(request.get("result")), referenceAnalysisId, sourceId);
         ReferenceIntelligenceService.ReferencePersistenceOutcome outcome;
         try {
+            ActivityResultPayload payload = unwrapActivityResult(
+                    map(request.get("result")), referenceAnalysisId, sourceId);
             outcome = referenceIntelligenceService.persistIndividualResultOutcome(
                     userId,
                     referenceAnalysisId,
@@ -167,7 +167,7 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
         requireVersion(wrapper, ReferenceIntelligenceTemporalContract.ACTIVITY_RESULT_VERSION);
         requireKeys(wrapper, Set.of(
                 "schemaVersion", "referenceAnalysisId", "sourceId", "workflowId", "runId",
-                "applicationAttempt", "result", "privateThumbnail"));
+                "applicationAttempt", "durationSec", "result", "privateThumbnail"));
         if (!expectedReferenceAnalysisId.equals(uuid(wrapper, "referenceAnalysisId"))
                 || !expectedSourceId.equals(uuid(wrapper, "sourceId"))
                 || !StringUtils.hasText(string(wrapper.get("workflowId")))
@@ -179,6 +179,8 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
                 || (number.intValue() != 1 && number.intValue() != 2)) {
             throw new IllegalArgumentException("applicationAttempt must be 1 or 2");
         }
+        BigDecimal durationSec = com.java.bukae.project.service.ReferenceDurationCanonicalizer
+                .validateCanonical(wrapper.get("durationSec"));
         Map<String, Object> result = map(wrapper.get("result"));
         Map<String, Object> thumbnail = map(wrapper.get("privateThumbnail"));
         requireVersion(thumbnail, "reference-analysis-thumbnail.v1");
@@ -190,7 +192,7 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
         if (rawKey != null && !(rawKey instanceof String)) {
             throw new IllegalArgumentException("thumbnailStorageKey must be null or string");
         }
-        return new ActivityResultPayload(result, (String) rawKey);
+        return new ActivityResultPayload(result, (String) rawKey, durationSec);
     }
 
     private ReferenceFailure parseFailure(Object raw) {
@@ -261,6 +263,10 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
         return com.java.bukae.project.service.ReferenceDurationCanonicalizer.decimal(raw);
     }
 
-    private record ActivityResultPayload(Map<String, Object> result, String thumbnailStorageKey) {
+    private record ActivityResultPayload(
+            Map<String, Object> result,
+            String thumbnailStorageKey,
+            BigDecimal durationSec
+    ) {
     }
 }

@@ -4,6 +4,7 @@ import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
 import com.java.bukae.project.ReferenceAnalysisV2Fixture;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.entity.ReferenceFailure;
+import com.java.bukae.project.service.ReferenceDurationContractException;
 import com.java.bukae.project.service.ReferenceIntelligenceService;
 import com.java.bukae.project.workflow.reference.ReferenceAnalysisAuthorizationAck;
 import com.java.bukae.project.workflow.reference.ReferenceAnalysisFailureAck;
@@ -113,6 +114,43 @@ class ReferenceTemporalActivitiesTest {
     }
 
     @Test
+    void persistenceActivity_rejectsNonCanonicalOuterDurationBeforePersistence() {
+        ReferenceAnalysisTemporalActivitiesImpl activities =
+                new ReferenceAnalysisTemporalActivitiesImpl(referenceIntelligenceService);
+        UUID referenceAnalysisId = UUID.randomUUID();
+        UUID sourceId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID persistenceAckId = UUID.randomUUID();
+        when(referenceIntelligenceService.recordFailureOutcome(
+                eq(userId), eq(referenceAnalysisId), eq(ReferenceFailure.DURATION_CONTRACT_INVALID)))
+                .thenReturn(new ReferenceIntelligenceService.ReferenceFailureOutcome(
+                        response(referenceAnalysisId, sourceId, ReferenceAnalysisStatus.FAILED), "RELEASED"));
+
+        Map<String, Object> invalidWrapper = new java.util.LinkedHashMap<>(wrapper(referenceAnalysisId, sourceId));
+        invalidWrapper.put("durationSec", new BigDecimal("120.0001"));
+
+        ReferenceAnalysisPersistenceAck ack = activities.persistReferenceAnalysisResult(Map.of(
+                "schemaVersion", ReferenceIntelligenceTemporalContract.PERSIST_ANALYSIS_PAYLOAD_VERSION,
+                "referenceAnalysisId", referenceAnalysisId,
+                "sourceId", sourceId,
+                "userId", userId,
+                "persistenceAckId", persistenceAckId,
+                "stage", "PERSISTENCE",
+                "result", invalidWrapper,
+                "timecodes", List.of()));
+
+        assertThat(ack.status()).isEqualTo("TERMINAL");
+        assertThat(ack.error()).isEqualTo(ReferenceDurationContractException.PUBLIC_CODE);
+        org.mockito.Mockito.verify(referenceIntelligenceService).recordFailureOutcome(
+                userId, referenceAnalysisId, ReferenceFailure.DURATION_CONTRACT_INVALID);
+        org.mockito.Mockito.verify(referenceIntelligenceService, org.mockito.Mockito.never())
+                .persistIndividualResultOutcome(
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
     void failureActivity_mapsUnknownFailureToInternalAndReturnsTerminalReleaseAck() {
         ReferenceAnalysisTemporalActivitiesImpl activities =
                 new ReferenceAnalysisTemporalActivitiesImpl(referenceIntelligenceService);
@@ -162,6 +200,7 @@ class ReferenceTemporalActivitiesTest {
                 "workflowId", "reference-analysis:" + referenceAnalysisId,
                 "runId", "run-1",
                 "applicationAttempt", 1,
+                "durationSec", new BigDecimal("120.000"),
                 "result", ReferenceAnalysisV2Fixture.result(),
                 "privateThumbnail", privateThumbnail);
     }
