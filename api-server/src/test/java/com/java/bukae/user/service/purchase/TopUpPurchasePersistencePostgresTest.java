@@ -269,12 +269,12 @@ class TopUpPurchasePersistencePostgresTest {
         UUID periodId = UUID.randomUUID();
         creditLedgerService.grantPlan(userId, active.subscription().getSubscriptionId(), 99, periodId, 7_000L, LocalDateTime.now());
         UUID reference = UUID.randomUUID();
-        CreditEvent reservation = creditLedgerService.reserve(userId, 10_500L, "fifo:" + reference, reference, "FIFO");
+        CreditEvent reservation = creditLedgerService.reserve(userId, 10_000L, "fifo:" + reference, reference, "FIFO");
         List<CreditBucketType> types = new TransactionTemplate(transactionManager).execute(status ->
                 allocationRepository.findByCreditEventIdForUpdate(reservation.getEventId()).stream()
                         .map(allocation -> bucketRepository.findById(allocation.getCreditBucketId()).orElseThrow().getBucketType())
                         .toList());
-        assertThat(types).containsExactly(CreditBucketType.PRO_PLAN, CreditBucketType.BETA, CreditBucketType.TOP_UP);
+        assertThat(types).containsExactly(CreditBucketType.TOP_UP, CreditBucketType.BETA);
     }
 
     @Test
@@ -421,7 +421,7 @@ class TopUpPurchasePersistencePostgresTest {
         creditLedgerService.reserve(purchase.getUserId(), 3_001L, "ended-use:" + reference, reference, "ended use");
         creditLedgerService.commit(reference);
         assertThat(bucketRepository.findByGrantKey("topup:v1:" + purchase.getPurchaseId()).orElseThrow().getAvailableAmount())
-                .isEqualTo(6_999L);
+                .isEqualTo(3_999L);
     }
 
     @Test

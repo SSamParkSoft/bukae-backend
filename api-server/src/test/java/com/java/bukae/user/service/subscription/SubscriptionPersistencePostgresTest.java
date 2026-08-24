@@ -135,6 +135,7 @@ class SubscriptionPersistencePostgresTest {
                 "credit-policy-v1-phase2b.sql");
         assertThat(executePsql(phase2b, "/tmp/credit-policy-v1-phase2b.sql").getExitCode()).isZero();
         ensureRefundHoldSchema();
+        ensureReferenceRecoverySchema();
 
         UUID legacyUserId = createUser("phase2b");
         betaCreditGrantService.ensureGranted(legacyUserId);
@@ -173,6 +174,11 @@ class SubscriptionPersistencePostgresTest {
                 "2026-07-14-credit-policy-v1-phase3d-subscription-lifecycle.sql").normalize();
         var phase3dResult = executePsql(phase3d, "/tmp/credit-policy-v1-phase3d-subscription-lifecycle.sql");
         assertThat(phase3dResult.getExitCode()).withFailMessage(phase3dResult.getStderr()).isZero();
+        Path renewalSnapshot = Path.of(System.getProperty("user.dir"), "..", "ops", "database",
+                "2026-08-24-renewal-snapshot-and-credit-spendability.sql").normalize();
+        var renewalSnapshotResult = executePsql(
+                renewalSnapshot, "/tmp/renewal-snapshot-and-credit-spendability.sql");
+        assertThat(renewalSnapshotResult.getExitCode()).withFailMessage(renewalSnapshotResult.getStderr()).isZero();
 
         assertThat(userCreditRepository.findById(legacyUserId).orElseThrow().getBalance()).isEqualTo(legacyBalance);
         assertThat(creditBucketRepository.findById(legacyBucketId)).isPresent();
@@ -888,6 +894,14 @@ class SubscriptionPersistencePostgresTest {
         jdbcTemplate.execute("ALTER TABLE credit_buckets ADD COLUMN IF NOT EXISTS refund_held_amount bigint NOT NULL DEFAULT 0");
         jdbcTemplate.execute("ALTER TABLE credit_buckets DROP CONSTRAINT IF EXISTS credit_buckets_check, DROP CONSTRAINT IF EXISTS ck_credit_buckets_amounts, DROP CONSTRAINT IF EXISTS ck_credit_buckets_amounts_phase3c");
         jdbcTemplate.execute("ALTER TABLE credit_buckets ADD CONSTRAINT ck_credit_buckets_amounts_phase3c CHECK (granted_amount > 0 AND available_amount >= 0 AND reserved_amount >= 0 AND refund_held_amount >= 0 AND available_amount + reserved_amount + refund_held_amount <= granted_amount)");
+    }
+
+    private void ensureReferenceRecoverySchema() {
+        jdbcTemplate.execute("ALTER TABLE credit_events ADD COLUMN IF NOT EXISTS reference_recovery_state varchar(32)");
+        jdbcTemplate.execute("ALTER TABLE credit_events ADD COLUMN IF NOT EXISTS reference_recovery_claim_token uuid");
+        jdbcTemplate.execute("ALTER TABLE credit_events ADD COLUMN IF NOT EXISTS reference_recovery_claimed_at timestamp");
+        jdbcTemplate.execute("ALTER TABLE credit_events ADD COLUMN IF NOT EXISTS reference_recovery_attempt_count integer NOT NULL DEFAULT 0");
+        jdbcTemplate.execute("ALTER TABLE credit_events ADD COLUMN IF NOT EXISTS reference_recovery_terminal_at timestamp");
     }
 
     private org.testcontainers.containers.Container.ExecResult executePsql(Path host, String container) throws Exception {

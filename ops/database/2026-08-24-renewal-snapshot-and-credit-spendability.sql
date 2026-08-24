@@ -46,7 +46,8 @@ BEGIN
       JOIN unnest(i.indkey) WITH ORDINALITY k(attnum, ordinality) ON k.ordinality <= i.indnkeyatts
       JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=k.attnum
      WHERE i.indexrelid='public.idx_billing_renewal_attempts_review_claim'::regclass
-     GROUP BY i.indexrelid, i.indpred, i.indrelid;
+     GROUP BY i.indexrelid, i.indpred, i.indrelid, am.amname,
+              i.indisunique, i.indisvalid, i.indisready;
     normalized_predicate := regexp_replace(lower(coalesce(actual_predicate,'')), '[[:space:]()]', '', 'g');
     IF actual_table <> 'public.billing_renewal_attempts'::regclass
        OR actual_method <> 'btree'

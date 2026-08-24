@@ -37,6 +37,7 @@ class AccountWithdrawalMigrationPostgresTest {
 
         JdbcTemplate jdbc = jdbc();
         restorePreMigrationShape(jdbc);
+        ensureReferenceRecoveryColumns(jdbc);
 
         UUID userId = UUID.randomUUID();
         UUID projectId = UUID.randomUUID();
@@ -81,6 +82,11 @@ class AccountWithdrawalMigrationPostgresTest {
                 "/tmp/account-withdrawal-lifecycle.sql");
         assertThat(firstMigration.getExitCode())
                 .withFailMessage("lifecycle migration first run stderr: %s", firstMigration.getStderr())
+                .isZero();
+        var renewalSchema = applySql("2026-08-24-renewal-snapshot-and-credit-spendability.sql",
+                "/tmp/renewal-snapshot-and-credit-spendability.sql");
+        assertThat(renewalSchema.getExitCode())
+                .withFailMessage("renewal schema migration stderr: %s", renewalSchema.getStderr())
                 .isZero();
         UUID withdrawalEventId = UUID.randomUUID();
         jdbc.update("""
@@ -281,6 +287,15 @@ class AccountWithdrawalMigrationPostgresTest {
                 + "FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE");
         jdbc.execute("ALTER TABLE public.user_credits ADD CONSTRAINT fk_user_credits_user_id "
                 + "FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE");
+    }
+
+    private void ensureReferenceRecoveryColumns(JdbcTemplate jdbc) {
+        jdbc.execute("ALTER TABLE public.credit_events ADD COLUMN IF NOT EXISTS reference_recovery_state varchar(32)");
+        jdbc.execute("ALTER TABLE public.credit_events ADD COLUMN IF NOT EXISTS reference_recovery_claim_token uuid");
+        jdbc.execute("ALTER TABLE public.credit_events ADD COLUMN IF NOT EXISTS reference_recovery_claimed_at timestamp");
+        jdbc.execute("ALTER TABLE public.credit_events ADD COLUMN IF NOT EXISTS reference_recovery_attempt_count integer NOT NULL DEFAULT 0");
+        jdbc.execute("ALTER TABLE public.credit_events ALTER COLUMN reference_recovery_attempt_count SET DEFAULT 0");
+        jdbc.execute("ALTER TABLE public.credit_events ADD COLUMN IF NOT EXISTS reference_recovery_terminal_at timestamp");
     }
 
     private void seedFixture(
