@@ -3,6 +3,7 @@ package com.java.bukae.user.dto.credit;
 import com.java.bukae.user.entity.subscription.ProductCode;
 import com.java.bukae.user.entity.subscription.SubscriptionPeriodStatus;
 import com.java.bukae.user.entity.subscription.SubscriptionStatus;
+import com.java.bukae.user.service.subscription.CurrentSubscriptionState;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.LocalDateTime;
@@ -13,6 +14,7 @@ import java.util.UUID;
 public record CreditAccountResponse(
         long balance,
         String planName,
+        CurrentSubscriptionState membershipState,
         boolean purchaseEnabled,
         TopUpEligibility topUpEligibility,
         SubscriptionSnapshot currentSubscription,
@@ -20,6 +22,13 @@ public record CreditAccountResponse(
         BucketTotals bucketTotals,
         LocalDateTime nearestExpiry
 ) {
+    /** Compatibility constructor retained for server-side fixtures during the additive rollout. */
+    public CreditAccountResponse(long balance, String planName, boolean purchaseEnabled,
+                                 TopUpEligibility topUpEligibility, SubscriptionSnapshot currentSubscription,
+                                 ProductCatalog catalog, BucketTotals bucketTotals, LocalDateTime nearestExpiry) {
+        this(balance, planName, "pro".equals(planName) ? CurrentSubscriptionState.PRO : CurrentSubscriptionState.BETA,
+                purchaseEnabled, topUpEligibility, currentSubscription, catalog, bucketTotals, nearestExpiry);
+    }
     public enum TopUpEligibilityReason {
         ELIGIBLE,
         PURCHASE_DISABLED,

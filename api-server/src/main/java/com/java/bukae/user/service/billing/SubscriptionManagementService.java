@@ -11,11 +11,16 @@ import com.java.bukae.user.repository.billing.BillingPaymentMethodRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import com.java.bukae.user.service.subscription.SubscriptionCancellationService;
 import com.java.bukae.user.service.subscription.SubscriptionRefundApplicationService;
+import com.java.bukae.user.service.subscription.CurrentSubscriptionStateService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
+import java.time.Clock;
+import java.time.LocalDateTime;
+import com.java.bukae.config.ApplicationClockConfig;
 import java.util.Set;
 
 @Service
@@ -26,6 +31,18 @@ public class SubscriptionManagementService {
     private final SubscriptionCancellationService cancellationService;
     private final SubscriptionRefundApplicationService refundService;
     private final BillingPaymentMethodRemovalService paymentMethodRemovalService;
+    private final CurrentSubscriptionStateService currentSubscriptionStateService;
+    private final Clock applicationClock;
+
+    @Autowired
+    public SubscriptionManagementService(SubscriptionRepository subscriptionRepository,
+                                         BillingPaymentMethodRepository paymentMethodRepository,
+                                         SubscriptionCancellationService cancellationService,
+                                         SubscriptionRefundApplicationService refundService,
+                                         BillingPaymentMethodRemovalService paymentMethodRemovalService) {
+        this(subscriptionRepository, paymentMethodRepository, cancellationService, refundService,
+                paymentMethodRemovalService, null, null);
+    }
 
     @Transactional(readOnly = true)
     public SubscriptionManagementResponse get(UUID userId, UUID subscriptionId) {
@@ -83,6 +100,9 @@ public class SubscriptionManagementService {
                 subscription.getSubscriptionId(),
                 subscription.getProductCode(),
                 subscription.getStatus(),
+                currentSubscriptionStateService == null
+                        ? com.java.bukae.user.service.subscription.CurrentSubscriptionState.PRO
+                        : currentSubscriptionStateService.state(userId, now()),
                 subscription.getServiceEndAt(),
                 subscription.getStatus() == com.java.bukae.user.entity.subscription.SubscriptionStatus.ACTIVE
                         ? subscription.getServiceEndAt() : null,
@@ -92,6 +112,11 @@ public class SubscriptionManagementService {
                 method == null ? null : paymentMethod(method),
                 refund(subscription),
                 method != null && !method.isActive());
+    }
+
+    private LocalDateTime now() {
+        if (applicationClock == null) return LocalDateTime.now(ApplicationClockConfig.SEOUL_ZONE);
+        return LocalDateTime.ofInstant(applicationClock.instant(), ApplicationClockConfig.SEOUL_ZONE);
     }
 
     private SubscriptionManagementResponse.PaymentMethodSummary paymentMethod(BillingPaymentMethod method) {

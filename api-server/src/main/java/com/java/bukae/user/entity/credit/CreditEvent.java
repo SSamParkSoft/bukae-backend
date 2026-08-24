@@ -33,6 +33,12 @@ public class CreditEvent extends BaseTimeEntity {
     @Enumerated(EnumType.STRING) @Column(name = "settlement_reason", length = 30) private CreditSettlementReason settlementReason;
     @Column(name = "stale_after_at") private LocalDateTime staleAfterAt;
     @Column(name = "settled_at") private LocalDateTime settledAt;
+    @Column(name = "reference_recovery_state", length = 32) private String referenceRecoveryState;
+    @Column(name = "reference_recovery_claim_token", columnDefinition = "uuid") private UUID referenceRecoveryClaimToken;
+    @Column(name = "reference_recovery_claimed_at") private LocalDateTime referenceRecoveryClaimedAt;
+    @Column(name = "reference_recovery_attempt_count", nullable = false)
+    @Builder.Default private Integer referenceRecoveryAttemptCount = 0;
+    @Column(name = "reference_recovery_terminal_at") private LocalDateTime referenceRecoveryTerminalAt;
     @Version @Column(name = "version", nullable = false) @Builder.Default private Long version = 0L;
 
     public boolean isSettled() { return status == CreditEventStatus.SETTLED; }
@@ -40,5 +46,30 @@ public class CreditEvent extends BaseTimeEntity {
         if (isSettled()) return;
         if (committed < 0 || released < 0 || committed + released != requestedAmount) throw new IllegalArgumentException("전체 예약 금액을 정산해야 합니다.");
         committedAmount = committed; releasedAmount = released; settlementReason = reason; settledAt = at; status = CreditEventStatus.SETTLED;
+    }
+
+    public boolean claimReferenceRecovery(UUID token, LocalDateTime at) {
+        if (token == null || status != CreditEventStatus.RESERVED
+                || (referenceRecoveryState != null && !"PENDING".equals(referenceRecoveryState))
+                || referenceRecoveryClaimToken != null
+                || referenceRecoveryAttemptCount != 0) return false;
+        referenceRecoveryClaimToken = token;
+        referenceRecoveryClaimedAt = at;
+        referenceRecoveryAttemptCount = 1;
+        referenceRecoveryState = "CLAIMED";
+        return true;
+    }
+
+    public void completeReferenceRecovery(UUID token, String terminalState, LocalDateTime at) {
+        if (token == null || !token.equals(referenceRecoveryClaimToken)
+                || !"CLAIMED".equals(referenceRecoveryState)
+                || referenceRecoveryAttemptCount != 1
+                || (!"COMPLETED".equals(terminalState) && !"HARD_STOP".equals(terminalState))) {
+            throw new IllegalStateException("reference recovery claim is not valid");
+        }
+        referenceRecoveryState = terminalState;
+        referenceRecoveryTerminalAt = at;
+        referenceRecoveryClaimToken = null;
+        referenceRecoveryClaimedAt = null;
     }
 }

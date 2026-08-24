@@ -19,8 +19,11 @@ import com.java.bukae.user.repository.subscription.SubscriptionPeriodRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import com.java.bukae.user.service.billing.CreditPolicyCatalogV1;
 import com.java.bukae.user.service.purchase.TopUpEligibilityService;
+import com.java.bukae.user.service.subscription.CurrentSubscriptionState;
+import com.java.bukae.user.service.subscription.CurrentSubscriptionStateService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -43,19 +46,35 @@ public class CreditAccountQueryService {
     private final TopUpEligibilityService topUpEligibilityService;
     private final BillingRenewalAttemptRepository renewalAttemptRepository;
     private final Clock applicationClock;
+    private final CurrentSubscriptionStateService currentSubscriptionStateService;
+    private final SpendableCreditPoolService spendableCreditPoolService;
+
+    @Autowired
+    public CreditAccountQueryService(UserCreditRepository userCreditRepository, CreditBucketRepository bucketRepository,
+                                     SubscriptionRepository subscriptionRepository, SubscriptionPeriodRepository periodRepository,
+                                     CreditPolicyCatalogV1 catalog, BillingProperties billingProperties,
+                                     TopUpEligibilityService topUpEligibilityService,
+                                     BillingRenewalAttemptRepository renewalAttemptRepository, Clock applicationClock) {
+        this(userCreditRepository, bucketRepository, subscriptionRepository, periodRepository, catalog, billingProperties,
+                topUpEligibilityService, renewalAttemptRepository, applicationClock, null, null);
+    }
 
     @Transactional(readOnly = true)
     public CreditAccountResponse getAccount(UUID userId) {
         validateUserId(userId);
         LocalDateTime now = now();
         Optional<Subscription> current = currentSubscription(userId, now);
-        List<CreditBucket> buckets = bucketRepository.findByUserId(userId);
+        CurrentSubscriptionState membershipState = membershipState(userId, now, current);
+        List<CreditBucket> buckets = spendableCreditPoolService == null
+                ? bucketRepository.findByUserId(userId) : spendableCreditPoolService.read(userId, now);
 
         return new CreditAccountResponse(
-                userCreditRepository.findById(userId).map(UserCredit::getBalance).orElse(0L),
-                planName(current),
+                spendableCreditPoolService == null ? userCreditRepository.findById(userId).map(UserCredit::getBalance).orElse(0L)
+                        : spendableCreditPoolService.balance(userId, now),
+                planName(membershipState),
+                membershipState,
                 billingProperties.purchaseEnabled(),
-                topUpEligibility(current, userId, now),
+                topUpEligibility(current, membershipState, userId, now),
                 current.map(subscription -> subscriptionSnapshot(subscription, now)).orElse(null),
                 productCatalog(),
                 bucketTotals(buckets),
@@ -65,7 +84,14 @@ public class CreditAccountQueryService {
     @Transactional(readOnly = true)
     public String getPlanName(UUID userId) {
         validateUserId(userId);
-        return planName(currentSubscription(userId, now()));
+        return planName(membershipState(userId, now(), currentSubscription(userId, now())));
+    }
+
+    @Transactional(readOnly = true)
+    public CurrentSubscriptionState getMembershipState(UUID userId) {
+        validateUserId(userId);
+        LocalDateTime now = now();
+        return membershipState(userId, now, currentSubscription(userId, now));
     }
 
     private Optional<Subscription> currentSubscription(UUID userId, LocalDateTime now) {
@@ -95,18 +121,28 @@ public class CreditAccountQueryService {
                 && now.isBefore(subscription.getServiceEndAt());
     }
 
-    private String planName(Optional<Subscription> subscription) {
-        return subscription.isPresent() ? "pro" : "beta";
+    private CurrentSubscriptionState membershipState(UUID userId, LocalDateTime now, Optional<Subscription> current) {
+        if (currentSubscriptionStateService != null) return currentSubscriptionStateService.state(userId, now);
+        return current.isPresent() ? CurrentSubscriptionState.PRO : CurrentSubscriptionState.BETA;
+    }
+
+    private String planName(CurrentSubscriptionState membershipState) {
+        return membershipState == CurrentSubscriptionState.PRO ? "pro" : "beta";
     }
 
     private CreditAccountResponse.TopUpEligibility topUpEligibility(
             Optional<Subscription> subscription,
+            CurrentSubscriptionState membershipState,
             UUID userId,
             LocalDateTime now
     ) {
         if (!billingProperties.purchaseEnabled()) {
             return new CreditAccountResponse.TopUpEligibility(
                     false, CreditAccountResponse.TopUpEligibilityReason.PURCHASE_DISABLED);
+        }
+        if (membershipState == CurrentSubscriptionState.RECOVERY_PENDING) {
+            return new CreditAccountResponse.TopUpEligibility(
+                    false, CreditAccountResponse.TopUpEligibilityReason.SUBSCRIPTION_NOT_ELIGIBLE);
         }
         if (subscription.isEmpty()) {
             return new CreditAccountResponse.TopUpEligibility(

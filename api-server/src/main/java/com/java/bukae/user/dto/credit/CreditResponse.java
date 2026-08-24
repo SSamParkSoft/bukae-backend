@@ -3,6 +3,7 @@ package com.java.bukae.user.dto.credit;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 import lombok.Getter;
+import com.java.bukae.user.service.subscription.CurrentSubscriptionState;
 
 @Getter
 @Builder
@@ -14,6 +15,8 @@ public class CreditResponse {
 
     @Schema(description = "요금제 이름", example = "beta")
     private String planName;
+
+    private CurrentSubscriptionState membershipState;
 
     public static CreditResponse from(Long balance) {
         return CreditResponse.builder()

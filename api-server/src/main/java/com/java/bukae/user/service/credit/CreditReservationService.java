@@ -8,6 +8,7 @@ import com.java.bukae.user.service.subscription.SubscriptionPeriodUsageFence;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -24,6 +25,16 @@ public class CreditReservationService {
     private final CreditHistoryRepository historyRepository;
     private final SubscriptionPeriodUsageFence usageFence;
     private final AccountLifecycleFence lifecycleFence;
+    private final SpendableCreditPoolService spendableCreditPoolService;
+
+    @Autowired
+    public CreditReservationService(BetaCreditGrantService betaCreditGrantService, UserCreditRepository userCreditRepository,
+                                    CreditBucketRepository bucketRepository, CreditEventRepository eventRepository,
+                                    CreditAllocationRepository allocationRepository, CreditHistoryRepository historyRepository,
+                                    SubscriptionPeriodUsageFence usageFence, AccountLifecycleFence lifecycleFence) {
+        this(betaCreditGrantService, userCreditRepository, bucketRepository, eventRepository, allocationRepository,
+                historyRepository, usageFence, lifecycleFence, null);
+    }
 
     @Transactional
     public CreditEvent reserve(UUID userId, long amount, String idempotencyKey, UUID referenceId, String description) {
@@ -46,7 +57,9 @@ public class CreditReservationService {
         }
 
         LocalDateTime now = LocalDateTime.now();
-        List<CreditBucket> buckets = bucketRepository.findAvailableForUpdate(userId, now);
+        List<CreditBucket> buckets = spendableCreditPoolService == null
+                ? bucketRepository.findAvailableForUpdate(userId, now)
+                : spendableCreditPoolService.lock(userId, now);
         long remaining = amount;
         UUID eventId = UUID.randomUUID();
         List<CreditAllocation> allocations = new ArrayList<>();
@@ -129,14 +142,19 @@ public class CreditReservationService {
         bucketRepository.findAllByIdForUpdate(allocations.stream().map(CreditAllocation::getCreditBucketId).toList())
                 .forEach(bucket -> buckets.put(bucket.getBucketId(), bucket));
         LocalDateTime now = LocalDateTime.now();
-        long commitRemaining = committedAmount;
+        if (!validRecordedAllocations(event, allocations, buckets, userId)) {
+            throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
+        }
+        long effectiveCommittedAmount = committedAmount;
+        CreditSettlementReason effectiveReason = reason;
+        long commitRemaining = effectiveCommittedAmount;
         long releasedTotal = 0;
         for (CreditAllocation allocation : allocations) {
             long committed = Math.min(commitRemaining, allocation.getAllocatedAmount());
             long released = allocation.getAllocatedAmount() - committed;
             CreditBucket bucket = Objects.requireNonNull(buckets.get(allocation.getCreditBucketId()));
             bucket.commit(committed);
-            bucket.release(released, now, reason == CreditSettlementReason.SYSTEM_FAILURE);
+            bucket.release(released, now, effectiveReason == CreditSettlementReason.SYSTEM_FAILURE);
             allocation.settle(committed, released);
             commitRemaining -= committed;
             releasedTotal += released;
@@ -150,8 +168,24 @@ public class CreditReservationService {
                     .description("예약 정산 반환: " + event.getDescription()).referenceId(event.getReferenceId()).build());
             wallet.addBalance(releasedTotal, history.getId());
         }
-        event.settle(committedAmount, releasedTotal, reason, now);
+        event.settle(effectiveCommittedAmount, releasedTotal, effectiveReason, now);
         usageFence.markUsed(usage, event);
         return event;
+    }
+
+    /** Validates only recorded reservation ownership; availableAmount may legitimately be zero. */
+    private boolean validRecordedAllocations(CreditEvent event, List<CreditAllocation> allocations,
+                                             Map<UUID, CreditBucket> buckets, UUID userId) {
+        if (allocations.isEmpty()) return false;
+        long total = 0L;
+        for (CreditAllocation allocation : allocations) {
+            CreditBucket bucket = buckets.get(allocation.getCreditBucketId());
+            if (bucket == null || !Objects.equals(allocation.getUserId(), userId)
+                    || !Objects.equals(bucket.getUserId(), userId)
+                    || allocation.getAllocatedAmount() <= 0
+                    || bucket.getReservedAmount() < allocation.getAllocatedAmount()) return false;
+            total += allocation.getAllocatedAmount();
+        }
+        return total == event.getRequestedAmount();
     }
 }

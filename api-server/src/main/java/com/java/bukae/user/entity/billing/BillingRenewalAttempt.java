@@ -75,6 +75,34 @@ public class BillingRenewalAttempt extends BaseTimeEntity {
     @Column(name = "payment_transaction_id", columnDefinition = "uuid")
     private UUID paymentTransactionId;
 
+    @Column(name = "renewal_amount_krw")
+    private Long renewalAmountKrw;
+
+    @Column(name = "renewal_monthly_credits")
+    private Long renewalMonthlyCredits;
+
+    @Column(name = "renewal_term_months")
+    private Integer renewalTermMonths;
+
+    @Column(name = "renewal_period_count")
+    private Integer renewalPeriodCount;
+
+    @Column(name = "renewal_refund_per_period_krw")
+    private Long renewalRefundPerPeriodKrw;
+
+    @Column(name = "renewal_policy_version", length = 30)
+    private String renewalPolicyVersion;
+
+    @Column(name = "reconciliation_claim_token", columnDefinition = "uuid")
+    private UUID reconciliationClaimToken;
+    @Column(name = "reconciliation_claimed_at")
+    private LocalDateTime reconciliationClaimedAt;
+    @Column(name = "reconciliation_attempt_count", nullable = false)
+    @Builder.Default
+    private Integer reconciliationAttemptCount = 0;
+    @Column(name = "reconciliation_last_error_code", length = 100)
+    private String reconciliationLastErrorCode;
+
     @Version
     @Column(name = "version", nullable = false)
     @Builder.Default
@@ -126,5 +154,33 @@ public class BillingRenewalAttempt extends BaseTimeEntity {
         status = BillingRenewalAttemptStatus.REVIEW_REQUIRED;
         failureCategory = category;
         failureCode = code;
+    }
+
+    public boolean claimReconciliation(UUID token, LocalDateTime at) {
+        if (status != BillingRenewalAttemptStatus.REVIEW_REQUIRED || token == null
+                || reconciliationClaimToken != null || reconciliationAttemptCount != 0) return false;
+        reconciliationClaimToken = token;
+        reconciliationClaimedAt = at;
+        reconciliationAttemptCount = 1;
+        return true;
+    }
+
+    public void clearReconciliationClaim(String code) {
+        reconciliationClaimToken = null;
+        reconciliationClaimedAt = null;
+        reconciliationLastErrorCode = code;
+    }
+
+    public void markReconciledSuccess(UUID token, UUID transactionId) {
+        if (status != BillingRenewalAttemptStatus.REVIEW_REQUIRED
+                || token == null || !token.equals(reconciliationClaimToken)
+                || reconciliationAttemptCount != 1 || transactionId == null) {
+            throw new IllegalStateException("the claimed renewal attempt is required for reconciliation");
+        }
+        status = BillingRenewalAttemptStatus.SUCCEEDED;
+        paymentTransactionId = transactionId;
+        reconciliationClaimToken = null;
+        reconciliationClaimedAt = null;
+        reconciliationLastErrorCode = null;
     }
 }
