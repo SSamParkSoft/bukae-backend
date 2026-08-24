@@ -144,6 +144,11 @@
 - Existing AI internal `reference_template.v1` mapping은 frameworkStages와 linked canonical scene 순서를 유지하고 `sceneId=canonical scene.id`, 1-based `sceneNumber`, Locale.ROOT 3-decimal `timeRange`, listed transcript IDs의 nonblank text ASCII-space join `subtitle`, empty `spokenTranscript`, `scriptSource=subtitle`, default unknown transition, empty `slotIds`/`fixedOverlayNote`를 사용한다. generationContext는 frozen exact key set의 deterministic minified JSON이며 UTF-8 12,000 byte 초과/invalid mapping은 `REFERENCE_TEMPLATE_INVALID`로 fail-closed한다. V1 payload는 guide admission에서 `REFERENCE_ANALYSIS_VERSION_UNSUPPORTED`로 거부한다.
 - Cutover는 Backend V2 deploy with new Reference dispatch blocked → Frontend V2 deploy while blocked → Task Owner five-fixture gate → atomic AI V2 + dispatch enablement 순서이며 rollback은 blocked로 돌아가고 V1을 재활성화하지 않는다.
 
+### Reference persistence recovery contract
+
+- When the exact recovery target is reached, `persistReferenceAnalysisResult` returns `resultStatus=RECOVERY_DEFERRED`, `creditStatus=RESERVED`, and no persistence acknowledgement. The workflow returns `PERSISTING` without invoking failure persistence or releasing credit.
+- A recovery run is enabled only for one literal `referenceAnalysisId`/`creditEventId`/SHA-256 tuple and `maxAttempts=1`. It reads Temporal history read-only, verifies the completed `analyzeIndividualReference` result and persistence input, then calls the ordinary idempotent persistence path with the recorded acknowledgement. Any identity, schema, digest, or payment-state mismatch is fail-closed as `P007`/`REVIEW_REQUIRED`.
+
 ## Direct Reference guide generation P3 계약
 
 - 공개 API는 완료된 `REFERENCE_V1` 분석에 대한 `POST /api/v1/reference-analyses/{referenceAnalysisId}/guide-generations`와 `GET /api/v1/reference-analyses/{referenceAnalysisId}/guide-generations/{generationRequestId}`다.

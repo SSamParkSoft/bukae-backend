@@ -40,6 +40,8 @@ import com.java.bukae.user.service.credit.CreditCostPolicy;
 import com.java.bukae.user.service.credit.CreditService;
 import com.java.bukae.user.service.credit.CreditLedgerService;
 import com.java.bukae.user.entity.credit.CreditEvent;
+import com.java.bukae.user.entity.credit.CreditEventStatus;
+import com.java.bukae.user.entity.credit.CreditEventType;
 import com.java.bukae.user.repository.credit.CreditEventRepository;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
 import lombok.RequiredArgsConstructor;
@@ -366,6 +368,26 @@ public class ReferenceIntelligenceService {
     ) {
         ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
         if (analysis.isTerminal()) {
+            if (analysis.getStatus() == ReferenceAnalysisStatus.COMPLETED
+                    && isV2Result(analysis)
+                    && persistenceAckId != null
+                    && persistenceAckId.equals(analysis.getPersistenceAckId())) {
+                CreditEvent reservation = creditEventRepository
+                        .findByReferenceIdAndEventType(referenceAnalysisId, CreditEventType.RESERVATION)
+                        .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT));
+                long expectedCost = creditCostPolicy.referenceAnalysisCost(
+                        creditCostPolicy.tierForDurationSec(analysis.getDurationSec().doubleValue()));
+                if (!userId.equals(reservation.getUserId())
+                        || reservation.getRequestedAmount() != expectedCost
+                        || reservation.getStatus() != CreditEventStatus.RESERVED
+                                && reservation.getStatus() != CreditEventStatus.SETTLED) {
+                    throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
+                }
+                if (reservation.getStatus() == CreditEventStatus.RESERVED) {
+                    creditService.settleCredit(referenceAnalysisId, expectedCost);
+                    return new ReferencePersistenceOutcome(response(analysis), "RECONCILED");
+                }
+            }
             return new ReferencePersistenceOutcome(response(analysis), "ALREADY_SETTLED");
         }
         BigDecimal durationSec = analysis.getDurationSec();
@@ -386,6 +408,11 @@ public class ReferenceIntelligenceService {
                 referenceAnalysisId,
                 creditCostPolicy.referenceAnalysisCost(creditCostPolicy.tierForDurationSec(durationSec.doubleValue())));
         return new ReferencePersistenceOutcome(response(saved), "COMMITTED");
+    }
+
+    private boolean isV2Result(ReferenceAnalysis analysis) {
+        return analysis.getResultPayload() != null
+                && "reference_analysis.v2".equals(analysis.getResultPayload().get("schemaVersion"));
     }
 
     @Transactional

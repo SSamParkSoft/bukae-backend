@@ -66,3 +66,9 @@
 
 - Common admission은 선택 card를 최종 distinct Reference leaf로 확장하고 ordered lineage와 idempotent dispatch row를 함께 저장한다. Common 상태는 `QUEUED`, `ANALYZING`, `PERSISTING`, `COMPLETED`, `FAILED`, `EXPIRED`만 사용한다.
 - Common workflow는 기존 `project-lifecycle` worker와 분리된 `reference-intelligence-lifecycle`에서 실행하고, 상태 변경/결과/실패 persistence activity는 `reference-intelligence-persistence`에서 실행한다. Common에는 credit 예약·정산·환불이 없다.
+
+## Renewal and Reference recovery fences
+
+- Successful subscription renewal is finalized by one local transaction after provider I/O: account lifecycle lock → renewal attempt → source subscription → payment transaction. The replacement subscription and first-period credit grant use the immutable renewal snapshot; a late or contradictory provider callback remains `REVIEW_REQUIRED`.
+- Renewal reconciliation is target-only, max-one, and query-only. It claims the exact reviewed attempt once, calls the provider outside the database transaction, never calls `chargeBilling`, and settles only a validated `DONE` response with matching order, amount, currency, and payment identity.
+- Reference persistence has an exact recovery target fence. The target may return `RECOVERY_DEFERRED`/`PERSISTING` while its reservation remains `RESERVED`; verified history recovery must match reference, source, user, event, payload digest, and persistence acknowledgement before settling that reservation. Missing, malformed, or payment-conflicting evidence hard-stops as `P007`/`REVIEW_REQUIRED`.

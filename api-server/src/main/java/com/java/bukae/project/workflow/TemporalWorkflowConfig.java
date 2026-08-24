@@ -23,7 +23,7 @@ import org.springframework.context.annotation.Configuration;
 
 @Slf4j
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(TemporalWorkflowProperties.class)
+@EnableConfigurationProperties({TemporalWorkflowProperties.class, ReferenceRecoveryProperties.class})
 public class TemporalWorkflowConfig {
 
     @Bean(destroyMethod = "shutdown")
