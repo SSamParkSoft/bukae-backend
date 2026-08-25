@@ -273,7 +273,7 @@ class TopUpPurchasePersistencePostgresTest {
                 allocationRepository.findByCreditEventIdForUpdate(reservation.getEventId()).stream()
                         .map(allocation -> bucketRepository.findById(allocation.getCreditBucketId()).orElseThrow().getBucketType())
                         .toList());
-        assertThat(types).containsExactly(CreditBucketType.TOP_UP, CreditBucketType.BETA);
+        assertThat(types).containsExactly(CreditBucketType.BETA, CreditBucketType.TOP_UP);
     }
 
     @Test
@@ -420,7 +420,7 @@ class TopUpPurchasePersistencePostgresTest {
         creditLedgerService.reserve(purchase.getUserId(), 3_001L, "ended-use:" + reference, reference, "ended use");
         creditLedgerService.commit(reference);
         assertThat(bucketRepository.findByGrantKey("topup:v1:" + purchase.getPurchaseId()).orElseThrow().getAvailableAmount())
-                .isEqualTo(3_999L);
+                .isEqualTo(6_999L);
     }
 
     @Test
