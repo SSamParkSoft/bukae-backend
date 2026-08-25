@@ -125,6 +125,12 @@ public class SubscriptionRenewalFinalizationService {
             }
         }
 
+        // The database permits only one active subscription per user.  Flush the
+        // source transition before inserting the active replacement; the whole
+        // method remains inside this transaction, so later failures roll it back.
+        source.end(attempt.getOriginalDueAt());
+        subscriptionRepository.flush();
+
         Snapshot snapshot = snapshot(attempt);
         LocalDateTime approvedAt = providerTime(response, now());
         UUID replacementId = UUID.randomUUID();
@@ -169,7 +175,6 @@ public class SubscriptionRenewalFinalizationService {
             transaction.markPaidFromRenewalReconciliation(replacementId, approvedAt);
             attempt.markReconciledSuccess(command.reconciliationClaimToken(), transaction.getPaymentTransactionId());
         }
-        source.end(attempt.getOriginalDueAt());
         return FinalizationResult.paid(transaction.getPaymentTransactionId());
     }
 
