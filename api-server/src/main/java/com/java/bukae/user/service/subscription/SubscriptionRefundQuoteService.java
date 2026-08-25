@@ -64,13 +64,13 @@ public class SubscriptionRefundQuoteService {
         SubscriptionPeriod current = periods.stream()
                 .filter(period -> contains(period, now))
                 .findFirst().orElse(null);
-        if (current != null && periodRepository.existsOutstandingReservation(
-                subscription.getUserId(), current.getPeriodStartAt(), current.getPeriodEndAt())) {
+        if (current != null && periodRepository.existsOutstandingPlanReservation(
+                subscription.getUserId(), subscription.getSubscriptionId(), current.getSubscriptionPeriodId())) {
             return ineligible("CREDIT_RESERVATION_IN_PROGRESS");
         }
         SubscriptionRefundPolicy.Decision decision = refundPolicy.calculate(periods, now,
-                period -> periodRepository.existsCommittedUsage(subscription.getUserId(),
-                        period.getPeriodStartAt(), period.getPeriodEndAt()));
+                period -> periodRepository.existsCommittedPlanUsage(subscription.getUserId(),
+                        subscription.getSubscriptionId(), period.getSubscriptionPeriodId()));
         if (decision.periods().isEmpty() || decision.amountKrw() <= 0L) {
             return ineligible("NO_REFUNDABLE_PERIODS");
         }

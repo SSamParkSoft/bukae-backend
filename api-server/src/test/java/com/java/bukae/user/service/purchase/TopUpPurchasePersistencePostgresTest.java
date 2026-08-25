@@ -29,7 +29,6 @@ import com.java.bukae.user.service.payment.PaymentStatus;
 import com.java.bukae.user.service.payment.TossPaymentResponse;
 import com.java.bukae.user.service.payment.RefundOutcome;
 import com.java.bukae.user.service.subscription.LocalSubscriptionActivationService;
-import com.java.bukae.user.service.subscription.SubscriptionPeriodUsageFence;
 import com.java.bukae.user.service.subscription.SubscriptionCancellationService;
 import com.java.bukae.user.service.subscription.SubscriptionEndingItemService;
 import com.java.bukae.user.service.subscription.SubscriptionActivationResult;
@@ -72,7 +71,7 @@ import static org.assertj.core.api.Assertions.*;
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 @Import({JpaConfig.class, ApplicationClockConfig.class, CreditPolicyCatalogV1.class,
         BetaCreditGrantService.class, CreditGrantService.class, CreditReservationService.class,
-        CreditLedgerService.class, LocalSubscriptionActivationService.class, SubscriptionPeriodUsageFence.class,
+        CreditLedgerService.class, LocalSubscriptionActivationService.class,
         SubscriptionCancellationService.class, SubscriptionEndingItemService.class,
         TopUpEligibilityService.class, TopUpPurchaseTransactionService.class,
         TopUpPurchaseApplicationService.class, ManualPaymentAdapter.class,

@@ -67,7 +67,8 @@ public interface CreditBucketRepository extends JpaRepository<CreditBucket, UUID
                   )
                 )
               )
-            ORDER BY b.expires_at ASC NULLS LAST, b.granted_at ASC, b.bucket_id ASC
+            ORDER BY CASE b.bucket_type WHEN 'BETA' THEN 1 WHEN 'PRO_PLAN' THEN 2 WHEN 'TOP_UP' THEN 3 ELSE 4 END,
+                     b.expires_at ASC NULLS LAST, b.granted_at ASC, b.bucket_id ASC
             FOR UPDATE OF b
             """, nativeQuery = true)
     List<CreditBucket> findAvailableForUpdate(@Param("userId") UUID userId, @Param("now") LocalDateTime now);

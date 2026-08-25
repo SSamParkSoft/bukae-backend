@@ -79,7 +79,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         BetaCreditGrantService.class, CreditGrantService.class, CreditReservationService.class,
         CreditLedgerService.class, CreditExpiryService.class,
         LocalSubscriptionActivationService.class, SubscriptionPeriodGrantItemService.class,
-        SubscriptionPeriodGrantService.class, SubscriptionPeriodUsageFence.class,
+        SubscriptionPeriodGrantService.class,
         SubscriptionCancellationService.class, SubscriptionEndingItemService.class, SubscriptionEndingService.class,
         SubscriptionRefundPolicy.class, SubscriptionRefundTransactionService.class,
         SubscriptionRefundApplicationService.class, ManualSubscriptionRefundAdapter.class,
@@ -115,7 +115,6 @@ class SubscriptionPersistencePostgresTest {
     @Autowired LocalSubscriptionActivationService activationService;
     @Autowired SubscriptionPeriodGrantService periodGrantService;
     @Autowired SubscriptionPeriodGrantItemService periodGrantItemService;
-    @Autowired SubscriptionPeriodUsageFence usageFence;
     @Autowired CreditLedgerService creditLedgerService;
     @Autowired CreditExpiryService creditExpiryService;
     @Autowired SubscriptionCreditScheduler subscriptionCreditScheduler;
@@ -411,6 +410,9 @@ class SubscriptionPersistencePostgresTest {
         com.java.bukae.user.entity.credit.CreditBucket plan = creditBucketRepository.findByGrantKey(grantKey).orElseThrow();
         assertThat(plan.getExpiresAt()).isEqualTo(plan.getGrantedAt().plusMonths(3));
 
+        UUID betaReference = UUID.randomUUID();
+        creditLedgerService.reserve(userId, 3_000L, "beta-first:" + betaReference, betaReference, "consume beta first");
+        creditLedgerService.commit(betaReference);
         UUID reservationId = UUID.randomUUID();
         creditLedgerService.reserve(userId, 1_000L, "reservation:" + reservationId, reservationId, "expiry race");
         LocalDateTime firstExpiry = LocalDateTime.now(ApplicationClockConfig.SEOUL_ZONE).minusSeconds(1)
@@ -427,7 +429,7 @@ class SubscriptionPersistencePostgresTest {
         assertThat(afterExpiry.getAvailableAmount()).isZero();
         assertThat(afterExpiry.getReservedAmount()).isEqualTo(1_000L);
         assertThat(expiredCandidateIds(firstExpiry)).doesNotContain(plan.getBucketId());
-        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(3_000L);
+        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isZero();
         assertThat(creditEventRepository.countByUserIdAndEventType(userId, CreditEventType.EXPIRY)).isEqualTo(1L);
 
         creditLedgerService.releaseSystemFailure(reservationId);
@@ -439,37 +441,26 @@ class SubscriptionPersistencePostgresTest {
         creditExpiryService.expireAvailable(plan.getBucketId(), released.getExpiresAt());
 
         assertThat(creditEventRepository.countByUserIdAndEventType(userId, CreditEventType.EXPIRY)).isEqualTo(2L);
-        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(3_000L);
+        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isZero();
         long available = creditBucketRepository.findByUserId(userId).stream()
                 .mapToLong(com.java.bukae.user.entity.credit.CreditBucket::getAvailableAmount).sum();
-        assertThat(available).isEqualTo(3_000L);
-        assertThat(creditAllocationRepository.countByUserId(userId)).isEqualTo(5L);
-        assertThat(creditHistoryRepository.countByUserId(userId)).isEqualTo(6L);
+        assertThat(available).isZero();
+        assertThat(creditAllocationRepository.countByUserId(userId)).isEqualTo(6L);
+        assertThat(creditHistoryRepository.countByUserId(userId)).isEqualTo(7L);
     }
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    void reservationSettlement_shouldUseOriginalPeriodRegardlessOfBucketAndIgnoreFullRelease() {
+    void reservationSettlement_shouldNeverMutatePeriodAndIgnoreFullRelease() {
         UUID committedUser = createUser("period-used-beta");
         SubscriptionActivationResult committed = activationService.activate(committedUser, ProductCode.PRO_SIX_MONTH);
         UUID reference = UUID.randomUUID();
         creditLedgerService.reserve(committedUser, 100L, "period-used:" + reference, reference, "beta use");
-        UUID committedEventId = creditEventRepository.findEventIdByReference(reference, CreditEventType.RESERVATION)
-                .orElseThrow();
         creditLedgerService.settle(reference, 1L);
-        CreditEvent committedEvent = creditEventRepository.findById(committedEventId).orElseThrow();
-        assertThatThrownBy(() -> usageFence.revalidate(committedEvent,
-                new SubscriptionPeriodUsageFence.LockedUsage(
-                        UUID.randomUUID(), committedUser, committedEvent.getCreatedAt(), null)))
-                .isInstanceOf(BusinessException.class);
-        SubscriptionPeriod used = periodRepository.findById(
+        SubscriptionPeriod committedPeriod = periodRepository.findById(
                 committed.periods().getFirst().getSubscriptionPeriodId()).orElseThrow();
-        assertThat(used.getStatus()).isEqualTo(SubscriptionPeriodStatus.USED);
-        assertThat(used.getUsedAt()).isNotNull();
-        assertThat(periodGrantItemService.grantIfDue(used.getSubscriptionPeriodId(), LocalDateTime.now().plusMinutes(1)))
-                .isTrue();
-        assertThat(periodRepository.findById(used.getSubscriptionPeriodId()).orElseThrow().getStatus())
-                .isEqualTo(SubscriptionPeriodStatus.USED);
+        assertThat(committedPeriod.getStatus()).isEqualTo(SubscriptionPeriodStatus.SCHEDULED);
+        assertThat(committedPeriod.getUsedAt()).isNull();
 
         UUID releasedUser = createUser("period-full-release");
         SubscriptionActivationResult released = activationService.activate(releasedUser, ProductCode.PRO_SIX_MONTH);
@@ -704,6 +695,9 @@ class SubscriptionPersistencePostgresTest {
         SubscriptionActivationResult activation = activationService.activate(userId, ProductCode.PRO_SIX_MONTH);
         SubscriptionPeriod current = activation.periods().getFirst();
         periodGrantItemService.grantIfDue(current.getSubscriptionPeriodId(), LocalDateTime.now().plusMinutes(1));
+        UUID betaReference = UUID.randomUUID();
+        creditLedgerService.reserve(userId, 3_000L, "refund-beta:" + betaReference, betaReference, "consume beta first");
+        creditLedgerService.commit(betaReference);
         UUID reference = UUID.randomUUID();
         creditLedgerService.reserve(userId, 100L, "refund-reserved:" + reference, reference, "reserved");
 
@@ -725,6 +719,9 @@ class SubscriptionPersistencePostgresTest {
         SubscriptionActivationResult activation = activationService.activate(userId, ProductCode.PRO_SIX_MONTH);
         SubscriptionPeriod current = activation.periods().getFirst();
         periodGrantItemService.grantIfDue(current.getSubscriptionPeriodId(), LocalDateTime.now().plusMinutes(1));
+        UUID betaReference = UUID.randomUUID();
+        creditLedgerService.reserve(userId, 3_000L, "race-beta:" + betaReference, betaReference, "consume beta first");
+        creditLedgerService.commit(betaReference);
         UUID reference = UUID.randomUUID();
         creditLedgerService.reserve(userId, 100L, "commit-refund:" + reference, reference, "race");
         subscriptionRefundAdapter.setOutcome(activation.subscription().getSubscriptionId(), RefundOutcome.SUCCEEDED);
@@ -745,7 +742,7 @@ class SubscriptionPersistencePostgresTest {
             refund.get(10, TimeUnit.SECONDS);
         }
         assertThat(periodRepository.findById(current.getSubscriptionPeriodId()).orElseThrow().getStatus())
-                .isEqualTo(SubscriptionPeriodStatus.USED);
+                .isEqualTo(SubscriptionPeriodStatus.GRANTED);
         assertThat(creditEventRepository.findByReferenceIdAndEventType(reference, CreditEventType.RESERVATION)
                 .orElseThrow().getCommittedAmount()).isEqualTo(100L);
     }

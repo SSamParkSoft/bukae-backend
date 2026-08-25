@@ -83,7 +83,7 @@ public class SubscriptionPeriod extends BaseTimeEntity {
 
     public void prepareRefund(UUID attemptId) {
         if (status == SubscriptionPeriodStatus.REFUND_PENDING && refundAttemptId.equals(attemptId)) return;
-        if (status == SubscriptionPeriodStatus.USED || status == SubscriptionPeriodStatus.REFUNDED
+        if (status == SubscriptionPeriodStatus.REFUNDED
                 || status == SubscriptionPeriodStatus.REVIEW_REQUIRED) {
             throw new IllegalStateException("사용 또는 환불된 기간은 환불 준비할 수 없습니다.");
         }

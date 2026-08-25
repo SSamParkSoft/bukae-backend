@@ -13,10 +13,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface SubscriptionPeriodRepository extends JpaRepository<SubscriptionPeriod, UUID> {
-    interface UsagePeriodCandidate {
-        UUID getSubscriptionId();
-        UUID getPeriodId();
-    }
     interface DuePeriodCandidate {
         UUID getPeriodId();
         java.time.LocalDateTime getDueAt();
@@ -54,35 +50,45 @@ public interface SubscriptionPeriodRepository extends JpaRepository<Subscription
     Optional<SubscriptionPeriod> findByIdForUpdate(@Param("periodId") UUID periodId);
 
     @Query(value = """
-            SELECT period.subscription_id AS "subscriptionId",
-                   period.subscription_period_id AS "periodId"
-            FROM subscription_periods period
-            JOIN subscriptions subscription ON subscription.subscription_id = period.subscription_id
-            WHERE period.user_id = :userId
-              AND subscription.product_code IN ('PRO_MONTHLY', 'PRO_SIX_MONTH')
-              AND :occurredAt >= period.period_start_at
-              AND :occurredAt < period.period_end_at
-              AND :occurredAt >= subscription.service_start_at
-              AND :occurredAt < subscription.service_end_at
-            ORDER BY subscription.created_at DESC, subscription.subscription_id DESC
-            LIMIT 1
-            """, nativeQuery = true)
-    Optional<UsagePeriodCandidate> findUsagePeriod(
-            @Param("userId") UUID userId, @Param("occurredAt") LocalDateTime occurredAt);
-
-    @Query(value = """
             SELECT EXISTS (
                 SELECT 1 FROM credit_events event
+                JOIN credit_allocations allocation
+                  ON allocation.credit_event_id = event.event_id AND allocation.user_id = event.user_id
+                JOIN credit_buckets bucket
+                  ON bucket.bucket_id = allocation.credit_bucket_id AND bucket.user_id = event.user_id
+                JOIN subscription_periods period
+                  ON period.subscription_period_id = :periodId
+                JOIN credit_events grant_event
+                  ON grant_event.reference_id = period.subscription_period_id
+                 AND grant_event.user_id = event.user_id
+                 AND grant_event.event_type = 'GRANT'
+                 AND grant_event.status = 'SETTLED'
+                 AND grant_event.settlement_reason = 'SUCCESS'
+                 AND grant_event.idempotency_key = bucket.grant_key
+                JOIN credit_allocations grant_allocation
+                  ON grant_allocation.credit_event_id = grant_event.event_id
+                 AND grant_allocation.credit_bucket_id = bucket.bucket_id
+                 AND grant_allocation.user_id = event.user_id
                 WHERE event.user_id = :userId
                   AND event.event_type = 'RESERVATION'
                   AND event.status = 'RESERVED'
-                  AND event.created_at >= :startAt AND event.created_at < :endAt
+                  AND period.subscription_id = :subscriptionId
+                  AND period.user_id = :userId
+                  AND bucket.bucket_type = 'PRO_PLAN'
+                  AND bucket.grant_key = 'plan:v1:' || period.subscription_id || ':' || period.period_index
+                  AND grant_event.requested_amount = grant_event.committed_amount
+                  AND grant_event.released_amount = 0
+                  AND grant_allocation.allocated_amount = grant_allocation.committed_amount
+                  AND grant_allocation.released_amount = 0
+                  AND grant_event.requested_amount = bucket.granted_amount
+                  AND grant_allocation.allocated_amount = bucket.granted_amount
+                  AND bucket.granted_amount = period.credit_amount
             )
             """, nativeQuery = true)
-    boolean existsOutstandingReservation(
+    boolean existsOutstandingPlanReservation(
             @Param("userId") UUID userId,
-            @Param("startAt") LocalDateTime startAt,
-            @Param("endAt") LocalDateTime endAt);
+            @Param("subscriptionId") UUID subscriptionId,
+            @Param("periodId") UUID periodId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT period FROM SubscriptionPeriod period WHERE period.subscriptionId = :subscriptionId ORDER BY period.periodIndex")
@@ -91,15 +97,42 @@ public interface SubscriptionPeriodRepository extends JpaRepository<Subscription
     @Query(value = """
             SELECT EXISTS (
                 SELECT 1 FROM credit_events event
+                JOIN credit_allocations allocation
+                  ON allocation.credit_event_id = event.event_id AND allocation.user_id = event.user_id
+                JOIN credit_buckets bucket
+                  ON bucket.bucket_id = allocation.credit_bucket_id AND bucket.user_id = event.user_id
+                JOIN subscription_periods period
+                  ON period.subscription_period_id = :periodId
+                JOIN credit_events grant_event
+                  ON grant_event.reference_id = period.subscription_period_id
+                 AND grant_event.user_id = event.user_id
+                 AND grant_event.event_type = 'GRANT'
+                 AND grant_event.status = 'SETTLED'
+                 AND grant_event.settlement_reason = 'SUCCESS'
+                 AND grant_event.idempotency_key = bucket.grant_key
+                JOIN credit_allocations grant_allocation
+                  ON grant_allocation.credit_event_id = grant_event.event_id
+                 AND grant_allocation.credit_bucket_id = bucket.bucket_id
+                 AND grant_allocation.user_id = event.user_id
                 WHERE event.user_id = :userId
                   AND event.event_type = 'RESERVATION'
                   AND event.status = 'SETTLED'
-                  AND event.committed_amount > 0
-                  AND event.created_at >= :startAt AND event.created_at < :endAt
+                  AND allocation.committed_amount > 0
+                  AND period.subscription_id = :subscriptionId
+                  AND period.user_id = :userId
+                  AND bucket.bucket_type = 'PRO_PLAN'
+                  AND bucket.grant_key = 'plan:v1:' || period.subscription_id || ':' || period.period_index
+                  AND grant_event.requested_amount = grant_event.committed_amount
+                  AND grant_event.released_amount = 0
+                  AND grant_allocation.allocated_amount = grant_allocation.committed_amount
+                  AND grant_allocation.released_amount = 0
+                  AND grant_event.requested_amount = bucket.granted_amount
+                  AND grant_allocation.allocated_amount = bucket.granted_amount
+                  AND bucket.granted_amount = period.credit_amount
             )
             """, nativeQuery = true)
-    boolean existsCommittedUsage(
+    boolean existsCommittedPlanUsage(
             @Param("userId") UUID userId,
-            @Param("startAt") LocalDateTime startAt,
-            @Param("endAt") LocalDateTime endAt);
+            @Param("subscriptionId") UUID subscriptionId,
+            @Param("periodId") UUID periodId);
 }

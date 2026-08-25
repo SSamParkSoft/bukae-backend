@@ -69,7 +69,7 @@ class SubscriptionRefundQuoteServiceTest {
         when(refundPort.enabled()).thenReturn(true);
         when(attempts.existsBySourceSubscriptionIdAndStatusIn(eq(SUBSCRIPTION_ID), any())).thenReturn(false);
         when(periods.findBySubscriptionIdOrderByPeriodIndex(SUBSCRIPTION_ID)).thenReturn(List.of(current));
-        when(periods.existsOutstandingReservation(USER_ID, current.getPeriodStartAt(), current.getPeriodEndAt()))
+        when(periods.existsOutstandingPlanReservation(USER_ID, SUBSCRIPTION_ID, current.getSubscriptionPeriodId()))
                 .thenReturn(true);
 
         SubscriptionRefundQuoteResponse quote = service(subscriptions, periods, attempts, policy, refundPort)

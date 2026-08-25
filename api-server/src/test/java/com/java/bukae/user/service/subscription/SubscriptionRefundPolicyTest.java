@@ -15,13 +15,11 @@ class SubscriptionRefundPolicyTest {
     private final SubscriptionRefundPolicy policy = new SubscriptionRefundPolicy();
 
     @Test
-    void monthTwoWithPastAndCurrentUsed_shouldRefundFourFuturePeriods() {
+    void monthTwoWithExactCommittedCurrentPlanUsage_shouldRefundFourFuturePeriods() {
         LocalDateTime start = LocalDateTime.of(2026, 1, 1, 0, 0);
         List<SubscriptionPeriod> periods = periods(start);
-        periods.get(0).markUsed(start.plusDays(1));
-        periods.get(1).markUsed(start.plusMonths(1).plusDays(1));
-
-        var decision = policy.calculate(periods, start.plusMonths(1).plusDays(2), period -> false);
+        var decision = policy.calculate(periods, start.plusMonths(1).plusDays(2),
+                period -> period.getPeriodIndex() == 2);
 
         assertThat(decision.periods()).extracting(SubscriptionPeriod::getPeriodIndex)
                 .containsExactly(3, 4, 5, 6);

@@ -4,7 +4,6 @@ import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.user.entity.credit.*;
 import com.java.bukae.user.repository.credit.*;
-import com.java.bukae.user.service.subscription.SubscriptionPeriodUsageFence;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -23,7 +22,6 @@ public class CreditReservationService {
     private final CreditEventRepository eventRepository;
     private final CreditAllocationRepository allocationRepository;
     private final CreditHistoryRepository historyRepository;
-    private final SubscriptionPeriodUsageFence usageFence;
     private final AccountLifecycleFence lifecycleFence;
     private final SpendableCreditPoolService spendableCreditPoolService;
 
@@ -31,9 +29,9 @@ public class CreditReservationService {
     public CreditReservationService(BetaCreditGrantService betaCreditGrantService, UserCreditRepository userCreditRepository,
                                     CreditBucketRepository bucketRepository, CreditEventRepository eventRepository,
                                     CreditAllocationRepository allocationRepository, CreditHistoryRepository historyRepository,
-                                    SubscriptionPeriodUsageFence usageFence, AccountLifecycleFence lifecycleFence) {
+                                    AccountLifecycleFence lifecycleFence) {
         this(betaCreditGrantService, userCreditRepository, bucketRepository, eventRepository, allocationRepository,
-                historyRepository, usageFence, lifecycleFence, null);
+                historyRepository, lifecycleFence, null);
     }
 
     @Transactional
@@ -60,6 +58,10 @@ public class CreditReservationService {
         List<CreditBucket> buckets = spendableCreditPoolService == null
                 ? bucketRepository.findAvailableForUpdate(userId, now)
                 : spendableCreditPoolService.lock(userId, now);
+        long eligibleTotal = buckets.stream().mapToLong(CreditBucket::getAvailableAmount).sum();
+        if (eligibleTotal < amount) {
+            throw new BusinessException(ErrorCode.INSUFFICIENT_CREDIT);
+        }
         long remaining = amount;
         UUID eventId = UUID.randomUUID();
         List<CreditAllocation> allocations = new ArrayList<>();
@@ -73,7 +75,7 @@ public class CreditReservationService {
                     .creditBucketId(bucket.getBucketId()).allocatedAmount(allocated).build());
             remaining -= allocated;
         }
-        if (remaining != 0) throw new BusinessException(ErrorCode.INSUFFICIENT_CREDIT);
+        if (remaining != 0) throw new BusinessException(ErrorCode.INTERNAL_SERVER_ERROR);
 
         long balanceSnapshot = wallet.getBalance() - amount;
         CreditEvent event = eventRepository.save(CreditEvent.builder()
@@ -123,15 +125,12 @@ public class CreditReservationService {
 
     @Transactional
     public CreditEvent settle(UUID eventId, long committedAmount, CreditSettlementReason reason) {
-        SubscriptionPeriodUsageFence.LockedUsage usage = usageFence.lock(eventId);
         UUID userId = eventRepository.findUserIdByEventId(eventId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         UserCredit wallet = userCreditRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.CREDIT_STATE_MIGRATION_REQUIRED));
         CreditEvent event = eventRepository.findByIdForUpdate(eventId).orElseThrow();
-        usageFence.revalidate(event, usage);
         if (event.isSettled()) {
-            usageFence.markUsed(usage, event);
             return event;
         }
         if (committedAmount < 0 || committedAmount > event.getRequestedAmount()) {
@@ -169,7 +168,6 @@ public class CreditReservationService {
             wallet.addBalance(releasedTotal, history.getId());
         }
         event.settle(effectiveCommittedAmount, releasedTotal, effectiveReason, now);
-        usageFence.markUsed(usage, event);
         return event;
     }
 
