@@ -166,6 +166,8 @@ grep -Fq "API_IMAGE_DEPLOYED_REF=\"\${API_IMAGE_REPOSITORY}:__API_IMAGE_TAG__\""
 grep -Fq "sudo docker inspect --format='{{.Image}}' bukae-api-server" "$PARAMETER_BUILDER" || fail "running API image identity check is missing"
 grep -Fq "sudo docker image inspect --format='{{.Id}}' \"\${API_IMAGE_DEPLOYED_REF}\"" "$PARAMETER_BUILDER" || fail "deployed API image identity check is missing"
 grep -Fq 'sudo docker container ls -aq --filter "ancestor=${OLD_IMAGE_ID}"' "$PARAMETER_BUILDER" || fail "superseded image in-use preflight is missing"
+grep -Fq "sudo docker inspect --format='{{.State.Running}}' \"\$OLD_QUARANTINE_NAME\"" "$PARAMETER_BUILDER" || fail "same-image quarantine stopped preflight is missing"
+grep -Fq 'API_IMAGE_RETENTION_SAME_IMAGE=PASS removed_image_count=0' "$PARAMETER_BUILDER" || fail "same-image retention success marker is missing"
 grep -Fq 'sudo docker image rm "$OLD_IMAGE"' "$PARAMETER_BUILDER" || fail "exact superseded API image removal is missing"
 grep -Fq 'API_IMAGE_RETENTION=PASS removed_image_count=${API_IMAGES_REMOVED}' "$PARAMETER_BUILDER" || fail "API image retention success marker is missing"
 grep -Fq 'API_IMAGE_RETENTION=BLOCKED reason=IMAGE_IN_USE' "$PARAMETER_BUILDER" || fail "image-in-use marker is missing"
@@ -435,6 +437,7 @@ jq -e '
     and any($commands[]; contains("chmod 0755"))
     and any($commands[]; contains("mv -f"))
     and any($commands[]; contains("API_IMAGE_RETENTION=PASS removed_image_count=${API_IMAGES_REMOVED}"))
+    and any($commands[]; contains("API_IMAGE_RETENTION_SAME_IMAGE=PASS removed_image_count=0"))
     and any($commands[]; contains("API_IMAGE_RETENTION=BLOCKED reason=RUNNING_IMAGE_MISMATCH"))
     and any($commands[]; contains("API_IMAGE_RETENTION=BLOCKED reason=IMAGE_IN_USE"))
     and any($commands[]; contains("API_IMAGE_RETENTION=BLOCKED reason=IMAGE_REMOVE_FAILED"))
@@ -481,7 +484,7 @@ removal_check_index=$(command_index 'REMOVAL_INSPECT_STATUS=0')
 previous_state_index=$(command_index 'if [ -z "$OLD_IMAGE" ] || [ "$OLD_QUARANTINED" != "1" ]; then')
 first_deploy_index=$(command_index 'API_DEPLOY_FIRST_DEPLOY_NO_PREVIOUS_IMAGE')
 rollback_restored_index=$(command_index 'API_DEPLOY_ROLLBACK_RESTORED')
-previous_remove_index=$(command_index 'API_DEPLOY_PREVIOUS_REMOVED container=')
+previous_remove_index=$(command_index_last 'API_DEPLOY_PREVIOUS_REMOVED container=')
 image_remove_index=$(command_index 'sudo docker image rm "$OLD_IMAGE"')
 [[ "$(grep -Ec 'fail_api_deploy (start_command|docker_health|api_liveness|reference_readiness)' "$PARAMETER_BUILDER")" == "4" ]] || fail "all four deployment failure sites must use the common rollback path"
 [[ -n "$lock_index" && -n "$health_index" && -n "$readiness_index" && -n "$readiness_body_index" && -n "$readiness_marker_index" && -n "$readiness_parser_failure_index" && -n "$temporal_precheck_index" && -n "$api_stop_index" && -n "$quarantine_index" && -n "$api_start_index" && -n "$start_failure_index" && -n "$health_failure_index" && -n "$liveness_index" && -n "$liveness_failure_index" && -n "$reference_failure_index" && -n "$rollback_index" && -n "$rollback_remove_index" && -n "$removal_check_index" && -n "$previous_state_index" && -n "$first_deploy_index" && -n "$rollback_restored_index" && -n "$stage_index" && -n "$staged_digest_index" && -n "$installed_digest_index" && -n "$smoke_index" && -n "$retention_index" && -n "$previous_remove_index" && -n "$image_remove_index" ]] || fail "source-sync ordering markers are missing"
