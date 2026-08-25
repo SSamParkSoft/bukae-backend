@@ -457,11 +457,27 @@ if [ -z "${API_RUNNING_IMAGE_ID}" ] || [ -z "${API_DEPLOYED_IMAGE_ID}" ] || [ "$
 fi
 if [ -n "$OLD_IMAGE" ] && [ "$OLD_QUARANTINED" = "1" ]; then
   OLD_IMAGE_ID=$(sudo docker image inspect --format='{{.Id}}' "$OLD_IMAGE" 2>/dev/null || true)
-  if [ -z "$OLD_IMAGE_ID" ] || [ "$OLD_IMAGE_ID" = "$API_RUNNING_IMAGE_ID" ]; then
-    echo 'API_IMAGE_RETENTION=BLOCKED reason=SAME_IMAGE_ID'
+  if [ -z "$OLD_IMAGE_ID" ]; then
+    echo 'API_IMAGE_RETENTION=BLOCKED reason=OLD_IMAGE_ID_MISSING'
     DEPLOY_PRESERVE_EVIDENCE=1
     exit 1
   fi
+  if [ "$OLD_IMAGE_ID" = "$API_RUNNING_IMAGE_ID" ]; then
+    OLD_QUARANTINE_RUNNING=$(sudo docker inspect --format='{{.State.Running}}' "$OLD_QUARANTINE_NAME" 2>/dev/null || true)
+    if [ "$OLD_QUARANTINE_RUNNING" != 'false' ]; then
+      echo 'API_IMAGE_RETENTION=BLOCKED reason=SAME_IMAGE_QUARANTINE_NOT_STOPPED'
+      DEPLOY_PRESERVE_EVIDENCE=1
+      exit 1
+    fi
+    if ! sudo docker rm "$OLD_QUARANTINE_NAME" >/dev/null 2>&1; then
+      echo 'API_DEPLOY_PREVIOUS_CONTAINER=BLOCKED reason=REMOVE_FAILED'
+      DEPLOY_PRESERVE_EVIDENCE=1
+      exit 1
+    fi
+    OLD_QUARANTINED=0
+    printf 'API_DEPLOY_PREVIOUS_REMOVED container=%s image=shared-running-image\n' "$OLD_QUARANTINE_NAME"
+    echo 'API_IMAGE_RETENTION_SAME_IMAGE=PASS removed_image_count=0'
+  else
   for API_RETENTION_CONTAINER_ID in $(sudo docker container ls -aq --filter "ancestor=${OLD_IMAGE_ID}" 2>/dev/null || true); do
     API_RETENTION_CONTAINER_NAME=$(sudo docker inspect --format='{{.Name}}' "$API_RETENTION_CONTAINER_ID" | sed 's#^/##')
     if [ "$API_RETENTION_CONTAINER_NAME" != "$OLD_QUARANTINE_NAME" ]; then
@@ -488,6 +504,7 @@ if [ -n "$OLD_IMAGE" ] && [ "$OLD_QUARANTINED" = "1" ]; then
   fi
   API_IMAGES_REMOVED=1
   printf 'API_DEPLOY_PREVIOUS_REMOVED container=%s image=%s\n' "$OLD_QUARANTINE_NAME" "$OLD_IMAGE"
+  fi
 fi
 echo "API_IMAGE_RETENTION=PASS removed_image_count=${API_IMAGES_REMOVED}"
 COMMANDS
