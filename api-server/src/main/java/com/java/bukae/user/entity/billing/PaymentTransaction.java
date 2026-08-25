@@ -114,6 +114,18 @@ public class PaymentTransaction extends BaseTimeEntity {
         if (status != PaymentTransactionStatus.CREATED || activatedSubscriptionId == null || at == null) {
             throw new IllegalStateException("결제 대기 상태만 구독 활성화로 전환할 수 있습니다.");
         }
+        markPaidInternal(activatedSubscriptionId, at);
+    }
+
+    public void markPaidFromRenewalReconciliation(UUID activatedSubscriptionId, LocalDateTime at) {
+        if (status == PaymentTransactionStatus.PAID) return;
+        if (status != PaymentTransactionStatus.REVIEW_REQUIRED || activatedSubscriptionId == null || at == null) {
+            throw new IllegalStateException("검토 중인 갱신 결제만 reconciliation으로 확정할 수 있습니다.");
+        }
+        markPaidInternal(activatedSubscriptionId, at);
+    }
+
+    private void markPaidInternal(UUID activatedSubscriptionId, LocalDateTime at) {
         this.status = PaymentTransactionStatus.PAID;
         this.subscriptionId = activatedSubscriptionId;
         this.topUpPurchaseId = null;

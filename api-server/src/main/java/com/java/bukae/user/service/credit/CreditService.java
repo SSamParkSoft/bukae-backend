@@ -191,6 +191,7 @@ public class CreditService {
                 return CreditResponse.builder()
                                 .balance(wallet.getBalance())
                                 .planName(creditAccountQueryService.getPlanName(userId))
+                                .membershipState(creditAccountQueryService.getMembershipState(userId))
                                 .build();
         }
 

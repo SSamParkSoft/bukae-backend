@@ -131,7 +131,7 @@ class CreditPolicyPersistencePostgresTest {
     }
 
     @Test
-    void reservation_shouldSplitByPlanThenBetaThenTopUpAndPartiallySettle() {
+    void reservation_shouldExcludeUnprovenPlanBucketAndUseEligibleBetaThenTopUp() {
         UUID userId = createUser();
         betaCreditGrantService.ensureGranted(userId);
         CreditBucket plan = addBucket(userId, CreditBucketType.PRO_PLAN, 100L, LocalDateTime.now().plusDays(2));
@@ -139,21 +139,15 @@ class CreditPolicyPersistencePostgresTest {
         UUID referenceId = UUID.randomUUID();
 
         CreditEvent reservation = creditLedgerService.reserve(
-                userId, 250L, "reservation:" + referenceId, referenceId, "FIFO test");
+                userId, 3_100L, "reservation:" + referenceId, referenceId, "FIFO test");
 
         List<CreditAllocation> allocations = creditAllocationRepository
                 .findByCreditEventIdForUpdate(reservation.getEventId());
         assertThat(allocations).hasSize(2);
         assertThat(allocations).extracting(CreditAllocation::getAllocatedAmount)
-                .containsExactly(100L, 150L);
-        assertThat(creditBucketRepository.findById(plan.getBucketId()).orElseThrow().getReservedAmount()).isEqualTo(100L);
-        assertThat(creditBucketRepository.findById(topUp.getBucketId()).orElseThrow().getAvailableAmount()).isEqualTo(100L);
-
-        CreditEvent settled = creditLedgerService.settle(referenceId, 200L);
-
-        assertThat(settled.getCommittedAmount()).isEqualTo(200L);
-        assertThat(settled.getReleasedAmount()).isEqualTo(50L);
-        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(3_000L);
+                .containsExactly(3_000L, 100L);
+        assertThat(creditBucketRepository.findById(plan.getBucketId()).orElseThrow().getReservedAmount()).isZero();
+        assertThat(creditBucketRepository.findById(topUp.getBucketId()).orElseThrow().getReservedAmount()).isEqualTo(100L);
     }
 
     @Test
@@ -285,17 +279,17 @@ class CreditPolicyPersistencePostgresTest {
     void systemRelease_afterBucketExpiry_shouldRestoreSameBucketWithTwentyFourHourGrace() {
         UUID userId = createUser();
         betaCreditGrantService.ensureGranted(userId);
-        CreditBucket plan = addBucket(userId, CreditBucketType.PRO_PLAN, 100L, LocalDateTime.now().plusDays(1));
+        CreditBucket beta = creditBucketRepository.findByGrantKey("beta:v1:" + userId).orElseThrow();
         UUID referenceId = UUID.randomUUID();
         creditLedgerService.reserve(userId, 100L, "reservation:" + referenceId, referenceId, "expiry grace");
         entityManager.flush();
-        jdbcTemplate.update("UPDATE credit_buckets SET expires_at = CURRENT_TIMESTAMP - INTERVAL '1 hour' WHERE bucket_id = ?", plan.getBucketId());
+        jdbcTemplate.update("UPDATE credit_buckets SET expires_at = CURRENT_TIMESTAMP - INTERVAL '1 hour' WHERE bucket_id = ?", beta.getBucketId());
         entityManager.clear();
 
         creditLedgerService.releaseSystemFailure(referenceId);
 
-        CreditBucket restored = creditBucketRepository.findById(plan.getBucketId()).orElseThrow();
-        assertThat(restored.getAvailableAmount()).isEqualTo(100L);
+        CreditBucket restored = creditBucketRepository.findById(beta.getBucketId()).orElseThrow();
+        assertThat(restored.getAvailableAmount()).isEqualTo(3_000L);
         assertThat(restored.getReservedAmount()).isZero();
         assertThat(restored.getExpiresAt()).isAfter(LocalDateTime.now().plusHours(23));
     }
@@ -352,6 +346,7 @@ class CreditPolicyPersistencePostgresTest {
                 .withFailMessage(result.getStderr())
                 .isZero();
         ensureRefundHoldSchema();
+        ensureReferenceRecoverySchema();
         assertThat(jdbcTemplate.queryForObject(
                 """
                         SELECT count(*)
@@ -407,6 +402,7 @@ class CreditPolicyPersistencePostgresTest {
                 upgrade, "/tmp/credit-policy-v1-phase2b-upgrade.sql");
         assertThat(upgraded.getExitCode()).withFailMessage(upgraded.getStderr()).isZero();
         ensureRefundHoldSchema();
+        ensureReferenceRecoverySchema();
 
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT balance FROM user_credits WHERE user_id = ?", Long.class, legacyUserId)).isEqualTo(600L);
@@ -465,6 +461,14 @@ class CreditPolicyPersistencePostgresTest {
         jdbcTemplate.execute("ALTER TABLE credit_buckets ADD COLUMN IF NOT EXISTS refund_held_amount bigint NOT NULL DEFAULT 0");
         jdbcTemplate.execute("ALTER TABLE credit_buckets DROP CONSTRAINT IF EXISTS credit_buckets_check, DROP CONSTRAINT IF EXISTS ck_credit_buckets_amounts, DROP CONSTRAINT IF EXISTS ck_credit_buckets_amounts_phase3c");
         jdbcTemplate.execute("ALTER TABLE credit_buckets ADD CONSTRAINT ck_credit_buckets_amounts_phase3c CHECK (granted_amount > 0 AND available_amount >= 0 AND reserved_amount >= 0 AND refund_held_amount >= 0 AND available_amount + reserved_amount + refund_held_amount <= granted_amount)");
+    }
+
+    private void ensureReferenceRecoverySchema() {
+        jdbcTemplate.execute("ALTER TABLE credit_events ADD COLUMN IF NOT EXISTS reference_recovery_state varchar(32)");
+        jdbcTemplate.execute("ALTER TABLE credit_events ADD COLUMN IF NOT EXISTS reference_recovery_claim_token uuid");
+        jdbcTemplate.execute("ALTER TABLE credit_events ADD COLUMN IF NOT EXISTS reference_recovery_claimed_at timestamp");
+        jdbcTemplate.execute("ALTER TABLE credit_events ADD COLUMN IF NOT EXISTS reference_recovery_attempt_count integer NOT NULL DEFAULT 0");
+        jdbcTemplate.execute("ALTER TABLE credit_events ADD COLUMN IF NOT EXISTS reference_recovery_terminal_at timestamp");
     }
 
     @Test

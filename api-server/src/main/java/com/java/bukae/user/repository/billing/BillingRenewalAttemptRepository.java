@@ -20,6 +20,10 @@ public interface BillingRenewalAttemptRepository extends JpaRepository<BillingRe
 
     Optional<BillingRenewalAttempt> findByProviderOrderId(String providerOrderId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT attempt FROM BillingRenewalAttempt attempt WHERE attempt.providerOrderId = :providerOrderId")
+    Optional<BillingRenewalAttempt> findByProviderOrderIdForUpdate(@Param("providerOrderId") String providerOrderId);
+
     @Query("SELECT attempt.sourceSubscriptionId FROM BillingRenewalAttempt attempt "
             + "WHERE attempt.renewalAttemptId = :id")
     Optional<UUID> findSourceSubscriptionIdByRenewalAttemptId(@Param("id") UUID renewalAttemptId);

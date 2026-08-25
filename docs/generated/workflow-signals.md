@@ -106,3 +106,8 @@ gateway 구현과 ai 저장소의 workflow spec을 함께 참고한다.
 - lifecycle: `QUEUED | METADATA_PENDING | ANALYZING | PERSISTING | COMPLETED | FAILED | EXPIRED`; no `RUNNING` literal.
 - duration: `QUEUED`/`METADATA_PENDING` null, `ANALYZING`/`PERSISTING`/`COMPLETED` known positive, `FAILED`/`EXPIRED` known positive or null. Unknown `ANALYZING`/`PERSISTING` duration is rejected/not admitted.
 - stored completed V1 projects to `FAILED` with `REFERENCE_ANALYSIS_VERSION_UNSUPPORTED`, null result, and is omitted from ordinary/combined/completed-only history and guide/report/PDF/player surfaces.
+
+### Exact recovery controls
+
+- `persistReferenceAnalysisResult` may return `RECOVERY_DEFERRED` with `creditStatus=RESERVED` for the exact recovery target; the pipeline remains `PERSISTING` and does not emit a failure callback or release event.
+- Recovery consumes one durable reservation claim only after matching the target reference/event IDs, owner/source IDs, `reference_analysis.v2` result digest, and persistence acknowledgement. A mismatch produces a hard stop (`P007`/`REVIEW_REQUIRED`); no broad scan, provider call, recharge, or duplicate settlement is allowed.

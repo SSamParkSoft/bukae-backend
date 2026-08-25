@@ -13,6 +13,11 @@ public class TemporalWorkflowProperties {
     private String target = "";
     private boolean dispatchEnabled = false;
     private boolean referenceV2Enabled = false;
+    private boolean referenceRecoveryEnabled = false;
+    private String referenceRecoveryReferenceAnalysisId = "";
+    private String referenceRecoveryCreditEventId = "";
+    private String referenceRecoveryPayloadSha256 = "";
+    private int referenceRecoveryMaxAttempts = 1;
     private String namespace = "default";
     private String projectTaskQueue = "project-lifecycle";
     private String projectPersistenceTaskQueue = "project-persistence";
