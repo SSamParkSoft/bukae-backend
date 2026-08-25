@@ -17,8 +17,7 @@ public class SubscriptionRefundPolicy {
             Predicate<SubscriptionPeriod> hasCommittedUsage) {
         List<SubscriptionPeriod> refundable = periods.stream()
                 .filter(period -> period.getPeriodEndAt().isAfter(now))
-                .filter(period -> period.getStatus() != SubscriptionPeriodStatus.USED
-                        && period.getStatus() != SubscriptionPeriodStatus.REFUNDED)
+                .filter(period -> period.getStatus() != SubscriptionPeriodStatus.REFUNDED)
                 .filter(period -> !hasCommittedUsage.test(period))
                 .toList();
         long amountKrw = refundable.stream().mapToLong(SubscriptionPeriod::getRefundAmountKrw).sum();
