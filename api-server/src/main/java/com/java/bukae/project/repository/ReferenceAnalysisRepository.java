@@ -58,7 +58,7 @@ public interface ReferenceAnalysisRepository extends JpaRepository<ReferenceAnal
               AND (CAST(:categoryId AS uuid) IS NULL OR category.category_id = CAST(:categoryId AS uuid))
               AND (
                     analysis.status <> 'COMPLETED'
-                    OR analysis.result_payload ->> 'schemaVersion' = 'reference_analysis.v2'
+                    OR analysis.result_payload ->> 'schemaVersion' = 'reference_analysis.v3'
               )
             """,
             countQuery = """
@@ -72,7 +72,7 @@ public interface ReferenceAnalysisRepository extends JpaRepository<ReferenceAnal
               AND (CAST(:categoryId AS uuid) IS NULL OR category.category_id = CAST(:categoryId AS uuid))
               AND (
                     analysis.status <> 'COMPLETED'
-                    OR analysis.result_payload ->> 'schemaVersion' = 'reference_analysis.v2'
+                    OR analysis.result_payload ->> 'schemaVersion' = 'reference_analysis.v3'
               )
             """,
             nativeQuery = true)
