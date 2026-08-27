@@ -1,11 +1,6 @@
 name: API CI
 
 on:
-  push:
-    paths:
-      - "api-server/**"
-      - ".github/workflows/ci-api.yml"
-      - ".github/workflows/deploy-api.yml"
   pull_request:
     paths:
       - "api-server/**"
