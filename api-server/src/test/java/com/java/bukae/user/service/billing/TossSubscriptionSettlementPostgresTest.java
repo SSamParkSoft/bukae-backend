@@ -24,7 +24,6 @@ import com.java.bukae.user.service.credit.BetaCreditGrantService;
 import com.java.bukae.user.service.credit.CreditGrantService;
 import com.java.bukae.user.service.credit.CreditLedgerService;
 import com.java.bukae.user.service.credit.CreditReservationService;
-import com.java.bukae.user.service.subscription.SubscriptionPeriodUsageFence;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -55,7 +54,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Import({JpaConfig.class, ApplicationClockConfig.class, CreditPolicyCatalogV1.class,
         BetaCreditGrantService.class, CreditGrantService.class, CreditReservationService.class,
         CreditLedgerService.class, AccountLifecycleFence.class,
-        SubscriptionPeriodUsageFence.class,
         TossSubscriptionSettlementTransactionService.class})
 class TossSubscriptionSettlementPostgresTest {
     @Container

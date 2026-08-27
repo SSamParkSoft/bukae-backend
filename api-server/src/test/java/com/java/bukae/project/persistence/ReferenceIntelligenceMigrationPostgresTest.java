@@ -1,5 +1,11 @@
 package com.java.bukae.project.persistence;
 
+import com.java.bukae.project.entity.ReferenceAnalysis;
+import com.java.bukae.project.entity.ReferenceCategory;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
+import org.springframework.orm.jpa.persistenceunit.PersistenceManagedTypes;
+import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -11,6 +17,7 @@ import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.math.BigDecimal;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -38,6 +45,7 @@ class ReferenceIntelligenceMigrationPostgresTest {
                 statement.execute(Files.readString(Path.of("../ops/database/2026-08-14-reference-analysis-title-nullable.sql")));
                 statement.execute(Files.readString(Path.of("../ops/database/2026-08-01-reference-analysis-dispatch.sql")));
                 statement.execute(Files.readString(Path.of("../ops/database/2026-08-01-reference-gallery-contracts.sql")));
+                statement.execute(Files.readString(Path.of("../ops/database/2026-08-20-reference-artifact-entitlements.sql")));
             }
 
             UUID userId = UUID.randomUUID();
@@ -131,6 +139,27 @@ class ReferenceIntelligenceMigrationPostgresTest {
                             """.formatted(UUID.randomUUID(), analysisId, userId, analysisId));
                 }
             }).isInstanceOf(SQLException.class);
+
+            validateReferenceAnalysisHibernateSchema();
         }
+    }
+
+    private void validateReferenceAnalysisHibernateSchema() {
+        DriverManagerDataSource dataSource = new DriverManagerDataSource(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        LocalContainerEntityManagerFactoryBean factory = new LocalContainerEntityManagerFactoryBean();
+        factory.setPersistenceUnitName("reference-analysis-duration-validation");
+        factory.setDataSource(dataSource);
+        factory.setManagedTypes(PersistenceManagedTypes.of(
+                ReferenceAnalysis.class.getName(), ReferenceCategory.class.getName()));
+        factory.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
+        factory.setJpaPropertyMap(Map.of(
+                "hibernate.hbm2ddl.auto", "validate",
+                "hibernate.dialect", "org.hibernate.dialect.PostgreSQLDialect",
+                "hibernate.physical_naming_strategy",
+                "org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy"));
+        factory.afterPropertiesSet();
+        assertThat(factory.getObject()).isNotNull();
+        factory.destroy();
     }
 }

@@ -25,7 +25,6 @@ import com.java.bukae.user.service.credit.CreditLedgerService;
 import com.java.bukae.user.service.credit.CreditReservationService;
 import com.java.bukae.user.service.purchase.TopUpEligibilityService;
 import com.java.bukae.user.service.purchase.TopUpPurchaseTransactionService;
-import com.java.bukae.user.service.subscription.SubscriptionPeriodUsageFence;
 import com.java.bukae.user.service.subscription.SubscriptionRefundPolicy;
 import com.java.bukae.user.service.subscription.SubscriptionRefundTransactionService;
 import org.junit.jupiter.api.Test;
@@ -121,13 +120,12 @@ class AccountWithdrawalFenceOrderingTest {
         CreditEventRepository events = mock(CreditEventRepository.class);
         CreditAllocationRepository allocations = mock(CreditAllocationRepository.class);
         CreditHistoryRepository history = mock(CreditHistoryRepository.class);
-        SubscriptionPeriodUsageFence usageFence = mock(SubscriptionPeriodUsageFence.class);
         when(grant.ensureGranted(userId)).thenReturn(wallet);
         when(events.findByIdempotencyKey("reservation-order")).thenReturn(Optional.empty());
         when(buckets.findAvailableForUpdate(eq(userId), any())).thenReturn(List.of());
 
         CreditReservationService service = new CreditReservationService(
-                grant, wallets, buckets, events, allocations, history, usageFence, fence);
+                grant, wallets, buckets, events, allocations, history, fence);
         assertThatThrownBy(() -> service.reserve(
                 userId, 1L, "reservation-order", UUID.randomUUID(), "ordering"))
                 .isInstanceOf(RuntimeException.class);

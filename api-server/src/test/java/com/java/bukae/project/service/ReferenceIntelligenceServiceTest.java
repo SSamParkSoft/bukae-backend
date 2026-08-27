@@ -115,11 +115,11 @@ class ReferenceIntelligenceServiceTest {
         ReferenceAnalysis queued = ReferenceAnalysis.create(
                 userId, UUID.randomUUID(), "https://youtu.be/queued-v3", "YOUTUBE", "queued-v3",
                 "queued-v3", null, "queued-v3", Set.of());
-        given(referenceAnalysisRepository.findHistory(
+        given(referenceAnalysisRepository.findHistoryCreatedAtDesc(
                 userId,
                 null,
                 null,
-                PageRequest.of(0, 20, Sort.by(Sort.Direction.DESC, "createdAt"))))
+                PageRequest.of(0, 20)))
                 .willReturn(new PageImpl<>(List.of(completed, queued), PageRequest.of(0, 20), 2));
 
         var response = service.history(userId, 0, 20, null, "CREATED_AT_DESC", null);
@@ -127,11 +127,11 @@ class ReferenceIntelligenceServiceTest {
         assertThat(response.totalElements()).isEqualTo(2);
         assertThat(response.items()).extracting(ReferenceAnalysisHistoryItemResponse::status)
                 .containsExactly(ReferenceAnalysisStatus.COMPLETED, ReferenceAnalysisStatus.QUEUED);
-        verify(referenceAnalysisRepository).findHistory(
+        verify(referenceAnalysisRepository).findHistoryCreatedAtDesc(
                 userId,
                 null,
                 null,
-                PageRequest.of(0, 20, Sort.by(Sort.Direction.DESC, "createdAt")));
+                PageRequest.of(0, 20));
     }
 
     @Test
@@ -214,7 +214,7 @@ class ReferenceIntelligenceServiceTest {
         given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserId(analysisId, userId))
                 .willReturn(Optional.of(analysis));
         given(referenceAnalysisRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
-        given(creditCostPolicy.maxAnalysisCost()).willReturn(100L);
+        given(creditCostPolicy.maxReferenceAnalysisCost()).willReturn(300L);
 
         assertThatThrownBy(() -> service.authorizeAfterMetadata(userId, analysisId, 181, List.of()))
                 .isInstanceOf(ReferenceDurationContractException.class)
@@ -223,7 +223,7 @@ class ReferenceIntelligenceServiceTest {
 
         service.authorizeAfterMetadata(userId, analysisId, 120, List.of(
                 Map.of("startTimeSec", 0, "endTimeSec", 10)));
-        verify(creditService).deductCredit(userId, 100L,
+        verify(creditService).deductCredit(userId, 300L,
                 "reference intelligence individual analysis", analysisId);
         assertThat(analysis.getStatus()).isEqualTo(ReferenceAnalysisStatus.ANALYZING);
     }
@@ -239,12 +239,13 @@ class ReferenceIntelligenceServiceTest {
         given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserId(analysisId, userId))
                 .willReturn(Optional.of(analysis));
         given(referenceAnalysisRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        given(creditCostPolicy.referenceAnalysisCost(any())).willReturn(250L);
 
         ReferenceAnalysisResponse response = service.persistIndividualResult(
                 userId, analysisId,
                 com.java.bukae.project.ReferenceAnalysisV3Fixture.result(), List.of(), UUID.randomUUID());
 
-        verify(creditService).commitCredit(analysisId);
+        verify(creditService).settleCredit(analysisId, 250L);
         assertThat(response.status()).isEqualTo(ReferenceAnalysisStatus.COMPLETED);
         assertThat(analysis.getPersistenceAckId()).isNotNull();
     }

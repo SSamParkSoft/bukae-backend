@@ -2,8 +2,10 @@ package com.java.bukae.project.workflow;
 
 import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
 import com.java.bukae.project.ReferenceAnalysisV3Fixture;
+import com.java.bukae.project.entity.ReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.entity.ReferenceFailure;
+import com.java.bukae.project.service.ReferenceDurationContractException;
 import com.java.bukae.project.service.ReferenceIntelligenceService;
 import com.java.bukae.project.workflow.reference.ReferenceAnalysisAuthorizationAck;
 import com.java.bukae.project.workflow.reference.ReferenceAnalysisFailureAck;
@@ -97,6 +99,16 @@ class ReferenceTemporalActivitiesTest {
                 .thenReturn(new ReferenceIntelligenceService.ReferencePersistenceOutcome(
                         response(referenceAnalysisId, sourceId, ReferenceAnalysisStatus.COMPLETED), "COMMITTED"));
 
+        Map<String, Object> activityResult = wrapper(
+                referenceAnalysisId, sourceId, result);
+        assertThat(activityResult).containsOnlyKeys(
+                "schemaVersion", "contractVersion", "referenceAnalysisId", "sourceId", "workflowId", "runId",
+                "applicationAttempt", "durationSec", "result", "privateThumbnail");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> embeddedResult = (Map<String, Object>) activityResult.get("result");
+        assertThat(embeddedResult).containsOnlyKeys(
+                "schemaVersion", "videoSummary", "transcriptSegments", "scenes", "frameworkStages");
+
         ReferenceAnalysisPersistenceAck ack = activities.persistReferenceAnalysisResult(Map.of(
                 "schemaVersion", ReferenceIntelligenceTemporalContract.PERSIST_ANALYSIS_PAYLOAD_VERSION,
                 "contractVersion", "reference_analysis.v3",
@@ -105,13 +117,55 @@ class ReferenceTemporalActivitiesTest {
                 "userId", userId,
                 "persistenceAckId", persistenceAckId,
                 "stage", "PERSISTENCE",
-                "result", wrapper(referenceAnalysisId, sourceId, result),
+                "result", activityResult,
                 "timecodes", List.of()));
 
+        verify(referenceIntelligenceService).persistIndividualResultOutcome(
+                userId, referenceAnalysisId, result,
+                List.of(), persistenceAckId, null);
         assertThat(ack.status()).isEqualTo("APPLIED");
         assertThat(ack.resultStatus()).isEqualTo("COMPLETED");
         assertThat(ack.creditStatus()).isEqualTo("COMMITTED");
         assertThat(ack.persistenceAckId()).isEqualTo(persistenceAckId);
+    }
+
+    @Test
+    void persistenceActivity_rejectsNonCanonicalOuterDurationBeforePersistence() {
+        ReferenceAnalysisTemporalActivitiesImpl activities =
+                new ReferenceAnalysisTemporalActivitiesImpl(referenceIntelligenceService);
+        UUID referenceAnalysisId = UUID.randomUUID();
+        UUID sourceId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID persistenceAckId = UUID.randomUUID();
+        when(referenceIntelligenceService.recordFailureOutcome(
+                eq(userId), eq(referenceAnalysisId), eq(ReferenceFailure.DURATION_CONTRACT_INVALID)))
+                .thenReturn(new ReferenceIntelligenceService.ReferenceFailureOutcome(
+                        response(referenceAnalysisId, sourceId, ReferenceAnalysisStatus.FAILED), "RELEASED"));
+
+        Map<String, Object> invalidWrapper = new java.util.LinkedHashMap<>(wrapper(
+                referenceAnalysisId, sourceId, ReferenceAnalysisV3Fixture.result()));
+        invalidWrapper.put("durationSec", new BigDecimal("120.0001"));
+
+        ReferenceAnalysisPersistenceAck ack = activities.persistReferenceAnalysisResult(Map.of(
+                "schemaVersion", ReferenceIntelligenceTemporalContract.PERSIST_ANALYSIS_PAYLOAD_VERSION,
+                "contractVersion", ReferenceAnalysis.CONTRACT_VERSION_V3,
+                "referenceAnalysisId", referenceAnalysisId,
+                "sourceId", sourceId,
+                "userId", userId,
+                "persistenceAckId", persistenceAckId,
+                "stage", "PERSISTENCE",
+                "result", invalidWrapper,
+                "timecodes", List.of()));
+
+        assertThat(ack.status()).isEqualTo("TERMINAL");
+        assertThat(ack.error()).isEqualTo(ReferenceDurationContractException.PUBLIC_CODE);
+        org.mockito.Mockito.verify(referenceIntelligenceService).recordFailureOutcome(
+                userId, referenceAnalysisId, ReferenceFailure.DURATION_CONTRACT_INVALID);
+        org.mockito.Mockito.verify(referenceIntelligenceService, org.mockito.Mockito.never())
+                .persistIndividualResultOutcome(
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test
@@ -165,6 +219,7 @@ class ReferenceTemporalActivitiesTest {
                 "workflowId", "reference-analysis:" + referenceAnalysisId,
                 "runId", "run-1",
                 "applicationAttempt", 1,
+                "durationSec", new BigDecimal("120.000"),
                 "result", result,
                 "privateThumbnail", privateThumbnail);
     }

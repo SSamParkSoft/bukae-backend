@@ -55,6 +55,12 @@ class TossBillingSchemaPostgresTest {
         assertThat(first.getExitCode())
                 .withFailMessage("first migration stderr: %s", first.getStderr())
                 .isZero();
+        org.testcontainers.containers.Container.ExecResult renewalSchema = executeSql(
+                "2026-08-24-renewal-snapshot-and-credit-spendability.sql",
+                "/tmp/renewal-snapshot-and-credit-spendability.sql");
+        assertThat(renewalSchema.getExitCode())
+                .withFailMessage("renewal schema migration stderr: %s", renewalSchema.getStderr())
+                .isZero();
 
         UUID checkoutId = UUID.randomUUID();
         insertCheckout(jdbc, checkoutId, userId, "checkout-order-1", "same-key");

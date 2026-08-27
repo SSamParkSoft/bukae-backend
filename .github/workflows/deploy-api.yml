@@ -132,8 +132,21 @@ jobs:
           CREDIT_GENERATION_2M: ${{ vars.CREDIT_GENERATION_2M }}
           CREDIT_ANALYSIS_3M: ${{ vars.CREDIT_ANALYSIS_3M }}
           CREDIT_GENERATION_3M: ${{ vars.CREDIT_GENERATION_3M }}
+          CREDIT_REFERENCE_ANALYSIS_1M: ${{ vars.CREDIT_REFERENCE_ANALYSIS_1M }}
+          CREDIT_REFERENCE_ANALYSIS_2M: ${{ vars.CREDIT_REFERENCE_ANALYSIS_2M }}
+          CREDIT_REFERENCE_ANALYSIS_3M: ${{ vars.CREDIT_REFERENCE_ANALYSIS_3M }}
+          CREDIT_REFERENCE_PROMPT_UNLOCK: ${{ vars.CREDIT_REFERENCE_PROMPT_UNLOCK }}
+          CREDIT_REFERENCE_REPORT_UNLOCK: ${{ vars.CREDIT_REFERENCE_REPORT_UNLOCK }}
           BILLING_PURCHASE_ENABLED: ${{ vars.BILLING_PURCHASE_ENABLED }}
           BILLING_PAYMENT_ADAPTER: ${{ vars.BILLING_PAYMENT_ADAPTER }}
+          APP_BILLING_RENEWAL_RECONCILIATION_ENABLED: ${{ vars.APP_BILLING_RENEWAL_RECONCILIATION_ENABLED || 'false' }}
+          APP_BILLING_RENEWAL_RECONCILIATION_TARGET_ORDER_ID: ${{ vars.APP_BILLING_RENEWAL_RECONCILIATION_TARGET_ORDER_ID || '' }}
+          APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS: ${{ vars.APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS || '1' }}
+          APP_TEMPORAL_REFERENCE_RECOVERY_ENABLED: ${{ vars.APP_TEMPORAL_REFERENCE_RECOVERY_ENABLED || 'false' }}
+          APP_TEMPORAL_REFERENCE_RECOVERY_REFERENCE_ANALYSIS_ID: ${{ vars.APP_TEMPORAL_REFERENCE_RECOVERY_REFERENCE_ANALYSIS_ID || '' }}
+          APP_TEMPORAL_REFERENCE_RECOVERY_CREDIT_EVENT_ID: ${{ vars.APP_TEMPORAL_REFERENCE_RECOVERY_CREDIT_EVENT_ID || '' }}
+          APP_TEMPORAL_REFERENCE_RECOVERY_PAYLOAD_SHA256: ${{ vars.APP_TEMPORAL_REFERENCE_RECOVERY_PAYLOAD_SHA256 || '' }}
+          APP_TEMPORAL_REFERENCE_RECOVERY_MAX_ATTEMPTS: ${{ vars.APP_TEMPORAL_REFERENCE_RECOVERY_MAX_ATTEMPTS || '1' }}
           APP_TOSS_CLIENT_KEY: ${{ secrets.APP_TOSS_CLIENT_KEY }}
           APP_TOSS_SECRET_KEY: ${{ secrets.APP_TOSS_SECRET_KEY }}
           APP_BILLING_RETURN_BASE_URL: ${{ vars.APP_BILLING_RETURN_BASE_URL }}
@@ -163,6 +176,7 @@ jobs:
           if ! COMMAND_ID=$(aws ssm send-command \
             --document-name "AWS-RunShellScript" \
             --targets "Key=instanceids,Values=${{ secrets.EC2_API_INSTANCE_ID }}" \
+            --timeout-seconds 900 \
             --comment "Deploy API Server" \
             --parameters "${PARAMETERS_JSON}" \
             --query "Command.CommandId" \
@@ -177,7 +191,9 @@ jobs:
           fi
 
           echo "SSM command id: ${COMMAND_ID}"
-          DEADLINE=$((SECONDS + 300))
+          SSM_COMMAND_TIMEOUT_SECONDS=900
+          SSM_POLL_WINDOW_SECONDS=960
+          DEADLINE=$((SECONDS + SSM_POLL_WINDOW_SECONDS))
           STATUS="Pending"
           INVOCATION_JSON=""
           LAST_LOOKUP_ERROR=""
@@ -225,10 +241,22 @@ jobs:
             echo "No SSM invocation response was received within the polling window"
           fi
 
-          if [ "${STATUS}" != "Success" ]; then
-            echo "SSM deployment did not succeed within the polling window: status=${STATUS}"
-            if [ -n "${LAST_LOOKUP_ERROR}" ]; then
-              echo "Last SSM lookup error: ${LAST_LOOKUP_ERROR}"
-            fi
-            exit 1
-          fi
+          case "${STATUS}" in
+            Success)
+              echo "SSM deployment terminal success: command_id=${COMMAND_ID}"
+              ;;
+            Cancelled|TimedOut|Failed)
+              echo "SSM deployment terminal failure: command_id=${COMMAND_ID} status=${STATUS}"
+              if [ -n "${LAST_LOOKUP_ERROR}" ]; then
+                echo "Last SSM lookup error: ${LAST_LOOKUP_ERROR}"
+              fi
+              exit 1
+              ;;
+            *)
+              echo "SSM_POLL_WINDOW_EXPIRED command_id=${COMMAND_ID} status=${STATUS} poll_window_seconds=${SSM_POLL_WINDOW_SECONDS} remote_timeout_seconds=${SSM_COMMAND_TIMEOUT_SECONDS}"
+              if [ -n "${LAST_LOOKUP_ERROR}" ]; then
+                echo "Last SSM lookup error: ${LAST_LOOKUP_ERROR}"
+              fi
+              exit 1
+              ;;
+          esac

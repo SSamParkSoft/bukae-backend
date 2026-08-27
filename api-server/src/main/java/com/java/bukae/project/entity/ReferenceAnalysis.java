@@ -80,7 +80,7 @@ public class ReferenceAnalysis extends BaseTimeEntity {
     @Column(length = 40)
     private ReferenceFailure failure;
 
-    @Column(name = "duration_sec")
+    @Column(name = "duration_sec", precision = 8, scale = 3)
     private BigDecimal durationSec;
 
     @JdbcTypeCode(SqlTypes.JSON)
@@ -119,6 +119,12 @@ public class ReferenceAnalysis extends BaseTimeEntity {
 
     @Column(name = "thumbnail_storage_key", columnDefinition = "text")
     private String thumbnailStorageKey;
+
+    @Column(name = "prompt_unlocked_at")
+    private LocalDateTime promptUnlockedAt;
+
+    @Column(name = "report_unlocked_at")
+    private LocalDateTime reportUnlockedAt;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "origin_type", nullable = false, length = 30)
@@ -188,6 +194,22 @@ public class ReferenceAnalysis extends BaseTimeEntity {
                 .categories(new LinkedHashSet<>(categories))
                 .build();
         return analysis;
+    }
+
+    public boolean isPromptUnlocked() {
+        return promptUnlockedAt != null;
+    }
+
+    public boolean isReportUnlocked() {
+        return reportUnlockedAt != null;
+    }
+
+    public void unlockPrompt(LocalDateTime unlockedAt) {
+        if (promptUnlockedAt == null) promptUnlockedAt = unlockedAt;
+    }
+
+    public void unlockReport(LocalDateTime unlockedAt) {
+        if (reportUnlockedAt == null) reportUnlockedAt = unlockedAt;
     }
 
     public static ReferenceAnalysis createProjectBenchmarkSnapshot(

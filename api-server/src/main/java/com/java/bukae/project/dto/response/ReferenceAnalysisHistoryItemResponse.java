@@ -17,8 +17,18 @@ public record ReferenceAnalysisHistoryItemResponse(
         ReferenceAnalysisStatus status,
         LocalDateTime createdAt,
         LocalDateTime updatedAt,
-        List<UUID> categoryIds
+        List<UUID> categoryIds,
+        boolean promptUnlocked,
+        boolean reportUnlocked
 ) {
+    public ReferenceAnalysisHistoryItemResponse(
+            UUID referenceAnalysisId, UUID sourceId, String title, String platform, String platformVideoId,
+            ReferenceAnalysisStatus status, LocalDateTime createdAt, LocalDateTime updatedAt, List<UUID> categoryIds
+    ) {
+        this(referenceAnalysisId, sourceId, title, platform, platformVideoId, status, createdAt, updatedAt,
+                categoryIds, false, false);
+    }
+
     public static ReferenceAnalysisHistoryItemResponse from(ReferenceAnalysis analysis) {
         return new ReferenceAnalysisHistoryItemResponse(
                 analysis.getReferenceAnalysisId(),
@@ -29,7 +39,9 @@ public record ReferenceAnalysisHistoryItemResponse(
                 analysis.getStatus(),
                 analysis.getCreatedAt(),
                 analysis.getUpdatedAt(),
-                analysis.getCategories().stream().map(category -> category.getCategoryId()).toList()
+                analysis.getCategories().stream().map(category -> category.getCategoryId()).toList(),
+                analysis.isPromptUnlocked(),
+                analysis.isReportUnlocked()
         );
     }
 }

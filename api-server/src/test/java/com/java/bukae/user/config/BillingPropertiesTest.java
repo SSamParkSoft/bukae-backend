@@ -33,6 +33,17 @@ class BillingPropertiesTest {
                 });
     }
 
+    @Test
+    void recoveryControls_shouldDefaultToOneDisabledTargetedAttempt() {
+        contextRunner.run(context -> {
+            BillingProperties properties = context.getBean(BillingProperties.class);
+
+            assertThat(properties.renewalReconciliationEnabled()).isFalse();
+            assertThat(properties.renewalReconciliationTargetOrderId()).isEmpty();
+            assertThat(properties.renewalReconciliationMaxAttempts()).isEqualTo(1);
+        });
+    }
+
     @Configuration(proxyBeanMethods = false)
     @EnableConfigurationProperties(BillingProperties.class)
     static class BillingPropertiesConfiguration {

@@ -29,6 +29,14 @@ public class CreditCostPolicy {
         };
     }
 
+    public long referenceAnalysisCost(CreditTier tier) {
+        return switch (tier) {
+            case ONE_MINUTE -> properties.referenceOneMinuteAnalysisCost();
+            case TWO_MINUTE -> properties.referenceTwoMinuteAnalysisCost();
+            case THREE_MINUTE -> properties.referenceThreeMinuteAnalysisCost();
+        };
+    }
+
     public long generationCost(CreditTier tier) {
         return switch (tier) {
             case ONE_MINUTE -> properties.oneMinuteGenerationCost();
@@ -39,5 +47,17 @@ public class CreditCostPolicy {
 
     public long maxAnalysisCost() {
         return analysisCost(CreditTier.THREE_MINUTE);
+    }
+
+    public long maxReferenceAnalysisCost() {
+        return referenceAnalysisCost(CreditTier.THREE_MINUTE);
+    }
+
+    public long referencePromptUnlockCost() {
+        return properties.referencePromptUnlockCost();
+    }
+
+    public long referenceReportUnlockCost() {
+        return properties.referenceReportUnlockCost();
     }
 }

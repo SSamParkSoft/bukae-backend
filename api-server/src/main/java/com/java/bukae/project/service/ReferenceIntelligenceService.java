@@ -6,6 +6,7 @@ import com.java.bukae.project.dto.request.CreateCommonReferenceAnalysisRequest;
 import com.java.bukae.project.dto.request.CreateReferenceAnalysisRequest;
 import com.java.bukae.project.dto.request.CreateReferenceCategoryRequest;
 import com.java.bukae.project.dto.request.CreateReferencePromptRequest;
+import com.java.bukae.project.dto.request.ReferenceArtifactUnlockRequest;
 import com.java.bukae.project.dto.response.CommonReferenceAnalysisResponse;
 import com.java.bukae.project.dto.response.ReferenceAnalysisHistoryItemResponse;
 import com.java.bukae.project.dto.response.ReferenceAnalysisHistoryPageResponse;
@@ -13,6 +14,7 @@ import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
 import com.java.bukae.project.dto.response.ReferenceCategoryResponse;
 import com.java.bukae.project.dto.response.ReferenceCleanupReceiptResponse;
 import com.java.bukae.project.dto.response.ReferencePromptResponse;
+import com.java.bukae.project.dto.response.ReferenceArtifactUnlockResponse;
 import com.java.bukae.project.entity.CommonReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
@@ -36,6 +38,12 @@ import com.java.bukae.user.entity.account.UserGrade;
 import com.java.bukae.user.repository.account.UserRepository;
 import com.java.bukae.user.service.credit.CreditCostPolicy;
 import com.java.bukae.user.service.credit.CreditService;
+import com.java.bukae.user.service.credit.CreditLedgerService;
+import com.java.bukae.user.entity.credit.CreditEvent;
+import com.java.bukae.user.entity.credit.CreditEventStatus;
+import com.java.bukae.user.entity.credit.CreditEventType;
+import com.java.bukae.user.repository.credit.CreditEventRepository;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -81,6 +89,9 @@ public class ReferenceIntelligenceService {
     private final ReferenceCleanupReceiptRepository referenceCleanupReceiptRepository;
     private final UserRepository userRepository;
     private final CreditService creditService;
+    private final CreditLedgerService creditLedgerService;
+    private final CreditEventRepository creditEventRepository;
+    private final AccountLifecycleFence accountLifecycleFence;
     private final CreditCostPolicy creditCostPolicy;
     private final ReferenceAnalysisDispatchService referenceAnalysisDispatchService;
     private final ReferenceAnalysisV3CanonicalResultValidator canonicalResultValidator =
@@ -144,12 +155,18 @@ public class ReferenceIntelligenceService {
         Sort.Direction direction = "CREATED_AT_ASC".equalsIgnoreCase(sort)
                 ? Sort.Direction.ASC
                 : Sort.Direction.DESC;
-        Page<ReferenceAnalysis> result = referenceAnalysisRepository.findHistory(
-                userId,
-                status == null ? null : status.name(),
-                categoryId,
-                PageRequest.of(normalizedPage, normalizedSize, Sort.by(direction, "createdAt"))
-        );
+        PageRequest pageRequest = PageRequest.of(normalizedPage, normalizedSize, Sort.unsorted());
+        Page<ReferenceAnalysis> result = direction == Sort.Direction.ASC
+                ? referenceAnalysisRepository.findHistoryCreatedAtAsc(
+                        userId,
+                        status == null ? null : status.name(),
+                        categoryId,
+                        pageRequest)
+                : referenceAnalysisRepository.findHistoryCreatedAtDesc(
+                        userId,
+                        status == null ? null : status.name(),
+                        categoryId,
+                        pageRequest);
         List<ReferenceAnalysisHistoryItemResponse> items = result.getContent().stream()
                 .map(ReferenceAnalysisHistoryItemResponse::from)
                 .toList();
@@ -302,7 +319,7 @@ public class ReferenceIntelligenceService {
         validateDurationAndTimecodes(durationSec, timecodes);
         creditService.deductCredit(
                 userId,
-                creditCostPolicy.maxAnalysisCost(),
+                creditCostPolicy.maxReferenceAnalysisCost(),
                 "reference intelligence individual analysis",
                 referenceAnalysisId
         );
@@ -355,6 +372,26 @@ public class ReferenceIntelligenceService {
     ) {
         ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
         if (analysis.isTerminal()) {
+            if (analysis.getStatus() == ReferenceAnalysisStatus.COMPLETED
+                    && isV2Result(analysis)
+                    && persistenceAckId != null
+                    && persistenceAckId.equals(analysis.getPersistenceAckId())) {
+                CreditEvent reservation = creditEventRepository
+                        .findByReferenceIdAndEventType(referenceAnalysisId, CreditEventType.RESERVATION)
+                        .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT));
+                long expectedCost = creditCostPolicy.referenceAnalysisCost(
+                        creditCostPolicy.tierForDurationSec(analysis.getDurationSec().doubleValue()));
+                if (!userId.equals(reservation.getUserId())
+                        || reservation.getRequestedAmount() != expectedCost
+                        || reservation.getStatus() != CreditEventStatus.RESERVED
+                                && reservation.getStatus() != CreditEventStatus.SETTLED) {
+                    throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
+                }
+                if (reservation.getStatus() == CreditEventStatus.RESERVED) {
+                    creditService.settleCredit(referenceAnalysisId, expectedCost);
+                    return new ReferencePersistenceOutcome(response(analysis), "RECONCILED");
+                }
+            }
             return new ReferencePersistenceOutcome(response(analysis), "ALREADY_SETTLED");
         }
         BigDecimal durationSec = analysis.getDurationSec();
@@ -371,8 +408,96 @@ public class ReferenceIntelligenceService {
         analysis.attachThumbnailStorageKey(thumbnailStorageKey);
         analysis.complete(ReferenceResultPublicMapper.withoutPrivateMediaIdentity(resultPayload), persistenceAckId);
         ReferenceAnalysis saved = referenceAnalysisRepository.save(analysis);
-        creditService.commitCredit(referenceAnalysisId);
+        creditService.settleCredit(
+                referenceAnalysisId,
+                creditCostPolicy.referenceAnalysisCost(creditCostPolicy.tierForDurationSec(durationSec.doubleValue())));
         return new ReferencePersistenceOutcome(response(saved), "COMMITTED");
+    }
+
+    private boolean isV2Result(ReferenceAnalysis analysis) {
+        return analysis.getResultPayload() != null
+                && "reference_analysis.v2".equals(analysis.getResultPayload().get("schemaVersion"));
+    }
+
+    @Transactional
+    public ReferenceArtifactUnlockResponse unlockArtifact(
+            UUID userId,
+            UUID referenceAnalysisId,
+            ReferenceArtifactUnlockRequest request,
+            String idempotencyKey
+    ) {
+        requireUserId(userId);
+        String key = requireIdempotencyKey(idempotencyKey);
+        if (request == null || request.artifactType() == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+        }
+        ReferenceArtifactUnlockRequest.ArtifactType artifactType = request.artifactType();
+        accountLifecycleFence.lockActive(userId);
+        ReferenceAnalysis analysis = referenceAnalysisRepository
+                .findByReferenceAnalysisIdAndUserIdForUpdate(referenceAnalysisId, userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (analysis.getStatus() != ReferenceAnalysisStatus.COMPLETED
+                || analysis.getDurationSec() == null
+                || analysis.getResultPayload() == null) {
+            throw new BusinessException(ErrorCode.REFERENCE_ANALYSIS_VERSION_UNSUPPORTED);
+        }
+        try {
+            canonicalResultValidator.validate(analysis.getResultPayload(), analysis.getDurationSec());
+        } catch (RuntimeException invalidV2) {
+            throw new BusinessException(ErrorCode.REFERENCE_ANALYSIS_VERSION_UNSUPPORTED);
+        }
+
+        long cost = artifactType == ReferenceArtifactUnlockRequest.ArtifactType.PROMPT
+                ? creditCostPolicy.referencePromptUnlockCost()
+                : creditCostPolicy.referenceReportUnlockCost();
+        UUID ledgerReferenceId = artifactReferenceId(referenceAnalysisId, artifactType);
+        String description = "Reference artifact unlock: " + artifactType.name();
+        creditEventRepository.lockIdempotencyKey(key);
+        CreditEvent existing = creditEventRepository.findByIdempotencyKey(key).orElse(null);
+        if (existing != null && (!existing.getUserId().equals(userId)
+                || !existing.getRequestedAmount().equals(cost)
+                || !ledgerReferenceId.equals(existing.getReferenceId())
+                || !description.equals(existing.getDescription()))) {
+            throw new BusinessException(ErrorCode.CREDIT_IDEMPOTENCY_CONFLICT);
+        }
+        boolean alreadyUnlocked = artifactType == ReferenceArtifactUnlockRequest.ArtifactType.PROMPT
+                ? analysis.isPromptUnlocked() : analysis.isReportUnlocked();
+        if (alreadyUnlocked) {
+            return unlockResponse(analysis, artifactType, false, 0L, creditService.getBalance(userId), true);
+        }
+        if (existing == null) {
+            creditLedgerService.reserve(userId, cost, key, ledgerReferenceId, description);
+            creditLedgerService.settle(ledgerReferenceId, cost);
+        } else {
+            creditLedgerService.settle(ledgerReferenceId, cost);
+        }
+        LocalDateTime unlockedAt = LocalDateTime.now();
+        if (artifactType == ReferenceArtifactUnlockRequest.ArtifactType.PROMPT) {
+            analysis.unlockPrompt(unlockedAt);
+        } else {
+            analysis.unlockReport(unlockedAt);
+        }
+        return unlockResponse(referenceAnalysisRepository.save(analysis), artifactType,
+                true, cost, creditService.getBalance(userId), false);
+    }
+
+    private static UUID artifactReferenceId(UUID referenceAnalysisId,
+                                            ReferenceArtifactUnlockRequest.ArtifactType artifactType) {
+        return UUID.nameUUIDFromBytes(("reference-artifact:v1:" + referenceAnalysisId + ":" + artifactType.name())
+                .getBytes(StandardCharsets.UTF_8));
+    }
+
+    private ReferenceArtifactUnlockResponse unlockResponse(
+            ReferenceAnalysis analysis,
+            ReferenceArtifactUnlockRequest.ArtifactType artifactType,
+            boolean chargedNow,
+            long chargedCredits,
+            long remainingBalance,
+            boolean idempotentReplay
+    ) {
+        return new ReferenceArtifactUnlockResponse(
+                analysis.getReferenceAnalysisId(), artifactType, true, chargedNow, chargedCredits,
+                remainingBalance, analysis.isPromptUnlocked(), analysis.isReportUnlocked(), idempotentReplay);
     }
 
     private boolean isExpectedThumbnailKey(UUID userId, UUID referenceAnalysisId, String thumbnailStorageKey) {

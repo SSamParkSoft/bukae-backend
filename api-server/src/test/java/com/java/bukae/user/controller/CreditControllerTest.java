@@ -96,12 +96,14 @@ class CreditControllerTest {
         given(creditService.getSummary(principal.getId())).willReturn(CreditResponse.builder()
                 .balance(3_000L)
                 .planName("beta")
+                .membershipState(com.java.bukae.user.service.subscription.CurrentSubscriptionState.BETA)
                 .build());
 
         mockMvc.perform(authenticated(get("/api/v1/user/credit/balance")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.balance").value(3_000L))
                 .andExpect(jsonPath("$.planName").value("beta"))
+                .andExpect(jsonPath("$.membershipState").value("BETA"))
                 .andExpect(jsonPath("$.planTotal").doesNotExist());
     }
 

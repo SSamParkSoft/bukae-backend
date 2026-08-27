@@ -29,7 +29,6 @@ import com.java.bukae.user.service.payment.PaymentStatus;
 import com.java.bukae.user.service.payment.TossPaymentResponse;
 import com.java.bukae.user.service.payment.RefundOutcome;
 import com.java.bukae.user.service.subscription.LocalSubscriptionActivationService;
-import com.java.bukae.user.service.subscription.SubscriptionPeriodUsageFence;
 import com.java.bukae.user.service.subscription.SubscriptionCancellationService;
 import com.java.bukae.user.service.subscription.SubscriptionEndingItemService;
 import com.java.bukae.user.service.subscription.SubscriptionActivationResult;
@@ -72,7 +71,7 @@ import static org.assertj.core.api.Assertions.*;
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 @Import({JpaConfig.class, ApplicationClockConfig.class, CreditPolicyCatalogV1.class,
         BetaCreditGrantService.class, CreditGrantService.class, CreditReservationService.class,
-        CreditLedgerService.class, LocalSubscriptionActivationService.class, SubscriptionPeriodUsageFence.class,
+        CreditLedgerService.class, LocalSubscriptionActivationService.class,
         SubscriptionCancellationService.class, SubscriptionEndingItemService.class,
         TopUpEligibilityService.class, TopUpPurchaseTransactionService.class,
         TopUpPurchaseApplicationService.class, ManualPaymentAdapter.class,
@@ -269,12 +268,12 @@ class TopUpPurchasePersistencePostgresTest {
         UUID periodId = UUID.randomUUID();
         creditLedgerService.grantPlan(userId, active.subscription().getSubscriptionId(), 99, periodId, 7_000L, LocalDateTime.now());
         UUID reference = UUID.randomUUID();
-        CreditEvent reservation = creditLedgerService.reserve(userId, 10_500L, "fifo:" + reference, reference, "FIFO");
+        CreditEvent reservation = creditLedgerService.reserve(userId, 10_000L, "fifo:" + reference, reference, "FIFO");
         List<CreditBucketType> types = new TransactionTemplate(transactionManager).execute(status ->
                 allocationRepository.findByCreditEventIdForUpdate(reservation.getEventId()).stream()
                         .map(allocation -> bucketRepository.findById(allocation.getCreditBucketId()).orElseThrow().getBucketType())
                         .toList());
-        assertThat(types).containsExactly(CreditBucketType.PRO_PLAN, CreditBucketType.BETA, CreditBucketType.TOP_UP);
+        assertThat(types).containsExactly(CreditBucketType.BETA, CreditBucketType.TOP_UP);
     }
 
     @Test

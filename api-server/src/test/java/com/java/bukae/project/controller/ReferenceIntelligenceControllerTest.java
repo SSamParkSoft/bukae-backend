@@ -3,13 +3,12 @@ package com.java.bukae.project.controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.config.RateLimitConfig;
 import com.java.bukae.config.SecurityConfig;
-import com.java.bukae.project.dto.request.ReferenceGuideGenerationRequest;
 import com.java.bukae.project.dto.response.ReferenceAnalysisHistoryItemResponse;
 import com.java.bukae.project.dto.response.ReferenceAnalysisHistoryPageResponse;
+import com.java.bukae.project.dto.request.ReferenceArtifactUnlockRequest;
 import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
-import com.java.bukae.project.dto.response.ReferenceGuideGenerationResponse;
+import com.java.bukae.project.dto.response.ReferenceArtifactUnlockResponse;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
-import com.java.bukae.project.service.ReferenceGuideGenerationService;
 import com.java.bukae.project.service.ReferenceIntelligenceService;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
 import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
@@ -67,9 +66,6 @@ class ReferenceIntelligenceControllerTest {
     private ReferenceIntelligenceService referenceIntelligenceService;
 
     @MockitoBean
-    private ReferenceGuideGenerationService referenceGuideGenerationService;
-
-    @MockitoBean
     private JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
     @MockitoBean
     private JwtAccessDeniedHandler jwtAccessDeniedHandler;
@@ -108,7 +104,7 @@ class ReferenceIntelligenceControllerTest {
     }
 
     @Test
-    void createGuideGeneration_shouldRejectMissingIdempotencyKey() throws Exception {
+    void shootingGuideRoute_isRemoved() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID referenceAnalysisId = UUID.randomUUID();
         UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
@@ -118,9 +114,8 @@ class ReferenceIntelligenceControllerTest {
                                 new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
                         .with(csrf())
                         .contentType("application/json")
-                        .content(objectMapper.writeValueAsString(
-                                new ReferenceGuideGenerationRequest("SHOOTING_GUIDE_SCRIPT_V1"))))
-                .andExpect(status().isBadRequest());
+                        .content("{\"outputProfile\":\"SHOOTING_GUIDE_SCRIPT_V1\"}"))
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -217,35 +212,33 @@ class ReferenceIntelligenceControllerTest {
     }
 
     @Test
-    void createGuideGeneration_shouldReturnFrozenResponseFields() throws Exception {
+    void unlockArtifact_returnsClosedEntitlementResponse() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID referenceAnalysisId = UUID.randomUUID();
-        UUID projectId = UUID.randomUUID();
-        UUID generationRequestId = UUID.randomUUID();
-        LocalDateTime now = LocalDateTime.now();
         UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
-        given(referenceGuideGenerationService.begin(any(), any(), any(), any()))
-                .willReturn(new ReferenceGuideGenerationResponse(
-                        referenceAnalysisId, projectId, generationRequestId, "PREPARING",
-                        null, null, null, now, now));
+        given(referenceIntelligenceService.unlockArtifact(any(), eq(referenceAnalysisId), any(), eq("artifact-controller-1")))
+                .willReturn(new ReferenceArtifactUnlockResponse(
+                        referenceAnalysisId,
+                        ReferenceArtifactUnlockRequest.ArtifactType.PROMPT,
+                        true, true, 200L, 2800L, true, false, false));
 
-        mockMvc.perform(post("/api/v1/reference-analyses/{id}/guide-generations", referenceAnalysisId)
+        mockMvc.perform(post("/api/v1/reference-analyses/{id}/artifacts/unlock", referenceAnalysisId)
                         .with(Objects.requireNonNull(authentication(
                                 new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
                         .with(csrf())
-                        .header("Idempotency-Key", "guide-controller-1")
+                        .header("Idempotency-Key", "artifact-controller-1")
                         .contentType("application/json")
                         .content(objectMapper.writeValueAsString(
-                                new ReferenceGuideGenerationRequest("SHOOTING_GUIDE_SCRIPT_V1"))))
+                                new ReferenceArtifactUnlockRequest(ReferenceArtifactUnlockRequest.ArtifactType.PROMPT))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.referenceAnalysisId").value(referenceAnalysisId.toString()))
-                .andExpect(jsonPath("$.projectId").value(projectId.toString()))
-                .andExpect(jsonPath("$.generationRequestId").value(generationRequestId.toString()))
-                .andExpect(jsonPath("$.status").value("PREPARING"))
-                .andExpect(jsonPath("$.guideArtifact").doesNotExist())
-                .andExpect(jsonPath("$.scriptArtifact").doesNotExist())
-                .andExpect(jsonPath("$.failure").doesNotExist())
-                .andExpect(jsonPath("$.createdAt").exists())
-                .andExpect(jsonPath("$.updatedAt").exists());
+                .andExpect(jsonPath("$.artifactType").value("PROMPT"))
+                .andExpect(jsonPath("$.unlocked").value(true))
+                .andExpect(jsonPath("$.chargedNow").value(true))
+                .andExpect(jsonPath("$.chargedCredits").value(200))
+                .andExpect(jsonPath("$.remainingBalance").value(2800))
+                .andExpect(jsonPath("$.promptUnlocked").value(true))
+                .andExpect(jsonPath("$.reportUnlocked").value(false))
+                .andExpect(jsonPath("$.idempotentReplay").value(false));
     }
 }

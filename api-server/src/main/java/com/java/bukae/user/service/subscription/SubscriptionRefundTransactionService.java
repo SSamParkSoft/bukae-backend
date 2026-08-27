@@ -80,13 +80,13 @@ public class SubscriptionRefundTransactionService {
             throw new BusinessException(ErrorCode.SUBSCRIPTION_REFUND_NOT_ALLOWED);
         }
         SubscriptionPeriod current = periods.stream().filter(period -> contains(period, now)).findFirst().orElse(null);
-        if (current != null && periodRepository.existsOutstandingReservation(
-                subscription.getUserId(), current.getPeriodStartAt(), current.getPeriodEndAt())) {
+        if (current != null && periodRepository.existsOutstandingPlanReservation(
+                subscription.getUserId(), subscription.getSubscriptionId(), current.getSubscriptionPeriodId())) {
             throw new BusinessException(ErrorCode.SUBSCRIPTION_REFUND_NOT_ALLOWED);
         }
         SubscriptionRefundPolicy.Decision decision = refundPolicy.calculate(periods, now,
-                period -> periodRepository.existsCommittedUsage(subscription.getUserId(),
-                        period.getPeriodStartAt(), period.getPeriodEndAt()));
+                period -> periodRepository.existsCommittedPlanUsage(subscription.getUserId(),
+                        subscription.getSubscriptionId(), period.getSubscriptionPeriodId()));
         List<SubscriptionPeriod> refundable = decision.periods();
         if (refundable.isEmpty()) throw new BusinessException(ErrorCode.SUBSCRIPTION_REFUND_NOT_ALLOWED);
         long amount = decision.amountKrw();

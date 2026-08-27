@@ -1,0 +1,35 @@
+name: Pre-Deploy Readiness
+
+on:
+  pull_request:
+    paths:
+      - 'api-server/src/main/java/com/java/bukae/project/workflow/TemporalWorkerStartup.java'
+      - 'api-server/src/main/java/com/java/bukae/project/workflow/TemporalRuntimeDiagnostics.java'
+      - 'api-server/src/test/java/com/java/bukae/project/workflow/TemporalRuntimeDiagnosticsTest.java'
+      - 'scripts/build_api_ssm_parameters.sh'
+      - 'scripts/check_deploy_api_workflow.sh'
+      - '.github/workflows/pre-deploy-readiness.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  pre-deploy-readiness:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Verify Spring context event delivery
+        working-directory: api-server
+        run: ./gradlew --no-daemon test --tests 'com.java.bukae.project.workflow.TemporalRuntimeDiagnosticsTest.springApplicationEventDeliveryRefreshesReadinessAfterWorkerStart'
+
+      - name: Verify SSM readiness contract
+        run: bash scripts/check_deploy_api_workflow.sh

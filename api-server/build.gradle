@@ -114,6 +114,9 @@ dependencies {
     testImplementation 'org.testcontainers:junit-jupiter'
     testImplementation 'org.testcontainers:postgresql'
 
+    // ✔ Temporal workflow-context identity fixture
+    testImplementation 'io.temporal:temporal-testing:1.28.1'
+
     // ✔ JUnit 플랫폼 런처
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 
@@ -182,6 +185,7 @@ tasks.register('postgresTest', Test) {
             file('../ops/database/2026-07-26-project-retention-v4-display.sql'),
             file('../ops/database/2026-07-26-project-retention-v4-display-backfill.sql'),
             file('../ops/database/2026-07-30-reference-intelligence-schema.sql'),
+            file('../ops/database/2026-08-19-reference-analysis-duration-numeric.sql'),
             file('../ops/database/2026-08-14-reference-analysis-title-nullable.sql'))
 
     testClassesDirs = sourceSets.test.output.classesDirs

@@ -8,9 +8,11 @@ import io.temporal.workflow.WorkflowInterface;
 import io.temporal.worker.WorkerFactory;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.TimeUnit;
 
@@ -54,6 +56,30 @@ class TemporalWorkerStartupTest {
         assertThat(startup.isStarted()).isTrue();
         startup.shutdown();
         assertThat(startup.isStarted()).isFalse();
+    }
+
+    @Test
+    @DisplayName("worker start 완료 이벤트는 start 성공과 started=true 이후에 발행되어야 한다")
+    void successfulStart_shouldPublishCompletionEventAfterStarted() {
+        WorkerFactory workerFactory = mock(WorkerFactory.class);
+        TemporalWorkflowProperties properties = new TemporalWorkflowProperties();
+        AtomicReference<TemporalWorkerStartup.WorkerStartedEvent> published = new AtomicReference<>();
+        ApplicationEventPublisher eventPublisher = event ->
+                published.set((TemporalWorkerStartup.WorkerStartedEvent) event);
+        TemporalWorkerStartup startup = new TemporalWorkerStartup(
+                workerFactory,
+                properties,
+                new DirectExecutorService(),
+                eventPublisher
+        );
+
+        startup.startAsync();
+
+        assertThat(published.get()).isNotNull();
+        assertThat(published.get().source()).isSameAs(startup);
+        assertThat(published.get().source().isStarted()).isTrue();
+        verify(workerFactory).start();
+        startup.shutdown();
     }
 
     @Test

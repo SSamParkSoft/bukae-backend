@@ -410,7 +410,13 @@ class SubscriptionRenewalServiceTest {
                 .serviceStartAt(D0.minusMonths(6)).serviceEndAt(D0)
                 .totalPriceKrw(59_400L).monthlyCredits(7_000L).termMonths(6).periodCount(6)
                 .refundPerPeriodKrw(9_900L).policyVersion("v1").build();
-        BillingRenewalAttempt attempt = attempt(BillingRenewalAttemptStatus.PENDING, 1);
+        BillingRenewalAttempt attempt = BillingRenewalAttempt.builder().renewalAttemptId(ATTEMPT_ID)
+                .sourceSubscriptionId(SOURCE_ID).paymentMethodId(METHOD_ID)
+                .logicalRenewalKey("renewal:" + SOURCE_ID + ":" + D0 + ":PRO_SIX_MONTH")
+                .attemptNumber(1).providerOrderId("renewal-order-" + ATTEMPT_ID)
+                .originalDueAt(D0).retryAt(D0.minusMinutes(1)).status(BillingRenewalAttemptStatus.PENDING)
+                .renewalAmountKrw(59_400L).renewalMonthlyCredits(7_000L).renewalTermMonths(6)
+                .renewalPeriodCount(6).renewalRefundPerPeriodKrw(9_900L).renewalPolicyVersion("v1").build();
         BillingPaymentMethod method = method();
         PaymentTransaction transaction = PaymentTransaction.builder().paymentTransactionId(UUID.randomUUID())
                 .userId(USER_ID).productCode(BillingProductCode.PRO_SIX_MONTH).status(PaymentTransactionStatus.CREATED)
@@ -472,7 +478,9 @@ class SubscriptionRenewalServiceTest {
                 .logicalRenewalKey("renewal:" + SOURCE_ID + ":" + D0 + ":PRO_MONTHLY")
                 .attemptNumber(attemptNumber).providerOrderId("renewal-order-" + ATTEMPT_ID)
                 .originalDueAt(D0).retryAt(attemptNumber == 1 ? D0.minusMinutes(1) : null)
-                .status(status).build();
+                .status(status).renewalAmountKrw(15_900L).renewalMonthlyCredits(7_000L)
+                .renewalTermMonths(1).renewalPeriodCount(1).renewalRefundPerPeriodKrw(15_900L)
+                .renewalPolicyVersion("v1").build();
     }
 
     private BillingPaymentMethod method() {

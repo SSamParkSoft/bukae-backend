@@ -60,6 +60,8 @@ public interface ReferenceAnalysisRepository extends JpaRepository<ReferenceAnal
                     analysis.status <> 'COMPLETED'
                     OR analysis.result_payload ->> 'schemaVersion' = 'reference_analysis.v3'
               )
+            ORDER BY analysis.created_at ASC NULLS LAST,
+                     analysis.reference_analysis_id ASC
             """,
             countQuery = """
             SELECT COUNT(DISTINCT analysis.reference_analysis_id)
@@ -76,7 +78,43 @@ public interface ReferenceAnalysisRepository extends JpaRepository<ReferenceAnal
               )
             """,
             nativeQuery = true)
-    Page<ReferenceAnalysis> findHistory(
+    Page<ReferenceAnalysis> findHistoryCreatedAtAsc(
+            @Param("userId") UUID userId,
+            @Param("status") String status,
+            @Param("categoryId") UUID categoryId,
+            Pageable pageable
+    );
+
+    @Query(value = """
+            SELECT DISTINCT analysis.*
+            FROM reference_analyses analysis
+            LEFT JOIN reference_analysis_categories category
+              ON category.reference_analysis_id = analysis.reference_analysis_id
+            WHERE analysis.user_id = :userId
+              AND (CAST(:status AS varchar) IS NULL OR analysis.status = CAST(:status AS varchar))
+              AND (CAST(:categoryId AS uuid) IS NULL OR category.category_id = CAST(:categoryId AS uuid))
+              AND (
+                    analysis.status <> 'COMPLETED'
+                    OR analysis.result_payload ->> 'schemaVersion' = 'reference_analysis.v2'
+              )
+            ORDER BY analysis.created_at DESC NULLS LAST,
+                     analysis.reference_analysis_id ASC
+            """,
+            countQuery = """
+            SELECT COUNT(DISTINCT analysis.reference_analysis_id)
+            FROM reference_analyses analysis
+            LEFT JOIN reference_analysis_categories category
+              ON category.reference_analysis_id = analysis.reference_analysis_id
+            WHERE analysis.user_id = :userId
+              AND (CAST(:status AS varchar) IS NULL OR analysis.status = CAST(:status AS varchar))
+              AND (CAST(:categoryId AS uuid) IS NULL OR category.category_id = CAST(:categoryId AS uuid))
+              AND (
+                    analysis.status <> 'COMPLETED'
+                    OR analysis.result_payload ->> 'schemaVersion' = 'reference_analysis.v2'
+              )
+            """,
+            nativeQuery = true)
+    Page<ReferenceAnalysis> findHistoryCreatedAtDesc(
             @Param("userId") UUID userId,
             @Param("status") String status,
             @Param("categoryId") UUID categoryId,

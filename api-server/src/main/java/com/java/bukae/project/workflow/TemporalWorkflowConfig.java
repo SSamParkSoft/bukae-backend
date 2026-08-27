@@ -17,12 +17,13 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Slf4j
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(TemporalWorkflowProperties.class)
+@EnableConfigurationProperties({TemporalWorkflowProperties.class, ReferenceRecoveryProperties.class})
 public class TemporalWorkflowConfig {
 
     @Bean(destroyMethod = "shutdown")
@@ -97,14 +98,15 @@ public class TemporalWorkflowConfig {
     @ConditionalOnProperty(prefix = "app.temporal", name = "enabled", havingValue = "true")
     public TemporalWorkerStartup temporalWorkerStartup(
             WorkerFactory workerFactory,
-            TemporalWorkflowProperties properties
+            TemporalWorkflowProperties properties,
+            ApplicationEventPublisher eventPublisher
     ) {
         log.info(
                 "Temporal worker startup bean 등록: persistenceTaskQueue={}, retryDelayMs={}",
                 properties.getProjectPersistenceTaskQueue(),
                 properties.getWorkerStartRetryDelayMs()
         );
-        return new TemporalWorkerStartup(workerFactory, properties);
+        return new TemporalWorkerStartup(workerFactory, properties, eventPublisher);
     }
 
     @Bean
