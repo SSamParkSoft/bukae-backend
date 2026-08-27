@@ -18,6 +18,13 @@ import java.util.UUID;
 public interface ReferenceAnalysisRepository extends JpaRepository<ReferenceAnalysis, UUID> {
     Optional<ReferenceAnalysis> findByReferenceAnalysisIdAndUserId(UUID referenceAnalysisId, UUID userId);
 
+    @Query("select analysis from ReferenceAnalysis analysis where analysis.referenceAnalysisId = :id and analysis.userId = :userId and analysis.contractVersion = :contractVersion")
+    Optional<ReferenceAnalysis> findPublicByReferenceAnalysisIdAndUserId(
+            @Param("id") UUID id,
+            @Param("userId") UUID userId,
+            @Param("contractVersion") String contractVersion
+    );
+
     Optional<ReferenceAnalysis> findByUserIdAndIdempotencyKey(UUID userId, String idempotencyKey);
 
     Optional<ReferenceAnalysis> findBySourceIdAndUserId(UUID sourceId, UUID userId);
@@ -46,11 +53,12 @@ public interface ReferenceAnalysisRepository extends JpaRepository<ReferenceAnal
             LEFT JOIN reference_analysis_categories category
               ON category.reference_analysis_id = analysis.reference_analysis_id
             WHERE analysis.user_id = :userId
+              AND analysis.contract_version = 'reference_analysis.v3'
               AND (CAST(:status AS varchar) IS NULL OR analysis.status = CAST(:status AS varchar))
               AND (CAST(:categoryId AS uuid) IS NULL OR category.category_id = CAST(:categoryId AS uuid))
               AND (
                     analysis.status <> 'COMPLETED'
-                    OR analysis.result_payload ->> 'schemaVersion' = 'reference_analysis.v2'
+                    OR analysis.result_payload ->> 'schemaVersion' = 'reference_analysis.v3'
               )
             ORDER BY analysis.created_at ASC NULLS LAST,
                      analysis.reference_analysis_id ASC
@@ -61,11 +69,12 @@ public interface ReferenceAnalysisRepository extends JpaRepository<ReferenceAnal
             LEFT JOIN reference_analysis_categories category
               ON category.reference_analysis_id = analysis.reference_analysis_id
             WHERE analysis.user_id = :userId
+              AND analysis.contract_version = 'reference_analysis.v3'
               AND (CAST(:status AS varchar) IS NULL OR analysis.status = CAST(:status AS varchar))
               AND (CAST(:categoryId AS uuid) IS NULL OR category.category_id = CAST(:categoryId AS uuid))
               AND (
                     analysis.status <> 'COMPLETED'
-                    OR analysis.result_payload ->> 'schemaVersion' = 'reference_analysis.v2'
+                    OR analysis.result_payload ->> 'schemaVersion' = 'reference_analysis.v3'
               )
             """,
             nativeQuery = true)
@@ -82,11 +91,12 @@ public interface ReferenceAnalysisRepository extends JpaRepository<ReferenceAnal
             LEFT JOIN reference_analysis_categories category
               ON category.reference_analysis_id = analysis.reference_analysis_id
             WHERE analysis.user_id = :userId
+              AND analysis.contract_version = 'reference_analysis.v3'
               AND (CAST(:status AS varchar) IS NULL OR analysis.status = CAST(:status AS varchar))
               AND (CAST(:categoryId AS uuid) IS NULL OR category.category_id = CAST(:categoryId AS uuid))
               AND (
                     analysis.status <> 'COMPLETED'
-                    OR analysis.result_payload ->> 'schemaVersion' = 'reference_analysis.v2'
+                    OR analysis.result_payload ->> 'schemaVersion' = 'reference_analysis.v3'
               )
             ORDER BY analysis.created_at DESC NULLS LAST,
                      analysis.reference_analysis_id ASC
@@ -97,11 +107,12 @@ public interface ReferenceAnalysisRepository extends JpaRepository<ReferenceAnal
             LEFT JOIN reference_analysis_categories category
               ON category.reference_analysis_id = analysis.reference_analysis_id
             WHERE analysis.user_id = :userId
+              AND analysis.contract_version = 'reference_analysis.v3'
               AND (CAST(:status AS varchar) IS NULL OR analysis.status = CAST(:status AS varchar))
               AND (CAST(:categoryId AS uuid) IS NULL OR category.category_id = CAST(:categoryId AS uuid))
               AND (
                     analysis.status <> 'COMPLETED'
-                    OR analysis.result_payload ->> 'schemaVersion' = 'reference_analysis.v2'
+                    OR analysis.result_payload ->> 'schemaVersion' = 'reference_analysis.v3'
               )
             """,
             nativeQuery = true)

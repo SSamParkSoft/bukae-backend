@@ -3,6 +3,8 @@ package com.java.bukae.project.controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.config.RateLimitConfig;
 import com.java.bukae.config.SecurityConfig;
+import com.java.bukae.project.dto.response.ReferenceAnalysisHistoryItemResponse;
+import com.java.bukae.project.dto.response.ReferenceAnalysisHistoryPageResponse;
 import com.java.bukae.project.dto.request.ReferenceArtifactUnlockRequest;
 import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
 import com.java.bukae.project.dto.response.ReferenceArtifactUnlockResponse;
@@ -31,6 +33,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.time.LocalDateTime;
 import java.math.BigDecimal;
 import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -170,6 +173,42 @@ class ReferenceIntelligenceControllerTest {
                         .content("{\"sourceUrl\":\"https://youtu.be/duration\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.durationSec").value(84.123));
+    }
+
+    @Test
+    void history_returnsCompletedV3AndMarkedNonterminalRowsFromFilteredPage() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID completedId = UUID.randomUUID();
+        UUID queuedId = UUID.randomUUID();
+        UUID completedSourceId = UUID.randomUUID();
+        UUID queuedSourceId = UUID.randomUUID();
+        UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+        LocalDateTime now = LocalDateTime.now();
+        given(referenceIntelligenceService.history(userId, 0, 20, null, "CREATED_AT_DESC", null))
+                .willReturn(new ReferenceAnalysisHistoryPageResponse(
+                        List.of(
+                                new ReferenceAnalysisHistoryItemResponse(
+                                        completedId, completedSourceId, "completed", "YOUTUBE", "completed",
+                                        ReferenceAnalysisStatus.COMPLETED, now, now, List.of()),
+                                new ReferenceAnalysisHistoryItemResponse(
+                                        queuedId, queuedSourceId, "queued", "YOUTUBE", "queued",
+                                        ReferenceAnalysisStatus.QUEUED, now, now, List.of())
+                        ),
+                        0, 20, 2, 1, false, false));
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(
+                        "/api/v1/reference-analyses")
+                        .param("page", "0")
+                        .param("size", "20")
+                        .param("sort", "CREATED_AT_DESC")
+                        .with(Objects.requireNonNull(authentication(
+                                new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities())))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].referenceAnalysisId").value(completedId.toString()))
+                .andExpect(jsonPath("$.items[0].status").value("COMPLETED"))
+                .andExpect(jsonPath("$.items[1].referenceAnalysisId").value(queuedId.toString()))
+                .andExpect(jsonPath("$.items[1].status").value("QUEUED"))
+                .andExpect(jsonPath("$.totalElements").value(2));
     }
 
     @Test

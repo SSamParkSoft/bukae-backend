@@ -3,6 +3,7 @@ package com.java.bukae.project.repository;
 import com.java.bukae.config.JpaConfig;
 import com.java.bukae.project.ReferenceAnalysisV1Fixture;
 import com.java.bukae.project.ReferenceAnalysisV2Fixture;
+import com.java.bukae.project.ReferenceAnalysisV3Fixture;
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectCurrentStep;
 import com.java.bukae.project.entity.ProjectPlatformType;
@@ -77,7 +78,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
     private ReferenceAnalysisRepository referenceAnalysisRepository;
 
     @Test
-    void historyAndCombinedHistory_excludeCompletedLegacyV1ButKeepV2AndNonterminal() {
+    void historyAndCombinedHistory_excludeCompletedLegacyV1ButKeepV3AndNonterminal() {
         UUID userId = persistUser();
         ReferenceAnalysis legacy = ReferenceAnalysis.create(
                 userId, UUID.randomUUID(), "https://youtu.be/legacy", "YOUTUBE", "legacy",
@@ -86,18 +87,18 @@ class CombinedHistoryQueryRepositoryPostgresTest {
         legacy.markPersisting();
         legacy.complete(ReferenceAnalysisV1Fixture.result());
 
-        ReferenceAnalysis completedV2 = ReferenceAnalysis.create(
+        ReferenceAnalysis completedV3 = ReferenceAnalysis.create(
                 userId, UUID.randomUUID(), "https://youtu.be/v2", "YOUTUBE", "v2",
                 "v2", null, "history-v2", Set.of());
-        completedV2.authorizeMetadata(1.5d, List.of());
-        completedV2.markPersisting();
-        completedV2.complete(ReferenceAnalysisV2Fixture.result());
+        completedV3.authorizeMetadata(1.5d, List.of());
+        completedV3.markPersisting();
+        completedV3.complete(ReferenceAnalysisV3Fixture.result());
 
         ReferenceAnalysis nonterminal = ReferenceAnalysis.create(
                 userId, UUID.randomUUID(), "https://youtu.be/queued", "YOUTUBE", "queued",
                 "queued", null, "history-queued", Set.of());
         entityManager.persist(legacy);
-        entityManager.persist(completedV2);
+        entityManager.persist(completedV3);
         entityManager.persist(nonterminal);
         entityManager.flush();
         entityManager.clear();
@@ -107,7 +108,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
         assertThat(history.getTotalElements()).isEqualTo(2);
         assertThat(history.getContent())
                 .extracting(ReferenceAnalysis::getReferenceAnalysisId)
-                .containsExactlyInAnyOrder(completedV2.getReferenceAnalysisId(), nonterminal.getReferenceAnalysisId());
+                .containsExactlyInAnyOrder(completedV3.getReferenceAnalysisId(), nonterminal.getReferenceAnalysisId());
 
         Page<CombinedHistoryRowProjection> combined = projectRepository.findCombinedHistory(
                 userId, null, "NEWEST", false,
@@ -115,7 +116,59 @@ class CombinedHistoryQueryRepositoryPostgresTest {
         assertThat(combined.getTotalElements()).isEqualTo(2);
         assertThat(combined.getContent())
                 .extracting(CombinedHistoryRowProjection::getReferenceAnalysisId)
-                .containsExactlyInAnyOrder(completedV2.getReferenceAnalysisId(), nonterminal.getReferenceAnalysisId());
+                .containsExactlyInAnyOrder(completedV3.getReferenceAnalysisId(), nonterminal.getReferenceAnalysisId());
+    }
+
+    @Test
+    void historyAndCombinedHistory_requireV3MarkerAndNestedPayloadForCompletedRows() {
+        UUID userId = persistUser();
+        ReferenceAnalysis valid = completed(userId, "valid", ReferenceAnalysisV3Fixture.result());
+        ReferenceAnalysis nestedV2 = completed(userId, "nested-v2", ReferenceAnalysisV2Fixture.result());
+        ReferenceAnalysis nullPayload = completed(userId, "null-payload", null);
+        ReferenceAnalysis nullMarker = completed(userId, "null-marker", ReferenceAnalysisV3Fixture.result());
+        ReferenceAnalysis nonterminal = ReferenceAnalysis.create(
+                userId, UUID.randomUUID(), "https://youtu.be/nonterminal", "YOUTUBE", "nonterminal",
+                "nonterminal", null, "history-nonterminal-v3", Set.of());
+
+        entityManager.persist(valid);
+        entityManager.persist(nestedV2);
+        entityManager.persist(nullPayload);
+        entityManager.persist(nullMarker);
+        entityManager.persist(nonterminal);
+        entityManager.flush();
+        entityManager.createNativeQuery("""
+                UPDATE reference_analyses
+                SET contract_version = NULL
+                WHERE reference_analysis_id = :referenceAnalysisId
+                """)
+                .setParameter("referenceAnalysisId", nullMarker.getReferenceAnalysisId())
+                .executeUpdate();
+        entityManager.clear();
+
+        Page<ReferenceAnalysis> history = referenceAnalysisRepository.findHistoryCreatedAtDesc(
+                userId, null, null, PageRequest.of(0, 20));
+        assertThat(history.getTotalElements()).isEqualTo(2);
+        assertThat(history.getContent())
+                .extracting(ReferenceAnalysis::getReferenceAnalysisId)
+                .containsExactlyInAnyOrder(valid.getReferenceAnalysisId(), nonterminal.getReferenceAnalysisId());
+
+        Page<CombinedHistoryRowProjection> combined = projectRepository.findCombinedHistory(
+                userId, null, "NEWEST", false,
+                LocalDateTime.of(2026, 8, 1, 0, 0), PageRequest.of(0, 20));
+        assertThat(combined.getTotalElements()).isEqualTo(2);
+        assertThat(combined.getContent())
+                .extracting(CombinedHistoryRowProjection::getReferenceAnalysisId)
+                .containsExactlyInAnyOrder(valid.getReferenceAnalysisId(), nonterminal.getReferenceAnalysisId());
+    }
+
+    private ReferenceAnalysis completed(UUID userId, String key, java.util.Map<String, Object> payload) {
+        ReferenceAnalysis analysis = ReferenceAnalysis.create(
+                userId, UUID.randomUUID(), "https://youtu.be/" + key, "YOUTUBE", key,
+                key, null, "history-" + key, Set.of());
+        analysis.authorizeMetadata(1.5d, List.of());
+        analysis.markPersisting();
+        analysis.complete(payload);
+        return analysis;
     }
 
     @Test
@@ -130,12 +183,12 @@ class CombinedHistoryQueryRepositoryPostgresTest {
         UUID id4 = UUID.fromString("00000000-0000-0000-0000-000000000014");
         UUID later = UUID.fromString("00000000-0000-0000-0000-000000000020");
 
-        persistCompletedV2(userId, earlier, sameCreatedAt.minusHours(1), Set.of());
-        persistCompletedV2(userId, id1, sameCreatedAt, Set.of(category));
-        persistCompletedV2(userId, id2, sameCreatedAt, Set.of());
-        persistCompletedV2(userId, id3, sameCreatedAt, Set.of());
-        persistCompletedV2(userId, id4, sameCreatedAt, Set.of());
-        persistCompletedV2(userId, later, sameCreatedAt.plusHours(1), Set.of());
+        persistCompletedV3(userId, earlier, sameCreatedAt.minusHours(1), Set.of());
+        persistCompletedV3(userId, id1, sameCreatedAt, Set.of(category));
+        persistCompletedV3(userId, id2, sameCreatedAt, Set.of());
+        persistCompletedV3(userId, id3, sameCreatedAt, Set.of());
+        persistCompletedV3(userId, id4, sameCreatedAt, Set.of());
+        persistCompletedV3(userId, later, sameCreatedAt.plusHours(1), Set.of());
         entityManager.flush();
         entityManager.clear();
 
@@ -180,7 +233,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
                 .containsExactly(id1);
     }
 
-    private void persistCompletedV2(
+    private void persistCompletedV3(
             UUID userId,
             UUID referenceAnalysisId,
             LocalDateTime createdAt,
@@ -198,7 +251,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
                 categories);
         analysis.authorizeMetadata(1.5d, List.of());
         analysis.markPersisting();
-        analysis.complete(ReferenceAnalysisV2Fixture.result());
+        analysis.complete(ReferenceAnalysisV3Fixture.result());
         entityManager.persist(analysis);
         entityManager.flush();
         entityManager.createNativeQuery("""

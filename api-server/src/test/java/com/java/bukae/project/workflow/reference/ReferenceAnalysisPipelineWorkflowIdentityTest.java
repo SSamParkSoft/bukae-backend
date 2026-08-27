@@ -1,6 +1,7 @@
 package com.java.bukae.project.workflow.reference;
 
 import com.java.bukae.project.ReferenceAnalysisV1Fixture;
+import com.java.bukae.project.entity.ReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowOptions;
@@ -55,6 +56,7 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
         String workflowId = ReferenceIntelligenceTemporalContract.WORKFLOW_ID_PREFIX + referenceAnalysisId;
         ReferenceAnalysisPipelineRequest request = new ReferenceAnalysisPipelineRequest(
                 ReferenceIntelligenceTemporalContract.WORKFLOW_INPUT_VERSION,
+                ReferenceAnalysis.CONTRACT_VERSION_V3,
                 referenceAnalysisId,
                 sourceId,
                 userId,
@@ -136,6 +138,7 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
         public ReferenceAnalysisPersistenceAck persistReferenceAnalysisResult(Map<String, Object> request) {
             return new ReferenceAnalysisPersistenceAck(
                     ReferenceIntelligenceTemporalContract.PERSIST_ANALYSIS_ACK_VERSION,
+                    ReferenceAnalysis.CONTRACT_VERSION_V3,
                     UUID.fromString(request.get("referenceAnalysisId").toString()),
                     UUID.fromString(request.get("sourceId").toString()),
                     "APPLIED", "COMPLETED", "COMMITTED",

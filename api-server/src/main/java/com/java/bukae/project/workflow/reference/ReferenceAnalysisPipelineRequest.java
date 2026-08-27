@@ -5,6 +5,7 @@ import java.util.UUID;
 
 public record ReferenceAnalysisPipelineRequest(
         String schemaVersion,
+        String contractVersion,
         UUID referenceAnalysisId,
         UUID sourceId,
         UUID userId,
@@ -17,7 +18,8 @@ public record ReferenceAnalysisPipelineRequest(
             throw new IllegalArgumentException("schemaVersion must be "
                     + ReferenceIntelligenceTemporalContract.WORKFLOW_INPUT_VERSION);
         }
-        if (referenceAnalysisId == null || sourceId == null || userId == null || source == null
+        if (!com.java.bukae.project.entity.ReferenceAnalysis.CONTRACT_VERSION_V3.equals(contractVersion)
+                || referenceAnalysisId == null || sourceId == null || userId == null || source == null
                 || requestHash == null || workflowId == null) {
             throw new IllegalArgumentException("reference workflow input is incomplete");
         }

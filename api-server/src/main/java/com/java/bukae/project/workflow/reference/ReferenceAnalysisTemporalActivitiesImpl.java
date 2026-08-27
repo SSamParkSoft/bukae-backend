@@ -84,6 +84,7 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
     @Override
     public ReferenceAnalysisPersistenceAck persistReferenceAnalysisResult(Map<String, Object> request) {
         requireVersion(request, ReferenceIntelligenceTemporalContract.PERSIST_ANALYSIS_PAYLOAD_VERSION);
+        requireContractVersion(request, com.java.bukae.project.entity.ReferenceAnalysis.CONTRACT_VERSION_V3);
         requireStage(request, "PERSISTENCE");
         UUID userId = uuid(request, "userId");
         UUID referenceAnalysisId = uuid(request, "referenceAnalysisId");
@@ -91,6 +92,7 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
         if (recoveryProperties.isDisabledTarget(referenceAnalysisId)) {
             return new ReferenceAnalysisPersistenceAck(
                     ReferenceIntelligenceTemporalContract.PERSIST_ANALYSIS_ACK_VERSION,
+                    com.java.bukae.project.entity.ReferenceAnalysis.CONTRACT_VERSION_V3,
                     referenceAnalysisId,
                     sourceId,
                     "DEFERRED",
@@ -105,7 +107,8 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
         ReferenceIntelligenceService.ReferencePersistenceOutcome outcome;
         try {
             ActivityResultPayload payload = unwrapActivityResult(
-                    map(request.get("result")), referenceAnalysisId, sourceId);
+                    map(request.get("result")), referenceAnalysisId, sourceId,
+                    com.java.bukae.project.entity.ReferenceAnalysis.CONTRACT_VERSION_V3);
             outcome = referenceIntelligenceService.persistIndividualResultOutcome(
                     userId,
                     referenceAnalysisId,
@@ -119,6 +122,7 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
                             userId, referenceAnalysisId, ReferenceFailure.DURATION_CONTRACT_INVALID);
             return new ReferenceAnalysisPersistenceAck(
                     ReferenceIntelligenceTemporalContract.PERSIST_ANALYSIS_ACK_VERSION,
+                    com.java.bukae.project.entity.ReferenceAnalysis.CONTRACT_VERSION_V3,
                     referenceAnalysisId,
                     sourceId,
                     "TERMINAL",
@@ -131,6 +135,7 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
             if (exception.getErrorCode() == ErrorCode.PAYMENT_STATE_CONFLICT) {
                 return new ReferenceAnalysisPersistenceAck(
                         ReferenceIntelligenceTemporalContract.PERSIST_ANALYSIS_ACK_VERSION,
+                        com.java.bukae.project.entity.ReferenceAnalysis.CONTRACT_VERSION_V3,
                         referenceAnalysisId,
                         sourceId,
                         "TERMINAL",
@@ -145,6 +150,7 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
                             userId, referenceAnalysisId, ReferenceFailure.ANALYSIS_FAILED);
             return new ReferenceAnalysisPersistenceAck(
                     ReferenceIntelligenceTemporalContract.PERSIST_ANALYSIS_ACK_VERSION,
+                    com.java.bukae.project.entity.ReferenceAnalysis.CONTRACT_VERSION_V3,
                     referenceAnalysisId,
                     sourceId,
                     "TERMINAL",
@@ -157,6 +163,7 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
         String status = outcome.response().status() == ReferenceAnalysisStatus.COMPLETED ? "APPLIED" : "TERMINAL";
         return new ReferenceAnalysisPersistenceAck(
                 ReferenceIntelligenceTemporalContract.PERSIST_ANALYSIS_ACK_VERSION,
+                com.java.bukae.project.entity.ReferenceAnalysis.CONTRACT_VERSION_V3,
                 referenceAnalysisId,
                 sourceId,
                 status,
@@ -200,14 +207,16 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
     private ActivityResultPayload unwrapActivityResult(
             Map<String, Object> wrapper,
             UUID expectedReferenceAnalysisId,
-            UUID expectedSourceId
+            UUID expectedSourceId,
+            String expectedContractVersion
     ) {
         requireVersion(wrapper, ReferenceIntelligenceTemporalContract.ACTIVITY_RESULT_VERSION);
         requireKeys(wrapper, Set.of(
-                "schemaVersion", "referenceAnalysisId", "sourceId", "workflowId", "runId",
+                "schemaVersion", "contractVersion", "referenceAnalysisId", "sourceId", "workflowId", "runId",
                 "applicationAttempt", "durationSec", "result", "privateThumbnail"));
         if (!expectedReferenceAnalysisId.equals(uuid(wrapper, "referenceAnalysisId"))
                 || !expectedSourceId.equals(uuid(wrapper, "sourceId"))
+                || !expectedContractVersion.equals(wrapper.get("contractVersion"))
                 || !StringUtils.hasText(string(wrapper.get("workflowId")))
                 || !StringUtils.hasText(string(wrapper.get("runId")))) {
             throw new IllegalArgumentException("activity result identity is invalid");
@@ -257,6 +266,12 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
     private void requireVersion(Map<String, Object> request, String expected) {
         if (!expected.equals(request.get("schemaVersion"))) {
             throw new IllegalArgumentException("schemaVersion must be " + expected);
+        }
+    }
+
+    private void requireContractVersion(Map<String, Object> request, String expected) {
+        if (!expected.equals(request.get("contractVersion"))) {
+            throw new IllegalArgumentException("contractVersion must be " + expected);
         }
     }
 

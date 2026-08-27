@@ -3,7 +3,7 @@ package com.java.bukae.project.dto.response;
 import com.java.bukae.project.entity.ReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceFailure;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
-import com.java.bukae.project.service.ReferenceAnalysisV2CanonicalResultValidator;
+import com.java.bukae.project.service.ReferenceAnalysisV3CanonicalResultValidator;
 import com.java.bukae.project.service.ReferenceResultPublicMapper;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -30,10 +30,10 @@ public record ReferenceAnalysisResponse(
         boolean promptUnlocked,
         boolean reportUnlocked
 ) {
-    public static final String SCHEMA_VERSION = "reference-analysis-response.v2";
-    public static final String CANONICAL_RESULT_SCHEMA_VERSION = "reference_analysis.v2";
+    public static final String SCHEMA_VERSION = "reference-analysis-response.v3";
+    public static final String CANONICAL_RESULT_SCHEMA_VERSION = "reference_analysis.v3";
     public static final String VERSION_UNSUPPORTED_CODE = "REFERENCE_ANALYSIS_VERSION_UNSUPPORTED";
-    private static final String VERSION_UNSUPPORTED_MESSAGE = "Reference analysis V2 결과를 사용할 수 없습니다.";
+    private static final String VERSION_UNSUPPORTED_MESSAGE = "Reference analysis V3 결과를 사용할 수 없습니다.";
 
     public ReferenceAnalysisResponse(
             String schemaVersion, UUID referenceAnalysisId, UUID sourceId, String sourceUrl,
@@ -83,7 +83,7 @@ public record ReferenceAnalysisResponse(
             return false;
         }
         try {
-            new ReferenceAnalysisV2CanonicalResultValidator().validate(
+            new ReferenceAnalysisV3CanonicalResultValidator().validate(
                     analysis.getResultPayload(), analysis.getDurationSec());
             return true;
         } catch (RuntimeException invalidV2Result) {

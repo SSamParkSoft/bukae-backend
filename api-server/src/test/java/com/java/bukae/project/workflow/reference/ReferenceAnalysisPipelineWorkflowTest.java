@@ -34,6 +34,7 @@ class ReferenceAnalysisPipelineWorkflowTest {
 
         ReferenceAnalysisPipelineRequest request = new ReferenceAnalysisPipelineRequest(
                 ReferenceIntelligenceTemporalContract.WORKFLOW_INPUT_VERSION,
+                com.java.bukae.project.entity.ReferenceAnalysis.CONTRACT_VERSION_V3,
                 referenceAnalysisId,
                 sourceId,
                 userId,
@@ -66,7 +67,8 @@ class ReferenceAnalysisPipelineWorkflowTest {
         UUID userId = UUID.randomUUID();
 
         assertThatThrownBy(() -> new ReferenceAnalysisPipelineRequest(
-                "reference-analysis.v0", referenceAnalysisId, sourceId, userId,
+                "reference-analysis.v0", com.java.bukae.project.entity.ReferenceAnalysis.CONTRACT_VERSION_V3,
+                referenceAnalysisId, sourceId, userId,
                 Map.of("originalUrl", "https://youtu.be/short"), "hash", "reference-analysis:" + referenceAnalysisId))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining(ReferenceIntelligenceTemporalContract.WORKFLOW_INPUT_VERSION);

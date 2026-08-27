@@ -6,6 +6,7 @@ import com.java.bukae.project.dto.request.CreateReferenceAnalysisRequest;
 import com.java.bukae.project.dto.response.ReferenceCleanupReceiptResponse;
 import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
 import com.java.bukae.project.dto.response.ReferenceAnalysisHistoryItemResponse;
+import com.java.bukae.project.ReferenceAnalysisV3Fixture;
 import com.java.bukae.project.entity.ReferenceAnalysis;
 import com.java.bukae.project.ReferenceAnalysisV2Fixture;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
@@ -25,6 +26,9 @@ import com.java.bukae.user.entity.account.UserGrade;
 import com.java.bukae.user.repository.account.UserRepository;
 import com.java.bukae.user.service.credit.CreditCostPolicy;
 import com.java.bukae.user.service.credit.CreditService;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -102,6 +106,48 @@ class ReferenceIntelligenceServiceTest {
         assertThat(captor.getValue().getTitle()).isNull();
         assertThat(captor.getValue().getMemo()).isNull();
         assertThat(captor.getValue().getCategories()).isEmpty();
+    }
+
+    @Test
+    void history_usesRepositoryAdmissionAndPreservesMarkedNonterminalRows() {
+        UUID userId = UUID.randomUUID();
+        ReferenceAnalysis completed = completedFor(userId, "completed-v3", ReferenceAnalysisV3Fixture.result());
+        ReferenceAnalysis queued = ReferenceAnalysis.create(
+                userId, UUID.randomUUID(), "https://youtu.be/queued-v3", "YOUTUBE", "queued-v3",
+                "queued-v3", null, "queued-v3", Set.of());
+        given(referenceAnalysisRepository.findHistoryCreatedAtDesc(
+                userId,
+                null,
+                null,
+                PageRequest.of(0, 20)))
+                .willReturn(new PageImpl<>(List.of(completed, queued), PageRequest.of(0, 20), 2));
+
+        var response = service.history(userId, 0, 20, null, "CREATED_AT_DESC", null);
+
+        assertThat(response.totalElements()).isEqualTo(2);
+        assertThat(response.items()).extracting(ReferenceAnalysisHistoryItemResponse::status)
+                .containsExactly(ReferenceAnalysisStatus.COMPLETED, ReferenceAnalysisStatus.QUEUED);
+        verify(referenceAnalysisRepository).findHistoryCreatedAtDesc(
+                userId,
+                null,
+                null,
+                PageRequest.of(0, 20));
+    }
+
+    @Test
+    void getIndividual_usesVersionMarkerLookupAndDoesNotMapLegacyRows() {
+        UUID userId = UUID.randomUUID();
+        UUID referenceAnalysisId = UUID.randomUUID();
+        given(referenceAnalysisRepository.findPublicByReferenceAnalysisIdAndUserId(
+                referenceAnalysisId, userId, ReferenceAnalysis.CONTRACT_VERSION_V3))
+                .willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.getIndividual(userId, referenceAnalysisId))
+                .isInstanceOf(BusinessException.class);
+
+        verify(referenceAnalysisRepository).findPublicByReferenceAnalysisIdAndUserId(
+                referenceAnalysisId, userId, ReferenceAnalysis.CONTRACT_VERSION_V3);
+        verify(referenceAnalysisRepository, never()).findByReferenceAnalysisIdAndUserId(referenceAnalysisId, userId);
     }
 
     @Test
@@ -197,7 +243,7 @@ class ReferenceIntelligenceServiceTest {
 
         ReferenceAnalysisResponse response = service.persistIndividualResult(
                 userId, analysisId,
-                ReferenceAnalysisV2Fixture.result(), List.of(), UUID.randomUUID());
+                com.java.bukae.project.ReferenceAnalysisV3Fixture.result(), List.of(), UUID.randomUUID());
 
         verify(creditService).settleCredit(analysisId, 250L);
         assertThat(response.status()).isEqualTo(ReferenceAnalysisStatus.COMPLETED);
@@ -291,6 +337,16 @@ class ReferenceIntelligenceServiceTest {
         analysis.complete(Map.of(
                 "schemaVersion", "reference-individual.v1",
                 "summary3Lines", List.of("one", "two", "three")));
+        return analysis;
+    }
+
+    private ReferenceAnalysis completedFor(UUID userId, String key, Map<String, Object> payload) {
+        ReferenceAnalysis analysis = ReferenceAnalysis.create(
+                userId, UUID.randomUUID(), "https://youtu.be/" + key, "YOUTUBE", key,
+                key, null, key, Set.of());
+        analysis.authorizeMetadata(1.5d, List.of());
+        analysis.markPersisting();
+        analysis.complete(payload);
         return analysis;
     }
 }

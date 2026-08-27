@@ -7,7 +7,7 @@ import com.java.bukae.project.dto.request.CreateCommonHistoryRequest;
 import com.java.bukae.project.dto.response.CommonReferenceAnalysisResponse;
 import com.java.bukae.project.entity.CommonReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceAnalysis;
-import com.java.bukae.project.ReferenceAnalysisV1Fixture;
+import com.java.bukae.project.ReferenceAnalysisV3Fixture;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
@@ -84,7 +84,7 @@ class CommonReferenceAnalysisServiceTest {
                         new CommonHistorySelection("REFERENCE", referenceId1),
                         new CommonHistorySelection("REFERENCE", referenceId2)), null), "common-key");
 
-        assertThat(response.schemaVersion()).isEqualTo("reference-common.v1");
+        assertThat(response.schemaVersion()).isEqualTo("reference-common-response.v2");
         assertThat(response.status()).hasToString("QUEUED");
         assertThat(response.sourceIds()).containsExactly(first.getSourceId(), second.getSourceId());
         assertThat(response.result()).isNull();
@@ -111,8 +111,9 @@ class CommonReferenceAnalysisServiceTest {
     private ReferenceAnalysis completed(UUID userId, UUID sourceId) {
         ReferenceAnalysis result = ReferenceAnalysis.create(
                 userId, sourceId, "https://youtu.be/video", "YOUTUBE", "video", "title", null, UUID.randomUUID().toString(), Set.of());
+        result.authorizeMetadata(120, List.of());
         result.markPersisting();
-        result.complete(ReferenceAnalysisV1Fixture.result());
+        result.complete(ReferenceAnalysisV3Fixture.result());
         return result;
     }
 }

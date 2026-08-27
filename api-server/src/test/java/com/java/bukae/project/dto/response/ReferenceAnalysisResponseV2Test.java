@@ -2,6 +2,7 @@ package com.java.bukae.project.dto.response;
 
 import com.java.bukae.project.ReferenceAnalysisV1Fixture;
 import com.java.bukae.project.ReferenceAnalysisV2Fixture;
+import com.java.bukae.project.ReferenceAnalysisV3Fixture;
 import com.java.bukae.project.entity.ReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import org.junit.jupiter.api.Test;
@@ -20,19 +21,19 @@ class ReferenceAnalysisResponseV2Test {
 
         ReferenceAnalysisResponse response = ReferenceAnalysisResponse.from(analysis);
 
-        assertThat(response.schemaVersion()).isEqualTo("reference-analysis-response.v2");
+        assertThat(response.schemaVersion()).isEqualTo("reference-analysis-response.v3");
         assertThat(response.status()).isEqualTo(ReferenceAnalysisStatus.FAILED);
         assertThat(response.result()).isNull();
         assertThat(response.durationSec()).isEqualByComparingTo("10.0");
         assertThat(response.failure()).isEqualTo(new ReferenceAnalysisFailureResponse(
                 "REFERENCE_ANALYSIS_VERSION_UNSUPPORTED",
-                "Reference analysis V2 결과를 사용할 수 없습니다.",
+                "Reference analysis V3 결과를 사용할 수 없습니다.",
                 false));
     }
 
     @Test
     void completedV2KeepsResultAndCompletedStatus() {
-        ReferenceAnalysis analysis = completed(ReferenceAnalysisV2Fixture.result(), 1.5d);
+        ReferenceAnalysis analysis = completed(ReferenceAnalysisV3Fixture.result(), 1.5d);
 
         ReferenceAnalysisResponse response = ReferenceAnalysisResponse.from(analysis);
 

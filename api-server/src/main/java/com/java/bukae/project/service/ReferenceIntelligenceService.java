@@ -94,8 +94,8 @@ public class ReferenceIntelligenceService {
     private final AccountLifecycleFence accountLifecycleFence;
     private final CreditCostPolicy creditCostPolicy;
     private final ReferenceAnalysisDispatchService referenceAnalysisDispatchService;
-    private final ReferenceAnalysisV2CanonicalResultValidator canonicalResultValidator =
-            new ReferenceAnalysisV2CanonicalResultValidator();
+    private final ReferenceAnalysisV3CanonicalResultValidator canonicalResultValidator =
+            new ReferenceAnalysisV3CanonicalResultValidator();
 
     @Transactional
     public ReferenceAnalysisResponse createIndividual(
@@ -133,7 +133,11 @@ public class ReferenceIntelligenceService {
 
     @Transactional(readOnly = true)
     public ReferenceAnalysisResponse getIndividual(UUID userId, UUID referenceAnalysisId) {
-        return response(ownedIndividual(userId, referenceAnalysisId));
+        requireUserId(userId);
+        ReferenceAnalysis analysis = referenceAnalysisRepository
+                .findPublicByReferenceAnalysisIdAndUserId(referenceAnalysisId, userId, ReferenceAnalysis.CONTRACT_VERSION_V3)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "individual analysis를 찾을 수 없습니다."));
+        return response(analysis);
     }
 
     @Transactional(readOnly = true)

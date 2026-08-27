@@ -33,6 +33,8 @@ import java.util.UUID;
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 public class CommonReferenceAnalysis extends BaseTimeEntity {
 
+    public static final String CONTRACT_VERSION_V2 = "reference-common.v2";
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "common_analysis_id", nullable = false, columnDefinition = "uuid")
@@ -61,6 +63,11 @@ public class CommonReferenceAnalysis extends BaseTimeEntity {
     @Column(name = "result_payload", columnDefinition = "jsonb")
     private Map<String, Object> resultPayload;
 
+    /** Durable public-contract admission marker. NULL is retained legacy/unknown data. */
+    @Column(name = "contract_version", length = 64)
+    @Builder.Default
+    private String contractVersion = CONTRACT_VERSION_V2;
+
     @Column(name = "idempotency_key", nullable = false, length = 128)
     private String idempotencyKey;
 
@@ -80,6 +87,7 @@ public class CommonReferenceAnalysis extends BaseTimeEntity {
                 .sourceIds(List.copyOf(sourceIds))
                 .title(title)
                 .idempotencyKey(idempotencyKey)
+                .contractVersion(CONTRACT_VERSION_V2)
                 .build();
     }
 

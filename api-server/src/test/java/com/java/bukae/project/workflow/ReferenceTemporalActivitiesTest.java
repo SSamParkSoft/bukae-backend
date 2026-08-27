@@ -1,7 +1,8 @@
 package com.java.bukae.project.workflow;
 
 import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
-import com.java.bukae.project.ReferenceAnalysisV2Fixture;
+import com.java.bukae.project.ReferenceAnalysisV3Fixture;
+import com.java.bukae.project.entity.ReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.entity.ReferenceFailure;
 import com.java.bukae.project.service.ReferenceDurationContractException;
@@ -91,24 +92,26 @@ class ReferenceTemporalActivitiesTest {
         UUID sourceId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
         UUID persistenceAckId = UUID.randomUUID();
+        Map<String, Object> result = ReferenceAnalysisV3Fixture.result();
         when(referenceIntelligenceService.persistIndividualResultOutcome(
-                eq(userId), eq(referenceAnalysisId), eq(ReferenceAnalysisV2Fixture.result()),
+                eq(userId), eq(referenceAnalysisId), eq(result),
                 eq(List.of()), eq(persistenceAckId), eq(null)))
                 .thenReturn(new ReferenceIntelligenceService.ReferencePersistenceOutcome(
                         response(referenceAnalysisId, sourceId, ReferenceAnalysisStatus.COMPLETED), "COMMITTED"));
 
-        Map<String, Object> activityResult = wrapper(referenceAnalysisId, sourceId);
+        Map<String, Object> activityResult = wrapper(
+                referenceAnalysisId, sourceId, result);
         assertThat(activityResult).containsOnlyKeys(
-                "schemaVersion", "referenceAnalysisId", "sourceId", "workflowId", "runId",
+                "schemaVersion", "contractVersion", "referenceAnalysisId", "sourceId", "workflowId", "runId",
                 "applicationAttempt", "durationSec", "result", "privateThumbnail");
         @SuppressWarnings("unchecked")
         Map<String, Object> embeddedResult = (Map<String, Object>) activityResult.get("result");
         assertThat(embeddedResult).containsOnlyKeys(
-                "schemaVersion", "videoSummary", "transcriptSegments", "scenes", "frameworkStages",
-                "overallStyle", "exportPrompt");
+                "schemaVersion", "videoSummary", "transcriptSegments", "scenes", "frameworkStages");
 
         ReferenceAnalysisPersistenceAck ack = activities.persistReferenceAnalysisResult(Map.of(
                 "schemaVersion", ReferenceIntelligenceTemporalContract.PERSIST_ANALYSIS_PAYLOAD_VERSION,
+                "contractVersion", "reference_analysis.v3",
                 "referenceAnalysisId", referenceAnalysisId,
                 "sourceId", sourceId,
                 "userId", userId,
@@ -118,7 +121,7 @@ class ReferenceTemporalActivitiesTest {
                 "timecodes", List.of()));
 
         verify(referenceIntelligenceService).persistIndividualResultOutcome(
-                userId, referenceAnalysisId, ReferenceAnalysisV2Fixture.result(),
+                userId, referenceAnalysisId, result,
                 List.of(), persistenceAckId, null);
         assertThat(ack.status()).isEqualTo("APPLIED");
         assertThat(ack.resultStatus()).isEqualTo("COMPLETED");
@@ -139,11 +142,13 @@ class ReferenceTemporalActivitiesTest {
                 .thenReturn(new ReferenceIntelligenceService.ReferenceFailureOutcome(
                         response(referenceAnalysisId, sourceId, ReferenceAnalysisStatus.FAILED), "RELEASED"));
 
-        Map<String, Object> invalidWrapper = new java.util.LinkedHashMap<>(wrapper(referenceAnalysisId, sourceId));
+        Map<String, Object> invalidWrapper = new java.util.LinkedHashMap<>(wrapper(
+                referenceAnalysisId, sourceId, ReferenceAnalysisV3Fixture.result()));
         invalidWrapper.put("durationSec", new BigDecimal("120.0001"));
 
         ReferenceAnalysisPersistenceAck ack = activities.persistReferenceAnalysisResult(Map.of(
                 "schemaVersion", ReferenceIntelligenceTemporalContract.PERSIST_ANALYSIS_PAYLOAD_VERSION,
+                "contractVersion", ReferenceAnalysis.CONTRACT_VERSION_V3,
                 "referenceAnalysisId", referenceAnalysisId,
                 "sourceId", sourceId,
                 "userId", userId,
@@ -202,19 +207,20 @@ class ReferenceTemporalActivitiesTest {
                 "YOUTUBE", "short", BigDecimal.valueOf(120), "title", null, status, null, null, null, null);
     }
 
-    private Map<String, Object> wrapper(UUID referenceAnalysisId, UUID sourceId) {
+    private Map<String, Object> wrapper(UUID referenceAnalysisId, UUID sourceId, Map<String, Object> result) {
         Map<String, Object> privateThumbnail = new java.util.LinkedHashMap<>();
         privateThumbnail.put("schemaVersion", "reference-analysis-thumbnail.v1");
         privateThumbnail.put("thumbnailStorageKey", null);
         return Map.of(
                 "schemaVersion", ReferenceIntelligenceTemporalContract.ACTIVITY_RESULT_VERSION,
+                "contractVersion", "reference_analysis.v3",
                 "referenceAnalysisId", referenceAnalysisId,
                 "sourceId", sourceId,
                 "workflowId", "reference-analysis:" + referenceAnalysisId,
                 "runId", "run-1",
                 "applicationAttempt", 1,
                 "durationSec", new BigDecimal("120.000"),
-                "result", ReferenceAnalysisV2Fixture.result(),
+                "result", result,
                 "privateThumbnail", privateThumbnail);
     }
 }

@@ -47,9 +47,11 @@ public interface CombinedHistoryQueryRepository {
                  AND ra.user_id = cra.user_id
                 WHERE cra.user_id = :userId
                   AND cra.history_visibility = 'VISIBLE'
+                  AND cra.contract_version = 'reference-common.v2'
+                  AND ra.contract_version = 'reference_analysis.v3'
                   AND (
                         ra.status <> 'COMPLETED'
-                        OR ra.result_payload ->> 'schemaVersion' = 'reference_analysis.v2'
+                        OR ra.result_payload ->> 'schemaVersion' = 'reference_analysis.v3'
                   )
             ), common_source_aggregates AS (
                 SELECT common_analysis_id,
@@ -169,9 +171,10 @@ public interface CombinedHistoryQueryRepository {
                   ON rci.reference_analysis_id = ra.reference_analysis_id
                 WHERE ra.user_id = :userId
                   AND ra.history_visibility = 'VISIBLE'
+                  AND ra.contract_version = 'reference_analysis.v3'
                   AND (
                         ra.status <> 'COMPLETED'
-                        OR ra.result_payload ->> 'schemaVersion' = 'reference_analysis.v2'
+                        OR ra.result_payload ->> 'schemaVersion' = 'reference_analysis.v3'
                   )
                   AND (CAST(:platform AS varchar) IS NULL
                        OR ra.platform = CAST(:platform AS varchar))
@@ -240,9 +243,11 @@ public interface CombinedHistoryQueryRepository {
                  AND ra.source_id = lineage.leaf_source_id
                 WHERE cra.user_id = :userId
                   AND cra.history_visibility = 'VISIBLE'
+                  AND cra.contract_version = 'reference-common.v2'
+                  AND ra.contract_version = 'reference_analysis.v3'
                   AND (
                         ra.status <> 'COMPLETED'
-                        OR ra.result_payload ->> 'schemaVersion' = 'reference_analysis.v2'
+                        OR ra.result_payload ->> 'schemaVersion' = 'reference_analysis.v3'
                   )
             ), common_aggregates AS (
                 SELECT leaf.common_analysis_id,
@@ -279,9 +284,10 @@ public interface CombinedHistoryQueryRepository {
                 FROM reference_analyses ra
                 WHERE ra.user_id = :userId
                   AND ra.history_visibility = 'VISIBLE'
+                  AND ra.contract_version = 'reference_analysis.v3'
                   AND (
                         ra.status <> 'COMPLETED'
-                        OR ra.result_payload ->> 'schemaVersion' = 'reference_analysis.v2'
+                        OR ra.result_payload ->> 'schemaVersion' = 'reference_analysis.v3'
                   )
                   AND (CAST(:platform AS varchar) IS NULL OR ra.platform = CAST(:platform AS varchar))
                   AND (CAST(:categoryId AS uuid) IS NULL OR EXISTS (

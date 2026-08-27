@@ -122,6 +122,7 @@ public class ReferenceAnalysisDispatchService {
         source.put("categoryIds", categoryIds);
         Map<String, Object> input = new LinkedHashMap<>();
         input.put("schemaVersion", ReferenceIntelligenceTemporalContract.WORKFLOW_INPUT_VERSION);
+        input.put("contractVersion", requireV3(analysis));
         input.put("referenceAnalysisId", analysis.getReferenceAnalysisId());
         input.put("sourceId", analysis.getSourceId());
         input.put("userId", analysis.getUserId());
@@ -129,6 +130,13 @@ public class ReferenceAnalysisDispatchService {
         input.put("requestHash", "");
         input.put("workflowId", "reference-analysis:" + analysis.getReferenceAnalysisId());
         return input;
+    }
+
+    private String requireV3(ReferenceAnalysis analysis) {
+        if (!ReferenceAnalysis.CONTRACT_VERSION_V3.equals(analysis.getContractVersion())) {
+            throw new IllegalStateException("reference analysis contract version is not dispatchable");
+        }
+        return analysis.getContractVersion();
     }
 
     private String hash(Map<String, Object> input) {

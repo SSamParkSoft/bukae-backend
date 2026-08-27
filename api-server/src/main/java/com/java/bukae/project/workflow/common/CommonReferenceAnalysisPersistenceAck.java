@@ -5,6 +5,7 @@ import java.util.UUID;
 
 public record CommonReferenceAnalysisPersistenceAck(
         String schemaVersion,
+        String contractVersion,
         UUID commonAnalysisId,
         String resultStatus,
         String creditStatus,

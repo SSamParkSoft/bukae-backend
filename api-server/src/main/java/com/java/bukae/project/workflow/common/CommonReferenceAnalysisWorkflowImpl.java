@@ -38,6 +38,7 @@ public class CommonReferenceAnalysisWorkflowImpl implements CommonReferenceAnaly
             persistence.markCommonReferenceAnalyzing(request);
             Map<String, Object> aiRequest = new LinkedHashMap<>();
             aiRequest.put("schemaVersion", CommonReferenceAnalysisTemporalContract.INPUT_VERSION);
+            aiRequest.put("contractVersion", request.get("contractVersion"));
             aiRequest.put("commonAnalysisId", request.get("commonAnalysisId"));
             aiRequest.put("plan", request.get("plan"));
             aiRequest.put("sourceIds", request.get("sourceIds"));
@@ -45,6 +46,7 @@ public class CommonReferenceAnalysisWorkflowImpl implements CommonReferenceAnaly
             Map<String, Object> raw = ai.analyzeCommonReference(aiRequest);
             Map<String, Object> persist = new LinkedHashMap<>();
             persist.put("schemaVersion", CommonReferenceAnalysisTemporalContract.PERSISTENCE_VERSION);
+            persist.put("contractVersion", request.get("contractVersion"));
             persist.put("commonAnalysisId", request.get("commonAnalysisId"));
             persist.put("userId", request.get("userId"));
             persist.put("workflowId", Workflow.getInfo().getWorkflowId());

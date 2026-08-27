@@ -1,6 +1,6 @@
 package com.java.bukae.project.service;
 
-import com.java.bukae.project.ReferenceAnalysisV2Fixture;
+import com.java.bukae.project.ReferenceAnalysisV3Fixture;
 import com.java.bukae.project.dto.request.ReferenceArtifactUnlockRequest;
 import com.java.bukae.project.dto.response.ReferenceArtifactUnlockResponse;
 import com.java.bukae.project.entity.ReferenceAnalysis;
@@ -110,7 +110,7 @@ class ReferenceArtifactUnlockServiceTest {
                 "title", null, "unlock-" + UUID.randomUUID(), Set.of());
         analysis.authorizeMetadata(120, List.of());
         analysis.markPersisting();
-        analysis.complete(ReferenceAnalysisV2Fixture.result());
+        analysis.complete(ReferenceAnalysisV3Fixture.result());
         assertThat(analysis.getStatus()).isEqualTo(ReferenceAnalysisStatus.COMPLETED);
         return analysis;
     }
