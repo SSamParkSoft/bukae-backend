@@ -183,12 +183,12 @@ class CombinedHistoryQueryRepositoryPostgresTest {
         UUID id4 = UUID.fromString("00000000-0000-0000-0000-000000000014");
         UUID later = UUID.fromString("00000000-0000-0000-0000-000000000020");
 
-        persistCompletedV2(userId, earlier, sameCreatedAt.minusHours(1), Set.of());
-        persistCompletedV2(userId, id1, sameCreatedAt, Set.of(category));
-        persistCompletedV2(userId, id2, sameCreatedAt, Set.of());
-        persistCompletedV2(userId, id3, sameCreatedAt, Set.of());
-        persistCompletedV2(userId, id4, sameCreatedAt, Set.of());
-        persistCompletedV2(userId, later, sameCreatedAt.plusHours(1), Set.of());
+        persistCompletedV3(userId, earlier, sameCreatedAt.minusHours(1), Set.of());
+        persistCompletedV3(userId, id1, sameCreatedAt, Set.of(category));
+        persistCompletedV3(userId, id2, sameCreatedAt, Set.of());
+        persistCompletedV3(userId, id3, sameCreatedAt, Set.of());
+        persistCompletedV3(userId, id4, sameCreatedAt, Set.of());
+        persistCompletedV3(userId, later, sameCreatedAt.plusHours(1), Set.of());
         entityManager.flush();
         entityManager.clear();
 
@@ -233,7 +233,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
                 .containsExactly(id1);
     }
 
-    private void persistCompletedV2(
+    private void persistCompletedV3(
             UUID userId,
             UUID referenceAnalysisId,
             LocalDateTime createdAt,
@@ -251,7 +251,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
                 categories);
         analysis.authorizeMetadata(1.5d, List.of());
         analysis.markPersisting();
-        analysis.complete(ReferenceAnalysisV2Fixture.result());
+        analysis.complete(ReferenceAnalysisV3Fixture.result());
         entityManager.persist(analysis);
         entityManager.flush();
         entityManager.createNativeQuery("""
