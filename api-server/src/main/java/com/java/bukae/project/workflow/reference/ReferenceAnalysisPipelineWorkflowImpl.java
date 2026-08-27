@@ -75,6 +75,7 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
 
             Map<String, Object> analysisRequest = new LinkedHashMap<>();
             analysisRequest.put("schemaVersion", ReferenceIntelligenceTemporalContract.INDIVIDUAL_ANALYSIS_PAYLOAD_VERSION);
+            analysisRequest.put("contractVersion", request.contractVersion());
             analysisRequest.put("referenceAnalysisId", request.referenceAnalysisId());
             analysisRequest.put("sourceId", request.sourceId());
             Map<String, Object> source = new LinkedHashMap<>();
@@ -90,6 +91,7 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
             UUID persistenceAckId = UUID.randomUUID();
             Map<String, Object> persistenceRequest = baseRequest(request, "PERSISTENCE");
             persistenceRequest.put("schemaVersion", ReferenceIntelligenceTemporalContract.PERSIST_ANALYSIS_PAYLOAD_VERSION);
+            persistenceRequest.put("contractVersion", request.contractVersion());
             persistenceRequest.put("result", result);
             persistenceRequest.put("durationSec", metadata.get("durationSec"));
             persistenceRequest.put("timecodes", List.of());
@@ -138,6 +140,7 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
     private Map<String, Object> baseRequest(ReferenceAnalysisPipelineRequest request, String stage) {
         Map<String, Object> base = new LinkedHashMap<>();
         base.put("referenceAnalysisId", request.referenceAnalysisId());
+        base.put("contractVersion", request.contractVersion());
         base.put("sourceId", request.sourceId());
         base.put("userId", request.userId());
         base.put("workflowId", request.workflowId());

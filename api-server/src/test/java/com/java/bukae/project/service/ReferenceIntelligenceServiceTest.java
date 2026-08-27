@@ -196,7 +196,7 @@ class ReferenceIntelligenceServiceTest {
 
         ReferenceAnalysisResponse response = service.persistIndividualResult(
                 userId, analysisId,
-                ReferenceAnalysisV2Fixture.result(), List.of(), UUID.randomUUID());
+                com.java.bukae.project.ReferenceAnalysisV3Fixture.result(), List.of(), UUID.randomUUID());
 
         verify(creditService).commitCredit(analysisId);
         assertThat(response.status()).isEqualTo(ReferenceAnalysisStatus.COMPLETED);

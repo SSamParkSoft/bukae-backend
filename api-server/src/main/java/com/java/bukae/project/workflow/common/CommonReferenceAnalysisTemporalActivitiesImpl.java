@@ -22,11 +22,15 @@ public class CommonReferenceAnalysisTemporalActivitiesImpl implements CommonRefe
 
     @Override
     public CommonReferenceAnalysisPersistenceAck persistCommonReferenceResult(Map<String, Object> request) {
+        if (!com.java.bukae.project.entity.CommonReferenceAnalysis.CONTRACT_VERSION_V2.equals(request.get("contractVersion"))) {
+            throw new IllegalArgumentException("invalid common contractVersion");
+        }
         CommonReferenceAnalysisResponse response = service.persistResult(
                 uuid(request.get("userId")), uuid(request.get("commonAnalysisId")), map(request.get("result")));
         boolean applied = response.status() == CommonReferenceAnalysisStatus.COMPLETED;
         return new CommonReferenceAnalysisPersistenceAck(
                 CommonReferenceAnalysisTemporalContract.PERSISTENCE_ACK_VERSION,
+                com.java.bukae.project.entity.CommonReferenceAnalysis.CONTRACT_VERSION_V2,
                 response.commonAnalysisId(), applied ? "APPLIED" : "NOOP_TERMINAL", "NOT_APPLICABLE",
                 applied ? UUID.randomUUID() : null, LocalDateTime.now(), applied ? null : response.status().name(), null);
     }

@@ -43,6 +43,8 @@ import java.util.UUID;
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 public class ReferenceAnalysis extends BaseTimeEntity {
 
+    public static final String CONTRACT_VERSION_V3 = "reference_analysis.v3";
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "reference_analysis_id", nullable = false, columnDefinition = "uuid")
@@ -84,6 +86,11 @@ public class ReferenceAnalysis extends BaseTimeEntity {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "result_payload", columnDefinition = "jsonb")
     private Map<String, Object> resultPayload;
+
+    /** Durable public-contract admission marker. NULL is retained legacy/unknown data. */
+    @Column(name = "contract_version", length = 64)
+    @Builder.Default
+    private String contractVersion = CONTRACT_VERSION_V3;
 
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "timecodes", columnDefinition = "jsonb")
@@ -177,6 +184,7 @@ public class ReferenceAnalysis extends BaseTimeEntity {
                 .title(title)
                 .memo(memo)
                 .idempotencyKey(idempotencyKey)
+                .contractVersion(CONTRACT_VERSION_V3)
                 .categories(new LinkedHashSet<>(categories))
                 .build();
         return analysis;
@@ -205,6 +213,7 @@ public class ReferenceAnalysis extends BaseTimeEntity {
                 .memo(null)
                 .idempotencyKey(idempotencyKey)
                 .resultPayload(resultPayload)
+                .contractVersion(null)
                 .durationSec(durationSec == null ? null : BigDecimal.valueOf(durationSec))
                 .timecodes(List.of())
                 .status(ReferenceAnalysisStatus.COMPLETED)

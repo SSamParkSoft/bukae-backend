@@ -57,8 +57,8 @@ public class CommonReferenceAnalysisService {
     private final CommonReferenceThumbnailAssembler thumbnailAssembler;
     private final CommonReferenceAnalysisDispatchService dispatchService;
     private final com.java.bukae.user.repository.account.UserRepository userRepository;
-    private final ReferenceAnalysisCanonicalResultValidator canonicalResultValidator =
-            new ReferenceAnalysisCanonicalResultValidator();
+    private final ReferenceAnalysisV3CanonicalResultValidator canonicalResultValidator =
+            new ReferenceAnalysisV3CanonicalResultValidator();
 
     @Transactional
     public CommonReferenceAnalysisResponse admit(UUID userId, CreateCommonHistoryRequest request, String idempotencyKey) {
@@ -76,9 +76,8 @@ public class CommonReferenceAnalysisService {
             }
             return response(existing);
         }
-        int selectedLimit = isPro(userId) ? 5 : 2;
-        if ((!isPro(userId) && request.items().size() != 2)
-                || (isPro(userId) && (request.items().size() < 2 || request.items().size() > selectedLimit))) {
+        int selectedLimit = 5;
+        if (request.items().size() < 2 || request.items().size() > selectedLimit) {
             throw error(ErrorCode.COMMON_SELECTION_CARDINALITY);
         }
         List<Selection> selections = parseSelections(request.items());
@@ -89,11 +88,10 @@ public class CommonReferenceAnalysisService {
             if (!selected.add(selection.type() + ":" + selection.id())) throw error(ErrorCode.COMMON_SELECTION_DUPLICATE);
             expand(userId, selection, 0, new HashSet<>(), sourceIds, lineage);
         }
-        if ((!isPro(userId) && sourceIds.size() != 2)
-                || (isPro(userId) && (sourceIds.size() < 2 || sourceIds.size() > 5))) {
+        if (sourceIds.size() < 2 || sourceIds.size() > 5) {
             throw error(sourceIds.size() > 5 ? ErrorCode.COMMON_LEAF_UNAVAILABLE : ErrorCode.COMMON_SELECTION_CARDINALITY);
         }
-        String plan = isPro(userId) ? "PRO" : "BETA";
+        String plan = "REFERENCE";
         String hash = requestHash(userId, key, request.items(), sourceIds);
         CommonReferenceAnalysis analysis = commonRepository.save(CommonReferenceAnalysis.create(
                 userId, sourceIds, trimToNull(request.title()), key));
@@ -112,6 +110,9 @@ public class CommonReferenceAnalysisService {
     public CommonReferenceAnalysisResponse getOwned(UUID userId, UUID id) {
         CommonReferenceAnalysis analysis = commonRepository.findByCommonAnalysisIdAndUserId(id, userId)
                 .orElseThrow(() -> error(ErrorCode.COMMON_ITEM_NOT_FOUND));
+        if (!CommonReferenceAnalysis.CONTRACT_VERSION_V2.equals(analysis.getContractVersion())) {
+            throw error(ErrorCode.COMMON_ITEM_NOT_FOUND);
+        }
         return response(analysis);
     }
 
@@ -125,6 +126,9 @@ public class CommonReferenceAnalysisService {
     @Transactional
     public CommonReferenceAnalysisResponse persistResult(UUID userId, UUID id, Map<String, Object> rawResult) {
         CommonReferenceAnalysis analysis = ownedForUpdate(userId, id);
+        if (!CommonReferenceAnalysis.CONTRACT_VERSION_V2.equals(analysis.getContractVersion())) {
+            throw error(ErrorCode.COMMON_INTERNAL);
+        }
         if (analysis.getStatus() == CommonReferenceAnalysisStatus.COMPLETED) return response(analysis);
         if (analysis.getStatus() != CommonReferenceAnalysisStatus.ANALYZING
                 && analysis.getStatus() != CommonReferenceAnalysisStatus.PERSISTING) return response(analysis);
@@ -165,10 +169,14 @@ public class CommonReferenceAnalysisService {
                         .orElseThrow(() -> referenceRepository.existsById(selection.id())
                                 ? error(ErrorCode.COMMON_ITEM_NOT_OWNED)
                                 : error(ErrorCode.COMMON_ITEM_NOT_FOUND));
+                if (!ReferenceAnalysis.CONTRACT_VERSION_V3.equals(analysis.getContractVersion())) throw error(ErrorCode.COMMON_LEAF_UNAVAILABLE);
                 if (analysis.getStatus() != ReferenceAnalysisStatus.COMPLETED) throw error(ErrorCode.COMMON_SELECTION_NOT_COMPLETED);
+                canonicalResultValidator.validate(analysis.getResultPayload(), analysis.getDurationSec());
                 addLeaf(analysis.getSourceId(), selection, sourceIds, lineage);
             }
             case PROJECT -> {
+                throw error(ErrorCode.COMMON_LEAF_UNAVAILABLE);
+                /*
                 Project project = projectRepository.findByProjectIdAndUserId(selection.id(), userId)
                         .orElseThrow(() -> projectRepository.existsById(selection.id())
                                 ? error(ErrorCode.COMMON_ITEM_NOT_OWNED)
@@ -183,9 +191,11 @@ public class CommonReferenceAnalysisService {
                         .filter(value -> value.getStatus() == BenchmarkSubmissionStatus.COMPLETED)
                         .orElseThrow(() -> error(ErrorCode.COMMON_SELECTION_NOT_COMPLETED));
                 ReferenceAnalysis normalized = leafNormalizer.normalizeProjectBenchmark(project, submission, benchmark, userId);
-                addLeaf(normalized.getSourceId(), selection, sourceIds, lineage);
+                addLeaf(normalized.getSourceId(), selection, sourceIds, lineage);*/
             }
             case COMMON -> {
+                throw error(ErrorCode.COMMON_LEAF_UNAVAILABLE);
+                /*
                 if (!visiting.add(selection.id())) throw error(ErrorCode.COMMON_LINEAGE_CYCLE);
                 CommonReferenceAnalysis common = commonRepository.findByCommonAnalysisIdAndUserId(selection.id(), userId)
                         .orElseThrow(() -> commonRepository.existsById(selection.id())
@@ -197,7 +207,7 @@ public class CommonReferenceAnalysisService {
                     if (leaf.getStatus() != ReferenceAnalysisStatus.COMPLETED) throw error(ErrorCode.COMMON_SELECTION_NOT_COMPLETED);
                     addLeaf(leaf.getSourceId(), selection, sourceIds, lineage);
                 }
-                visiting.remove(selection.id());
+                visiting.remove(selection.id());*/
             }
         }
     }
@@ -225,8 +235,9 @@ public class CommonReferenceAnalysisService {
         List<Map<String, Object>> leaves = sourceIds.stream()
                 .map(sourceId -> referenceRepository.findBySourceIdAndUserId(sourceId, userId)
                         .map(reference -> {
-                            try {
-                                canonicalResultValidator.validate(reference.getResultPayload());
+            try {
+                if (!ReferenceAnalysis.CONTRACT_VERSION_V3.equals(reference.getContractVersion())) throw error(ErrorCode.COMMON_LEAF_UNAVAILABLE);
+                canonicalResultValidator.validate(reference.getResultPayload(), reference.getDurationSec());
                             } catch (RuntimeException exception) {
                                 throw error(ErrorCode.COMMON_LEAF_UNAVAILABLE);
                             }
@@ -244,7 +255,8 @@ public class CommonReferenceAnalysisService {
                         }).orElseThrow(() -> error(ErrorCode.COMMON_LEAF_UNAVAILABLE)))
                 .toList();
         Map<String, Object> input = new LinkedHashMap<>();
-        input.put("schemaVersion", CommonReferenceAnalysisTemporalContract.INPUT_VERSION);
+        input.put("schemaVersion", CommonReferenceAnalysisTemporalContract.WORKFLOW_INPUT_VERSION);
+        input.put("contractVersion", requireV2(analysis));
         input.put("commonAnalysisId", analysis.getCommonAnalysisId());
         input.put("plan", plan);
         input.put("sourceIds", sourceIds);
@@ -253,6 +265,13 @@ public class CommonReferenceAnalysisService {
         input.put("userId", userId);
         input.put("idempotencyKey", analysis.getIdempotencyKey());
         return input;
+    }
+
+    private String requireV2(CommonReferenceAnalysis analysis) {
+        if (!CommonReferenceAnalysis.CONTRACT_VERSION_V2.equals(analysis.getContractVersion())) {
+            throw error(ErrorCode.COMMON_LEAF_UNAVAILABLE);
+        }
+        return analysis.getContractVersion();
     }
 
     private String requestHash(UUID userId, String key, List<CommonHistorySelection> items, List<UUID> sourceIds) {
