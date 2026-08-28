@@ -22,15 +22,17 @@ public class CommonReferenceAnalysisTemporalActivitiesImpl implements CommonRefe
 
     @Override
     public CommonReferenceAnalysisPersistenceAck persistCommonReferenceResult(Map<String, Object> request) {
-        if (!com.java.bukae.project.entity.CommonReferenceAnalysis.CONTRACT_VERSION_V2.equals(request.get("contractVersion"))) {
+        if (!CommonReferenceAnalysisTemporalContract.PERSISTENCE_VERSION.equals(request.get("schemaVersion"))
+                || !com.java.bukae.project.entity.CommonReferenceAnalysis.CONTRACT_VERSION_V3.equals(request.get("contractVersion"))) {
             throw new IllegalArgumentException("invalid common contractVersion");
         }
         CommonReferenceAnalysisResponse response = service.persistResult(
-                uuid(request.get("userId")), uuid(request.get("commonAnalysisId")), map(request.get("result")));
+                uuid(request.get("userId")), uuid(request.get("commonAnalysisId")), map(request.get("result")),
+                listOfMaps(request.get("leaves")));
         boolean applied = response.status() == CommonReferenceAnalysisStatus.COMPLETED;
         return new CommonReferenceAnalysisPersistenceAck(
                 CommonReferenceAnalysisTemporalContract.PERSISTENCE_ACK_VERSION,
-                com.java.bukae.project.entity.CommonReferenceAnalysis.CONTRACT_VERSION_V2,
+                com.java.bukae.project.entity.CommonReferenceAnalysis.CONTRACT_VERSION_V3,
                 response.commonAnalysisId(), applied ? "APPLIED" : "NOOP_TERMINAL", "NOT_APPLICABLE",
                 applied ? UUID.randomUUID() : null, LocalDateTime.now(), applied ? null : response.status().name(), null);
     }
@@ -49,4 +51,10 @@ public class CommonReferenceAnalysisTemporalActivitiesImpl implements CommonRefe
 
     @SuppressWarnings("unchecked")
     private Map<String, Object> map(Object value) { return value instanceof Map<?, ?> map ? (Map<String, Object>) map : Map.of(); }
+
+    @SuppressWarnings("unchecked")
+    private java.util.List<Map<String, Object>> listOfMaps(Object value) {
+        if (!(value instanceof java.util.List<?> values)) throw new IllegalArgumentException("invalid common leaves");
+        return values.stream().map(this::map).toList();
+    }
 }

@@ -38,11 +38,12 @@ public class CommonReferenceAnalysisWorkflowImpl implements CommonReferenceAnaly
             persistence.markCommonReferenceAnalyzing(request);
             Map<String, Object> aiRequest = new LinkedHashMap<>();
             aiRequest.put("schemaVersion", CommonReferenceAnalysisTemporalContract.INPUT_VERSION);
-            aiRequest.put("contractVersion", request.get("contractVersion"));
+            aiRequest.put("contractVersion", CommonReferenceAnalysisTemporalContract.INPUT_CONTRACT_VERSION);
             aiRequest.put("commonAnalysisId", request.get("commonAnalysisId"));
-            aiRequest.put("plan", request.get("plan"));
             aiRequest.put("sourceIds", request.get("sourceIds"));
             aiRequest.put("leaves", request.get("leaves"));
+            aiRequest.put("workflowId", Workflow.getInfo().getWorkflowId());
+            aiRequest.put("runId", Workflow.getInfo().getRunId());
             Map<String, Object> raw = ai.analyzeCommonReference(aiRequest);
             Map<String, Object> persist = new LinkedHashMap<>();
             persist.put("schemaVersion", CommonReferenceAnalysisTemporalContract.PERSISTENCE_VERSION);
@@ -57,6 +58,7 @@ public class CommonReferenceAnalysisWorkflowImpl implements CommonReferenceAnaly
             persist.put("plan", request.get("plan"));
             persist.put("sourceIds", request.get("sourceIds"));
             persist.put("result", raw);
+            persist.put("leaves", request.get("leaves"));
             CommonReferenceAnalysisPersistenceAck ack = persistence.persistCommonReferenceResult(persist);
             return Map.of("schemaVersion", CommonReferenceAnalysisTemporalContract.WORKFLOW_INPUT_VERSION,
                     "commonAnalysisId", commonId, "resultStatus", ack.resultStatus());

@@ -25,6 +25,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -84,7 +85,7 @@ class CommonReferenceAnalysisServiceTest {
                         new CommonHistorySelection("REFERENCE", referenceId1),
                         new CommonHistorySelection("REFERENCE", referenceId2)), null), "common-key");
 
-        assertThat(response.schemaVersion()).isEqualTo("reference-common-response.v2");
+        assertThat(response.schemaVersion()).isEqualTo("reference-common-response.v3");
         assertThat(response.status()).hasToString("QUEUED");
         assertThat(response.sourceIds()).containsExactly(first.getSourceId(), second.getSourceId());
         assertThat(response.result()).isNull();
@@ -113,7 +114,11 @@ class CommonReferenceAnalysisServiceTest {
                 userId, sourceId, "https://youtu.be/video", "YOUTUBE", "video", "title", null, UUID.randomUUID().toString(), Set.of());
         result.authorizeMetadata(120, List.of());
         result.markPersisting();
-        result.complete(ReferenceAnalysisV3Fixture.result());
+        Map<String, Object> payload = ReferenceAnalysisV3Fixture.result();
+        Map<String, Object> evidence = (Map<String, Object>) ((List<?>) ((Map<?, ?>) ((List<?>) payload.get("frameworkStages")).getFirst())
+                .get("videoEvidence")).getFirst();
+        ReflectionTestUtils.setField(result, "referenceAnalysisId", UUID.fromString(String.valueOf(evidence.get("referenceAnalysisId"))));
+        result.complete(payload);
         return result;
     }
 }

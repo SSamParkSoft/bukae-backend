@@ -47,7 +47,7 @@ public interface CombinedHistoryQueryRepository {
                  AND ra.user_id = cra.user_id
                 WHERE cra.user_id = :userId
                   AND cra.history_visibility = 'VISIBLE'
-                  AND cra.contract_version = 'reference-common.v2'
+                  AND cra.contract_version = 'reference-common.v3'
                   AND ra.contract_version = 'reference_analysis.v3'
                   AND (
                         ra.status <> 'COMPLETED'
@@ -243,7 +243,7 @@ public interface CombinedHistoryQueryRepository {
                  AND ra.source_id = lineage.leaf_source_id
                 WHERE cra.user_id = :userId
                   AND cra.history_visibility = 'VISIBLE'
-                  AND cra.contract_version = 'reference-common.v2'
+                  AND cra.contract_version = 'reference-common.v3'
                   AND ra.contract_version = 'reference_analysis.v3'
                   AND (
                         ra.status <> 'COMPLETED'
