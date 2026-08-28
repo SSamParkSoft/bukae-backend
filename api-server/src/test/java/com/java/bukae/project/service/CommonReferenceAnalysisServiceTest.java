@@ -114,7 +114,7 @@ class CommonReferenceAnalysisServiceTest {
                 userId, sourceId, "https://youtu.be/video", "YOUTUBE", "video", "title", null, UUID.randomUUID().toString(), Set.of());
         result.authorizeMetadata(120, List.of());
         result.markPersisting();
-        Map<String, Object> payload = ReferenceAnalysisV3Fixture.result();
+        Map<String, Object> payload = ReferenceAnalysisV3Fixture.result(new java.math.BigDecimal("120"));
         Map<String, Object> evidence = (Map<String, Object>) ((List<?>) ((Map<?, ?>) ((List<?>) payload.get("frameworkStages")).getFirst())
                 .get("videoEvidence")).getFirst();
         ReflectionTestUtils.setField(result, "referenceAnalysisId", UUID.fromString(String.valueOf(evidence.get("referenceAnalysisId"))));

@@ -110,7 +110,7 @@ class ReferenceArtifactUnlockServiceTest {
                 "title", null, "unlock-" + UUID.randomUUID(), Set.of());
         analysis.authorizeMetadata(120, List.of());
         analysis.markPersisting();
-        analysis.complete(ReferenceAnalysisV3Fixture.result());
+        analysis.complete(ReferenceAnalysisV3Fixture.result(new java.math.BigDecimal("120")));
         assertThat(analysis.getStatus()).isEqualTo(ReferenceAnalysisStatus.COMPLETED);
         return analysis;
     }

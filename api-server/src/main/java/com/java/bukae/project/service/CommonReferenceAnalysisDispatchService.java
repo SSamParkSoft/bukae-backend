@@ -12,6 +12,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -24,14 +27,20 @@ import java.util.UUID;
 public class CommonReferenceAnalysisDispatchService {
     private final CommonReferenceAnalysisDispatchRepository repository;
     private final CommonReferenceAnalysisTemporalGateway gateway;
+    private final PlatformTransactionManager transactionManager;
 
     @Value("${app.temporal.enabled:false}")
     private boolean enabled;
+
+    /** Explicit release fence: Common admission and claiming stay closed until the post-SQL canary release. */
+    @Value("${app.temporal.common-reference-v3-enabled:false}")
+    private boolean commonReferenceV3Enabled;
 
     @Transactional
     public CommonReferenceAnalysisDispatch createPending(CommonReferenceAnalysis analysis, UUID userId,
                                                          String idempotencyKey, String requestHash,
                                                          Map<String, Object> input) {
+        if (!isDispatchReady()) throw new IllegalStateException("common reference dispatch is fenced");
         return repository.findByCommonAnalysisId(analysis.getCommonAnalysisId()).orElseGet(() -> {
             CommonReferenceAnalysisDispatch saved = repository.save(CommonReferenceAnalysisDispatch.pending(
                     analysis.getCommonAnalysisId(), userId, idempotencyKey, requestHash,
@@ -43,7 +52,7 @@ public class CommonReferenceAnalysisDispatchService {
 
     @Scheduled(fixedDelayString = "${app.temporal.reference-dispatch-interval-ms:5000}")
     public void dispatchDue() {
-        if (!enabled) return;
+        if (!isDispatchReady()) return;
         recoverExpiredLeases();
         repository.findTop20ByStatusInAndNextAttemptAtLessThanEqualOrderByCreatedAtAsc(
                         List.of(CommonReferenceAnalysisDispatchStatus.PENDING, CommonReferenceAnalysisDispatchStatus.FAILED), LocalDateTime.now())
@@ -51,7 +60,7 @@ public class CommonReferenceAnalysisDispatchService {
     }
 
     public void dispatchById(UUID dispatchId) {
-        if (!enabled) return;
+        if (!isDispatchReady()) return;
         CommonReferenceAnalysisDispatch dispatch = claim(dispatchId);
         if (dispatch == null) return;
         try {
@@ -63,33 +72,41 @@ public class CommonReferenceAnalysisDispatchService {
         }
     }
 
-    @Transactional
-    protected CommonReferenceAnalysisDispatch claim(UUID dispatchId) {
-        CommonReferenceAnalysisDispatch dispatch = repository.findByIdForUpdate(dispatchId).orElse(null);
-        if (dispatch == null || (!dispatch.isLeaseExpired(LocalDateTime.now())
-                && dispatch.getStatus() != CommonReferenceAnalysisDispatchStatus.PENDING
-                && dispatch.getStatus() != CommonReferenceAnalysisDispatchStatus.FAILED)) return null;
-        dispatch.markDispatching(LocalDateTime.now());
-        return dispatch;
+    private CommonReferenceAnalysisDispatch claim(UUID dispatchId) {
+        return newTransaction().execute(status -> {
+            CommonReferenceAnalysisDispatch dispatch = repository.findByIdForUpdate(dispatchId).orElse(null);
+            if (dispatch == null || (!dispatch.isLeaseExpired(LocalDateTime.now())
+                    && dispatch.getStatus() != CommonReferenceAnalysisDispatchStatus.PENDING
+                    && dispatch.getStatus() != CommonReferenceAnalysisDispatchStatus.FAILED)) return null;
+            dispatch.markDispatching(LocalDateTime.now());
+            return dispatch;
+        });
     }
 
-    @Transactional
-    protected void markDispatched(UUID dispatchId, String runId) {
-        repository.findByIdForUpdate(dispatchId).ifPresent(item -> item.markDispatched(runId, LocalDateTime.now()));
+    private void markDispatched(UUID dispatchId, String runId) {
+        newTransaction().executeWithoutResult(status ->
+                repository.findByIdForUpdate(dispatchId).ifPresent(item -> item.markDispatched(runId, LocalDateTime.now())));
     }
 
-    @Transactional
-    protected void markFailed(UUID dispatchId, RuntimeException error) {
-        repository.findByIdForUpdate(dispatchId).ifPresent(item -> item.markFailed(
-                error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage(), LocalDateTime.now().plusSeconds(30)));
+    private void markFailed(UUID dispatchId, RuntimeException error) {
+        newTransaction().executeWithoutResult(status -> repository.findByIdForUpdate(dispatchId).ifPresent(item -> item.markFailed(
+                error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage(), LocalDateTime.now().plusSeconds(30))));
     }
 
-    @Transactional
-    protected void recoverExpiredLeases() {
+    private void recoverExpiredLeases() {
         repository.findTop20ByStatusAndLeaseExpiresAtLessThanEqualOrderByLeaseExpiresAtAsc(
                         CommonReferenceAnalysisDispatchStatus.DISPATCHING, LocalDateTime.now())
-                .forEach(item -> repository.findByIdForUpdate(item.getDispatchId()).ifPresent(
-                        locked -> locked.markLeaseExpired(LocalDateTime.now())));
+                .forEach(item -> newTransaction().executeWithoutResult(status ->
+                        repository.findByIdForUpdate(item.getDispatchId()).ifPresent(
+                                locked -> locked.markLeaseExpired(LocalDateTime.now()))));
+    }
+
+    private boolean isDispatchReady() { return enabled && commonReferenceV3Enabled; }
+
+    private TransactionTemplate newTransaction() {
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return transaction;
     }
 
     private void dispatchByIdAfterCommit(UUID dispatchId) {
