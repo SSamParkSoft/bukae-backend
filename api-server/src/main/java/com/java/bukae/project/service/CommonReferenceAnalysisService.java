@@ -59,6 +59,8 @@ public class CommonReferenceAnalysisService {
     private final com.java.bukae.user.repository.account.UserRepository userRepository;
     private final ReferenceAnalysisV3CanonicalResultValidator canonicalResultValidator =
             new ReferenceAnalysisV3CanonicalResultValidator();
+    private final CommonReferenceAnalysisContractValidator commonContractValidator =
+            new CommonReferenceAnalysisContractValidator();
 
     @Transactional
     public CommonReferenceAnalysisResponse admit(UUID userId, CreateCommonHistoryRequest request, String idempotencyKey) {
@@ -110,7 +112,7 @@ public class CommonReferenceAnalysisService {
     public CommonReferenceAnalysisResponse getOwned(UUID userId, UUID id) {
         CommonReferenceAnalysis analysis = commonRepository.findByCommonAnalysisIdAndUserId(id, userId)
                 .orElseThrow(() -> error(ErrorCode.COMMON_ITEM_NOT_FOUND));
-        if (!CommonReferenceAnalysis.CONTRACT_VERSION_V2.equals(analysis.getContractVersion())) {
+        if (!CommonReferenceAnalysis.CONTRACT_VERSION_V3.equals(analysis.getContractVersion())) {
             throw error(ErrorCode.COMMON_ITEM_NOT_FOUND);
         }
         return response(analysis);
@@ -124,9 +126,10 @@ public class CommonReferenceAnalysisService {
     }
 
     @Transactional
-    public CommonReferenceAnalysisResponse persistResult(UUID userId, UUID id, Map<String, Object> rawResult) {
+    public CommonReferenceAnalysisResponse persistResult(UUID userId, UUID id, Map<String, Object> rawResult,
+                                                         List<Map<String, Object>> submittedLeaves) {
         CommonReferenceAnalysis analysis = ownedForUpdate(userId, id);
-        if (!CommonReferenceAnalysis.CONTRACT_VERSION_V2.equals(analysis.getContractVersion())) {
+        if (!CommonReferenceAnalysis.CONTRACT_VERSION_V3.equals(analysis.getContractVersion())) {
             throw error(ErrorCode.COMMON_INTERNAL);
         }
         if (analysis.getStatus() == CommonReferenceAnalysisStatus.COMPLETED) return response(analysis);
@@ -142,6 +145,20 @@ public class CommonReferenceAnalysisService {
                 throw error(ErrorCode.COMMON_INTERNAL);
             }
         } catch (IllegalArgumentException exception) {
+            throw error(ErrorCode.COMMON_INTERNAL);
+        }
+        try {
+            Map<String, Object> canonicalRequest = new LinkedHashMap<>();
+            canonicalRequest.put("schemaVersion", CommonReferenceAnalysisTemporalContract.INPUT_VERSION);
+            canonicalRequest.put("contractVersion", CommonReferenceAnalysisTemporalContract.INPUT_CONTRACT_VERSION);
+            canonicalRequest.put("commonAnalysisId", analysis.getCommonAnalysisId());
+            canonicalRequest.put("sourceIds", analysis.getSourceIds());
+            canonicalRequest.put("leaves", submittedLeaves);
+            canonicalRequest.put("workflowId", "persistence:" + analysis.getCommonAnalysisId());
+            canonicalRequest.put("runId", "persistence");
+            commonContractValidator.validateWorkflowInput(canonicalRequest);
+            commonContractValidator.validateResult(rawResult, analysis.getSourceIds(), submittedLeaves);
+        } catch (RuntimeException exception) {
             throw error(ErrorCode.COMMON_INTERNAL);
         }
         analysis.markPersisting();
@@ -256,7 +273,7 @@ public class CommonReferenceAnalysisService {
                 .toList();
         Map<String, Object> input = new LinkedHashMap<>();
         input.put("schemaVersion", CommonReferenceAnalysisTemporalContract.WORKFLOW_INPUT_VERSION);
-        input.put("contractVersion", requireV2(analysis));
+        input.put("contractVersion", requireV3(analysis));
         input.put("commonAnalysisId", analysis.getCommonAnalysisId());
         input.put("plan", plan);
         input.put("sourceIds", sourceIds);
@@ -264,11 +281,24 @@ public class CommonReferenceAnalysisService {
         input.put("requestHash", requestHash);
         input.put("userId", userId);
         input.put("idempotencyKey", analysis.getIdempotencyKey());
+        Map<String, Object> canonicalRequest = new LinkedHashMap<>();
+        canonicalRequest.put("schemaVersion", CommonReferenceAnalysisTemporalContract.INPUT_VERSION);
+        canonicalRequest.put("contractVersion", CommonReferenceAnalysisTemporalContract.INPUT_CONTRACT_VERSION);
+        canonicalRequest.put("commonAnalysisId", analysis.getCommonAnalysisId());
+        canonicalRequest.put("sourceIds", sourceIds);
+        canonicalRequest.put("leaves", leaves);
+        canonicalRequest.put("workflowId", CommonReferenceAnalysisTemporalContract.WORKFLOW_ID_PREFIX + analysis.getCommonAnalysisId());
+        canonicalRequest.put("runId", "dispatch");
+        try {
+            commonContractValidator.validateWorkflowInput(canonicalRequest);
+        } catch (RuntimeException exception) {
+            throw error(ErrorCode.COMMON_LEAF_UNAVAILABLE);
+        }
         return input;
     }
 
-    private String requireV2(CommonReferenceAnalysis analysis) {
-        if (!CommonReferenceAnalysis.CONTRACT_VERSION_V2.equals(analysis.getContractVersion())) {
+    private String requireV3(CommonReferenceAnalysis analysis) {
+        if (!CommonReferenceAnalysis.CONTRACT_VERSION_V3.equals(analysis.getContractVersion())) {
             throw error(ErrorCode.COMMON_LEAF_UNAVAILABLE);
         }
         return analysis.getContractVersion();

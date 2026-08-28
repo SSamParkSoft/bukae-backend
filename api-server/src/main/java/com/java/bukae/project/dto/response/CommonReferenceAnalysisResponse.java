@@ -20,7 +20,7 @@ public record CommonReferenceAnalysisResponse(
         LocalDateTime updatedAt,
         List<CommonThumbnailSlot> thumbnailMosaic
 ) {
-    public static final String SCHEMA_VERSION = "reference-common-response.v2";
+    public static final String SCHEMA_VERSION = "reference-common-response.v3";
 
     public record CommonThumbnailSlot(UUID sourceId, String platform, String thumbnailUrl) {
     }
