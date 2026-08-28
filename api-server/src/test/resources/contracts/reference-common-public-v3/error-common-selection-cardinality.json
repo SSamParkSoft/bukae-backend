@@ -1,0 +1,1 @@
+{"timestamp":"2026-08-28 14:54:44","status":400,"code":"P414","error":"Bad Request","message":"공통 분석은 2~5개의 최종 leaf가 필요합니다.","path":"/api/v1/history/common","traceId":"fixture"}
