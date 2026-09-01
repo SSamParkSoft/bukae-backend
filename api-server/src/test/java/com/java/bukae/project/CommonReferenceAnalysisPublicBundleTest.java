@@ -25,7 +25,7 @@ class CommonReferenceAnalysisPublicBundleTest {
             "schemas/create-request.schema.json", "schemas/response.schema.json", "schemas/history-common-item.schema.json",
             "schemas/error-response.schema.json", "schemas/selected-references-opt-in-response.schema.json", "create-request-valid.json", "create-request-invalid-project.json",
             "create-queued.json", "get-response-analyzing.json", "get-response-persisting.json", "get-response-completed.json",
-            "history-common-item-completed.json", "history-common-item-failed.json", "history-failed.json", "get-response-expired.json",
+            "history-common-item-completed.json", "history-common-item-completed-selected-references.json", "history-common-item-completed-selected-references-null.json", "history-common-item-failed.json", "history-failed.json", "get-response-expired.json",
             "error-common-selection-cardinality.json", "error-common-item-not-found.json", "negative-response-unknown-key.json",
             "negative-response-ungrounded-external-evidence.json", "get-response-completed-selected-references.json", "get-response-completed-selected-references-null-video-id.json", "get-response-analyzing-selected-references.json", "negative-opt-in-response-missing-selected-references.json", "negative-opt-in-response-malformed-selected-references.json", "manifest.json", "SHA256SUMS", "BUNDLE_DIGEST");
     private final ObjectMapper objectMapper = new ObjectMapper();
