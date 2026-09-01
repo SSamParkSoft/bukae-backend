@@ -98,7 +98,7 @@ gateway 구현과 ai 저장소의 workflow spec을 함께 참고한다.
 - lifecycle queue: `reference-intelligence-lifecycle`
 - persistence queue: `reference-intelligence-persistence`
 - AI activity queue: `reference-intelligence-analysis`
-- input: `reference-common-analysis.v4` closed final leaves `{referenceAnalysisId, sourceId, source, result: reference_analysis.v3}` plus `workflowId`/`runId`; raw result: `reference-common.v3`; Backend persistence envelope: `common-reference-analysis-persist.v3`; activity acknowledgement: `common-reference-analysis-activity-result.v3`
+- input: `reference-common-analysis.v4` closed final leaves `{referenceAnalysisId, sourceId, source, result: reference_analysis.v3}` plus `workflowId`/`runId`; AI activity return: exact `common-reference-analysis-activity-result.v3` envelope containing raw result `reference-common.v3`; Backend strictly unwraps that envelope after its immutable Temporal version marker, then puts only nested raw result in `common-reference-analysis-persist.v3`; activity acknowledgement: `common-reference-analysis-activity-result.v3`
 - Common admission and dispatch claiming require `APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED=true`; it defaults closed through the DB contract migration and individual canary.
 
 ## Individual reference analysis V2
