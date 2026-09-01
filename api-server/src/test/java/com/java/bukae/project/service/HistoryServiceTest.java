@@ -39,6 +39,10 @@ class HistoryServiceTest {
     private ProjectHistoryItemMapper projectHistoryItemMapper;
     @Mock
     private Clock applicationClock;
+    @Mock
+    private ReferenceThumbnailStorageService referenceThumbnailStorageService;
+    @Mock
+    private CommonReferenceThumbnailAssembler commonReferenceThumbnailAssembler;
 
     @Test
     void getHistory_shouldMapProjectAndReferenceUnionWithGlobalPageMetadata() {
@@ -126,5 +130,36 @@ class HistoryServiceTest {
         verify(projectRepository).findCombinedHistory(
                 userId, "YOUTUBE", "OLDEST", false, now, pageRequest
         );
+    }
+
+    @Test
+    void referenceOnlyPageShortCircuitsCommonBatchLookup() {
+        UUID userId = UUID.randomUUID();
+        UUID referenceId = UUID.randomUUID();
+        UUID sourceId = UUID.randomUUID();
+        LocalDateTime now = LocalDateTime.of(2026, 9, 1, 12, 0);
+        CombinedHistoryRowProjection referenceRow = mock(CombinedHistoryRowProjection.class);
+        given(referenceRow.getItemType()).willReturn("REFERENCE");
+        given(referenceRow.getItemId()).willReturn(referenceId);
+        given(referenceRow.getReferenceAnalysisId()).willReturn(referenceId);
+        given(referenceRow.getSourceId()).willReturn(sourceId);
+        given(referenceRow.getReferenceStatus()).willReturn("QUEUED");
+        given(referenceRow.getReferenceCreatedAt()).willReturn(now);
+        given(referenceRow.getReferenceUpdatedAt()).willReturn(now);
+        given(referenceRow.getOccurredAt()).willReturn(now);
+        given(projectRetentionFeatureGate.enforcementEnabled()).willReturn(false);
+        given(applicationClock.instant()).willReturn(Instant.parse("2026-09-01T03:00:00Z"));
+        PageRequest pageRequest = PageRequest.of(0, 20);
+        given(projectRepository.findCombinedHistory(userId, null, "NEWEST", false, now, pageRequest))
+                .willReturn(new PageImpl<>(List.of(referenceRow), pageRequest, 1));
+        given(projectRepository.findAllById(List.of())).willReturn(List.of());
+
+        CombinedHistoryPageResponse response = new HistoryService(projectRepository, projectRetentionFeatureGate,
+                projectHistoryItemMapper, applicationClock, referenceThumbnailStorageService,
+                commonReferenceThumbnailAssembler).getHistory(userId, null, null, 0, 20);
+
+        assertThat(response.items()).singleElement().extracting(CombinedHistoryItemResponse::itemType)
+                .isEqualTo(CombinedHistoryItemResponse.ItemType.REFERENCE);
+        org.mockito.Mockito.verifyNoInteractions(commonReferenceThumbnailAssembler);
     }
 }

@@ -114,8 +114,21 @@ public class HistoryService {
                 ).stream()
                 .collect(Collectors.toMap(Project::getProjectId, Function.identity()));
 
+        Map<UUID, List<UUID>> completedSourceIdsByCommonId = result.getContent().stream()
+                .filter(row -> "COMMON".equals(row.getItemType()))
+                .filter(row -> CommonReferenceAnalysisStatus.COMPLETED.name().equals(row.getCommonStatus()))
+                .collect(Collectors.toMap(
+                        CombinedHistoryRowProjection::getCommonAnalysisId,
+                        row -> orderedUuidList(row.getCommonSourceIds()),
+                        (left, right) -> left,
+                        java.util.LinkedHashMap::new));
+        Map<UUID, CommonReferenceThumbnailAssembler.HistoryPresentation> commonPresentations =
+                commonReferenceThumbnailAssembler == null || completedSourceIdsByCommonId.isEmpty()
+                        ? Map.of()
+                        : commonReferenceThumbnailAssembler.assembleHistory(userId, completedSourceIdsByCommonId);
+
         List<CombinedHistoryItemResponse> items = result.getContent().stream()
-                .map(row -> toItem(userId, row, projectsById))
+                .map(row -> toItem(userId, row, projectsById, commonPresentations))
                 .toList();
         return new CombinedHistoryPageResponse(
                 items,
@@ -131,7 +144,8 @@ public class HistoryService {
     private CombinedHistoryItemResponse toItem(
             UUID userId,
             CombinedHistoryRowProjection row,
-            Map<UUID, Project> projectsById
+            Map<UUID, Project> projectsById,
+            Map<UUID, CommonReferenceThumbnailAssembler.HistoryPresentation> commonPresentations
     ) {
         CombinedHistoryItemResponse.ItemType itemType = CombinedHistoryItemResponse.ItemType.valueOf(row.getItemType());
         if (itemType == CombinedHistoryItemResponse.ItemType.PROJECT) {
@@ -153,17 +167,16 @@ public class HistoryService {
             List<UUID> referenceAnalysisIds = orderedUuidList(row.getCommonReferenceAnalysisIds());
             List<String> platforms = stringList(row.getCommonPlatforms());
             List<UUID> categoryIds = uuidList(row.getCommonCategoryIds());
-            List<CombinedHistoryItemResponse.CommonThumbnailSlot> mosaic = List.of();
-            if (status == CommonReferenceAnalysisStatus.COMPLETED && commonReferenceThumbnailAssembler != null) {
-                mosaic = commonReferenceThumbnailAssembler.assemble(
-                                userId, row.getCommonAnalysisId(), sourceIds, status).stream()
-                        .map(slot -> new CombinedHistoryItemResponse.CommonThumbnailSlot(
-                                slot.sourceId(), slot.platform(), slot.thumbnailUrl()))
-                        .toList();
-            }
+            CommonReferenceThumbnailAssembler.HistoryPresentation presentation = commonPresentations.get(
+                    row.getCommonAnalysisId());
+            List<CombinedHistoryItemResponse.CommonThumbnailSlot> mosaic = presentation == null ? List.of()
+                    : presentation.thumbnailMosaic().stream().map(slot -> new CombinedHistoryItemResponse.CommonThumbnailSlot(
+                            slot.sourceId(), slot.platform(), slot.thumbnailUrl())).toList();
+            var selectedReferences = presentation == null ? null : presentation.selectedReferences();
             CombinedHistoryItemResponse.CommonHistory common = new CombinedHistoryItemResponse.CommonHistory(
                     row.getCommonAnalysisId(), row.getCommonTitle(), sourceIds, referenceAnalysisIds,
-                    categoryIds, platforms, status, failure, row.getCommonCreatedAt(), row.getCommonUpdatedAt(), mosaic);
+                    categoryIds, platforms, status, failure, row.getCommonCreatedAt(), row.getCommonUpdatedAt(), mosaic,
+                    selectedReferences);
             return new CombinedHistoryItemResponse(itemType, row.getItemId(), status.name(), row.getOccurredAt(), null, null, common);
         }
 
