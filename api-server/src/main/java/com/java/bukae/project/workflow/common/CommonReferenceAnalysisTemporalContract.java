@@ -7,6 +7,7 @@ public final class CommonReferenceAnalysisTemporalContract {
     public static final String INPUT_CONTRACT_VERSION = "reference-analysis-common-insights-fixtures.v2";
     public static final String RAW_RESULT_VERSION = "reference-common.v3";
     public static final String PERSISTENCE_VERSION = "common-reference-analysis-persist.v3";
+    public static final String AI_ACTIVITY_RESULT_VERSION = "common-reference-analysis-activity-result.v3";
     public static final String PERSISTENCE_ACK_VERSION = "common-reference-analysis-activity-result.v3";
     public static final String FAILURE_ACK_VERSION = "common-reference-analysis-failure-ack.v1";
     public static final String WORKFLOW_ID_PREFIX = "common-reference-analysis:";
