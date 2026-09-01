@@ -3,6 +3,7 @@ package com.java.bukae.project.service;
 import com.java.bukae.project.dto.request.CommonHistorySelection;
 import com.java.bukae.project.dto.request.CreateCommonHistoryRequest;
 import com.java.bukae.project.dto.response.CommonReferenceAnalysisResponse;
+import com.java.bukae.project.dto.response.CommonReferenceAnalysisSelectedReferencesResponse;
 import com.java.bukae.project.entity.BenchmarkAnalysis;
 import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
 import com.java.bukae.project.entity.BenchmarkSubmission;
@@ -116,6 +117,24 @@ public class CommonReferenceAnalysisService {
             throw error(ErrorCode.COMMON_ITEM_NOT_FOUND);
         }
         return response(analysis);
+    }
+
+    @Transactional(readOnly = true)
+    public CommonReferenceAnalysisSelectedReferencesResponse getOwnedWithSelectedReferences(UUID userId, UUID id) {
+        CommonReferenceAnalysis analysis = commonRepository.findByCommonAnalysisIdAndUserId(id, userId)
+                .orElseThrow(() -> error(ErrorCode.COMMON_ITEM_NOT_FOUND));
+        if (!CommonReferenceAnalysis.CONTRACT_VERSION_V3.equals(analysis.getContractVersion())) {
+            throw error(ErrorCode.COMMON_ITEM_NOT_FOUND);
+        }
+        try {
+            CommonReferenceThumbnailAssembler.CompletedPresentation presentation = thumbnailAssembler.assembleCompleted(
+                    analysis.getUserId(), analysis.getCommonAnalysisId(), analysis.getSourceIds(), analysis.getStatus());
+            return new CommonReferenceAnalysisSelectedReferencesResponse(
+                    CommonReferenceAnalysisResponse.from(analysis, presentation.thumbnailMosaic()),
+                    presentation.selectedReferences());
+        } catch (IllegalStateException invalidLineage) {
+            throw error(ErrorCode.COMMON_INTERNAL);
+        }
     }
 
     @Transactional

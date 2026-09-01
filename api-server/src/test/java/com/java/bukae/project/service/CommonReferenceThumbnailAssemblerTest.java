@@ -64,6 +64,8 @@ class CommonReferenceThumbnailAssemblerTest {
             public String getOriginType() { return originType; }
             public UUID getOriginProjectId() { return null; }
             public UUID getReferenceAnalysisId() { return referenceId; }
+            public String getSourceUrl() { return "https://example.com/" + sourceId; }
+            public String getPlatformVideoId() { return "video-" + sourceId; }
             public String getReferenceThumbnailStorageKey() { return null; }
             public String getProjectThumbnailStorageKey() { return null; }
         };

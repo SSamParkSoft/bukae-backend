@@ -15,6 +15,8 @@ public interface CommonReferenceThumbnailQueryRepository {
                    ra.origin_type as originType,
                    ra.origin_project_id as originProjectId,
                    ra.reference_analysis_id as referenceAnalysisId,
+                   ra.source_url as sourceUrl,
+                   ra.platform_video_id as platformVideoId,
                    ra.thumbnail_storage_key as referenceThumbnailStorageKey,
                    p.retention_display_thumbnail_storage_key as projectThumbnailStorageKey
             from common_reference_analysis_lineage l

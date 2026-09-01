@@ -7,6 +7,8 @@ import com.java.bukae.project.dto.ProjectHistorySort;
 import com.java.bukae.project.dto.response.CombinedHistoryItemResponse;
 import com.java.bukae.project.dto.response.CombinedHistoryPageResponse;
 import com.java.bukae.project.dto.response.ProjectHistoryItemResponse;
+import com.java.bukae.project.dto.response.CommonReferenceAnalysisResponse;
+import com.java.bukae.project.dto.response.CommonReferenceAnalysisSelectedReferencesResponse;
 import com.java.bukae.project.service.HistoryService;
 import com.java.bukae.project.service.CommonReferenceAnalysisService;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
@@ -40,6 +42,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willAnswer;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -182,5 +186,36 @@ class HistoryControllerTest {
                         .with(authentication(new UsernamePasswordAuthenticationToken(
                                 principal, null, principal.getAuthorities()))))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void commonDetail_addsSelectedReferencesOnlyForLiteralTrueOptIn() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID commonId = UUID.randomUUID();
+        UUID sourceId = UUID.randomUUID();
+        UUID referenceId = UUID.randomUUID();
+        UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+        CommonReferenceAnalysisResponse legacy = new CommonReferenceAnalysisResponse(
+                "reference-common-response.v3", commonId, List.of(sourceId, UUID.randomUUID()), null,
+                com.java.bukae.project.entity.CommonReferenceAnalysisStatus.QUEUED, null, null,
+                LocalDateTime.now(), LocalDateTime.now(), List.of());
+        CommonReferenceAnalysisSelectedReferencesResponse optedIn = new CommonReferenceAnalysisSelectedReferencesResponse(
+                legacy, null);
+        given(commonReferenceAnalysisService.getOwned(userId, commonId)).willReturn(legacy);
+        given(commonReferenceAnalysisService.getOwnedWithSelectedReferences(userId, commonId)).willReturn(optedIn);
+
+        mockMvc.perform(get("/api/v1/history/common/{id}", commonId)
+                        .param("includeSelectedReferences", "false")
+                        .with(authentication(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.selectedReferences").doesNotExist());
+        mockMvc.perform(get("/api/v1/history/common/{id}", commonId)
+                        .param("includeSelectedReferences", "true")
+                        .with(authentication(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.selectedReferences").value(org.hamcrest.Matchers.nullValue()));
+
+        verify(commonReferenceAnalysisService).getOwned(userId, commonId);
+        verify(commonReferenceAnalysisService).getOwnedWithSelectedReferences(userId, commonId);
     }
 }
