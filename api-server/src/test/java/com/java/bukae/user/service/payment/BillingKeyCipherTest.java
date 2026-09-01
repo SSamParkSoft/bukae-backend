@@ -34,9 +34,12 @@ class BillingKeyCipherTest {
         BillingKeyCipher wrongKey = new BillingKeyCipher(
                 Base64.getEncoder().encodeToString(
                         "abcdefabcdefabcdefabcdefabcdefab".getBytes(StandardCharsets.UTF_8)), 1);
+        char replacement = encrypted.endsWith("A") ? 'B' : 'A';
+        String tampered = encrypted.substring(0, encrypted.length() - 1) + replacement;
 
         assertThat(encrypted).doesNotContain("billing-key");
-        assertThatThrownBy(() -> cipher.decrypt(encrypted.substring(0, encrypted.length() - 1) + "x"))
+        assertThat(tampered).isNotEqualTo(encrypted);
+        assertThatThrownBy(() -> cipher.decrypt(tampered))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> wrongKey.decrypt(encrypted))
                 .isInstanceOf(IllegalArgumentException.class);

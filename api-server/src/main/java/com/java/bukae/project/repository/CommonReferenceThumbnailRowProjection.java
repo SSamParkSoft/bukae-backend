@@ -9,6 +9,8 @@ public interface CommonReferenceThumbnailRowProjection {
     String getOriginType();
     UUID getOriginProjectId();
     UUID getReferenceAnalysisId();
+    String getSourceUrl();
+    String getPlatformVideoId();
     String getReferenceThumbnailStorageKey();
     String getProjectThumbnailStorageKey();
 }

@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
@@ -35,10 +36,14 @@ public class HistoryCommonController {
     }
 
     @GetMapping("/{commonAnalysisId}")
-    public ResponseEntity<CommonReferenceAnalysisResponse> get(
+    public ResponseEntity<?> get(
             @AuthenticationPrincipal UserPrincipal principal,
-            @PathVariable UUID commonAnalysisId
+            @PathVariable UUID commonAnalysisId,
+            @RequestParam(required = false) String includeSelectedReferences
     ) {
+        if ("true".equals(includeSelectedReferences)) {
+            return ResponseEntity.ok(service.getOwnedWithSelectedReferences(principal.getId(), commonAnalysisId));
+        }
         return ResponseEntity.ok(service.getOwned(principal.getId(), commonAnalysisId));
     }
 }
