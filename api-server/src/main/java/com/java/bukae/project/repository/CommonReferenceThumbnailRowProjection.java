@@ -3,7 +3,7 @@ package com.java.bukae.project.repository;
 import java.util.UUID;
 
 public interface CommonReferenceThumbnailRowProjection {
-    default UUID getCommonAnalysisId() { return null; }
+    UUID getCommonAnalysisId();
     Integer getOrdinal();
     UUID getLeafSourceId();
     String getPlatform();
