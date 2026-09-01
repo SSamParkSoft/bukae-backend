@@ -19,6 +19,9 @@ if grep -Fq -- "- 'ops/monitoring/smoke-check.sh'" "$WORKFLOW_FILE"; then
   fail "API workflow must not trigger from monitoring smoke-only changes"
 fi
 grep -Fq -- "- 'scripts/build_api_ssm_parameters.sh'" "$WORKFLOW_FILE" || fail "workflow does not trigger for smoke builder"
+grep -Fq -- "- 'scripts/check_deploy_api_workflow.sh'" "$WORKFLOW_FILE" || fail "workflow does not trigger for deploy contract checker"
+grep -Fq "APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED: \${{ vars.APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED || 'false' }}" "$WORKFLOW_FILE" \
+  || fail "workflow does not pass the Common V3 fence repository variable"
 if grep -Fq -- '--parameters '\''{"commands"' "$WORKFLOW_FILE"; then
   fail "workflow still contains raw single-quoted commands JSON"
 fi
@@ -218,6 +221,7 @@ required_variables=(
   BILLING_PURCHASE_ENABLED BILLING_PAYMENT_ADAPTER
   APP_BILLING_RENEWAL_RECONCILIATION_ENABLED APP_BILLING_RENEWAL_RECONCILIATION_TARGET_ORDER_ID APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS
   APP_TEMPORAL_REFERENCE_RECOVERY_ENABLED APP_TEMPORAL_REFERENCE_RECOVERY_REFERENCE_ANALYSIS_ID APP_TEMPORAL_REFERENCE_RECOVERY_CREDIT_EVENT_ID APP_TEMPORAL_REFERENCE_RECOVERY_PAYLOAD_SHA256 APP_TEMPORAL_REFERENCE_RECOVERY_MAX_ATTEMPTS
+  APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED
   APP_TOSS_CLIENT_KEY APP_TOSS_SECRET_KEY APP_BILLING_RETURN_BASE_URL
   APP_BILLING_KEY_ENCRYPTION_KEY APP_BILLING_KEY_ENCRYPTION_KEY_VERSION
   PROJECT_RETENTION_REQUIRE_GENERATION_PLATFORM PROJECT_RETENTION_ENFORCEMENT_ENABLED
@@ -242,8 +246,32 @@ export APP_TEMPORAL_REFERENCE_RECOVERY_REFERENCE_ANALYSIS_ID=
 export APP_TEMPORAL_REFERENCE_RECOVERY_CREDIT_EVENT_ID=
 export APP_TEMPORAL_REFERENCE_RECOVERY_PAYLOAD_SHA256=
 export APP_TEMPORAL_REFERENCE_RECOVERY_MAX_ATTEMPTS=1
+export APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED=false
 
 parameters_json=$($PARAMETER_BUILDER)
+
+closed_fence_env_prefix="printf '%s\\n' 'APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED=false'"
+[[ "$(jq -r --arg prefix "$closed_fence_env_prefix" '[.commands[] | select(startswith($prefix))] | length' <<<"$parameters_json")" == "1" ]] \
+  || fail "builder did not render the closed Common V3 fence env line exactly once"
+for rendered_fence in 'COMMON_REFERENCE_V3_FENCE=CLOSED' 'COMMON_REFERENCE_V3_FENCE_EFFECTIVE=CLOSED'; do
+  [[ "$(jq -r --arg rendered_fence "$rendered_fence" '[.commands[] | select(contains($rendered_fence))] | length' <<<"$parameters_json")" == "1" ]] \
+    || fail "builder did not render closed Common V3 fence control exactly once: $rendered_fence"
+done
+
+open_parameters_json=$(APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED=true "$PARAMETER_BUILDER")
+open_fence_env_prefix="printf '%s\\n' 'APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED=true'"
+[[ "$(jq -r --arg prefix "$open_fence_env_prefix" '[.commands[] | select(startswith($prefix))] | length' <<<"$open_parameters_json")" == "1" ]] \
+  || fail "builder did not render the open Common V3 fence env line exactly once"
+for rendered_fence in 'COMMON_REFERENCE_V3_FENCE=OPEN' 'COMMON_REFERENCE_V3_FENCE_EFFECTIVE=OPEN'; do
+  [[ "$(jq -r --arg rendered_fence "$rendered_fence" '[.commands[] | select(contains($rendered_fence))] | length' <<<"$open_parameters_json")" == "1" ]] \
+    || fail "builder did not render open Common V3 fence control exactly once: $rendered_fence"
+done
+if APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED=TRUE "$PARAMETER_BUILDER" >/dev/null 2>&1; then
+  fail "builder accepted an invalid Common V3 fence value"
+fi
+if env -u APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED "$PARAMETER_BUILDER" >/dev/null 2>&1; then
+  fail "builder accepted a missing Common V3 fence input"
+fi
 
 for rendered_control in \
   'APP_BILLING_RENEWAL_RECONCILIATION_ENABLED=false' \
@@ -415,7 +443,10 @@ jq -e '
     and any($commands[]; contains("SMOKE_CHECK_SOURCE_SYNC=INVOKING"))
     and any($commands[]; contains("APP_TEMPORAL_DISPATCH_ENABLED=true"))
     and any($commands[]; contains("APP_TEMPORAL_REFERENCE_V2_ENABLED=true"))
-    and any($commands[]; contains("APP_TEMPORAL_REFERENCE_V2_ENABLED=true"))
+    and any($commands[]; contains("APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED=false"))
+    and any($commands[]; contains("COMMON_REFERENCE_V3_FENCE=CLOSED"))
+    and any($commands[]; contains("COMMON_REFERENCE_V3_FENCE_EFFECTIVE=CLOSED"))
+    and any($commands[]; contains("Common Reference V3 fence effective env verification failed"))
     and any($commands[]; contains("API_DEPLOY_PREVIOUS_QUARANTINED name="))
     and any($commands[]; contains("API_DEPLOY_PREVIOUS_REMOVED container="))
     and any($commands[]; contains("DEPLOY_EVIDENCE_DIR="))
