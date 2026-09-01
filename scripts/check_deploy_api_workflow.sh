@@ -13,6 +13,11 @@ fail() {
 [[ -f "$WORKFLOW_FILE" ]] || fail "missing workflow file"
 [[ -x "$PARAMETER_BUILDER" ]] || fail "parameter builder is not executable"
 
+if grep -Eq '^  test-api:$|^[[:space:]]+needs:[[:space:]]*test-api' "$WORKFLOW_FILE"; then
+  fail "Deploy API Server must not duplicate the mandatory PR API CI test-api job"
+fi
+grep -Eq '^  build-and-deploy:$' "$WORKFLOW_FILE" || fail "build-and-deploy job is missing"
+
 grep -Fq 'PARAMETERS_JSON=' "$WORKFLOW_FILE" || fail "workflow does not build PARAMETERS_JSON"
 grep -Fq -- '--parameters "${PARAMETERS_JSON}"' "$WORKFLOW_FILE" || fail "workflow does not pass one quoted JSON argument"
 if grep -Fq -- "- 'ops/monitoring/smoke-check.sh'" "$WORKFLOW_FILE"; then
