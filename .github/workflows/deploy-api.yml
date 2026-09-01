@@ -7,6 +7,7 @@ on:
     paths:
       - 'api-server/**'
       - 'scripts/build_api_ssm_parameters.sh'
+      - 'scripts/check_deploy_api_workflow.sh'
       - '.github/workflows/deploy-api.yml'
 
 permissions:
@@ -147,6 +148,7 @@ jobs:
           APP_TEMPORAL_REFERENCE_RECOVERY_CREDIT_EVENT_ID: ${{ vars.APP_TEMPORAL_REFERENCE_RECOVERY_CREDIT_EVENT_ID || '' }}
           APP_TEMPORAL_REFERENCE_RECOVERY_PAYLOAD_SHA256: ${{ vars.APP_TEMPORAL_REFERENCE_RECOVERY_PAYLOAD_SHA256 || '' }}
           APP_TEMPORAL_REFERENCE_RECOVERY_MAX_ATTEMPTS: ${{ vars.APP_TEMPORAL_REFERENCE_RECOVERY_MAX_ATTEMPTS || '1' }}
+          APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED: ${{ vars.APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED || 'false' }}
           APP_TOSS_CLIENT_KEY: ${{ secrets.APP_TOSS_CLIENT_KEY }}
           APP_TOSS_SECRET_KEY: ${{ secrets.APP_TOSS_SECRET_KEY }}
           APP_BILLING_RETURN_BASE_URL: ${{ vars.APP_BILLING_RETURN_BASE_URL }}
