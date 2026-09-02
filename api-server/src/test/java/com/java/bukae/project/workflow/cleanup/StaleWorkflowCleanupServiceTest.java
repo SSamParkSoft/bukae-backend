@@ -32,8 +32,11 @@ class StaleWorkflowCleanupServiceTest {
         service.execute(fixture.manifest());
 
         fixture.outboxes().values().forEach(outbox -> verify(outbox).markDeadLettered(contains("approved stale")));
-        fixture.operations().values().forEach(operation -> verify(operation)
-                .markTerminal(ReferenceGuideGenerationOperationStatus.CANCELLED));
+        verify(operations, times(1)).delete(any(ReferenceGuideGenerationOperation.class));
+        long terminalWrites = fixture.operations().values().stream()
+                .filter(operation -> mockingDetails(operation).getInvocations().stream()
+                        .anyMatch(invocation -> invocation.getMethod().getName().equals("markTerminal"))).count();
+        org.junit.jupiter.api.Assertions.assertEquals(2, terminalWrites);
         fixture.generations().values().forEach(generation -> verify(generation).updateStatus(GenerationStatus.CANCELLED));
         verify(reservations, times(2)).settle(any(), eq(0L), any());
     }

@@ -90,7 +90,12 @@ public class StaleWorkflowCleanupService {
             generation.updateStatus(GenerationStatus.CANCELLED);
             releaseExactReservedCredit(target);
         }
-        operation.markTerminal(ReferenceGuideGenerationOperationStatus.CANCELLED);
+        if (target.expectedStatus() == ReferenceGuideGenerationOperationStatus.ADMISSION_PENDING) {
+            // Explicitly approved one-shot deletion: its idempotency anchor is intentionally removed.
+            operations.delete(operation);
+        } else {
+            operation.markTerminal(ReferenceGuideGenerationOperationStatus.CANCELLED);
+        }
     }
 
     private void assertOperation(ReferenceGuideGenerationOperation operation, StaleWorkflowCleanupManifest.Target target) {
