@@ -729,6 +729,36 @@
       ],
       "title": "Worker Logs By Reference Analysis ID",
       "type": "logs"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "gridPos": { "h": 4, "w": 8, "x": 0, "y": 42 },
+      "id": 13,
+      "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
+      "targets": [{ "expr": "sum(bukae_reference_guide_generation_timeout_total{source=\"generation\",failure_category=\"generation_queue_timeout\"})", "legendFormat": "queue", "refId": "A" }],
+      "title": "Generation Queue Timeouts (terminal S2S)",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "gridPos": { "h": 4, "w": 8, "x": 8, "y": 42 },
+      "id": 14,
+      "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
+      "targets": [{ "expr": "sum(bukae_reference_guide_generation_timeout_total{source=\"generation\",failure_category=\"generation_processing_timeout\"})", "legendFormat": "processing", "refId": "A" }],
+      "title": "Generation Processing Timeouts (final STC)",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "gridPos": { "h": 4, "w": 8, "x": 16, "y": 42 },
+      "id": 15,
+      "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
+      "targets": [{ "expr": "sum(bukae_reference_guide_generation_timeout_total{source=\"generation\",failure_category=\"generation_deadline_timeout\"})", "legendFormat": "deadline", "refId": "A" }],
+      "title": "Generation Deadline Timeouts (STCLOSE)",
+      "type": "stat"
     }
   ],
   "refresh": "30s",

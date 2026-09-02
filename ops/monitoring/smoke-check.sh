@@ -69,6 +69,22 @@ require_file_contains() {
   fi
 }
 
+require_file_not_contains() {
+  local name="$1"
+  local path="$2"
+  local needle="$3"
+
+  if [[ ! -f "$path" ]]; then
+    fail "$name file missing: $path"
+    return
+  fi
+  if grep -Fq "$needle" "$path"; then
+    fail "$name contains forbidden marker: $needle"
+  else
+    ok "$name excludes forbidden marker"
+  fi
+}
+
 http_contains() {
   local name="$1"
   local url="$2"
@@ -364,6 +380,13 @@ main() {
   require_file_contains "Alloy Nginx access log source" "$MONITORING_DIR/alloy/api.alloy" "/var/log/nginx/monitoring_access.log"
   require_file_contains "Alloy Nginx error log source" "$MONITORING_DIR/alloy/api.alloy" "/var/log/nginx/monitoring_error.log"
   require_file_contains "Alloy Nginx Docker mount" "$MONITORING_DIR/docker-compose.yml" "/var/log/nginx:/var/log/nginx:ro"
+  require_file_contains "Failure dashboard queue timeout title" "$MONITORING_DIR/grafana/dashboards/bukae-failure-investigation.json" "Generation Queue Timeouts (terminal S2S)"
+  require_file_contains "Failure dashboard processing timeout title" "$MONITORING_DIR/grafana/dashboards/bukae-failure-investigation.json" "Generation Processing Timeouts (final STC)"
+  require_file_contains "Failure dashboard deadline timeout title" "$MONITORING_DIR/grafana/dashboards/bukae-failure-investigation.json" "Generation Deadline Timeouts (STCLOSE)"
+  require_file_contains "Failure dashboard queue timeout query" "$MONITORING_DIR/grafana/dashboards/bukae-failure-investigation.json" "generation_queue_timeout"
+  require_file_contains "Failure dashboard processing timeout query" "$MONITORING_DIR/grafana/dashboards/bukae-failure-investigation.json" "generation_processing_timeout"
+  require_file_contains "Failure dashboard deadline timeout query" "$MONITORING_DIR/grafana/dashboards/bukae-failure-investigation.json" "generation_deadline_timeout"
+  require_file_not_contains "Overview dashboard timeout placement" "$MONITORING_DIR/grafana/dashboards/bukae-overview.json" "bukae_reference_guide_generation_timeout_total"
 
   http_contains "API liveness" "$API_BASE_URL/actuator/health/liveness" '"status":"UP"'
   http_contains "Prometheus readiness" "$PROMETHEUS_URL/-/ready" 'Prometheus Server is Ready'
