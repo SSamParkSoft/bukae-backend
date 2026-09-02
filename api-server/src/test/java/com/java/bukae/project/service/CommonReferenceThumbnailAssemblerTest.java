@@ -90,6 +90,7 @@ class CommonReferenceThumbnailAssemblerTest {
     private CommonReferenceThumbnailRowProjection row(int ordinal, UUID sourceId, String platform,
                                                        String originType, UUID referenceId) {
         return new CommonReferenceThumbnailRowProjection() {
+            public UUID getCommonAnalysisId() { return null; }
             public Integer getOrdinal() { return ordinal; }
             public UUID getLeafSourceId() { return sourceId; }
             public String getPlatform() { return platform; }

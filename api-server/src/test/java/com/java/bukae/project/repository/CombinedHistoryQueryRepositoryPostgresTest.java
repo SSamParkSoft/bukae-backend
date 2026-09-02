@@ -407,6 +407,45 @@ class CombinedHistoryQueryRepositoryPostgresTest {
         assertThat(row.getCommonPlatforms()).containsExactly("INSTAGRAM", "YOUTUBE");
     }
 
+    @Test
+    void historyThumbnailBatchProjectionMapsNativeCommonAnalysisIdAlias() {
+        UUID userId = persistUser();
+        UUID commonId;
+        UUID firstSourceId = UUID.randomUUID();
+        UUID secondSourceId = UUID.randomUUID();
+        ReferenceAnalysis first = ReferenceAnalysis.create(
+                userId, firstSourceId, "https://youtu.be/projection-first", "YOUTUBE", "projection-first",
+                "first", null, "projection-first", Set.of());
+        ReferenceAnalysis second = ReferenceAnalysis.create(
+                userId, secondSourceId, "https://www.tiktok.com/@bukae/video/projection-second", "TIKTOK",
+                "projection-second", "second", null, "projection-second", Set.of());
+        entityManager.persist(first);
+        entityManager.persist(second);
+        entityManager.flush();
+        CommonReferenceAnalysis common = CommonReferenceAnalysis.create(
+                userId, List.of(secondSourceId, firstSourceId), "projection", "projection-key");
+        commonReferenceAnalysisRepository.saveAndFlush(common);
+        commonId = common.getCommonAnalysisId();
+        commonReferenceAnalysisLineageRepository.saveAllAndFlush(List.of(
+                CommonReferenceAnalysisLineage.of(commonId, 0, secondSourceId, HistoryItemType.REFERENCE,
+                        second.getReferenceAnalysisId()),
+                CommonReferenceAnalysisLineage.of(commonId, 1, firstSourceId, HistoryItemType.REFERENCE,
+                        first.getReferenceAnalysisId())));
+        entityManager.clear();
+
+        List<CommonReferenceThumbnailRowProjection> rows = commonReferenceAnalysisRepository.findOrderedRowsForHistory(
+                userId, List.of(commonId));
+
+        assertThat(rows).hasSize(2);
+        assertThat(rows).extracting(CommonReferenceThumbnailRowProjection::getCommonAnalysisId)
+                .containsOnly(commonId);
+        assertThat(rows).extracting(CommonReferenceThumbnailRowProjection::getOrdinal).containsExactly(0, 1);
+        assertThat(rows).extracting(CommonReferenceThumbnailRowProjection::getLeafSourceId)
+                .containsExactly(secondSourceId, firstSourceId);
+        assertThat(rows).extracting(CommonReferenceThumbnailRowProjection::getReferenceAnalysisId)
+                .containsExactly(second.getReferenceAnalysisId(), first.getReferenceAnalysisId());
+    }
+
     private CombinedHistoryRowProjection findReference(
             Page<CombinedHistoryRowProjection> firstPage,
             Page<CombinedHistoryRowProjection> secondPage,
