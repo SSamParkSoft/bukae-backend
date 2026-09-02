@@ -4,12 +4,29 @@ set -euo pipefail
 ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 WORKFLOW="$ROOT_DIR/.github/workflows/deploy-monitoring-observability.yml"
 BUILDER="$ROOT_DIR/scripts/build_monitoring_observability_ssm_parameters.sh"
+FAILURE_DASHBOARD="$ROOT_DIR/ops/monitoring/grafana/dashboards/bukae-failure-investigation.json"
+OVERVIEW_DASHBOARD="$ROOT_DIR/ops/monitoring/grafana/dashboards/bukae-overview.json"
 
 fail() { printf 'monitoring workflow contract check: FAIL: %s\n' "$1" >&2; exit 1; }
 need() { grep -Fq -- "$2" "$1" || fail "missing [$2]"; }
+need_timeout_panel() {
+  local title="$1" expression="$2"
+  jq -e --arg title "$title" --arg expression "$expression" \
+    'any(.panels[]; .title == $title and any(.targets[]?; .expr == $expression))' \
+    "$FAILURE_DASHBOARD" >/dev/null || fail "missing timeout panel [$title]"
+}
 
 [[ -f "$WORKFLOW" ]] || fail 'missing monitoring workflow'
 [[ -x "$BUILDER" ]] || fail 'missing executable monitoring builder'
+[[ -f "$FAILURE_DASHBOARD" ]] || fail 'missing failure investigation dashboard'
+[[ -f "$OVERVIEW_DASHBOARD" ]] || fail 'missing overview dashboard'
+need "$FAILURE_DASHBOARD" 'Generation Queue Timeouts (terminal S2S)'
+need "$FAILURE_DASHBOARD" 'Generation Processing Timeouts (final STC)'
+need "$FAILURE_DASHBOARD" 'Generation Deadline Timeouts (STCLOSE)'
+need_timeout_panel 'Generation Queue Timeouts (terminal S2S)' 'sum(bukae_reference_guide_generation_timeout_total{source="generation",failure_category="generation_queue_timeout"})'
+need_timeout_panel 'Generation Processing Timeouts (final STC)' 'sum(bukae_reference_guide_generation_timeout_total{source="generation",failure_category="generation_processing_timeout"})'
+need_timeout_panel 'Generation Deadline Timeouts (STCLOSE)' 'sum(bukae_reference_guide_generation_timeout_total{source="generation",failure_category="generation_deadline_timeout"})'
+! grep -Fq 'bukae_reference_guide_generation_timeout_total' "$OVERVIEW_DASHBOARD" || fail 'timeout panels must not remain in overview dashboard'
 need "$BUILDER" 'executionTimeout'
 need "$BUILDER" 'executionTimeout:["360"]'
 need "$WORKFLOW" 'apply-monitoring'
