@@ -147,6 +147,8 @@ public class ProjectRuntimeInternalService {
     private final AccountLifecycleFence lifecycleFence;
     private final ProjectRetentionSnapshotService projectRetentionSnapshotService;
     private final ProjectRetentionGuard projectRetentionGuard;
+    @Autowired(required = false)
+    private GenerationTimeoutMetrics generationTimeoutMetrics;
 
     public BenchmarkExecutionContextResponse getBenchmarkExecutionContext(UUID projectId) {
         Project project = findProject(projectId);
@@ -1297,6 +1299,9 @@ public class ProjectRuntimeInternalService {
                 failureCategory,
                 request.retryable()
         );
+        if (generationTimeoutMetrics != null) {
+            generationTimeoutMetrics.recordAppliedTimeoutAfterCommit(failureSource, failureCategory);
+        }
         return failureResponse(
                 "APPLIED",
                 projectId,

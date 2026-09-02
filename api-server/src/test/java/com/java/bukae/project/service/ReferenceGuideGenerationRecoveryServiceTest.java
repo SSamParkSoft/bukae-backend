@@ -2,7 +2,6 @@ package com.java.bukae.project.service;
 
 import com.java.bukae.project.entity.ReferenceGuideGenerationOperation;
 import com.java.bukae.project.entity.ReferenceGuideGenerationOperationStatus;
-import com.java.bukae.project.repository.GenerationRequestRepository;
 import com.java.bukae.project.repository.ReferenceGuideGenerationOperationRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -26,7 +25,6 @@ class ReferenceGuideGenerationRecoveryServiceTest {
     void recoverStartedOperations_shouldMarkOnlyBoundedFailureAsStartRecoveryRequired() {
         ReferenceGuideGenerationOperationRepository operationRepository = mock(ReferenceGuideGenerationOperationRepository.class);
         ReferenceGuideGenerationService generationService = mock(ReferenceGuideGenerationService.class);
-        GenerationRequestRepository generationRequestRepository = mock(GenerationRequestRepository.class);
         PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
         TransactionStatus transactionStatus = mock(TransactionStatus.class);
         UUID operationId = UUID.randomUUID();
@@ -40,14 +38,48 @@ class ReferenceGuideGenerationRecoveryServiceTest {
         doThrow(new IllegalStateException("credit fence unavailable"))
                 .when(generationService).enqueueRequestGenerationAfterStart(operationId);
         given(operationRepository.findForUpdate(operationId)).willReturn(Optional.of(operation));
-        given(operationRepository.findTop100ByStatusOrderByCreatedAtAsc(
-                ReferenceGuideGenerationOperationStatus.GENERATION_ENQUEUED)).willReturn(List.of());
+        given(operationRepository.findGenerationTerminalStatusRows(20)).willReturn(List.of());
 
         new ReferenceGuideGenerationRecoveryService(
-                operationRepository, generationService, generationRequestRepository, transactionManager)
+                operationRepository, generationService, transactionManager)
                 .recoverStartedOperations();
 
         assertThat(operation.getStatus()).isEqualTo(ReferenceGuideGenerationOperationStatus.START_RECOVERY_REQUIRED);
         verify(operationRepository).save(operation);
+    }
+
+    @Test
+    void recoverStartedOperations_shouldBatchTerminalStatusesWithoutLoadingGenerationEntities() {
+        ReferenceGuideGenerationOperationRepository operationRepository = mock(ReferenceGuideGenerationOperationRepository.class);
+        ReferenceGuideGenerationService generationService = mock(ReferenceGuideGenerationService.class);
+        PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
+        TransactionStatus transactionStatus = mock(TransactionStatus.class);
+        UUID completedOperationId = UUID.randomUUID();
+        UUID failedOperationId = UUID.randomUUID();
+        ReferenceGuideGenerationOperationRepository.GenerationTerminalStatusRow completed = mock();
+        ReferenceGuideGenerationOperationRepository.GenerationTerminalStatusRow failed = mock();
+
+        given(completed.getOperationId()).willReturn(completedOperationId);
+        given(completed.getGenerationStatus()).willReturn("COMPLETED");
+        given(failed.getOperationId()).willReturn(failedOperationId);
+        given(failed.getGenerationStatus()).willReturn("FAILED");
+        given(transactionManager.getTransaction(any(TransactionDefinition.class))).willReturn(transactionStatus);
+        given(operationRepository.findRecoverableOperationIds(20)).willReturn(List.of());
+        given(operationRepository.findGenerationTerminalStatusRows(20)).willReturn(List.of(completed, failed));
+
+        new ReferenceGuideGenerationRecoveryService(
+                operationRepository, generationService, transactionManager)
+                .recoverStartedOperations();
+
+        verify(operationRepository).markTerminalByOperationIds(
+                List.of(completedOperationId),
+                ReferenceGuideGenerationOperationStatus.GENERATION_ENQUEUED,
+                ReferenceGuideGenerationOperationStatus.COMPLETED
+        );
+        verify(operationRepository).markTerminalByOperationIds(
+                List.of(failedOperationId),
+                ReferenceGuideGenerationOperationStatus.GENERATION_ENQUEUED,
+                ReferenceGuideGenerationOperationStatus.FAILED
+        );
     }
 }

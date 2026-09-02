@@ -41,4 +41,35 @@ public interface ReferenceGuideGenerationOperationRepository extends JpaReposito
 
     List<ReferenceGuideGenerationOperation> findTop100ByStatusOrderByCreatedAtAsc(
             ReferenceGuideGenerationOperationStatus status);
+
+    @Query(value = """
+            select operation.reference_guide_generation_operation_id as operationId,
+                   request.status as generationStatus
+            from reference_guide_generation_operations operation
+            join generation_requests request
+              on request.generation_request_id = operation.generation_request_id
+            where operation.status = 'GENERATION_ENQUEUED'
+            order by operation.created_at asc, operation.reference_guide_generation_operation_id asc
+            limit :batchSize
+            """, nativeQuery = true)
+    List<GenerationTerminalStatusRow> findGenerationTerminalStatusRows(@Param("batchSize") int batchSize);
+
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("""
+            update ReferenceGuideGenerationOperation operation
+            set operation.status = :terminalStatus
+            where operation.operationId in :operationIds
+              and operation.status = :expectedStatus
+            """)
+    int markTerminalByOperationIds(
+            @Param("operationIds") List<UUID> operationIds,
+            @Param("expectedStatus") ReferenceGuideGenerationOperationStatus expectedStatus,
+            @Param("terminalStatus") ReferenceGuideGenerationOperationStatus terminalStatus
+    );
+
+    interface GenerationTerminalStatusRow {
+        UUID getOperationId();
+
+        String getGenerationStatus();
+    }
 }
