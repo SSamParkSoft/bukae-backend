@@ -71,7 +71,7 @@ if grep -Eqi 'sudo|bukae-deploy-api|docker|container|temporal|supabase|curl|wget
   fail "stale gate must remain no-start and no-operation"
 fi
 rollout_block=$(sed -n "${rollout_line},$ p" "$workflow")
-grep -Fq 'sudo --preserve-env="$preserve_env" /usr/local/sbin/bukae-deploy-api' <<<"$rollout_block" || fail "API helper rollout missing"
+grep -Fq 'sudo --preserve-env="$preserve_env" /usr/local/sbin/bukae-deploy-api "${API_IMAGE}@${{ needs.build.outputs.image_digest }}"' <<<"$rollout_block" || fail "API helper rollout missing"
 grep -Fq 'runs-on: [self-hosted, Linux, X64, bukae-production-deploy]' "$workflow" || fail "runner label gate missing"
 if grep -Eqi 'aws ssm|send-command|configure-aws-credentials' "$workflow"; then
   fail "obsolete SSM transport remains"

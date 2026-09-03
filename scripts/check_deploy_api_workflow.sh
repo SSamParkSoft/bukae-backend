@@ -48,7 +48,7 @@ fi
 if grep -Eqi 'bukae-ai|install-layout|actions\.runner|bukae-github-runner' "$WORKFLOW_FILE"; then
   fail "Backend deployment may not install AI assets or manage the runner unit"
 fi
-grep -Fq '/usr/local/sbin/bukae-deploy-api "${{ needs.build.outputs.image_ref }}"' "$WORKFLOW_FILE" || fail "fixed root deploy target is missing"
+grep -Fq '/usr/local/sbin/bukae-deploy-api "${API_IMAGE}@${{ needs.build.outputs.image_digest }}"' "$WORKFLOW_FILE" || fail "fixed root deploy target is missing"
 grep -Fq 'if: vars.API_CUTOVER_ENABLED == '"'"'true'"'"'' "$WORKFLOW_FILE" || fail "API helper rollout must be cutover-gated"
 install_line=$(grep -nF 'name: Install fixed API deployment assets' "$WORKFLOW_FILE" | cut -d: -f1)
 validation_line=$(grep -nF 'name: Validate runtime input presence' "$WORKFLOW_FILE" | cut -d: -f1)

@@ -22,7 +22,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     outputs:
-      image_ref: ${{ steps.image.outputs.image_ref }}
+      image_digest: ${{ steps.image.outputs.image_digest }}
     env:
       API_IMAGE: ${{ secrets.DOCKER_USERNAME }}/bukae-api-server
       API_IMAGE_TAG: ${{ github.sha }}
@@ -46,7 +46,7 @@ jobs:
             ${{ env.API_IMAGE }}:latest
             ${{ env.API_IMAGE }}:${{ env.API_IMAGE_TAG }}
       - id: image
-        run: echo "image_ref=${API_IMAGE}@${{ steps.build.outputs.digest }}" >> "$GITHUB_OUTPUT"
+        run: echo "image_digest=${{ steps.build.outputs.digest }}" >> "$GITHUB_OUTPUT"
 
   deploy:
     needs: build
@@ -54,6 +54,7 @@ jobs:
     runs-on: [self-hosted, Linux, X64, bukae-production-deploy]
     environment: production
     env:
+      API_IMAGE: ${{ secrets.DOCKER_USERNAME }}/bukae-api-server
       API_JAVA_MAX_RAM_PERCENTAGE: ${{ secrets.API_JAVA_MAX_RAM_PERCENTAGE || '60.0' }}
       DB_HOST: ${{ secrets.DB_HOST }}
       DB_PORT: ${{ secrets.DB_PORT }}
@@ -208,4 +209,4 @@ jobs:
             [[ -n "${!name:-}" ]] || { echo "Missing runtime input: ${name}"; exit 1; }
           done
           preserve_env=$(IFS=,; echo "${required[*]}")
-          sudo --preserve-env="$preserve_env" /usr/local/sbin/bukae-deploy-api "${{ needs.build.outputs.image_ref }}"
+          sudo --preserve-env="$preserve_env" /usr/local/sbin/bukae-deploy-api "${API_IMAGE}@${{ needs.build.outputs.image_digest }}"
