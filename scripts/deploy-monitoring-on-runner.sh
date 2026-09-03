@@ -40,7 +40,7 @@ for relative_path in "${REQUIRED_FILES[@]}"; do
   }
 done
 
-install -d -o root -g root -m 0750 "$MONITORING_DIR"
+install -d -o root -g root -m 0755 "$MONITORING_DIR"
 for relative_path in "${REQUIRED_FILES[@]}"; do
   source_path="$STAGED_DIR/$relative_path"
   destination="$MONITORING_DIR/$relative_path"

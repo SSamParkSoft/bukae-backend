@@ -15,6 +15,7 @@ on:
     branches: [ "main" ]
     paths:
       - 'ops/monitoring/**'
+      - 'scripts/deploy-monitoring-on-runner.sh'
       - 'scripts/check_deploy_monitoring_observability_workflow.sh'
       - 'scripts/test_alloy_worker_observability_contract.sh'
       - 'scripts/test_loki_readiness.sh'
