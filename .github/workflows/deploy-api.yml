@@ -153,10 +153,10 @@ jobs:
           sudo install -o root -g root -m 0750 "$smoke_source" "$smoke_target"
           sudo chown root:root "$helper_target" "$smoke_target"
           sudo chmod 0750 "$helper_target" "$smoke_target"
-          sudo test "$(stat -c '%u:%g:%a' "$helper_target")" = '0:0:750'
-          sudo test "$(stat -c '%u:%g:%a' "$smoke_target")" = '0:0:750'
-          sudo test "$(sha256sum "$helper_target" | awk '{print $1}')" = "$helper_sha256"
-          sudo test "$(sha256sum "$smoke_target" | awk '{print $1}')" = "$smoke_sha256"
+          [[ "$(sudo /usr/bin/stat -c '%u:%g:%a' "$helper_target")" = '0:0:750' ]]
+          [[ "$(sudo /usr/bin/stat -c '%u:%g:%a' "$smoke_target")" = '0:0:750' ]]
+          [[ "$(sudo /usr/bin/sha256sum "$helper_target" | awk '{print $1}')" = "$helper_sha256" ]]
+          [[ "$(sudo /usr/bin/sha256sum "$smoke_target" | awk '{print $1}')" = "$smoke_sha256" ]]
           sudo systemctl daemon-reload
       - name: Validate runtime inputs and deploy immutable image
         if: vars.API_CUTOVER_ENABLED == 'true'

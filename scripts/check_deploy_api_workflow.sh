@@ -38,8 +38,13 @@ grep -Fq 'sudo install -o root -g root -m 0750 "$smoke_source" "$smoke_target"' 
 grep -Fq 'sudo chown root:root "$helper_target" "$smoke_target"' "$WORKFLOW_FILE" || fail "fixed ownership command is missing"
 grep -Fq 'sudo chmod 0750 "$helper_target" "$smoke_target"' "$WORKFLOW_FILE" || fail "fixed mode command is missing"
 grep -Fq 'sudo systemctl daemon-reload' "$WORKFLOW_FILE" || fail "fixed daemon-reload command is missing"
-grep -Fq "sudo test \"\$(stat -c '%u:%g:%a' \"\$helper_target\")\" = '0:0:750'" "$WORKFLOW_FILE" || fail "helper destination verification is missing"
-grep -Fq "sudo test \"\$(stat -c '%u:%g:%a' \"\$smoke_target\")\" = '0:0:750'" "$WORKFLOW_FILE" || fail "companion destination verification is missing"
+grep -Fq "\$(sudo /usr/bin/stat -c '%u:%g:%a' \"\$helper_target\")" "$WORKFLOW_FILE" || fail "helper owner/mode must use the exact sudo stat command"
+grep -Fq "\$(sudo /usr/bin/stat -c '%u:%g:%a' \"\$smoke_target\")" "$WORKFLOW_FILE" || fail "companion owner/mode must use the exact sudo stat command"
+grep -Fq "\$(sudo /usr/bin/sha256sum \"\$helper_target\" | awk '{print \$1}')" "$WORKFLOW_FILE" || fail "helper digest must use the exact sudo sha256sum command"
+grep -Fq "\$(sudo /usr/bin/sha256sum \"\$smoke_target\" | awk '{print \$1}')" "$WORKFLOW_FILE" || fail "companion digest must use the exact sudo sha256sum command"
+if grep -Fq 'sudo test "$(stat ' "$WORKFLOW_FILE" || grep -Fq 'sudo test "$(sha256sum ' "$WORKFLOW_FILE"; then
+  fail "root target verification must not evaluate command substitution before sudo"
+fi
 if grep -Eqi 'bukae-ai|install-layout|actions\.runner|bukae-github-runner' "$WORKFLOW_FILE"; then
   fail "Backend deployment may not install AI assets or manage the runner unit"
 fi

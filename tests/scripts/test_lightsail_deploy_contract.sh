@@ -29,8 +29,13 @@ grep -Fq 'sudo install -o root -g root -m 0750 "$smoke_source" "$smoke_target"' 
 grep -Fq 'sudo chown root:root "$helper_target" "$smoke_target"' "$workflow" || fail "fixed ownership command missing"
 grep -Fq 'sudo chmod 0750 "$helper_target" "$smoke_target"' "$workflow" || fail "fixed mode command missing"
 grep -Fq 'sudo systemctl daemon-reload' "$workflow" || fail "daemon-reload command missing"
-grep -Fq "sudo test \"\$(stat -c '%u:%g:%a' \"\$helper_target\")\" = '0:0:750'" "$workflow" || fail "helper ownership/mode verification missing"
-grep -Fq "sudo test \"\$(stat -c '%u:%g:%a' \"\$smoke_target\")\" = '0:0:750'" "$workflow" || fail "companion ownership/mode verification missing"
+grep -Fq "\$(sudo /usr/bin/stat -c '%u:%g:%a' \"\$helper_target\")" "$workflow" || fail "helper owner/mode verification must use exact sudo stat"
+grep -Fq "\$(sudo /usr/bin/stat -c '%u:%g:%a' \"\$smoke_target\")" "$workflow" || fail "companion owner/mode verification must use exact sudo stat"
+grep -Fq "\$(sudo /usr/bin/sha256sum \"\$helper_target\" | awk '{print \$1}')" "$workflow" || fail "helper digest verification must use exact sudo sha256sum"
+grep -Fq "\$(sudo /usr/bin/sha256sum \"\$smoke_target\" | awk '{print \$1}')" "$workflow" || fail "companion digest verification must use exact sudo sha256sum"
+if grep -Fq 'sudo test "$(stat ' "$workflow" || grep -Fq 'sudo test "$(sha256sum ' "$workflow"; then
+  fail "root target verification must not run substitutions outside sudo"
+fi
 if grep -Eqi 'bukae-ai|install-layout|actions\.runner|bukae-github-runner' "$workflow"; then
   fail "Backend workflow must not install AI assets or manage the runner"
 fi
