@@ -23,11 +23,24 @@ grep -Fq 'runs-on: [self-hosted, Linux, X64, bukae-production-deploy]' "$WORKFLO
 grep -Fq 'environment: production' "$WORKFLOW_FILE" || fail "production environment gate is missing"
 grep -Fq 'cache-from: type=gha,scope=bukae-backend-api' "$WORKFLOW_FILE" || fail "unique BuildKit cache scope is missing"
 grep -Fq 'cache-to: type=gha,mode=max,scope=bukae-backend-api' "$WORKFLOW_FILE" || fail "unique BuildKit cache export is missing"
+grep -Fq 'uses: actions/checkout@v4' "$WORKFLOW_FILE" || fail "self-hosted deploy must check out Backend-owned assets"
+grep -Fq 'Install fixed API deployment assets' "$WORKFLOW_FILE" || fail "Backend asset installation step is missing"
+grep -Fq 'readonly helper_source="$GITHUB_WORKSPACE/scripts/build_api_ssm_parameters.sh"' "$WORKFLOW_FILE" || fail "Backend helper source must be this checkout"
+grep -Fq 'readonly smoke_source="$GITHUB_WORKSPACE/ops/monitoring/smoke-check.sh"' "$WORKFLOW_FILE" || fail "Backend monitoring companion source must be this checkout"
+grep -Fq 'sudo install -d -o root -g root -m 0755 /usr/local/lib/bukae/monitoring' "$WORKFLOW_FILE" || fail "fixed monitoring directory install is missing"
+grep -Fq 'sudo install -o root -g root -m 0750 "$helper_source" "$helper_target"' "$WORKFLOW_FILE" || fail "fixed API helper install is missing"
+grep -Fq 'sudo install -o root -g root -m 0750 "$smoke_source" "$smoke_target"' "$WORKFLOW_FILE" || fail "fixed monitoring companion install is missing"
+grep -Fq 'sudo chown root:root "$helper_target" "$smoke_target"' "$WORKFLOW_FILE" || fail "fixed ownership command is missing"
+grep -Fq 'sudo chmod 0750 "$helper_target" "$smoke_target"' "$WORKFLOW_FILE" || fail "fixed mode command is missing"
+grep -Fq 'sudo systemctl daemon-reload' "$WORKFLOW_FILE" || fail "fixed daemon-reload command is missing"
+grep -Fq "sudo test \"\$(stat -c '%u:%g:%a' \"\$helper_target\")\" = '0:0:750'" "$WORKFLOW_FILE" || fail "helper destination verification is missing"
+grep -Fq "sudo test \"\$(stat -c '%u:%g:%a' \"\$smoke_target\")\" = '0:0:750'" "$WORKFLOW_FILE" || fail "companion destination verification is missing"
+if grep -Eqi 'bukae-ai|install-layout|actions\.runner|bukae-github-runner' "$WORKFLOW_FILE"; then
+  fail "Backend deployment may not install AI assets or manage the runner unit"
+fi
 grep -Fq '/usr/local/sbin/bukae-deploy-api "${{ needs.build.outputs.image_ref }}"' "$WORKFLOW_FILE" || fail "fixed root deploy target is missing"
 grep -Fq 'sudo --preserve-env="$preserve_env"' "$WORKFLOW_FILE" || fail "fixed preserve-env contract is missing"
-if grep -Fq -- "- 'ops/monitoring/smoke-check.sh'" "$WORKFLOW_FILE"; then
-  fail "API workflow must not trigger from monitoring smoke-only changes"
-fi
+grep -Fq -- "- 'ops/monitoring/smoke-check.sh'" "$WORKFLOW_FILE" || fail "workflow must deploy its installed monitoring companion"
 grep -Fq -- "- 'scripts/build_api_ssm_parameters.sh'" "$WORKFLOW_FILE" || fail "workflow does not trigger for smoke builder"
 grep -Fq -- "- 'scripts/check_deploy_api_workflow.sh'" "$WORKFLOW_FILE" || fail "workflow does not trigger for deploy contract checker"
 grep -Fq "APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED: \${{ vars.APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED || 'false' }}" "$WORKFLOW_FILE" \

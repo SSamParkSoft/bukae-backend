@@ -8,6 +8,7 @@ on:
       - 'api-server/**'
       - 'scripts/build_api_ssm_parameters.sh'
       - 'scripts/check_deploy_api_workflow.sh'
+      - 'ops/monitoring/smoke-check.sh'
       - '.github/workflows/deploy-api.yml'
 
 permissions:
@@ -130,6 +131,32 @@ jobs:
       API_DOCKER_LOG_MAX_SIZE: ${{ secrets.API_DOCKER_LOG_MAX_SIZE || '50m' }}
       API_DOCKER_LOG_MAX_FILE: ${{ secrets.API_DOCKER_LOG_MAX_FILE || '5' }}
     steps:
+      - uses: actions/checkout@v4
+      - name: Install fixed API deployment assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          readonly helper_source="$GITHUB_WORKSPACE/scripts/build_api_ssm_parameters.sh"
+          readonly helper_target=/usr/local/sbin/bukae-deploy-api
+          readonly smoke_source="$GITHUB_WORKSPACE/ops/monitoring/smoke-check.sh"
+          readonly smoke_target=/usr/local/lib/bukae/monitoring/smoke-check.sh
+
+          test -f "$helper_source"
+          test -f "$smoke_source"
+          helper_sha256=$(sha256sum "$helper_source" | awk '{print $1}')
+          smoke_sha256=$(sha256sum "$smoke_source" | awk '{print $1}')
+
+          sudo install -d -o root -g root -m 0755 /usr/local/lib/bukae/monitoring
+          sudo install -o root -g root -m 0750 "$helper_source" "$helper_target"
+          sudo install -o root -g root -m 0750 "$smoke_source" "$smoke_target"
+          sudo chown root:root "$helper_target" "$smoke_target"
+          sudo chmod 0750 "$helper_target" "$smoke_target"
+          sudo test "$(stat -c '%u:%g:%a' "$helper_target")" = '0:0:750'
+          sudo test "$(stat -c '%u:%g:%a' "$smoke_target")" = '0:0:750'
+          sudo test "$(sha256sum "$helper_target" | awk '{print $1}')" = "$helper_sha256"
+          sudo test "$(sha256sum "$smoke_target" | awk '{print $1}')" = "$smoke_sha256"
+          sudo systemctl daemon-reload
       - name: Validate runtime inputs and deploy immutable image
         shell: bash
         run: |
