@@ -41,6 +41,12 @@ if grep -Eqi 'bukae-ai|install-layout|actions\.runner|bukae-github-runner' "$wor
 fi
 grep -Fq 'sudo --preserve-env="$preserve_env"' "$workflow" || fail "preserve-env invocation missing"
 grep -Fq 'if: vars.API_CUTOVER_ENABLED == '"'"'true'"'"'' "$workflow" || fail "API rollout must be cutover-gated"
+grep -Fq 'POSTGRES_HOST="$DB_HOST"' "$workflow" || fail "stale gate must map DB_HOST"
+grep -Fq 'POSTGRES_PORT="$DB_PORT"' "$workflow" || fail "stale gate must map DB_PORT"
+grep -Fq 'POSTGRES_DB="$DB_NAME"' "$workflow" || fail "stale gate must map DB_NAME"
+grep -Fq 'POSTGRES_USER="$DB_USER"' "$workflow" || fail "stale gate must map DB_USER"
+grep -Fq 'POSTGRES_PASSWORD="$DB_PASSWORD"' "$workflow" || fail "stale gate must map DB_PASSWORD"
+grep -Fq 'bash ops/lightsail/check-dispatchable-zero.sh' "$workflow" || fail "cutover rollout must execute stale-dispatch gate"
 install_line=$(grep -nF 'name: Install fixed API deployment assets' "$workflow" | cut -d: -f1)
 validation_line=$(grep -nF 'name: Validate runtime input presence' "$workflow" | cut -d: -f1)
 rollout_line=$(grep -nF 'name: Validate runtime inputs and deploy immutable image' "$workflow" | cut -d: -f1)
@@ -57,6 +63,10 @@ grep -Fq '[[ -n "${!name:-}" ]]' <<<"$validation_block" || fail "pre-stop valida
 if grep -Eqi 'sudo|bukae-deploy-api|docker|container|curl|wget' <<<"$validation_block"; then
   fail "pre-stop input validation must remain names-only and no-operation"
 fi
+rollout_block=$(sed -n "${rollout_line},$ p" "$workflow")
+gate_line=$(grep -nF 'bash ops/lightsail/check-dispatchable-zero.sh' <<<"$rollout_block" | head -1 | cut -d: -f1)
+helper_line=$(grep -nF 'sudo --preserve-env="$preserve_env" /usr/local/sbin/bukae-deploy-api' <<<"$rollout_block" | head -1 | cut -d: -f1)
+[[ -n "$gate_line" && -n "$helper_line" && "$gate_line" -lt "$helper_line" ]] || fail "stale-dispatch gate must precede API helper rollout"
 grep -Fq 'runs-on: [self-hosted, Linux, X64, bukae-production-deploy]' "$workflow" || fail "runner label gate missing"
 if grep -Eqi 'aws ssm|send-command|configure-aws-credentials' "$workflow"; then
   fail "obsolete SSM transport remains"
