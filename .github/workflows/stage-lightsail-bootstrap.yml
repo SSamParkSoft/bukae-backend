@@ -1,0 +1,24 @@
+name: Stage Lightsail Bootstrap Assets
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stage:
+    runs-on: [self-hosted, Linux, X64, bukae-production-deploy]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 9a5162f0f5005eba0f619e30ad52a37fc6cce1b6
+          fetch-depth: 1
+      - name: Stage pinned Backend assets only
+        run: |
+          set -euo pipefail
+          target=/home/ubuntu/bukae-bootstrap/backend-9a5162f
+          install -d -m 0750 "$target"
+          install -m 0640 scripts/build_api_ssm_parameters.sh "$target/build_api_ssm_parameters.sh"
+          install -m 0640 ops/monitoring/smoke-check.sh "$target/smoke-check.sh"
+          sha256sum "$target/build_api_ssm_parameters.sh" "$target/smoke-check.sh"
