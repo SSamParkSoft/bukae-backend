@@ -176,6 +176,18 @@ jobs:
           for name in "${required[@]}"; do
             [[ -n "${!name:-}" ]] || { echo "Missing runtime input: ${name}"; exit 1; }
           done
+      - name: Run expanded stale-dispatch gate
+        if: vars.STALE_GATE_ENABLED == 'true' || vars.API_CUTOVER_ENABLED == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          POSTGRES_HOST="$DB_HOST" \
+          POSTGRES_PORT="$DB_PORT" \
+          POSTGRES_DB="$DB_NAME" \
+          POSTGRES_USER="$DB_USER" \
+          POSTGRES_PASSWORD="$DB_PASSWORD" \
+            bash ops/lightsail/check-dispatchable-zero.sh
       - name: Validate runtime inputs and deploy immutable image
         if: vars.API_CUTOVER_ENABLED == 'true'
         shell: bash
@@ -195,11 +207,5 @@ jobs:
           for name in "${required[@]}"; do
             [[ -n "${!name:-}" ]] || { echo "Missing runtime input: ${name}"; exit 1; }
           done
-          POSTGRES_HOST="$DB_HOST" \
-          POSTGRES_PORT="$DB_PORT" \
-          POSTGRES_DB="$DB_NAME" \
-          POSTGRES_USER="$DB_USER" \
-          POSTGRES_PASSWORD="$DB_PASSWORD" \
-            bash ops/lightsail/check-dispatchable-zero.sh
           preserve_env=$(IFS=,; echo "${required[*]}")
           sudo --preserve-env="$preserve_env" /usr/local/sbin/bukae-deploy-api "${{ needs.build.outputs.image_ref }}"

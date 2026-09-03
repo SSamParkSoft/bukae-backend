@@ -49,13 +49,14 @@ grep -Fq 'POSTGRES_PASSWORD="$DB_PASSWORD"' "$workflow" || fail "stale gate must
 grep -Fq 'bash ops/lightsail/check-dispatchable-zero.sh' "$workflow" || fail "cutover rollout must execute stale-dispatch gate"
 install_line=$(grep -nF 'name: Install fixed API deployment assets' "$workflow" | cut -d: -f1)
 validation_line=$(grep -nF 'name: Validate runtime input presence' "$workflow" | cut -d: -f1)
+gate_step_line=$(grep -nF 'name: Run expanded stale-dispatch gate' "$workflow" | cut -d: -f1)
 rollout_line=$(grep -nF 'name: Validate runtime inputs and deploy immutable image' "$workflow" | cut -d: -f1)
-[[ -n "$install_line" && -n "$validation_line" && -n "$rollout_line" && "$install_line" -lt "$validation_line" && "$validation_line" -lt "$rollout_line" ]] || fail "asset install, input validation, and API rollout must be ordered"
+[[ -n "$install_line" && -n "$validation_line" && -n "$gate_step_line" && -n "$rollout_line" && "$install_line" -lt "$validation_line" && "$validation_line" -lt "$gate_step_line" && "$gate_step_line" -lt "$rollout_line" ]] || fail "asset install, input validation, stale gate, and API rollout must be ordered"
 install_block=$(sed -n "${install_line},$((validation_line - 1))p" "$workflow")
 if grep -Eqi 'docker (pull|run|compose)|sudo --preserve-env=.*bukae-deploy-api|container (start|run)|supabase|temporal' <<<"$install_block"; then
   fail "asset install must not pull images, invoke the helper, start containers, or access Supabase/Temporal"
 fi
-validation_block=$(sed -n "${validation_line},$((rollout_line - 1))p" "$workflow")
+validation_block=$(sed -n "${validation_line},$((gate_step_line - 1))p" "$workflow")
 for required_name in API_JAVA_MAX_RAM_PERCENTAGE DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD TEMPORAL_TARGET_HOST APP_INTERNAL_WORKER_PROGRESS_TOKEN APP_JWT_SECRET APP_REFRESH_TOKEN_PEPPER APP_COOKIE_SIGNING_SECRET GOOGLE_LOGIN_CLIENT_ID GOOGLE_LOGIN_CLIENT_SECRET SLACK_WEBHOOK_URL SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY APP_TOSS_CLIENT_KEY APP_TOSS_SECRET_KEY APP_BILLING_KEY_ENCRYPTION_KEY APP_ACCOUNT_IDENTITY_PEPPER OAUTH_REDIRECT_URIS APP_BILLING_RETURN_BASE_URL SUPABASE_BUCKET_NAME CREDIT_INITIAL_GRANT CREDIT_ANALYSIS_1M CREDIT_GENERATION_1M CREDIT_ANALYSIS_2M CREDIT_GENERATION_2M CREDIT_ANALYSIS_3M CREDIT_GENERATION_3M CREDIT_REFERENCE_ANALYSIS_1M CREDIT_REFERENCE_ANALYSIS_2M CREDIT_REFERENCE_ANALYSIS_3M CREDIT_REFERENCE_PROMPT_UNLOCK CREDIT_REFERENCE_REPORT_UNLOCK BILLING_PURCHASE_ENABLED BILLING_PAYMENT_ADAPTER; do
   grep -Fq "$required_name" <<<"$validation_block" || fail "pre-stop validation omits required input: $required_name"
 done
@@ -63,10 +64,14 @@ grep -Fq '[[ -n "${!name:-}" ]]' <<<"$validation_block" || fail "pre-stop valida
 if grep -Eqi 'sudo|bukae-deploy-api|docker|container|curl|wget' <<<"$validation_block"; then
   fail "pre-stop input validation must remain names-only and no-operation"
 fi
+gate_block=$(sed -n "${gate_step_line},$((rollout_line - 1))p" "$workflow")
+grep -Fq "if: vars.STALE_GATE_ENABLED == 'true' || vars.API_CUTOVER_ENABLED == 'true'" <<<"$gate_block" || fail "stale gate must run for gate-only or API-cutover execution"
+grep -Fq 'bash ops/lightsail/check-dispatchable-zero.sh' <<<"$gate_block" || fail "stale gate step must execute aggregate gate"
+if grep -Eqi 'sudo|bukae-deploy-api|docker|container|temporal|supabase|curl|wget' <<<"$gate_block"; then
+  fail "stale gate must remain no-start and no-operation"
+fi
 rollout_block=$(sed -n "${rollout_line},$ p" "$workflow")
-gate_line=$(grep -nF 'bash ops/lightsail/check-dispatchable-zero.sh' <<<"$rollout_block" | head -1 | cut -d: -f1)
-helper_line=$(grep -nF 'sudo --preserve-env="$preserve_env" /usr/local/sbin/bukae-deploy-api' <<<"$rollout_block" | head -1 | cut -d: -f1)
-[[ -n "$gate_line" && -n "$helper_line" && "$gate_line" -lt "$helper_line" ]] || fail "stale-dispatch gate must precede API helper rollout"
+grep -Fq 'sudo --preserve-env="$preserve_env" /usr/local/sbin/bukae-deploy-api' <<<"$rollout_block" || fail "API helper rollout missing"
 grep -Fq 'runs-on: [self-hosted, Linux, X64, bukae-production-deploy]' "$workflow" || fail "runner label gate missing"
 if grep -Eqi 'aws ssm|send-command|configure-aws-credentials' "$workflow"; then
   fail "obsolete SSM transport remains"
