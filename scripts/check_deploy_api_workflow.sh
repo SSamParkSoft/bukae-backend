@@ -16,31 +16,50 @@ fail() {
 if grep -Eq '^  test-api:$|^[[:space:]]+needs:[[:space:]]*test-api' "$WORKFLOW_FILE"; then
   fail "Deploy API Server must not duplicate the mandatory PR API CI test-api job"
 fi
-grep -Eq '^  build-and-deploy:$' "$WORKFLOW_FILE" || fail "build-and-deploy job is missing"
-
-grep -Fq 'PARAMETERS_JSON=' "$WORKFLOW_FILE" || fail "workflow does not build PARAMETERS_JSON"
-grep -Fq -- '--parameters "${PARAMETERS_JSON}"' "$WORKFLOW_FILE" || fail "workflow does not pass one quoted JSON argument"
-if grep -Fq -- "- 'ops/monitoring/smoke-check.sh'" "$WORKFLOW_FILE"; then
-  fail "API workflow must not trigger from monitoring smoke-only changes"
+grep -Eq '^  build:$' "$WORKFLOW_FILE" || fail "hosted build job is missing"
+grep -Eq '^  deploy:$' "$WORKFLOW_FILE" || fail "self-hosted deploy job is missing"
+grep -Fq "if: github.ref == 'refs/heads/main' && vars.API_CD_ENABLED == 'true'" "$WORKFLOW_FILE" || fail "deploy job must be restricted to protected main and API_CD_ENABLED"
+deploy_job_header=$(sed -n '/^  deploy:/,/^    steps:/p' "$WORKFLOW_FILE")
+if grep -Fq 'API_CUTOVER_ENABLED' <<<"$deploy_job_header"; then
+  fail "API_CUTOVER_ENABLED must not be a deploy-job condition"
 fi
+grep -Fq 'runs-on: ubuntu-latest' "$WORKFLOW_FILE" || fail "build must remain GitHub-hosted"
+grep -Fq 'runs-on: [self-hosted, Linux, X64, bukae-production-deploy]' "$WORKFLOW_FILE" || fail "deploy runner labels are incomplete"
+grep -Fq 'environment: production' "$WORKFLOW_FILE" || fail "production environment gate is missing"
+grep -Fq 'cache-from: type=gha,scope=bukae-backend-api' "$WORKFLOW_FILE" || fail "unique BuildKit cache scope is missing"
+grep -Fq 'cache-to: type=gha,mode=max,scope=bukae-backend-api' "$WORKFLOW_FILE" || fail "unique BuildKit cache export is missing"
+grep -Fq 'uses: actions/checkout@v4' "$WORKFLOW_FILE" || fail "self-hosted deploy must check out Backend-owned assets"
+grep -Fq 'Install fixed API deployment assets' "$WORKFLOW_FILE" || fail "Backend asset installation step is missing"
+grep -Fq 'readonly helper_source="$GITHUB_WORKSPACE/scripts/build_api_ssm_parameters.sh"' "$WORKFLOW_FILE" || fail "Backend helper source must be this checkout"
+grep -Fq 'readonly smoke_source="$GITHUB_WORKSPACE/ops/monitoring/smoke-check.sh"' "$WORKFLOW_FILE" || fail "Backend monitoring companion source must be this checkout"
+grep -Fq 'sudo install -d -o root -g root -m 0755 /usr/local/lib/bukae/monitoring' "$WORKFLOW_FILE" || fail "fixed monitoring directory install is missing"
+grep -Fq 'sudo install -o root -g root -m 0750 "$helper_source" "$helper_target"' "$WORKFLOW_FILE" || fail "fixed API helper install is missing"
+grep -Fq 'sudo install -o root -g root -m 0750 "$smoke_source" "$smoke_target"' "$WORKFLOW_FILE" || fail "fixed monitoring companion install is missing"
+grep -Fq 'sudo chown root:root "$helper_target" "$smoke_target"' "$WORKFLOW_FILE" || fail "fixed ownership command is missing"
+grep -Fq 'sudo chmod 0750 "$helper_target" "$smoke_target"' "$WORKFLOW_FILE" || fail "fixed mode command is missing"
+grep -Fq 'sudo systemctl daemon-reload' "$WORKFLOW_FILE" || fail "fixed daemon-reload command is missing"
+grep -Fq "sudo test \"\$(stat -c '%u:%g:%a' \"\$helper_target\")\" = '0:0:750'" "$WORKFLOW_FILE" || fail "helper destination verification is missing"
+grep -Fq "sudo test \"\$(stat -c '%u:%g:%a' \"\$smoke_target\")\" = '0:0:750'" "$WORKFLOW_FILE" || fail "companion destination verification is missing"
+if grep -Eqi 'bukae-ai|install-layout|actions\.runner|bukae-github-runner' "$WORKFLOW_FILE"; then
+  fail "Backend deployment may not install AI assets or manage the runner unit"
+fi
+grep -Fq '/usr/local/sbin/bukae-deploy-api "${{ needs.build.outputs.image_ref }}"' "$WORKFLOW_FILE" || fail "fixed root deploy target is missing"
+grep -Fq 'if: vars.API_CUTOVER_ENABLED == '"'"'true'"'"'' "$WORKFLOW_FILE" || fail "API helper rollout must be cutover-gated"
+install_line=$(grep -nF 'name: Install fixed API deployment assets' "$WORKFLOW_FILE" | cut -d: -f1)
+rollout_line=$(grep -nF 'name: Validate runtime inputs and deploy immutable image' "$WORKFLOW_FILE" | cut -d: -f1)
+[[ -n "$install_line" && -n "$rollout_line" && "$install_line" -lt "$rollout_line" ]] || fail "asset install must precede API rollout"
+install_block=$(sed -n "${install_line},$((rollout_line - 1))p" "$WORKFLOW_FILE")
+if grep -Eqi 'docker (pull|run|compose)|sudo --preserve-env=.*bukae-deploy-api|container (start|run)|supabase|temporal' <<<"$install_block"; then
+  fail "asset installation must not pull images, invoke the helper, start containers, or access Supabase/Temporal"
+fi
+grep -Fq 'sudo --preserve-env="$preserve_env"' "$WORKFLOW_FILE" || fail "fixed preserve-env contract is missing"
+grep -Fq -- "- 'ops/monitoring/smoke-check.sh'" "$WORKFLOW_FILE" || fail "workflow must deploy its installed monitoring companion"
 grep -Fq -- "- 'scripts/build_api_ssm_parameters.sh'" "$WORKFLOW_FILE" || fail "workflow does not trigger for smoke builder"
 grep -Fq -- "- 'scripts/check_deploy_api_workflow.sh'" "$WORKFLOW_FILE" || fail "workflow does not trigger for deploy contract checker"
 grep -Fq "APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED: \${{ vars.APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED || 'false' }}" "$WORKFLOW_FILE" \
   || fail "workflow does not pass the Common V3 fence repository variable"
-if grep -Fq -- '--parameters '\''{"commands"' "$WORKFLOW_FILE"; then
-  fail "workflow still contains raw single-quoted commands JSON"
-fi
-grep -Fq 'if ! COMMAND_ID=$(' "$WORKFLOW_FILE" || fail "send-command failure guard is missing"
-grep -Fq '[[ -z "${COMMAND_ID}"' "$WORKFLOW_FILE" || fail "empty command-id guard is missing"
-grep -Fq '"${COMMAND_ID}" == "None"' "$WORKFLOW_FILE" || fail "None command-id guard is missing"
-grep -Fq '"${COMMAND_ID}" == "null"' "$WORKFLOW_FILE" || fail "null command-id guard is missing"
-grep -Fq 'aws ssm get-command-invocation' "$WORKFLOW_FILE" || fail "bounded polling was removed"
-grep -Fq -- '--timeout-seconds 900' "$WORKFLOW_FILE" || fail "SSM remote timeout must be 900 seconds"
-grep -Fq 'SSM_COMMAND_TIMEOUT_SECONDS=900' "$WORKFLOW_FILE" || fail "SSM timeout contract variable is missing"
-grep -Fq 'SSM_POLL_WINDOW_SECONDS=960' "$WORKFLOW_FILE" || fail "SSM polling window must be 960 seconds"
-grep -Fq 'SSM_POLL_WINDOW_EXPIRED command_id=' "$WORKFLOW_FILE" || fail "SSM observation timeout marker is missing"
-if grep -Fq 'DEADLINE=$((SECONDS + 300))' "$WORKFLOW_FILE"; then
-  fail "SSM polling window remains 300 seconds"
+if grep -Eqi 'aws ssm|send-command|configure-aws-credentials|EC2_API_INSTANCE_ID' "$WORKFLOW_FILE"; then
+  fail "SSM/EC2 transport remains in the self-hosted workflow"
 fi
 if grep -Fq 'aws ssm ' "$PARAMETER_BUILDER"; then
   fail "parameter builder must not call AWS"
@@ -51,6 +70,7 @@ grep -Fq 'trap cleanup_smoke_source_sync EXIT' "$PARAMETER_BUILDER" || fail "sou
 grep -Fq 'flock -u 9 || true' "$PARAMETER_BUILDER" || fail "lock release is missing from cleanup"
 grep -Fq 'exec 9>&- || true' "$PARAMETER_BUILDER" || fail "lock descriptor cleanup is missing"
 grep -Fq 'SMOKE_SOURCE="$ROOT_DIR/ops/monitoring/smoke-check.sh"' "$PARAMETER_BUILDER" || fail "tracked smoke source is missing"
+grep -Fq 'SMOKE_SOURCE="/usr/local/lib/bukae/monitoring/smoke-check.sh"' "$PARAMETER_BUILDER" || fail "installed smoke companion path is missing"
 grep -Fq 'SMOKE_SOURCE_SHA256=$(sha256sum "$SMOKE_SOURCE"' "$PARAMETER_BUILDER" || fail "source digest preflight is missing"
 grep -Fq 'SMOKE_SOURCE_BASE64=$(base64 < "$SMOKE_SOURCE"' "$PARAMETER_BUILDER" || fail "source base64 preflight is missing"
 grep -Fq 'TEMPORAL_READINESS_PATH=/usr/local/sbin/bukae-temporal-only-readiness' "$PARAMETER_BUILDER" || fail "Temporal readiness preflight path is missing"
@@ -170,7 +190,7 @@ if grep -Fq '/tmp/bukae-api-old.env' "$PARAMETER_BUILDER"; then
   fail "fixed old env path must not be used"
 fi
 grep -Fq "API_IMAGE_REPOSITORY='__API_IMAGE__'" "$PARAMETER_BUILDER" || fail "API image repository retention scope is missing"
-grep -Fq "API_IMAGE_DEPLOYED_REF=\"\${API_IMAGE_REPOSITORY}:__API_IMAGE_TAG__\"" "$PARAMETER_BUILDER" || fail "deployed API image reference is missing"
+grep -Fq "API_IMAGE_DEPLOYED_REF='__API_IMAGE_REF__'" "$PARAMETER_BUILDER" || fail "deployed API image reference is missing"
 grep -Fq "sudo docker inspect --format='{{.Image}}' bukae-api-server" "$PARAMETER_BUILDER" || fail "running API image identity check is missing"
 grep -Fq "sudo docker image inspect --format='{{.Id}}' \"\${API_IMAGE_DEPLOYED_REF}\"" "$PARAMETER_BUILDER" || fail "deployed API image identity check is missing"
 grep -Fq 'sudo docker container ls -aq --filter "ancestor=${OLD_IMAGE_ID}"' "$PARAMETER_BUILDER" || fail "superseded image in-use preflight is missing"
@@ -198,12 +218,6 @@ TEMPORAL_PRECHECK_TIMEOUT_SECONDS_FIXTURE=15
 TEMPORAL_PRECHECK_SLEEP_SECONDS_FIXTURE=2
 TEMPORAL_PRECHECK_BUDGET_SECONDS=$((TEMPORAL_PRECHECK_ATTEMPTS_FIXTURE * TEMPORAL_PRECHECK_TIMEOUT_SECONDS_FIXTURE + (TEMPORAL_PRECHECK_ATTEMPTS_FIXTURE - 1) * TEMPORAL_PRECHECK_SLEEP_SECONDS_FIXTURE))
 [[ "$TEMPORAL_PRECHECK_BUDGET_SECONDS" -eq 134 ]] || fail "Temporal readiness timeout budget is invalid"
-
-send_command_line=$(grep -nF 'aws ssm send-command' "$WORKFLOW_FILE" | head -1 | cut -d: -f1)
-empty_guard_line=$(grep -nF 'if [[ -z "${COMMAND_ID}"' "$WORKFLOW_FILE" | head -1 | cut -d: -f1)
-poll_line=$(grep -nF 'aws ssm get-command-invocation' "$WORKFLOW_FILE" | head -1 | cut -d: -f1)
-[[ -n "$send_command_line" && -n "$empty_guard_line" && -n "$poll_line" ]] || fail "command-id ordering markers are missing"
-(( send_command_line < empty_guard_line && empty_guard_line < poll_line )) || fail "command-id guard is not before polling"
 
 required_variables=(
   API_IMAGE API_IMAGE_TAG API_JAVA_MAX_RAM_PERCENTAGE
@@ -502,7 +516,7 @@ readiness_parser_failure_index=$(command_index_last 'REFERENCE_READINESS_PARSE_F
 temporal_precheck_index=$(command_index 'TEMPORAL_PRECHECK=PASS')
 api_stop_index=$(command_index 'sudo docker stop bukae-api-server')
 quarantine_index=$(command_index 'API_DEPLOY_PREVIOUS_QUARANTINED name=')
-api_start_index=$(command_index '--env-file /tmp/bukae-api.env')
+api_start_index=$(command_index '--env-file "$API_RUNTIME_ENV_PATH"')
 stage_index=$(command_index 'SMOKE_CHECK_SOURCE_SYNC=STAGED')
 staged_digest_index=$(command_index 'SMOKE_CHECK_SOURCE_SYNC=STAGED_SHA256_VERIFIED')
 installed_digest_index=$(command_index 'SMOKE_CHECK_SOURCE_SYNC=INSTALLED_SHA256_VERIFIED')

@@ -3,11 +3,12 @@ name: Deploy API Server
 on:
   workflow_dispatch:
   push:
-    branches: [ "main" ]
+    branches: [main]
     paths:
       - 'api-server/**'
       - 'scripts/build_api_ssm_parameters.sh'
       - 'scripts/check_deploy_api_workflow.sh'
+      - 'ops/monitoring/smoke-check.sh'
       - '.github/workflows/deploy-api.yml'
 
 permissions:
@@ -18,221 +19,163 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
+  build:
     runs-on: ubuntu-latest
+    outputs:
+      image_ref: ${{ steps.image.outputs.image_ref }}
     env:
       API_IMAGE: ${{ secrets.DOCKER_USERNAME }}/bukae-api-server
       API_IMAGE_TAG: ${{ github.sha }}
-
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Check deployment workflow contract
-        run: bash scripts/check_deploy_api_workflow.sh
-
-      - name: Login to Docker Hub
-        uses: docker/login-action@v3
+      - uses: actions/checkout@v4
+      - run: bash scripts/check_deploy_api_workflow.sh
+      - uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build and Push Docker Image
+      - uses: docker/setup-buildx-action@v3
+      - id: build
         uses: docker/build-push-action@v5
         with:
           context: ./api-server
           file: ./api-server/Dockerfile
           push: true
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=bukae-backend-api
+          cache-to: type=gha,mode=max,scope=bukae-backend-api
           tags: |
             ${{ env.API_IMAGE }}:latest
             ${{ env.API_IMAGE }}:${{ env.API_IMAGE_TAG }}
+      - id: image
+        run: echo "image_ref=${API_IMAGE}@${{ steps.build.outputs.digest }}" >> "$GITHUB_OUTPUT"
 
-      - name: Configure AWS Credentials
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ secrets.AWS_REGION }}
-
-      # APP_ACCOUNT_IDENTITY_PEPPER is a stable production key; rotation requires
-      # the dual-read/tombstone verification gate documented in ops/database/README.md.
-      - name: Deploy to EC2 (API Server) via SSM
-        env:
-          API_JAVA_MAX_RAM_PERCENTAGE: ${{ secrets.API_JAVA_MAX_RAM_PERCENTAGE || '60.0' }}
-          DB_HOST: ${{ secrets.DB_HOST }}
-          DB_PORT: ${{ secrets.DB_PORT }}
-          DB_NAME: ${{ secrets.DB_NAME }}
-          DB_USER: ${{ secrets.DB_USER }}
-          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
-          TEMPORAL_TARGET_HOST: ${{ secrets.TEMPORAL_TARGET_HOST }}
-          APP_INTERNAL_WORKER_PROGRESS_TOKEN: ${{ secrets.APP_INTERNAL_WORKER_PROGRESS_TOKEN }}
-          APP_MONITORING_PROMETHEUS_BASE_URL: ${{ secrets.APP_MONITORING_PROMETHEUS_BASE_URL || 'http://127.0.0.1:9090' }}
-          APP_MONITORING_PROMETHEUS_TIMEOUT_MILLIS: ${{ secrets.APP_MONITORING_PROMETHEUS_TIMEOUT_MILLIS || '1500' }}
-          APP_MONITORING_LOKI_BASE_URL: ${{ secrets.APP_MONITORING_LOKI_BASE_URL || 'http://127.0.0.1:3100' }}
-          APP_MONITORING_LOKI_TIMEOUT_MILLIS: ${{ secrets.APP_MONITORING_LOKI_TIMEOUT_MILLIS || '1500' }}
-          APP_MONITORING_GRAFANA_BASE_URL: ${{ secrets.APP_MONITORING_GRAFANA_BASE_URL || 'http://127.0.0.1:3000' }}
-          APP_MONITORING_LOG_ALERT_ENABLED: ${{ secrets.APP_MONITORING_LOG_ALERT_ENABLED || 'true' }}
-          APP_MONITORING_LOG_ALERT_INTERVAL_MS: ${{ secrets.APP_MONITORING_LOG_ALERT_INTERVAL_MS || '300000' }}
-          APP_MONITORING_LOG_ALERT_COOLDOWN_MINUTES: ${{ secrets.APP_MONITORING_LOG_ALERT_COOLDOWN_MINUTES || '30' }}
-          APP_ADMIN_SWAGGER_ENABLED: ${{ secrets.APP_ADMIN_SWAGGER_ENABLED || 'false' }}
-          APP_CORS_ALLOWED_ORIGINS: ${{ secrets.APP_CORS_ALLOWED_ORIGINS || 'http://localhost:3000,http://localhost:3002,https://bukae.co.kr,https://www.bukae.co.kr' }}
-          APP_JWT_SECRET: ${{ secrets.APP_JWT_SECRET }}
-          APP_JWT_ISSUER: ${{ secrets.APP_JWT_ISSUER || 'https://api.bukae.app' }}
-          APP_JWT_AUDIENCE: ${{ secrets.APP_JWT_AUDIENCE || 'bukae-api' }}
-          APP_JWT_CLOCK_SKEW_SECONDS: ${{ secrets.APP_JWT_CLOCK_SKEW_SECONDS || '60' }}
-          APP_REFRESH_TOKEN_PEPPER: ${{ secrets.APP_REFRESH_TOKEN_PEPPER }}
-          APP_COOKIE_SIGNING_SECRET: ${{ secrets.APP_COOKIE_SIGNING_SECRET }}
-          APP_SECURITY_REFRESH_ORIGIN_CHECK_ENABLED: ${{ secrets.APP_SECURITY_REFRESH_ORIGIN_CHECK_ENABLED || 'true' }}
-          APP_SECURITY_REFRESH_ORIGIN_CHECK_ALLOW_MISSING: ${{ secrets.APP_SECURITY_REFRESH_ORIGIN_CHECK_ALLOW_MISSING || 'false' }}
-          APP_COOKIE_SAME_SITE: ${{ secrets.APP_COOKIE_SAME_SITE || 'Lax' }}
-          APP_COOKIE_SECURE: ${{ secrets.APP_COOKIE_SECURE || 'true' }}
-          GOOGLE_LOGIN_CLIENT_ID: ${{ secrets.GOOGLE_LOGIN_CLIENT_ID }}
-          GOOGLE_LOGIN_CLIENT_SECRET: ${{ secrets.GOOGLE_LOGIN_CLIENT_SECRET }}
-          OAUTH_REDIRECT_URIS: ${{ secrets.OAUTH_REDIRECT_URIS }}
-          APP_OAUTH_ACCESS_TOKEN_QUERY_ENABLED: ${{ secrets.APP_OAUTH_ACCESS_TOKEN_QUERY_ENABLED || 'false' }}
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY || secrets.SUPABASE_KEY }}
-          SUPABASE_BUCKET_NAME: ${{ secrets.SUPABASE_BUCKET_NAME || 'bukae-project-artifacts' }}
-          SUPABASE_SIGNED_URL_TTL_SECONDS: ${{ secrets.SUPABASE_SIGNED_URL_TTL_SECONDS || '900' }}
-          CREDIT_INITIAL_GRANT: ${{ vars.CREDIT_INITIAL_GRANT }}
-          CREDIT_ANALYSIS_1M: ${{ vars.CREDIT_ANALYSIS_1M }}
-          CREDIT_GENERATION_1M: ${{ vars.CREDIT_GENERATION_1M }}
-          CREDIT_ANALYSIS_2M: ${{ vars.CREDIT_ANALYSIS_2M }}
-          CREDIT_GENERATION_2M: ${{ vars.CREDIT_GENERATION_2M }}
-          CREDIT_ANALYSIS_3M: ${{ vars.CREDIT_ANALYSIS_3M }}
-          CREDIT_GENERATION_3M: ${{ vars.CREDIT_GENERATION_3M }}
-          CREDIT_REFERENCE_ANALYSIS_1M: ${{ vars.CREDIT_REFERENCE_ANALYSIS_1M }}
-          CREDIT_REFERENCE_ANALYSIS_2M: ${{ vars.CREDIT_REFERENCE_ANALYSIS_2M }}
-          CREDIT_REFERENCE_ANALYSIS_3M: ${{ vars.CREDIT_REFERENCE_ANALYSIS_3M }}
-          CREDIT_REFERENCE_PROMPT_UNLOCK: ${{ vars.CREDIT_REFERENCE_PROMPT_UNLOCK }}
-          CREDIT_REFERENCE_REPORT_UNLOCK: ${{ vars.CREDIT_REFERENCE_REPORT_UNLOCK }}
-          BILLING_PURCHASE_ENABLED: ${{ vars.BILLING_PURCHASE_ENABLED }}
-          BILLING_PAYMENT_ADAPTER: ${{ vars.BILLING_PAYMENT_ADAPTER }}
-          APP_BILLING_RENEWAL_RECONCILIATION_ENABLED: ${{ vars.APP_BILLING_RENEWAL_RECONCILIATION_ENABLED || 'false' }}
-          APP_BILLING_RENEWAL_RECONCILIATION_TARGET_ORDER_ID: ${{ vars.APP_BILLING_RENEWAL_RECONCILIATION_TARGET_ORDER_ID || '' }}
-          APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS: ${{ vars.APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS || '1' }}
-          APP_TEMPORAL_REFERENCE_RECOVERY_ENABLED: ${{ vars.APP_TEMPORAL_REFERENCE_RECOVERY_ENABLED || 'false' }}
-          APP_TEMPORAL_REFERENCE_RECOVERY_REFERENCE_ANALYSIS_ID: ${{ vars.APP_TEMPORAL_REFERENCE_RECOVERY_REFERENCE_ANALYSIS_ID || '' }}
-          APP_TEMPORAL_REFERENCE_RECOVERY_CREDIT_EVENT_ID: ${{ vars.APP_TEMPORAL_REFERENCE_RECOVERY_CREDIT_EVENT_ID || '' }}
-          APP_TEMPORAL_REFERENCE_RECOVERY_PAYLOAD_SHA256: ${{ vars.APP_TEMPORAL_REFERENCE_RECOVERY_PAYLOAD_SHA256 || '' }}
-          APP_TEMPORAL_REFERENCE_RECOVERY_MAX_ATTEMPTS: ${{ vars.APP_TEMPORAL_REFERENCE_RECOVERY_MAX_ATTEMPTS || '1' }}
-          APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED: ${{ vars.APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED || 'false' }}
-          APP_TOSS_CLIENT_KEY: ${{ secrets.APP_TOSS_CLIENT_KEY }}
-          APP_TOSS_SECRET_KEY: ${{ secrets.APP_TOSS_SECRET_KEY }}
-          APP_BILLING_RETURN_BASE_URL: ${{ vars.APP_BILLING_RETURN_BASE_URL }}
-          APP_BILLING_KEY_ENCRYPTION_KEY: ${{ secrets.APP_BILLING_KEY_ENCRYPTION_KEY }}
-          APP_BILLING_KEY_ENCRYPTION_KEY_VERSION: ${{ vars.APP_BILLING_KEY_ENCRYPTION_KEY_VERSION || '1' }}
-          PROJECT_RETENTION_REQUIRE_GENERATION_PLATFORM: ${{ vars.PROJECT_RETENTION_REQUIRE_GENERATION_PLATFORM || 'false' }}
-          PROJECT_RETENTION_ENFORCEMENT_ENABLED: ${{ vars.PROJECT_RETENTION_ENFORCEMENT_ENABLED || 'false' }}
-          PROJECT_RETENTION_PURGE_ENABLED: ${{ vars.PROJECT_RETENTION_PURGE_ENABLED || 'false' }}
-          APP_ACCOUNT_IDENTITY_PEPPER: ${{ secrets.APP_ACCOUNT_IDENTITY_PEPPER }}
-          APP_ACCOUNT_WITHDRAWAL_ENABLED: ${{ secrets.APP_ACCOUNT_WITHDRAWAL_ENABLED || 'false' }}
-          APP_ACCOUNT_WITHDRAWAL_CANARY_USER_IDS: ${{ secrets.APP_ACCOUNT_WITHDRAWAL_CANARY_USER_IDS || '' }}
-          API_DEPLOY_MIN_AVAILABLE_MB: ${{ secrets.API_DEPLOY_MIN_AVAILABLE_MB || '350' }}
-          API_DOCKER_MEMORY_LIMIT: ${{ secrets.API_DOCKER_MEMORY_LIMIT || '1100m' }}
-          API_DOCKER_MEMORY_RESERVATION: ${{ secrets.API_DOCKER_MEMORY_RESERVATION || '850m' }}
-          API_DOCKER_MEMORY_SWAP: ${{ secrets.API_DOCKER_MEMORY_SWAP || '1536m' }}
-          API_DOCKER_LOG_MAX_SIZE: ${{ secrets.API_DOCKER_LOG_MAX_SIZE || '50m' }}
-          API_DOCKER_LOG_MAX_FILE: ${{ secrets.API_DOCKER_LOG_MAX_FILE || '5' }}
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && vars.API_CD_ENABLED == 'true'
+    runs-on: [self-hosted, Linux, X64, bukae-production-deploy]
+    environment: production
+    env:
+      API_JAVA_MAX_RAM_PERCENTAGE: ${{ secrets.API_JAVA_MAX_RAM_PERCENTAGE || '60.0' }}
+      DB_HOST: ${{ secrets.DB_HOST }}
+      DB_PORT: ${{ secrets.DB_PORT }}
+      DB_NAME: ${{ secrets.DB_NAME }}
+      DB_USER: ${{ secrets.DB_USER }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      TEMPORAL_TARGET_HOST: ${{ secrets.TEMPORAL_TARGET_HOST }}
+      APP_INTERNAL_WORKER_PROGRESS_TOKEN: ${{ secrets.APP_INTERNAL_WORKER_PROGRESS_TOKEN }}
+      APP_JWT_SECRET: ${{ secrets.APP_JWT_SECRET }}
+      APP_REFRESH_TOKEN_PEPPER: ${{ secrets.APP_REFRESH_TOKEN_PEPPER }}
+      APP_COOKIE_SIGNING_SECRET: ${{ secrets.APP_COOKIE_SIGNING_SECRET }}
+      GOOGLE_LOGIN_CLIENT_ID: ${{ secrets.GOOGLE_LOGIN_CLIENT_ID }}
+      GOOGLE_LOGIN_CLIENT_SECRET: ${{ secrets.GOOGLE_LOGIN_CLIENT_SECRET }}
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY || secrets.SUPABASE_KEY }}
+      APP_TOSS_CLIENT_KEY: ${{ secrets.APP_TOSS_CLIENT_KEY }}
+      APP_TOSS_SECRET_KEY: ${{ secrets.APP_TOSS_SECRET_KEY }}
+      APP_BILLING_KEY_ENCRYPTION_KEY: ${{ secrets.APP_BILLING_KEY_ENCRYPTION_KEY }}
+      APP_ACCOUNT_IDENTITY_PEPPER: ${{ secrets.APP_ACCOUNT_IDENTITY_PEPPER }}
+      OAUTH_REDIRECT_URIS: ${{ secrets.OAUTH_REDIRECT_URIS }}
+      APP_BILLING_RETURN_BASE_URL: ${{ vars.APP_BILLING_RETURN_BASE_URL }}
+      APP_BILLING_KEY_ENCRYPTION_KEY_VERSION: ${{ vars.APP_BILLING_KEY_ENCRYPTION_KEY_VERSION || '1' }}
+      APP_BILLING_RENEWAL_RECONCILIATION_ENABLED: ${{ vars.APP_BILLING_RENEWAL_RECONCILIATION_ENABLED || 'false' }}
+      APP_BILLING_RENEWAL_RECONCILIATION_TARGET_ORDER_ID: ${{ vars.APP_BILLING_RENEWAL_RECONCILIATION_TARGET_ORDER_ID || '' }}
+      APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS: ${{ vars.APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS || '1' }}
+      APP_TEMPORAL_REFERENCE_RECOVERY_ENABLED: ${{ vars.APP_TEMPORAL_REFERENCE_RECOVERY_ENABLED || 'false' }}
+      APP_TEMPORAL_REFERENCE_RECOVERY_REFERENCE_ANALYSIS_ID: ${{ vars.APP_TEMPORAL_REFERENCE_RECOVERY_REFERENCE_ANALYSIS_ID || '' }}
+      APP_TEMPORAL_REFERENCE_RECOVERY_CREDIT_EVENT_ID: ${{ vars.APP_TEMPORAL_REFERENCE_RECOVERY_CREDIT_EVENT_ID || '' }}
+      APP_TEMPORAL_REFERENCE_RECOVERY_PAYLOAD_SHA256: ${{ vars.APP_TEMPORAL_REFERENCE_RECOVERY_PAYLOAD_SHA256 || '' }}
+      APP_TEMPORAL_REFERENCE_RECOVERY_MAX_ATTEMPTS: ${{ vars.APP_TEMPORAL_REFERENCE_RECOVERY_MAX_ATTEMPTS || '1' }}
+      APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED: ${{ vars.APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED || 'false' }}
+      APP_MONITORING_PROMETHEUS_BASE_URL: ${{ secrets.APP_MONITORING_PROMETHEUS_BASE_URL || 'http://127.0.0.1:9090' }}
+      APP_MONITORING_PROMETHEUS_TIMEOUT_MILLIS: ${{ secrets.APP_MONITORING_PROMETHEUS_TIMEOUT_MILLIS || '1500' }}
+      APP_MONITORING_LOKI_BASE_URL: ${{ secrets.APP_MONITORING_LOKI_BASE_URL || 'http://127.0.0.1:3100' }}
+      APP_MONITORING_LOKI_TIMEOUT_MILLIS: ${{ secrets.APP_MONITORING_LOKI_TIMEOUT_MILLIS || '1500' }}
+      APP_MONITORING_GRAFANA_BASE_URL: ${{ secrets.APP_MONITORING_GRAFANA_BASE_URL || 'http://127.0.0.1:3000' }}
+      APP_MONITORING_LOG_ALERT_ENABLED: ${{ secrets.APP_MONITORING_LOG_ALERT_ENABLED || 'true' }}
+      APP_MONITORING_LOG_ALERT_INTERVAL_MS: ${{ secrets.APP_MONITORING_LOG_ALERT_INTERVAL_MS || '300000' }}
+      APP_MONITORING_LOG_ALERT_COOLDOWN_MINUTES: ${{ secrets.APP_MONITORING_LOG_ALERT_COOLDOWN_MINUTES || '30' }}
+      APP_ADMIN_SWAGGER_ENABLED: ${{ secrets.APP_ADMIN_SWAGGER_ENABLED || 'false' }}
+      APP_CORS_ALLOWED_ORIGINS: ${{ secrets.APP_CORS_ALLOWED_ORIGINS || 'http://localhost:3000,http://localhost:3002,https://bukae.co.kr,https://www.bukae.co.kr' }}
+      APP_JWT_ISSUER: ${{ secrets.APP_JWT_ISSUER || 'https://api.bukae.app' }}
+      APP_JWT_AUDIENCE: ${{ secrets.APP_JWT_AUDIENCE || 'bukae-api' }}
+      APP_JWT_CLOCK_SKEW_SECONDS: ${{ secrets.APP_JWT_CLOCK_SKEW_SECONDS || '60' }}
+      APP_SECURITY_REFRESH_ORIGIN_CHECK_ENABLED: ${{ secrets.APP_SECURITY_REFRESH_ORIGIN_CHECK_ENABLED || 'true' }}
+      APP_SECURITY_REFRESH_ORIGIN_CHECK_ALLOW_MISSING: ${{ secrets.APP_SECURITY_REFRESH_ORIGIN_CHECK_ALLOW_MISSING || 'false' }}
+      APP_COOKIE_SAME_SITE: ${{ secrets.APP_COOKIE_SAME_SITE || 'Lax' }}
+      APP_COOKIE_SECURE: ${{ secrets.APP_COOKIE_SECURE || 'true' }}
+      APP_OAUTH_ACCESS_TOKEN_QUERY_ENABLED: ${{ secrets.APP_OAUTH_ACCESS_TOKEN_QUERY_ENABLED || 'false' }}
+      SUPABASE_BUCKET_NAME: ${{ secrets.SUPABASE_BUCKET_NAME || 'bukae-project-artifacts' }}
+      SUPABASE_SIGNED_URL_TTL_SECONDS: ${{ secrets.SUPABASE_SIGNED_URL_TTL_SECONDS || '900' }}
+      CREDIT_INITIAL_GRANT: ${{ vars.CREDIT_INITIAL_GRANT }}
+      CREDIT_ANALYSIS_1M: ${{ vars.CREDIT_ANALYSIS_1M }}
+      CREDIT_GENERATION_1M: ${{ vars.CREDIT_GENERATION_1M }}
+      CREDIT_ANALYSIS_2M: ${{ vars.CREDIT_ANALYSIS_2M }}
+      CREDIT_GENERATION_2M: ${{ vars.CREDIT_GENERATION_2M }}
+      CREDIT_ANALYSIS_3M: ${{ vars.CREDIT_ANALYSIS_3M }}
+      CREDIT_GENERATION_3M: ${{ vars.CREDIT_GENERATION_3M }}
+      CREDIT_REFERENCE_ANALYSIS_1M: ${{ vars.CREDIT_REFERENCE_ANALYSIS_1M }}
+      CREDIT_REFERENCE_ANALYSIS_2M: ${{ vars.CREDIT_REFERENCE_ANALYSIS_2M }}
+      CREDIT_REFERENCE_ANALYSIS_3M: ${{ vars.CREDIT_REFERENCE_ANALYSIS_3M }}
+      CREDIT_REFERENCE_PROMPT_UNLOCK: ${{ vars.CREDIT_REFERENCE_PROMPT_UNLOCK }}
+      CREDIT_REFERENCE_REPORT_UNLOCK: ${{ vars.CREDIT_REFERENCE_REPORT_UNLOCK }}
+      BILLING_PURCHASE_ENABLED: ${{ vars.BILLING_PURCHASE_ENABLED }}
+      BILLING_PAYMENT_ADAPTER: ${{ vars.BILLING_PAYMENT_ADAPTER }}
+      PROJECT_RETENTION_REQUIRE_GENERATION_PLATFORM: ${{ vars.PROJECT_RETENTION_REQUIRE_GENERATION_PLATFORM || 'false' }}
+      PROJECT_RETENTION_ENFORCEMENT_ENABLED: ${{ vars.PROJECT_RETENTION_ENFORCEMENT_ENABLED || 'false' }}
+      PROJECT_RETENTION_PURGE_ENABLED: ${{ vars.PROJECT_RETENTION_PURGE_ENABLED || 'false' }}
+      APP_ACCOUNT_WITHDRAWAL_ENABLED: ${{ secrets.APP_ACCOUNT_WITHDRAWAL_ENABLED || 'false' }}
+      APP_ACCOUNT_WITHDRAWAL_CANARY_USER_IDS: ${{ secrets.APP_ACCOUNT_WITHDRAWAL_CANARY_USER_IDS || '' }}
+      API_DEPLOY_MIN_AVAILABLE_MB: ${{ secrets.API_DEPLOY_MIN_AVAILABLE_MB || '350' }}
+      API_DOCKER_MEMORY_LIMIT: ${{ secrets.API_DOCKER_MEMORY_LIMIT || '1100m' }}
+      API_DOCKER_MEMORY_RESERVATION: ${{ secrets.API_DOCKER_MEMORY_RESERVATION || '850m' }}
+      API_DOCKER_MEMORY_SWAP: ${{ secrets.API_DOCKER_MEMORY_SWAP || '1536m' }}
+      API_DOCKER_LOG_MAX_SIZE: ${{ secrets.API_DOCKER_LOG_MAX_SIZE || '50m' }}
+      API_DOCKER_LOG_MAX_FILE: ${{ secrets.API_DOCKER_LOG_MAX_FILE || '5' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install fixed API deployment assets
+        shell: bash
         run: |
           set -euo pipefail
+          set +x
+          readonly helper_source="$GITHUB_WORKSPACE/scripts/build_api_ssm_parameters.sh"
+          readonly helper_target=/usr/local/sbin/bukae-deploy-api
+          readonly smoke_source="$GITHUB_WORKSPACE/ops/monitoring/smoke-check.sh"
+          readonly smoke_target=/usr/local/lib/bukae/monitoring/smoke-check.sh
 
-          PARAMETERS_JSON="$(scripts/build_api_ssm_parameters.sh)"
-          if ! jq -e '.commands | type == "array" and length > 0 and all(.[]; type == "string" and length > 0)' <<<"${PARAMETERS_JSON}" >/dev/null; then
-            echo "SSM command payload validation failed"
-            exit 1
-          fi
+          test -f "$helper_source"
+          test -f "$smoke_source"
+          helper_sha256=$(sha256sum "$helper_source" | awk '{print $1}')
+          smoke_sha256=$(sha256sum "$smoke_source" | awk '{print $1}')
 
-          if ! COMMAND_ID=$(aws ssm send-command \
-            --document-name "AWS-RunShellScript" \
-            --targets "Key=instanceids,Values=${{ secrets.EC2_API_INSTANCE_ID }}" \
-            --timeout-seconds 900 \
-            --comment "Deploy API Server" \
-            --parameters "${PARAMETERS_JSON}" \
-            --query "Command.CommandId" \
-            --output text); then
-            echo "SSM send-command failed; no command id available"
-            exit 1
-          fi
-
-          if [[ -z "${COMMAND_ID}" || "${COMMAND_ID}" == "None" || "${COMMAND_ID}" == "null" ]]; then
-            echo "SSM send-command returned an empty command id"
-            exit 1
-          fi
-
-          echo "SSM command id: ${COMMAND_ID}"
-          SSM_COMMAND_TIMEOUT_SECONDS=900
-          SSM_POLL_WINDOW_SECONDS=960
-          DEADLINE=$((SECONDS + SSM_POLL_WINDOW_SECONDS))
-          STATUS="Pending"
-          INVOCATION_JSON=""
-          LAST_LOOKUP_ERROR=""
-          ATTEMPT=0
-          while [ "${SECONDS}" -lt "${DEADLINE}" ]; do
-            ATTEMPT=$((ATTEMPT + 1))
-            REMAINING=$((DEADLINE - SECONDS))
-            if [ "${REMAINING}" -le 0 ]; then
-              break
-            fi
-            LOOKUP_TIMEOUT=$((REMAINING < 10 ? REMAINING : 10))
-
-            if LOOKUP_JSON=$(timeout "${LOOKUP_TIMEOUT}s" aws ssm get-command-invocation \
-              --command-id "${COMMAND_ID}" \
-              --instance-id "${{ secrets.EC2_API_INSTANCE_ID }}" \
-              --output json 2>/tmp/bukae-ssm-invocation-error.log); then
-              INVOCATION_JSON="${LOOKUP_JSON}"
-              STATUS=$(jq -r '.Status // "Pending"' <<< "${INVOCATION_JSON}")
-              LAST_LOOKUP_ERROR=""
-            else
-              LAST_LOOKUP_ERROR=$(cat /tmp/bukae-ssm-invocation-error.log)
-              echo "SSM status lookup failed; retrying: ${LAST_LOOKUP_ERROR}"
-            fi
-
-            echo "Waiting for SSM command: attempt=${ATTEMPT} status=${STATUS} remaining=${REMAINING}s"
-
-            case "${STATUS}" in
-              Success|Cancelled|TimedOut|Failed)
-                break
-                ;;
-            esac
-
-            REMAINING=$((DEADLINE - SECONDS))
-            if [ "${REMAINING}" -le 0 ]; then
-              break
-            fi
-            SLEEP_SECONDS=$((REMAINING < 5 ? REMAINING : 5))
-            sleep "${SLEEP_SECONDS}"
+          sudo install -d -o root -g root -m 0755 /usr/local/lib/bukae/monitoring
+          sudo install -o root -g root -m 0750 "$helper_source" "$helper_target"
+          sudo install -o root -g root -m 0750 "$smoke_source" "$smoke_target"
+          sudo chown root:root "$helper_target" "$smoke_target"
+          sudo chmod 0750 "$helper_target" "$smoke_target"
+          sudo test "$(stat -c '%u:%g:%a' "$helper_target")" = '0:0:750'
+          sudo test "$(stat -c '%u:%g:%a' "$smoke_target")" = '0:0:750'
+          sudo test "$(sha256sum "$helper_target" | awk '{print $1}')" = "$helper_sha256"
+          sudo test "$(sha256sum "$smoke_target" | awk '{print $1}')" = "$smoke_sha256"
+          sudo systemctl daemon-reload
+      - name: Validate runtime inputs and deploy immutable image
+        if: vars.API_CUTOVER_ENABLED == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          required=(
+            API_JAVA_MAX_RAM_PERCENTAGE DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD TEMPORAL_TARGET_HOST
+            APP_INTERNAL_WORKER_PROGRESS_TOKEN APP_JWT_SECRET APP_REFRESH_TOKEN_PEPPER APP_COOKIE_SIGNING_SECRET
+            GOOGLE_LOGIN_CLIENT_ID GOOGLE_LOGIN_CLIENT_SECRET SLACK_WEBHOOK_URL SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY
+            APP_TOSS_CLIENT_KEY APP_TOSS_SECRET_KEY APP_BILLING_KEY_ENCRYPTION_KEY APP_ACCOUNT_IDENTITY_PEPPER
+            OAUTH_REDIRECT_URIS APP_BILLING_RETURN_BASE_URL SUPABASE_BUCKET_NAME CREDIT_INITIAL_GRANT
+            CREDIT_ANALYSIS_1M CREDIT_GENERATION_1M CREDIT_ANALYSIS_2M CREDIT_GENERATION_2M CREDIT_ANALYSIS_3M
+            CREDIT_GENERATION_3M CREDIT_REFERENCE_ANALYSIS_1M CREDIT_REFERENCE_ANALYSIS_2M CREDIT_REFERENCE_ANALYSIS_3M
+            CREDIT_REFERENCE_PROMPT_UNLOCK CREDIT_REFERENCE_REPORT_UNLOCK BILLING_PURCHASE_ENABLED BILLING_PAYMENT_ADAPTER
+          )
+          for name in "${required[@]}"; do
+            [[ -n "${!name:-}" ]] || { echo "Missing runtime input: ${name}"; exit 1; }
           done
-          rm -f /tmp/bukae-ssm-invocation-error.log
-
-          if [ -n "${INVOCATION_JSON}" ]; then
-            jq '{Status,StatusDetails,StandardOutputContent,StandardErrorContent}' <<< "${INVOCATION_JSON}"
-          else
-            echo "No SSM invocation response was received within the polling window"
-          fi
-
-          case "${STATUS}" in
-            Success)
-              echo "SSM deployment terminal success: command_id=${COMMAND_ID}"
-              ;;
-            Cancelled|TimedOut|Failed)
-              echo "SSM deployment terminal failure: command_id=${COMMAND_ID} status=${STATUS}"
-              if [ -n "${LAST_LOOKUP_ERROR}" ]; then
-                echo "Last SSM lookup error: ${LAST_LOOKUP_ERROR}"
-              fi
-              exit 1
-              ;;
-            *)
-              echo "SSM_POLL_WINDOW_EXPIRED command_id=${COMMAND_ID} status=${STATUS} poll_window_seconds=${SSM_POLL_WINDOW_SECONDS} remote_timeout_seconds=${SSM_COMMAND_TIMEOUT_SECONDS}"
-              if [ -n "${LAST_LOOKUP_ERROR}" ]; then
-                echo "Last SSM lookup error: ${LAST_LOOKUP_ERROR}"
-              fi
-              exit 1
-              ;;
-          esac
+          preserve_env=$(IFS=,; echo "${required[*]}")
+          sudo --preserve-env="$preserve_env" /usr/local/sbin/bukae-deploy-api "${{ needs.build.outputs.image_ref }}"

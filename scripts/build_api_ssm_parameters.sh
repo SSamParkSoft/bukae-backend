@@ -6,8 +6,27 @@ if ! command -v jq >/dev/null 2>&1; then
   exit 1
 fi
 
+LOCAL_RUNNER_MODE=false
+if [[ "$#" -eq 1 ]]; then
+  API_IMAGE_REF="$1"
+  if [[ ! "$API_IMAGE_REF" =~ ^[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}$ ]]; then
+    echo "local-runner requires one immutable repository@sha256 image reference" >&2
+    exit 1
+  fi
+  API_IMAGE="${API_IMAGE_REF%@sha256:*}"
+  API_IMAGE_TAG="${API_IMAGE_REF##*@sha256:}"
+  LOCAL_RUNNER_MODE=true
+elif [[ "$#" -ne 0 ]]; then
+  echo "usage: $0 [repository@sha256:<64hex>]" >&2
+  exit 1
+fi
+
 ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-SMOKE_SOURCE="$ROOT_DIR/ops/monitoring/smoke-check.sh"
+if [[ "${BASH_SOURCE[0]}" == "/usr/local/sbin/bukae-deploy-api" ]]; then
+  SMOKE_SOURCE="/usr/local/lib/bukae/monitoring/smoke-check.sh"
+else
+  SMOKE_SOURCE="$ROOT_DIR/ops/monitoring/smoke-check.sh"
+fi
 command -v sha256sum >/dev/null 2>&1 || { echo "sha256sum-required" >&2; exit 1; }
 command -v base64 >/dev/null 2>&1 || { echo "base64-required" >&2; exit 1; }
 [[ -f "$SMOKE_SOURCE" ]] || { echo "tracked-smoke-source-missing" >&2; exit 1; }
@@ -17,7 +36,7 @@ SMOKE_SOURCE_BASE64=$(base64 < "$SMOKE_SOURCE" | tr -d '\r\n')
 [[ -n "$SMOKE_SOURCE_BASE64" ]] || { echo "empty-smoke-source" >&2; exit 1; }
 
 required_variables=(
-  API_IMAGE API_IMAGE_TAG API_JAVA_MAX_RAM_PERCENTAGE
+  API_IMAGE API_IMAGE_TAG API_IMAGE_REF API_JAVA_MAX_RAM_PERCENTAGE
   DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD TEMPORAL_TARGET_HOST
   APP_INTERNAL_WORKER_PROGRESS_TOKEN APP_MONITORING_PROMETHEUS_BASE_URL
   APP_MONITORING_PROMETHEUS_TIMEOUT_MILLIS APP_MONITORING_LOKI_BASE_URL
@@ -48,6 +67,10 @@ required_variables=(
   API_DOCKER_LOG_MAX_FILE
 )
 
+if [[ "$LOCAL_RUNNER_MODE" == false ]]; then
+  API_IMAGE_REF="${API_IMAGE:-}:${API_IMAGE_TAG:-}"
+fi
+
 for variable_name in "${required_variables[@]}"; do
   if [[ -z "${!variable_name+x}" ]]; then
     echo "Missing required SSM parameter input: ${variable_name}" >&2
@@ -75,6 +98,9 @@ SMOKE_SOURCE_SHA256='__SMOKE_SOURCE_SHA256__'
 SMOKE_SOURCE_BASE64='__SMOKE_SOURCE_BASE64__'
 SMOKE_DIR=/home/ubuntu/monitoring
 SMOKE_PATH=/home/ubuntu/monitoring/smoke-check.sh
+API_RUNTIME_ENV_DIR=/etc/bukae-api-server
+API_RUNTIME_ENV_PATH=${API_RUNTIME_ENV_DIR}/runtime.env
+API_RUNTIME_ENV_TMP=
 SMOKE_TMP=
 REFERENCE_READINESS_BODY_FILE=
 SMOKE_SYNC_PASS='SMOKE_CHECK_SOURCE_SYNC=PASS'
@@ -94,6 +120,10 @@ cleanup_smoke_source_sync() {
   if [ -n "$REFERENCE_READINESS_BODY_FILE" ]; then
     rm -f "$REFERENCE_READINESS_BODY_FILE" >/dev/null 2>&1 || true
   fi
+  if [ -n "$API_RUNTIME_ENV_TMP" ]; then
+    sudo rm -f "$API_RUNTIME_ENV_TMP" >/dev/null 2>&1 || true
+  fi
+  sudo rm -f /tmp/bukae-api.env >/dev/null 2>&1 || true
   if [ "${DEPLOY_PRESERVE_EVIDENCE:-0}" = "0" ] && [ -n "${DEPLOY_EVIDENCE_DIR:-}" ]; then
     sudo rm -rf "$DEPLOY_EVIDENCE_DIR" >/dev/null 2>&1 || true
   fi
@@ -192,7 +222,12 @@ fail_api_deploy() {
   printf 'API_DEPLOY_EVIDENCE_DIR=%s\n' "$DEPLOY_EVIDENCE_DIR"
   exit 1
 }
-sudo docker pull __API_IMAGE__:__API_IMAGE_TAG__
+sudo docker pull __API_IMAGE_REF__
+sudo install -d -o root -g root -m 0750 "$API_RUNTIME_ENV_DIR"
+API_RUNTIME_ENV_TMP=$(sudo mktemp "$API_RUNTIME_ENV_DIR/.runtime.env.XXXXXX")
+sudo chown root:root "$API_RUNTIME_ENV_TMP"
+sudo chmod 600 "$API_RUNTIME_ENV_TMP"
+sudo ln -sfn "$API_RUNTIME_ENV_TMP" /tmp/bukae-api.env
 printf '%s\n' 'TZ=Asia/Seoul' 'SPRING_PROFILES_ACTIVE=prod' 'SERVER_ADDRESS=127.0.0.1' 'JAVA_MAX_RAM_PERCENTAGE=__API_JAVA_MAX_RAM_PERCENTAGE__' 'POSTGRES_HOST=__DB_HOST__' 'POSTGRES_PORT=__DB_PORT__' 'POSTGRES_DB=__DB_NAME__' 'POSTGRES_USER=__DB_USER__' 'POSTGRES_PASSWORD=__DB_PASSWORD__' 'SPRING_JPA_HIBERNATE_DDL_AUTO=validate' 'APP_TEMPORAL_ENABLED=true' 'APP_TEMPORAL_TARGET=__TEMPORAL_TARGET_HOST__' 'APP_TEMPORAL_NAMESPACE=default' 'APP_TEMPORAL_PROJECT_TASK_QUEUE=project-lifecycle' 'APP_TEMPORAL_PROJECT_PERSISTENCE_TASK_QUEUE=project-persistence' 'APP_TEMPORAL_PROJECT_WORKFLOW_ID_PREFIX=project' 'APP_INTERNAL_WORKER_PROGRESS_TOKEN=__APP_INTERNAL_WORKER_PROGRESS_TOKEN__' 'APP_MONITORING_PROMETHEUS_BASE_URL=__APP_MONITORING_PROMETHEUS_BASE_URL__' 'APP_MONITORING_PROMETHEUS_TIMEOUT_MILLIS=__APP_MONITORING_PROMETHEUS_TIMEOUT_MILLIS__' 'APP_MONITORING_LOKI_BASE_URL=__APP_MONITORING_LOKI_BASE_URL__' 'APP_MONITORING_LOKI_TIMEOUT_MILLIS=__APP_MONITORING_LOKI_TIMEOUT_MILLIS__' 'APP_MONITORING_GRAFANA_BASE_URL=__APP_MONITORING_GRAFANA_BASE_URL__' 'APP_MONITORING_LOG_ALERT_ENABLED=__APP_MONITORING_LOG_ALERT_ENABLED__' 'APP_MONITORING_LOG_ALERT_INTERVAL_MS=__APP_MONITORING_LOG_ALERT_INTERVAL_MS__' 'APP_MONITORING_LOG_ALERT_COOLDOWN_MINUTES=__APP_MONITORING_LOG_ALERT_COOLDOWN_MINUTES__' 'APP_ADMIN_SWAGGER_ENABLED=__APP_ADMIN_SWAGGER_ENABLED__' 'APP_CORS_ALLOWED_ORIGINS=__APP_CORS_ALLOWED_ORIGINS__' 'APP_JWT_SECRET=__APP_JWT_SECRET__' 'APP_JWT_ISSUER=__APP_JWT_ISSUER__' 'APP_JWT_AUDIENCE=__APP_JWT_AUDIENCE__' 'APP_JWT_CLOCK_SKEW_SECONDS=__APP_JWT_CLOCK_SKEW_SECONDS__' 'APP_REFRESH_TOKEN_PEPPER=__APP_REFRESH_TOKEN_PEPPER__' 'APP_COOKIE_SIGNING_SECRET=__APP_COOKIE_SIGNING_SECRET__' 'APP_SECURITY_REFRESH_ORIGIN_CHECK_ENABLED=__APP_SECURITY_REFRESH_ORIGIN_CHECK_ENABLED__' 'APP_SECURITY_REFRESH_ORIGIN_CHECK_ALLOW_MISSING=__APP_SECURITY_REFRESH_ORIGIN_CHECK_ALLOW_MISSING__' 'APP_JWT_ACCESS_TOKEN_EXPIRATION_MS=3600000' 'APP_JWT_REFRESH_TOKEN_EXPIRATION_MS=604800000' 'APP_COOKIE_SAME_SITE=__APP_COOKIE_SAME_SITE__' 'APP_COOKIE_SECURE=__APP_COOKIE_SECURE__' 'GOOGLE_LOGIN_CLIENT_ID=__GOOGLE_LOGIN_CLIENT_ID__' 'GOOGLE_LOGIN_CLIENT_SECRET=__GOOGLE_LOGIN_CLIENT_SECRET__' 'OAUTH_REDIRECT_URIS=__OAUTH_REDIRECT_URIS__' 'APP_OAUTH_ACCESS_TOKEN_QUERY_ENABLED=__APP_OAUTH_ACCESS_TOKEN_QUERY_ENABLED__' 'SLACK_WEBHOOK_URL=__SLACK_WEBHOOK_URL__' 'SUPABASE_URL=__SUPABASE_URL__' 'SUPABASE_SERVICE_ROLE_KEY=__SUPABASE_SERVICE_ROLE_KEY__' 'SUPABASE_BUCKET_NAME=__SUPABASE_BUCKET_NAME__' 'SUPABASE_SIGNED_URL_TTL_SECONDS=__SUPABASE_SIGNED_URL_TTL_SECONDS__' 'CREDIT_INITIAL_GRANT=__CREDIT_INITIAL_GRANT__' 'CREDIT_ANALYSIS_1M=__CREDIT_ANALYSIS_1M__' 'CREDIT_GENERATION_1M=__CREDIT_GENERATION_1M__' 'CREDIT_ANALYSIS_2M=__CREDIT_ANALYSIS_2M__' 'CREDIT_GENERATION_2M=__CREDIT_GENERATION_2M__' 'CREDIT_ANALYSIS_3M=__CREDIT_ANALYSIS_3M__' 'CREDIT_GENERATION_3M=__CREDIT_GENERATION_3M__' 'BILLING_PURCHASE_ENABLED=__BILLING_PURCHASE_ENABLED__' 'BILLING_PAYMENT_ADAPTER=__BILLING_PAYMENT_ADAPTER__' 'APP_TOSS_CLIENT_KEY=__APP_TOSS_CLIENT_KEY__' 'APP_TOSS_SECRET_KEY=__APP_TOSS_SECRET_KEY__' 'APP_BILLING_RETURN_BASE_URL=__APP_BILLING_RETURN_BASE_URL__' 'APP_BILLING_KEY_ENCRYPTION_KEY=__APP_BILLING_KEY_ENCRYPTION_KEY__' 'APP_BILLING_KEY_ENCRYPTION_KEY_VERSION=__APP_BILLING_KEY_ENCRYPTION_KEY_VERSION__' | sudo tee /tmp/bukae-api.env >/dev/null
 printf '%s\n' 'CREDIT_REFERENCE_ANALYSIS_1M=__CREDIT_REFERENCE_ANALYSIS_1M__' 'CREDIT_REFERENCE_ANALYSIS_2M=__CREDIT_REFERENCE_ANALYSIS_2M__' 'CREDIT_REFERENCE_ANALYSIS_3M=__CREDIT_REFERENCE_ANALYSIS_3M__' 'CREDIT_REFERENCE_PROMPT_UNLOCK=__CREDIT_REFERENCE_PROMPT_UNLOCK__' 'CREDIT_REFERENCE_REPORT_UNLOCK=__CREDIT_REFERENCE_REPORT_UNLOCK__' | sudo tee -a /tmp/bukae-api.env >/dev/null
 printf '%s\n' 'APP_BILLING_RENEWAL_RECONCILIATION_ENABLED=__APP_BILLING_RENEWAL_RECONCILIATION_ENABLED__' 'APP_BILLING_RENEWAL_RECONCILIATION_TARGET_ORDER_ID=__APP_BILLING_RENEWAL_RECONCILIATION_TARGET_ORDER_ID__' 'APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS=__APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS__' 'APP_TEMPORAL_REFERENCE_RECOVERY_ENABLED=__APP_TEMPORAL_REFERENCE_RECOVERY_ENABLED__' 'APP_TEMPORAL_REFERENCE_RECOVERY_REFERENCE_ANALYSIS_ID=__APP_TEMPORAL_REFERENCE_RECOVERY_REFERENCE_ANALYSIS_ID__' 'APP_TEMPORAL_REFERENCE_RECOVERY_CREDIT_EVENT_ID=__APP_TEMPORAL_REFERENCE_RECOVERY_CREDIT_EVENT_ID__' 'APP_TEMPORAL_REFERENCE_RECOVERY_PAYLOAD_SHA256=__APP_TEMPORAL_REFERENCE_RECOVERY_PAYLOAD_SHA256__' 'APP_TEMPORAL_REFERENCE_RECOVERY_MAX_ATTEMPTS=__APP_TEMPORAL_REFERENCE_RECOVERY_MAX_ATTEMPTS__' | sudo tee -a /tmp/bukae-api.env >/dev/null
@@ -229,7 +264,10 @@ if [ -n "$OLD_IMAGE" ]; then
   OLD_QUARANTINED=1
   printf 'API_DEPLOY_PREVIOUS_QUARANTINED name=%s image=%s\n' "$OLD_QUARANTINE_NAME" "$OLD_IMAGE"
 fi
-if ! sudo docker run -d --name bukae-api-server --network host --restart always --memory=__API_DOCKER_MEMORY_LIMIT__ --memory-reservation=__API_DOCKER_MEMORY_RESERVATION__ --memory-swap=__API_DOCKER_MEMORY_SWAP__ --log-driver json-file --log-opt max-size=__API_DOCKER_LOG_MAX_SIZE__ --log-opt max-file=__API_DOCKER_LOG_MAX_FILE__ --env-file /tmp/bukae-api.env __API_IMAGE__:__API_IMAGE_TAG__; then echo 'API container start command failed'; sudo docker inspect --format='OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}} Error={{.State.Error}}' bukae-api-server 2>/dev/null || true; fail_api_deploy start_command; fi
+sudo mv -f "$API_RUNTIME_ENV_TMP" "$API_RUNTIME_ENV_PATH"
+API_RUNTIME_ENV_TMP=
+sudo rm -f /tmp/bukae-api.env
+if ! sudo docker run -d --name bukae-api-server --network host --restart always --memory=__API_DOCKER_MEMORY_LIMIT__ --memory-reservation=__API_DOCKER_MEMORY_RESERVATION__ --memory-swap=__API_DOCKER_MEMORY_SWAP__ --log-driver json-file --log-opt max-size=__API_DOCKER_LOG_MAX_SIZE__ --log-opt max-file=__API_DOCKER_LOG_MAX_FILE__ --env-file "$API_RUNTIME_ENV_PATH" __API_IMAGE_REF__; then echo 'API container start command failed'; sudo docker inspect --format='OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}} Error={{.State.Error}}' bukae-api-server 2>/dev/null || true; fail_api_deploy start_command; fi
 if ! sudo docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' bukae-api-server | grep -qx 'APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED=__APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED__'; then echo 'Common Reference V3 fence effective env verification failed'; fail_api_deploy common_reference_v3_fence; fi
 if [ '__APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED__' = true ]; then echo 'COMMON_REFERENCE_V3_FENCE_EFFECTIVE=OPEN'; else echo 'COMMON_REFERENCE_V3_FENCE_EFFECTIVE=CLOSED'; fi
 HEALTHY=0; for i in $(seq 1 40); do DOCKER_HEALTH=$(sudo docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' bukae-api-server 2>/dev/null || true); if [ "$DOCKER_HEALTH" = "healthy" ]; then HEALTHY=1; echo "API health check passed: docker=$DOCKER_HEALTH"; break; fi; echo "Waiting for API health: attempt=$i docker=${DOCKER_HEALTH:-unknown}"; sleep 3; done; if [ "$HEALTHY" != "1" ]; then echo 'API health check failed'; sudo docker logs --tail 300 bukae-api-server || true; sudo docker inspect --format='OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}} Error={{.State.Error}}' bukae-api-server || true; dmesg -T 2>/dev/null | tail -100 | grep -Ei 'oom|out of memory|killed process' || true; fi
@@ -458,7 +496,7 @@ else
 fi
 API_IMAGES_REMOVED=0
 API_IMAGE_REPOSITORY='__API_IMAGE__'
-API_IMAGE_DEPLOYED_REF="${API_IMAGE_REPOSITORY}:__API_IMAGE_TAG__"
+API_IMAGE_DEPLOYED_REF='__API_IMAGE_REF__'
 API_RUNNING_IMAGE_ID=$(sudo docker inspect --format='{{.Image}}' bukae-api-server 2>/dev/null || true)
 API_DEPLOYED_IMAGE_ID=$(sudo docker image inspect --format='{{.Id}}' "${API_IMAGE_DEPLOYED_REF}" 2>/dev/null || true)
 if [ -z "${API_RUNNING_IMAGE_ID}" ] || [ -z "${API_DEPLOYED_IMAGE_ID}" ] || [ "${API_RUNNING_IMAGE_ID}" != "${API_DEPLOYED_IMAGE_ID}" ]; then
@@ -521,7 +559,7 @@ echo "API_IMAGE_RETENTION=PASS removed_image_count=${API_IMAGES_REMOVED}"
 COMMANDS
 )
 
-jq -cn --arg template "$commands_template" --arg smoke_source_sha256 "$SMOKE_SOURCE_SHA256" --arg smoke_source_base64 "$SMOKE_SOURCE_BASE64" '
+rendered_commands=$(jq -cn --arg template "$commands_template" --arg smoke_source_sha256 "$SMOKE_SOURCE_SHA256" --arg smoke_source_base64 "$SMOKE_SOURCE_BASE64" '
   ($template | split("\n") | map(
     select(length > 0)
     | reduce (env | to_entries[] | select(.key | startswith("BUKAE_SSM_"))) as $item
@@ -532,4 +570,11 @@ jq -cn --arg template "$commands_template" --arg smoke_source_sha256 "$SMOKE_SOU
     | gsub("__SMOKE_SOURCE_SHA256__"; $smoke_source_sha256)
     | gsub("__SMOKE_SOURCE_BASE64__"; $smoke_source_base64)
   ) | {commands: .})
-'
+')
+
+if [[ "$LOCAL_RUNNER_MODE" == true ]]; then
+  rendered_script=$(jq -r '.commands | join("\n")' <<<"$rendered_commands")
+  exec bash -c "$rendered_script"
+fi
+
+printf '%s\n' "$rendered_commands"

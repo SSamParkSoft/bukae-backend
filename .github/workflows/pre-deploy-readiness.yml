@@ -8,6 +8,9 @@ on:
       - 'api-server/src/test/java/com/java/bukae/project/workflow/TemporalRuntimeDiagnosticsTest.java'
       - 'scripts/build_api_ssm_parameters.sh'
       - 'scripts/check_deploy_api_workflow.sh'
+      - 'ops/lightsail/check-dispatchable-zero.sql'
+      - 'ops/lightsail/check-dispatchable-zero.sh'
+      - 'tests/scripts/test_lightsail_runtime_gates.sh'
       - '.github/workflows/pre-deploy-readiness.yml'
 
 permissions:
@@ -31,5 +34,8 @@ jobs:
         working-directory: api-server
         run: ./gradlew --no-daemon test --tests 'com.java.bukae.project.workflow.TemporalRuntimeDiagnosticsTest.springApplicationEventDeliveryRefreshesReadinessAfterWorkerStart'
 
-      - name: Verify SSM readiness contract
+      - name: Verify deployment readiness contract
         run: bash scripts/check_deploy_api_workflow.sh
+
+      - name: Verify Lightsail stale-dispatch gate
+        run: bash tests/scripts/test_lightsail_runtime_gates.sh
