@@ -45,13 +45,13 @@ class TemporalDispatchReadinessHealthIndicatorTest {
         ReferenceAnalysisDispatchReadiness readiness = new ReferenceAnalysisDispatchReadiness(properties);
         Instant observedAt = Instant.parse("2026-08-19T04:00:00Z");
         readiness.block(
-                "AI_POLLER_NOT_READY",
+                "BACKEND_POLLER_NOT_READY",
                 true,
                 ReferenceAnalysisDispatchReadiness.SystemInfoStatus.PASS,
                 List.of(new ReferenceAnalysisDispatchReadiness.QueueObservation(
-                        "reference-intelligence-analysis",
+                        "reference-intelligence-persistence",
                         "ACTIVITY",
-                        "AI",
+                        "BACKEND",
                         true,
                         ReferenceAnalysisDispatchReadiness.ObservationStatus.PASS,
                         true,

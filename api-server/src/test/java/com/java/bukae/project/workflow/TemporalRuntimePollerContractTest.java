@@ -20,7 +20,7 @@ import static org.mockito.Mockito.when;
 class TemporalRuntimePollerContractTest {
 
     @Test
-    void activityPollerWithinThirtySecondsIsAuthoritative() {
+    void backendActivityPollerWithinThirtySecondsIsAuthoritative() {
         WorkflowServiceStubs stubs = mock(WorkflowServiceStubs.class);
         WorkflowServiceGrpc.WorkflowServiceBlockingStub blockingStub = mock(WorkflowServiceGrpc.WorkflowServiceBlockingStub.class);
         when(stubs.blockingStub()).thenReturn(blockingStub);
@@ -32,13 +32,13 @@ class TemporalRuntimePollerContractTest {
 
         assertThat(diagnostics.hasFreshPoller(
                 stubs,
-                "reference-intelligence-analysis",
+                "reference-intelligence-persistence",
                 TaskQueueType.TASK_QUEUE_TYPE_ACTIVITY
         )).isTrue();
     }
 
     @Test
-    void activityPollerOlderThanThirtySecondsBlocksCapability() {
+    void backendActivityPollerOlderThanThirtySecondsBlocksCapability() {
         WorkflowServiceStubs stubs = mock(WorkflowServiceStubs.class);
         WorkflowServiceGrpc.WorkflowServiceBlockingStub blockingStub = mock(WorkflowServiceGrpc.WorkflowServiceBlockingStub.class);
         when(stubs.blockingStub()).thenReturn(blockingStub);
@@ -50,7 +50,7 @@ class TemporalRuntimePollerContractTest {
 
         assertThat(diagnostics.hasFreshPoller(
                 stubs,
-                "reference-intelligence-analysis",
+                "reference-intelligence-persistence",
                 TaskQueueType.TASK_QUEUE_TYPE_ACTIVITY
         )).isFalse();
     }

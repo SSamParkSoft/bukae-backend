@@ -91,7 +91,6 @@ class TemporalRuntimeDiagnosticsTest {
         when(blockingStub.getSystemInfo(any())).thenReturn(GetSystemInfoResponse.newBuilder().build());
         when(blockingStub.describeTaskQueue(any()))
                 .thenReturn(pollerResponse(Instant.now()))
-                .thenReturn(pollerResponse(Instant.now()))
                 .thenReturn(pollerResponse(Instant.now()));
         TemporalRuntimeDiagnostics diagnostics = diagnostics(properties, readiness, startup, stubs);
 
@@ -127,7 +126,7 @@ class TemporalRuntimeDiagnosticsTest {
     }
 
     @Test
-    void readinessSnapshotReportsRequiredQueuePollerEvidence() {
+    void readinessSnapshotReportsBackendQueuePollerEvidence() {
         TemporalWorkflowProperties properties = enabledProperties();
         ReferenceAnalysisDispatchReadiness readiness = new ReferenceAnalysisDispatchReadiness(properties);
         TemporalWorkerStartup startup = mock(TemporalWorkerStartup.class);
@@ -140,24 +139,22 @@ class TemporalRuntimeDiagnosticsTest {
         when(blockingStub.getSystemInfo(any())).thenReturn(GetSystemInfoResponse.newBuilder().build());
         when(blockingStub.describeTaskQueue(any()))
                 .thenReturn(noPollerResponse())
-                .thenReturn(pollerResponse(Instant.now().minusSeconds(31)))
-                .thenReturn(pollerResponse(Instant.now().minusSeconds(5)));
+                .thenReturn(pollerResponse(Instant.now().minusSeconds(31)));
         TemporalRuntimeDiagnostics diagnostics = diagnostics(properties, readiness, startup, stubs);
 
         diagnostics.refreshDispatchReadiness();
 
-        assertThat(readiness.snapshot().code()).isEqualTo("AI_POLLER_NOT_READY");
+        assertThat(readiness.snapshot().code()).isEqualTo("BACKEND_POLLER_NOT_READY");
         assertThat(readiness.snapshot().backendWorkerStarted()).isTrue();
         assertThat(readiness.snapshot().temporalGetSystemInfo())
                 .isEqualTo(ReferenceAnalysisDispatchReadiness.SystemInfoStatus.PASS);
-        assertThat(readiness.snapshot().queueObservations()).hasSize(3);
+        assertThat(readiness.snapshot().queueObservations()).hasSize(2);
         assertThat(readiness.snapshot().queueObservations().get(0).observationStatus())
                 .isEqualTo(ReferenceAnalysisDispatchReadiness.ObservationStatus.PASS);
         assertThat(readiness.snapshot().queueObservations().get(0).pollerSeen()).isFalse();
         assertThat(readiness.snapshot().queueObservations().get(0).latestLastAccessAt()).isNull();
         assertThat(readiness.snapshot().queueObservations().get(1).fresh()).isFalse();
         assertThat(readiness.snapshot().queueObservations().get(1).latestLastAccessAt()).isNotNull();
-        assertThat(readiness.snapshot().queueObservations().get(2).fresh()).isTrue();
     }
 
     @Test

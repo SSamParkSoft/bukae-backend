@@ -129,7 +129,7 @@ grep -Fq 'API_DEPLOY_READINESS_QUEUE' "$PARAMETER_BUILDER" || fail "readiness qu
 for readiness_field in queueName queueType owner readinessRequired observationStatus pollerSeen fresh latestLastAccessAt cutoffAt; do
   grep -Fq "$readiness_field" "$PARAMETER_BUILDER" || fail "readiness diagnostic field is missing: $readiness_field"
 done
-for readiness_queue in reference-intelligence-lifecycle reference-intelligence-persistence reference-intelligence-analysis; do
+for readiness_queue in reference-intelligence-lifecycle reference-intelligence-persistence; do
   grep -Fq "$readiness_queue" "$PARAMETER_BUILDER" || fail "required readiness queue is missing: $readiness_queue"
 done
 grep -Fq 'VALID_OBSERVATIONS = {"PASS", "QUERY_ERROR", "NOT_ATTEMPTED"}' "$PARAMETER_BUILDER" || fail "readiness observation status enum is missing"
@@ -354,7 +354,6 @@ payload = {
                 "queues": [
                     {"queueName": "reference-intelligence-lifecycle", "queueType": "WORKFLOW", "owner": "BACKEND", "readinessRequired": True, "observationStatus": "NOT_ATTEMPTED", "pollerSeen": False, "fresh": False, "latestLastAccessAt": None, "cutoffAt": "2026-08-19T08:45:14.123Z"},
                     {"queueName": "reference-intelligence-persistence", "queueType": "ACTIVITY", "owner": "BACKEND", "readinessRequired": True, "observationStatus": "NOT_ATTEMPTED", "pollerSeen": False, "fresh": False, "latestLastAccessAt": None, "cutoffAt": "2026-08-19T08:45:14.123Z"},
-                    {"queueName": "reference-intelligence-analysis", "queueType": "ACTIVITY", "owner": "AI", "readinessRequired": True, "observationStatus": "NOT_ATTEMPTED", "pollerSeen": False, "fresh": False, "latestLastAccessAt": None, "cutoffAt": "2026-08-19T08:45:14.123Z"},
                 ],
             },
         },
@@ -403,7 +402,7 @@ REFERENCE_READINESS_BODY_FILE=
 wait "$fixture_pid"
 fixture_pid=
 
-readiness_v3_up_fixture='{"status":"UP","components":{"temporalDispatchReadiness":{"status":"UP","details":{"code":"TEMPORAL_DISPATCH_READY","masterGate":true,"referenceV2Gate":true,"latch":true,"observedAt":"2026-08-19T08:45:44.123Z","backendWorkerStarted":true,"temporalGetSystemInfo":"PASS","queues":[{"queueName":"reference-intelligence-lifecycle","queueType":"WORKFLOW","owner":"BACKEND","readinessRequired":true,"observationStatus":"PASS","pollerSeen":true,"fresh":true,"latestLastAccessAt":"2026-08-19T08:45:39.123Z","cutoffAt":"2026-08-19T08:45:14.123Z"},{"queueName":"reference-intelligence-persistence","queueType":"ACTIVITY","owner":"BACKEND","readinessRequired":true,"observationStatus":"PASS","pollerSeen":true,"fresh":true,"latestLastAccessAt":"2026-08-19T08:45:39.123Z","cutoffAt":"2026-08-19T08:45:14.123Z"},{"queueName":"reference-intelligence-analysis","queueType":"ACTIVITY","owner":"AI","readinessRequired":true,"observationStatus":"PASS","pollerSeen":true,"fresh":true,"latestLastAccessAt":"2026-08-19T08:45:39.123Z","cutoffAt":"2026-08-19T08:45:14.123Z"}]}}}}'
+readiness_v3_up_fixture='{"status":"UP","components":{"temporalDispatchReadiness":{"status":"UP","details":{"code":"TEMPORAL_DISPATCH_READY","masterGate":true,"referenceV2Gate":true,"latch":true,"observedAt":"2026-08-19T08:45:44.123Z","backendWorkerStarted":true,"temporalGetSystemInfo":"PASS","queues":[{"queueName":"reference-intelligence-lifecycle","queueType":"WORKFLOW","owner":"BACKEND","readinessRequired":true,"observationStatus":"PASS","pollerSeen":true,"fresh":true,"latestLastAccessAt":"2026-08-19T08:45:39.123Z","cutoffAt":"2026-08-19T08:45:14.123Z"},{"queueName":"reference-intelligence-persistence","queueType":"ACTIVITY","owner":"BACKEND","readinessRequired":true,"observationStatus":"PASS","pollerSeen":true,"fresh":true,"latestLastAccessAt":"2026-08-19T08:45:39.123Z","cutoffAt":"2026-08-19T08:45:14.123Z"}]}}}}'
 if jq -r '.commands[]' <<<"$parameters_json" | grep -Eq '(^|[[:space:]])jq([[:space:]]|$)'; then
   fail "emitted deployment command still requires jq at runtime"
 fi
@@ -446,8 +445,8 @@ PATH="$runtime_bin" python3 "$readiness_parser_file" "$readiness_up_body_file" >
   || fail "emitted Python readiness parser rejected valid UP fixture"
 grep -Fq 'API_DEPLOY_READINESS_SNAPSHOT code=TEMPORAL_DISPATCH_READY' "$runtime_bin/up.markers" \
   || fail "emitted Python readiness parser did not produce the UP snapshot marker"
-[[ "$(grep -Fc 'API_DEPLOY_READINESS_QUEUE queueName=' "$runtime_bin/up.markers")" -eq 3 ]] \
-  || fail "emitted Python readiness parser did not produce all three queue markers"
+[[ "$(grep -Fc 'API_DEPLOY_READINESS_QUEUE queueName=' "$runtime_bin/up.markers")" -eq 2 ]] \
+  || fail "emitted Python readiness parser did not produce both Backend queue markers"
 PATH="$runtime_bin" python3 "$readiness_up_check_file" "$readiness_up_body_file" \
   || fail "emitted Python UP check rejected valid UP fixture"
 printf '%s' "$fixture_body" > "$readiness_up_body_file"

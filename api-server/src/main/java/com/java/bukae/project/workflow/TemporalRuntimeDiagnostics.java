@@ -191,14 +191,6 @@ public class TemporalRuntimeDiagnostics implements ApplicationListener<TemporalW
                 "BACKEND",
                 observedAt
         ));
-        observations.add(observeQueue(
-                stubs,
-                properties.getReferenceIntelligenceAnalysisTaskQueue(),
-                "ACTIVITY",
-                "AI",
-                observedAt
-        ));
-
         boolean queryError = observations.stream()
                 .anyMatch(observation -> observation.observationStatus()
                         == ReferenceAnalysisDispatchReadiness.ObservationStatus.QUERY_ERROR);
@@ -215,7 +207,7 @@ public class TemporalRuntimeDiagnostics implements ApplicationListener<TemporalW
             );
         } else if (!allFresh) {
             dispatchReadiness.block(
-                    "AI_POLLER_NOT_READY",
+                    "BACKEND_POLLER_NOT_READY",
                     true,
                     systemInfoStatus,
                     observations,
@@ -315,12 +307,6 @@ public class TemporalRuntimeDiagnostics implements ApplicationListener<TemporalW
                         properties.getReferenceIntelligencePersistenceTaskQueue(),
                         "ACTIVITY",
                         "BACKEND",
-                        cutoff
-                ),
-                notAttempted(
-                        properties.getReferenceIntelligenceAnalysisTaskQueue(),
-                        "ACTIVITY",
-                        "AI",
                         cutoff
                 )
         );
