@@ -86,7 +86,10 @@ grep -Fq 'exec 9>&- || true' "$PARAMETER_BUILDER" || fail "lock descriptor clean
 grep -Fq 'SMOKE_SOURCE="$ROOT_DIR/ops/monitoring/smoke-check.sh"' "$PARAMETER_BUILDER" || fail "tracked smoke source is missing"
 grep -Fq 'SMOKE_SOURCE="/usr/local/lib/bukae/monitoring/smoke-check.sh"' "$PARAMETER_BUILDER" || fail "installed smoke companion path is missing"
 grep -Fq 'SMOKE_SOURCE_SHA256=$(sha256sum "$SMOKE_SOURCE"' "$PARAMETER_BUILDER" || fail "source digest preflight is missing"
-grep -Fq 'SMOKE_SOURCE_BASE64=$(base64 < "$SMOKE_SOURCE"' "$PARAMETER_BUILDER" || fail "source base64 preflight is missing"
+grep -Fq 'SMOKE_PATH=/usr/local/lib/bukae/monitoring/smoke-check.sh' "$PARAMETER_BUILDER" || fail "runtime smoke companion path is missing"
+if grep -Fq 'SMOKE_SOURCE_BASE64' "$PARAMETER_BUILDER" || grep -Fq '/home/ubuntu/monitoring' "$PARAMETER_BUILDER"; then
+  fail "runtime helper must verify the installed smoke companion without staging a second copy"
+fi
 grep -Fq 'TEMPORAL_READINESS_PATH=/usr/local/sbin/bukae-temporal-only-readiness' "$PARAMETER_BUILDER" || fail "Temporal readiness preflight path is missing"
 grep -Fq 'TEMPORAL_PRECHECK_ATTEMPTS=8' "$PARAMETER_BUILDER" || fail "Temporal readiness preflight bound is missing"
 grep -Fq 'timeout 15s "${TEMPORAL_READINESS_PATH}"' "$PARAMETER_BUILDER" || fail "Temporal readiness timeout is missing"
@@ -470,9 +473,6 @@ jq -e '
     and any($commands[]; contains("Backend deployment lock acquired"))
     and any($commands[]; contains("SMOKE_CHECK_SOURCE_SYNC=PASS"))
     and any($commands[]; contains("SMOKE_CHECK_SOURCE_SYNC=FAIL reason=PROVENANCE"))
-    and any($commands[]; contains("SMOKE_CHECK_SOURCE_SYNC=STAGED"))
-    and any($commands[]; contains("SMOKE_CHECK_SOURCE_SYNC=STAGED_SHA256_VERIFIED"))
-    and any($commands[]; contains("SMOKE_CHECK_SOURCE_SYNC=INSTALLED_SHA256_VERIFIED"))
     and any($commands[]; contains("SMOKE_CHECK_SOURCE_SYNC=INVOKING"))
     and any($commands[]; contains("APP_TEMPORAL_DISPATCH_ENABLED=true"))
     and any($commands[]; contains("APP_TEMPORAL_REFERENCE_V2_ENABLED=true"))
@@ -493,13 +493,9 @@ jq -e '
     and any($commands[]; contains("/actuator/health/liveness"))
     and any($commands[]; contains("/actuator/health/reference-analysis"))
     and any($commands[]; contains("REFERENCE_ANALYSIS_READINESS=BLOCKED"))
-    and any($commands[]; contains("/home/ubuntu/monitoring/smoke-check.sh"))
-    and any($commands[]; contains("stat -c"))
-    and any($commands[]; contains("base64 --decode"))
+    and any($commands[]; contains("/usr/local/lib/bukae/monitoring/smoke-check.sh"))
     and any($commands[]; contains("sha256sum"))
-    and any($commands[]; contains("chown"))
-    and any($commands[]; contains("chmod 0755"))
-    and any($commands[]; contains("mv -f"))
+    and ([$commands[] | select(contains("/home/ubuntu/monitoring/smoke-check.sh"))] | length == 0)
     and any($commands[]; contains("API_IMAGE_RETENTION=PASS removed_image_count=${API_IMAGES_REMOVED}"))
     and any($commands[]; contains("API_IMAGE_RETENTION_SAME_IMAGE=PASS removed_image_count=0"))
     and any($commands[]; contains("API_IMAGE_RETENTION=BLOCKED reason=RUNNING_IMAGE_MISMATCH"))
@@ -531,9 +527,6 @@ temporal_precheck_index=$(command_index 'TEMPORAL_PRECHECK=PASS')
 api_stop_index=$(command_index 'sudo docker stop bukae-api-server')
 quarantine_index=$(command_index 'API_DEPLOY_PREVIOUS_QUARANTINED name=')
 api_start_index=$(command_index '--env-file "$API_RUNTIME_ENV_PATH"')
-stage_index=$(command_index 'SMOKE_CHECK_SOURCE_SYNC=STAGED')
-staged_digest_index=$(command_index 'SMOKE_CHECK_SOURCE_SYNC=STAGED_SHA256_VERIFIED')
-installed_digest_index=$(command_index 'SMOKE_CHECK_SOURCE_SYNC=INSTALLED_SHA256_VERIFIED')
 smoke_invocation_marker='SMOKE_CHECK_SOURCE_SYNC=INVOKING'
 smoke_index=$(command_index "$smoke_invocation_marker")
 retention_index=$(command_index 'API_IMAGE_RETENTION=PASS removed_image_count=${API_IMAGES_REMOVED}')
@@ -551,9 +544,9 @@ rollback_restored_index=$(command_index 'API_DEPLOY_ROLLBACK_RESTORED')
 previous_remove_index=$(command_index_last 'API_DEPLOY_PREVIOUS_REMOVED container=')
 image_remove_index=$(command_index 'sudo docker image rm "$OLD_IMAGE"')
 [[ "$(grep -Ec 'fail_api_deploy (start_command|docker_health|api_liveness|reference_readiness)' "$PARAMETER_BUILDER")" == "4" ]] || fail "all four deployment failure sites must use the common rollback path"
-[[ -n "$lock_index" && -n "$health_index" && -n "$readiness_index" && -n "$readiness_body_index" && -n "$readiness_marker_index" && -n "$readiness_parser_failure_index" && -n "$temporal_precheck_index" && -n "$api_stop_index" && -n "$quarantine_index" && -n "$api_start_index" && -n "$start_failure_index" && -n "$health_failure_index" && -n "$liveness_index" && -n "$liveness_failure_index" && -n "$reference_failure_index" && -n "$rollback_index" && -n "$rollback_remove_index" && -n "$removal_check_index" && -n "$previous_state_index" && -n "$first_deploy_index" && -n "$rollback_restored_index" && -n "$stage_index" && -n "$staged_digest_index" && -n "$installed_digest_index" && -n "$smoke_index" && -n "$retention_index" && -n "$previous_remove_index" && -n "$image_remove_index" ]] || fail "source-sync ordering markers are missing"
-(( lock_index < temporal_precheck_index && temporal_precheck_index < api_stop_index && api_stop_index <= quarantine_index && quarantine_index < api_start_index && api_start_index < health_index && health_index < readiness_body_index && readiness_body_index < readiness_marker_index && readiness_marker_index < readiness_index && readiness_parser_failure_index < reference_failure_index && readiness_index < stage_index && stage_index < staged_digest_index && staged_digest_index < installed_digest_index && installed_digest_index < smoke_index && smoke_index < image_remove_index && image_remove_index < previous_remove_index && previous_remove_index < retention_index )) || fail "source-sync command order is invalid"
-(( rollback_index < rollback_remove_index && rollback_remove_index < removal_check_index && removal_check_index < previous_state_index && previous_state_index < first_deploy_index && rollback_index < api_start_index && api_start_index <= start_failure_index && health_index < health_failure_index && health_index < liveness_index && liveness_index <= liveness_failure_index && liveness_index < readiness_index && readiness_index <= reference_failure_index && reference_failure_index < stage_index && rollback_restored_index > rollback_index )) || fail "health/readiness rollback control order is invalid"
+[[ -n "$lock_index" && -n "$health_index" && -n "$readiness_index" && -n "$readiness_body_index" && -n "$readiness_marker_index" && -n "$readiness_parser_failure_index" && -n "$temporal_precheck_index" && -n "$api_stop_index" && -n "$quarantine_index" && -n "$api_start_index" && -n "$start_failure_index" && -n "$health_failure_index" && -n "$liveness_index" && -n "$liveness_failure_index" && -n "$reference_failure_index" && -n "$rollback_index" && -n "$rollback_remove_index" && -n "$removal_check_index" && -n "$previous_state_index" && -n "$first_deploy_index" && -n "$rollback_restored_index" && -n "$smoke_index" && -n "$retention_index" && -n "$previous_remove_index" && -n "$image_remove_index" ]] || fail "smoke companion ordering markers are missing"
+(( lock_index < temporal_precheck_index && temporal_precheck_index < api_stop_index && api_stop_index <= quarantine_index && quarantine_index < api_start_index && api_start_index < health_index && health_index < readiness_body_index && readiness_body_index < readiness_marker_index && readiness_marker_index < readiness_index && readiness_parser_failure_index < reference_failure_index && readiness_index < smoke_index && smoke_index < image_remove_index && image_remove_index < previous_remove_index && previous_remove_index < retention_index )) || fail "smoke companion command order is invalid"
+(( rollback_index < rollback_remove_index && rollback_remove_index < removal_check_index && removal_check_index < previous_state_index && previous_state_index < first_deploy_index && rollback_index < api_start_index && api_start_index <= start_failure_index && health_index < health_failure_index && health_index < liveness_index && liveness_index <= liveness_failure_index && liveness_index < readiness_index && readiness_index <= reference_failure_index && reference_failure_index < smoke_index && rollback_restored_index > rollback_index )) || fail "health/readiness rollback control order is invalid"
 [[ "$(jq -r --arg marker "$smoke_invocation_marker" '[.commands[] | select(contains($marker))] | length' <<<"$parameters_json")" == "1" ]] || fail "smoke invocation must occur exactly once"
 [[ "$(jq -r '[.commands[] | select(contains("API_IMAGE_RETENTION=PASS removed_image_count=${API_IMAGES_REMOVED}"))] | length' <<<"$parameters_json")" == "1" ]] || fail "API image retention must occur exactly once"
 
