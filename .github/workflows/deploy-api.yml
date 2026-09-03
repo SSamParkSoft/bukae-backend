@@ -158,6 +158,24 @@ jobs:
           [[ "$(sudo /usr/bin/sha256sum "$helper_target" | awk '{print $1}')" = "$helper_sha256" ]]
           [[ "$(sudo /usr/bin/sha256sum "$smoke_target" | awk '{print $1}')" = "$smoke_sha256" ]]
           sudo systemctl daemon-reload
+      - name: Validate runtime input presence
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          required=(
+            API_JAVA_MAX_RAM_PERCENTAGE DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD TEMPORAL_TARGET_HOST
+            APP_INTERNAL_WORKER_PROGRESS_TOKEN APP_JWT_SECRET APP_REFRESH_TOKEN_PEPPER APP_COOKIE_SIGNING_SECRET
+            GOOGLE_LOGIN_CLIENT_ID GOOGLE_LOGIN_CLIENT_SECRET SLACK_WEBHOOK_URL SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY
+            APP_TOSS_CLIENT_KEY APP_TOSS_SECRET_KEY APP_BILLING_KEY_ENCRYPTION_KEY APP_ACCOUNT_IDENTITY_PEPPER
+            OAUTH_REDIRECT_URIS APP_BILLING_RETURN_BASE_URL SUPABASE_BUCKET_NAME CREDIT_INITIAL_GRANT
+            CREDIT_ANALYSIS_1M CREDIT_GENERATION_1M CREDIT_ANALYSIS_2M CREDIT_GENERATION_2M CREDIT_ANALYSIS_3M
+            CREDIT_GENERATION_3M CREDIT_REFERENCE_ANALYSIS_1M CREDIT_REFERENCE_ANALYSIS_2M CREDIT_REFERENCE_ANALYSIS_3M
+            CREDIT_REFERENCE_PROMPT_UNLOCK CREDIT_REFERENCE_REPORT_UNLOCK BILLING_PURCHASE_ENABLED BILLING_PAYMENT_ADAPTER
+          )
+          for name in "${required[@]}"; do
+            [[ -n "${!name:-}" ]] || { echo "Missing runtime input: ${name}"; exit 1; }
+          done
       - name: Validate runtime inputs and deploy immutable image
         if: vars.API_CUTOVER_ENABLED == 'true'
         shell: bash
