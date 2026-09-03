@@ -50,6 +50,7 @@ jobs:
 
   deploy:
     needs: build
+    if: github.ref == 'refs/heads/main' && vars.API_CD_ENABLED == 'true'
     runs-on: [self-hosted, Linux, X64, bukae-production-deploy]
     environment: production
     env:
@@ -158,6 +159,7 @@ jobs:
           sudo test "$(sha256sum "$smoke_target" | awk '{print $1}')" = "$smoke_sha256"
           sudo systemctl daemon-reload
       - name: Validate runtime inputs and deploy immutable image
+        if: vars.API_CUTOVER_ENABLED == 'true'
         shell: bash
         run: |
           set -euo pipefail

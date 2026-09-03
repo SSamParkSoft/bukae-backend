@@ -18,6 +18,11 @@ if grep -Eq '^  test-api:$|^[[:space:]]+needs:[[:space:]]*test-api' "$WORKFLOW_F
 fi
 grep -Eq '^  build:$' "$WORKFLOW_FILE" || fail "hosted build job is missing"
 grep -Eq '^  deploy:$' "$WORKFLOW_FILE" || fail "self-hosted deploy job is missing"
+grep -Fq "if: github.ref == 'refs/heads/main' && vars.API_CD_ENABLED == 'true'" "$WORKFLOW_FILE" || fail "deploy job must be restricted to protected main and API_CD_ENABLED"
+deploy_job_header=$(sed -n '/^  deploy:/,/^    steps:/p' "$WORKFLOW_FILE")
+if grep -Fq 'API_CUTOVER_ENABLED' <<<"$deploy_job_header"; then
+  fail "API_CUTOVER_ENABLED must not be a deploy-job condition"
+fi
 grep -Fq 'runs-on: ubuntu-latest' "$WORKFLOW_FILE" || fail "build must remain GitHub-hosted"
 grep -Fq 'runs-on: [self-hosted, Linux, X64, bukae-production-deploy]' "$WORKFLOW_FILE" || fail "deploy runner labels are incomplete"
 grep -Fq 'environment: production' "$WORKFLOW_FILE" || fail "production environment gate is missing"
@@ -39,6 +44,14 @@ if grep -Eqi 'bukae-ai|install-layout|actions\.runner|bukae-github-runner' "$WOR
   fail "Backend deployment may not install AI assets or manage the runner unit"
 fi
 grep -Fq '/usr/local/sbin/bukae-deploy-api "${{ needs.build.outputs.image_ref }}"' "$WORKFLOW_FILE" || fail "fixed root deploy target is missing"
+grep -Fq 'if: vars.API_CUTOVER_ENABLED == '"'"'true'"'"'' "$WORKFLOW_FILE" || fail "API helper rollout must be cutover-gated"
+install_line=$(grep -nF 'name: Install fixed API deployment assets' "$WORKFLOW_FILE" | cut -d: -f1)
+rollout_line=$(grep -nF 'name: Validate runtime inputs and deploy immutable image' "$WORKFLOW_FILE" | cut -d: -f1)
+[[ -n "$install_line" && -n "$rollout_line" && "$install_line" -lt "$rollout_line" ]] || fail "asset install must precede API rollout"
+install_block=$(sed -n "${install_line},$((rollout_line - 1))p" "$WORKFLOW_FILE")
+if grep -Eqi 'docker (pull|run|compose)|sudo --preserve-env=.*bukae-deploy-api|container (start|run)|supabase|temporal' <<<"$install_block"; then
+  fail "asset installation must not pull images, invoke the helper, start containers, or access Supabase/Temporal"
+fi
 grep -Fq 'sudo --preserve-env="$preserve_env"' "$WORKFLOW_FILE" || fail "fixed preserve-env contract is missing"
 grep -Fq -- "- 'ops/monitoring/smoke-check.sh'" "$WORKFLOW_FILE" || fail "workflow must deploy its installed monitoring companion"
 grep -Fq -- "- 'scripts/build_api_ssm_parameters.sh'" "$WORKFLOW_FILE" || fail "workflow does not trigger for smoke builder"
