@@ -5,16 +5,16 @@ on:
   pull_request:
     paths:
       - 'ops/monitoring/**'
-      - 'scripts/build_monitoring_observability_ssm_parameters.sh'
+      - 'scripts/deploy-monitoring-on-runner.sh'
       - 'scripts/check_deploy_monitoring_observability_workflow.sh'
       - 'scripts/test_alloy_worker_observability_contract.sh'
       - 'scripts/test_loki_readiness.sh'
+      - 'ops/monitoring/sudoers/bukae-deploy-monitoring-runner'
       - '.github/workflows/deploy-monitoring-observability.yml'
   push:
     branches: [ "main" ]
     paths:
       - 'ops/monitoring/**'
-      - 'scripts/build_monitoring_observability_ssm_parameters.sh'
       - 'scripts/check_deploy_monitoring_observability_workflow.sh'
       - 'scripts/test_alloy_worker_observability_contract.sh'
       - 'scripts/test_loki_readiness.sh'
@@ -51,7 +51,7 @@ jobs:
             exit 0
           fi
           changes=$(git diff --name-only "$BEFORE" "$GITHUB_SHA") || { echo 'apply=true' >> "$GITHUB_OUTPUT"; exit 0; }
-          if grep -Eq '^(ops/monitoring/|scripts/build_monitoring_observability_ssm_parameters.sh$|\.github/workflows/deploy-monitoring-observability.yml$)' <<< "$changes"; then
+          if grep -Eq '^(ops/monitoring/|scripts/deploy-monitoring-on-runner.sh$|\.github/workflows/deploy-monitoring-observability.yml$)' <<< "$changes"; then
             echo 'apply=true' >> "$GITHUB_OUTPUT"
           else
             echo 'apply=false' >> "$GITHUB_OUTPUT"
@@ -65,47 +65,32 @@ jobs:
       - run: bash scripts/test_loki_readiness.sh
       - run: bash scripts/check_deploy_monitoring_observability_workflow.sh
       - run: jq -e . ops/monitoring/grafana/dashboards/bukae-failure-investigation.json >/dev/null
-      - run: bash -n scripts/build_monitoring_observability_ssm_parameters.sh scripts/check_deploy_monitoring_observability_workflow.sh
+      - run: bash -n scripts/deploy-monitoring-on-runner.sh scripts/check_deploy_monitoring_observability_workflow.sh
       - run: git diff --check
 
   apply-monitoring:
-    if: github.event_name != 'pull_request' && needs.classify.outputs.apply == 'true'
+    if: github.ref == 'refs/heads/main' && vars.MONITORING_CD_ENABLED == 'true' && needs.classify.outputs.apply == 'true'
     needs: [classify, verify]
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, bukae-production-deploy]
+    environment: production
     steps:
       - uses: actions/checkout@v4
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ secrets.AWS_REGION }}
-      - name: Apply monitoring artifacts through SSM
-        env:
-          EC2_API_INSTANCE_ID: ${{ secrets.EC2_API_INSTANCE_ID }}
+      - name: Stage monitoring assets
         run: |
           set -euo pipefail
-          PARAMETERS_FILE=$(mktemp)
-          REQUEST_FILE=$(mktemp)
-          trap 'rm -f "$PARAMETERS_FILE" "$REQUEST_FILE"' EXIT
-          scripts/build_monitoring_observability_ssm_parameters.sh > "$PARAMETERS_FILE"
-          jq -e '.commands | type == "array" and length > 0 and all(.[]; type == "string" and length > 0 and length <= 4096)' "$PARAMETERS_FILE" >/dev/null
-          jq -cn --arg instance_id "$EC2_API_INSTANCE_ID" --slurpfile parameters "$PARAMETERS_FILE" \
-            '{DocumentName:"AWS-RunShellScript",Targets:[{Key:"instanceids",Values:[$instance_id]}],Comment:"Deploy monitoring observability artifacts",Parameters:$parameters[0]}' \
-            > "$REQUEST_FILE"
-          jq -e '.DocumentName == "AWS-RunShellScript" and (.Targets | length == 1) and (.Parameters.commands | length > 0)' "$REQUEST_FILE" >/dev/null
-          COMMAND_ID=$(aws ssm send-command --cli-input-json "file://$REQUEST_FILE" --query 'Command.CommandId' --output text)
-          [[ -n "$COMMAND_ID" && "$COMMAND_ID" != None && "$COMMAND_ID" != null ]]
-          deadline=$((SECONDS + 420))
-          status=Pending
-          invocation=''
-          while (( SECONDS < deadline )); do
-            invocation=$(timeout 10 aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "$EC2_API_INSTANCE_ID" --output json 2>/dev/null || true)
-            if [[ -n "$invocation" ]]; then status=$(jq -r '.Status // "Pending"' <<< "$invocation"); fi
-            case "$status" in Success|Cancelled|TimedOut|Failed) break ;; esac
-            sleep 5
-          done
-          [[ -n "$invocation" ]] || { echo 'MONITORING_DELIVERY=FAILED reason=SSM_STATUS'; exit 1; }
-          output=$(jq -r '(.StandardOutputContent // "") + "\n" + (.StandardErrorContent // "")' <<< "$invocation")
-          printf '%s\n' "$output" | grep -E '^(ALLOY_AI_WORKER_SOCKET_PROOF|MONITORING_(ARTIFACT_SYNC|DELIVERY|ROLLBACK_INTEGRITY|OBSERVABILITY))=' || true
-          marker_count=$(printf '%s\n' "$output" | grep -Ec '^MONITORING_DELIVERY=(PASS|SKIPPED reason=[A-Z0-9_]+)$' || true)
-          [[ "$status" == Success && "$marker_count" == 1 ]] || exit 1
+          readonly staged_dir=/var/tmp/bukae-monitoring-staged
+          install -d -m 0750 "$staged_dir"
+          cp -a "$GITHUB_WORKSPACE/ops/monitoring/." "$staged_dir/"
+          test -f /etc/bukae-monitoring/compose.env
+          test "$(stat -c '%u:%g:%a' /etc/bukae-monitoring/compose.env)" = '0:0:600'
+      - name: Install and apply monitoring stack
+        run: |
+          set -euo pipefail
+          readonly helper_source="$GITHUB_WORKSPACE/scripts/deploy-monitoring-on-runner.sh"
+          readonly helper_target=/usr/local/sbin/bukae-deploy-monitoring
+          readonly sudoers_source="$GITHUB_WORKSPACE/ops/monitoring/sudoers/bukae-deploy-monitoring-runner"
+          readonly sudoers_target=/etc/sudoers.d/bukae-deploy-monitoring-runner
+          sudo install -o root -g root -m 0750 "$helper_source" "$helper_target"
+          sudo install -o root -g root -m 0440 "$sudoers_source" "$sudoers_target"
+          sudo visudo -cf "$sudoers_target" >/dev/null
+          sudo -n "$helper_target"
