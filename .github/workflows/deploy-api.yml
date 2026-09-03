@@ -185,8 +185,18 @@ jobs:
             APP_ACCOUNT_IDENTITY_PEPPER APP_ACCOUNT_WITHDRAWAL_ENABLED APP_ACCOUNT_WITHDRAWAL_CANARY_USER_IDS
             API_DEPLOY_MIN_AVAILABLE_MB API_DOCKER_MEMORY_LIMIT API_DOCKER_MEMORY_RESERVATION API_DOCKER_MEMORY_SWAP API_DOCKER_LOG_MAX_SIZE API_DOCKER_LOG_MAX_FILE
           )
+          optional_empty=(
+            APP_BILLING_RENEWAL_RECONCILIATION_TARGET_ORDER_ID
+            APP_TEMPORAL_REFERENCE_RECOVERY_REFERENCE_ANALYSIS_ID
+            APP_TEMPORAL_REFERENCE_RECOVERY_CREDIT_EVENT_ID
+            APP_TEMPORAL_REFERENCE_RECOVERY_PAYLOAD_SHA256
+            APP_ACCOUNT_WITHDRAWAL_CANARY_USER_IDS
+          )
           for name in "${required[@]}"; do
-            [[ -n "${!name:-}" ]] || { echo "Missing runtime input: ${name}"; exit 1; }
+            case " ${optional_empty[*]} " in
+              *" ${name} "*) ;;
+              *) [[ -n "${!name:-}" ]] || { echo "Missing runtime input: ${name}"; exit 1; } ;;
+            esac
           done
       - name: Run expanded stale-dispatch gate
         if: vars.STALE_GATE_ENABLED == 'true' || vars.API_CUTOVER_ENABLED == 'true'
@@ -227,8 +237,18 @@ jobs:
             APP_ACCOUNT_IDENTITY_PEPPER APP_ACCOUNT_WITHDRAWAL_ENABLED APP_ACCOUNT_WITHDRAWAL_CANARY_USER_IDS
             API_DEPLOY_MIN_AVAILABLE_MB API_DOCKER_MEMORY_LIMIT API_DOCKER_MEMORY_RESERVATION API_DOCKER_MEMORY_SWAP API_DOCKER_LOG_MAX_SIZE API_DOCKER_LOG_MAX_FILE
           )
+          optional_empty=(
+            APP_BILLING_RENEWAL_RECONCILIATION_TARGET_ORDER_ID
+            APP_TEMPORAL_REFERENCE_RECOVERY_REFERENCE_ANALYSIS_ID
+            APP_TEMPORAL_REFERENCE_RECOVERY_CREDIT_EVENT_ID
+            APP_TEMPORAL_REFERENCE_RECOVERY_PAYLOAD_SHA256
+            APP_ACCOUNT_WITHDRAWAL_CANARY_USER_IDS
+          )
           for name in "${required[@]}"; do
-            [[ -n "${!name:-}" ]] || { echo "Missing runtime input: ${name}"; exit 1; }
+            case " ${optional_empty[*]} " in
+              *" ${name} "*) ;;
+              *) [[ -n "${!name:-}" ]] || { echo "Missing runtime input: ${name}"; exit 1; } ;;
+            esac
           done
           preserve_env=$(IFS=,; echo "${required[*]}")
           sudo --preserve-env="$preserve_env" /usr/local/sbin/bukae-deploy-api "${API_IMAGE}@${{ needs.build.outputs.image_digest }}"
