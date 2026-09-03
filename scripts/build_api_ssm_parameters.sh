@@ -28,12 +28,9 @@ else
   SMOKE_SOURCE="$ROOT_DIR/ops/monitoring/smoke-check.sh"
 fi
 command -v sha256sum >/dev/null 2>&1 || { echo "sha256sum-required" >&2; exit 1; }
-command -v base64 >/dev/null 2>&1 || { echo "base64-required" >&2; exit 1; }
 [[ -f "$SMOKE_SOURCE" ]] || { echo "tracked-smoke-source-missing" >&2; exit 1; }
 SMOKE_SOURCE_SHA256=$(sha256sum "$SMOKE_SOURCE" | awk '{print $1}')
-SMOKE_SOURCE_BASE64=$(base64 < "$SMOKE_SOURCE" | tr -d '\r\n')
 [[ "$SMOKE_SOURCE_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "invalid-smoke-digest" >&2; exit 1; }
-[[ -n "$SMOKE_SOURCE_BASE64" ]] || { echo "empty-smoke-source" >&2; exit 1; }
 
 required_variables=(
   API_IMAGE API_IMAGE_TAG API_IMAGE_REF API_JAVA_MAX_RAM_PERCENTAGE
@@ -95,13 +92,10 @@ exec 9>/var/lock/bukae-deploy.lock
 if ! flock -w 30 9; then echo 'Backend deployment lock acquisition failed'; exit 1; fi
 echo 'Backend deployment lock acquired'
 SMOKE_SOURCE_SHA256='__SMOKE_SOURCE_SHA256__'
-SMOKE_SOURCE_BASE64='__SMOKE_SOURCE_BASE64__'
-SMOKE_DIR=/home/ubuntu/monitoring
-SMOKE_PATH=/home/ubuntu/monitoring/smoke-check.sh
+SMOKE_PATH=/usr/local/lib/bukae/monitoring/smoke-check.sh
 API_RUNTIME_ENV_DIR=/etc/bukae-api-server
 API_RUNTIME_ENV_PATH=${API_RUNTIME_ENV_DIR}/runtime.env
 API_RUNTIME_ENV_TMP=
-SMOKE_TMP=
 REFERENCE_READINESS_BODY_FILE=
 SMOKE_SYNC_PASS='SMOKE_CHECK_SOURCE_SYNC=PASS'
 SMOKE_SYNC_FAIL='SMOKE_CHECK_SOURCE_SYNC=FAIL reason=PROVENANCE'
@@ -469,31 +463,12 @@ if [ "$REFERENCE_READINESS_PASS" != "1" ]; then
   echo 'REFERENCE_ANALYSIS_READINESS=BLOCKED'
   fail_api_deploy reference_readiness
 fi
-[ -f "$SMOKE_PATH" ] || fail_smoke_source_sync
-SMOKE_OWNER=$(sudo stat -c '%u' "$SMOKE_PATH" 2>/dev/null) || fail_smoke_source_sync
-SMOKE_GROUP=$(sudo stat -c '%g' "$SMOKE_PATH" 2>/dev/null) || fail_smoke_source_sync
-printf '%s' "$SMOKE_OWNER" | grep -Eq '^[0-9]+$' || fail_smoke_source_sync
-printf '%s' "$SMOKE_GROUP" | grep -Eq '^[0-9]+$' || fail_smoke_source_sync
-SMOKE_TMP=$(sudo mktemp "$SMOKE_DIR/.smoke-check.sh.XXXXXX" 2>/dev/null) || fail_smoke_source_sync
-printf '%s' "$SMOKE_SOURCE_BASE64" | base64 --decode | sudo tee "$SMOKE_TMP" >/dev/null || fail_smoke_source_sync
-echo 'SMOKE_CHECK_SOURCE_SYNC=STAGED'
-SMOKE_STAGED_SHA=$(sudo sha256sum "$SMOKE_TMP" 2>/dev/null | awk '{print $1}') || fail_smoke_source_sync
-[ "$SMOKE_STAGED_SHA" = "$SMOKE_SOURCE_SHA256" ] || fail_smoke_source_sync
-echo 'SMOKE_CHECK_SOURCE_SYNC=STAGED_SHA256_VERIFIED'
-sudo chmod 0755 "$SMOKE_TMP" || fail_smoke_source_sync
-sudo chown "$SMOKE_OWNER:$SMOKE_GROUP" "$SMOKE_TMP" || fail_smoke_source_sync
-sudo mv -f "$SMOKE_TMP" "$SMOKE_PATH" || fail_smoke_source_sync
-SMOKE_TMP=
-SMOKE_INSTALLED_SHA=$(sudo sha256sum "$SMOKE_PATH" 2>/dev/null | awk '{print $1}') || fail_smoke_source_sync
+[ -x "$SMOKE_PATH" ] || fail_smoke_source_sync
+SMOKE_INSTALLED_SHA=$(sha256sum "$SMOKE_PATH" 2>/dev/null | awk '{print $1}') || fail_smoke_source_sync
 [ "$SMOKE_INSTALLED_SHA" = "$SMOKE_SOURCE_SHA256" ] || fail_smoke_source_sync
-echo 'SMOKE_CHECK_SOURCE_SYNC=INSTALLED_SHA256_VERIFIED'
 printf '%s source_sha256=%s installed_sha256=%s\n' "$SMOKE_SYNC_PASS" "$SMOKE_SOURCE_SHA256" "$SMOKE_INSTALLED_SHA"
-if [ -x "$SMOKE_PATH" ]; then
-  echo 'SMOKE_CHECK_SOURCE_SYNC=INVOKING'
-  "$SMOKE_PATH"
-else
-  fail_smoke_source_sync
-fi
+echo 'SMOKE_CHECK_SOURCE_SYNC=INVOKING'
+"$SMOKE_PATH"
 API_IMAGES_REMOVED=0
 API_IMAGE_REPOSITORY='__API_IMAGE__'
 API_IMAGE_DEPLOYED_REF='__API_IMAGE_REF__'
@@ -559,7 +534,7 @@ echo "API_IMAGE_RETENTION=PASS removed_image_count=${API_IMAGES_REMOVED}"
 COMMANDS
 )
 
-rendered_commands=$(jq -cn --arg template "$commands_template" --arg smoke_source_sha256 "$SMOKE_SOURCE_SHA256" --arg smoke_source_base64 "$SMOKE_SOURCE_BASE64" '
+rendered_commands=$(jq -cn --arg template "$commands_template" --arg smoke_source_sha256 "$SMOKE_SOURCE_SHA256" '
   ($template | split("\n") | map(
     select(length > 0)
     | reduce (env | to_entries[] | select(.key | startswith("BUKAE_SSM_"))) as $item
@@ -568,7 +543,6 @@ rendered_commands=$(jq -cn --arg template "$commands_template" --arg smoke_sourc
          | gsub($placeholder; $item.value)
         )
     | gsub("__SMOKE_SOURCE_SHA256__"; $smoke_source_sha256)
-    | gsub("__SMOKE_SOURCE_BASE64__"; $smoke_source_base64)
   ) | {commands: .})
 ')
 

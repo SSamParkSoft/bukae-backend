@@ -14,6 +14,10 @@ if "$helper" 'example/api@sha256:xyz' >/dev/null 2>&1; then
   fail "malformed immutable image reference was accepted"
 fi
 grep -Fq '/usr/local/lib/bukae/monitoring/smoke-check.sh' "$helper" || fail "fixed smoke companion missing"
+grep -Fq 'SMOKE_PATH=/usr/local/lib/bukae/monitoring/smoke-check.sh' "$helper" || fail "fixed smoke companion runtime path missing"
+if grep -Fq '/home/ubuntu/monitoring' "$helper" || grep -Fq 'SMOKE_SOURCE_BASE64' "$helper"; then
+  fail "helper must verify the installed smoke companion instead of staging a second copy"
+fi
 grep -Fq 'API_RUNTIME_ENV_PATH=${API_RUNTIME_ENV_DIR}/runtime.env' "$helper" || fail "fixed runtime env path missing"
 grep -Fq 'uses: actions/checkout@v4' "$workflow" || fail "self-hosted deployment must check out Backend-owned sources"
 grep -Fq "if: github.ref == 'refs/heads/main' && vars.API_CD_ENABLED == 'true'" "$workflow" || fail "deploy job must require protected main and API_CD_ENABLED"
