@@ -81,8 +81,8 @@ jobs:
           readonly staged_dir=/var/tmp/bukae-monitoring-staged
           install -d -m 0750 "$staged_dir"
           cp -a "$GITHUB_WORKSPACE/ops/monitoring/." "$staged_dir/"
-          test -f /etc/bukae-monitoring/compose.env
-          test "$(stat -c '%u:%g:%a' /etc/bukae-monitoring/compose.env)" = '0:0:600'
+          sudo -n test -f /etc/bukae-monitoring/compose.env
+          test "$(sudo -n stat -c '%u:%g:%a' /etc/bukae-monitoring/compose.env)" = '0:0:600'
       - name: Install and apply monitoring stack
         run: |
           set -euo pipefail

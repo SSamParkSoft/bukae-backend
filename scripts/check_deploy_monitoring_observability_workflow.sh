@@ -18,8 +18,8 @@ need "$WORKFLOW" 'runs-on: [self-hosted, Linux, X64, bukae-production-deploy]'
 need "$WORKFLOW" "vars.MONITORING_CD_ENABLED == 'true'"
 need "$WORKFLOW" 'readonly staged_dir=/var/tmp/bukae-monitoring-staged'
 need "$WORKFLOW" 'cp -a "$GITHUB_WORKSPACE/ops/monitoring/." "$staged_dir/"'
-need "$WORKFLOW" 'test -f /etc/bukae-monitoring/compose.env'
-need "$WORKFLOW" "stat -c '%u:%g:%a' /etc/bukae-monitoring/compose.env"
+need "$WORKFLOW" 'sudo -n test -f /etc/bukae-monitoring/compose.env'
+need "$WORKFLOW" "sudo -n stat -c '%u:%g:%a' /etc/bukae-monitoring/compose.env"
 need "$WORKFLOW" 'readonly helper_target=/usr/local/sbin/bukae-deploy-monitoring'
 need "$WORKFLOW" 'readonly sudoers_target=/etc/sudoers.d/bukae-deploy-monitoring-runner'
 need "$WORKFLOW" 'sudo -n "$helper_target"'
