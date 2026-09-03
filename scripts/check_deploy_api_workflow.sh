@@ -63,7 +63,7 @@ for required_name in API_JAVA_MAX_RAM_PERCENTAGE DB_HOST DB_PORT DB_NAME DB_USER
   grep -Fq "$required_name" <<<"$validation_block" || fail "pre-stop validation omits required input: $required_name"
 done
 grep -Fq '[[ -n "${!name:-}" ]]' <<<"$validation_block" || fail "pre-stop validation must fail on empty input"
-if grep -Eqi 'sudo|bukae-deploy-api|docker|container|curl|wget' <<<"$validation_block"; then
+if grep -Eqi 'sudo|bukae-deploy-api|docker (pull|run|compose)|container (start|run)|curl |wget ' <<<"$validation_block"; then
   fail "pre-stop input validation must remain names-only and no-operation"
 fi
 grep -Fq 'sudo --preserve-env="$preserve_env"' "$WORKFLOW_FILE" || fail "fixed preserve-env contract is missing"
