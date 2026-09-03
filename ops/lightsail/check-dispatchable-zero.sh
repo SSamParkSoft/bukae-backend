@@ -4,7 +4,7 @@ set +x
 
 readonly script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly query_file="${script_dir}/check-dispatchable-zero.sql"
-readonly expected_zero_output=$'common_reference_analysis_dispatches\t0\ncredit_events\t0\nproject_workflow_outbox\t0\nreference_analysis_dispatches\t0\nreference_guide_generation_operations\t0'
+readonly expected_zero_output=$'common_reference_analysis_dispatches\t0\nproject_workflow_outbox\t0\nreference_analysis_dispatches\t0\nreference_guide_generation_operations\t0'
 
 for name in POSTGRES_HOST POSTGRES_PORT POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD; do
   if [[ -z "${!name:-}" ]]; then

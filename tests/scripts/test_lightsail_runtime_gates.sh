@@ -17,9 +17,11 @@ assert_contains "FROM public.project_workflow_outbox" "$query"
 assert_contains "FROM public.reference_analysis_dispatches" "$query"
 assert_contains "FROM public.common_reference_analysis_dispatches" "$query"
 assert_contains "FROM public.reference_guide_generation_operations" "$query"
-assert_contains "FROM public.credit_events" "$query"
 assert_contains "START_RECOVERY_REQUIRED" "$query"
-assert_contains "PARTIALLY_SETTLED" "$query"
+if grep -Fq "credit_events" "$query"; then
+  printf 'credit events must not be part of the Temporal dispatchable-work gate\n' >&2
+  exit 1
+fi
 assert_contains "--no-psqlrc -X -v ON_ERROR_STOP=1 -qAt" "$gate"
 assert_contains "sslmode=require" "$gate"
 
@@ -32,7 +34,6 @@ case "${PSQL_FIXTURE:-zero}" in
   zero)
     printf '%s\n' \
       $'common_reference_analysis_dispatches\t0' \
-      $'credit_events\t0' \
       $'project_workflow_outbox\t0' \
       $'reference_analysis_dispatches\t0' \
       $'reference_guide_generation_operations\t0'
@@ -40,7 +41,6 @@ case "${PSQL_FIXTURE:-zero}" in
   nonzero)
     printf '%s\n' \
       $'common_reference_analysis_dispatches\t0' \
-      $'credit_events\t0' \
       $'project_workflow_outbox\t1' \
       $'reference_analysis_dispatches\t0' \
       $'reference_guide_generation_operations\t0'
