@@ -1,0 +1,2 @@
+Cmnd_Alias BUKAE_MONITORING_DEPLOY = /usr/local/sbin/bukae-deploy-monitoring
+bukae-deploy ALL=(root) NOPASSWD: BUKAE_MONITORING_DEPLOY

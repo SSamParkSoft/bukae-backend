@@ -46,7 +46,13 @@ ops/monitoring/
 
 ## Runtime Assumptions
 
-- Run this stack on the API EC2 host, not on the GPU server.
+- Run this stack on the Lightsail API host, not on the GPU worker host.
+- The self-hosted monitoring workflow installs immutable checkout assets at
+  `/usr/local/lib/bukae/monitoring`. It is independent from API and AI rollout.
+- Keep the Grafana bootstrap settings only in
+  `/etc/bukae-monitoring/compose.env` (`root:root`, mode `0600`). It must contain
+  `GRAFANA_ADMIN_USER=bukae-admin` and `GRAFANA_ADMIN_PASSWORD`; do not place
+  either value in API/AI runtime env files or GitHub Actions secrets.
 - API server actuator metrics are reachable from the monitoring container at `host.docker.internal:18080`.
   The API process itself should stay bound to localhost; the API EC2 host runs a local forwarder from
   `172.17.0.1:18080` to `127.0.0.1:8080` for Prometheus only.
@@ -75,18 +81,16 @@ ops/monitoring/
 ## Start
 
 ```bash
-cd ops/monitoring
-GRAFANA_ADMIN_PASSWORD='<strong-password>' docker compose up -d
+sudo /usr/local/sbin/bukae-deploy-monitoring
 ```
 
 Optional:
 
 ```bash
-PROMETHEUS_RETENTION_TIME=30d \
-GRAFANA_BIND_ADDRESS=127.0.0.1 \
-PROMETHEUS_BIND_ADDRESS=127.0.0.1 \
-GRAFANA_ADMIN_PASSWORD='<strong-password>' \
-docker compose up -d
+sudo docker compose \
+  --env-file /etc/bukae-monitoring/compose.env \
+  --project-name bukae-monitoring \
+  --file /usr/local/lib/bukae/monitoring/docker-compose.yml up -d
 ```
 
 ## Check
