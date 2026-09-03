@@ -280,14 +280,13 @@ INSTANT = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.
 VALID_CODES = {
     "TEMPORAL_NOT_READY", "TEMPORAL_DISABLED", "DISPATCH_MASTER_GATE_DISABLED",
     "REFERENCE_V2_GATE_DISABLED", "BACKEND_WORKER_NOT_READY",
-    "TEMPORAL_FRONTEND_UNAVAILABLE", "AI_POLLER_NOT_READY", "POLL_QUERY_FAILED",
+    "TEMPORAL_FRONTEND_UNAVAILABLE", "BACKEND_POLLER_NOT_READY", "POLL_QUERY_FAILED",
     "TEMPORAL_DISPATCH_READY",
 }
 VALID_OBSERVATIONS = {"PASS", "QUERY_ERROR", "NOT_ATTEMPTED"}
 EXPECTED_QUEUES = {
     ("reference-intelligence-lifecycle", "WORKFLOW", "BACKEND"),
     ("reference-intelligence-persistence", "ACTIVITY", "BACKEND"),
-    ("reference-intelligence-analysis", "ACTIVITY", "AI"),
 }
 
 def is_instant(value):
@@ -339,14 +338,12 @@ try:
         raise ValueError("observed")
     if details["temporalGetSystemInfo"] not in {"PASS", "BLOCKED", "NOT_ATTEMPTED"}:
         raise ValueError("system_info")
-    if not isinstance(queues, list) or len(queues) != 3:
+    if not isinstance(queues, list) or len(queues) != 2:
         raise ValueError("queues")
     if sum(valid_queue(queue, "reference-intelligence-lifecycle", "WORKFLOW", "BACKEND") for queue in queues) != 1:
         raise ValueError("lifecycle")
     if sum(valid_queue(queue, "reference-intelligence-persistence", "ACTIVITY", "BACKEND") for queue in queues) != 1:
         raise ValueError("persistence")
-    if sum(valid_queue(queue, "reference-intelligence-analysis", "ACTIVITY", "AI") for queue in queues) != 1:
-        raise ValueError("analysis")
     if sorted(queue.get("queueName") for queue in queues) != sorted(name for name, _, _ in EXPECTED_QUEUES):
         raise ValueError("queue_names")
     if any(queue.get("observationStatus") == "QUERY_ERROR" for queue in queues) and details["code"] != "POLL_QUERY_FAILED":
