@@ -44,8 +44,8 @@ install -d -o root -g root -m 0750 "$MONITORING_DIR"
 for relative_path in "${REQUIRED_FILES[@]}"; do
   source_path="$STAGED_DIR/$relative_path"
   destination="$MONITORING_DIR/$relative_path"
-  install -d -o root -g root -m 0750 "$(dirname "$destination")"
-  mode=0640
+  install -d -o root -g root -m 0755 "$(dirname "$destination")"
+  mode=0644
   [[ "$relative_path" == smoke-check.sh ]] && mode=0750
   install -o root -g root -m "$mode" "$source_path" "$destination"
   [[ "$(sha256sum "$source_path" | awk '{print $1}')" == "$(sha256sum "$destination" | awk '{print $1}')" ]] || {
