@@ -174,8 +174,17 @@
 - `docs/index.md`
 - gateway 및 DTO 구현
 
-## Common reference analysis P2 계약
+## Common reference analysis execution boundary
 
-- 공개 route는 `POST/GET /api/v1/history/common`이며, 요청은 `{items:[{itemType:PROJECT|REFERENCE|COMMON,itemId:UUID}],title?}`와 필수 ASCII `Idempotency-Key`를 사용한다. 최종 leaf는 Backend가 request 순서대로 확장하고 first-seen 순서로 중복 제거한다. Beta는 최종 2개, Pro는 최종 2~5개이며 Common 재귀 depth는 8이다.
-- 새 Common admission은 `reference-common.v3` marker만 생성한다. AI sender는 closed `reference-common-analysis.v4` input (`reference-analysis-common-insights-fixtures.v2`)으로 final V3 leaf를 listed order로 보내며, `{workflowId,runId}`를 포함한다. AI activity return은 exact `common-reference-analysis-activity-result.v3` envelope이고, 그 nested raw result만 closed `reference-common.v3`다. Backend workflow는 immutable Temporal version marker 뒤에서 envelope identity/shape를 strict unwrap하며, `common-reference-analysis-persist.v3`에는 nested result만 넣는다; markerless legacy history는 기존 command shape로 replay한다. activity acknowledgement는 `common-reference-analysis-activity-result.v3`다. Backend는 persisted leaf evidence와 raw insight evidence를 canonical validator로 함께 검증하고, public projection은 `reference-common-response.v3`만 노출한다.
-- Common은 credit event를 생성하지 않는다. admission은 Common row/ordered lineage/pending dispatch를 한 transaction으로 commit한 뒤 workflow를 dispatch하고, persistence activity는 별도 transaction에서 `QUEUED→ANALYZING→PERSISTING→COMPLETED` 또는 `FAILED|EXPIRED`를 기록한다. Reference/Common lifecycle queue는 `reference-intelligence-lifecycle`, persistence queue는 `reference-intelligence-persistence`, AI activity queue는 `reference-intelligence-analysis`다.
+- Legacy Common creation, legacy AI/persistence activities, and the `POST /api/v1/history/common` write route are retired. Existing database rows, tables, constraints, and history/detail read projections remain available; no old result conversion or renderer is introduced.
+- `CommonReferenceAnalysisWorkflow` and its common dispatch/persistence boundary are ideation-only. They accept only the stored `reference-ideation.v1` marker and reject legacy requests before DB status marking, lease claiming, or AI invocation.
+- Reference ideation uses `analyzeReferenceIdeation` with `reference-ideation-input.v1` → `reference-ideation-activity-result.v1` → `reference-ideation.v1`; persistence is owner/workflow/run/request-hash fenced and emits no credit event.
+- Dispatch requires both `APP_TEMPORAL_ENABLED=true` and `APP_TEMPORAL_REFERENCE_IDEATION_ENABLED=true` (default false).
+
+## Reference ideation V1
+
+- Isolated public routes are `POST /api/v1/reference-ideations`, `GET /api/v1/reference-ideations/{referenceIdeationId}`, and paginated `GET /api/v1/reference-ideations?limit=20&offset=0`. POST accepts exactly two ordered `{sourceId,referenceAnalysisId}` selections and a required ASCII `Idempotency-Key`, then returns `202`.
+- Only owned, completed `reference_analysis.v3` rows with a canonical `videoSummary` may be selected. Backend stores the durable `reference-ideation.v1` marker and ordered lineage; legacy Common routes/history remain `reference-common.v3` only and never render this result.
+- The workflow reuses `CommonReferenceAnalysisWorkflow`, lifecycle queue `reference-intelligence-lifecycle`, persistence queue `reference-intelligence-persistence`, and AI queue `reference-intelligence-analysis`. Its AI activity is exactly `analyzeReferenceIdeation`, with `reference-ideation-input.v1` input and `reference-ideation-activity-result.v1` envelope. The nested result is `reference-ideation.v1`: two ordered `TOPIC_STYLE_TRANSFER` ideas, one `FRAMEWORK_APPLICATION`, then one `FORMAT_CREATION`.
+- The AI application attempt is limited to one; persistence is idempotent and fenced by owner, workflow ID, Temporal run ID, request hash, row locks, and the ideation marker. No credit event is emitted.
+- Dispatch requires both `APP_TEMPORAL_ENABLED=true` and `APP_TEMPORAL_REFERENCE_IDEATION_ENABLED=true`; the ideation flag defaults false. Backend fixture bundle digests are internal `1a3fa92bfb8d7710a3308b4e10ff531bbf725aed9ab09586876f194add6117d4` and public `56bb9110276139ca04d68f3c9c8ac02186af2ac093e4ff1a7bfe9cb8314f9021`.

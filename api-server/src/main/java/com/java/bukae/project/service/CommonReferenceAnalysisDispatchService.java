@@ -32,15 +32,17 @@ public class CommonReferenceAnalysisDispatchService {
     @Value("${app.temporal.enabled:false}")
     private boolean enabled;
 
-    /** Explicit release fence: Common admission and claiming stay closed until the post-SQL canary release. */
-    @Value("${app.temporal.common-reference-v3-enabled:false}")
-    private boolean commonReferenceV3Enabled;
+    @Value("${app.temporal.reference-ideation-enabled:false}")
+    private boolean referenceIdeationEnabled;
 
     @Transactional
     public CommonReferenceAnalysisDispatch createPending(CommonReferenceAnalysis analysis, UUID userId,
                                                          String idempotencyKey, String requestHash,
                                                          Map<String, Object> input) {
-        if (!isDispatchReady()) throw new IllegalStateException("common reference dispatch is fenced");
+        if (analysis == null || !CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1.equals(analysis.getContractVersion())
+                || !isDispatchReady()) {
+            throw new IllegalStateException("common reference dispatch is fenced");
+        }
         return repository.findByCommonAnalysisId(analysis.getCommonAnalysisId()).orElseGet(() -> {
             CommonReferenceAnalysisDispatch saved = repository.save(CommonReferenceAnalysisDispatch.pending(
                     analysis.getCommonAnalysisId(), userId, idempotencyKey, requestHash,
@@ -54,13 +56,16 @@ public class CommonReferenceAnalysisDispatchService {
     public void dispatchDue() {
         if (!isDispatchReady()) return;
         recoverExpiredLeases();
-        repository.findTop20ByStatusInAndNextAttemptAtLessThanEqualOrderByCreatedAtAsc(
-                        List.of(CommonReferenceAnalysisDispatchStatus.PENDING, CommonReferenceAnalysisDispatchStatus.FAILED), LocalDateTime.now())
+        List<String> enabledContracts = List.of(CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1);
+        repository.findTop20EligibleByStatusInAndNextAttemptAtLessThanEqualOrderByCreatedAtAsc(
+                        enabledContracts,
+                        List.of(CommonReferenceAnalysisDispatchStatus.PENDING, CommonReferenceAnalysisDispatchStatus.FAILED),
+                        LocalDateTime.now(), org.springframework.data.domain.PageRequest.of(0, 20))
                 .forEach(item -> dispatchById(item.getDispatchId()));
     }
 
     public void dispatchById(UUID dispatchId) {
-        if (!isDispatchReady()) return;
+        if (!isDispatchReadyFor(dispatchId)) return;
         CommonReferenceAnalysisDispatch dispatch = claim(dispatchId);
         if (dispatch == null) return;
         try {
@@ -94,14 +99,26 @@ public class CommonReferenceAnalysisDispatchService {
     }
 
     private void recoverExpiredLeases() {
-        repository.findTop20ByStatusAndLeaseExpiresAtLessThanEqualOrderByLeaseExpiresAtAsc(
-                        CommonReferenceAnalysisDispatchStatus.DISPATCHING, LocalDateTime.now())
+        repository.findTop20ExpiredEligibleByStatusAndLeaseExpiresAtLessThanEqualOrderByLeaseExpiresAtAsc(
+                        List.of(CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1),
+                        CommonReferenceAnalysisDispatchStatus.DISPATCHING, LocalDateTime.now(),
+                        org.springframework.data.domain.PageRequest.of(0, 20))
                 .forEach(item -> newTransaction().executeWithoutResult(status ->
                         repository.findByIdForUpdate(item.getDispatchId()).ifPresent(
                                 locked -> locked.markLeaseExpired(LocalDateTime.now()))));
     }
 
-    private boolean isDispatchReady() { return enabled && commonReferenceV3Enabled; }
+    private boolean isDispatchReady() { return enabled && referenceIdeationEnabled; }
+
+    private boolean isDispatchReadyFor(UUID dispatchId) {
+        if (!isDispatchReady()) return false;
+        return repository.findById(dispatchId)
+                .map(item -> isDispatchReady()
+                        && item.getWorkflowInput() != null
+                        && CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1.equals(
+                        String.valueOf(item.getWorkflowInput().get("contractVersion"))))
+                .orElse(false);
+    }
 
     private TransactionTemplate newTransaction() {
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);

@@ -34,6 +34,7 @@ import java.util.UUID;
 public class CommonReferenceAnalysis extends BaseTimeEntity {
 
     public static final String CONTRACT_VERSION_V3 = "reference-common.v3";
+    public static final String CONTRACT_VERSION_IDEATION_V1 = "reference-ideation.v1";
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -88,6 +89,17 @@ public class CommonReferenceAnalysis extends BaseTimeEntity {
                 .title(title)
                 .idempotencyKey(idempotencyKey)
                 .contractVersion(CONTRACT_VERSION_V3)
+                .build();
+    }
+
+    public static CommonReferenceAnalysis createReferenceIdeation(
+            UUID userId, List<UUID> sourceIds, String idempotencyKey
+    ) {
+        return CommonReferenceAnalysis.builder()
+                .userId(userId)
+                .sourceIds(List.copyOf(sourceIds))
+                .idempotencyKey(idempotencyKey)
+                .contractVersion(CONTRACT_VERSION_IDEATION_V1)
                 .build();
     }
 

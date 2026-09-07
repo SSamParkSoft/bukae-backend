@@ -64,8 +64,9 @@
 
 ## Common reference lifecycle
 
-- Common admission은 선택 card를 최종 distinct Reference leaf로 확장하고 ordered lineage와 idempotent dispatch row를 함께 저장한다. Common 상태는 `QUEUED`, `ANALYZING`, `PERSISTING`, `COMPLETED`, `FAILED`, `EXPIRED`만 사용한다.
-- Common workflow는 기존 `project-lifecycle` worker와 분리된 `reference-intelligence-lifecycle`에서 실행하고, 상태 변경/결과/실패 persistence activity는 `reference-intelligence-persistence`에서 실행한다. Common에는 credit 예약·정산·환불이 없다.
+- Legacy Common admission/write execution is retired. Existing Common rows and history/detail reads remain unchanged for audit and display; no old row conversion is performed.
+- The reusable Common workflow/dispatch names now form the reference-ideation execution boundary only. Legacy contract rows are rejected before DB status marking, lease recovery/claim, or AI invocation.
+- Reference ideation runs on `reference-intelligence-lifecycle`, uses persistence activities on `reference-intelligence-persistence`, and has no credit reservation/settlement/refund.
 
 ## Renewal and Reference recovery fences
 

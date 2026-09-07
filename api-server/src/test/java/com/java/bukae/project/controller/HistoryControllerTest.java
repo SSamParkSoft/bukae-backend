@@ -45,9 +45,7 @@ import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.never;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
-import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -177,15 +175,15 @@ class HistoryControllerTest {
     }
 
     @Test
-    void createCommon_shouldRejectMissingIdempotencyHeader() throws Exception {
+    void retiredCommonCreateRoute_isNotMapped() throws Exception {
         UUID userId = UUID.randomUUID();
         UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
-        mockMvc.perform(post("/api/v1/history/common")
-                        .contentType(APPLICATION_JSON)
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/history/common")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                         .content("{\"items\":[]}")
                         .with(authentication(new UsernamePasswordAuthenticationToken(
                                 principal, null, principal.getAuthorities()))))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isNotFound());
     }
 
     @Test
