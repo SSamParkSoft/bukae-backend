@@ -1,46 +1,12 @@
 # Workflow Lifecycle
 
-## 사용자 경험 단계
+## 폐기한 진입 경로와 유지 경계
 
-1. URL 입력 및 멀티모달 분석
-2. 고정 입력 수집
-3. 대화형 기획 보조
-4. 조건부 꼬리질문
-5. 기획안 생성
-6. 산출물 생성 및 검수
-
-## backend 내부 해석
-
-1. project 생성
-  - 초기 엔티티와 projection을 만든다.
-2. benchmark 제출 / 분석 조회
-  - 레퍼런스 영상 분석 상태를 노출한다.
-  - 동일 `normalizedSourceUrl`, 현재 `analysisVersion`, 7일 TTL 조건을 모두 만족하는 완료 benchmark 분석이 있으면 새 AI 분석 signal을 보내지 않고 기존 분석 payload를 project별 새 analysis row로 복제한다.
-  - cache hit 시 project는 `BENCHMARK_ANALYZING`을 거치지 않고 `INTAKE_READY` / `INTAKE_FORM`으로 전이된다.
-3. reference / category / intake 제출
-  - 고정 입력과 라우팅 키를 저장한다.
-  - `selectedCreationMode=reference_template` 선택은 generation 시작이 아니라 intake 제출 메타데이터로 저장하고, project를 `PLANNING_READY` / `PLANNING`으로 전이한다.
-4. pt.1 fast 질문 생성
-  - intake 제출 후 heavy planning이 아니라 `PRODUCT_PROMOTION` fast 질문 surface를 먼저 노출한다.
-5. planning 메시지 주고받기
-  - `slot_answer`는 pt.1 답변 저장 / 경량 병합으로 처리한다.
-  - reference template 슬롯 값은 planning message payload로 접수한다. 슬롯 입력만으로 generation 요청을 만들지 않는다.
-  - `planning_workspace_entered`는 pt.2 화면 진입 기록으로 저장하고, 기존 pt.1 질문 surface를 비운 뒤 finalize-ready projection으로 정리한다.
-  - `free_text`, `revision_note`, `refresh_request`는 pt.2 디테일 보강 요청으로 전달한다.
-6. brief 승인 또는 revision
-  - 충분한 정보가 모이면 heavy planning 1회 실행 후 승인 가능한 기획안 버전을 읽기 모델로 노출한다.
-7. generation 요청 / 조회
-  - 산출물 생성 시작과 결과 조회를 담당한다.
-8. generation feedback 기반 재기획
-  - 산출물 피드백이 다시 planning revision으로 돌아가도록 연결한다.
-
-## Direct Reference guide generation lifecycle
-
-- 완료된 `REFERENCE_V1` 분석에서만 owner-scoped guide generation을 admission한다.
-- 숨김 Project/승인 BriefVersion/`START_PROJECT` outbox를 먼저 commit하고, durable workflow start 이후 generation request와 기존 credit fence를 한 transaction으로 연결한다.
-- 공개 Generation 상태는 기존 `QUEUED | PREPARING | GENERATING_GUIDE | GENERATING_SCRIPT | REVIEWING | COMPLETED | FAILED | CANCELLED`를 그대로 사용한다.
-- START_PROJECT와 REQUEST_GENERATION 사이 crash window는 `workflow_started_at ASC, operation_id ASC` bounded scan으로 복구한다. `START_RECOVERY_REQUIRED`는 workflow run/time이 존재하고 generation request, credit event, request outbox가 모두 없는 상태만 허용한다.
-- Reference direct branch는 기존 `ProjectWorkflow`와 AI renderer를 재사용하며, standard/benchmark project flow의 lifecycle 의미를 바꾸지 않는다.
+- 프로젝트 benchmark 제출 서비스와 intake/planning/brief 공개 API 및 전용 응답 DTO는 제거됐다. 이들의 전용 outbox enqueue도 제거됐으며 신규 사용자 흐름으로 설명하지 않는다.
+- Direct Reference guide의 service, recovery scheduler, workflow-start event listener/publisher, 전용 context assembler 및 생성 factory는 제거됐다.
+- project 생성/취소, 일반 generation 요청/조회, reference template preparation, 공용 Temporal dispatch/activity 및 저장 결과 조회는 유지한다.
+- 아래 planning/benchmark 상태·callback 규칙은 남은 내부 소비/저장 경계다. 폐기 API의 신규 요청을 허용한다는 뜻이 아니다.
+- DB 테이블·컬럼·과거 행은 이 코드 정리에서 삭제하거나 변환하지 않는다.
 
 ## backend 책임
 
@@ -51,9 +17,8 @@
 - 같은 semantic command가 중복 제출되면 기존 outbox row를 재사용하고, 명시적 retry command는 기존 실패 command와 분리한다.
 - 결과와 failure를 projection/API로 노출한다.
 - retryable AI failure는 frontend가 같은 단계에서 재시도할 수 있도록 projection failure와 retry action을 함께 제공한다.
-- PT1은 intake 제출로 시작되지만 실패 surface는 `planning`으로 기록한다.
+- 저장된 planning 실패 surface는 `planning`으로 기록한다.
 - generation retry는 실패한 request를 재사용하지 않고 새 generation request를 만든다.
-- planning retry는 기존 planning session을 유지하되 `activeAttemptId`를 새로 발급한다.
 - planning result/failure callback은 `attemptId`가 현재 active attempt와 일치할 때만 projection을 변경한다.
 - generation result/failure callback은 `generationRequestId`가 현재 active generation view와 일치할 때만 projection을 변경한다.
 - stale callback은 정상적인 비동기 지연으로 보고 project 상태를 변경하지 않는다.

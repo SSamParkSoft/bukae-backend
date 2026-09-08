@@ -18,7 +18,6 @@ Owner: `bukae-backend`
 ## 적용 원칙
 
 - `projectId` 중심 workflow를 유지한다.
-- `benchmarkAnalysisId`는 분석 보조 식별자로 사용하고, `/analysis/{analysisId}` 형태를 canonical endpoint로 승격하지 않는다.
 - 새 화면 field는 기존 response를 폐기하지 않고 normalized view surface로 추가한다.
 - raw payload는 fallback / debug 용도로 남기되, frontend primary rendering source로 쓰지 않는다.
 - category는 frontend 8개 카테고리 key를 Spring category로 각각 보존한다.
@@ -27,8 +26,6 @@ Owner: `bukae-backend`
 ## 현재 UI 기준 메모
 
 - 제품 프론트엔드는 로그인/JWT 상태에 따라 Google 로그인 또는 프로젝트 생성을 노출한다.
-- benchmark 시작 화면은 URL 단일 입력을 받는다.
-- 분석 화면은 normalized section이 준비되면 탭/섹션 결과를, 아니면 loading skeleton을 노출한다.
 - intake 화면은 `category`, `faceExposurePlan`, `targetDurationSec`, `shootPlanned`, `shootEnvironment`, `coreMaterial`을 하나의 intake submit으로 수집한다.
 - `shootPlanned`는 UI 토글이면서 backend 저장 필드다.
 - `coreMaterial`은 상품 정보, 보유 소스, 촬영 가능 장면, 근거 메모를 담는 자유서술 seed다.
@@ -44,8 +41,6 @@ Owner: `bukae-backend`
 
 | Frontend memo | Backend canonical |
 | --- | --- |
-| `POST /analyze` | `POST /api/v1/projects`, then `POST /api/v1/projects/{projectId}/benchmark` |
-| `GET /analysis/{analysisId}` | `GET /api/v1/projects/{projectId}/benchmark-analysis` |
 | `POST /planning-setup` | `POST /api/v1/projects/{projectId}/intake` |
 | `POST /ai-planning` | `GET /api/v1/projects/{projectId}/planning` plus `POST /api/v1/projects/{projectId}/planning/messages` |
 | `POST /ai-planning/follow-up` | `POST /api/v1/projects/{projectId}/planning/messages`, or future `planning/answers` facade |
@@ -53,25 +48,12 @@ Owner: `bukae-backend`
 
 ## Work Checklist
 
-### Deferred post-MVP
-
-- Benchmark analysis normalized response
-  - Add frontend-readable sections to `BenchmarkAnalysisResponse`.
-  - Candidate sections: `thumbnail`, `hook`, `structure`.
-  - Keep summary fields and `analysisRawPayload` for compatibility.
-- Benchmark raw payload mapper
-  - Build mapper from `benchmarkProfile`, `benchmarkDna`, `riskReport`, `analysisRawPayload` into normalized sections.
-  - Use stable fallback values when AI payload is incomplete.
-
 ### Completed / Current MVP
 
 - [x] Category enum alignment
   - 프론트 8개 카테고리는 Spring에서 각각 다른 category로 저장한다.
   - `product-promo`, `information`, `review`, `vlog`, `self-narrative`, `challenge-meme`, `interview-talk`, `tutorial`을 받는다.
   - `frontendCategoryKey`와 `categoryVariant`를 normalized payload에 함께 남겨 AI prompt bundle 선택에 사용한다.
-- [x] Analysis UI data source update
-  - Prefer normalized analysis sections.
-  - Fall back to legacy summary and raw payload only when normalized section is missing.
 - [x] Intake request DTO extension
   - `SubmitIntakeRequest`는 category + payload 단일 submit 구조를 사용한다.
   - payload는 `categoryCustom`, `faceExposureCustom`, `coreMaterial`, `shootPlanned`, `shootEnvironment`를 포함한다.
@@ -128,9 +110,9 @@ Owner: `bukae-backend`
 - [x] Contract docs update
   - Keep `docs/harness/runtime-contract.md`, `docs/product/fixed-input-schema.md`, and `docs/product/planning-flow.md` aligned.
 - [x] Swagger / API docs
-  - Current category keys, normalized analysis sections, planning question shape, and `guidePreview.scenes[]` scene policy are documented.
+  - Current category keys, planning question shape, and `guidePreview.scenes[]` scene policy are documented.
 - [x] Backend tests
-  - Tests cover current category keys, analysis mapper, intake normalization, planning question shape, and `guidePreview.scenes[]` pass-through/exposure.
+  - Tests cover current category keys, intake normalization, planning question shape, and `guidePreview.scenes[]` pass-through/exposure.
 - [x] Static harness retired
   - Spring `static/agent-test*` pages and the Playwright `ui:smoke` harness were removed after the product frontend became the primary surface.
   - Frontend DTO alignment now relies on backend contract checks, API tests, and the separate product frontend test suite.
@@ -143,7 +125,6 @@ Owner: `bukae-backend`
 
 - high
   - category enum policy
-  - normalized analysis sections
   - intake DTO and planning seed normalization
   - typed planning question contract
 - medium

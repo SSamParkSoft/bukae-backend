@@ -24,32 +24,12 @@
 ## contract ownership
 
 - project runtime의 canonical contract는 backend endpoint와 workflow state를 기준으로 한다.
-- frontend 문서의 `/analyze`, `/ai-planning`, `/shooting-guide/{analysisId}` 같은 예시는 화면 요구를 설명하는 참고안이며, runtime 하네스의 canonical endpoint가 아니다.
+- frontend 문서의 `/ai-planning`, `/shooting-guide/{analysisId}` 같은 예시는 화면 요구를 설명하는 참고안이며, runtime 하네스의 canonical endpoint가 아니다.
 - frontend가 요구한 JSON shape는 확정 DTO가 아니라 normalized view 후보로 취급한다.
 - backend는 기존 projectId 중심 흐름을 유지하면서, frontend가 raw payload를 직접 파지 않도록 response DTO surface를 점진적으로 typed / normalized 하게 만든다.
-- `analysisId`가 필요한 화면 맥락은 현재 `benchmarkAnalysisId`를 보조 식별자로 노출하되, lifecycle 라우팅은 `projectId`를 기준으로 검증한다.
-
 ## 단계별 contract
 
-### 1. URL 입력 및 멀티모달 분석
-
-- API
-  - `POST /projects`
-  - `POST /projects/{id}/benchmark`
-  - `GET /projects/{id}/benchmark-analysis`
-- observable
-  - `BenchmarkAnalysisResponse`
-  - `projectStatus`
-  - `currentStep`
-- DTO surface target
-  - top-level summary는 유지한다.
-  - frontend 카드가 직접 읽는 normalized analysis sections를 추가한다.
-    - `thumbnail`
-    - `hook`
-    - `structure`
-  - `analysisRawPayload`는 fallback / debug 용도로 남기며, UI primary source로 쓰지 않는다.
-
-### 2. 고정 입력 수집
+### 1. 고정 입력 수집
 
 - API
   - `POST /projects/{id}/intake`
@@ -67,7 +47,7 @@
   - AI 분류 결과는 `source_prefill`로 정규화되어 `canonicalSlotState`와 planning artifacts에 노출되고, planning / generation fallback context로 사용된다.
   - 분류 실패 시 규칙 기반 분류 fallback을 사용하지 않고 부족 슬롯 질문으로 회수한다.
 
-### 3. 슬롯 인터뷰
+### 2. 슬롯 인터뷰
 
 - API
   - `GET /projects/{id}/planning`
@@ -111,14 +91,14 @@
   - `planning_workspace_entered`는 detail interview mode 진입 기록이며 heavy planning 시작 트리거가 아니다.
   - transcript에는 `planning_summary`, `candidate_angles`, `system_summary`, `refresh_request`, `planning_workspace_entered` 같은 control message가 노출되면 안 된다.
 
-### 4. 기획안 승인 / 보정
+### 3. 기획안 승인 / 보정
 
 - API
   - `GET /projects/{id}/briefs`
   - `POST /projects/{id}/briefs/{briefVersionId}/approve`
   - `POST /projects/{id}/briefs/{briefVersionId}/revise`
 
-### 5. 산출물 생성
+### 4. 산출물 생성
 
 - API
   - `POST /projects/{id}/generations`

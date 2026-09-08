@@ -79,16 +79,10 @@
     - `referenceTemplatePayload`
 - `reference_template` 요청의 execution context에는 저장된 preparation 결과와 프론트가 보낸 bounded payload가 함께 포함된다.
 
-## Direct Reference guide generation
+## 폐기된 생산 경로
 
-- route: `POST /api/v1/reference-analyses/{referenceAnalysisId}/guide-generations`
-- required header/body: nonempty ASCII `Idempotency-Key`, `{outputProfile:"SHOOTING_GUIDE_SCRIPT_V1"}`
-- existing `ProjectWorkflow` signal: `generationMode=single`, `variantCount=1`, `selectedCreationMode=reference_template`, `benchmarkAnalysisId=null`, `referenceTemplatePreparationId=null`, `referenceTemplatePayload=<reference_template.v1>`
-- lifecycle: `QUEUED | PREPARING | GENERATING_GUIDE | GENERATING_SCRIPT | REVIEWING | COMPLETED | FAILED | CANCELLED`
-- the Backend creates hidden internal Project/BriefVersion and starts `START_PROJECT` before creating the GenerationRequest, credit fence, and `REQUEST_GENERATION` outbox. Recovery scans ordered `WORKFLOW_STARTED` rows and preserves the bounded `START_RECOVERY_REQUIRED` invariant.
-- this route uses the existing `project-lifecycle` and AI renderer path; it introduces no AI production contract.
-
-`POST /planning/refresh-options`는 별도 workflow signal이 아니라 `refresh_request` 타입의 planning message로 변환되어 전달된다.
+- Direct Reference guide service/recovery/event/context 전용 경로는 제거됐다. 일반 generation signal은 유지한다.
+- 프로젝트 benchmark, intake, planning message/refresh, brief 승인/revision의 전용 enqueue 및 공개 API는 제거됐다. 위 signal 명세와 `refresh_request`는 남은 내부 dispatch/소비 payload를 설명하며 신규 공개 API를 의미하지 않는다.
 
 gateway 구현과 ai 저장소의 workflow spec을 함께 참고한다.
 

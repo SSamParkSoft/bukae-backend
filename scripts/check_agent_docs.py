@@ -26,7 +26,6 @@ REQUIRED_DOCS = [
 REQUIRED_CODE = [
     "api-server/src/main/java/com/java/bukae/project/workflow/TemporalWorkflowGatewayImpl.java",
     "api-server/src/main/java/com/java/bukae/project/runtime/ProjectRuntimeInternalService.java",
-    "api-server/src/main/java/com/java/bukae/project/service/ProjectPlanningService.java",
     "api-server/src/main/java/com/java/bukae/project/service/ProjectGenerationService.java",
 ]
 

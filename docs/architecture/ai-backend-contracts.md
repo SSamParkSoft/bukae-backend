@@ -149,14 +149,10 @@
 - When the exact recovery target is reached, `persistReferenceAnalysisResult` returns `resultStatus=RECOVERY_DEFERRED`, `creditStatus=RESERVED`, and no persistence acknowledgement. The workflow returns `PERSISTING` without invoking failure persistence or releasing credit.
 - A recovery run is enabled only for one literal `referenceAnalysisId`/`creditEventId`/SHA-256 tuple and `maxAttempts=1`. It reads Temporal history read-only, verifies the completed `analyzeIndividualReference` result and persistence input, then calls the ordinary idempotent persistence path with the recorded acknowledgement. Any identity, schema, digest, or payment-state mismatch is fail-closed as `P007`/`REVIEW_REQUIRED`.
 
-## Direct Reference guide generation P3 계약
+## 폐기된 Direct Reference guide
 
-- 공개 API는 완료된 `REFERENCE_V1` 분석에 대한 `POST /api/v1/reference-analyses/{referenceAnalysisId}/guide-generations`와 `GET /api/v1/reference-analyses/{referenceAnalysisId}/guide-generations/{generationRequestId}`다.
-- POST는 비어 있지 않은 ASCII `Idempotency-Key`와 `{outputProfile:"SHOOTING_GUIDE_SCRIPT_V1"}`만 받는다. 응답은 `referenceAnalysisId`, `projectId`, `generationRequestId`, `status`, `guideArtifact`, `scriptArtifact`, `failure`, `createdAt`, `updatedAt`를 포함한다.
-- Backend는 숨김 `Project`와 승인된 `BriefVersion`을 먼저 만들고 `START_PROJECT` outbox를 저장한다. workflow run이 durable해진 뒤 별도 transaction에서 하나의 `GenerationRequest`, 기존 generation credit fence, `REQUEST_GENERATION` outbox를 생성한다.
-- 내부 operation 상태는 `ADMISSION_PENDING | WORKFLOW_STARTED | GENERATION_ENQUEUED | COMPLETED | FAILED | CANCELLED | EXPIRED | START_RECOVERY_REQUIRED`다. `START_RECOVERY_REQUIRED`는 workflow run/time이 있고 generation/credit/request outbox가 모두 null인 경우에만 유효하다.
-- 기존 `ProjectWorkflow`/`project-lifecycle` 경로를 사용한다. signal은 `generationMode=single`, `variantCount=1`, `selectedCreationMode=reference_template`, `benchmarkAnalysisId=null`, `referenceTemplatePreparationId=null`, full `reference_template.v1` payload를 사용한다.
-- Reference execution context는 top-level `referenceTemplate`와 동일 envelope의 `referenceTemplatePayload`를 제공하고 BenchmarkAnalysis/ProductFactSheet를 요구하지 않는다. 기존 standard/benchmark generation 경로는 변경하지 않는다.
+- guide 전용 admission/service/recovery/event 및 reference-analysis 기반 context 조립 분기는 제거됐다. 일반 generation의 signal/DTO/activity와 template preparation은 유지한다.
+- `reference_guide_generation_operations`의 Java 매핑과 `GenerationRequest.referenceAnalysisId` Java 멤버를 제거했으며, 물리 DB 테이블·컬럼·과거 값은 변경하지 않는다.
 
 ## benchmark failure callback 계약
 

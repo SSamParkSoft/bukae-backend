@@ -68,10 +68,7 @@ public enum ErrorCode {
     REFERENCE_IDEATION_NOT_FOUND(HttpStatus.NOT_FOUND, "REFERENCE_IDEATION_NOT_FOUND", "Reference ideation을 찾을 수 없습니다."),
     REFERENCE_IDEATION_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "REFERENCE_IDEATION_UNAVAILABLE", "Reference ideation을 지금 시작할 수 없습니다."),
     REFERENCE_IDEATION_INTERNAL(HttpStatus.INTERNAL_SERVER_ERROR, "REFERENCE_IDEATION_INTERNAL", "Reference ideation을 처리할 수 없습니다."),
-    GENERATION_IDEMPOTENCY_KEY_REQUIRED(HttpStatus.BAD_REQUEST, "GENERATION_IDEMPOTENCY_KEY_REQUIRED", "Generation Idempotency-Key가 필요합니다."),
-    GENERATION_IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "GENERATION_IDEMPOTENCY_KEY_REUSED", "동일한 Generation Idempotency-Key가 다른 요청에 사용되었습니다."),
     REFERENCE_ANALYSIS_VERSION_UNSUPPORTED(HttpStatus.CONFLICT, "REFERENCE_ANALYSIS_VERSION_UNSUPPORTED", "Reference analysis V2를 사용할 수 없습니다."),
-    REFERENCE_TEMPLATE_INVALID(HttpStatus.BAD_REQUEST, "REFERENCE_TEMPLATE_INVALID", "Reference template을 만들 수 없습니다."),
 
     // =========================================================================
     // Auth & Security (인증/권한)

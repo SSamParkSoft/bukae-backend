@@ -101,7 +101,4 @@ public class PlanningSession extends BaseTimeEntity {
         this.planningMode = planningMode;
     }
 
-    public void incrementTurnCount() {
-        this.turnCount = (this.turnCount == null ? 0 : this.turnCount) + 1;
-    }
 }
