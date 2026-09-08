@@ -206,3 +206,7 @@ tasks.register('postgresTest', Test) {
         showStandardStreams = true
     }
 }
+
+tasks.named('bootJar') {
+    mustRunAfter tasks.named('test'), tasks.named('postgresTest')
+}

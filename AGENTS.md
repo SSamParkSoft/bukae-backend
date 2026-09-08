@@ -31,6 +31,7 @@
 
 ## 최소 검증
 
+- 테스트를 추가하기 전 같은 책임의 기존 파일을 재사용한다. 새 파일이나 중복 검증은 다른 테스트가 잡지 못하는 고유 실패를 설명할 수 있을 때만 추가한다. 삭제·통합 시 남는 검증 경계를 확인하고, 파일 수 감축만을 목표로 삼지 않는다.
 - 같은 체크아웃의 Gradle 검증은 한 담당만 실행한다. 구현·리뷰가 동시에 같은 `build/`에 테스트 결과를 쓰지 않도록 최종 gate를 직렬화한다. 병렬 검증이 꼭 필요하면 서로 다른 worktree/build 디렉터리를 사용한다.
 - Temporal 취소 상태는 mock 예외만으로 검증하지 않는다. 실제 TestWorkflowEnvironment에서 취소하고 DB terminal 상태를 확인한다. 활동 취소는 `ActivityFailure`가 `CanceledFailure`를 감싸 전달될 수 있다.
 - `python3 scripts/check_agent_docs.py`

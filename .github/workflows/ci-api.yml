@@ -30,11 +30,5 @@ jobs:
           java-version: "21"
           cache: gradle
 
-      - name: Run API tests
-        run: ./gradlew --no-daemon test
-
-      - name: Run PostgreSQL smoke tests
-        run: ./gradlew --no-daemon postgresTest
-
-      - name: Build executable jar
-        run: ./gradlew --no-daemon bootJar
+      - name: Test and build API
+        run: ./gradlew --no-daemon test postgresTest bootJar
