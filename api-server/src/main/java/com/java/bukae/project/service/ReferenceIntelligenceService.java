@@ -2,12 +2,10 @@ package com.java.bukae.project.service;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
-import com.java.bukae.project.dto.request.CreateCommonReferenceAnalysisRequest;
 import com.java.bukae.project.dto.request.CreateReferenceAnalysisRequest;
 import com.java.bukae.project.dto.request.CreateReferenceCategoryRequest;
 import com.java.bukae.project.dto.request.CreateReferencePromptRequest;
 import com.java.bukae.project.dto.request.ReferenceArtifactUnlockRequest;
-import com.java.bukae.project.dto.response.CommonReferenceAnalysisResponse;
 import com.java.bukae.project.dto.response.ReferenceAnalysisHistoryItemResponse;
 import com.java.bukae.project.dto.response.ReferenceAnalysisHistoryPageResponse;
 import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
@@ -76,7 +74,6 @@ public class ReferenceIntelligenceService {
 
     private static final int MAX_CATEGORY_COUNT = 50;
     private static final int MAX_ANALYSIS_CATEGORY_COUNT = 10;
-    private static final int MAX_COMMON_SOURCE_COUNT = 5;
     private static final double MAX_DURATION_SEC = 180.0d;
     private static final Pattern YOUTUBE_ID = Pattern.compile("(?:shorts/|embed/|live/|v=)([A-Za-z0-9_-]{3,})");
     private static final Pattern INSTAGRAM_ID = Pattern.compile("(?:reel|reels|p|tv)/([A-Za-z0-9_-]{3,})");
@@ -179,39 +176,6 @@ public class ReferenceIntelligenceService {
                 result.hasNext(),
                 result.hasPrevious()
         );
-    }
-
-    @Transactional
-    public CommonReferenceAnalysisResponse createCommon(
-            UUID userId,
-            CreateCommonReferenceAnalysisRequest request,
-            String idempotencyKey
-    ) {
-        requireUserId(userId);
-        String key = requireIdempotencyKey(idempotencyKey);
-        CommonReferenceAnalysis existing = commonReferenceAnalysisRepository.findByUserIdAndIdempotencyKey(userId, key).orElse(null);
-        if (existing != null) {
-            return CommonReferenceAnalysisResponse.from(existing);
-        }
-        List<UUID> sourceIds = uniqueIds(request.sourceIds());
-        int requiredMin = isPro(userId) ? 2 : 2;
-        int allowedMax = isPro(userId) ? MAX_COMMON_SOURCE_COUNT : 2;
-        if (sourceIds.size() < requiredMin || sourceIds.size() > allowedMax) {
-            throw invalid("공통 분석 sourceIds는 Beta 정확히 2개, Pro 2~5개여야 합니다.");
-        }
-        List<ReferenceAnalysis> sources = referenceAnalysisRepository.findAllBySourceIdInAndUserId(sourceIds, userId);
-        if (sources.size() != sourceIds.size()
-                || sources.stream().anyMatch(source -> source.getStatus() != ReferenceAnalysisStatus.COMPLETED)) {
-            throw invalid("완료된 본인 소스만 공통 분석에 사용할 수 있습니다.");
-        }
-        CommonReferenceAnalysis analysis = CommonReferenceAnalysis.create(userId, sourceIds, trimToNull(request.title()), key);
-        return CommonReferenceAnalysisResponse.from(commonReferenceAnalysisRepository.save(analysis));
-    }
-
-    @Transactional(readOnly = true)
-    public CommonReferenceAnalysisResponse getCommon(UUID userId, UUID commonAnalysisId) {
-        return CommonReferenceAnalysisResponse.from(commonReferenceAnalysisRepository.findByCommonAnalysisIdAndUserId(commonAnalysisId, userId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "공통 분석을 찾을 수 없습니다.")));
     }
 
     @Transactional
@@ -546,18 +510,6 @@ public class ReferenceIntelligenceService {
     }
 
     public record ReferenceFailureOutcome(ReferenceAnalysisResponse response, String creditStatus) {
-    }
-
-    @Transactional
-    public CommonReferenceAnalysisResponse persistCommonResult(
-            UUID userId,
-            UUID commonAnalysisId,
-            Map<String, Object> resultPayload
-    ) {
-        CommonReferenceAnalysis analysis = commonReferenceAnalysisRepository.findByCommonAnalysisIdAndUserId(commonAnalysisId, userId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "공통 분석을 찾을 수 없습니다."));
-        analysis.complete(resultPayload);
-        return CommonReferenceAnalysisResponse.from(commonReferenceAnalysisRepository.save(analysis));
     }
 
     @Transactional

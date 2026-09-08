@@ -36,7 +36,6 @@ public final class ReferenceIntelligenceTemporalContract {
     public static final String ACTIVITY_RESULT_VERSION = "reference-analysis-activity-result.v3";
     public static final String ACTIVITY_ERROR_VERSION = "reference-analysis-error.v1";
     public static final String ACTIVITY_FAILURE_TYPE = "REFERENCE_ANALYSIS_FAILURE";
-    public static final String PERSIST_COMMON_REFERENCE_RESULT = "persistCommonReferenceResult";
     public static final String RECORD_CLEANUP_RECEIPT = "record_cleanup_receipt.v1";
     public static final String CLEANUP_RECEIPT_VERSION = "reference_cleanup_receipt.v1";
     public static final String DELETE_AI_OWNED_REFERENCE_WORK_FILE = "delete_ai_owned_reference_work_file.v1";

@@ -117,6 +117,9 @@ dependencies {
     // ✔ Temporal workflow-context identity fixture
     testImplementation 'io.temporal:temporal-testing:1.28.1'
 
+    // ✔ Executable Draft 2020-12 contract fixture validation
+    testImplementation 'com.networknt:json-schema-validator:2.0.1'
+
     // ✔ JUnit 플랫폼 런처
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 
@@ -185,6 +188,7 @@ tasks.register('postgresTest', Test) {
             file('../ops/database/2026-07-26-project-retention-v4-display.sql'),
             file('../ops/database/2026-07-26-project-retention-v4-display-backfill.sql'),
             file('../ops/database/2026-07-30-reference-intelligence-schema.sql'),
+            file('../ops/database/2026-09-07-reference-ideation-contract-version.sql'),
             file('../ops/database/2026-08-19-reference-analysis-duration-numeric.sql'),
             file('../ops/database/2026-08-14-reference-analysis-title-nullable.sql'))
 
@@ -201,4 +205,8 @@ tasks.register('postgresTest', Test) {
         exceptionFormat "full"
         showStandardStreams = true
     }
+}
+
+tasks.named('bootJar') {
+    mustRunAfter tasks.named('test'), tasks.named('postgresTest')
 }

@@ -123,11 +123,28 @@ public class CommonReferenceAnalysisDispatch extends BaseTimeEntity {
     }
 
     public void markDispatched(String runId, LocalDateTime now) {
+        if (runId == null || runId.isBlank()) {
+            throw new IllegalArgumentException("workflow run id is required");
+        }
+        if (lastRunId != null && !lastRunId.equals(runId)) {
+            throw new IllegalStateException("workflow run identity cannot change");
+        }
         status = CommonReferenceAnalysisDispatchStatus.DISPATCHED;
         lastRunId = runId;
         dispatchedAt = now;
         leaseExpiresAt = null;
         lastError = null;
+    }
+
+    /** Binds a callback's run identity while the dispatch claim is still in flight. */
+    public void bindRunId(String runId) {
+        if (runId == null || runId.isBlank()) {
+            throw new IllegalArgumentException("workflow run id is required");
+        }
+        if (lastRunId != null && !lastRunId.equals(runId)) {
+            throw new IllegalStateException("workflow run identity cannot change");
+        }
+        lastRunId = runId;
     }
 
     public boolean markFailed(String error, LocalDateTime nextAttemptAt) {

@@ -69,9 +69,6 @@ public class GenerationRequest extends BaseTimeEntity {
     @Column(name = "benchmark_analysis_id", columnDefinition = "uuid")
     private UUID benchmarkAnalysisId;
 
-    @Column(name = "reference_analysis_id", columnDefinition = "uuid")
-    private UUID referenceAnalysisId;
-
     @Enumerated(EnumType.STRING)
     @Column(name = "platform_type", length = 20)
     private ProjectPlatformType platformType;
@@ -145,7 +142,6 @@ public class GenerationRequest extends BaseTimeEntity {
                 .modelRouteVersion(modelRouteVersion)
                 .selectedCreationMode(SelectedCreationMode.defaultIfNull(selectedCreationMode))
                 .benchmarkAnalysisId(benchmarkAnalysisId)
-                .referenceAnalysisId(null)
                 .platformType(platformType)
                 .referenceTemplatePreparationId(referenceTemplatePreparationId)
                 .referenceTemplatePayload(referenceTemplatePayload)
@@ -171,34 +167,6 @@ public class GenerationRequest extends BaseTimeEntity {
                 benchmarkAnalysisId, null,
                 referenceTemplatePreparationId, referenceTemplatePayload
         );
-    }
-
-    public static GenerationRequest createReferenceGuide(
-            UUID projectId,
-            UUID briefVersionId,
-            Map<String, Object> referenceTemplatePayload
-    ) {
-        return GenerationRequest.builder()
-                .generationRequestId(UUID.randomUUID())
-                .projectId(projectId)
-                .briefVersionId(briefVersionId)
-                .status(GenerationStatus.QUEUED)
-                .generationMode("single")
-                .variantCount(1)
-                .promptBundleVersion("reference-template.v1")
-                .modelRouteVersion("template.route.v1")
-                .selectedCreationMode(SelectedCreationMode.REFERENCE_TEMPLATE)
-                .benchmarkAnalysisId(null)
-                .referenceAnalysisId(null)
-                .platformType(null)
-                .referenceTemplatePreparationId(null)
-                .referenceTemplatePayload(referenceTemplatePayload)
-                .startedAt(LocalDateTime.now())
-                .build();
-    }
-
-    public void linkReferenceAnalysis(UUID referenceAnalysisId) {
-        this.referenceAnalysisId = referenceAnalysisId;
     }
 
     public void updateStatus(GenerationStatus status) {

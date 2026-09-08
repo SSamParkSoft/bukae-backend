@@ -2,7 +2,7 @@ package com.java.bukae.project.controller;
 
 import com.java.bukae.config.RateLimitConfig;
 import com.java.bukae.config.SecurityConfig;
-import com.java.bukae.project.service.ProjectBenchmarkService;
+import com.java.bukae.project.service.ProjectGenerationService;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
 import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
 import com.java.bukae.security.jwt.JwtAccessDeniedHandler;
@@ -36,7 +36,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(ProjectBenchmarkController.class)
+@WebMvcTest(ProjectGenerationController.class)
 @Import(SecurityConfig.class)
 @TestPropertySource(properties = {
         "spring.security.oauth2.client.registration.google.client-id=dummy",
@@ -49,7 +49,7 @@ class ProjectWorkflowControllerTest {
     private MockMvc mockMvc;
 
     @MockitoBean
-    private ProjectBenchmarkService projectBenchmarkService;
+    private ProjectGenerationService projectGenerationService;
     @MockitoBean
     private JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
     @MockitoBean

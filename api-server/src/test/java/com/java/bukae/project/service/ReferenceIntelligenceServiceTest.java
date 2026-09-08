@@ -1,7 +1,6 @@
 package com.java.bukae.project.service;
 
 import com.java.bukae.exception.BusinessException;
-import com.java.bukae.project.dto.request.CreateCommonReferenceAnalysisRequest;
 import com.java.bukae.project.dto.request.CreateReferenceAnalysisRequest;
 import com.java.bukae.project.dto.response.ReferenceCleanupReceiptResponse;
 import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
@@ -20,9 +19,6 @@ import com.java.bukae.project.repository.ReferenceCategoryRepository;
 import com.java.bukae.project.repository.ReferenceCleanupReceiptRepository;
 import com.java.bukae.project.repository.ReferencePromptRepository;
 import com.java.bukae.project.workflow.reference.ReferenceIntelligenceTemporalContract;
-import com.java.bukae.user.entity.account.Membership;
-import com.java.bukae.user.entity.account.User;
-import com.java.bukae.user.entity.account.UserGrade;
 import com.java.bukae.user.repository.account.UserRepository;
 import com.java.bukae.user.service.credit.CreditCostPolicy;
 import com.java.bukae.user.service.credit.CreditService;
@@ -172,36 +168,6 @@ class ReferenceIntelligenceServiceTest {
         assertThat(captor.getValue().getTitle()).isEqualTo("legacy title");
         assertThat(captor.getValue().getMemo()).isEqualTo("legacy memo");
         assertThat(captor.getValue().getCategories()).containsExactly(category);
-    }
-
-    @Test
-    void commonAnalysis_requiresExactlyTwoSourcesForBetaAndAllowsThreeForPro() {
-        UUID betaUser = UUID.randomUUID();
-        UUID source1 = UUID.randomUUID();
-        UUID source2 = UUID.randomUUID();
-        given(userRepository.findById(betaUser)).willReturn(Optional.empty());
-        given(referenceAnalysisRepository.findAllBySourceIdInAndUserId(any(), any()))
-                .willReturn(List.of(completed(source1), completed(source2)));
-        given(commonReferenceAnalysisRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
-
-        assertThatThrownBy(() -> service.createCommon(betaUser,
-                new CreateCommonReferenceAnalysisRequest(List.of(source1), null), "beta-one"))
-                .isInstanceOf(BusinessException.class);
-        service.createCommon(betaUser,
-                new CreateCommonReferenceAnalysisRequest(List.of(source1, source2), null), "beta-two");
-
-        UUID proUser = UUID.randomUUID();
-        UUID source3 = UUID.randomUUID();
-        User pro = User.builder()
-                .id(proUser).email("pro@example.com").name("pro")
-                .provider("test").providerId("pro")
-                .membership(new Membership(UserGrade.PRO, LocalDateTime.now().plusDays(1), false))
-                .build();
-        given(userRepository.findById(proUser)).willReturn(Optional.of(pro));
-        given(referenceAnalysisRepository.findAllBySourceIdInAndUserId(any(), any()))
-                .willReturn(List.of(completed(source1), completed(source2), completed(source3)));
-        service.createCommon(proUser,
-                new CreateCommonReferenceAnalysisRequest(List.of(source1, source2, source3), null), "pro-three");
     }
 
     @Test

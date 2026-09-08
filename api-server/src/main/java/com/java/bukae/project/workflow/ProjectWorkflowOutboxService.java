@@ -24,8 +24,6 @@ import com.java.bukae.user.service.account.AccountLifecycleFence;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -62,8 +60,6 @@ public class ProjectWorkflowOutboxService {
     private final ObjectMapper objectMapper;
     private final PlatformTransactionManager transactionManager;
     private final AccountLifecycleFence lifecycleFence;
-    @Autowired(required = false)
-    private ApplicationEventPublisher eventPublisher;
 
     private static final List<String> VOLATILE_DEDUPE_KEYS = List.of(
             "attemptId",
@@ -88,32 +84,6 @@ public class ProjectWorkflowOutboxService {
 
     public UUID enqueue(ProjectWorkflowStartRequest request) {
         return enqueue(ProjectWorkflowOutboxSignalType.START_PROJECT, request.projectId(), "start_project", request);
-    }
-
-    public UUID enqueue(ProjectWorkflowSubmitBenchmarkSignal signal) {
-        return enqueue(ProjectWorkflowOutboxSignalType.SUBMIT_BENCHMARK, signal.projectId(), "submit_benchmark", signal);
-    }
-
-    public UUID enqueue(ProjectWorkflowSubmitIntakeSignal signal) {
-        String commandType = "planning_retry".equals(signal.normalizedPayload().get("__retryReason"))
-                ? "planning_retry"
-                : "submit_intake";
-        return enqueue(ProjectWorkflowOutboxSignalType.SUBMIT_INTAKE, signal.projectId(), commandType, signal);
-    }
-
-    public UUID enqueue(ProjectWorkflowSubmitPlanningMessageSignal signal) {
-        String commandType = "refresh_request".equals(signal.messageType())
-                ? "planning_refresh"
-                : "planning_message";
-        return enqueue(ProjectWorkflowOutboxSignalType.SUBMIT_PLANNING_MESSAGE, signal.projectId(), commandType, signal);
-    }
-
-    public UUID enqueue(ProjectWorkflowApproveBriefSignal signal) {
-        return enqueue(ProjectWorkflowOutboxSignalType.APPROVE_BRIEF, signal.projectId(), "approve_brief", signal);
-    }
-
-    public UUID enqueue(ProjectWorkflowRequestBriefRevisionSignal signal) {
-        return enqueue(ProjectWorkflowOutboxSignalType.REQUEST_BRIEF_REVISION, signal.projectId(), "request_brief_revision", signal);
     }
 
     public UUID enqueue(ProjectWorkflowPrepareReferenceTemplateSignal signal) {
@@ -526,16 +496,6 @@ public class ProjectWorkflowOutboxService {
             projectRepository.save(project);
             });
         });
-        if (result.runId() != null && !result.runId().isBlank()) {
-            if (eventPublisher != null) {
-                try {
-                    eventPublisher.publishEvent(new ProjectWorkflowStartedEvent(projectId, result.workflowId(), result.runId()));
-                } catch (RuntimeException eventFailure) {
-                    log.error("Reference guide coordinator event deferred: project_id={} workflow_id={}",
-                            projectId, result.workflowId(), eventFailure);
-                }
-            }
-        }
     }
 
     private void lockActiveOwner(UUID projectId) {

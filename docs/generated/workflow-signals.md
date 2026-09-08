@@ -79,16 +79,10 @@
     - `referenceTemplatePayload`
 - `reference_template` 요청의 execution context에는 저장된 preparation 결과와 프론트가 보낸 bounded payload가 함께 포함된다.
 
-## Direct Reference guide generation
+## 폐기된 생산 경로
 
-- route: `POST /api/v1/reference-analyses/{referenceAnalysisId}/guide-generations`
-- required header/body: nonempty ASCII `Idempotency-Key`, `{outputProfile:"SHOOTING_GUIDE_SCRIPT_V1"}`
-- existing `ProjectWorkflow` signal: `generationMode=single`, `variantCount=1`, `selectedCreationMode=reference_template`, `benchmarkAnalysisId=null`, `referenceTemplatePreparationId=null`, `referenceTemplatePayload=<reference_template.v1>`
-- lifecycle: `QUEUED | PREPARING | GENERATING_GUIDE | GENERATING_SCRIPT | REVIEWING | COMPLETED | FAILED | CANCELLED`
-- the Backend creates hidden internal Project/BriefVersion and starts `START_PROJECT` before creating the GenerationRequest, credit fence, and `REQUEST_GENERATION` outbox. Recovery scans ordered `WORKFLOW_STARTED` rows and preserves the bounded `START_RECOVERY_REQUIRED` invariant.
-- this route uses the existing `project-lifecycle` and AI renderer path; it introduces no AI production contract.
-
-`POST /planning/refresh-options`는 별도 workflow signal이 아니라 `refresh_request` 타입의 planning message로 변환되어 전달된다.
+- Direct Reference guide service/recovery/event/context 전용 경로는 제거됐다. 일반 generation signal은 유지한다.
+- 프로젝트 benchmark, intake, planning message/refresh, brief 승인/revision의 전용 enqueue 및 공개 API는 제거됐다. 위 signal 명세와 `refresh_request`는 남은 내부 dispatch/소비 payload를 설명하며 신규 공개 API를 의미하지 않는다.
 
 gateway 구현과 ai 저장소의 workflow spec을 함께 참고한다.
 
@@ -98,8 +92,9 @@ gateway 구현과 ai 저장소의 workflow spec을 함께 참고한다.
 - lifecycle queue: `reference-intelligence-lifecycle`
 - persistence queue: `reference-intelligence-persistence`
 - AI activity queue: `reference-intelligence-analysis`
-- input: `reference-common-analysis.v4` closed final leaves `{referenceAnalysisId, sourceId, source, result: reference_analysis.v3}` plus `workflowId`/`runId`; AI activity return: exact `common-reference-analysis-activity-result.v3` envelope containing raw result `reference-common.v3`; Backend strictly unwraps that envelope after its immutable Temporal version marker, then puts only nested raw result in `common-reference-analysis-persist.v3`; activity acknowledgement: `common-reference-analysis-activity-result.v3`
-- Common admission and dispatch claiming require `APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED=true`; it defaults closed through the DB contract migration and individual canary.
+- Legacy Common creation, legacy AI/persistence activities, and the `POST /api/v1/history/common` write route are retired. Existing Common rows remain readable through history/detail projections.
+- The workflow admits and dispatches only stored `reference-ideation.v1` rows. Its AI activity is `analyzeReferenceIdeation` (exact name), using `reference-ideation-input.v1` → `reference-ideation-activity-result.v1` → `reference-ideation.v1`, with one AI application attempt.
+- Dispatch requires `APP_TEMPORAL_ENABLED=true` and `APP_TEMPORAL_REFERENCE_IDEATION_ENABLED=true`; the ideation flag defaults false. Legacy rows are excluded before lease recovery, DB marking, or AI invocation.
 
 ## Individual reference analysis V2
 
