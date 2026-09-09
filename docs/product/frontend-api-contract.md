@@ -299,15 +299,16 @@ GET /api/v1/history?page=0&size=5&platform=YOUTUBE&sort=NEWEST
 
 ## 레퍼런스 기반 기획 — reference-ideation.v1
 
-서버 선행 계약이다. 실제 AI/Backend 배포 및 완료 응답 검증 후 프론트가 구현한다. 기존 `/api/v1/history/common` 및 통합 history에 신규 결과를 섞지 않는다. 과거 결과 변환·신규 결과용 구버전 renderer는 제공하지 않는다.
+서버 선행 계약이다. 실제 AI/Backend 배포 및 완료 응답 검증 후 프론트가 구현한다. 기존 `/api/v1/history/common` 상세에 신규 결과를 섞지 않는다. 통합 `GET /api/v1/history`는 신규 행에만 `common.contractVersion: "reference-ideation.v1"`을 추가하여 새 상세 경로로 연결한다. 과거 결과 변환·신규 결과용 구버전 renderer는 제공하지 않는다.
 
 구버전 `POST /api/v1/history/common`은 제거됐다. 기존 결과의 GET/history 조회와 DB 행은 유지하며, 신규 생성은 아래 endpoint만 사용한다.
 
 - `POST /api/v1/reference-ideations`: 인증과 `Idempotency-Key` 필수, HTTP `202`. 본문은 `sources`만 허용하며 `{sourceId,referenceAnalysisId}` 두 객체를 선택 순서대로 전달한다. 소유한 완료 개별 분석만 선택한다. 제목·프로필·타깃 등 추가 필드는 거부한다.
 - `GET /api/v1/reference-ideations/{referenceIdeationId}`: HTTP `200`. 타 사용자 또는 없는 결과는 `404`다.
 - `GET /api/v1/reference-ideations?limit=20&offset=0`: limit `1..100`, offset `>=0`; 최신 생성 시각 및 ID 내림차순. 소유한 신규 버전만 반환한다.
+- `POST /api/v1/reference-ideations/{referenceIdeationId}/artifacts/unlock`: `Idempotency-Key`와 `{artifactType: "PROMPT" | "REPORT"}`로 해당 기획의 권한을 각각 구매한다. 기존 일반분석 요금/멱등성 정책을 사용한다. [unlock 요청·응답·오류 및 배포 계약](../api/reference-ideation-artifact-unlock.md)을 기준으로 구현하며 프롬프트/PDF 생성은 프론트가 담당한다.
 
-create/detail 응답은 `schemaVersion=reference-ideation-response.v1`과 `referenceIdeationId`, `sourceIds`, `sources`, `status`, `failure`, `result`, `createdAt`, `updatedAt`를 모두 포함한다. `sources`는 선택 순서의 두 항목이며 `sourceId`, `referenceAnalysisId`, nullable `platform`, `platformVideoId`, `sourceUrl`, `thumbnailUrl`을 제공한다. 식별자는 서버 소유이며 프론트가 재생성하지 않는다.
+create/detail 응답은 `schemaVersion=reference-ideation-response.v1`과 `referenceIdeationId`, `sourceIds`, `sources`, `status`, `failure`, `result`, `promptUnlocked`, `reportUnlocked`, `createdAt`, `updatedAt`를 모두 포함한다. 두 unlock 필드는 boolean이며 신규/기존 미구매 행은 false다. `sources`는 선택 순서의 두 항목이며 `sourceId`, `referenceAnalysisId`, nullable `platform`, `platformVideoId`, `sourceUrl`, `thumbnailUrl`을 제공한다. 식별자는 서버 소유이며 프론트가 재생성하지 않는다.
 
 목록 envelope는 `schemaVersion=reference-ideation-history.v1`, `items`(위 응답), `limit`, `offset`, `hasMore`다. 상세 분석 본문은 포함하지 않는다.
 
