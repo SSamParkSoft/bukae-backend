@@ -7,6 +7,16 @@
 
 ## Java 테스트 분류
 
+### PR CI 선별 실행
+
+- `scripts/run_api_ci.py`가 PR base/head의 merge-base부터 전체 변경을 확인한다. CI checkout은 PR merge 결과를 유지한다.
+- 감사된 전용 경계(ideation, reference/common workflow, ReferenceIdeation/ReferenceIntelligence controller, 지정된 분석 서비스와 CommonReferenceAnalysis entity, ideation public/internal bundle) 및 project의 `*Test.java`만 변경되면 `com.java.bukae.project.*` 테스트를 실행한다. 정확한 allowlist는 스크립트가 기준이다.
+- 일반분석·기획·이력·워크플로·project PostgreSQL 회귀를 함께 포함한다. project 패키지 전체 제품 코드를 선별 대상으로 간주하지 않는다.
+- 공용 코드, SQL, 설정, 의존성, 빌드/CI/선택기, 미분류 경로, diff 실패, 빈 변경은 전체 테스트로 돌아간다. rename은 삭제/추가 양쪽 경로를 검사한다. docs의 Markdown만 선별 판단에서 제외하며 docs-only도 이 실행기를 호출하면 전체 실행한다.
+- 한 번의 Gradle 호출로 `test [--tests ...] postgresTest [--tests ...] bootJar`를 실행한다. 필터가 맞는 테스트를 못 찾으면 Gradle 기본 실패를 유지한다. 테스트 소스 컴파일·Spring/컨테이너 기동·bootJar는 여전히 필요하다.
+- 로그에 선택 범위·이유·명령을 출력한다. GitHub Actions 수동 실행(`workflow_dispatch`)은 PR SHA가 없으므로 전체 테스트다. 로컬 강제 전체: `python3 scripts/run_api_ci.py --full`; 선택만 확인: `CI_BASE_SHA=<base SHA> CI_HEAD_SHA=<head SHA> python3 scripts/run_api_ci.py --dry-run`.
+- 선택기 검증: `python3 scripts/test_run_api_ci.py`. 테스트 삭제/캐시 추가 없음. 선택기를 도입·변경하는 PR 자체는 전체 실행이며 실제 시간 절감은 후속 전용 변경 PR에서 측정한다.
+
 ### Unit / slice 테스트
 
 - 위치: `api-server/src/test/java/com/java/bukae/**/service`, `**/runtime`, `**/workflow`
