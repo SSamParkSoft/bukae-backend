@@ -175,6 +175,31 @@ class HistoryControllerTest {
     }
 
     @Test
+    void getHistory_shouldEmitIdeationContractVersionOnlyOnCommonItem() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID commonId = UUID.randomUUID();
+        UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+        CombinedHistoryItemResponse.CommonHistory common = new CombinedHistoryItemResponse.CommonHistory(
+                commonId, "Reference idea", List.of(UUID.randomUUID()), List.of(UUID.randomUUID()), List.of(),
+                List.of("YOUTUBE"), com.java.bukae.project.entity.CommonReferenceAnalysisStatus.COMPLETED, null,
+                LocalDateTime.now(), LocalDateTime.now(), List.of(), null,
+                com.java.bukae.project.entity.CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1);
+        given(historyService.getHistory(userId, null, ProjectHistorySort.NEWEST, 0, 20))
+                .willReturn(new CombinedHistoryPageResponse(List.of(new CombinedHistoryItemResponse(
+                        CombinedHistoryItemResponse.ItemType.COMMON, commonId, "COMPLETED", LocalDateTime.now(),
+                        null, null, common)), 0, 20, 1, 1, false, false));
+
+        mockMvc.perform(get("/api/v1/history")
+                        .param("size", "20")
+                        .with(authentication(new UsernamePasswordAuthenticationToken(
+                                principal, null, principal.getAuthorities()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].common.contractVersion")
+                        .value(com.java.bukae.project.entity.CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1))
+                .andExpect(jsonPath("$.items[0].common.selectedReferences").doesNotExist());
+    }
+
+    @Test
     void retiredCommonCreateRoute_isNotMapped() throws Exception {
         UUID userId = UUID.randomUUID();
         UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());

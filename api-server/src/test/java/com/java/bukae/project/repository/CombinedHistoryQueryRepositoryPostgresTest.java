@@ -408,6 +408,69 @@ class CombinedHistoryQueryRepositoryPostgresTest {
     }
 
     @Test
+    void combinedHistory_includesIdeationCommonRowsAndCountWithExactLineageOwnership() {
+        UUID userId = persistUser();
+        ReferenceCategory category = persistCategory(userId, "ideation-filter");
+        UUID firstSourceId = UUID.randomUUID();
+        UUID secondSourceId = UUID.randomUUID();
+        ReferenceAnalysis first = ReferenceAnalysis.create(userId, firstSourceId, "https://youtu.be/ideation-first",
+                "YOUTUBE", "ideation-first", "first", null, "ideation-first", Set.of(category));
+        ReferenceAnalysis second = ReferenceAnalysis.create(userId, secondSourceId, "https://youtu.be/ideation-second",
+                "YOUTUBE", "ideation-second", "second", null, "ideation-second", Set.of());
+        entityManager.persist(first);
+        entityManager.persist(second);
+        entityManager.flush();
+
+        CommonReferenceAnalysis ideation = CommonReferenceAnalysis.createReferenceIdeation(
+                userId, List.of(firstSourceId, secondSourceId), "ideation-history");
+        ideation.complete(java.util.Map.of("schemaVersion", "reference-ideation.v1"));
+        commonReferenceAnalysisRepository.saveAndFlush(ideation);
+        commonReferenceAnalysisLineageRepository.saveAllAndFlush(List.of(
+                CommonReferenceAnalysisLineage.of(ideation.getCommonAnalysisId(), 0, firstSourceId,
+                        HistoryItemType.REFERENCE, first.getReferenceAnalysisId()),
+                CommonReferenceAnalysisLineage.of(ideation.getCommonAnalysisId(), 1, secondSourceId,
+                        HistoryItemType.REFERENCE, second.getReferenceAnalysisId())));
+
+        UUID foreignUserId = persistUser();
+        ReferenceAnalysis foreignReference = ReferenceAnalysis.create(foreignUserId, UUID.randomUUID(),
+                "https://youtu.be/foreign-ideation", "YOUTUBE", "foreign", "foreign", null,
+                "foreign-ideation", Set.of());
+        entityManager.persist(foreignReference);
+        entityManager.flush();
+        CommonReferenceAnalysis foreignIdeation = CommonReferenceAnalysis.createReferenceIdeation(
+                foreignUserId, List.of(foreignReference.getSourceId()), "foreign-history");
+        foreignIdeation.complete(java.util.Map.of("schemaVersion", "reference-ideation.v1"));
+        commonReferenceAnalysisRepository.saveAndFlush(foreignIdeation);
+        commonReferenceAnalysisLineageRepository.saveAndFlush(CommonReferenceAnalysisLineage.of(
+                foreignIdeation.getCommonAnalysisId(), 0, foreignReference.getSourceId(), HistoryItemType.REFERENCE,
+                foreignReference.getReferenceAnalysisId()));
+        entityManager.clear();
+
+        Page<CombinedHistoryRowProjection> page = projectRepository.findCombinedHistory(
+                userId, "YOUTUBE", "NEWEST", null, false,
+                LocalDateTime.of(2026, 8, 1, 0, 0), PageRequest.of(0, 20));
+
+        assertThat(page.getTotalElements()).isEqualTo(3);
+        CombinedHistoryRowProjection ideationRow = page.getContent().stream()
+                .filter(row -> "COMMON".equals(row.getItemType()))
+                .findFirst().orElseThrow();
+        assertThat(ideationRow.getItemId()).isEqualTo(ideation.getCommonAnalysisId());
+        assertThat(ideationRow.getCommonContractVersion())
+                .isEqualTo(CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1);
+        assertThat(ideationRow.getCommonReferenceAnalysisIds())
+                .containsExactly(first.getReferenceAnalysisId(), second.getReferenceAnalysisId());
+        assertThat(page.getContent()).extracting(CombinedHistoryRowProjection::getItemId)
+                .doesNotContain(foreignIdeation.getCommonAnalysisId());
+
+        Page<CombinedHistoryRowProjection> categoryPage = projectRepository.findCombinedHistory(
+                userId, "YOUTUBE", "NEWEST", category.getCategoryId(), false,
+                LocalDateTime.of(2026, 8, 1, 0, 0), PageRequest.of(0, 20));
+        assertThat(categoryPage.getTotalElements()).isEqualTo(2);
+        assertThat(categoryPage.getContent()).extracting(CombinedHistoryRowProjection::getItemType)
+                .contains("COMMON", "REFERENCE");
+    }
+
+    @Test
     void historyThumbnailBatchProjectionMapsNativeCommonAnalysisIdAlias() {
         UUID userId = persistUser();
         UUID commonId;

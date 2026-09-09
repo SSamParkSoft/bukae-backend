@@ -3,6 +3,7 @@ package com.java.bukae.project.dto.response;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.entity.ReferenceFailure;
 import com.java.bukae.project.dto.response.CommonReferenceAnalysisSelectedReferencesResponse.CommonSelectedReferenceEmbed;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -78,7 +79,8 @@ public record CombinedHistoryItemResponse(
             LocalDateTime createdAt,
             LocalDateTime updatedAt,
             List<CommonThumbnailSlot> thumbnailMosaic,
-            List<CommonSelectedReferenceEmbed> selectedReferences
+            List<CommonSelectedReferenceEmbed> selectedReferences,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String contractVersion
     ) {
         public CommonHistory(
                 UUID commonAnalysisId, String title, List<UUID> sourceIds, List<UUID> referenceAnalysisIds,
@@ -87,7 +89,18 @@ public record CombinedHistoryItemResponse(
                 LocalDateTime createdAt, LocalDateTime updatedAt, List<CommonThumbnailSlot> thumbnailMosaic
         ) {
             this(commonAnalysisId, title, sourceIds, referenceAnalysisIds, categoryIds, platforms, status, failure,
-                    createdAt, updatedAt, thumbnailMosaic, null);
+                    createdAt, updatedAt, thumbnailMosaic, null, null);
+        }
+
+        public CommonHistory(
+                UUID commonAnalysisId, String title, List<UUID> sourceIds, List<UUID> referenceAnalysisIds,
+                List<UUID> categoryIds, List<String> platforms,
+                com.java.bukae.project.entity.CommonReferenceAnalysisStatus status, ReferenceFailure failure,
+                LocalDateTime createdAt, LocalDateTime updatedAt, List<CommonThumbnailSlot> thumbnailMosaic,
+                List<CommonSelectedReferenceEmbed> selectedReferences
+        ) {
+            this(commonAnalysisId, title, sourceIds, referenceAnalysisIds, categoryIds, platforms, status, failure,
+                    createdAt, updatedAt, thumbnailMosaic, selectedReferences, null);
         }
     }
 

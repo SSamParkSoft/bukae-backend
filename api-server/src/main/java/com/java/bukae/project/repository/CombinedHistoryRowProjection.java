@@ -58,4 +58,6 @@ public interface CombinedHistoryRowProjection {
     LocalDateTime getCommonUpdatedAt();
 
     UUID[] getCommonCategoryIds();
+
+    String getCommonContractVersion();
 }

@@ -176,7 +176,9 @@ public class HistoryService {
             CombinedHistoryItemResponse.CommonHistory common = new CombinedHistoryItemResponse.CommonHistory(
                     row.getCommonAnalysisId(), row.getCommonTitle(), sourceIds, referenceAnalysisIds,
                     categoryIds, platforms, status, failure, row.getCommonCreatedAt(), row.getCommonUpdatedAt(), mosaic,
-                    selectedReferences);
+                    selectedReferences, com.java.bukae.project.entity.CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1
+                            .equals(row.getCommonContractVersion())
+                            ? com.java.bukae.project.entity.CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1 : null);
             return new CombinedHistoryItemResponse(itemType, row.getItemId(), status.name(), row.getOccurredAt(), null, null, common);
         }
 

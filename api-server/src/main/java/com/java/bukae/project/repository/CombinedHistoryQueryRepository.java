@@ -34,6 +34,7 @@ public interface CombinedHistoryQueryRepository {
                        cra.failure,
                        cra.created_at,
                        cra.updated_at,
+                       cra.contract_version,
                        lineage.ordinal AS ordinal,
                        lineage.leaf_source_id AS source_id,
                        ra.reference_analysis_id,
@@ -45,9 +46,13 @@ public interface CombinedHistoryQueryRepository {
                 JOIN reference_analyses ra
                   ON ra.source_id = lineage.leaf_source_id
                  AND ra.user_id = cra.user_id
+                 AND (cra.contract_version = 'reference-common.v3'
+                      OR (cra.contract_version = 'reference-ideation.v1'
+                          AND lineage.selected_item_type = 'REFERENCE'
+                          AND ra.reference_analysis_id = lineage.selected_item_id))
                 WHERE cra.user_id = :userId
                   AND cra.history_visibility = 'VISIBLE'
-                  AND cra.contract_version = 'reference-common.v3'
+                  AND cra.contract_version IN ('reference-common.v3', 'reference-ideation.v1')
                   AND ra.contract_version = 'reference_analysis.v3'
                   AND (
                         ra.status <> 'COMPLETED'
@@ -60,6 +65,7 @@ public interface CombinedHistoryQueryRepository {
                        max(failure) AS failure,
                        max(created_at) AS created_at,
                        max(updated_at) AS updated_at,
+                       max(contract_version) AS contract_version,
                        array_agg(source_id ORDER BY ordinal) AS source_ids,
                        array_agg(reference_analysis_id ORDER BY ordinal) AS reference_analysis_ids,
                        array_agg(DISTINCT platform ORDER BY platform) AS platforms,
@@ -84,6 +90,7 @@ public interface CombinedHistoryQueryRepository {
                        source.failure,
                        source.created_at,
                        source.updated_at,
+                       source.contract_version,
                        source.source_ids,
                        source.reference_analysis_ids,
                        source.platforms,
@@ -120,7 +127,8 @@ public interface CombinedHistoryQueryRepository {
                     CAST(NULL AS varchar) AS "commonFailure",
                     CAST(NULL AS timestamp) AS "commonCreatedAt",
                     CAST(NULL AS timestamp) AS "commonUpdatedAt",
-                    CAST(NULL AS uuid[]) AS "commonCategoryIds"
+                    CAST(NULL AS uuid[]) AS "commonCategoryIds",
+                    CAST(NULL AS varchar) AS "commonContractVersion"
                 FROM projects p
                 WHERE p.user_id = :userId
                   AND p.history_visibility = 'VISIBLE'
@@ -165,7 +173,8 @@ public interface CombinedHistoryQueryRepository {
                     CAST(NULL AS varchar),
                     CAST(NULL AS timestamp),
                     CAST(NULL AS timestamp),
-                    CAST(NULL AS uuid[])
+                    CAST(NULL AS uuid[]),
+                    CAST(NULL AS varchar)
                 FROM reference_analyses ra
                 LEFT JOIN reference_category_ids rci
                   ON rci.reference_analysis_id = ra.reference_analysis_id
@@ -213,7 +222,8 @@ public interface CombinedHistoryQueryRepository {
                     common.failure,
                     common.created_at,
                     common.updated_at,
-                    common.category_ids
+                    common.category_ids,
+                    common.contract_version
                 FROM common_aggregates common
                 WHERE (CAST(:platform AS varchar) IS NULL
                        OR CAST(:platform AS varchar) = ANY(common.platforms))
@@ -234,16 +244,21 @@ public interface CombinedHistoryQueryRepository {
                        lineage.ordinal AS ordinal,
                        lineage.leaf_source_id AS source_id,
                        ra.reference_analysis_id,
-                       ra.platform
+                       ra.platform,
+                       cra.contract_version
                 FROM common_reference_analyses cra
                 JOIN common_reference_analysis_lineage lineage
                   ON lineage.common_analysis_id = cra.common_analysis_id
                 JOIN reference_analyses ra
                   ON ra.user_id = cra.user_id
                  AND ra.source_id = lineage.leaf_source_id
+                 AND (cra.contract_version = 'reference-common.v3'
+                      OR (cra.contract_version = 'reference-ideation.v1'
+                          AND lineage.selected_item_type = 'REFERENCE'
+                          AND ra.reference_analysis_id = lineage.selected_item_id))
                 WHERE cra.user_id = :userId
                   AND cra.history_visibility = 'VISIBLE'
-                  AND cra.contract_version = 'reference-common.v3'
+                  AND cra.contract_version IN ('reference-common.v3', 'reference-ideation.v1')
                   AND ra.contract_version = 'reference_analysis.v3'
                   AND (
                         ra.status <> 'COMPLETED'
@@ -252,6 +267,7 @@ public interface CombinedHistoryQueryRepository {
             ), common_aggregates AS (
                 SELECT leaf.common_analysis_id,
                        array_agg(DISTINCT leaf.platform ORDER BY leaf.platform) AS platforms,
+                       max(leaf.contract_version) AS contract_version,
                        COALESCE(
                            array_agg(DISTINCT rac.category_id ORDER BY rac.category_id)
                                FILTER (WHERE rac.category_id IS NOT NULL),
