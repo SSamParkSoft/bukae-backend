@@ -52,6 +52,10 @@ public interface CommonReferenceThumbnailQueryRepository {
                 and c.user_id = :userId
             join reference_analyses ra on ra.source_id = l.leaf_source_id
                 and ra.user_id = :userId
+                and (c.contract_version IS DISTINCT FROM 'reference-ideation.v1'
+                     or (c.contract_version = 'reference-ideation.v1'
+                         and l.selected_item_type = 'REFERENCE'
+                         and ra.reference_analysis_id = l.selected_item_id))
             left join projects p on p.project_id = ra.origin_project_id
                 and p.user_id = :userId
             where l.common_analysis_id in (:commonAnalysisIds)
