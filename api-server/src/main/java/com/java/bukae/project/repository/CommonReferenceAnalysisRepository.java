@@ -11,6 +11,9 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.Optional;
 import java.util.UUID;
+import java.util.List;
+import java.time.LocalDateTime;
+import com.java.bukae.project.entity.CommonReferenceAnalysisStatus;
 
 public interface CommonReferenceAnalysisRepository extends JpaRepository<CommonReferenceAnalysis, UUID>, CommonReferenceThumbnailQueryRepository {
     Optional<CommonReferenceAnalysis> findByCommonAnalysisIdAndUserId(UUID commonAnalysisId, UUID userId);
@@ -19,6 +22,31 @@ public interface CommonReferenceAnalysisRepository extends JpaRepository<CommonR
 
     Page<CommonReferenceAnalysis> findByUserIdAndContractVersionOrderByCreatedAtDescCommonAnalysisIdDesc(
             UUID userId, String contractVersion, Pageable pageable);
+
+    @Query("""
+            select analysis from CommonReferenceAnalysis analysis
+            where analysis.contractVersion = :contractVersion
+              and analysis.status in :statuses
+              and analysis.createdAt <= :sweepCutoff
+              and (cast(:afterCreatedAt as java.time.LocalDateTime) is null
+                   or analysis.createdAt > :afterCreatedAt
+                   or (analysis.createdAt = :afterCreatedAt
+                       and (cast(:afterId as java.util.UUID) is null or analysis.commonAnalysisId > :afterId)))
+              and exists (
+                  select event.eventId from CreditEvent event
+                  where event.referenceId = analysis.commonAnalysisId
+                    and event.eventType = com.java.bukae.user.entity.credit.CreditEventType.RESERVATION
+                    and event.status <> com.java.bukae.user.entity.credit.CreditEventStatus.SETTLED
+              )
+            order by analysis.createdAt asc, analysis.commonAnalysisId asc
+            """)
+    List<CommonReferenceAnalysis> findTopPaidIdeationCandidates(
+            @Param("contractVersion") String contractVersion,
+            @Param("statuses") java.util.Collection<CommonReferenceAnalysisStatus> statuses,
+            @Param("sweepCutoff") LocalDateTime sweepCutoff,
+            @Param("afterCreatedAt") LocalDateTime afterCreatedAt,
+            @Param("afterId") UUID afterId,
+            Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select analysis from CommonReferenceAnalysis analysis where analysis.commonAnalysisId = :id and analysis.userId = :userId")

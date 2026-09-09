@@ -3,8 +3,14 @@ package com.java.bukae.user.service.credit;
 import com.java.bukae.user.config.CreditProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class CreditCostPolicyTest {
 
@@ -36,6 +42,28 @@ class CreditCostPolicyTest {
         assertThat(policy.maxReferenceAnalysisCost()).isEqualTo(300L);
         assertThat(policy.referencePromptUnlockCost()).isEqualTo(200L);
         assertThat(policy.referenceReportUnlockCost()).isEqualTo(100L);
+        assertThat(policy.referenceIdeationCost()).isEqualTo(200L);
+    }
+
+    @Test
+    void ideationCostBindsDefaultAndConfiguredValuesWithinExistingTransactionLimit() {
+        CreditProperties defaults = new Binder(new MapConfigurationPropertySource(
+                Map.of("app.credit.initial-grant", "3000")))
+                .bind("app.credit", Bindable.of(CreditProperties.class)).get();
+        assertThat(defaults.referenceIdeationCost()).isEqualTo(200L);
+        for (long cost : new long[]{1L, 350L, 1_000_000L}) {
+            assertThat(new CreditCostPolicy(bindIdeationCost(cost)).referenceIdeationCost()).isEqualTo(cost);
+        }
+        for (long cost : new long[]{0L, -1L, 1_000_001L}) {
+            assertThatThrownBy(() -> bindIdeationCost(cost))
+                    .hasRootCauseInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    private CreditProperties bindIdeationCost(long cost) {
+        return new Binder(new MapConfigurationPropertySource(
+                Map.of("app.credit.reference-ideation-cost", Long.toString(cost))))
+                .bind("app.credit", Bindable.of(CreditProperties.class)).get();
     }
 
     private void assertTierAndCosts(

@@ -288,8 +288,28 @@ export APP_TEMPORAL_REFERENCE_RECOVERY_CREDIT_EVENT_ID=
 export APP_TEMPORAL_REFERENCE_RECOVERY_PAYLOAD_SHA256=
 export APP_TEMPORAL_REFERENCE_RECOVERY_MAX_ATTEMPTS=1
 export APP_TEMPORAL_REFERENCE_IDEATION_ENABLED=false
+export CREDIT_REFERENCE_IDEATION=200
 
 parameters_json=$($PARAMETER_BUILDER)
+
+grep -Fq "CREDIT_REFERENCE_IDEATION: \${{ vars.CREDIT_REFERENCE_IDEATION || '200' }}" "$WORKFLOW_FILE" \
+  || fail "ideation credit must use a GitHub variable with default 200"
+[[ "$(grep -c 'CREDIT_REFERENCE_IDEATION' "$WORKFLOW_FILE")" -eq 3 ]] \
+  || fail "ideation credit must appear in env, pre-stop validation, and preserved runtime inputs"
+for ideation_cost in 200 350 1000000; do
+  ideation_credit_json=$(CREDIT_REFERENCE_IDEATION="$ideation_cost" "$PARAMETER_BUILDER")
+  jq -e --arg value "'CREDIT_REFERENCE_IDEATION=$ideation_cost'" \
+    'any(.commands[]; contains($value) and contains("tee"))' <<<"$ideation_credit_json" >/dev/null \
+    || fail "builder must render configured ideation credit: $ideation_cost"
+done
+for invalid_ideation_cost in '' 0 -1 abc 2.5 1000001 999999999999999999999; do
+  if CREDIT_REFERENCE_IDEATION="$invalid_ideation_cost" "$PARAMETER_BUILDER" >/dev/null 2>&1; then
+    fail "builder accepted invalid ideation credit: $invalid_ideation_cost"
+  fi
+done
+if env -u CREDIT_REFERENCE_IDEATION "$PARAMETER_BUILDER" >/dev/null 2>&1; then
+  fail "builder accepted missing ideation credit"
+fi
 
 stale_common_parameters_json=$(APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED=true "$PARAMETER_BUILDER")
 jq -e 'all(.commands[]; contains("APP_TEMPORAL_COMMON_REFERENCE_V3_ENABLED") | not)' \

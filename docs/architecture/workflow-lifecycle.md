@@ -31,7 +31,7 @@
 
 - Legacy Common admission/write execution is retired. Existing Common rows and history/detail reads remain unchanged for audit and display; no old row conversion is performed.
 - The reusable Common workflow/dispatch names now form the reference-ideation execution boundary only. Legacy contract rows are rejected before DB status marking, lease recovery/claim, or AI invocation.
-- Reference ideation runs on `reference-intelligence-lifecycle`, uses persistence activities on `reference-intelligence-persistence`, and has no credit reservation/settlement/refund.
+- Reference ideation runs on `reference-intelligence-lifecycle`, uses persistence activities on `reference-intelligence-persistence`, and reserves the configured `reference-ideation` credit cost in the same transaction as admission and dispatch creation. A completed result settles the reservation's recorded amount; failed, canceled, or expired terminal paths release it idempotently. Existing ideation rows without a reservation remain free and are never charged retroactively. Terminal callbacks are fenced by the locked ideation and dispatch rows before the credit ledger operation, so late success cannot complete a refunded result or charge twice.
 
 ## Renewal and Reference recovery fences
 

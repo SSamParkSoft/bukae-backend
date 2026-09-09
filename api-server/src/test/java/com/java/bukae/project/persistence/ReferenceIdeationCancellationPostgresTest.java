@@ -21,7 +21,19 @@ import com.java.bukae.project.workflow.common.CommonReferenceAnalysisWorkflow;
 import com.java.bukae.project.workflow.common.CommonReferenceAnalysisWorkflowImpl;
 import com.java.bukae.project.workflow.common.ReferenceIdeationAiActivities;
 import com.java.bukae.user.entity.account.User;
+import com.java.bukae.user.config.CreditProperties;
+import com.java.bukae.user.entity.credit.CreditEventType;
 import com.java.bukae.user.repository.account.UserRepository;
+import com.java.bukae.user.repository.credit.CreditEventRepository;
+import com.java.bukae.user.service.credit.CreditCostPolicy;
+import com.java.bukae.user.service.credit.CreditService;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.service.credit.BetaCreditGrantService;
+import com.java.bukae.user.service.credit.CreditGrantService;
+import com.java.bukae.user.service.credit.CreditLedgerService;
+import com.java.bukae.user.service.credit.CreditReservationService;
+import com.java.bukae.user.service.billing.CreditPolicyCatalogV1;
+import com.java.bukae.user.service.credit.CreditAccountQueryService;
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowFailedException;
@@ -36,6 +48,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -51,6 +65,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.time.LocalDateTime;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -62,8 +77,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @DataJpaTest(showSql = false)
 @Testcontainers
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@EnableConfigurationProperties(CreditProperties.class)
 @Import({JpaConfig.class, ReferenceIdeationService.class, ReferenceIdeationContractValidator.class,
-        CommonReferenceAnalysisService.class, CommonReferenceAnalysisTemporalActivitiesImpl.class})
+        CommonReferenceAnalysisService.class, CommonReferenceAnalysisTemporalActivitiesImpl.class,
+        CreditPolicyCatalogV1.class, CreditCostPolicy.class, CreditService.class, CreditLedgerService.class,
+        CreditReservationService.class, CreditGrantService.class, BetaCreditGrantService.class,
+        AccountLifecycleFence.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @Timeout(30)
 class ReferenceIdeationCancellationPostgresTest {
@@ -91,6 +110,30 @@ class ReferenceIdeationCancellationPostgresTest {
     @MockitoBean private ReferenceThumbnailStorageService thumbnailStorage;
     @MockitoBean private ReferenceHistoryLeafNormalizer leafNormalizer;
     @MockitoBean private CommonReferenceThumbnailAssembler thumbnails;
+    @Autowired private CreditService creditService;
+    @Autowired private CreditLedgerService creditLedgerService;
+    @Autowired private CreditEventRepository creditEventRepository;
+    @MockitoBean private CreditAccountQueryService creditAccountQueryService;
+
+    @Test
+    void paidCandidateKeysetQueryAcceptsNullableCursorOnPostgres() {
+        CommonReferenceAnalysis analysis = new TransactionTemplate(transactionManager).execute(status -> {
+            UUID userId = users.saveAndFlush(User.builder().email(UUID.randomUUID() + "@example.com")
+                    .name("reconcile-query-test").provider("test").providerId(UUID.randomUUID().toString()).build()).getId();
+            return analyses.saveAndFlush(CommonReferenceAnalysis.createReferenceIdeation(
+                    userId, List.of(UUID.randomUUID(), UUID.randomUUID()), "reconcile-query-key"));
+        });
+        creditLedgerService.reserve(analysis.getUserId(), 200L, "reservation:" + analysis.getCommonAnalysisId(),
+                analysis.getCommonAnalysisId(), "reference ideation creation");
+
+        List<CommonReferenceAnalysis> candidates = analyses.findTopPaidIdeationCandidates(
+                CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1,
+                List.of(CommonReferenceAnalysisStatus.QUEUED), LocalDateTime.now().plusSeconds(1), null, null,
+                PageRequest.of(0, 20));
+
+        assertThat(candidates).extracting(CommonReferenceAnalysis::getCommonAnalysisId)
+                .contains(analysis.getCommonAnalysisId());
+    }
 
     @Test
     @SuppressWarnings("unchecked")
@@ -122,6 +165,8 @@ class ReferenceIdeationCancellationPostgresTest {
         request.put("requestHash", requestHash);
         transaction.executeWithoutResult(status -> dispatches.saveAndFlush(CommonReferenceAnalysisDispatch.pending(
                 id, analysis.getUserId(), "cancel-key", requestHash, workflowId, request)));
+        creditLedgerService.reserve(analysis.getUserId(), 200L, "reservation:" + id, id,
+                "reference ideation creation");
 
         BlockingAi ai = new BlockingAi();
         try (TestWorkflowEnvironment temporal = TestWorkflowEnvironment.newInstance()) {
@@ -137,6 +182,7 @@ class ReferenceIdeationCancellationPostgresTest {
             WorkflowExecution execution = WorkflowClient.start(workflow::run, request);
             try {
                 assertThat(ai.started.await(10, TimeUnit.SECONDS)).as("AI activity actually started").isTrue();
+                assertThat(creditService.getBalance(analysis.getUserId())).isEqualTo(2_800L);
                 assertThat(analyses.findById(id).orElseThrow().getStatus()).isEqualTo(CommonReferenceAnalysisStatus.ANALYZING);
                 WorkflowStub stub = WorkflowStub.fromTyped(workflow);
                 stub.cancel();
@@ -152,6 +198,9 @@ class ReferenceIdeationCancellationPostgresTest {
                         workflowId, execution.getRunId(), requestHash).status()).isEqualTo(CommonReferenceAnalysisStatus.EXPIRED);
                 assertThat(analyses.findById(id).orElseThrow().getResultPayload()).isNull();
                 assertThat(ai.calls.get()).isEqualTo(1);
+                assertThat(creditService.getBalance(analysis.getUserId())).isEqualTo(3_000L);
+                assertThat(creditEventRepository.findByReferenceIdAndEventType(id, CreditEventType.RESERVATION)
+                        .orElseThrow().getReleasedAmount()).isEqualTo(200L);
             } finally {
                 ai.release.countDown();
             }

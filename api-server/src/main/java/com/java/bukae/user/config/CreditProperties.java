@@ -2,6 +2,7 @@ package com.java.bukae.user.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
+import org.springframework.boot.context.properties.bind.DefaultValue;
 
 @ConfigurationProperties(prefix = "app.credit")
 public record CreditProperties(
@@ -16,7 +17,8 @@ public record CreditProperties(
         long referenceTwoMinuteAnalysisCost,
         long referenceThreeMinuteAnalysisCost,
         long referencePromptUnlockCost,
-        long referenceReportUnlockCost
+        long referenceReportUnlockCost,
+        @DefaultValue("200") long referenceIdeationCost
 ) {
     public CreditProperties(
             long initialGrant,
@@ -30,7 +32,7 @@ public record CreditProperties(
         this(initialGrant, oneMinuteAnalysisCost, oneMinuteGenerationCost,
                 twoMinuteAnalysisCost, twoMinuteGenerationCost,
                 threeMinuteAnalysisCost, threeMinuteGenerationCost,
-                200L, 250L, 300L, 200L, 100L);
+                200L, 250L, 300L, 200L, 100L, 200L);
     }
 
     @ConstructorBinding
@@ -70,6 +72,9 @@ public record CreditProperties(
         }
         if (referenceReportUnlockCost <= 0) {
             referenceReportUnlockCost = 100L;
+        }
+        if (referenceIdeationCost <= 0 || referenceIdeationCost > 1_000_000L) {
+            throw new IllegalArgumentException("referenceIdeationCost must be between 1 and 1000000");
         }
     }
 }
