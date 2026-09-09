@@ -1,11 +1,15 @@
 name: API CI
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - "api-server/**"
       - ".github/workflows/ci-api.yml"
       - ".github/workflows/deploy-api.yml"
+      - "scripts/run_api_ci.py"
+      - "scripts/test_run_api_ci.py"
+      - "ops/database/**"
 
 permissions:
   contents: read
@@ -19,6 +23,11 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check CI test selection
+        run: python3 ../scripts/test_run_api_ci.py
 
       - name: Check deployment workflow contract
         run: ../scripts/check_deploy_api_workflow.sh
@@ -31,4 +40,7 @@ jobs:
           cache: gradle
 
       - name: Test and build API
-        run: ./gradlew --no-daemon test postgresTest bootJar
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 ../scripts/run_api_ci.py

@@ -60,4 +60,8 @@ public class CreditCostPolicy {
     public long referenceReportUnlockCost() {
         return properties.referenceReportUnlockCost();
     }
+
+    public long referenceIdeationCost() {
+        return properties.referenceIdeationCost();
+    }
 }

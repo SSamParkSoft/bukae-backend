@@ -16,7 +16,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import com.java.bukae.user.repository.account.UserRepository;
+import com.java.bukae.user.repository.credit.CreditEventRepository;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.service.credit.CreditCostPolicy;
+import com.java.bukae.user.service.credit.CreditService;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
@@ -38,10 +41,13 @@ class ReferenceIdeationServiceTest {
     @Mock ReferenceAnalysisRepository referenceRepository;
     @Mock CommonReferenceAnalysisDispatchService dispatchService;
     @Mock ReferenceThumbnailStorageService thumbnailStorageService;
-    @Mock UserRepository userRepository;
+    @Mock AccountLifecycleFence accountLifecycleFence;
+    @Mock CreditService creditService;
+    @Mock CreditCostPolicy creditCostPolicy;
+    @Mock CreditEventRepository creditEventRepository;
     private ReferenceIdeationService service;
 
-    @BeforeEach void setUp() { service = new ReferenceIdeationService(commonRepository, lineageRepository, dispatchRepository, referenceRepository, dispatchService, thumbnailStorageService, new ReferenceIdeationContractValidator(), userRepository); }
+    @BeforeEach void setUp() { service = new ReferenceIdeationService(commonRepository, lineageRepository, dispatchRepository, referenceRepository, dispatchService, thumbnailStorageService, new ReferenceIdeationContractValidator(), accountLifecycleFence, creditService, creditCostPolicy, creditEventRepository); }
 
     @Test
     void closedGateRejectsAdmissionBeforePersistence() {

@@ -143,7 +143,7 @@ public class HistoryMutationService {
                         analysis.getStatus().name(), analysis.getTitle());
             }
             case "COMMON" -> {
-                CommonReferenceAnalysis analysis = commonReferenceAnalysisRepository.findByCommonAnalysisIdAndUserId(ref.itemId, userId)
+                CommonReferenceAnalysis analysis = commonReferenceAnalysisRepository.findByCommonAnalysisIdAndUserIdForUpdate(ref.itemId, userId)
                         .orElseThrow(() -> new BusinessException(ErrorCode.HISTORY_ITEM_NOT_FOUND));
                 if (title != null) analysis.updateTitle(title);
                 if (visibility != null) analysis.updateHistoryVisibility(visibility);
