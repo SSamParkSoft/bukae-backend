@@ -17,6 +17,8 @@ public record ReferenceIdeationResponse(
         CommonReferenceAnalysisStatus status,
         ReferenceAnalysisFailureResponse failure,
         Map<String, Object> result,
+        boolean promptUnlocked,
+        boolean reportUnlocked,
         LocalDateTime createdAt,
         LocalDateTime updatedAt
 ) {
@@ -30,6 +32,7 @@ public record ReferenceIdeationResponse(
                 List.copyOf(analysis.getSourceIds()), sources == null ? List.of() : List.copyOf(sources),
                 analysis.getStatus(), failure(analysis),
                 analysis.getStatus() == CommonReferenceAnalysisStatus.COMPLETED ? analysis.getResultPayload() : null,
+                analysis.isPromptUnlocked(), analysis.isReportUnlocked(),
                 analysis.getCreatedAt(), analysis.getUpdatedAt());
     }
 

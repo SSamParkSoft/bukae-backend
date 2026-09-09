@@ -21,6 +21,7 @@
 
 ## Product
 
+- `api/reference-ideation-artifact-unlock.md` — 신규 기획 프롬프트/PDF 권한 구매·요청/응답·오류·원본 조회·배포 계약
 - `product/glossary.md`
 - `product/fixed-input-schema.md`
 - `product/slot-interview-spec.md`

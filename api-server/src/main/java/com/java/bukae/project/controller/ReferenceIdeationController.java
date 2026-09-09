@@ -4,6 +4,9 @@ import com.java.bukae.project.ideation.CreateReferenceIdeationRequest;
 import com.java.bukae.project.ideation.ReferenceIdeationHistoryResponse;
 import com.java.bukae.project.ideation.ReferenceIdeationResponse;
 import com.java.bukae.project.ideation.ReferenceIdeationService;
+import com.java.bukae.project.ideation.ReferenceIdeationArtifactUnlockResponse;
+import com.java.bukae.project.ideation.ReferenceIdeationArtifactUnlockService;
+import com.java.bukae.project.dto.request.ReferenceArtifactUnlockRequest;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -32,14 +35,21 @@ import java.util.UUID;
 @RequestMapping("/api/v1/reference-ideations")
 public class ReferenceIdeationController {
     private final ReferenceIdeationService service;
+    private final ReferenceIdeationArtifactUnlockService artifactUnlockService;
     private final ObjectReader requestReader;
+    private final ObjectReader artifactUnlockRequestReader;
     private final Validator validator;
 
-    public ReferenceIdeationController(ReferenceIdeationService service, ObjectMapper mapper, Validator validator) {
+    public ReferenceIdeationController(ReferenceIdeationService service,
+                                       ReferenceIdeationArtifactUnlockService artifactUnlockService,
+                                       ObjectMapper mapper, Validator validator) {
         this.service = service;
+        this.artifactUnlockService = artifactUnlockService;
         this.validator = validator;
         // Keep the new request closed without changing the legacy Jackson contract.
         this.requestReader = mapper.readerFor(CreateReferenceIdeationRequest.class)
+                .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+        this.artifactUnlockRequestReader = mapper.readerFor(ReferenceArtifactUnlockRequest.class)
                 .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
     }
 
@@ -80,6 +90,34 @@ public class ReferenceIdeationController {
         UUID userId = owner(principal);
         if (limit < 1 || limit > 100 || offset < 0) throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         return service.listOwned(userId, limit, offset);
+    }
+
+    @PostMapping("/{referenceIdeationId}/artifacts/unlock")
+    public ResponseEntity<ReferenceIdeationArtifactUnlockResponse> unlockArtifact(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable String referenceIdeationId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestBody JsonNode body
+    ) {
+        UUID userId = owner(principal);
+        if (body == null || !body.isObject()
+                || !body.has("artifactType")
+                || !body.get("artifactType").isTextual()
+                || !("PROMPT".equals(body.get("artifactType").textValue())
+                || "REPORT".equals(body.get("artifactType").textValue()))) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+        }
+        ReferenceArtifactUnlockRequest request;
+        try {
+            request = artifactUnlockRequestReader.readValue(body);
+        } catch (IOException | RuntimeException exception) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+        }
+        if (request == null || !validator.validate(request).isEmpty()) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+        }
+        return ResponseEntity.ok(artifactUnlockService.unlockArtifact(
+                userId, parseId(referenceIdeationId), request, idempotencyKey));
     }
 
     private UUID owner(UserPrincipal principal) {
