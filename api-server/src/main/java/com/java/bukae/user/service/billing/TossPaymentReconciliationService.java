@@ -3,7 +3,6 @@ package com.java.bukae.user.service.billing;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.java.bukae.user.entity.billing.BillingCheckoutSession;
 import com.java.bukae.user.entity.billing.BillingCheckoutStatus;
-import com.java.bukae.user.entity.billing.BillingProductCode;
 import com.java.bukae.user.entity.billing.PaymentTransaction;
 import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
 import com.java.bukae.user.repository.billing.BillingCheckoutSessionRepository;
@@ -101,7 +100,7 @@ public class TossPaymentReconciliationService {
             return;
         }
         try {
-            if (session.getProductCode() == BillingProductCode.TOP_UP_7000) {
+            if (session.getProductCode().isTopUpProduct()) {
                 TopUpPurchaseTransactionService.OneTimeClaim claimResult = topUpTransactionService.claimBillingPayment(
                         session.getUserId(), session.getCheckoutSessionId(), session.getProviderOrderId(),
                         session.getAmountKrw(), now());

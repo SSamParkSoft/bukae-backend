@@ -125,7 +125,7 @@ public class TossSubscriptionSettlementTransactionService {
         List<SubscriptionPeriod> persistedPeriods = periodRepository.saveAll(periods);
         SubscriptionPeriod first = persistedPeriods.getFirst();
         creditLedgerService.grantPlan(userId, subscriptionId, first.getPeriodIndex(),
-                first.getSubscriptionPeriodId(), first.getCreditAmount(), approvedAt);
+                first.getSubscriptionPeriodId(), first.getCreditAmount(), first.getPeriodEndAt(), approvedAt);
         first.markGranted(approvedAt);
 
         transaction.recordProviderApproval(approvedPayment.paymentKey(), approvedPayment.receiptUrl());
@@ -180,7 +180,7 @@ public class TossSubscriptionSettlementTransactionService {
     private boolean validSession(BillingCheckoutSession session) {
         return session.getProvider() != null && PROVIDER.equals(session.getProvider())
                 && session.getFlow() == BillingFlow.BILLING_AUTH
-                && session.getProductCode() != BillingProductCode.TOP_UP_7000
+                && !session.getProductCode().isTopUpProduct()
                 && session.getAmountKrw() != null && session.getCurrency() != null;
     }
 

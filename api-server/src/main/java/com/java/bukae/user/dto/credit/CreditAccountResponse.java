@@ -86,7 +86,11 @@ public record CreditAccountResponse(
     ) {
     }
 
-    public record TopUpProduct(long priceKrw, long credits) {
+    public record TopUpProduct(
+            long priceKrw,
+            long credits,
+            Period creditValidity
+    ) {
     }
 
     public record BucketTotals(

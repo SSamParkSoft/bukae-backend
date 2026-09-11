@@ -35,10 +35,11 @@ public class CreditGrantService {
             int periodIndex,
             UUID periodId,
             long amount,
+            LocalDateTime expiresAt,
             LocalDateTime grantedAt
     ) {
         if (userId == null || subscriptionId == null || periodId == null || periodIndex <= 0
-                || amount <= 0 || grantedAt == null) {
+                || amount <= 0 || grantedAt == null || expiresAt == null) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
         UserCredit wallet = betaCreditGrantService.ensureGranted(userId);
@@ -53,6 +54,13 @@ public class CreditGrantService {
                     || existing.getEventType() != CreditEventType.GRANT) {
                 throw new BusinessException(ErrorCode.CREDIT_IDEMPOTENCY_CONFLICT);
             }
+            CreditBucket existingBucket = bucketRepository.findByGrantKey(grantKey).orElse(null);
+            if (existingBucket == null || !Objects.equals(existingBucket.getUserId(), userId)
+                    || existingBucket.getBucketType() != CreditBucketType.PRO_PLAN
+                    || !Objects.equals(existingBucket.getGrantedAmount(), amount)
+                    || !Objects.equals(existingBucket.getExpiresAt(), expiresAt)) {
+                throw new BusinessException(ErrorCode.CREDIT_IDEMPOTENCY_CONFLICT);
+            }
             return existing;
         }
 
@@ -63,7 +71,7 @@ public class CreditGrantService {
         bucketRepository.save(CreditBucket.builder()
                 .bucketId(bucketId).userId(userId).bucketType(CreditBucketType.PRO_PLAN)
                 .grantKey(grantKey).grantedAmount(amount).availableAmount(amount).reservedAmount(0L)
-                .grantedAt(grantedAt).expiresAt(grantedAt.plusMonths(3)).build());
+                .grantedAt(grantedAt).expiresAt(expiresAt).build());
         CreditEvent event = eventRepository.save(CreditEvent.builder()
                 .eventId(eventId).userId(userId).eventType(CreditEventType.GRANT)
                 .status(CreditEventStatus.SETTLED).requestedAmount(amount).committedAmount(amount)
@@ -97,6 +105,13 @@ public class CreditGrantService {
                     || existing.getEventType() != CreditEventType.GRANT) {
                 throw new BusinessException(ErrorCode.CREDIT_IDEMPOTENCY_CONFLICT);
             }
+            CreditBucket existingBucket = bucketRepository.findByGrantKey(grantKey).orElse(null);
+            if (existingBucket == null || !Objects.equals(existingBucket.getUserId(), userId)
+                    || existingBucket.getBucketType() != CreditBucketType.TOP_UP
+                    || !Objects.equals(existingBucket.getGrantedAmount(), amount)
+                    || existingBucket.getExpiresAt() == null) {
+                throw new BusinessException(ErrorCode.CREDIT_IDEMPOTENCY_CONFLICT);
+            }
             return existing;
         }
 
@@ -107,7 +122,7 @@ public class CreditGrantService {
         bucketRepository.save(CreditBucket.builder()
                 .bucketId(bucketId).userId(userId).bucketType(CreditBucketType.TOP_UP)
                 .grantKey(grantKey).grantedAmount(amount).availableAmount(amount).reservedAmount(0L)
-                .grantedAt(grantedAt).expiresAt(null).build());
+                .grantedAt(grantedAt).expiresAt(grantedAt.plusMonths(1)).build());
         CreditEvent event = eventRepository.save(CreditEvent.builder()
                 .eventId(eventId).userId(userId).eventType(CreditEventType.GRANT)
                 .status(CreditEventStatus.SETTLED).requestedAmount(amount).committedAmount(amount)

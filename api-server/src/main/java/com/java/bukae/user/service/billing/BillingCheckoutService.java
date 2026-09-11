@@ -83,10 +83,11 @@ public class BillingCheckoutService {
                 .status(BillingCheckoutStatus.CREATED)
                 .expiresAt(expiresAt)
                 .build());
-        if (productCode == BillingProductCode.TOP_UP_7000) {
+        if (productCode.isTopUpProduct()) {
             topUpPurchaseApplicationService.createForBillingCheckout(
                     userId,
-                    qualifyingSubscription.getSubscriptionId(),
+                    productCode,
+                    qualifyingSubscription == null ? null : qualifyingSubscription.getSubscriptionId(),
                     checkoutSessionId,
                     session.getProviderOrderId(),
                     LocalDateTime.ofInstant(now, ApplicationClockConfig.SEOUL_ZONE));
@@ -115,7 +116,7 @@ public class BillingCheckoutService {
         }
         if (productCode != BillingProductCode.PRO_MONTHLY
                 && productCode != BillingProductCode.PRO_SIX_MONTH
-                && productCode != BillingProductCode.TOP_UP_7000) {
+                && !productCode.isTopUpProduct()) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
     }
@@ -155,7 +156,7 @@ public class BillingCheckoutService {
     }
 
     private BillingFlow flow(BillingProductCode productCode) {
-        return productCode == BillingProductCode.TOP_UP_7000
+        return productCode.isTopUpProduct()
                 ? BillingFlow.ONE_TIME_PAYMENT : BillingFlow.BILLING_AUTH;
     }
 
@@ -164,6 +165,7 @@ public class BillingCheckoutService {
             case PRO_MONTHLY -> "Bukae Pro 월간";
             case PRO_SIX_MONTH -> "Bukae Pro 6개월";
             case TOP_UP_7000 -> "Bukae Pro 크레딧 7,000 충전";
+            case SERVICE_PASS_7000 -> "Bukae 서비스 이용권 23회";
         };
     }
 

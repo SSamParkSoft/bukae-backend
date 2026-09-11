@@ -14,6 +14,8 @@ import com.java.bukae.user.service.payment.TossPaymentsClient;
 import com.java.bukae.user.service.purchase.TopUpPurchaseTransactionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -127,11 +129,12 @@ class TossPaymentReconciliationServiceTest {
         assertThat(foreign.getStatus()).isEqualTo(PaymentTransactionStatus.CREATED);
     }
 
-    @Test
-    void createdTopUpClaimsBeforeSettlementWhenBrowserCallbackWasLost() {
+    @ParameterizedTest
+    @EnumSource(value = BillingProductCode.class, names = {"TOP_UP_7000", "SERVICE_PASS_7000"})
+    void createdTopUpProductClaimsBeforeSettlementWhenBrowserCallbackWasLost(BillingProductCode product) {
         UUID eventId = UUID.randomUUID();
         BillingCheckoutSession session = BillingCheckoutSession.builder().checkoutSessionId(SESSION_ID).userId(USER_ID)
-                .productCode(BillingProductCode.TOP_UP_7000).flow(BillingFlow.ONE_TIME_PAYMENT).provider("TOSS")
+                .productCode(product).flow(BillingFlow.ONE_TIME_PAYMENT).provider("TOSS")
                 .customerKey("customer").providerOrderId(ORDER_ID).amountKrw(9_900L).currency("KRW")
                 .idempotencyKey("idempotency").status(BillingCheckoutStatus.CREATED)
                 .expiresAt(java.time.LocalDateTime.now().plusMinutes(10)).build();

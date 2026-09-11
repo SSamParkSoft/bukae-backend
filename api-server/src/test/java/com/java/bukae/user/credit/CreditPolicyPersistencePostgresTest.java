@@ -275,14 +275,15 @@ class CreditPolicyPersistencePostgresTest {
     }
 
     @Test
-    void systemRelease_afterBucketExpiry_shouldRestoreSameBucketWithTwentyFourHourGrace() {
+    void systemRelease_afterBucketExpiry_shouldRestoreSameBucketWithoutExtendingExpiry() {
         UUID userId = createUser();
         betaCreditGrantService.ensureGranted(userId);
         CreditBucket beta = creditBucketRepository.findByGrantKey("beta:v1:" + userId).orElseThrow();
         UUID referenceId = UUID.randomUUID();
         creditLedgerService.reserve(userId, 100L, "reservation:" + referenceId, referenceId, "expiry grace");
         entityManager.flush();
-        jdbcTemplate.update("UPDATE credit_buckets SET expires_at = CURRENT_TIMESTAMP - INTERVAL '1 hour' WHERE bucket_id = ?", beta.getBucketId());
+        LocalDateTime expiredAt = LocalDateTime.now().minusHours(1).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        jdbcTemplate.update("UPDATE credit_buckets SET expires_at = ? WHERE bucket_id = ?", expiredAt, beta.getBucketId());
         entityManager.clear();
 
         creditLedgerService.releaseSystemFailure(referenceId);
@@ -290,7 +291,7 @@ class CreditPolicyPersistencePostgresTest {
         CreditBucket restored = creditBucketRepository.findById(beta.getBucketId()).orElseThrow();
         assertThat(restored.getAvailableAmount()).isEqualTo(3_000L);
         assertThat(restored.getReservedAmount()).isZero();
-        assertThat(restored.getExpiresAt()).isAfter(LocalDateTime.now().plusHours(23));
+        assertThat(restored.getExpiresAt()).isEqualTo(expiredAt);
     }
 
     @Test

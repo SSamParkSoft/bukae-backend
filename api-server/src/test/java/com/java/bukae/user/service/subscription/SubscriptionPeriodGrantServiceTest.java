@@ -58,7 +58,7 @@ class SubscriptionPeriodGrantServiceTest {
                 .willReturn(Optional.of(due.getSubscriptionId()));
         given(subscriptions.findByIdForUpdate(due.getSubscriptionId())).willReturn(Optional.of(subscription));
         given(periods.findByIdForUpdateSkipLocked(due.getSubscriptionPeriodId())).willReturn(Optional.of(due));
-        given(ledger.grantPlan(any(), any(), anyInt(), any(), anyLong(), any()))
+        given(ledger.grantPlan(any(), any(), anyInt(), any(), anyLong(), any(), any()))
                 .willThrow(new IllegalStateException("ledger failed"));
         SubscriptionPeriodGrantItemService service = new SubscriptionPeriodGrantItemService(periods, subscriptions, ledger);
 

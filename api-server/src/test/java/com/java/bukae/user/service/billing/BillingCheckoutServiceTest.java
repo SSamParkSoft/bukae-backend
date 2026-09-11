@@ -32,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -167,8 +168,34 @@ class BillingCheckoutServiceTest {
         assertThat(response.orderName()).isEqualTo("Bukae Pro 크레딧 7,000 충전");
         assertThat(response.successUrl()).contains("checkoutSessionId=" + response.checkoutSessionId());
         verify(topUpPurchaseApplicationService).createForBillingCheckout(
-                eq(USER_ID), eq(subscriptionId), eq(response.checkoutSessionId()),
+                eq(USER_ID), eq(BillingProductCode.TOP_UP_7000), eq(subscriptionId), eq(response.checkoutSessionId()),
                 eq(response.orderId()), any());
+    }
+
+    @Test
+    void createsServicePassCheckoutThroughTheTopUpPathWithDistinctOrderName() {
+        BillingCheckoutSessionResponse response = service.createSession(
+                USER_ID, BillingProductCode.SERVICE_PASS_7000, "service-pass-key");
+
+        assertThat(response.flow()).isEqualTo(BillingFlow.ONE_TIME_PAYMENT);
+        assertThat(response.amount()).isEqualTo(9_900L);
+        assertThat(response.orderName()).isEqualTo("Bukae 서비스 이용권 23회");
+        verify(topUpPurchaseApplicationService).createForBillingCheckout(
+                eq(USER_ID), eq(BillingProductCode.SERVICE_PASS_7000), isNull(), eq(response.checkoutSessionId()),
+                eq(response.orderId()), any());
+        verifyNoInteractions(topUpEligibilityService);
+    }
+
+    @Test
+    void topUpOrderNameIsStableForCreateAndStatus() {
+        Subscription subscription = mock(Subscription.class);
+        given(subscription.getSubscriptionId()).willReturn(UUID.randomUUID());
+        given(topUpEligibilityService.requireEligibleForUpdate(eq(USER_ID), any())).willReturn(subscription);
+        BillingCheckoutSessionResponse response = service.createSession(USER_ID, BillingProductCode.TOP_UP_7000, IDEMPOTENCY_KEY);
+        assertThat(response.orderName()).isEqualTo("Bukae Pro 크레딧 7,000 충전");
+        BillingCheckoutSession existing = session(BillingProductCode.TOP_UP_7000, USER_ID, IDEMPOTENCY_KEY);
+        given(repository.findById(existing.getCheckoutSessionId())).willReturn(Optional.of(existing));
+        assertThat(service.getSession(USER_ID, existing.getCheckoutSessionId()).orderName()).isEqualTo(response.orderName());
     }
 
     @Test
@@ -238,7 +265,8 @@ class BillingCheckoutServiceTest {
                 .provider("TOSS")
                 .customerKey(CUSTOMER_KEY)
                 .providerOrderId("bukae_existing_order_1")
-                .amountKrw(productCode == BillingProductCode.PRO_MONTHLY ? 15_900L : 59_400L)
+                .amountKrw(productCode == BillingProductCode.PRO_MONTHLY ? 15_900L
+                        : productCode.isTopUpProduct() ? 9_900L : 59_400L)
                 .currency("KRW")
                 .idempotencyKey(idempotencyKey)
                 .status(BillingCheckoutStatus.CREATED)

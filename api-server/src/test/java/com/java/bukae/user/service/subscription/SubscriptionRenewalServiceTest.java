@@ -119,7 +119,7 @@ class SubscriptionRenewalServiceTest {
         assertThat(attempt.getRetryAt()).isEqualTo(D0.plusDays(1));
         assertThat(source.getStatus()).isEqualTo(SubscriptionStatus.ACTIVE);
         assertThat(method.isActive()).isTrue();
-        verify(ledger, never()).grantPlan(any(), any(), anyInt(), any(), any(Long.class), any());
+        verify(ledger, never()).grantPlan(any(), any(), anyInt(), any(), any(Long.class), any(), any());
         verify(toss, never()).getPaymentByOrderId(anyString());
     }
 
@@ -193,7 +193,7 @@ class SubscriptionRenewalServiceTest {
                 .periodIndex(1).periodStartAt(D0).periodEndAt(D0.plusMonths(1))
                 .status(SubscriptionPeriodStatus.SCHEDULED).creditAmount(7_000L).refundAmountKrw(15_900L).build();
         given(periods.saveAll(any())).willReturn(List.of(first));
-        given(ledger.grantPlan(any(), any(), anyInt(), any(), any(Long.class), any())).willReturn(mock(CreditEvent.class));
+        given(ledger.grantPlan(any(), any(), anyInt(), any(), any(Long.class), any(), any())).willReturn(mock(CreditEvent.class));
         given(toss.chargeBilling("billing-key", method.getCustomerKey(), attempt.getProviderOrderId(),
                 "Bukae Pro 월간", 15_900L)).willReturn(
                 new TossPaymentResponse("payment-key", attempt.getProviderOrderId(), "DONE", 15_900L,
@@ -207,7 +207,7 @@ class SubscriptionRenewalServiceTest {
         assertThat(saved.getFirst().getServiceStartAt()).isEqualTo(D0);
         assertThat(saved.getFirst().getServiceEndAt()).isEqualTo(D0.plusMonths(1));
         assertThat(first.getStatus()).isEqualTo(SubscriptionPeriodStatus.GRANTED);
-        verify(ledger).grantPlan(any(), any(), anyInt(), any(), any(Long.class), any());
+        verify(ledger).grantPlan(any(), any(), anyInt(), any(), any(Long.class), any(), any());
     }
 
     @Test
@@ -226,7 +226,7 @@ class SubscriptionRenewalServiceTest {
         assertThat(source.getStatus()).isEqualTo(SubscriptionStatus.ENDED);
         assertThat(method.isActive()).isFalse();
         assertThat(attempt.getStatus()).isEqualTo(BillingRenewalAttemptStatus.FAILED);
-        verify(ledger, never()).grantPlan(any(), any(), anyInt(), any(), any(Long.class), any());
+        verify(ledger, never()).grantPlan(any(), any(), anyInt(), any(), any(Long.class), any(), any());
         verify(attempts, never()).save(any(BillingRenewalAttempt.class));
     }
 
@@ -272,7 +272,7 @@ class SubscriptionRenewalServiceTest {
                 .periodIndex(1).periodStartAt(D0).periodEndAt(D0.plusMonths(1))
                 .status(SubscriptionPeriodStatus.SCHEDULED).creditAmount(7_000L).refundAmountKrw(15_900L).build();
         given(periods.saveAll(any())).willReturn(List.of(first));
-        given(ledger.grantPlan(any(), any(), anyInt(), any(), any(Long.class), any())).willReturn(mock(CreditEvent.class));
+        given(ledger.grantPlan(any(), any(), anyInt(), any(), any(Long.class), any(), any())).willReturn(mock(CreditEvent.class));
 
         var result = service.recoverStaleAttempt(ATTEMPT_ID, D0.minusMinutes(10));
 
@@ -344,7 +344,7 @@ class SubscriptionRenewalServiceTest {
         assertThat(result.outcome()).isEqualTo(SubscriptionRenewalService.Outcome.REVIEW_REQUIRED);
         assertThat(attempt.getStatus()).isEqualTo(BillingRenewalAttemptStatus.REVIEW_REQUIRED);
         assertThat(source.getStatus()).isEqualTo(SubscriptionStatus.ACTIVE);
-        verify(ledger, never()).grantPlan(any(), any(), anyInt(), any(), any(Long.class), any());
+        verify(ledger, never()).grantPlan(any(), any(), anyInt(), any(), any(Long.class), any(), any());
     }
 
     @Test
@@ -387,7 +387,7 @@ class SubscriptionRenewalServiceTest {
                 .status(SubscriptionPeriodStatus.SCHEDULED).creditAmount(7_000L)
                 .refundAmountKrw(15_900L).build();
         given(periods.saveAll(any())).willReturn(List.of(first));
-        given(ledger.grantPlan(any(), any(), anyInt(), any(), any(Long.class), any()))
+        given(ledger.grantPlan(any(), any(), anyInt(), any(), any(Long.class), any(), any()))
                 .willReturn(mock(CreditEvent.class));
         given(toss.chargeBilling("billing-key", method.getCustomerKey(), attempt.getProviderOrderId(),
                 "Bukae Pro 월간", 15_900L)).willReturn(new TossPaymentResponse(
@@ -434,7 +434,7 @@ class SubscriptionRenewalServiceTest {
                     .refundAmountKrw(9_900L).build());
         }
         given(periods.saveAll(any())).willReturn(sixPeriods);
-        given(ledger.grantPlan(any(), any(), anyInt(), any(), any(Long.class), any()))
+        given(ledger.grantPlan(any(), any(), anyInt(), any(), any(Long.class), any(), any()))
                 .willReturn(mock(CreditEvent.class));
         given(toss.chargeBilling("billing-key", method.getCustomerKey(), attempt.getProviderOrderId(),
                 "Bukae Pro 6개월", 59_400L)).willReturn(new TossPaymentResponse(
@@ -448,7 +448,7 @@ class SubscriptionRenewalServiceTest {
         assertThat(sixPeriods.getFirst().getStatus()).isEqualTo(SubscriptionPeriodStatus.GRANTED);
         assertThat(sixPeriods.subList(1, 6)).allSatisfy(period ->
                 assertThat(period.getStatus()).isEqualTo(SubscriptionPeriodStatus.SCHEDULED));
-        verify(ledger).grantPlan(any(), any(), anyInt(), any(), any(Long.class), any());
+        verify(ledger).grantPlan(any(), any(), anyInt(), any(), any(Long.class), any(), any());
     }
 
     private void stubClaim(Subscription source, BillingRenewalAttempt attempt,

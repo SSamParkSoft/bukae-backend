@@ -32,7 +32,7 @@ public class SubscriptionPeriodGrantItemService {
         if (!isEligible(subscription, period, now)) return false;
         creditLedgerService.grantPlan(
                 period.getUserId(), period.getSubscriptionId(), period.getPeriodIndex(),
-                period.getSubscriptionPeriodId(), period.getCreditAmount(), now);
+                period.getSubscriptionPeriodId(), period.getCreditAmount(), period.getPeriodEndAt(), now);
         period.markGranted(now);
         return true;
     }

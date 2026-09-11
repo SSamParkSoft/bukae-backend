@@ -8,6 +8,7 @@ import com.java.bukae.user.entity.credit.CreditEvent;
 import com.java.bukae.user.entity.purchase.TopUpPurchase;
 import com.java.bukae.user.entity.purchase.TopUpPurchaseStatus;
 import com.java.bukae.user.entity.subscription.Subscription;
+import com.java.bukae.user.entity.billing.BillingProductCode;
 import com.java.bukae.user.repository.purchase.TopUpPurchaseRepository;
 import com.java.bukae.user.service.billing.CreditPolicyCatalogV1;
 import com.java.bukae.user.service.payment.PaymentPort;
@@ -22,6 +23,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.UUID;
 import java.util.Optional;
+import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
@@ -75,12 +77,16 @@ public class TopUpPurchaseApplicationService {
     @Transactional
     public TopUpPurchase createForBillingCheckout(
             UUID userId,
+            BillingProductCode productCode,
             UUID qualifyingSubscriptionId,
             UUID checkoutSessionId,
             String providerOrderId,
             LocalDateTime now
     ) {
-        if (userId == null || qualifyingSubscriptionId == null || checkoutSessionId == null
+        boolean servicePass = productCode == BillingProductCode.SERVICE_PASS_7000;
+        if (userId == null || productCode == null || !productCode.isTopUpProduct()
+                || (!servicePass && qualifyingSubscriptionId == null)
+                || (servicePass && qualifyingSubscriptionId != null) || checkoutSessionId == null
                 || providerOrderId == null || providerOrderId.isBlank() || now == null) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
@@ -89,7 +95,7 @@ public class TopUpPurchaseApplicationService {
         TopUpPurchase duplicate = purchaseRepository.findByIdempotencyKey(idempotencyKey).orElse(null);
         if (duplicate != null) {
             if (!userId.equals(duplicate.getUserId())
-                    || !qualifyingSubscriptionId.equals(duplicate.getQualifyingSubscriptionId())
+                    || !Objects.equals(qualifyingSubscriptionId, duplicate.getQualifyingSubscriptionId())
                     || (duplicate.getPaymentReference() != null
                     && !providerOrderId.equals(duplicate.getPaymentReference()))) {
                 throw new BusinessException(ErrorCode.CREDIT_IDEMPOTENCY_CONFLICT);

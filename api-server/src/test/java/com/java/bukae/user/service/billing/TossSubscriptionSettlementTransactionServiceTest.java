@@ -83,7 +83,7 @@ class TossSubscriptionSettlementTransactionServiceTest {
         order.verify(fence).lockActive(USER_ID);
         order.verify(sessions).findByIdForUpdate(SESSION_ID);
         order.verify(transactions).lockIdempotencyKey("order-1");
-        verify(ledger).grantPlan(any(), any(), any(Integer.class), any(), any(Long.class), any());
+        verify(ledger).grantPlan(any(), any(), any(Integer.class), any(), any(Long.class), any(), any());
     }
 
     @Test
@@ -99,7 +99,7 @@ class TossSubscriptionSettlementTransactionServiceTest {
         assertThat(result.status()).isEqualTo(TossSubscriptionSettlementTransactionService.SettlementStatus.PAID);
         assertThat(result.subscriptionId()).isEqualTo(subscriptionId);
         assertThat(result.grantedCredits()).isEqualTo(7_000L);
-        verify(ledger, never()).grantPlan(any(), any(), any(Integer.class), any(), any(Long.class), any());
+        verify(ledger, never()).grantPlan(any(), any(), any(Integer.class), any(), any(Long.class), any(), any());
     }
 
     @Test
@@ -137,7 +137,7 @@ class TossSubscriptionSettlementTransactionServiceTest {
         assertThat(result.status()).isEqualTo(TossSubscriptionSettlementTransactionService.SettlementStatus.REVIEW_REQUIRED);
         assertThat(session.getStatus()).isEqualTo(BillingCheckoutStatus.REVIEW_REQUIRED);
         verify(subscriptions, never()).save(any());
-        verify(ledger, never()).grantPlan(any(), any(), any(Integer.class), any(), any(Long.class), any());
+        verify(ledger, never()).grantPlan(any(), any(), any(Integer.class), any(), any(Long.class), any(), any());
     }
 
     @Test
@@ -169,7 +169,7 @@ class TossSubscriptionSettlementTransactionServiceTest {
 
         assertThat(result.status()).isEqualTo(TossSubscriptionSettlementTransactionService.SettlementStatus.REVIEW_REQUIRED);
         assertThat(session.getStatus()).isEqualTo(BillingCheckoutStatus.REVIEW_REQUIRED);
-        verify(ledger, never()).grantPlan(any(), any(), any(Integer.class), any(), any(Long.class), any());
+        verify(ledger, never()).grantPlan(any(), any(), any(Integer.class), any(), any(Long.class), any(), any());
     }
 
     private BillingCheckoutSession session(BillingProductCode product) {

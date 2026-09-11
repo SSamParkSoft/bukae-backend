@@ -55,6 +55,16 @@ class TossBillingSchemaPostgresTest {
         assertThat(first.getExitCode())
                 .withFailMessage("first migration stderr: %s", first.getStderr())
                 .isZero();
+        org.testcontainers.containers.Container.ExecResult servicePass = executeSql(
+                "2026-09-11-service-pass-7000.sql", "/tmp/service-pass-7000.sql");
+        assertThat(servicePass.getExitCode())
+                .withFailMessage("service-pass migration stderr: %s", servicePass.getStderr())
+                .isZero();
+        org.testcontainers.containers.Container.ExecResult servicePassVerification = executeSql(
+                "2026-09-11-service-pass-7000-verification.sql", "/tmp/service-pass-7000-verification.sql");
+        assertThat(servicePassVerification.getExitCode())
+                .withFailMessage("service-pass verification stderr: %s", servicePassVerification.getStderr())
+                .isZero();
         org.testcontainers.containers.Container.ExecResult renewalSchema = executeSql(
                 "2026-08-24-renewal-snapshot-and-credit-spendability.sql",
                 "/tmp/renewal-snapshot-and-credit-spendability.sql");
@@ -75,6 +85,16 @@ class TossBillingSchemaPostgresTest {
         seedSubscription(jdbc, subscriptionId, userId);
         UUID topUpPurchaseId = UUID.randomUUID();
         seedTopUpPurchase(jdbc, topUpPurchaseId, subscriptionId, userId);
+        UUID servicePassPurchaseId = UUID.randomUUID();
+        seedServicePassPurchase(jdbc, servicePassPurchaseId, userId);
+        assertThatThrownBy(() -> jdbc.update("""
+                INSERT INTO public.top_up_purchases(
+                    purchase_id, user_id, qualifying_subscription_id, status, policy_version,
+                    price_krw, credit_amount, idempotency_key, version, created_at, updated_at)
+                VALUES (?, ?, ?, 'CREATED', 'v1', 9900, 7000, ?, 0, now(), now())
+                """, UUID.randomUUID(), userId, UUID.randomUUID(),
+                "service-pass-missing-subscription-" + UUID.randomUUID()))
+                .isInstanceOf(RuntimeException.class);
 
         assertThatThrownBy(() -> jdbc.update("""
                 INSERT INTO public.payment_transactions(
@@ -102,6 +122,32 @@ class TossBillingSchemaPostgresTest {
                 VALUES (?, ?, 'PRO_MONTHLY', 'PAID', 'PG', 13800, 'KRW', ?, now(), 0,
                         now(), now(), ?)
                 """, UUID.randomUUID(), userId, "invalid-pro-topup-" + UUID.randomUUID(), topUpPurchaseId))
+                .isInstanceOf(RuntimeException.class);
+        UUID servicePassCheckoutId = UUID.randomUUID();
+        insertServicePassCheckout(jdbc, servicePassCheckoutId, userId, "service-pass-order-1", "service-pass-key");
+        assertThat(jdbc.queryForObject(
+                "SELECT product_code FROM public.billing_checkout_sessions WHERE checkout_session_id = ?",
+                String.class, servicePassCheckoutId)).isEqualTo("SERVICE_PASS_7000");
+        UUID servicePassPaymentId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO public.payment_transactions(
+                    payment_transaction_id, user_id, product_code, status, payment_origin,
+                    amount_krw, currency, idempotency_key, status_changed_at, version,
+                    created_at, updated_at, top_up_purchase_id)
+                VALUES (?, ?, 'SERVICE_PASS_7000', 'PAID', 'PG', 9900, 'KRW', ?, now(), 0,
+                        now(), now(), ?)
+                """, servicePassPaymentId, userId, "valid-service-pass-" + UUID.randomUUID(), servicePassPurchaseId);
+        assertThat(jdbc.queryForObject(
+                "SELECT product_code FROM public.payment_transactions WHERE payment_transaction_id = ?",
+                String.class, servicePassPaymentId)).isEqualTo("SERVICE_PASS_7000");
+        assertThatThrownBy(() -> jdbc.update("""
+                INSERT INTO public.payment_transactions(
+                    payment_transaction_id, user_id, product_code, status, payment_origin,
+                    amount_krw, currency, idempotency_key, status_changed_at, version,
+                    created_at, updated_at, subscription_id)
+                VALUES (?, ?, 'SERVICE_PASS_7000', 'PAID', 'PG', 9900, 'KRW', ?, now(), 0,
+                        now(), now(), ?)
+                """, UUID.randomUUID(), userId, "invalid-service-pass-subscription-" + UUID.randomUUID(), subscriptionId))
                 .isInstanceOf(RuntimeException.class);
 
         UUID paymentMethodId = UUID.randomUUID();
@@ -133,6 +179,17 @@ class TossBillingSchemaPostgresTest {
         assertThat(second.getExitCode())
                 .withFailMessage("second migration stderr: %s", second.getStderr())
                 .isZero();
+        org.testcontainers.containers.Container.ExecResult servicePassAgain = executeSql(
+                "2026-09-11-service-pass-7000.sql", "/tmp/service-pass-7000.sql");
+        assertThat(servicePassAgain.getExitCode())
+                .withFailMessage("second service-pass migration stderr: %s", servicePassAgain.getStderr())
+                .isZero();
+        org.testcontainers.containers.Container.ExecResult servicePassVerificationAgain = executeSql(
+                "2026-09-11-service-pass-7000-verification.sql",
+                "/tmp/service-pass-7000-verification.sql");
+        assertThat(servicePassVerificationAgain.getExitCode())
+                .withFailMessage("second service-pass verification stderr: %s", servicePassVerificationAgain.getStderr())
+                .isZero();
 
         assertThat(jdbc.queryForMap(
                 "SELECT id, email, status, provider, provider_id FROM public.users WHERE id = ?", userId))
@@ -143,6 +200,12 @@ class TossBillingSchemaPostgresTest {
                        subscription_id, paid_at, receipt_url, status_changed_at, version
                 FROM public.payment_transactions WHERE payment_transaction_id = ?
                 """, paymentId)).isEqualTo(legacyPayment);
+        assertThat(jdbc.queryForObject(
+                "SELECT product_code FROM public.billing_checkout_sessions WHERE checkout_session_id = ?",
+                String.class, servicePassCheckoutId)).isEqualTo("SERVICE_PASS_7000");
+        assertThat(jdbc.queryForObject(
+                "SELECT product_code FROM public.payment_transactions WHERE payment_transaction_id = ?",
+                String.class, servicePassPaymentId)).isEqualTo("SERVICE_PASS_7000");
 
         try (ConfigurableApplicationContext validation = startApplication("validate")) {
             assertThat(validation.isActive()).isTrue();
@@ -232,6 +295,22 @@ class TossBillingSchemaPostgresTest {
                 """, checkoutId, userId, "customer-" + userId, providerOrderId, idempotencyKey);
     }
 
+    private void insertServicePassCheckout(
+            JdbcTemplate jdbc,
+            UUID checkoutId,
+            UUID userId,
+            String providerOrderId,
+            String idempotencyKey) {
+        jdbc.update("""
+                INSERT INTO public.billing_checkout_sessions(
+                    checkout_session_id, user_id, product_code, flow, provider, customer_key,
+                    provider_order_id, amount_krw, currency, idempotency_key, status,
+                    expires_at, version, created_at, updated_at)
+                    VALUES (?, ?, 'SERVICE_PASS_7000', 'ONE_TIME_PAYMENT', 'TOSS', ?, ?, 9900,
+                        'KRW', ?, 'CREATED', now() + interval '10 minutes', 0, now(), now())
+                """, checkoutId, userId, "customer-" + userId, providerOrderId, idempotencyKey);
+    }
+
     private void insertPaymentMethod(
             JdbcTemplate jdbc, UUID paymentMethodId, UUID userId, UUID checkoutSessionId) {
         jdbc.update("""
@@ -261,6 +340,15 @@ class TossBillingSchemaPostgresTest {
                     price_krw, credit_amount, idempotency_key, version, created_at, updated_at)
                 VALUES (?, ?, ?, 'CREATED', 'v1', 10000, 7000, ?, 0, now(), now())
                 """, purchaseId, userId, subscriptionId, "topup-seed-" + purchaseId);
+    }
+
+    private void seedServicePassPurchase(JdbcTemplate jdbc, UUID purchaseId, UUID userId) {
+        jdbc.update("""
+                INSERT INTO public.top_up_purchases(
+                    purchase_id, user_id, qualifying_subscription_id, status, policy_version,
+                    price_krw, credit_amount, idempotency_key, version, created_at, updated_at)
+                VALUES (?, ?, NULL, 'CREATED', 'v1', 9900, 7000, ?, 0, now(), now())
+                """, purchaseId, userId, "service-pass-seed-" + purchaseId);
     }
 
     private void insertRenewalAttempt(

@@ -154,7 +154,7 @@ public class TossSubscriptionChargeTransactionService {
 
     private static boolean validSession(BillingCheckoutSession session, String customerKey) {
         return session.getFlow() == BillingFlow.BILLING_AUTH && PROVIDER.equals(session.getProvider())
-                && session.getProductCode() != BillingProductCode.TOP_UP_7000
+                && !session.getProductCode().isTopUpProduct()
                 && CURRENCY.equals(session.getCurrency()) && customerKey != null
                 && customerKey.equals(session.getCustomerKey()) && session.getProviderOrderId() != null;
     }
