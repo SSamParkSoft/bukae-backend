@@ -9,6 +9,7 @@ import com.java.bukae.user.entity.credit.CreditEventType;
 import com.java.bukae.user.entity.credit.CreditEventStatus;
 import com.java.bukae.user.entity.credit.UserCredit;
 import com.java.bukae.user.entity.account.User;
+import com.java.bukae.user.dto.credit.CreditAccountResponse;
 import com.java.bukae.user.repository.account.UserRepository;
 import com.java.bukae.user.repository.credit.CreditAllocationRepository;
 import com.java.bukae.user.repository.credit.CreditBucketRepository;
@@ -16,11 +17,18 @@ import com.java.bukae.user.repository.credit.CreditEventRepository;
 import com.java.bukae.user.repository.credit.CreditHistoryRepository;
 import com.java.bukae.user.repository.credit.UserCreditRepository;
 import com.java.bukae.user.service.billing.CreditPolicyCatalogV1;
+import com.java.bukae.user.service.credit.CreditAccountQueryService;
 import com.java.bukae.user.service.credit.BetaCreditGrantService;
 import com.java.bukae.user.service.credit.CreditLedgerService;
 import com.java.bukae.user.service.credit.CreditGrantService;
 import com.java.bukae.user.service.credit.CreditReservationService;
+import com.java.bukae.user.service.credit.SpendableCreditPoolService;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.config.BillingProperties;
+import com.java.bukae.user.repository.billing.BillingRenewalAttemptRepository;
+import com.java.bukae.user.repository.subscription.SubscriptionPeriodRepository;
+import com.java.bukae.user.repository.subscription.SubscriptionRepository;
+import com.java.bukae.user.service.purchase.TopUpEligibilityService;
 import com.java.bukae.exception.BusinessException;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -45,6 +53,7 @@ import org.testcontainers.utility.MountableFile;
 
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -56,6 +65,8 @@ import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
 
 @Tag("postgres")
 @DataJpaTest
@@ -63,7 +74,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({JpaConfig.class, CreditPolicyCatalogV1.class, BetaCreditGrantService.class,
         CreditGrantService.class, CreditReservationService.class, CreditLedgerService.class,
-        AccountLifecycleFence.class})
+        AccountLifecycleFence.class, SpendableCreditPoolService.class})
 class CreditPolicyPersistencePostgresTest {
 
     @Container
@@ -99,7 +110,34 @@ class CreditPolicyPersistencePostgresTest {
     @Autowired
     private CreditLedgerService creditLedgerService;
     @Autowired
+    private SpendableCreditPoolService spendableCreditPoolService;
+    @Autowired
     private EntityManager entityManager;
+
+    @Test
+    void creditAccount_shouldReadSpendableBucketsWithoutLockAndKeepLockQueryExecutable() {
+        UUID userId = createUser();
+        betaCreditGrantService.ensureGranted(userId);
+        LocalDateTime now = LocalDateTime.now();
+
+        List<CreditBucket> spendable = spendableCreditPoolService.read(userId, now);
+        assertThat(spendable).hasSize(1);
+        assertThat(spendable.get(0).getUserId()).isEqualTo(userId);
+        assertThat(spendable.get(0).getAvailableAmount()).isEqualTo(1_000L);
+
+        SubscriptionRepository subscriptions = mock(SubscriptionRepository.class);
+        given(subscriptions.findTopByUserIdOrderByCreatedAtDesc(userId)).willReturn(java.util.Optional.empty());
+        CreditAccountResponse account = new CreditAccountQueryService(
+                userCreditRepository, creditBucketRepository, subscriptions, mock(SubscriptionPeriodRepository.class),
+                new CreditPolicyCatalogV1(), new BillingProperties(false, "disabled"),
+                mock(TopUpEligibilityService.class), mock(BillingRenewalAttemptRepository.class),
+                Clock.systemUTC(), spendableCreditPoolService).getAccount(userId);
+        assertThat(account.balance()).isEqualTo(1_000L);
+        assertThat(account.bucketTotals().beta().available()).isEqualTo(1_000L);
+
+        assertThat(spendableCreditPoolService.lock(userId, now))
+                .singleElement().satisfies(bucket -> assertThat(bucket.getUserId()).isEqualTo(userId));
+    }
 
     @Test
     void creditBucket_shouldEnforceUniqueGrantKey() {
