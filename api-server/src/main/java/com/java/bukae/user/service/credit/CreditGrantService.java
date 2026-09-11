@@ -153,6 +153,9 @@ public class CreditGrantService {
         eventRepository.lockIdempotencyKey(refundKey);
         Optional<CreditEvent> duplicate = eventRepository.findByIdempotencyKey(refundKey);
         if (duplicate.isPresent()) return duplicate;
+        if (bucket.getExpiresAt() == null || !bucket.getExpiresAt().isAfter(requestedAt)) {
+            throw new BusinessException(ErrorCode.CREDIT_EXPIRED);
+        }
         if (!bucket.getUserId().equals(userId) || bucket.getBucketType() != CreditBucketType.TOP_UP
                 || bucket.getReservedAmount() != 0L || bucket.getRefundHeldAmount() != 0L
                 || !bucket.getAvailableAmount().equals(bucket.getGrantedAmount())) {

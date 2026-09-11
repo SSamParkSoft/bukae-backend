@@ -166,6 +166,26 @@ public class PaymentTransaction extends BaseTimeEntity {
         statusChangedAt = at;
     }
 
+    public void markRefunded(LocalDateTime at) {
+        if (status == PaymentTransactionStatus.REFUNDED) return;
+        if (status != PaymentTransactionStatus.REFUND_PENDING
+                && status != PaymentTransactionStatus.REVIEW_REQUIRED
+                && status != PaymentTransactionStatus.PAID) {
+            throw new IllegalStateException("환불 준비 결제만 환불 완료할 수 있습니다.");
+        }
+        status = PaymentTransactionStatus.REFUNDED;
+        statusChangedAt = at;
+    }
+
+    public void restorePaidAfterRefundFailure(LocalDateTime at) {
+        if (status == PaymentTransactionStatus.PAID) return;
+        if (status != PaymentTransactionStatus.REFUND_PENDING && status != PaymentTransactionStatus.REVIEW_REQUIRED) {
+            throw new IllegalStateException("환불 준비 또는 검토 결제만 복구할 수 있습니다.");
+        }
+        status = PaymentTransactionStatus.PAID;
+        statusChangedAt = at;
+    }
+
     public void markFailed(String reason, LocalDateTime at) {
         if (status == PaymentTransactionStatus.PAID || status == PaymentTransactionStatus.REFUNDED) {
             throw new IllegalStateException("settled payment transaction cannot fail");
