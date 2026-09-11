@@ -403,7 +403,8 @@ class SubscriptionPersistencePostgresTest {
     void planExpiry_shouldRemoveOnlyAvailableThenExpireSystemReleaseWithoutExtendingExpiry() {
         UUID userId = createUser("expiry");
         SubscriptionActivationResult activation = activationService.activate(userId, ProductCode.PRO_MONTHLY);
-        SubscriptionPeriod grantPeriod = activation.periods().getFirst();
+        SubscriptionPeriod grantPeriod = periodRepository.findById(
+                activation.periods().getFirst().getSubscriptionPeriodId()).orElseThrow();
         LocalDateTime grantedAt = LocalDateTime.now(ApplicationClockConfig.SEOUL_ZONE).minusMonths(3).plusDays(1);
         creditLedgerService.grantPlan(userId, activation.subscription().getSubscriptionId(), 1,
                 grantPeriod.getSubscriptionPeriodId(), 7_000L, grantPeriod.getPeriodEndAt(), grantedAt);
@@ -505,7 +506,8 @@ class SubscriptionPersistencePostgresTest {
         UUID userId = createUser("topup-expiry-scheduler");
         betaCreditGrantService.ensureGranted(userId);
         UUID purchaseId = UUID.randomUUID();
-        LocalDateTime grantedAt = LocalDateTime.now(ApplicationClockConfig.SEOUL_ZONE).minusMonths(2);
+        LocalDateTime grantedAt = LocalDateTime.now(ApplicationClockConfig.SEOUL_ZONE).minusMonths(2)
+                .truncatedTo(ChronoUnit.MICROS);
         creditLedgerService.grantTopUp(userId, purchaseId, 7_000L, grantedAt);
 
         subscriptionCreditScheduler.expirePlanCredits();
