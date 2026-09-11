@@ -174,12 +174,25 @@ class TopUpPurchasePersistencePostgresTest {
         var servicePassVerificationResult = executePsql(servicePassVerification, "/tmp/service-pass-7000-verification.sql");
         assertThat(servicePassVerificationResult.getExitCode())
                 .withFailMessage(servicePassVerificationResult.getStderr()).isZero();
+        Path oneTimeRefund = Path.of(System.getProperty("user.dir"), "..", "ops", "database",
+                "2026-09-11-one-time-refund.sql").normalize();
+        var oneTimeRefundUpgrade = executePsql(oneTimeRefund, "/tmp/one-time-refund.sql");
+        assertThat(oneTimeRefundUpgrade.getExitCode()).withFailMessage(oneTimeRefundUpgrade.getStderr()).isZero();
+        var oneTimeRefundRerun = executePsql(oneTimeRefund, "/tmp/one-time-refund-rerun.sql");
+        assertThat(oneTimeRefundRerun.getExitCode()).withFailMessage(oneTimeRefundRerun.getStderr()).isZero();
+        Path oneTimeRefundVerification = Path.of(System.getProperty("user.dir"), "..", "ops", "database",
+                "2026-09-11-one-time-refund-verification.sql").normalize();
+        var oneTimeRefundVerificationResult = executePsql(oneTimeRefundVerification,
+                "/tmp/one-time-refund-verification.sql");
+        assertThat(oneTimeRefundVerificationResult.getExitCode())
+                .withFailMessage(oneTimeRefundVerificationResult.getStderr()).isZero();
         validatePhase3cSchema();
         TopUpPurchase purchase = purchaseRepository.findById(legacyPurchaseId).orElseThrow();
         assertThat(purchase.getPaymentReference()).isEqualTo(legacyPaymentReference);
         assertThat(purchase.getStatus()).isEqualTo(TopUpPurchaseStatus.CREATED);
         assertThat(purchase.getPriceKrw()).isEqualTo(10_000L);
         assertThat(purchase.getCreditAmount()).isEqualTo(7_000L);
+        assertThat(purchase.getRefundProviderStatus()).isNull();
         assertThat(subscriptionRepository.findById(active.subscription().getSubscriptionId())).isPresent();
         assertThat(walletRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(balance);
 
@@ -814,6 +827,56 @@ class TopUpPurchasePersistencePostgresTest {
 
     @Test
     @Order(17)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void staleRefundAttemptCannotCompensateCurrentUnknownHold() {
+        TopUpPurchase purchase = paidPurchase("stale-refund-attempt");
+        LocalDateTime requestedAt = LocalDateTime.now();
+        TopUpRefundPreparation preparation = transactionService.prepareRefund(
+                purchase.getPurchaseId(), purchase.getPaymentReference(), requestedAt);
+        UUID currentAttempt = preparation.attemptId();
+        transactionService.recordRefundProviderStatus(purchase.getPurchaseId(), purchase.getPaymentReference(),
+                currentAttempt, TopUpRefundProviderStatus.UNKNOWN, "provider timeout");
+
+        assertThatThrownBy(() -> transactionService.compensateRefund(
+                purchase.getPurchaseId(), purchase.getPaymentReference(), UUID.randomUUID(), requestedAt.plusSeconds(1)))
+                .isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getErrorCode())
+                .isEqualTo(ErrorCode.PAYMENT_STATE_CONFLICT);
+        assertThat(bucketRepository.findByGrantKey("topup:v1:" + purchase.getPurchaseId()).orElseThrow())
+                .satisfies(bucket -> {
+                    assertThat(bucket.getAvailableAmount()).isZero();
+                    assertThat(bucket.getRefundHeldAmount()).isEqualTo(7_000L);
+                });
+        assertThat(purchaseRepository.findById(purchase.getPurchaseId()).orElseThrow().getStatus())
+                .isEqualTo(TopUpPurchaseStatus.REVIEW_REQUIRED);
+    }
+
+    @Test
+    @Order(18)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void currentUnknownRefundAttemptCannotBeCompensated() {
+        TopUpPurchase purchase = paidPurchase("unknown-refund-attempt");
+        LocalDateTime requestedAt = LocalDateTime.now();
+        TopUpRefundPreparation preparation = transactionService.prepareRefund(
+                purchase.getPurchaseId(), purchase.getPaymentReference(), requestedAt);
+        UUID currentAttempt = preparation.attemptId();
+        transactionService.recordRefundProviderStatus(purchase.getPurchaseId(), purchase.getPaymentReference(),
+                currentAttempt, TopUpRefundProviderStatus.UNKNOWN, "provider timeout");
+
+        assertThatThrownBy(() -> transactionService.compensateRefund(
+                purchase.getPurchaseId(), purchase.getPaymentReference(), currentAttempt, requestedAt.plusSeconds(1)))
+                .isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getErrorCode())
+                .isEqualTo(ErrorCode.PAYMENT_STATE_CONFLICT);
+        assertThat(bucketRepository.findByGrantKey("topup:v1:" + purchase.getPurchaseId()).orElseThrow())
+                .satisfies(bucket -> {
+                    assertThat(bucket.getAvailableAmount()).isZero();
+                    assertThat(bucket.getRefundHeldAmount()).isEqualTo(7_000L);
+                });
+    }
+
+    @Test
+    @Order(19)
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void concurrentCancelAndTopUp_shouldRemainEligibleUntilScheduledEndThenBlock() throws Exception {
         UUID userId = createUser("cancel-topup-race");

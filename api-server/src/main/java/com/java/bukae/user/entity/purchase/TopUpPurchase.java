@@ -54,6 +54,9 @@ public class TopUpPurchase extends BaseTimeEntity {
     private UUID refundAttemptId;
     @Column(name = "review_reason", length = 255)
     private String reviewReason;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "refund_provider_status", length = 30)
+    private TopUpRefundProviderStatus refundProviderStatus;
     @Version
     @Column(name = "version", nullable = false)
     @Builder.Default
@@ -94,6 +97,29 @@ public class TopUpPurchase extends BaseTimeEntity {
         refundRequestedAt = at;
         if (refundAttemptId == null) refundAttemptId = UUID.randomUUID();
         reviewReason = null;
+        refundProviderStatus = TopUpRefundProviderStatus.PREPARED;
+    }
+
+    public void markRefundProviderCallStarted() {
+        if (refundProviderStatus == TopUpRefundProviderStatus.CALL_STARTED) return;
+        if (refundProviderStatus != TopUpRefundProviderStatus.PREPARED) {
+            throw new IllegalStateException("준비된 충전 환불만 provider 호출을 시작할 수 있습니다.");
+        }
+        refundProviderStatus = TopUpRefundProviderStatus.CALL_STARTED;
+        markReviewRequired("TOP_UP_REFUND_PROVIDER_CALL_STARTED");
+    }
+
+    public void recordRefundProviderStatus(TopUpRefundProviderStatus providerStatus, String reason) {
+        if (providerStatus == null || providerStatus == TopUpRefundProviderStatus.PREPARED
+                || providerStatus == TopUpRefundProviderStatus.CALL_STARTED) {
+            throw new IllegalArgumentException("terminal 또는 unknown provider 상태가 필요합니다.");
+        }
+        if (refundProviderStatus == TopUpRefundProviderStatus.SUCCEEDED
+                && providerStatus != TopUpRefundProviderStatus.SUCCEEDED) {
+            throw new IllegalStateException("provider 성공 상태는 되돌릴 수 없습니다.");
+        }
+        refundProviderStatus = providerStatus;
+        markReviewRequired(reason);
     }
 
     public void restorePaidAfterRefundFailure() {
@@ -104,6 +130,7 @@ public class TopUpPurchase extends BaseTimeEntity {
         refundRequestedAt = null;
         refundAttemptId = null;
         reviewReason = null;
+        refundProviderStatus = null;
     }
 
     public void markReviewRequired(String reason) {

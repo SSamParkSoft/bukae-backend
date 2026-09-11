@@ -5,6 +5,7 @@ import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.user.entity.credit.CreditEvent;
 import com.java.bukae.user.entity.purchase.TopUpPurchase;
 import com.java.bukae.user.entity.purchase.TopUpPurchaseStatus;
+import com.java.bukae.user.entity.purchase.TopUpRefundProviderStatus;
 import com.java.bukae.user.entity.billing.BillingCheckoutSession;
 import com.java.bukae.user.entity.billing.BillingCheckoutStatus;
 import com.java.bukae.user.entity.billing.BillingFlow;
@@ -374,7 +375,8 @@ public class TopUpPurchaseTransactionService {
             if (purchase.getRefundAttemptId() == null) {
                 throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
             }
-            return new TopUpRefundPreparation(refundEvent(purchase), purchase.getRefundAttemptId(), purchase.getPriceKrw());
+            return new TopUpRefundPreparation(refundEvent(purchase), purchase.getRefundAttemptId(), purchase.getPriceKrw(),
+                    purchase.getRefundProviderStatus());
         }
         if (purchase.getStatus() != TopUpPurchaseStatus.PAID) {
             throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
@@ -387,35 +389,108 @@ public class TopUpPurchaseTransactionService {
     }
 
     @Transactional
+    public TopUpRefundPreparation markRefundProviderCallStarted(UUID purchaseId, String paymentReference) {
+        TopUpPurchase purchase = lockPurchase(purchaseId, paymentReference);
+        boolean claimed = purchase.getRefundProviderStatus() == TopUpRefundProviderStatus.PREPARED;
+        purchase.markRefundProviderCallStarted();
+        paymentTransactionRepository.findByTopUpPurchaseIdForUpdate(purchaseId).ifPresent(payment ->
+                payment.markReviewRequired("TOP_UP_REFUND_PROVIDER_CALL_STARTED", now()));
+        return preparation(purchase, claimed);
+    }
+
+    @Transactional
+    public TopUpRefundPreparation recordRefundProviderStatus(UUID purchaseId, String paymentReference,
+                                                              TopUpRefundProviderStatus providerStatus, String reason) {
+        TopUpPurchase purchase = lockPurchase(purchaseId, paymentReference);
+        purchase.recordRefundProviderStatus(providerStatus, reason);
+        return preparation(purchase);
+    }
+
+    @Transactional
+    public TopUpRefundPreparation recordRefundProviderStatus(UUID purchaseId, String paymentReference,
+                                                              UUID expectedAttemptId,
+                                                              TopUpRefundProviderStatus providerStatus, String reason) {
+        TopUpPurchase purchase = lockPurchase(purchaseId, paymentReference);
+        requireAttempt(purchase, expectedAttemptId);
+        purchase.recordRefundProviderStatus(providerStatus, reason);
+        return preparation(purchase);
+    }
+
+    @Transactional
     public CreditEvent completeRefund(UUID purchaseId, String paymentReference, LocalDateTime now) {
         TopUpPurchase purchase = lockPurchase(purchaseId, paymentReference);
+        return completeRefund(purchase, null, now, false);
+    }
+
+    @Transactional
+    public CreditEvent completeRefund(UUID purchaseId, String paymentReference, UUID expectedAttemptId,
+                                      LocalDateTime now) {
+        TopUpPurchase purchase = lockPurchase(purchaseId, paymentReference);
+        return completeRefund(purchase, expectedAttemptId, now, true);
+    }
+
+    private CreditEvent completeRefund(TopUpPurchase purchase, UUID expectedAttemptId,
+                                       LocalDateTime now, boolean requireExpectedAttempt) {
+        if (requireExpectedAttempt) requireAttempt(purchase, expectedAttemptId);
+        if (requireExpectedAttempt && purchase.getRefundProviderStatus() != TopUpRefundProviderStatus.SUCCEEDED) {
+            throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
+        }
         if (purchase.getStatus() == TopUpPurchaseStatus.REFUNDED) return refundEvent(purchase);
         if (purchase.getStatus() != TopUpPurchaseStatus.REFUND_PENDING
                 && purchase.getStatus() != TopUpPurchaseStatus.REVIEW_REQUIRED) {
             throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
         }
         CreditEvent event = creditLedgerService.completeTopUpRefund(
-                purchase.getUserId(), purchaseId, purchase.getRefundAttemptId(), now);
+                purchase.getUserId(), purchase.getPurchaseId(), purchase.getRefundAttemptId(), now);
         purchase.markRefunded(now);
+        paymentTransactionRepository.findByTopUpPurchaseIdForUpdate(purchase.getPurchaseId()).ifPresent(payment ->
+                payment.markRefunded(now));
         return event;
     }
 
     @Transactional
     public CreditEvent compensateRefund(UUID purchaseId, String paymentReference, LocalDateTime now) {
         TopUpPurchase purchase = lockPurchase(purchaseId, paymentReference);
+        return compensateRefund(purchase, null, now, false);
+    }
+
+    @Transactional
+    public CreditEvent compensateRefund(UUID purchaseId, String paymentReference, UUID expectedAttemptId,
+                                        LocalDateTime now) {
+        TopUpPurchase purchase = lockPurchase(purchaseId, paymentReference);
+        return compensateRefund(purchase, expectedAttemptId, now, true);
+    }
+
+    private CreditEvent compensateRefund(TopUpPurchase purchase, UUID expectedAttemptId,
+                                         LocalDateTime now, boolean requireExpectedAttempt) {
+        if (requireExpectedAttempt) requireAttempt(purchase, expectedAttemptId);
+        if (requireExpectedAttempt && purchase.getRefundProviderStatus() != TopUpRefundProviderStatus.FAILED) {
+            throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
+        }
         if (purchase.getStatus() != TopUpPurchaseStatus.REFUND_PENDING
                 && purchase.getStatus() != TopUpPurchaseStatus.REVIEW_REQUIRED) {
             throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
         }
         CreditEvent event = creditLedgerService.compensateTopUpRefund(
-                purchase.getUserId(), purchaseId, purchase.getRefundAttemptId(), now);
+                purchase.getUserId(), purchase.getPurchaseId(), purchase.getRefundAttemptId(), now);
         purchase.restorePaidAfterRefundFailure();
+        paymentTransactionRepository.findByTopUpPurchaseIdForUpdate(purchase.getPurchaseId()).ifPresent(payment ->
+                payment.restorePaidAfterRefundFailure(now));
         return event;
     }
 
     @Transactional
     public TopUpPurchase markRefundReviewRequired(UUID purchaseId, String paymentReference, String reason) {
         TopUpPurchase purchase = lockPurchase(purchaseId, paymentReference);
+        if (purchase.getStatus() != TopUpPurchaseStatus.REFUNDED) purchase.markReviewRequired(reason);
+        return purchase;
+    }
+
+    @Transactional
+    public TopUpPurchase markRefundReviewRequired(UUID purchaseId, String paymentReference,
+                                                   UUID expectedAttemptId, String reason) {
+        TopUpPurchase purchase = lockPurchase(purchaseId, paymentReference);
+        requireAttempt(purchase, expectedAttemptId);
         if (purchase.getStatus() != TopUpPurchaseStatus.REFUNDED) purchase.markReviewRequired(reason);
         return purchase;
     }
@@ -488,10 +563,32 @@ public class TopUpPurchaseTransactionService {
         return purchase;
     }
 
+    private static void requireAttempt(TopUpPurchase purchase, UUID expectedAttemptId) {
+        if (expectedAttemptId == null || !expectedAttemptId.equals(purchase.getRefundAttemptId())) {
+            throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public TopUpPurchase findOwnedPurchase(UUID userId, UUID purchaseId) {
+        return purchaseRepository.findByPurchaseIdAndUserId(purchaseId, userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+    }
+
     private CreditEvent refundEvent(TopUpPurchase purchase) {
         return eventRepository.findByIdempotencyKey(
                 "topup-refund:v1:" + purchase.getPurchaseId() + ":" + purchase.getRefundAttemptId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT));
+    }
+
+    private TopUpRefundPreparation preparation(TopUpPurchase purchase) {
+        return new TopUpRefundPreparation(refundEvent(purchase), purchase.getRefundAttemptId(),
+                purchase.getPriceKrw(), purchase.getRefundProviderStatus(), false);
+    }
+
+    private TopUpRefundPreparation preparation(TopUpPurchase purchase, boolean providerCallClaimed) {
+        return new TopUpRefundPreparation(refundEvent(purchase), purchase.getRefundAttemptId(),
+                purchase.getPriceKrw(), purchase.getRefundProviderStatus(), providerCallClaimed);
     }
 
     private void validatePayment(TopUpPurchase purchase, String reference, PaymentSnapshot payment,

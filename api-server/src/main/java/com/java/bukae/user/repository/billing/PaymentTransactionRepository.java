@@ -30,6 +30,12 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
 
     Optional<PaymentTransaction> findByProviderOrderId(String providerOrderId);
 
+    Optional<PaymentTransaction> findByPaymentReference(String paymentReference);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT payment FROM PaymentTransaction payment WHERE payment.topUpPurchaseId = :purchaseId")
+    Optional<PaymentTransaction> findByTopUpPurchaseIdForUpdate(@Param("purchaseId") UUID purchaseId);
+
     Optional<PaymentTransaction> findByTopUpPurchaseId(UUID topUpPurchaseId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
