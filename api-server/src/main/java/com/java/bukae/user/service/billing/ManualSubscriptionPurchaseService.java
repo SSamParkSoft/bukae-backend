@@ -101,6 +101,7 @@ public class ManualSubscriptionPurchaseService {
                 firstPeriod.getPeriodIndex(),
                 firstPeriod.getSubscriptionPeriodId(),
                 firstPeriod.getCreditAmount(),
+                firstPeriod.getPeriodEndAt(),
                 now);
         firstPeriod.markGranted(now);
         transaction.markPaid(activation.subscription().getSubscriptionId(), now);
@@ -141,7 +142,7 @@ public class ManualSubscriptionPurchaseService {
     }
 
     private ProductCode subscriptionProductCode(BillingProductCode productCode) {
-        if (productCode == BillingProductCode.TOP_UP_7000) {
+        if (productCode.isTopUpProduct()) {
             throw new IllegalStateException("top-up transaction cannot be returned as a subscription purchase");
         }
         return ProductCode.valueOf(productCode.name());

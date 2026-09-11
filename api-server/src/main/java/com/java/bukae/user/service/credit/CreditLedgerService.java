@@ -16,8 +16,8 @@ public class CreditLedgerService {
     private final CreditGrantService grantService;
 
     public CreditEvent grantPlan(UUID userId, UUID subscriptionId, int periodIndex, UUID periodId,
-                                 long amount, LocalDateTime grantedAt) {
-        return grantService.grantPlan(userId, subscriptionId, periodIndex, periodId, amount, grantedAt);
+                                 long amount, LocalDateTime expiresAt, LocalDateTime grantedAt) {
+        return grantService.grantPlan(userId, subscriptionId, periodIndex, periodId, amount, expiresAt, grantedAt);
     }
 
     public CreditEvent grantTopUp(UUID userId, UUID purchaseId, long amount, LocalDateTime grantedAt) {

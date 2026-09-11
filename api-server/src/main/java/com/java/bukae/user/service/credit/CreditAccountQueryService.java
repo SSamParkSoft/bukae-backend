@@ -7,7 +7,6 @@ import com.java.bukae.user.config.BillingProperties;
 import com.java.bukae.user.dto.credit.CreditAccountResponse;
 import com.java.bukae.user.entity.credit.CreditBucket;
 import com.java.bukae.user.entity.credit.CreditBucketType;
-import com.java.bukae.user.entity.credit.UserCredit;
 import com.java.bukae.user.entity.subscription.ProductCode;
 import com.java.bukae.user.entity.subscription.Subscription;
 import com.java.bukae.user.entity.subscription.SubscriptionPeriod;
@@ -32,7 +31,9 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -54,9 +55,10 @@ public class CreditAccountQueryService {
                                      SubscriptionRepository subscriptionRepository, SubscriptionPeriodRepository periodRepository,
                                      CreditPolicyCatalogV1 catalog, BillingProperties billingProperties,
                                      TopUpEligibilityService topUpEligibilityService,
-                                     BillingRenewalAttemptRepository renewalAttemptRepository, Clock applicationClock) {
+                                     BillingRenewalAttemptRepository renewalAttemptRepository, Clock applicationClock,
+                                     SpendableCreditPoolService spendableCreditPoolService) {
         this(userCreditRepository, bucketRepository, subscriptionRepository, periodRepository, catalog, billingProperties,
-                topUpEligibilityService, renewalAttemptRepository, applicationClock, null, null);
+                topUpEligibilityService, renewalAttemptRepository, applicationClock, null, spendableCreditPoolService);
     }
 
     @Transactional(readOnly = true)
@@ -65,19 +67,19 @@ public class CreditAccountQueryService {
         LocalDateTime now = now();
         Optional<Subscription> current = currentSubscription(userId, now);
         CurrentSubscriptionState membershipState = membershipState(userId, now, current);
-        List<CreditBucket> buckets = spendableCreditPoolService == null
-                ? bucketRepository.findByUserId(userId) : spendableCreditPoolService.read(userId, now);
+        List<CreditBucket> buckets = bucketRepository.findByUserId(userId);
+        List<CreditBucket> spendable = spendableCreditPoolService.read(userId, now);
+        Set<UUID> spendableIds = spendable.stream().map(CreditBucket::getBucketId).collect(Collectors.toSet());
 
         return new CreditAccountResponse(
-                spendableCreditPoolService == null ? userCreditRepository.findById(userId).map(UserCredit::getBalance).orElse(0L)
-                        : spendableCreditPoolService.balance(userId, now),
+                spendable.stream().mapToLong(CreditBucket::getAvailableAmount).sum(),
                 planName(membershipState),
                 membershipState,
                 billingProperties.purchaseEnabled(),
                 topUpEligibility(current, membershipState, userId, now),
                 current.map(subscription -> subscriptionSnapshot(subscription, now)).orElse(null),
                 productCatalog(),
-                bucketTotals(buckets),
+                bucketTotals(buckets, spendableIds),
                 nearestExpiry(buckets, now));
     }
 
@@ -202,15 +204,16 @@ public class CreditAccountQueryService {
                 new CreditAccountResponse.ProProduct(
                         ProductCode.PRO_SIX_MONTH, sixMonth.priceKrw(), sixMonth.monthlyCredits(), sixMonth.termMonths(),
                         sixMonth.periodCount(), sixMonth.refundPerPeriodKrw(), sixMonth.creditValidity()),
-                new CreditAccountResponse.TopUpProduct(catalog.topUp().priceKrw(), catalog.topUp().credits()));
+                new CreditAccountResponse.TopUpProduct(
+                        catalog.topUp().priceKrw(), catalog.topUp().credits(), catalog.topUp().creditValidity()));
     }
 
-    private CreditAccountResponse.BucketTotals bucketTotals(List<CreditBucket> buckets) {
+    private CreditAccountResponse.BucketTotals bucketTotals(List<CreditBucket> buckets, Set<UUID> spendableIds) {
         Map<CreditBucketType, long[]> totals = new EnumMap<>(CreditBucketType.class);
         for (CreditBucketType type : CreditBucketType.values()) totals.put(type, new long[3]);
         for (CreditBucket bucket : buckets) {
             long[] total = totals.get(bucket.getBucketType());
-            total[0] += bucket.getAvailableAmount();
+            if (spendableIds.contains(bucket.getBucketId())) total[0] += bucket.getAvailableAmount();
             total[1] += bucket.getReservedAmount();
             total[2] += bucket.getRefundHeldAmount();
         }

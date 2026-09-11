@@ -30,22 +30,28 @@ public class CreditExpiryService {
         UserCredit wallet = userCreditRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.CREDIT_STATE_MIGRATION_REQUIRED));
         CreditBucket bucket = bucketRepository.findByIdForUpdateSkipLocked(bucketId).orElse(null);
-        if (bucket == null || bucket.getBucketType() != CreditBucketType.PRO_PLAN
+        if (bucket == null || (bucket.getBucketType() != CreditBucketType.PRO_PLAN
+                && bucket.getBucketType() != CreditBucketType.TOP_UP)
                 || bucket.getExpiresAt() == null || bucket.getExpiresAt().isAfter(now)
                 || bucket.getAvailableAmount() == 0L) {
             return Optional.empty();
         }
 
-        String idempotencyKey = "expiry:v1:" + bucketId + ":" + bucket.getExpiresAt();
+        // The bucket version changes when a post-expiry reservation is released.
+        // Including it allows that newly available balance to expire even though
+        // an earlier expiry event for the same bucket/date already exists.
+        String idempotencyKey = "expiry:v2:" + bucketId + ":" + bucket.getExpiresAt() + ":" + bucket.getVersion();
         eventRepository.lockIdempotencyKey(idempotencyKey);
         Optional<CreditEvent> duplicate = eventRepository.findByIdempotencyKey(idempotencyKey);
         if (duplicate.isPresent()) return duplicate;
 
         long amount = bucket.expireAvailable();
         long balanceSnapshot = wallet.getBalance() - amount;
+        String description = bucket.getBucketType() == CreditBucketType.TOP_UP
+                ? "충전 크레딧 유효기간 만료" : "Pro 크레딧 유효기간 만료";
         CreditHistory history = historyRepository.save(CreditHistory.builder()
                 .userId(userId).type(CreditType.USE).status(CreditStatus.SUCCESS).amount(-amount)
-                .balanceSnapshot(balanceSnapshot).description("Pro 크레딧 유효기간 만료")
+                .balanceSnapshot(balanceSnapshot).description(description)
                 .referenceId(bucketId).build());
         wallet.removeBalance(amount, history.getId());
         UUID eventId = UUID.randomUUID();
@@ -53,7 +59,7 @@ public class CreditExpiryService {
                 .eventId(eventId).userId(userId).eventType(CreditEventType.EXPIRY)
                 .status(CreditEventStatus.SETTLED).requestedAmount(amount).committedAmount(amount)
                 .releasedAmount(0L).balanceSnapshot(balanceSnapshot).idempotencyKey(idempotencyKey)
-                .referenceId(bucketId).description("Pro 크레딧 유효기간 만료")
+                .referenceId(bucketId).description(description)
                 .settlementReason(CreditSettlementReason.SUCCESS).settledAt(now).build());
         allocationRepository.save(CreditAllocation.builder()
                 .allocationId(UUID.randomUUID()).userId(userId).creditEventId(eventId)

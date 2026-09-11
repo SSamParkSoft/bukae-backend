@@ -87,7 +87,8 @@ class ManualSubscriptionPurchaseServiceTest {
         assertThat(transaction.getCurrency()).isEqualTo("KRW");
         assertThat(transaction.getStatusChangedAt()).isEqualTo(LocalDateTime.of(2026, 7, 15, 13, 0));
         verify(manualPaymentAdapter).markPaid("manual:purchase-1");
-        verify(ledger).grantPlan(userId, subscriptionId, 1, periodId, 7_000L, response != null ? anyLocalDateTime() : null);
+        verify(ledger).grantPlan(userId, subscriptionId, 1, periodId, 7_000L,
+                period.getPeriodEndAt(), response != null ? anyLocalDateTime() : null);
         var lockOrder = inOrder(lifecycleFence, transactions);
         lockOrder.verify(lifecycleFence).lockActive(userId);
         lockOrder.verify(transactions).lockIdempotencyKey("purchase-1");

@@ -29,7 +29,7 @@ public class TopUpPurchase extends BaseTimeEntity {
     private UUID purchaseId;
     @Column(name = "user_id", nullable = false, columnDefinition = "uuid")
     private UUID userId;
-    @Column(name = "qualifying_subscription_id", nullable = false, columnDefinition = "uuid")
+    @Column(name = "qualifying_subscription_id", columnDefinition = "uuid")
     private UUID qualifyingSubscriptionId;
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 30)

@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.Period;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -29,8 +30,53 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 class CreditAccountQueryServiceTest {
+
+    private static SpendableCreditPoolService spendablePool(List<CreditBucket> buckets) {
+        SpendableCreditPoolService pool = mock(SpendableCreditPoolService.class);
+        given(pool.read(any(), any())).willReturn(buckets);
+        return pool;
+    }
+
+    @Test
+    void accountExcludesExpiredAvailableButRetainsReservedAndRefundHeldTotals() {
+        UserCreditRepository wallets = mock(UserCreditRepository.class);
+        CreditBucketRepository buckets = mock(CreditBucketRepository.class);
+        SubscriptionRepository subscriptions = mock(SubscriptionRepository.class);
+        SubscriptionPeriodRepository periods = mock(SubscriptionPeriodRepository.class);
+        TopUpEligibilityService eligibility = mock(TopUpEligibilityService.class);
+        BillingRenewalAttemptRepository renewals = mock(BillingRenewalAttemptRepository.class);
+        LocalDateTime now = LocalDateTime.of(2026, 6, 24, 12, 0);
+        Clock clock = Clock.fixed(now.atZone(ApplicationClockConfig.SEOUL_ZONE).toInstant(), ApplicationClockConfig.SEOUL_ZONE);
+        UUID userId = UUID.randomUUID();
+        CreditBucket expired = CreditBucket.builder().bucketId(UUID.randomUUID()).userId(userId)
+                .bucketType(CreditBucketType.TOP_UP).grantKey("topup:expired").grantedAmount(7_000L)
+                .availableAmount(6_400L).reservedAmount(600L).grantedAt(now.minusMonths(1)).expiresAt(now).build();
+        CreditBucket held = CreditBucket.builder().bucketId(UUID.randomUUID()).userId(userId)
+                .bucketType(CreditBucketType.PRO_PLAN).grantKey("plan:held").grantedAmount(7_000L)
+                .availableAmount(0L).refundHeldAmount(7_000L).grantedAt(now.minusDays(1)).expiresAt(now.plusMonths(1)).build();
+        CreditBucket beta = CreditBucket.builder().bucketId(UUID.randomUUID()).userId(userId)
+                .bucketType(CreditBucketType.BETA).grantKey("beta:remaining").grantedAmount(1_000L)
+                .availableAmount(500L).grantedAt(now.minusMonths(2)).build();
+        given(buckets.findByUserId(userId)).willReturn(List.of(expired, held, beta));
+        given(subscriptions.findTopByUserIdOrderByCreatedAtDesc(userId)).willReturn(Optional.empty());
+        CreditAccountQueryService service = new CreditAccountQueryService(wallets, buckets, subscriptions, periods,
+                new CreditPolicyCatalogV1(), new BillingProperties(false, "disabled"), eligibility, renewals,
+                clock, spendablePool(List.of(beta)));
+
+        CreditAccountResponse response = service.getAccount(userId);
+
+        assertThat(response.balance()).isEqualTo(500L);
+        assertThat(response.bucketTotals().topUp().available()).isZero();
+        assertThat(response.bucketTotals().topUp().reserved()).isEqualTo(600L);
+        assertThat(response.bucketTotals().proPlan().refundHeld()).isEqualTo(7_000L);
+        assertThat(response.bucketTotals().beta().available()).isEqualTo(500L);
+        verify(wallets, never()).findById(userId);
+    }
 
     @Test
     void account_shouldProjectSubscriptionCatalogEligibilityAndBucketTotals() {
@@ -74,17 +120,19 @@ class CreditAccountQueryServiceTest {
 
         CreditAccountQueryService service = new CreditAccountQueryService(
                 wallets, buckets, subscriptions, periods, new CreditPolicyCatalogV1(),
-                new BillingProperties(true, "manual"), topUpEligibility, renewalAttempts, clock);
+                new BillingProperties(true, "manual"), topUpEligibility, renewalAttempts, clock, spendablePool(List.of(beta, plan)));
 
         CreditAccountResponse response = service.getAccount(userId);
 
-        assertThat(response.balance()).isEqualTo(9_000L);
+        assertThat(response.balance()).isEqualTo(8_000L);
         assertThat(response.planName()).isEqualTo("pro");
         assertThat(response.topUpEligibility().reason())
                 .isEqualTo(CreditAccountResponse.TopUpEligibilityReason.ELIGIBLE);
         assertThat(response.currentSubscription().currentPeriod().periodIndex()).isEqualTo(2);
         assertThat(response.currentSubscription().termMonths()).isEqualTo(6);
         assertThat(response.currentSubscription().cancellationScheduled()).isTrue();
+        assertThat(response.catalog().proMonthly().creditValidity()).isEqualTo(Period.ofMonths(1));
+        assertThat(response.catalog().topUp().creditValidity()).isEqualTo(Period.ofMonths(1));
         assertThat(response.catalog().proMonthly().priceKrw()).isEqualTo(15_900L);
         assertThat(response.catalog().proMonthly().refundPerPeriodKrw()).isEqualTo(15_900L);
         assertThat(response.catalog().proSixMonth().priceKrw()).isEqualTo(59_400L);
@@ -110,7 +158,7 @@ class CreditAccountQueryServiceTest {
 
         CreditAccountResponse response = new CreditAccountQueryService(
                 wallets, buckets, subscriptions, periods, new CreditPolicyCatalogV1(),
-                new BillingProperties(false, "disabled"), topUpEligibility, renewalAttempts, clock).getAccount(userId);
+                new BillingProperties(false, "disabled"), topUpEligibility, renewalAttempts, clock, spendablePool(List.of())).getAccount(userId);
 
         assertThat(response.balance()).isZero();
         assertThat(response.planName()).isEqualTo("beta");
@@ -144,7 +192,7 @@ class CreditAccountQueryServiceTest {
 
         CreditAccountResponse response = new CreditAccountQueryService(
                 wallets, buckets, subscriptions, periods, new CreditPolicyCatalogV1(),
-                new BillingProperties(true, "manual"), topUpEligibility, renewalAttempts, clock).getAccount(userId);
+                new BillingProperties(true, "manual"), topUpEligibility, renewalAttempts, clock, spendablePool(List.of())).getAccount(userId);
 
         assertThat(response.planName()).isEqualTo("pro");
         assertThat(response.topUpEligibility().eligible()).isFalse();
@@ -174,7 +222,7 @@ class CreditAccountQueryServiceTest {
 
         CreditAccountResponse response = new CreditAccountQueryService(
                 wallets, buckets, subscriptions, periods, new CreditPolicyCatalogV1(),
-                new BillingProperties(true, "manual"), topUpEligibility, renewalAttempts, clock).getAccount(userId);
+                new BillingProperties(true, "manual"), topUpEligibility, renewalAttempts, clock, spendablePool(List.of())).getAccount(userId);
 
         assertThat(response.planName()).isEqualTo("beta");
         assertThat(response.currentSubscription()).isNull();

@@ -5,6 +5,7 @@ import com.java.bukae.config.JpaConfig;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.user.config.BillingProperties;
+import com.java.bukae.user.config.TossPaymentsProperties;
 import com.java.bukae.user.entity.account.User;
 import com.java.bukae.user.entity.credit.*;
 import com.java.bukae.user.entity.purchase.*;
@@ -22,8 +23,10 @@ import com.java.bukae.user.repository.billing.BillingCheckoutSessionRepository;
 import com.java.bukae.user.repository.billing.PaymentTransactionRepository;
 import com.java.bukae.user.repository.subscription.*;
 import com.java.bukae.user.service.billing.CreditPolicyCatalogV1;
+import com.java.bukae.user.service.billing.BillingCheckoutService;
 import com.java.bukae.user.service.credit.*;
 import com.java.bukae.user.service.payment.ManualPaymentAdapter;
+import com.java.bukae.user.service.payment.BillingCustomerKeyFactory;
 import com.java.bukae.user.service.payment.PaymentSnapshot;
 import com.java.bukae.user.service.payment.PaymentStatus;
 import com.java.bukae.user.service.payment.TossPaymentResponse;
@@ -75,7 +78,8 @@ import static org.assertj.core.api.Assertions.*;
         SubscriptionCancellationService.class, SubscriptionEndingItemService.class,
         TopUpEligibilityService.class, TopUpPurchaseTransactionService.class,
         TopUpPurchaseApplicationService.class, ManualPaymentAdapter.class,
-        TopUpPurchasePersistencePostgresTest.BillingTestConfig.class, AccountLifecycleFence.class})
+        TopUpPurchasePersistencePostgresTest.BillingTestConfig.class, AccountLifecycleFence.class,
+        BillingCheckoutService.class, BillingCustomerKeyFactory.class})
 class TopUpPurchasePersistencePostgresTest {
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
@@ -95,6 +99,7 @@ class TopUpPurchasePersistencePostgresTest {
     @Autowired SubscriptionRepository subscriptionRepository;
     @Autowired LocalSubscriptionActivationService activationService;
     @Autowired TopUpPurchaseApplicationService purchaseService;
+    @Autowired BillingCheckoutService checkoutService;
     @Autowired TopUpPurchaseTransactionService transactionService;
     @Autowired TopUpPurchaseRepository purchaseRepository;
     @Autowired BillingCheckoutSessionRepository checkoutSessionRepository;
@@ -160,6 +165,15 @@ class TopUpPurchasePersistencePostgresTest {
                 "2026-07-27-credit-policy-v1-top-up-dual-price.sql").normalize();
         var dualPriceUpgrade = executePsql(dualPrice, "/tmp/credit-policy-v1-top-up-dual-price.sql");
         assertThat(dualPriceUpgrade.getExitCode()).withFailMessage(dualPriceUpgrade.getStderr()).isZero();
+        Path servicePassMigration = Path.of(System.getProperty("user.dir"), "..", "ops", "database",
+                "2026-09-11-service-pass-7000.sql").normalize();
+        var servicePassUpgrade = executePsql(servicePassMigration, "/tmp/service-pass-7000.sql");
+        assertThat(servicePassUpgrade.getExitCode()).withFailMessage(servicePassUpgrade.getStderr()).isZero();
+        Path servicePassVerification = Path.of(System.getProperty("user.dir"), "..", "ops", "database",
+                "2026-09-11-service-pass-7000-verification.sql").normalize();
+        var servicePassVerificationResult = executePsql(servicePassVerification, "/tmp/service-pass-7000-verification.sql");
+        assertThat(servicePassVerificationResult.getExitCode())
+                .withFailMessage(servicePassVerificationResult.getStderr()).isZero();
         validatePhase3cSchema();
         TopUpPurchase purchase = purchaseRepository.findById(legacyPurchaseId).orElseThrow();
         assertThat(purchase.getPaymentReference()).isEqualTo(legacyPaymentReference);
@@ -245,7 +259,7 @@ class TopUpPurchasePersistencePostgresTest {
     @Test
     @Order(4)
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    void settlement_shouldGrantOnceWithoutExpiryAndPreservePlanBetaTopUpFifo() throws Exception {
+    void settlement_shouldGrantOnceWithOneMonthExpiryAndPreservePlanBetaTopUpFifo() throws Exception {
         UUID userId = createUser("settlement");
         SubscriptionActivationResult active = activationService.activate(userId, ProductCode.PRO_MONTHLY);
         TopUpPurchase purchase = purchaseService.request(userId, "settle:" + UUID.randomUUID());
@@ -259,16 +273,19 @@ class TopUpPurchasePersistencePostgresTest {
         }
         List<CreditBucket> topUps = bucketRepository.findByUserId(userId).stream()
                 .filter(bucket -> bucket.getBucketType() == CreditBucketType.TOP_UP).toList();
+        LocalDateTime paidAt = purchaseRepository.findById(purchase.getPurchaseId()).orElseThrow().getPaidAt();
         assertThat(topUps).singleElement().satisfies(bucket -> {
             assertThat(bucket.getGrantedAmount()).isEqualTo(7_000L);
-            assertThat(bucket.getExpiresAt()).isNull();
+            assertThat(bucket.getExpiresAt()).isEqualTo(paidAt.plusMonths(1));
         });
         assertThat(eventRepository.findByIdempotencyKey("topup:v1:" + purchase.getPurchaseId())).isPresent();
 
         UUID periodId = UUID.randomUUID();
-        creditLedgerService.grantPlan(userId, active.subscription().getSubscriptionId(), 99, periodId, 7_000L, LocalDateTime.now());
+        LocalDateTime grantedAt = LocalDateTime.now();
+        creditLedgerService.grantPlan(userId, active.subscription().getSubscriptionId(), 99, periodId, 7_000L,
+                grantedAt.plusMonths(1), grantedAt);
         UUID reference = UUID.randomUUID();
-        CreditEvent reservation = creditLedgerService.reserve(userId, 10_000L, "fifo:" + reference, reference, "FIFO");
+        CreditEvent reservation = creditLedgerService.reserve(userId, 8_000L, "fifo:" + reference, reference, "FIFO");
         List<CreditBucketType> types = new TransactionTemplate(transactionManager).execute(status ->
                 allocationRepository.findByCreditEventIdForUpdate(reservation.getEventId()).stream()
                         .map(allocation -> bucketRepository.findById(allocation.getCreditBucketId()).orElseThrow().getBucketType())
@@ -321,14 +338,123 @@ class TopUpPurchasePersistencePostgresTest {
         assertThat(payment.getStatus()).isEqualTo(PaymentTransactionStatus.PAID);
         assertThat(payment.getTopUpPurchaseId()).isEqualTo(purchase.getPurchaseId());
         assertThat(payment.getPaymentReference()).isEqualTo("toss-payment-key");
+        LocalDateTime paidAt = purchaseRepository.findById(purchase.getPurchaseId()).orElseThrow().getPaidAt();
         assertThat(bucketRepository.findByGrantKey("topup:v1:" + purchase.getPurchaseId()).orElseThrow())
                 .satisfies(bucket -> {
                     assertThat(bucket.getGrantedAmount()).isEqualTo(7_000L);
-                    assertThat(bucket.getExpiresAt()).isNull();
+                    assertThat(bucket.getExpiresAt()).isEqualTo(paidAt.plusMonths(1));
                 });
         assertThat(eventRepository.findAll().stream()
                 .filter(event -> ("topup:v1:" + purchase.getPurchaseId()).equals(event.getIdempotencyKey())))
                 .hasSize(1);
+    }
+
+    @Test
+    @Order(11)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void servicePassCheckoutAfterSubscriptionCancellation_shouldReuseTopUpSettlementAndPreserveNewProductCode() {
+        UUID userId = createUser("service-pass");
+        SubscriptionActivationResult active = activationService.activate(userId, ProductCode.PRO_MONTHLY);
+        var checkout = checkoutService.createSession(
+                userId, BillingProductCode.SERVICE_PASS_7000, "service-pass-cancelled-subscription");
+        UUID sessionId = checkout.checkoutSessionId();
+        String orderId = checkout.orderId();
+        LocalDateTime now = LocalDateTime.now();
+        TopUpPurchase purchase = purchaseRepository.findByIdempotencyKey("billing-checkout:" + sessionId)
+                .orElseThrow();
+
+        cancellationService.cancel(userId, active.subscription().getSubscriptionId());
+        assertThat(transactionService.claimBillingPayment(userId, sessionId, orderId, 9_900L, now).outcome())
+                .isEqualTo(TopUpPurchaseTransactionService.OneTimeOutcome.CLAIMED);
+        TossPaymentResponse approved = new TossPaymentResponse(
+                "service-pass-payment-key", orderId, "DONE", 9_900L, "KRW", null, null);
+        TopUpPurchaseTransactionService.OneTimeSettlement settled = transactionService.settleBillingPayment(
+                userId, sessionId, orderId, 9_900L, approved, now);
+        assertThat(settled.outcome()).isEqualTo(TopUpPurchaseTransactionService.OneTimeOutcome.PAID);
+        assertThat(settled.grantedCredits()).isEqualTo(7_000L);
+
+        PaymentTransaction payment = paymentTransactionRepository.findByProviderOrderId(orderId).orElseThrow();
+        assertThat(payment.getProductCode()).isEqualTo(BillingProductCode.SERVICE_PASS_7000);
+        assertThat(payment.getTopUpPurchaseId()).isEqualTo(purchase.getPurchaseId());
+        assertThat(bucketRepository.findByGrantKey("topup:v1:" + purchase.getPurchaseId()).orElseThrow().getExpiresAt())
+                .isEqualTo(purchaseRepository.findById(purchase.getPurchaseId()).orElseThrow().getPaidAt().plusMonths(1));
+        assertThat(transactionService.settleBillingPayment(
+                userId, sessionId, orderId, 9_900L, approved, now.plusSeconds(1)).outcome())
+                .isEqualTo(TopUpPurchaseTransactionService.OneTimeOutcome.PAID);
+        TopUpRefundPreparation refund = transactionService.prepareRefund(
+                purchase.getPurchaseId(), "service-pass-payment-key", now.plusSeconds(2));
+        assertThat(transactionService.completeRefund(
+                purchase.getPurchaseId(), "service-pass-payment-key", now.plusSeconds(3))).isNotNull();
+        assertThat(refund.priceKrw()).isEqualTo(9_900L);
+    }
+
+    @Test
+    @Order(12)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void servicePassCheckout_shouldAllowBetaAccountWithoutSubscriptionAndSpendCredits() {
+        UUID userId = createUser("service-pass-beta");
+        assertThatThrownBy(() -> checkoutService.createSession(
+                userId, BillingProductCode.TOP_UP_7000, "topup-beta-checkout"))
+                .isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getErrorCode())
+                .isEqualTo(ErrorCode.TOP_UP_NOT_ELIGIBLE);
+        var checkout = checkoutService.createSession(
+                userId, BillingProductCode.SERVICE_PASS_7000, "service-pass-beta-checkout");
+        UUID sessionId = checkout.checkoutSessionId();
+        String orderId = checkout.orderId();
+        LocalDateTime now = LocalDateTime.now();
+        TopUpPurchase purchase = purchaseRepository.findByIdempotencyKey("billing-checkout:" + sessionId)
+                .orElseThrow();
+
+        assertThat(transactionService.claimBillingPayment(userId, sessionId, orderId, 9_900L, now).outcome())
+                .isEqualTo(TopUpPurchaseTransactionService.OneTimeOutcome.CLAIMED);
+        TossPaymentResponse approved = new TossPaymentResponse(
+                "service-pass-beta-payment-key", orderId, "DONE", 9_900L, "KRW", null, null);
+        assertThat(transactionService.settleBillingPayment(
+                userId, sessionId, orderId, 9_900L, approved, now).outcome())
+                .isEqualTo(TopUpPurchaseTransactionService.OneTimeOutcome.PAID);
+        assertThat(transactionService.settleBillingPayment(
+                userId, sessionId, orderId, 9_900L, approved, now.plusSeconds(1)).outcome())
+                .isEqualTo(TopUpPurchaseTransactionService.OneTimeOutcome.PAID);
+        assertThatThrownBy(() -> transactionService.settle(
+                purchase.getPurchaseId(), "service-pass-beta-payment-key",
+                new PaymentSnapshot(PaymentStatus.PAID, 9_900L, "KRW"), now.plusSeconds(1)))
+                .isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getErrorCode())
+                .isEqualTo(ErrorCode.NOT_FOUND);
+
+        UUID analysisReference = UUID.randomUUID();
+        creditLedgerService.reserve(userId, 3_300L, "service-pass-analysis:" + analysisReference,
+                analysisReference, "analysis");
+        creditLedgerService.commit(analysisReference);
+        assertThat(bucketRepository.findByGrantKey("topup:v1:" + purchase.getPurchaseId()).orElseThrow()
+                .getAvailableAmount()).isEqualTo(4_700L);
+        assertThatThrownBy(() -> transactionService.prepareRefund(
+                purchase.getPurchaseId(), "service-pass-beta-payment-key", now.plusSeconds(2)))
+                .isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getErrorCode())
+                .isEqualTo(ErrorCode.TOP_UP_REFUND_NOT_ALLOWED);
+
+        var refundableCheckout = checkoutService.createSession(
+                userId, BillingProductCode.SERVICE_PASS_7000, "service-pass-beta-refund");
+        UUID refundableSessionId = refundableCheckout.checkoutSessionId();
+        String refundableOrderId = refundableCheckout.orderId();
+        TopUpPurchase refundablePurchase = purchaseRepository.findByIdempotencyKey(
+                        "billing-checkout:" + refundableSessionId).orElseThrow();
+        assertThat(transactionService.claimBillingPayment(
+                userId, refundableSessionId, refundableOrderId, 9_900L, now).outcome())
+                .isEqualTo(TopUpPurchaseTransactionService.OneTimeOutcome.CLAIMED);
+        TossPaymentResponse refundablePayment = new TossPaymentResponse(
+                "service-pass-beta-refund-key", refundableOrderId, "DONE", 9_900L, "KRW", null, null);
+        assertThat(transactionService.settleBillingPayment(
+                userId, refundableSessionId, refundableOrderId, 9_900L, refundablePayment, now).outcome())
+                .isEqualTo(TopUpPurchaseTransactionService.OneTimeOutcome.PAID);
+        transactionService.prepareRefund(refundablePurchase.getPurchaseId(),
+                "service-pass-beta-refund-key", now.plusSeconds(2));
+        transactionService.completeRefund(refundablePurchase.getPurchaseId(),
+                "service-pass-beta-refund-key", now.plusSeconds(3));
+        assertThat(purchaseRepository.findById(refundablePurchase.getPurchaseId()).orElseThrow().getStatus())
+                .isEqualTo(TopUpPurchaseStatus.REFUNDED);
     }
 
     @Test
@@ -337,25 +463,25 @@ class TopUpPurchasePersistencePostgresTest {
     void refund_shouldRejectCommittedOrReservedButAllowSystemFullRelease() {
         TopUpPurchase committed = paidPurchase("committed");
         UUID committedReference = UUID.randomUUID();
-        creditLedgerService.reserve(committed.getUserId(), 3_001L, "used:" + committedReference, committedReference, "used");
+        creditLedgerService.reserve(committed.getUserId(), 1_001L, "used:" + committedReference, committedReference, "used");
         creditLedgerService.commit(committedReference);
         assertRefundRejected(committed);
 
         TopUpPurchase reserved = paidPurchase("reserved");
         UUID reservedReference = UUID.randomUUID();
-        creditLedgerService.reserve(reserved.getUserId(), 3_001L, "reserved:" + reservedReference, reservedReference, "reserved");
+        creditLedgerService.reserve(reserved.getUserId(), 1_001L, "reserved:" + reservedReference, reservedReference, "reserved");
         assertRefundRejected(reserved);
 
         TopUpPurchase released = paidPurchase("released");
         UUID releasedReference = UUID.randomUUID();
-        creditLedgerService.reserve(released.getUserId(), 3_001L, "released:" + releasedReference, releasedReference, "released");
+        creditLedgerService.reserve(released.getUserId(), 1_001L, "released:" + releasedReference, releasedReference, "released");
         creditLedgerService.releaseSystemFailure(releasedReference);
         paymentAdapter.setRefundOutcome(released.getPaymentReference(), RefundOutcome.SUCCEEDED);
         purchaseService.requestRefund(released.getPurchaseId(), released.getPaymentReference());
         assertThat(purchaseRepository.findById(released.getPurchaseId()).orElseThrow().getStatus())
                 .isEqualTo(TopUpPurchaseStatus.REFUNDED);
         assertThat(bucketRepository.findByGrantKey("topup:v1:" + released.getPurchaseId()).orElseThrow().getAvailableAmount()).isZero();
-        assertThat(walletRepository.findById(released.getUserId()).orElseThrow().getBalance()).isEqualTo(3_000L);
+        assertThat(walletRepository.findById(released.getUserId()).orElseThrow().getBalance()).isEqualTo(1_000L);
     }
 
     @Test
@@ -417,7 +543,7 @@ class TopUpPurchasePersistencePostgresTest {
         new TransactionTemplate(transactionManager).executeWithoutResult(status ->
                 subscriptionRepository.findByIdForUpdate(purchase.getQualifyingSubscriptionId()).orElseThrow().end());
         UUID reference = UUID.randomUUID();
-        creditLedgerService.reserve(purchase.getUserId(), 3_001L, "ended-use:" + reference, reference, "ended use");
+        creditLedgerService.reserve(purchase.getUserId(), 1_001L, "ended-use:" + reference, reference, "ended use");
         creditLedgerService.commit(reference);
         assertThat(bucketRepository.findByGrantKey("topup:v1:" + purchase.getPurchaseId()).orElseThrow().getAvailableAmount())
                 .isEqualTo(6_999L);
@@ -487,7 +613,7 @@ class TopUpPurchasePersistencePostgresTest {
                     assertThat(bucket.getAvailableAmount()).isEqualTo(7_000L);
                     assertThat(bucket.getRefundHeldAmount()).isZero();
                 });
-        assertThat(walletRepository.findById(failed.getUserId()).orElseThrow().getBalance()).isEqualTo(10_000L);
+        assertThat(walletRepository.findById(failed.getUserId()).orElseThrow().getBalance()).isEqualTo(8_000L);
         paymentAdapter.setRefundOutcome(failed.getPaymentReference(), RefundOutcome.SUCCEEDED);
         purchaseService.requestRefund(failed.getPurchaseId(), failed.getPaymentReference());
         assertThat(purchaseRepository.findById(failed.getPurchaseId()).orElseThrow().getStatus())
@@ -507,7 +633,7 @@ class TopUpPurchasePersistencePostgresTest {
                     assertThat(bucket.getAvailableAmount()).isZero();
                     assertThat(bucket.getRefundHeldAmount()).isEqualTo(7_000L);
                 });
-        assertThat(walletRepository.findById(unknown.getUserId()).orElseThrow().getBalance()).isEqualTo(3_000L);
+        assertThat(walletRepository.findById(unknown.getUserId()).orElseThrow().getBalance()).isEqualTo(1_000L);
 
         paymentAdapter.setRefundOutcome(unknown.getPaymentReference(), RefundOutcome.SUCCEEDED);
         CreditEvent completed = purchaseService.requestRefund(unknown.getPurchaseId(), unknown.getPaymentReference());
@@ -536,7 +662,7 @@ class TopUpPurchasePersistencePostgresTest {
 
         TopUpPurchase used = paidPurchase("refunded-used");
         UUID reference = UUID.randomUUID();
-        creditLedgerService.reserve(used.getUserId(), 3_001L, "used-refund:" + reference, reference, "used before provider refund");
+        creditLedgerService.reserve(used.getUserId(), 1_001L, "used-refund:" + reference, reference, "used before provider refund");
         creditLedgerService.commit(reference);
         paymentAdapter.markRefunded(used.getPaymentReference());
         purchaseService.refund(used.getPurchaseId(), used.getPaymentReference());
@@ -785,6 +911,12 @@ class TopUpPurchasePersistencePostgresTest {
 
     @TestConfiguration(proxyBeanMethods = false)
     static class BillingTestConfig {
-        @Bean BillingProperties billingProperties() { return new BillingProperties(true, "manual"); }
+        @Bean BillingProperties billingProperties() { return new BillingProperties(true, "toss"); }
+        @Bean TossPaymentsProperties tossPaymentsProperties() {
+            return new TossPaymentsProperties(
+                    "test-client-key", "test-secret-key", java.net.URI.create("https://api.toss.test"),
+                    java.net.URI.create("https://bukae.test/billing/toss"),
+                    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", 1);
+        }
     }
 }

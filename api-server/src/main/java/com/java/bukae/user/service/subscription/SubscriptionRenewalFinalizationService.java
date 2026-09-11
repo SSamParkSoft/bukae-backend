@@ -165,7 +165,7 @@ public class SubscriptionRenewalFinalizationService {
         }
         SubscriptionPeriod first = periodRepository.saveAll(periods).getFirst();
         creditLedgerService.grantPlan(command.userId(), replacementId, first.getPeriodIndex(),
-                first.getSubscriptionPeriodId(), first.getCreditAmount(), approvedAt);
+                first.getSubscriptionPeriodId(), first.getCreditAmount(), first.getPeriodEndAt(), approvedAt);
         first.markGranted(approvedAt);
         transaction.recordProviderApproval(response.paymentKey(), response.receiptUrl());
         if (command.reconciliationClaimToken() == null) {

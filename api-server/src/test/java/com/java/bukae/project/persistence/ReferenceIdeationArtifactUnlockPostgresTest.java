@@ -133,13 +133,13 @@ class ReferenceIdeationArtifactUnlockPostgresTest {
         assertThat(prompt.artifactType()).isEqualTo(ReferenceArtifactUnlockRequest.ArtifactType.PROMPT);
         assertThat(prompt.chargedNow()).isTrue();
         assertThat(prompt.chargedCredits()).isEqualTo(200L);
-        assertThat(prompt.remainingBalance()).isEqualTo(2_800L);
+        assertThat(prompt.remainingBalance()).isEqualTo(800L);
         assertThat(prompt.promptUnlocked()).isTrue();
         assertThat(prompt.reportUnlocked()).isFalse();
 
         assertThat(report.chargedNow()).isTrue();
         assertThat(report.chargedCredits()).isEqualTo(100L);
-        assertThat(report.remainingBalance()).isEqualTo(2_700L);
+        assertThat(report.remainingBalance()).isEqualTo(700L);
         assertThat(report.promptUnlocked()).isTrue();
         assertThat(report.reportUnlocked()).isTrue();
 
@@ -176,7 +176,7 @@ class ReferenceIdeationArtifactUnlockPostgresTest {
             assertThat(List.of(left, right)).extracting(ReferenceIdeationArtifactUnlockResponse::idempotentReplay)
                     .containsExactlyInAnyOrder(false, true);
             assertThat(List.of(left, right)).extracting(ReferenceIdeationArtifactUnlockResponse::remainingBalance)
-                    .containsExactlyInAnyOrder(2_800L, 2_800L);
+                    .containsExactlyInAnyOrder(800L, 800L);
         }
 
         ReferenceIdeationArtifactUnlockResponse newKey = unlockService.unlockArtifact(
@@ -184,7 +184,7 @@ class ReferenceIdeationArtifactUnlockPostgresTest {
                 "ideation-race-new-" + UUID.randomUUID());
         assertThat(newKey.chargedNow()).isFalse();
         assertThat(newKey.idempotentReplay()).isTrue();
-        assertThat(newKey.remainingBalance()).isEqualTo(2_800L);
+        assertThat(newKey.remainingBalance()).isEqualTo(800L);
 
         assertThat(creditEventRepository.countByUserIdAndEventType(user.getId(), CreditEventType.RESERVATION))
                 .isEqualTo(1L);
@@ -213,7 +213,7 @@ class ReferenceIdeationArtifactUnlockPostgresTest {
             assertThat(List.of(left, right)).extracting(ReferenceIdeationArtifactUnlockResponse::chargedNow)
                     .containsExactlyInAnyOrder(true, false);
             assertThat(List.of(left, right)).extracting(ReferenceIdeationArtifactUnlockResponse::remainingBalance)
-                    .containsExactlyInAnyOrder(2_800L, 2_800L);
+                    .containsExactlyInAnyOrder(800L, 800L);
         }
 
         assertThat(creditEventRepository.countByUserIdAndEventType(user.getId(), CreditEventType.RESERVATION))
@@ -233,7 +233,7 @@ class ReferenceIdeationArtifactUnlockPostgresTest {
                     unlock(ReferenceArtifactUnlockRequest.ArtifactType.PROMPT), key);
             assertThat(response.chargedNow()).isTrue();
             assertThat(response.chargedCredits()).isEqualTo(200L);
-            assertThat(response.remainingBalance()).isEqualTo(2_800L);
+            assertThat(response.remainingBalance()).isEqualTo(800L);
             throw new IllegalStateException("downstream failure");
         })).isInstanceOf(IllegalStateException.class).hasMessage("downstream failure");
 
@@ -251,9 +251,9 @@ class ReferenceIdeationArtifactUnlockPostgresTest {
         User user = createUser();
         CommonReferenceAnalysis analysis = completedIdeation(user.getId(), "insufficient");
         UUID consumedReference = UUID.randomUUID();
-        creditLedgerService.reserve(user.getId(), 2_900L, "reservation:" + consumedReference,
+        creditLedgerService.reserve(user.getId(), 900L, "reservation:" + consumedReference,
                 consumedReference, "consume test balance");
-        creditLedgerService.settle(consumedReference, 2_900L);
+        creditLedgerService.settle(consumedReference, 900L);
 
         assertThatThrownBy(() -> unlockService.unlockArtifact(
                 user.getId(), analysis.getCommonAnalysisId(), unlock(ReferenceArtifactUnlockRequest.ArtifactType.PROMPT),

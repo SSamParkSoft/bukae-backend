@@ -8,10 +8,10 @@ import com.java.bukae.user.entity.purchase.TopUpPurchaseStatus;
 import com.java.bukae.user.entity.billing.BillingCheckoutSession;
 import com.java.bukae.user.entity.billing.BillingCheckoutStatus;
 import com.java.bukae.user.entity.billing.BillingFlow;
-import com.java.bukae.user.entity.billing.BillingProductCode;
 import com.java.bukae.user.entity.billing.PaymentOrigin;
 import com.java.bukae.user.entity.billing.PaymentTransaction;
 import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
+import com.java.bukae.user.entity.billing.BillingProductCode;
 import com.java.bukae.user.entity.subscription.Subscription;
 import com.java.bukae.user.repository.credit.CreditEventRepository;
 import com.java.bukae.user.repository.billing.BillingCheckoutSessionRepository;
@@ -121,10 +121,7 @@ public class TopUpPurchaseTransactionService {
         if (purchase == null || !userId.equals(purchase.getUserId())) {
             return reviewSessionOnly(session, "TOP_UP_PURCHASE_MISSING");
         }
-        Subscription subscription = subscriptionRepository.findByIdForUpdate(
-                        purchase.getQualifyingSubscriptionId())
-                .orElse(null);
-        if (subscription == null || !eligibilityService.isEligible(subscription, userId, now)) {
+        if (!qualifyingPurchase(session, purchase, userId, now)) {
             return reviewSessionOnly(session, "TOP_UP_NOT_ELIGIBLE");
         }
 
@@ -157,7 +154,7 @@ public class TopUpPurchaseTransactionService {
             transaction = paymentTransactionRepository.save(PaymentTransaction.builder()
                     .paymentTransactionId(UUID.randomUUID())
                     .userId(userId)
-                    .productCode(BillingProductCode.TOP_UP_7000)
+                    .productCode(session.getProductCode())
                     .status(PaymentTransactionStatus.CREATED)
                     .paymentOrigin(PaymentOrigin.PG)
                     .amountKrw(session.getAmountKrw())
@@ -221,9 +218,7 @@ public class TopUpPurchaseTransactionService {
             return new OneTimeSettlement(OneTimeOutcome.REVIEW_REQUIRED, session.getCheckoutSessionId(),
                     transaction.getPaymentTransactionId(), transaction.getTopUpPurchaseId(), 0L);
         }
-        Subscription subscription = subscriptionRepository.findByIdForUpdate(purchase.getQualifyingSubscriptionId())
-                .orElse(null);
-        if (subscription == null || !eligibilityService.isEligible(subscription, userId, now)) {
+        if (!qualifyingPurchase(session, purchase, userId, now)) {
             transaction.markReviewRequired("TOP_UP_NOT_ELIGIBLE", now);
             session.markReviewRequired("TOP_UP_NOT_ELIGIBLE");
             return new OneTimeSettlement(OneTimeOutcome.REVIEW_REQUIRED, session.getCheckoutSessionId(),
@@ -288,10 +283,21 @@ public class TopUpPurchaseTransactionService {
     private static boolean validCheckout(BillingCheckoutSession session, String orderId, long amount) {
         return session.getFlow() == BillingFlow.ONE_TIME_PAYMENT
                 && "TOSS".equals(session.getProvider())
-                && session.getProductCode() == BillingProductCode.TOP_UP_7000
+                && session.getProductCode().isTopUpProduct()
                 && "KRW".equals(session.getCurrency())
                 && orderId != null && orderId.equals(session.getProviderOrderId())
                 && session.getAmountKrw() == amount;
+    }
+
+    private boolean qualifyingPurchase(BillingCheckoutSession session, TopUpPurchase purchase,
+                                       UUID userId, LocalDateTime now) {
+        if (session.getProductCode() == BillingProductCode.SERVICE_PASS_7000) {
+            return purchase.getQualifyingSubscriptionId() == null;
+        }
+        UUID subscriptionId = purchase.getQualifyingSubscriptionId();
+        if (subscriptionId == null) return false;
+        Subscription subscription = subscriptionRepository.findByIdForUpdate(subscriptionId).orElse(null);
+        return subscription != null && eligibilityService.isEligible(subscription, userId, now);
     }
 
     private static boolean matchesSession(PaymentTransaction transaction, BillingCheckoutSession session) {

@@ -11,6 +11,7 @@ import com.java.bukae.user.entity.credit.CreditEvent;
 import com.java.bukae.user.entity.purchase.TopUpPurchase;
 import com.java.bukae.user.entity.purchase.TopUpPurchaseStatus;
 import com.java.bukae.user.entity.subscription.Subscription;
+import com.java.bukae.user.entity.billing.BillingProductCode;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
 import org.mockito.InOrder;
 import org.junit.jupiter.api.Test;
@@ -23,6 +24,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
 class TopUpPurchaseApplicationServiceTest {
+    @Test
+    void billingCheckoutCreation_rejectsSubscriptionProducts() {
+        TopUpPurchaseApplicationService service = new TopUpPurchaseApplicationService(
+                new BillingProperties(true, "toss"), new CreditPolicyCatalogV1(),
+                mock(TopUpEligibilityService.class), mock(TopUpPurchaseRepository.class),
+                mock(PaymentPort.class), mock(TopUpPurchaseTransactionService.class), Clock.systemUTC(),
+                mock(com.java.bukae.user.service.account.AccountLifecycleFence.class));
+
+        assertThatThrownBy(() -> service.createForBillingCheckout(
+                UUID.randomUUID(), BillingProductCode.PRO_MONTHLY, UUID.randomUUID(), UUID.randomUUID(),
+                "order", java.time.LocalDateTime.now()))
+                .isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getErrorCode())
+                .isEqualTo(ErrorCode.INVALID_INPUT_VALUE);
+    }
+
     @Test
     void request_locksAccountBeforeFirstPurchaseRepositoryMutation() {
         UUID userId = UUID.randomUUID();

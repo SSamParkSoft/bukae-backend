@@ -59,9 +59,6 @@ public class CreditBucket extends BaseTimeEntity {
         if (amount < 0 || reservedAmount < amount) throw new IllegalArgumentException("예약 금액을 초과했습니다.");
         reservedAmount -= amount;
         availableAmount += amount;
-        if (systemFailure && expiresAt != null && !expiresAt.isAfter(releasedAt)) {
-            expiresAt = releasedAt.plusHours(24);
-        }
     }
 
     public long expireAvailable() {

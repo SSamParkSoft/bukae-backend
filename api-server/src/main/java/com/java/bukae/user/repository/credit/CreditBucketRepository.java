@@ -90,7 +90,7 @@ public interface CreditBucketRepository extends JpaRepository<CreditBucket, UUID
     @Query(value = """
             SELECT bucket_id AS "bucketId", expires_at AS "expiresAt"
             FROM credit_buckets
-            WHERE bucket_type = 'PRO_PLAN'
+            WHERE bucket_type IN ('PRO_PLAN', 'TOP_UP')
               AND expires_at <= :now
               AND available_amount > 0
               AND (expires_at, bucket_id) > (:afterExpiresAt, :afterBucketId)

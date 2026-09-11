@@ -129,7 +129,7 @@ class TossBillingContractTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.checkoutSessionId").value(SESSION_ID.toString()))
                 .andExpect(jsonPath("$.provider").value("TOSS"))
-                .andExpect(jsonPath("$.flow").value(product == BillingProductCode.TOP_UP_7000
+                .andExpect(jsonPath("$.flow").value(product.isTopUpProduct()
                         ? "ONE_TIME_PAYMENT" : "BILLING_AUTH"))
                 .andExpect(jsonPath("$.amount").value(amount(product)))
                 .andExpect(jsonPath("$.currency").value("KRW"))
@@ -247,9 +247,9 @@ class TossBillingContractTest {
     private static BillingCheckoutSessionResponse checkoutResponse(BillingProductCode product) {
         return new BillingCheckoutSessionResponse(
                 SESSION_ID, "TOSS",
-                product == BillingProductCode.TOP_UP_7000 ? BillingFlow.ONE_TIME_PAYMENT : BillingFlow.BILLING_AUTH,
+                product.isTopUpProduct() ? BillingFlow.ONE_TIME_PAYMENT : BillingFlow.BILLING_AUTH,
                 "client-key", "customer-key", "order-contract-" + product.name(),
-                product == BillingProductCode.TOP_UP_7000 ? "Bukae 크레딧 충전" : "Bukae Pro",
+                product.isTopUpProduct() ? "Bukae 크레딧 충전" : "Bukae Pro",
                 amount(product), "KRW",
                 "https://client.example.test/billing/success?checkoutSessionId=" + SESSION_ID,
                 "https://client.example.test/billing/fail?checkoutSessionId=" + SESSION_ID,
@@ -260,7 +260,7 @@ class TossBillingContractTest {
         return switch (product) {
             case PRO_MONTHLY -> 13_800L;
             case PRO_SIX_MONTH -> 41_400L;
-            case TOP_UP_7000 -> 9_900L;
+            case TOP_UP_7000, SERVICE_PASS_7000 -> 9_900L;
         };
     }
 }

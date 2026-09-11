@@ -25,33 +25,34 @@ class PaymentTransactionRepositoryTest {
     private PaymentTransactionRepository repository;
 
     @Test
-    void listExcludesTransactionsWithoutAProSubscriptionLink() {
+    void listIncludesOneTimeTransactionsWithoutAProSubscriptionLink() {
         UUID userId = UUID.randomUUID();
         PaymentTransaction linked = payment(userId, UUID.randomUUID());
         PaymentTransaction unlinked = payment(userId, null);
         repository.saveAllAndFlush(List.of(unlinked, linked));
 
         Page<PaymentTransaction> result = repository
-                .findByUserIdAndSubscriptionIdIsNotNullOrderByCreatedAtDescPaymentTransactionIdDesc(
+                .findByUserIdOrderByCreatedAtDescPaymentTransactionIdDesc(
                         userId, PageRequest.of(0, 20));
 
-        assertThat(result.getContent()).singleElement()
+        assertThat(result.getContent())
                 .extracting(PaymentTransaction::getPaymentTransactionId)
-                .isEqualTo(linked.getPaymentTransactionId());
-        assertThat(result.getTotalElements()).isEqualTo(1);
+                .containsExactlyInAnyOrder(linked.getPaymentTransactionId(), unlinked.getPaymentTransactionId());
+        assertThat(result.getTotalElements()).isEqualTo(2);
     }
 
     private PaymentTransaction payment(UUID userId, UUID subscriptionId) {
         return PaymentTransaction.builder()
                 .paymentTransactionId(UUID.randomUUID())
                 .userId(userId)
-                .productCode(BillingProductCode.PRO_MONTHLY)
+                .productCode(subscriptionId == null ? BillingProductCode.SERVICE_PASS_7000 : BillingProductCode.PRO_MONTHLY)
                 .status(PaymentTransactionStatus.PAID)
                 .paymentOrigin(PaymentOrigin.MANUAL_TEST)
                 .amountKrw(13_800L)
                 .currency("KRW")
                 .idempotencyKey(UUID.randomUUID().toString())
                 .subscriptionId(subscriptionId)
+                .topUpPurchaseId(subscriptionId == null ? UUID.randomUUID() : null)
                 .statusChangedAt(LocalDateTime.of(2026, 7, 15, 12, 30))
                 .build();
     }

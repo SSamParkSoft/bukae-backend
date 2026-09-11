@@ -17,5 +17,7 @@ class TossBillingProductCatalogTest {
         assertThat(catalog.credits(BillingProductCode.PRO_SIX_MONTH)).isEqualTo(7_000L);
         assertThat(catalog.priceKrw(BillingProductCode.TOP_UP_7000)).isEqualTo(9_900L);
         assertThat(catalog.credits(BillingProductCode.TOP_UP_7000)).isEqualTo(7_000L);
+        assertThat(catalog.priceKrw(BillingProductCode.SERVICE_PASS_7000)).isEqualTo(9_900L);
+        assertThat(catalog.credits(BillingProductCode.SERVICE_PASS_7000)).isEqualTo(7_000L);
     }
 }

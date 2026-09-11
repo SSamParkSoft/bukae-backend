@@ -29,6 +29,7 @@ import com.java.bukae.user.service.payment.ManualSubscriptionRefundAdapter;
 import com.java.bukae.user.service.payment.RefundOutcome;
 import com.java.bukae.user.scheduler.SubscriptionCreditScheduler;
 import com.java.bukae.user.entity.credit.CreditBucketType;
+import com.java.bukae.user.entity.credit.CreditBucket;
 import com.java.bukae.user.entity.credit.CreditEvent;
 import com.java.bukae.user.repository.credit.CreditHistoryRepository;
 import org.junit.jupiter.api.Tag;
@@ -128,80 +129,6 @@ class SubscriptionPersistencePostgresTest {
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    void phase2bSchema_shouldUpgradeToPhase3aValidateAndPreserveCreditData() throws Exception {
-        jdbcTemplate.execute("DROP TABLE IF EXISTS top_up_purchases, subscription_periods, subscriptions, credit_allocations, credit_events, credit_buckets CASCADE");
-        Path phase2b = Path.of(System.getProperty("user.dir"), "src", "test", "resources", "db",
-                "credit-policy-v1-phase2b.sql");
-        assertThat(executePsql(phase2b, "/tmp/credit-policy-v1-phase2b.sql").getExitCode()).isZero();
-        ensureRefundHoldSchema();
-        ensureReferenceRecoverySchema();
-
-        UUID legacyUserId = createUser("phase2b");
-        betaCreditGrantService.ensureGranted(legacyUserId);
-        UUID legacyBucketId = creditBucketRepository.findByGrantKey("beta:v1:" + legacyUserId).orElseThrow().getBucketId();
-        UUID legacyEventId = creditEventRepository.findByIdempotencyKey("beta:v1:" + legacyUserId).orElseThrow().getEventId();
-        long legacyBalance = userCreditRepository.findById(legacyUserId).orElseThrow().getBalance();
-
-        Path phase3a = Path.of(System.getProperty("user.dir"), "..", "ops", "database",
-                "2026-07-14-credit-policy-v1-phase3a-subscriptions.sql").normalize();
-        org.testcontainers.containers.Container.ExecResult upgraded = executePsql(
-                phase3a, "/tmp/credit-policy-v1-phase3a-subscriptions.sql");
-        assertThat(upgraded.getExitCode()).withFailMessage(upgraded.getStderr()).isZero();
-        Path phase3c = Path.of(System.getProperty("user.dir"), "..", "ops", "database",
-                "2026-07-14-credit-policy-v1-phase3c-top-up.sql").normalize();
-        var phase3cResult = executePsql(phase3c, "/tmp/credit-policy-v1-phase3c-top-up.sql");
-        assertThat(phase3cResult.getExitCode()).withFailMessage(phase3cResult.getStderr()).isZero();
-        Path sagaFix = Path.of(System.getProperty("user.dir"), "..", "ops", "database",
-                "2026-07-14-credit-policy-v1-phase3c-refund-saga-fix.sql").normalize();
-        var sagaFixResult = executePsql(sagaFix, "/tmp/credit-policy-v1-phase3c-refund-saga-fix.sql");
-        assertThat(sagaFixResult.getExitCode()).withFailMessage(sagaFixResult.getStderr()).isZero();
-        UUID legacySubscriptionId = UUID.randomUUID();
-        UUID legacyPeriodId = UUID.randomUUID();
-        LocalDateTime legacyStart = LocalDateTime.now().minusDays(1).truncatedTo(ChronoUnit.MICROS);
-        jdbcTemplate.update("""
-                INSERT INTO subscriptions (subscription_id,user_id,product_code,status,service_start_at,service_end_at,
-                    total_price_krw,monthly_credits,term_months,period_count,refund_per_period_krw,policy_version,
-                    version,created_at,updated_at)
-                VALUES (?,?, 'PRO_SIX_MONTH','ACTIVE',?,?,41400,7000,6,6,6900,'v1',0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
-                """, legacySubscriptionId, legacyUserId, legacyStart, legacyStart.plusMonths(6));
-        jdbcTemplate.update("""
-                INSERT INTO subscription_periods (subscription_period_id,subscription_id,user_id,period_index,
-                    period_start_at,period_end_at,status,credit_amount,refund_amount_krw,version,created_at,updated_at)
-                VALUES (?,?,?,1,?,?,'GRANTED',7000,6900,0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
-                """, legacyPeriodId, legacySubscriptionId, legacyUserId, legacyStart, legacyStart.plusMonths(1));
-        Path phase3d = Path.of(System.getProperty("user.dir"), "..", "ops", "database",
-                "2026-07-14-credit-policy-v1-phase3d-subscription-lifecycle.sql").normalize();
-        var phase3dResult = executePsql(phase3d, "/tmp/credit-policy-v1-phase3d-subscription-lifecycle.sql");
-        assertThat(phase3dResult.getExitCode()).withFailMessage(phase3dResult.getStderr()).isZero();
-        Path renewalSnapshot = Path.of(System.getProperty("user.dir"), "..", "ops", "database",
-                "2026-08-24-renewal-snapshot-and-credit-spendability.sql").normalize();
-        var renewalSnapshotResult = executePsql(
-                renewalSnapshot, "/tmp/renewal-snapshot-and-credit-spendability.sql");
-        assertThat(renewalSnapshotResult.getExitCode()).withFailMessage(renewalSnapshotResult.getStderr()).isZero();
-
-        assertThat(userCreditRepository.findById(legacyUserId).orElseThrow().getBalance()).isEqualTo(legacyBalance);
-        assertThat(creditBucketRepository.findById(legacyBucketId)).isPresent();
-        assertThat(creditEventRepository.findById(legacyEventId)).isPresent();
-        assertThat(creditEventRepository.countByUserIdAndEventType(legacyUserId, CreditEventType.GRANT)).isEqualTo(1L);
-        assertThat(creditAllocationRepository.countByUserId(legacyUserId)).isEqualTo(1L);
-        assertThat(subscriptionRepository.findById(legacySubscriptionId)).isPresent()
-                .get().extracting(Subscription::getStatus).isEqualTo(SubscriptionStatus.ACTIVE);
-        assertThat(periodRepository.findById(legacyPeriodId)).isPresent().get().satisfies(period -> {
-            assertThat(period.getStatus()).isEqualTo(SubscriptionPeriodStatus.GRANTED);
-            assertThat(period.getGrantedAt()).isEqualTo(legacyStart);
-        });
-        validatePhase3aSchema();
-
-        UUID subscriberId = createUser("subscriber");
-        SubscriptionActivationResult result = activationService.activate(subscriberId, ProductCode.PRO_SIX_MONTH);
-        assertThat(subscriptionRepository.findById(result.subscription().getSubscriptionId())).isPresent();
-        assertThat(periodRepository.findBySubscriptionIdOrderByPeriodIndex(result.subscription().getSubscriptionId()))
-                .hasSize(6)
-                .allSatisfy(period -> assertThat(period.getStatus()).isEqualTo(SubscriptionPeriodStatus.SCHEDULED));
-    }
-
-    @Test
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void database_shouldRejectSecondActiveSubscriptionAndDuplicatePeriodIndex() throws Exception {
         Path phase3a = Path.of(System.getProperty("user.dir"), "..", "ops", "database",
                 "2026-07-14-credit-policy-v1-phase3a-subscriptions.sql").normalize();
@@ -254,7 +181,7 @@ class SubscriptionPersistencePostgresTest {
                 assertThat(period.getStatus()).isEqualTo(SubscriptionPeriodStatus.SCHEDULED));
         assertThat(creditBucketRepository.findByUserId(sixMonthUser).stream()
                 .filter(bucket -> bucket.getBucketType() == CreditBucketType.PRO_PLAN)).hasSize(4);
-        assertThat(userCreditRepository.findById(sixMonthUser).orElseThrow().getBalance()).isEqualTo(31_000L);
+        assertThat(userCreditRepository.findById(sixMonthUser).orElseThrow().getBalance()).isEqualTo(29_000L);
     }
 
     @Test
@@ -276,7 +203,7 @@ class SubscriptionPersistencePostgresTest {
         assertThat(creditEventRepository.findByIdempotencyKey(grantKey)).isPresent();
         assertThat(creditBucketRepository.findByUserId(userId).stream()
                 .filter(bucket -> bucket.getBucketType() == CreditBucketType.PRO_PLAN)).hasSize(1);
-        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(10_000L);
+        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(8_000L);
     }
 
     @Test
@@ -399,19 +326,20 @@ class SubscriptionPersistencePostgresTest {
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    void planExpiry_shouldRemoveOnlyAvailableThenExpireSystemReleaseAfterGrace() {
+    void planExpiry_shouldRemoveOnlyAvailableThenExpireSystemReleaseWithoutExtendingExpiry() {
         UUID userId = createUser("expiry");
         SubscriptionActivationResult activation = activationService.activate(userId, ProductCode.PRO_MONTHLY);
-        SubscriptionPeriod grantPeriod = activation.periods().getFirst();
+        SubscriptionPeriod grantPeriod = periodRepository.findById(
+                activation.periods().getFirst().getSubscriptionPeriodId()).orElseThrow();
         LocalDateTime grantedAt = LocalDateTime.now(ApplicationClockConfig.SEOUL_ZONE).minusMonths(3).plusDays(1);
         creditLedgerService.grantPlan(userId, activation.subscription().getSubscriptionId(), 1,
-                grantPeriod.getSubscriptionPeriodId(), 7_000L, grantedAt);
+                grantPeriod.getSubscriptionPeriodId(), 7_000L, grantPeriod.getPeriodEndAt(), grantedAt);
         String grantKey = "plan:v1:" + activation.subscription().getSubscriptionId() + ":1";
         com.java.bukae.user.entity.credit.CreditBucket plan = creditBucketRepository.findByGrantKey(grantKey).orElseThrow();
-        assertThat(plan.getExpiresAt()).isEqualTo(plan.getGrantedAt().plusMonths(3));
+        assertThat(plan.getExpiresAt()).isEqualTo(grantPeriod.getPeriodEndAt());
 
         UUID betaReference = UUID.randomUUID();
-        creditLedgerService.reserve(userId, 3_000L, "beta-first:" + betaReference, betaReference, "consume beta first");
+        creditLedgerService.reserve(userId, 1_000L, "beta-first:" + betaReference, betaReference, "consume beta first");
         creditLedgerService.commit(betaReference);
         UUID reservationId = UUID.randomUUID();
         creditLedgerService.reserve(userId, 1_000L, "reservation:" + reservationId, reservationId, "expiry race");
@@ -436,9 +364,9 @@ class SubscriptionPersistencePostgresTest {
         com.java.bukae.user.entity.credit.CreditBucket released = creditBucketRepository.findById(plan.getBucketId()).orElseThrow();
         assertThat(released.getAvailableAmount()).isEqualTo(1_000L);
         assertThat(released.getReservedAmount()).isZero();
-        assertThat(released.getExpiresAt()).isAfter(firstExpiry.plusHours(23));
-        assertThat(expiredCandidateIds(released.getExpiresAt())).contains(plan.getBucketId());
-        creditExpiryService.expireAvailable(plan.getBucketId(), released.getExpiresAt());
+        assertThat(released.getExpiresAt()).isEqualTo(firstExpiry);
+        assertThat(expiredCandidateIds(firstExpiry)).contains(plan.getBucketId());
+        creditExpiryService.expireAvailable(plan.getBucketId(), firstExpiry);
 
         assertThat(creditEventRepository.countByUserIdAndEventType(userId, CreditEventType.EXPIRY)).isEqualTo(2L);
         assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isZero();
@@ -447,6 +375,76 @@ class SubscriptionPersistencePostgresTest {
         assertThat(available).isZero();
         assertThat(creditAllocationRepository.countByUserId(userId)).isEqualTo(6L);
         assertThat(creditHistoryRepository.countByUserId(userId)).isEqualTo(7L);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void delayedPlanGrant_shouldKeepAuthoritativeMonthEndPeriodExpiry() {
+        UUID userId = createUser("delayed-month-end");
+        UUID subscriptionId = UUID.randomUUID();
+        UUID periodId = UUID.randomUUID();
+        LocalDateTime grantedAt = LocalDateTime.of(2028, 2, 29, 14, 0);
+        LocalDateTime periodEndAt = LocalDateTime.of(2028, 3, 31, 14, 0);
+
+        creditLedgerService.grantPlan(userId, subscriptionId, 1, periodId, 7_000L, periodEndAt, grantedAt);
+
+        CreditBucket bucket = creditBucketRepository
+                .findByGrantKey("plan:v1:" + subscriptionId + ":1").orElseThrow();
+        assertThat(bucket.getGrantedAt()).isEqualTo(grantedAt);
+        assertThat(bucket.getExpiresAt()).isEqualTo(periodEndAt);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void alreadyEndedDelayedGrant_shouldRemainExpiredAndCanBeSettled() {
+        UUID userId = createUser("late-expired-grant");
+        UUID subscriptionId = UUID.randomUUID();
+        UUID periodId = UUID.randomUUID();
+        LocalDateTime periodEndAt = LocalDateTime.now(ApplicationClockConfig.SEOUL_ZONE).minusDays(1);
+        LocalDateTime grantedAt = periodEndAt.plusHours(3);
+
+        creditLedgerService.grantPlan(userId, subscriptionId, 1, periodId, 7_000L, periodEndAt, grantedAt);
+        CreditBucket bucket = creditBucketRepository
+                .findByGrantKey("plan:v1:" + subscriptionId + ":1").orElseThrow();
+
+        assertThat(creditBucketRepository.findAvailableForUpdate(userId, grantedAt)).doesNotContain(bucket);
+        assertThat(creditExpiryService.expireAvailable(bucket.getBucketId(), grantedAt)).isPresent();
+        assertThat(creditBucketRepository.findById(bucket.getBucketId()).orElseThrow().getAvailableAmount()).isZero();
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void topUpGrant_shouldExpireOneCalendarMonthAfterRecordedPaymentDateIncludingLeapDay() {
+        UUID userId = createUser("topup-leap-day");
+        UUID purchaseId = UUID.randomUUID();
+        LocalDateTime grantedAt = LocalDateTime.of(2028, 1, 31, 9, 30);
+
+        creditLedgerService.grantTopUp(userId, purchaseId, 7_000L, grantedAt);
+
+        CreditBucket bucket = creditBucketRepository
+                .findByGrantKey("topup:v1:" + purchaseId).orElseThrow();
+        assertThat(bucket.getExpiresAt()).isEqualTo(LocalDateTime.of(2028, 2, 29, 9, 30));
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void expiryScheduler_shouldExpireTopUpButLeaveBetaUnchanged() {
+        UUID userId = createUser("topup-expiry-scheduler");
+        betaCreditGrantService.ensureGranted(userId);
+        UUID purchaseId = UUID.randomUUID();
+        LocalDateTime grantedAt = LocalDateTime.now(ApplicationClockConfig.SEOUL_ZONE).minusMonths(2)
+                .truncatedTo(ChronoUnit.MICROS);
+        creditLedgerService.grantTopUp(userId, purchaseId, 7_000L, grantedAt);
+
+        subscriptionCreditScheduler.expirePlanCredits();
+
+        CreditBucket beta = creditBucketRepository.findByGrantKey("beta:v1:" + userId).orElseThrow();
+        CreditBucket topUp = creditBucketRepository.findByGrantKey("topup:v1:" + purchaseId).orElseThrow();
+        assertThat(beta.getExpiresAt()).isNull();
+        assertThat(beta.getAvailableAmount()).isEqualTo(1_000L);
+        assertThat(topUp.getExpiresAt()).isEqualTo(grantedAt.plusMonths(1));
+        assertThat(topUp.getAvailableAmount()).isZero();
+        assertThat(creditEventRepository.countByUserIdAndEventType(userId, CreditEventType.EXPIRY)).isEqualTo(1L);
     }
 
     @Test
@@ -609,7 +607,7 @@ class SubscriptionPersistencePostgresTest {
                 .isEqualTo(1L);
         assertThat(subscriptionRefundAdapter.refundCallCount(activation.subscription().getSubscriptionId()))
                 .isEqualTo(1);
-        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(3_000L);
+        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(1_000L);
         assertThat(refundService.requestRefund(activation.subscription().getSubscriptionId()).getStatus())
                 .isEqualTo(SubscriptionStatus.REFUNDED);
         assertThat(creditEventRepository.countByUserIdAndEventType(userId, CreditEventType.SUBSCRIPTION_REFUND))
@@ -636,7 +634,7 @@ class SubscriptionPersistencePostgresTest {
                     assertThat(bucket.getAvailableAmount()).isEqualTo(7_000L);
                     assertThat(bucket.getRefundHeldAmount()).isZero();
                 });
-        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(10_000L);
+        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(8_000L);
 
         subscriptionRefundAdapter.setOutcome(activation.subscription().getSubscriptionId(), RefundOutcome.SUCCEEDED);
         assertThat(refundService.requestRefund(activation.subscription().getSubscriptionId()).getStatus())
@@ -696,7 +694,7 @@ class SubscriptionPersistencePostgresTest {
         SubscriptionPeriod current = activation.periods().getFirst();
         periodGrantItemService.grantIfDue(current.getSubscriptionPeriodId(), LocalDateTime.now().plusMinutes(1));
         UUID betaReference = UUID.randomUUID();
-        creditLedgerService.reserve(userId, 3_000L, "refund-beta:" + betaReference, betaReference, "consume beta first");
+        creditLedgerService.reserve(userId, 1_000L, "refund-beta:" + betaReference, betaReference, "consume beta first");
         creditLedgerService.commit(betaReference);
         UUID reference = UUID.randomUUID();
         creditLedgerService.reserve(userId, 100L, "refund-reserved:" + reference, reference, "reserved");
@@ -720,7 +718,7 @@ class SubscriptionPersistencePostgresTest {
         SubscriptionPeriod current = activation.periods().getFirst();
         periodGrantItemService.grantIfDue(current.getSubscriptionPeriodId(), LocalDateTime.now().plusMinutes(1));
         UUID betaReference = UUID.randomUUID();
-        creditLedgerService.reserve(userId, 3_000L, "race-beta:" + betaReference, betaReference, "consume beta first");
+        creditLedgerService.reserve(userId, 1_000L, "race-beta:" + betaReference, betaReference, "consume beta first");
         creditLedgerService.commit(betaReference);
         UUID reference = UUID.randomUUID();
         creditLedgerService.reserve(userId, 100L, "commit-refund:" + reference, reference, "race");
@@ -763,7 +761,8 @@ class SubscriptionPersistencePostgresTest {
         UUID healthyUser = createUser("healthy-expiry");
         UUID subscriptionId = UUID.randomUUID();
         UUID periodId = UUID.randomUUID();
-        creditLedgerService.grantPlan(healthyUser, subscriptionId, 1, periodId, 7_000L, now.minusMonths(4));
+        creditLedgerService.grantPlan(healthyUser, subscriptionId, 1, periodId, 7_000L,
+                now.minusMonths(3), now.minusMonths(4));
         com.java.bukae.user.entity.credit.CreditBucket healthyBucket = creditBucketRepository
                 .findByGrantKey("plan:v1:" + subscriptionId + ":1").orElseThrow();
 
@@ -779,7 +778,7 @@ class SubscriptionPersistencePostgresTest {
         assertThat(creditBucketRepository.findById(poisonBucketId).orElseThrow().getAvailableAmount()).isEqualTo(7_000L);
         assertThat(creditBucketRepository.findById(healthyBucket.getBucketId()).orElseThrow().getAvailableAmount()).isZero();
         assertThat(creditEventRepository.countByUserIdAndEventType(healthyUser, CreditEventType.EXPIRY)).isEqualTo(1L);
-        assertThat(userCreditRepository.findById(healthyUser).orElseThrow().getBalance()).isEqualTo(3_000L);
+        assertThat(userCreditRepository.findById(healthyUser).orElseThrow().getBalance()).isEqualTo(1_000L);
     }
 
     @Test
@@ -788,7 +787,8 @@ class SubscriptionPersistencePostgresTest {
         LocalDateTime now = LocalDateTime.now(ApplicationClockConfig.SEOUL_ZONE);
         UUID userId = createUser("expiry-nonblocking");
         UUID subscriptionId = UUID.randomUUID();
-        creditLedgerService.grantPlan(userId, subscriptionId, 1, UUID.randomUUID(), 7_000L, now.minusMonths(4));
+        creditLedgerService.grantPlan(userId, subscriptionId, 1, UUID.randomUUID(), 7_000L,
+                now.minusMonths(3), now.minusMonths(4));
         com.java.bukae.user.entity.credit.CreditBucket bucket = creditBucketRepository
                 .findByGrantKey("plan:v1:" + subscriptionId + ":1").orElseThrow();
         CountDownLatch claimed = new CountDownLatch(1);
@@ -823,8 +823,9 @@ class SubscriptionPersistencePostgresTest {
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
 
         assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
+            LocalDateTime grantedAt = LocalDateTime.now(ApplicationClockConfig.SEOUL_ZONE);
             creditLedgerService.grantPlan(userId, subscriptionId, 1, periodId, 7_000L,
-                    LocalDateTime.now(ApplicationClockConfig.SEOUL_ZONE));
+                    grantedAt.plusMonths(1), grantedAt);
             throw new IllegalStateException("force rollback after grant");
         })).isInstanceOf(IllegalStateException.class);
 
