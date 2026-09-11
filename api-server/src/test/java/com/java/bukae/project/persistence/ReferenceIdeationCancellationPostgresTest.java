@@ -182,7 +182,7 @@ class ReferenceIdeationCancellationPostgresTest {
             WorkflowExecution execution = WorkflowClient.start(workflow::run, request);
             try {
                 assertThat(ai.started.await(10, TimeUnit.SECONDS)).as("AI activity actually started").isTrue();
-                assertThat(creditService.getBalance(analysis.getUserId())).isEqualTo(2_800L);
+                assertThat(creditService.getBalance(analysis.getUserId())).isEqualTo(800L);
                 assertThat(analyses.findById(id).orElseThrow().getStatus()).isEqualTo(CommonReferenceAnalysisStatus.ANALYZING);
                 WorkflowStub stub = WorkflowStub.fromTyped(workflow);
                 stub.cancel();
@@ -198,7 +198,7 @@ class ReferenceIdeationCancellationPostgresTest {
                         workflowId, execution.getRunId(), requestHash).status()).isEqualTo(CommonReferenceAnalysisStatus.EXPIRED);
                 assertThat(analyses.findById(id).orElseThrow().getResultPayload()).isNull();
                 assertThat(ai.calls.get()).isEqualTo(1);
-                assertThat(creditService.getBalance(analysis.getUserId())).isEqualTo(3_000L);
+                assertThat(creditService.getBalance(analysis.getUserId())).isEqualTo(1_000L);
                 assertThat(creditEventRepository.findByReferenceIdAndEventType(id, CreditEventType.RESERVATION)
                         .orElseThrow().getReleasedAmount()).isEqualTo(200L);
             } finally {

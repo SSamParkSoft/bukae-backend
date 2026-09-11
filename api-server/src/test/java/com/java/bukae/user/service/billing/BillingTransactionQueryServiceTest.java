@@ -13,7 +13,10 @@ import com.java.bukae.user.entity.subscription.ProductCode;
 import com.java.bukae.user.entity.subscription.Subscription;
 import com.java.bukae.user.entity.subscription.SubscriptionRefundProviderStatus;
 import com.java.bukae.user.entity.subscription.SubscriptionStatus;
+import com.java.bukae.user.entity.purchase.TopUpPurchase;
+import com.java.bukae.user.entity.purchase.TopUpPurchaseStatus;
 import com.java.bukae.user.repository.billing.PaymentTransactionRepository;
+import com.java.bukae.user.repository.purchase.TopUpPurchaseRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -33,6 +36,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
 class BillingTransactionQueryServiceTest {
@@ -40,6 +44,8 @@ class BillingTransactionQueryServiceTest {
     private PaymentTransactionRepository transactions;
     @Mock
     private SubscriptionRepository subscriptions;
+    @Mock
+    private TopUpPurchaseRepository topUpPurchases;
     @InjectMocks
     private BillingTransactionQueryService service;
 
@@ -47,17 +53,32 @@ class BillingTransactionQueryServiceTest {
     void returnsNewestTransactionsForAuthenticatedOwner() {
         UUID userId = UUID.randomUUID();
         PaymentTransaction payment = paidTransaction(userId, PaymentOrigin.MANUAL_TEST, null);
-        given(transactions.findByUserIdAndSubscriptionIdIsNotNullOrderByCreatedAtDescPaymentTransactionIdDesc(
+        UUID purchaseId = UUID.randomUUID();
+        PaymentTransaction topUpPayment = PaymentTransaction.builder()
+                .paymentTransactionId(UUID.randomUUID()).userId(userId)
+                .productCode(BillingProductCode.SERVICE_PASS_7000)
+                .status(PaymentTransactionStatus.PAID).amountKrw(9_900L)
+                .idempotencyKey("service-pass-list").topUpPurchaseId(purchaseId)
+                .paymentOrigin(PaymentOrigin.PG).currency("KRW")
+                .statusChangedAt(LocalDateTime.of(2026, 9, 11, 12, 30)).build();
+        given(transactions.findByUserIdOrderByCreatedAtDescPaymentTransactionIdDesc(
                 eq(userId), any(PageRequest.class)))
-                .willReturn(new PageImpl<>(List.of(payment), PageRequest.of(0, 20), 1));
+                .willReturn(new PageImpl<>(List.of(payment, topUpPayment), PageRequest.of(0, 20), 2));
+        TopUpPurchase topUp = TopUpPurchase.builder()
+                .purchaseId(purchaseId).userId(userId).status(TopUpPurchaseStatus.REFUNDED)
+                .policyVersion("v1").priceKrw(9_900L).creditAmount(7_000L)
+                .idempotencyKey("purchase-list").build();
+        given(topUpPurchases.findAllByPurchaseIdInAndUserId(List.of(purchaseId), userId)).willReturn(List.of(topUp));
 
         BillingTransactionPageResponse response = service.getTransactions(userId, 0, 20);
 
-        assertThat(response.items()).singleElement().satisfies(item -> {
-            assertThat(item.currency()).isEqualTo("KRW");
-            assertThat(item.testPayment()).isTrue();
-            assertThat(item.productCode()).isEqualTo(BillingProductCode.PRO_SIX_MONTH);
-        });
+        assertThat(response.items()).hasSize(2);
+        assertThat(response.items().getFirst().currency()).isEqualTo("KRW");
+        assertThat(response.items().getFirst().testPayment()).isTrue();
+        assertThat(response.items().get(1).testPayment()).isFalse();
+        assertThat(response.items().get(1).productCode()).isEqualTo(BillingProductCode.SERVICE_PASS_7000);
+        assertThat(response.items().get(1).status()).isEqualTo(PaymentTransactionStatus.REFUNDED);
+        verify(topUpPurchases).findAllByPurchaseIdInAndUserId(List.of(purchaseId), userId);
     }
 
     @Test
@@ -109,6 +130,112 @@ class BillingTransactionQueryServiceTest {
         assertThat(response.remainingAmountKrw()).isEqualTo(41_400L);
         assertThat(response.refundStatus()).isEqualTo(BillingRefundStatus.REVIEW_REQUIRED);
         assertThat(response.serviceStartAt()).isEqualTo(subscription.getServiceStartAt());
+    }
+
+    @Test
+    void returnsTopUpRefundStateAndLeavesServicePeriodNull() {
+        UUID userId = UUID.randomUUID();
+        UUID paymentId = UUID.randomUUID();
+        UUID purchaseId = UUID.randomUUID();
+        PaymentTransaction payment = PaymentTransaction.builder()
+                .paymentTransactionId(paymentId)
+                .userId(userId)
+                .productCode(BillingProductCode.SERVICE_PASS_7000)
+                .status(PaymentTransactionStatus.PAID)
+                .amountKrw(9_900L)
+                .idempotencyKey("service-pass")
+                .topUpPurchaseId(purchaseId)
+                .paymentOrigin(PaymentOrigin.PG)
+                .currency("KRW")
+                .statusChangedAt(LocalDateTime.of(2026, 9, 11, 12, 30))
+                .build();
+        TopUpPurchase purchase = TopUpPurchase.builder()
+                .purchaseId(purchaseId)
+                .userId(userId)
+                .status(TopUpPurchaseStatus.REFUNDED)
+                .policyVersion("v1")
+                .priceKrw(9_900L)
+                .creditAmount(7_000L)
+                .idempotencyKey("purchase")
+                .refundedAt(LocalDateTime.of(2026, 9, 11, 12, 45))
+                .build();
+        given(transactions.findByPaymentTransactionIdAndUserId(paymentId, userId))
+                .willReturn(Optional.of(payment));
+        given(topUpPurchases.findByPurchaseIdAndUserId(purchaseId, userId)).willReturn(Optional.of(purchase));
+
+        BillingTransactionDetailResponse response = service.getTransaction(userId, paymentId);
+
+        assertThat(response.productCode()).isEqualTo(BillingProductCode.SERVICE_PASS_7000);
+        assertThat(response.serviceStartAt()).isNull();
+        assertThat(response.serviceEndAt()).isNull();
+        assertThat(response.refundedAmountKrw()).isEqualTo(9_900L);
+        assertThat(response.remainingAmountKrw()).isZero();
+        assertThat(response.refundStatus()).isEqualTo(BillingRefundStatus.COMPLETED);
+        assertThat(response.status()).isEqualTo(PaymentTransactionStatus.REFUNDED);
+        assertThat(response.statusChangedAt()).isEqualTo(LocalDateTime.of(2026, 9, 11, 12, 45));
+    }
+
+    @Test
+    void mapsTopUpPendingAndReviewRefundStatesWithoutRefundAmount() {
+        UUID userId = UUID.randomUUID();
+        UUID purchaseId = UUID.randomUUID();
+        for (TopUpPurchaseStatus status : List.of(TopUpPurchaseStatus.REFUND_PENDING,
+                TopUpPurchaseStatus.REVIEW_REQUIRED)) {
+            UUID paymentId = UUID.randomUUID();
+            PaymentTransaction payment = PaymentTransaction.builder()
+                    .paymentTransactionId(paymentId).userId(userId)
+                    .productCode(BillingProductCode.TOP_UP_7000)
+                    .status(PaymentTransactionStatus.PAID).amountKrw(9_900L)
+                    .idempotencyKey("payment-" + status).topUpPurchaseId(purchaseId)
+                    .paymentOrigin(PaymentOrigin.PG).currency("KRW")
+                    .statusChangedAt(LocalDateTime.of(2026, 9, 11, 12, 30)).build();
+            TopUpPurchase purchase = TopUpPurchase.builder()
+                    .purchaseId(purchaseId).userId(userId).status(status)
+                    .policyVersion("v1").priceKrw(9_900L).creditAmount(7_000L)
+                    .idempotencyKey("purchase-" + status)
+                    .refundRequestedAt(status == TopUpPurchaseStatus.REFUND_PENDING
+                            ? LocalDateTime.of(2026, 9, 11, 12, 40) : null)
+                    .build();
+            given(transactions.findByPaymentTransactionIdAndUserId(paymentId, userId))
+                    .willReturn(Optional.of(payment));
+            given(topUpPurchases.findByPurchaseIdAndUserId(purchaseId, userId)).willReturn(Optional.of(purchase));
+
+            BillingTransactionDetailResponse response = service.getTransaction(userId, paymentId);
+
+            assertThat(response.refundedAmountKrw()).isZero();
+            assertThat(response.refundStatus()).isEqualTo(status == TopUpPurchaseStatus.REFUND_PENDING
+                    ? BillingRefundStatus.PROCESSING : BillingRefundStatus.REVIEW_REQUIRED);
+            assertThat(response.status()).isEqualTo(status == TopUpPurchaseStatus.REFUND_PENDING
+                    ? PaymentTransactionStatus.REFUND_PENDING : PaymentTransactionStatus.REVIEW_REQUIRED);
+            if (status == TopUpPurchaseStatus.REFUND_PENDING) {
+                assertThat(response.statusChangedAt()).isEqualTo(LocalDateTime.of(2026, 9, 11, 12, 40));
+            }
+        }
+    }
+
+    @Test
+    void preservesPaymentFailureStatusWhenPurchaseHasNotEnteredRefundFlow() {
+        UUID userId = UUID.randomUUID();
+        UUID purchaseId = UUID.randomUUID();
+        for (PaymentTransactionStatus paymentStatus : List.of(
+                PaymentTransactionStatus.FAILED, PaymentTransactionStatus.REVIEW_REQUIRED)) {
+            UUID paymentId = UUID.randomUUID();
+            PaymentTransaction payment = PaymentTransaction.builder()
+                    .paymentTransactionId(paymentId).userId(userId)
+                    .productCode(BillingProductCode.TOP_UP_7000).status(paymentStatus)
+                    .amountKrw(9_900L).idempotencyKey("payment-" + paymentStatus)
+                    .topUpPurchaseId(purchaseId).paymentOrigin(PaymentOrigin.PG).currency("KRW")
+                    .statusChangedAt(LocalDateTime.of(2026, 9, 11, 12, 30)).build();
+            TopUpPurchase purchase = TopUpPurchase.builder()
+                    .purchaseId(purchaseId).userId(userId).status(TopUpPurchaseStatus.CREATED)
+                    .policyVersion("v1").priceKrw(9_900L).creditAmount(7_000L)
+                    .idempotencyKey("purchase-" + paymentStatus).build();
+            given(transactions.findByPaymentTransactionIdAndUserId(paymentId, userId))
+                    .willReturn(Optional.of(payment));
+            given(topUpPurchases.findByPurchaseIdAndUserId(purchaseId, userId)).willReturn(Optional.of(purchase));
+
+            assertThat(service.getTransaction(userId, paymentId).status()).isEqualTo(paymentStatus);
+        }
     }
 
     @Test

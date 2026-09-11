@@ -22,7 +22,7 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
     Optional<PaymentTransaction> findTopBySubscriptionIdAndStatusAndPaymentOriginOrderByPaidAtDesc(
             UUID subscriptionId, PaymentTransactionStatus status, PaymentOrigin paymentOrigin);
 
-    Page<PaymentTransaction> findByUserIdAndSubscriptionIdIsNotNullOrderByCreatedAtDescPaymentTransactionIdDesc(
+    Page<PaymentTransaction> findByUserIdOrderByCreatedAtDescPaymentTransactionIdDesc(
             UUID userId, Pageable pageable);
 
     Optional<PaymentTransaction> findByPaymentTransactionIdAndUserId(

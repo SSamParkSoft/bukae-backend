@@ -38,7 +38,7 @@ public record CreditProperties(
     @ConstructorBinding
     public CreditProperties {
         if (initialGrant <= 0) {
-            initialGrant = 3_000L;
+            initialGrant = 1_000L;
         }
         if (oneMinuteAnalysisCost <= 0) {
             oneMinuteAnalysisCost = 300L;

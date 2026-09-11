@@ -12,7 +12,7 @@ public class CreditPolicyCatalogV1 {
     private static final Period PLAN_CREDIT_VALIDITY = Period.ofMonths(1);
     private static final Period TOP_UP_CREDIT_VALIDITY = Period.ofMonths(1);
 
-    private static final BetaPlan BETA = new BetaPlan(3_000L);
+    private static final BetaPlan BETA = new BetaPlan(1_000L);
     private static final ProMonthlyPlan PRO_MONTHLY = new ProMonthlyPlan(
             15_900L,
             7_000L,

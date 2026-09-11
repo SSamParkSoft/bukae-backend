@@ -138,13 +138,13 @@ class CreditPolicyPersistencePostgresTest {
         UUID referenceId = UUID.randomUUID();
 
         CreditEvent reservation = creditLedgerService.reserve(
-                userId, 3_100L, "reservation:" + referenceId, referenceId, "FIFO test");
+                userId, 1_100L, "reservation:" + referenceId, referenceId, "FIFO test");
 
         List<CreditAllocation> allocations = creditAllocationRepository
                 .findByCreditEventIdForUpdate(reservation.getEventId());
         assertThat(allocations).hasSize(2);
         assertThat(allocations).extracting(CreditAllocation::getAllocatedAmount)
-                .containsExactly(3_000L, 100L);
+                .containsExactly(1_000L, 100L);
         assertThat(creditBucketRepository.findById(plan.getBucketId()).orElseThrow().getReservedAmount()).isZero();
         assertThat(creditBucketRepository.findById(topUp.getBucketId()).orElseThrow().getReservedAmount()).isEqualTo(100L);
     }
@@ -192,7 +192,7 @@ class CreditPolicyPersistencePostgresTest {
         assertThat(released.getReleasedAmount()).isEqualTo(400L);
         assertThat(lateCommit.getEventId()).isEqualTo(released.getEventId());
         assertThat(lateCommit.getCommittedAmount()).isZero();
-        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(3_000L);
+        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(1_000L);
     }
 
     @Test
@@ -213,12 +213,12 @@ class CreditPolicyPersistencePostgresTest {
         UUID referenceId = UUID.randomUUID();
 
         assertThatThrownBy(() -> creditLedgerService.reserve(
-                userId, 3_001L, "reservation:" + referenceId, referenceId, "insufficient"))
+                userId, 1_001L, "reservation:" + referenceId, referenceId, "insufficient"))
                 .isInstanceOf(BusinessException.class);
 
-        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(3_000L);
+        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(1_000L);
         CreditBucket beta = creditBucketRepository.findByGrantKey("beta:v1:" + userId).orElseThrow();
-        assertThat(beta.getAvailableAmount()).isEqualTo(3_000L);
+        assertThat(beta.getAvailableAmount()).isEqualTo(1_000L);
         assertThat(beta.getReservedAmount()).isZero();
         assertThat(creditEventRepository.findEventIdByReference(referenceId, CreditEventType.RESERVATION)).isEmpty();
     }
@@ -233,7 +233,7 @@ class CreditPolicyPersistencePostgresTest {
         CreditEvent duplicate = creditLedgerService.reserve(userId, 400L, key, referenceId, "same");
 
         assertThat(duplicate.getEventId()).isEqualTo(first.getEventId());
-        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(2_600L);
+        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(600L);
         assertThat(creditEventRepository.countByUserIdAndEventType(userId, CreditEventType.RESERVATION)).isEqualTo(1L);
     }
 
@@ -271,7 +271,7 @@ class CreditPolicyPersistencePostgresTest {
             assertThat(first.get()).isEqualTo(second.get());
         }
         assertThat(creditEventRepository.countByUserIdAndEventType(userId, CreditEventType.RESERVATION)).isEqualTo(1L);
-        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(2_600L);
+        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(600L);
     }
 
     @Test
@@ -289,7 +289,7 @@ class CreditPolicyPersistencePostgresTest {
         creditLedgerService.releaseSystemFailure(referenceId);
 
         CreditBucket restored = creditBucketRepository.findById(beta.getBucketId()).orElseThrow();
-        assertThat(restored.getAvailableAmount()).isEqualTo(3_000L);
+        assertThat(restored.getAvailableAmount()).isEqualTo(1_000L);
         assertThat(restored.getReservedAmount()).isZero();
         assertThat(restored.getExpiresAt()).isEqualTo(expiredAt);
     }
@@ -316,11 +316,11 @@ class CreditPolicyPersistencePostgresTest {
             start.countDown();
 
             for (Future<Long> future : futures) {
-                assertThat(future.get()).isEqualTo(3_000L);
+                assertThat(future.get()).isEqualTo(1_000L);
             }
         }
 
-        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(3_000L);
+        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(1_000L);
         assertThat(creditBucketRepository.countByUserId(userId)).isEqualTo(1L);
         assertThat(creditEventRepository.countByUserIdAndEventType(userId, CreditEventType.GRANT)).isEqualTo(1L);
         assertThat(creditAllocationRepository.countByUserId(userId)).isEqualTo(1L);

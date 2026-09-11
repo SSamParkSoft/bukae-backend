@@ -255,7 +255,7 @@ class SubscriptionPersistencePostgresTest {
                 assertThat(period.getStatus()).isEqualTo(SubscriptionPeriodStatus.SCHEDULED));
         assertThat(creditBucketRepository.findByUserId(sixMonthUser).stream()
                 .filter(bucket -> bucket.getBucketType() == CreditBucketType.PRO_PLAN)).hasSize(4);
-        assertThat(userCreditRepository.findById(sixMonthUser).orElseThrow().getBalance()).isEqualTo(31_000L);
+        assertThat(userCreditRepository.findById(sixMonthUser).orElseThrow().getBalance()).isEqualTo(29_000L);
     }
 
     @Test
@@ -277,7 +277,7 @@ class SubscriptionPersistencePostgresTest {
         assertThat(creditEventRepository.findByIdempotencyKey(grantKey)).isPresent();
         assertThat(creditBucketRepository.findByUserId(userId).stream()
                 .filter(bucket -> bucket.getBucketType() == CreditBucketType.PRO_PLAN)).hasSize(1);
-        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(10_000L);
+        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(8_000L);
     }
 
     @Test
@@ -412,7 +412,7 @@ class SubscriptionPersistencePostgresTest {
         assertThat(plan.getExpiresAt()).isEqualTo(grantPeriod.getPeriodEndAt());
 
         UUID betaReference = UUID.randomUUID();
-        creditLedgerService.reserve(userId, 3_000L, "beta-first:" + betaReference, betaReference, "consume beta first");
+        creditLedgerService.reserve(userId, 1_000L, "beta-first:" + betaReference, betaReference, "consume beta first");
         creditLedgerService.commit(betaReference);
         UUID reservationId = UUID.randomUUID();
         creditLedgerService.reserve(userId, 1_000L, "reservation:" + reservationId, reservationId, "expiry race");
@@ -513,7 +513,7 @@ class SubscriptionPersistencePostgresTest {
         CreditBucket beta = creditBucketRepository.findByGrantKey("beta:v1:" + userId).orElseThrow();
         CreditBucket topUp = creditBucketRepository.findByGrantKey("topup:v1:" + purchaseId).orElseThrow();
         assertThat(beta.getExpiresAt()).isNull();
-        assertThat(beta.getAvailableAmount()).isEqualTo(3_000L);
+        assertThat(beta.getAvailableAmount()).isEqualTo(1_000L);
         assertThat(topUp.getExpiresAt()).isEqualTo(grantedAt.plusMonths(1));
         assertThat(topUp.getAvailableAmount()).isZero();
         assertThat(creditEventRepository.countByUserIdAndEventType(userId, CreditEventType.EXPIRY)).isEqualTo(1L);
@@ -679,7 +679,7 @@ class SubscriptionPersistencePostgresTest {
                 .isEqualTo(1L);
         assertThat(subscriptionRefundAdapter.refundCallCount(activation.subscription().getSubscriptionId()))
                 .isEqualTo(1);
-        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(3_000L);
+        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(1_000L);
         assertThat(refundService.requestRefund(activation.subscription().getSubscriptionId()).getStatus())
                 .isEqualTo(SubscriptionStatus.REFUNDED);
         assertThat(creditEventRepository.countByUserIdAndEventType(userId, CreditEventType.SUBSCRIPTION_REFUND))
@@ -706,7 +706,7 @@ class SubscriptionPersistencePostgresTest {
                     assertThat(bucket.getAvailableAmount()).isEqualTo(7_000L);
                     assertThat(bucket.getRefundHeldAmount()).isZero();
                 });
-        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(10_000L);
+        assertThat(userCreditRepository.findById(userId).orElseThrow().getBalance()).isEqualTo(8_000L);
 
         subscriptionRefundAdapter.setOutcome(activation.subscription().getSubscriptionId(), RefundOutcome.SUCCEEDED);
         assertThat(refundService.requestRefund(activation.subscription().getSubscriptionId()).getStatus())
@@ -766,7 +766,7 @@ class SubscriptionPersistencePostgresTest {
         SubscriptionPeriod current = activation.periods().getFirst();
         periodGrantItemService.grantIfDue(current.getSubscriptionPeriodId(), LocalDateTime.now().plusMinutes(1));
         UUID betaReference = UUID.randomUUID();
-        creditLedgerService.reserve(userId, 3_000L, "refund-beta:" + betaReference, betaReference, "consume beta first");
+        creditLedgerService.reserve(userId, 1_000L, "refund-beta:" + betaReference, betaReference, "consume beta first");
         creditLedgerService.commit(betaReference);
         UUID reference = UUID.randomUUID();
         creditLedgerService.reserve(userId, 100L, "refund-reserved:" + reference, reference, "reserved");
@@ -790,7 +790,7 @@ class SubscriptionPersistencePostgresTest {
         SubscriptionPeriod current = activation.periods().getFirst();
         periodGrantItemService.grantIfDue(current.getSubscriptionPeriodId(), LocalDateTime.now().plusMinutes(1));
         UUID betaReference = UUID.randomUUID();
-        creditLedgerService.reserve(userId, 3_000L, "race-beta:" + betaReference, betaReference, "consume beta first");
+        creditLedgerService.reserve(userId, 1_000L, "race-beta:" + betaReference, betaReference, "consume beta first");
         creditLedgerService.commit(betaReference);
         UUID reference = UUID.randomUUID();
         creditLedgerService.reserve(userId, 100L, "commit-refund:" + reference, reference, "race");
@@ -850,7 +850,7 @@ class SubscriptionPersistencePostgresTest {
         assertThat(creditBucketRepository.findById(poisonBucketId).orElseThrow().getAvailableAmount()).isEqualTo(7_000L);
         assertThat(creditBucketRepository.findById(healthyBucket.getBucketId()).orElseThrow().getAvailableAmount()).isZero();
         assertThat(creditEventRepository.countByUserIdAndEventType(healthyUser, CreditEventType.EXPIRY)).isEqualTo(1L);
-        assertThat(userCreditRepository.findById(healthyUser).orElseThrow().getBalance()).isEqualTo(3_000L);
+        assertThat(userCreditRepository.findById(healthyUser).orElseThrow().getBalance()).isEqualTo(1_000L);
     }
 
     @Test

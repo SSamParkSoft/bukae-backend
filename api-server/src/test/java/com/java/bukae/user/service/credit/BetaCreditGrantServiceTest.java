@@ -142,7 +142,7 @@ class BetaCreditGrantServiceTest {
     void existingBetaGrant_isIdempotent() {
         BetaCreditGrantService service = service();
         UUID userId = UUID.randomUUID();
-        UserCredit wallet = wallet(userId);
+        UserCredit wallet = UserCredit.builder().userId(userId).balance(3_000L).build();
         given(userRepository.findByIdForUpdate(userId)).willReturn(Optional.of(user(userId, true, UserStatus.ACTIVE)));
         given(userCreditRepository.insertIfAbsent(userId)).willReturn(0);
         given(userCreditRepository.findByIdForUpdate(userId)).willReturn(Optional.of(wallet));
@@ -150,7 +150,7 @@ class BetaCreditGrantServiceTest {
 
         assertThat(service.ensureGranted(userId)).isSameAs(wallet);
 
-        assertThat(wallet.getBalance()).isZero();
+        assertThat(wallet.getBalance()).isEqualTo(3_000L);
         verify(creditBucketRepository, never()).save(any());
         verifyNoInteractions(creditEventRepository, creditAllocationRepository,
                 creditHistoryRepository, creditPolicyCatalog);

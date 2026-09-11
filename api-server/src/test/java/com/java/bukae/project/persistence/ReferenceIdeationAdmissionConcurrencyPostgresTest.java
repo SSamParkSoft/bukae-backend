@@ -167,7 +167,7 @@ class ReferenceIdeationAdmissionConcurrencyPostgresTest {
         assertThat(dispatchRepository.findByCommonAnalysisId(saved.getCommonAnalysisId())).isPresent();
         assertThat(lineageRepository.findByIdCommonAnalysisIdOrderByIdOrdinalAsc(saved.getCommonAnalysisId())).hasSize(2);
         assertThat(creditEventRepository.countByUserIdAndEventType(user.getId(), CreditEventType.RESERVATION)).isEqualTo(1L);
-        assertThat(creditService.getBalance(user.getId())).isEqualTo(2_800L);
+        assertThat(creditService.getBalance(user.getId())).isEqualTo(800L);
         verify(temporalGateway, times(1)).startWorkflow(any(), anyString());
     }
 
@@ -182,9 +182,9 @@ class ReferenceIdeationAdmissionConcurrencyPostgresTest {
         ReferenceAnalysis first = completedReference(user.getId(), "insufficient-a");
         ReferenceAnalysis second = completedReference(user.getId(), "insufficient-b");
         UUID consumedReference = UUID.randomUUID();
-        creditLedgerService.reserve(user.getId(), 2_900L, "reservation:" + consumedReference,
+        creditLedgerService.reserve(user.getId(), 900L, "reservation:" + consumedReference,
                 consumedReference, "consume test balance");
-        creditLedgerService.settle(consumedReference, 2_900L);
+        creditLedgerService.settle(consumedReference, 900L);
         CreateReferenceIdeationRequest request = new CreateReferenceIdeationRequest(List.of(
                 new CreateReferenceIdeationRequest.SourceSelection(first.getSourceId().toString(), first.getReferenceAnalysisId().toString()),
                 new CreateReferenceIdeationRequest.SourceSelection(second.getSourceId().toString(), second.getReferenceAnalysisId().toString())));
@@ -221,13 +221,13 @@ class ReferenceIdeationAdmissionConcurrencyPostgresTest {
         String runId = "failure-run";
         dispatch.bindRunId(runId);
         dispatchRepository.saveAndFlush(dispatch);
-        assertThat(creditService.getBalance(user.getId())).isEqualTo(2_800L);
+        assertThat(creditService.getBalance(user.getId())).isEqualTo(800L);
         ideationService.recordIdeationFailure(user.getId(), admitted.referenceIdeationId(), "INTERNAL",
                 workflowId, runId, requestHash);
-        assertThat(creditService.getBalance(user.getId())).isEqualTo(3_000L);
+        assertThat(creditService.getBalance(user.getId())).isEqualTo(1_000L);
         ideationService.recordIdeationFailure(user.getId(), admitted.referenceIdeationId(), "INTERNAL",
                 workflowId, runId, requestHash);
-        assertThat(creditService.getBalance(user.getId())).isEqualTo(3_000L);
+        assertThat(creditService.getBalance(user.getId())).isEqualTo(1_000L);
     }
 
     private ReferenceIdeationResponse admitAfterBarrier(
@@ -287,7 +287,7 @@ class ReferenceIdeationAdmissionConcurrencyPostgresTest {
         assertThat(event.getRequestedAmount()).isEqualTo(200L);
         assertThat(event.getCommittedAmount()).isEqualTo(200L);
         assertThat(event.getReleasedAmount()).isZero();
-        assertThat(creditService.getBalance(userId)).isEqualTo(2_800L);
+        assertThat(creditService.getBalance(userId)).isEqualTo(800L);
     }
 
     @Test
@@ -303,7 +303,7 @@ class ReferenceIdeationAdmissionConcurrencyPostgresTest {
                         error -> assertThat(error.getErrorCode()).isEqualTo(com.java.bukae.exception.ErrorCode.PAYMENT_STATE_CONFLICT));
         assertThat(commonRepository.findByCommonAnalysisIdAndUserId(id, fixture.user().getId()).orElseThrow().getStatus())
                 .isEqualTo(CommonReferenceAnalysisStatus.ANALYZING);
-        assertThat(creditService.getBalance(fixture.user().getId())).isEqualTo(3_000L);
+        assertThat(creditService.getBalance(fixture.user().getId())).isEqualTo(1_000L);
     }
 
     private PaidFixture admitPaidFixture() {

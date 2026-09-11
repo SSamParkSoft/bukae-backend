@@ -13,7 +13,7 @@ class CreditPolicyCatalogV1Test {
     @Test
     void catalog_shouldExposeCurrentV1PlanAndTopUpPolicies() {
         assertThat(catalog.version()).isEqualTo("v1");
-        assertThat(catalog.beta().initialCredits()).isEqualTo(3_000L);
+        assertThat(catalog.beta().initialCredits()).isEqualTo(1_000L);
 
         assertThat(catalog.proMonthly().priceKrw()).isEqualTo(15_900L);
         assertThat(catalog.proMonthly().monthlyCredits()).isEqualTo(7_000L);

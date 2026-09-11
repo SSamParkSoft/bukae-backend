@@ -48,8 +48,9 @@ class CreditCostPolicyTest {
     @Test
     void ideationCostBindsDefaultAndConfiguredValuesWithinExistingTransactionLimit() {
         CreditProperties defaults = new Binder(new MapConfigurationPropertySource(
-                Map.of("app.credit.initial-grant", "3000")))
+                Map.of("app.credit.reference-ideation-cost", "200")))
                 .bind("app.credit", Bindable.of(CreditProperties.class)).get();
+        assertThat(defaults.initialGrant()).isEqualTo(1_000L);
         assertThat(defaults.referenceIdeationCost()).isEqualTo(200L);
         for (long cost : new long[]{1L, 350L, 1_000_000L}) {
             assertThat(new CreditCostPolicy(bindIdeationCost(cost)).referenceIdeationCost()).isEqualTo(cost);

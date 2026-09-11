@@ -8,10 +8,13 @@ import com.java.bukae.user.dto.billing.BillingTransactionPageResponse;
 import com.java.bukae.user.dto.billing.BillingTransactionSummaryResponse;
 import com.java.bukae.user.entity.billing.PaymentOrigin;
 import com.java.bukae.user.entity.billing.PaymentTransaction;
+import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
+import com.java.bukae.user.entity.purchase.TopUpPurchase;
 import com.java.bukae.user.entity.subscription.Subscription;
 import com.java.bukae.user.entity.subscription.SubscriptionRefundProviderStatus;
 import com.java.bukae.user.entity.subscription.SubscriptionStatus;
 import com.java.bukae.user.repository.billing.PaymentTransactionRepository;
+import com.java.bukae.user.repository.purchase.TopUpPurchaseRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -22,6 +25,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.net.URI;
 import java.util.List;
 import java.util.Locale;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -31,16 +37,18 @@ import java.util.UUID;
 public class BillingTransactionQueryService {
     private final PaymentTransactionRepository transactions;
     private final SubscriptionRepository subscriptions;
+    private final TopUpPurchaseRepository topUpPurchases;
 
     public BillingTransactionPageResponse getTransactions(UUID userId, int page, int size) {
         requireUserId(userId);
         int safePage = Math.max(0, page);
         int safeSize = Math.min(50, Math.max(1, size));
         Page<PaymentTransaction> result = transactions
-                .findByUserIdAndSubscriptionIdIsNotNullOrderByCreatedAtDescPaymentTransactionIdDesc(
+                .findByUserIdOrderByCreatedAtDescPaymentTransactionIdDesc(
                         userId, PageRequest.of(safePage, safeSize));
+        Map<UUID, TopUpPurchase> topUpPurchasesById = loadPageTopUps(userId, result.getContent());
         List<BillingTransactionSummaryResponse> items = result.getContent().stream()
-                .map(this::toSummary)
+                .map(payment -> toSummary(payment, topUpPurchasesById.get(payment.getTopUpPurchaseId())))
                 .toList();
         return new BillingTransactionPageResponse(
                 items,
@@ -60,21 +68,26 @@ public class BillingTransactionQueryService {
         PaymentTransaction payment = transactions
                 .findByPaymentTransactionIdAndUserId(paymentTransactionId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        Subscription subscription = Optional.ofNullable(payment.getSubscriptionId())
+        boolean oneTimePayment = payment.getProductCode().isTopUpProduct()
+                || payment.getTopUpPurchaseId() != null;
+        Subscription subscription = oneTimePayment ? null : Optional.ofNullable(payment.getSubscriptionId())
                 .flatMap(subscriptions::findById)
                 .filter(candidate -> userId.equals(candidate.getUserId()))
                 .orElse(null);
-        RefundProjection refund = refundProjection(subscription);
+        TopUpPurchase topUpPurchase = oneTimePayment && payment.getTopUpPurchaseId() != null
+                ? topUpPurchases.findByPurchaseIdAndUserId(payment.getTopUpPurchaseId(), userId).orElse(null)
+                : null;
+        RefundProjection refund = refundProjection(subscription, topUpPurchase);
         return new BillingTransactionDetailResponse(
                 payment.getPaymentTransactionId(),
                 displayReference(payment),
                 payment.getProductCode(),
-                payment.getStatus(),
+                displayedStatus(payment, topUpPurchase),
                 payment.getAmountKrw(),
                 payment.getCurrency(),
                 payment.getPaidAt(),
                 payment.getCreatedAt(),
-                payment.getStatusChangedAt(),
+                displayedStatusChangedAt(payment, topUpPurchase),
                 subscription == null ? null : subscription.getServiceStartAt(),
                 subscription == null ? null : subscription.getServiceEndAt(),
                 refund.refundedAmountKrw(),
@@ -84,11 +97,11 @@ public class BillingTransactionQueryService {
                 safeReceiptUrl(payment));
     }
 
-    private BillingTransactionSummaryResponse toSummary(PaymentTransaction payment) {
+    private BillingTransactionSummaryResponse toSummary(PaymentTransaction payment, TopUpPurchase topUpPurchase) {
         return new BillingTransactionSummaryResponse(
                 payment.getPaymentTransactionId(),
                 payment.getProductCode(),
-                payment.getStatus(),
+                displayedStatus(payment, topUpPurchase),
                 payment.getAmountKrw(),
                 payment.getCurrency(),
                 payment.getPaidAt(),
@@ -96,7 +109,62 @@ public class BillingTransactionQueryService {
                 payment.getPaymentOrigin() == PaymentOrigin.MANUAL_TEST);
     }
 
-    private RefundProjection refundProjection(Subscription subscription) {
+    private Map<UUID, TopUpPurchase> loadPageTopUps(UUID userId, List<PaymentTransaction> payments) {
+        List<UUID> purchaseIds = payments.stream()
+                .filter(payment -> payment.getProductCode().isTopUpProduct()
+                        || payment.getTopUpPurchaseId() != null)
+                .map(PaymentTransaction::getTopUpPurchaseId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (purchaseIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, TopUpPurchase> purchasesById = new HashMap<>();
+        topUpPurchases.findAllByPurchaseIdInAndUserId(purchaseIds, userId).stream()
+                .forEach(purchase -> purchasesById.put(purchase.getPurchaseId(), purchase));
+        return purchasesById;
+    }
+
+    private PaymentTransactionStatus displayedStatus(PaymentTransaction payment, TopUpPurchase topUpPurchase) {
+        if (topUpPurchase == null) {
+            return payment.getStatus();
+        }
+        return switch (topUpPurchase.getStatus()) {
+            case CREATED, PAID, FAILED -> payment.getStatus();
+            case REFUND_PENDING -> PaymentTransactionStatus.REFUND_PENDING;
+            case REFUNDED -> PaymentTransactionStatus.REFUNDED;
+            case REVIEW_REQUIRED -> PaymentTransactionStatus.REVIEW_REQUIRED;
+        };
+    }
+
+    private java.time.LocalDateTime displayedStatusChangedAt(
+            PaymentTransaction payment, TopUpPurchase topUpPurchase) {
+        if (topUpPurchase == null) {
+            return payment.getStatusChangedAt();
+        }
+        return switch (topUpPurchase.getStatus()) {
+            case REFUND_PENDING -> Optional.ofNullable(topUpPurchase.getRefundRequestedAt())
+                    .orElse(payment.getStatusChangedAt());
+            case REFUNDED -> Optional.ofNullable(topUpPurchase.getRefundedAt())
+                    .orElse(payment.getStatusChangedAt());
+            case REVIEW_REQUIRED -> Optional.ofNullable(topUpPurchase.getUpdatedAt())
+                    .orElse(payment.getStatusChangedAt());
+            case CREATED, PAID, FAILED -> payment.getStatusChangedAt();
+        };
+    }
+
+    private RefundProjection refundProjection(Subscription subscription, TopUpPurchase topUpPurchase) {
+        if (topUpPurchase != null) {
+            return switch (topUpPurchase.getStatus()) {
+                case REFUNDED -> new RefundProjection(
+                        Optional.ofNullable(topUpPurchase.getPriceKrw()).orElse(0L),
+                        BillingRefundStatus.COMPLETED);
+                case REFUND_PENDING -> new RefundProjection(0L, BillingRefundStatus.PROCESSING);
+                case REVIEW_REQUIRED -> new RefundProjection(0L, BillingRefundStatus.REVIEW_REQUIRED);
+                case CREATED, PAID, FAILED -> new RefundProjection(0L, BillingRefundStatus.NONE);
+            };
+        }
         if (subscription == null || subscription.getRefundAttemptId() == null) {
             return new RefundProjection(0L, BillingRefundStatus.NONE);
         }

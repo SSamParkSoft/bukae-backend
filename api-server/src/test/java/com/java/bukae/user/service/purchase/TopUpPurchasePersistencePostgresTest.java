@@ -285,7 +285,7 @@ class TopUpPurchasePersistencePostgresTest {
         creditLedgerService.grantPlan(userId, active.subscription().getSubscriptionId(), 99, periodId, 7_000L,
                 grantedAt.plusMonths(1), grantedAt);
         UUID reference = UUID.randomUUID();
-        CreditEvent reservation = creditLedgerService.reserve(userId, 10_000L, "fifo:" + reference, reference, "FIFO");
+        CreditEvent reservation = creditLedgerService.reserve(userId, 8_000L, "fifo:" + reference, reference, "FIFO");
         List<CreditBucketType> types = new TransactionTemplate(transactionManager).execute(status ->
                 allocationRepository.findByCreditEventIdForUpdate(reservation.getEventId()).stream()
                         .map(allocation -> bucketRepository.findById(allocation.getCreditBucketId()).orElseThrow().getBucketType())
@@ -428,7 +428,7 @@ class TopUpPurchasePersistencePostgresTest {
                 analysisReference, "analysis");
         creditLedgerService.commit(analysisReference);
         assertThat(bucketRepository.findByGrantKey("topup:v1:" + purchase.getPurchaseId()).orElseThrow()
-                .getAvailableAmount()).isEqualTo(6_700L);
+                .getAvailableAmount()).isEqualTo(4_700L);
         assertThatThrownBy(() -> transactionService.prepareRefund(
                 purchase.getPurchaseId(), "service-pass-beta-payment-key", now.plusSeconds(2)))
                 .isInstanceOf(BusinessException.class)
@@ -463,25 +463,25 @@ class TopUpPurchasePersistencePostgresTest {
     void refund_shouldRejectCommittedOrReservedButAllowSystemFullRelease() {
         TopUpPurchase committed = paidPurchase("committed");
         UUID committedReference = UUID.randomUUID();
-        creditLedgerService.reserve(committed.getUserId(), 3_001L, "used:" + committedReference, committedReference, "used");
+        creditLedgerService.reserve(committed.getUserId(), 1_001L, "used:" + committedReference, committedReference, "used");
         creditLedgerService.commit(committedReference);
         assertRefundRejected(committed);
 
         TopUpPurchase reserved = paidPurchase("reserved");
         UUID reservedReference = UUID.randomUUID();
-        creditLedgerService.reserve(reserved.getUserId(), 3_001L, "reserved:" + reservedReference, reservedReference, "reserved");
+        creditLedgerService.reserve(reserved.getUserId(), 1_001L, "reserved:" + reservedReference, reservedReference, "reserved");
         assertRefundRejected(reserved);
 
         TopUpPurchase released = paidPurchase("released");
         UUID releasedReference = UUID.randomUUID();
-        creditLedgerService.reserve(released.getUserId(), 3_001L, "released:" + releasedReference, releasedReference, "released");
+        creditLedgerService.reserve(released.getUserId(), 1_001L, "released:" + releasedReference, releasedReference, "released");
         creditLedgerService.releaseSystemFailure(releasedReference);
         paymentAdapter.setRefundOutcome(released.getPaymentReference(), RefundOutcome.SUCCEEDED);
         purchaseService.requestRefund(released.getPurchaseId(), released.getPaymentReference());
         assertThat(purchaseRepository.findById(released.getPurchaseId()).orElseThrow().getStatus())
                 .isEqualTo(TopUpPurchaseStatus.REFUNDED);
         assertThat(bucketRepository.findByGrantKey("topup:v1:" + released.getPurchaseId()).orElseThrow().getAvailableAmount()).isZero();
-        assertThat(walletRepository.findById(released.getUserId()).orElseThrow().getBalance()).isEqualTo(3_000L);
+        assertThat(walletRepository.findById(released.getUserId()).orElseThrow().getBalance()).isEqualTo(1_000L);
     }
 
     @Test
@@ -543,7 +543,7 @@ class TopUpPurchasePersistencePostgresTest {
         new TransactionTemplate(transactionManager).executeWithoutResult(status ->
                 subscriptionRepository.findByIdForUpdate(purchase.getQualifyingSubscriptionId()).orElseThrow().end());
         UUID reference = UUID.randomUUID();
-        creditLedgerService.reserve(purchase.getUserId(), 3_001L, "ended-use:" + reference, reference, "ended use");
+        creditLedgerService.reserve(purchase.getUserId(), 1_001L, "ended-use:" + reference, reference, "ended use");
         creditLedgerService.commit(reference);
         assertThat(bucketRepository.findByGrantKey("topup:v1:" + purchase.getPurchaseId()).orElseThrow().getAvailableAmount())
                 .isEqualTo(6_999L);
@@ -613,7 +613,7 @@ class TopUpPurchasePersistencePostgresTest {
                     assertThat(bucket.getAvailableAmount()).isEqualTo(7_000L);
                     assertThat(bucket.getRefundHeldAmount()).isZero();
                 });
-        assertThat(walletRepository.findById(failed.getUserId()).orElseThrow().getBalance()).isEqualTo(10_000L);
+        assertThat(walletRepository.findById(failed.getUserId()).orElseThrow().getBalance()).isEqualTo(8_000L);
         paymentAdapter.setRefundOutcome(failed.getPaymentReference(), RefundOutcome.SUCCEEDED);
         purchaseService.requestRefund(failed.getPurchaseId(), failed.getPaymentReference());
         assertThat(purchaseRepository.findById(failed.getPurchaseId()).orElseThrow().getStatus())
@@ -633,7 +633,7 @@ class TopUpPurchasePersistencePostgresTest {
                     assertThat(bucket.getAvailableAmount()).isZero();
                     assertThat(bucket.getRefundHeldAmount()).isEqualTo(7_000L);
                 });
-        assertThat(walletRepository.findById(unknown.getUserId()).orElseThrow().getBalance()).isEqualTo(3_000L);
+        assertThat(walletRepository.findById(unknown.getUserId()).orElseThrow().getBalance()).isEqualTo(1_000L);
 
         paymentAdapter.setRefundOutcome(unknown.getPaymentReference(), RefundOutcome.SUCCEEDED);
         CreditEvent completed = purchaseService.requestRefund(unknown.getPurchaseId(), unknown.getPaymentReference());
@@ -662,7 +662,7 @@ class TopUpPurchasePersistencePostgresTest {
 
         TopUpPurchase used = paidPurchase("refunded-used");
         UUID reference = UUID.randomUUID();
-        creditLedgerService.reserve(used.getUserId(), 3_001L, "used-refund:" + reference, reference, "used before provider refund");
+        creditLedgerService.reserve(used.getUserId(), 1_001L, "used-refund:" + reference, reference, "used before provider refund");
         creditLedgerService.commit(reference);
         paymentAdapter.markRefunded(used.getPaymentReference());
         purchaseService.refund(used.getPurchaseId(), used.getPaymentReference());
