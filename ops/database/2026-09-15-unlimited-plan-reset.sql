@@ -161,4 +161,7 @@ CREATE INDEX idx_plan_resource_grants_subscription ON public.plan_resource_grant
 
 -- Deliberately no FK to analysis/project/subscription: deleting a result must not
 -- restore Beta quota or erase the retained access/paid-use evidence.
+-- Backend-only tables: public API roles have no direct row access.
+ALTER TABLE public.plan_operations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.plan_resource_grants ENABLE ROW LEVEL SECURITY;
 COMMIT;
