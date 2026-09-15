@@ -45,6 +45,7 @@ class ReferenceIdeationTemporalReconcilerTest {
     @Mock ObjectProvider<WorkflowServiceStubs> stubsProvider;
     @Mock WorkflowServiceGrpc.WorkflowServiceBlockingStub blockingStub;
     @Mock PlatformTransactionManager transactionManager;
+    @Mock com.java.bukae.user.service.account.AccountLifecycleFence accountLifecycleFence;
     private ReferenceIdeationTemporalReconciler reconciler;
     private CommonReferenceAnalysis analysis;
     private CommonReferenceAnalysisDispatch dispatch;
@@ -54,7 +55,7 @@ class ReferenceIdeationTemporalReconcilerTest {
         TemporalWorkflowProperties properties = new TemporalWorkflowProperties();
         properties.setNamespace("test");
         reconciler = new ReferenceIdeationTemporalReconciler(analysisRepository, dispatchRepository,
-                ideationService, stubsProvider, properties, transactionManager);
+                ideationService, stubsProvider, properties, transactionManager, accountLifecycleFence);
         UUID userId = UUID.randomUUID();
         UUID id = UUID.randomUUID();
         analysis = CommonReferenceAnalysis.createReferenceIdeation(userId,
@@ -64,7 +65,7 @@ class ReferenceIdeationTemporalReconcilerTest {
         dispatch = CommonReferenceAnalysisDispatch.pending(id, userId, "key", "hash", "workflow", Map.of());
         dispatch.markDispatching(LocalDateTime.now());
         dispatch.markDispatched("run-1", LocalDateTime.now());
-        org.mockito.Mockito.lenient().when(analysisRepository.findTopPaidIdeationCandidates(any(), any(), any(), any(), any(), any()))
+        org.mockito.Mockito.lenient().when(analysisRepository.findTopAdmittedIdeationCandidates(any(), any(), any(), any(), any(), any()))
                 .thenReturn(List.of(analysis));
         org.mockito.Mockito.lenient().when(stubsProvider.getIfAvailable()).thenReturn(stubs);
         org.mockito.Mockito.lenient().when(dispatchRepository.findByCommonAnalysisId(id)).thenReturn(Optional.of(dispatch));
@@ -76,7 +77,7 @@ class ReferenceIdeationTemporalReconcilerTest {
     }
 
     @Test
-    void timedOutExecutionRefundsOnlyTheMatchingPaidRun() {
+    void timedOutExecutionFailsOnlyTheMatchingAdmittedRun() {
         describeAs(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_TIMED_OUT);
 
         reconciler.reconcileBatch();
@@ -97,7 +98,7 @@ class ReferenceIdeationTemporalReconcilerTest {
     }
 
     @Test
-    void transportUnknownDoesNotRefund() {
+    void transportUnknownDoesNotMarkTheOperationFailed() {
         given(blockingStub.describeWorkflowExecution(any())).willThrow(new IllegalStateException("network"));
 
         reconciler.reconcileBatch();
@@ -106,7 +107,7 @@ class ReferenceIdeationTemporalReconcilerTest {
     }
 
     @Test
-    void completedExecutionDoesNotInferRefundFromMissingDatabaseResult() {
+    void completedExecutionDoesNotInferFailureFromMissingDatabaseResult() {
         describeAs(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED);
 
         reconciler.reconcileBatch();
@@ -116,7 +117,7 @@ class ReferenceIdeationTemporalReconcilerTest {
 
     @Test
     void shortSweepWrapsAndRevisitsStillRunningCandidate() {
-        given(analysisRepository.findTopPaidIdeationCandidates(any(), any(), any(), any(), any(), any()))
+        given(analysisRepository.findTopAdmittedIdeationCandidates(any(), any(), any(), any(), any(), any()))
                 .willReturn(List.of(analysis), List.of(analysis));
         given(blockingStub.describeWorkflowExecution(any())).willReturn(
                 describeResponse(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING),

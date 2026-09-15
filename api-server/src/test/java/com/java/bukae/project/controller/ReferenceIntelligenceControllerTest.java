@@ -5,9 +5,9 @@ import com.java.bukae.config.RateLimitConfig;
 import com.java.bukae.config.SecurityConfig;
 import com.java.bukae.project.dto.response.ReferenceAnalysisHistoryItemResponse;
 import com.java.bukae.project.dto.response.ReferenceAnalysisHistoryPageResponse;
-import com.java.bukae.project.dto.request.ReferenceArtifactUnlockRequest;
+import com.java.bukae.project.dto.request.ReferenceArtifactUseRequest;
 import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
-import com.java.bukae.project.dto.response.ReferenceArtifactUnlockResponse;
+import com.java.bukae.project.dto.response.ReferenceArtifactUseResponse;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.service.ReferenceIntelligenceService;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
@@ -212,33 +212,27 @@ class ReferenceIntelligenceControllerTest {
     }
 
     @Test
-    void unlockArtifact_returnsClosedEntitlementResponse() throws Exception {
+    void useArtifact_returnsClosedEntitlementResponse() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID referenceAnalysisId = UUID.randomUUID();
         UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
-        given(referenceIntelligenceService.unlockArtifact(any(), eq(referenceAnalysisId), any(), eq("artifact-controller-1")))
-                .willReturn(new ReferenceArtifactUnlockResponse(
+        given(referenceIntelligenceService.useArtifact(any(), eq(referenceAnalysisId), any(), eq("artifact-controller-1")))
+                .willReturn(new ReferenceArtifactUseResponse(
                         referenceAnalysisId,
-                        ReferenceArtifactUnlockRequest.ArtifactType.PROMPT,
-                        true, true, 200L, 2800L, true, false, false));
+                        ReferenceArtifactUseRequest.ArtifactType.PROMPT,
+                        true));
 
-        mockMvc.perform(post("/api/v1/reference-analyses/{id}/artifacts/unlock", referenceAnalysisId)
+        mockMvc.perform(post("/api/v1/reference-analyses/{id}/artifacts/use", referenceAnalysisId)
                         .with(Objects.requireNonNull(authentication(
                                 new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
                         .with(csrf())
                         .header("Idempotency-Key", "artifact-controller-1")
                         .contentType("application/json")
                         .content(objectMapper.writeValueAsString(
-                                new ReferenceArtifactUnlockRequest(ReferenceArtifactUnlockRequest.ArtifactType.PROMPT))))
+                                new ReferenceArtifactUseRequest(ReferenceArtifactUseRequest.ArtifactType.PROMPT))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.referenceAnalysisId").value(referenceAnalysisId.toString()))
                 .andExpect(jsonPath("$.artifactType").value("PROMPT"))
-                .andExpect(jsonPath("$.unlocked").value(true))
-                .andExpect(jsonPath("$.chargedNow").value(true))
-                .andExpect(jsonPath("$.chargedCredits").value(200))
-                .andExpect(jsonPath("$.remainingBalance").value(2800))
-                .andExpect(jsonPath("$.promptUnlocked").value(true))
-                .andExpect(jsonPath("$.reportUnlocked").value(false))
-                .andExpect(jsonPath("$.idempotentReplay").value(false));
+                .andExpect(jsonPath("$.allowed").value(true));
     }
 }

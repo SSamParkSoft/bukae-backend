@@ -17,7 +17,7 @@ import java.util.UUID;
         @Index(name = "idx_subscriptions_user_created", columnList = "user_id, created_at"),
         @Index(name = "idx_subscriptions_status_end", columnList = "status, service_end_at")
 })
-@Check(constraints = "total_price_krw > 0 and monthly_credits > 0 and term_months > 0 and period_count > 0 and refund_per_period_krw >= 0 and service_end_at > service_start_at")
+@Check(constraints = "total_price_krw > 0 and term_months > 0 and service_end_at > service_start_at")
 public class Subscription extends BaseTimeEntity {
     @Id @Column(name = "subscription_id", nullable = false, columnDefinition = "uuid")
     private UUID subscriptionId;
@@ -33,14 +33,8 @@ public class Subscription extends BaseTimeEntity {
     private LocalDateTime serviceEndAt;
     @Column(name = "total_price_krw", nullable = false)
     private Long totalPriceKrw;
-    @Column(name = "monthly_credits", nullable = false)
-    private Long monthlyCredits;
     @Column(name = "term_months", nullable = false)
     private Integer termMonths;
-    @Column(name = "period_count", nullable = false)
-    private Integer periodCount;
-    @Column(name = "refund_per_period_krw", nullable = false)
-    private Long refundPerPeriodKrw;
     @Column(name = "policy_version", nullable = false, length = 30)
     private String policyVersion;
     @Column(name = "cancel_requested_at")
@@ -55,10 +49,6 @@ public class Subscription extends BaseTimeEntity {
     private Long refundAmountKrw;
     @Column(name = "refund_review_reason", length = 255)
     private String refundReviewReason;
-    @Column(name = "refund_current_period_id", columnDefinition = "uuid")
-    private UUID refundCurrentPeriodId;
-    @Column(name = "refund_entitlement_end_at")
-    private LocalDateTime refundEntitlementEndAt;
     @Enumerated(EnumType.STRING)
     @Column(name = "refund_provider_status", length = 30)
     private SubscriptionRefundProviderStatus refundProviderStatus;
@@ -119,9 +109,7 @@ public class Subscription extends BaseTimeEntity {
         status = SubscriptionStatus.REFUNDED;
     }
 
-    public void prepareRefund(
-            UUID attemptId, long amountKrw, UUID currentPeriodId,
-            LocalDateTime entitlementEndAt, LocalDateTime at) {
+    public void prepareRefund(UUID attemptId, long amountKrw, LocalDateTime at) {
         if (status == SubscriptionStatus.REFUND_PENDING && refundAttemptId.equals(attemptId)) return;
         if (status != SubscriptionStatus.ACTIVE && status != SubscriptionStatus.CANCEL_SCHEDULED) {
             throw new IllegalStateException("진행 중 구독만 환불 준비할 수 있습니다.");
@@ -131,8 +119,6 @@ public class Subscription extends BaseTimeEntity {
         refundAmountKrw = amountKrw;
         refundRequestedAt = at;
         refundReviewReason = null;
-        refundCurrentPeriodId = currentPeriodId;
-        refundEntitlementEndAt = entitlementEndAt;
         refundProviderStatus = SubscriptionRefundProviderStatus.PREPARED;
         status = SubscriptionStatus.REFUND_PENDING;
     }
@@ -167,20 +153,14 @@ public class Subscription extends BaseTimeEntity {
         refundReviewReason = reason == null || reason.isBlank() ? "subscription refund reconciliation required" : reason;
     }
 
-    public void completeRefund(boolean currentPeriodRefunded, LocalDateTime entitlementEndAt, LocalDateTime at) {
+    public void completeRefund(LocalDateTime at) {
         if (status == SubscriptionStatus.REFUNDED) return;
         if (status != SubscriptionStatus.REFUND_PENDING && status != SubscriptionStatus.REVIEW_REQUIRED) {
             throw new IllegalStateException("환불 준비 구독만 완료할 수 있습니다.");
         }
         refundReviewReason = null;
-        if (currentPeriodRefunded) {
-            status = SubscriptionStatus.REFUNDED;
-            endedAt = at;
-        } else {
-            status = SubscriptionStatus.CANCEL_SCHEDULED;
-            serviceEndAt = entitlementEndAt;
-            cancelRequestedAt = at;
-        }
+        status = SubscriptionStatus.REFUNDED;
+        endedAt = at;
     }
 
     public void compensateRefund() {
@@ -197,8 +177,6 @@ public class Subscription extends BaseTimeEntity {
         refundAmountKrw = null;
         refundReviewReason = reason == null || reason.isBlank() ? null : reason;
         refundPreviousStatus = null;
-        refundCurrentPeriodId = null;
-        refundEntitlementEndAt = null;
         refundProviderStatus = null;
     }
 }

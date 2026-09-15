@@ -103,7 +103,7 @@ class OAuth2UserProcessingServiceTest {
         User created = service.processUser(attributes);
 
         assertThat(created.getStatus()).isEqualTo(UserStatus.ACTIVE);
-        assertThat(created.isBetaInitialGrantEligible()).isFalse();
+        assertThat(created.isBetaTrialEligible()).isFalse();
         assertThat(created.getProvider()).isEqualTo("google");
         assertThat(created.getProviderId()).isEqualTo("subject-1");
         verify(userRepository).save(created);
@@ -134,7 +134,7 @@ class OAuth2UserProcessingServiceTest {
         User created = service.processUser(attributes);
 
         assertThat(created).isNotSameAs(withdrawn);
-        assertThat(created.isBetaInitialGrantEligible()).isFalse();
+        assertThat(created.isBetaTrialEligible()).isFalse();
         verify(userRepository).save(created);
     }
 
@@ -152,7 +152,7 @@ class OAuth2UserProcessingServiceTest {
 
         User created = service.processUser(attributes);
 
-        assertThat(created.isBetaInitialGrantEligible()).isTrue();
+        assertThat(created.isBetaTrialEligible()).isTrue();
         verify(userRepository).save(created);
     }
 

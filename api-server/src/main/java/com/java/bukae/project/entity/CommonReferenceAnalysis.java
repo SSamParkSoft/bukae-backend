@@ -18,7 +18,6 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -77,12 +76,6 @@ public class CommonReferenceAnalysis extends BaseTimeEntity {
     @Column(name = "history_visibility", nullable = false, length = 10)
     @Builder.Default
     private HistoryVisibility historyVisibility = HistoryVisibility.VISIBLE;
-
-    @Column(name = "prompt_unlocked_at")
-    private LocalDateTime promptUnlockedAt;
-
-    @Column(name = "report_unlocked_at")
-    private LocalDateTime reportUnlockedAt;
 
     public static CommonReferenceAnalysis create(
             UUID userId,
@@ -147,19 +140,4 @@ public class CommonReferenceAnalysis extends BaseTimeEntity {
         this.historyVisibility = java.util.Objects.requireNonNull(visibility, "history visibility가 필요합니다.");
     }
 
-    public boolean isPromptUnlocked() {
-        return promptUnlockedAt != null;
-    }
-
-    public boolean isReportUnlocked() {
-        return reportUnlockedAt != null;
-    }
-
-    public void unlockPrompt(LocalDateTime unlockedAt) {
-        if (promptUnlockedAt == null) promptUnlockedAt = unlockedAt;
-    }
-
-    public void unlockReport(LocalDateTime unlockedAt) {
-        if (reportUnlockedAt == null) reportUnlockedAt = unlockedAt;
-    }
 }

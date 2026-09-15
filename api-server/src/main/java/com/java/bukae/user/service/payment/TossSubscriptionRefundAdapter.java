@@ -85,7 +85,8 @@ public class TossSubscriptionRefundAdapter implements SubscriptionRefundPort {
     private RefundOutcome map(PaymentTransaction transaction, long amountKrw, TossPaymentResponse response) {
         if (!matchesPayment(transaction, response)) return RefundOutcome.UNKNOWN;
         boolean canceled = "CANCELED".equals(response.status())
-                || "PARTIAL_CANCELED".equals(response.status());
+                && response.balanceAmount() != null
+                && response.balanceAmount() == 0L;
         long matchingCancels = response.cancels().stream()
                 .filter(cancel -> cancel.transactionKey() != null && !cancel.transactionKey().isBlank())
                 .filter(cancel -> "DONE".equals(cancel.cancelStatus()))
@@ -113,7 +114,7 @@ public class TossSubscriptionRefundAdapter implements SubscriptionRefundPort {
                 .filter(candidate -> candidate.getProductCode() == BillingProductCode.PRO_MONTHLY
                         || candidate.getProductCode() == BillingProductCode.PRO_SIX_MONTH)
                 .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT));
-        if (amountKrw != null && (amountKrw <= 0 || amountKrw > transaction.getAmountKrw())) {
+        if (amountKrw != null && (amountKrw <= 0 || !amountKrw.equals(transaction.getAmountKrw()))) {
             throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
         }
         return transaction;

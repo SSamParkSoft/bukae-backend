@@ -9,7 +9,7 @@ public record ReferenceAnalysisFailureAck(
         UUID sourceId,
         String status,
         String resultStatus,
-        String creditStatus,
+        String accessStatus,
         LocalDateTime recordedAt,
         String error
 ) {

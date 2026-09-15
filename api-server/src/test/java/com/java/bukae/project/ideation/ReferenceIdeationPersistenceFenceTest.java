@@ -13,13 +13,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import com.java.bukae.user.repository.credit.CreditEventRepository;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
-import com.java.bukae.user.service.credit.CreditCostPolicy;
-import com.java.bukae.user.service.credit.CreditService;
-import com.java.bukae.user.entity.credit.CreditEvent;
-import com.java.bukae.user.entity.credit.CreditEventStatus;
-import com.java.bukae.user.entity.credit.CreditEventType;
+import com.java.bukae.user.service.plan.PlanAccessService;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -32,7 +27,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class ReferenceIdeationPersistenceFenceTest {
@@ -43,9 +37,7 @@ class ReferenceIdeationPersistenceFenceTest {
     @Mock CommonReferenceAnalysisDispatchService dispatchService;
     @Mock ReferenceThumbnailStorageService thumbnailStorageService;
     @Mock AccountLifecycleFence accountLifecycleFence;
-    @Mock CreditService creditService;
-    @Mock CreditCostPolicy creditCostPolicy;
-    @Mock CreditEventRepository creditEventRepository;
+    @Mock PlanAccessService planAccessService;
 
     @Test
     void persistenceRequiresTheDispatchedWorkflowRunAndRequestHash() {
@@ -65,8 +57,7 @@ class ReferenceIdeationPersistenceFenceTest {
 
         ReferenceIdeationService service = new ReferenceIdeationService(commonRepository, lineageRepository,
                 dispatchRepository, referenceRepository, dispatchService, thumbnailStorageService,
-                new ReferenceIdeationContractValidator(), accountLifecycleFence, creditService, creditCostPolicy,
-                creditEventRepository);
+                new ReferenceIdeationContractValidator(), accountLifecycleFence, planAccessService);
 
         assertThatThrownBy(() -> service.persistIdeationResult(user, id, result(sources), dispatch.getWorkflowId(), "late-run", "hash"))
                 .isInstanceOf(com.java.bukae.exception.BusinessException.class);
@@ -96,17 +87,20 @@ class ReferenceIdeationPersistenceFenceTest {
 
         ReferenceIdeationService service = new ReferenceIdeationService(commonRepository, lineageRepository,
                 dispatchRepository, referenceRepository, dispatchService, thumbnailStorageService,
-                new ReferenceIdeationContractValidator(), accountLifecycleFence, creditService, creditCostPolicy,
-                creditEventRepository);
+                new ReferenceIdeationContractValidator(), accountLifecycleFence, planAccessService);
 
         assertThatThrownBy(() -> service.recordIdeationFailure(user, id, "INTERNAL", "workflow", "stale-run", "hash"))
                 .isInstanceOf(com.java.bukae.exception.BusinessException.class);
         assertThat(service.recordIdeationFailure(user, id, "INTERNAL", "workflow", "run-1", "hash").status())
                 .isEqualTo(CommonReferenceAnalysisStatus.FAILED);
+        assertThat(service.persistIdeationResult(user, id, result(sources), "workflow", "run-1", "hash").status())
+                .isEqualTo(CommonReferenceAnalysisStatus.FAILED);
+        verify(planAccessService).fail(user, id);
+        verify(planAccessService, org.mockito.Mockito.never()).complete(user, id);
     }
 
     @Test
-    void completionSettlesTheRecordedReservationWithoutRepricingAfterConfigChange() {
+    void completionMarksTheAdmittedOperationSucceeded() {
         UUID user = UUID.randomUUID();
         UUID id = UUID.randomUUID();
         List<UUID> sources = List.of(UUID.randomUUID(), UUID.randomUUID());
@@ -118,33 +112,16 @@ class ReferenceIdeationPersistenceFenceTest {
                 id, user, "reference-ideation:key", "hash", "workflow", Map.of());
         dispatch.markDispatching(java.time.LocalDateTime.now());
         dispatch.markDispatched("run-1", java.time.LocalDateTime.now());
-        CreditEvent reservation = CreditEvent.builder()
-                .eventId(UUID.randomUUID()).userId(user).eventType(CreditEventType.RESERVATION)
-                .status(CreditEventStatus.RESERVED).requestedAmount(200L).balanceSnapshot(2_800L)
-                .idempotencyKey("reservation:" + id).referenceId(id)
-                .description("reference ideation creation").build();
         given(commonRepository.findByCommonAnalysisIdAndUserIdForUpdate(id, user)).willReturn(Optional.of(analysis));
         given(dispatchRepository.findByCommonAnalysisIdForUpdate(id)).willReturn(Optional.of(dispatch));
-        given(creditEventRepository.findByReferenceIdAndEventType(id, CreditEventType.RESERVATION))
-                .willReturn(Optional.of(reservation));
-        CreditEvent settled = CreditEvent.builder()
-                .eventId(reservation.getEventId()).userId(user).eventType(CreditEventType.RESERVATION)
-                .status(CreditEventStatus.SETTLED).requestedAmount(200L).committedAmount(200L)
-                .releasedAmount(0L).balanceSnapshot(2_800L).idempotencyKey(reservation.getIdempotencyKey())
-                .referenceId(id).description(reservation.getDescription())
-                .settlementReason(com.java.bukae.user.entity.credit.CreditSettlementReason.SUCCESS)
-                .build();
-        given(creditService.commitCredit(id)).willReturn(settled);
 
         ReferenceIdeationService service = new ReferenceIdeationService(commonRepository, lineageRepository,
                 dispatchRepository, referenceRepository, dispatchService, thumbnailStorageService,
-                new ReferenceIdeationContractValidator(), accountLifecycleFence, creditService, creditCostPolicy,
-                creditEventRepository);
+                new ReferenceIdeationContractValidator(), accountLifecycleFence, planAccessService);
 
         assertThat(service.persistIdeationResult(user, id, result(sources), "workflow", "run-1", "hash").status())
                 .isEqualTo(CommonReferenceAnalysisStatus.COMPLETED);
-        verify(creditService).commitCredit(id);
-        verifyNoInteractions(creditCostPolicy);
+        verify(planAccessService).complete(user, id);
     }
 
     private Map<String, Object> result(List<UUID> ids) {

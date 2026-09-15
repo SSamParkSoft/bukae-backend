@@ -99,10 +99,6 @@ public class ReferenceAnalysis extends BaseTimeEntity {
     @Column(name = "idempotency_key", nullable = false, length = 128)
     private String idempotencyKey;
 
-    @Column(name = "credit_authorized", nullable = false)
-    @Builder.Default
-    private boolean creditAuthorized = false;
-
     @Enumerated(EnumType.STRING)
     @Column(name = "cleanup_status", nullable = false, length = 30)
     @Builder.Default
@@ -119,12 +115,6 @@ public class ReferenceAnalysis extends BaseTimeEntity {
 
     @Column(name = "thumbnail_storage_key", columnDefinition = "text")
     private String thumbnailStorageKey;
-
-    @Column(name = "prompt_unlocked_at")
-    private LocalDateTime promptUnlockedAt;
-
-    @Column(name = "report_unlocked_at")
-    private LocalDateTime reportUnlockedAt;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "origin_type", nullable = false, length = 30)
@@ -196,22 +186,6 @@ public class ReferenceAnalysis extends BaseTimeEntity {
         return analysis;
     }
 
-    public boolean isPromptUnlocked() {
-        return promptUnlockedAt != null;
-    }
-
-    public boolean isReportUnlocked() {
-        return reportUnlockedAt != null;
-    }
-
-    public void unlockPrompt(LocalDateTime unlockedAt) {
-        if (promptUnlockedAt == null) promptUnlockedAt = unlockedAt;
-    }
-
-    public void unlockReport(LocalDateTime unlockedAt) {
-        if (reportUnlockedAt == null) reportUnlockedAt = unlockedAt;
-    }
-
     public static ReferenceAnalysis createProjectBenchmarkSnapshot(
             UUID userId,
             UUID sourceId,
@@ -243,21 +217,21 @@ public class ReferenceAnalysis extends BaseTimeEntity {
                 .originProjectId(projectId)
                 .originBenchmarkAnalysisId(benchmarkAnalysisId)
                 .historyVisibility(HistoryVisibility.HIDDEN)
-                .creditAuthorized(false)
                 .cleanupStatus(ReferenceCleanupStatus.NOT_APPLICABLE)
                 .categories(new LinkedHashSet<>())
                 .build();
     }
 
     public void markMetadataPending() {
-        this.status = ReferenceAnalysisStatus.METADATA_PENDING;
-        this.failure = null;
+        if (this.status == ReferenceAnalysisStatus.QUEUED) {
+            this.status = ReferenceAnalysisStatus.METADATA_PENDING;
+            this.failure = null;
+        }
     }
 
     public void authorizeMetadata(BigDecimal durationSec, List<Map<String, Object>> timecodes) {
         this.durationSec = durationSec;
         this.timecodes = timecodes != null ? new ArrayList<>(timecodes) : List.of();
-        this.creditAuthorized = true;
         this.status = ReferenceAnalysisStatus.ANALYZING;
         this.failure = null;
     }
@@ -312,10 +286,6 @@ public class ReferenceAnalysis extends BaseTimeEntity {
         return status == ReferenceAnalysisStatus.COMPLETED
                 || status == ReferenceAnalysisStatus.FAILED
                 || status == ReferenceAnalysisStatus.EXPIRED;
-    }
-
-    public void revokeCreditAuthorization() {
-        this.creditAuthorized = false;
     }
 
     public void prepareCleanup(

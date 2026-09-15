@@ -14,13 +14,10 @@ import com.java.bukae.project.repository.CommonReferenceAnalysisRepository;
 import com.java.bukae.project.repository.ReferenceAnalysisRepository;
 import com.java.bukae.project.service.CommonReferenceAnalysisDispatchService;
 import com.java.bukae.project.service.ReferenceThumbnailStorageService;
-import com.java.bukae.user.entity.credit.CreditEventType;
-import com.java.bukae.user.entity.credit.CreditEventStatus;
-import com.java.bukae.user.entity.credit.CreditSettlementReason;
-import com.java.bukae.user.repository.credit.CreditEventRepository;
-import com.java.bukae.user.service.credit.CreditCostPolicy;
-import com.java.bukae.user.service.credit.CreditService;
+import com.java.bukae.user.entity.plan.PlanOperationType;
+import com.java.bukae.user.entity.plan.PlanResourceType;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.service.plan.PlanAccessService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
@@ -35,7 +32,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -49,9 +45,7 @@ public class ReferenceIdeationService {
     private final ReferenceThumbnailStorageService thumbnailStorageService;
     private final ReferenceIdeationContractValidator validator;
     private final AccountLifecycleFence accountLifecycleFence;
-    private final CreditService creditService;
-    private final CreditCostPolicy creditCostPolicy;
-    private final CreditEventRepository creditEventRepository;
+    private final PlanAccessService planAccessService;
 
     @Autowired
     public ReferenceIdeationService(CommonReferenceAnalysisRepository commonRepository,
@@ -62,9 +56,7 @@ public class ReferenceIdeationService {
                                     ReferenceThumbnailStorageService thumbnailStorageService,
                                     ReferenceIdeationContractValidator validator,
                                     AccountLifecycleFence accountLifecycleFence,
-                                    CreditService creditService,
-                                    CreditCostPolicy creditCostPolicy,
-                                    CreditEventRepository creditEventRepository) {
+                                    PlanAccessService planAccessService) {
         this.commonRepository = commonRepository;
         this.lineageRepository = lineageRepository;
         this.dispatchRepository = dispatchRepository;
@@ -73,9 +65,7 @@ public class ReferenceIdeationService {
         this.thumbnailStorageService = thumbnailStorageService;
         this.validator = validator;
         this.accountLifecycleFence = accountLifecycleFence;
-        this.creditService = creditService;
-        this.creditCostPolicy = creditCostPolicy;
-        this.creditEventRepository = creditEventRepository;
+        this.planAccessService = planAccessService;
     }
 
     @Value("${app.temporal.enabled:false}")
@@ -110,7 +100,8 @@ public class ReferenceIdeationService {
         List<UUID> sourceIds = refs.stream().map(ReferenceAnalysis::getSourceId).toList();
         String hash = hash(userId, key, request.sources());
         CommonReferenceAnalysis analysis = commonRepository.save(CommonReferenceAnalysis.createReferenceIdeation(userId, sourceIds, storedKey));
-        reserveCreationCredit(userId, analysis.getCommonAnalysisId());
+        planAccessService.admit(userId, PlanOperationType.IDEATION, analysis.getCommonAnalysisId(),
+                PlanResourceType.IDEATION, analysis.getCommonAnalysisId(), false);
         List<CommonReferenceAnalysisLineage> lineage = new ArrayList<>();
         for (int i = 0; i < refs.size(); i++) lineage.add(CommonReferenceAnalysisLineage.of(
                 analysis.getCommonAnalysisId(), i, refs.get(i).getSourceId(), HistoryItemType.REFERENCE,
@@ -147,29 +138,30 @@ public class ReferenceIdeationService {
     public com.java.bukae.project.dto.response.CommonReferenceAnalysisResponse persistIdeationResult(
             UUID userId, UUID id, Map<String, Object> result, String workflowId, String runId, String requestHash
     ) {
+        accountLifecycleFence.requireActiveForAccountMutation(userId);
         CommonReferenceAnalysis analysis = commonRepository.findByCommonAnalysisIdAndUserIdForUpdate(id, userId)
                 .filter(value -> CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1.equals(value.getContractVersion()))
                 .orElseThrow(() -> error(ErrorCode.REFERENCE_IDEATION_NOT_FOUND));
         var dispatch = dispatchRepository.findByCommonAnalysisIdForUpdate(id)
                 .orElseThrow(() -> error(ErrorCode.REFERENCE_IDEATION_INTERNAL));
         requireDispatchFence(dispatch, workflowId, runId, requestHash);
-        if (analysis.getStatus() == CommonReferenceAnalysisStatus.COMPLETED
-                || (analysis.getStatus() != CommonReferenceAnalysisStatus.ANALYZING
-                && analysis.getStatus() != CommonReferenceAnalysisStatus.PERSISTING)) {
-            if (analysis.getStatus() == CommonReferenceAnalysisStatus.COMPLETED) {
-                settleCreationCreditIfPresent(id, analysis.getUserId());
-            } else if (analysis.getStatus() == CommonReferenceAnalysisStatus.FAILED
-                    || analysis.getStatus() == CommonReferenceAnalysisStatus.EXPIRED) {
-                refundCreationCreditIfPresent(id, analysis.getUserId());
-            } else {
-                throw error(ErrorCode.REFERENCE_IDEATION_INTERNAL);
-            }
+        if (analysis.getStatus() == CommonReferenceAnalysisStatus.COMPLETED) {
+            planAccessService.complete(userId, id);
             return com.java.bukae.project.dto.response.CommonReferenceAnalysisResponse.from(analysis);
         }
+        if (analysis.getStatus() == CommonReferenceAnalysisStatus.FAILED
+                || analysis.getStatus() == CommonReferenceAnalysisStatus.EXPIRED) {
+            return com.java.bukae.project.dto.response.CommonReferenceAnalysisResponse.from(analysis);
+        }
+        if (analysis.getStatus() != CommonReferenceAnalysisStatus.ANALYZING
+                && analysis.getStatus() != CommonReferenceAnalysisStatus.PERSISTING) {
+            throw error(ErrorCode.REFERENCE_IDEATION_INTERNAL);
+        }
+        planAccessService.requireAdmitted(userId, id);
         validator.validateBoundResult(result, analysis.getSourceIds());
         analysis.markPersisting();
         analysis.complete(new LinkedHashMap<>(result));
-        settleCreationCreditIfPresent(id, analysis.getUserId());
+        planAccessService.complete(userId, id);
         return com.java.bukae.project.dto.response.CommonReferenceAnalysisResponse.from(analysis);
     }
 
@@ -177,6 +169,7 @@ public class ReferenceIdeationService {
     public com.java.bukae.project.dto.response.CommonReferenceAnalysisResponse recordIdeationFailure(
             UUID userId, UUID id, String failure, String workflowId, String runId, String requestHash
     ) {
+        accountLifecycleFence.requireActiveForAccountMutation(userId);
         CommonReferenceAnalysis analysis = commonRepository.findByCommonAnalysisIdAndUserIdForUpdate(id, userId)
                 .filter(value -> CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1.equals(value.getContractVersion()))
                 .orElseThrow(() -> error(ErrorCode.REFERENCE_IDEATION_NOT_FOUND));
@@ -189,62 +182,11 @@ public class ReferenceIdeationService {
             if ("EXPIRED".equalsIgnoreCase(failure)) analysis.expire();
             else analysis.fail(parseFailure(failure));
         }
-        if (analysis.getStatus() != CommonReferenceAnalysisStatus.COMPLETED) {
-            refundCreationCreditIfPresent(id, analysis.getUserId());
+        if (analysis.getStatus() == CommonReferenceAnalysisStatus.FAILED
+                || analysis.getStatus() == CommonReferenceAnalysisStatus.EXPIRED) {
+            planAccessService.fail(userId, id);
         }
         return com.java.bukae.project.dto.response.CommonReferenceAnalysisResponse.from(analysis);
-    }
-
-    private void reserveCreationCredit(UUID userId, UUID referenceId) {
-        creditService.deductCredit(userId, creditCostPolicy.referenceIdeationCost(),
-                "reference ideation creation", referenceId);
-    }
-
-    private void settleCreationCreditIfPresent(UUID referenceId, UUID expectedUserId) {
-        var reservation = creditEventRepository.findByReferenceIdAndEventType(referenceId, CreditEventType.RESERVATION);
-        if (reservation.isPresent()) {
-            var event = reservation.get();
-            if (event.getStatus() == CreditEventStatus.SETTLED) {
-                if (!Objects.equals(event.getCommittedAmount(), event.getRequestedAmount())
-                        || !Objects.equals(event.getReleasedAmount(), 0L)
-                        || event.getSettlementReason() != CreditSettlementReason.SUCCESS) {
-                    throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
-                }
-                return;
-            }
-            if (event.getStatus() != CreditEventStatus.RESERVED
-                    || !referenceId.equals(event.getReferenceId())
-                    || !expectedUserId.equals(event.getUserId())
-                    || event.getEventType() != CreditEventType.RESERVATION) {
-                throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
-            }
-            var settled = creditService.commitCredit(referenceId);
-            if (settled == null
-                    || settled.getStatus() != CreditEventStatus.SETTLED
-                    || !Objects.equals(settled.getCommittedAmount(), settled.getRequestedAmount())
-                    || !Objects.equals(settled.getReleasedAmount(), 0L)
-                    || settled.getSettlementReason() != CreditSettlementReason.SUCCESS
-                    || !referenceId.equals(settled.getReferenceId())
-                    || !expectedUserId.equals(settled.getUserId())
-                    || settled.getEventType() != CreditEventType.RESERVATION) {
-                throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
-            }
-        }
-    }
-
-    private void refundCreationCreditIfPresent(UUID referenceId, UUID expectedUserId) {
-        var released = creditService.refundCreditIfPresent(referenceId);
-        if (released.isEmpty()) return;
-        var event = released.get();
-        if (event.getStatus() != CreditEventStatus.SETTLED
-                || !Objects.equals(event.getCommittedAmount(), 0L)
-                || !Objects.equals(event.getReleasedAmount(), event.getRequestedAmount())
-                || event.getSettlementReason() != CreditSettlementReason.SYSTEM_FAILURE
-                || event.getEventType() != CreditEventType.RESERVATION
-                || !referenceId.equals(event.getReferenceId())
-                || !expectedUserId.equals(event.getUserId())) {
-            throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
-        }
     }
 
     private void requireDispatchFence(com.java.bukae.project.entity.CommonReferenceAnalysisDispatch dispatch,
@@ -325,7 +267,11 @@ public class ReferenceIdeationService {
                         thumbnailStorageService.signForOwner(userId, ref.getReferenceAnalysisId(), ref.getThumbnailStorageKey())));
             }
         }
-        return ReferenceIdeationResponse.from(analysis, sources);
+        boolean available = analysis.getStatus() == CommonReferenceAnalysisStatus.COMPLETED
+                && analysis.getResultPayload() != null
+                && planAccessService.canUseProResource(
+                userId, PlanResourceType.IDEATION, analysis.getCommonAnalysisId());
+        return ReferenceIdeationResponse.from(analysis, sources, available);
     }
 
     private record OffsetLimitPageable(int offset, int pageSize, Sort sort) implements org.springframework.data.domain.Pageable {

@@ -8,7 +8,7 @@ public record CommonReferenceAnalysisPersistenceAck(
         String contractVersion,
         UUID commonAnalysisId,
         String resultStatus,
-        String creditStatus,
+        String accessStatus,
         UUID persistenceAckId,
         LocalDateTime recordedAt,
         String ignoredReason,

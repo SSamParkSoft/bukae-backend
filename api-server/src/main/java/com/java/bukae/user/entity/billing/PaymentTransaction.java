@@ -71,9 +71,6 @@ public class PaymentTransaction extends BaseTimeEntity {
     @Column(name = "provider_order_id", length = 64)
     private String providerOrderId;
 
-    @Column(name = "top_up_purchase_id", columnDefinition = "uuid")
-    private UUID topUpPurchaseId;
-
     @Column(name = "paid_at")
     private LocalDateTime paidAt;
 
@@ -128,19 +125,6 @@ public class PaymentTransaction extends BaseTimeEntity {
     private void markPaidInternal(UUID activatedSubscriptionId, LocalDateTime at) {
         this.status = PaymentTransactionStatus.PAID;
         this.subscriptionId = activatedSubscriptionId;
-        this.topUpPurchaseId = null;
-        this.paidAt = at;
-        this.statusChangedAt = at;
-    }
-
-    public void markPaidForTopUp(UUID purchaseId, LocalDateTime at) {
-        if (status == PaymentTransactionStatus.PAID) return;
-        if (status != PaymentTransactionStatus.CREATED || purchaseId == null || at == null) {
-            throw new IllegalStateException("결제 대기 상태만 충전 확정으로 전환할 수 있습니다.");
-        }
-        this.status = PaymentTransactionStatus.PAID;
-        this.subscriptionId = null;
-        this.topUpPurchaseId = purchaseId;
         this.paidAt = at;
         this.statusChangedAt = at;
     }
@@ -160,7 +144,7 @@ public class PaymentTransaction extends BaseTimeEntity {
     }
 
     public void markReviewRequired(String reason, LocalDateTime at) {
-        if (status == PaymentTransactionStatus.REFUNDED) return;
+        if (status == PaymentTransactionStatus.PAID || status == PaymentTransactionStatus.REFUNDED) return;
         status = PaymentTransactionStatus.REVIEW_REQUIRED;
         reviewReason = reason == null || reason.isBlank() ? "payment reconciliation required" : reason;
         statusChangedAt = at;

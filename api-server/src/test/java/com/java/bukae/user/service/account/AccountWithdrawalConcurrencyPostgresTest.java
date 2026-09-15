@@ -7,14 +7,15 @@ import com.java.bukae.project.entity.ProjectWorkflowOutboxStatus;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectWorkflowOutboxRepository;
 import com.java.bukae.config.JpaConfig;
+import com.java.bukae.config.ApplicationClockConfig;
+import com.java.bukae.user.service.plan.PlanAccessService;
+import com.java.bukae.user.entity.plan.PlanOperationType;
+import com.java.bukae.user.entity.plan.PlanResourceType;
+import com.java.bukae.user.service.subscription.CurrentSubscriptionStateService;
 import com.java.bukae.user.dto.account.WithdrawalCheckResponse;
 import com.java.bukae.user.entity.account.User;
 import com.java.bukae.user.entity.account.UserStatus;
-import com.java.bukae.user.entity.credit.CreditEvent;
-import com.java.bukae.user.entity.credit.CreditEventStatus;
-import com.java.bukae.user.entity.credit.CreditEventType;
 import com.java.bukae.user.repository.account.UserRepository;
-import com.java.bukae.user.repository.credit.CreditEventRepository;
 import com.java.bukae.user.service.auth.RefreshSessionService;
 import com.java.bukae.user.service.auth.RefreshTokenHasher;
 import jakarta.persistence.EntityManager;
@@ -55,7 +56,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Testcontainers(disabledWithoutDocker = true)
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({JpaConfig.class, AccountLifecycleFence.class, AccountIdentityHasher.class,
-        AccountWithdrawalCreditService.class, RefreshTokenHasher.class, RefreshSessionService.class,
+        PlanAccessService.class, CurrentSubscriptionStateService.class, ApplicationClockConfig.class,
+        RefreshTokenHasher.class, RefreshSessionService.class,
         AccountWithdrawalService.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @Timeout(value = 20, unit = TimeUnit.SECONDS)
@@ -79,7 +81,7 @@ class AccountWithdrawalConcurrencyPostgresTest {
     @Autowired private ProjectWorkflowOutboxRepository outboxRepository;
     @Autowired private AccountLifecycleFence lifecycleFence;
     @Autowired private AccountWithdrawalService withdrawalService;
-    @Autowired private CreditEventRepository creditEventRepository;
+    @Autowired private PlanAccessService planAccessService;
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private EntityManager entityManager;
     @Autowired private JdbcTemplate jdbcTemplate;
@@ -171,20 +173,16 @@ class AccountWithdrawalConcurrencyPostgresTest {
     }
 
     @Test
-    void creditPredicate_requiresReservationTypeAndReservedOrPartiallySettledStatus() {
-        UUID reservedUser = seedActiveUser();
-        UUID partialUser = seedActiveUser();
-        UUID settledUser = seedActiveUser();
-        UUID refundUser = seedActiveUser();
-        insertCreditEvent(reservedUser, CreditEventType.RESERVATION, CreditEventStatus.RESERVED);
-        insertCreditEvent(partialUser, CreditEventType.RESERVATION, CreditEventStatus.PARTIALLY_SETTLED);
-        insertCreditEvent(settledUser, CreditEventType.RESERVATION, CreditEventStatus.SETTLED);
-        insertCreditEvent(refundUser, CreditEventType.SUBSCRIPTION_REFUND, CreditEventStatus.RESERVED);
+    void admittedTrialBlocksWithdrawalUntilFailureReleasesIt() {
+        UUID userId = seedActiveUser();
+        UUID operationId = UUID.randomUUID();
+        planAccessService.admit(userId, PlanOperationType.REFERENCE_ANALYSIS, operationId,
+                PlanResourceType.REFERENCE_ANALYSIS, operationId, false);
 
-        assertThat(creditPredicate(reservedUser)).isTrue();
-        assertThat(creditPredicate(partialUser)).isTrue();
-        assertThat(creditPredicate(settledUser)).isFalse();
-        assertThat(creditPredicate(refundUser)).isFalse();
+        assertThat(withdrawalService.withdraw(userId).blockers()).extracting("code")
+                .containsExactly("PLAN_OPERATION_IN_PROGRESS");
+        planAccessService.fail(userId, operationId);
+        assertThat(withdrawalService.withdraw(userId).allowed()).isTrue();
     }
 
     private Fixture seedUserWithPendingOutbox() {
@@ -218,25 +216,6 @@ class AccountWithdrawalConcurrencyPostgresTest {
 
     private ProjectWorkflowOutboxStatus outboxStatus(UUID outboxId) {
         return transactionTemplate.execute(status -> entityManager.find(ProjectWorkflowOutbox.class, outboxId).getStatus());
-    }
-
-    private void insertCreditEvent(UUID userId, CreditEventType type, CreditEventStatus status) {
-        transactionTemplate.executeWithoutResult(transaction -> creditEventRepository.saveAndFlush(CreditEvent.builder()
-                .eventId(UUID.randomUUID())
-                .userId(userId)
-                .eventType(type)
-                .status(status)
-                .requestedAmount(100L)
-                .committedAmount(0L)
-                .releasedAmount(0L)
-                .balanceSnapshot(100L)
-                .idempotencyKey("withdrawal-credit:" + UUID.randomUUID())
-                .description("withdrawal predicate fixture")
-                .build()));
-    }
-
-    private boolean creditPredicate(UUID userId) {
-        return transactionTemplate.execute(status -> creditEventRepository.existsReservationInProgressByUserId(userId));
     }
 
     private boolean awaitAdvisoryWaiter() throws InterruptedException {

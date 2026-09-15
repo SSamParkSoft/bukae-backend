@@ -26,19 +26,4 @@ public enum UserGrade {
 
     private final Set<String> authorities;
 
-    /*
-     * [추후 확장 가이드]
-     * 사업자 전환 후 크레딧/횟수 제한 도입 시 아래 필드를 활성화하세요.
-     */
-    // private final int monthlyCredits; // 월 제공 크레딧
-    // private final int maxGenCount; // 동시 생성 개수 제한
-    // private final double discountRate; // 결제 할인율
-    //
-    // UserGrade(Set<String> authorities, int monthlyCredits, int maxGenCount,
-    // double discountRate) {
-    // this.authorities = authorities;
-    // this.monthlyCredits = monthlyCredits;
-    // this.maxGenCount = maxGenCount;
-    // this.discountRate = discountRate;
-    // }
 }

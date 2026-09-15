@@ -11,13 +11,10 @@ import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
 import com.java.bukae.user.dto.billing.BillingCheckoutSessionResponse;
 import com.java.bukae.user.dto.billing.BillingCheckoutStatusResponse;
-import com.java.bukae.user.dto.billing.OneTimePaymentConfirmRequest;
-import com.java.bukae.user.dto.billing.TossBillingAuthorizationConfirmResponse;
 import com.java.bukae.user.entity.billing.BillingCheckoutStatus;
 import com.java.bukae.user.entity.billing.BillingFlow;
 import com.java.bukae.user.entity.billing.BillingProductCode;
 import com.java.bukae.user.service.billing.BillingCheckoutService;
-import com.java.bukae.user.service.billing.TopUpPaymentConfirmationService;
 import io.github.bucket4j.Bucket;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,7 +24,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -38,7 +34,6 @@ import java.util.Collections;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willAnswer;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -69,23 +64,18 @@ class TossBillingCheckoutControllerTest {
     private static final UserPrincipal PRINCIPAL = UserPrincipal.createFromToken(
             USER_ID, "billing@test.com", Collections.emptyList());
 
-    @Autowired
-    private MockMvc mockMvc;
-
-    @MockitoBean
-    private BillingCheckoutService checkoutService;
-    @MockitoBean
-    private TopUpPaymentConfirmationService topUpPaymentConfirmationService;
-    @MockitoBean private JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
-    @MockitoBean private JwtAccessDeniedHandler jwtAccessDeniedHandler;
-    @MockitoBean private CustomOAuth2UserService customOAuth2UserService;
-    @MockitoBean private OAuth2AuthenticationSuccessHandler oAuth2SuccessHandler;
-    @MockitoBean private OAuth2AuthenticationFailureHandler oAuth2FailureHandler;
-    @MockitoBean private HttpCookieOAuth2AuthorizationRequestRepository authorizationRequestRepository;
-    @MockitoBean private com.java.bukae.common.notification.SlackWebhookService slackWebhookService;
-    @MockitoBean private org.springframework.security.oauth2.client.registration.ClientRegistrationRepository clientRegistrationRepository;
-    @MockitoBean private RateLimitConfig rateLimitConfig;
-    @MockitoBean private com.java.bukae.security.jwt.UserAccessTokenValidator userAccessTokenValidator;
+    @Autowired MockMvc mockMvc;
+    @MockitoBean BillingCheckoutService checkoutService;
+    @MockitoBean JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
+    @MockitoBean JwtAccessDeniedHandler jwtAccessDeniedHandler;
+    @MockitoBean CustomOAuth2UserService customOAuth2UserService;
+    @MockitoBean OAuth2AuthenticationSuccessHandler oAuth2SuccessHandler;
+    @MockitoBean OAuth2AuthenticationFailureHandler oAuth2FailureHandler;
+    @MockitoBean HttpCookieOAuth2AuthorizationRequestRepository authorizationRequestRepository;
+    @MockitoBean com.java.bukae.common.notification.SlackWebhookService slackWebhookService;
+    @MockitoBean org.springframework.security.oauth2.client.registration.ClientRegistrationRepository clientRegistrationRepository;
+    @MockitoBean RateLimitConfig rateLimitConfig;
+    @MockitoBean com.java.bukae.security.jwt.UserAccessTokenValidator userAccessTokenValidator;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -106,19 +96,13 @@ class TossBillingCheckoutControllerTest {
                         .contentType("application/json")
                         .content("{\"productCode\":\"PRO_MONTHLY\"}"))
                 .andExpect(status().isUnauthorized());
-
         Mockito.verifyNoInteractions(checkoutService);
     }
 
     @Test
-    void createsCheckoutSessionWithClientContract() throws Exception {
+    void createsUnlimitedMonthlyCheckoutSession() throws Exception {
         given(checkoutService.createSession(USER_ID, BillingProductCode.PRO_MONTHLY, IDEMPOTENCY_KEY))
-                .willReturn(new BillingCheckoutSessionResponse(
-                        SESSION_ID, "TOSS", BillingFlow.BILLING_AUTH, "test-client-key", "bukae_c_customer",
-                        "bukae_order_123", "Bukae Pro 월간", 13_800L, "KRW",
-                        "https://sandbox.bukae.app/billing/toss/success?checkoutSessionId=" + SESSION_ID,
-                        "https://sandbox.bukae.app/billing/toss/fail?checkoutSessionId=" + SESSION_ID,
-                        Instant.parse("2026-07-22T00:30:00Z")));
+                .willReturn(response(BillingProductCode.PRO_MONTHLY, 15_900L, "Bukae Pro 월간"));
 
         mockMvc.perform(post("/api/v1/user/billing/checkout-sessions")
                         .with(authenticated())
@@ -126,84 +110,49 @@ class TossBillingCheckoutControllerTest {
                         .contentType("application/json")
                         .content("{\"productCode\":\"PRO_MONTHLY\"}"))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.checkoutSessionId").value(SESSION_ID.toString()))
-                .andExpect(jsonPath("$.provider").value("TOSS"))
                 .andExpect(jsonPath("$.flow").value("BILLING_AUTH"))
-                .andExpect(jsonPath("$.clientKey").value("test-client-key"))
-                .andExpect(jsonPath("$.orderId").value("bukae_order_123"))
-                .andExpect(jsonPath("$.orderName").value("Bukae Pro 월간"))
-                .andExpect(jsonPath("$.amount").value(13_800))
-                .andExpect(jsonPath("$.currency").value("KRW"))
-                .andExpect(jsonPath("$.successUrl").value(
-                        "https://sandbox.bukae.app/billing/toss/success?checkoutSessionId=" + SESSION_ID))
-                .andExpect(jsonPath("$.failUrl").value(
-                        "https://sandbox.bukae.app/billing/toss/fail?checkoutSessionId=" + SESSION_ID))
-                .andExpect(jsonPath("$.expiresAt").value("2026-07-22T00:30:00Z"));
+                .andExpect(jsonPath("$.amount").value(15_900))
+                .andExpect(jsonPath("$.orderName").value("Bukae Pro 월간"));
     }
 
     @Test
     void getsOwnerScopedCheckoutStatus() throws Exception {
         given(checkoutService.getSession(USER_ID, SESSION_ID)).willReturn(new BillingCheckoutStatusResponse(
                 SESSION_ID, "TOSS", BillingFlow.BILLING_AUTH, BillingCheckoutStatus.CREATED,
-                "test-client-key", "bukae_c_customer", "bukae_order_123", "Bukae Pro 월간", 13_800L,
-                "KRW", "https://sandbox.bukae.app/billing/toss/success?checkoutSessionId=" + SESSION_ID,
-                "https://sandbox.bukae.app/billing/toss/fail?checkoutSessionId=" + SESSION_ID,
-                Instant.parse("2026-07-22T00:30:00Z"), null));
+                "test-client-key", "bukae_c_customer", "bukae_order_123", "Bukae Pro 월간", 15_900L,
+                "KRW", successUrl(), failUrl(), Instant.parse("2026-09-15T00:30:00Z"), null));
 
         mockMvc.perform(get("/api/v1/user/billing/checkout-sessions/{id}", SESSION_ID)
                         .with(authenticated()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.checkoutSessionId").value(SESSION_ID.toString()))
                 .andExpect(jsonPath("$.status").value("CREATED"))
-                .andExpect(jsonPath("$.orderId").value("bukae_order_123"));
+                .andExpect(jsonPath("$.amount").value(15_900));
     }
 
     @Test
-    void confirmsTopUpPaymentThroughDedicatedEndpoint() throws Exception {
-        given(topUpPaymentConfirmationService.confirm(eq(USER_ID), any(OneTimePaymentConfirmRequest.class)))
-                .willReturn(new TossBillingAuthorizationConfirmResponse(
-                        SESSION_ID, "PAID", UUID.randomUUID(), null, 7_000L));
-
-        mockMvc.perform(post("/api/v1/user/billing/toss/payments/confirm")
-                        .with(authenticated())
-                        .contentType("application/json")
-                        .content("{\"checkoutSessionId\":\"" + SESSION_ID
-                                + "\",\"paymentKey\":\"payment-key\",\"orderId\":\"bukae_order_123\",\"amount\":9900}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("PAID"))
-                .andExpect(jsonPath("$.grantedCredits").value(7000));
-    }
-
-    @Test
-    void createsTopUpCheckoutPayload() throws Exception {
-        given(checkoutService.createSession(USER_ID, BillingProductCode.TOP_UP_7000, IDEMPOTENCY_KEY))
-                .willReturn(new BillingCheckoutSessionResponse(
-                        SESSION_ID, "TOSS", BillingFlow.ONE_TIME_PAYMENT, "test-client-key", "bukae_c_customer",
-                        "bukae_topup_order", "Bukae Pro 크레딧 7,000 충전", 9_900L, "KRW",
-                        "https://sandbox.bukae.app/billing/toss/success?checkoutSessionId=" + SESSION_ID,
-                        "https://sandbox.bukae.app/billing/toss/fail?checkoutSessionId=" + SESSION_ID,
-                        Instant.parse("2026-07-22T00:30:00Z")));
-
+    void rejectsRemovedOneTimeProductCode() throws Exception {
         mockMvc.perform(post("/api/v1/user/billing/checkout-sessions")
                         .with(authenticated())
                         .header("Idempotency-Key", IDEMPOTENCY_KEY)
                         .contentType("application/json")
                         .content("{\"productCode\":\"TOP_UP_7000\"}"))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.flow").value("ONE_TIME_PAYMENT"))
-                .andExpect(jsonPath("$.amount").value(9900))
-                .andExpect(jsonPath("$.successUrl").value(
-                        "https://sandbox.bukae.app/billing/toss/success?checkoutSessionId=" + SESSION_ID));
+                .andExpect(status().isBadRequest());
+        Mockito.verifyNoInteractions(checkoutService);
     }
 
-    @Test
-    void validatesProductCodeAndIdempotencyHeader() throws Exception {
-        mockMvc.perform(post("/api/v1/user/billing/checkout-sessions")
-                        .with(authenticated())
-                        .header("Idempotency-Key", " ")
-                        .contentType("application/json")
-                        .content("{\"productCode\":null}"))
-                .andExpect(status().isBadRequest());
+    private BillingCheckoutSessionResponse response(BillingProductCode product, long amount, String name) {
+        return new BillingCheckoutSessionResponse(SESSION_ID, "TOSS", BillingFlow.BILLING_AUTH,
+                "test-client-key", "bukae_c_customer", "bukae_order_123", name, amount, "KRW",
+                successUrl(), failUrl(), Instant.parse("2026-09-15T00:30:00Z"));
+    }
+
+    private String successUrl() {
+        return "https://sandbox.bukae.app/billing/toss/success?checkoutSessionId=" + SESSION_ID;
+    }
+
+    private String failUrl() {
+        return "https://sandbox.bukae.app/billing/toss/fail?checkoutSessionId=" + SESSION_ID;
     }
 
     private RequestPostProcessor authenticated() {

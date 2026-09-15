@@ -9,16 +9,12 @@ import com.java.bukae.user.entity.billing.PaymentTransaction;
 import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
 import com.java.bukae.user.entity.subscription.ProductCode;
 import com.java.bukae.user.entity.subscription.Subscription;
-import com.java.bukae.user.entity.subscription.SubscriptionPeriod;
-import com.java.bukae.user.entity.subscription.SubscriptionPeriodStatus;
 import com.java.bukae.user.entity.subscription.SubscriptionStatus;
 import com.java.bukae.user.repository.billing.BillingPaymentMethodRepository;
 import com.java.bukae.user.repository.billing.BillingRenewalAttemptRepository;
 import com.java.bukae.user.repository.billing.PaymentTransactionRepository;
-import com.java.bukae.user.repository.subscription.SubscriptionPeriodRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
-import com.java.bukae.user.service.credit.CreditLedgerService;
 import com.java.bukae.user.service.payment.TossPaymentResponse;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -29,8 +25,6 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -45,32 +39,26 @@ public class SubscriptionRenewalFinalizationService {
     private static final String CURRENCY = "KRW";
 
     private final SubscriptionRepository subscriptionRepository;
-    private final SubscriptionPeriodRepository periodRepository;
     private final BillingRenewalAttemptRepository attemptRepository;
     private final BillingPaymentMethodRepository paymentMethodRepository;
     private final PaymentTransactionRepository paymentTransactionRepository;
-    private final CreditLedgerService creditLedgerService;
     private final AccountLifecycleFence lifecycleFence;
     private final Clock applicationClock;
     private final TransactionTemplate transactionTemplate;
 
     public SubscriptionRenewalFinalizationService(
             SubscriptionRepository subscriptionRepository,
-            SubscriptionPeriodRepository periodRepository,
             BillingRenewalAttemptRepository attemptRepository,
             BillingPaymentMethodRepository paymentMethodRepository,
             PaymentTransactionRepository paymentTransactionRepository,
-            CreditLedgerService creditLedgerService,
             AccountLifecycleFence lifecycleFence,
             Clock applicationClock,
             PlatformTransactionManager transactionManager
     ) {
         this.subscriptionRepository = subscriptionRepository;
-        this.periodRepository = periodRepository;
         this.attemptRepository = attemptRepository;
         this.paymentMethodRepository = paymentMethodRepository;
         this.paymentTransactionRepository = paymentTransactionRepository;
-        this.creditLedgerService = creditLedgerService;
         this.lifecycleFence = lifecycleFence;
         this.applicationClock = applicationClock;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
@@ -142,31 +130,9 @@ public class SubscriptionRenewalFinalizationService {
                 .serviceStartAt(attempt.getOriginalDueAt())
                 .serviceEndAt(attempt.getOriginalDueAt().plusMonths(snapshot.termMonths()))
                 .totalPriceKrw(snapshot.amountKrw())
-                .monthlyCredits(snapshot.monthlyCredits())
                 .termMonths(snapshot.termMonths())
-                .periodCount(snapshot.periodCount())
-                .refundPerPeriodKrw(snapshot.refundPerPeriodKrw())
                 .policyVersion(snapshot.policyVersion())
                 .build());
-
-        List<SubscriptionPeriod> periods = new ArrayList<>(snapshot.periodCount());
-        for (int index = 1; index <= snapshot.periodCount(); index++) {
-            periods.add(SubscriptionPeriod.builder()
-                    .subscriptionPeriodId(UUID.randomUUID())
-                    .subscriptionId(replacementId)
-                    .userId(command.userId())
-                    .periodIndex(index)
-                    .periodStartAt(attempt.getOriginalDueAt().plusMonths(index - 1L))
-                    .periodEndAt(attempt.getOriginalDueAt().plusMonths(index))
-                    .status(SubscriptionPeriodStatus.SCHEDULED)
-                    .creditAmount(snapshot.monthlyCredits())
-                    .refundAmountKrw(snapshot.refundPerPeriodKrw())
-                    .build());
-        }
-        SubscriptionPeriod first = periodRepository.saveAll(periods).getFirst();
-        creditLedgerService.grantPlan(command.userId(), replacementId, first.getPeriodIndex(),
-                first.getSubscriptionPeriodId(), first.getCreditAmount(), first.getPeriodEndAt(), approvedAt);
-        first.markGranted(approvedAt);
         transaction.recordProviderApproval(response.paymentKey(), response.receiptUrl());
         if (command.reconciliationClaimToken() == null) {
             transaction.markPaidForSubscription(replacementId, approvedAt);
@@ -208,17 +174,13 @@ public class SubscriptionRenewalFinalizationService {
     }
 
     private static Snapshot snapshot(BillingRenewalAttempt attempt) {
-        if (attempt.getRenewalAmountKrw() == null || attempt.getRenewalMonthlyCredits() == null
-                || attempt.getRenewalTermMonths() == null || attempt.getRenewalPeriodCount() == null
-                || attempt.getRenewalRefundPerPeriodKrw() == null || attempt.getRenewalPolicyVersion() == null
-                || attempt.getRenewalAmountKrw() <= 0 || attempt.getRenewalMonthlyCredits() <= 0
-                || attempt.getRenewalTermMonths() <= 0 || attempt.getRenewalPeriodCount() <= 0
-                || attempt.getRenewalRefundPerPeriodKrw() < 0 || attempt.getRenewalPolicyVersion().isBlank()) {
+        if (attempt.getRenewalAmountKrw() == null || attempt.getRenewalTermMonths() == null
+                || attempt.getRenewalPolicyVersion() == null || attempt.getRenewalAmountKrw() <= 0
+                || attempt.getRenewalTermMonths() <= 0 || attempt.getRenewalPolicyVersion().isBlank()) {
             throw new IllegalStateException("renewal snapshot is missing");
         }
-        return new Snapshot(attempt.getRenewalAmountKrw(), attempt.getRenewalMonthlyCredits(),
-                attempt.getRenewalTermMonths(), attempt.getRenewalPeriodCount(),
-                attempt.getRenewalRefundPerPeriodKrw(), attempt.getRenewalPolicyVersion());
+        return new Snapshot(attempt.getRenewalAmountKrw(), attempt.getRenewalTermMonths(),
+                attempt.getRenewalPolicyVersion());
     }
 
     private static boolean validDone(TossPaymentResponse response, String orderId, Long amount) {
@@ -284,6 +246,5 @@ public class SubscriptionRenewalFinalizationService {
         static FinalizationResult review(UUID id) { return new FinalizationResult(false, id); }
     }
 
-    private record Snapshot(long amountKrw, long monthlyCredits, int termMonths,
-                            int periodCount, long refundPerPeriodKrw, String policyVersion) { }
+    private record Snapshot(long amountKrw, int termMonths, String policyVersion) { }
 }

@@ -4,9 +4,9 @@ import com.java.bukae.project.ideation.CreateReferenceIdeationRequest;
 import com.java.bukae.project.ideation.ReferenceIdeationHistoryResponse;
 import com.java.bukae.project.ideation.ReferenceIdeationResponse;
 import com.java.bukae.project.ideation.ReferenceIdeationService;
-import com.java.bukae.project.ideation.ReferenceIdeationArtifactUnlockResponse;
-import com.java.bukae.project.ideation.ReferenceIdeationArtifactUnlockService;
-import com.java.bukae.project.dto.request.ReferenceArtifactUnlockRequest;
+import com.java.bukae.project.ideation.ReferenceIdeationArtifactUseResponse;
+import com.java.bukae.project.ideation.ReferenceIdeationArtifactUseService;
+import com.java.bukae.project.dto.request.ReferenceArtifactUseRequest;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -35,21 +35,21 @@ import java.util.UUID;
 @RequestMapping("/api/v1/reference-ideations")
 public class ReferenceIdeationController {
     private final ReferenceIdeationService service;
-    private final ReferenceIdeationArtifactUnlockService artifactUnlockService;
+    private final ReferenceIdeationArtifactUseService artifactUseService;
     private final ObjectReader requestReader;
-    private final ObjectReader artifactUnlockRequestReader;
+    private final ObjectReader artifactUseRequestReader;
     private final Validator validator;
 
     public ReferenceIdeationController(ReferenceIdeationService service,
-                                       ReferenceIdeationArtifactUnlockService artifactUnlockService,
+                                       ReferenceIdeationArtifactUseService artifactUseService,
                                        ObjectMapper mapper, Validator validator) {
         this.service = service;
-        this.artifactUnlockService = artifactUnlockService;
+        this.artifactUseService = artifactUseService;
         this.validator = validator;
         // Keep the new request closed without changing the legacy Jackson contract.
         this.requestReader = mapper.readerFor(CreateReferenceIdeationRequest.class)
                 .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
-        this.artifactUnlockRequestReader = mapper.readerFor(ReferenceArtifactUnlockRequest.class)
+        this.artifactUseRequestReader = mapper.readerFor(ReferenceArtifactUseRequest.class)
                 .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
     }
 
@@ -92,10 +92,10 @@ public class ReferenceIdeationController {
         return service.listOwned(userId, limit, offset);
     }
 
-    @PostMapping("/{referenceIdeationId}/artifacts/unlock")
-    public ResponseEntity<ReferenceIdeationArtifactUnlockResponse> unlockArtifact(
+    @PostMapping("/{commonAnalysisId}/artifacts/use")
+    public ResponseEntity<ReferenceIdeationArtifactUseResponse> useArtifact(
             @AuthenticationPrincipal UserPrincipal principal,
-            @PathVariable String referenceIdeationId,
+            @PathVariable String commonAnalysisId,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @RequestBody JsonNode body
     ) {
@@ -107,17 +107,17 @@ public class ReferenceIdeationController {
                 || "REPORT".equals(body.get("artifactType").textValue()))) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
-        ReferenceArtifactUnlockRequest request;
+        ReferenceArtifactUseRequest request;
         try {
-            request = artifactUnlockRequestReader.readValue(body);
+            request = artifactUseRequestReader.readValue(body);
         } catch (IOException | RuntimeException exception) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
         if (request == null || !validator.validate(request).isEmpty()) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
-        return ResponseEntity.ok(artifactUnlockService.unlockArtifact(
-                userId, parseId(referenceIdeationId), request, idempotencyKey));
+        return ResponseEntity.ok(artifactUseService.useArtifact(
+                userId, parseId(commonAnalysisId), request, idempotencyKey));
     }
 
     private UUID owner(UserPrincipal principal) {

@@ -45,14 +45,13 @@ class PaymentTransactionRepositoryTest {
         return PaymentTransaction.builder()
                 .paymentTransactionId(UUID.randomUUID())
                 .userId(userId)
-                .productCode(subscriptionId == null ? BillingProductCode.SERVICE_PASS_7000 : BillingProductCode.PRO_MONTHLY)
+                .productCode(BillingProductCode.PRO_MONTHLY)
                 .status(PaymentTransactionStatus.PAID)
                 .paymentOrigin(PaymentOrigin.MANUAL_TEST)
                 .amountKrw(13_800L)
                 .currency("KRW")
                 .idempotencyKey(UUID.randomUUID().toString())
                 .subscriptionId(subscriptionId)
-                .topUpPurchaseId(subscriptionId == null ? UUID.randomUUID() : null)
                 .statusChangedAt(LocalDateTime.of(2026, 7, 15, 12, 30))
                 .build();
     }

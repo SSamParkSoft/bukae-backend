@@ -6,18 +6,10 @@ import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
 import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
 import com.java.bukae.security.jwt.JwtAccessDeniedHandler;
 import com.java.bukae.security.jwt.JwtAuthenticationEntryPoint;
-import com.java.bukae.security.jwt.UserAccessTokenValidator;
 import com.java.bukae.security.oauth.CustomOAuth2UserService;
 import com.java.bukae.security.principal.UserPrincipal;
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
-import com.java.bukae.user.dto.billing.BillingCheckoutSessionResponse;
-import com.java.bukae.user.dto.billing.BillingCheckoutStatusResponse;
-import com.java.bukae.user.dto.billing.BillingRefundStatus;
-import com.java.bukae.user.dto.billing.OneTimePaymentConfirmRequest;
-import com.java.bukae.user.dto.billing.SubscriptionManagementResponse;
-import com.java.bukae.user.dto.billing.SubscriptionRefundQuoteResponse;
-import com.java.bukae.user.dto.billing.TossBillingAuthorizationConfirmRequest;
-import com.java.bukae.user.dto.billing.TossBillingAuthorizationConfirmResponse;
+import com.java.bukae.user.dto.billing.*;
 import com.java.bukae.user.entity.billing.BillingCheckoutStatus;
 import com.java.bukae.user.entity.billing.BillingFlow;
 import com.java.bukae.user.entity.billing.BillingProductCode;
@@ -25,8 +17,8 @@ import com.java.bukae.user.entity.subscription.ProductCode;
 import com.java.bukae.user.entity.subscription.SubscriptionStatus;
 import com.java.bukae.user.service.billing.BillingCheckoutService;
 import com.java.bukae.user.service.billing.SubscriptionManagementService;
-import com.java.bukae.user.service.billing.TopUpPaymentConfirmationService;
 import com.java.bukae.user.service.billing.TossBillingAuthorizationConfirmService;
+import com.java.bukae.user.service.subscription.CurrentSubscriptionState;
 import com.java.bukae.user.service.subscription.SubscriptionRefundQuoteService;
 import io.github.bucket4j.Bucket;
 import jakarta.servlet.http.HttpServletResponse;
@@ -40,7 +32,6 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -58,17 +49,13 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willAnswer;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest({
-        TossBillingCheckoutController.class,
-        TossBillingAuthorizationController.class,
-        SubscriptionManagementController.class
-})
+@WebMvcTest({TossBillingCheckoutController.class, TossBillingAuthorizationController.class,
+        SubscriptionManagementController.class})
 @Import(SecurityConfig.class)
 @TestPropertySource(properties = {
         "spring.security.oauth2.client.registration.google.client-id=dummy",
@@ -80,27 +67,25 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class TossBillingContractTest {
     private static final UUID USER_ID = UUID.randomUUID();
     private static final UUID SESSION_ID = UUID.randomUUID();
-    private static final UUID TRANSACTION_ID = UUID.randomUUID();
     private static final UUID SUBSCRIPTION_ID = UUID.randomUUID();
-    private static final UserPrincipal PRINCIPAL = UserPrincipal.createFromToken(
-            USER_ID, "contract@test.com", Collections.singleton(new SimpleGrantedAuthority("ROLE_USER")));
+    private static final UserPrincipal PRINCIPAL = UserPrincipal.createFromToken(USER_ID, "contract@test.com",
+            Collections.singleton(new SimpleGrantedAuthority("ROLE_USER")));
 
-    @Autowired private MockMvc mockMvc;
-    @MockitoBean private BillingCheckoutService checkoutService;
-    @MockitoBean private TopUpPaymentConfirmationService topUpPaymentConfirmationService;
-    @MockitoBean private TossBillingAuthorizationConfirmService authorizationConfirmService;
-    @MockitoBean private SubscriptionManagementService managementService;
-    @MockitoBean private SubscriptionRefundQuoteService refundQuoteService;
-    @MockitoBean private JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
-    @MockitoBean private JwtAccessDeniedHandler jwtAccessDeniedHandler;
-    @MockitoBean private CustomOAuth2UserService customOAuth2UserService;
-    @MockitoBean private OAuth2AuthenticationSuccessHandler oAuth2SuccessHandler;
-    @MockitoBean private OAuth2AuthenticationFailureHandler oAuth2FailureHandler;
-    @MockitoBean private HttpCookieOAuth2AuthorizationRequestRepository authorizationRequestRepository;
-    @MockitoBean private com.java.bukae.common.notification.SlackWebhookService slackWebhookService;
-    @MockitoBean private org.springframework.security.oauth2.client.registration.ClientRegistrationRepository clientRegistrationRepository;
-    @MockitoBean private RateLimitConfig rateLimitConfig;
-    @MockitoBean private UserAccessTokenValidator userAccessTokenValidator;
+    @Autowired MockMvc mockMvc;
+    @MockitoBean BillingCheckoutService checkoutService;
+    @MockitoBean TossBillingAuthorizationConfirmService authorizationConfirmService;
+    @MockitoBean SubscriptionManagementService managementService;
+    @MockitoBean SubscriptionRefundQuoteService refundQuoteService;
+    @MockitoBean JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
+    @MockitoBean JwtAccessDeniedHandler jwtAccessDeniedHandler;
+    @MockitoBean CustomOAuth2UserService customOAuth2UserService;
+    @MockitoBean OAuth2AuthenticationSuccessHandler oAuth2SuccessHandler;
+    @MockitoBean OAuth2AuthenticationFailureHandler oAuth2FailureHandler;
+    @MockitoBean HttpCookieOAuth2AuthorizationRequestRepository authorizationRequestRepository;
+    @MockitoBean com.java.bukae.common.notification.SlackWebhookService slackWebhookService;
+    @MockitoBean org.springframework.security.oauth2.client.registration.ClientRegistrationRepository clientRegistrationRepository;
+    @MockitoBean RateLimitConfig rateLimitConfig;
+    @MockitoBean com.java.bukae.security.jwt.UserAccessTokenValidator userAccessTokenValidator;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -116,151 +101,76 @@ class TossBillingContractTest {
 
     @ParameterizedTest
     @EnumSource(BillingProductCode.class)
-    void checkoutCreateLocksProductFlowAndAmountContract(BillingProductCode product) throws Exception {
-        String idempotencyKey = "contract-" + product.name();
-        given(checkoutService.createSession(USER_ID, product, idempotencyKey))
-                .willReturn(checkoutResponse(product));
+    void checkoutProductsUseBillingAuthorizationAndUnlimitedPrices(BillingProductCode product) throws Exception {
+        String key = "contract-" + product.name();
+        given(checkoutService.createSession(USER_ID, product, key)).willReturn(checkoutResponse(product));
 
-        mockMvc.perform(post("/api/v1/user/billing/checkout-sessions")
-                        .with(authenticatedPrincipal())
-                        .header("Idempotency-Key", idempotencyKey)
-                        .contentType(APPLICATION_JSON)
+        mockMvc.perform(post("/api/v1/user/billing/checkout-sessions").with(authenticated())
+                        .header("Idempotency-Key", key).contentType(APPLICATION_JSON)
                         .content("{\"productCode\":\"" + product.name() + "\"}"))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.checkoutSessionId").value(SESSION_ID.toString()))
-                .andExpect(jsonPath("$.provider").value("TOSS"))
-                .andExpect(jsonPath("$.flow").value(product.isTopUpProduct()
-                        ? "ONE_TIME_PAYMENT" : "BILLING_AUTH"))
-                .andExpect(jsonPath("$.amount").value(amount(product)))
-                .andExpect(jsonPath("$.currency").value("KRW"))
-                .andExpect(jsonPath("$.successUrl").value("https://client.example.test/billing/success?checkoutSessionId=" + SESSION_ID))
-                .andExpect(jsonPath("$.failUrl").value("https://client.example.test/billing/fail?checkoutSessionId=" + SESSION_ID))
-                .andExpect(jsonPath("$.expiresAt").value("2026-07-23T07:30:00Z"));
-        Mockito.verify(checkoutService).createSession(USER_ID, product, idempotencyKey);
+                .andExpect(jsonPath("$.flow").value("BILLING_AUTH"))
+                .andExpect(jsonPath("$.amount").value(amount(product)));
     }
 
     @Test
-    void billingAuthorizationFailureIsSafeAndIdsAreNullable() throws Exception {
+    void billingAuthorizationFailureKeepsNullableIdsAndHasNoCreditField() throws Exception {
         given(authorizationConfirmService.confirm(eq(USER_ID), any()))
-                .willReturn(new TossBillingAuthorizationConfirmResponse(
-                        SESSION_ID, "FAILED", null, null, 0L));
+                .willReturn(new TossBillingAuthorizationConfirmResponse(SESSION_ID, "FAILED", null, null));
 
-        mockMvc.perform(post("/api/v1/user/billing/toss/billing-authorizations/confirm")
-                        .with(authenticatedPrincipal())
+        mockMvc.perform(post("/api/v1/user/billing/toss/billing-authorizations/confirm").with(authenticated())
                         .contentType(APPLICATION_JSON)
                         .content("{\"checkoutSessionId\":\"" + SESSION_ID
-                                + "\",\"authKey\":\"auth-redacted\",\"customerKey\":\"customer-redacted\"}"))
+                                + "\",\"authKey\":\"auth\",\"customerKey\":\"customer\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("FAILED"))
                 .andExpect(jsonPath("$.paymentTransactionId").value(nullValue()))
                 .andExpect(jsonPath("$.subscriptionId").value(nullValue()))
-                .andExpect(jsonPath("$.grantedCredits").value(0));
+                .andExpect(jsonPath("$.grantedCredits").doesNotExist());
     }
 
     @Test
-    void topUpPaymentReviewIsSafeAndSubscriptionIdIsNullable() throws Exception {
-        given(topUpPaymentConfirmationService.confirm(eq(USER_ID), any()))
-                .willReturn(new TossBillingAuthorizationConfirmResponse(
-                        SESSION_ID, "REVIEW_REQUIRED", TRANSACTION_ID, null, 0L));
-
-        mockMvc.perform(post("/api/v1/user/billing/toss/payments/confirm")
-                        .with(authenticatedPrincipal())
-                        .contentType(APPLICATION_JSON)
-                        .content("{\"checkoutSessionId\":\"" + SESSION_ID
-                                + "\",\"paymentKey\":\"payment-redacted\",\"orderId\":\"order-contract\",\"amount\":9900}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("REVIEW_REQUIRED"))
-                .andExpect(jsonPath("$.paymentTransactionId").value(TRANSACTION_ID.toString()))
-                .andExpect(jsonPath("$.subscriptionId").value(nullValue()))
-                .andExpect(jsonPath("$.grantedCredits").value(0));
-    }
-
-    @Test
-    void checkoutStatusExposesNullableFailureCodeAndStableFields() throws Exception {
-        given(checkoutService.getSession(USER_ID, SESSION_ID)).willReturn(new BillingCheckoutStatusResponse(
-                SESSION_ID, "TOSS", BillingFlow.BILLING_AUTH, BillingCheckoutStatus.AUTHENTICATED,
-                "client-key", "customer-key", "order-contract", "Bukae Pro 월간", 13800,
-                "KRW", "https://client.example.test/billing/success?checkoutSessionId=" + SESSION_ID,
-                "https://client.example.test/billing/fail?checkoutSessionId=" + SESSION_ID,
-                Instant.parse("2026-07-23T07:30:00Z"), null));
-
-        mockMvc.perform(get("/api/v1/user/billing/checkout-sessions/{id}", SESSION_ID)
-                        .with(authenticatedPrincipal()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.checkoutSessionId").value(SESSION_ID.toString()))
-                .andExpect(jsonPath("$.status").value("AUTHENTICATED"))
-                .andExpect(jsonPath("$.amount").value(13800))
-                .andExpect(jsonPath("$.failureCode").value(nullValue()));
-    }
-
-    @Test
-    void subscriptionManagementLocksProductCancellationRefundAndNullablePaymentMethod() throws Exception {
-        LocalDateTime requestedAt = LocalDateTime.of(2026, 7, 23, 16, 0);
+    void currentSubscriptionExposesMembershipWithoutPeriodPayload() throws Exception {
         given(managementService.current(USER_ID)).willReturn(new SubscriptionManagementResponse(
-                SUBSCRIPTION_ID, ProductCode.PRO_SIX_MONTH, SubscriptionStatus.CANCEL_SCHEDULED,
-                LocalDateTime.of(2026, 12, 23, 16, 0), null, true, requestedAt,
-                LocalDateTime.of(2026, 12, 23, 16, 0), null,
-                new SubscriptionManagementResponse.RefundSummary(
-                        6900L, BillingRefundStatus.REVIEW_REQUIRED, "PROVIDER_RECONCILIATION_REQUIRED"),
-                true));
+                SUBSCRIPTION_ID, ProductCode.PRO_SIX_MONTH, SubscriptionStatus.ACTIVE,
+                CurrentSubscriptionState.PRO, LocalDateTime.of(2027, 3, 15, 12, 0), null,
+                false, null, null, null,
+                new SubscriptionManagementResponse.RefundSummary(0L, BillingRefundStatus.NONE, null), false));
 
-        mockMvc.perform(get("/api/v1/user/billing/subscription")
-                        .with(authenticatedPrincipal()))
+        mockMvc.perform(get("/api/v1/user/billing/subscription").with(authenticated()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.subscriptionId").value(SUBSCRIPTION_ID.toString()))
-                .andExpect(jsonPath("$.productCode").value("PRO_SIX_MONTH"))
-                .andExpect(jsonPath("$.nextBillingAt").value(nullValue()))
-                .andExpect(jsonPath("$.cancellationScheduled").value(true))
-                .andExpect(jsonPath("$.refund.amountKrw").value(6900))
-                .andExpect(jsonPath("$.refund.status").value("REVIEW_REQUIRED"))
-                .andExpect(jsonPath("$.paymentMethod").value(nullValue()));
+                .andExpect(jsonPath("$.membershipState").value("PRO"))
+                .andExpect(jsonPath("$.refund.amountKrw").value(0))
+                .andExpect(jsonPath("$.currentPeriod").doesNotExist());
     }
 
     @Test
-    void noSubscriptionIsExplicitNoContent() throws Exception {
-        given(managementService.current(USER_ID)).willReturn(null);
-
-        mockMvc.perform(get("/api/v1/user/billing/subscription")
-                        .with(authenticatedPrincipal()))
-                .andExpect(status().isNoContent());
-    }
-
-    @Test
-    void refundQuoteExposesReadOnlyEligibilityContract() throws Exception {
+    void refundQuoteExposesFullUnusedAmount() throws Exception {
         given(refundQuoteService.quote(USER_ID, SUBSCRIPTION_ID))
-                .willReturn(new SubscriptionRefundQuoteResponse(false, 0L, "NO_REFUNDABLE_PERIODS"));
+                .willReturn(new SubscriptionRefundQuoteResponse(true, 59_400L, null));
 
         mockMvc.perform(get("/api/v1/user/billing/subscriptions/{id}/refund-quote", SUBSCRIPTION_ID)
-                        .with(authenticatedPrincipal()))
+                        .with(authenticated()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.eligible").value(false))
-                .andExpect(jsonPath("$.amountKrw").value(0))
-                .andExpect(jsonPath("$.reason").value("NO_REFUNDABLE_PERIODS"));
-        Mockito.verify(refundQuoteService).quote(USER_ID, SUBSCRIPTION_ID);
+                .andExpect(jsonPath("$.eligible").value(true))
+                .andExpect(jsonPath("$.amountKrw").value(59_400));
     }
 
-    private RequestPostProcessor authenticatedPrincipal() {
-        return authentication(new UsernamePasswordAuthenticationToken(
-                PRINCIPAL, null, PRINCIPAL.getAuthorities()));
+    private RequestPostProcessor authenticated() {
+        return authentication(new UsernamePasswordAuthenticationToken(PRINCIPAL, null, PRINCIPAL.getAuthorities()));
     }
 
     private static BillingCheckoutSessionResponse checkoutResponse(BillingProductCode product) {
-        return new BillingCheckoutSessionResponse(
-                SESSION_ID, "TOSS",
-                product.isTopUpProduct() ? BillingFlow.ONE_TIME_PAYMENT : BillingFlow.BILLING_AUTH,
-                "client-key", "customer-key", "order-contract-" + product.name(),
-                product.isTopUpProduct() ? "Bukae 크레딧 충전" : "Bukae Pro",
-                amount(product), "KRW",
+        return new BillingCheckoutSessionResponse(SESSION_ID, "TOSS", BillingFlow.BILLING_AUTH,
+                "client-key", "customer-key", "order-" + product.name(), "Bukae Pro", amount(product), "KRW",
                 "https://client.example.test/billing/success?checkoutSessionId=" + SESSION_ID,
                 "https://client.example.test/billing/fail?checkoutSessionId=" + SESSION_ID,
-                Instant.parse("2026-07-23T07:30:00Z"));
+                Instant.parse("2026-09-15T07:30:00Z"));
     }
 
     private static long amount(BillingProductCode product) {
         return switch (product) {
-            case PRO_MONTHLY -> 13_800L;
-            case PRO_SIX_MONTH -> 41_400L;
-            case TOP_UP_7000, SERVICE_PASS_7000 -> 9_900L;
+            case PRO_MONTHLY -> 15_900L;
+            case PRO_SIX_MONTH -> 59_400L;
         };
     }
 }

@@ -10,7 +10,6 @@ public record SubscriptionPurchaseResponse(
         UUID subscriptionId,
         ProductCode productCode,
         PaymentTransactionStatus status,
-        long amountKrw,
-        long grantedCredits
+        long amountKrw
 ) {
 }

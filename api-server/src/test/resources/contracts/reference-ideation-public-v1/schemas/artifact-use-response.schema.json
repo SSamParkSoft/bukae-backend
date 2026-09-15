@@ -1,0 +1,1 @@
+{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:bukae:reference-ideation-public-v1:artifact-use-response","type":"object","additionalProperties":false,"properties":{"commonAnalysisId":{"type":"string","format":"uuid"},"artifactType":{"enum":["PROMPT","REPORT"]},"allowed":{"const":true}},"required":["commonAnalysisId","artifactType","allowed"]}

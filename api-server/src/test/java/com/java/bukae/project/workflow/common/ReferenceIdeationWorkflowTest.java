@@ -103,13 +103,13 @@ class ReferenceIdeationWorkflowTest {
         public CommonReferenceAnalysisFailureAck recordReferenceIdeationFailure(Map<String, Object> request) {
             failureCount.incrementAndGet();
             return new CommonReferenceAnalysisFailureAck(CommonReferenceAnalysisTemporalContract.FAILURE_ACK_VERSION,
-                    UUID.fromString(String.valueOf(request.get("commonAnalysisId"))), "FAILED", "NOT_APPLICABLE",
+                    UUID.fromString(String.valueOf(request.get("commonAnalysisId"))), "FAILED", "FAILED",
                     LocalDateTime.now(), null, null);
         }
 
         private static CommonReferenceAnalysisPersistenceAck ack(Map<String, Object> request, String contract, String status) {
             return new CommonReferenceAnalysisPersistenceAck(CommonReferenceAnalysisTemporalContract.PERSISTENCE_ACK_VERSION,
-                    contract, UUID.fromString(String.valueOf(request.get("commonAnalysisId"))), status, "NOT_APPLICABLE",
+                    contract, UUID.fromString(String.valueOf(request.get("commonAnalysisId"))), status, "COMPLETED",
                     UUID.randomUUID(), LocalDateTime.now(), null, null);
         }
 

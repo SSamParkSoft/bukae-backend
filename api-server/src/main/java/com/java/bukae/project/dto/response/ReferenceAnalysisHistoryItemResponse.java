@@ -18,8 +18,8 @@ public record ReferenceAnalysisHistoryItemResponse(
         LocalDateTime createdAt,
         LocalDateTime updatedAt,
         List<UUID> categoryIds,
-        boolean promptUnlocked,
-        boolean reportUnlocked
+        boolean promptAvailable,
+        boolean reportAvailable
 ) {
     public ReferenceAnalysisHistoryItemResponse(
             UUID referenceAnalysisId, UUID sourceId, String title, String platform, String platformVideoId,
@@ -30,6 +30,10 @@ public record ReferenceAnalysisHistoryItemResponse(
     }
 
     public static ReferenceAnalysisHistoryItemResponse from(ReferenceAnalysis analysis) {
+        return from(analysis, false);
+    }
+
+    public static ReferenceAnalysisHistoryItemResponse from(ReferenceAnalysis analysis, boolean proArtifactsAvailable) {
         return new ReferenceAnalysisHistoryItemResponse(
                 analysis.getReferenceAnalysisId(),
                 analysis.getSourceId(),
@@ -40,8 +44,8 @@ public record ReferenceAnalysisHistoryItemResponse(
                 analysis.getCreatedAt(),
                 analysis.getUpdatedAt(),
                 analysis.getCategories().stream().map(category -> category.getCategoryId()).toList(),
-                analysis.isPromptUnlocked(),
-                analysis.isReportUnlocked()
+                proArtifactsAvailable,
+                proArtifactsAvailable
         );
     }
 }

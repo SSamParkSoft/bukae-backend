@@ -10,7 +10,8 @@ import com.java.bukae.project.service.ReferenceAnalysisDispatchService;
 import com.java.bukae.project.workflow.ProjectWorkflowStartResult;
 import com.java.bukae.project.workflow.ReferenceAnalysisDispatchReadiness;
 import com.java.bukae.project.workflow.TemporalWorkflowProperties;
-import com.java.bukae.user.service.credit.CreditService;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.service.plan.PlanAccessService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -41,7 +42,8 @@ class ReferenceAnalysisDispatchServiceTest {
     @Mock private ReferenceAnalysisDispatchRepository dispatchRepository;
     @Mock private ReferenceAnalysisRepository referenceAnalysisRepository;
     @Mock private ReferenceAnalysisTemporalGateway temporalGateway;
-    @Mock private CreditService creditService;
+    @Mock private AccountLifecycleFence accountLifecycleFence;
+    @Mock private PlanAccessService planAccessService;
     @Spy private ObjectMapper objectMapper = new ObjectMapper();
     private TestTransactionManager transactionManager;
     private ReferenceAnalysisDispatchService service;
@@ -55,7 +57,8 @@ class ReferenceAnalysisDispatchServiceTest {
                 temporalGateway,
                 objectMapper,
                 transactionManager,
-                creditService,
+                accountLifecycleFence,
+                planAccessService,
                 readiness(true)
         );
     }
@@ -183,7 +186,11 @@ class ReferenceAnalysisDispatchServiceTest {
     void dispatchById_usesRequiresNewForClaimAndSuccessfulStateWrite() {
         UUID dispatchId = UUID.randomUUID();
         ReferenceAnalysisDispatch dispatch = dispatchFor(UUID.randomUUID());
+        ReferenceAnalysis analysis = analysisFor(dispatch);
+        given(dispatchRepository.findById(dispatchId)).willReturn(Optional.of(dispatch));
         given(dispatchRepository.findByIdForUpdate(dispatchId)).willReturn(Optional.of(dispatch));
+        given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserIdForUpdate(
+                dispatch.getReferenceAnalysisId(), dispatch.getUserId())).willReturn(Optional.of(analysis));
         given(temporalGateway.startWorkflow(any()))
                 .willReturn(ProjectWorkflowStartResult.started(dispatch.getWorkflowId(), "run-1"));
         ReflectionTestUtils.setField(service, "enabled", true);
@@ -209,7 +216,7 @@ class ReferenceAnalysisDispatchServiceTest {
         ReferenceAnalysisDispatchReadiness blocked = new ReferenceAnalysisDispatchReadiness(properties);
         service = new ReferenceAnalysisDispatchService(
                 dispatchRepository, referenceAnalysisRepository, temporalGateway,
-                objectMapper, transactionManager, creditService, blocked);
+                objectMapper, transactionManager, accountLifecycleFence, planAccessService, blocked);
 
         service.dispatchById(dispatchId);
 
@@ -221,7 +228,11 @@ class ReferenceAnalysisDispatchServiceTest {
     void dispatchById_usesRequiresNewForClaimAndFailureStateWrite() {
         UUID dispatchId = UUID.randomUUID();
         ReferenceAnalysisDispatch dispatch = dispatchFor(UUID.randomUUID());
+        ReferenceAnalysis analysis = analysisFor(dispatch);
+        given(dispatchRepository.findById(dispatchId)).willReturn(Optional.of(dispatch));
         given(dispatchRepository.findByIdForUpdate(dispatchId)).willReturn(Optional.of(dispatch));
+        given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserIdForUpdate(
+                dispatch.getReferenceAnalysisId(), dispatch.getUserId())).willReturn(Optional.of(analysis));
         given(temporalGateway.startWorkflow(any()))
                 .willThrow(new IllegalStateException("Temporal unavailable"));
         ReflectionTestUtils.setField(service, "enabled", true);
@@ -259,6 +270,20 @@ class ReferenceAnalysisDispatchServiceTest {
                 "reference-analysis:" + referenceAnalysisId,
                 input
         );
+    }
+
+    private ReferenceAnalysis analysisFor(ReferenceAnalysisDispatch dispatch) {
+        return ReferenceAnalysis.builder()
+                .referenceAnalysisId(dispatch.getReferenceAnalysisId())
+                .userId(dispatch.getUserId())
+                .sourceId(UUID.randomUUID())
+                .sourceUrl("https://youtu.be/video")
+                .platform("YOUTUBE")
+                .platformVideoId("video")
+                .title("title")
+                .idempotencyKey(dispatch.getIdempotencyKey())
+                .categories(Set.of())
+                .build();
     }
 
     private static class TestTransactionManager extends AbstractPlatformTransactionManager {

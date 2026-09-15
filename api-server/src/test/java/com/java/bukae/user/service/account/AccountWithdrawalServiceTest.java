@@ -8,17 +8,14 @@ import com.java.bukae.user.entity.account.UserStatus;
 import com.java.bukae.user.entity.account.AccountIdentityTombstone;
 import com.java.bukae.user.entity.account.AccountWithdrawalCleanup;
 import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
-import com.java.bukae.user.entity.purchase.TopUpPurchaseStatus;
 import com.java.bukae.user.entity.subscription.SubscriptionStatus;
 import com.java.bukae.user.repository.account.UserRepository;
 import com.java.bukae.user.repository.account.AccountIdentityTombstoneRepository;
 import com.java.bukae.user.repository.account.AccountWithdrawalCleanupRepository;
 import com.java.bukae.user.repository.billing.PaymentTransactionRepository;
-import com.java.bukae.user.repository.credit.CreditBucketRepository;
-import com.java.bukae.user.repository.credit.CreditEventRepository;
-import com.java.bukae.user.repository.purchase.TopUpPurchaseRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import com.java.bukae.user.service.auth.RefreshSessionService;
+import com.java.bukae.user.service.plan.PlanAccessService;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -58,23 +55,16 @@ class AccountWithdrawalServiceTest {
             EnumSet.of(PaymentTransactionStatus.REFUND_PENDING, PaymentTransactionStatus.REVIEW_REQUIRED);
     private static final Collection<PaymentTransactionStatus> CREATED_PAYMENT_STATUSES =
             EnumSet.of(PaymentTransactionStatus.CREATED);
-    private static final Collection<TopUpPurchaseStatus> REFUND_TOP_UP_STATUSES =
-            EnumSet.of(TopUpPurchaseStatus.REFUND_PENDING, TopUpPurchaseStatus.REVIEW_REQUIRED);
-    private static final Collection<TopUpPurchaseStatus> CREATED_TOP_UP_STATUSES =
-            EnumSet.of(TopUpPurchaseStatus.CREATED);
     @Mock private UserRepository userRepository;
     @Mock private SubscriptionRepository subscriptionRepository;
     @Mock private PaymentTransactionRepository paymentTransactionRepository;
-    @Mock private TopUpPurchaseRepository topUpPurchaseRepository;
     @Mock private ProjectWorkflowOutboxRepository projectWorkflowOutboxRepository;
-    @Mock private CreditEventRepository creditEventRepository;
     @Mock private AccountLifecycleFence lifecycleFence;
     @Mock private AccountIdentityHasher identityHasher;
     @Mock private AccountIdentityTombstoneRepository tombstoneRepository;
     @Mock private AccountWithdrawalCleanupRepository cleanupRepository;
-    @Mock private AccountWithdrawalCreditService withdrawalCreditService;
     @Mock private RefreshSessionService refreshSessionService;
-    @Mock private CreditBucketRepository creditBucketRepository;
+    @Mock private PlanAccessService planAccessService;
     @Mock private EntityManager entityManager;
 
     private AccountWithdrawalService service;
@@ -84,10 +74,8 @@ class AccountWithdrawalServiceTest {
     void setUp() {
         service = new AccountWithdrawalService(
                 userRepository, subscriptionRepository, paymentTransactionRepository,
-                topUpPurchaseRepository, projectWorkflowOutboxRepository,
-                creditEventRepository, lifecycleFence, identityHasher, tombstoneRepository,
-                cleanupRepository, withdrawalCreditService, refreshSessionService,
-                creditBucketRepository, entityManager);
+                projectWorkflowOutboxRepository, planAccessService, lifecycleFence, identityHasher,
+                tombstoneRepository, cleanupRepository, refreshSessionService, entityManager);
         userId = UUID.randomUUID();
     }
 
@@ -102,8 +90,6 @@ class AccountWithdrawalServiceTest {
         verify(subscriptionRepository).existsByUserIdAndStatusIn(userId, REFUND_SUBSCRIPTION_STATUSES);
         verify(paymentTransactionRepository).existsByUserIdAndStatusIn(userId, REFUND_PAYMENT_STATUSES);
         verify(paymentTransactionRepository).existsByUserIdAndStatusIn(userId, CREATED_PAYMENT_STATUSES);
-        verify(topUpPurchaseRepository).existsByUserIdAndStatusIn(userId, REFUND_TOP_UP_STATUSES);
-        verify(topUpPurchaseRepository).existsByUserIdAndStatusIn(userId, CREATED_TOP_UP_STATUSES);
     }
 
     @ParameterizedTest(name = "subscription {0} is an active blocker")
@@ -130,18 +116,9 @@ class AccountWithdrawalServiceTest {
                 given(paymentTransactionRepository.existsByUserIdAndStatusIn(
                         userId, REFUND_PAYMENT_STATUSES)).willReturn(true);
             }
-            case "topup" -> {
-                given(subscriptionRepository.existsByUserIdAndStatusIn(userId, REFUND_SUBSCRIPTION_STATUSES))
-                        .willReturn(false);
-                given(paymentTransactionRepository.existsByUserIdAndStatusIn(userId, REFUND_PAYMENT_STATUSES))
-                        .willReturn(false);
-                given(topUpPurchaseRepository.existsByUserIdAndStatusIn(
-                        userId, REFUND_TOP_UP_STATUSES)).willReturn(true);
-            }
             default -> throw new IllegalArgumentException(source);
         }
         given(paymentTransactionRepository.existsByUserIdAndStatusIn(userId, CREATED_PAYMENT_STATUSES)).willReturn(false);
-        given(topUpPurchaseRepository.existsByUserIdAndStatusIn(userId, CREATED_TOP_UP_STATUSES)).willReturn(false);
 
         WithdrawalCheckResponse result = service.check(userId);
 
@@ -149,24 +126,30 @@ class AccountWithdrawalServiceTest {
         assertThat(statusName).isIn("REFUND_PENDING", "REVIEW_REQUIRED");
     }
 
-    @ParameterizedTest(name = "{0} CREATED is a payment blocker")
-    @MethodSource("paymentSources")
-    void check_reportsCreatedPaymentStatuses(String source) {
-        given(subscriptionRepository.existsByUserIdAndStatusIn(userId, ACTIVE_STATUSES)).willReturn(false);
-        given(subscriptionRepository.existsByUserIdAndStatusIn(userId, REFUND_SUBSCRIPTION_STATUSES)).willReturn(false);
-        given(paymentTransactionRepository.existsByUserIdAndStatusIn(userId, REFUND_PAYMENT_STATUSES)).willReturn(false);
-        given(topUpPurchaseRepository.existsByUserIdAndStatusIn(userId, REFUND_TOP_UP_STATUSES)).willReturn(false);
-        if ("payment".equals(source)) {
-            given(paymentTransactionRepository.existsByUserIdAndStatusIn(
-                    userId, CREATED_PAYMENT_STATUSES)).willReturn(true);
-        } else {
-            given(topUpPurchaseRepository.existsByUserIdAndStatusIn(
-                    userId, CREATED_TOP_UP_STATUSES)).willReturn(true);
-        }
+    @Test
+    void check_reportsCreatedPayment() {
+        given(paymentTransactionRepository.existsByUserIdAndStatusIn(userId, REFUND_PAYMENT_STATUSES))
+                .willReturn(false);
+        given(paymentTransactionRepository.existsByUserIdAndStatusIn(userId, CREATED_PAYMENT_STATUSES))
+                .willReturn(true);
+        assertThat(service.check(userId).blockers()).extracting("code")
+                .containsExactly("PAYMENT_IN_PROGRESS");
+    }
 
-        WithdrawalCheckResponse result = service.check(userId);
+    @Test
+    void withdraw_blocksInFlightTrialUnderAccountFence() {
+        User user = User.builder().id(userId).status(UserStatus.ACTIVE).build();
+        given(userRepository.findByIdForUpdate(userId)).willReturn(Optional.of(user));
+        given(planAccessService.hasInFlight(userId)).willReturn(true);
 
-        assertThat(result.blockers()).extracting("code").containsExactly("PAYMENT_IN_PROGRESS");
+        assertThat(service.withdraw(userId).blockers()).extracting("code")
+                .containsExactly("PLAN_OPERATION_IN_PROGRESS");
+        InOrder order = inOrder(lifecycleFence, userRepository, planAccessService);
+        order.verify(lifecycleFence).lock(userId);
+        order.verify(userRepository).findByIdForUpdate(userId);
+        order.verify(planAccessService).hasInFlight(userId);
+        assertThat(user.getStatus()).isEqualTo(UserStatus.ACTIVE);
+        verify(refreshSessionService, never()).revokeAllForUser(userId);
     }
 
     @Test
@@ -188,13 +171,13 @@ class AccountWithdrawalServiceTest {
         given(subscriptionRepository.existsByUserIdAndStatusIn(userId, REFUND_SUBSCRIPTION_STATUSES)).willReturn(true);
         given(paymentTransactionRepository.existsByUserIdAndStatusIn(userId, CREATED_PAYMENT_STATUSES)).willReturn(true);
         given(projectWorkflowOutboxRepository.existsDispatchingByUserId(userId)).willReturn(true);
-        given(creditEventRepository.existsReservationInProgressByUserId(userId)).willReturn(true);
+        given(planAccessService.hasInFlight(userId)).willReturn(true);
 
         WithdrawalCheckResponse result = service.check(userId);
 
         assertThat(result.blockers()).extracting("code").containsExactly(
                 "ACTIVE_SUBSCRIPTION", "REFUND_IN_PROGRESS", "PAYMENT_IN_PROGRESS",
-                "PROJECT_IN_PROGRESS", "CREDIT_RESERVATION_IN_PROGRESS");
+                "PROJECT_IN_PROGRESS", "PLAN_OPERATION_IN_PROGRESS");
     }
 
     @Test
@@ -226,7 +209,6 @@ class AccountWithdrawalServiceTest {
                 .provider("google").providerId("subject").build();
         given(userRepository.findByIdForUpdate(userId)).willReturn(Optional.of(user));
         given(identityHasher.hash("google", "subject")).willReturn("hash");
-        given(creditBucketRepository.existsByGrantKey("beta:v1:" + userId)).willReturn(false);
         given(tombstoneRepository.findByProviderAndProviderSubjectHash("google", "hash"))
                 .willReturn(Optional.empty());
         given(cleanupRepository.findByUserId(userId)).willReturn(Optional.empty());
@@ -236,14 +218,13 @@ class AccountWithdrawalServiceTest {
         assertThat(result.allowed()).isTrue();
         assertThat(user.getStatus()).isEqualTo(UserStatus.WITHDRAWN);
         InOrder order = inOrder(projectWorkflowOutboxRepository, identityHasher,
-                tombstoneRepository, withdrawalCreditService, refreshSessionService,
+                tombstoneRepository, refreshSessionService,
                 cleanupRepository, entityManager);
         order.verify(projectWorkflowOutboxRepository)
                 .deadLetterPendingOrFailedByUserId(userId, "owner_withdrawn");
         order.verify(identityHasher).hash("google", "subject");
         order.verify(tombstoneRepository).findByProviderAndProviderSubjectHash("google", "hash");
         order.verify(tombstoneRepository).save(any(AccountIdentityTombstone.class));
-        order.verify(withdrawalCreditService).close(eq(userId), any());
         order.verify(refreshSessionService).revokeAllForUser(userId);
         order.verify(cleanupRepository).findByUserId(userId);
         order.verify(cleanupRepository).save(any(AccountWithdrawalCleanup.class));
@@ -251,7 +232,7 @@ class AccountWithdrawalServiceTest {
     }
 
     @Test
-    void withdraw_reusesExistingTombstoneWithoutIdentityConflictAndMergesBetaGrantMonotonically() {
+    void withdraw_reusesExistingTombstoneWithoutIdentityConflict() {
         UUID previousUserId = UUID.randomUUID();
         User user = User.builder().id(userId).status(UserStatus.ACTIVE)
                 .provider("google").providerId("subject").build();
@@ -260,7 +241,6 @@ class AccountWithdrawalServiceTest {
                 .provider("google")
                 .providerSubjectHash("hash")
                 .withdrawnUserId(previousUserId)
-                .betaGranted(true)
                 .createdAt(Instant.now().minusSeconds(10))
                 .updatedAt(Instant.now().minusSeconds(10))
                 .build();
@@ -273,37 +253,14 @@ class AccountWithdrawalServiceTest {
         assertThat(service.withdraw(userId).allowed()).isTrue();
 
         assertThat(tombstone.getWithdrawnUserId()).isEqualTo(userId);
-        assertThat(tombstone.isBetaGranted()).isTrue();
         assertThat(tombstone.getUpdatedAt()).isAfter(tombstone.getCreatedAt());
         verify(tombstoneRepository).save(tombstone);
     }
 
-    @Test
-    void tombstoneReuseNeverLowersBetaGrantFlag() {
-        Instant now = Instant.now();
-        AccountIdentityTombstone tombstone = AccountIdentityTombstone.builder()
-                .tombstoneId(UUID.randomUUID())
-                .provider("google")
-                .providerSubjectHash("hash")
-                .withdrawnUserId(UUID.randomUUID())
-                .betaGranted(false)
-                .createdAt(now.minusSeconds(1))
-                .updatedAt(now.minusSeconds(1))
-                .build();
-
-        tombstone.reuseForWithdrawal(UUID.randomUUID(), true, now);
-        tombstone.reuseForWithdrawal(UUID.randomUUID(), false, now.plusSeconds(1));
-
-        assertThat(tombstone.isBetaGranted()).isTrue();
-    }
-
     private static Stream<Arguments> refundSources() {
-        return Stream.of("subscription", "payment", "topup")
+        return Stream.of("subscription", "payment")
                 .flatMap(source -> Stream.of("REFUND_PENDING", "REVIEW_REQUIRED")
                         .map(status -> Arguments.of(source, status)));
     }
 
-    private static Stream<String> paymentSources() {
-        return Stream.of("payment", "topup");
-    }
 }

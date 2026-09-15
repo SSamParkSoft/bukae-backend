@@ -2,11 +2,11 @@ package com.java.bukae.project.controller;
 
 import com.java.bukae.project.dto.request.CreateReferenceAnalysisRequest;
 import com.java.bukae.project.dto.request.CreateReferencePromptRequest;
-import com.java.bukae.project.dto.request.ReferenceArtifactUnlockRequest;
+import com.java.bukae.project.dto.request.ReferenceArtifactUseRequest;
 import com.java.bukae.project.dto.response.ReferenceAnalysisHistoryPageResponse;
 import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
 import com.java.bukae.project.dto.response.ReferencePromptResponse;
-import com.java.bukae.project.dto.response.ReferenceArtifactUnlockResponse;
+import com.java.bukae.project.dto.response.ReferenceArtifactUseResponse;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.service.ReferenceIntelligenceService;
 import com.java.bukae.security.principal.UserPrincipal;
@@ -49,14 +49,14 @@ public class ReferenceIntelligenceController {
         return ResponseEntity.ok(referenceIntelligenceService.getIndividual(principal.getId(), referenceAnalysisId));
     }
 
-    @PostMapping("/{referenceAnalysisId}/artifacts/unlock")
-    public ResponseEntity<ReferenceArtifactUnlockResponse> unlockArtifact(
+    @PostMapping("/{referenceAnalysisId}/artifacts/use")
+    public ResponseEntity<ReferenceArtifactUseResponse> useArtifact(
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable UUID referenceAnalysisId,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
-            @Valid @RequestBody ReferenceArtifactUnlockRequest request
+            @Valid @RequestBody ReferenceArtifactUseRequest request
     ) {
-        return ResponseEntity.ok(referenceIntelligenceService.unlockArtifact(
+        return ResponseEntity.ok(referenceIntelligenceService.useArtifact(
                 principal.getId(), referenceAnalysisId, request, idempotencyKey));
     }
 

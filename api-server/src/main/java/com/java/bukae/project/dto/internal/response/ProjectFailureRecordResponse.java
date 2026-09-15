@@ -7,8 +7,6 @@ public record ProjectFailureRecordResponse(
         UUID projectId,
         UUID benchmarkSubmissionId,
         String projectStatus,
-        String submissionStatus,
-        String creditStatus,
-        long releasedAmount
+        String submissionStatus
 ) {
 }

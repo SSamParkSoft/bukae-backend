@@ -23,6 +23,6 @@ class UserWithdrawalTest {
         user.withdraw(Instant.parse("2026-07-17T00:00:00Z"));
 
         assertThat(user.getStatus()).isEqualTo(UserStatus.WITHDRAWN);
-        assertThat(user.isBetaInitialGrantEligible()).isFalse();
+        assertThat(user.isBetaTrialEligible()).isFalse();
     }
 }

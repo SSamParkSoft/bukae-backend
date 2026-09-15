@@ -14,6 +14,10 @@ import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
 import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowPrepareReferenceTemplateSignal;
+import com.java.bukae.user.entity.plan.PlanOperationType;
+import com.java.bukae.user.entity.plan.PlanResourceType;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.service.plan.PlanAccessService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +36,8 @@ public class ProjectReferenceTemplatePreparationService {
     private final BenchmarkAnalysisRepository benchmarkAnalysisRepository;
     private final ReferenceTemplatePreparationRepository preparationRepository;
     private final ProjectWorkflowOutboxService projectWorkflowOutboxService;
+    private final AccountLifecycleFence lifecycleFence;
+    private final PlanAccessService planAccessService;
 
     @Transactional
     public ReferenceTemplatePreparationResponse createPreparation(
@@ -39,6 +45,7 @@ public class ProjectReferenceTemplatePreparationService {
             UUID userId,
             CreateReferenceTemplatePreparationRequest request
     ) {
+        lifecycleFence.lockActive(userId);
         Project project = findOwnedProjectOrThrow(projectId, userId);
         BenchmarkAnalysis benchmarkAnalysis = resolveCompletedBenchmarkAnalysis(projectId, request);
         String scriptSourceChoice = resolveScriptSourceChoice(request);
@@ -68,6 +75,14 @@ public class ProjectReferenceTemplatePreparationService {
                 requestPayload
         );
         preparation.markPreparing();
+        planAccessService.admit(
+                userId,
+                PlanOperationType.REFERENCE_TEMPLATE,
+                preparation.getPreparationId(),
+                PlanResourceType.PROJECT,
+                projectId,
+                true
+        );
         preparationRepository.save(preparation);
 
         projectWorkflowOutboxService.enqueue(new ProjectWorkflowPrepareReferenceTemplateSignal(

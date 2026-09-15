@@ -35,7 +35,7 @@ public class SubscriptionCancellationService {
     public Subscription cancel(UUID userId) {
         if (userId == null) throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         lifecycleFence.requireActiveForAccountMutation(userId);
-        Subscription subscription = subscriptionRepository.findTopUpQualifyingByUserIdForUpdate(userId)
+        Subscription subscription = subscriptionRepository.findLatestCancellableByUserIdForUpdate(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         if (subscription.getStatus() == SubscriptionStatus.CANCEL_SCHEDULED) return subscription;
         assertNoRenewalInFlight(subscription.getSubscriptionId());

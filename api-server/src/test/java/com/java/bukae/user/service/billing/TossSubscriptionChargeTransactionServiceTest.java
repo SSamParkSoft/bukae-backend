@@ -50,7 +50,7 @@ class TossSubscriptionChargeTransactionServiceTest {
         lifecycleFence = mock(AccountLifecycleFence.class);
         service = new TossSubscriptionChargeTransactionService(
                 sessionRepository, paymentMethodRepository, transactionRepository, subscriptionRepository,
-                mock(BillingKeyCipher.class), new CreditPolicyCatalogV1(), lifecycleFence,
+                mock(BillingKeyCipher.class), lifecycleFence,
                 Clock.fixed(NOW, ApplicationClockConfig.SEOUL_ZONE));
     }
 
@@ -111,7 +111,6 @@ class TossSubscriptionChargeTransactionServiceTest {
 
         assertThat(result.outcome()).isEqualTo(TossSubscriptionChargeTransactionService.ClaimOutcome.PAID);
         assertThat(result.subscriptionId()).isEqualTo(subscriptionId);
-        assertThat(result.grantedCredits()).isEqualTo(7_000L);
     }
 
     private BillingCheckoutSession session(BillingCheckoutStatus status) {

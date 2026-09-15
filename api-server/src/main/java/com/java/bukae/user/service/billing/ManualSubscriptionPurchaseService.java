@@ -9,9 +9,7 @@ import com.java.bukae.user.entity.billing.BillingProductCode;
 import com.java.bukae.user.entity.billing.PaymentTransaction;
 import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
 import com.java.bukae.user.entity.subscription.ProductCode;
-import com.java.bukae.user.entity.subscription.SubscriptionPeriod;
 import com.java.bukae.user.repository.billing.PaymentTransactionRepository;
-import com.java.bukae.user.service.credit.CreditLedgerService;
 import com.java.bukae.user.service.payment.ManualPaymentAdapter;
 import com.java.bukae.user.service.payment.PaymentPort;
 import com.java.bukae.user.service.payment.PaymentSnapshot;
@@ -36,12 +34,11 @@ public class ManualSubscriptionPurchaseService {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
     private final BillingProperties billingProperties;
-    private final CreditPolicyCatalogV1 catalog;
+    private final SubscriptionProductCatalog catalog;
     private final PaymentTransactionRepository transactionRepository;
     private final PaymentPort paymentPort;
     private final ManualPaymentAdapter manualPaymentAdapter;
     private final LocalSubscriptionActivationService activationService;
-    private final CreditLedgerService creditLedgerService;
     private final Clock applicationClock;
     private final AccountLifecycleFence lifecycleFence;
 
@@ -55,7 +52,7 @@ public class ManualSubscriptionPurchaseService {
         existing.ifPresent(found -> {
             if (!found.getUserId().equals(userId)
                     || found.getProductCode() != billingProductCode(productCode)) {
-                throw new BusinessException(ErrorCode.CREDIT_IDEMPOTENCY_CONFLICT);
+                throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
             }
         });
 
@@ -73,7 +70,7 @@ public class ManualSubscriptionPurchaseService {
                         .build()));
 
         if (transaction.getStatus() == PaymentTransactionStatus.PAID) {
-            return response(transaction, creditsOf(transaction.getProductCode()));
+            return response(transaction);
         }
         if (transaction.getStatus() != PaymentTransactionStatus.CREATED) {
             throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
@@ -93,20 +90,9 @@ public class ManualSubscriptionPurchaseService {
         }
 
         SubscriptionActivationResult activation = activationService.activate(userId, productCode);
-        SubscriptionPeriod firstPeriod = activation.periods().getFirst();
         LocalDateTime now = now();
-        creditLedgerService.grantPlan(
-                userId,
-                activation.subscription().getSubscriptionId(),
-                firstPeriod.getPeriodIndex(),
-                firstPeriod.getSubscriptionPeriodId(),
-                firstPeriod.getCreditAmount(),
-                firstPeriod.getPeriodEndAt(),
-                now);
-        firstPeriod.markGranted(now);
         transaction.markPaid(activation.subscription().getSubscriptionId(), now);
-
-        return response(transaction, firstPeriod.getCreditAmount());
+        return response(transaction);
     }
 
     private void requireManualPurchaseEnabled(UUID userId, ProductCode productCode, String idempotencyKey) {
@@ -125,37 +111,21 @@ public class ManualSubscriptionPurchaseService {
                 : catalog.proSixMonth().priceKrw();
     }
 
-    private long creditsOf(ProductCode productCode) {
-        return productCode == ProductCode.PRO_MONTHLY
-                ? catalog.proMonthly().monthlyCredits()
-                : catalog.proSixMonth().monthlyCredits();
-    }
-
-    private long creditsOf(BillingProductCode productCode) {
-        return productCode == BillingProductCode.PRO_MONTHLY
-                ? catalog.proMonthly().monthlyCredits()
-                : catalog.proSixMonth().monthlyCredits();
-    }
-
     private BillingProductCode billingProductCode(ProductCode productCode) {
         return BillingProductCode.valueOf(productCode.name());
     }
 
     private ProductCode subscriptionProductCode(BillingProductCode productCode) {
-        if (productCode.isTopUpProduct()) {
-            throw new IllegalStateException("top-up transaction cannot be returned as a subscription purchase");
-        }
         return ProductCode.valueOf(productCode.name());
     }
 
-    private SubscriptionPurchaseResponse response(PaymentTransaction transaction, long grantedCredits) {
+    private SubscriptionPurchaseResponse response(PaymentTransaction transaction) {
         return new SubscriptionPurchaseResponse(
                 transaction.getPaymentTransactionId(),
                 transaction.getSubscriptionId(),
                 subscriptionProductCode(transaction.getProductCode()),
                 transaction.getStatus(),
-                transaction.getAmountKrw(),
-                grantedCredits);
+                transaction.getAmountKrw());
     }
 
     private LocalDateTime now() {

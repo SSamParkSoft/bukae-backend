@@ -17,8 +17,8 @@ public record ReferenceIdeationResponse(
         CommonReferenceAnalysisStatus status,
         ReferenceAnalysisFailureResponse failure,
         Map<String, Object> result,
-        boolean promptUnlocked,
-        boolean reportUnlocked,
+        boolean promptAvailable,
+        boolean reportAvailable,
         LocalDateTime createdAt,
         LocalDateTime updatedAt
 ) {
@@ -28,11 +28,19 @@ public record ReferenceIdeationResponse(
                          String sourceUrl, String thumbnailUrl) { }
 
     public static ReferenceIdeationResponse from(CommonReferenceAnalysis analysis, List<Source> sources) {
+        return from(analysis, sources, false);
+    }
+
+    public static ReferenceIdeationResponse from(
+            CommonReferenceAnalysis analysis,
+            List<Source> sources,
+            boolean proArtifactsAvailable
+    ) {
         return new ReferenceIdeationResponse(SCHEMA_VERSION, analysis.getCommonAnalysisId(),
                 List.copyOf(analysis.getSourceIds()), sources == null ? List.of() : List.copyOf(sources),
                 analysis.getStatus(), failure(analysis),
                 analysis.getStatus() == CommonReferenceAnalysisStatus.COMPLETED ? analysis.getResultPayload() : null,
-                analysis.isPromptUnlocked(), analysis.isReportUnlocked(),
+                proArtifactsAvailable, proArtifactsAvailable,
                 analysis.getCreatedAt(), analysis.getUpdatedAt());
     }
 

@@ -9,6 +9,8 @@ import com.java.bukae.project.entity.ProjectPlatformType;
 import com.java.bukae.project.entity.ReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceAnalysisOriginType;
 import com.java.bukae.project.repository.ReferenceAnalysisRepository;
+import com.java.bukae.user.entity.plan.PlanResourceType;
+import com.java.bukae.user.service.plan.PlanAccessService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -28,6 +30,7 @@ public class ReferenceHistoryLeafNormalizer {
 
     private static final Pattern YOUTUBE_ID = Pattern.compile("(?:shorts/|embed/|live/|v=)([A-Za-z0-9_-]{3,})");
     private final ReferenceAnalysisRepository referenceAnalysisRepository;
+    private final PlanAccessService planAccessService;
 
     public ReferenceAnalysis normalizeProjectBenchmark(
             Project project,
@@ -47,7 +50,7 @@ public class ReferenceHistoryLeafNormalizer {
                 || submission.getSourceDurationSec() > 180) {
             throw invalid("benchmark duration이 올바르지 않습니다.");
         }
-        return referenceAnalysisRepository
+        ReferenceAnalysis snapshot = referenceAnalysisRepository
                 .findByUserIdAndOriginTypeAndOriginProjectIdAndOriginBenchmarkAnalysisId(
                         userId, ReferenceAnalysisOriginType.PROJECT_BENCHMARK,
                         project.getProjectId(), analysis.getBenchmarkAnalysisId())
@@ -64,6 +67,10 @@ public class ReferenceHistoryLeafNormalizer {
                         submission.getSourceDurationSec(),
                         "project-benchmark:" + project.getProjectId() + ":" + analysis.getBenchmarkAnalysisId()
                 )));
+        planAccessService.inheritProAccess(userId,
+                PlanResourceType.PROJECT, project.getProjectId(),
+                PlanResourceType.REFERENCE_ANALYSIS, snapshot.getReferenceAnalysisId());
+        return snapshot;
     }
 
     private Map<String, Object> normalizeResult(BenchmarkSubmission submission, BenchmarkAnalysis analysis, Project project) {

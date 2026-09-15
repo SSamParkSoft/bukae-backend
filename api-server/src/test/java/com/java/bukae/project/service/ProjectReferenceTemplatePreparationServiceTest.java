@@ -13,6 +13,10 @@ import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
 import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowPrepareReferenceTemplateSignal;
+import com.java.bukae.user.entity.plan.PlanOperationType;
+import com.java.bukae.user.entity.plan.PlanResourceType;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.service.plan.PlanAccessService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -47,12 +51,16 @@ class ProjectReferenceTemplatePreparationServiceTest {
     private ReferenceTemplatePreparationRepository preparationRepository;
     @Mock
     private ProjectWorkflowOutboxService projectWorkflowOutboxService;
+    @Mock
+    private AccountLifecycleFence lifecycleFence;
+    @Mock
+    private PlanAccessService planAccessService;
 
     @InjectMocks
     private ProjectReferenceTemplatePreparationService service;
 
     @Test
-    @DisplayName("템플릿 준비 생성은 durable preparation을 저장하고 workflow signal을 큐잉해야 한다")
+    @DisplayName("기존 Pro project의 템플릿 준비는 resource grant admission과 durable signal을 함께 저장해야 한다")
     void createPreparation_shouldPersistAndEnqueueWorkflowSignal() {
         UUID userId = UUID.randomUUID();
         Project project = Project.create(userId, "레퍼런스 템플릿");
@@ -86,6 +94,14 @@ class ProjectReferenceTemplatePreparationServiceTest {
                 ArgumentCaptor.forClass(ProjectWorkflowPrepareReferenceTemplateSignal.class);
         verify(preparationRepository).save(preparationCaptor.capture());
         verify(projectWorkflowOutboxService).enqueue(signalCaptor.capture());
+        verify(planAccessService).admit(
+                userId,
+                PlanOperationType.REFERENCE_TEMPLATE,
+                preparationCaptor.getValue().getPreparationId(),
+                PlanResourceType.PROJECT,
+                project.getProjectId(),
+                true
+        );
 
         assertThat(response.status()).isEqualTo(ReferenceTemplatePreparationStatus.PREPARING.name());
         assertThat(response.benchmarkAnalysisId()).isEqualTo(analysis.getBenchmarkAnalysisId());

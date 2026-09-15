@@ -14,9 +14,6 @@ import com.java.bukae.user.entity.billing.BillingProductCode;
 import com.java.bukae.user.repository.billing.BillingCheckoutSessionRepository;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
 import com.java.bukae.user.service.payment.BillingCustomerKeyFactory;
-import com.java.bukae.user.service.purchase.TopUpEligibilityService;
-import com.java.bukae.user.service.purchase.TopUpPurchaseApplicationService;
-import com.java.bukae.user.entity.subscription.Subscription;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,12 +32,10 @@ public class BillingCheckoutService {
 
     private final BillingProperties billingProperties;
     private final TossPaymentsProperties tossPaymentsProperties;
-    private final CreditPolicyCatalogV1 catalog;
+    private final SubscriptionProductCatalog catalog;
     private final BillingCheckoutSessionRepository sessionRepository;
     private final AccountLifecycleFence lifecycleFence;
     private final BillingCustomerKeyFactory customerKeyFactory;
-    private final TopUpEligibilityService topUpEligibilityService;
-    private final TopUpPurchaseApplicationService topUpPurchaseApplicationService;
     private final Clock applicationClock;
 
     @Transactional
@@ -63,11 +58,6 @@ public class BillingCheckoutService {
         Instant now = applicationClock.instant();
         LocalDateTime expiresAt = LocalDateTime.ofInstant(
                 now.plusSeconds(SESSION_TTL_SECONDS), ApplicationClockConfig.SEOUL_ZONE);
-        Subscription qualifyingSubscription = null;
-        if (productCode == BillingProductCode.TOP_UP_7000) {
-            qualifyingSubscription = topUpEligibilityService.requireEligibleForUpdate(
-                    userId, LocalDateTime.ofInstant(now, ApplicationClockConfig.SEOUL_ZONE));
-        }
         UUID checkoutSessionId = UUID.randomUUID();
         BillingCheckoutSession session = sessionRepository.save(BillingCheckoutSession.builder()
                 .checkoutSessionId(checkoutSessionId)
@@ -83,15 +73,6 @@ public class BillingCheckoutService {
                 .status(BillingCheckoutStatus.CREATED)
                 .expiresAt(expiresAt)
                 .build());
-        if (productCode.isTopUpProduct()) {
-            topUpPurchaseApplicationService.createForBillingCheckout(
-                    userId,
-                    productCode,
-                    qualifyingSubscription == null ? null : qualifyingSubscription.getSubscriptionId(),
-                    checkoutSessionId,
-                    session.getProviderOrderId(),
-                    LocalDateTime.ofInstant(now, ApplicationClockConfig.SEOUL_ZONE));
-        }
         return toSessionResponse(session);
     }
 
@@ -115,8 +96,7 @@ public class BillingCheckoutService {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
         if (productCode != BillingProductCode.PRO_MONTHLY
-                && productCode != BillingProductCode.PRO_SIX_MONTH
-                && !productCode.isTopUpProduct()) {
+                && productCode != BillingProductCode.PRO_SIX_MONTH) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
     }
@@ -156,16 +136,13 @@ public class BillingCheckoutService {
     }
 
     private BillingFlow flow(BillingProductCode productCode) {
-        return productCode.isTopUpProduct()
-                ? BillingFlow.ONE_TIME_PAYMENT : BillingFlow.BILLING_AUTH;
+        return BillingFlow.BILLING_AUTH;
     }
 
     private String orderName(BillingProductCode productCode) {
         return switch (productCode) {
             case PRO_MONTHLY -> "Bukae Pro 월간";
             case PRO_SIX_MONTH -> "Bukae Pro 6개월";
-            case TOP_UP_7000 -> "Bukae Pro 크레딧 7,000 충전";
-            case SERVICE_PASS_7000 -> "Bukae 서비스 이용권 23회";
         };
     }
 

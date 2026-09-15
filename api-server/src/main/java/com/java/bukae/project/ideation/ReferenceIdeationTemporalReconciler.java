@@ -7,6 +7,7 @@ import com.java.bukae.project.entity.CommonReferenceAnalysisStatus;
 import com.java.bukae.project.repository.CommonReferenceAnalysisDispatchRepository;
 import com.java.bukae.project.repository.CommonReferenceAnalysisRepository;
 import com.java.bukae.project.workflow.TemporalWorkflowProperties;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionRequest;
@@ -28,7 +29,7 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 /**
- * Reconciles only paid, non-terminal ideations whose Temporal execution has a
+ * Reconciles only admitted, non-terminal ideations whose Temporal execution has a
  * definitive terminal failure. Transport errors and missing executions remain
  * unresolved because they cannot prove that work did not complete.
  */
@@ -44,6 +45,7 @@ public class ReferenceIdeationTemporalReconciler {
     private final ObjectProvider<WorkflowServiceStubs> workflowServiceStubsProvider;
     private final TemporalWorkflowProperties temporalProperties;
     private final PlatformTransactionManager transactionManager;
+    private final AccountLifecycleFence accountLifecycleFence;
     private LocalDateTime sweepCutoff;
     private LocalDateTime lastCreatedAt;
     private UUID lastId;
@@ -57,7 +59,7 @@ public class ReferenceIdeationTemporalReconciler {
         WorkflowServiceStubs stubs = workflowServiceStubsProvider.getIfAvailable();
         if (stubs == null) return;
         if (sweepCutoff == null) sweepCutoff = LocalDateTime.now();
-        List<CommonReferenceAnalysis> candidates = analysisRepository.findTopPaidIdeationCandidates(
+        List<CommonReferenceAnalysis> candidates = analysisRepository.findTopAdmittedIdeationCandidates(
                 CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1,
                 List.of(CommonReferenceAnalysisStatus.QUEUED, CommonReferenceAnalysisStatus.ANALYZING,
                         CommonReferenceAnalysisStatus.PERSISTING),
@@ -89,6 +91,7 @@ public class ReferenceIdeationTemporalReconciler {
         if (status.isEmpty() || !isDefinitiveFailure(status.get())) return;
 
         newTransaction().executeWithoutResult(transactionStatus -> {
+            accountLifecycleFence.requireActiveForAccountMutation(candidate.getUserId());
             CommonReferenceAnalysis lockedAnalysis = analysisRepository
                     .findByCommonAnalysisIdAndUserIdForUpdate(candidate.getCommonAnalysisId(), candidate.getUserId())
                     .orElse(null);
@@ -104,8 +107,7 @@ public class ReferenceIdeationTemporalReconciler {
                     || !lockedDispatch.getWorkflowId().equals(dispatch.getWorkflowId())
                     || !dispatch.getLastRunId().equals(lockedDispatch.getLastRunId())
                     || !lockedDispatch.getRequestHash().equals(dispatch.getRequestHash())) return;
-            // Reuse the canonical callback fence and refund validator. The
-            // feature gate is intentionally not consulted for existing work.
+            // Reuse canonical callback and plan terminal fences.
             String failure = "EXPIRED";
             ideationService.recordIdeationFailure(
                     lockedAnalysis.getUserId(), lockedAnalysis.getCommonAnalysisId(), failure,

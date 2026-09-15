@@ -1,0 +1,92 @@
+package com.java.bukae.user.service.plan;
+
+import com.java.bukae.config.ApplicationClockConfig;
+import com.java.bukae.exception.BusinessException;
+import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.user.config.BillingProperties;
+import com.java.bukae.user.dto.plan.BetaTrial;
+import com.java.bukae.user.dto.plan.UserPlanResponse;
+import com.java.bukae.user.entity.billing.BillingProductCode;
+import com.java.bukae.user.entity.subscription.Subscription;
+import com.java.bukae.user.entity.subscription.SubscriptionStatus;
+import com.java.bukae.user.repository.account.UserRepository;
+import com.java.bukae.user.repository.subscription.SubscriptionRepository;
+import com.java.bukae.user.service.billing.SubscriptionProductCatalog;
+import com.java.bukae.user.service.subscription.CurrentSubscriptionState;
+import com.java.bukae.user.service.subscription.CurrentSubscriptionStateService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.util.Set;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class PlanQueryService {
+    private static final Set<SubscriptionStatus> DISPLAYED_STATUSES = Set.of(
+            SubscriptionStatus.ACTIVE,
+            SubscriptionStatus.CANCEL_SCHEDULED,
+            SubscriptionStatus.REFUND_PENDING,
+            SubscriptionStatus.REVIEW_REQUIRED);
+
+    private final UserRepository userRepository;
+    private final SubscriptionRepository subscriptionRepository;
+    private final CurrentSubscriptionStateService subscriptionStateService;
+    private final SubscriptionProductCatalog catalog;
+    private final BillingProperties billingProperties;
+    private final PlanAccessService planAccessService;
+    private final Clock applicationClock;
+
+    @Transactional(readOnly = true)
+    public UserPlanResponse get(UUID userId) {
+        if (userId == null) throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+        if (!userRepository.existsById(userId)) throw new BusinessException(ErrorCode.USER_NOT_FOUND);
+
+        LocalDateTime now = LocalDateTime.ofInstant(applicationClock.instant(), ApplicationClockConfig.SEOUL_ZONE);
+        CurrentSubscriptionState state = subscriptionStateService.state(userId, now);
+        Subscription subscription = subscriptionRepository
+                .findTopByUserIdAndStatusInOrderByServiceEndAtDesc(userId, DISPLAYED_STATUSES)
+                .orElse(null);
+        BetaTrial trial = planAccessService.trial(userId);
+        boolean pro = state == CurrentSubscriptionState.PRO;
+        boolean recovery = state == CurrentSubscriptionState.RECOVERY_PENDING;
+
+        return new UserPlanResponse(
+                state == CurrentSubscriptionState.BETA ? "beta" : "pro",
+                state,
+                state == CurrentSubscriptionState.BETA && billingProperties.purchaseEnabled(),
+                subscription == null ? null : subscription(subscription),
+                catalog(),
+                trial,
+                new UserPlanResponse.Entitlements(!recovery && (pro || trial.available() > 0), pro));
+    }
+
+    private UserPlanResponse.CurrentSubscription subscription(Subscription subscription) {
+        boolean scheduled = subscription.getStatus() == SubscriptionStatus.CANCEL_SCHEDULED;
+        return new UserPlanResponse.CurrentSubscription(
+                subscription.getSubscriptionId(),
+                subscription.getProductCode(),
+                subscription.getStatus(),
+                subscription.getTermMonths(),
+                subscription.getServiceStartAt(),
+                subscription.getServiceEndAt(),
+                scheduled,
+                subscription.getCancelRequestedAt(),
+                scheduled ? subscription.getServiceEndAt() : null);
+    }
+
+    private UserPlanResponse.Catalog catalog() {
+        SubscriptionProductCatalog.ProProduct monthly = catalog.proMonthly();
+        SubscriptionProductCatalog.ProProduct sixMonth = catalog.proSixMonth();
+        return new UserPlanResponse.Catalog(
+                catalog.version(),
+                new UserPlanResponse.BetaProduct(PlanAccessService.BETA_ANALYSIS_LIMIT),
+                new UserPlanResponse.ProProduct(BillingProductCode.PRO_MONTHLY,
+                        monthly.priceKrw(), monthly.termMonths()),
+                new UserPlanResponse.ProProduct(BillingProductCode.PRO_SIX_MONTH,
+                        sixMonth.priceKrw(), sixMonth.termMonths()));
+    }
+}

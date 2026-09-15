@@ -27,8 +27,8 @@ public record ReferenceAnalysisResponse(
         Map<String, Object> result,
         LocalDateTime createdAt,
         LocalDateTime updatedAt,
-        boolean promptUnlocked,
-        boolean reportUnlocked
+        boolean promptAvailable,
+        boolean reportAvailable
 ) {
     public static final String SCHEMA_VERSION = "reference-analysis-response.v3";
     public static final String CANONICAL_RESULT_SCHEMA_VERSION = "reference_analysis.v3";
@@ -46,10 +46,18 @@ public record ReferenceAnalysisResponse(
     }
 
     public static ReferenceAnalysisResponse from(ReferenceAnalysis analysis) {
-        return from(analysis, isV2Schema(analysis));
+        return from(analysis, isV2Schema(analysis), false);
     }
 
     public static ReferenceAnalysisResponse from(ReferenceAnalysis analysis, boolean v2Compatible) {
+        return from(analysis, v2Compatible, false);
+    }
+
+    public static ReferenceAnalysisResponse from(
+            ReferenceAnalysis analysis,
+            boolean v2Compatible,
+            boolean proArtifactsAvailable
+    ) {
         boolean versionUnsupported = analysis.getStatus() == ReferenceAnalysisStatus.COMPLETED && !v2Compatible;
         ReferenceAnalysisStatus publicStatus = versionUnsupported
                 ? ReferenceAnalysisStatus.FAILED
@@ -71,8 +79,8 @@ public record ReferenceAnalysisResponse(
                         : null,
                 analysis.getCreatedAt(),
                 analysis.getUpdatedAt(),
-                analysis.isPromptUnlocked(),
-                analysis.isReportUnlocked()
+                proArtifactsAvailable,
+                proArtifactsAvailable
         );
     }
 

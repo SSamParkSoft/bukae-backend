@@ -6,6 +6,8 @@ import com.java.bukae.project.entity.CommonReferenceAnalysis;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.project.repository.CommonReferenceAnalysisRepository;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.service.plan.PlanAccessService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,6 +19,8 @@ public class CommonReferenceAnalysisService {
 
     private final CommonReferenceAnalysisRepository commonRepository;
     private final CommonReferenceThumbnailAssembler thumbnailAssembler;
+    private final AccountLifecycleFence accountLifecycleFence;
+    private final PlanAccessService planAccessService;
 
     @Transactional(readOnly = true)
     public CommonReferenceAnalysisResponse getOwned(UUID userId, UUID id) {
@@ -48,10 +52,17 @@ public class CommonReferenceAnalysisService {
 
     @Transactional
     public CommonReferenceAnalysisResponse markAnalyzing(UUID userId, UUID id) {
+        accountLifecycleFence.requireActiveForAccountMutation(userId);
         CommonReferenceAnalysis analysis = ownedForUpdate(userId, id);
         if (!CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1.equals(analysis.getContractVersion())) {
             throw error(ErrorCode.COMMON_INTERNAL);
         }
+        if (analysis.getStatus() == com.java.bukae.project.entity.CommonReferenceAnalysisStatus.COMPLETED
+                || analysis.getStatus() == com.java.bukae.project.entity.CommonReferenceAnalysisStatus.FAILED
+                || analysis.getStatus() == com.java.bukae.project.entity.CommonReferenceAnalysisStatus.EXPIRED) {
+            return response(analysis);
+        }
+        planAccessService.requireAdmitted(userId, id);
         analysis.markAnalyzing();
         return response(analysis);
     }

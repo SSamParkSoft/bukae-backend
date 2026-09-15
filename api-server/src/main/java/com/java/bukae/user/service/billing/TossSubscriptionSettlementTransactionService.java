@@ -12,15 +12,11 @@ import com.java.bukae.user.entity.billing.PaymentTransaction;
 import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
 import com.java.bukae.user.entity.subscription.ProductCode;
 import com.java.bukae.user.entity.subscription.Subscription;
-import com.java.bukae.user.entity.subscription.SubscriptionPeriod;
-import com.java.bukae.user.entity.subscription.SubscriptionPeriodStatus;
 import com.java.bukae.user.entity.subscription.SubscriptionStatus;
 import com.java.bukae.user.repository.billing.BillingCheckoutSessionRepository;
 import com.java.bukae.user.repository.billing.PaymentTransactionRepository;
-import com.java.bukae.user.repository.subscription.SubscriptionPeriodRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
-import com.java.bukae.user.service.credit.CreditLedgerService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,9 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -46,9 +40,7 @@ public class TossSubscriptionSettlementTransactionService {
     private final BillingCheckoutSessionRepository checkoutSessionRepository;
     private final PaymentTransactionRepository transactionRepository;
     private final SubscriptionRepository subscriptionRepository;
-    private final SubscriptionPeriodRepository periodRepository;
-    private final CreditLedgerService creditLedgerService;
-    private final CreditPolicyCatalogV1 catalog;
+    private final SubscriptionProductCatalog catalog;
     private final AccountLifecycleFence lifecycleFence;
     private final Clock applicationClock;
 
@@ -66,10 +58,7 @@ public class TossSubscriptionSettlementTransactionService {
                 .orElseGet(() -> transactionRepository.save(newTransaction(userId, session)));
         if (transaction.getStatus() == PaymentTransactionStatus.PAID) {
             if (validSession(session) && matchesSession(transaction, session)) {
-                return paid(transaction, catalog.credits(transaction.getProductCode()));
-            }
-            if (userId.equals(transaction.getUserId())) {
-                return review(session, transaction, "PAYMENT_TRANSACTION_MISMATCH");
+                return paid(transaction);
             }
             return reviewSessionOnly(session, "PAYMENT_TRANSACTION_MISMATCH");
         }
@@ -101,38 +90,14 @@ public class TossSubscriptionSettlementTransactionService {
                 .serviceStartAt(approvedAt)
                 .serviceEndAt(approvedAt.plusMonths(snapshot.termMonths()))
                 .totalPriceKrw(snapshot.priceKrw())
-                .monthlyCredits(snapshot.monthlyCredits())
                 .termMonths(snapshot.termMonths())
-                .periodCount(snapshot.periodCount())
-                .refundPerPeriodKrw(snapshot.refundPerPeriodKrw())
                 .policyVersion(catalog.version())
                 .build());
-
-        List<SubscriptionPeriod> periods = new ArrayList<>(snapshot.periodCount());
-        for (int index = 1; index <= snapshot.periodCount(); index++) {
-            periods.add(SubscriptionPeriod.builder()
-                    .subscriptionPeriodId(UUID.randomUUID())
-                    .subscriptionId(subscriptionId)
-                    .userId(userId)
-                    .periodIndex(index)
-                    .periodStartAt(approvedAt.plusMonths(index - 1L))
-                    .periodEndAt(approvedAt.plusMonths(index))
-                    .status(SubscriptionPeriodStatus.SCHEDULED)
-                    .creditAmount(snapshot.monthlyCredits())
-                    .refundAmountKrw(snapshot.refundPerPeriodKrw())
-                    .build());
-        }
-        List<SubscriptionPeriod> persistedPeriods = periodRepository.saveAll(periods);
-        SubscriptionPeriod first = persistedPeriods.getFirst();
-        creditLedgerService.grantPlan(userId, subscriptionId, first.getPeriodIndex(),
-                first.getSubscriptionPeriodId(), first.getCreditAmount(), first.getPeriodEndAt(), approvedAt);
-        first.markGranted(approvedAt);
 
         transaction.recordProviderApproval(approvedPayment.paymentKey(), approvedPayment.receiptUrl());
         transaction.markPaidForSubscription(subscriptionId, approvedAt);
         session.markPaid();
-        return new SettlementResult(SettlementStatus.PAID, transaction.getPaymentTransactionId(), subscriptionId,
-                first.getCreditAmount());
+        return new SettlementResult(SettlementStatus.PAID, transaction.getPaymentTransactionId(), subscriptionId);
     }
 
     private Optional<PaymentTransaction> lockProviderOrder(String providerOrderId) {
@@ -161,12 +126,12 @@ public class TossSubscriptionSettlementTransactionService {
         transaction.markReviewRequired(reason, now());
         if (session.getStatus() != BillingCheckoutStatus.PAID) session.markReviewRequired(reason);
         return new SettlementResult(SettlementStatus.REVIEW_REQUIRED, transaction.getPaymentTransactionId(),
-                transaction.getSubscriptionId(), 0L);
+                transaction.getSubscriptionId());
     }
 
     private SettlementResult reviewSessionOnly(BillingCheckoutSession session, String reason) {
         if (session.getStatus() != BillingCheckoutStatus.PAID) session.markReviewRequired(reason);
-        return new SettlementResult(SettlementStatus.REVIEW_REQUIRED, null, null, 0L);
+        return new SettlementResult(SettlementStatus.REVIEW_REQUIRED, null, null);
     }
 
     private boolean matchesSession(PaymentTransaction transaction, BillingCheckoutSession session) {
@@ -180,7 +145,6 @@ public class TossSubscriptionSettlementTransactionService {
     private boolean validSession(BillingCheckoutSession session) {
         return session.getProvider() != null && PROVIDER.equals(session.getProvider())
                 && session.getFlow() == BillingFlow.BILLING_AUTH
-                && !session.getProductCode().isTopUpProduct()
                 && session.getAmountKrw() != null && session.getCurrency() != null;
     }
 
@@ -196,20 +160,18 @@ public class TossSubscriptionSettlementTransactionService {
     private Snapshot snapshot(BillingProductCode productCode) {
         if (productCode == BillingProductCode.PRO_MONTHLY) {
             var plan = catalog.proMonthly();
-            return new Snapshot(ProductCode.PRO_MONTHLY, plan.priceKrw(), plan.monthlyCredits(),
-                    plan.termMonths(), plan.periodCount(), plan.refundPerPeriodKrw());
+            return new Snapshot(ProductCode.PRO_MONTHLY, plan.priceKrw(), plan.termMonths());
         }
         if (productCode == BillingProductCode.PRO_SIX_MONTH) {
             var plan = catalog.proSixMonth();
-            return new Snapshot(ProductCode.PRO_SIX_MONTH, plan.priceKrw(), plan.monthlyCredits(),
-                    plan.termMonths(), plan.periodCount(), plan.refundPerPeriodKrw());
+            return new Snapshot(ProductCode.PRO_SIX_MONTH, plan.priceKrw(), plan.termMonths());
         }
         throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
     }
 
-    private SettlementResult paid(PaymentTransaction transaction, long grantedCredits) {
+    private SettlementResult paid(PaymentTransaction transaction) {
         return new SettlementResult(SettlementStatus.PAID, transaction.getPaymentTransactionId(),
-                transaction.getSubscriptionId(), grantedCredits);
+                transaction.getSubscriptionId());
     }
 
     private LocalDateTime toLocalDateTime(Instant instant) {
@@ -220,11 +182,10 @@ public class TossSubscriptionSettlementTransactionService {
         return LocalDateTime.ofInstant(applicationClock.instant(), ApplicationClockConfig.SEOUL_ZONE);
     }
 
-    private record Snapshot(ProductCode productCode, long priceKrw, long monthlyCredits,
-                            int termMonths, int periodCount, long refundPerPeriodKrw) { }
+    private record Snapshot(ProductCode productCode, long priceKrw, int termMonths) { }
 
     public enum SettlementStatus { PAID, REVIEW_REQUIRED }
 
     public record SettlementResult(SettlementStatus status, UUID paymentTransactionId,
-                                   UUID subscriptionId, long grantedCredits) { }
+                                   UUID subscriptionId) { }
 }

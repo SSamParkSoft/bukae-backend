@@ -12,10 +12,11 @@ import com.java.bukae.project.entity.ProjectEventType;
 import com.java.bukae.project.entity.ProjectView;
 import com.java.bukae.project.entity.GenerationRequest;
 import com.java.bukae.project.entity.GenerationStatus;
-import com.java.bukae.project.entity.BenchmarkSubmission;
-import com.java.bukae.project.entity.BenchmarkSubmissionStatus;
+import com.java.bukae.project.entity.PlanningStatus;
+import com.java.bukae.project.entity.ReferenceTemplatePreparationStatus;
 import com.java.bukae.project.repository.GenerationRequestRepository;
-import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
+import com.java.bukae.project.repository.PlanningSessionRepository;
+import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
 import com.java.bukae.project.repository.ProjectEventRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
@@ -24,8 +25,10 @@ import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.TemporalWorkflowProperties;
 import com.java.bukae.project.workflow.TemporalWorkflowGateway;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowStartRequest;
-import com.java.bukae.user.service.credit.CreditService;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.entity.plan.PlanOperationType;
+import com.java.bukae.user.entity.plan.PlanResourceType;
+import com.java.bukae.user.service.plan.PlanAccessService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -52,8 +55,9 @@ public class ProjectService {
     private final ProjectResponseAssembler projectResponseAssembler;
     private final ProductEventRecorder productEventRecorder;
     private final GenerationRequestRepository generationRequestRepository;
-    private final BenchmarkSubmissionRepository benchmarkSubmissionRepository;
-    private final CreditService creditService;
+    private final PlanningSessionRepository planningSessionRepository;
+    private final ReferenceTemplatePreparationRepository referenceTemplatePreparationRepository;
+    private final PlanAccessService planAccessService;
     private final AccountLifecycleFence lifecycleFence;
 
     @Transactional
@@ -61,7 +65,16 @@ public class ProjectService {
         lifecycleFence.lockActive(userId);
         String title = resolveTitle(request);
 
-        Project project = projectRepository.save(Project.create(userId, title));
+        Project project = Project.create(userId, title);
+        planAccessService.admit(
+                userId,
+                PlanOperationType.PROJECT_START,
+                project.getProjectId(),
+                PlanResourceType.PROJECT,
+                project.getProjectId(),
+                false
+        );
+        project = projectRepository.save(project);
 
         ProjectWorkflowStartRequest workflowStartRequest = new ProjectWorkflowStartRequest(
                 project.getProjectId(),
@@ -142,7 +155,7 @@ public class ProjectService {
 
         temporalWorkflowGateway.cancelProject(projectId);
 
-        releaseActiveCreditReservations(projectId);
+        failActiveOperations(project, userId);
 
         project.markCancelled("사용자가 프로젝트를 취소했습니다.");
         projectRepository.save(project);
@@ -185,19 +198,33 @@ public class ProjectService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "프로젝트를 찾을 수 없습니다."));
     }
 
-    private void releaseActiveCreditReservations(UUID projectId) {
+    private void failActiveOperations(Project project, UUID userId) {
+        UUID projectId = project.getProjectId();
         generationRequestRepository.findLatestByProjectIdForUpdate(projectId)
                 .filter(request -> request.getStatus() != GenerationStatus.COMPLETED
                         && request.getStatus() != GenerationStatus.FAILED
                         && request.getStatus() != GenerationStatus.CANCELLED)
                 .ifPresent(request -> {
-                    creditService.refundCredit(request.getGenerationRequestId());
                     request.updateStatus(GenerationStatus.CANCELLED);
+                    planAccessService.fail(userId, request.getGenerationRequestId());
                 });
-        benchmarkSubmissionRepository.findLatestByProjectIdForUpdate(projectId)
-                .filter(submission -> submission.getStatus() != BenchmarkSubmissionStatus.COMPLETED
-                        && submission.getStatus() != BenchmarkSubmissionStatus.FAILED)
-                .ifPresent(submission -> creditService.refundCredit(submission.getBenchmarkSubmissionId()));
+        planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
+                .filter(session -> session.getStatus() != PlanningStatus.APPROVED
+                        && session.getStatus() != PlanningStatus.READY_FOR_APPROVAL
+                        && session.getStatus() != PlanningStatus.FAILED
+                        && session.getStatus() != PlanningStatus.CANCELLED)
+                .ifPresent(session -> {
+                    session.updateStatus(PlanningStatus.CANCELLED);
+                    planAccessService.fail(userId, session.getPlanningSessionId());
+                });
+        referenceTemplatePreparationRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
+                .filter(preparation -> preparation.getStatus() == ReferenceTemplatePreparationStatus.QUEUED
+                        || preparation.getStatus() == ReferenceTemplatePreparationStatus.PREPARING)
+                .ifPresent(preparation -> {
+                    preparation.markFailed("PROJECT_CANCELLED", "프로젝트가 취소되었습니다.");
+                    planAccessService.fail(userId, preparation.getPreparationId());
+                });
+        planAccessService.fail(userId, projectId);
     }
 
     private String resolveTitle(ProjectCreateRequest request) {

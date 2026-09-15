@@ -14,7 +14,8 @@ import com.java.bukae.project.workflow.reference.ReferenceAnalysisPipelineReques
 import com.java.bukae.project.workflow.reference.ReferenceAnalysisTemporalGateway;
 import com.java.bukae.project.workflow.reference.ReferenceDispatchFailure;
 import com.java.bukae.project.workflow.reference.ReferenceIntelligenceTemporalContract;
-import com.java.bukae.user.service.credit.CreditService;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.service.plan.PlanAccessService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -47,7 +48,8 @@ public class ReferenceAnalysisDispatchService {
     private final ReferenceAnalysisTemporalGateway temporalGateway;
     private final ObjectMapper objectMapper;
     private final PlatformTransactionManager transactionManager;
-    private final CreditService creditService;
+    private final AccountLifecycleFence accountLifecycleFence;
+    private final PlanAccessService planAccessService;
     private final ReferenceAnalysisDispatchReadiness readiness;
 
     @Value("${app.temporal.enabled:false}")
@@ -152,16 +154,27 @@ public class ReferenceAnalysisDispatchService {
 
     private DispatchCommand claim(UUID dispatchId) {
         TransactionTemplate transaction = newDispatchTransactionTemplate();
-        return transaction.execute(status -> dispatchRepository.findByIdForUpdate(dispatchId)
-                .filter(dispatch -> dispatch.isDispatchable(LocalDateTime.now()))
-                .map(dispatch -> {
-                    dispatch.markDispatching(LocalDateTime.now());
-                    dispatchRepository.save(dispatch);
-                    ReferenceAnalysisPipelineRequest request = objectMapper.convertValue(
-                            dispatch.getWorkflowInput(), ReferenceAnalysisPipelineRequest.class);
-                    return new DispatchCommand(request);
-                })
-                .orElse(null));
+        return transaction.execute(status -> {
+            ReferenceAnalysisDispatch candidate = dispatchRepository.findById(dispatchId).orElse(null);
+            if (candidate == null) return null;
+            accountLifecycleFence.requireActiveForAccountMutation(candidate.getUserId());
+            ReferenceAnalysis analysis = referenceAnalysisRepository
+                    .findByReferenceAnalysisIdAndUserIdForUpdate(
+                            candidate.getReferenceAnalysisId(), candidate.getUserId())
+                    .orElse(null);
+            if (analysis == null || analysis.isTerminal()) return null;
+            planAccessService.requireAdmitted(candidate.getUserId(), candidate.getReferenceAnalysisId());
+            return dispatchRepository.findByIdForUpdate(dispatchId)
+                    .filter(dispatch -> dispatch.isDispatchable(LocalDateTime.now()))
+                    .map(dispatch -> {
+                        dispatch.markDispatching(LocalDateTime.now());
+                        dispatchRepository.save(dispatch);
+                        ReferenceAnalysisPipelineRequest request = objectMapper.convertValue(
+                                dispatch.getWorkflowInput(), ReferenceAnalysisPipelineRequest.class);
+                        return new DispatchCommand(request);
+                    })
+                    .orElse(null);
+        });
     }
 
     private void recoverExpiredLeases() {
@@ -169,7 +182,8 @@ public class ReferenceAnalysisDispatchService {
         dispatchRepository.findTop20ByStatusAndLeaseExpiresAtLessThanEqualOrderByLeaseExpiresAtAsc(
                         ReferenceAnalysisDispatchStatus.DISPATCHING, now)
                 .forEach(item -> newDispatchTransactionTemplate().executeWithoutResult(status ->
-                        dispatchRepository.findByIdForUpdate(item.getDispatchId())
+                        lockAccount(item.getDispatchId())
+                                .flatMap(ignored -> dispatchRepository.findByIdForUpdate(item.getDispatchId()))
                                 .filter(dispatch -> dispatch.isLeaseExpired(now))
                                 .ifPresent(dispatch -> dispatchRepository.saveAndFlush(markLeaseExpired(dispatch, now)))
                 ));
@@ -181,40 +195,42 @@ public class ReferenceAnalysisDispatchService {
     }
 
     private void markDispatched(UUID dispatchId, String runId) {
-        newDispatchTransactionTemplate().executeWithoutResult(status ->
-                dispatchRepository.findByIdForUpdate(dispatchId).ifPresent(dispatch -> {
+        newDispatchTransactionTemplate().executeWithoutResult(status -> {
+            if (lockAccount(dispatchId).isEmpty()) return;
+            dispatchRepository.findByIdForUpdate(dispatchId).ifPresent(dispatch -> {
                     dispatch.markDispatched(runId, LocalDateTime.now());
                     dispatchRepository.save(dispatch);
-                }));
+                });
+        });
     }
 
     private boolean markFailed(UUID dispatchId, RuntimeException exception) {
-        return Boolean.TRUE.equals(newDispatchTransactionTemplate().execute(status ->
-                dispatchRepository.findByIdForUpdate(dispatchId).map(dispatch -> {
+        return Boolean.TRUE.equals(newDispatchTransactionTemplate().execute(status -> {
+            ReferenceAnalysisDispatch candidate = dispatchRepository.findById(dispatchId).orElse(null);
+            if (candidate == null) return false;
+            accountLifecycleFence.requireActiveForAccountMutation(candidate.getUserId());
+            ReferenceAnalysis analysis = referenceAnalysisRepository
+                    .findByReferenceAnalysisIdAndUserIdForUpdate(
+                            candidate.getReferenceAnalysisId(), candidate.getUserId())
+                    .orElse(null);
+            return dispatchRepository.findByIdForUpdate(dispatchId).map(dispatch -> {
                     boolean deadLettered = dispatch.markFailed(sanitizedFailure(exception),
                             LocalDateTime.now().plusSeconds(Math.min(300L, 5L * (1L << Math.min(dispatch.getAttemptCount(), 5)))));
                     dispatchRepository.save(dispatch);
-                    if (deadLettered) {
-                        failAnalysisAfterDispatch(dispatch.getReferenceAnalysisId());
+                    if (deadLettered && analysis != null && !analysis.isTerminal()) {
+                        analysis.fail(com.java.bukae.project.entity.ReferenceFailure.INTERNAL);
+                        referenceAnalysisRepository.save(analysis);
+                        planAccessService.fail(analysis.getUserId(), analysis.getReferenceAnalysisId());
                     }
                     return deadLettered;
-                }).orElse(false)));
+                }).orElse(false);
+        }));
     }
 
-    private void failAnalysisAfterDispatch(UUID referenceAnalysisId) {
-        referenceAnalysisRepository.findById(referenceAnalysisId).ifPresent(analysis -> {
-            if (analysis.getStatus() == ReferenceAnalysisStatus.COMPLETED
-                    || analysis.getStatus() == ReferenceAnalysisStatus.FAILED
-                    || analysis.getStatus() == ReferenceAnalysisStatus.EXPIRED) {
-                return;
-            }
-            if (analysis.isCreditAuthorized()) {
-                creditService.refundCreditIfPresent(referenceAnalysisId);
-                analysis.revokeCreditAuthorization();
-            }
-            analysis.fail(com.java.bukae.project.entity.ReferenceFailure.INTERNAL);
-            referenceAnalysisRepository.save(analysis);
-        });
+    private java.util.Optional<ReferenceAnalysisDispatch> lockAccount(UUID dispatchId) {
+        java.util.Optional<ReferenceAnalysisDispatch> dispatch = dispatchRepository.findById(dispatchId);
+        dispatch.ifPresent(item -> accountLifecycleFence.requireActiveForAccountMutation(item.getUserId()));
+        return dispatch;
     }
 
     private void registerAfterCommit(UUID dispatchId) {

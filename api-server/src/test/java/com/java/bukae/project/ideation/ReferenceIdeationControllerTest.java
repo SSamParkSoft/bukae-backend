@@ -63,7 +63,7 @@ class ReferenceIdeationControllerTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
     @MockitoBean ReferenceIdeationService service;
-    @MockitoBean ReferenceIdeationArtifactUnlockService artifactUnlockService;
+    @MockitoBean ReferenceIdeationArtifactUseService artifactUseService;
     @MockitoBean JwtAuthenticationEntryPoint entryPoint;
     @MockitoBean JwtAccessDeniedHandler accessDeniedHandler;
     @MockitoBean CustomOAuth2UserService oauthService;
@@ -133,11 +133,11 @@ class ReferenceIdeationControllerTest {
                 .content(fixture("create-request-valid.json"))).andExpect(status().isUnauthorized());
         mvc.perform(get(ROUTE)).andExpect(status().isUnauthorized());
         mvc.perform(get(ROUTE + "/" + queued.referenceIdeationId())).andExpect(status().isUnauthorized());
-        mvc.perform(post(ROUTE + "/" + queued.referenceIdeationId() + "/artifacts/unlock")
+        mvc.perform(post(ROUTE + "/" + queued.referenceIdeationId() + "/artifacts/use")
                 .contentType(APPLICATION_JSON).content("{\"artifactType\":\"PROMPT\"}"))
                 .andExpect(status().isUnauthorized());
         verifyNoInteractions(service);
-        verifyNoInteractions(artifactUnlockService);
+        verifyNoInteractions(artifactUseService);
     }
 
     @Test
@@ -146,68 +146,69 @@ class ReferenceIdeationControllerTest {
         given(service.getOwned(USER_ID, id)).willReturn(queued);
         mvc.perform(get(ROUTE + "/" + id).with(auth())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.schemaVersion").value("reference-ideation-response.v1"))
-                .andExpect(jsonPath("$.promptUnlocked").value(false))
-                .andExpect(jsonPath("$.reportUnlocked").value(false));
+                .andExpect(jsonPath("$.promptAvailable").value(false))
+                .andExpect(jsonPath("$.reportAvailable").value(false));
         given(service.getOwned(USER_ID, id)).willThrow(new BusinessException(ErrorCode.REFERENCE_IDEATION_NOT_FOUND));
         mvc.perform(get(ROUTE + "/" + id).with(auth())).andExpect(status().isNotFound());
     }
 
     @Test
-    void unlockUsesCanonicalIdAndClosedRequestBody() throws Exception {
+    void artifactUseUsesCanonicalIdAndClosedRequestBody() throws Exception {
         UUID id = queued.referenceIdeationId();
-        var response = new ReferenceIdeationArtifactUnlockResponse(
+        var response = new ReferenceIdeationArtifactUseResponse(
                 id,
-                com.java.bukae.project.dto.request.ReferenceArtifactUnlockRequest.ArtifactType.PROMPT,
-                true, true, 200L, 800L, true, false, false);
-        given(artifactUnlockService.unlockArtifact(eq(USER_ID), eq(id), any(), eq("unlock-key")))
+                com.java.bukae.project.dto.request.ReferenceArtifactUseRequest.ArtifactType.PROMPT,
+                true);
+        given(artifactUseService.useArtifact(eq(USER_ID), eq(id), any(), eq("unlock-key")))
                 .willReturn(response);
-        mvc.perform(post(ROUTE + "/" + id + "/artifacts/unlock").with(auth())
+        mvc.perform(post(ROUTE + "/" + id + "/artifacts/use").with(auth())
                         .header("Idempotency-Key", "unlock-key")
                         .contentType(APPLICATION_JSON)
                         .content("{\"artifactType\":\"PROMPT\"}"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.commonAnalysisId").value(id.toString()))
                 .andExpect(jsonPath("$.artifactType").value("PROMPT"))
-                .andExpect(jsonPath("$.promptUnlocked").value(true));
-        verify(artifactUnlockService).unlockArtifact(eq(USER_ID), eq(id), any(), eq("unlock-key"));
+                .andExpect(jsonPath("$.allowed").value(true));
+        verify(artifactUseService).useArtifact(eq(USER_ID), eq(id), any(), eq("unlock-key"));
     }
 
     @Test
-    void unlockRejectsUnknownBodyFieldsAndNonCanonicalIds() throws Exception {
+    void artifactUseRejectsUnknownBodyFieldsAndNonCanonicalIds() throws Exception {
         String body = "{\"artifactType\":\"PROMPT\",\"extra\":true}";
-        mvc.perform(post(ROUTE + "/" + queued.referenceIdeationId() + "/artifacts/unlock").with(auth())
+        mvc.perform(post(ROUTE + "/" + queued.referenceIdeationId() + "/artifacts/use").with(auth())
                         .header("Idempotency-Key", "unlock-invalid")
                         .contentType(APPLICATION_JSON).content(body))
                 .andExpect(status().isBadRequest());
-        mvc.perform(post(ROUTE + "/1/artifacts/unlock").with(auth())
+        mvc.perform(post(ROUTE + "/1/artifacts/use").with(auth())
                         .header("Idempotency-Key", "unlock-invalid")
                         .contentType(APPLICATION_JSON).content("{\"artifactType\":\"PROMPT\"}"))
                 .andExpect(status().isBadRequest());
-        verifyNoInteractions(artifactUnlockService);
+        verifyNoInteractions(artifactUseService);
     }
 
     @Test
-    void unlockMissingKeyUsesExistingRequiredHeaderError() throws Exception {
-        mvc.perform(post(ROUTE + "/" + queued.referenceIdeationId() + "/artifacts/unlock").with(auth())
+    void artifactUseMissingKeyUsesExistingRequiredHeaderError() throws Exception {
+        mvc.perform(post(ROUTE + "/" + queued.referenceIdeationId() + "/artifacts/use").with(auth())
                         .contentType(APPLICATION_JSON).content("{\"artifactType\":\"PROMPT\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("COMMON_IDEMPOTENCY_KEY_REQUIRED"));
-        verifyNoInteractions(artifactUnlockService);
+        verifyNoInteractions(artifactUseService);
     }
 
     @Test
-    void unlockNullArtifactTypeUsesC001() throws Exception {
+    void artifactUseNullArtifactTypeUsesC001() throws Exception {
         for (String body : List.of(
                 "{\"artifactType\":null}",
                 "{\"artifactType\":0}",
                 "{\"artifactType\":\"0\"}",
                 "{\"artifactType\":[]}")) {
-            mvc.perform(post(ROUTE + "/" + queued.referenceIdeationId() + "/artifacts/unlock").with(auth())
+            mvc.perform(post(ROUTE + "/" + queued.referenceIdeationId() + "/artifacts/use").with(auth())
                             .header("Idempotency-Key", "unlock-invalid")
                             .contentType(APPLICATION_JSON).content(body))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("C001"));
         }
-        verifyNoInteractions(artifactUnlockService);
+        verifyNoInteractions(artifactUseService);
     }
 
     @Test

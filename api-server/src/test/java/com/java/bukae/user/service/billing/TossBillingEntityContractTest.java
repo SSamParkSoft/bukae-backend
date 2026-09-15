@@ -25,7 +25,7 @@ class TossBillingEntityContractTest {
                         BillingCheckoutStatus.REVIEW_REQUIRED,
                         BillingCheckoutStatus.EXPIRED);
         assertThat(EnumSet.allOf(BillingFlow.class))
-                .containsExactly(BillingFlow.BILLING_AUTH, BillingFlow.ONE_TIME_PAYMENT);
+                .containsExactly(BillingFlow.BILLING_AUTH);
         assertThat(EnumSet.allOf(BillingRenewalAttemptStatus.class))
                 .containsExactly(BillingRenewalAttemptStatus.PENDING,
                         BillingRenewalAttemptStatus.PROCESSING,

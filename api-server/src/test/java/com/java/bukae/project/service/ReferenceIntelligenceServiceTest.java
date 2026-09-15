@@ -12,6 +12,9 @@ import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.entity.ReferenceCleanupStatus;
 import com.java.bukae.project.entity.ReferenceCleanupTrigger;
 import com.java.bukae.project.entity.ReferenceFailure;
+import com.java.bukae.project.entity.ReferencePrompt;
+import com.java.bukae.project.entity.ReferencePromptPhase;
+import com.java.bukae.project.entity.ReferenceSourceType;
 import com.java.bukae.project.entity.ReferenceCategory;
 import com.java.bukae.project.repository.CommonReferenceAnalysisRepository;
 import com.java.bukae.project.repository.ReferenceAnalysisRepository;
@@ -19,9 +22,8 @@ import com.java.bukae.project.repository.ReferenceCategoryRepository;
 import com.java.bukae.project.repository.ReferenceCleanupReceiptRepository;
 import com.java.bukae.project.repository.ReferencePromptRepository;
 import com.java.bukae.project.workflow.reference.ReferenceIntelligenceTemporalContract;
-import com.java.bukae.user.repository.account.UserRepository;
-import com.java.bukae.user.service.credit.CreditCostPolicy;
-import com.java.bukae.user.service.credit.CreditService;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.service.plan.PlanAccessService;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -31,6 +33,7 @@ import org.mockito.InjectMocks;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -54,9 +57,8 @@ class ReferenceIntelligenceServiceTest {
     @Mock private ReferencePromptRepository referencePromptRepository;
     @Mock private ReferenceCategoryRepository referenceCategoryRepository;
     @Mock private ReferenceCleanupReceiptRepository referenceCleanupReceiptRepository;
-    @Mock private UserRepository userRepository;
-    @Mock private CreditService creditService;
-    @Mock private CreditCostPolicy creditCostPolicy;
+    @Mock private AccountLifecycleFence accountLifecycleFence;
+    @Mock private PlanAccessService planAccessService;
     @Mock private ReferenceAnalysisDispatchService referenceAnalysisDispatchService;
 
     @InjectMocks private ReferenceIntelligenceService service;
@@ -147,6 +149,31 @@ class ReferenceIntelligenceServiceTest {
     }
 
     @Test
+    void betaReadsKeepAnalysisBodyButHideGatedPromptText() {
+        UUID userId = UUID.randomUUID();
+        UUID analysisId = UUID.randomUUID();
+        ReferenceAnalysis analysis = completedFor(userId, "beta-result", ReferenceAnalysisV3Fixture.result());
+        ReflectionTestUtils.setField(analysis, "referenceAnalysisId", analysisId);
+        given(referenceAnalysisRepository.findPublicByReferenceAnalysisIdAndUserId(
+                analysisId, userId, ReferenceAnalysis.CONTRACT_VERSION_V3)).willReturn(Optional.of(analysis));
+
+        ReferenceAnalysisResponse result = service.getIndividual(userId, analysisId);
+
+        assertThat(result.result()).isNotNull();
+        assertThat(result.promptAvailable()).isFalse();
+        assertThat(result.reportAvailable()).isFalse();
+
+        UUID promptId = UUID.randomUUID();
+        ReferencePrompt prompt = ReferencePrompt.create(
+                userId, ReferenceSourceType.INDIVIDUAL, analysisId, ReferencePromptPhase.PHASE_1, 1, "prompt-key");
+        ReflectionTestUtils.setField(prompt, "promptId", promptId);
+        prompt.complete("gated prompt text");
+        given(referencePromptRepository.findByPromptIdAndUserId(promptId, userId)).willReturn(Optional.of(prompt));
+
+        assertThat(service.getPrompt(userId, promptId).promptText()).isNull();
+    }
+
+    @Test
     void individualAnalysis_populatedLegacyOptionalFieldsRemainTrimmedAndValidated() {
         UUID userId = UUID.randomUUID();
         UUID categoryId = UUID.randomUUID();
@@ -171,69 +198,65 @@ class ReferenceIntelligenceServiceTest {
     }
 
     @Test
-    void metadataGate_rejectsBeforeCreditAndValidMetadataAuthorizesExistingBenchmarkCreditPath() {
+    void metadataGateRejectsInvalidDurationAndRequiresExistingAdmission() {
         UUID userId = UUID.randomUUID();
         UUID analysisId = UUID.randomUUID();
         ReferenceAnalysis analysis = ReferenceAnalysis.create(
                 userId, UUID.randomUUID(), "https://youtu.be/video", "YOUTUBE", "video",
                 "title", null, "key", Set.of());
-        given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserId(analysisId, userId))
+        given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserIdForUpdate(analysisId, userId))
                 .willReturn(Optional.of(analysis));
         given(referenceAnalysisRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
-        given(creditCostPolicy.maxReferenceAnalysisCost()).willReturn(300L);
 
         assertThatThrownBy(() -> service.authorizeAfterMetadata(userId, analysisId, 181, List.of()))
                 .isInstanceOf(ReferenceDurationContractException.class)
                 .hasMessageContaining(ReferenceDurationContractException.PUBLIC_CODE);
-        verify(creditService, never()).deductCredit(any(), any(), any(), any());
+        verify(planAccessService, never()).requireAdmitted(userId, analysisId);
 
         service.authorizeAfterMetadata(userId, analysisId, 120, List.of(
                 Map.of("startTimeSec", 0, "endTimeSec", 10)));
-        verify(creditService).deductCredit(userId, 300L,
-                "reference intelligence individual analysis", analysisId);
+        verify(planAccessService).requireAdmitted(userId, analysisId);
         assertThat(analysis.getStatus()).isEqualTo(ReferenceAnalysisStatus.ANALYZING);
     }
 
     @Test
-    void resultPersistence_commitsCreditOnlyAfterDurableResultAndReturnsAckIdentity() {
+    void resultPersistenceCompletesPlanOperationWithDurableResult() {
         UUID userId = UUID.randomUUID();
         UUID analysisId = UUID.randomUUID();
         ReferenceAnalysis analysis = ReferenceAnalysis.create(
                 userId, UUID.randomUUID(), "https://youtu.be/video", "YOUTUBE", "video",
                 "title", null, "key", Set.of());
         analysis.authorizeMetadata(120, List.of());
-        given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserId(analysisId, userId))
+        given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserIdForUpdate(analysisId, userId))
                 .willReturn(Optional.of(analysis));
         given(referenceAnalysisRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
-        given(creditCostPolicy.referenceAnalysisCost(any())).willReturn(250L);
 
         ReferenceAnalysisResponse response = service.persistIndividualResult(
                 userId, analysisId,
                 com.java.bukae.project.ReferenceAnalysisV3Fixture.result(new java.math.BigDecimal("120")), List.of(), UUID.randomUUID());
 
-        verify(creditService).settleCredit(analysisId, 250L);
+        verify(planAccessService).complete(userId, analysisId);
         assertThat(response.status()).isEqualTo(ReferenceAnalysisStatus.COMPLETED);
         assertThat(analysis.getPersistenceAckId()).isNotNull();
     }
 
     @Test
-    void malformedFailure_afterReservation_releasesExactlyOnceAndCannotRemainReserved() {
+    void failureMarksPlanOperationOnceAndLateReplayCannotChangeTerminalState() {
         UUID userId = UUID.randomUUID();
         UUID analysisId = UUID.randomUUID();
         ReferenceAnalysis analysis = ReferenceAnalysis.create(
                 userId, UUID.randomUUID(), "https://youtu.be/video", "YOUTUBE", "video",
                 "title", null, "key", Set.of());
         analysis.authorizeMetadata(120, List.of());
-        given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserId(analysisId, userId))
+        given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserIdForUpdate(analysisId, userId))
                 .willReturn(Optional.of(analysis));
         given(referenceAnalysisRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
 
         service.recordFailure(userId, analysisId, ReferenceFailure.INTERNAL);
         service.recordFailure(userId, analysisId, ReferenceFailure.INTERNAL);
 
-        verify(creditService).refundCreditIfPresent(analysisId);
+        verify(planAccessService).fail(userId, analysisId);
         assertThat(analysis.getStatus()).isEqualTo(ReferenceAnalysisStatus.FAILED);
-        assertThat(analysis.isCreditAuthorized()).isFalse();
     }
 
     @Test

@@ -9,7 +9,9 @@ import com.java.bukae.user.repository.auth.RefreshTokenRepository;
 import com.java.bukae.user.repository.account.UserRepository;
 import com.java.bukae.user.service.account.AccountIdentityHasher;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
-import com.java.bukae.user.service.account.AccountWithdrawalCreditService;
+import com.java.bukae.user.service.plan.PlanAccessService;
+import com.java.bukae.user.service.subscription.CurrentSubscriptionStateService;
+import com.java.bukae.config.ApplicationClockConfig;
 import com.java.bukae.user.service.account.AccountWithdrawalService;
 import com.java.bukae.user.service.auth.RefreshSessionService;
 import com.java.bukae.user.service.auth.RefreshTokenHasher;
@@ -49,7 +51,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Testcontainers(disabledWithoutDocker = true)
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({JpaConfig.class, AccountIdentityHasher.class, AccountLifecycleFence.class,
-        OAuth2UserProcessingService.class, AccountWithdrawalCreditService.class,
+        OAuth2UserProcessingService.class, PlanAccessService.class,
+        CurrentSubscriptionStateService.class, ApplicationClockConfig.class,
         RefreshTokenHasher.class, RefreshSessionService.class, AccountWithdrawalService.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
@@ -235,7 +238,7 @@ class OAuth2UserProcessingServicePostgresTest {
             withdrawal.get(8, TimeUnit.SECONDS);
             User replacement = retry.get(8, TimeUnit.SECONDS);
             assertThat(replacement.getId()).isNotEqualTo(seeded.getId());
-            assertThat(replacement.isBetaInitialGrantEligible()).isFalse();
+            assertThat(replacement.isBetaTrialEligible()).isFalse();
         }
 
         assertThat(tx(() -> userRepository.findById(seeded.getId()).orElseThrow().getStatus()))

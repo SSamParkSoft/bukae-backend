@@ -34,8 +34,10 @@ import com.java.bukae.project.repository.ProjectViewRepository;
 import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
 import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowCreateGenerationSignal;
-import com.java.bukae.user.service.credit.CreditCostPolicy;
-import com.java.bukae.user.service.credit.CreditService;
+import com.java.bukae.user.entity.plan.PlanOperationType;
+import com.java.bukae.user.entity.plan.PlanResourceType;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.service.plan.PlanAccessService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -57,6 +59,7 @@ import java.util.HexFormat;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
@@ -98,15 +101,15 @@ class ProjectGenerationServiceTest {
     @Mock
     private ReferenceCaptureUrlHydrator referenceCaptureUrlHydrator;
     @Mock
-    private CreditService creditService;
+    private AccountLifecycleFence lifecycleFence;
     @Mock
-    private CreditCostPolicy creditCostPolicy;
+    private PlanAccessService planAccessService;
 
     @InjectMocks
     private ProjectGenerationService projectGenerationService;
 
     @Test
-    @DisplayName("generation 생성은 승인된 브리프를 기준으로 request를 만들고 Temporal signal을 발행해야 한다")
+    @DisplayName("기존 Pro project의 generation은 resource grant admission으로 만료 후에도 시작할 수 있어야 한다")
     void createGeneration_shouldCreateRequestAndSignalTemporal() {
         Fixture fixture = Fixture.create();
         fixture.project.updateStatus(ProjectStatus.BRIEF_APPROVED, ProjectCurrentStep.GENERATION);
@@ -134,7 +137,14 @@ class ProjectGenerationServiceTest {
         ArgumentCaptor<ProjectWorkflowCreateGenerationSignal> signalCaptor =
                 ArgumentCaptor.forClass(ProjectWorkflowCreateGenerationSignal.class);
         verify(projectWorkflowOutboxService).enqueue(signalCaptor.capture());
-        verify(creditService).deductCredit(any(), any(), any(), any());
+        verify(planAccessService).admit(
+                eq(fixture.userId),
+                eq(PlanOperationType.GENERATION),
+                any(UUID.class),
+                eq(PlanResourceType.PROJECT),
+                eq(fixture.project.getProjectId()),
+                eq(true)
+        );
         InOrder inOrder = inOrder(generationRequestRepository, generationViewRepository, projectViewRepository, projectWorkflowOutboxService);
         inOrder.verify(generationRequestRepository).save(any(GenerationRequest.class));
         inOrder.verify(generationViewRepository).save(any(GenerationView.class));
@@ -189,7 +199,14 @@ class ProjectGenerationServiceTest {
                 ArgumentCaptor.forClass(ProjectWorkflowCreateGenerationSignal.class);
         verify(generationRequestRepository).save(requestCaptor.capture());
         verify(projectWorkflowOutboxService).enqueue(signalCaptor.capture(), eq(idempotencyKey + ":" + requestCaptor.getValue().getReferenceTemplatePayload().get("directRequestHash")));
-        verify(creditService).deductCredit(any(), any(), any(), eq(requestCaptor.getValue().getGenerationRequestId()));
+        verify(planAccessService).admit(
+                fixture.userId,
+                PlanOperationType.GENERATION,
+                requestCaptor.getValue().getGenerationRequestId(),
+                PlanResourceType.PROJECT,
+                fixture.project.getProjectId(),
+                true
+        );
 
         assertThat(response.generationMode()).isEqualTo("DIRECT_BENCHMARK_V1");
         assertThat(response.benchmarkAnalysisId()).isEqualTo(benchmarkAnalysisId);
@@ -242,12 +259,12 @@ class ProjectGenerationServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("다른 direct benchmark generation");
 
-        verify(creditService, never()).deductCredit(any(), any(), any(), any());
+        verify(planAccessService, never()).admit(any(), any(), any(), any(), any(), anyBoolean());
         verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowCreateGenerationSignal.class), anyString());
     }
 
     @Test
-    @DisplayName("direct benchmark generation idempotency replay는 기존 request를 반환하고 credit/signal을 중복 생성하지 않아야 한다")
+    @DisplayName("direct benchmark generation idempotency replay는 기존 request를 반환하고 plan admission/signal을 중복 생성하지 않아야 한다")
     void createGeneration_shouldReplayDirectBenchmarkByIdempotencyKey() {
         Fixture fixture = Fixture.create();
         UUID benchmarkAnalysisId = UUID.randomUUID();
@@ -285,7 +302,7 @@ class ProjectGenerationServiceTest {
         );
 
         assertThat(response.generationRequestId()).isEqualTo(existing.getGenerationRequestId());
-        verify(creditService, never()).deductCredit(any(), any(), any(), any());
+        verify(planAccessService, never()).admit(any(), any(), any(), any(), any(), anyBoolean());
         verify(projectWorkflowOutboxService, never()).enqueue(any(ProjectWorkflowCreateGenerationSignal.class), anyString());
         verify(generationRequestRepository, never()).save(any(GenerationRequest.class));
     }
@@ -442,7 +459,7 @@ class ProjectGenerationServiceTest {
                 new CreateGenerationRequest(fixture.briefVersion.getBriefVersionId(), "single", 1)
         );
 
-        verify(creditService, never()).deductCredit(any(), any(), any(), any());
+        verify(planAccessService, never()).admit(any(), any(), any(), any(), any(), anyBoolean());
 
         assertThat(response.generationRequestId()).isEqualTo(generationRequest.getGenerationRequestId());
         assertThat(response.generationStatus()).isEqualTo(GenerationStatus.PREPARING.name());

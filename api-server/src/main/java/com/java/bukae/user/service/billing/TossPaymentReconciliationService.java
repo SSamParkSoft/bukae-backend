@@ -10,12 +10,9 @@ import com.java.bukae.user.repository.billing.PaymentTransactionRepository;
 import com.java.bukae.user.service.payment.TossPaymentFailure;
 import com.java.bukae.user.service.payment.TossPaymentResponse;
 import com.java.bukae.user.service.payment.TossPaymentsClient;
-import com.java.bukae.user.service.purchase.TopUpPurchaseTransactionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-import java.time.Clock;
-import java.time.LocalDateTime;
 import java.util.UUID;
 
 /**
@@ -34,8 +31,6 @@ public class TossPaymentReconciliationService {
     private final TossPaymentsClient tossPaymentsClient;
     private final BillingCheckoutSessionRepository checkoutSessionRepository;
     private final PaymentTransactionRepository paymentTransactionRepository;
-    private final TopUpPurchaseTransactionService topUpTransactionService;
-    private final Clock applicationClock;
 
     public void markFailed(UUID eventId) {
         ingestionService.markFailed(eventId, "RECONCILIATION_RUNTIME_FAILURE");
@@ -100,29 +95,6 @@ public class TossPaymentReconciliationService {
             return;
         }
         try {
-            if (session.getProductCode().isTopUpProduct()) {
-                TopUpPurchaseTransactionService.OneTimeClaim claimResult = topUpTransactionService.claimBillingPayment(
-                        session.getUserId(), session.getCheckoutSessionId(), session.getProviderOrderId(),
-                        session.getAmountKrw(), now());
-                if (claimResult.outcome() == TopUpPurchaseTransactionService.OneTimeOutcome.PAID) {
-                    ingestionService.markProcessed(eventId);
-                    return;
-                }
-                if (claimResult.outcome() != TopUpPurchaseTransactionService.OneTimeOutcome.CLAIMED
-                        && claimResult.outcome() != TopUpPurchaseTransactionService.OneTimeOutcome.RECONCILE) {
-                    reviewCurrentSession(eventId, session, "TOP_UP_CLAIM_" + claimResult.outcome().name());
-                    return;
-                }
-                TopUpPurchaseTransactionService.OneTimeSettlement result = topUpTransactionService.settleBillingPayment(
-                        session.getUserId(), session.getCheckoutSessionId(), session.getProviderOrderId(),
-                        session.getAmountKrw(), payment, now());
-                if (result.outcome() == TopUpPurchaseTransactionService.OneTimeOutcome.PAID) {
-                    ingestionService.markProcessed(eventId);
-                } else {
-                    reviewCurrentSession(eventId, session, "TOP_UP_RECONCILIATION_REVIEW_REQUIRED");
-                }
-                return;
-            }
             // Automatic billing success is authoritative only from the synchronous charge response/GET
             // and the renewal service. A generic webhook must never create subscription entitlement.
             ingestionService.markProcessed(eventId);
@@ -176,8 +148,4 @@ public class TossPaymentReconciliationService {
         return status != null && (status.equals("CANCELED") || status.equals("PARTIAL_CANCELED"));
     }
 
-    private LocalDateTime now() {
-        return LocalDateTime.ofInstant(applicationClock.instant(),
-                com.java.bukae.config.ApplicationClockConfig.SEOUL_ZONE);
-    }
 }

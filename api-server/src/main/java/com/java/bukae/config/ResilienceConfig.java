@@ -15,12 +15,8 @@ import org.springframework.context.annotation.Configuration;
 
 import java.time.Duration;
 
-import jakarta.persistence.OptimisticLockException;
-import org.hibernate.StaleObjectStateException;
-import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.web.client.ResourceAccessException;
 import java.io.IOException;
-import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 /**
  * <h2>Resilience4j 설정</h2>
@@ -61,7 +57,6 @@ public class ResilienceConfig {
         /**
          * 재시도(Retry) 레지스트리 설정.
          * - default: 외부 API 통신용 (IOException 등)
-         * - creditTransaction: DB 낙관적 락 충돌용 (OptimisticLockingFailureException)
          */
         @Bean
         public RetryRegistry retryRegistry() {
@@ -72,26 +67,7 @@ public class ResilienceConfig {
                                 .retryExceptions(ResourceAccessException.class, IOException.class) // 네트워크 오류 시 재시도
                                 .build();
 
-                // 2. 크레딧 트랜잭션 전용 설정 (DB Concurrency)
-                // - 낙관적 락 충돌 및 일시적 DB 락 획득 실패 시 재시도
-                RetryConfig creditConfig = RetryConfig.custom()
-                                .maxAttempts(3)
-                                .waitDuration(Duration.ofMillis(100)) // 빠른 회복
-                                .retryExceptions(
-                                                ObjectOptimisticLockingFailureException.class, // Spring Data Optimistic
-                                                                                               // Lock
-                                                OptimisticLockException.class, // JPA Standard Optimistic Lock (Jakarta)
-                                                StaleObjectStateException.class, // Hibernate Optimistic Lock
-                                                PessimisticLockingFailureException.class // DB Deadlock / Lock Timeout
-                                                                                         // (Covers
-                                                                                         // CannotAcquireLockException)
-                                )
-                                .build();
-
-                RetryRegistry registry = RetryRegistry.of(defaultConfig);
-                registry.addConfiguration("creditTransaction", creditConfig);
-
-                return registry;
+                return RetryRegistry.of(defaultConfig);
         }
 
         /**

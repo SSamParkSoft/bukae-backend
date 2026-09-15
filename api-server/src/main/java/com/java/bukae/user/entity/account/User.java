@@ -98,9 +98,9 @@ public class User extends BaseTimeEntity {
     @Column(name = "access_revoked_at")
     private Instant accessRevokedAt;
 
-    @Column(name = "beta_initial_grant_eligible", nullable = false)
+    @Column(name = "beta_trial_eligible", nullable = false)
     @Builder.Default
-    private boolean betaInitialGrantEligible = true;
+    private boolean betaTrialEligible = true;
 
     // ================= [Business Logic] =================
 
@@ -129,8 +129,8 @@ public class User extends BaseTimeEntity {
         this.status = UserStatus.BANNED;
     }
 
-    public void markBetaInitialGrantIneligible() {
-        this.betaInitialGrantEligible = false;
+    public void markBetaTrialIneligible() {
+        this.betaTrialEligible = false;
     }
 
     public void withdraw(Instant now) {
@@ -138,7 +138,7 @@ public class User extends BaseTimeEntity {
             throw new IllegalArgumentException("withdrawal timestamp is required");
         }
         this.status = UserStatus.WITHDRAWN;
-        markBetaInitialGrantIneligible();
+        markBetaTrialIneligible();
         this.withdrawnAt = now;
         this.anonymizedAt = now;
         this.accessRevokedAt = now;
