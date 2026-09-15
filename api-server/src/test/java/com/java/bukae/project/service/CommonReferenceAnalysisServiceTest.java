@@ -23,6 +23,8 @@ class CommonReferenceAnalysisServiceTest {
 
     @Mock private CommonReferenceAnalysisRepository commonRepository;
     @Mock private CommonReferenceThumbnailAssembler thumbnailAssembler;
+    @Mock private com.java.bukae.user.service.account.AccountLifecycleFence accountLifecycleFence;
+    @Mock private com.java.bukae.user.service.plan.PlanAccessService planAccessService;
 
     @Test
     void markAnalyzingRejectsRetiredCommonContractBeforeMutation() {
@@ -32,7 +34,8 @@ class CommonReferenceAnalysisServiceTest {
                 userId, List.of(UUID.randomUUID(), UUID.randomUUID()), null, "legacy");
         given(commonRepository.findByCommonAnalysisIdAndUserIdForUpdate(analysisId, userId))
                 .willReturn(Optional.of(legacy));
-        CommonReferenceAnalysisService service = new CommonReferenceAnalysisService(commonRepository, thumbnailAssembler);
+        CommonReferenceAnalysisService service = new CommonReferenceAnalysisService(
+                commonRepository, thumbnailAssembler, accountLifecycleFence, planAccessService);
 
         assertThatThrownBy(() -> service.markAnalyzing(userId, analysisId))
                 .isInstanceOfSatisfying(BusinessException.class,

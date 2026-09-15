@@ -6,7 +6,6 @@ public record TossBillingAuthorizationConfirmResponse(
         UUID checkoutSessionId,
         String status,
         UUID paymentTransactionId,
-        UUID subscriptionId,
-        long grantedCredits
+        UUID subscriptionId
 ) {
 }

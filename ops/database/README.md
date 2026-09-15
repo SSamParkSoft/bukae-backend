@@ -2,6 +2,21 @@
 
 이 디렉터리는 Flyway/Liquibase가 관리하지 않는 운영 PostgreSQL 스키마 변경의 단일 기준을 보관합니다. 파일명은 `YYYY-MM-DD-변경-설명.sql` 형식을 사용하며, 적용 여부와 적용 환경은 배포 기록에 별도로 남깁니다.
 
+## 무제한 요금제 전환 (2026-09-15)
+
+현재 전환 기준은 `2026-09-15-unlimited-plan-reset.sql`이다. 아래 Credit Policy 문단들은 과거 마이그레이션 기록이며 전환 후 재적용하지 않는다.
+
+이 전환은 승인된 테스트·팀원 결제 데이터를 초기화한다. 결제·구독·결제수단·크레딧을 비우고 기존 활성 계정에 새 Beta 분석 2회를 제공한다. 사용자 신원, 프로젝트 결과와 보관기간 설정·트리거는 유지한다. 과거 테스트 구독의 권한은 초기화하며, 만료 후 지속 권한은 전환 후 Pro 이용부터 기록한다. 새 요금제의 이용 기록이 존재할 수 있는 재실행은 테이블 존재 검사로 거부한다.
+
+적용 순서:
+
+1. 구버전 API와 worker의 신규 접수를 중지하고 기존 테스트 workflow를 완료하거나 취소한다. 실행 중인 구버전 작업은 새 이용 기록이 없으므로 전환 후 이어서 실행하지 않는다.
+2. 대상 DB 스냅샷을 확보한 뒤 `psql --set ON_ERROR_STOP=1 --file ops/database/2026-09-15-unlimited-plan-reset.sql`을 대상 연결에서 수동 실행한다.
+3. `2026-09-15-unlimited-plan-verification.sql`을 실행하고 새 앱을 Hibernate `validate`로 시작한다.
+4. 같은 계약의 Frontend와 Backend를 연결한 후 접수를 재개한다. 공개 `/user/plan`, `/artifacts/use` 계약은 [요금제 API](../../docs/api/unlimited-plan.md)를 따른다.
+
+SQL은 자동 배포에 연결하지 않는다. 이 파괴적 스키마 전환 후 구버전 앱만 되돌리면 동작하지 않는다. 되돌릴 때는 접수를 중지하고 전환 전 DB 스냅샷과 구버전 앱을 함께 복원한다. 새로운 사용 기록이 생긴 뒤의 복원은 해당 기록을 잃으므로 별도 복구 판단이 필요하다.
+
 ## `benchmark edit_pace` TEXT 전환
 
 `2026-07-13-benchmark-edit-pace-text.sql`은 다음 두 컬럼을 `varchar(50)`에서 `text`로 확장합니다.

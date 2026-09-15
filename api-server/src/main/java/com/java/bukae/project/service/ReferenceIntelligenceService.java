@@ -5,14 +5,14 @@ import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.project.dto.request.CreateReferenceAnalysisRequest;
 import com.java.bukae.project.dto.request.CreateReferenceCategoryRequest;
 import com.java.bukae.project.dto.request.CreateReferencePromptRequest;
-import com.java.bukae.project.dto.request.ReferenceArtifactUnlockRequest;
+import com.java.bukae.project.dto.request.ReferenceArtifactUseRequest;
 import com.java.bukae.project.dto.response.ReferenceAnalysisHistoryItemResponse;
 import com.java.bukae.project.dto.response.ReferenceAnalysisHistoryPageResponse;
 import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
 import com.java.bukae.project.dto.response.ReferenceCategoryResponse;
 import com.java.bukae.project.dto.response.ReferenceCleanupReceiptResponse;
 import com.java.bukae.project.dto.response.ReferencePromptResponse;
-import com.java.bukae.project.dto.response.ReferenceArtifactUnlockResponse;
+import com.java.bukae.project.dto.response.ReferenceArtifactUseResponse;
 import com.java.bukae.project.entity.CommonReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
@@ -31,17 +31,10 @@ import com.java.bukae.project.repository.ReferencePromptRepository;
 import com.java.bukae.project.entity.ReferenceCleanupReceipt;
 import com.java.bukae.project.workflow.reference.ReferenceIntelligenceTemporalContract;
 import com.java.bukae.project.workflow.reference.ReferenceWorkFileDeletePayload;
-import com.java.bukae.user.entity.account.User;
-import com.java.bukae.user.entity.account.UserGrade;
-import com.java.bukae.user.repository.account.UserRepository;
-import com.java.bukae.user.service.credit.CreditCostPolicy;
-import com.java.bukae.user.service.credit.CreditService;
-import com.java.bukae.user.service.credit.CreditLedgerService;
-import com.java.bukae.user.entity.credit.CreditEvent;
-import com.java.bukae.user.entity.credit.CreditEventStatus;
-import com.java.bukae.user.entity.credit.CreditEventType;
-import com.java.bukae.user.repository.credit.CreditEventRepository;
+import com.java.bukae.user.entity.plan.PlanOperationType;
+import com.java.bukae.user.entity.plan.PlanResourceType;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.service.plan.PlanAccessService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -62,7 +55,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -84,12 +76,8 @@ public class ReferenceIntelligenceService {
     private final ReferencePromptRepository referencePromptRepository;
     private final ReferenceCategoryRepository referenceCategoryRepository;
     private final ReferenceCleanupReceiptRepository referenceCleanupReceiptRepository;
-    private final UserRepository userRepository;
-    private final CreditService creditService;
-    private final CreditLedgerService creditLedgerService;
-    private final CreditEventRepository creditEventRepository;
     private final AccountLifecycleFence accountLifecycleFence;
-    private final CreditCostPolicy creditCostPolicy;
+    private final PlanAccessService planAccessService;
     private final ReferenceAnalysisDispatchService referenceAnalysisDispatchService;
     private final ReferenceAnalysisV3CanonicalResultValidator canonicalResultValidator =
             new ReferenceAnalysisV3CanonicalResultValidator();
@@ -102,16 +90,20 @@ public class ReferenceIntelligenceService {
     ) {
         requireUserId(userId);
         String key = requireIdempotencyKey(idempotencyKey);
-        ReferenceAnalysis existing = referenceAnalysisRepository.findByUserIdAndIdempotencyKey(userId, key).orElse(null);
-        if (existing != null) {
-            return response(existing);
-        }
         List<UUID> categoryIds = request.categoryIds() == null ? List.of() : request.categoryIds();
         if (categoryIds.size() > MAX_ANALYSIS_CATEGORY_COUNT) {
             throw invalid("분석 categoryIds는 최대 10개까지 허용됩니다.");
         }
         ParsedSource source = parseSource(request.sourceUrl());
         Set<ReferenceCategory> categories = ownedCategories(userId, categoryIds);
+        accountLifecycleFence.requireActiveForAccountMutation(userId);
+        ReferenceAnalysis existing = referenceAnalysisRepository.findByUserIdAndIdempotencyKey(userId, key).orElse(null);
+        if (existing != null) {
+            planAccessService.admit(userId, PlanOperationType.REFERENCE_ANALYSIS,
+                    existing.getReferenceAnalysisId(), PlanResourceType.REFERENCE_ANALYSIS,
+                    existing.getReferenceAnalysisId(), false);
+            return response(existing);
+        }
         ReferenceAnalysis analysis = ReferenceAnalysis.create(
                 userId,
                 UUID.randomUUID(),
@@ -124,6 +116,9 @@ public class ReferenceIntelligenceService {
                 categories
         );
         ReferenceAnalysis saved = referenceAnalysisRepository.save(analysis);
+        planAccessService.admit(userId, PlanOperationType.REFERENCE_ANALYSIS,
+                saved.getReferenceAnalysisId(), PlanResourceType.REFERENCE_ANALYSIS,
+                saved.getReferenceAnalysisId(), false);
         referenceAnalysisDispatchService.createPending(saved);
         return response(saved);
     }
@@ -165,7 +160,8 @@ public class ReferenceIntelligenceService {
                         categoryId,
                         pageRequest);
         List<ReferenceAnalysisHistoryItemResponse> items = result.getContent().stream()
-                .map(ReferenceAnalysisHistoryItemResponse::from)
+                .map(analysis -> ReferenceAnalysisHistoryItemResponse.from(
+                        analysis, artifactsAvailable(analysis)))
                 .toList();
         return new ReferenceAnalysisHistoryPageResponse(
                 items,
@@ -182,9 +178,10 @@ public class ReferenceIntelligenceService {
     public ReferencePromptResponse createPrompt(UUID userId, CreateReferencePromptRequest request, String idempotencyKey) {
         requireUserId(userId);
         String key = requireIdempotencyKey(idempotencyKey);
+        accountLifecycleFence.requireActiveForAccountMutation(userId);
         ReferencePrompt existing = referencePromptRepository.findByUserIdAndIdempotencyKey(userId, key).orElse(null);
         if (existing != null) {
-            return ReferencePromptResponse.from(existing);
+            return ReferencePromptResponse.from(existing, promptAvailable(existing));
         }
         if (request.sourceType() == ReferenceSourceType.INDIVIDUAL) {
             ReferenceAnalysis source = ownedIndividual(userId, request.sourceId());
@@ -206,13 +203,15 @@ public class ReferenceIntelligenceService {
                 request.questionNumber(),
                 key
         );
-        return ReferencePromptResponse.from(referencePromptRepository.save(prompt));
+        requireProResource(userId, request.sourceType(), request.sourceId());
+        return ReferencePromptResponse.from(referencePromptRepository.save(prompt), true);
     }
 
     @Transactional(readOnly = true)
     public ReferencePromptResponse getPrompt(UUID userId, UUID promptId) {
-        return ReferencePromptResponse.from(referencePromptRepository.findByPromptIdAndUserId(promptId, userId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "prompt를 찾을 수 없습니다.")));
+        ReferencePrompt prompt = referencePromptRepository.findByPromptIdAndUserId(promptId, userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "prompt를 찾을 수 없습니다."));
+        return ReferencePromptResponse.from(prompt, promptAvailable(prompt));
     }
 
     @Transactional
@@ -238,22 +237,20 @@ public class ReferenceIntelligenceService {
         return ReferenceCategoryResponse.from(referenceCategoryRepository.save(ReferenceCategory.create(userId, name, normalized)));
     }
 
-    /**
-     * Temporal fetchReferenceMetadata callback boundary. This is the only credit gate.
-     */
+    /** Temporal metadata callback boundary. Admission already reserved plan capacity. */
     @Transactional
     public ReferenceAnalysisResponse markMetadataPending(UUID userId, UUID referenceAnalysisId) {
-        ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
+        accountLifecycleFence.requireActiveForAccountMutation(userId);
+        ReferenceAnalysis analysis = ownedIndividualForUpdate(userId, referenceAnalysisId);
         if (analysis.isTerminal()) {
             return response(analysis);
         }
+        planAccessService.requireAdmitted(userId, referenceAnalysisId);
         analysis.markMetadataPending();
         return response(referenceAnalysisRepository.save(analysis));
     }
 
-    /**
-     * Authorizes a validated metadata result and reserves the existing individual-analysis credit cost once.
-     */
+    /** Validates metadata for an already admitted individual analysis. */
     @Transactional
     public ReferenceAnalysisResponse authorizeAfterMetadata(
             UUID userId,
@@ -275,18 +272,18 @@ public class ReferenceIntelligenceService {
             BigDecimal durationSec,
             List<Map<String, Object>> timecodes
     ) {
-        ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
-        if (analysis.isTerminal() || analysis.isCreditAuthorized()) {
+        accountLifecycleFence.requireActiveForAccountMutation(userId);
+        ReferenceAnalysis analysis = ownedIndividualForUpdate(userId, referenceAnalysisId);
+        if (analysis.isTerminal()) {
+            return response(analysis);
+        }
+        planAccessService.requireAdmitted(userId, referenceAnalysisId);
+        if (analysis.getStatus() == ReferenceAnalysisStatus.ANALYZING
+                || analysis.getStatus() == ReferenceAnalysisStatus.PERSISTING) {
             return response(analysis);
         }
         analysis.markMetadataPending();
         validateDurationAndTimecodes(durationSec, timecodes);
-        creditService.deductCredit(
-                userId,
-                creditCostPolicy.maxReferenceAnalysisCost(),
-                "reference intelligence individual analysis",
-                referenceAnalysisId
-        );
         analysis.authorizeMetadata(durationSec, timecodes);
         return response(referenceAnalysisRepository.save(analysis));
     }
@@ -334,30 +331,16 @@ public class ReferenceIntelligenceService {
             UUID persistenceAckId,
             String thumbnailStorageKey
     ) {
-        ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
+        accountLifecycleFence.requireActiveForAccountMutation(userId);
+        ReferenceAnalysis analysis = ownedIndividualForUpdate(userId, referenceAnalysisId);
         if (analysis.isTerminal()) {
-            if (analysis.getStatus() == ReferenceAnalysisStatus.COMPLETED
-                    && isV2Result(analysis)
-                    && persistenceAckId != null
-                    && persistenceAckId.equals(analysis.getPersistenceAckId())) {
-                CreditEvent reservation = creditEventRepository
-                        .findByReferenceIdAndEventType(referenceAnalysisId, CreditEventType.RESERVATION)
-                        .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT));
-                long expectedCost = creditCostPolicy.referenceAnalysisCost(
-                        creditCostPolicy.tierForDurationSec(analysis.getDurationSec().doubleValue()));
-                if (!userId.equals(reservation.getUserId())
-                        || reservation.getRequestedAmount() != expectedCost
-                        || reservation.getStatus() != CreditEventStatus.RESERVED
-                                && reservation.getStatus() != CreditEventStatus.SETTLED) {
-                    throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
-                }
-                if (reservation.getStatus() == CreditEventStatus.RESERVED) {
-                    creditService.settleCredit(referenceAnalysisId, expectedCost);
-                    return new ReferencePersistenceOutcome(response(analysis), "RECONCILED");
-                }
+            if (analysis.getStatus() == ReferenceAnalysisStatus.COMPLETED) {
+                planAccessService.complete(userId, referenceAnalysisId);
+                return new ReferencePersistenceOutcome(response(analysis), "ALREADY_COMPLETED");
             }
-            return new ReferencePersistenceOutcome(response(analysis), "ALREADY_SETTLED");
+            return new ReferencePersistenceOutcome(response(analysis), "ALREADY_TERMINAL");
         }
+        planAccessService.requireAdmitted(userId, referenceAnalysisId);
         BigDecimal durationSec = analysis.getDurationSec();
         if (durationSec == null) {
             throw invalid("ANALYZING/PERSISTING 결과에는 known positive durationSec가 필요합니다.");
@@ -372,22 +355,15 @@ public class ReferenceIntelligenceService {
         analysis.attachThumbnailStorageKey(thumbnailStorageKey);
         analysis.complete(ReferenceResultPublicMapper.withoutPrivateMediaIdentity(resultPayload), persistenceAckId);
         ReferenceAnalysis saved = referenceAnalysisRepository.save(analysis);
-        creditService.settleCredit(
-                referenceAnalysisId,
-                creditCostPolicy.referenceAnalysisCost(creditCostPolicy.tierForDurationSec(durationSec.doubleValue())));
-        return new ReferencePersistenceOutcome(response(saved), "COMMITTED");
-    }
-
-    private boolean isV2Result(ReferenceAnalysis analysis) {
-        return analysis.getResultPayload() != null
-                && "reference_analysis.v2".equals(analysis.getResultPayload().get("schemaVersion"));
+        planAccessService.complete(userId, referenceAnalysisId);
+        return new ReferencePersistenceOutcome(response(saved), "COMPLETED");
     }
 
     @Transactional
-    public ReferenceArtifactUnlockResponse unlockArtifact(
+    public ReferenceArtifactUseResponse useArtifact(
             UUID userId,
             UUID referenceAnalysisId,
-            ReferenceArtifactUnlockRequest request,
+            ReferenceArtifactUseRequest request,
             String idempotencyKey
     ) {
         requireUserId(userId);
@@ -395,8 +371,8 @@ public class ReferenceIntelligenceService {
         if (request == null || request.artifactType() == null) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
-        ReferenceArtifactUnlockRequest.ArtifactType artifactType = request.artifactType();
-        accountLifecycleFence.lockActive(userId);
+        ReferenceArtifactUseRequest.ArtifactType artifactType = request.artifactType();
+        accountLifecycleFence.requireActiveForAccountMutation(userId);
         ReferenceAnalysis analysis = referenceAnalysisRepository
                 .findByReferenceAnalysisIdAndUserIdForUpdate(referenceAnalysisId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
@@ -411,57 +387,12 @@ public class ReferenceIntelligenceService {
             throw new BusinessException(ErrorCode.REFERENCE_ANALYSIS_VERSION_UNSUPPORTED);
         }
 
-        long cost = artifactType == ReferenceArtifactUnlockRequest.ArtifactType.PROMPT
-                ? creditCostPolicy.referencePromptUnlockCost()
-                : creditCostPolicy.referenceReportUnlockCost();
-        UUID ledgerReferenceId = artifactReferenceId(referenceAnalysisId, artifactType);
-        String description = "Reference artifact unlock: " + artifactType.name();
-        creditEventRepository.lockIdempotencyKey(key);
-        CreditEvent existing = creditEventRepository.findByIdempotencyKey(key).orElse(null);
-        if (existing != null && (!existing.getUserId().equals(userId)
-                || !existing.getRequestedAmount().equals(cost)
-                || !ledgerReferenceId.equals(existing.getReferenceId())
-                || !description.equals(existing.getDescription()))) {
-            throw new BusinessException(ErrorCode.CREDIT_IDEMPOTENCY_CONFLICT);
-        }
-        boolean alreadyUnlocked = artifactType == ReferenceArtifactUnlockRequest.ArtifactType.PROMPT
-                ? analysis.isPromptUnlocked() : analysis.isReportUnlocked();
-        if (alreadyUnlocked) {
-            return unlockResponse(analysis, artifactType, false, 0L, creditService.getBalance(userId), true);
-        }
-        if (existing == null) {
-            creditLedgerService.reserve(userId, cost, key, ledgerReferenceId, description);
-            creditLedgerService.settle(ledgerReferenceId, cost);
-        } else {
-            creditLedgerService.settle(ledgerReferenceId, cost);
-        }
-        LocalDateTime unlockedAt = LocalDateTime.now();
-        if (artifactType == ReferenceArtifactUnlockRequest.ArtifactType.PROMPT) {
-            analysis.unlockPrompt(unlockedAt);
-        } else {
-            analysis.unlockReport(unlockedAt);
-        }
-        return unlockResponse(referenceAnalysisRepository.save(analysis), artifactType,
-                true, cost, creditService.getBalance(userId), false);
-    }
-
-    private static UUID artifactReferenceId(UUID referenceAnalysisId,
-                                            ReferenceArtifactUnlockRequest.ArtifactType artifactType) {
-        return UUID.nameUUIDFromBytes(("reference-artifact:v1:" + referenceAnalysisId + ":" + artifactType.name())
-                .getBytes(StandardCharsets.UTF_8));
-    }
-
-    private ReferenceArtifactUnlockResponse unlockResponse(
-            ReferenceAnalysis analysis,
-            ReferenceArtifactUnlockRequest.ArtifactType artifactType,
-            boolean chargedNow,
-            long chargedCredits,
-            long remainingBalance,
-            boolean idempotentReplay
-    ) {
-        return new ReferenceArtifactUnlockResponse(
-                analysis.getReferenceAnalysisId(), artifactType, true, chargedNow, chargedCredits,
-                remainingBalance, analysis.isPromptUnlocked(), analysis.isReportUnlocked(), idempotentReplay);
+        PlanOperationType action = artifactType == ReferenceArtifactUseRequest.ArtifactType.PROMPT
+                ? PlanOperationType.PROMPT_COPY
+                : PlanOperationType.PDF_DOWNLOAD;
+        planAccessService.recordArtifactUse(userId, PlanResourceType.REFERENCE_ANALYSIS,
+                referenceAnalysisId, action, key);
+        return new ReferenceArtifactUseResponse(referenceAnalysisId, artifactType, true);
     }
 
     private boolean isExpectedThumbnailKey(UUID userId, UUID referenceAnalysisId, String thumbnailStorageKey) {
@@ -487,15 +418,12 @@ public class ReferenceIntelligenceService {
             UUID referenceAnalysisId,
             ReferenceFailure failure
     ) {
-        ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
+        accountLifecycleFence.requireActiveForAccountMutation(userId);
+        ReferenceAnalysis analysis = ownedIndividualForUpdate(userId, referenceAnalysisId);
         if (analysis.isTerminal()) {
-            return new ReferenceFailureOutcome(response(analysis), "ALREADY_SETTLED");
+            return new ReferenceFailureOutcome(response(analysis), "ALREADY_TERMINAL");
         }
-        boolean wasAuthorized = analysis.isCreditAuthorized();
-        if (analysis.isCreditAuthorized()) {
-            creditService.refundCreditIfPresent(referenceAnalysisId);
-            analysis.revokeCreditAuthorization();
-        }
+        planAccessService.fail(userId, referenceAnalysisId);
         if (failure == ReferenceFailure.EXPIRED) {
             analysis.expire();
         } else {
@@ -503,13 +431,13 @@ public class ReferenceIntelligenceService {
         }
         return new ReferenceFailureOutcome(
                 response(referenceAnalysisRepository.save(analysis)),
-                wasAuthorized ? "RELEASED" : "ABSENT");
+                "FAILED");
     }
 
-    public record ReferencePersistenceOutcome(ReferenceAnalysisResponse response, String creditStatus) {
+    public record ReferencePersistenceOutcome(ReferenceAnalysisResponse response, String accessStatus) {
     }
 
-    public record ReferenceFailureOutcome(ReferenceAnalysisResponse response, String creditStatus) {
+    public record ReferenceFailureOutcome(ReferenceAnalysisResponse response, String accessStatus) {
     }
 
     @Transactional
@@ -629,19 +557,51 @@ public class ReferenceIntelligenceService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "individual analysis를 찾을 수 없습니다."));
     }
 
+    private ReferenceAnalysis ownedIndividualForUpdate(UUID userId, UUID id) {
+        requireUserId(userId);
+        return referenceAnalysisRepository.findByReferenceAnalysisIdAndUserIdForUpdate(id, userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "individual analysis를 찾을 수 없습니다."));
+    }
+
     private ReferenceAnalysisResponse response(ReferenceAnalysis analysis) {
+        boolean artifactsAvailable = artifactsAvailable(analysis);
         if (analysis.getStatus() != ReferenceAnalysisStatus.COMPLETED) {
-            return ReferenceAnalysisResponse.from(analysis, true);
+            return ReferenceAnalysisResponse.from(analysis, true, artifactsAvailable);
         }
         if (analysis.getDurationSec() == null) {
-            return ReferenceAnalysisResponse.from(analysis, false);
+            return ReferenceAnalysisResponse.from(analysis, false, artifactsAvailable);
         }
         try {
             canonicalResultValidator.validate(analysis.getResultPayload(), analysis.getDurationSec());
-            return ReferenceAnalysisResponse.from(analysis, true);
+            return ReferenceAnalysisResponse.from(analysis, true, artifactsAvailable);
         } catch (RuntimeException invalidV2Result) {
-            return ReferenceAnalysisResponse.from(analysis, false);
+            return ReferenceAnalysisResponse.from(analysis, false, false);
         }
+    }
+
+    private boolean artifactsAvailable(ReferenceAnalysis analysis) {
+        return analysis.getStatus() == ReferenceAnalysisStatus.COMPLETED
+                && analysis.getResultPayload() != null
+                && analysis.getReferenceAnalysisId() != null
+                && planAccessService.canUseProResource(analysis.getUserId(),
+                PlanResourceType.REFERENCE_ANALYSIS, analysis.getReferenceAnalysisId());
+    }
+
+    private boolean promptAvailable(ReferencePrompt prompt) {
+        return prompt.getSourceId() != null && planAccessService.canUseProResource(
+                prompt.getUserId(), resourceType(prompt.getSourceType()), prompt.getSourceId());
+    }
+
+    private void requireProResource(UUID userId, ReferenceSourceType sourceType, UUID sourceId) {
+        if (!planAccessService.canUseProResource(userId, resourceType(sourceType), sourceId)) {
+            throw new BusinessException(ErrorCode.PRO_SUBSCRIPTION_REQUIRED);
+        }
+    }
+
+    private PlanResourceType resourceType(ReferenceSourceType sourceType) {
+        return sourceType == ReferenceSourceType.INDIVIDUAL
+                ? PlanResourceType.REFERENCE_ANALYSIS
+                : PlanResourceType.IDEATION;
     }
 
     private Set<ReferenceCategory> ownedCategories(UUID userId, Collection<UUID> categoryIds) {
@@ -654,13 +614,6 @@ public class ReferenceIntelligenceService {
             throw invalid("categoryIds는 중복될 수 없습니다.");
         }
         return categories;
-    }
-
-    private boolean isPro(UUID userId) {
-        return userRepository.findById(userId)
-                .map(User::getMembership)
-                .map(membership -> membership.getGrade() == UserGrade.PRO || membership.getGrade() == UserGrade.PREMIUM)
-                .orElse(false);
     }
 
     private void validateDurationAndTimecodes(BigDecimal durationSec, List<Map<String, Object>> timecodes) {

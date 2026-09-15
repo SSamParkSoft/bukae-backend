@@ -74,12 +74,6 @@ public class BenchmarkSubmission extends BaseTimeEntity {
     @Column(name = "source_duration_sec")
     private Double sourceDurationSec;
 
-    @Column(name = "credit_tier", length = 50)
-    private String creditTier;
-
-    @Column(name = "analysis_credit_cost")
-    private Long analysisCreditCost;
-
     public static BenchmarkSubmission create(
             UUID projectId,
             String sourceUrl,
@@ -113,10 +107,8 @@ public class BenchmarkSubmission extends BaseTimeEntity {
         updateProgress(progressDetail);
     }
 
-    public void updateCreditSettlement(Double sourceDurationSec, String creditTier, Long analysisCreditCost) {
+    public void updateSourceDuration(Double sourceDurationSec) {
         this.sourceDurationSec = sourceDurationSec;
-        this.creditTier = creditTier;
-        this.analysisCreditCost = analysisCreditCost;
     }
 
     private static Map<String, Object> initialProgressDetail() {

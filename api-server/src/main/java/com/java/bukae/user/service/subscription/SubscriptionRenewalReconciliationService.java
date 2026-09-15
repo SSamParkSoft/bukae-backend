@@ -156,21 +156,14 @@ public class SubscriptionRenewalReconciliationService {
                 && transaction.getStatus() != PaymentTransactionStatus.FAILED
                 && transaction.getStatus() != PaymentTransactionStatus.REFUNDED
                 && transaction.getSubscriptionId() == null
-                && transaction.getTopUpPurchaseId() == null
                 && transaction.getAmountKrw() == LEGACY_AMOUNT_KRW
                 && CURRENCY.equals(transaction.getCurrency())
                 && userId.equals(transaction.getUserId())
                 && orderMatches(attempt, transaction)
                 && attempt.getRenewalAmountKrw() != null && attempt.getRenewalAmountKrw() == LEGACY_AMOUNT_KRW
-                && equals(attempt.getRenewalMonthlyCredits(), source.getMonthlyCredits())
                 && equals(attempt.getRenewalTermMonths(), source.getTermMonths())
-                && equals(attempt.getRenewalPeriodCount(), source.getPeriodCount())
-                && equals(attempt.getRenewalRefundPerPeriodKrw(), source.getRefundPerPeriodKrw())
                 && equals(attempt.getRenewalPolicyVersion(), source.getPolicyVersion())
-                && positive(attempt.getRenewalMonthlyCredits())
                 && positive(attempt.getRenewalTermMonths())
-                && positive(attempt.getRenewalPeriodCount())
-                && positive(attempt.getRenewalRefundPerPeriodKrw())
                 && attempt.getRenewalPolicyVersion() != null && !attempt.getRenewalPolicyVersion().isBlank();
     }
 

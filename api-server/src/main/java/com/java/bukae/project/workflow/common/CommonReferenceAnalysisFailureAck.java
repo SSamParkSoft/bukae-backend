@@ -7,7 +7,7 @@ public record CommonReferenceAnalysisFailureAck(
         String schemaVersion,
         UUID commonAnalysisId,
         String resultStatus,
-        String creditStatus,
+        String accessStatus,
         LocalDateTime recordedAt,
         String ignoredReason,
         String error

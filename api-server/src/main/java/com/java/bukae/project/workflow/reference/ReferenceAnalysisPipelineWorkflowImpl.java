@@ -70,7 +70,7 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
             ReferenceAnalysisAuthorizationAck authorizationAck =
                     persistenceActivities.authorizeReferenceAnalysis(authorization);
             if (!"AUTHORIZED".equals(authorizationAck.status())) {
-                return failureResult(request, FailureDescriptor.internal("authorization did not reserve credit"));
+                return failureResult(request, FailureDescriptor.internal("authorization was not admitted"));
             }
 
             Map<String, Object> analysisRequest = new LinkedHashMap<>();
@@ -100,26 +100,6 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
             persistenceRequest.put("persistenceAckId", persistenceAckId);
             ReferenceAnalysisPersistenceAck persistenceAck =
                     persistenceActivities.persistReferenceAnalysisResult(persistenceRequest);
-            if ("RECOVERY_DEFERRED".equals(persistenceAck.resultStatus())
-                    && "RESERVED".equals(persistenceAck.creditStatus())
-                    && persistenceAck.persistenceAckId() == null) {
-                return new ReferenceAnalysisPipelineResult(
-                        ReferenceIntelligenceTemporalContract.WORKFLOW_RESULT_VERSION,
-                        request.referenceAnalysisId(),
-                        request.sourceId(),
-                        ReferenceAnalysisStatus.PERSISTING,
-                        null,
-                        null);
-            }
-            if ("PAYMENT_STATE_CONFLICT".equals(persistenceAck.resultStatus())) {
-                return new ReferenceAnalysisPipelineResult(
-                        ReferenceIntelligenceTemporalContract.WORKFLOW_RESULT_VERSION,
-                        request.referenceAnalysisId(),
-                        request.sourceId(),
-                        ReferenceAnalysisStatus.PERSISTING,
-                        null,
-                        null);
-            }
             if (!"COMPLETED".equals(persistenceAck.resultStatus())) {
                 return failureResult(request, FailureDescriptor.internal("result persistence did not complete"));
             }

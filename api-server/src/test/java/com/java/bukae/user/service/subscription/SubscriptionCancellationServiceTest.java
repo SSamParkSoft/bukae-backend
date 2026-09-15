@@ -76,7 +76,7 @@ class SubscriptionCancellationServiceTest {
         AccountLifecycleFence fence = mock(AccountLifecycleFence.class);
         Subscription source = source();
         source.scheduleCancellation(NOW.minusMinutes(1));
-        when(subscriptions.findTopUpQualifyingByUserIdForUpdate(USER_ID)).thenReturn(Optional.of(source));
+        when(subscriptions.findLatestCancellableByUserIdForUpdate(USER_ID)).thenReturn(Optional.of(source));
         when(subscriptions.findByIdForUpdate(SUBSCRIPTION_ID)).thenReturn(Optional.of(source));
         when(attempts.existsBySourceSubscriptionIdAndStatusIn(eq(SUBSCRIPTION_ID), any()))
                 .thenReturn(true);
@@ -95,7 +95,6 @@ class SubscriptionCancellationServiceTest {
                 .subscriptionId(SUBSCRIPTION_ID).userId(USER_ID).productCode(ProductCode.PRO_MONTHLY)
                 .status(SubscriptionStatus.ACTIVE)
                 .serviceStartAt(NOW.minusMonths(1)).serviceEndAt(NOW.plusDays(1))
-                .totalPriceKrw(13_800L).monthlyCredits(7_000L).termMonths(1).periodCount(1)
-                .refundPerPeriodKrw(13_800L).policyVersion("v1").build();
+                .totalPriceKrw(15_900L).termMonths(1).policyVersion("unlimited-v1").build();
     }
 }

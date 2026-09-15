@@ -68,7 +68,6 @@ class BillingTransactionReadModelPostgresTest {
         assertThat(executePsql(additive, "/tmp/payment-transaction-read-model.sql").getExitCode()).isZero();
         assertThat(executePsql(additive, "/tmp/payment-transaction-read-model.sql").getExitCode()).isZero();
         jdbc.execute("ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS provider_order_id varchar(64)");
-        jdbc.execute("ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS top_up_purchase_id uuid");
 
         Map<String, Object> row = jdbc.queryForMap("""
                 SELECT payment_transaction_id, status, amount_krw, idempotency_key,

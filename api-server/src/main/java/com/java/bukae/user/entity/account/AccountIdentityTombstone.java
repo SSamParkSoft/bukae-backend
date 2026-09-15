@@ -38,9 +38,6 @@ public class AccountIdentityTombstone {
     @Column(name = "withdrawn_user_id", nullable = false, columnDefinition = "uuid")
     private UUID withdrawnUserId;
 
-    @Column(name = "beta_granted", nullable = false)
-    private boolean betaGranted;
-
     @Column(name = "retention_until")
     private Instant retentionUntil;
 
@@ -50,9 +47,8 @@ public class AccountIdentityTombstone {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    public void reuseForWithdrawal(UUID currentUserId, boolean currentBetaGranted, Instant now) {
+    public void reuseForWithdrawal(UUID currentUserId, Instant now) {
         this.withdrawnUserId = Objects.requireNonNull(currentUserId, "currentUserId");
-        this.betaGranted = this.betaGranted || currentBetaGranted;
         this.updatedAt = Objects.requireNonNull(now, "now");
     }
 }

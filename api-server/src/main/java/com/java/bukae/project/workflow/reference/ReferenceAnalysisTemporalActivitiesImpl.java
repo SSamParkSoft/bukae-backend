@@ -1,17 +1,13 @@
 package com.java.bukae.project.workflow.reference;
 
 import com.java.bukae.exception.BusinessException;
-import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.entity.ReferenceFailure;
 import com.java.bukae.project.service.ReferenceIntelligenceService;
 import com.java.bukae.project.service.ReferenceDurationContractException;
-import com.java.bukae.project.workflow.ReferenceRecoveryProperties;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
@@ -26,17 +22,8 @@ import java.util.UUID;
 public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysisTemporalActivities {
 
     private final ReferenceIntelligenceService referenceIntelligenceService;
-    private final ReferenceRecoveryProperties recoveryProperties;
-
     public ReferenceAnalysisTemporalActivitiesImpl(ReferenceIntelligenceService referenceIntelligenceService) {
-        this(referenceIntelligenceService, new ReferenceRecoveryProperties());
-    }
-
-    @Autowired
-    public ReferenceAnalysisTemporalActivitiesImpl(ReferenceIntelligenceService referenceIntelligenceService,
-                                                   ReferenceRecoveryProperties recoveryProperties) {
         this.referenceIntelligenceService = referenceIntelligenceService;
-        this.recoveryProperties = recoveryProperties;
     }
 
     @Override
@@ -69,13 +56,13 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
                 || response.status() == ReferenceAnalysisStatus.EXPIRED
                 || response.status() == ReferenceAnalysisStatus.COMPLETED;
         String status = terminal ? "TERMINAL" : "AUTHORIZED";
-        String creditStatus = terminal ? "ABSENT" : "RESERVED";
+        String accessStatus = terminal ? "TERMINAL" : "ADMITTED";
         return new ReferenceAnalysisAuthorizationAck(
                 ReferenceIntelligenceTemporalContract.AUTHORIZATION_ACK_VERSION,
                 referenceAnalysisId,
                 sourceId,
                 status,
-                creditStatus,
+                accessStatus,
                 LocalDateTime.now(),
                 null
         );
@@ -89,19 +76,6 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
         UUID userId = uuid(request, "userId");
         UUID referenceAnalysisId = uuid(request, "referenceAnalysisId");
         UUID sourceId = uuid(request, "sourceId");
-        if (recoveryProperties.isDisabledTarget(referenceAnalysisId)) {
-            return new ReferenceAnalysisPersistenceAck(
-                    ReferenceIntelligenceTemporalContract.PERSIST_ANALYSIS_ACK_VERSION,
-                    com.java.bukae.project.entity.ReferenceAnalysis.CONTRACT_VERSION_V3,
-                    referenceAnalysisId,
-                    sourceId,
-                    "DEFERRED",
-                    "RECOVERY_DEFERRED",
-                    "RESERVED",
-                    null,
-                    LocalDateTime.now(),
-                    null);
-        }
         UUID persistenceAckId = request.get("persistenceAckId") == null
                 ? UUID.randomUUID() : uuid(request, "persistenceAckId");
         ReferenceIntelligenceService.ReferencePersistenceOutcome outcome;
@@ -127,24 +101,11 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
                     sourceId,
                     "TERMINAL",
                     failure.response().status().name(),
-                    failure.creditStatus(),
+                    failure.accessStatus(),
                     null,
                     LocalDateTime.now(),
                     ReferenceDurationContractException.PUBLIC_CODE);
         } catch (BusinessException exception) {
-            if (exception.getErrorCode() == ErrorCode.PAYMENT_STATE_CONFLICT) {
-                return new ReferenceAnalysisPersistenceAck(
-                        ReferenceIntelligenceTemporalContract.PERSIST_ANALYSIS_ACK_VERSION,
-                        com.java.bukae.project.entity.ReferenceAnalysis.CONTRACT_VERSION_V3,
-                        referenceAnalysisId,
-                        sourceId,
-                        "TERMINAL",
-                        "PAYMENT_STATE_CONFLICT",
-                        "REVIEW_REQUIRED",
-                        null,
-                        LocalDateTime.now(),
-                        ErrorCode.PAYMENT_STATE_CONFLICT.getCode());
-            }
             ReferenceIntelligenceService.ReferenceFailureOutcome failure =
                     referenceIntelligenceService.recordFailureOutcome(
                             userId, referenceAnalysisId, ReferenceFailure.ANALYSIS_FAILED);
@@ -155,7 +116,7 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
                     sourceId,
                     "TERMINAL",
                     failure.response().status().name(),
-                    failure.creditStatus(),
+                    failure.accessStatus(),
                     null,
                     LocalDateTime.now(),
                     null);
@@ -168,7 +129,7 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
                 sourceId,
                 status,
                 outcome.response().status().name(),
-                outcome.creditStatus(),
+                outcome.accessStatus(),
                 outcome.response().status() == ReferenceAnalysisStatus.COMPLETED ? persistenceAckId : null,
                 LocalDateTime.now(),
                 null
@@ -198,7 +159,7 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
                                 || outcome.response().status() == ReferenceAnalysisStatus.EXPIRED
                         ? "APPLIED" : "TERMINAL",
                 resultStatus,
-                outcome.creditStatus(),
+                outcome.accessStatus(),
                 LocalDateTime.now(),
                 null
         );

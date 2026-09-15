@@ -17,10 +17,7 @@ import com.java.bukae.user.dto.billing.BillingTransactionSummaryResponse;
 import com.java.bukae.user.dto.billing.BillingRefundStatus;
 import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
 import com.java.bukae.user.entity.billing.BillingProductCode;
-import com.java.bukae.user.entity.subscription.ProductCode;
 import com.java.bukae.user.service.billing.BillingTransactionQueryService;
-import com.java.bukae.user.service.purchase.TopUpRefundApplicationService;
-import com.java.bukae.user.service.purchase.TopUpRefundQuoteService;
 import io.github.bucket4j.Bucket;
 import jakarta.servlet.http.HttpServletResponse;
 import org.hamcrest.Matchers;
@@ -42,12 +39,9 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -66,8 +60,6 @@ class BillingHistoryControllerTest {
 
     @MockitoBean
     private BillingTransactionQueryService queryService;
-    @MockitoBean private TopUpRefundQuoteService topUpRefundQuoteService;
-    @MockitoBean private TopUpRefundApplicationService topUpRefundApplicationService;
     @MockitoBean private JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
     @MockitoBean private JwtAccessDeniedHandler jwtAccessDeniedHandler;
     @MockitoBean private CustomOAuth2UserService customOAuth2UserService;
@@ -153,37 +145,6 @@ class BillingHistoryControllerTest {
 
         mockMvc.perform(authenticated(get("/api/v1/user/billing/transactions/{id}", transactionId)))
                 .andExpect(status().isNotFound());
-    }
-
-    @Test
-    void returnsOneTimeRefundQuoteForAuthenticatedOwner() throws Exception {
-        UUID transactionId = UUID.randomUUID();
-        given(topUpRefundQuoteService.quote(principal.getId(), transactionId))
-                .willReturn(new com.java.bukae.user.dto.billing.TopUpRefundQuoteResponse(true, 9_900L, null));
-
-        mockMvc.perform(authenticated(get("/api/v1/user/billing/transactions/{id}/refund-quote", transactionId)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.eligible").value(true))
-                .andExpect(jsonPath("$.amountKrw").value(9_900));
-    }
-
-    @Test
-    void acceptsOnlyExpectedAmountAndRefreshesRefundedDetail() throws Exception {
-        UUID transactionId = UUID.randomUUID();
-        BillingTransactionDetailResponse detail = new BillingTransactionDetailResponse(
-                transactionId, "BKA-12345678", BillingProductCode.SERVICE_PASS_7000,
-                PaymentTransactionStatus.REFUNDED, 9_900L, "KRW", null,
-                LocalDateTime.of(2026, 7, 15, 12, 29), LocalDateTime.of(2026, 7, 15, 12, 30),
-                null, null, 9_900L, 0L, BillingRefundStatus.COMPLETED, false, null);
-        given(queryService.getTransaction(principal.getId(), transactionId)).willReturn(detail);
-
-        mockMvc.perform(authenticated(post("/api/v1/user/billing/transactions/{id}/refund", transactionId))
-                        .contentType(APPLICATION_JSON)
-                        .content("{\"expectedAmountKrw\":9900}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("REFUNDED"));
-
-        Mockito.verify(topUpRefundApplicationService).requestRefund(principal.getId(), transactionId, 9_900L);
     }
 
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder authenticated(

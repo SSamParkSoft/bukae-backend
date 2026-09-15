@@ -144,10 +144,10 @@
 - Existing AI internal `reference_template.v1` mapping은 frameworkStages와 linked canonical scene 순서를 유지하고 `sceneId=canonical scene.id`, 1-based `sceneNumber`, Locale.ROOT 3-decimal `timeRange`, listed transcript IDs의 nonblank text ASCII-space join `subtitle`, empty `spokenTranscript`, `scriptSource=subtitle`, default unknown transition, empty `slotIds`/`fixedOverlayNote`를 사용한다. generationContext는 frozen exact key set의 deterministic minified JSON이며 UTF-8 12,000 byte 초과/invalid mapping은 `REFERENCE_TEMPLATE_INVALID`로 fail-closed한다. V1 payload는 guide admission에서 `REFERENCE_ANALYSIS_VERSION_UNSUPPORTED`로 거부한다.
 - Cutover는 Backend V2 deploy with new Reference dispatch blocked → Frontend V2 deploy while blocked → Task Owner five-fixture gate → atomic AI V2 + dispatch enablement 순서이며 rollback은 blocked로 돌아가고 V1을 재활성화하지 않는다.
 
-### Reference persistence recovery contract
+### Reference plan admission
 
-- When the exact recovery target is reached, `persistReferenceAnalysisResult` returns `resultStatus=RECOVERY_DEFERRED`, `creditStatus=RESERVED`, and no persistence acknowledgement. The workflow returns `PERSISTING` without invoking failure persistence or releasing credit.
-- A recovery run is enabled only for one literal `referenceAnalysisId`/`creditEventId`/SHA-256 tuple and `maxAttempts=1`. It reads Temporal history read-only, verifies the completed `analyzeIndividualReference` result and persistence input, then calls the ordinary idempotent persistence path with the recorded acknowledgement. Any identity, schema, digest, or payment-state mismatch is fail-closed as `P007`/`REVIEW_REQUIRED`.
+- 개인 분석은 account advisory lock 아래 Beta 진행 슬롯 또는 Pro 권한으로 접수한다. 성공·실패 callback은 저장된 작업의 terminal 상태를 확인하고 결과와 이용 상태를 같은 트랜잭션에서 반영한다.
+- 크레딧 예약/정산/복구와 `RECOVERY_DEFERRED` 응답은 제거했다. AI 분석 입력·결과 스키마는 유지한다.
 
 ## 폐기된 Direct Reference guide
 
@@ -158,10 +158,10 @@
 
 - Temporal `recordProjectFailure` activity는 `{projectId, payload:{...}}` 중첩 envelope를 허용하고 ISO offset timestamp를 application-local `LocalDateTime`으로 정규화한다.
 - `failureCategory`, `source`, `errorCode`, signal/operation/stage 같은 machine field는 영속 컬럼 한도 안으로 bounded canonicalize한다. 원문 exception JSON/trace는 사용자 surface에 저장하지 않는다.
-- benchmark payload는 `benchmarkSubmissionId`를 정본으로 포함하며, backend는 `project FOR UPDATE → benchmark submission FOR UPDATE` 순서로 해당 project에 속한 row만 잠근다. 누락된 ID는 기존 caller 호환을 위해 `ANALYZING` 후보가 정확히 하나일 때만 보완하고, 0개/복수 후보는 fail-closed한다.
-- callback receipt key는 `project_failure:v2`와 project/source/category/error/benchmarkSubmissionId를 포함한다. 동일 key 재전달은 `NOOP_DUPLICATE` acknowledgement로 끝나며 event·telemetry·refund를 중복 생성하지 않는다.
-- benchmark acknowledgement는 `{status, projectId, benchmarkSubmissionId, projectStatus, submissionStatus, creditStatus, releasedAmount}` 구조다. benchmarkSubmissionId에는 benchmark ID만 담고, generation/planning failure에서는 `null`이다. benchmark source가 반환할 수 있는 상태는 `APPLIED`, `NOOP_DUPLICATE`, `NOOP_TERMINAL`뿐이며, 그 밖의 `NOOP_*`나 알 수 없는 상태는 AI 계약에 추가되지 않는 한 fail-closed한다. credit 상태는 `RELEASED`, `ABSENT`, `ALREADY_SETTLED`, `NOT_APPLICABLE`만 사용한다.
-- 해당 benchmark credit reservation이 없으면 `ABSENT` no-op으로 credit release 없이도 project/submission `FAILED` projection을 commit한다. 그 외 ledger/DB 오류는 조용히 삼키지 않고 재시도 가능한 실패로 남긴다.
+- benchmark payload는 `benchmarkSubmissionId`를 정본으로 포함하며, backend는 `account advisory lock → project FOR UPDATE → benchmark submission FOR UPDATE` 순서로 해당 project에 속한 row만 잠근다. 누락된 ID는 기존 caller 호환을 위해 `ANALYZING` 후보가 정확히 하나일 때만 보완하고, 0개/복수 후보는 fail-closed한다.
+- callback receipt key는 `project_failure:v2`와 project/source/category/error/benchmarkSubmissionId를 포함한다. 동일 key 재전달은 `NOOP_DUPLICATE` acknowledgement로 끝나며 event·telemetry·이용 완료 처리를 중복 생성하지 않는다.
+- benchmark acknowledgement는 `{status, projectId, benchmarkSubmissionId, projectStatus, submissionStatus}` 구조다. benchmarkSubmissionId에는 benchmark ID만 담고 generation/planning failure에서는 null이다. 상태는 `APPLIED`, `NOOP_DUPLICATE`, `NOOP_TERMINAL`이며 그 밖의 값은 fail-closed한다.
+- 실패한 작업은 `plan_operations`의 동일 작업을 실패 처리하고 project/submission FAILED projection과 함께 commit한다. 실제 DB 오류는 재시도 가능한 실패로 남긴다.
 
 ## 수정 시 같이 볼 곳
 
@@ -179,10 +179,10 @@
 
 ## Reference ideation V1
 
-- Prompt/PDF entitlements use `POST /api/v1/reference-ideations/{referenceIdeationId}/artifacts/unlock` with `PROMPT | REPORT`, the same credit policy as individual analysis, and a distinct ledger namespace. Detail/create/ideation history responses add `promptUnlocked` and `reportUnlocked`; frontend composition/rendering remains local. See [artifact unlock API contract](../api/reference-ideation-artifact-unlock.md) for exact schemas, errors, source-analysis lookup and SQL/frontend rollout order. AI generation/persistence still emits no credit event; only explicit artifact unlock charges credits.
+- Prompt/PDF는 `POST /api/v1/reference-ideations/{commonAnalysisId}/artifacts/use`에서 소유권·완료·Pro 또는 지속 권한을 검사하고 이용을 기록한다. 응답의 `promptAvailable`/`reportAvailable`을 사용하며 조립·PDF 렌더링은 Frontend에서 수행한다. [artifact 이용 API](../api/reference-ideation-artifact-use.md)를 참조한다.
 - Isolated public routes are `POST /api/v1/reference-ideations`, `GET /api/v1/reference-ideations/{referenceIdeationId}`, and paginated `GET /api/v1/reference-ideations?limit=20&offset=0`. POST accepts exactly two ordered `{sourceId,referenceAnalysisId}` selections and a required ASCII `Idempotency-Key`, then returns `202`.
 - Only owned, completed `reference_analysis.v3` rows with a canonical `videoSummary` may be selected. Backend stores the durable `reference-ideation.v1` marker and ordered lineage. Legacy Common detail routes never render this result.
 - Combined `GET /api/v1/history` includes both legacy Common V3 and reference ideation rows using the existing `COMMON` item shape. Only ideation items carry `common.contractVersion: "reference-ideation.v1"`; legacy items omit this key. Consumers route the existing `commonAnalysisId` to the ideation detail endpoint when this marker is present. Data/count filters remain aligned, and ideation lineage resolves the selected reference ID as well as its source and owner. The shared example is `api-server/src/test/resources/contracts/combined-history-ideation-v1/response.json`; existing immutable bundles are unchanged. Deploy the compatible frontend parser before enabling these backend list responses; roll back backend inclusion first.
 - The workflow reuses `CommonReferenceAnalysisWorkflow`, lifecycle queue `reference-intelligence-lifecycle`, persistence queue `reference-intelligence-persistence`, and AI queue `reference-intelligence-analysis`. Its AI activity is exactly `analyzeReferenceIdeation`, with `reference-ideation-input.v1` input and `reference-ideation-activity-result.v1` envelope. The nested result is `reference-ideation.v1`: two ordered `TOPIC_STYLE_TRANSFER` ideas, one `FRAMEWORK_APPLICATION`, then one `FORMAT_CREATION`.
 - The AI application attempt is limited to one; persistence is idempotent and fenced by owner, workflow ID, Temporal run ID, request hash, row locks, and the ideation marker. No credit event is emitted.
-- Dispatch requires both `APP_TEMPORAL_ENABLED=true` and `APP_TEMPORAL_REFERENCE_IDEATION_ENABLED=true`; the ideation flag defaults false. Backend fixture bundle digests are internal `1a3fa92bfb8d7710a3308b4e10ff531bbf725aed9ab09586876f194add6117d4` and public `04f3b9a3e8790bc56d6e05d72711f1c18591e4de26c25c7ff04c35456e3833d4` (entitlement revision).
+- Dispatch requires both `APP_TEMPORAL_ENABLED=true` and `APP_TEMPORAL_REFERENCE_IDEATION_ENABLED=true`; the ideation flag defaults false. Backend fixture bundle digests are internal `1a3fa92bfb8d7710a3308b4e10ff531bbf725aed9ab09586876f194add6117d4` and public `8fb5391ae561baff37525f28a3be872207782cae7918513adc99b8848e8822f1` (unlimited plan revision).

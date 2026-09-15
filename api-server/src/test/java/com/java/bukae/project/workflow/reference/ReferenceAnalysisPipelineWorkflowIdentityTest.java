@@ -131,7 +131,7 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
                     ReferenceIntelligenceTemporalContract.AUTHORIZATION_ACK_VERSION,
                     UUID.fromString(request.get("referenceAnalysisId").toString()),
                     UUID.fromString(request.get("sourceId").toString()),
-                    "AUTHORIZED", "RESERVED", null, null);
+                    "AUTHORIZED", "ADMITTED", null, null);
         }
 
         @Override
@@ -141,7 +141,7 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
                     ReferenceAnalysis.CONTRACT_VERSION_V3,
                     UUID.fromString(request.get("referenceAnalysisId").toString()),
                     UUID.fromString(request.get("sourceId").toString()),
-                    "APPLIED", "COMPLETED", "COMMITTED",
+                    "APPLIED", "COMPLETED", "COMPLETED",
                     UUID.fromString(request.get("persistenceAckId").toString()), null, null);
         }
 

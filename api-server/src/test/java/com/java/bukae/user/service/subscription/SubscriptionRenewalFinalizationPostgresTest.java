@@ -80,8 +80,7 @@ class SubscriptionRenewalFinalizationPostgresTest {
     private static Subscription subscription(UUID id, UUID userId, SubscriptionStatus status,
                                              LocalDateTime start, LocalDateTime end) {
         return Subscription.builder().subscriptionId(id).userId(userId).productCode(ProductCode.PRO_MONTHLY)
-                .status(status).serviceStartAt(start).serviceEndAt(end).totalPriceKrw(13_800L)
-                .monthlyCredits(7_000L).termMonths(1).periodCount(1).refundPerPeriodKrw(13_800L)
-                .policyVersion("v1").build();
+                .status(status).serviceStartAt(start).serviceEndAt(end).totalPriceKrw(15_900L)
+                .termMonths(1).policyVersion("unlimited-v1").build();
     }
 }

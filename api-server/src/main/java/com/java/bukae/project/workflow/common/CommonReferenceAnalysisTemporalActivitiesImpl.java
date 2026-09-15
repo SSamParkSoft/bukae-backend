@@ -36,7 +36,7 @@ public class CommonReferenceAnalysisTemporalActivitiesImpl
         return new CommonReferenceAnalysisPersistenceAck(
                 CommonReferenceAnalysisTemporalContract.PERSISTENCE_ACK_VERSION,
                 com.java.bukae.project.entity.CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1,
-                response.commonAnalysisId(), applied ? "APPLIED" : "NOOP_TERMINAL", "NOT_APPLICABLE",
+                response.commonAnalysisId(), applied ? "APPLIED" : "NOOP_TERMINAL", "COMPLETED",
                 applied ? UUID.randomUUID() : null, LocalDateTime.now(), applied ? null : response.status().name(), null);
     }
 
@@ -52,7 +52,7 @@ public class CommonReferenceAnalysisTemporalActivitiesImpl
                 text(request.get("requestHash")));
         return new CommonReferenceAnalysisFailureAck(
                 CommonReferenceAnalysisTemporalContract.FAILURE_ACK_VERSION,
-                response.commonAnalysisId(), response.status().name(), "NOT_APPLICABLE", LocalDateTime.now(), null, null);
+                response.commonAnalysisId(), response.status().name(), "FAILED", LocalDateTime.now(), null, null);
     }
 
     private UUID uuid(Object value) { return value instanceof UUID id ? id : UUID.fromString(String.valueOf(value)); }

@@ -33,14 +33,14 @@ public interface CommonReferenceAnalysisRepository extends JpaRepository<CommonR
                    or (analysis.createdAt = :afterCreatedAt
                        and (cast(:afterId as java.util.UUID) is null or analysis.commonAnalysisId > :afterId)))
               and exists (
-                  select event.eventId from CreditEvent event
-                  where event.referenceId = analysis.commonAnalysisId
-                    and event.eventType = com.java.bukae.user.entity.credit.CreditEventType.RESERVATION
-                    and event.status <> com.java.bukae.user.entity.credit.CreditEventStatus.SETTLED
+                  select operation.planOperationId from PlanOperation operation
+                  where operation.operationId = analysis.commonAnalysisId
+                    and operation.operationType = com.java.bukae.user.entity.plan.PlanOperationType.IDEATION
+                    and operation.status = com.java.bukae.user.entity.plan.PlanOperationStatus.IN_FLIGHT
               )
             order by analysis.createdAt asc, analysis.commonAnalysisId asc
             """)
-    List<CommonReferenceAnalysis> findTopPaidIdeationCandidates(
+    List<CommonReferenceAnalysis> findTopAdmittedIdeationCandidates(
             @Param("contractVersion") String contractVersion,
             @Param("statuses") java.util.Collection<CommonReferenceAnalysisStatus> statuses,
             @Param("sweepCutoff") LocalDateTime sweepCutoff,

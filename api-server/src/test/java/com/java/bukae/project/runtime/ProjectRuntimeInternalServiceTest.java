@@ -62,9 +62,10 @@ import com.java.bukae.project.dto.response.ProjectDetailResponse;
 import com.java.bukae.project.service.ProjectResponseAssembler;
 import com.java.bukae.project.service.ProjectRetentionSnapshotService;
 import com.java.bukae.project.service.ProjectRetentionGuard;
-import com.java.bukae.user.service.credit.CreditCostPolicy;
-import com.java.bukae.user.service.credit.CreditService;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.entity.plan.PlanOperationType;
+import com.java.bukae.user.entity.plan.PlanResourceType;
+import com.java.bukae.user.service.plan.PlanAccessService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -138,9 +139,7 @@ class ProjectRuntimeInternalServiceTest {
     @Mock
     private ProductEventRecorder productEventRecorder;
     @Mock
-    private CreditService creditService;
-    @Mock
-    private CreditCostPolicy creditCostPolicy;
+    private PlanAccessService planAccessService;
     @Mock
     private AccountLifecycleFence lifecycleFence;
     @Mock
@@ -214,8 +213,7 @@ class ProjectRuntimeInternalServiceTest {
                 planningExecutionContextAssembler,
                 generationExecutionContextAssembler,
                 productEventRecorder,
-                creditService,
-                creditCostPolicy,
+                planAccessService,
                 lifecycleFence,
                 projectRetentionSnapshotService,
                 projectRetentionGuard
@@ -293,8 +291,8 @@ class ProjectRuntimeInternalServiceTest {
     }
 
     @Test
-    @DisplayName("planning result 최초 callback은 request attemptId로 새 session activeAttemptId를 초기화해야 한다")
-    void upsertPlanningResult_shouldSeedNewSessionWithCallbackAttemptId() {
+    @DisplayName("planning session 없는 callback은 새 session을 만들지 않아야 한다")
+    void upsertPlanningResult_shouldRejectCallbackWithoutExistingSession() {
         UUID userId = UUID.randomUUID();
         UUID attemptId = UUID.randomUUID();
         Project project = Project.create(userId, "attempt seed 프로젝트");
@@ -323,26 +321,57 @@ class ProjectRuntimeInternalServiceTest {
         given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
         given(planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(project.getProjectId()))
                 .willReturn(Optional.empty());
-        given(planningSessionRepository.save(any(PlanningSession.class))).willAnswer(invocation -> invocation.getArgument(0));
-        given(planningMessageRepository.save(any(PlanningMessage.class))).willAnswer(invocation -> invocation.getArgument(0));
-        given(planningViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
-        given(planningViewRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
-        given(briefVersionRepository.findTopByProjectIdOrderByVersionNoDesc(project.getProjectId()))
-                .willReturn(Optional.empty());
-        given(briefVersionRepository.save(any(BriefVersion.class))).willAnswer(invocation -> invocation.getArgument(0));
-        given(briefViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
-        given(briefViewRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
-        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> invocation.getArgument(0));
-        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
-        given(projectViewRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        assertThatThrownBy(() -> projectRuntimeInternalService.upsertPlanningResult(project.getProjectId(), request))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.PLAN_OPERATION_CONFLICT));
 
-        projectRuntimeInternalService.upsertPlanningResult(project.getProjectId(), request);
+        verify(planningSessionRepository, never()).save(any(PlanningSession.class));
+        verify(callbackReceiptRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(planAccessService);
+    }
 
-        ArgumentCaptor<PlanningSession> sessionCaptor = ArgumentCaptor.forClass(PlanningSession.class);
-        verify(planningSessionRepository, atLeastOnce()).save(sessionCaptor.capture());
-        assertThat(sessionCaptor.getAllValues())
-                .extracting(PlanningSession::getActiveAttemptId)
-                .contains(attemptId);
+    @Test
+    @DisplayName("admission 없는 planning callback은 receipt와 결과를 저장하지 않아야 한다")
+    void upsertPlanningResult_shouldRejectMissingAdmissionBeforeMutation() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "missing admission 프로젝트");
+        project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
+        PlanningSession session = PlanningSession.create(project.getProjectId(), "pt1_fast");
+        PlanningResultUpsertRequest request = new PlanningResultUpsertRequest(
+                session.getPlanningSessionId(),
+                session.getActiveAttemptId(),
+                "pt1_fast",
+                "WAITING_FOR_USER",
+                "기획 질문이 준비되었습니다.",
+                List.of(),
+                List.of(),
+                List.of(),
+                Map.of(),
+                Map.of(),
+                "Planning Brief",
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                "기획 요약",
+                false,
+                "temporal_planning",
+                "질문을 준비했습니다."
+        );
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(planningSessionRepository.findByPlanningSessionIdAndProjectId(
+                session.getPlanningSessionId(), project.getProjectId())).willReturn(Optional.of(session));
+        org.mockito.Mockito.doThrow(new BusinessException(ErrorCode.PLAN_OPERATION_CONFLICT))
+                .when(planAccessService).requireAdmitted(userId, session.getPlanningSessionId());
+
+        assertThatThrownBy(() -> projectRuntimeInternalService.upsertPlanningResult(project.getProjectId(), request))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.PLAN_OPERATION_CONFLICT));
+
+        verify(callbackReceiptRepository, never()).saveAndFlush(any());
+        verify(planningSessionRepository, never()).save(any(PlanningSession.class));
+        verify(planningMessageRepository, never()).save(any(PlanningMessage.class));
+        verify(projectRepository, never()).save(any(Project.class));
     }
 
     @Test
@@ -722,6 +751,48 @@ class ProjectRuntimeInternalServiceTest {
     }
 
     @Test
+    @DisplayName("admission 없는 planning failure callback은 receipt와 실패 상태를 저장하지 않아야 한다")
+    void recordProjectFailure_shouldRejectMissingAdmissionBeforeMutation() {
+        UUID userId = UUID.randomUUID();
+        Project project = Project.create(userId, "missing failure admission 프로젝트");
+        project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
+        PlanningSession session = PlanningSession.create(project.getProjectId(), "pt1_fast");
+
+        given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
+        given(planningSessionRepository.findByPlanningSessionIdAndProjectId(
+                session.getPlanningSessionId(), project.getProjectId())).willReturn(Optional.of(session));
+        given(planningViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
+        org.mockito.Mockito.doThrow(new BusinessException(ErrorCode.PLAN_OPERATION_CONFLICT))
+                .when(planAccessService).requireAdmitted(userId, session.getPlanningSessionId());
+
+        assertThatThrownBy(() -> projectRuntimeInternalService.recordProjectFailure(
+                project.getProjectId(),
+                new ProjectFailureRecordRequest(
+                        "submitIntake",
+                        "handle_intake_submission",
+                        "planning",
+                        "planning_failed",
+                        "기획에 실패했습니다.",
+                        false,
+                        "다시 시도해 주세요.",
+                        "planning",
+                        "2026-09-15T12:00:00",
+                        "planning_failed",
+                        "provider failed",
+                        session.getPlanningSessionId(),
+                        session.getActiveAttemptId(),
+                        null
+                )
+        )).isInstanceOfSatisfying(BusinessException.class, exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.PLAN_OPERATION_CONFLICT));
+
+        verify(callbackReceiptRepository, never()).saveAndFlush(any());
+        verify(projectRepository, never()).save(any(Project.class));
+        verify(planningSessionRepository, never()).save(any(PlanningSession.class));
+        verify(projectEventRepository, never()).save(any());
+    }
+
+    @Test
     @DisplayName("active attempt가 있는 planning session은 attemptId 없는 callback을 무시해야 한다")
     void recordProjectFailure_shouldIgnoreMissingAttemptForActivePlanningSession() {
         UUID userId = UUID.randomUUID();
@@ -992,6 +1063,15 @@ class ProjectRuntimeInternalServiceTest {
 
         PlanningExecutionContextResponse response = projectRuntimeInternalService.getPlanningExecutionContext(project.getProjectId());
 
+        verify(planAccessService).admit(
+                userId,
+                PlanOperationType.PLANNING,
+                planningSession.getPlanningSessionId(),
+                PlanResourceType.PROJECT,
+                project.getProjectId(),
+                true
+        );
+        assertThat(response.planningSessionId()).isEqualTo(planningSession.getPlanningSessionId());
         assertThat(response.latestGenerationFeedback()).containsEntry("generation_mode", "explore");
         assertThat(response.latestGenerationFeedback()).containsKey("generation_quality_review");
         assertThat(response.latestGenerationFeedback()).containsKey("variant_scorecard");
@@ -1088,6 +1168,14 @@ class ProjectRuntimeInternalServiceTest {
 
         PlanningExecutionContextResponse response = projectRuntimeInternalService.getPlanningExecutionContext(project.getProjectId());
 
+        verify(planAccessService).admit(
+                userId,
+                PlanOperationType.PLANNING,
+                planningSession.getPlanningSessionId(),
+                PlanResourceType.PROJECT,
+                project.getProjectId(),
+                true
+        );
         assertThat(response.selectedCreationMode()).isEqualTo("reference_template");
         assertThat(response.intakeContext()).containsEntry("selected_creation_mode", "reference_template");
         assertThat(response.referenceTemplatePreparationId()).isEqualTo(preparationId);
@@ -1135,7 +1223,8 @@ class ProjectRuntimeInternalServiceTest {
 
         ArgumentCaptor<GeneratedArtifact> artifactCaptor = ArgumentCaptor.forClass(GeneratedArtifact.class);
         verify(generatedArtifactRepository, times(2)).save(artifactCaptor.capture());
-        verify(creditService).commitCredit(generationRequest.getGenerationRequestId());
+        verify(planAccessService).complete(userId, generationRequest.getGenerationRequestId());
+        verify(planAccessService).complete(userId, project.getProjectId());
         verify(projectRetentionSnapshotService).captureOnProjectCompletion(project, generationRequest);
 
         GeneratedArtifact scriptArtifact = artifactCaptor.getAllValues().stream()
@@ -1149,7 +1238,7 @@ class ProjectRuntimeInternalServiceTest {
     }
 
     @Test
-    @DisplayName("만료 프로젝트의 late generation callback은 terminal no-op이고 credit/receipt/artifact를 만들지 않아야 한다")
+    @DisplayName("만료 프로젝트의 late generation callback은 terminal no-op이고 plan/receipt/artifact를 만들지 않아야 한다")
     void completeGeneration_shouldFenceLateCallbackBeforeAnyMutation() {
         UUID userId = UUID.randomUUID();
         Project project = Project.create(userId, "만료 프로젝트");
@@ -1169,7 +1258,7 @@ class ProjectRuntimeInternalServiceTest {
                 new GenerationCompleteRequest(Map.of("filming_guide", Map.of("title", "late")), "script")
         );
 
-        verify(creditService, never()).commitCredit(any(UUID.class));
+        verifyNoInteractions(planAccessService);
         verify(callbackReceiptRepository, never()).saveAndFlush(any());
         verify(generatedArtifactRepository, never()).save(any(GeneratedArtifact.class));
         verify(projectRetentionSnapshotService, never()).captureOnProjectCompletion(any(), any());
@@ -1192,7 +1281,7 @@ class ProjectRuntimeInternalServiceTest {
                 project.getProjectId(), request.getGenerationRequestId(),
                 new GenerationCompleteRequest(Map.of("filming_guide", Map.of("title", "late")), "late"));
 
-        verify(creditService, never()).commitCredit(any());
+        verifyNoInteractions(planAccessService);
         verify(generatedArtifactRepository, never()).save(any(GeneratedArtifact.class));
         assertThat(project.getStatus()).isEqualTo(ProjectStatus.FAILED);
         assertThat(request.getStatus()).isEqualTo(GenerationStatus.FAILED);
@@ -1468,7 +1557,7 @@ class ProjectRuntimeInternalServiceTest {
 
         ArgumentCaptor<BenchmarkAnalysis> captor = ArgumentCaptor.forClass(BenchmarkAnalysis.class);
         verify(benchmarkAnalysisRepository).save(captor.capture());
-        verify(creditService).settleCredit(org.mockito.ArgumentMatchers.eq(submission.getBenchmarkSubmissionId()), any(Long.class));
+        verify(planAccessService).requireAdmitted(userId, project.getProjectId());
         assertThat(captor.getValue().getEditPace()).isEqualTo(editPace);
     }
 
@@ -1684,7 +1773,6 @@ class ProjectRuntimeInternalServiceTest {
 
         assertThat(result.status()).isEqualTo("APPLIED");
         assertThat(result.benchmarkSubmissionId()).isEqualTo(submission.getBenchmarkSubmissionId());
-        assertThat(result.creditStatus()).isEqualTo("ABSENT");
         assertThat(project.getStatus()).isEqualTo(ProjectStatus.FAILED);
         assertThat(submission.getStatus()).isEqualTo(BenchmarkSubmissionStatus.FAILED);
         assertThat(submission.getFailureCategory()).isEqualTo("benchmark_quality_failed");
@@ -1697,7 +1785,7 @@ class ProjectRuntimeInternalServiceTest {
 
         verify(projectRepository).save(project);
         verify(benchmarkSubmissionRepository).save(submission);
-        verify(creditService).refundCreditIfPresent(submission.getBenchmarkSubmissionId());
+        verify(planAccessService).fail(userId, project.getProjectId());
         ArgumentCaptor<ProjectEvent> eventCaptor = ArgumentCaptor.forClass(ProjectEvent.class);
         verify(projectEventRepository).save(eventCaptor.capture());
         assertThat(eventCaptor.getValue().getEventType()).isEqualTo(ProjectEventType.BENCHMARK_ANALYSIS_FAILED);
@@ -1856,12 +1944,12 @@ class ProjectRuntimeInternalServiceTest {
 
         assertThat(project.getStatus()).isEqualTo(ProjectStatus.BENCHMARK_ANALYZING);
         verify(projectEventRepository, never()).save(any(ProjectEvent.class));
-        verify(creditService, never()).refundCreditIfPresent(any());
+        verify(planAccessService, never()).fail(any(), any());
     }
 
     @Test
-    @DisplayName("benchmark credit reservation이 없으면 refund만 no-op 처리하고 실패 projection을 남겨야 한다")
-    void recordProjectFailure_shouldIgnoreMissingBenchmarkReservation() {
+    @DisplayName("benchmark 실패는 credit ledger 없이 project plan operation과 projection을 실패 처리해야 한다")
+    void recordProjectFailure_shouldFailBenchmarkProjectOperation() {
         UUID userId = UUID.randomUUID();
         Project project = Project.create(userId, "benchmark missing reservation 프로젝트");
         project.updateStatus(ProjectStatus.BENCHMARK_ANALYZING, ProjectCurrentStep.BENCHMARK_ANALYSIS);
@@ -1876,8 +1964,6 @@ class ProjectRuntimeInternalServiceTest {
         given(benchmarkSubmissionRepository.findLatestByProjectIdForUpdate(project.getProjectId()))
                 .willReturn(Optional.of(submission));
         given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
-        given(creditService.refundCreditIfPresent(submission.getBenchmarkSubmissionId()))
-                .willReturn(Optional.empty());
 
         projectRuntimeInternalService.recordProjectFailure(
                 project.getProjectId(),
@@ -1888,12 +1974,12 @@ class ProjectRuntimeInternalServiceTest {
         assertThat(submission.getStatus()).isEqualTo(BenchmarkSubmissionStatus.FAILED);
         verify(benchmarkSubmissionRepository).save(submission);
         verify(projectEventRepository).save(any(ProjectEvent.class));
-        verify(creditService).refundCreditIfPresent(submission.getBenchmarkSubmissionId());
+        verify(planAccessService).fail(userId, project.getProjectId());
     }
 
     @Test
-    @DisplayName("credit reservation이 없는 generation failure는 refund만 no-op 처리하고 실패 projection을 남겨야 한다")
-    void recordProjectFailure_shouldIgnoreMissingGenerationReservation() {
+    @DisplayName("generation 실패는 generation과 project plan operation을 함께 실패 처리해야 한다")
+    void recordProjectFailure_shouldFailGenerationAndProjectOperations() {
         UUID userId = UUID.randomUUID();
         Project project = Project.create(userId, "generation missing reservation 프로젝트");
         project.updateStatus(ProjectStatus.GENERATION_IN_PROGRESS, ProjectCurrentStep.GENERATION);
@@ -1906,7 +1992,6 @@ class ProjectRuntimeInternalServiceTest {
                 generationRequestId, project.getProjectId())).willReturn(Optional.of(generationRequest));
         given(generationViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
         given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.empty());
-        given(creditService.refundCreditIfPresent(generationRequestId)).willReturn(Optional.empty());
 
         projectRuntimeInternalService.recordProjectFailure(
                 project.getProjectId(),
@@ -1932,12 +2017,13 @@ class ProjectRuntimeInternalServiceTest {
         assertThat(project.getStatus()).isEqualTo(ProjectStatus.FAILED);
         assertThat(generationRequest.getStatus()).isEqualTo(GenerationStatus.FAILED);
         verify(projectEventRepository).save(any(ProjectEvent.class));
-        verify(creditService).refundCreditIfPresent(generationRequestId);
+        verify(planAccessService).fail(userId, generationRequestId);
+        verify(planAccessService).fail(userId, project.getProjectId());
     }
 
     @Test
-    @DisplayName("동일 failure callback은 receipt/event/refund를 한 번만 처리해야 한다")
-    void recordProjectFailure_shouldDeduplicateReceiptEventAndRefund() {
+    @DisplayName("동일 failure callback은 receipt/event/plan terminal을 한 번만 처리해야 한다")
+    void recordProjectFailure_shouldDeduplicateReceiptEventAndPlanTerminal() {
         UUID userId = UUID.randomUUID();
         Project project = Project.create(userId, "idempotent failure 프로젝트");
         project.updateStatus(ProjectStatus.GENERATION_IN_PROGRESS, ProjectCurrentStep.GENERATION);
@@ -1975,7 +2061,8 @@ class ProjectRuntimeInternalServiceTest {
 
         verify(callbackReceiptRepository, times(1)).saveAndFlush(any());
         verify(projectEventRepository, times(1)).save(any(ProjectEvent.class));
-        verify(creditService, times(1)).refundCreditIfPresent(generationRequestId);
+        verify(planAccessService, times(1)).fail(userId, generationRequestId);
+        verify(planAccessService, times(1)).fail(userId, project.getProjectId());
     }
 
     private ProjectFailureRecordRequest benchmarkFailureRequest() {
@@ -2277,22 +2364,10 @@ class ProjectRuntimeInternalServiceTest {
                 "분석 생성에 실패했습니다. 다시 시도해 주세요.",
                 Map.of("stage", "scene_summary", "updatedAt", occurredAt.toString())
         );
-        ProjectView projectView = ProjectView.from(project);
-        projectView.updateFailure(
-                "benchmark_quality_failed",
-                "분석 생성에 실패했습니다. 다시 시도해 주세요.",
-                false,
-                "다시 시도해 주세요.",
-                "benchmark",
-                occurredAt
-        );
-
         given(projectRepository.findById(project.getProjectId())).willReturn(Optional.of(project));
         given(benchmarkSubmissionRepository.findForUpdateByBenchmarkSubmissionIdAndProjectId(
                 submission.getBenchmarkSubmissionId(), project.getProjectId()))
                 .willReturn(Optional.of(submission));
-        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(projectView));
-
         projectRuntimeInternalService.recordProjectFailure(
                 project.getProjectId(),
                 new ProjectFailureRecordRequest(
@@ -2373,6 +2448,7 @@ class ProjectRuntimeInternalServiceTest {
         assertThat(preparation.getStatus()).isEqualTo(ReferenceTemplatePreparationStatus.FAILED);
         assertThat(preparation.getLastErrorCode()).isEqualTo("llm_structured_output_failed");
         verify(referenceTemplatePreparationRepository).save(preparation);
+        verify(planAccessService).fail(userId, preparation.getPreparationId());
         verify(projectRepository, never()).save(any(Project.class));
         verify(projectViewRepository, never()).save(any());
         verify(projectEventRepository).save(any(ProjectEvent.class));
@@ -2414,6 +2490,6 @@ class ProjectRuntimeInternalServiceTest {
         verifyNoInteractions(benchmarkAnalysisRepository);
         verifyNoInteractions(projectViewRepository);
         verifyNoInteractions(projectEventRepository);
-        verifyNoInteractions(creditService);
+        verifyNoInteractions(planAccessService);
     }
 }

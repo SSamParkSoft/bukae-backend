@@ -42,16 +42,16 @@ public class TossBillingAuthorizationConfirmService {
                 userId, request.checkoutSessionId(), request.authKey(), request.customerKey());
         if (authorization.status() == BillingCheckoutStatus.FAILED
                 || authorization.status() == BillingCheckoutStatus.REVIEW_REQUIRED) {
-            return response(request.checkoutSessionId(), authorization.status(), null, null, 0L);
+            return response(request.checkoutSessionId(), authorization.status(), null, null);
         }
 
         TossSubscriptionChargeTransactionService.Claim claim = chargeService.claim(
                 userId, request.checkoutSessionId(), request.customerKey());
         return switch (claim.outcome()) {
             case PAID -> response(claim.checkoutSessionId(), BillingCheckoutStatus.PAID,
-                    claim.paymentTransactionId(), claim.subscriptionId(), claim.grantedCredits());
+                    claim.paymentTransactionId(), claim.subscriptionId());
             case REVIEW_REQUIRED -> response(claim.checkoutSessionId(), BillingCheckoutStatus.REVIEW_REQUIRED,
-                    claim.paymentTransactionId(), claim.subscriptionId(), 0L);
+                    claim.paymentTransactionId(), claim.subscriptionId());
             case RECONCILE -> reconcile(userId, claim);
             case CLAIMED -> charge(userId, claim);
         };
@@ -68,7 +68,7 @@ public class TossBillingAuthorizationConfirmService {
             }
             return settle(userId, claim, payment);
         } catch (TossPaymentFailure failure) {
-            if (failure.category() != TossPaymentFailure.Category.UNKNOWN) {
+            if (failure.category() == TossPaymentFailure.Category.PERMANENT) {
                 try {
                     chargeService.disablePaymentMethod(userId, claim.checkoutSessionId());
                 } catch (RuntimeException ignored) {
@@ -79,7 +79,7 @@ public class TossBillingAuthorizationConfirmService {
                     chargeService.recordTerminal(userId, claim.checkoutSessionId(), BillingCheckoutStatus.FAILED,
                             failure.providerCode());
                     return response(claim.checkoutSessionId(), BillingCheckoutStatus.FAILED,
-                            claim.paymentTransactionId(), null, 0L);
+                            claim.paymentTransactionId(), null);
                 } catch (RuntimeException compensationFailure) {
                     return reconcile(userId, claim);
                 }
@@ -117,9 +117,9 @@ public class TossBillingAuthorizationConfirmService {
         }
         return switch (result.status()) {
             case PAID -> response(claim.checkoutSessionId(), BillingCheckoutStatus.PAID,
-                    result.paymentTransactionId(), result.subscriptionId(), result.grantedCredits());
+                    result.paymentTransactionId(), result.subscriptionId());
             case REVIEW_REQUIRED -> response(claim.checkoutSessionId(), BillingCheckoutStatus.REVIEW_REQUIRED,
-                    result.paymentTransactionId(), result.subscriptionId(), 0L);
+                    result.paymentTransactionId(), result.subscriptionId());
         };
     }
 
@@ -127,7 +127,7 @@ public class TossBillingAuthorizationConfirmService {
             UUID userId, TossSubscriptionChargeTransactionService.Claim claim, String reason) {
         chargeService.recordTerminal(userId, claim.checkoutSessionId(), BillingCheckoutStatus.REVIEW_REQUIRED, reason);
         return response(claim.checkoutSessionId(), BillingCheckoutStatus.REVIEW_REQUIRED,
-                claim.paymentTransactionId(), claim.subscriptionId(), 0L);
+                claim.paymentTransactionId(), claim.subscriptionId());
     }
 
     private boolean validDone(TossPaymentResponse payment,
@@ -158,9 +158,9 @@ public class TossBillingAuthorizationConfirmService {
 
     private static TossBillingAuthorizationConfirmResponse response(
             UUID sessionId, BillingCheckoutStatus status, UUID paymentTransactionId,
-            UUID subscriptionId, long grantedCredits) {
+            UUID subscriptionId) {
         String publicStatus = status.name();
         return new TossBillingAuthorizationConfirmResponse(
-                sessionId, publicStatus, paymentTransactionId, subscriptionId, grantedCredits);
+                sessionId, publicStatus, paymentTransactionId, subscriptionId);
     }
 }

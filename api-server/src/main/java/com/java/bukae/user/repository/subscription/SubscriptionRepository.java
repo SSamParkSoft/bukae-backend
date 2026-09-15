@@ -73,7 +73,7 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, UUID
             LIMIT 1
             FOR UPDATE
             """, nativeQuery = true)
-    Optional<Subscription> findTopUpQualifyingByUserIdForUpdate(@Param("userId") UUID userId);
+    Optional<Subscription> findLatestCancellableByUserIdForUpdate(@Param("userId") UUID userId);
 
     @Query(value = """
             SELECT subscription_id AS "subscriptionId", service_end_at AS "serviceEndAt"

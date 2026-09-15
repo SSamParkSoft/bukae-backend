@@ -11,6 +11,7 @@ import org.springframework.data.domain.Pageable;
 import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import java.util.Collection;
+import java.util.List;
 import java.util.UUID;
 
 import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
@@ -22,6 +23,20 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
     Optional<PaymentTransaction> findTopBySubscriptionIdAndStatusAndPaymentOriginOrderByPaidAtDesc(
             UUID subscriptionId, PaymentTransactionStatus status, PaymentOrigin paymentOrigin);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT payment FROM PaymentTransaction payment
+            WHERE payment.subscriptionId = :subscriptionId
+              AND payment.status = :status
+              AND payment.paymentOrigin = :paymentOrigin
+            ORDER BY payment.paidAt DESC
+            """)
+    List<PaymentTransaction> findBySubscriptionAndStatusAndOriginForUpdate(
+            @Param("subscriptionId") UUID subscriptionId,
+            @Param("status") PaymentTransactionStatus status,
+            @Param("paymentOrigin") PaymentOrigin paymentOrigin,
+            Pageable pageable);
+
     Page<PaymentTransaction> findByUserIdOrderByCreatedAtDescPaymentTransactionIdDesc(
             UUID userId, Pageable pageable);
 
@@ -31,12 +46,6 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
     Optional<PaymentTransaction> findByProviderOrderId(String providerOrderId);
 
     Optional<PaymentTransaction> findByPaymentReference(String paymentReference);
-
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT payment FROM PaymentTransaction payment WHERE payment.topUpPurchaseId = :purchaseId")
-    Optional<PaymentTransaction> findByTopUpPurchaseIdForUpdate(@Param("purchaseId") UUID purchaseId);
-
-    Optional<PaymentTransaction> findByTopUpPurchaseId(UUID topUpPurchaseId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT payment FROM PaymentTransaction payment WHERE payment.providerOrderId = :providerOrderId")

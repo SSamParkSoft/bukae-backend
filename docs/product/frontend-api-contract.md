@@ -306,9 +306,9 @@ GET /api/v1/history?page=0&size=5&platform=YOUTUBE&sort=NEWEST
 - `POST /api/v1/reference-ideations`: 인증과 `Idempotency-Key` 필수, HTTP `202`. 본문은 `sources`만 허용하며 `{sourceId,referenceAnalysisId}` 두 객체를 선택 순서대로 전달한다. 소유한 완료 개별 분석만 선택한다. 제목·프로필·타깃 등 추가 필드는 거부한다.
 - `GET /api/v1/reference-ideations/{referenceIdeationId}`: HTTP `200`. 타 사용자 또는 없는 결과는 `404`다.
 - `GET /api/v1/reference-ideations?limit=20&offset=0`: limit `1..100`, offset `>=0`; 최신 생성 시각 및 ID 내림차순. 소유한 신규 버전만 반환한다.
-- `POST /api/v1/reference-ideations/{referenceIdeationId}/artifacts/unlock`: `Idempotency-Key`와 `{artifactType: "PROMPT" | "REPORT"}`로 해당 기획의 권한을 각각 구매한다. 기존 일반분석 요금/멱등성 정책을 사용한다. [unlock 요청·응답·오류 및 배포 계약](../api/reference-ideation-artifact-unlock.md)을 기준으로 구현하며 프롬프트/PDF 생성은 프론트가 담당한다.
+- `POST /api/v1/reference-ideations/{commonAnalysisId}/artifacts/use`: `Idempotency-Key`와 `{artifactType: "PROMPT" | "REPORT"}`로 기능 권한을 검사하고 이용을 기록한다. [이용 요청·응답·오류 계약](../api/reference-ideation-artifact-use.md)을 따르며 성공 이후 프롬프트 복사/PDF 생성을 실행한다.
 
-create/detail 응답은 `schemaVersion=reference-ideation-response.v1`과 `referenceIdeationId`, `sourceIds`, `sources`, `status`, `failure`, `result`, `promptUnlocked`, `reportUnlocked`, `createdAt`, `updatedAt`를 모두 포함한다. 두 unlock 필드는 boolean이며 신규/기존 미구매 행은 false다. `sources`는 선택 순서의 두 항목이며 `sourceId`, `referenceAnalysisId`, nullable `platform`, `platformVideoId`, `sourceUrl`, `thumbnailUrl`을 제공한다. 식별자는 서버 소유이며 프론트가 재생성하지 않는다.
+create/detail 응답은 `schemaVersion=reference-ideation-response.v1`과 `referenceIdeationId`, `sourceIds`, `sources`, `status`, `failure`, `result`, `promptAvailable`, `reportAvailable`, `createdAt`, `updatedAt`를 모두 포함한다. 두 availability 필드는 현재 Pro 또는 해당 리소스의 지속 권한을 반영한다. `sources`는 선택 순서의 두 항목이며 `sourceId`, `referenceAnalysisId`, nullable `platform`, `platformVideoId`, `sourceUrl`, `thumbnailUrl`을 제공한다. 식별자는 서버 소유이며 프론트가 재생성하지 않는다.
 
 목록 envelope는 `schemaVersion=reference-ideation-history.v1`, `items`(위 응답), `limit`, `offset`, `hasMore`다. 상세 분석 본문은 포함하지 않는다.
 

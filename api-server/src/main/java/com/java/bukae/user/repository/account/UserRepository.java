@@ -64,8 +64,8 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @EntityGraph(attributePaths = "roles")
     Optional<User> findWithRolesByProviderAndProviderId(String provider, String providerId);
 
-    @Query("select u.betaInitialGrantEligible from User u where u.id = :userId")
-    Optional<Boolean> findBetaInitialGrantEligible(@Param("userId") UUID userId);
+    @Query("select u.betaTrialEligible from User u where u.id = :userId")
+    Optional<Boolean> findBetaTrialEligible(@Param("userId") UUID userId);
 
     @Query("select u.status as status, u.accessRevokedAt as accessRevokedAt from User u where u.id = :userId")
     Optional<UserAccessState> findAccessState(@Param("userId") UUID userId);

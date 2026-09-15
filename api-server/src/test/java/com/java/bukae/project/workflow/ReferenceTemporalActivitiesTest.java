@@ -35,7 +35,7 @@ class ReferenceTemporalActivitiesTest {
     private ReferenceIntelligenceService referenceIntelligenceService;
 
     @Test
-    void authorizeActivity_delegatesMetadataAndReturnsReservedAck() {
+    void authorizeActivity_delegatesMetadataAndReturnsAdmittedAck() {
         ReferenceAnalysisTemporalActivitiesImpl activities =
                 new ReferenceAnalysisTemporalActivitiesImpl(referenceIntelligenceService);
         UUID referenceAnalysisId = UUID.randomUUID();
@@ -58,11 +58,11 @@ class ReferenceTemporalActivitiesTest {
                 userId, referenceAnalysisId, BigDecimal.valueOf(120).setScale(3), List.of());
         assertThat(ack.schemaVersion()).isEqualTo(ReferenceIntelligenceTemporalContract.AUTHORIZATION_ACK_VERSION);
         assertThat(ack.status()).isEqualTo("AUTHORIZED");
-        assertThat(ack.creditStatus()).isEqualTo("RESERVED");
+        assertThat(ack.accessStatus()).isEqualTo("ADMITTED");
     }
 
     @Test
-    void authorizeActivity_recordsDurationFailureWithoutAttemptingCreditReservation() {
+    void authorizeActivityRecordsDurationFailureAndFailsAdmission() {
         ReferenceAnalysisTemporalActivitiesImpl activities =
                 new ReferenceAnalysisTemporalActivitiesImpl(referenceIntelligenceService);
         UUID referenceAnalysisId = UUID.randomUUID();
@@ -71,7 +71,7 @@ class ReferenceTemporalActivitiesTest {
         when(referenceIntelligenceService.recordFailureOutcome(
                 eq(userId), eq(referenceAnalysisId), eq(ReferenceFailure.DURATION_CONTRACT_INVALID)))
                 .thenReturn(new com.java.bukae.project.service.ReferenceIntelligenceService.ReferenceFailureOutcome(
-                        response(referenceAnalysisId, sourceId, ReferenceAnalysisStatus.FAILED), "ABSENT"));
+                        response(referenceAnalysisId, sourceId, ReferenceAnalysisStatus.FAILED), "FAILED"));
 
         ReferenceAnalysisAuthorizationAck ack = activities.authorizeReferenceAnalysis(Map.of(
                 "schemaVersion", ReferenceIntelligenceTemporalContract.AUTHORIZATION_PAYLOAD_VERSION,
@@ -81,7 +81,7 @@ class ReferenceTemporalActivitiesTest {
         verify(referenceIntelligenceService, never()).authorizeAfterMetadata(
                 eq(userId), eq(referenceAnalysisId), eq(new BigDecimal("181.000")), eq(List.of()));
         assertThat(ack.status()).isEqualTo("TERMINAL");
-        assertThat(ack.creditStatus()).isEqualTo("ABSENT");
+        assertThat(ack.accessStatus()).isEqualTo("TERMINAL");
     }
 
     @Test
@@ -97,7 +97,7 @@ class ReferenceTemporalActivitiesTest {
                 eq(userId), eq(referenceAnalysisId), eq(result),
                 eq(List.of()), eq(persistenceAckId), eq(null)))
                 .thenReturn(new ReferenceIntelligenceService.ReferencePersistenceOutcome(
-                        response(referenceAnalysisId, sourceId, ReferenceAnalysisStatus.COMPLETED), "COMMITTED"));
+                        response(referenceAnalysisId, sourceId, ReferenceAnalysisStatus.COMPLETED), "COMPLETED"));
 
         Map<String, Object> activityResult = wrapper(
                 referenceAnalysisId, sourceId, result);
@@ -125,7 +125,7 @@ class ReferenceTemporalActivitiesTest {
                 List.of(), persistenceAckId, null);
         assertThat(ack.status()).isEqualTo("APPLIED");
         assertThat(ack.resultStatus()).isEqualTo("COMPLETED");
-        assertThat(ack.creditStatus()).isEqualTo("COMMITTED");
+        assertThat(ack.accessStatus()).isEqualTo("COMPLETED");
         assertThat(ack.persistenceAckId()).isEqualTo(persistenceAckId);
     }
 
@@ -140,7 +140,7 @@ class ReferenceTemporalActivitiesTest {
         when(referenceIntelligenceService.recordFailureOutcome(
                 eq(userId), eq(referenceAnalysisId), eq(ReferenceFailure.DURATION_CONTRACT_INVALID)))
                 .thenReturn(new ReferenceIntelligenceService.ReferenceFailureOutcome(
-                        response(referenceAnalysisId, sourceId, ReferenceAnalysisStatus.FAILED), "RELEASED"));
+                        response(referenceAnalysisId, sourceId, ReferenceAnalysisStatus.FAILED), "FAILED"));
 
         Map<String, Object> invalidWrapper = new java.util.LinkedHashMap<>(wrapper(
                 referenceAnalysisId, sourceId, ReferenceAnalysisV3Fixture.result()));
@@ -169,7 +169,7 @@ class ReferenceTemporalActivitiesTest {
     }
 
     @Test
-    void failureActivity_mapsUnknownFailureToInternalAndReturnsTerminalReleaseAck() {
+    void failureActivity_mapsUnknownFailureToInternalAndReturnsTerminalFailureAck() {
         ReferenceAnalysisTemporalActivitiesImpl activities =
                 new ReferenceAnalysisTemporalActivitiesImpl(referenceIntelligenceService);
         UUID referenceAnalysisId = UUID.randomUUID();
@@ -178,7 +178,7 @@ class ReferenceTemporalActivitiesTest {
         when(referenceIntelligenceService.recordFailureOutcome(
                 userId, referenceAnalysisId, ReferenceFailure.INTERNAL))
                 .thenReturn(new ReferenceIntelligenceService.ReferenceFailureOutcome(
-                        response(referenceAnalysisId, sourceId, ReferenceAnalysisStatus.FAILED), "RELEASED"));
+                        response(referenceAnalysisId, sourceId, ReferenceAnalysisStatus.FAILED), "FAILED"));
 
         ReferenceAnalysisFailureAck ack = activities.recordReferenceAnalysisFailure(Map.of(
                 "schemaVersion", ReferenceIntelligenceTemporalContract.FAILURE_PAYLOAD_VERSION,
@@ -194,7 +194,7 @@ class ReferenceTemporalActivitiesTest {
         assertThat(ack.schemaVersion()).isEqualTo(ReferenceIntelligenceTemporalContract.FAILURE_ACK_VERSION);
         assertThat(ack.status()).isEqualTo("APPLIED");
         assertThat(ack.resultStatus()).isEqualTo("FAILED");
-        assertThat(ack.creditStatus()).isEqualTo("RELEASED");
+        assertThat(ack.accessStatus()).isEqualTo("FAILED");
     }
 
     private ReferenceAnalysisResponse response(

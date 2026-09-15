@@ -28,8 +28,7 @@ class SubscriptionManagementServiceTest {
                 .status(SubscriptionStatus.ENDED)
                 .serviceStartAt(LocalDateTime.of(2026, 6, 1, 0, 0))
                 .serviceEndAt(LocalDateTime.of(2026, 7, 1, 0, 0))
-                .totalPriceKrw(13_800L).monthlyCredits(7_000L).termMonths(1).periodCount(1)
-                .refundPerPeriodKrw(13_800L).policyVersion("v1").build();
+                .totalPriceKrw(15_900L).termMonths(1).policyVersion("unlimited-v1").build();
         SubscriptionRepository subscriptions = mock(SubscriptionRepository.class);
         BillingPaymentMethodRepository methods = mock(BillingPaymentMethodRepository.class);
         when(subscriptions.findTopByUserIdAndStatusInOrderByServiceEndAtDesc(eq(userId), any(Set.class)))

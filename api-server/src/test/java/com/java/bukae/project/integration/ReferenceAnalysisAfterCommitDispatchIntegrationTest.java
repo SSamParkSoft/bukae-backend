@@ -13,6 +13,8 @@ import com.java.bukae.project.workflow.reference.ReferenceAnalysisPipelineReques
 import com.java.bukae.project.workflow.reference.ReferenceAnalysisTemporalGateway;
 import com.java.bukae.user.entity.account.User;
 import com.java.bukae.user.repository.account.UserRepository;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.service.plan.PlanAccessService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -66,6 +68,12 @@ class ReferenceAnalysisAfterCommitDispatchIntegrationTest {
 
     @MockitoBean
     private ReferenceAnalysisTemporalGateway temporalGateway;
+
+    @MockitoBean
+    private AccountLifecycleFence accountLifecycleFence;
+
+    @MockitoBean
+    private PlanAccessService planAccessService;
 
     @Test
     @DisplayName("Reference 분석 admission commit 후 dispatch는 독립 트랜잭션에서 정확히 한 번 실행된다")

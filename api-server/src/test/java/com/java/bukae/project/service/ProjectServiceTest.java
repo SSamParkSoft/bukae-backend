@@ -16,13 +16,14 @@ import com.java.bukae.project.repository.GenerationViewRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ProjectViewRepository;
 import com.java.bukae.project.repository.GenerationRequestRepository;
-import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
+import com.java.bukae.project.repository.PlanningSessionRepository;
+import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
 import com.java.bukae.project.entity.GenerationRequest;
 import com.java.bukae.project.entity.GenerationStatus;
-import com.java.bukae.project.entity.BenchmarkSubmission;
-import com.java.bukae.project.entity.BenchmarkPlatformType;
-import com.java.bukae.user.service.credit.CreditService;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.entity.plan.PlanOperationType;
+import com.java.bukae.user.entity.plan.PlanResourceType;
+import com.java.bukae.user.service.plan.PlanAccessService;
 import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.TemporalWorkflowProperties;
 import com.java.bukae.project.workflow.TemporalWorkflowGateway;
@@ -73,8 +74,9 @@ class ProjectServiceTest {
     @Mock
     private ProductEventRecorder productEventRecorder;
     @Mock private GenerationRequestRepository generationRequestRepository;
-    @Mock private BenchmarkSubmissionRepository benchmarkSubmissionRepository;
-    @Mock private CreditService creditService;
+    @Mock private PlanningSessionRepository planningSessionRepository;
+    @Mock private ReferenceTemplatePreparationRepository referenceTemplatePreparationRepository;
+    @Mock private PlanAccessService planAccessService;
     @Mock private AccountLifecycleFence lifecycleFence;
     @Mock private ProjectRetentionGuard projectRetentionGuard;
 
@@ -99,14 +101,15 @@ class ProjectServiceTest {
                 projectResponseAssembler,
                 productEventRecorder,
                 generationRequestRepository,
-                benchmarkSubmissionRepository,
-                creditService,
+                planningSessionRepository,
+                referenceTemplatePreparationRepository,
+                planAccessService,
                 lifecycleFence
         );
     }
 
     @Test
-    @DisplayName("프로젝트 생성 시 project, projection, audit event를 함께 기록해야 한다")
+    @DisplayName("새 프로젝트 생성은 current Pro admission 뒤 project workflow를 시작해야 한다")
     void createProject_shouldPersistProjectProjectionAndEvent() {
         UUID userId = UUID.randomUUID();
         ProjectCreateRequest request = new ProjectCreateRequest(null, "상품홍보 MVP 검증");
@@ -127,9 +130,26 @@ class ProjectServiceTest {
         ArgumentCaptor<ProjectWorkflowStartRequest> workflowStartCaptor = ArgumentCaptor.forClass(ProjectWorkflowStartRequest.class);
         verify(projectEventRepository).save(eventCaptor.capture());
         verify(projectWorkflowOutboxService).enqueue(workflowStartCaptor.capture());
-        InOrder lockOrder = inOrder(lifecycleFence, projectRepository);
+        verify(planAccessService).admit(
+                userId,
+                PlanOperationType.PROJECT_START,
+                response.projectId(),
+                PlanResourceType.PROJECT,
+                response.projectId(),
+                false
+        );
+        InOrder lockOrder = inOrder(lifecycleFence, projectRepository, planAccessService, projectWorkflowOutboxService);
         lockOrder.verify(lifecycleFence).lockActive(userId);
+        lockOrder.verify(planAccessService).admit(
+                userId,
+                PlanOperationType.PROJECT_START,
+                response.projectId(),
+                PlanResourceType.PROJECT,
+                response.projectId(),
+                false
+        );
         lockOrder.verify(projectRepository).save(any(Project.class));
+        lockOrder.verify(projectWorkflowOutboxService).enqueue(any(ProjectWorkflowStartRequest.class));
 
         assertThat(response.projectId()).isNotNull();
         assertThat(response.status()).isEqualTo(ProjectStatus.CREATED.name());
@@ -222,8 +242,8 @@ class ProjectServiceTest {
     }
 
     @Test
-    @DisplayName("프로젝트 취소는 진행 중 generation 예약을 반환하고 request를 취소 상태로 고정해야 한다")
-    void cancelProject_shouldReleaseActiveGenerationReservation() {
+    @DisplayName("프로젝트 취소는 진행 중 generation과 project plan operation을 실패로 고정해야 한다")
+    void cancelProject_shouldFailActiveGenerationOperation() {
         UUID userId = UUID.randomUUID();
         Project project = Project.create(userId, "생성 중 프로젝트");
         project.updateStatus(ProjectStatus.GENERATION_IN_PROGRESS, ProjectCurrentStep.GENERATION);
@@ -241,30 +261,9 @@ class ProjectServiceTest {
 
         projectService.cancelProject(project.getProjectId(), userId);
 
-        verify(creditService).refundCredit(request.getGenerationRequestId());
+        verify(planAccessService).fail(userId, request.getGenerationRequestId());
+        verify(planAccessService).fail(userId, project.getProjectId());
         assertThat(request.getStatus()).isEqualTo(GenerationStatus.CANCELLED);
-    }
-
-    @Test
-    @DisplayName("프로젝트 취소는 진행 중 benchmark 예약도 멱등 반환해야 한다")
-    void cancelProject_shouldReleaseActiveBenchmarkReservation() {
-        UUID userId = UUID.randomUUID();
-        Project project = Project.create(userId, "분석 중 프로젝트");
-        project.updateStatus(ProjectStatus.BENCHMARK_ANALYZING, ProjectCurrentStep.BENCHMARK_ANALYSIS);
-        ProjectView projectView = ProjectView.from(project);
-        BenchmarkSubmission submission = BenchmarkSubmission.create(
-                project.getProjectId(), "https://youtu.be/demo", "https://youtu.be/demo", BenchmarkPlatformType.YOUTUBE);
-
-        given(projectRepository.findByIdForUpdate(project.getProjectId())).willReturn(Optional.of(project));
-        given(projectViewRepository.findById(project.getProjectId())).willReturn(Optional.of(projectView));
-        given(benchmarkSubmissionRepository.findLatestByProjectIdForUpdate(project.getProjectId()))
-                .willReturn(Optional.of(submission));
-        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> invocation.getArgument(0));
-        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
-
-        projectService.cancelProject(project.getProjectId(), userId);
-
-        verify(creditService).refundCredit(submission.getBenchmarkSubmissionId());
     }
 
     private void setAuditFields(Project project) {

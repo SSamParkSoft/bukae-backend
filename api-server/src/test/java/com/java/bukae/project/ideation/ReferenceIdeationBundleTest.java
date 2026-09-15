@@ -34,25 +34,25 @@ class ReferenceIdeationBundleTest {
     void publicBundleDigestAndMembersArePinned() throws Exception { assertBundle("contracts/reference-ideation-public-v1/"); }
 
     @Test
-    void artifactUnlockFixturesMatchTheExecutableRequestAndResponseContracts() throws Exception {
+    void artifactUseFixturesMatchTheExecutableRequestAndResponseContracts() throws Exception {
         String root = "contracts/reference-ideation-public-v1/";
         for (String artifact : List.of("prompt", "report")) {
-            assertSchemaAccepts(root + "schemas/artifact-unlock-request.schema.json",
-                    root + "fixtures/artifact-unlock-" + artifact + "-request.json");
+            assertSchemaAccepts(root + "schemas/artifact-use-request.schema.json",
+                    root + "fixtures/artifact-use-" + artifact + "-request.json");
         }
         for (String fixture : List.of("prompt", "report", "replay")) {
-            String path = root + "fixtures/artifact-unlock-" + fixture + "-response.json";
-            assertSchemaAccepts(root + "schemas/artifact-unlock-response.schema.json", path);
-            ReferenceIdeationArtifactUnlockResponse response = objectMapper.readValue(
-                    bytes(path), ReferenceIdeationArtifactUnlockResponse.class);
+            String path = root + "fixtures/artifact-use-" + fixture + "-response.json";
+            assertSchemaAccepts(root + "schemas/artifact-use-response.schema.json", path);
+            ReferenceIdeationArtifactUseResponse response = objectMapper.readValue(
+                    bytes(path), ReferenceIdeationArtifactUseResponse.class);
             JsonNode serialized = objectMapper.readTree(objectMapper.writeValueAsBytes(response));
             assertThat(serialized).isEqualTo(jsonNode(path));
         }
         JsonNode missingFlags = jsonNode(root + "fixtures/response-completed.json").deepCopy();
-        ((com.fasterxml.jackson.databind.node.ObjectNode) missingFlags).remove("promptUnlocked");
+        ((com.fasterxml.jackson.databind.node.ObjectNode) missingFlags).remove("promptAvailable");
         assertThat(schema(root + "schemas/response.schema.json").validate(missingFlags)).isNotEmpty();
         JsonNode wrongType = objectMapper.readTree("{\"artifactType\":\"PDF\"}");
-        assertThat(schema(root + "schemas/artifact-unlock-request.schema.json").validate(wrongType)).isNotEmpty();
+        assertThat(schema(root + "schemas/artifact-use-request.schema.json").validate(wrongType)).isNotEmpty();
     }
 
     @Test

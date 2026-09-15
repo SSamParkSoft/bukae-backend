@@ -274,13 +274,12 @@ public class ProjectTemporalActivitiesImpl implements ProjectTemporalActivities 
                         MAP_TYPE
                 );
                 log.info(
-                        "Temporal persistence activity 완료: recordProjectFailure project_id={} source={} category={} retryable={} status={} credit_status={}",
+                        "Temporal persistence activity 완료: recordProjectFailure project_id={} source={} category={} retryable={} status={}",
                         projectId,
                         convertedPayload.source(),
                         convertedPayload.failureCategory(),
                         convertedPayload.retryable(),
-                        response.get("status"),
-                        response.get("creditStatus")
+                        response.get("status")
                 );
                 return response;
             }

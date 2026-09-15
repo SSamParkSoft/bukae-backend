@@ -39,9 +39,10 @@ import com.java.bukae.project.repository.ProjectViewRepository;
 import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
 import com.java.bukae.project.workflow.ProjectWorkflowOutboxService;
 import com.java.bukae.project.workflow.dto.ProjectWorkflowCreateGenerationSignal;
-import com.java.bukae.user.service.credit.CreditCostPolicy;
-import com.java.bukae.user.service.credit.CreditService;
-import com.java.bukae.user.service.credit.CreditTier;
+import com.java.bukae.user.entity.plan.PlanOperationType;
+import com.java.bukae.user.entity.plan.PlanResourceType;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.service.plan.PlanAccessService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -88,8 +89,8 @@ public class ProjectGenerationService {
     private final ProductEventRecorder productEventRecorder;
     private final ProjectCommandReservationService commandReservationService;
     private final ReferenceCaptureUrlHydrator referenceCaptureUrlHydrator;
-    private final CreditService creditService;
-    private final CreditCostPolicy creditCostPolicy;
+    private final AccountLifecycleFence lifecycleFence;
+    private final PlanAccessService planAccessService;
 
     @Value("${app.project-retention.require-generation-platform:false}")
     private boolean requireGenerationPlatform;
@@ -106,6 +107,7 @@ public class ProjectGenerationService {
             CreateGenerationRequest request,
             String idempotencyKey
     ) {
+        lifecycleFence.lockActive(userId);
         if (request == null) {
             request = new CreateGenerationRequest(null, null, null);
         }
@@ -171,6 +173,28 @@ public class ProjectGenerationService {
         assertGenerationEntryReady(project);
 
         BriefVersion briefVersion = resolveApprovedBrief(project, request.briefVersionId(), userId);
+        GenerationRequest generationRequest = GenerationRequest.create(
+                projectId,
+                briefVersion.getBriefVersionId(),
+                generationMode,
+                variantCount,
+                PROMPT_BUNDLE_VERSION,
+                MODEL_ROUTE_VERSION,
+                creationContext.selectedCreationMode(),
+                creationContext.benchmarkAnalysisId(),
+                platformType,
+                creationContext.referenceTemplatePreparationId(),
+                creationContext.referenceTemplatePayload()
+        );
+        generationRequest.updateStatus(GenerationStatus.PREPARING);
+        planAccessService.admit(
+                userId,
+                PlanOperationType.GENERATION,
+                generationRequest.getGenerationRequestId(),
+                PlanResourceType.PROJECT,
+                projectId,
+                true
+        );
         commandReservationService.reserveOrThrow(
                 projectId,
                 userId,
@@ -195,28 +219,7 @@ public class ProjectGenerationService {
         projectView.updateSummaries(null, GenerationStatus.PREPARING, "최종 기획안 기준으로 생성을 시작했습니다.");
         projectViewRepository.save(projectView);
 
-        GenerationRequest generationRequest = GenerationRequest.create(
-                projectId,
-                briefVersion.getBriefVersionId(),
-                generationMode,
-                variantCount,
-                PROMPT_BUNDLE_VERSION,
-                MODEL_ROUTE_VERSION,
-                creationContext.selectedCreationMode(),
-                creationContext.benchmarkAnalysisId(),
-                platformType,
-                creationContext.referenceTemplatePreparationId(),
-                creationContext.referenceTemplatePayload()
-        );
-        generationRequest.updateStatus(GenerationStatus.PREPARING);
         generationRequestRepository.save(generationRequest);
-        CreditTier creditTier = resolveGenerationCreditTier(projectId);
-        creditService.deductCredit(
-                userId,
-                creditCostPolicy.generationCost(creditTier),
-                "촬영가이드 생성 시작 (" + creditTier.name() + ")",
-                generationRequest.getGenerationRequestId()
-        );
 
         Map<String, Object> generationAuditMetadata = generationAuditMetadata(creationContext);
         Map<String, Object> projectEventPayload = new LinkedHashMap<>();
@@ -487,19 +490,6 @@ public class ProjectGenerationService {
         return generationView != null
                 && Boolean.TRUE.equals(generationView.getFailureRetryable())
                 && "generation".equalsIgnoreCase(generationView.getFailureSource());
-    }
-
-    private CreditTier resolveGenerationCreditTier(UUID projectId) {
-        Optional<BenchmarkSubmission> latestSubmission = benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(projectId);
-        BenchmarkSubmission submission = latestSubmission != null ? latestSubmission.orElse(null) : null;
-        if (submission == null || submission.getCreditTier() == null) {
-            return CreditTier.THREE_MINUTE;
-        }
-        try {
-            return CreditTier.valueOf(submission.getCreditTier());
-        } catch (IllegalArgumentException ignored) {
-            return creditCostPolicy.tierForDurationSec(submission.getSourceDurationSec());
-        }
     }
 
     private GenerationCreationContext resolveCreationContext(UUID projectId, CreateGenerationRequest request) {

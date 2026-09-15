@@ -8,7 +8,7 @@ public record ReferenceAnalysisAuthorizationAck(
         UUID referenceAnalysisId,
         UUID sourceId,
         String status,
-        String creditStatus,
+        String accessStatus,
         LocalDateTime recordedAt,
         String error
 ) {

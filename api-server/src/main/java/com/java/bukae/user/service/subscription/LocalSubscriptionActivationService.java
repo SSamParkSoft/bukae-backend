@@ -4,9 +4,8 @@ import com.java.bukae.config.ApplicationClockConfig;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.user.entity.subscription.*;
-import com.java.bukae.user.repository.subscription.SubscriptionPeriodRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
-import com.java.bukae.user.service.billing.CreditPolicyCatalogV1;
+import com.java.bukae.user.service.billing.SubscriptionProductCatalog;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
@@ -14,9 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -28,8 +25,7 @@ public class LocalSubscriptionActivationService {
                     SubscriptionStatus.REFUND_PENDING, SubscriptionStatus.REVIEW_REQUIRED);
 
     private final SubscriptionRepository subscriptionRepository;
-    private final SubscriptionPeriodRepository periodRepository;
-    private final CreditPolicyCatalogV1 catalog;
+    private final SubscriptionProductCatalog catalog;
     private final Clock applicationClock;
 
     @Transactional
@@ -50,41 +46,20 @@ public class LocalSubscriptionActivationService {
                 .serviceStartAt(activatedAt)
                 .serviceEndAt(activatedAt.plusMonths(snapshot.termMonths()))
                 .totalPriceKrw(snapshot.priceKrw())
-                .monthlyCredits(snapshot.monthlyCredits())
                 .termMonths(snapshot.termMonths())
-                .periodCount(snapshot.periodCount())
-                .refundPerPeriodKrw(snapshot.refundPerPeriodKrw())
                 .policyVersion(catalog.version())
                 .build());
-
-        List<SubscriptionPeriod> periods = new ArrayList<>(snapshot.periodCount());
-        for (int index = 1; index <= snapshot.periodCount(); index++) {
-            periods.add(SubscriptionPeriod.builder()
-                    .subscriptionPeriodId(UUID.randomUUID())
-                    .subscriptionId(subscriptionId)
-                    .userId(userId)
-                    .periodIndex(index)
-                    .periodStartAt(activatedAt.plusMonths(index - 1L))
-                    .periodEndAt(activatedAt.plusMonths(index))
-                    .status(SubscriptionPeriodStatus.SCHEDULED)
-                    .creditAmount(snapshot.monthlyCredits())
-                    .refundAmountKrw(snapshot.refundPerPeriodKrw())
-                    .build());
-        }
-        return new SubscriptionActivationResult(subscription, periodRepository.saveAll(periods));
+        return new SubscriptionActivationResult(subscription);
     }
 
     private ProductSnapshot snapshot(ProductCode code) {
         if (code == ProductCode.PRO_MONTHLY) {
-            CreditPolicyCatalogV1.ProMonthlyPlan plan = catalog.proMonthly();
-            return new ProductSnapshot(plan.priceKrw(), plan.monthlyCredits(), plan.termMonths(),
-                    plan.periodCount(), plan.refundPerPeriodKrw());
+            SubscriptionProductCatalog.ProProduct plan = catalog.proMonthly();
+            return new ProductSnapshot(plan.priceKrw(), plan.termMonths());
         }
-        CreditPolicyCatalogV1.ProSixMonthPlan plan = catalog.proSixMonth();
-        return new ProductSnapshot(plan.priceKrw(), plan.monthlyCredits(), plan.termMonths(),
-                plan.periodCount(), plan.refundPerPeriodKrw());
+        SubscriptionProductCatalog.ProProduct plan = catalog.proSixMonth();
+        return new ProductSnapshot(plan.priceKrw(), plan.termMonths());
     }
 
-    private record ProductSnapshot(long priceKrw, long monthlyCredits, int termMonths,
-                                   int periodCount, long refundPerPeriodKrw) { }
+    private record ProductSnapshot(long priceKrw, int termMonths) { }
 }

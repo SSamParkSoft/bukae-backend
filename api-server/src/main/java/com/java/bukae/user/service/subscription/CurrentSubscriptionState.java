@@ -1,6 +1,6 @@
 package com.java.bukae.user.service.subscription;
 
-/** The single public membership projection; credit availability is separate. */
+/** Current subscription access, including unresolved payment processing. */
 public enum CurrentSubscriptionState {
     BETA,
     PRO,

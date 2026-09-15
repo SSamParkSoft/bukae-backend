@@ -3,33 +3,22 @@ package com.java.bukae.user.service.billing;
 import com.java.bukae.config.ApplicationClockConfig;
 import com.java.bukae.config.JpaConfig;
 import com.java.bukae.user.entity.account.User;
-import com.java.bukae.user.entity.billing.BillingCheckoutSession;
-import com.java.bukae.user.entity.billing.BillingCheckoutStatus;
-import com.java.bukae.user.entity.billing.BillingFlow;
-import com.java.bukae.user.entity.billing.BillingProductCode;
-import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
-import com.java.bukae.user.entity.credit.CreditBucketType;
-import com.java.bukae.user.entity.credit.CreditEventType;
-import com.java.bukae.user.entity.subscription.SubscriptionPeriodStatus;
+import com.java.bukae.user.entity.billing.*;
+import com.java.bukae.user.entity.subscription.ProductCode;
+import com.java.bukae.user.entity.subscription.Subscription;
 import com.java.bukae.user.entity.subscription.SubscriptionStatus;
 import com.java.bukae.user.repository.account.UserRepository;
 import com.java.bukae.user.repository.billing.BillingCheckoutSessionRepository;
 import com.java.bukae.user.repository.billing.PaymentTransactionRepository;
-import com.java.bukae.user.repository.credit.CreditBucketRepository;
-import com.java.bukae.user.repository.credit.CreditEventRepository;
-import com.java.bukae.user.repository.subscription.SubscriptionPeriodRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
-import com.java.bukae.user.service.credit.BetaCreditGrantService;
-import com.java.bukae.user.service.credit.CreditGrantService;
-import com.java.bukae.user.service.credit.CreditLedgerService;
-import com.java.bukae.user.service.credit.CreditReservationService;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -51,15 +40,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 @ActiveProfiles("test")
 @Testcontainers(disabledWithoutDocker = true)
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({JpaConfig.class, ApplicationClockConfig.class, CreditPolicyCatalogV1.class,
-        BetaCreditGrantService.class, CreditGrantService.class, CreditReservationService.class,
-        CreditLedgerService.class, AccountLifecycleFence.class,
-        TossSubscriptionSettlementTransactionService.class})
+@Import({JpaConfig.class, ApplicationClockConfig.class, SubscriptionProductCatalog.class,
+        AccountLifecycleFence.class, TossSubscriptionSettlementTransactionService.class})
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
 class TossSubscriptionSettlementPostgresTest {
+    private static final Instant APPROVED_AT = Instant.parse("2026-09-15T03:00:00Z");
+
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
-
-    private static final Instant APPROVED_AT = Instant.parse("2026-07-23T00:00:00Z");
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -72,83 +60,107 @@ class TossSubscriptionSettlementPostgresTest {
         registry.add("spring.flyway.enabled", () -> "false");
     }
 
-    @Autowired UserRepository userRepository;
-    @Autowired BetaCreditGrantService betaCreditGrantService;
-    @Autowired BillingCheckoutSessionRepository checkoutSessionRepository;
-    @Autowired TossSubscriptionSettlementTransactionService settlementService;
-    @Autowired PaymentTransactionRepository transactionRepository;
-    @Autowired SubscriptionRepository subscriptionRepository;
-    @Autowired SubscriptionPeriodRepository periodRepository;
-    @Autowired CreditBucketRepository bucketRepository;
-    @Autowired CreditEventRepository eventRepository;
+    @Autowired UserRepository users;
+    @Autowired BillingCheckoutSessionRepository sessions;
+    @Autowired PaymentTransactionRepository payments;
+    @Autowired SubscriptionRepository subscriptions;
+    @Autowired TossSubscriptionSettlementTransactionService service;
+    @Autowired JdbcTemplate jdbc;
 
     @Test
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    void monthlyAndSixMonthSettlementIsAtomicAndRetryIsIdempotent() {
-        for (BillingProductCode product : List.of(BillingProductCode.PRO_MONTHLY, BillingProductCode.PRO_SIX_MONTH)) {
+    void monthlyAndSixMonthSettlementRetryCreatesOnePaymentAndSubscription() {
+        for (BillingProductCode product : List.of(BillingProductCode.PRO_MONTHLY,
+                BillingProductCode.PRO_SIX_MONTH)) {
             UUID userId = createUser(product.name());
-            betaCreditGrantService.ensureGranted(userId);
             UUID sessionId = createSession(userId, product);
             ApprovedPayment approved = approved(product, sessionId);
 
-            var first = settlementService.settle(userId, sessionId, approved);
-            var second = settlementService.settle(userId, sessionId, approved);
+            var first = service.settle(userId, sessionId, approved);
+            var second = service.settle(userId, sessionId, approved);
 
             assertThat(first.status()).isEqualTo(TossSubscriptionSettlementTransactionService.SettlementStatus.PAID);
-            assertThat(first.grantedCredits()).isEqualTo(7_000L);
             assertThat(second.status()).isEqualTo(TossSubscriptionSettlementTransactionService.SettlementStatus.PAID);
-            assertThat(second.grantedCredits()).isEqualTo(7_000L);
-            assertThat(transactionRepository.findByProviderOrderId(approved.orderId())).isPresent()
-                    .get().extracting(tx -> tx.getStatus()).isEqualTo(PaymentTransactionStatus.PAID);
-            assertThat(subscriptionRepository.findById(first.subscriptionId())).isPresent()
-                    .get().extracting(subscription -> subscription.getStatus()).isEqualTo(SubscriptionStatus.ACTIVE);
-            assertThat(periodRepository.findBySubscriptionIdOrderByPeriodIndex(first.subscriptionId()))
-                    .hasSize(product == BillingProductCode.PRO_MONTHLY ? 1 : 6)
-                    .first().extracting(period -> period.getStatus()).isEqualTo(SubscriptionPeriodStatus.GRANTED);
-            assertThat(periodRepository.findBySubscriptionIdOrderByPeriodIndex(first.subscriptionId()).stream()
-                    .skip(1)).allSatisfy(period -> assertThat(period.getStatus())
-                    .isEqualTo(SubscriptionPeriodStatus.SCHEDULED));
-            assertThat(bucketRepository.findByUserId(userId).stream()
-                    .filter(bucket -> bucket.getBucketType() == CreditBucketType.PRO_PLAN)).hasSize(1);
-            assertThat(eventRepository.countByUserIdAndEventType(userId, CreditEventType.GRANT)).isEqualTo(2);
-            assertThat(subscriptionRepository.count()).isEqualTo(product == BillingProductCode.PRO_MONTHLY ? 1 : 2);
+            assertThat(second.paymentTransactionId()).isEqualTo(first.paymentTransactionId());
+            assertThat(second.subscriptionId()).isEqualTo(first.subscriptionId());
+            assertThat(payments.findByProviderOrderId(approved.orderId())).isPresent()
+                    .get().extracting(PaymentTransaction::getStatus).isEqualTo(PaymentTransactionStatus.PAID);
+            Subscription persisted = subscriptions.findById(first.subscriptionId()).orElseThrow();
+            ProductCode expectedProduct = product == BillingProductCode.PRO_MONTHLY
+                    ? ProductCode.PRO_MONTHLY : ProductCode.PRO_SIX_MONTH;
+            int expectedTerm = product == BillingProductCode.PRO_MONTHLY ? 1 : 6;
+            assertThat(persisted.getStatus()).isEqualTo(SubscriptionStatus.ACTIVE);
+            assertThat(persisted.getProductCode()).isEqualTo(expectedProduct);
+            assertThat(persisted.getTermMonths()).isEqualTo(expectedTerm);
+            assertThat(persisted.getTotalPriceKrw()).isEqualTo(amount(product));
+            assertThat(persisted.getServiceEndAt()).isEqualTo(persisted.getServiceStartAt().plusMonths(expectedTerm));
+            assertThat(subscriptions.findTopByUserIdOrderByCreatedAtDesc(userId)).isPresent()
+                    .get().extracting(Subscription::getSubscriptionId).isEqualTo(first.subscriptionId());
+            assertThat(subscriptionCount(userId)).isEqualTo(1L);
+            assertThat(paymentCount(userId)).isEqualTo(1L);
         }
     }
 
     @Test
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    void approvalMismatchCommitsReviewWithoutEntitlements() {
-        UUID userId = createUser("mismatch");
+    void approvalMismatchCommitsReviewWithoutEntitlement() {
+        UUID userId = createUser("approval-mismatch");
         UUID sessionId = createSession(userId, BillingProductCode.PRO_MONTHLY);
 
-        var result = settlementService.settle(userId, sessionId,
-                new ApprovedPayment("", "wrong-order", 1L, "USD", null, APPROVED_AT));
+        var result = service.settle(userId, sessionId,
+                new ApprovedPayment("payment-key", "wrong-order", 1L, "USD", null, APPROVED_AT));
 
         assertThat(result.status()).isEqualTo(TossSubscriptionSettlementTransactionService.SettlementStatus.REVIEW_REQUIRED);
-        assertThat(checkoutSessionRepository.findById(sessionId)).isPresent()
-                .get().extracting(session -> session.getStatus()).isEqualTo(BillingCheckoutStatus.REVIEW_REQUIRED);
-        assertThat(transactionRepository.findByProviderOrderId("order-" + sessionId)).isPresent()
-                .get().extracting(transaction -> transaction.getStatus()).isEqualTo(PaymentTransactionStatus.REVIEW_REQUIRED);
-        assertThat(subscriptionRepository.existsByUserIdAndStatusIn(
-                userId, java.util.EnumSet.allOf(SubscriptionStatus.class))).isFalse();
-        assertThat(bucketRepository.findByUserId(userId)).isEmpty();
+        assertThat(sessions.findById(sessionId)).get().extracting(BillingCheckoutSession::getStatus)
+                .isEqualTo(BillingCheckoutStatus.REVIEW_REQUIRED);
+        assertThat(payments.findByProviderOrderId("order-" + sessionId)).get()
+                .extracting(PaymentTransaction::getStatus).isEqualTo(PaymentTransactionStatus.REVIEW_REQUIRED);
+        assertThat(subscriptions.findTopByUserIdOrderByCreatedAtDesc(userId)).isEmpty();
+        assertThat(subscriptionCount(userId)).isZero();
+        assertThat(paymentCount(userId)).isEqualTo(1L);
+    }
+
+    @Test
+    void sameUserPaidTransactionMismatchReviewsCheckoutButPreservesPaidEntitlement() {
+        UUID userId = createUser("paid-mismatch");
+        UUID subscriptionId = UUID.randomUUID();
+        LocalDateTime paidAt = LocalDateTime.ofInstant(APPROVED_AT, ApplicationClockConfig.SEOUL_ZONE);
+        subscriptions.saveAndFlush(Subscription.builder()
+                .subscriptionId(subscriptionId).userId(userId).productCode(ProductCode.PRO_SIX_MONTH)
+                .status(SubscriptionStatus.ACTIVE).serviceStartAt(paidAt).serviceEndAt(paidAt.plusMonths(6))
+                .totalPriceKrw(59_400L).termMonths(6).policyVersion("unlimited-v1").build());
+        UUID sessionId = createSession(userId, BillingProductCode.PRO_MONTHLY);
+        PaymentTransaction paid = PaymentTransaction.builder().paymentTransactionId(UUID.randomUUID())
+                .userId(userId).productCode(BillingProductCode.PRO_SIX_MONTH)
+                .status(PaymentTransactionStatus.CREATED).paymentOrigin(PaymentOrigin.PG)
+                .amountKrw(59_400L).currency("KRW").idempotencyKey("order-" + sessionId)
+                .providerOrderId("order-" + sessionId).paymentReference("original-payment-key")
+                .statusChangedAt(paidAt).build();
+        paid.markPaidForSubscription(subscriptionId, paidAt);
+        payments.saveAndFlush(paid);
+
+        var result = service.settle(userId, sessionId, approved(BillingProductCode.PRO_MONTHLY, sessionId));
+
+        assertThat(result.status()).isEqualTo(TossSubscriptionSettlementTransactionService.SettlementStatus.REVIEW_REQUIRED);
+        assertThat(sessions.findById(sessionId)).get().extracting(BillingCheckoutSession::getStatus)
+                .isEqualTo(BillingCheckoutStatus.REVIEW_REQUIRED);
+        assertThat(payments.findById(paid.getPaymentTransactionId())).get()
+                .extracting(PaymentTransaction::getStatus).isEqualTo(PaymentTransactionStatus.PAID);
+        assertThat(subscriptions.findById(subscriptionId)).get().extracting(Subscription::getStatus)
+                .isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(subscriptionCount(userId)).isEqualTo(1L);
+        assertThat(paymentCount(userId)).isEqualTo(1L);
     }
 
     private UUID createUser(String suffix) {
-        User user = userRepository.save(User.builder()
-                .email("toss-settlement-" + suffix + "-" + UUID.randomUUID() + "@example.test")
-                .name("Settlement Test")
-                .provider("google")
-                .providerId("provider-" + UUID.randomUUID())
-                .build());
-        userRepository.flush();
+        User user = users.saveAndFlush(User.builder()
+                .email("settlement-" + suffix + "-" + UUID.randomUUID() + "@example.test")
+                .name("Settlement Test").provider("google").providerId(UUID.randomUUID().toString()).build());
         return user.getId();
     }
 
     private UUID createSession(UUID userId, BillingProductCode product) {
-        long amount = product == BillingProductCode.PRO_MONTHLY ? 15_900L : 59_400L;
+        long amount = amount(product);
         UUID sessionId = UUID.randomUUID();
-        checkoutSessionRepository.saveAndFlush(BillingCheckoutSession.builder()
+        sessions.saveAndFlush(BillingCheckoutSession.builder()
                 .checkoutSessionId(sessionId).userId(userId).productCode(product).flow(BillingFlow.BILLING_AUTH)
                 .provider("TOSS").customerKey("customer-" + userId).providerOrderId("order-" + sessionId)
                 .amountKrw(amount).currency("KRW").idempotencyKey("idempotency-" + sessionId)
@@ -159,8 +171,19 @@ class TossSubscriptionSettlementPostgresTest {
     }
 
     private ApprovedPayment approved(BillingProductCode product, UUID sessionId) {
-        long amount = product == BillingProductCode.PRO_MONTHLY ? 15_900L : 59_400L;
-        return new ApprovedPayment("payment-" + sessionId, "order-" + sessionId, amount, "KRW",
+        return new ApprovedPayment("payment-" + sessionId, "order-" + sessionId, amount(product), "KRW",
                 "https://receipt.toss.test/" + sessionId, APPROVED_AT);
+    }
+
+    private long amount(BillingProductCode product) {
+        return product == BillingProductCode.PRO_MONTHLY ? 15_900L : 59_400L;
+    }
+
+    private long subscriptionCount(UUID userId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM subscriptions WHERE user_id = ?", Long.class, userId);
+    }
+
+    private long paymentCount(UUID userId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM payment_transactions WHERE user_id = ?", Long.class, userId);
     }
 }

@@ -5,7 +5,8 @@ import com.java.bukae.project.repository.ReferenceAnalysisDispatchRepository;
 import com.java.bukae.project.repository.ReferenceAnalysisRepository;
 import com.java.bukae.project.workflow.ReferenceAnalysisDispatchReadiness;
 import com.java.bukae.project.workflow.reference.ReferenceAnalysisTemporalGateway;
-import com.java.bukae.user.service.credit.CreditService;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.service.plan.PlanAccessService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,7 +35,9 @@ class ReferenceAnalysisDispatchServiceTest {
     @Mock
     private PlatformTransactionManager transactionManager;
     @Mock
-    private CreditService creditService;
+    private AccountLifecycleFence accountLifecycleFence;
+    @Mock
+    private PlanAccessService planAccessService;
     @Mock
     private ReferenceAnalysisDispatchReadiness readiness;
 
@@ -48,7 +51,8 @@ class ReferenceAnalysisDispatchServiceTest {
                 temporalGateway,
                 objectMapper,
                 transactionManager,
-                creditService,
+                accountLifecycleFence,
+                planAccessService,
                 readiness
         );
         ReflectionTestUtils.setField(service, "enabled", true);

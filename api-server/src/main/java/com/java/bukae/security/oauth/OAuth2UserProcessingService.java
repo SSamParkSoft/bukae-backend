@@ -162,7 +162,7 @@ public class OAuth2UserProcessingService {
 
         User user = attributes.toEntity();
         if (tombstoned) {
-            user.markBetaInitialGrantIneligible();
+            user.markBetaTrialIneligible();
         }
 
         // 초기 권한 설정

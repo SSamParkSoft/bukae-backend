@@ -10,7 +10,7 @@ public record ReferenceAnalysisPersistenceAck(
         UUID sourceId,
         String status,
         String resultStatus,
-        String creditStatus,
+        String accessStatus,
         UUID persistenceAckId,
         LocalDateTime recordedAt,
         String error

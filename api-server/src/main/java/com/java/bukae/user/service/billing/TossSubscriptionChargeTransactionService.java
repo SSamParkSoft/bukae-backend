@@ -41,7 +41,6 @@ public class TossSubscriptionChargeTransactionService {
     private final PaymentTransactionRepository transactionRepository;
     private final SubscriptionRepository subscriptionRepository;
     private final BillingKeyCipher billingKeyCipher;
-    private final CreditPolicyCatalogV1 catalog;
     private final AccountLifecycleFence lifecycleFence;
     private final Clock applicationClock;
 
@@ -65,8 +64,7 @@ public class TossSubscriptionChargeTransactionService {
         if (transaction.getStatus() == PaymentTransactionStatus.PAID) {
             return new Claim(ClaimOutcome.PAID, session.getCheckoutSessionId(), session.getCustomerKey(), session.getProviderOrderId(),
                     session.getAmountKrw(), session.getCurrency(), session.getProductCode(), null,
-                    transaction.getPaymentTransactionId(), transaction.getSubscriptionId(),
-                    catalog.credits(session.getProductCode()));
+                    transaction.getPaymentTransactionId(), transaction.getSubscriptionId());
         }
         if (transaction.getStatus() == PaymentTransactionStatus.FAILED
                 || transaction.getStatus() == PaymentTransactionStatus.REVIEW_REQUIRED) {
@@ -82,7 +80,7 @@ public class TossSubscriptionChargeTransactionService {
             }
             return new Claim(ClaimOutcome.RECONCILE, session.getCheckoutSessionId(), session.getCustomerKey(), session.getProviderOrderId(),
                     session.getAmountKrw(), session.getCurrency(), session.getProductCode(), null,
-                    transaction.getPaymentTransactionId(), transaction.getSubscriptionId(), 0L);
+                    transaction.getPaymentTransactionId(), transaction.getSubscriptionId());
         }
         if (expired(session)) {
             return review(session, transaction, "CHECKOUT_EXPIRED");
@@ -113,7 +111,7 @@ public class TossSubscriptionChargeTransactionService {
         session.beginConfirm();
         return new Claim(ClaimOutcome.CLAIMED, session.getCheckoutSessionId(), session.getCustomerKey(), session.getProviderOrderId(),
                 session.getAmountKrw(), session.getCurrency(), session.getProductCode(), billingKey,
-                transaction.getPaymentTransactionId(), transaction.getSubscriptionId(), 0L);
+                transaction.getPaymentTransactionId(), transaction.getSubscriptionId());
     }
 
     @Transactional
@@ -154,7 +152,6 @@ public class TossSubscriptionChargeTransactionService {
 
     private static boolean validSession(BillingCheckoutSession session, String customerKey) {
         return session.getFlow() == BillingFlow.BILLING_AUTH && PROVIDER.equals(session.getProvider())
-                && !session.getProductCode().isTopUpProduct()
                 && CURRENCY.equals(session.getCurrency()) && customerKey != null
                 && customerKey.equals(session.getCustomerKey()) && session.getProviderOrderId() != null;
     }
@@ -192,14 +189,14 @@ public class TossSubscriptionChargeTransactionService {
         return new Claim(ClaimOutcome.REVIEW_REQUIRED, session.getCheckoutSessionId(), session.getCustomerKey(), session.getProviderOrderId(),
                 session.getAmountKrw(), session.getCurrency(), session.getProductCode(), null,
                 transaction == null ? null : transaction.getPaymentTransactionId(),
-                transaction == null ? null : transaction.getSubscriptionId(), 0L);
+                transaction == null ? null : transaction.getSubscriptionId());
     }
 
     private Claim reviewSessionOnly(BillingCheckoutSession session, String reason) {
         if (session.getStatus() != BillingCheckoutStatus.PAID) session.markReviewRequired(reason);
         return new Claim(ClaimOutcome.REVIEW_REQUIRED, session.getCheckoutSessionId(), session.getCustomerKey(),
                 session.getProviderOrderId(), session.getAmountKrw(), session.getCurrency(),
-                session.getProductCode(), null, null, null, 0L);
+                session.getProductCode(), null, null, null);
     }
 
     private LocalDateTime now() {
@@ -214,5 +211,5 @@ public class TossSubscriptionChargeTransactionService {
 
     public record Claim(ClaimOutcome outcome, UUID checkoutSessionId, String customerKey, String orderId, Long amountKrw,
                         String currency, BillingProductCode productCode, String billingKey,
-                        UUID paymentTransactionId, UUID subscriptionId, long grantedCredits) { }
+                        UUID paymentTransactionId, UUID subscriptionId) { }
 }

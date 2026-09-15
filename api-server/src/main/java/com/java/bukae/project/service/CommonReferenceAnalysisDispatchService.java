@@ -10,11 +10,8 @@ import com.java.bukae.project.repository.CommonReferenceAnalysisDispatchReposito
 import com.java.bukae.project.repository.CommonReferenceAnalysisRepository;
 import com.java.bukae.project.workflow.ProjectWorkflowStartResult;
 import com.java.bukae.project.workflow.common.CommonReferenceAnalysisTemporalGateway;
-import com.java.bukae.user.service.credit.CreditService;
-import com.java.bukae.user.entity.credit.CreditEvent;
-import com.java.bukae.user.entity.credit.CreditEventStatus;
-import com.java.bukae.user.entity.credit.CreditEventType;
-import com.java.bukae.user.entity.credit.CreditSettlementReason;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.service.plan.PlanAccessService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -37,18 +34,21 @@ public class CommonReferenceAnalysisDispatchService {
     private final CommonReferenceAnalysisRepository analysisRepository;
     private final CommonReferenceAnalysisTemporalGateway gateway;
     private final PlatformTransactionManager transactionManager;
-    private final CreditService creditService;
+    private final AccountLifecycleFence accountLifecycleFence;
+    private final PlanAccessService planAccessService;
 
     public CommonReferenceAnalysisDispatchService(CommonReferenceAnalysisDispatchRepository repository,
                                                   CommonReferenceAnalysisRepository analysisRepository,
                                                   CommonReferenceAnalysisTemporalGateway gateway,
                                                   PlatformTransactionManager transactionManager,
-                                                  CreditService creditService) {
+                                                  AccountLifecycleFence accountLifecycleFence,
+                                                  PlanAccessService planAccessService) {
         this.repository = repository;
         this.analysisRepository = analysisRepository;
         this.gateway = gateway;
         this.transactionManager = transactionManager;
-        this.creditService = creditService;
+        this.accountLifecycleFence = accountLifecycleFence;
+        this.planAccessService = planAccessService;
     }
 
     @Value("${app.temporal.enabled:false}")
@@ -101,6 +101,16 @@ public class CommonReferenceAnalysisDispatchService {
 
     private CommonReferenceAnalysisDispatch claim(UUID dispatchId) {
         return newTransaction().execute(status -> {
+            CommonReferenceAnalysisDispatch candidate = repository.findById(dispatchId).orElse(null);
+            if (candidate == null) return null;
+            accountLifecycleFence.requireActiveForAccountMutation(candidate.getUserId());
+            CommonReferenceAnalysis analysis = analysisRepository
+                    .findByCommonAnalysisIdAndUserIdForUpdate(
+                            candidate.getCommonAnalysisId(), candidate.getUserId()).orElse(null);
+            if (analysis == null || analysis.getStatus() == CommonReferenceAnalysisStatus.COMPLETED
+                    || analysis.getStatus() == CommonReferenceAnalysisStatus.FAILED
+                    || analysis.getStatus() == CommonReferenceAnalysisStatus.EXPIRED) return null;
+            planAccessService.requireAdmitted(candidate.getUserId(), candidate.getCommonAnalysisId());
             CommonReferenceAnalysisDispatch dispatch = repository.findByIdForUpdate(dispatchId).orElse(null);
             if (dispatch == null || (!dispatch.isLeaseExpired(LocalDateTime.now())
                     && dispatch.getStatus() != CommonReferenceAnalysisDispatchStatus.PENDING
@@ -111,18 +121,19 @@ public class CommonReferenceAnalysisDispatchService {
     }
 
     private void markDispatched(UUID dispatchId, String runId) {
-        newTransaction().executeWithoutResult(status ->
-                repository.findByIdForUpdate(dispatchId).ifPresent(item -> item.markDispatched(runId, LocalDateTime.now())));
+        newTransaction().executeWithoutResult(status -> {
+            if (lockAccount(dispatchId).isEmpty()) return;
+            repository.findByIdForUpdate(dispatchId).ifPresent(item -> item.markDispatched(runId, LocalDateTime.now()));
+        });
     }
 
     private void markFailed(UUID dispatchId, RuntimeException error) {
         newTransaction().executeWithoutResult(status -> {
             CommonReferenceAnalysisDispatch dispatch = repository.findById(dispatchId).orElse(null);
             if (dispatch == null) return;
+            accountLifecycleFence.requireActiveForAccountMutation(dispatch.getUserId());
             CommonReferenceAnalysis analysis = analysisRepository
                     .findByCommonAnalysisIdAndUserIdForUpdate(dispatch.getCommonAnalysisId(), dispatch.getUserId()).orElse(null);
-            // Keep the project -> work item -> credit lock order for terminal
-            // dispatch failures. Legacy rows are never charged or refunded.
             CommonReferenceAnalysisDispatch locked = repository.findByIdForUpdate(dispatchId).orElse(null);
             if (locked == null) return;
             boolean deadLettered = locked.markFailed(
@@ -134,22 +145,9 @@ public class CommonReferenceAnalysisDispatchService {
                     && analysis.getStatus() != CommonReferenceAnalysisStatus.FAILED
                     && analysis.getStatus() != CommonReferenceAnalysisStatus.EXPIRED) {
                 analysis.fail(com.java.bukae.project.entity.ReferenceFailure.INTERNAL);
-                creditService.refundCreditIfPresent(analysis.getCommonAnalysisId())
-                        .ifPresent(event -> validateDeadLetterRefund(event, analysis));
+                planAccessService.fail(analysis.getUserId(), analysis.getCommonAnalysisId());
             }
         });
-    }
-
-    private void validateDeadLetterRefund(CreditEvent event, CommonReferenceAnalysis analysis) {
-        if (event.getStatus() != CreditEventStatus.SETTLED
-                || !java.util.Objects.equals(event.getCommittedAmount(), 0L)
-                || !java.util.Objects.equals(event.getReleasedAmount(), event.getRequestedAmount())
-                || event.getSettlementReason() != CreditSettlementReason.SYSTEM_FAILURE
-                || event.getEventType() != CreditEventType.RESERVATION
-                || !analysis.getCommonAnalysisId().equals(event.getReferenceId())
-                || !analysis.getUserId().equals(event.getUserId())) {
-            throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
-        }
     }
 
     private void recoverExpiredLeases() {
@@ -158,7 +156,7 @@ public class CommonReferenceAnalysisDispatchService {
                         CommonReferenceAnalysisDispatchStatus.DISPATCHING, LocalDateTime.now(),
                         org.springframework.data.domain.PageRequest.of(0, 20))
                 .forEach(item -> newTransaction().executeWithoutResult(status ->
-                        repository.findByIdForUpdate(item.getDispatchId()).ifPresent(
+                        lockAccount(item.getDispatchId()).flatMap(ignored -> repository.findByIdForUpdate(item.getDispatchId())).ifPresent(
                                 locked -> locked.markLeaseExpired(LocalDateTime.now()))));
     }
 
@@ -178,6 +176,12 @@ public class CommonReferenceAnalysisDispatchService {
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
         transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         return transaction;
+    }
+
+    private java.util.Optional<CommonReferenceAnalysisDispatch> lockAccount(UUID dispatchId) {
+        java.util.Optional<CommonReferenceAnalysisDispatch> dispatch = repository.findById(dispatchId);
+        dispatch.ifPresent(item -> accountLifecycleFence.requireActiveForAccountMutation(item.getUserId()));
+        return dispatch;
     }
 
     private void dispatchByIdAfterCommit(UUID dispatchId) {

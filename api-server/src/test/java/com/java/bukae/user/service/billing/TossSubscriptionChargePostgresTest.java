@@ -42,7 +42,7 @@ import static org.mockito.BDDMockito.given;
 @ActiveProfiles("test")
 @Testcontainers(disabledWithoutDocker = true)
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({JpaConfig.class, ApplicationClockConfig.class, CreditPolicyCatalogV1.class,
+@Import({JpaConfig.class, ApplicationClockConfig.class,
         AccountLifecycleFence.class, TossSubscriptionChargeTransactionService.class})
 class TossSubscriptionChargePostgresTest {
     @Container

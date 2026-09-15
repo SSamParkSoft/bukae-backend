@@ -58,9 +58,7 @@ class ProjectTemporalActivitiesImplTest {
                         projectId,
                         benchmarkSubmissionId,
                         "FAILED",
-                        "FAILED",
-                        "RELEASED",
-                        400L
+                        "FAILED"
                 ));
 
         Map<String, Object> response = activities.recordProjectFailure(request);
@@ -75,7 +73,6 @@ class ProjectTemporalActivitiesImplTest {
         assertThat(response)
                 .containsEntry("status", "APPLIED")
                 .containsEntry("benchmarkSubmissionId", benchmarkSubmissionId.toString())
-                .containsEntry("creditStatus", "RELEASED")
-                .containsEntry("releasedAmount", 400L);
+                .doesNotContainKeys("creditStatus", "releasedAmount");
     }
 }

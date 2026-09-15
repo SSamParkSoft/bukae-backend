@@ -1,95 +1,124 @@
 package com.java.bukae.user.service.subscription;
 
 import com.java.bukae.exception.BusinessException;
-import com.java.bukae.user.entity.subscription.ProductCode;
-import com.java.bukae.user.entity.subscription.Subscription;
-import com.java.bukae.user.entity.subscription.SubscriptionPeriod;
-import com.java.bukae.user.entity.subscription.SubscriptionPeriodStatus;
-import com.java.bukae.user.entity.subscription.SubscriptionStatus;
+import com.java.bukae.user.entity.billing.*;
+import com.java.bukae.user.entity.subscription.*;
 import com.java.bukae.user.repository.billing.BillingRenewalAttemptRepository;
-import com.java.bukae.user.repository.subscription.SubscriptionPeriodRepository;
+import com.java.bukae.user.repository.billing.PaymentTransactionRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
-import com.java.bukae.user.service.credit.CreditLedgerService;
+import com.java.bukae.user.service.plan.PlanAccessService;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.any;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class SubscriptionRefundTransactionServiceTest {
     private static final UUID USER_ID = UUID.randomUUID();
     private static final UUID SUBSCRIPTION_ID = UUID.randomUUID();
+    private static final LocalDateTime PAID_AT = LocalDateTime.of(2026, 9, 1, 10, 0);
+    private static final LocalDateTime SERVICE_END = LocalDateTime.of(2026, 10, 1, 10, 0);
 
     @Test
-    void prepareRefusesRenewalInFlightBeforePeriodOrCreditMutation() {
-        SubscriptionRepository subscriptions = mock(SubscriptionRepository.class);
-        SubscriptionPeriodRepository periods = mock(SubscriptionPeriodRepository.class);
-        CreditLedgerService ledger = mock(CreditLedgerService.class);
-        SubscriptionRefundPolicy policy = mock(SubscriptionRefundPolicy.class);
-        AccountLifecycleFence fence = mock(AccountLifecycleFence.class);
-        BillingRenewalAttemptRepository attempts = mock(BillingRenewalAttemptRepository.class);
-        Subscription source = Subscription.builder()
-                .subscriptionId(SUBSCRIPTION_ID).userId(USER_ID).productCode(ProductCode.PRO_SIX_MONTH)
-                .status(SubscriptionStatus.ACTIVE)
-                .serviceStartAt(LocalDateTime.of(2026, 7, 1, 0, 0))
-                .serviceEndAt(LocalDateTime.of(2026, 12, 31, 0, 0))
-                .totalPriceKrw(41_400L).monthlyCredits(7_000L).termMonths(6).periodCount(6)
-                .refundPerPeriodKrw(6_900L).policyVersion("v1").build();
-        when(subscriptions.findByIdForUpdate(SUBSCRIPTION_ID)).thenReturn(Optional.of(source));
-        when(attempts.existsBySourceSubscriptionIdAndStatusIn(eq(SUBSCRIPTION_ID), any()))
-                .thenReturn(true);
+    void fullRefundUsesPaidTransactionAmountForMonthlySubscription() {
+        Harness h = harness(ProductCode.PRO_MONTHLY, BillingProductCode.PRO_MONTHLY, 15_900L);
 
-        SubscriptionRefundTransactionService service = new SubscriptionRefundTransactionService(
-                subscriptions, periods, ledger, policy, fence, attempts);
+        SubscriptionRefundPreparation result = h.service.prepare(
+                USER_ID, SUBSCRIPTION_ID, PAID_AT.plusDays(1));
 
-        assertThatThrownBy(() -> service.prepare(USER_ID, SUBSCRIPTION_ID,
-                LocalDateTime.of(2026, 7, 23, 12, 0)))
-                .isInstanceOf(BusinessException.class);
-        verify(fence).requireActiveForAccountMutation(USER_ID);
-        verify(subscriptions).findByIdForUpdate(SUBSCRIPTION_ID);
-        verify(attempts).existsBySourceSubscriptionIdAndStatusIn(eq(SUBSCRIPTION_ID), any());
-        verifyNoInteractions(periods, ledger, policy);
-        org.assertj.core.api.Assertions.assertThat(source.getStatus()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(result.amountKrw()).isEqualTo(15_900L);
+        assertThat(h.subscription.getRefundAmountKrw()).isEqualTo(15_900L);
+        assertThat(h.subscription.getStatus()).isEqualTo(SubscriptionStatus.REFUND_PENDING);
     }
 
     @Test
-    void mismatchedExpectedAmountFailsBeforeRefundMutation() {
+    void refundAtNextBillingTimestampIsRejected() {
+        Harness h = harness(ProductCode.PRO_MONTHLY, BillingProductCode.PRO_MONTHLY, 15_900L);
+
+        assertThatThrownBy(() -> h.service.prepare(USER_ID, SUBSCRIPTION_ID, SERVICE_END))
+                .isInstanceOf(BusinessException.class);
+        verifyNoInteractions(h.planAccessService);
+    }
+
+    @Test
+    void usageAtPaidTimestampRejectsRefund() {
+        Harness h = harness(ProductCode.PRO_SIX_MONTH, BillingProductCode.PRO_SIX_MONTH, 59_400L);
+        when(h.planAccessService.hasRefundDisqualifyingUse(SUBSCRIPTION_ID, PAID_AT)).thenReturn(true);
+
+        assertThatThrownBy(() -> h.service.prepare(USER_ID, SUBSCRIPTION_ID, PAID_AT))
+                .isInstanceOf(BusinessException.class);
+        assertThat(h.subscription.getRefundAttemptId()).isNull();
+    }
+
+    @Test
+    void prepareLocksSubscriptionThenPaymentBeforeUsageCheck() {
+        Harness h = harness(ProductCode.PRO_MONTHLY, BillingProductCode.PRO_MONTHLY, 15_900L);
+
+        h.service.prepare(USER_ID, SUBSCRIPTION_ID, PAID_AT.plusHours(1));
+
+        InOrder order = inOrder(h.fence, h.subscriptions, h.payments, h.planAccessService);
+        order.verify(h.fence).requireActiveForAccountMutation(USER_ID);
+        order.verify(h.subscriptions).findByIdForUpdate(SUBSCRIPTION_ID);
+        order.verify(h.payments).findBySubscriptionAndStatusAndOriginForUpdate(
+                eq(SUBSCRIPTION_ID), eq(PaymentTransactionStatus.PAID), eq(PaymentOrigin.PG), any());
+        order.verify(h.planAccessService).hasRefundDisqualifyingUse(SUBSCRIPTION_ID, PAID_AT);
+    }
+
+    @Test
+    void providerSuccessCompletionMarksPaymentTransactionRefunded() {
+        Harness h = harness(ProductCode.PRO_MONTHLY, BillingProductCode.PRO_MONTHLY, 15_900L);
+        UUID attemptId = UUID.randomUUID();
+        h.subscription.prepareRefund(attemptId, 15_900L, PAID_AT.plusHours(1));
+        h.subscription.markRefundProviderCallStarted();
+        h.subscription.recordRefundProviderStatus(SubscriptionRefundProviderStatus.SUCCEEDED, "DONE");
+        when(h.subscriptions.findUserIdBySubscriptionId(SUBSCRIPTION_ID)).thenReturn(Optional.of(USER_ID));
+
+        Subscription result = h.service.complete(SUBSCRIPTION_ID, attemptId, PAID_AT.plusHours(2));
+
+        assertThat(result.getStatus()).isEqualTo(SubscriptionStatus.REFUNDED);
+        assertThat(h.payment.getStatus()).isEqualTo(PaymentTransactionStatus.REFUNDED);
+    }
+
+    private Harness harness(ProductCode productCode, BillingProductCode billingProductCode, long amount) {
         SubscriptionRepository subscriptions = mock(SubscriptionRepository.class);
-        SubscriptionPeriodRepository periods = mock(SubscriptionPeriodRepository.class);
-        CreditLedgerService ledger = mock(CreditLedgerService.class);
+        PaymentTransactionRepository payments = mock(PaymentTransactionRepository.class);
+        PlanAccessService planAccessService = mock(PlanAccessService.class);
         AccountLifecycleFence fence = mock(AccountLifecycleFence.class);
         BillingRenewalAttemptRepository attempts = mock(BillingRenewalAttemptRepository.class);
-        Subscription source = Subscription.builder()
-                .subscriptionId(SUBSCRIPTION_ID).userId(USER_ID).productCode(ProductCode.PRO_SIX_MONTH)
-                .status(SubscriptionStatus.ACTIVE)
-                .serviceStartAt(LocalDateTime.of(2026, 7, 1, 0, 0))
-                .serviceEndAt(LocalDateTime.of(2026, 12, 31, 0, 0))
-                .totalPriceKrw(41_400L).monthlyCredits(7_000L).termMonths(6).periodCount(6)
-                .refundPerPeriodKrw(6_900L).policyVersion("v1").build();
-        SubscriptionPeriod future = SubscriptionPeriod.builder()
-                .subscriptionPeriodId(UUID.randomUUID()).subscriptionId(SUBSCRIPTION_ID).userId(USER_ID)
-                .periodIndex(1).periodStartAt(LocalDateTime.of(2026, 8, 1, 0, 0))
-                .periodEndAt(LocalDateTime.of(2026, 9, 1, 0, 0)).status(SubscriptionPeriodStatus.SCHEDULED)
-                .creditAmount(7_000L).refundAmountKrw(6_900L).build();
-        when(subscriptions.findByIdForUpdate(SUBSCRIPTION_ID)).thenReturn(Optional.of(source));
-        when(attempts.existsBySourceSubscriptionIdAndStatusIn(eq(SUBSCRIPTION_ID), any())).thenReturn(false);
-        when(periods.findBySubscriptionIdForUpdate(SUBSCRIPTION_ID)).thenReturn(List.of(future));
-
+        Subscription subscription = Subscription.builder()
+                .subscriptionId(SUBSCRIPTION_ID).userId(USER_ID).productCode(productCode)
+                .status(SubscriptionStatus.ACTIVE).serviceStartAt(PAID_AT).serviceEndAt(SERVICE_END)
+                .totalPriceKrw(amount).termMonths(productCode == ProductCode.PRO_MONTHLY ? 1 : 6)
+                .policyVersion("unlimited-v1").build();
+        PaymentTransaction payment = PaymentTransaction.builder()
+                .paymentTransactionId(UUID.randomUUID()).userId(USER_ID).productCode(billingProductCode)
+                .status(PaymentTransactionStatus.PAID).paymentOrigin(PaymentOrigin.PG)
+                .amountKrw(amount).currency("KRW").idempotencyKey("idem").providerOrderId("order")
+                .paymentReference("payment-key").subscriptionId(SUBSCRIPTION_ID).paidAt(PAID_AT)
+                .statusChangedAt(PAID_AT).build();
+        when(subscriptions.findByIdForUpdate(SUBSCRIPTION_ID)).thenReturn(Optional.of(subscription));
+        when(payments.findBySubscriptionAndStatusAndOriginForUpdate(
+                eq(SUBSCRIPTION_ID), eq(PaymentTransactionStatus.PAID), eq(PaymentOrigin.PG), any()))
+                .thenReturn(java.util.List.of(payment));
         SubscriptionRefundTransactionService service = new SubscriptionRefundTransactionService(
-                subscriptions, periods, ledger, new SubscriptionRefundPolicy(), fence, attempts);
+                subscriptions, payments, planAccessService, fence, attempts);
+        return new Harness(service, subscription, payment, subscriptions, payments,
+                planAccessService, fence);
+    }
 
-        assertThatThrownBy(() -> service.prepare(USER_ID, SUBSCRIPTION_ID,
-                LocalDateTime.of(2026, 7, 23, 12, 0), 41_400L))
-                .isInstanceOf(BusinessException.class);
-        verify(periods).findBySubscriptionIdForUpdate(SUBSCRIPTION_ID);
-        verifyNoInteractions(ledger);
-        org.assertj.core.api.Assertions.assertThat(source.getRefundAttemptId()).isNull();
+    private record Harness(
+            SubscriptionRefundTransactionService service,
+            Subscription subscription,
+            PaymentTransaction payment,
+            SubscriptionRepository subscriptions,
+            PaymentTransactionRepository payments,
+            PlanAccessService planAccessService,
+            AccountLifecycleFence fence) {
     }
 }

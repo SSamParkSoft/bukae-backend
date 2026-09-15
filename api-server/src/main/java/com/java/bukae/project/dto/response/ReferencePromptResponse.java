@@ -22,6 +22,10 @@ public record ReferencePromptResponse(
         LocalDateTime updatedAt
 ) {
     public static ReferencePromptResponse from(ReferencePrompt prompt) {
+        return from(prompt, false);
+    }
+
+    public static ReferencePromptResponse from(ReferencePrompt prompt, boolean promptAvailable) {
         return new ReferencePromptResponse(
                 prompt.getPromptId(),
                 "reference-prompt.v1",
@@ -30,7 +34,7 @@ public record ReferencePromptResponse(
                 prompt.getPhase().name(),
                 prompt.getQuestionNumber(),
                 prompt.getStatus(),
-                prompt.getPromptText(),
+                promptAvailable ? prompt.getPromptText() : null,
                 prompt.getFailure(),
                 prompt.getCreatedAt(),
                 prompt.getUpdatedAt()

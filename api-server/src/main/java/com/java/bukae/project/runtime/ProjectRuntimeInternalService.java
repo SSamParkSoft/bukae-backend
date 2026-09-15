@@ -48,7 +48,6 @@ import com.java.bukae.project.entity.ProjectStatus;
 import com.java.bukae.project.entity.ProjectView;
 import com.java.bukae.project.entity.ReferenceTemplatePreparation;
 import com.java.bukae.project.entity.ReferenceTemplatePreparationStatus;
-import com.java.bukae.user.entity.credit.CreditEvent;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
 import com.java.bukae.project.repository.BenchmarkAnalysisViewRepository;
 import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
@@ -70,10 +69,10 @@ import com.java.bukae.project.repository.ProjectViewRepository;
 import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
 import com.java.bukae.project.service.ProjectRetentionSnapshotService;
 import com.java.bukae.project.service.ProjectRetentionGuard;
-import com.java.bukae.user.service.credit.CreditCostPolicy;
-import com.java.bukae.user.service.credit.CreditService;
-import com.java.bukae.user.service.credit.CreditTier;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.entity.plan.PlanOperationType;
+import com.java.bukae.user.entity.plan.PlanResourceType;
+import com.java.bukae.user.service.plan.PlanAccessService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import lombok.extern.slf4j.Slf4j;
@@ -136,8 +135,7 @@ public class ProjectRuntimeInternalService {
     private final PlanningExecutionContextAssembler planningExecutionContextAssembler;
     private final GenerationExecutionContextAssembler generationExecutionContextAssembler;
     private final ProductEventRecorder productEventRecorder;
-    private final CreditService creditService;
-    private final CreditCostPolicy creditCostPolicy;
+    private final PlanAccessService planAccessService;
     private final AccountLifecycleFence lifecycleFence;
     private final ProjectRetentionSnapshotService projectRetentionSnapshotService;
     private final ProjectRetentionGuard projectRetentionGuard;
@@ -147,6 +145,7 @@ public class ProjectRuntimeInternalService {
     public BenchmarkExecutionContextResponse getBenchmarkExecutionContext(UUID projectId) {
         Project project = findProject(projectId);
         projectRetentionGuard.requireAccessible(project);
+        planAccessService.requireAdmitted(project.getUserId(), projectId);
         BenchmarkSubmission submission = benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark submission을 찾을 수 없습니다."));
         return benchmarkExecutionContextAssembler.assemble(project, submission);
@@ -172,6 +171,7 @@ public class ProjectRuntimeInternalService {
                     projectId, submission.getBenchmarkSubmissionId());
             return;
         }
+        planAccessService.requireAdmitted(project.getUserId(), projectId);
         if (!claimRuntimeCallback(
                 projectId,
                 "benchmark_complete",
@@ -197,13 +197,7 @@ public class ProjectRuntimeInternalService {
                         ? request.analysisRawPayload().get(BENCHMARK_TRANSCRIPT_UNIT_TRACE_KEY)
                         : null
         );
-        CreditEvent creditSettlement = settleAnalysisCredit(project.getUserId(), submission, analysisRawPayload);
-        if (creditSettlement != null
-                && !Objects.equals(creditSettlement.getCommittedAmount(), submission.getAnalysisCreditCost())) {
-            log.warn("이미 반환된 benchmark 예약의 완료 콜백을 거부합니다: project_id={} benchmark_submission_id={}",
-                    projectId, submission.getBenchmarkSubmissionId());
-            return;
-        }
+        submission.updateSourceDuration(benchmarkDurationSec(analysisRawPayload));
 
         BenchmarkAnalysis analysis = BenchmarkAnalysis.builder()
                 .benchmarkAnalysisId(UUID.randomUUID())
@@ -280,9 +274,11 @@ public class ProjectRuntimeInternalService {
         );
     }
 
+    @Transactional
     public PlanningExecutionContextResponse getPlanningExecutionContext(UUID projectId) {
         Project project = findProject(projectId);
         projectRetentionGuard.requireAccessible(project);
+        lifecycleFence.lockActive(project.getUserId());
         BenchmarkAnalysis benchmarkAnalysis = benchmarkAnalysisRepository.findTopByProjectIdAndStatusOrderByCompletedAtDesc(
                         projectId,
                         BenchmarkAnalysisStatus.COMPLETED
@@ -294,6 +290,21 @@ public class ProjectRuntimeInternalService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "product fact sheet를 찾을 수 없습니다."));
         PlanningSession planningSession = planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
                 .orElse(null);
+        boolean newPlanningSession = planningSession == null;
+        if (newPlanningSession) {
+            planningSession = PlanningSession.create(projectId, "initial");
+        }
+        planAccessService.admit(
+                project.getUserId(),
+                PlanOperationType.PLANNING,
+                planningSession.getPlanningSessionId(),
+                PlanResourceType.PROJECT,
+                projectId,
+                true
+        );
+        if (newPlanningSession) {
+            planningSession = planningSessionRepository.save(planningSession);
+        }
         PlanningView planningView = planningViewRepository.findById(projectId).orElse(null);
         BriefVersion latestBrief = briefVersionRepository.findTopByProjectIdOrderByVersionNoDesc(projectId)
                 .orElse(null);
@@ -338,6 +349,15 @@ public class ProjectRuntimeInternalService {
                     request.planningStatus());
             return ignoredPlanningResponse("STALE_ATTEMPT", project, session, request);
         }
+        if (session.getStatus() == PlanningStatus.READY_FOR_APPROVAL
+                || session.getStatus() == PlanningStatus.APPROVED
+                || session.getStatus() == PlanningStatus.FAILED
+                || session.getStatus() == PlanningStatus.CANCELLED) {
+            log.info("종료된 planning session의 result 콜백을 무시합니다: project_id={} planning_session_id={} status={}",
+                    projectId, session.getPlanningSessionId(), session.getStatus());
+            return ignoredPlanningResponse("NOOP_TERMINAL", project, session, request);
+        }
+        planAccessService.requireAdmitted(project.getUserId(), session.getPlanningSessionId());
         PlanningStatus planningStatus = parsePlanningStatus(request.planningStatus());
         Map<String, Object> planningArtifacts = copyMap(request.planningArtifacts());
         Map<String, Object> planningSurface = objectMap(planningArtifacts.get("planning_surface"));
@@ -378,6 +398,9 @@ public class ProjectRuntimeInternalService {
         session.updateStatus(planningStatus);
         session.updateSummary(trimToNull(request.latestSummary()));
         planningSessionRepository.save(session);
+        if (planningStatus == PlanningStatus.READY_FOR_APPROVAL || planningStatus == PlanningStatus.APPROVED) {
+            planAccessService.complete(project.getUserId(), session.getPlanningSessionId());
+        }
 
         if (hasText(request.assistantMessage())) {
             String assistantMessageType = request.clarifyingQuestions() != null && !request.clarifyingQuestions().isEmpty()
@@ -670,9 +693,11 @@ public class ProjectRuntimeInternalService {
     }
 
     public GenerationExecutionContextResponse getGenerationExecutionContext(UUID projectId, UUID generationRequestId) {
-        projectRetentionGuard.requireAccessible(findProject(projectId));
+        Project project = findProject(projectId);
+        projectRetentionGuard.requireAccessible(project);
         GenerationRequest generationRequest = generationRequestRepository.findByGenerationRequestIdAndProjectId(generationRequestId, projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "generation request를 찾을 수 없습니다."));
+        planAccessService.requireAdmitted(project.getUserId(), generationRequestId);
         BriefVersion briefVersion = briefVersionRepository.findByBriefVersionIdAndProjectId(
                         generationRequest.getBriefVersionId(),
                         projectId
@@ -720,10 +745,12 @@ public class ProjectRuntimeInternalService {
             UUID projectId,
             UUID preparationId
     ) {
-        projectRetentionGuard.requireAccessible(findProject(projectId));
+        Project project = findProject(projectId);
+        projectRetentionGuard.requireAccessible(project);
         ReferenceTemplatePreparation preparation = referenceTemplatePreparationRepository
                 .findByPreparationIdAndProjectId(preparationId, projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "레퍼런스 템플릿 준비 요청을 찾을 수 없습니다."));
+        planAccessService.requireAdmitted(project.getUserId(), preparationId);
         BenchmarkAnalysis benchmarkAnalysis = benchmarkAnalysisRepository.findById(preparation.getBenchmarkAnalysisId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark analysis를 찾을 수 없습니다."));
         if (!Objects.equals(benchmarkAnalysis.getProjectId(), projectId)) {
@@ -754,9 +781,8 @@ public class ProjectRuntimeInternalService {
             UUID preparationId,
             ReferenceTemplatePreparationCompleteRequest request
     ) {
-        lockActiveForProject(projectId);
-        Project project = projectRepository.findByIdForUpdate(projectId).orElse(null);
-        if (project != null && !projectRetentionGuard.allowRuntimeWrite(project)) {
+        Project project = findProjectForUpdateWithActiveOwner(projectId);
+        if (!projectRetentionGuard.allowRuntimeWrite(project)) {
             log.info("만료 프로젝트의 reference template preparation 콜백을 무시합니다: project_id={} preparation_id={}",
                     projectId, preparationId);
             return;
@@ -764,6 +790,12 @@ public class ProjectRuntimeInternalService {
         ReferenceTemplatePreparation preparation = referenceTemplatePreparationRepository
                 .findByPreparationIdAndProjectId(preparationId, projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "레퍼런스 템플릿 준비 요청을 찾을 수 없습니다."));
+        if (preparation.getStatus() == ReferenceTemplatePreparationStatus.FAILED) {
+            log.info("실패 처리된 reference template preparation 완료 콜백을 무시합니다: project_id={} preparation_id={}",
+                    projectId, preparationId);
+            return;
+        }
+        planAccessService.requireAdmitted(project.getUserId(), preparationId);
         if (!claimRuntimeCallback(
                 projectId,
                 "reference_template_preparation_complete",
@@ -776,6 +808,7 @@ public class ProjectRuntimeInternalService {
         }
         preparation.complete(request.toResultPayload());
         referenceTemplatePreparationRepository.save(preparation);
+        planAccessService.complete(project.getUserId(), preparationId);
     }
 
     @Transactional
@@ -799,6 +832,7 @@ public class ProjectRuntimeInternalService {
                     projectId, generationRequestId, generationRequest.getStatus());
             return;
         }
+        planAccessService.requireAdmitted(project.getUserId(), generationRequestId);
         if (!claimRuntimeCallback(
                 projectId,
                 "generation_complete",
@@ -825,15 +859,6 @@ public class ProjectRuntimeInternalService {
 
         generationRequest.markCompleted(LocalDateTime.now());
         projectRetentionSnapshotService.captureOnProjectCompletion(project, generationRequest);
-
-        CreditEvent creditSettlement = creditService.commitCredit(generationRequestId);
-        if (creditSettlement != null
-                && (!Objects.equals(creditSettlement.getCommittedAmount(), creditSettlement.getRequestedAmount())
-                || creditSettlement.getReleasedAmount() != 0L)) {
-            log.warn("이미 반환된 generation 예약의 완료 콜백을 거부합니다: project_id={} generation_request_id={}",
-                    projectId, generationRequestId);
-            return;
-        }
 
         Map<String, Object> guideContent = copyMap(request.guideContent());
         String scriptContent = resolveScriptContent(request.scriptContent(), guideContent);
@@ -881,6 +906,8 @@ public class ProjectRuntimeInternalService {
 
         project.updateStatus(ProjectStatus.COMPLETED, ProjectCurrentStep.RESULT);
         projectRepository.save(project);
+        planAccessService.complete(project.getUserId(), generationRequestId);
+        planAccessService.complete(project.getUserId(), projectId);
 
         ProjectView projectView = projectViewRepository.findById(projectId)
                 .orElseGet(() -> ProjectView.from(project));
@@ -967,15 +994,14 @@ public class ProjectRuntimeInternalService {
         Project project = findProjectForUpdateWithActiveOwner(projectId);
         if (!projectRetentionGuard.allowRuntimeWrite(project)) {
             log.info("만료 프로젝트의 failure 콜백을 무시합니다: project_id={} source={}", projectId, request.source());
-            return failureResponse("PROJECT_EXPIRED", projectId, request.benchmarkSubmissionId(), project, null,
-                    "NOT_APPLICABLE", 0L);
+            return failureResponse("PROJECT_EXPIRED", projectId, request.benchmarkSubmissionId(), project, null);
         }
         if (project.getStatus() == ProjectStatus.CANCELLED || project.getStatus() == ProjectStatus.COMPLETED) {
             log.info("종료된 프로젝트의 failure 콜백을 무시합니다: project_id={} status={}", projectId, project.getStatus());
             UUID benchmarkSubmissionId = "benchmark".equalsIgnoreCase(request.source())
                     ? request.benchmarkSubmissionId()
                     : null;
-            return failureResponse("NOOP_TERMINAL", projectId, benchmarkSubmissionId, project, null, "NOT_APPLICABLE", 0L);
+            return failureResponse("NOOP_TERMINAL", projectId, benchmarkSubmissionId, project, null);
         }
         LocalDateTime occurredAt = parseOccurredAt(request.occurredAt());
         String failureSummary = defaultIfBlank(request.failureSummary(), "프로젝트 처리 중 오류가 발생했습니다.");
@@ -988,8 +1014,9 @@ public class ProjectRuntimeInternalService {
         String operationName = boundedMachineField(request.operationName(), "");
         String failureStage = boundedMachineField(request.failureStage(), "");
         if ("reference_template_preparation".equalsIgnoreCase(failureSource)) {
-            recordReferenceTemplatePreparationFailure(
+            String status = recordReferenceTemplatePreparationFailure(
                     projectId,
+                    project.getUserId(),
                     request,
                     failureCategory,
                     failureSummary,
@@ -997,16 +1024,74 @@ public class ProjectRuntimeInternalService {
                     errorCode,
                     errorMessage
             );
-            return failureResponse("APPLIED_PREPARATION", projectId, null, project, null, "NOT_APPLICABLE", 0L);
+            return failureResponse(status, projectId, null, project, null);
         }
         GenerationRequest requestedGenerationRequest = resolveRequestedGenerationFailureRequest(projectId, request, failureSource);
         UUID requestedBenchmarkSubmissionId = "benchmark".equalsIgnoreCase(failureSource)
                 ? request.benchmarkSubmissionId()
                 : null;
         BenchmarkSubmission preResolvedBenchmarkSubmission = "benchmark".equalsIgnoreCase(failureSource)
-                && request.benchmarkSubmissionId() != null
                 ? resolveBenchmarkFailureSubmission(projectId, request)
                 : null;
+        if (preResolvedBenchmarkSubmission != null
+                && (preResolvedBenchmarkSubmission.getStatus() == BenchmarkSubmissionStatus.COMPLETED
+                || preResolvedBenchmarkSubmission.getStatus() == BenchmarkSubmissionStatus.FAILED)) {
+            log.info("종료된 benchmark submission의 failure 콜백을 무시합니다: project_id={} benchmark_submission_id={} status={}",
+                    projectId, preResolvedBenchmarkSubmission.getBenchmarkSubmissionId(), preResolvedBenchmarkSubmission.getStatus());
+            return failureResponse(
+                    "NOOP_TERMINAL",
+                    projectId,
+                    preResolvedBenchmarkSubmission.getBenchmarkSubmissionId(),
+                    project,
+                    preResolvedBenchmarkSubmission
+            );
+        }
+        PlanningSession failurePlanningSession = null;
+        PlanningView failurePlanningView = null;
+        if ("planning".equalsIgnoreCase(failureSource)) {
+            failurePlanningSession = resolvePlanningSession(
+                    projectId,
+                    request.planningSessionId(),
+                    "revise",
+                    request.attemptId()
+            );
+            failurePlanningView = planningViewRepository.findById(projectId).orElse(null);
+            if (failurePlanningSession.getStatus() == PlanningStatus.READY_FOR_APPROVAL
+                    || failurePlanningSession.getStatus() == PlanningStatus.APPROVED
+                    || failurePlanningSession.getStatus() == PlanningStatus.CANCELLED
+                    || failurePlanningSession.getStatus() == PlanningStatus.FAILED) {
+                log.info("종료된 planning session의 failure 콜백을 무시합니다: project_id={} planning_session_id={} status={}",
+                        projectId, failurePlanningSession.getPlanningSessionId(), failurePlanningSession.getStatus());
+                return failureResponse("NOOP_TERMINAL", projectId, null, project, null);
+            }
+            if (isStalePlanningAttempt(projectId, failurePlanningSession, request.attemptId())) {
+                log.info("stale planning failure callback ignored: project_id={} planning_session_id={} callback_attempt_id={} active_attempt_id={} failure_category={}",
+                        projectId,
+                        failurePlanningSession.getPlanningSessionId(),
+                        request.attemptId(),
+                        failurePlanningSession.getActiveAttemptId(),
+                        failureCategory);
+                return failureResponse("NOOP_STALE", projectId, null, project, null);
+            }
+            if (isDuplicatePlanningFailure(
+                    project,
+                    failurePlanningSession,
+                    failurePlanningView,
+                    failureCategory,
+                    failureSummary,
+                    request.retryable(),
+                    suggestedAction,
+                    failureSource,
+                    occurredAt,
+                    errorCode,
+                    errorMessage
+            )) {
+                log.info("중복 planning failure record를 무시합니다: project_id={} planning_session_id={} failure_category={}",
+                        projectId, failurePlanningSession.getPlanningSessionId(), failureCategory);
+                return failureResponse("NOOP_DUPLICATE", projectId, null, project, null);
+            }
+            planAccessService.requireAdmitted(project.getUserId(), failurePlanningSession.getPlanningSessionId());
+        }
         if (!claimRuntimeCallback(
                 projectId,
                 "project_failure:v2",
@@ -1029,51 +1114,13 @@ public class ProjectRuntimeInternalService {
                             ? preResolvedBenchmarkSubmission.getBenchmarkSubmissionId()
                             : requestedBenchmarkSubmissionId,
                     project,
-                    preResolvedBenchmarkSubmission,
-                    "NOT_APPLICABLE",
-                    0L
+                    preResolvedBenchmarkSubmission
             );
         }
-        PlanningSession failurePlanningSession = null;
-        PlanningView failurePlanningView = null;
         GenerationRequest failureGenerationRequest = null;
         GenerationView failureGenerationView = null;
         BenchmarkSubmission failureBenchmarkSubmission = preResolvedBenchmarkSubmission;
         ProjectView failureProjectView = null;
-        String benchmarkCreditStatus = "NOT_APPLICABLE";
-        long benchmarkReleasedAmount = 0L;
-
-        if ("planning".equalsIgnoreCase(failureSource)) {
-            failurePlanningSession = resolvePlanningSession(projectId, request.planningSessionId(), "revise", request.attemptId());
-            failurePlanningView = planningViewRepository.findById(projectId).orElse(null);
-            if (isStalePlanningAttempt(projectId, failurePlanningSession, request.attemptId())) {
-                log.info("stale planning failure callback ignored: project_id={} planning_session_id={} callback_attempt_id={} active_attempt_id={} failure_category={}",
-                        projectId,
-                        failurePlanningSession.getPlanningSessionId(),
-                        request.attemptId(),
-                        failurePlanningSession.getActiveAttemptId(),
-                        failureCategory);
-                return failureResponse("NOOP_STALE", projectId, null, project, null, "NOT_APPLICABLE", 0L);
-            }
-            if (isDuplicatePlanningFailure(
-                    project,
-                    failurePlanningSession,
-                    failurePlanningView,
-                    failureCategory,
-                    failureSummary,
-                    request.retryable(),
-                    suggestedAction,
-                    failureSource,
-                    occurredAt,
-                    errorCode,
-                    errorMessage
-            )) {
-                log.info("중복 planning failure record를 무시합니다: project_id={} planning_session_id={} failure_category={}",
-                        projectId, failurePlanningSession.getPlanningSessionId(), failureCategory);
-                return failureResponse("NOOP_DUPLICATE", projectId, null, project, null, "NOT_APPLICABLE", 0L);
-            }
-        }
-
         if ("generation".equalsIgnoreCase(failureSource)) {
             failureGenerationRequest = requestedGenerationRequest != null
                     ? generationRequestRepository.findForUpdateByGenerationRequestIdAndProjectId(
@@ -1087,12 +1134,12 @@ public class ProjectRuntimeInternalService {
             if (generationRequestId == null) {
                 log.warn("generation failure callback ignored because generationRequestId is missing: project_id={} failure_category={}",
                         projectId, failureCategory);
-                return failureResponse("NOOP_MISSING_TARGET", projectId, null, project, null, "NOT_APPLICABLE", 0L);
+                return failureResponse("NOOP_MISSING_TARGET", projectId, null, project, null);
             }
             if (generationRequestId != null && isStaleGenerationFailure(project, failureGenerationView, generationRequestId)) {
                 log.info("stale generation failure callback ignored: project_id={} generation_request_id={} failure_category={}",
                         projectId, generationRequestId, failureCategory);
-                return failureResponse("NOOP_STALE", projectId, null, project, null, "NOT_APPLICABLE", 0L);
+                return failureResponse("NOOP_STALE", projectId, null, project, null);
             }
             if (isDuplicateGenerationFailure(
                     project,
@@ -1110,7 +1157,7 @@ public class ProjectRuntimeInternalService {
             )) {
                 log.info("중복 generation failure record를 무시합니다: project_id={} generation_request_id={} failure_category={}",
                         projectId, generationRequestId, failureCategory);
-                return failureResponse("NOOP_DUPLICATE", projectId, null, project, null, "NOT_APPLICABLE", 0L);
+                return failureResponse("NOOP_DUPLICATE", projectId, null, project, null);
             }
         }
 
@@ -1139,9 +1186,7 @@ public class ProjectRuntimeInternalService {
                         projectId,
                         failureBenchmarkSubmission.getBenchmarkSubmissionId(),
                         project,
-                        failureBenchmarkSubmission,
-                        "NOT_APPLICABLE",
-                        0L
+                        failureBenchmarkSubmission
                 );
             }
         }
@@ -1155,6 +1200,7 @@ public class ProjectRuntimeInternalService {
             session.updateStatus(PlanningStatus.FAILED);
             session.updateSummary(failureSummary);
             planningSessionRepository.save(session);
+            planAccessService.fail(project.getUserId(), session.getPlanningSessionId());
 
             PlanningView planningView = failurePlanningView != null
                     ? failurePlanningView
@@ -1180,9 +1226,7 @@ public class ProjectRuntimeInternalService {
             if (generationRequest != null) {
                 generationRequest.markFailed(errorCode, errorMessage);
                 generationRequestRepository.save(generationRequest);
-            }
-            if (generationRequestId != null) {
-                refundCreditIfReserved(generationRequestId);
+                planAccessService.fail(project.getUserId(), generationRequestId);
             }
 
             GenerationView generationView = failureGenerationView != null
@@ -1211,15 +1255,9 @@ public class ProjectRuntimeInternalService {
                         benchmarkFailureProgress(request, failureCategory, failureSummary, occurredAt)
                 );
                 benchmarkSubmissionRepository.save(submission);
-                Optional<CreditEvent> refunded = Optional.ofNullable(
-                        refundCreditIfReserved(submission.getBenchmarkSubmissionId())
-                );
-                benchmarkCreditStatus = refunded
-                        .map(event -> event.getReleasedAmount() > 0 ? "RELEASED" : "ALREADY_SETTLED")
-                        .orElse("ABSENT");
-                benchmarkReleasedAmount = refunded.map(CreditEvent::getReleasedAmount).orElse(0L);
             }
         }
+        planAccessService.fail(project.getUserId(), projectId);
 
         ProjectView projectView = failureProjectView != null
                 ? failureProjectView
@@ -1292,26 +1330,8 @@ public class ProjectRuntimeInternalService {
                 projectId,
                 failureBenchmarkSubmission != null ? failureBenchmarkSubmission.getBenchmarkSubmissionId() : null,
                 project,
-                failureBenchmarkSubmission,
-                benchmarkCreditStatus,
-                benchmarkReleasedAmount
+                failureBenchmarkSubmission
         );
-    }
-
-    /**
-     * A failure callback can arrive after a reservation was never created (for
-     * example, validation failed before the credit debit).  That is a valid
-     * no-op: the credit ledger owns the absent-safe lookup and keeps the
-     * failure projection transaction free of a caught runtime exception.
-     * Other credit errors remain fatal so the callback is retried/reviewed
-     * instead of being silently accepted.
-     */
-    private CreditEvent refundCreditIfReserved(UUID referenceId) {
-        if (referenceId == null) {
-            return null;
-        }
-        Optional<CreditEvent> released = creditService.refundCreditIfPresent(referenceId);
-        return released != null ? released.orElse(null) : null;
     }
 
     private BenchmarkSubmission resolveBenchmarkFailureSubmission(
@@ -1352,23 +1372,20 @@ public class ProjectRuntimeInternalService {
             UUID projectId,
             UUID benchmarkSubmissionId,
             Project project,
-            BenchmarkSubmission submission,
-            String creditStatus,
-            long releasedAmount
+            BenchmarkSubmission submission
     ) {
         return new ProjectFailureRecordResponse(
                 status,
                 projectId,
                 benchmarkSubmissionId,
                 project.getStatus().name(),
-                submission != null ? submission.getStatus().name() : null,
-                creditStatus,
-                releasedAmount
+                submission != null ? submission.getStatus().name() : null
         );
     }
 
-    private void recordReferenceTemplatePreparationFailure(
+    private String recordReferenceTemplatePreparationFailure(
             UUID projectId,
+            UUID userId,
             ProjectFailureRecordRequest request,
             String failureCategory,
             String failureSummary,
@@ -1380,7 +1397,7 @@ public class ProjectRuntimeInternalService {
         if (preparationId == null) {
             log.warn("reference template preparation failure callback ignored because preparationId is missing: project_id={} failure_category={}",
                     projectId, failureCategory);
-            return;
+            return "APPLIED_PREPARATION";
         }
         ReferenceTemplatePreparation preparation = referenceTemplatePreparationRepository
                 .findByPreparationIdAndProjectId(preparationId, projectId)
@@ -1388,18 +1405,22 @@ public class ProjectRuntimeInternalService {
         if (preparation == null) {
             log.warn("reference template preparation failure callback ignored because preparation row is missing: project_id={} preparation_id={} failure_category={}",
                     projectId, preparationId, failureCategory);
-            return;
+            return "APPLIED_PREPARATION";
         }
-        if (preparation.getStatus() == ReferenceTemplatePreparationStatus.FAILED
-                && Objects.equals(preparation.getLastErrorCode(), errorCode)
-                && Objects.equals(preparation.getLastErrorMessage(), errorMessage)) {
+        if (preparation.getStatus() == ReferenceTemplatePreparationStatus.COMPLETED) {
+            log.info("완료된 reference template preparation의 failure 콜백을 무시합니다: project_id={} preparation_id={}",
+                    projectId, preparationId);
+            return "NOOP_TERMINAL";
+        }
+        if (preparation.getStatus() == ReferenceTemplatePreparationStatus.FAILED) {
             log.info("중복 reference template preparation failure record를 무시합니다: project_id={} preparation_id={} failure_category={}",
                     projectId, preparationId, failureCategory);
-            return;
+            return "NOOP_DUPLICATE";
         }
 
         preparation.markFailed(errorCode, errorMessage);
         referenceTemplatePreparationRepository.save(preparation);
+        planAccessService.fail(userId, preparationId);
         projectEventRepository.save(ProjectEvent.create(
                 projectId,
                 ProjectEventType.PROJECT_FAILED,
@@ -1416,6 +1437,7 @@ public class ProjectRuntimeInternalService {
                         "occurredAt", occurredAt.toString()
                 )
         ));
+        return "APPLIED_PREPARATION";
     }
 
     private boolean isDuplicatePlanningFailure(
@@ -1809,13 +1831,10 @@ public class ProjectRuntimeInternalService {
                     ));
         }
         return planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
-                .orElseGet(() -> {
-                    PlanningSession session = PlanningSession.create(projectId, defaultIfBlank(planningMode, "initial"));
-                    if (attemptId != null) {
-                        session.startAttempt(attemptId, session.getStatus(), session.getPlanningMode(), session.getLatestSummary());
-                    }
-                    return planningSessionRepository.save(session);
-                });
+                .orElseThrow(() -> new BusinessException(
+                        ErrorCode.PLAN_OPERATION_CONFLICT,
+                        "승인된 planning session을 찾을 수 없습니다."
+                ));
     }
 
     private BriefVersion upsertBriefVersion(
@@ -1893,21 +1912,6 @@ public class ProjectRuntimeInternalService {
             sanitized.remove(key);
         }
         return sanitized;
-    }
-
-    private CreditEvent settleAnalysisCredit(
-            UUID userId,
-            BenchmarkSubmission submission,
-            Map<String, Object> rawPayload
-    ) {
-        Double durationSec = benchmarkDurationSec(rawPayload);
-        CreditTier tier = creditCostPolicy.tierForDurationSec(durationSec);
-        if (tier == null) {
-            tier = CreditTier.THREE_MINUTE;
-        }
-        long actualCost = creditCostPolicy.analysisCost(tier);
-        submission.updateCreditSettlement(durationSec, tier.name(), actualCost);
-        return creditService.settleCredit(submission.getBenchmarkSubmissionId(), actualCost);
     }
 
     private Double benchmarkDurationSec(Map<String, Object> rawPayload) {

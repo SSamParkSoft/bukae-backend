@@ -27,8 +27,7 @@ class CurrentSubscriptionStateServiceTest {
         Subscription subscription = Subscription.builder().subscriptionId(subscriptionId).userId(userId)
                 .productCode(ProductCode.PRO_MONTHLY).status(SubscriptionStatus.ACTIVE)
                 .serviceStartAt(now.minusMonths(1)).serviceEndAt(now.minusSeconds(1))
-                .totalPriceKrw(15_900L).monthlyCredits(7_000L).termMonths(1).periodCount(1)
-                .refundPerPeriodKrw(15_900L).policyVersion("v1").build();
+                .totalPriceKrw(15_900L).termMonths(1).policyVersion("unlimited-v1").build();
         given(subscriptions.findTopByUserIdOrderByCreatedAtDesc(userId)).willReturn(Optional.of(subscription));
         given(attempts.existsBySourceSubscriptionIdAndStatusIn(subscriptionId,
                 java.util.Set.of(BillingRenewalAttemptStatus.PENDING, BillingRenewalAttemptStatus.PROCESSING,

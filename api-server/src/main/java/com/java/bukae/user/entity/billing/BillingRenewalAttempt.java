@@ -78,17 +78,8 @@ public class BillingRenewalAttempt extends BaseTimeEntity {
     @Column(name = "renewal_amount_krw")
     private Long renewalAmountKrw;
 
-    @Column(name = "renewal_monthly_credits")
-    private Long renewalMonthlyCredits;
-
     @Column(name = "renewal_term_months")
     private Integer renewalTermMonths;
-
-    @Column(name = "renewal_period_count")
-    private Integer renewalPeriodCount;
-
-    @Column(name = "renewal_refund_per_period_krw")
-    private Long renewalRefundPerPeriodKrw;
 
     @Column(name = "renewal_policy_version", length = 30)
     private String renewalPolicyVersion;
