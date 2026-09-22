@@ -4,6 +4,7 @@ import com.java.bukae.config.AppConfig;
 import com.java.bukae.user.config.TossPaymentsProperties;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -50,7 +51,7 @@ class TossPaymentsClientTest {
                         {"authKey":"auth-key","customerKey":"bukae_c_customer"}
                         """))
                 .andRespond(withSuccess("""
-                        {"billingKey":"billing-key","customerKey":"bukae_c_customer","authenticatedAt":"2026-07-22T10:00:00Z","card":{"company":"현대","number":"1234-****-****-5678"}}
+                        {"mId":"billing-merchant","billingKey":"billing-key","customerKey":"bukae_c_customer","authenticatedAt":"2026-07-22T10:00:00Z","method":"카드","card":{"issuerCode":"61","acquirerCode":"31","number":"1234-****-****-5678","cardType":"신용","ownerType":"개인"}}
                         """, MediaType.APPLICATION_JSON));
 
         TossPaymentsClient.BillingAuthorization authorization = client.issueBillingKey(
@@ -61,6 +62,26 @@ class TossPaymentsClientTest {
         assertThat(authorization.cardCompany()).isEqualTo("현대");
         assertThat(authorization.cardNumber()).isEqualTo("1234-****-****-5678");
         server.verify();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"11,국민", "33,우리", "W1,우리", "3K,기업비씨", "3A,케이뱅크", "24,토스뱅크"})
+    void issueBillingKey_mapsNumericAndAlphanumericIssuerCodes(String issuerCode, String company) {
+        TossPaymentsClient.BillingAuthorization authorization = issueBillingKeyWithCard(
+                "{\"issuerCode\":\"" + issuerCode + "\",\"number\":\"1234-****-****-5678\"}");
+
+        assertThat(authorization.cardCompany()).isEqualTo(company);
+        assertThat(authorization.cardNumber()).isEqualTo("1234-****-****-5678");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "{}", "{\"issuerCode\":\"99\"}", "{\"issuerCode\":\"\"}"})
+    void issueBillingKey_missingOrUnknownCardMetadataDoesNotRejectAuthorization(String cardJson) {
+        TossPaymentsClient.BillingAuthorization authorization = issueBillingKeyWithCard(cardJson);
+
+        assertThat(authorization.billingKey()).isEqualTo("billing-key");
+        assertThat(authorization.customerKey()).isEqualTo("bukae_c_customer");
+        assertThat(authorization.cardCompany()).isNull();
     }
 
     @Test
@@ -215,6 +236,23 @@ class TossPaymentsClientTest {
                     assertThat(failure.getMessage()).doesNotContain(SECRET);
                 });
         server.verify();
+    }
+
+    private TossPaymentsClient.BillingAuthorization issueBillingKeyWithCard(String cardJson) {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        TossPaymentsClient client = new TossPaymentsClient(
+                builder.baseUrl("https://api.toss.test").build(), properties());
+        server.expect(requestTo("https://api.toss.test/v1/billing/authorizations/issue"))
+                .andExpect(method(POST))
+                .andRespond(withSuccess("""
+                        {"billingKey":"billing-key","customerKey":"bukae_c_customer","card":%s}
+                        """.formatted(cardJson), MediaType.APPLICATION_JSON));
+
+        TossPaymentsClient.BillingAuthorization authorization = client.issueBillingKey(
+                "auth-key", "bukae_c_customer");
+        server.verify();
+        return authorization;
     }
 
     private TossPaymentsProperties properties() {

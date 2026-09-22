@@ -43,7 +43,7 @@ class BillingAuthorizationServiceTest {
         given(tossClient.issueBillingKey(AUTH_KEY, CUSTOMER_KEY)).willReturn(
                 new TossPaymentsClient.BillingAuthorization(
                         "billing-secret", CUSTOMER_KEY, "2026-07-22T10:00:00Z",
-                        new TossPaymentsClient.Card("현대", "1234-****-****-5678")));
+                        new TossPaymentsClient.Card("61", "1234-****-****-5678")));
         given(transactionService.finalizeSuccess(
                 eq(USER_ID), eq(SESSION_ID), eq("billing-secret"), eq(CUSTOMER_KEY),
                 eq("현대"), eq("1234-****-****-5678")))
