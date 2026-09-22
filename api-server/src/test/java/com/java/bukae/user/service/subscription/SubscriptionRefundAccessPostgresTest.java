@@ -16,6 +16,7 @@ import com.java.bukae.user.repository.billing.PaymentTransactionRepository;
 import com.java.bukae.user.repository.plan.PlanOperationRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.service.billing.BillingNotificationService;
 import com.java.bukae.user.service.plan.PlanAccessService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -82,6 +83,7 @@ class SubscriptionRefundAccessPostgresTest {
     @Autowired PlanAccessService planAccess;
     @Autowired SubscriptionRefundTransactionService refunds;
     @MockitoBean Clock applicationClock;
+    @MockitoBean BillingNotificationService billingNotificationService;
 
     @BeforeEach
     void setUp() {
