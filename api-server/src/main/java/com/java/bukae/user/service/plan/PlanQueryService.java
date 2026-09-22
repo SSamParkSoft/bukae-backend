@@ -6,6 +6,8 @@ import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.user.config.BillingProperties;
 import com.java.bukae.user.dto.plan.BetaTrial;
 import com.java.bukae.user.dto.plan.UserPlanResponse;
+import com.java.bukae.user.entity.account.User;
+import com.java.bukae.user.entity.account.UserStatus;
 import com.java.bukae.user.entity.billing.BillingProductCode;
 import com.java.bukae.user.entity.subscription.Subscription;
 import com.java.bukae.user.entity.subscription.SubscriptionStatus;
@@ -43,7 +45,10 @@ public class PlanQueryService {
     @Transactional(readOnly = true)
     public UserPlanResponse get(UUID userId) {
         if (userId == null) throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
-        if (!userRepository.existsById(userId)) throw new BusinessException(ErrorCode.USER_NOT_FOUND);
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
+        boolean active = user.getStatus() == UserStatus.ACTIVE;
+        boolean adminAccess = user.hasAdminAccess();
 
         LocalDateTime now = LocalDateTime.ofInstant(applicationClock.instant(), ApplicationClockConfig.SEOUL_ZONE);
         CurrentSubscriptionState state = subscriptionStateService.state(userId, now);
@@ -57,11 +62,14 @@ public class PlanQueryService {
         return new UserPlanResponse(
                 state == CurrentSubscriptionState.BETA ? "beta" : "pro",
                 state,
-                state == CurrentSubscriptionState.BETA && billingProperties.purchaseEnabled(),
+                active && (adminAccess ? billingProperties.tossAdapterSelected()
+                        : state == CurrentSubscriptionState.BETA && billingProperties.purchaseEnabled()),
                 subscription == null ? null : subscription(subscription),
                 catalog(),
                 trial,
-                new UserPlanResponse.Entitlements(!recovery && (pro || trial.available() > 0), pro));
+                new UserPlanResponse.Entitlements(
+                        active && (adminAccess || !recovery && (pro || trial.available() > 0)),
+                        active && (adminAccess || pro), adminAccess));
     }
 
     private UserPlanResponse.CurrentSubscription subscription(Subscription subscription) {

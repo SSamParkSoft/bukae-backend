@@ -25,6 +25,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -80,6 +81,7 @@ class PlanAccessServicePostgresTest {
     @Autowired PlanOperationRepository operations;
     @Autowired PlanResourceGrantRepository grants;
     @Autowired PlanSubscriptionLockRepository subscriptions;
+    @Autowired JdbcTemplate jdbc;
     @MockitoBean CurrentSubscriptionStateService subscriptionStateService;
     @MockitoBean Clock applicationClock;
 
@@ -352,5 +354,79 @@ class PlanAccessServicePostgresTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting(error -> ((BusinessException) error).getErrorCode())
                 .isEqualTo(ErrorCode.PLAN_ACCESS_PENDING);
+    }
+
+    @Test
+    void activeAdminUsesEveryPlanPathWithoutSubscriptionGrantOrBetaUsage() {
+        makeAdmin();
+        LocalDateTime now = LocalDateTime.ofInstant(NOW, ZoneOffset.ofHours(9));
+        given(subscriptionStateService.state(userId, now)).willReturn(CurrentSubscriptionState.RECOVERY_PENDING);
+        UUID projectId = UUID.randomUUID();
+        UUID operationId = UUID.randomUUID();
+
+        service.admit(userId, PlanOperationType.GENERATION, operationId,
+                PlanResourceType.PROJECT, projectId, false);
+        service.requireAdmitted(userId, operationId);
+        service.complete(userId, operationId);
+        service.recordArtifactUse(userId, PlanResourceType.PROJECT, projectId,
+                PlanOperationType.PDF_DOWNLOAD, "admin-artifact");
+        service.recordArtifactUse(userId, PlanResourceType.PROJECT, projectId,
+                PlanOperationType.PDF_DOWNLOAD, "admin-artifact");
+        service.inheritProAccess(userId, PlanResourceType.PROJECT, projectId,
+                PlanResourceType.PROJECT, UUID.randomUUID());
+
+        assertThat(service.canUseProResource(userId, PlanResourceType.PROJECT, projectId)).isTrue();
+        assertThat(operations.findByOperationId(operationId).orElseThrow())
+                .extracting(PlanOperation::getStatus, PlanOperation::getAccessBasis, PlanOperation::getSubscriptionId)
+                .containsExactly(PlanOperationStatus.SUCCEEDED, PlanAccessBasis.ADMIN, null);
+        assertThat(operations.findByUserIdAndIdempotencyKey(userId, "admin-artifact").orElseThrow())
+                .extracting(PlanOperation::getAccessBasis, PlanOperation::getSubscriptionId)
+                .containsExactly(PlanAccessBasis.ADMIN, null);
+        assertThat(grants.count()).isZero();
+        assertThat(service.trial(userId)).isEqualTo(new BetaTrial(2, 0, 0, 2));
+
+        jdbc.update("UPDATE users SET status = 'BANNED' WHERE id = ?", userId);
+        assertThat(service.canUseProResource(userId, PlanResourceType.PROJECT, projectId)).isFalse();
+    }
+
+    @Test
+    void adminRevocationBlocksNewFreeUseButPreservesOperationLifecycleAndIdempotency() {
+        makeAdmin();
+        UUID resourceId = UUID.randomUUID();
+        UUID operationId = UUID.randomUUID();
+        service.admit(userId, PlanOperationType.GENERATION, operationId,
+                PlanResourceType.PROJECT, resourceId, false);
+        service.recordArtifactUse(userId, PlanResourceType.PROJECT, resourceId,
+                PlanOperationType.PROMPT_COPY, "admin-retry");
+        revokeAdmin();
+
+        assertThatThrownBy(() -> service.recordArtifactUse(userId, PlanResourceType.PROJECT, resourceId,
+                PlanOperationType.PROMPT_COPY, "admin-retry"))
+                .isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getErrorCode())
+                .isEqualTo(ErrorCode.PLAN_OPERATION_CONFLICT);
+        service.complete(userId, operationId);
+
+        assertThat(operations.findByOperationId(operationId).orElseThrow().getStatus())
+                .isEqualTo(PlanOperationStatus.SUCCEEDED);
+        assertThat(service.canUseProResource(userId, PlanResourceType.PROJECT, resourceId)).isFalse();
+        assertThatThrownBy(() -> service.admit(userId, PlanOperationType.GENERATION, UUID.randomUUID(),
+                PlanResourceType.PROJECT, UUID.randomUUID(), false))
+                .isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getErrorCode())
+                .isEqualTo(ErrorCode.PRO_SUBSCRIPTION_REQUIRED);
+        assertThatThrownBy(() -> service.recordArtifactUse(userId, PlanResourceType.PROJECT, resourceId,
+                PlanOperationType.PROMPT_COPY, "new-admin-action"))
+                .isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getErrorCode())
+                .isEqualTo(ErrorCode.PRO_SUBSCRIPTION_REQUIRED);
+    }
+
+    private void makeAdmin() {
+        jdbc.update("INSERT INTO user_roles(user_id, role) VALUES (?, 'ADMIN')", userId);
+    }
+
+    private void revokeAdmin() {
+        jdbc.update("DELETE FROM user_roles WHERE user_id = ? AND role = 'ADMIN'", userId);
     }
 }

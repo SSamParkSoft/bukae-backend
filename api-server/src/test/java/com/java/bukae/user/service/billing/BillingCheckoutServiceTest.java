@@ -11,6 +11,8 @@ import com.java.bukae.user.entity.billing.BillingCheckoutSession;
 import com.java.bukae.user.entity.billing.BillingCheckoutStatus;
 import com.java.bukae.user.entity.billing.BillingFlow;
 import com.java.bukae.user.entity.billing.BillingProductCode;
+import com.java.bukae.user.entity.account.Role;
+import com.java.bukae.user.entity.account.User;
 import com.java.bukae.user.repository.billing.BillingCheckoutSessionRepository;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
 import com.java.bukae.user.service.payment.BillingCustomerKeyFactory;
@@ -23,6 +25,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -58,6 +61,7 @@ class BillingCheckoutServiceTest {
     void setUp() {
         repository = mock(BillingCheckoutSessionRepository.class);
         lifecycleFence = mock(AccountLifecycleFence.class);
+        given(lifecycleFence.lockActive(USER_ID)).willReturn(User.builder().id(USER_ID).build());
         customerKeyFactory = mock(BillingCustomerKeyFactory.class);
         given(customerKeyFactory.forUser(USER_ID)).willReturn(CUSTOMER_KEY);
         given(repository.save(any(BillingCheckoutSession.class)))
@@ -152,6 +156,34 @@ class BillingCheckoutServiceTest {
                 lifecycleFence,
                 customerKeyFactory,
                 Clock.fixed(NOW, ApplicationClockConfig.SEOUL_ZONE));
+
+        assertThatThrownBy(() -> disabled.createSession(USER_ID, BillingProductCode.PRO_MONTHLY, IDEMPOTENCY_KEY))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.PAYMENT_PURCHASE_DISABLED);
+        verify(lifecycleFence).lockActive(USER_ID);
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    void adminCanOpenCheckoutWhilePublicPurchasesAreDisabled() {
+        given(lifecycleFence.lockActive(USER_ID))
+                .willReturn(User.builder().id(USER_ID).roles(Set.of(Role.ADMIN)).build());
+        BillingCheckoutService disabled = new BillingCheckoutService(
+                new BillingProperties(false, "toss"), TOSS_PROPERTIES, new SubscriptionProductCatalog(),
+                repository, lifecycleFence, customerKeyFactory, Clock.fixed(NOW, ApplicationClockConfig.SEOUL_ZONE));
+
+        var response = disabled.createSession(USER_ID, BillingProductCode.PRO_MONTHLY, IDEMPOTENCY_KEY);
+
+        assertThat(response.flow()).isEqualTo(BillingFlow.BILLING_AUTH);
+        assertThat(response.amount()).isEqualTo(15_900L);
+    }
+
+    @Test
+    void adminStillNeedsTossAdapterToOpenCheckout() {
+        BillingCheckoutService disabled = new BillingCheckoutService(
+                new BillingProperties(false, "disabled"), TOSS_PROPERTIES, new SubscriptionProductCatalog(),
+                repository, lifecycleFence, customerKeyFactory, Clock.fixed(NOW, ApplicationClockConfig.SEOUL_ZONE));
 
         assertThatThrownBy(() -> disabled.createSession(USER_ID, BillingProductCode.PRO_MONTHLY, IDEMPOTENCY_KEY))
                 .isInstanceOf(BusinessException.class)

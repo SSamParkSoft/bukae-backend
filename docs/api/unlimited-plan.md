@@ -4,15 +4,25 @@
 
 - `planName`: `beta` 또는 `pro`
 - `membershipState`: `BETA`, `PRO`, 결제 처리 확인 중인 `RECOVERY_PENDING`
-- `purchaseEnabled`: 결제 설정이 켜져 있고 신규 구독이 가능한 상태인지 여부
+- `purchaseEnabled`: 결제창 진입 가능 여부. 일반 사용자는 기존 구매 설정·구독 상태를 따르며, ADMIN은 아래 예외를 따른다.
 - `currentSubscription`: 구독 ID·상품·상태·기간·해지 예약 정보, 없으면 null
 - `catalog`: `policyVersion`, `beta.analysisLimit=2`, 월간 15,900원/1개월과 6개월 59,400원/6개월 상품
 - `betaTrial`: `limit`, `successful`, `inFlight`, `available`
-- `entitlements`: 신규 작업에 대한 `referenceAnalysis`, `proFeatures`
+- `entitlements`: 신규 작업에 대한 `referenceAnalysis`, `proFeatures`, 관리자 특례 여부 `adminAccess`
 
 Beta는 계정당 개인 레퍼런스 분석 성공 2회다. 접수 시 진행 슬롯을 예약하고 성공 시 누적한다. 실패는 슬롯을 반환한다. 결과 삭제는 이용 기록을 삭제하지 않는다. 공통 기획·프로젝트 생성·프롬프트·PDF 등 다른 기능은 Pro 권한이 필요하다.
 
 유효 Pro 구독은 횟수 제한이 없다. 서비스 접수 시 `plan_operations`에 구독과 접수 시각을 기록하고 `plan_resource_grants`에 결과/프로젝트의 지속 권한을 남긴다. 구독 중 이용한 리소스는 만료 후에도 전체 기능을 사용할 수 있다. 이미 접수한 비동기 작업은 만료 후 완료할 수 있으며 실패 상태는 늦은 성공 callback으로 되살리지 않는다.
+
+## 관리자 기능 접근
+
+DB 사용자 상태가 `ACTIVE`이고 `user_roles`에 `ADMIN`이 있으면 `adminAccess=true`다. 구독 유무·Beta 잔여 횟수·구독 복구 상태와 무관하게 `referenceAnalysis`와 `proFeatures`가 true다. 실제 `membershipState`, `currentSubscription`, `betaTrial`은 바꾸지 않는다. 서버의 계정·리소스 소유권·입력·결과 호환성 검증은 그대로 유지한다.
+
+관리자 작업은 `plan_operations.access_basis=ADMIN`, `subscription_id=NULL`로 기록하고 Beta 횟수나 유료 구독 이용을 소비하지 않는다. 관리자 권한만으로 지속 resource grant를 만들지 않는다. ADMIN 제거 뒤 새 작업과 artifact 사용은 일반 권한을 다시 검사하며, 이미 접수한 비동기 작업은 기록된 operation으로 완료할 수 있다.
+
+Toss 어댑터가 구성되어 있으면 ADMIN은 공개 구매 설정이 꺼져 있거나 현재 Pro/복구 상태여도 결제창을 열 수 있다. 실제 결제 승인·정산·중복 구독 방지와 공개 구매 설정 검사는 그대로다. 결제창을 여는 것은 무료 결제나 결제 성공을 의미하지 않는다.
+
+클라이언트는 누락된 `adminAccess`를 false로 해석한다. 배포는 추가 필드를 허용하는 프론트, [ADMIN basis 확장 SQL](../../ops/database/2026-09-22-admin-plan-access.sql), 백엔드 순서다. ADMIN 작업을 허용하기 전에 구버전 API/worker를 교체·drain해야 한다. ADMIN 행 생성 후에는 해당 enum을 모르는 구버전 바이너리로 롤백하지 않는다.
 
 ## 프롬프트 복사와 PDF
 
