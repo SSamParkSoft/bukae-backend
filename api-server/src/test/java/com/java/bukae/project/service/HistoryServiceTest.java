@@ -4,7 +4,9 @@ import com.java.bukae.project.dto.ProjectHistoryPlatform;
 import com.java.bukae.project.dto.ProjectHistorySort;
 import com.java.bukae.project.dto.response.CombinedHistoryItemResponse;
 import com.java.bukae.project.dto.response.CombinedHistoryPageResponse;
+import com.java.bukae.project.dto.response.CommonReferenceAnalysisSelectedReferencesResponse.CommonSelectedReferenceEmbed;
 import com.java.bukae.project.dto.response.ProjectHistoryItemResponse;
+import com.java.bukae.project.entity.CommonReferenceAnalysis;
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.repository.CombinedHistoryRowProjection;
 import com.java.bukae.project.repository.ProjectRepository;
@@ -19,7 +21,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -161,5 +165,64 @@ class HistoryServiceTest {
         assertThat(response.items()).singleElement().extracting(CombinedHistoryItemResponse::itemType)
                 .isEqualTo(CombinedHistoryItemResponse.ItemType.REFERENCE);
         org.mockito.Mockito.verifyNoInteractions(commonReferenceThumbnailAssembler);
+    }
+
+    @Test
+    void pendingIdeationHistoryUsesBatchPresentationWhileLegacyAndTerminalRowsStayEmpty() {
+        UUID userId = UUID.randomUUID();
+        UUID completedId = UUID.randomUUID();
+        UUID queuedId = UUID.randomUUID();
+        UUID analyzingId = UUID.randomUUID();
+        UUID persistingId = UUID.randomUUID();
+        UUID legacyQueuedId = UUID.randomUUID();
+        UUID failedId = UUID.randomUUID();
+        UUID expiredId = UUID.randomUUID();
+        List<CombinedHistoryRowProjection> rows = List.of(
+                commonRow(completedId, "COMPLETED", null),
+                commonRow(queuedId, "QUEUED", CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1),
+                commonRow(analyzingId, "ANALYZING", CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1),
+                commonRow(persistingId, "PERSISTING", CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1),
+                commonRow(legacyQueuedId, "QUEUED", null),
+                commonRow(failedId, "FAILED", CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1),
+                commonRow(expiredId, "EXPIRED", CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1));
+        Map<UUID, List<UUID>> expectedSourceIds = new LinkedHashMap<>();
+        rows.subList(0, 4).forEach(row -> expectedSourceIds.put(
+                row.getCommonAnalysisId(), List.of(row.getCommonSourceIds())));
+        Map<UUID, CommonReferenceThumbnailAssembler.HistoryPresentation> presentations = new LinkedHashMap<>();
+        expectedSourceIds.forEach((commonId, sourceIds) -> presentations.put(commonId,
+                new CommonReferenceThumbnailAssembler.HistoryPresentation(
+                        List.of(),
+                        List.of(new CommonSelectedReferenceEmbed(
+                                sourceIds.get(0), UUID.randomUUID(), "YOUTUBE", "video", "https://example.com/video")))));
+        LocalDateTime now = LocalDateTime.of(2026, 9, 22, 12, 0);
+        PageRequest pageRequest = PageRequest.of(0, 20);
+        given(projectRetentionFeatureGate.enforcementEnabled()).willReturn(false);
+        given(applicationClock.instant()).willReturn(Instant.parse("2026-09-22T03:00:00Z"));
+        given(projectRepository.findCombinedHistory(userId, null, "NEWEST", null, null, false, now, pageRequest))
+                .willReturn(new PageImpl<>(rows, pageRequest, rows.size()));
+        given(projectRepository.findAllById(List.of())).willReturn(List.of());
+        given(commonReferenceThumbnailAssembler.assembleHistory(userId, expectedSourceIds))
+                .willReturn(Map.copyOf(presentations));
+
+        CombinedHistoryPageResponse response = new HistoryService(projectRepository, projectRetentionFeatureGate,
+                projectHistoryItemMapper, applicationClock, referenceThumbnailStorageService,
+                commonReferenceThumbnailAssembler).getHistory(userId, null, null, 0, 20);
+
+        verify(commonReferenceThumbnailAssembler).assembleHistory(userId, expectedSourceIds);
+        assertThat(response.items().subList(0, 4))
+                .allSatisfy(item -> assertThat(item.common().selectedReferences()).hasSize(1));
+        assertThat(response.items().subList(4, 7))
+                .allSatisfy(item -> assertThat(item.common().selectedReferences()).isNull());
+    }
+
+    private CombinedHistoryRowProjection commonRow(UUID commonId, String status, String contractVersion) {
+        CombinedHistoryRowProjection row = mock(CombinedHistoryRowProjection.class);
+        given(row.getItemType()).willReturn("COMMON");
+        given(row.getItemId()).willReturn(commonId);
+        given(row.getCommonAnalysisId()).willReturn(commonId);
+        given(row.getCommonSourceIds()).willReturn(new UUID[]{UUID.randomUUID(), UUID.randomUUID()});
+        given(row.getCommonStatus()).willReturn(status);
+        given(row.getCommonContractVersion()).willReturn(contractVersion);
+        return row;
     }
 }
