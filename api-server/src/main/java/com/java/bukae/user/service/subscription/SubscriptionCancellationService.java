@@ -9,6 +9,7 @@ import com.java.bukae.user.entity.billing.BillingRenewalAttemptStatus;
 import com.java.bukae.user.repository.billing.BillingRenewalAttemptRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.service.billing.BillingNotificationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +31,7 @@ public class SubscriptionCancellationService {
     private final BillingRenewalAttemptRepository renewalAttemptRepository;
     private final AccountLifecycleFence lifecycleFence;
     private final Clock applicationClock;
+    private final BillingNotificationService billingNotificationService;
 
     @Transactional
     public Subscription cancel(UUID userId) {
@@ -41,6 +43,7 @@ public class SubscriptionCancellationService {
         assertNoRenewalInFlight(subscription.getSubscriptionId());
         try {
             subscription.scheduleCancellation(now());
+            billingNotificationService.cancellationRequested(subscription);
         } catch (IllegalStateException exception) {
             throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
         }
@@ -55,6 +58,7 @@ public class SubscriptionCancellationService {
         assertNoRenewalInFlight(subscriptionId);
         try {
             subscription.scheduleCancellation(now());
+            billingNotificationService.cancellationRequested(subscription);
         } catch (IllegalStateException exception) {
             throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
         }

@@ -30,8 +30,29 @@ public class SlackWebhookService {
     @Value("${app.slack.webhook-url:}")
     private String webhookUrl;
 
+    @Value("${app.slack.billing-webhook-url:}")
+    private String billingWebhookUrl;
+
     public SlackWebhookService(@Qualifier("slackRestTemplate") RestTemplate restTemplate) {
         this.restTemplate = restTemplate;
+    }
+
+    @Async("apiExecutor")
+    public void sendBillingNotification(String title, Map<String, String> details) {
+        if (!StringUtils.hasText(billingWebhookUrl)) {
+            log.warn("[Slack] 결제 Webhook URL 미설정: title={}", title);
+            return;
+        }
+        try {
+            StringBuilder text = new StringBuilder(title);
+            details.forEach((label, value) -> text.append('\n').append(label).append(": ").append(value));
+            Map<String, Object> payload = Map.of("blocks", List.of(Map.of(
+                    "type", "section", "text", Map.of("type", "plain_text", "text", text.toString()))));
+            restTemplate.postForEntity(billingWebhookUrl, payload, String.class);
+        } catch (RuntimeException exception) {
+            // HTTP exceptions can contain the secret webhook URL; log only the exception type.
+            log.warn("[Slack] 결제 알림 전송 실패: title={} type={}", title, exception.getClass().getSimpleName());
+        }
     }
 
     /**

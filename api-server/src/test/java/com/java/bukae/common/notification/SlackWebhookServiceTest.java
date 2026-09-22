@@ -26,6 +26,44 @@ class SlackWebhookServiceTest {
     private RestTemplate restTemplate;
 
     @Test
+    void billingNotificationUsesDedicatedWebhookAndPlainText() {
+        SlackWebhookService service = new SlackWebhookService(restTemplate);
+        ReflectionTestUtils.setField(service, "webhookUrl", "https://hooks.slack.test/errors");
+        ReflectionTestUtils.setField(service, "billingWebhookUrl", "https://hooks.slack.test/billing");
+
+        service.sendBillingNotification("구독 결제 완료 · 월간", Map.of("실패 사유", "<@channel>"));
+
+        ArgumentCaptor<Map<String, Object>> payloadCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(restTemplate).postForEntity(eq("https://hooks.slack.test/billing"), payloadCaptor.capture(), eq(String.class));
+        verify(restTemplate, never()).postForEntity(eq("https://hooks.slack.test/errors"), org.mockito.ArgumentMatchers.any(), eq(String.class));
+        List<?> blocks = (List<?>) payloadCaptor.getValue().get("blocks");
+        Map<?, ?> text = (Map<?, ?>) ((Map<?, ?>) blocks.get(0)).get("text");
+        assertThat(text.get("type")).isEqualTo("plain_text");
+        assertThat(text.get("text").toString()).contains("구독 결제 완료 · 월간", "실패 사유: <@channel>");
+    }
+
+    @Test
+    void missingBillingWebhookDoesNotFallBackToErrorChannel() {
+        SlackWebhookService service = new SlackWebhookService(restTemplate);
+        ReflectionTestUtils.setField(service, "webhookUrl", "https://hooks.slack.test/errors");
+
+        service.sendBillingNotification("구독 해지 신청", Map.of());
+
+        verify(restTemplate, never()).postForEntity(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(), eq(String.class));
+    }
+
+    @Test
+    void billingWebhookFailureDoesNotEscape() {
+        SlackWebhookService service = new SlackWebhookService(restTemplate);
+        ReflectionTestUtils.setField(service, "billingWebhookUrl", "https://hooks.slack.test/billing");
+        when(restTemplate.postForEntity(eq("https://hooks.slack.test/billing"), org.mockito.ArgumentMatchers.any(), eq(String.class)))
+                .thenThrow(new RestClientException("timeout"));
+
+        assertThatCode(() -> service.sendBillingNotification("환불 완료", Map.of("환불 금액", "15,900원")))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
     void sendCriticalAlert_shouldSkipWhenWebhookUrlIsBlank() {
         SlackWebhookService service = new SlackWebhookService(restTemplate);
 

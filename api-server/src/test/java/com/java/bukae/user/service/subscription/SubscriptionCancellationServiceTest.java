@@ -8,6 +8,7 @@ import com.java.bukae.user.entity.subscription.SubscriptionStatus;
 import com.java.bukae.user.repository.billing.BillingRenewalAttemptRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.service.billing.BillingNotificationService;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
@@ -26,10 +27,29 @@ class SubscriptionCancellationServiceTest {
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 7, 23, 12, 0);
 
     @Test
+    void cancelNotifiesAfterSchedulingCancellation() {
+        SubscriptionRepository subscriptions = mock(SubscriptionRepository.class);
+        BillingRenewalAttemptRepository attempts = mock(BillingRenewalAttemptRepository.class);
+        AccountLifecycleFence fence = mock(AccountLifecycleFence.class);
+        BillingNotificationService notifications = mock(BillingNotificationService.class);
+        Subscription source = source();
+        when(subscriptions.findByIdForUpdate(SUBSCRIPTION_ID)).thenReturn(Optional.of(source));
+        SubscriptionCancellationService service = new SubscriptionCancellationService(
+                subscriptions, attempts, fence,
+                Clock.fixed(Instant.parse("2026-07-23T03:00:00Z"), ApplicationClockConfig.SEOUL_ZONE),
+                notifications);
+
+        service.cancel(USER_ID, SUBSCRIPTION_ID);
+
+        verify(notifications).cancellationRequested(source);
+    }
+
+    @Test
     void cancelRefusesRenewalInFlightAfterAccountFenceAndSubscriptionLock() {
         SubscriptionRepository subscriptions = mock(SubscriptionRepository.class);
         BillingRenewalAttemptRepository attempts = mock(BillingRenewalAttemptRepository.class);
         AccountLifecycleFence fence = mock(AccountLifecycleFence.class);
+        BillingNotificationService notifications = mock(BillingNotificationService.class);
         Subscription source = source();
         when(subscriptions.findByIdForUpdate(SUBSCRIPTION_ID)).thenReturn(Optional.of(source));
         when(attempts.existsBySourceSubscriptionIdAndStatusIn(eq(SUBSCRIPTION_ID), any()))
@@ -37,7 +57,8 @@ class SubscriptionCancellationServiceTest {
 
         SubscriptionCancellationService service = new SubscriptionCancellationService(
                 subscriptions, attempts, fence,
-                Clock.fixed(Instant.parse("2026-07-23T03:00:00Z"), ApplicationClockConfig.SEOUL_ZONE));
+                Clock.fixed(Instant.parse("2026-07-23T03:00:00Z"), ApplicationClockConfig.SEOUL_ZONE),
+                notifications);
 
         assertThatThrownBy(() -> service.cancel(USER_ID, SUBSCRIPTION_ID))
                 .isInstanceOf(BusinessException.class);
@@ -53,13 +74,15 @@ class SubscriptionCancellationServiceTest {
         SubscriptionRepository subscriptions = mock(SubscriptionRepository.class);
         BillingRenewalAttemptRepository attempts = mock(BillingRenewalAttemptRepository.class);
         AccountLifecycleFence fence = mock(AccountLifecycleFence.class);
+        BillingNotificationService notifications = mock(BillingNotificationService.class);
         Subscription source = source();
         source.scheduleCancellation(NOW.minusMinutes(1));
         when(subscriptions.findByIdForUpdate(SUBSCRIPTION_ID)).thenReturn(Optional.of(source));
 
         SubscriptionCancellationService service = new SubscriptionCancellationService(
                 subscriptions, attempts, fence,
-                Clock.fixed(Instant.parse("2026-07-23T03:00:00Z"), ApplicationClockConfig.SEOUL_ZONE));
+                Clock.fixed(Instant.parse("2026-07-23T03:00:00Z"), ApplicationClockConfig.SEOUL_ZONE),
+                notifications);
 
         service.resume(USER_ID, SUBSCRIPTION_ID);
 
@@ -74,6 +97,7 @@ class SubscriptionCancellationServiceTest {
         SubscriptionRepository subscriptions = mock(SubscriptionRepository.class);
         BillingRenewalAttemptRepository attempts = mock(BillingRenewalAttemptRepository.class);
         AccountLifecycleFence fence = mock(AccountLifecycleFence.class);
+        BillingNotificationService notifications = mock(BillingNotificationService.class);
         Subscription source = source();
         source.scheduleCancellation(NOW.minusMinutes(1));
         when(subscriptions.findLatestCancellableByUserIdForUpdate(USER_ID)).thenReturn(Optional.of(source));
@@ -82,12 +106,14 @@ class SubscriptionCancellationServiceTest {
                 .thenReturn(true);
         SubscriptionCancellationService service = new SubscriptionCancellationService(
                 subscriptions, attempts, fence,
-                Clock.fixed(Instant.parse("2026-07-23T03:00:00Z"), ApplicationClockConfig.SEOUL_ZONE));
+                Clock.fixed(Instant.parse("2026-07-23T03:00:00Z"), ApplicationClockConfig.SEOUL_ZONE),
+                notifications);
 
         org.assertj.core.api.Assertions.assertThat(service.cancel(USER_ID)).isSameAs(source);
         org.assertj.core.api.Assertions.assertThat(service.cancel(USER_ID, SUBSCRIPTION_ID)).isSameAs(source);
 
         verify(attempts, never()).existsBySourceSubscriptionIdAndStatusIn(any(), any());
+        verifyNoInteractions(notifications);
     }
 
     private Subscription source() {

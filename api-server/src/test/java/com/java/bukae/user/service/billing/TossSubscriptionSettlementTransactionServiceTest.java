@@ -27,6 +27,7 @@ class TossSubscriptionSettlementTransactionServiceTest {
         PaymentTransactionRepository payments = mock(PaymentTransactionRepository.class);
         SubscriptionRepository subscriptions = mock(SubscriptionRepository.class);
         AccountLifecycleFence fence = mock(AccountLifecycleFence.class);
+        BillingNotificationService notifications = mock(BillingNotificationService.class);
         BillingCheckoutSession session = BillingCheckoutSession.builder()
                 .checkoutSessionId(sessionId).userId(userId).productCode(BillingProductCode.PRO_MONTHLY)
                 .flow(BillingFlow.BILLING_AUTH).provider("TOSS").customerKey("customer")
@@ -39,7 +40,8 @@ class TossSubscriptionSettlementTransactionServiceTest {
         when(subscriptions.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         TossSubscriptionSettlementTransactionService service = new TossSubscriptionSettlementTransactionService(
                 sessions, payments, subscriptions, new SubscriptionProductCatalog(), fence,
-                Clock.fixed(Instant.parse("2026-09-01T01:00:00Z"), ApplicationClockConfig.SEOUL_ZONE));
+                Clock.fixed(Instant.parse("2026-09-01T01:00:00Z"), ApplicationClockConfig.SEOUL_ZONE),
+                notifications);
 
         TossSubscriptionSettlementTransactionService.SettlementResult result = service.settle(
                 userId, sessionId, new ApprovedPayment("payment-key", "order", 15_900L, "KRW", null,
@@ -50,5 +52,18 @@ class TossSubscriptionSettlementTransactionServiceTest {
         assertThat(session.getStatus()).isEqualTo(BillingCheckoutStatus.PAID);
         verify(subscriptions).save(argThat(subscription -> subscription.getTermMonths() == 1
                 && subscription.getPolicyVersion().equals("unlimited-v1")));
+        verify(notifications).subscriptionStarted(any(Subscription.class), eq(result.paymentTransactionId()));
+
+        var transactionCaptor = org.mockito.ArgumentCaptor.forClass(PaymentTransaction.class);
+        verify(payments).save(transactionCaptor.capture());
+        reset(notifications);
+        when(payments.findByProviderOrderIdForUpdate("order"))
+                .thenReturn(Optional.of(transactionCaptor.getValue()));
+
+        service.settle(userId, sessionId, new ApprovedPayment(
+                "payment-key", "order", 15_900L, "KRW", null,
+                Instant.parse("2026-09-01T01:00:00Z")));
+
+        verifyNoInteractions(notifications);
     }
 }

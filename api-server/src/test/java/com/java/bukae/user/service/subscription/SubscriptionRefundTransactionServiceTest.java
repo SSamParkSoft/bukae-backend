@@ -7,6 +7,7 @@ import com.java.bukae.user.repository.billing.BillingRenewalAttemptRepository;
 import com.java.bukae.user.repository.billing.PaymentTransactionRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.service.billing.BillingNotificationService;
 import com.java.bukae.user.service.plan.PlanAccessService;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
@@ -83,6 +84,16 @@ class SubscriptionRefundTransactionServiceTest {
 
         assertThat(result.getStatus()).isEqualTo(SubscriptionStatus.REFUNDED);
         assertThat(h.payment.getStatus()).isEqualTo(PaymentTransactionStatus.REFUNDED);
+        verify(h.notifications).refundCompleted(
+                result, h.payment.getPaymentTransactionId(), 15_900L);
+
+        reset(h.notifications);
+        when(h.payments.findBySubscriptionAndStatusAndOriginForUpdate(
+                eq(SUBSCRIPTION_ID), eq(PaymentTransactionStatus.REFUNDED), eq(PaymentOrigin.PG), any()))
+                .thenReturn(java.util.List.of(h.payment));
+        h.service.complete(SUBSCRIPTION_ID, attemptId, PAID_AT.plusHours(3));
+
+        verifyNoInteractions(h.notifications);
     }
 
     private Harness harness(ProductCode productCode, BillingProductCode billingProductCode, long amount) {
@@ -91,6 +102,7 @@ class SubscriptionRefundTransactionServiceTest {
         PlanAccessService planAccessService = mock(PlanAccessService.class);
         AccountLifecycleFence fence = mock(AccountLifecycleFence.class);
         BillingRenewalAttemptRepository attempts = mock(BillingRenewalAttemptRepository.class);
+        BillingNotificationService notifications = mock(BillingNotificationService.class);
         Subscription subscription = Subscription.builder()
                 .subscriptionId(SUBSCRIPTION_ID).userId(USER_ID).productCode(productCode)
                 .status(SubscriptionStatus.ACTIVE).serviceStartAt(PAID_AT).serviceEndAt(SERVICE_END)
@@ -107,9 +119,9 @@ class SubscriptionRefundTransactionServiceTest {
                 eq(SUBSCRIPTION_ID), eq(PaymentTransactionStatus.PAID), eq(PaymentOrigin.PG), any()))
                 .thenReturn(java.util.List.of(payment));
         SubscriptionRefundTransactionService service = new SubscriptionRefundTransactionService(
-                subscriptions, payments, planAccessService, fence, attempts);
+                subscriptions, payments, planAccessService, fence, attempts, notifications);
         return new Harness(service, subscription, payment, subscriptions, payments,
-                planAccessService, fence);
+                planAccessService, fence, notifications);
     }
 
     private record Harness(
@@ -119,6 +131,7 @@ class SubscriptionRefundTransactionServiceTest {
             SubscriptionRepository subscriptions,
             PaymentTransactionRepository payments,
             PlanAccessService planAccessService,
-            AccountLifecycleFence fence) {
+            AccountLifecycleFence fence,
+            BillingNotificationService notifications) {
     }
 }

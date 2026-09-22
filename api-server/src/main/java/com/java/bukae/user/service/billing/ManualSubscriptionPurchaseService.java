@@ -41,6 +41,7 @@ public class ManualSubscriptionPurchaseService {
     private final LocalSubscriptionActivationService activationService;
     private final Clock applicationClock;
     private final AccountLifecycleFence lifecycleFence;
+    private final BillingNotificationService billingNotificationService;
 
     @Transactional
     public SubscriptionPurchaseResponse purchase(UUID userId, ProductCode productCode, String idempotencyKey) {
@@ -92,6 +93,8 @@ public class ManualSubscriptionPurchaseService {
         SubscriptionActivationResult activation = activationService.activate(userId, productCode);
         LocalDateTime now = now();
         transaction.markPaid(activation.subscription().getSubscriptionId(), now);
+        billingNotificationService.subscriptionStarted(
+                activation.subscription(), transaction.getPaymentTransactionId());
         return response(transaction);
     }
 

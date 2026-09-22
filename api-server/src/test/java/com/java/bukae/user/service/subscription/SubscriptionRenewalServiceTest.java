@@ -6,6 +6,7 @@ import com.java.bukae.user.entity.subscription.*;
 import com.java.bukae.user.repository.billing.*;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.service.billing.BillingNotificationService;
 import com.java.bukae.user.service.payment.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,6 +36,7 @@ class SubscriptionRenewalServiceTest {
     private BillingKeyCipher cipher;
     private AccountLifecycleFence fence;
     private SubscriptionRenewalFinalizationService finalization;
+    private BillingNotificationService notifications;
     private SubscriptionRenewalService service;
 
     @BeforeEach
@@ -47,11 +49,12 @@ class SubscriptionRenewalServiceTest {
         cipher = mock(BillingKeyCipher.class);
         fence = mock(AccountLifecycleFence.class);
         finalization = mock(SubscriptionRenewalFinalizationService.class);
+        notifications = mock(BillingNotificationService.class);
         service = new SubscriptionRenewalService(
                 subscriptions, attempts, methods, payments, toss, cipher, fence,
                 new BillingProperties(true, "toss"),
                 Clock.fixed(Instant.parse("2026-07-23T00:00:00Z"), ZoneId.of("Asia/Seoul")),
-                noOpTransactions(), finalization);
+                noOpTransactions(), finalization, notifications);
         given(attempts.findSourceSubscriptionIdByRenewalAttemptId(any())).willReturn(Optional.of(SOURCE_ID));
     }
 
@@ -68,6 +71,7 @@ class SubscriptionRenewalServiceTest {
         assertThat(result.outcome()).isEqualTo(SubscriptionRenewalService.Outcome.PAID);
         verify(toss).getPaymentByOrderId(attempt.getProviderOrderId());
         verify(toss, never()).chargeBilling(anyString(), anyString(), anyString(), anyString(), anyLong());
+        verifyNoInteractions(notifications);
     }
 
     @Test
@@ -86,6 +90,7 @@ class SubscriptionRenewalServiceTest {
         assertThat(result.outcome()).isEqualTo(SubscriptionRenewalService.Outcome.PAID);
         verify(toss).getPaymentByOrderId(attempt.getProviderOrderId());
         verify(attempts, never()).save(any(BillingRenewalAttempt.class));
+        verifyNoInteractions(notifications);
     }
 
     @Test
@@ -107,6 +112,20 @@ class SubscriptionRenewalServiceTest {
         assertThat(source.getStatus()).isEqualTo(SubscriptionStatus.ACTIVE);
         assertThat(methods.findByIdForUpdate(METHOD_ID).orElseThrow().isActive()).isTrue();
         verify(attempts, never()).save(any(BillingRenewalAttempt.class));
+        verifyNoInteractions(notifications);
+    }
+
+    @Test
+    void permanentChargeFailureNotifiesOnceAfterTerminalTransition() {
+        BillingRenewalAttempt attempt = attempt(BillingRenewalAttemptStatus.PENDING);
+        Subscription source = stubPendingClaim(attempt);
+        given(toss.chargeBilling(anyString(), anyString(), eq(attempt.getProviderOrderId()), anyString(), anyLong()))
+                .willThrow(new TossPaymentFailure(TossPaymentFailure.Category.PERMANENT, "CARD_REJECTED", 400));
+
+        var result = service.processAttempt(ATTEMPT_ID);
+
+        assertThat(result.outcome()).isEqualTo(SubscriptionRenewalService.Outcome.FAILED);
+        verify(notifications).renewalFailed(source, ATTEMPT_ID, "CARD_REJECTED");
     }
 
     @Test
