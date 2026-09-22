@@ -7,6 +7,13 @@ BEGIN
         RAISE EXCEPTION 'Unlimited plan tables missing';
     END IF;
     IF EXISTS (
+        SELECT 1 FROM pg_class
+        WHERE oid IN ('public.plan_operations'::regclass, 'public.plan_resource_grants'::regclass)
+          AND NOT relrowsecurity
+    ) THEN
+        RAISE EXCEPTION 'Unlimited plan tables must enable row level security';
+    END IF;
+    IF EXISTS (
         SELECT 1 FROM information_schema.tables WHERE table_schema = 'public'
         AND table_name IN ('user_credits', 'credit_history', 'credit_buckets',
                           'credit_events', 'credit_allocations', 'top_up_purchases', 'subscription_periods')

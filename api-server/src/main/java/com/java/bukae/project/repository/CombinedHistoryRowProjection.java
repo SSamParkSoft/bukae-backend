@@ -49,6 +49,8 @@ public interface CombinedHistoryRowProjection {
 
     String getCommonTitle();
 
+    String getCommonMemo();
+
     String getCommonStatus();
 
     String getCommonFailure();

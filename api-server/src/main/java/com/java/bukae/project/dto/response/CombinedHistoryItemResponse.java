@@ -80,7 +80,8 @@ public record CombinedHistoryItemResponse(
             LocalDateTime updatedAt,
             List<CommonThumbnailSlot> thumbnailMosaic,
             List<CommonSelectedReferenceEmbed> selectedReferences,
-            @JsonInclude(JsonInclude.Include.NON_NULL) String contractVersion
+            @JsonInclude(JsonInclude.Include.NON_NULL) String contractVersion,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String memo
     ) {
         public CommonHistory(
                 UUID commonAnalysisId, String title, List<UUID> sourceIds, List<UUID> referenceAnalysisIds,
@@ -89,7 +90,7 @@ public record CombinedHistoryItemResponse(
                 LocalDateTime createdAt, LocalDateTime updatedAt, List<CommonThumbnailSlot> thumbnailMosaic
         ) {
             this(commonAnalysisId, title, sourceIds, referenceAnalysisIds, categoryIds, platforms, status, failure,
-                    createdAt, updatedAt, thumbnailMosaic, null, null);
+                    createdAt, updatedAt, thumbnailMosaic, null, null, null);
         }
 
         public CommonHistory(
@@ -100,7 +101,18 @@ public record CombinedHistoryItemResponse(
                 List<CommonSelectedReferenceEmbed> selectedReferences
         ) {
             this(commonAnalysisId, title, sourceIds, referenceAnalysisIds, categoryIds, platforms, status, failure,
-                    createdAt, updatedAt, thumbnailMosaic, selectedReferences, null);
+                    createdAt, updatedAt, thumbnailMosaic, selectedReferences, null, null);
+        }
+
+        public CommonHistory(
+                UUID commonAnalysisId, String title, List<UUID> sourceIds, List<UUID> referenceAnalysisIds,
+                List<UUID> categoryIds, List<String> platforms,
+                com.java.bukae.project.entity.CommonReferenceAnalysisStatus status, ReferenceFailure failure,
+                LocalDateTime createdAt, LocalDateTime updatedAt, List<CommonThumbnailSlot> thumbnailMosaic,
+                List<CommonSelectedReferenceEmbed> selectedReferences, String contractVersion
+        ) {
+            this(commonAnalysisId, title, sourceIds, referenceAnalysisIds, categoryIds, platforms, status, failure,
+                    createdAt, updatedAt, thumbnailMosaic, selectedReferences, contractVersion, null);
         }
     }
 

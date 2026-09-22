@@ -48,4 +48,9 @@ public class ReferenceCategory extends BaseTimeEntity {
                 .normalizedName(normalizedName)
                 .build();
     }
+
+    public void rename(String name, String normalizedName) {
+        this.name = name;
+        this.normalizedName = normalizedName;
+    }
 }

@@ -2,6 +2,7 @@ package com.java.bukae.project.service;
 
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.project.dto.request.CreateReferenceAnalysisRequest;
+import com.java.bukae.project.dto.request.CreateReferenceCategoryRequest;
 import com.java.bukae.project.dto.response.ReferenceCleanupReceiptResponse;
 import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
 import com.java.bukae.project.dto.response.ReferenceAnalysisHistoryItemResponse;
@@ -46,6 +47,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -62,6 +64,82 @@ class ReferenceIntelligenceServiceTest {
     @Mock private ReferenceAnalysisDispatchService referenceAnalysisDispatchService;
 
     @InjectMocks private ReferenceIntelligenceService service;
+
+    @Test
+    void updateCategory_trimsNameAndPersistsNormalizedName() {
+        UUID userId = UUID.randomUUID();
+        UUID categoryId = UUID.randomUUID();
+        ReferenceCategory category = ReferenceCategory.create(userId, "Before", "before");
+        ReflectionTestUtils.setField(category, "categoryId", categoryId);
+        given(referenceCategoryRepository.findByCategoryIdAndUserId(categoryId, userId))
+                .willReturn(Optional.of(category));
+        given(referenceCategoryRepository.findByUserIdAndNormalizedName(userId, "after"))
+                .willReturn(Optional.empty());
+        given(referenceCategoryRepository.save(category)).willReturn(category);
+
+        var response = service.updateCategory(
+                userId, categoryId, new CreateReferenceCategoryRequest("  AfTeR  "));
+
+        assertThat(response.name()).isEqualTo("AfTeR");
+        assertThat(category.getNormalizedName()).isEqualTo("after");
+        verify(referenceCategoryRepository).save(category);
+    }
+
+    @Test
+    void updateCategory_rejectsAnotherCategoryWithSameNormalizedName() {
+        UUID userId = UUID.randomUUID();
+        UUID categoryId = UUID.randomUUID();
+        ReferenceCategory category = ReferenceCategory.create(userId, "Before", "before");
+        ReferenceCategory duplicate = ReferenceCategory.create(userId, "Existing", "existing");
+        ReflectionTestUtils.setField(category, "categoryId", categoryId);
+        ReflectionTestUtils.setField(duplicate, "categoryId", UUID.randomUUID());
+        given(referenceCategoryRepository.findByCategoryIdAndUserId(categoryId, userId))
+                .willReturn(Optional.of(category));
+        given(referenceCategoryRepository.findByUserIdAndNormalizedName(userId, "existing"))
+                .willReturn(Optional.of(duplicate));
+
+        assertThatThrownBy(() -> service.updateCategory(
+                userId, categoryId, new CreateReferenceCategoryRequest(" Existing ")))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("동일한 category 이름");
+
+        verify(referenceCategoryRepository, never()).save(category);
+    }
+
+    @Test
+    void categoryMutationsRejectCategoryNotOwnedByUser() {
+        UUID userId = UUID.randomUUID();
+        UUID categoryId = UUID.randomUUID();
+        given(referenceCategoryRepository.findByCategoryIdAndUserId(categoryId, userId))
+                .willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.updateCategory(
+                userId, categoryId, new CreateReferenceCategoryRequest("Renamed")))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> service.deleteCategory(userId, categoryId))
+                .isInstanceOf(BusinessException.class);
+
+        verify(referenceCategoryRepository, never()).deleteReferenceAnalysisLinks(categoryId);
+        verify(referenceCategoryRepository, never()).delete(any());
+    }
+
+    @Test
+    void deleteCategory_removesAllLinksBeforeDeletingOnlyCategory() {
+        UUID userId = UUID.randomUUID();
+        UUID categoryId = UUID.randomUUID();
+        ReferenceCategory category = ReferenceCategory.create(userId, "Delete", "delete");
+        ReflectionTestUtils.setField(category, "categoryId", categoryId);
+        given(referenceCategoryRepository.findByCategoryIdAndUserId(categoryId, userId))
+                .willReturn(Optional.of(category));
+
+        service.deleteCategory(userId, categoryId);
+
+        var order = inOrder(referenceCategoryRepository);
+        order.verify(referenceCategoryRepository).deleteReferenceAnalysisLinks(categoryId);
+        order.verify(referenceCategoryRepository).deleteProjectLinks(categoryId);
+        order.verify(referenceCategoryRepository).deleteCommonAnalysisLinks(categoryId);
+        order.verify(referenceCategoryRepository).delete(category);
+    }
 
     @Test
     void individualAnalysis_sourceUrlOnlyNormalizesOptionalFieldsAndPersistsNoCategories() {

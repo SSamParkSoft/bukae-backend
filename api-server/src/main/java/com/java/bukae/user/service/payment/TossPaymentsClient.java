@@ -260,6 +260,39 @@ public final class TossPaymentsClient {
         }
     }
 
-    public record Card(String company, String number) {
+    public record Card(String issuerCode, String number) {
+        public String company() {
+            if (issuerCode == null) {
+                return null;
+            }
+            // Toss Billing 2024-06-01 uses card.issuerCode (not the acquiring card company).
+            // https://docs.tosspayments.com/codes/org-codes#카드사-코드
+            return switch (issuerCode) {
+                case "3K" -> "기업비씨";
+                case "46" -> "광주";
+                case "71" -> "롯데";
+                case "30" -> "산업";
+                case "31" -> "BC";
+                case "51" -> "삼성";
+                case "38" -> "새마을";
+                case "41" -> "신한";
+                case "62" -> "신협";
+                case "36" -> "씨티";
+                case "33", "W1" -> "우리";
+                case "37" -> "우체국";
+                case "39" -> "저축";
+                case "35" -> "전북";
+                case "42" -> "제주";
+                case "15" -> "카카오뱅크";
+                case "3A" -> "케이뱅크";
+                case "24" -> "토스뱅크";
+                case "21" -> "하나";
+                case "61" -> "현대";
+                case "11" -> "국민";
+                case "91" -> "농협";
+                case "34" -> "수협";
+                default -> null;
+            };
+        }
     }
 }

@@ -4,6 +4,7 @@ import com.java.bukae.project.controller.docs.HistoryControllerDocs;
 import com.java.bukae.project.dto.ProjectHistoryPlatform;
 import com.java.bukae.project.dto.ProjectHistorySort;
 import com.java.bukae.project.dto.response.CombinedHistoryPageResponse;
+import com.java.bukae.project.entity.HistoryItemType;
 import com.java.bukae.project.service.HistoryService;
 import com.java.bukae.security.principal.UserPrincipal;
 import lombok.RequiredArgsConstructor;
@@ -31,10 +32,11 @@ public class HistoryController implements HistoryControllerDocs {
             @RequestParam(defaultValue = "5") int size,
             @RequestParam(required = false) ProjectHistoryPlatform platform,
             @RequestParam(defaultValue = "NEWEST") ProjectHistorySort sort,
-            @RequestParam(required = false) UUID categoryId
+            @RequestParam(required = false) UUID categoryId,
+            @RequestParam(required = false) HistoryItemType itemType,
+            @RequestParam(defaultValue = "false") boolean includeMetadata
     ) {
-        return ResponseEntity.ok(categoryId == null
-                ? historyService.getHistory(principal.getId(), platform, sort, page, size)
-                : historyService.getHistory(principal.getId(), platform, sort, categoryId, page, size));
+        return ResponseEntity.ok(historyService.getHistory(
+                principal.getId(), platform, sort, categoryId, itemType, includeMetadata, page, size));
     }
 }

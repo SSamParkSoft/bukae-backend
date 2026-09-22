@@ -259,6 +259,15 @@ public class ReferenceAnalysis extends BaseTimeEntity {
         this.title = title;
     }
 
+    public void updateMemo(String memo) {
+        this.memo = memo;
+    }
+
+    public void replaceCategories(Set<ReferenceCategory> categories) {
+        this.categories.clear();
+        this.categories.addAll(categories);
+    }
+
     public void updateHistoryVisibility(HistoryVisibility visibility) {
         this.historyVisibility = java.util.Objects.requireNonNull(visibility, "history visibility가 필요합니다.");
     }
