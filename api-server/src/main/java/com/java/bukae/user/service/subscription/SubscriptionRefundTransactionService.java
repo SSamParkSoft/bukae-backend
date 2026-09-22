@@ -10,6 +10,7 @@ import com.java.bukae.user.repository.billing.BillingRenewalAttemptRepository;
 import com.java.bukae.user.repository.billing.PaymentTransactionRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.service.billing.BillingNotificationService;
 import com.java.bukae.user.service.plan.PlanAccessService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -31,6 +32,7 @@ public class SubscriptionRefundTransactionService {
     private final PlanAccessService planAccessService;
     private final AccountLifecycleFence lifecycleFence;
     private final BillingRenewalAttemptRepository renewalAttemptRepository;
+    private final BillingNotificationService billingNotificationService;
 
     @Transactional
     public SubscriptionRefundPreparation prepare(UUID subscriptionId, LocalDateTime now) {
@@ -130,6 +132,8 @@ public class SubscriptionRefundTransactionService {
         }
         payment.markRefunded(now);
         subscription.completeRefund(now);
+        billingNotificationService.refundCompleted(
+                subscription, payment.getPaymentTransactionId(), subscription.getRefundAmountKrw());
         return subscription;
     }
 

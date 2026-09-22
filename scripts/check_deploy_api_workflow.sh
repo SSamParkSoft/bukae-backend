@@ -283,8 +283,20 @@ export APP_BILLING_RENEWAL_RECONCILIATION_ENABLED=false
 export APP_BILLING_RENEWAL_RECONCILIATION_TARGET_ORDER_ID=
 export APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS=1
 export APP_TEMPORAL_REFERENCE_IDEATION_ENABLED=false
+export BILLING_SLACK_WEBHOOK_URL=
 
 parameters_json=$($PARAMETER_BUILDER)
+
+jq -e 'any(.commands[]; contains("BILLING_SLACK_WEBHOOK_URL="))' <<<"$parameters_json" >/dev/null \
+  || fail "optional billing Slack URL must reach the runtime environment"
+billing_parameters_json=$(BILLING_SLACK_WEBHOOK_URL=https://hooks.slack.test/services/billing "$PARAMETER_BUILDER")
+jq -e 'any(.commands[]; contains("BILLING_SLACK_WEBHOOK_URL=https://hooks.slack.test/services/billing"))' \
+  <<<"$billing_parameters_json" >/dev/null \
+  || fail "configured billing Slack URL must reach the runtime environment"
+[[ "$(grep -c '^            BILLING_SLACK_WEBHOOK_URL$' "$WORKFLOW_FILE")" == 2 ]] \
+  || fail "both workflow input checks must allow an empty billing Slack URL"
+grep -Fq 'BILLING_SLACK_WEBHOOK_URL: ${{ secrets.BILLING_SLACK_WEBHOOK_URL }}' "$WORKFLOW_FILE" \
+  || fail "dedicated billing Slack repository secret is not wired"
 
 jq -e 'all(.commands[]; (test("CREDIT_[A-Z0-9_]+|APP_TEMPORAL_REFERENCE_RECOVERY_") | not))' \
   <<<"$parameters_json" >/dev/null \

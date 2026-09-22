@@ -17,6 +17,7 @@ import com.java.bukae.user.repository.billing.BillingRenewalAttemptRepository;
 import com.java.bukae.user.repository.billing.PaymentTransactionRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.service.billing.BillingNotificationService;
 import com.java.bukae.user.service.payment.BillingKeyCipher;
 import com.java.bukae.user.service.payment.TossPaymentFailure;
 import com.java.bukae.user.service.payment.TossPaymentResponse;
@@ -59,6 +60,7 @@ public class SubscriptionRenewalService {
     private final Clock applicationClock;
     private final TransactionTemplate transactionTemplate;
     private final SubscriptionRenewalFinalizationService finalizationService;
+    private final BillingNotificationService billingNotificationService;
 
     @Autowired
     public SubscriptionRenewalService(
@@ -72,7 +74,8 @@ public class SubscriptionRenewalService {
             BillingProperties billingProperties,
             Clock applicationClock,
             PlatformTransactionManager transactionManager,
-            SubscriptionRenewalFinalizationService finalizationService
+            SubscriptionRenewalFinalizationService finalizationService,
+            BillingNotificationService billingNotificationService
     ) {
         this.subscriptionRepository = subscriptionRepository;
         this.attemptRepository = attemptRepository;
@@ -85,26 +88,7 @@ public class SubscriptionRenewalService {
         this.applicationClock = applicationClock;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.finalizationService = finalizationService;
-    }
-
-    public SubscriptionRenewalService(
-            SubscriptionRepository subscriptionRepository,
-            BillingRenewalAttemptRepository attemptRepository,
-            BillingPaymentMethodRepository paymentMethodRepository,
-            PaymentTransactionRepository paymentTransactionRepository,
-            TossPaymentsClient tossPaymentsClient,
-            BillingKeyCipher billingKeyCipher,
-            AccountLifecycleFence lifecycleFence,
-            BillingProperties billingProperties,
-            Clock applicationClock,
-            PlatformTransactionManager transactionManager
-    ) {
-        this(subscriptionRepository, attemptRepository, paymentMethodRepository,
-                paymentTransactionRepository, tossPaymentsClient,
-                billingKeyCipher, lifecycleFence, billingProperties, applicationClock, transactionManager,
-                new SubscriptionRenewalFinalizationService(subscriptionRepository,
-                        attemptRepository, paymentMethodRepository, paymentTransactionRepository,
-                        lifecycleFence, applicationClock, transactionManager));
+        this.billingNotificationService = billingNotificationService;
     }
 
     /** Discovers D0 work, claims due attempts, then performs provider calls outside transactions. */
@@ -350,12 +334,16 @@ public class SubscriptionRenewalService {
             method.disable(now());
             source.end(now());
             attempt.markFailed("PERMANENT", "BILLING_KEY_UNAVAILABLE", null);
+            billingNotificationService.renewalFailed(
+                    source, attempt.getRenewalAttemptId(), "BILLING_KEY_UNAVAILABLE");
             return null;
         }
         if (billingKey == null || billingKey.isBlank()) {
             method.disable(now());
             source.end(now());
             attempt.markFailed("PERMANENT", "BILLING_KEY_UNAVAILABLE", null);
+            billingNotificationService.renewalFailed(
+                    source, attempt.getRenewalAttemptId(), "BILLING_KEY_UNAVAILABLE");
             return null;
         }
         if (transaction.getStatus() == PaymentTransactionStatus.FAILED
@@ -397,6 +385,9 @@ public class SubscriptionRenewalService {
             BillingPaymentMethod method = paymentMethodRepository.findByIdForUpdate(work.paymentMethodId()).orElse(null);
             if (method != null && method.isActive()) method.disable(now());
             attempt.markFailed(TossPaymentFailure.Category.PERMANENT.name(), code, null);
+            if (source != null) {
+                billingNotificationService.renewalFailed(source, attempt.getRenewalAttemptId(), code);
+            }
             return new Result(Outcome.FAILED, work.attemptId(),
                     transaction == null ? null : transaction.getPaymentTransactionId());
         });

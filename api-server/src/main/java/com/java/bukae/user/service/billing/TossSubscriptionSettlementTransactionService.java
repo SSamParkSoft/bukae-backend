@@ -43,6 +43,7 @@ public class TossSubscriptionSettlementTransactionService {
     private final SubscriptionProductCatalog catalog;
     private final AccountLifecycleFence lifecycleFence;
     private final Clock applicationClock;
+    private final BillingNotificationService billingNotificationService;
 
     @Transactional
     public SettlementResult settle(UUID userId, UUID checkoutSessionId, ApprovedPayment approvedPayment) {
@@ -97,6 +98,7 @@ public class TossSubscriptionSettlementTransactionService {
         transaction.recordProviderApproval(approvedPayment.paymentKey(), approvedPayment.receiptUrl());
         transaction.markPaidForSubscription(subscriptionId, approvedAt);
         session.markPaid();
+        billingNotificationService.subscriptionStarted(subscription, transaction.getPaymentTransactionId());
         return new SettlementResult(SettlementStatus.PAID, transaction.getPaymentTransactionId(), subscriptionId);
     }
 

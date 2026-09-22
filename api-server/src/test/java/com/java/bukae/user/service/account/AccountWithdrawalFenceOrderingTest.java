@@ -4,6 +4,7 @@ import com.java.bukae.user.entity.subscription.*;
 import com.java.bukae.user.repository.billing.*;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import com.java.bukae.user.service.plan.PlanAccessService;
+import com.java.bukae.user.service.billing.BillingNotificationService;
 import com.java.bukae.user.service.subscription.SubscriptionRefundTransactionService;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
@@ -34,7 +35,7 @@ class AccountWithdrawalFenceOrderingTest {
         when(subscriptions.findByIdForUpdate(subscriptionId)).thenReturn(Optional.of(subscription));
         SubscriptionRefundTransactionService service = new SubscriptionRefundTransactionService(
                 subscriptions, mock(PaymentTransactionRepository.class), mock(PlanAccessService.class), fence,
-                mock(BillingRenewalAttemptRepository.class));
+                mock(BillingRenewalAttemptRepository.class), mock(BillingNotificationService.class));
 
         service.prepare(subscriptionId, LocalDateTime.now());
 
