@@ -135,18 +135,23 @@ public class HistoryService {
                 ).stream()
                 .collect(Collectors.toMap(Project::getProjectId, Function.identity()));
 
-        Map<UUID, List<UUID>> completedSourceIdsByCommonId = result.getContent().stream()
+        Map<UUID, List<UUID>> presentationSourceIdsByCommonId = result.getContent().stream()
                 .filter(row -> "COMMON".equals(row.getItemType()))
-                .filter(row -> CommonReferenceAnalysisStatus.COMPLETED.name().equals(row.getCommonStatus()))
+                .filter(row -> CommonReferenceAnalysisStatus.COMPLETED.name().equals(row.getCommonStatus())
+                        || (com.java.bukae.project.entity.CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1
+                                .equals(row.getCommonContractVersion())
+                        && (CommonReferenceAnalysisStatus.QUEUED.name().equals(row.getCommonStatus())
+                        || CommonReferenceAnalysisStatus.ANALYZING.name().equals(row.getCommonStatus())
+                        || CommonReferenceAnalysisStatus.PERSISTING.name().equals(row.getCommonStatus()))))
                 .collect(Collectors.toMap(
                         CombinedHistoryRowProjection::getCommonAnalysisId,
                         row -> orderedUuidList(row.getCommonSourceIds()),
                         (left, right) -> left,
                         java.util.LinkedHashMap::new));
         Map<UUID, CommonReferenceThumbnailAssembler.HistoryPresentation> commonPresentations =
-                commonReferenceThumbnailAssembler == null || completedSourceIdsByCommonId.isEmpty()
+                commonReferenceThumbnailAssembler == null || presentationSourceIdsByCommonId.isEmpty()
                         ? Map.of()
-                        : commonReferenceThumbnailAssembler.assembleHistory(userId, completedSourceIdsByCommonId);
+                        : commonReferenceThumbnailAssembler.assembleHistory(userId, presentationSourceIdsByCommonId);
 
         List<CombinedHistoryItemResponse> items = result.getContent().stream()
                 .map(row -> toItem(userId, row, projectsById, commonPresentations, includeMetadata))
