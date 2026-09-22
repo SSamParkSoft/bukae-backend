@@ -108,6 +108,10 @@ public class User extends BaseTimeEntity {
         this.roles.add(role);
     }
 
+    public boolean hasAdminAccess() {
+        return status == UserStatus.ACTIVE && roles != null && roles.contains(Role.ADMIN);
+    }
+
     public void clearRolesForWithdrawal() {
         this.roles.clear();
     }

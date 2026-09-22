@@ -25,6 +25,7 @@ class UnlimitedPlanMigrationPostgresTest {
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
     private static final String RESET = "2026-09-15-unlimited-plan-reset.sql";
+    private static final String ADMIN_ACCESS = "2026-09-22-admin-plan-access.sql";
 
     @Test
     void resetReplacesRealLegacyBillingSchemaPreservesResultsAndRejectsReplay() throws Exception {
@@ -53,6 +54,8 @@ class UnlimitedPlanMigrationPostgresTest {
                 """);
 
         apply(RESET);
+        apply(ADMIN_ACCESS);
+        apply(ADMIN_ACCESS);
         apply("2026-09-15-unlimited-plan-verification.sql");
         createOrValidate("validate");
 
@@ -85,6 +88,7 @@ class UnlimitedPlanMigrationPostgresTest {
 
         UUID operationId = UUID.randomUUID();
         insertBetaOperation(jdbc, userId, operationId);
+        insertAdminOperation(jdbc, userId);
         assertThatThrownBy(() -> insertBetaOperation(jdbc, userId, operationId)).isInstanceOf(RuntimeException.class);
         assertThatThrownBy(() -> jdbc.update("UPDATE plan_operations SET access_basis='PRO'"))
                 .isInstanceOf(RuntimeException.class);
@@ -100,7 +104,7 @@ class UnlimitedPlanMigrationPostgresTest {
         var replay = execute(RESET);
         assertThat(replay.getExitCode()).isNotZero();
         assertThat(replay.getStderr()).contains("refusing to reset plan usage");
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM plan_operations", Long.class)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM plan_operations", Long.class)).isEqualTo(2L);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM subscriptions", Long.class)).isEqualTo(1L);
     }
 
@@ -168,6 +172,14 @@ class UnlimitedPlanMigrationPostgresTest {
                     resource_id,status,access_basis,admitted_at,version)
                 VALUES (?,?,?,'REFERENCE_ANALYSIS','REFERENCE_ANALYSIS',?,'IN_FLIGHT','BETA',now(),0)
                 """, UUID.randomUUID(), operationId, userId, operationId);
+    }
+
+    private void insertAdminOperation(JdbcTemplate jdbc, UUID userId) {
+        jdbc.update("""
+                INSERT INTO plan_operations(plan_operation_id,operation_id,user_id,operation_type,resource_type,
+                    resource_id,status,access_basis,admitted_at,version)
+                VALUES (?,?,?,'GENERATION','PROJECT',?,'IN_FLIGHT','ADMIN',now(),0)
+                """, UUID.randomUUID(), UUID.randomUUID(), userId, UUID.randomUUID());
     }
 
     private void insertSubscription(JdbcTemplate jdbc, UUID userId, UUID subscriptionId) {

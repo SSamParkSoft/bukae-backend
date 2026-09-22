@@ -50,24 +50,28 @@ public class PlanAccessService {
         }
 
         LocalDateTime now = now();
-        AccessContext access = currentAccess(userId, now);
         PlanAccessBasis basis;
         UUID subscriptionId = null;
-        if (access.state() == CurrentSubscriptionState.PRO) {
-            basis = PlanAccessBasis.PRO;
-            subscriptionId = access.subscription().getSubscriptionId();
-        } else if (allowExistingResource
-                && grantRepository.existsByUserIdAndResourceTypeAndResourceId(userId, resourceType, resourceId)) {
-            basis = PlanAccessBasis.RESOURCE_GRANT;
+        if (user.hasAdminAccess()) {
+            basis = PlanAccessBasis.ADMIN;
         } else {
-            if (type != PlanOperationType.REFERENCE_ANALYSIS
-                    || resourceType != PlanResourceType.REFERENCE_ANALYSIS) {
-                throw new BusinessException(ErrorCode.PRO_SUBSCRIPTION_REQUIRED);
+            AccessContext access = currentAccess(userId, now);
+            if (access.state() == CurrentSubscriptionState.PRO) {
+                basis = PlanAccessBasis.PRO;
+                subscriptionId = access.subscription().getSubscriptionId();
+            } else if (allowExistingResource
+                    && grantRepository.existsByUserIdAndResourceTypeAndResourceId(userId, resourceType, resourceId)) {
+                basis = PlanAccessBasis.RESOURCE_GRANT;
+            } else {
+                if (type != PlanOperationType.REFERENCE_ANALYSIS
+                        || resourceType != PlanResourceType.REFERENCE_ANALYSIS) {
+                    throw new BusinessException(ErrorCode.PRO_SUBSCRIPTION_REQUIRED);
+                }
+                if (!user.isBetaTrialEligible()) throw exhausted();
+                BetaTrial trial = trialCounts(userId, true);
+                if (trial.available() == 0) throw exhausted();
+                basis = PlanAccessBasis.BETA;
             }
-            if (!user.isBetaTrialEligible()) throw exhausted();
-            BetaTrial trial = trialCounts(userId, true);
-            if (trial.available() == 0) throw exhausted();
-            basis = PlanAccessBasis.BETA;
         }
 
         operationRepository.save(PlanOperation.builder()
@@ -112,13 +116,14 @@ public class PlanAccessService {
     public void recordArtifactUse(UUID userId, PlanResourceType resourceType, UUID resourceId,
                                   PlanOperationType action, String idempotencyKey) {
         requireArtifactInput(userId, resourceType, resourceId, action, idempotencyKey);
-        lifecycleFence.requireActiveForAccountMutation(userId);
+        User user = lifecycleFence.requireActiveForAccountMutation(userId);
         LocalDateTime now = now();
-        AccessContext access = currentAccess(userId, now);
         PlanOperation existing = operationRepository.findByUserIdAndIdempotencyKey(userId, idempotencyKey).orElse(null);
         if (existing != null) {
             if (existing.getOperationType() != action || existing.getResourceType() != resourceType
                     || !existing.getResourceId().equals(resourceId)) throw conflict();
+            if (user.hasAdminAccess()) return;
+            AccessContext access = currentAccess(userId, now);
             if (access.state() == CurrentSubscriptionState.PRO) {
                 if (existing.getAccessBasis() != PlanAccessBasis.PRO
                         || !access.subscription().getSubscriptionId().equals(existing.getSubscriptionId())) {
@@ -135,14 +140,19 @@ public class PlanAccessService {
 
         PlanAccessBasis basis;
         UUID subscriptionId = null;
-        if (access.state() == CurrentSubscriptionState.PRO) {
-            basis = PlanAccessBasis.PRO;
-            subscriptionId = access.subscription().getSubscriptionId();
-            grant(userId, resourceType, resourceId, subscriptionId, now);
-        } else if (grantRepository.existsByUserIdAndResourceTypeAndResourceId(userId, resourceType, resourceId)) {
-            basis = PlanAccessBasis.RESOURCE_GRANT;
+        if (user.hasAdminAccess()) {
+            basis = PlanAccessBasis.ADMIN;
         } else {
-            throw new BusinessException(ErrorCode.PRO_SUBSCRIPTION_REQUIRED);
+            AccessContext access = currentAccess(userId, now);
+            if (access.state() == CurrentSubscriptionState.PRO) {
+                basis = PlanAccessBasis.PRO;
+                subscriptionId = access.subscription().getSubscriptionId();
+                grant(userId, resourceType, resourceId, subscriptionId, now);
+            } else if (grantRepository.existsByUserIdAndResourceTypeAndResourceId(userId, resourceType, resourceId)) {
+                basis = PlanAccessBasis.RESOURCE_GRANT;
+            } else {
+                throw new BusinessException(ErrorCode.PRO_SUBSCRIPTION_REQUIRED);
+            }
         }
 
         operationRepository.save(PlanOperation.builder()
@@ -166,6 +176,7 @@ public class PlanAccessService {
         }
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
+        if (user.hasAdminAccess()) return true;
         if (user.getStatus() != UserStatus.ACTIVE) return false;
         LocalDateTime now = now();
         CurrentSubscriptionState state = subscriptionStateService.state(userId, now);
@@ -180,7 +191,8 @@ public class PlanAccessService {
         if (userId == null || sourceType == null || sourceId == null || targetType == null || targetId == null) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
-        lifecycleFence.requireActiveForAccountMutation(userId);
+        User user = lifecycleFence.requireActiveForAccountMutation(userId);
+        if (user.hasAdminAccess()) return;
         PlanResourceGrant source = grantRepository.findByUserIdAndResourceTypeAndResourceId(userId, sourceType, sourceId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.PRO_SUBSCRIPTION_REQUIRED));
         grant(userId, targetType, targetId, source.getSourceSubscriptionId(), now());

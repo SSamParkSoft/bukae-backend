@@ -44,6 +44,6 @@ public record UserPlanResponse(
     public record ProProduct(BillingProductCode productCode, long priceKrw, int termMonths) {
     }
 
-    public record Entitlements(boolean referenceAnalysis, boolean proFeatures) {
+    public record Entitlements(boolean referenceAnalysis, boolean proFeatures, boolean adminAccess) {
     }
 }

@@ -42,7 +42,10 @@ public class BillingCheckoutService {
     public BillingCheckoutSessionResponse createSession(
             UUID userId, BillingProductCode productCode, String idempotencyKey) {
         requirePurchaseEnabled(userId, productCode, idempotencyKey);
-        lifecycleFence.lockActive(userId);
+        var user = lifecycleFence.lockActive(userId);
+        if (!billingProperties.purchaseEnabled() && !user.hasAdminAccess()) {
+            throw new BusinessException(ErrorCode.PAYMENT_PURCHASE_DISABLED);
+        }
 
         String lockKey = userId + ":" + idempotencyKey;
         sessionRepository.lockIdempotencyKey(lockKey);
@@ -88,7 +91,7 @@ public class BillingCheckoutService {
     }
 
     private void requirePurchaseEnabled(UUID userId, BillingProductCode productCode, String idempotencyKey) {
-        if (!billingProperties.tossEnabled()) {
+        if (!billingProperties.tossAdapterSelected()) {
             throw new BusinessException(ErrorCode.PAYMENT_PURCHASE_DISABLED);
         }
         if (userId == null || productCode == null || idempotencyKey == null || idempotencyKey.isBlank()
