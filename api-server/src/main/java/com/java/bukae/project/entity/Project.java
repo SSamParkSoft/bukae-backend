@@ -9,6 +9,9 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.ManyToMany;
 import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
@@ -16,6 +19,8 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.UUID;
 
 @Entity
@@ -53,6 +58,18 @@ public class Project extends BaseTimeEntity {
 
     @Column(length = 200)
     private String title;
+
+    @Column(columnDefinition = "text")
+    private String memo;
+
+    @ManyToMany
+    @JoinTable(
+            name = "project_reference_categories",
+            joinColumns = @JoinColumn(name = "project_id"),
+            inverseJoinColumns = @JoinColumn(name = "category_id")
+    )
+    @Builder.Default
+    private Set<ReferenceCategory> referenceCategories = new LinkedHashSet<>();
 
     @Column(name = "benchmark_url", columnDefinition = "TEXT")
     private String benchmarkUrl;
@@ -155,6 +172,15 @@ public class Project extends BaseTimeEntity {
 
     public void updateTitle(String title) {
         this.title = title;
+    }
+
+    public void updateMemo(String memo) {
+        this.memo = memo;
+    }
+
+    public void replaceReferenceCategories(Set<ReferenceCategory> categories) {
+        this.referenceCategories.clear();
+        this.referenceCategories.addAll(categories);
     }
 
     public void updateHistoryVisibility(HistoryVisibility visibility) {

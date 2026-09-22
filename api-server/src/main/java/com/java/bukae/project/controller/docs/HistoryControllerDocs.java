@@ -4,6 +4,7 @@ import com.java.bukae.exception.ErrorResponse;
 import com.java.bukae.project.dto.ProjectHistoryPlatform;
 import com.java.bukae.project.dto.ProjectHistorySort;
 import com.java.bukae.project.dto.response.CombinedHistoryPageResponse;
+import com.java.bukae.project.entity.HistoryItemType;
 import com.java.bukae.security.principal.UserPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -25,7 +26,9 @@ public interface HistoryControllerDocs {
             `page`는 0-based이며 `size`는 1 이상 20 이하입니다. 기본값은 각각 0과 5입니다.
             `platform`은 INSTAGRAM, YOUTUBE, TIKTOK 중 하나이며 생략하면 전체 플랫폼입니다.
             `sort`는 NEWEST 또는 OLDEST이며 기본값은 NEWEST입니다.
-            `categoryId`를 지정하면 Reference/Common의 category membership으로 전역 union을 필터링합니다.
+            `categoryId`를 지정하면 category membership으로 전역 union을 필터링합니다.
+            `itemType`은 PROJECT, REFERENCE, COMMON 중 하나이며 생략하면 전체 유형입니다.
+            `includeMetadata=true`이면 Common memo를 포함합니다. 기본값 false는 기존 strict 응답과 호환됩니다.
 
             응답의 `itemType=PROJECT` 항목은 기존 ProjectHistoryItemResponse의 모든 표시 필드를
             `project` 안에 유지하고, `project.generationRequestId`를 반드시 포함합니다.
@@ -51,7 +54,11 @@ public interface HistoryControllerDocs {
                     "NEWEST", "OLDEST"
             }))
             @RequestParam(defaultValue = "NEWEST") ProjectHistorySort sort,
-            @Parameter(description = "optional Reference/Common category filter")
-            @RequestParam(required = false) java.util.UUID categoryId
+            @Parameter(description = "optional category filter")
+            @RequestParam(required = false) java.util.UUID categoryId,
+            @Parameter(description = "optional item type filter")
+            @RequestParam(required = false) HistoryItemType itemType,
+            @Parameter(description = "include opt-in Common metadata")
+            @RequestParam(defaultValue = "false") boolean includeMetadata
     );
 }

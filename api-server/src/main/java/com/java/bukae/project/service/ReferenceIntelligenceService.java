@@ -237,6 +237,35 @@ public class ReferenceIntelligenceService {
         return ReferenceCategoryResponse.from(referenceCategoryRepository.save(ReferenceCategory.create(userId, name, normalized)));
     }
 
+    @Transactional
+    public ReferenceCategoryResponse updateCategory(
+            UUID userId,
+            UUID categoryId,
+            CreateReferenceCategoryRequest request
+    ) {
+        requireUserId(userId);
+        ReferenceCategory category = ownedCategory(userId, categoryId);
+        String name = request.name().trim();
+        String normalized = name.toLowerCase(Locale.ROOT);
+        referenceCategoryRepository.findByUserIdAndNormalizedName(userId, normalized)
+                .filter(existing -> !existing.getCategoryId().equals(categoryId))
+                .ifPresent(existing -> {
+                    throw invalid("동일한 category 이름이 이미 존재합니다.");
+                });
+        category.rename(name, normalized);
+        return ReferenceCategoryResponse.from(referenceCategoryRepository.save(category));
+    }
+
+    @Transactional
+    public void deleteCategory(UUID userId, UUID categoryId) {
+        requireUserId(userId);
+        ReferenceCategory category = ownedCategory(userId, categoryId);
+        referenceCategoryRepository.deleteReferenceAnalysisLinks(categoryId);
+        referenceCategoryRepository.deleteProjectLinks(categoryId);
+        referenceCategoryRepository.deleteCommonAnalysisLinks(categoryId);
+        referenceCategoryRepository.delete(category);
+    }
+
     /** Temporal metadata callback boundary. Admission already reserved plan capacity. */
     @Transactional
     public ReferenceAnalysisResponse markMetadataPending(UUID userId, UUID referenceAnalysisId) {
@@ -614,6 +643,11 @@ public class ReferenceIntelligenceService {
             throw invalid("categoryIds는 중복될 수 없습니다.");
         }
         return categories;
+    }
+
+    private ReferenceCategory ownedCategory(UUID userId, UUID categoryId) {
+        return referenceCategoryRepository.findByCategoryIdAndUserId(categoryId, userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "category를 찾을 수 없습니다."));
     }
 
     private void validateDurationAndTimecodes(BigDecimal durationSec, List<Map<String, Object>> timecodes) {

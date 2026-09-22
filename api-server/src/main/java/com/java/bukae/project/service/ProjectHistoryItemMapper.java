@@ -72,7 +72,12 @@ public class ProjectHistoryItemMapper {
                 project.getRetentionStatus() == com.java.bukae.project.entity.ProjectRetentionStatus.ACTIVE
                         ? remainingDays(project.getRetentionExpiresAt())
                         : null,
-                project.getRetentionStatus() != null ? project.getRetentionStatus().name() : null
+                project.getRetentionStatus() != null ? project.getRetentionStatus().name() : null,
+                project.getMemo(),
+                project.getReferenceCategories().stream()
+                        .map(com.java.bukae.project.entity.ReferenceCategory::getCategoryId)
+                        .sorted()
+                        .toList()
         );
     }
 

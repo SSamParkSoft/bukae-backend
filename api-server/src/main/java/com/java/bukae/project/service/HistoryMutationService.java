@@ -14,10 +14,12 @@ import com.java.bukae.project.entity.HistoryMutationOperation;
 import com.java.bukae.project.entity.HistoryVisibility;
 import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ReferenceAnalysis;
+import com.java.bukae.project.entity.ReferenceCategory;
 import com.java.bukae.project.repository.CommonReferenceAnalysisRepository;
 import com.java.bukae.project.repository.HistoryMutationOperationRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ReferenceAnalysisRepository;
+import com.java.bukae.project.repository.ReferenceCategoryRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,8 +30,10 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -39,6 +43,7 @@ public class HistoryMutationService {
     private final ProjectRepository projectRepository;
     private final ReferenceAnalysisRepository referenceAnalysisRepository;
     private final CommonReferenceAnalysisRepository commonReferenceAnalysisRepository;
+    private final ReferenceCategoryRepository referenceCategoryRepository;
     private final HistoryMutationOperationRepository operationRepository;
     private final ObjectMapper objectMapper;
 
@@ -54,6 +59,9 @@ public class HistoryMutationService {
         ItemRef ref = parseRef(itemType, itemId);
         String title = normalizeTitle(request != null ? request.title() : null);
         HistoryVisibility visibility = parseVisibility(request != null ? request.visibility() : null);
+        boolean memoProvided = request != null && request.memo() != null;
+        String memo = memoProvided ? normalizeMemo(request.memo()) : null;
+        boolean categoriesProvided = request != null && request.categoryIds() != null;
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("method", "PATCH");
         payload.put("path", "/api/v1/history/items/" + ref.itemType + "/" + ref.itemId);
@@ -61,6 +69,8 @@ public class HistoryMutationService {
         payload.put("itemId", ref.itemId.toString());
         payload.put("title", title);
         payload.put("visibility", visibility != null ? visibility.name() : null);
+        if (memoProvided) payload.put("memo", memo);
+        if (categoriesProvided) payload.put("categoryIds", request.categoryIds());
         String hash = hash(userId, payload);
         HistoryMutationOperation existing = operationRepository.findForUpdate(userId, key).orElse(null);
         if (existing != null) {
@@ -70,7 +80,9 @@ public class HistoryMutationService {
 
         HistoryMutationOperation operation = operationRepository.save(
                 HistoryMutationOperation.create(userId, key, "SINGLE_ITEM", hash, payload));
-        HistoryMutationItemResponse response = apply(ref, userId, title, visibility);
+        HistoryMutationItemResponse response = apply(
+                ref, userId, title, visibility, memoProvided, memo, categoriesProvided,
+                categoriesProvided ? request.categoryIds() : List.of());
         operation.recordResponse(objectMapper.convertValue(response, Map.class));
         operationRepository.save(operation);
         return response;
@@ -114,7 +126,7 @@ public class HistoryMutationService {
                 HistoryMutationOperation.create(userId, key, "BATCH", hash, payload));
         List<HistoryMutationItemResponse> items = new ArrayList<>();
         for (ItemRef ref : refs) {
-            items.add(apply(ref, userId, null, visibility));
+            items.add(apply(ref, userId, null, visibility, false, null, false, List.of()));
         }
         HistoryMutationBatchResponse response = new HistoryMutationBatchResponse(List.copyOf(items), List.of());
         operation.recordResponse(objectMapper.convertValue(response, Map.class));
@@ -122,13 +134,24 @@ public class HistoryMutationService {
         return response;
     }
 
-    private HistoryMutationItemResponse apply(ItemRef ref, UUID userId, String title, HistoryVisibility visibility) {
+    private HistoryMutationItemResponse apply(
+            ItemRef ref,
+            UUID userId,
+            String title,
+            HistoryVisibility visibility,
+            boolean memoProvided,
+            String memo,
+            boolean categoriesProvided,
+            List<UUID> categoryIds
+    ) {
         return switch (ref.itemType) {
             case "PROJECT" -> {
                 Project project = projectRepository.findByProjectIdAndUserIdForUpdate(ref.itemId, userId)
                         .orElseThrow(() -> new BusinessException(ErrorCode.HISTORY_ITEM_NOT_FOUND));
                 if (title != null) project.updateTitle(title);
                 if (visibility != null) project.updateHistoryVisibility(visibility);
+                if (memoProvided) project.updateMemo(memo);
+                if (categoriesProvided) project.replaceReferenceCategories(ownedCategories(userId, categoryIds));
                 projectRepository.save(project);
                 yield new HistoryMutationItemResponse("PROJECT", ref.itemId, project.getHistoryVisibility(),
                         project.getStatus().name(), project.getTitle());
@@ -138,6 +161,8 @@ public class HistoryMutationService {
                         .orElseThrow(() -> new BusinessException(ErrorCode.HISTORY_ITEM_NOT_FOUND));
                 if (title != null) analysis.updateTitle(title);
                 if (visibility != null) analysis.updateHistoryVisibility(visibility);
+                if (memoProvided) analysis.updateMemo(memo);
+                if (categoriesProvided) analysis.replaceCategories(ownedCategories(userId, categoryIds));
                 referenceAnalysisRepository.save(analysis);
                 yield new HistoryMutationItemResponse("REFERENCE", ref.itemId, analysis.getHistoryVisibility(),
                         analysis.getStatus().name(), analysis.getTitle());
@@ -147,6 +172,8 @@ public class HistoryMutationService {
                         .orElseThrow(() -> new BusinessException(ErrorCode.HISTORY_ITEM_NOT_FOUND));
                 if (title != null) analysis.updateTitle(title);
                 if (visibility != null) analysis.updateHistoryVisibility(visibility);
+                if (memoProvided) analysis.updateMemo(memo);
+                if (categoriesProvided) analysis.replaceCategories(ownedCategories(userId, categoryIds));
                 commonReferenceAnalysisRepository.save(analysis);
                 yield new HistoryMutationItemResponse("COMMON", ref.itemId, analysis.getHistoryVisibility(),
                         analysis.getStatus().name(), analysis.getTitle());
@@ -180,6 +207,27 @@ public class HistoryMutationService {
             throw new BusinessException(ErrorCode.HISTORY_TITLE_INVALID);
         }
         return title;
+    }
+
+    private String normalizeMemo(String rawMemo) {
+        String memo = rawMemo.trim();
+        if (memo.length() > 1000) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "history memo는 최대 1000자여야 합니다.");
+        }
+        return memo.isEmpty() ? null : memo;
+    }
+
+    private Set<ReferenceCategory> ownedCategories(UUID userId, List<UUID> categoryIds) {
+        if (categoryIds.size() > 10 || new LinkedHashSet<>(categoryIds).size() != categoryIds.size()
+                || categoryIds.stream().anyMatch(java.util.Objects::isNull)) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "categoryIds는 중복 없이 최대 10개여야 합니다.");
+        }
+        LinkedHashSet<ReferenceCategory> categories = new LinkedHashSet<>();
+        for (UUID categoryId : categoryIds) {
+            categories.add(referenceCategoryRepository.findByCategoryIdAndUserId(categoryId, userId)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "category를 찾을 수 없습니다.")));
+        }
+        return categories;
     }
 
     private HistoryVisibility parseVisibility(String rawVisibility) {

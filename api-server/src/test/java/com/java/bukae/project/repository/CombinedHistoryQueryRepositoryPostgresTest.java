@@ -301,6 +301,8 @@ class CombinedHistoryQueryRepositoryPostgresTest {
 
         ReferenceCategory firstCategory = persistCategory(userId, "first");
         ReferenceCategory secondCategory = persistCategory(userId, "second");
+        project.replaceReferenceCategories(Set.of(firstCategory));
+        projectRepository.saveAndFlush(project);
         ReferenceAnalysis reference = ReferenceAnalysis.create(
                 userId,
                 UUID.randomUUID(),
@@ -376,6 +378,82 @@ class CombinedHistoryQueryRepositoryPostgresTest {
         assertThat(youtubeOnly.getContent())
                 .extracting(CombinedHistoryRowProjection::getItemType)
                 .containsExactly("PROJECT", "REFERENCE");
+
+        Page<CombinedHistoryRowProjection> referencePage = projectRepository.findCombinedHistory(
+                userId, null, "NEWEST", null, "REFERENCE", false,
+                LocalDateTime.of(2026, 8, 1, 0, 0), PageRequest.of(0, 1));
+        assertThat(referencePage.getTotalElements()).isEqualTo(2);
+        assertThat(referencePage.getTotalPages()).isEqualTo(2);
+        assertThat(referencePage.getContent()).singleElement()
+                .extracting(CombinedHistoryRowProjection::getItemType).isEqualTo("REFERENCE");
+
+        Page<CombinedHistoryRowProjection> filteredReferencePage = projectRepository.findCombinedHistory(
+                userId, "YOUTUBE", "NEWEST", firstCategory.getCategoryId(), "REFERENCE", false,
+                LocalDateTime.of(2026, 8, 1, 0, 0), PageRequest.of(0, 20));
+        assertThat(filteredReferencePage.getTotalElements()).isEqualTo(1);
+        assertThat(filteredReferencePage.getContent()).singleElement()
+                .extracting(CombinedHistoryRowProjection::getReferenceAnalysisId)
+                .isEqualTo(reference.getReferenceAnalysisId());
+
+        Page<CombinedHistoryRowProjection> filteredProjectPage = projectRepository.findCombinedHistory(
+                userId, "YOUTUBE", "NEWEST", firstCategory.getCategoryId(), "PROJECT", false,
+                LocalDateTime.of(2026, 8, 1, 0, 0), PageRequest.of(0, 20));
+        assertThat(filteredProjectPage.getTotalElements()).isEqualTo(1);
+        assertThat(filteredProjectPage.getContent()).singleElement().satisfies(row -> {
+            assertThat(row.getProjectId()).isEqualTo(project.getProjectId());
+            assertThat(row.getCategoryIds()).containsExactly(firstCategory.getCategoryId());
+        });
+    }
+
+    @Test
+    void combinedHistory_commonExplicitEmptyCategoriesOverrideDerivedCategories() {
+        UUID userId = persistUser();
+        ReferenceCategory category = persistCategory(userId, "common-customized");
+        UUID firstSourceId = UUID.randomUUID();
+        UUID secondSourceId = UUID.randomUUID();
+        ReferenceAnalysis first = ReferenceAnalysis.create(
+                userId, firstSourceId, "https://youtu.be/custom-first", "YOUTUBE", "custom-first",
+                "first", null, "custom-first", Set.of(category));
+        ReferenceAnalysis second = ReferenceAnalysis.create(
+                userId, secondSourceId, "https://youtu.be/custom-second", "YOUTUBE", "custom-second",
+                "second", null, "custom-second", Set.of());
+        entityManager.persist(first);
+        entityManager.persist(second);
+        entityManager.flush();
+        CommonReferenceAnalysis common = CommonReferenceAnalysis.create(
+                userId, List.of(firstSourceId, secondSourceId), "common", "custom-common");
+        common.updateMemo("common memo");
+        commonReferenceAnalysisRepository.saveAndFlush(common);
+        commonReferenceAnalysisLineageRepository.saveAllAndFlush(List.of(
+                CommonReferenceAnalysisLineage.of(common.getCommonAnalysisId(), 0, firstSourceId,
+                        HistoryItemType.REFERENCE, first.getReferenceAnalysisId()),
+                CommonReferenceAnalysisLineage.of(common.getCommonAnalysisId(), 1, secondSourceId,
+                        HistoryItemType.REFERENCE, second.getReferenceAnalysisId())));
+        entityManager.clear();
+
+        Page<CombinedHistoryRowProjection> derived = projectRepository.findCombinedHistory(
+                userId, null, "NEWEST", category.getCategoryId(), "COMMON", false,
+                LocalDateTime.of(2026, 9, 22, 0, 0), PageRequest.of(0, 20));
+        assertThat(derived.getTotalElements()).isEqualTo(1);
+
+        CommonReferenceAnalysis loaded = commonReferenceAnalysisRepository
+                .findByCommonAnalysisIdAndUserIdForUpdate(common.getCommonAnalysisId(), userId).orElseThrow();
+        loaded.replaceCategories(Set.of());
+        commonReferenceAnalysisRepository.saveAndFlush(loaded);
+        entityManager.clear();
+
+        Page<CombinedHistoryRowProjection> overridden = projectRepository.findCombinedHistory(
+                userId, null, "NEWEST", null, "COMMON", false,
+                LocalDateTime.of(2026, 9, 22, 0, 0), PageRequest.of(0, 20));
+        assertThat(overridden.getTotalElements()).isEqualTo(1);
+        assertThat(overridden.getContent()).singleElement().satisfies(row -> {
+            assertThat(row.getCommonCategoryIds()).isEmpty();
+            assertThat(row.getCommonMemo()).isEqualTo("common memo");
+        });
+        Page<CombinedHistoryRowProjection> noLongerMatching = projectRepository.findCombinedHistory(
+                userId, null, "NEWEST", category.getCategoryId(), "COMMON", false,
+                LocalDateTime.of(2026, 9, 22, 0, 0), PageRequest.of(0, 20));
+        assertThat(noLongerMatching.getTotalElements()).isZero();
     }
 
     @Test

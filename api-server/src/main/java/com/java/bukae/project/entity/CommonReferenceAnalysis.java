@@ -9,6 +9,9 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.ManyToMany;
 import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
@@ -18,8 +21,10 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Entity
@@ -50,6 +55,22 @@ public class CommonReferenceAnalysis extends BaseTimeEntity {
 
     @Column(length = 200)
     private String title;
+
+    @Column(columnDefinition = "text")
+    private String memo;
+
+    @Column(name = "categories_customized", nullable = false)
+    @Builder.Default
+    private boolean categoriesCustomized = false;
+
+    @ManyToMany
+    @JoinTable(
+            name = "common_reference_analysis_categories",
+            joinColumns = @JoinColumn(name = "common_analysis_id"),
+            inverseJoinColumns = @JoinColumn(name = "category_id")
+    )
+    @Builder.Default
+    private Set<ReferenceCategory> categories = new LinkedHashSet<>();
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
@@ -134,6 +155,16 @@ public class CommonReferenceAnalysis extends BaseTimeEntity {
 
     public void updateTitle(String title) {
         this.title = title;
+    }
+
+    public void updateMemo(String memo) {
+        this.memo = memo;
+    }
+
+    public void replaceCategories(Set<ReferenceCategory> categories) {
+        this.categories.clear();
+        this.categories.addAll(categories);
+        this.categoriesCustomized = true;
     }
 
     public void updateHistoryVisibility(HistoryVisibility visibility) {

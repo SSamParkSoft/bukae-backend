@@ -144,7 +144,8 @@ class HistoryControllerTest {
                                         LocalDateTime.now(),
                                         List.of(categoryId)))),
                 2, 3, 8, 3, true, true);
-        given(historyService.getHistory(userId, ProjectHistoryPlatform.YOUTUBE, ProjectHistorySort.OLDEST, 2, 3))
+        given(historyService.getHistory(userId, ProjectHistoryPlatform.YOUTUBE, ProjectHistorySort.OLDEST,
+                null, null, false, 2, 3))
                 .willReturn(response);
 
         mockMvc.perform(get("/api/v1/history")
@@ -175,19 +176,51 @@ class HistoryControllerTest {
     }
 
     @Test
+    void getHistory_forwardsItemTypeBeforePagination() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+        given(historyService.getHistory(userId, null, ProjectHistorySort.NEWEST, null,
+                com.java.bukae.project.entity.HistoryItemType.REFERENCE, false, 1, 4))
+                .willReturn(new CombinedHistoryPageResponse(List.of(), 1, 4, 0, 0, false, false));
+
+        mockMvc.perform(get("/api/v1/history")
+                        .param("itemType", "REFERENCE")
+                        .param("page", "1")
+                        .param("size", "4")
+                        .with(authentication(new UsernamePasswordAuthenticationToken(
+                                principal, null, principal.getAuthorities()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isEmpty());
+
+        verify(historyService).getHistory(userId, null, ProjectHistorySort.NEWEST, null,
+                com.java.bukae.project.entity.HistoryItemType.REFERENCE, false, 1, 4);
+    }
+
+    @Test
     void getHistory_shouldEmitIdeationContractVersionOnlyOnCommonItem() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID commonId = UUID.randomUUID();
         UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
-        CombinedHistoryItemResponse.CommonHistory common = new CombinedHistoryItemResponse.CommonHistory(
+        CombinedHistoryItemResponse.CommonHistory legacyCommon = new CombinedHistoryItemResponse.CommonHistory(
                 commonId, "Reference idea", List.of(UUID.randomUUID()), List.of(UUID.randomUUID()), List.of(),
                 List.of("YOUTUBE"), com.java.bukae.project.entity.CommonReferenceAnalysisStatus.COMPLETED, null,
                 LocalDateTime.now(), LocalDateTime.now(), List.of(), null,
                 com.java.bukae.project.entity.CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1);
-        given(historyService.getHistory(userId, null, ProjectHistorySort.NEWEST, 0, 20))
+        CombinedHistoryItemResponse.CommonHistory metadataCommon = new CombinedHistoryItemResponse.CommonHistory(
+                commonId, "Reference idea", legacyCommon.sourceIds(), legacyCommon.referenceAnalysisIds(), List.of(),
+                List.of("YOUTUBE"), com.java.bukae.project.entity.CommonReferenceAnalysisStatus.COMPLETED, null,
+                LocalDateTime.now(), LocalDateTime.now(), List.of(), null,
+                com.java.bukae.project.entity.CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1, "memo");
+        given(historyService.getHistory(userId, null, ProjectHistorySort.NEWEST,
+                null, null, false, 0, 20))
                 .willReturn(new CombinedHistoryPageResponse(List.of(new CombinedHistoryItemResponse(
                         CombinedHistoryItemResponse.ItemType.COMMON, commonId, "COMPLETED", LocalDateTime.now(),
-                        null, null, common)), 0, 20, 1, 1, false, false));
+                        null, null, legacyCommon)), 0, 20, 1, 1, false, false));
+        given(historyService.getHistory(userId, null, ProjectHistorySort.NEWEST,
+                null, null, true, 0, 20))
+                .willReturn(new CombinedHistoryPageResponse(List.of(new CombinedHistoryItemResponse(
+                        CombinedHistoryItemResponse.ItemType.COMMON, commonId, "COMPLETED", LocalDateTime.now(),
+                        null, null, metadataCommon)), 0, 20, 1, 1, false, false));
 
         mockMvc.perform(get("/api/v1/history")
                         .param("size", "20")
@@ -196,7 +229,16 @@ class HistoryControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].common.contractVersion")
                         .value(com.java.bukae.project.entity.CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1))
-                .andExpect(jsonPath("$.items[0].common.selectedReferences").doesNotExist());
+                .andExpect(jsonPath("$.items[0].common.selectedReferences").doesNotExist())
+                .andExpect(jsonPath("$.items[0].common.memo").doesNotExist());
+
+        mockMvc.perform(get("/api/v1/history")
+                        .param("size", "20")
+                        .param("includeMetadata", "true")
+                        .with(authentication(new UsernamePasswordAuthenticationToken(
+                                principal, null, principal.getAuthorities()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].common.memo").value("memo"));
     }
 
     @Test

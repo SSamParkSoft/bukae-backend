@@ -100,7 +100,7 @@ class HistoryServiceTest {
         given(projectRetentionFeatureGate.enforcementEnabled()).willReturn(false);
         given(applicationClock.instant()).willReturn(Instant.parse("2026-08-01T03:00:00Z"));
         given(projectRepository.findCombinedHistory(
-                userId, "YOUTUBE", "OLDEST", false, now, pageRequest
+                userId, "YOUTUBE", "OLDEST", null, null, false, now, pageRequest
         )).willReturn(new PageImpl<>(List.of(projectRow, referenceRow), pageRequest, 7));
         given(projectRepository.findAllById(List.of(projectId))).willReturn(List.of(project));
         given(projectHistoryItemMapper.toResponse(project)).willReturn(projectResponse);
@@ -128,7 +128,7 @@ class HistoryServiceTest {
                 .containsExactlyElementsOf(List.of(categoryA, categoryB).stream().sorted().toList());
         assertThat(response.items().get(1).reference().failure()).isNull();
         verify(projectRepository).findCombinedHistory(
-                userId, "YOUTUBE", "OLDEST", false, now, pageRequest
+                userId, "YOUTUBE", "OLDEST", null, null, false, now, pageRequest
         );
     }
 
@@ -150,7 +150,7 @@ class HistoryServiceTest {
         given(projectRetentionFeatureGate.enforcementEnabled()).willReturn(false);
         given(applicationClock.instant()).willReturn(Instant.parse("2026-09-01T03:00:00Z"));
         PageRequest pageRequest = PageRequest.of(0, 20);
-        given(projectRepository.findCombinedHistory(userId, null, "NEWEST", false, now, pageRequest))
+        given(projectRepository.findCombinedHistory(userId, null, "NEWEST", null, null, false, now, pageRequest))
                 .willReturn(new PageImpl<>(List.of(referenceRow), pageRequest, 1));
         given(projectRepository.findAllById(List.of())).willReturn(List.of());
 
