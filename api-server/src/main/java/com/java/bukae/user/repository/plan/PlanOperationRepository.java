@@ -15,6 +15,13 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface PlanOperationRepository extends JpaRepository<PlanOperation, UUID> {
+    java.util.List<PlanOperation> findTop20ByResourceTypeAndStatusOrderByAdmittedAtAsc(
+            com.java.bukae.user.entity.plan.PlanResourceType resourceType, PlanOperationStatus status);
+
+    java.util.List<PlanOperation> findByUserIdAndResourceTypeAndResourceIdAndStatus(
+            UUID userId, com.java.bukae.user.entity.plan.PlanResourceType resourceType,
+            UUID resourceId, PlanOperationStatus status);
+
     Optional<PlanOperation> findByOperationId(UUID operationId);
 
     Optional<PlanOperation> findByUserIdAndIdempotencyKey(UUID userId, String idempotencyKey);

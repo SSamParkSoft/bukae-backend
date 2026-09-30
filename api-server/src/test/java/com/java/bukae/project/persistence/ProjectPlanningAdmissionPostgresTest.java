@@ -28,9 +28,6 @@ import com.java.bukae.project.repository.PlanningSessionRepository;
 import com.java.bukae.project.repository.ProductFactSheetRepository;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
-import com.java.bukae.project.runtime.BenchmarkExecutionContextAssembler;
-import com.java.bukae.project.runtime.GenerationExecutionContextAssembler;
-import com.java.bukae.project.runtime.PlanningExecutionContextAssembler;
 import com.java.bukae.project.runtime.ProjectRuntimeInternalService;
 import com.java.bukae.project.service.ProjectRetentionGuard;
 import com.java.bukae.project.service.ProjectRetentionSnapshotService;
@@ -90,8 +87,8 @@ import static org.mockito.BDDMockito.given;
         JpaConfig.class,
         AccountLifecycleFence.class,
         PlanAccessService.class,
-        PlanningExecutionContextAssembler.class,
-        ProjectRuntimeInternalService.class
+        ProjectRuntimeInternalService.class,
+        com.java.bukae.project.workflow.ProjectWorkflowOutboxService.class
 })
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @Timeout(value = 20, unit = TimeUnit.SECONDS)
@@ -124,11 +121,11 @@ class ProjectPlanningAdmissionPostgresTest {
     @Autowired PlanResourceGrantRepository grants;
     @Autowired PlanOperationRepository operations;
     @Autowired PlanAccessService planAccess;
+    @Autowired com.java.bukae.project.workflow.ProjectWorkflowOutboxService retiredOutbox;
+    @Autowired com.java.bukae.project.repository.ProjectWorkflowOutboxRepository outboxes;
 
     @MockitoBean CurrentSubscriptionStateService subscriptionStateService;
     @MockitoBean Clock applicationClock;
-    @MockitoBean BenchmarkExecutionContextAssembler benchmarkExecutionContextAssembler;
-    @MockitoBean GenerationExecutionContextAssembler generationExecutionContextAssembler;
     @MockitoBean ProductEventRecorder productEventRecorder;
     @MockitoBean ProjectRetentionSnapshotService projectRetentionSnapshotService;
     @MockitoBean ProjectRetentionGuard projectRetentionGuard;
@@ -181,38 +178,68 @@ class ProjectPlanningAdmissionPostgresTest {
     }
 
     @Test
-    void concurrentContextFetchesCreateOnePlanningSessionAndOperation() throws Exception {
-        var pool = Executors.newFixedThreadPool(2);
-        var start = new CyclicBarrier(2);
-        try {
-            Callable<UUID> fetch = () -> {
-                start.await();
-                return runtime.getPlanningExecutionContext(projectId).planningSessionId();
-            };
-            var results = pool.invokeAll(List.of(fetch, fetch));
-            UUID first = results.get(0).get();
-            UUID second = results.get(1).get();
+    void dispatchedLegacyWorkSettlesPlanAndRemovesWithdrawalBlockerIdempotently() {
+        UUID userId = projectUserId();
+        var operation = operations.saveAndFlush(com.java.bukae.user.entity.plan.PlanOperation.builder()
+                .operationId(UUID.randomUUID()).userId(userId).operationType(PlanOperationType.PROJECT_START)
+                .resourceType(PlanResourceType.PROJECT).resourceId(projectId).status(PlanOperationStatus.IN_FLIGHT)
+                .accessBasis(com.java.bukae.user.entity.plan.PlanAccessBasis.PRO)
+                .admittedAt(LocalDateTime.now()).build());
+        var outbox = com.java.bukae.project.entity.ProjectWorkflowOutbox.pending(projectId,
+                com.java.bukae.project.entity.ProjectWorkflowOutboxSignalType.START_PROJECT, UUID.randomUUID().toString(), Map.of());
+        outbox.markDispatching(); outbox.markDispatched(); outboxes.saveAndFlush(outbox);
+        assertThat(planAccess.hasInFlight(userId)).isTrue();
+        retiredOutbox.dispatchDueOutbox();
+        var completedAt = operations.findByOperationId(operation.getOperationId()).orElseThrow().getCompletedAt();
+        assertThat(planAccess.hasInFlight(userId)).isFalse();
+        assertThat(outboxes.existsDispatchingByUserId(userId)).isFalse();
+        assertThat(projects.findById(projectId).orElseThrow().getStatus()).isEqualTo(ProjectStatus.FAILED);
+        assertThat(outboxes.findById(outbox.getOutboxId()).orElseThrow().getStatus())
+                .isEqualTo(com.java.bukae.project.entity.ProjectWorkflowOutboxStatus.DISPATCHED);
+        retiredOutbox.dispatchDueOutbox();
+        assertThat(operations.findByOperationId(operation.getOperationId()).orElseThrow().getCompletedAt()).isEqualTo(completedAt);
+    }
 
-            assertThat(second).isEqualTo(first);
-            assertThat(planningSessions.findAll())
-                    .filteredOn(session -> session.getProjectId().equals(projectId))
-                    .hasSize(1);
-            assertThat(operations.findByOperationId(first)).isPresent();
-        } finally {
-            pool.shutdownNow();
+    @Test
+    void retirementRepositoryQueriesExcludeCurrentReferenceAndIdeationWork() {
+        UUID userId = projectUserId();
+        for (var resource : List.of(PlanResourceType.REFERENCE_ANALYSIS, PlanResourceType.IDEATION)) {
+            operations.saveAndFlush(com.java.bukae.user.entity.plan.PlanOperation.builder()
+                    .operationId(UUID.randomUUID()).userId(userId).operationType(PlanOperationType.PROJECT_START)
+                    .resourceType(resource).resourceId(projectId).status(PlanOperationStatus.IN_FLIGHT)
+                    .accessBasis(com.java.bukae.user.entity.plan.PlanAccessBasis.PRO)
+                    .admittedAt(LocalDateTime.now()).build());
+        }
+        retiredOutbox.dispatchDueOutbox();
+        assertThat(operations.findByUserIdAndResourceTypeAndResourceIdAndStatus(userId,
+                PlanResourceType.PROJECT, projectId, PlanOperationStatus.IN_FLIGHT)).isEmpty();
+        for (var resource : List.of(PlanResourceType.REFERENCE_ANALYSIS, PlanResourceType.IDEATION)) {
+            assertThat(operations.findByUserIdAndResourceTypeAndResourceIdAndStatus(userId,
+                    resource, projectId, PlanOperationStatus.IN_FLIGHT)).hasSize(1);
         }
     }
 
     @Test
+    void retiredPlanningContextNeverAdmitsOrCreatesSession() {
+        long sessions = planningSessions.count(), operationCount = operations.count();
+        assertRetired(() -> runtime.getPlanningExecutionContext(projectId));
+        assertThat(planningSessions.count()).isEqualTo(sessions);
+        assertThat(operations.count()).isEqualTo(operationCount);
+    }
+
+    @Test
     void planningTerminalWinnerCannotBeReversedByLateCallback() {
-        UUID succeededId = runtime.getPlanningExecutionContext(projectId).planningSessionId();
+        PlanningSession initial = planningSessions.saveAndFlush(PlanningSession.create(projectId, "stored"));
+        UUID succeededId = initial.getPlanningSessionId();
+        planAccess.admit(projectUserId(), PlanOperationType.PLANNING, succeededId,
+                PlanResourceType.PROJECT, projectId, true);
         PlanningSession succeeded = planningSessions.findById(succeededId).orElseThrow();
         succeeded.updateStatus(PlanningStatus.READY_FOR_APPROVAL);
         planningSessions.saveAndFlush(succeeded);
         planAccess.complete(projectUserId(), succeededId);
 
         runtime.recordProjectFailure(projectId, planningFailure(succeeded));
-        runtime.upsertPlanningResult(projectId, planningResult(succeeded));
+        assertRetired(() -> runtime.upsertPlanningResult(projectId, planningResult(succeeded)));
 
         assertThat(planningSessions.findById(succeededId).orElseThrow().getStatus())
                 .isEqualTo(PlanningStatus.READY_FOR_APPROVAL);
@@ -226,7 +253,7 @@ class ProjectPlanningAdmissionPostgresTest {
         planningSessions.saveAndFlush(failed);
         planAccess.fail(projectUserId(), failed.getPlanningSessionId());
 
-        runtime.upsertPlanningResult(projectId, planningResult(failed));
+        assertRetired(() -> runtime.upsertPlanningResult(projectId, planningResult(failed)));
 
         assertThat(planningSessions.findById(failed.getPlanningSessionId()).orElseThrow().getStatus())
                 .isEqualTo(PlanningStatus.FAILED);
@@ -260,7 +287,7 @@ class ProjectPlanningAdmissionPostgresTest {
         preparations.saveAndFlush(failed);
         planAccess.fail(userId, failed.getPreparationId());
 
-        runtime.completeReferenceTemplatePreparation(projectId, failed.getPreparationId(), templateSuccess());
+        assertRetired(() -> runtime.completeReferenceTemplatePreparation(projectId, failed.getPreparationId(), templateSuccess()));
 
         assertThat(preparations.findById(failed.getPreparationId()).orElseThrow().getStatus())
                 .isEqualTo(ReferenceTemplatePreparationStatus.FAILED);
@@ -283,10 +310,16 @@ class ProjectPlanningAdmissionPostgresTest {
         failed.markFailed("winner", "failed", Map.of());
         benchmarkSubmissions.saveAndFlush(failed);
 
-        runtime.completeBenchmarkAnalysis(projectId, benchmarkSuccess(failed.getBenchmarkSubmissionId()));
+        assertRetired(() -> runtime.completeBenchmarkAnalysis(projectId, benchmarkSuccess(failed.getBenchmarkSubmissionId())));
 
         assertThat(benchmarkSubmissions.findById(failed.getBenchmarkSubmissionId()).orElseThrow().getStatus())
                 .isEqualTo(BenchmarkSubmissionStatus.FAILED);
+    }
+
+    private void assertRetired(org.assertj.core.api.ThrowableAssert.ThrowingCallable action) {
+        org.assertj.core.api.Assertions.assertThatThrownBy(action)
+                .isInstanceOfSatisfying(com.java.bukae.exception.BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(com.java.bukae.exception.ErrorCode.PROJECT_EXECUTION_RETIRED));
     }
 
     private UUID projectUserId() {

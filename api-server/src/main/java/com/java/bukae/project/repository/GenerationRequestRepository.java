@@ -34,7 +34,7 @@ public interface GenerationRequestRepository extends JpaRepository<GenerationReq
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<GenerationRequest> findForUpdateByGenerationRequestIdAndProjectId(UUID generationRequestId, UUID projectId);
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    // Native SQL already supplies FOR UPDATE; Hibernate cannot apply JPA lock mode to native queries.
     @Query(value = "select * from generation_requests where project_id = :projectId order by created_at desc limit 1 for update", nativeQuery = true)
     Optional<GenerationRequest> findLatestByProjectIdForUpdate(@Param("projectId") UUID projectId);
 }

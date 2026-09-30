@@ -17,30 +17,15 @@ import com.java.bukae.project.dto.internal.response.PlanningExecutionContextResp
 import com.java.bukae.project.dto.internal.response.PlanningResultPersistenceResponse;
 import com.java.bukae.project.dto.internal.response.ReferenceTemplatePreparationExecutionContextResponse;
 import com.java.bukae.project.dto.internal.response.ProjectFailureRecordResponse;
-import com.java.bukae.project.entity.BenchmarkAnalysisView;
-import com.java.bukae.project.dto.response.GeneratedArtifactResponse;
-import com.java.bukae.project.entity.BenchmarkAnalysis;
-import com.java.bukae.project.entity.BenchmarkAnalysisStatus;
 import com.java.bukae.project.entity.BenchmarkSubmission;
 import com.java.bukae.project.entity.BenchmarkSubmissionStatus;
-import com.java.bukae.project.entity.BenchmarkTranscriptUnitTrace;
-import com.java.bukae.project.entity.BriefStatus;
-import com.java.bukae.project.entity.BriefVersion;
-import com.java.bukae.project.entity.BriefView;
-import com.java.bukae.project.entity.ContentCategory;
-import com.java.bukae.project.entity.GeneratedArtifact;
-import com.java.bukae.project.entity.GeneratedArtifactType;
 import com.java.bukae.project.entity.GenerationRequest;
 import com.java.bukae.project.entity.GenerationStatus;
 import com.java.bukae.project.entity.GenerationView;
-import com.java.bukae.project.entity.IntakeSubmission;
-import com.java.bukae.project.entity.PlanningMessage;
 import com.java.bukae.project.entity.PlanningSession;
 import com.java.bukae.project.entity.PlanningStatus;
 import com.java.bukae.project.entity.PlanningView;
-import com.java.bukae.project.entity.ProductFactSheet;
 import com.java.bukae.project.entity.Project;
-import com.java.bukae.project.entity.ProjectCurrentStep;
 import com.java.bukae.project.entity.ProjectEvent;
 import com.java.bukae.project.entity.ProjectEventType;
 import com.java.bukae.project.entity.ProjectRuntimeCallbackReceipt;
@@ -70,8 +55,6 @@ import com.java.bukae.project.repository.ReferenceTemplatePreparationRepository;
 import com.java.bukae.project.service.ProjectRetentionSnapshotService;
 import com.java.bukae.project.service.ProjectRetentionGuard;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
-import com.java.bukae.user.entity.plan.PlanOperationType;
-import com.java.bukae.user.entity.plan.PlanResourceType;
 import com.java.bukae.user.service.plan.PlanAccessService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -90,7 +73,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.UUID;
 
 @Slf4j
@@ -117,662 +99,74 @@ public class ProjectRuntimeInternalService {
     private final ProjectEventRepository projectEventRepository;
     private final ProjectRuntimeCallbackReceiptRepository callbackReceiptRepository;
     private final BenchmarkSubmissionRepository benchmarkSubmissionRepository;
-    private final BenchmarkAnalysisRepository benchmarkAnalysisRepository;
-    private final BenchmarkAnalysisViewRepository benchmarkAnalysisViewRepository;
-    private final BenchmarkTranscriptUnitTraceRepository benchmarkTranscriptUnitTraceRepository;
-    private final IntakeSubmissionRepository intakeSubmissionRepository;
-    private final ProductFactSheetRepository productFactSheetRepository;
     private final PlanningSessionRepository planningSessionRepository;
-    private final PlanningMessageRepository planningMessageRepository;
     private final PlanningViewRepository planningViewRepository;
-    private final BriefVersionRepository briefVersionRepository;
-    private final BriefViewRepository briefViewRepository;
     private final GenerationRequestRepository generationRequestRepository;
-    private final GeneratedArtifactRepository generatedArtifactRepository;
     private final GenerationViewRepository generationViewRepository;
     private final ReferenceTemplatePreparationRepository referenceTemplatePreparationRepository;
-    private final BenchmarkExecutionContextAssembler benchmarkExecutionContextAssembler;
-    private final PlanningExecutionContextAssembler planningExecutionContextAssembler;
-    private final GenerationExecutionContextAssembler generationExecutionContextAssembler;
     private final ProductEventRecorder productEventRecorder;
     private final PlanAccessService planAccessService;
     private final AccountLifecycleFence lifecycleFence;
-    private final ProjectRetentionSnapshotService projectRetentionSnapshotService;
     private final ProjectRetentionGuard projectRetentionGuard;
     @Autowired(required = false)
     private GenerationTimeoutMetrics generationTimeoutMetrics;
 
+    /** Terminal cleanup only; legacy execution contexts and success callbacks stay closed. */
+    @Transactional
+    public void retireProjectExecution(UUID projectId) {
+        Project project = findProjectForUpdateWithActiveOwner(projectId);
+        if (project.getStatus() != ProjectStatus.COMPLETED
+                && project.getStatus() != ProjectStatus.CANCELLED
+                && project.getStatus() != ProjectStatus.FAILED) {
+            project.markFailed("PROJECT_EXECUTION_RETIRED", "기존 프로젝트 실행 기능이 종료되었습니다.");
+            projectRepository.save(project);
+            ProjectView view = projectViewRepository.findById(projectId).orElseGet(() -> ProjectView.from(project));
+            view.syncFromProject(project);
+            projectViewRepository.save(view);
+        }
+        generationRequestRepository.findLatestByProjectIdForUpdate(projectId)
+                .filter(item -> item.getStatus() != GenerationStatus.COMPLETED
+                        && item.getStatus() != GenerationStatus.FAILED && item.getStatus() != GenerationStatus.CANCELLED)
+                .ifPresent(item -> item.markFailed("PROJECT_EXECUTION_RETIRED", "기존 프로젝트 실행 기능이 종료되었습니다."));
+        planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
+                .filter(item -> item.getStatus() != PlanningStatus.APPROVED
+                        && item.getStatus() != PlanningStatus.READY_FOR_APPROVAL
+                        && item.getStatus() != PlanningStatus.FAILED && item.getStatus() != PlanningStatus.CANCELLED)
+                .ifPresent(item -> item.updateStatus(PlanningStatus.FAILED));
+        referenceTemplatePreparationRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
+                .filter(item -> item.getStatus() == ReferenceTemplatePreparationStatus.QUEUED
+                        || item.getStatus() == ReferenceTemplatePreparationStatus.PREPARING)
+                .ifPresent(item -> item.markFailed("PROJECT_EXECUTION_RETIRED", "기존 프로젝트 실행 기능이 종료되었습니다."));
+    }
+
     public BenchmarkExecutionContextResponse getBenchmarkExecutionContext(UUID projectId) {
-        Project project = findProject(projectId);
-        projectRetentionGuard.requireAccessible(project);
-        planAccessService.requireAdmitted(project.getUserId(), projectId);
-        BenchmarkSubmission submission = benchmarkSubmissionRepository.findTopByProjectIdOrderBySubmittedAtDesc(projectId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark submission을 찾을 수 없습니다."));
-        return benchmarkExecutionContextAssembler.assemble(project, submission);
+        throw new BusinessException(ErrorCode.PROJECT_EXECUTION_RETIRED);
     }
 
     @Transactional
     public void completeBenchmarkAnalysis(UUID projectId, BenchmarkAnalysisCompleteRequest request) {
-        Project project = findProjectForUpdateWithActiveOwner(projectId);
-        if (!projectRetentionGuard.allowRuntimeWrite(project)) {
-            log.info("만료 프로젝트의 benchmark analysis 완료 콜백을 무시합니다: project_id={}", projectId);
-            return;
-        }
-        if (project.getStatus() == ProjectStatus.CANCELLED || project.getStatus() == ProjectStatus.FAILED) {
-            log.info("종료된 프로젝트의 benchmark analysis 완료를 무시합니다: project_id={} status={}",
-                    projectId, project.getStatus());
-            return;
-        }
-        BenchmarkSubmission submission = benchmarkSubmissionRepository.findForUpdateByBenchmarkSubmissionIdAndProjectId(
-                        request.benchmarkSubmissionId(), projectId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark submission을 찾을 수 없습니다."));
-        if (submission.getStatus() == BenchmarkSubmissionStatus.FAILED) {
-            log.info("실패 정산된 benchmark 완료 콜백을 무시합니다: project_id={} benchmark_submission_id={}",
-                    projectId, submission.getBenchmarkSubmissionId());
-            return;
-        }
-        planAccessService.requireAdmitted(project.getUserId(), projectId);
-        if (!claimRuntimeCallback(
-                projectId,
-                "benchmark_complete",
-                benchmarkCompleteIdempotencyKey(projectId, request),
-                Map.of(
-                        "benchmarkSubmissionId", request.benchmarkSubmissionId().toString(),
-                            "analysisVersion", defaultIfBlank(request.analysisVersion(), DEFAULT_BENCHMARK_ANALYSIS_VERSION)
-                )
-        )) {
-            log.info("중복 benchmark analysis 완료 receipt를 무시합니다: project_id={} benchmark_submission_id={}",
-                    projectId, request.benchmarkSubmissionId());
-            return;
-        }
-        if (isDuplicateBenchmarkCompletion(project, submission)) {
-            log.info("중복 benchmark analysis 완료 콜백을 무시합니다: project_id={} benchmark_submission_id={}",
-                    projectId, submission.getBenchmarkSubmissionId());
-            return;
-        }
-
-        Map<String, Object> analysisRawPayload = sanitizedBenchmarkAnalysisRawPayload(request.analysisRawPayload());
-        Map<String, Object> transcriptUnitTracePayload = objectMap(
-                request.analysisRawPayload() != null
-                        ? request.analysisRawPayload().get(BENCHMARK_TRANSCRIPT_UNIT_TRACE_KEY)
-                        : null
-        );
-        submission.updateSourceDuration(benchmarkDurationSec(analysisRawPayload));
-
-        BenchmarkAnalysis analysis = BenchmarkAnalysis.builder()
-                .benchmarkAnalysisId(UUID.randomUUID())
-                .projectId(projectId)
-                .benchmarkSubmissionId(submission.getBenchmarkSubmissionId())
-                .analysisVersion(hasText(request.analysisVersion()) ? request.analysisVersion().trim() : DEFAULT_BENCHMARK_ANALYSIS_VERSION)
-                .status(BenchmarkAnalysisStatus.COMPLETED)
-                .videoTypeGuess(parseCategoryOrNull(request.videoTypeGuess()))
-                .hookSummary(trimToNull(request.hookSummary()))
-                .editPace(trimToNull(request.editPace()))
-                .subtitleStyleSummary(trimToNull(request.subtitleStyleSummary()))
-                .narrationStyleSummary(trimToNull(request.narrationStyleSummary()))
-                .persuasionStructureSummary(trimToNull(request.persuasionStructureSummary()))
-                .targetAudienceGuess(trimToNull(request.targetAudienceGuess()))
-                .adaptableElements(safeStringList(request.adaptableElements()))
-                .doNotCopyElements(safeStringList(request.doNotCopyElements()))
-                .benchmarkProfile(copyMap(request.benchmarkProfile()))
-                .benchmarkDna(copyMap(request.benchmarkDna()))
-                .riskReport(copyMap(request.riskReport()))
-                .analysisRawPayload(analysisRawPayload)
-                .completedAt(LocalDateTime.now())
-                .build();
-        benchmarkAnalysisRepository.save(analysis);
-        persistTranscriptUnitTrace(analysis, transcriptUnitTracePayload);
-
-        BenchmarkAnalysisView benchmarkAnalysisView = benchmarkAnalysisViewRepository.findById(projectId)
-                .orElseGet(() -> BenchmarkAnalysisView.create(projectId));
-        benchmarkAnalysisView.update(analysis);
-        benchmarkAnalysisViewRepository.save(benchmarkAnalysisView);
-
-        submission.updateStatus(BenchmarkSubmissionStatus.COMPLETED);
-        benchmarkSubmissionRepository.save(submission);
-
-        project.updateStatus(ProjectStatus.INTAKE_READY, ProjectCurrentStep.INTAKE_FORM);
-        projectRepository.save(project);
-
-        ProjectView projectView = projectViewRepository.findById(projectId)
-                .orElseGet(() -> ProjectView.from(project));
-        projectView.syncFromProject(project);
-        projectView.clearFailure();
-        projectView.updateSummaries(null, null, "분석이 완료되었습니다. 기획 프리세팅을 입력해 주세요.");
-        projectViewRepository.save(projectView);
-
-        projectEventRepository.save(ProjectEvent.create(
-                projectId,
-                ProjectEventType.BENCHMARK_ANALYSIS_COMPLETED,
-                "벤치마크 분석이 완료되었습니다.",
-                Map.of(
-                        "benchmarkAnalysisId", analysis.getBenchmarkAnalysisId().toString(),
-                        "analysisVersion", analysis.getAnalysisVersion()
-                )
-        ));
-        recordProjectEventAfterCommit(
-                "benchmark:analysis_complete",
-                project.getUserId(),
-                projectId,
-                project.getCurrentStep().name(),
-                project.getCategory() != null ? project.getCategory().canonicalName() : null,
-                Map.of(
-                        "benchmark_analysis_id", analysis.getBenchmarkAnalysisId().toString(),
-                        "analysis_version", analysis.getAnalysisVersion(),
-                        "cache_hit", false
-                )
-        );
-        logOperationalStageEvent(
-                "stage.completed",
-                "benchmark.result.persist",
-                projectId,
-                submission.getBenchmarkSubmissionId().toString(),
-                null,
-                null,
-                null,
-                null
-        );
+        throw new BusinessException(ErrorCode.PROJECT_EXECUTION_RETIRED);
     }
 
     @Transactional
     public PlanningExecutionContextResponse getPlanningExecutionContext(UUID projectId) {
-        Project project = findProject(projectId);
-        projectRetentionGuard.requireAccessible(project);
-        lifecycleFence.lockActive(project.getUserId());
-        BenchmarkAnalysis benchmarkAnalysis = benchmarkAnalysisRepository.findTopByProjectIdAndStatusOrderByCompletedAtDesc(
-                        projectId,
-                        BenchmarkAnalysisStatus.COMPLETED
-                )
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark analysis를 찾을 수 없습니다."));
-        IntakeSubmission intakeSubmission = intakeSubmissionRepository.findTopByProjectIdOrderByVersionNoDesc(projectId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "intake submission을 찾을 수 없습니다."));
-        ProductFactSheet factSheet = productFactSheetRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "product fact sheet를 찾을 수 없습니다."));
-        PlanningSession planningSession = planningSessionRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
-                .orElse(null);
-        boolean newPlanningSession = planningSession == null;
-        if (newPlanningSession) {
-            planningSession = PlanningSession.create(projectId, "initial");
-        }
-        planAccessService.admit(
-                project.getUserId(),
-                PlanOperationType.PLANNING,
-                planningSession.getPlanningSessionId(),
-                PlanResourceType.PROJECT,
-                projectId,
-                true
-        );
-        if (newPlanningSession) {
-            planningSession = planningSessionRepository.save(planningSession);
-        }
-        PlanningView planningView = planningViewRepository.findById(projectId).orElse(null);
-        BriefVersion latestBrief = briefVersionRepository.findTopByProjectIdOrderByVersionNoDesc(projectId)
-                .orElse(null);
-        ReferenceTemplatePreparation referenceTemplatePreparation = referenceTemplatePreparationRepository
-                .findTopByProjectIdAndBenchmarkAnalysisIdAndStatusInOrderByCreatedAtDesc(
-                        projectId,
-                        benchmarkAnalysis.getBenchmarkAnalysisId(),
-                        List.of(ReferenceTemplatePreparationStatus.COMPLETED)
-                )
-                .orElse(null);
-        return planningExecutionContextAssembler.assemble(
-                project,
-                benchmarkAnalysis,
-                intakeSubmission,
-                factSheet,
-                planningView,
-                planningSession,
-                latestBrief,
-                referenceTemplatePreparation
-        );
+        throw new BusinessException(ErrorCode.PROJECT_EXECUTION_RETIRED);
     }
 
     @Transactional
     public PlanningResultPersistenceResponse upsertPlanningResult(UUID projectId, PlanningResultUpsertRequest request) {
-        Project project = findProjectForUpdateWithActiveOwner(projectId);
-        if (!projectRetentionGuard.allowRuntimeWrite(project)) {
-            log.info("만료 프로젝트의 planning result 콜백을 무시합니다: project_id={}", projectId);
-            return ignoredPlanningResponse("PROJECT_EXPIRED", project, null, request);
-        }
-        if (isCancelled(project)) {
-            log.info("취소된 프로젝트의 planning result upsert를 무시합니다: project_id={}", projectId);
-            return ignoredPlanningResponse("PROJECT_CANCELLED", project, null, request);
-        }
-        PlanningSession session = resolvePlanningSession(projectId, request.planningSessionId(), request.planningMode(), request.attemptId());
-        if (isStalePlanningAttempt(projectId, session, request.attemptId())) {
-            log.warn("stale planning result callback ignored: project_id={} planning_session_id={} callback_attempt_id={} active_attempt_id={} planning_mode={} planning_status={}",
-                    projectId,
-                    session.getPlanningSessionId(),
-                    request.attemptId(),
-                    session.getActiveAttemptId(),
-                    request.planningMode(),
-                    request.planningStatus());
-            return ignoredPlanningResponse("STALE_ATTEMPT", project, session, request);
-        }
-        if (session.getStatus() == PlanningStatus.READY_FOR_APPROVAL
-                || session.getStatus() == PlanningStatus.APPROVED
-                || session.getStatus() == PlanningStatus.FAILED
-                || session.getStatus() == PlanningStatus.CANCELLED) {
-            log.info("종료된 planning session의 result 콜백을 무시합니다: project_id={} planning_session_id={} status={}",
-                    projectId, session.getPlanningSessionId(), session.getStatus());
-            return ignoredPlanningResponse("NOOP_TERMINAL", project, session, request);
-        }
-        planAccessService.requireAdmitted(project.getUserId(), session.getPlanningSessionId());
-        PlanningStatus planningStatus = parsePlanningStatus(request.planningStatus());
-        Map<String, Object> planningArtifacts = copyMap(request.planningArtifacts());
-        Map<String, Object> planningSurface = objectMap(planningArtifacts.get("planning_surface"));
-        Map<String, Object> detailGapState = resolveDetailGapState(planningArtifacts, planningSurface);
-        if (!claimRuntimeCallback(
-                projectId,
-                "planning_result",
-                planningResultIdempotencyKey(projectId, session, planningStatus, request, planningArtifacts),
-                Map.of(
-                        "planningSessionId", session.getPlanningSessionId().toString(),
-                        "planningMode", defaultIfBlank(request.planningMode(), "initial"),
-                        "planningStatus", planningStatus.name()
-                )
-        )) {
-            log.info("중복 planning result receipt를 무시합니다: project_id={} planning_session_id={} planning_status={}",
-                    projectId, session.getPlanningSessionId(), planningStatus);
-            return ignoredPlanningResponse("DUPLICATE_RECEIPT", project, session, request);
-        }
-        PlanningView existingPlanningView = planningViewRepository.findById(projectId).orElse(null);
-        BriefVersion latestBrief = briefVersionRepository.findTopByProjectIdOrderByVersionNoDesc(projectId).orElse(null);
-        log.info("planning result upsert 수신: project_id={} planning_session_id={} planning_mode={} planning_status={} ready_for_approval={} question_count={} artifact_keys={} ready_to_finalize={} detail_sufficient={} next_slot={}",
-                projectId,
-                session.getPlanningSessionId(),
-                defaultIfBlank(request.planningMode(), "initial"),
-                planningStatus,
-                request.readyForApproval(),
-                request.clarifyingQuestions() != null ? request.clarifyingQuestions().size() : 0,
-                planningArtifacts.keySet(),
-                booleanTraceValue(planningSurface.get("ready_to_finalize"), planningArtifacts.get("ready_to_finalize")),
-                booleanTraceValue(detailGapState.get("is_sufficient"), detailGapState.get("isSufficient")),
-                traceObjectValue(detailGapState.getOrDefault("next_slot", detailGapState.get("nextSlot"))));
-        if (isDuplicatePlanningResult(project, session, planningStatus, request, planningArtifacts, existingPlanningView, latestBrief)) {
-            log.info("중복 planning result upsert를 무시합니다: project_id={} planning_session_id={} planning_status={}",
-                    projectId, session.getPlanningSessionId(), planningStatus);
-            return ignoredPlanningResponse("DUPLICATE_RESULT", project, session, request);
-        }
-        session.updatePlanningMode(hasText(request.planningMode()) ? request.planningMode().trim() : "initial");
-        session.updateStatus(planningStatus);
-        session.updateSummary(trimToNull(request.latestSummary()));
-        planningSessionRepository.save(session);
-        if (planningStatus == PlanningStatus.READY_FOR_APPROVAL || planningStatus == PlanningStatus.APPROVED) {
-            planAccessService.complete(project.getUserId(), session.getPlanningSessionId());
-        }
-
-        if (hasText(request.assistantMessage())) {
-            String assistantMessageType = request.clarifyingQuestions() != null && !request.clarifyingQuestions().isEmpty()
-                    ? "clarifying_question"
-                    : "system_summary";
-            planningMessageRepository.save(PlanningMessage.create(
-                    session.getPlanningSessionId(),
-                    projectId,
-                    "assistant",
-                    assistantMessageType,
-                    request.assistantMessage().trim(),
-                    buildAssistantMessagePayload(request, assistantMessageType)
-            ));
-        }
-
-        PlanningView planningView = existingPlanningView != null
-                ? existingPlanningView
-                : PlanningView.create(projectId, session.getPlanningSessionId());
-        planningView.update(
-                session.getPlanningSessionId(),
-                planningStatus,
-                trimToNull(request.latestSummary()),
-                safeListOfMaps(request.candidateAngles()),
-                safeListOfMaps(request.decisionCards()),
-                safeListOfMaps(request.clarifyingQuestions()),
-                copyMap(request.canonicalSlotState()),
-                planningArtifacts
-        );
-        planningView.updateActiveAttempt(resolveAttemptId(request.attemptId(), session));
-        planningViewRepository.save(planningView);
-
-        BriefVersion briefVersion = upsertBriefVersion(projectId, session, request, planningStatus);
-        boolean finalizedPlanning = hasText(request.planningMode())
-                && "finalize".equalsIgnoreCase(request.planningMode().trim());
-        boolean internallyApprovedFinalBrief = finalizedPlanning
-                && (request.readyForApproval() || planningStatus == PlanningStatus.READY_FOR_APPROVAL)
-                && approveFinalBriefInternally(project, session, briefVersion);
-        if (internallyApprovedFinalBrief) {
-            project.updateStatus(ProjectStatus.BRIEF_APPROVED, ProjectCurrentStep.GENERATION);
-        } else if (finalizedPlanning && (request.readyForApproval() || planningStatus == PlanningStatus.READY_FOR_APPROVAL)) {
-            project.updateStatus(ProjectStatus.BRIEF_REVIEW_READY, ProjectCurrentStep.BRIEF_REVIEW);
-        } else {
-            project.updateStatus(ProjectStatus.PLANNING_IN_PROGRESS, ProjectCurrentStep.PLANNING);
-        }
-        BriefView briefView = briefViewRepository.findById(projectId)
-                .orElseGet(() -> BriefView.create(projectId));
-        briefView.update(briefVersion);
-        briefViewRepository.save(briefView);
-        projectRepository.save(project);
-
-        ProjectView projectView = projectViewRepository.findById(projectId)
-                .orElseGet(() -> ProjectView.from(project));
-        projectView.syncFromProject(project);
-        projectView.clearFailure();
-        projectView.updateSummaries(briefVersion.getStatus(), null, briefVersion.getPlanningSummary());
-        projectViewRepository.save(projectView);
-
-        projectEventRepository.save(ProjectEvent.create(
-                projectId,
-                ProjectEventType.PLANNING_OPTIONS_READY,
-                "planning 결과가 갱신되었습니다.",
-                Map.of(
-                        "planningSessionId", session.getPlanningSessionId().toString(),
-                        "briefVersionId", briefVersion.getBriefVersionId().toString(),
-                        "planningStatus", planningStatus.name()
-                )
-        ));
-        recordProjectEventAfterCommit(
-                "planning:options_ready",
-                project.getUserId(),
-                projectId,
-                project.getCurrentStep().name(),
-                project.getCategory() != null ? project.getCategory().canonicalName() : null,
-                Map.of(
-                        "planning_session_id", session.getPlanningSessionId().toString(),
-                        "brief_version_id", briefVersion.getBriefVersionId().toString(),
-                        "planning_status", planningStatus.name(),
-                        "question_count", request.clarifyingQuestions() != null ? request.clarifyingQuestions().size() : 0,
-                        "ready_for_approval", request.readyForApproval()
-                )
-        );
-        logOperationalStageEvent(
-                "stage.completed",
-                "planning.result.persist",
-                projectId,
-                null,
-                session.getPlanningSessionId().toString(),
-                null,
-                null,
-                null
-        );
-        if (internallyApprovedFinalBrief) {
-            projectEventRepository.save(ProjectEvent.create(
-                    projectId,
-                    ProjectEventType.BRIEF_APPROVED,
-                    "최종 기획안이 내부 승인되었습니다.",
-                    Map.of(
-                            "briefVersionId", briefVersion.getBriefVersionId().toString(),
-                            "approvedBy", "internal",
-                            "approvalMode", "auto"
-                    )
-            ));
-            recordProjectEventAfterCommit(
-                    "brief:approve",
-                    project.getUserId(),
-                    projectId,
-                    project.getCurrentStep().name(),
-                    project.getCategory() != null ? project.getCategory().canonicalName() : null,
-                    Map.of(
-                            "brief_version_id", briefVersion.getBriefVersionId().toString(),
-                            "approval_mode", "auto"
-                    )
-            );
-        }
-        log.info("planning result 저장 완료: project_id={} planning_session_id={} planning_status={} brief_version_id={} brief_status={} project_status={} current_step={}",
-                projectId,
-                session.getPlanningSessionId(),
-                planningStatus,
-                briefVersion.getBriefVersionId(),
-                briefVersion.getStatus(),
-                project.getStatus(),
-                project.getCurrentStep());
-        return PlanningResultPersistenceResponse.applied(
-                project.getStatus().name(),
-                project.getCurrentStep().name(),
-                session.getStatus().name(),
-                session.getPlanningSessionId(),
-                resolveAttemptId(request.attemptId(), session)
-        );
-    }
-
-    private PlanningResultPersistenceResponse ignoredPlanningResponse(
-            String ignoreReason,
-            Project project,
-            PlanningSession session,
-            PlanningResultUpsertRequest request
-    ) {
-        return PlanningResultPersistenceResponse.ignored(
-                ignoreReason,
-                project.getStatus().name(),
-                project.getCurrentStep().name(),
-                session != null ? session.getStatus().name() : normalizePlanningStatusName(request.planningStatus()),
-                session != null ? session.getPlanningSessionId() : request.planningSessionId(),
-                session != null ? resolveAttemptId(request.attemptId(), session) : request.attemptId()
-        );
-    }
-
-    private String normalizePlanningStatusName(String planningStatus) {
-        if (!hasText(planningStatus)) {
-            return null;
-        }
-        try {
-            return PlanningStatus.valueOf(planningStatus.trim().toUpperCase()).name();
-        } catch (IllegalArgumentException ignored) {
-            return planningStatus.trim();
-        }
-    }
-
-    private boolean approveFinalBriefInternally(Project project, PlanningSession session, BriefVersion briefVersion) {
-        if (briefVersion.getStatus() == BriefStatus.APPROVED) {
-            project.updateActiveBriefVersion(briefVersion.getBriefVersionId());
-            return true;
-        }
-        if (briefVersion.getStatus() != BriefStatus.REVIEW_READY) {
-            return false;
-        }
-
-        List<BriefVersion> allBriefs = briefVersionRepository.findByProjectIdOrderByVersionNoDesc(project.getProjectId());
-        for (BriefVersion candidate : allBriefs) {
-            if (candidate.getBriefVersionId().equals(briefVersion.getBriefVersionId())) {
-                continue;
-            }
-            if (candidate.getStatus() == BriefStatus.APPROVED || candidate.getStatus() == BriefStatus.REVIEW_READY) {
-                candidate.markSuperseded(briefVersion.getBriefVersionId());
-                briefVersionRepository.save(candidate);
-            }
-        }
-
-        briefVersion.markApproved(project.getUserId());
-        briefVersionRepository.save(briefVersion);
-        session.updateStatus(PlanningStatus.APPROVED);
-        session.updateSummary("최종 기획안이 내부 승인되었습니다. 촬영가이드와 스크립트 생성 단계로 이동할 수 있습니다.");
-        planningSessionRepository.save(session);
-        project.updateActiveBriefVersion(briefVersion.getBriefVersionId());
-        return true;
-    }
-
-    private boolean isDuplicatePlanningResult(
-            Project project,
-            PlanningSession session,
-            PlanningStatus planningStatus,
-            PlanningResultUpsertRequest request,
-            Map<String, Object> planningArtifacts,
-            PlanningView existingPlanningView,
-            BriefVersion latestBrief
-    ) {
-        if (existingPlanningView == null || latestBrief == null) {
-            return false;
-        }
-        if (!Objects.equals(existingPlanningView.getPlanningSessionId(), session.getPlanningSessionId())) {
-            return false;
-        }
-        if (existingPlanningView.getPlanningStatus() != planningStatus) {
-            return false;
-        }
-        if (!Objects.equals(existingPlanningView.getLatestSummary(), trimToNull(request.latestSummary()))) {
-            return false;
-        }
-        if (!Objects.equals(existingPlanningView.getCandidateAngles(), safeListOfMaps(request.candidateAngles()))) {
-            return false;
-        }
-        if (!Objects.equals(existingPlanningView.getDecisionCards(), safeListOfMaps(request.decisionCards()))) {
-            return false;
-        }
-        if (!Objects.equals(existingPlanningView.getClarifyingQuestions(), safeListOfMaps(request.clarifyingQuestions()))) {
-            return false;
-        }
-        if (!Objects.equals(existingPlanningView.getCanonicalSlotState(), copyMap(request.canonicalSlotState()))) {
-            return false;
-        }
-        if (!Objects.equals(existingPlanningView.getPlanningArtifacts(), planningArtifacts)) {
-            return false;
-        }
-        if (!isSameBriefResult(session, planningStatus, request, latestBrief)) {
-            return false;
-        }
-        return isSameProjectPlanningState(project, request, planningStatus, latestBrief);
-    }
-
-    private boolean isSameBriefResult(
-            PlanningSession session,
-            PlanningStatus planningStatus,
-            PlanningResultUpsertRequest request,
-            BriefVersion latestBrief
-    ) {
-        if (!Objects.equals(latestBrief.getPlanningSessionId(), session.getPlanningSessionId())) {
-            return false;
-        }
-        if (!Objects.equals(latestBrief.getTitle(), defaultIfBlank(request.briefTitle(), "Planning Brief"))) {
-            return false;
-        }
-        if (!Objects.equals(latestBrief.getProjectBrief(), copyMap(request.projectBrief()))) {
-            return false;
-        }
-        if (!Objects.equals(latestBrief.getAdaptationRules(), copyMap(request.adaptationRules()))) {
-            return false;
-        }
-        if (!Objects.equals(latestBrief.getRiskReport(), copyMap(request.riskReport()))) {
-            return false;
-        }
-        if (!Objects.equals(latestBrief.getPlanningSummary(), defaultIfBlank(request.planningSummary(), request.latestSummary()))) {
-            return false;
-        }
-        if (!Objects.equals(latestBrief.getSourceType(), defaultIfBlank(request.sourceType(), "temporal_planning"))) {
-            return false;
-        }
-        BriefStatus expectedStatus = planningStatus == PlanningStatus.READY_FOR_APPROVAL
-                ? BriefStatus.REVIEW_READY
-                : BriefStatus.DRAFT;
-        boolean finalizedAndReady = isFinalizeReady(request, planningStatus);
-        if (finalizedAndReady && latestBrief.getStatus() == BriefStatus.APPROVED) {
-            return true;
-        }
-        return latestBrief.getStatus() == expectedStatus;
-    }
-
-    private boolean isSameProjectPlanningState(
-            Project project,
-            PlanningResultUpsertRequest request,
-            PlanningStatus planningStatus,
-            BriefVersion latestBrief
-    ) {
-        if (isFinalizeReady(request, planningStatus) && latestBrief.getStatus() == BriefStatus.APPROVED) {
-            return project.getStatus() == ProjectStatus.BRIEF_APPROVED
-                    && project.getCurrentStep() == ProjectCurrentStep.GENERATION
-                    && Objects.equals(project.getActiveBriefVersionId(), latestBrief.getBriefVersionId());
-        }
-        if (isFinalizeReady(request, planningStatus)) {
-            return project.getStatus() == ProjectStatus.BRIEF_REVIEW_READY
-                    && project.getCurrentStep() == ProjectCurrentStep.BRIEF_REVIEW;
-        }
-        return project.getStatus() == ProjectStatus.PLANNING_IN_PROGRESS
-                && project.getCurrentStep() == ProjectCurrentStep.PLANNING;
-    }
-
-    private boolean isFinalizeReady(PlanningResultUpsertRequest request, PlanningStatus planningStatus) {
-        return hasText(request.planningMode())
-                && "finalize".equalsIgnoreCase(request.planningMode().trim())
-                && (request.readyForApproval() || planningStatus == PlanningStatus.READY_FOR_APPROVAL);
+        throw new BusinessException(ErrorCode.PROJECT_EXECUTION_RETIRED);
     }
 
     public GenerationExecutionContextResponse getGenerationExecutionContext(UUID projectId, UUID generationRequestId) {
-        Project project = findProject(projectId);
-        projectRetentionGuard.requireAccessible(project);
-        GenerationRequest generationRequest = generationRequestRepository.findByGenerationRequestIdAndProjectId(generationRequestId, projectId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "generation request를 찾을 수 없습니다."));
-        planAccessService.requireAdmitted(project.getUserId(), generationRequestId);
-        BriefVersion briefVersion = briefVersionRepository.findByBriefVersionIdAndProjectId(
-                        generationRequest.getBriefVersionId(),
-                        projectId
-                )
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "brief version을 찾을 수 없습니다."));
-        BenchmarkAnalysis benchmarkAnalysis = resolveGenerationBenchmarkAnalysis(projectId, generationRequest);
-        ProductFactSheet factSheet = productFactSheetRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "product fact sheet를 찾을 수 없습니다."));
-        PlanningView planningView = planningViewRepository.findById(projectId).orElse(null);
-        ReferenceTemplatePreparation referenceTemplatePreparation = generationRequest.getReferenceTemplatePreparationId() != null
-                ? referenceTemplatePreparationRepository.findByPreparationIdAndProjectId(
-                        generationRequest.getReferenceTemplatePreparationId(),
-                        projectId
-                ).orElse(null)
-                : null;
-        return generationExecutionContextAssembler.assemble(
-                projectId,
-                generationRequestId,
-                generationRequest,
-                briefVersion,
-                benchmarkAnalysis,
-                factSheet,
-                planningView,
-                referenceTemplatePreparation
-        );
-    }
-
-    private BenchmarkAnalysis resolveGenerationBenchmarkAnalysis(UUID projectId, GenerationRequest generationRequest) {
-        if (generationRequest.getBenchmarkAnalysisId() != null) {
-            BenchmarkAnalysis benchmarkAnalysis = benchmarkAnalysisRepository.findById(generationRequest.getBenchmarkAnalysisId())
-                    .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark analysis를 찾을 수 없습니다."));
-            if (!Objects.equals(benchmarkAnalysis.getProjectId(), projectId)) {
-                throw new BusinessException(ErrorCode.NOT_FOUND, "benchmark analysis를 찾을 수 없습니다.");
-            }
-            return benchmarkAnalysis;
-        }
-        return benchmarkAnalysisRepository.findTopByProjectIdAndStatusOrderByCompletedAtDesc(
-                        projectId,
-                        BenchmarkAnalysisStatus.COMPLETED
-                )
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark analysis를 찾을 수 없습니다."));
+        throw new BusinessException(ErrorCode.PROJECT_EXECUTION_RETIRED);
     }
 
     public ReferenceTemplatePreparationExecutionContextResponse getReferenceTemplatePreparationExecutionContext(
             UUID projectId,
             UUID preparationId
     ) {
-        Project project = findProject(projectId);
-        projectRetentionGuard.requireAccessible(project);
-        ReferenceTemplatePreparation preparation = referenceTemplatePreparationRepository
-                .findByPreparationIdAndProjectId(preparationId, projectId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "레퍼런스 템플릿 준비 요청을 찾을 수 없습니다."));
-        planAccessService.requireAdmitted(project.getUserId(), preparationId);
-        BenchmarkAnalysis benchmarkAnalysis = benchmarkAnalysisRepository.findById(preparation.getBenchmarkAnalysisId())
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark analysis를 찾을 수 없습니다."));
-        if (!Objects.equals(benchmarkAnalysis.getProjectId(), projectId)) {
-            throw new BusinessException(ErrorCode.NOT_FOUND, "benchmark analysis를 찾을 수 없습니다.");
-        }
-        return new ReferenceTemplatePreparationExecutionContextResponse(
-                projectId,
-                preparationId,
-                preparation.getBenchmarkAnalysisId(),
-                resolveReferenceTemplateScriptSourceChoice(preparation.getRequestPayload()),
-                benchmarkAnalysis.getBenchmarkProfile() != null ? benchmarkAnalysis.getBenchmarkProfile() : Map.of(),
-                benchmarkAnalysis.getBenchmarkDna() != null ? benchmarkAnalysis.getBenchmarkDna() : Map.of(),
-                benchmarkAnalysis.getAnalysisRawPayload() != null ? benchmarkAnalysis.getAnalysisRawPayload() : Map.of()
-        );
-    }
-
-    private String resolveReferenceTemplateScriptSourceChoice(Map<String, Object> requestPayload) {
-        Object value = requestPayload != null ? requestPayload.get("scriptSourceChoice") : null;
-        if ("narration".equals(value)) {
-            return "narration";
-        }
-        return "subtitle";
+        throw new BusinessException(ErrorCode.PROJECT_EXECUTION_RETIRED);
     }
 
     @Transactional
@@ -781,212 +175,17 @@ public class ProjectRuntimeInternalService {
             UUID preparationId,
             ReferenceTemplatePreparationCompleteRequest request
     ) {
-        Project project = findProjectForUpdateWithActiveOwner(projectId);
-        if (!projectRetentionGuard.allowRuntimeWrite(project)) {
-            log.info("만료 프로젝트의 reference template preparation 콜백을 무시합니다: project_id={} preparation_id={}",
-                    projectId, preparationId);
-            return;
-        }
-        ReferenceTemplatePreparation preparation = referenceTemplatePreparationRepository
-                .findByPreparationIdAndProjectId(preparationId, projectId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "레퍼런스 템플릿 준비 요청을 찾을 수 없습니다."));
-        if (preparation.getStatus() == ReferenceTemplatePreparationStatus.FAILED) {
-            log.info("실패 처리된 reference template preparation 완료 콜백을 무시합니다: project_id={} preparation_id={}",
-                    projectId, preparationId);
-            return;
-        }
-        planAccessService.requireAdmitted(project.getUserId(), preparationId);
-        if (!claimRuntimeCallback(
-                projectId,
-                "reference_template_preparation_complete",
-                checksum(projectId + ":" + preparationId + ":" + request.toResultPayload()),
-                Map.of("preparationId", preparationId.toString())
-        )) {
-            log.info("중복 reference template preparation 완료 receipt를 무시합니다: project_id={} preparation_id={}",
-                    projectId, preparationId);
-            return;
-        }
-        preparation.complete(request.toResultPayload());
-        referenceTemplatePreparationRepository.save(preparation);
-        planAccessService.complete(project.getUserId(), preparationId);
+        throw new BusinessException(ErrorCode.PROJECT_EXECUTION_RETIRED);
     }
 
     @Transactional
     public void completeGeneration(UUID projectId, UUID generationRequestId, GenerationCompleteRequest request) {
-        Project project = findProjectForUpdateWithActiveOwner(projectId);
-        if (!projectRetentionGuard.allowRuntimeWrite(project)) {
-            log.info("만료 프로젝트의 generation 완료 콜백을 무시합니다: project_id={} generation_request_id={}",
-                    projectId, generationRequestId);
-            return;
-        }
-        if (project.getStatus() == ProjectStatus.CANCELLED || project.getStatus() == ProjectStatus.FAILED) {
-            log.info("종료된 프로젝트의 generation 완료를 무시합니다: project_id={}, generation_request_id={}, status={}",
-                    projectId, generationRequestId, project.getStatus());
-            return;
-        }
-        GenerationRequest generationRequest = generationRequestRepository.findForUpdateByGenerationRequestIdAndProjectId(generationRequestId, projectId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "generation request를 찾을 수 없습니다."));
-        if (generationRequest.getStatus() == GenerationStatus.FAILED
-                || generationRequest.getStatus() == GenerationStatus.CANCELLED) {
-            log.info("종료 정산된 generation 완료 콜백을 무시합니다: project_id={} generation_request_id={} status={}",
-                    projectId, generationRequestId, generationRequest.getStatus());
-            return;
-        }
-        planAccessService.requireAdmitted(project.getUserId(), generationRequestId);
-        if (!claimRuntimeCallback(
-                projectId,
-                "generation_complete",
-                generationCompleteIdempotencyKey(projectId, generationRequestId, request),
-                Map.of(
-                        "generationRequestId", generationRequestId.toString(),
-                        "artifactVersion", 1
-                )
-        )) {
-            log.info("중복 generation 완료 receipt를 무시합니다: project_id={} generation_request_id={}",
-                    projectId, generationRequestId);
-            return;
-        }
-        if (isDuplicateGenerationCompletion(project, generationRequest, generationRequestId)) {
-            log.info("중복 generation 완료 콜백을 무시합니다: project_id={} generation_request_id={}",
-                    projectId, generationRequestId);
-            return;
-        }
-        if (isStaleGenerationCallback(project, generationRequestId)) {
-            log.info("stale generation 완료 콜백을 무시합니다: project_id={} generation_request_id={} status={} current_step={}",
-                    projectId, generationRequestId, project.getStatus(), project.getCurrentStep());
-            return;
-        }
-
-        generationRequest.markCompleted(LocalDateTime.now());
-        projectRetentionSnapshotService.captureOnProjectCompletion(project, generationRequest);
-
-        Map<String, Object> guideContent = copyMap(request.guideContent());
-        String scriptContent = resolveScriptContent(request.scriptContent(), guideContent);
-
-        GeneratedArtifact guideArtifact = GeneratedArtifact.create(
-                generationRequestId,
-                projectId,
-                GeneratedArtifactType.GUIDE_JSON,
-                1,
-                "projects/" + projectId + "/generations/" + generationRequestId + "/guide.json",
-                "/api/v1/projects/" + projectId + "/generations/" + generationRequestId + "/artifacts/GUIDE_JSON",
-                checksum(guideContent.toString()),
-                Map.of("content", guideContent, "content_type", "application/json")
-        );
-        generatedArtifactRepository.save(guideArtifact);
-
-        GeneratedArtifact scriptArtifact = GeneratedArtifact.create(
-                generationRequestId,
-                projectId,
-                GeneratedArtifactType.SCRIPT_MD,
-                1,
-                "projects/" + projectId + "/generations/" + generationRequestId + "/script.md",
-                "/api/v1/projects/" + projectId + "/generations/" + generationRequestId + "/artifacts/SCRIPT_MD",
-                checksum(scriptContent),
-                Map.of("content", scriptContent, "content_type", "text/markdown")
-        );
-        generatedArtifactRepository.save(scriptArtifact);
-
-        generationRequestRepository.save(generationRequest);
-
-        GenerationView generationView = generationViewRepository.findById(projectId)
-                .orElseGet(() -> GenerationView.create(projectId));
-        generationView.update(
-                generationRequestId,
-                GenerationStatus.COMPLETED,
-                guideArtifact.getPublicUrl(),
-                scriptArtifact.getPublicUrl(),
-                buildArtifactManifest(List.of(
-                        GeneratedArtifactResponse.from(guideArtifact),
-                        GeneratedArtifactResponse.from(scriptArtifact)
-                )),
-                null
-        );
-        generationViewRepository.save(generationView);
-
-        project.updateStatus(ProjectStatus.COMPLETED, ProjectCurrentStep.RESULT);
-        projectRepository.save(project);
-        planAccessService.complete(project.getUserId(), generationRequestId);
-        planAccessService.complete(project.getUserId(), projectId);
-
-        ProjectView projectView = projectViewRepository.findById(projectId)
-                .orElseGet(() -> ProjectView.from(project));
-        projectView.syncFromProject(project);
-        projectView.clearFailure();
-        projectView.updateSummaries(null, GenerationStatus.COMPLETED, "guide.json과 script.md 생성이 완료되었습니다.");
-        projectViewRepository.save(projectView);
-
-        projectEventRepository.save(ProjectEvent.create(
-                projectId,
-                ProjectEventType.GENERATION_COMPLETED,
-                "생성이 완료되었습니다.",
-                Map.of("generationRequestId", generationRequestId.toString())
-        ));
-        recordProjectEventAfterCommit(
-                "generation:complete",
-                project.getUserId(),
-                projectId,
-                project.getCurrentStep().name(),
-                project.getCategory() != null ? project.getCategory().canonicalName() : null,
-                Map.of(
-                        "generation_request_id", generationRequestId.toString(),
-                        "artifact_count", 2
-                )
-        );
-        logOperationalStageEvent(
-                "stage.completed",
-                "generation.result.persist",
-                projectId,
-                null,
-                null,
-                generationRequestId.toString(),
-                null,
-                null
-        );
+        throw new BusinessException(ErrorCode.PROJECT_EXECUTION_RETIRED);
     }
 
     @Transactional
     public void updateBenchmarkProgress(UUID projectId, UUID benchmarkSubmissionId, Map<String, Object> progressDetail) {
-        lockActiveForProject(projectId);
-        Project project = projectRepository.findByIdForUpdate(projectId).orElse(null);
-        if (project != null && !projectRetentionGuard.allowRuntimeWrite(project)) {
-            log.info("만료 프로젝트의 benchmark progress 콜백을 무시합니다: project_id={} benchmark_submission_id={}",
-                    projectId, benchmarkSubmissionId);
-            return;
-        }
-        BenchmarkSubmission submission = benchmarkSubmissionRepository.findForUpdateByBenchmarkSubmissionIdAndProjectId(
-                        benchmarkSubmissionId,
-                        projectId
-                )
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "benchmark submission을 찾을 수 없습니다."));
-        Map<String, Object> progress = new LinkedHashMap<>(progressDetail == null ? Map.of() : progressDetail);
-        progress.putIfAbsent("stageTotal", BenchmarkSubmission.BENCHMARK_PROGRESS_STAGE_TOTAL);
-        Integer previousPercent = progressPercent(submission.getProgressDetail());
-        Integer nextPercent = progressPercent(progress);
-        if (previousPercent != null && nextPercent != null && nextPercent < previousPercent) {
-            progress.put("percent", previousPercent);
-        }
-        progress.put("updatedAt", LocalDateTime.now().toString());
-        submission.updateProgress(progress);
-        benchmarkSubmissionRepository.save(submission);
-    }
-
-    private Integer progressPercent(Map<String, Object> progressDetail) {
-        if (progressDetail == null) {
-            return null;
-        }
-        Object value = progressDetail.get("percent");
-        if (value instanceof Number number) {
-            return number.intValue();
-        }
-        if (value instanceof String text) {
-            try {
-                return Integer.parseInt(text);
-            } catch (NumberFormatException ignored) {
-                return null;
-            }
-        }
-        return null;
+        throw new BusinessException(ErrorCode.PROJECT_EXECUTION_RETIRED);
     }
 
     @Transactional
@@ -1594,49 +793,6 @@ public class ProjectRuntimeInternalService {
         }
     }
 
-    private String benchmarkCompleteIdempotencyKey(UUID projectId, BenchmarkAnalysisCompleteRequest request) {
-        return callbackKey(
-                "benchmark_complete",
-                projectId.toString(),
-                request.benchmarkSubmissionId().toString(),
-                defaultIfBlank(request.analysisVersion(), DEFAULT_BENCHMARK_ANALYSIS_VERSION)
-        );
-    }
-
-    private String planningResultIdempotencyKey(
-            UUID projectId,
-            PlanningSession session,
-            PlanningStatus planningStatus,
-            PlanningResultUpsertRequest request,
-            Map<String, Object> planningArtifacts
-    ) {
-        return callbackKey(
-                "planning_result",
-                projectId.toString(),
-                session.getPlanningSessionId().toString(),
-                request.attemptId() != null ? request.attemptId().toString() : "",
-                defaultIfBlank(request.planningMode(), "initial"),
-                planningStatus.name(),
-                checksumCanonical(planningArtifacts),
-                checksumCanonical(request.canonicalSlotState()),
-                checksumCanonical(request.clarifyingQuestions())
-        );
-    }
-
-    private String generationCompleteIdempotencyKey(
-            UUID projectId,
-            UUID generationRequestId,
-            GenerationCompleteRequest request
-    ) {
-        return callbackKey(
-                "generation_complete",
-                projectId.toString(),
-                generationRequestId.toString(),
-                checksumCanonical(request.guideContent()),
-                checksum(defaultIfBlank(request.scriptContent(), ""))
-        );
-    }
-
     private String failureIdempotencyKey(
             UUID projectId,
             ProjectFailureRecordRequest request,
@@ -1698,11 +854,6 @@ public class ProjectRuntimeInternalService {
         return progress;
     }
 
-    private Project findProject(UUID projectId) {
-        return projectRepository.findById(projectId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "프로젝트를 찾을 수 없습니다."));
-    }
-
     private Project findProjectForUpdateWithActiveOwner(UUID projectId) {
         lockActiveForProject(projectId);
         return projectRepository.findByIdForUpdate(projectId)
@@ -1727,60 +878,6 @@ public class ProjectRuntimeInternalService {
                 eventName, userId, projectId, workflowStep, category, properties);
     }
 
-    private boolean isCancelled(Project project) {
-        return project.getStatus() == ProjectStatus.CANCELLED;
-    }
-
-    private boolean isDuplicateBenchmarkCompletion(Project project, BenchmarkSubmission submission) {
-        if (submission.getStatus() != BenchmarkSubmissionStatus.COMPLETED
-                || project.getStatus() != ProjectStatus.INTAKE_READY
-                || project.getCurrentStep() != ProjectCurrentStep.INTAKE_FORM) {
-            return false;
-        }
-        return benchmarkAnalysisRepository
-                .findTopByProjectIdAndBenchmarkSubmissionIdAndStatusOrderByCompletedAtDesc(
-                        project.getProjectId(),
-                        submission.getBenchmarkSubmissionId(),
-                        BenchmarkAnalysisStatus.COMPLETED
-                )
-                .isPresent();
-    }
-
-    private boolean isDuplicateGenerationCompletion(
-            Project project,
-            GenerationRequest generationRequest,
-            UUID generationRequestId
-    ) {
-        if (generationRequest.getStatus() != GenerationStatus.COMPLETED
-                || project.getStatus() != ProjectStatus.COMPLETED
-                || project.getCurrentStep() != ProjectCurrentStep.RESULT) {
-            return false;
-        }
-
-        GenerationView generationView = generationViewRepository.findById(project.getProjectId()).orElse(null);
-        if (generationView == null
-                || generationView.getGenerationStatus() != GenerationStatus.COMPLETED
-                || !Objects.equals(generationView.getGenerationRequestId(), generationRequestId)) {
-            return false;
-        }
-
-        boolean hasGuide = generatedArtifactRepository
-                .findByGenerationRequestIdAndProjectIdAndArtifactType(
-                        generationRequestId,
-                        project.getProjectId(),
-                        GeneratedArtifactType.GUIDE_JSON
-                )
-                .isPresent();
-        boolean hasScript = generatedArtifactRepository
-                .findByGenerationRequestIdAndProjectIdAndArtifactType(
-                        generationRequestId,
-                        project.getProjectId(),
-                        GeneratedArtifactType.SCRIPT_MD
-                )
-                .isPresent();
-        return hasGuide && hasScript;
-    }
-
     private UUID resolveAttemptId(UUID callbackAttemptId, PlanningSession session) {
         if (callbackAttemptId != null) {
             return callbackAttemptId;
@@ -1798,17 +895,6 @@ public class ProjectRuntimeInternalService {
             return false;
         }
         return !Objects.equals(session.getActiveAttemptId(), callbackAttemptId);
-    }
-
-    private boolean isStaleGenerationCallback(Project project, UUID generationRequestId) {
-        if (project.getStatus() != ProjectStatus.GENERATION_IN_PROGRESS
-                || project.getCurrentStep() != ProjectCurrentStep.GENERATION) {
-            return true;
-        }
-        GenerationView generationView = generationViewRepository.findById(project.getProjectId()).orElse(null);
-        return generationView != null
-                && generationView.getGenerationRequestId() != null
-                && !Objects.equals(generationView.getGenerationRequestId(), generationRequestId);
     }
 
     private boolean isStaleGenerationFailure(Project project, GenerationView generationView, UUID generationRequestId) {
@@ -1835,316 +921,6 @@ public class ProjectRuntimeInternalService {
                         ErrorCode.PLAN_OPERATION_CONFLICT,
                         "승인된 planning session을 찾을 수 없습니다."
                 ));
-    }
-
-    private BriefVersion upsertBriefVersion(
-            UUID projectId,
-            PlanningSession session,
-            PlanningResultUpsertRequest request,
-            PlanningStatus planningStatus
-    ) {
-        BriefStatus briefStatus = planningStatus == PlanningStatus.READY_FOR_APPROVAL
-                ? BriefStatus.REVIEW_READY
-                : BriefStatus.DRAFT;
-
-        BriefVersion latest = briefVersionRepository.findTopByProjectIdOrderByVersionNoDesc(projectId)
-                .orElse(null);
-
-        if (latest != null && latest.getStatus() != BriefStatus.APPROVED && latest.getStatus() != BriefStatus.SUPERSEDED) {
-            latest.updateDraft(
-                    session.getPlanningSessionId(),
-                    briefStatus,
-                    defaultIfBlank(request.briefTitle(), "Planning Brief"),
-                    copyMap(request.projectBrief()),
-                    copyMap(request.adaptationRules()),
-                    copyMap(request.riskReport()),
-                    defaultIfBlank(request.planningSummary(), request.latestSummary()),
-                    defaultIfBlank(request.sourceType(), "temporal_planning")
-            );
-            return briefVersionRepository.save(latest);
-        }
-
-        int nextVersionNo = latest != null ? latest.getVersionNo() + 1 : 1;
-        BriefVersion briefVersion = BriefVersion.create(
-                projectId,
-                session.getPlanningSessionId(),
-                nextVersionNo,
-                briefStatus,
-                defaultIfBlank(request.sourceType(), "temporal_planning"),
-                defaultIfBlank(request.briefTitle(), "Planning Brief"),
-                copyMap(request.projectBrief()),
-                copyMap(request.adaptationRules()),
-                copyMap(request.riskReport()),
-                defaultIfBlank(request.planningSummary(), request.latestSummary())
-        );
-        return briefVersionRepository.save(briefVersion);
-    }
-
-    private ContentCategory parseCategoryOrNull(String rawCategory) {
-        if (!hasText(rawCategory)) {
-            return null;
-        }
-        try {
-            return ContentCategory.fromRaw(rawCategory);
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
-    private PlanningStatus parsePlanningStatus(String rawStatus) {
-        if (!hasText(rawStatus)) {
-            return PlanningStatus.WAITING_FOR_USER;
-        }
-        try {
-            return PlanningStatus.valueOf(rawStatus.trim().toUpperCase());
-        } catch (Exception ignored) {
-            return PlanningStatus.WAITING_FOR_USER;
-        }
-    }
-
-    private Map<String, Object> copyMap(Map<String, Object> payload) {
-        return payload == null ? Map.of() : new LinkedHashMap<>(payload);
-    }
-
-    private Map<String, Object> sanitizedBenchmarkAnalysisRawPayload(Map<String, Object> rawPayload) {
-        Map<String, Object> sanitized = copyMap(rawPayload);
-        for (String key : BENCHMARK_RAW_PAYLOAD_STRIP_KEYS) {
-            sanitized.remove(key);
-        }
-        return sanitized;
-    }
-
-    private Double benchmarkDurationSec(Map<String, Object> rawPayload) {
-        Double explicit = doubleValue(
-                firstText(
-                        nestedValue(rawPayload, "normalized_analysis_tabs", "source", "metadata", "duration_sec"),
-                        nestedValue(rawPayload, "scene_pacing_metrics", "duration_sec")
-                )
-        );
-        if (explicit != null && explicit > 0) {
-            return explicit;
-        }
-        double sum = 0.0;
-        for (Map<String, Object> scene : benchmarkSceneMaps(rawPayload)) {
-            Double duration = doubleValue(firstText(scene.get("duration_sec"), scene.get("durationSec")));
-            if (duration != null && duration > 0) {
-                sum += duration;
-            }
-        }
-        return sum > 0 ? sum : null;
-    }
-
-    private List<Map<String, Object>> benchmarkSceneMaps(Map<String, Object> rawPayload) {
-        Map<String, Object> tabs = objectMap(rawPayload.get("normalized_analysis_tabs"));
-        Map<String, Object> timeline = objectMap(tabs.get("timeline"));
-        List<Map<String, Object>> normalizedScenes = safeObjectMapList(timeline.get("scenes"));
-        if (!normalizedScenes.isEmpty()) {
-            return normalizedScenes;
-        }
-        Map<String, Object> aggregate = objectMap(rawPayload.get("aggregate"));
-        return safeObjectMapList(aggregate.get("scenes"));
-    }
-
-    private Object nestedValue(Map<String, Object> root, String... keys) {
-        Object current = root;
-        for (String key : keys) {
-            if (!(current instanceof Map<?, ?> map)) {
-                return null;
-            }
-            current = map.get(key);
-        }
-        return current;
-    }
-
-    private String firstText(Object... values) {
-        for (Object value : values) {
-            if (value == null) {
-                continue;
-            }
-            String text = value.toString().trim();
-            if (!text.isEmpty()) {
-                return text;
-            }
-        }
-        return null;
-    }
-
-    private Double doubleValue(String value) {
-        if (!hasText(value)) {
-            return null;
-        }
-        try {
-            return Double.parseDouble(value.trim());
-        } catch (NumberFormatException ignored) {
-            return null;
-        }
-    }
-
-    private void persistTranscriptUnitTrace(BenchmarkAnalysis analysis, Map<String, Object> tracePayload) {
-        if (tracePayload.isEmpty()) {
-            return;
-        }
-        BenchmarkTranscriptUnitTrace trace = BenchmarkTranscriptUnitTrace.builder()
-                .benchmarkTranscriptUnitTraceId(UUID.randomUUID())
-                .benchmarkAnalysisId(analysis.getBenchmarkAnalysisId())
-                .projectId(analysis.getProjectId())
-                .benchmarkSubmissionId(analysis.getBenchmarkSubmissionId())
-                .traceVersion(trimToNull(stringValue(tracePayload.get("version"), "")))
-                .route(trimToNull(stringValue(tracePayload.get("route"), "")))
-                .primaryField(trimToNull(stringValue(tracePayload.get("primary_field"), "")))
-                .rawUnits(copyMap(objectMap(tracePayload.get("raw_units"))))
-                .sentenceUnits(copyMap(objectMap(tracePayload.get("sentence_units"))))
-                .sceneAssignments(safeObjectMapList(tracePayload.get("scene_assignments")))
-                .unassignedSentences(safeObjectMapList(tracePayload.get("unassigned_sentences")))
-                .retryInputs(safeObjectMapList(tracePayload.get("retry_inputs")))
-                .retryOutputs(safeObjectMapList(tracePayload.get("retry_outputs")))
-                .build();
-        benchmarkTranscriptUnitTraceRepository.save(trace);
-    }
-
-    private Map<String, Object> buildAssistantMessagePayload(
-            PlanningResultUpsertRequest request,
-            String assistantMessageType
-    ) {
-        if (!"clarifying_question".equals(assistantMessageType)
-                || request.clarifyingQuestions() == null
-                || request.clarifyingQuestions().isEmpty()) {
-            return null;
-        }
-        Map<String, Object> question = copyMap(request.clarifyingQuestions().get(0));
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("event_type", resolveClarifyingQuestionEventType(request));
-        payload.put("planning_mode", defaultIfBlank(request.planningMode(), "initial"));
-        payload.put("question_scope", request.clarifyingQuestions().size() > 1 ? "batch" : "single");
-        payload.put("question_count", request.clarifyingQuestions().size());
-        payload.put("question", question);
-        payload.put("question_id", traceObjectValue(
-                question.getOrDefault("questionId", question.get("question_id"))
-        ));
-        payload.put("slot_key", traceObjectValue(
-                question.getOrDefault("slotKey", question.getOrDefault("slot_key", question.get("slot")))
-        ));
-        payload.put("question_ids", request.clarifyingQuestions().stream()
-                .map(item -> traceObjectValue(item.getOrDefault("questionId", item.get("question_id"))))
-                .filter(this::hasText)
-                .toList());
-        return payload;
-    }
-
-    private String resolveClarifyingQuestionEventType(PlanningResultUpsertRequest request) {
-        String planningMode = defaultIfBlank(request.planningMode(), "initial");
-        if ("pt1_fast".equalsIgnoreCase(planningMode.trim())) {
-            return "pt1_question_batch";
-        }
-        if ("revise".equalsIgnoreCase(planningMode.trim())
-                || "detail_interview".equalsIgnoreCase(planningMode.trim())) {
-            return "pt2_question";
-        }
-        return "planning_question";
-    }
-
-    private Map<String, Object> objectMap(Object value) {
-        if (!(value instanceof Map<?, ?> rawMap)) {
-            return Map.of();
-        }
-        Map<String, Object> normalized = new LinkedHashMap<>();
-        for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
-            if (entry.getKey() != null) {
-                normalized.put(entry.getKey().toString(), entry.getValue());
-            }
-        }
-        return normalized;
-    }
-
-    private String resolveScriptContent(String requestedScriptContent, Map<String, Object> guideContent) {
-        if (hasText(requestedScriptContent)) {
-            return requestedScriptContent.trim();
-        }
-        String guideMarkdown = stringValue(guideContent.get("script_markdown"), "");
-        if (hasText(guideMarkdown)) {
-            log.warn(
-                    "generation scriptContent 누락, guideContent.script_markdown으로 복구합니다: guide_keys={}",
-                    guideContent.keySet()
-            );
-            return guideMarkdown;
-        }
-        Map<String, Object> scriptPayload = objectMap(guideContent.get("script_payload"));
-        String markdownTable = stringValue(scriptPayload.get("markdown_table"), "");
-        if (hasText(markdownTable)) {
-            log.warn(
-                    "generation scriptContent 누락, guideContent.script_payload.markdown_table로 복구합니다: guide_keys={} script_payload_keys={}",
-                    guideContent.keySet(),
-                    scriptPayload.keySet()
-            );
-            return markdownTable;
-        }
-        return "";
-    }
-
-    private Map<String, Object> resolveDetailGapState(
-            Map<String, Object> planningArtifacts,
-            Map<String, Object> planningSurface
-    ) {
-        Map<String, Object> surfaceGap = objectMap(planningSurface.get("detail_gap_state"));
-        if (!surfaceGap.isEmpty()) {
-            return surfaceGap;
-        }
-        surfaceGap = objectMap(planningSurface.get("detailGapState"));
-        if (!surfaceGap.isEmpty()) {
-            return surfaceGap;
-        }
-        Map<String, Object> artifactGap = objectMap(planningArtifacts.get("detail_gap_state"));
-        if (!artifactGap.isEmpty()) {
-            return artifactGap;
-        }
-        return objectMap(planningArtifacts.get("detailGapState"));
-    }
-
-    private boolean booleanTraceValue(Object... values) {
-        for (Object value : values) {
-            if (value instanceof Boolean boolValue) {
-                return boolValue;
-            }
-            if (value instanceof String stringValue && !stringValue.isBlank()) {
-                return Boolean.parseBoolean(stringValue.trim());
-            }
-        }
-        return false;
-    }
-
-    private String traceObjectValue(Object value) {
-        if (value == null) {
-            return "";
-        }
-        String normalized = value.toString().trim();
-        return normalized.length() > 120 ? normalized.substring(0, 120) + "..." : normalized;
-    }
-
-    private List<String> safeStringList(List<String> values) {
-        return values == null ? List.of() : values.stream()
-                .filter(value -> value != null && !value.isBlank())
-                .map(String::trim)
-                .distinct()
-                .toList();
-    }
-
-    private List<Map<String, Object>> safeListOfMaps(List<Map<String, Object>> values) {
-        return values == null ? List.of() : values.stream()
-                .map(value -> value == null ? Map.<String, Object>of() : new LinkedHashMap<>(value))
-                .toList();
-    }
-
-    private List<Map<String, Object>> safeObjectMapList(Object value) {
-        if (!(value instanceof List<?> rawList)) {
-            return List.of();
-        }
-        return rawList.stream()
-                .map(this::objectMap)
-                .toList();
-    }
-
-    private String trimToNull(String value) {
-        return hasText(value) ? value.trim() : null;
     }
 
     private String defaultIfBlank(String value, String fallback) {
@@ -2220,32 +996,6 @@ public class ProjectRuntimeInternalService {
 
     private boolean hasText(String value) {
         return value != null && !value.isBlank();
-    }
-
-    private String stringValue(Object value, String fallback) {
-        if (value == null) {
-            return fallback;
-        }
-        String normalized = value.toString().trim();
-        return normalized.isBlank() ? fallback : normalized;
-    }
-
-    private List<Map<String, Object>> buildArtifactManifest(List<GeneratedArtifactResponse> artifacts) {
-        return artifacts.stream()
-                .map(artifact -> {
-                    Map<String, Object> manifest = new LinkedHashMap<>();
-                    manifest.put("artifact_type", artifact.artifactType());
-                    manifest.put("artifact_version", artifact.artifactVersion());
-                    manifest.put("public_url", artifact.publicUrl() != null ? artifact.publicUrl() : "");
-                    manifest.put("storage_key", artifact.storageKey());
-                    manifest.put("content_checksum", artifact.contentChecksum());
-                    manifest.put("content_type", stringValue(
-                            artifact.metadata() != null ? artifact.metadata().get("content_type") : null,
-                            ""
-                    ));
-                    return manifest;
-                })
-                .toList();
     }
 
     private String checksumCanonical(Object value) {
