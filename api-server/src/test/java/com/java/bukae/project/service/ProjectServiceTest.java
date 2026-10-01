@@ -95,8 +95,6 @@ class ProjectServiceTest {
                 projectRetentionGuard,
                 projectViewRepository,
                 projectEventRepository,
-                projectWorkflowOutboxService,
-                temporalWorkflowProperties,
                 temporalWorkflowGateway,
                 projectResponseAssembler,
                 productEventRecorder,
@@ -109,59 +107,11 @@ class ProjectServiceTest {
     }
 
     @Test
-    @DisplayName("새 프로젝트 생성은 current Pro admission 뒤 project workflow를 시작해야 한다")
-    void createProject_shouldPersistProjectProjectionAndEvent() {
-        UUID userId = UUID.randomUUID();
-        ProjectCreateRequest request = new ProjectCreateRequest(null, "상품홍보 MVP 검증");
-
-        given(projectRepository.save(any(Project.class))).willAnswer(invocation -> {
-            Project saved = invocation.getArgument(0);
-            setAuditFields(saved);
-            return saved;
-        });
-        given(projectViewRepository.save(any(ProjectView.class))).willAnswer(invocation -> invocation.getArgument(0));
-        given(projectEventRepository.save(any(ProjectEvent.class))).willAnswer(invocation -> invocation.getArgument(0));
-        given(projectWorkflowOutboxService.enqueue(any(ProjectWorkflowStartRequest.class)))
-                .willReturn(UUID.randomUUID());
-
-        ProjectDetailResponse response = projectService.createProject(userId, request);
-
-        ArgumentCaptor<ProjectEvent> eventCaptor = ArgumentCaptor.forClass(ProjectEvent.class);
-        ArgumentCaptor<ProjectWorkflowStartRequest> workflowStartCaptor = ArgumentCaptor.forClass(ProjectWorkflowStartRequest.class);
-        verify(projectEventRepository).save(eventCaptor.capture());
-        verify(projectWorkflowOutboxService).enqueue(workflowStartCaptor.capture());
-        verify(planAccessService).admit(
-                userId,
-                PlanOperationType.PROJECT_START,
-                response.projectId(),
-                PlanResourceType.PROJECT,
-                response.projectId(),
-                false
-        );
-        InOrder lockOrder = inOrder(lifecycleFence, projectRepository, planAccessService, projectWorkflowOutboxService);
-        lockOrder.verify(lifecycleFence).lockActive(userId);
-        lockOrder.verify(planAccessService).admit(
-                userId,
-                PlanOperationType.PROJECT_START,
-                response.projectId(),
-                PlanResourceType.PROJECT,
-                response.projectId(),
-                false
-        );
-        lockOrder.verify(projectRepository).save(any(Project.class));
-        lockOrder.verify(projectWorkflowOutboxService).enqueue(any(ProjectWorkflowStartRequest.class));
-
-        assertThat(response.projectId()).isNotNull();
-        assertThat(response.status()).isEqualTo(ProjectStatus.CREATED.name());
-        assertThat(response.currentStep()).isEqualTo(ProjectCurrentStep.PROJECT_CREATED.name());
-        assertThat(response.title()).isEqualTo("새 프로젝트");
-        assertThat(response.activeWorkflowId()).isEqualTo("project-" + response.projectId());
-        assertThat(response.activeRunId()).isNull();
-        assertThat(workflowStartCaptor.getValue().projectId()).isEqualTo(response.projectId());
-        assertThat(workflowStartCaptor.getValue().userId()).isEqualTo(userId);
-        assertThat(eventCaptor.getValue().getEventType()).isEqualTo(ProjectEventType.PROJECT_CREATED);
-        assertThat(eventCaptor.getValue().getPayload()).containsEntry("memo", "상품홍보 MVP 검증");
-        assertThat(eventCaptor.getValue().getPayload()).containsEntry("activeWorkflowId", "project-" + response.projectId());
+    void retiredCreationFailsBeforeAnyAdmissionOrMutation() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> projectService.createProject(UUID.randomUUID(), new ProjectCreateRequest(null, null)))
+                .isInstanceOfSatisfying(BusinessException.class, error ->
+                        org.assertj.core.api.Assertions.assertThat(error.getErrorCode()).isEqualTo(com.java.bukae.exception.ErrorCode.PROJECT_EXECUTION_RETIRED));
+        org.mockito.Mockito.verifyNoInteractions(planAccessService, lifecycleFence, projectRepository);
     }
 
     @Test

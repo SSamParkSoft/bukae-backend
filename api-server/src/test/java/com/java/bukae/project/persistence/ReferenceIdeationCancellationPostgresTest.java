@@ -13,7 +13,6 @@ import com.java.bukae.project.repository.CommonReferenceAnalysisRepository;
 import com.java.bukae.project.service.CommonReferenceAnalysisDispatchService;
 import com.java.bukae.project.service.CommonReferenceAnalysisService;
 import com.java.bukae.project.service.CommonReferenceThumbnailAssembler;
-import com.java.bukae.project.service.ReferenceThumbnailStorageService;
 import com.java.bukae.project.workflow.common.CommonReferenceAnalysisTemporalActivitiesImpl;
 import com.java.bukae.project.workflow.common.CommonReferenceAnalysisTemporalContract;
 import com.java.bukae.project.workflow.common.CommonReferenceAnalysisWorkflow;
@@ -120,7 +119,6 @@ class ReferenceIdeationCancellationPostgresTest {
     @Autowired private PlatformTransactionManager transactionManager;
 
     @MockitoBean private CommonReferenceAnalysisDispatchService dispatchService;
-    @MockitoBean private ReferenceThumbnailStorageService thumbnailStorage;
     @MockitoBean private CommonReferenceThumbnailAssembler thumbnails;
     @MockitoBean private CurrentSubscriptionStateService subscriptionStateService;
     @MockitoBean private Clock applicationClock;

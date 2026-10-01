@@ -13,16 +13,4 @@ public record ReferenceTemplatePreparationCompleteRequest(
         Map<String, Object> fixedOverlayNote,
         Map<String, Object> generationContext
 ) {
-    public Map<String, Object> toResultPayload() {
-        return Map.of(
-                "displayFramework", displayFramework != null ? displayFramework : Map.of(),
-                "slots", slots != null ? slots : List.of(),
-                "sourceMappings", sourceMappings != null ? sourceMappings : List.of(),
-                "replacementDirectives", replacementDirectives != null ? replacementDirectives : List.of(),
-                "sceneAdaptationDrafts", sceneAdaptationDrafts != null ? sceneAdaptationDrafts : List.of(),
-                "adaptedScenes", adaptedScenes != null ? adaptedScenes : List.of(),
-                "fixedOverlayNote", fixedOverlayNote != null ? fixedOverlayNote : Map.of(),
-                "generationContext", generationContext != null ? generationContext : Map.of()
-        );
-    }
 }

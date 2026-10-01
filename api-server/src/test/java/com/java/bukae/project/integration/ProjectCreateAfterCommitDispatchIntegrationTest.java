@@ -31,11 +31,11 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 
 @SpringBootTest
+@org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Transactional
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @TestPropertySource(properties = {
-        "app.temporal.outbox.enabled=true",
         "spring.task.scheduling.enabled=false"
 })
 class ProjectCreateAfterCommitDispatchIntegrationTest {
@@ -58,32 +58,32 @@ class ProjectCreateAfterCommitDispatchIntegrationTest {
     @MockitoBean
     private PlanAccessService planAccessService;
 
+    @Autowired private org.springframework.test.web.servlet.MockMvc mvc;
+    @Autowired private com.java.bukae.project.repository.GenerationRequestRepository generations;
+    @Autowired private com.java.bukae.project.repository.ReferenceTemplatePreparationRepository preparations;
+
     @Test
-    @DisplayName("프로젝트 생성 커밋 후 outbox 즉시 dispatch는 새 트랜잭션에서 실행되어야 한다")
-    void createProject_shouldDispatchOutboxAfterCommitInNewTransaction() {
-        UUID userId = UUID.randomUUID();
-        given(temporalWorkflowGateway.startProjectWorkflow(any(ProjectWorkflowStartRequest.class)))
-                .willAnswer(invocation -> {
-                    ProjectWorkflowStartRequest request = invocation.getArgument(0);
-                    return ProjectWorkflowStartResult.started("project-" + request.projectId(), "run-after-commit");
-                });
-
-        ProjectDetailResponse created = projectService.createProject(
-                userId,
-                new ProjectCreateRequest("afterCommit 검증", null)
-        );
-
-        assertThatCode(() -> {
-            TestTransaction.flagForCommit();
-            TestTransaction.end();
-        }).doesNotThrowAnyException();
-
-        verify(temporalWorkflowGateway).startProjectWorkflow(any(ProjectWorkflowStartRequest.class));
-        assertThat(outboxRepository.findAll())
-                .singleElement()
-                .extracting("status")
-                .isEqualTo(ProjectWorkflowOutboxStatus.DISPATCHED);
-        assertThat(projectRepository.findById(created.projectId()).orElseThrow().getActiveRunId())
-                .isEqualTo("run-after-commit");
+    void retiredCreationEndpointsReturnStandard410BeforeAdmissionOrMutation() throws Exception {
+        UUID userId = UUID.randomUUID(), projectId = UUID.randomUUID();
+        var principal = com.java.bukae.security.principal.UserPrincipal.createFromToken(userId, "retirement@test.com", java.util.List.of());
+        long projectCount = projectRepository.count(), outboxCount = outboxRepository.count();
+        long generationCount = generations.count(), preparationCount = preparations.count();
+        for (String path : java.util.List.of("/api/v1/projects",
+                "/api/v1/projects/" + projectId + "/generations",
+                "/api/v1/projects/" + projectId + "/planning/reference-template/preparations")) {
+            mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path)
+                    .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{}")
+                    .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                    .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication(
+                            new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isGone())
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.code").value("PROJECT_EXECUTION_RETIRED"))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.status").value(410));
+        }
+        assertThat(projectRepository.count()).isEqualTo(projectCount);
+        assertThat(outboxRepository.count()).isEqualTo(outboxCount);
+        assertThat(generations.count()).isEqualTo(generationCount);
+        assertThat(preparations.count()).isEqualTo(preparationCount);
+        org.mockito.Mockito.verifyNoInteractions(planAccessService, accountLifecycleFence, temporalWorkflowGateway);
     }
 }

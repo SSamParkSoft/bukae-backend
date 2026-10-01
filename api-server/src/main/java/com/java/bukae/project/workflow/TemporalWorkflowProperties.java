@@ -14,8 +14,6 @@ public class TemporalWorkflowProperties {
     private boolean dispatchEnabled = false;
     private boolean referenceV2Enabled = false;
     private String namespace = "default";
-    private String projectTaskQueue = "project-lifecycle";
-    private String projectPersistenceTaskQueue = "project-persistence";
     private String projectWorkflowIdPrefix = "project";
     private String referenceIntelligenceLifecycleTaskQueue = "reference-intelligence-lifecycle";
     private String referenceIntelligencePersistenceTaskQueue = "reference-intelligence-persistence";

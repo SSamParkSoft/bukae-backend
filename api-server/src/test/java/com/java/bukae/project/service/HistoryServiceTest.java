@@ -44,8 +44,6 @@ class HistoryServiceTest {
     @Mock
     private Clock applicationClock;
     @Mock
-    private ReferenceThumbnailStorageService referenceThumbnailStorageService;
-    @Mock
     private CommonReferenceThumbnailAssembler commonReferenceThumbnailAssembler;
 
     @Test
@@ -158,12 +156,15 @@ class HistoryServiceTest {
                 .willReturn(new PageImpl<>(List.of(referenceRow), pageRequest, 1));
         given(projectRepository.findAllById(List.of())).willReturn(List.of());
 
+        org.mockito.Mockito.lenient().when(referenceRow.getReferenceThumbnailStorageKey()).thenReturn("users/old/references/old/thumbnail.jpg");
+
         CombinedHistoryPageResponse response = new HistoryService(projectRepository, projectRetentionFeatureGate,
-                projectHistoryItemMapper, applicationClock, referenceThumbnailStorageService,
+                projectHistoryItemMapper, applicationClock,
                 commonReferenceThumbnailAssembler).getHistory(userId, null, null, 0, 20);
 
         assertThat(response.items()).singleElement().extracting(CombinedHistoryItemResponse::itemType)
                 .isEqualTo(CombinedHistoryItemResponse.ItemType.REFERENCE);
+        assertThat(response.items().getFirst().reference().thumbnailUrl()).isNull();
         org.mockito.Mockito.verifyNoInteractions(commonReferenceThumbnailAssembler);
     }
 
@@ -205,7 +206,7 @@ class HistoryServiceTest {
                 .willReturn(Map.copyOf(presentations));
 
         CombinedHistoryPageResponse response = new HistoryService(projectRepository, projectRetentionFeatureGate,
-                projectHistoryItemMapper, applicationClock, referenceThumbnailStorageService,
+                projectHistoryItemMapper, applicationClock,
                 commonReferenceThumbnailAssembler).getHistory(userId, null, null, 0, 20);
 
         verify(commonReferenceThumbnailAssembler).assembleHistory(userId, expectedSourceIds);

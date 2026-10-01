@@ -22,8 +22,6 @@ import java.net.URI;
 public class CommonReferenceThumbnailAssembler {
 
     private final CommonReferenceThumbnailQueryRepository queryRepository;
-    private final ReferenceThumbnailStorageService referenceThumbnailStorageService;
-    private final ProjectStorageAssetService projectStorageAssetService;
 
     public List<CommonReferenceAnalysisResponse.CommonThumbnailSlot> assemble(
             UUID userId,
@@ -40,7 +38,7 @@ public class CommonReferenceThumbnailAssembler {
         if (status != CommonReferenceAnalysisStatus.COMPLETED) return new CompletedPresentation(List.of(), null);
         List<CommonReferenceThumbnailRowProjection> rows = queryRepository.findOrderedRows(userId, commonAnalysisId);
         validateRows(sourceIds, rows);
-        return new CompletedPresentation(toThumbnailSlots(userId, rows), toSelectedReferences(rows));
+        return new CompletedPresentation(toThumbnailSlots(rows), toSelectedReferences(rows));
     }
 
     /**
@@ -64,7 +62,7 @@ public class CommonReferenceThumbnailAssembler {
                 List<CommonReferenceThumbnailRowProjection> commonRows = rowsByCommonId.getOrDefault(entry.getKey(), List.of());
                 validateRows(entry.getValue(), commonRows);
                 presentations.put(entry.getKey(), new HistoryPresentation(
-                        toThumbnailSlots(userId, commonRows), toSelectedReferences(commonRows)));
+                        toThumbnailSlots(commonRows), toSelectedReferences(commonRows)));
             } catch (RuntimeException ignored) {
                 presentations.put(entry.getKey(), new HistoryPresentation(List.of(), null));
             }
@@ -101,26 +99,11 @@ public class CommonReferenceThumbnailAssembler {
     }
 
     private List<CommonReferenceAnalysisResponse.CommonThumbnailSlot> toThumbnailSlots(
-            UUID userId, List<CommonReferenceThumbnailRowProjection> rows
+            List<CommonReferenceThumbnailRowProjection> rows
     ) {
-        List<CommonReferenceAnalysisResponse.CommonThumbnailSlot> slots = new ArrayList<>();
-        for (CommonReferenceThumbnailRowProjection row : rows) {
-            String signedUrl = null;
-            try {
-                if ("REFERENCE".equals(row.getOriginType())) {
-                    signedUrl = referenceThumbnailStorageService.signForOwner(
-                            userId, row.getReferenceAnalysisId(), row.getReferenceThumbnailStorageKey());
-                } else if ("PROJECT_BENCHMARK".equals(row.getOriginType())) {
-                    signedUrl = projectStorageAssetService.createSignedProjectAssetUrl(
-                            userId, row.getOriginProjectId(), row.getProjectThumbnailStorageKey());
-                }
-            } catch (RuntimeException ignored) {
-                signedUrl = null;
-            }
-            slots.add(new CommonReferenceAnalysisResponse.CommonThumbnailSlot(
-                    row.getLeafSourceId(), row.getPlatform(), signedUrl));
-        }
-        return List.copyOf(slots);
+        // Source slots remain ordered for provider embeds; display thumbnails are retired.
+        return rows.stream().map(row -> new CommonReferenceAnalysisResponse.CommonThumbnailSlot(
+                row.getLeafSourceId(), row.getPlatform(), null)).toList();
     }
 
     private String blankToNull(String value) { return value == null || value.isBlank() ? null : value; }

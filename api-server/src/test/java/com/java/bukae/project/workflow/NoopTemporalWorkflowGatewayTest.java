@@ -17,7 +17,7 @@ class NoopTemporalWorkflowGatewayTest {
     private final NoopTemporalWorkflowGateway gateway = new NoopTemporalWorkflowGateway();
 
     @Test
-    @DisplayName("Temporal 비활성화 상태에서 project workflow 시작 요청은 설정 오류로 즉시 실패해야 한다")
+    @DisplayName("Temporal 비활성화 상태에서 project workflow 시작 요청은 410로 즉시 실패해야 한다")
     void startProjectWorkflow_shouldFailFast() {
         UUID projectId = UUID.randomUUID();
 
@@ -26,11 +26,11 @@ class NoopTemporalWorkflowGatewayTest {
         ))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(ErrorCode.SERVER_CONFIG_ERROR);
+                .isEqualTo(ErrorCode.PROJECT_EXECUTION_RETIRED);
     }
 
     @Test
-    @DisplayName("Temporal 비활성화 상태에서 generation signal도 설정 오류로 즉시 실패해야 한다")
+    @DisplayName("Temporal 비활성화 상태에서 generation signal도 410로 즉시 실패해야 한다")
     void requestGeneration_shouldFailFast() {
         UUID projectId = UUID.randomUUID();
 
@@ -40,8 +40,7 @@ class NoopTemporalWorkflowGatewayTest {
                 .isInstanceOf(BusinessException.class)
                 .satisfies(error -> {
                     BusinessException businessException = (BusinessException) error;
-                    assertThat(businessException.getErrorCode()).isEqualTo(ErrorCode.SERVER_CONFIG_ERROR);
-                    assertThat(businessException.getMessage()).contains("APP_TEMPORAL_ENABLED=true");
+                    assertThat(businessException.getErrorCode()).isEqualTo(ErrorCode.PROJECT_EXECUTION_RETIRED);
                 });
     }
 }

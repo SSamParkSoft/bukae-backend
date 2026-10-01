@@ -17,58 +17,47 @@ public class NoopTemporalWorkflowGateway implements TemporalWorkflowGateway {
 
     @Override
     public ProjectWorkflowStartResult startProjectWorkflow(ProjectWorkflowStartRequest request) {
-        throw disabledRuntime("startProjectWorkflow", request.projectId());
+        throw new BusinessException(ErrorCode.PROJECT_EXECUTION_RETIRED);
     }
 
     @Override
     public void submitBenchmark(ProjectWorkflowSubmitBenchmarkSignal request) {
-        throw disabledRuntime("submitBenchmark", request.projectId());
+        throw new BusinessException(ErrorCode.PROJECT_EXECUTION_RETIRED);
     }
 
     @Override
     public void submitIntake(ProjectWorkflowSubmitIntakeSignal request) {
-        throw disabledRuntime("submitIntake", request.projectId());
+        throw new BusinessException(ErrorCode.PROJECT_EXECUTION_RETIRED);
     }
 
     @Override
     public void submitPlanningMessage(ProjectWorkflowSubmitPlanningMessageSignal request) {
-        throw disabledRuntime("submitPlanningMessage", request.projectId());
+        throw new BusinessException(ErrorCode.PROJECT_EXECUTION_RETIRED);
     }
 
     @Override
     public void approveBrief(ProjectWorkflowApproveBriefSignal request) {
-        throw disabledRuntime("approveBrief", request.projectId());
+        throw new BusinessException(ErrorCode.PROJECT_EXECUTION_RETIRED);
     }
 
     @Override
     public void requestBriefRevision(ProjectWorkflowRequestBriefRevisionSignal request) {
-        throw disabledRuntime("requestBriefRevision", request.projectId());
+        throw new BusinessException(ErrorCode.PROJECT_EXECUTION_RETIRED);
     }
 
     @Override
     public void requestReferenceTemplatePreparation(ProjectWorkflowPrepareReferenceTemplateSignal request) {
-        throw disabledRuntime("requestReferenceTemplatePreparation", request.projectId());
+        throw new BusinessException(ErrorCode.PROJECT_EXECUTION_RETIRED);
     }
 
     @Override
     public void requestGeneration(ProjectWorkflowCreateGenerationSignal request) {
-        throw disabledRuntime("requestGeneration", request.projectId());
+        throw new BusinessException(ErrorCode.PROJECT_EXECUTION_RETIRED);
     }
 
     @Override
     public void cancelProject(java.util.UUID projectId) {
-        throw disabledRuntime("cancelProject", projectId);
+        // No Temporal client: allow local terminal cancellation cleanup.
     }
 
-    private BusinessException disabledRuntime(String operation, java.util.UUID projectId) {
-        log.error(
-                "Temporal 비활성화 상태에서 project workflow 호출이 발생했습니다: operation={} project_id={}. APP_TEMPORAL_ENABLED=true 및 Temporal 런타임 상태를 확인하세요.",
-                operation,
-                projectId
-        );
-        return new BusinessException(
-                ErrorCode.SERVER_CONFIG_ERROR,
-                "Project workflow runtime is disabled. APP_TEMPORAL_ENABLED=true 및 Temporal 서버/worker 상태를 확인하세요."
-        );
-    }
 }

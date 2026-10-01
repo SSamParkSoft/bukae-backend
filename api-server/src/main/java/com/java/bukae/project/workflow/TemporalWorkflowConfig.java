@@ -59,9 +59,7 @@ public class TemporalWorkflowConfig {
             TemporalWorkflowProperties properties
     ) {
         log.info(
-                "Temporal workflow gateway 생성: workflowTaskQueue={}, persistenceTaskQueue={}, workflowIdPrefix={}",
-                properties.getProjectTaskQueue(),
-                properties.getProjectPersistenceTaskQueue(),
+                "Retired project workflow gateway 생성: cancellationWorkflowIdPrefix={}",
                 properties.getProjectWorkflowIdPrefix()
         );
         return new TemporalWorkflowGatewayImpl(workflowClient, properties);
@@ -72,21 +70,17 @@ public class TemporalWorkflowConfig {
     public WorkerFactory temporalWorkerFactory(
             WorkflowClient workflowClient,
             TemporalWorkflowProperties properties,
-            ProjectTemporalActivities projectTemporalActivities,
             ReferenceAnalysisTemporalActivities referenceAnalysisTemporalActivities,
             CommonReferenceAnalysisTemporalActivities commonReferenceAnalysisTemporalActivities
     ) {
         WorkerFactory workerFactory = WorkerFactory.newInstance(workflowClient);
-        // ProjectWorkflow is owned and polled by the AI worker on project-lifecycle.
-        // Backend keeps the queue in properties for gateway start/signal routing but
-        // must not create a second ProjectWorkflow poller.
+        // Only current reference analysis and ideation workflows/persistence are polled.
+        // Legacy ProjectWorkflow execution and project-persistence are retired.
         Worker referenceLifecycleWorker = workerFactory.newWorker(properties.getReferenceIntelligenceLifecycleTaskQueue());
         referenceLifecycleWorker.registerWorkflowImplementationTypes(
                 ReferenceAnalysisPipelineWorkflowImpl.class,
                 CommonReferenceAnalysisWorkflowImpl.class);
         log.info("Reference/Common workflow worker 등록: taskQueue={}", properties.getReferenceIntelligenceLifecycleTaskQueue());
-        Worker persistenceWorker = workerFactory.newWorker(properties.getProjectPersistenceTaskQueue());
-        persistenceWorker.registerActivitiesImplementations(projectTemporalActivities);
         Worker referencePersistenceWorker = workerFactory.newWorker(properties.getReferenceIntelligencePersistenceTaskQueue());
         referencePersistenceWorker.registerActivitiesImplementations(
                 referenceAnalysisTemporalActivities, commonReferenceAnalysisTemporalActivities);
@@ -103,7 +97,7 @@ public class TemporalWorkflowConfig {
     ) {
         log.info(
                 "Temporal worker startup bean 등록: persistenceTaskQueue={}, retryDelayMs={}",
-                properties.getProjectPersistenceTaskQueue(),
+                properties.getReferenceIntelligencePersistenceTaskQueue(),
                 properties.getWorkerStartRetryDelayMs()
         );
         return new TemporalWorkerStartup(workerFactory, properties, eventPublisher);

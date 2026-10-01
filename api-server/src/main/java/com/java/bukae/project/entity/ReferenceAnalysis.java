@@ -186,42 +186,6 @@ public class ReferenceAnalysis extends BaseTimeEntity {
         return analysis;
     }
 
-    public static ReferenceAnalysis createProjectBenchmarkSnapshot(
-            UUID userId,
-            UUID sourceId,
-            UUID projectId,
-            UUID benchmarkAnalysisId,
-            String sourceUrl,
-            String platform,
-            String platformVideoId,
-            String title,
-            Map<String, Object> resultPayload,
-            Double durationSec,
-            String idempotencyKey
-    ) {
-        return ReferenceAnalysis.builder()
-                .userId(userId)
-                .sourceId(sourceId)
-                .sourceUrl(sourceUrl)
-                .platform(platform)
-                .platformVideoId(platformVideoId)
-                .title(title)
-                .memo(null)
-                .idempotencyKey(idempotencyKey)
-                .resultPayload(resultPayload)
-                .contractVersion(null)
-                .durationSec(durationSec == null ? null : BigDecimal.valueOf(durationSec))
-                .timecodes(List.of())
-                .status(ReferenceAnalysisStatus.COMPLETED)
-                .originType(ReferenceAnalysisOriginType.PROJECT_BENCHMARK)
-                .originProjectId(projectId)
-                .originBenchmarkAnalysisId(benchmarkAnalysisId)
-                .historyVisibility(HistoryVisibility.HIDDEN)
-                .cleanupStatus(ReferenceCleanupStatus.NOT_APPLICABLE)
-                .categories(new LinkedHashSet<>())
-                .build();
-    }
-
     public void markMetadataPending() {
         if (this.status == ReferenceAnalysisStatus.QUEUED) {
             this.status = ReferenceAnalysisStatus.METADATA_PENDING;

@@ -1,5 +1,19 @@
 # Workflow Signals
 
+## 현재 실행 정책 (2026-09-30)
+
+- 활성 생성 흐름은 `POST /api/v1/reference-analyses`, `POST /api/v1/reference-ideations`다. Reference 분석과 ideation workflow/activity, plan admission, 결과/이력/PDF 조회 및 ownership 검증을 유지한다.
+- `POST /api/v1/projects`, 프로젝트 reference-template-preparations 및 generation 생성은 admission, DB 쓰기, Temporal 호출 전에 표준 오류 `PROJECT_EXECUTION_RETIRED` / HTTP 410을 반환한다.
+- ProjectWorkflow gateway start와 모든 구형 signal, outbox enqueue, 내부 실행 context와 성공/progress callback을 폐기한다. `project-persistence` activity 구현/worker 등록도 제거한다. reference lifecycle/persistence WorkerFactory는 유지한다.
+- 구형 outbox의 PENDING/FAILED 및 lease가 만료된 DISPATCHING은 배치로 DEAD_LETTERED 처리한다. 스케줄러는 Temporal enabled 값과 무관하게 실행하고, 이미 DISPATCHED인 구형 작업도 `PROJECT` / `IN_FLIGHT` plan operation 조회로 정리한다. `REFERENCE_ANALYSIS` / `IDEATION`은 정리 대상이 아니다.
+- 정리는 owner/project 잠금과 기존 `PlanAccessService.fail`을 사용한다. 실패 처리의 멱등성, 취소, 회원탈퇴 fencing을 유지한다. 결제·권한 정책, 기존 테이블/결과 행을 변경하지 않는다. 일괄 DB migration이나 drain/replay 보존은 수행하지 않는다.
+- 저장 결과의 기존 GET/이력/PDF/삭제·retention 경계와 프로젝트 취소는 유지한다. 내부 `recordProjectFailure`는 기존 terminal cleanup 용도로 유지한다.
+
+## 과거 ProjectWorkflow 계약 (보존 자료)
+
+아래 단계·signal·callback 설명은 과거 저장 데이터 해석용이다. 구형 실행을 재활성화하는 계약이 아니다.
+
+
 ## 주요 signal
 
 - benchmark 제출

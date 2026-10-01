@@ -42,8 +42,8 @@ public class TemporalRuntimeDiagnostics implements ApplicationListener<TemporalW
                 properties.isEnabled(),
                 properties.getTarget(),
                 properties.getNamespace(),
-                properties.getProjectTaskQueue(),
-                properties.getProjectPersistenceTaskQueue(),
+                properties.getReferenceIntelligenceLifecycleTaskQueue(),
+                properties.getReferenceIntelligencePersistenceTaskQueue(),
                 properties.getWorkerStartRetryDelayMs()
         );
 
