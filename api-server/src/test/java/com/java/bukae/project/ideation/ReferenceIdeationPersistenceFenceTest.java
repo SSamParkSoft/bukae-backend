@@ -8,7 +8,6 @@ import com.java.bukae.project.repository.CommonReferenceAnalysisLineageRepositor
 import com.java.bukae.project.repository.CommonReferenceAnalysisRepository;
 import com.java.bukae.project.repository.ReferenceAnalysisRepository;
 import com.java.bukae.project.service.CommonReferenceAnalysisDispatchService;
-import com.java.bukae.project.service.ReferenceThumbnailStorageService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -35,7 +34,6 @@ class ReferenceIdeationPersistenceFenceTest {
     @Mock CommonReferenceAnalysisDispatchRepository dispatchRepository;
     @Mock ReferenceAnalysisRepository referenceRepository;
     @Mock CommonReferenceAnalysisDispatchService dispatchService;
-    @Mock ReferenceThumbnailStorageService thumbnailStorageService;
     @Mock AccountLifecycleFence accountLifecycleFence;
     @Mock PlanAccessService planAccessService;
 
@@ -56,7 +54,7 @@ class ReferenceIdeationPersistenceFenceTest {
         given(dispatchRepository.findByCommonAnalysisIdForUpdate(id)).willReturn(Optional.of(dispatch));
 
         ReferenceIdeationService service = new ReferenceIdeationService(commonRepository, lineageRepository,
-                dispatchRepository, referenceRepository, dispatchService, thumbnailStorageService,
+                dispatchRepository, referenceRepository, dispatchService,
                 new ReferenceIdeationContractValidator(), accountLifecycleFence, planAccessService);
 
         assertThatThrownBy(() -> service.persistIdeationResult(user, id, result(sources), dispatch.getWorkflowId(), "late-run", "hash"))
@@ -86,7 +84,7 @@ class ReferenceIdeationPersistenceFenceTest {
         given(dispatchRepository.findByCommonAnalysisIdForUpdate(id)).willReturn(Optional.of(dispatch));
 
         ReferenceIdeationService service = new ReferenceIdeationService(commonRepository, lineageRepository,
-                dispatchRepository, referenceRepository, dispatchService, thumbnailStorageService,
+                dispatchRepository, referenceRepository, dispatchService,
                 new ReferenceIdeationContractValidator(), accountLifecycleFence, planAccessService);
 
         assertThatThrownBy(() -> service.recordIdeationFailure(user, id, "INTERNAL", "workflow", "stale-run", "hash"))
@@ -116,7 +114,7 @@ class ReferenceIdeationPersistenceFenceTest {
         given(dispatchRepository.findByCommonAnalysisIdForUpdate(id)).willReturn(Optional.of(dispatch));
 
         ReferenceIdeationService service = new ReferenceIdeationService(commonRepository, lineageRepository,
-                dispatchRepository, referenceRepository, dispatchService, thumbnailStorageService,
+                dispatchRepository, referenceRepository, dispatchService,
                 new ReferenceIdeationContractValidator(), accountLifecycleFence, planAccessService);
 
         assertThat(service.persistIdeationResult(user, id, result(sources), "workflow", "run-1", "hash").status())

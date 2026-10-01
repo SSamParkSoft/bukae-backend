@@ -36,7 +36,6 @@ public class ProjectHistoryService {
             ProjectHistoryQueryRepository projectHistoryQueryRepository,
             GenerationViewRepository generationViewRepository,
             GeneratedArtifactRepository generatedArtifactRepository,
-            ProjectStorageAssetService projectStorageAssetService,
             ProjectRetentionFeatureGate projectRetentionFeatureGate,
             Clock applicationClock,
             ProjectHistoryItemMapper projectHistoryItemMapper
@@ -51,7 +50,6 @@ public class ProjectHistoryService {
             ProjectHistoryQueryRepository projectHistoryQueryRepository,
             GenerationViewRepository generationViewRepository,
             GeneratedArtifactRepository generatedArtifactRepository,
-            ProjectStorageAssetService projectStorageAssetService,
             ProjectRetentionFeatureGate projectRetentionFeatureGate,
             Clock applicationClock
     ) {
@@ -59,13 +57,11 @@ public class ProjectHistoryService {
                 projectHistoryQueryRepository,
                 generationViewRepository,
                 generatedArtifactRepository,
-                projectStorageAssetService,
                 projectRetentionFeatureGate,
                 applicationClock,
                 new ProjectHistoryItemMapper(
                         generationViewRepository,
                         generatedArtifactRepository,
-                        projectStorageAssetService,
                         applicationClock
                 )
         );
@@ -78,12 +74,10 @@ public class ProjectHistoryService {
             BenchmarkAnalysisRepository ignoredAnalysisRepository,
             BenchmarkSubmissionRepository ignoredSubmissionRepository,
             ReferenceCaptureUrlHydrator ignoredReferenceCaptureUrlHydrator,
-            ProjectStorageAssetService projectStorageAssetService,
             ProjectRetentionFeatureGate projectRetentionFeatureGate,
             Clock applicationClock
     ) {
         this(projectHistoryQueryRepository, generationViewRepository, ignoredGeneratedArtifactRepository,
-                projectStorageAssetService,
                 projectRetentionFeatureGate, applicationClock);
     }
 

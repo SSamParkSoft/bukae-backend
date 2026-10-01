@@ -8,7 +8,6 @@ import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.repository.GeneratedArtifactRepository;
 import com.java.bukae.project.repository.GenerationViewRepository;
 import org.springframework.stereotype.Component;
-import org.springframework.util.StringUtils;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -24,18 +23,15 @@ public class ProjectHistoryItemMapper {
 
     private final GenerationViewRepository generationViewRepository;
     private final GeneratedArtifactRepository generatedArtifactRepository;
-    private final ProjectStorageAssetService projectStorageAssetService;
     private final Clock applicationClock;
 
     public ProjectHistoryItemMapper(
             GenerationViewRepository generationViewRepository,
             GeneratedArtifactRepository generatedArtifactRepository,
-            ProjectStorageAssetService projectStorageAssetService,
             Clock applicationClock
     ) {
         this.generationViewRepository = generationViewRepository;
         this.generatedArtifactRepository = generatedArtifactRepository;
-        this.projectStorageAssetService = projectStorageAssetService;
         this.applicationClock = applicationClock;
     }
 
@@ -45,18 +41,11 @@ public class ProjectHistoryItemMapper {
         Double durationSeconds = generationRequestId != null
                 ? extractRootSceneDurationSeconds(project.getProjectId(), generationRequestId)
                 : null;
-        String thumbnailUrl = project.getRetentionDisplayThumbnailStorageKey() != null
-                ? projectStorageAssetService.createSignedProjectAssetUrl(
-                project.getUserId(),
-                project.getProjectId(),
-                project.getRetentionDisplayThumbnailStorageKey())
-                : null;
-
         return new ProjectHistoryItemResponse(
                 project.getProjectId(),
                 project.getTitle(),
                 project.getBenchmarkUrl(),
-                StringUtils.hasText(thumbnailUrl) ? thumbnailUrl : null,
+                null,
                 project.getRetentionDisplayMainText(),
                 durationSeconds,
                 generationRequestId,

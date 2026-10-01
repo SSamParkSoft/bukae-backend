@@ -72,7 +72,7 @@ public class TemporalWorkerStartup {
                 "Temporal worker startup 비동기 루프 예약: target={} namespace={} persistenceTaskQueue={} retryDelayMs={}",
                 properties.getTarget(),
                 properties.getNamespace(),
-                properties.getProjectPersistenceTaskQueue(),
+                properties.getReferenceIntelligencePersistenceTaskQueue(),
                 properties.getWorkerStartRetryDelayMs()
         );
         executor.submit(this::runStartLoop);
@@ -91,14 +91,14 @@ public class TemporalWorkerStartup {
                         "Temporal worker 시작 시도 중... target={} namespace={} persistenceTaskQueue={}",
                         properties.getTarget(),
                         properties.getNamespace(),
-                        properties.getProjectPersistenceTaskQueue()
+                        properties.getReferenceIntelligencePersistenceTaskQueue()
                 );
                 workerFactory.start();
                 started.set(true);
                 eventPublisher.publishEvent(new WorkerStartedEvent(this));
                 log.info(
                         "Temporal worker 시작 완료: persistenceTaskQueue={}",
-                        properties.getProjectPersistenceTaskQueue()
+                        properties.getReferenceIntelligencePersistenceTaskQueue()
                 );
                 return;
             } catch (Exception error) {
@@ -108,7 +108,7 @@ public class TemporalWorkerStartup {
                         retryDelayMs,
                         properties.getTarget(),
                         properties.getNamespace(),
-                        properties.getProjectPersistenceTaskQueue(),
+                        properties.getReferenceIntelligencePersistenceTaskQueue(),
                         error.getClass().getName(),
                         rootCause.getClass().getName(),
                         rootCause.getMessage(),

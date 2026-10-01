@@ -22,46 +22,58 @@ import static org.mockito.Mockito.verify;
 class CommonReferenceThumbnailAssemblerTest {
 
     @Mock private CommonReferenceThumbnailQueryRepository queryRepository;
-    @Mock private ReferenceThumbnailStorageService referenceThumbnailStorageService;
     @Mock private ProjectStorageAssetService projectStorageAssetService;
 
     @Test
     void completedCommonPreservesLineageOrderAndNullSlots() {
         CommonReferenceThumbnailAssembler assembler = new CommonReferenceThumbnailAssembler(
-                queryRepository, referenceThumbnailStorageService, projectStorageAssetService);
+                queryRepository);
         UUID userId = UUID.randomUUID();
         UUID commonId = UUID.randomUUID();
         UUID first = UUID.randomUUID();
         UUID second = UUID.randomUUID();
         given(queryRepository.findOrderedRows(userId, commonId)).willReturn(List.of(
                 row(0, first, "YOUTUBE", "REFERENCE", UUID.randomUUID()),
-                row(1, second, "INSTAGRAM", "REFERENCE", UUID.randomUUID())));
-        given(referenceThumbnailStorageService.signForOwner(userId, null, null)).willReturn(null);
-
-        List<CommonReferenceAnalysisResponse.CommonThumbnailSlot> result = assembler.assemble(
+                row(1, second, "INSTAGRAM", "PROJECT_BENCHMARK", UUID.randomUUID())));
+        CommonReferenceThumbnailAssembler.CompletedPresentation result = assembler.assembleCompleted(
                 userId, commonId, List.of(first, second), CommonReferenceAnalysisStatus.COMPLETED);
 
-        assertThat(result).extracting(CommonReferenceAnalysisResponse.CommonThumbnailSlot::sourceId)
-                .containsExactly(first, second);
-        assertThat(result).extracting(CommonReferenceAnalysisResponse.CommonThumbnailSlot::platform)
-                .containsExactly("YOUTUBE", "INSTAGRAM");
-        assertThat(result).extracting(CommonReferenceAnalysisResponse.CommonThumbnailSlot::thumbnailUrl)
-                .containsOnlyNulls();
+        assertThat(result.thumbnailMosaic()).extracting(CommonReferenceAnalysisResponse.CommonThumbnailSlot::sourceId).containsExactly(first, second);
+        assertThat(result.thumbnailMosaic()).extracting(CommonReferenceAnalysisResponse.CommonThumbnailSlot::thumbnailUrl).containsOnlyNulls();
+        assertThat(result.selectedReferences()).extracting(embed -> embed.sourceId()).containsExactly(first, second);
+        assertThat(result.selectedReferences()).extracting(embed -> embed.platform()).containsExactly("YOUTUBE", "INSTAGRAM");
+        org.mockito.Mockito.verifyNoInteractions(projectStorageAssetService);
+    }
+
+    @Test
+    void completedCommonStillRejectsReorderedOrMissingSourceLineage() {
+        CommonReferenceThumbnailAssembler assembler = new CommonReferenceThumbnailAssembler(queryRepository);
+        UUID userId = UUID.randomUUID(), commonId = UUID.randomUUID();
+        UUID first = UUID.randomUUID(), second = UUID.randomUUID();
+        given(queryRepository.findOrderedRows(userId, commonId)).willReturn(List.of(
+                row(0, second, "YOUTUBE", "REFERENCE", UUID.randomUUID()),
+                row(1, first, "INSTAGRAM", "REFERENCE", UUID.randomUUID())));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> assembler.assembleCompleted(
+                userId, commonId, List.of(first, second), CommonReferenceAnalysisStatus.COMPLETED))
+                .isInstanceOf(IllegalStateException.class).hasMessage("Common lineage order is invalid");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> assembler.assembleCompleted(
+                userId, commonId, List.of(first), CommonReferenceAnalysisStatus.COMPLETED))
+                .isInstanceOf(IllegalStateException.class).hasMessage("Common lineage cardinality is invalid");
     }
 
     @Test
     void nonCompletedCommonDoesNotReadOrSignPartialLineage() {
         CommonReferenceThumbnailAssembler assembler = new CommonReferenceThumbnailAssembler(
-                queryRepository, referenceThumbnailStorageService, projectStorageAssetService);
+                queryRepository);
         assertThat(assembler.assemble(UUID.randomUUID(), UUID.randomUUID(), List.of(UUID.randomUUID(), UUID.randomUUID()),
                 CommonReferenceAnalysisStatus.ANALYZING)).isEmpty();
-        org.mockito.Mockito.verifyNoInteractions(queryRepository, referenceThumbnailStorageService, projectStorageAssetService);
+        org.mockito.Mockito.verifyNoInteractions(queryRepository);
     }
 
     @Test
     void historyBatchReturnsValidMetadataAndSoftFallsBackOnlyInvalidLegacyCard() {
         CommonReferenceThumbnailAssembler assembler = new CommonReferenceThumbnailAssembler(
-                queryRepository, referenceThumbnailStorageService, projectStorageAssetService);
+                queryRepository);
         UUID userId = UUID.randomUUID();
         UUID validCommon = UUID.randomUUID();
         UUID invalidCommon = UUID.randomUUID();
@@ -74,13 +86,14 @@ class CommonReferenceThumbnailAssemblerTest {
                 historyRow(validCommon, 1, second, "INSTAGRAM", UUID.randomUUID()),
                 historyRow(invalidCommon, 0, invalidFirst, "VIMEO", UUID.randomUUID()),
                 historyRow(invalidCommon, 1, invalidSecond, "YOUTUBE", UUID.randomUUID())));
-        given(referenceThumbnailStorageService.signForOwner(userId, null, null)).willReturn(null);
 
         Map<UUID, List<UUID>> expected = new LinkedHashMap<>();
         expected.put(validCommon, List.of(first, second));
         expected.put(invalidCommon, List.of(invalidFirst, invalidSecond));
         Map<UUID, CommonReferenceThumbnailAssembler.HistoryPresentation> result = assembler.assembleHistory(userId, expected);
 
+        assertThat(result.get(validCommon).thumbnailMosaic()).extracting(CommonReferenceAnalysisResponse.CommonThumbnailSlot::sourceId).containsExactly(first, second);
+        assertThat(result.get(validCommon).thumbnailMosaic()).extracting(CommonReferenceAnalysisResponse.CommonThumbnailSlot::thumbnailUrl).containsOnlyNulls();
         assertThat(result.get(validCommon).selectedReferences()).extracting(embed -> embed.sourceId())
                 .containsExactly(first, second);
         assertThat(result.get(invalidCommon).selectedReferences()).isNull();
@@ -99,8 +112,8 @@ class CommonReferenceThumbnailAssemblerTest {
             public UUID getReferenceAnalysisId() { return referenceId; }
             public String getSourceUrl() { return "https://example.com/" + sourceId; }
             public String getPlatformVideoId() { return "video-" + sourceId; }
-            public String getReferenceThumbnailStorageKey() { return null; }
-            public String getProjectThumbnailStorageKey() { return null; }
+            public String getReferenceThumbnailStorageKey() { return "users/old/references/old/thumbnail.jpg"; }
+            public String getProjectThumbnailStorageKey() { return "users/old/projects/old/benchmark/thumbnail.jpg"; }
         };
     }
 
@@ -116,8 +129,8 @@ class CommonReferenceThumbnailAssemblerTest {
             public UUID getReferenceAnalysisId() { return referenceId; }
             public String getSourceUrl() { return "https://example.com/" + sourceId; }
             public String getPlatformVideoId() { return "video-" + sourceId; }
-            public String getReferenceThumbnailStorageKey() { return null; }
-            public String getProjectThumbnailStorageKey() { return null; }
+            public String getReferenceThumbnailStorageKey() { return "users/old/references/old/thumbnail.jpg"; }
+            public String getProjectThumbnailStorageKey() { return "users/old/projects/old/benchmark/thumbnail.jpg"; }
         };
     }
 }

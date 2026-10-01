@@ -1,5 +1,13 @@
 # AI Backend Contracts
 
+## 표시 썸네일 URL 폐기 (2026-10-01)
+
+- API history/project/ideation의 `thumbnailUrl`은 null이다. 저장된 과거 thumbnail key가 있어도 표시용 Storage signing을 호출하지 않는다.
+- Common `thumbnailMosaic`는 provider embed 호환성을 위해 sourceId/platform 순서를 유지하고 각 슬롯의 thumbnailUrl만 null로 반환한다. 선택된 reference lineage/order/ownership 검증 및 selectedReferences는 유지한다.
+- AI `privateThumbnail` schemaVersion과 nullable thumbnailStorageKey 입력 shape를 유지한다. 과거 worker가 key를 보내면 기존 owner-key 검사와 저장을 유지한다. DB key/object를 삭제하지 않는다.
+- 실제 capture image URL hydration과 그 Storage 소비자는 유지한다.
+
+
 ## 현재 실행 정책 (2026-09-30)
 
 - 활성 생성 흐름은 `POST /api/v1/reference-analyses`, `POST /api/v1/reference-ideations`다. Reference 분석과 ideation workflow/activity, plan admission, 결과/이력/PDF 조회 및 ownership 검증을 유지한다.

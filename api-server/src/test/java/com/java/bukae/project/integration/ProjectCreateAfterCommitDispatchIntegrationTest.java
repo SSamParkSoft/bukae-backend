@@ -36,7 +36,6 @@ import static org.mockito.Mockito.verify;
 @Transactional
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @TestPropertySource(properties = {
-        "app.temporal.outbox.enabled=true",
         "spring.task.scheduling.enabled=false"
 })
 class ProjectCreateAfterCommitDispatchIntegrationTest {

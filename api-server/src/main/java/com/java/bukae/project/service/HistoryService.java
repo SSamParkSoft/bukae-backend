@@ -36,7 +36,6 @@ public class HistoryService {
     private final ProjectRetentionFeatureGate projectRetentionFeatureGate;
     private final ProjectHistoryItemMapper projectHistoryItemMapper;
     private final Clock applicationClock;
-    private final ReferenceThumbnailStorageService referenceThumbnailStorageService;
     private final CommonReferenceThumbnailAssembler commonReferenceThumbnailAssembler;
 
     @Autowired
@@ -45,25 +44,23 @@ public class HistoryService {
             ProjectRetentionFeatureGate projectRetentionFeatureGate,
             ProjectHistoryItemMapper projectHistoryItemMapper,
             Clock applicationClock,
-            ReferenceThumbnailStorageService referenceThumbnailStorageService,
             CommonReferenceThumbnailAssembler commonReferenceThumbnailAssembler
     ) {
         this.projectRepository = projectRepository;
         this.projectRetentionFeatureGate = projectRetentionFeatureGate;
         this.projectHistoryItemMapper = projectHistoryItemMapper;
         this.applicationClock = applicationClock;
-        this.referenceThumbnailStorageService = referenceThumbnailStorageService;
         this.commonReferenceThumbnailAssembler = commonReferenceThumbnailAssembler;
     }
 
-    // Kept for focused unit tests and small callers that do not need media signing.
+    // Kept for focused callers that do not need completed Common lineage presentation.
     public HistoryService(
             ProjectRepository projectRepository,
             ProjectRetentionFeatureGate projectRetentionFeatureGate,
             ProjectHistoryItemMapper projectHistoryItemMapper,
             Clock applicationClock
     ) {
-        this(projectRepository, projectRetentionFeatureGate, projectHistoryItemMapper, applicationClock, null, null);
+        this(projectRepository, projectRetentionFeatureGate, projectHistoryItemMapper, applicationClock, null);
     }
 
     @Transactional(readOnly = true)
@@ -220,8 +217,7 @@ public class HistoryService {
                 row.getReferenceMemo(),
                 row.getReferencePlatform(),
                 row.getReferencePlatformVideoId(),
-                referenceThumbnailStorageService == null ? null : referenceThumbnailStorageService.signForOwner(
-                        userId, row.getReferenceAnalysisId(), row.getReferenceThumbnailStorageKey()),
+                null,
                 status,
                 failure,
                 row.getReferenceCreatedAt(),

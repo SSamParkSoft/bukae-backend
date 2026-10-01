@@ -18,16 +18,6 @@ EXPECTED_SIGNAL_NAMES = {
     "requestGeneration",
 }
 
-EXPECTED_ACTIVITY_NAMES = {
-    "fetchBenchmarkContext",
-    "persistBenchmarkAnalysis",
-    "fetchPlanningContext",
-    "persistPlanningResult",
-    "fetchGenerationContext",
-    "persistGenerationResult",
-    "recordProjectFailure",
-}
-
 EXPECTED_RECORD_FIELDS = {
     "dto/response/ProjectDetailResponse.java": {
         "status",
@@ -201,11 +191,6 @@ def _parse_string_constants(path: Path) -> set[str]:
     return set(re.findall(r'public\s+static\s+final\s+String\s+\w+\s*=\s*"([^"]+)"', text))
 
 
-def _parse_activity_names(path: Path) -> set[str]:
-    text = _read_text(path)
-    return set(re.findall(r'@ActivityMethod\(name = "([^"]+)"\)', text))
-
-
 def _assert_contains_all(label: str, actual: set[str], expected: set[str], failures: list[str]) -> None:
     missing = sorted(expected - actual)
     if missing:
@@ -238,7 +223,7 @@ def main() -> int:
     failures: list[str] = []
 
     signals_path = PROJECT_ROOT / "workflow/ProjectWorkflowSignals.java"
-    activities_path = PROJECT_ROOT / "workflow/ProjectTemporalActivities.java"
+    worker_config_path = PROJECT_ROOT / "workflow/TemporalWorkflowConfig.java"
 
     if not signals_path.exists():
         failures.append(f"missing workflow signals file: {signals_path.relative_to(REPO)}")
@@ -250,15 +235,10 @@ def main() -> int:
             failures,
         )
 
-    if not activities_path.exists():
-        failures.append(f"missing activity interface file: {activities_path.relative_to(REPO)}")
-    else:
-        _assert_contains_all(
-            str(activities_path.relative_to(REPO)),
-            _parse_activity_names(activities_path),
-            EXPECTED_ACTIVITY_NAMES,
-            failures,
-        )
+    if not worker_config_path.exists():
+        failures.append(f"missing worker config: {worker_config_path.relative_to(REPO)}")
+    elif "ProjectTemporalActivities" in _read_text(worker_config_path):
+        failures.append("retired project persistence activities must not be registered")
 
     _check_record_fields(failures)
     _check_docs(failures)

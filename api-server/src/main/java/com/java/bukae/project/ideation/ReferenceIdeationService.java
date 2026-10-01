@@ -13,7 +13,6 @@ import com.java.bukae.project.repository.CommonReferenceAnalysisLineageRepositor
 import com.java.bukae.project.repository.CommonReferenceAnalysisRepository;
 import com.java.bukae.project.repository.ReferenceAnalysisRepository;
 import com.java.bukae.project.service.CommonReferenceAnalysisDispatchService;
-import com.java.bukae.project.service.ReferenceThumbnailStorageService;
 import com.java.bukae.user.entity.plan.PlanOperationType;
 import com.java.bukae.user.entity.plan.PlanResourceType;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
@@ -42,7 +41,6 @@ public class ReferenceIdeationService {
     private final CommonReferenceAnalysisDispatchRepository dispatchRepository;
     private final ReferenceAnalysisRepository referenceRepository;
     private final CommonReferenceAnalysisDispatchService dispatchService;
-    private final ReferenceThumbnailStorageService thumbnailStorageService;
     private final ReferenceIdeationContractValidator validator;
     private final AccountLifecycleFence accountLifecycleFence;
     private final PlanAccessService planAccessService;
@@ -53,7 +51,6 @@ public class ReferenceIdeationService {
                                     CommonReferenceAnalysisDispatchRepository dispatchRepository,
                                     ReferenceAnalysisRepository referenceRepository,
                                     CommonReferenceAnalysisDispatchService dispatchService,
-                                    ReferenceThumbnailStorageService thumbnailStorageService,
                                     ReferenceIdeationContractValidator validator,
                                     AccountLifecycleFence accountLifecycleFence,
                                     PlanAccessService planAccessService) {
@@ -62,7 +59,6 @@ public class ReferenceIdeationService {
         this.dispatchRepository = dispatchRepository;
         this.referenceRepository = referenceRepository;
         this.dispatchService = dispatchService;
-        this.thumbnailStorageService = thumbnailStorageService;
         this.validator = validator;
         this.accountLifecycleFence = accountLifecycleFence;
         this.planAccessService = planAccessService;
@@ -264,7 +260,7 @@ public class ReferenceIdeationService {
             } else {
                 sources.add(new ReferenceIdeationResponse.Source(ref.getSourceId(), ref.getReferenceAnalysisId(), ref.getPlatform(),
                         ref.getPlatformVideoId(), ref.getSourceUrl(),
-                        thumbnailStorageService.signForOwner(userId, ref.getReferenceAnalysisId(), ref.getThumbnailStorageKey())));
+                        null));
             }
         }
         boolean available = analysis.getStatus() == CommonReferenceAnalysisStatus.COMPLETED

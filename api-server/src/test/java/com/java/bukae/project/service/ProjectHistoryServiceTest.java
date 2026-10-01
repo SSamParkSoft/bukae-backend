@@ -76,14 +76,13 @@ class ProjectHistoryServiceTest {
                 benchmarkAnalysisRepository,
                 benchmarkSubmissionRepository,
                 referenceCaptureUrlHydrator,
-                projectStorageAssetService,
                 projectRetentionFeatureGate,
                 applicationClock
         );
     }
 
     @Test
-    @DisplayName("완료 히스토리는 대표 썸네일, 메인 텍스트, 영상 길이를 포함해야 한다")
+    @DisplayName("과거 썸네일 key가 있어도 히스토리는 URL 없이 메인 텍스트와 영상 길이를 유지한다")
     void getCompletedHistory_shouldIncludeCardPreviewFields() {
         UUID userId = UUID.randomUUID();
         UUID projectId = UUID.randomUUID();
@@ -172,12 +171,6 @@ class ProjectHistoryServiceTest {
                 projectId,
                 GeneratedArtifactType.GUIDE_JSON
         )).willReturn(Optional.of(artifact));
-        given(projectStorageAssetService.createSignedProjectAssetUrl(
-                userId,
-                projectId,
-                "users/" + userId + "/projects/" + projectId + "/benchmark/thumbnail.jpg"
-        )).willReturn("https://storage.test/signed.webp");
-
         ProjectHistoryPageResponse response = projectHistoryService.getCompletedHistory(userId, 0, 5);
 
         assertThat(response.items()).hasSize(1);
@@ -188,14 +181,10 @@ class ProjectHistoryServiceTest {
         assertThat(response.hasPrevious()).isFalse();
         assertThat(response.hasNext()).isTrue();
         ProjectHistoryItemResponse item = response.items().getFirst();
-        assertThat(item.thumbnailUrl()).isEqualTo("https://storage.test/signed.webp");
+        assertThat(item.thumbnailUrl()).isNull();
         assertThat(item.mainText()).isEqualTo("인스타 빠르게 성장하는 2가지 방법");
         assertThat(item.durationSeconds()).isEqualTo(4.0);
-        verify(projectStorageAssetService).createSignedProjectAssetUrl(
-                userId,
-                projectId,
-                "users/" + userId + "/projects/" + projectId + "/benchmark/thumbnail.jpg"
-        );
+        org.mockito.Mockito.verifyNoInteractions(projectStorageAssetService);
     }
 
     @Test

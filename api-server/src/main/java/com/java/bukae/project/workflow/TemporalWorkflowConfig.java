@@ -59,9 +59,7 @@ public class TemporalWorkflowConfig {
             TemporalWorkflowProperties properties
     ) {
         log.info(
-                "Temporal workflow gateway 생성: workflowTaskQueue={}, persistenceTaskQueue={}, workflowIdPrefix={}",
-                properties.getProjectTaskQueue(),
-                properties.getProjectPersistenceTaskQueue(),
+                "Retired project workflow gateway 생성: cancellationWorkflowIdPrefix={}",
                 properties.getProjectWorkflowIdPrefix()
         );
         return new TemporalWorkflowGatewayImpl(workflowClient, properties);
@@ -99,7 +97,7 @@ public class TemporalWorkflowConfig {
     ) {
         log.info(
                 "Temporal worker startup bean 등록: persistenceTaskQueue={}, retryDelayMs={}",
-                properties.getProjectPersistenceTaskQueue(),
+                properties.getReferenceIntelligencePersistenceTaskQueue(),
                 properties.getWorkerStartRetryDelayMs()
         );
         return new TemporalWorkerStartup(workerFactory, properties, eventPublisher);

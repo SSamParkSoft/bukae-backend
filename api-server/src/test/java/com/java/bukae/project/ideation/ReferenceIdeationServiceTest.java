@@ -10,7 +10,6 @@ import com.java.bukae.project.repository.CommonReferenceAnalysisLineageRepositor
 import com.java.bukae.project.repository.CommonReferenceAnalysisRepository;
 import com.java.bukae.project.repository.ReferenceAnalysisRepository;
 import com.java.bukae.project.service.CommonReferenceAnalysisDispatchService;
-import com.java.bukae.project.service.ReferenceThumbnailStorageService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -38,12 +37,35 @@ class ReferenceIdeationServiceTest {
     @Mock CommonReferenceAnalysisDispatchRepository dispatchRepository;
     @Mock ReferenceAnalysisRepository referenceRepository;
     @Mock CommonReferenceAnalysisDispatchService dispatchService;
-    @Mock ReferenceThumbnailStorageService thumbnailStorageService;
     @Mock AccountLifecycleFence accountLifecycleFence;
     @Mock PlanAccessService planAccessService;
     private ReferenceIdeationService service;
 
-    @BeforeEach void setUp() { service = new ReferenceIdeationService(commonRepository, lineageRepository, dispatchRepository, referenceRepository, dispatchService, thumbnailStorageService, new ReferenceIdeationContractValidator(), accountLifecycleFence, planAccessService); }
+    @BeforeEach void setUp() { service = new ReferenceIdeationService(commonRepository, lineageRepository, dispatchRepository, referenceRepository, dispatchService, new ReferenceIdeationContractValidator(), accountLifecycleFence, planAccessService); }
+
+    @Test
+    void oldThumbnailKeysRemainHiddenWhileSourceLineageAndOwnershipStayIntact() {
+        UUID user = UUID.randomUUID(), first = UUID.randomUUID(), second = UUID.randomUUID();
+        UUID firstRef = UUID.randomUUID(), secondRef = UUID.randomUUID();
+        var analysis = com.java.bukae.project.entity.CommonReferenceAnalysis.createReferenceIdeation(user, List.of(first, second), "key");
+        given(commonRepository.findByCommonAnalysisIdAndUserId(analysis.getCommonAnalysisId(), user)).willReturn(Optional.of(analysis));
+        given(lineageRepository.findByIdCommonAnalysisIdOrderByIdOrdinalAsc(analysis.getCommonAnalysisId())).willReturn(List.of(
+                com.java.bukae.project.entity.CommonReferenceAnalysisLineage.of(analysis.getCommonAnalysisId(), 0, first,
+                        com.java.bukae.project.entity.HistoryItemType.REFERENCE, firstRef),
+                com.java.bukae.project.entity.CommonReferenceAnalysisLineage.of(analysis.getCommonAnalysisId(), 1, second,
+                        com.java.bukae.project.entity.HistoryItemType.REFERENCE, secondRef)));
+        for (UUID refId : List.of(firstRef, secondRef)) {
+            UUID source = refId.equals(firstRef) ? first : second;
+            given(referenceRepository.findByReferenceAnalysisIdAndUserId(refId, user)).willReturn(Optional.of(
+                    ReferenceAnalysis.builder().referenceAnalysisId(refId).userId(user).sourceId(source).platform("YOUTUBE")
+                            .platformVideoId("video").sourceUrl("https://example.com/video").thumbnailStorageKey("users/old/thumbnail.jpg").build()));
+        }
+        var response = service.getOwned(user, analysis.getCommonAnalysisId());
+        org.assertj.core.api.Assertions.assertThat(response.sources()).extracting(ReferenceIdeationResponse.Source::sourceId).containsExactly(first, second);
+        org.assertj.core.api.Assertions.assertThat(response.sources()).extracting(ReferenceIdeationResponse.Source::referenceAnalysisId).containsExactly(firstRef, secondRef);
+        org.assertj.core.api.Assertions.assertThat(response.sources()).extracting(ReferenceIdeationResponse.Source::sourceUrl).containsOnly("https://example.com/video");
+        org.assertj.core.api.Assertions.assertThat(response.sources()).extracting(ReferenceIdeationResponse.Source::thumbnailUrl).containsOnlyNulls();
+    }
 
     @Test
     void closedGateRejectsAdmissionBeforePersistence() {
