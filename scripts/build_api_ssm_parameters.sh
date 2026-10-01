@@ -52,6 +52,7 @@ required_variables=(
   BILLING_PURCHASE_ENABLED BILLING_PAYMENT_ADAPTER
   APP_BILLING_RENEWAL_RECONCILIATION_ENABLED APP_BILLING_RENEWAL_RECONCILIATION_TARGET_ORDER_ID APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS
   APP_TEMPORAL_REFERENCE_IDEATION_ENABLED
+  APP_RATE_LIMIT_CAPACITY APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND
   APP_TOSS_CLIENT_KEY APP_TOSS_SECRET_KEY APP_BILLING_RETURN_BASE_URL
   APP_BILLING_KEY_ENCRYPTION_KEY APP_BILLING_KEY_ENCRYPTION_KEY_VERSION
   PROJECT_RETENTION_REQUIRE_GENERATION_PLATFORM PROJECT_RETENTION_ENFORCEMENT_ENABLED
@@ -77,6 +78,14 @@ for variable_name in "${required_variables[@]}"; do
     exit 1
   fi
   export "BUKAE_SSM_${variable_name}=${variable_value}"
+done
+
+for variable_name in APP_RATE_LIMIT_CAPACITY APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND; do
+  variable_value=${!variable_name}
+  if [[ ! "$variable_value" =~ ^[1-9][0-9]{0,4}$ ]] || (( variable_value > 10000 )); then
+    echo "${variable_name} must be an integer between 1 and 10000" >&2
+    exit 1
+  fi
 done
 
 case "$APP_TEMPORAL_REFERENCE_IDEATION_ENABLED" in
@@ -223,6 +232,7 @@ sudo ln -sfn "$API_RUNTIME_ENV_TMP" /tmp/bukae-api.env
 printf '%s\n' 'TZ=Asia/Seoul' 'SPRING_PROFILES_ACTIVE=prod' 'SERVER_ADDRESS=127.0.0.1' 'JAVA_MAX_RAM_PERCENTAGE=__API_JAVA_MAX_RAM_PERCENTAGE__' 'POSTGRES_HOST=__DB_HOST__' 'POSTGRES_PORT=__DB_PORT__' 'POSTGRES_DB=__DB_NAME__' 'POSTGRES_USER=__DB_USER__' 'POSTGRES_PASSWORD=__DB_PASSWORD__' 'SPRING_JPA_HIBERNATE_DDL_AUTO=validate' 'APP_TEMPORAL_ENABLED=true' 'APP_TEMPORAL_TARGET=__TEMPORAL_TARGET_HOST__' 'APP_TEMPORAL_NAMESPACE=default' 'APP_TEMPORAL_PROJECT_WORKFLOW_ID_PREFIX=project' 'APP_INTERNAL_WORKER_PROGRESS_TOKEN=__APP_INTERNAL_WORKER_PROGRESS_TOKEN__' 'APP_MONITORING_PROMETHEUS_BASE_URL=__APP_MONITORING_PROMETHEUS_BASE_URL__' 'APP_MONITORING_PROMETHEUS_TIMEOUT_MILLIS=__APP_MONITORING_PROMETHEUS_TIMEOUT_MILLIS__' 'APP_MONITORING_LOKI_BASE_URL=__APP_MONITORING_LOKI_BASE_URL__' 'APP_MONITORING_LOKI_TIMEOUT_MILLIS=__APP_MONITORING_LOKI_TIMEOUT_MILLIS__' 'APP_MONITORING_GRAFANA_BASE_URL=__APP_MONITORING_GRAFANA_BASE_URL__' 'APP_MONITORING_LOG_ALERT_ENABLED=__APP_MONITORING_LOG_ALERT_ENABLED__' 'APP_MONITORING_LOG_ALERT_INTERVAL_MS=__APP_MONITORING_LOG_ALERT_INTERVAL_MS__' 'APP_MONITORING_LOG_ALERT_COOLDOWN_MINUTES=__APP_MONITORING_LOG_ALERT_COOLDOWN_MINUTES__' 'APP_ADMIN_SWAGGER_ENABLED=__APP_ADMIN_SWAGGER_ENABLED__' 'APP_CORS_ALLOWED_ORIGINS=__APP_CORS_ALLOWED_ORIGINS__' 'APP_JWT_SECRET=__APP_JWT_SECRET__' 'APP_JWT_ISSUER=__APP_JWT_ISSUER__' 'APP_JWT_AUDIENCE=__APP_JWT_AUDIENCE__' 'APP_JWT_CLOCK_SKEW_SECONDS=__APP_JWT_CLOCK_SKEW_SECONDS__' 'APP_REFRESH_TOKEN_PEPPER=__APP_REFRESH_TOKEN_PEPPER__' 'APP_COOKIE_SIGNING_SECRET=__APP_COOKIE_SIGNING_SECRET__' 'APP_SECURITY_REFRESH_ORIGIN_CHECK_ENABLED=__APP_SECURITY_REFRESH_ORIGIN_CHECK_ENABLED__' 'APP_SECURITY_REFRESH_ORIGIN_CHECK_ALLOW_MISSING=__APP_SECURITY_REFRESH_ORIGIN_CHECK_ALLOW_MISSING__' 'APP_JWT_ACCESS_TOKEN_EXPIRATION_MS=3600000' 'APP_JWT_REFRESH_TOKEN_EXPIRATION_MS=604800000' 'APP_COOKIE_SAME_SITE=__APP_COOKIE_SAME_SITE__' 'APP_COOKIE_SECURE=__APP_COOKIE_SECURE__' 'GOOGLE_LOGIN_CLIENT_ID=__GOOGLE_LOGIN_CLIENT_ID__' 'GOOGLE_LOGIN_CLIENT_SECRET=__GOOGLE_LOGIN_CLIENT_SECRET__' 'OAUTH_REDIRECT_URIS=__OAUTH_REDIRECT_URIS__' 'APP_OAUTH_ACCESS_TOKEN_QUERY_ENABLED=__APP_OAUTH_ACCESS_TOKEN_QUERY_ENABLED__' 'SLACK_WEBHOOK_URL=__SLACK_WEBHOOK_URL__' 'BILLING_SLACK_WEBHOOK_URL=__BILLING_SLACK_WEBHOOK_URL__' 'SUPABASE_URL=__SUPABASE_URL__' 'SUPABASE_SERVICE_ROLE_KEY=__SUPABASE_SERVICE_ROLE_KEY__' 'SUPABASE_BUCKET_NAME=__SUPABASE_BUCKET_NAME__' 'SUPABASE_SIGNED_URL_TTL_SECONDS=__SUPABASE_SIGNED_URL_TTL_SECONDS__' 'BILLING_PURCHASE_ENABLED=__BILLING_PURCHASE_ENABLED__' 'BILLING_PAYMENT_ADAPTER=__BILLING_PAYMENT_ADAPTER__' 'APP_TOSS_CLIENT_KEY=__APP_TOSS_CLIENT_KEY__' 'APP_TOSS_SECRET_KEY=__APP_TOSS_SECRET_KEY__' 'APP_BILLING_RETURN_BASE_URL=__APP_BILLING_RETURN_BASE_URL__' 'APP_BILLING_KEY_ENCRYPTION_KEY=__APP_BILLING_KEY_ENCRYPTION_KEY__' 'APP_BILLING_KEY_ENCRYPTION_KEY_VERSION=__APP_BILLING_KEY_ENCRYPTION_KEY_VERSION__' | sudo tee /tmp/bukae-api.env >/dev/null
 printf '%s\n' 'APP_BILLING_RENEWAL_RECONCILIATION_ENABLED=__APP_BILLING_RENEWAL_RECONCILIATION_ENABLED__' 'APP_BILLING_RENEWAL_RECONCILIATION_TARGET_ORDER_ID=__APP_BILLING_RENEWAL_RECONCILIATION_TARGET_ORDER_ID__' 'APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS=__APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS__' | sudo tee -a /tmp/bukae-api.env >/dev/null
 printf '%s\n' 'APP_TEMPORAL_REFERENCE_IDEATION_ENABLED=__APP_TEMPORAL_REFERENCE_IDEATION_ENABLED__' | sudo tee -a /tmp/bukae-api.env >/dev/null
+printf '%s\n' 'APP_RATE_LIMIT_CAPACITY=__APP_RATE_LIMIT_CAPACITY__' 'APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND=__APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND__' | sudo tee -a /tmp/bukae-api.env >/dev/null
 for KEY in APP_BILLING_RENEWAL_RECONCILIATION_ENABLED; do sudo grep -Eq "^${KEY}=(true|false)$" /tmp/bukae-api.env || { echo "Invalid recovery boolean: ${KEY}"; exit 1; }; done
 if ! sudo grep -qx 'APP_TEMPORAL_REFERENCE_IDEATION_ENABLED=__APP_TEMPORAL_REFERENCE_IDEATION_ENABLED__' /tmp/bukae-api.env; then echo 'Reference ideation gate render failed'; exit 1; fi
 for KEY in APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS; do sudo grep -Eq "^${KEY}=[1-9][0-9]*$" /tmp/bukae-api.env || { echo "Invalid recovery max attempts: ${KEY}"; exit 1; }; done
@@ -252,6 +262,13 @@ API_RUNTIME_ENV_TMP=
 sudo rm -f /tmp/bukae-api.env
 if ! sudo docker run -d --name bukae-api-server --network host --restart always --memory=__API_DOCKER_MEMORY_LIMIT__ --memory-reservation=__API_DOCKER_MEMORY_RESERVATION__ --memory-swap=__API_DOCKER_MEMORY_SWAP__ --log-driver json-file --log-opt max-size=__API_DOCKER_LOG_MAX_SIZE__ --log-opt max-file=__API_DOCKER_LOG_MAX_FILE__ --env-file "$API_RUNTIME_ENV_PATH" __API_IMAGE_REF__; then echo 'API container start command failed'; sudo docker inspect --format='OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}} Error={{.State.Error}}' bukae-api-server 2>/dev/null || true; fail_api_deploy start_command; fi
 if ! sudo docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' bukae-api-server | grep -qx 'APP_TEMPORAL_REFERENCE_IDEATION_ENABLED=__APP_TEMPORAL_REFERENCE_IDEATION_ENABLED__'; then echo 'Reference ideation gate effective env verification failed'; fail_api_deploy reference_ideation_gate; fi
+for RATE_LIMIT_ENV in 'APP_RATE_LIMIT_CAPACITY=__APP_RATE_LIMIT_CAPACITY__' 'APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND=__APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND__'; do
+  if ! sudo docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' bukae-api-server | grep -qx "$RATE_LIMIT_ENV"; then
+    echo 'Rate limit effective env verification failed'
+    fail_api_deploy rate_limit_env
+  fi
+  printf 'API_RATE_LIMIT_EFFECTIVE %s\n' "$RATE_LIMIT_ENV"
+done
 HEALTHY=0; for i in $(seq 1 40); do DOCKER_HEALTH=$(sudo docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' bukae-api-server 2>/dev/null || true); if [ "$DOCKER_HEALTH" = "healthy" ]; then HEALTHY=1; echo "API health check passed: docker=$DOCKER_HEALTH"; break; fi; echo "Waiting for API health: attempt=$i docker=${DOCKER_HEALTH:-unknown}"; sleep 3; done; if [ "$HEALTHY" != "1" ]; then echo 'API health check failed'; sudo docker logs --tail 300 bukae-api-server || true; sudo docker inspect --format='OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}} Error={{.State.Error}}' bukae-api-server || true; dmesg -T 2>/dev/null | tail -100 | grep -Ei 'oom|out of memory|killed process' || true; fi
 if [ "$HEALTHY" != "1" ]; then fail_api_deploy docker_health; fi
 API_LIVENESS=$(timeout 5s sudo docker exec bukae-api-server wget -qO- http://127.0.0.1:8080/actuator/health/liveness 2>/dev/null || true); if printf '%s' "$API_LIVENESS" | grep -q '"status":"UP"'; then echo 'API_LIVENESS=PASS'; else echo 'API_LIVENESS=BLOCKED'; fail_api_deploy api_liveness; fi

@@ -2,7 +2,7 @@ package com.java.bukae.config;
 
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;
-import org.springframework.context.annotation.Bean;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 
 import java.time.Duration;
@@ -16,20 +16,31 @@ import java.time.Duration;
 @Configuration
 public class RateLimitConfig {
 
-    private static final int CAPACITY = 20; // 버킷 용량 (최대 허용 요청 수)
-    private static final int REFILL_TOKENS = 20; // 충전 토큰 수
+    private final int capacity;
+    private final int refillTokensPerSecond;
     private static final Duration REFILL_DURATION = Duration.ofSeconds(1); // 충전 주기
+
+    public RateLimitConfig(
+            @Value("${app.rate-limit.capacity:20}") int capacity,
+            @Value("${app.rate-limit.refill-tokens-per-second:20}") int refillTokensPerSecond
+    ) {
+        if (capacity < 1 || capacity > 10000 || refillTokensPerSecond < 1 || refillTokensPerSecond > 10000) {
+            throw new IllegalArgumentException("Rate limit capacity and refill tokens per second must be between 1 and 10000");
+        }
+        this.capacity = capacity;
+        this.refillTokensPerSecond = refillTokensPerSecond;
+    }
 
     /**
      * 표준 Rate Limit 버킷을 생성합니다.
-     * 정책: IP당 초당 20회 요청 허용 (Token Bucket 알고리즘)
+     * 기본 정책: IP당 초당 20회 요청 허용 (Token Bucket 알고리즘)
      *
      * @return 설정된 Bucket
      */
     public Bucket resolveBucket() {
         Bandwidth limit = Bandwidth.builder()
-                .capacity(CAPACITY)
-                .refillGreedy(REFILL_TOKENS, REFILL_DURATION)
+                .capacity(capacity)
+                .refillGreedy(refillTokensPerSecond, REFILL_DURATION)
                 .build();
         return Bucket.builder()
                 .addLimit(limit)

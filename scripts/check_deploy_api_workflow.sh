@@ -263,6 +263,7 @@ required_variables=(
   APP_BILLING_RENEWAL_RECONCILIATION_ENABLED APP_BILLING_RENEWAL_RECONCILIATION_TARGET_ORDER_ID APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS
 
   APP_TEMPORAL_REFERENCE_IDEATION_ENABLED
+  APP_RATE_LIMIT_CAPACITY APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND
   APP_TOSS_CLIENT_KEY APP_TOSS_SECRET_KEY APP_BILLING_RETURN_BASE_URL
   APP_BILLING_KEY_ENCRYPTION_KEY APP_BILLING_KEY_ENCRYPTION_KEY_VERSION
   PROJECT_RETENTION_REQUIRE_GENERATION_PLATFORM PROJECT_RETENTION_ENFORCEMENT_ENABLED
@@ -283,9 +284,38 @@ export APP_BILLING_RENEWAL_RECONCILIATION_ENABLED=false
 export APP_BILLING_RENEWAL_RECONCILIATION_TARGET_ORDER_ID=
 export APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS=1
 export APP_TEMPORAL_REFERENCE_IDEATION_ENABLED=false
+export APP_RATE_LIMIT_CAPACITY=20
+export APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND=20
 export BILLING_SLACK_WEBHOOK_URL=
 
 parameters_json=$($PARAMETER_BUILDER)
+
+for rate_limit_name in APP_RATE_LIMIT_CAPACITY APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND; do
+  grep -Fq "${rate_limit_name}: \${{ vars.${rate_limit_name} || '20' }}" "$WORKFLOW_FILE" \
+    || fail "rate limit workflow input must default to 20: $rate_limit_name"
+  [[ "$(grep -c "$rate_limit_name" "$WORKFLOW_FILE")" == 3 ]] \
+    || fail "rate limit input must reach both required input lists: $rate_limit_name"
+  for invalid_value in 0 -1 10001 abc 1.5 '1;echo invalid' $'20\n21' $'20\r21'; do
+    if env "$rate_limit_name=$invalid_value" "$PARAMETER_BUILDER" >/dev/null 2>&1; then
+      fail "builder accepted invalid rate limit input: $rate_limit_name"
+    fi
+  done
+  if env -u "$rate_limit_name" "$PARAMETER_BUILDER" >/dev/null 2>&1; then
+    fail "builder accepted missing rate limit input: $rate_limit_name"
+  fi
+done
+for rate_limit_value in 20 2000 10000; do
+  rate_limit_parameters_json=$(APP_RATE_LIMIT_CAPACITY="$rate_limit_value" APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND="$rate_limit_value" "$PARAMETER_BUILDER")
+  for rate_limit_name in APP_RATE_LIMIT_CAPACITY APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND; do
+    jq -e --arg value "$rate_limit_name=$rate_limit_value" \
+      'any(.commands[]; startswith("printf") and contains($value) and contains("tee -a /tmp/bukae-api.env"))
+       and any(.commands[]; startswith("for RATE_LIMIT_ENV") and contains($value))
+       and any(.commands[]; contains("docker inspect") and contains("grep -qx \"$RATE_LIMIT_ENV\""))
+       and any(.commands[]; contains("API_RATE_LIMIT_EFFECTIVE"))' \
+      <<<"$rate_limit_parameters_json" >/dev/null \
+      || fail "rate limit runtime rendering/verification missing: $rate_limit_name=$rate_limit_value"
+  done
+done
 
 jq -e 'any(.commands[]; contains("BILLING_SLACK_WEBHOOK_URL="))' <<<"$parameters_json" >/dev/null \
   || fail "optional billing Slack URL must reach the runtime environment"
