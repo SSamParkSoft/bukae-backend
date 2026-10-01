@@ -264,6 +264,7 @@ required_variables=(
 
   APP_TEMPORAL_REFERENCE_IDEATION_ENABLED
   APP_RATE_LIMIT_CAPACITY APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND
+  SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE
   APP_TOSS_CLIENT_KEY APP_TOSS_SECRET_KEY APP_BILLING_RETURN_BASE_URL
   APP_BILLING_KEY_ENCRYPTION_KEY APP_BILLING_KEY_ENCRYPTION_KEY_VERSION
   PROJECT_RETENTION_REQUIRE_GENERATION_PLATFORM PROJECT_RETENTION_ENFORCEMENT_ENABLED
@@ -286,9 +287,32 @@ export APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS=1
 export APP_TEMPORAL_REFERENCE_IDEATION_ENABLED=false
 export APP_RATE_LIMIT_CAPACITY=20
 export APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND=20
+export SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=10
 export BILLING_SLACK_WEBHOOK_URL=
 
 parameters_json=$($PARAMETER_BUILDER)
+
+pool_name=SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE
+grep -Fq "${pool_name}: \${{ vars.${pool_name} || '10' }}" "$WORKFLOW_FILE" \
+  || fail "Hikari pool workflow input must default to 10"
+[[ "$(grep -c "$pool_name" "$WORKFLOW_FILE")" == 3 ]] \
+  || fail "Hikari pool input must reach both required input lists"
+for invalid_value in 0 -1 31 100 abc 1.5 01 '1;echo invalid' $'20\n21' $'20\r21'; do
+  if env "$pool_name=$invalid_value" "$PARAMETER_BUILDER" >/dev/null 2>&1; then
+    fail "builder accepted invalid Hikari pool input"
+  fi
+done
+if env -u "$pool_name" "$PARAMETER_BUILDER" >/dev/null 2>&1; then
+  fail "builder accepted missing Hikari pool input"
+fi
+for pool_value in 1 10 20 30; do
+  pool_parameters_json=$(env "$pool_name=$pool_value" "$PARAMETER_BUILDER")
+  jq -e --arg value "$pool_name=$pool_value" --arg marker "API_HIKARI_MAXIMUM_POOL_SIZE_EFFECTIVE=$pool_value" \
+    'any(.commands[]; startswith("printf") and contains($value) and contains("tee -a /tmp/bukae-api.env"))
+     and any(.commands[]; contains("docker inspect") and contains($value) and contains("grep -qx"))
+     and any(.commands[]; contains($marker))' \
+    <<<"$pool_parameters_json" >/dev/null || fail "Hikari pool runtime rendering/verification missing"
+done
 
 for rate_limit_name in APP_RATE_LIMIT_CAPACITY APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND; do
   grep -Fq "${rate_limit_name}: \${{ vars.${rate_limit_name} || '20' }}" "$WORKFLOW_FILE" \

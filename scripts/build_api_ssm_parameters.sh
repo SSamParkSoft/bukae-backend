@@ -53,6 +53,7 @@ required_variables=(
   APP_BILLING_RENEWAL_RECONCILIATION_ENABLED APP_BILLING_RENEWAL_RECONCILIATION_TARGET_ORDER_ID APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS
   APP_TEMPORAL_REFERENCE_IDEATION_ENABLED
   APP_RATE_LIMIT_CAPACITY APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND
+  SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE
   APP_TOSS_CLIENT_KEY APP_TOSS_SECRET_KEY APP_BILLING_RETURN_BASE_URL
   APP_BILLING_KEY_ENCRYPTION_KEY APP_BILLING_KEY_ENCRYPTION_KEY_VERSION
   PROJECT_RETENTION_REQUIRE_GENERATION_PLATFORM PROJECT_RETENTION_ENFORCEMENT_ENABLED
@@ -87,6 +88,11 @@ for variable_name in APP_RATE_LIMIT_CAPACITY APP_RATE_LIMIT_REFILL_TOKENS_PER_SE
     exit 1
   fi
 done
+
+if [[ ! "$SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE" =~ ^[1-9][0-9]?$ ]] || (( SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE > 30 )); then
+  echo 'SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE must be an integer between 1 and 30' >&2
+  exit 1
+fi
 
 case "$APP_TEMPORAL_REFERENCE_IDEATION_ENABLED" in
   true|false) ;;
@@ -233,6 +239,7 @@ printf '%s\n' 'TZ=Asia/Seoul' 'SPRING_PROFILES_ACTIVE=prod' 'SERVER_ADDRESS=127.
 printf '%s\n' 'APP_BILLING_RENEWAL_RECONCILIATION_ENABLED=__APP_BILLING_RENEWAL_RECONCILIATION_ENABLED__' 'APP_BILLING_RENEWAL_RECONCILIATION_TARGET_ORDER_ID=__APP_BILLING_RENEWAL_RECONCILIATION_TARGET_ORDER_ID__' 'APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS=__APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS__' | sudo tee -a /tmp/bukae-api.env >/dev/null
 printf '%s\n' 'APP_TEMPORAL_REFERENCE_IDEATION_ENABLED=__APP_TEMPORAL_REFERENCE_IDEATION_ENABLED__' | sudo tee -a /tmp/bukae-api.env >/dev/null
 printf '%s\n' 'APP_RATE_LIMIT_CAPACITY=__APP_RATE_LIMIT_CAPACITY__' 'APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND=__APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND__' | sudo tee -a /tmp/bukae-api.env >/dev/null
+printf '%s\n' 'SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=__SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE__' | sudo tee -a /tmp/bukae-api.env >/dev/null
 for KEY in APP_BILLING_RENEWAL_RECONCILIATION_ENABLED; do sudo grep -Eq "^${KEY}=(true|false)$" /tmp/bukae-api.env || { echo "Invalid recovery boolean: ${KEY}"; exit 1; }; done
 if ! sudo grep -qx 'APP_TEMPORAL_REFERENCE_IDEATION_ENABLED=__APP_TEMPORAL_REFERENCE_IDEATION_ENABLED__' /tmp/bukae-api.env; then echo 'Reference ideation gate render failed'; exit 1; fi
 for KEY in APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS; do sudo grep -Eq "^${KEY}=[1-9][0-9]*$" /tmp/bukae-api.env || { echo "Invalid recovery max attempts: ${KEY}"; exit 1; }; done
@@ -269,6 +276,11 @@ for RATE_LIMIT_ENV in 'APP_RATE_LIMIT_CAPACITY=__APP_RATE_LIMIT_CAPACITY__' 'APP
   fi
   printf 'API_RATE_LIMIT_EFFECTIVE %s\n' "$RATE_LIMIT_ENV"
 done
+if ! sudo docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' bukae-api-server | grep -qx 'SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=__SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE__'; then
+  echo 'Hikari maximum pool size effective env verification failed'
+  fail_api_deploy hikari_pool_env
+fi
+echo 'API_HIKARI_MAXIMUM_POOL_SIZE_EFFECTIVE=__SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE__'
 HEALTHY=0; for i in $(seq 1 40); do DOCKER_HEALTH=$(sudo docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' bukae-api-server 2>/dev/null || true); if [ "$DOCKER_HEALTH" = "healthy" ]; then HEALTHY=1; echo "API health check passed: docker=$DOCKER_HEALTH"; break; fi; echo "Waiting for API health: attempt=$i docker=${DOCKER_HEALTH:-unknown}"; sleep 3; done; if [ "$HEALTHY" != "1" ]; then echo 'API health check failed'; sudo docker logs --tail 300 bukae-api-server || true; sudo docker inspect --format='OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}} Error={{.State.Error}}' bukae-api-server || true; dmesg -T 2>/dev/null | tail -100 | grep -Ei 'oom|out of memory|killed process' || true; fi
 if [ "$HEALTHY" != "1" ]; then fail_api_deploy docker_health; fi
 API_LIVENESS=$(timeout 5s sudo docker exec bukae-api-server wget -qO- http://127.0.0.1:8080/actuator/health/liveness 2>/dev/null || true); if printf '%s' "$API_LIVENESS" | grep -q '"status":"UP"'; then echo 'API_LIVENESS=PASS'; else echo 'API_LIVENESS=BLOCKED'; fail_api_deploy api_liveness; fi
