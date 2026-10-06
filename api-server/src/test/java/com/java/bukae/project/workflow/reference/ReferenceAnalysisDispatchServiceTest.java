@@ -32,6 +32,8 @@ import java.util.UUID;
 import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.Mockito.never;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
@@ -47,6 +49,7 @@ class ReferenceAnalysisDispatchServiceTest {
     @Spy private ObjectMapper objectMapper = new ObjectMapper();
     private TestTransactionManager transactionManager;
     private ReferenceAnalysisDispatchService service;
+    private final QueuedExecutor dispatchExecutor = new QueuedExecutor();
 
     @BeforeEach
     void setUp() {
@@ -59,7 +62,8 @@ class ReferenceAnalysisDispatchServiceTest {
                 transactionManager,
                 accountLifecycleFence,
                 planAccessService,
-                readiness(true)
+                readiness(true),
+                dispatchExecutor
         );
     }
 
@@ -216,7 +220,7 @@ class ReferenceAnalysisDispatchServiceTest {
         ReferenceAnalysisDispatchReadiness blocked = new ReferenceAnalysisDispatchReadiness(properties);
         service = new ReferenceAnalysisDispatchService(
                 dispatchRepository, referenceAnalysisRepository, temporalGateway,
-                objectMapper, transactionManager, accountLifecycleFence, planAccessService, blocked);
+                objectMapper, transactionManager, accountLifecycleFence, planAccessService, blocked, dispatchExecutor);
 
         service.dispatchById(dispatchId);
 
@@ -246,6 +250,110 @@ class ReferenceAnalysisDispatchServiceTest {
                 );
         assertThat(dispatch.getStatus()).isEqualTo(ReferenceAnalysisDispatchStatus.FAILED);
         verify(temporalGateway).startWorkflow(any());
+    }
+
+    @Test
+    void committedAdmissionOnlyEnqueuesDispatchUntilWorkerRuns() {
+        ReferenceAnalysisDispatch dispatch = pendingAdmission();
+        var transaction = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        transaction.executeWithoutResult(status -> {
+            service.createPending(analysisFor(dispatch));
+            assertThat(dispatchExecutor.tasks).isEmpty();
+        });
+
+        assertThat(dispatchExecutor.tasks).hasSize(1);
+        assertThat(dispatch.getStatus()).isEqualTo(ReferenceAnalysisDispatchStatus.PENDING);
+        verify(dispatchRepository, never()).findById(dispatch.getDispatchId());
+        stubSuccessfulDispatch(dispatch);
+
+        dispatchExecutor.tasks.removeFirst().run();
+
+        assertThat(dispatch.getStatus()).isEqualTo(ReferenceAnalysisDispatchStatus.DISPATCHED);
+    }
+
+    @Test
+    void rolledBackAdmissionNeverEnqueuesDispatch() {
+        ReferenceAnalysisDispatch dispatch = pendingAdmission();
+        new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            service.createPending(analysisFor(dispatch));
+            status.setRollbackOnly();
+        });
+
+        assertThat(dispatchExecutor.tasks).isEmpty();
+        verify(dispatchRepository, never()).findById(dispatch.getDispatchId());
+        org.mockito.Mockito.verifyNoInteractions(temporalGateway);
+    }
+
+    @Test
+    void admissionWithoutSynchronizationEnqueuesAndWorkerRechecksReadiness() {
+        ReferenceAnalysisDispatch dispatch = pendingAdmission();
+        service.createPending(analysisFor(dispatch));
+        assertThat(dispatchExecutor.tasks).hasSize(1);
+        ((ReferenceAnalysisDispatchReadiness) ReflectionTestUtils.getField(service, "readiness")).block("test");
+
+        dispatchExecutor.tasks.removeFirst().run();
+
+        verify(dispatchRepository, never()).findById(dispatch.getDispatchId());
+        assertThat(dispatch.getStatus()).isEqualTo(ReferenceAnalysisDispatchStatus.PENDING);
+    }
+
+    @Test
+    void rejectedEnqueueLeavesPendingAndSchedulerCanRecover() {
+        ReferenceAnalysisDispatch dispatch = pendingAdmission();
+        dispatchExecutor.reject = true;
+        assertThatCode(() -> new org.springframework.transaction.support.TransactionTemplate(transactionManager)
+                .executeWithoutResult(status -> service.createPending(analysisFor(dispatch))))
+                .doesNotThrowAnyException();
+        assertThat(dispatch.getStatus()).isEqualTo(ReferenceAnalysisDispatchStatus.PENDING);
+        assertThat(dispatchExecutor.tasks).isEmpty();
+        verify(dispatchRepository, never()).findById(dispatch.getDispatchId());
+        stubSuccessfulDispatch(dispatch);
+        given(dispatchRepository.findTop20ByStatusInAndNextAttemptAtLessThanEqualOrderByCreatedAtAsc(any(), any()))
+                .willReturn(List.of(dispatch));
+
+        service.dispatchDue();
+
+        assertThat(dispatch.getStatus()).isEqualTo(ReferenceAnalysisDispatchStatus.DISPATCHED);
+    }
+
+    @Test
+    void workerClaimTransactionFailureDoesNotEscapeTaskOrChangePendingRow() {
+        ReferenceAnalysisDispatch dispatch = pendingAdmission();
+        service.createPending(analysisFor(dispatch));
+        transactionManager.beginFailure = new IllegalStateException("secret database detail");
+
+        assertThatCode(() -> dispatchExecutor.tasks.removeFirst().run()).doesNotThrowAnyException();
+
+        assertThat(dispatch.getStatus()).isEqualTo(ReferenceAnalysisDispatchStatus.PENDING);
+        org.mockito.Mockito.verifyNoInteractions(temporalGateway);
+    }
+
+    private ReferenceAnalysisDispatch pendingAdmission() {
+        ReferenceAnalysisDispatch dispatch = dispatchFor(UUID.randomUUID());
+        ReflectionTestUtils.setField(dispatch, "dispatchId", UUID.randomUUID());
+        given(dispatchRepository.save(any())).willReturn(dispatch);
+        ReflectionTestUtils.setField(service, "enabled", true);
+        return dispatch;
+    }
+
+    private void stubSuccessfulDispatch(ReferenceAnalysisDispatch dispatch) {
+        given(dispatchRepository.findById(dispatch.getDispatchId())).willReturn(Optional.of(dispatch));
+        given(dispatchRepository.findByIdForUpdate(dispatch.getDispatchId())).willReturn(Optional.of(dispatch));
+        given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserIdForUpdate(
+                dispatch.getReferenceAnalysisId(), dispatch.getUserId())).willReturn(Optional.of(analysisFor(dispatch)));
+        given(temporalGateway.startWorkflow(any()))
+                .willReturn(ProjectWorkflowStartResult.started(dispatch.getWorkflowId(), "run-1"));
+    }
+
+    private static class QueuedExecutor implements java.util.concurrent.Executor {
+        private final List<Runnable> tasks = new ArrayList<>();
+        private boolean reject;
+
+        @Override
+        public void execute(Runnable task) {
+            if (reject) throw new java.util.concurrent.RejectedExecutionException("secret executor detail");
+            tasks.add(task);
+        }
     }
 
     private ReferenceAnalysisDispatch dispatchFor(UUID referenceAnalysisId) {
@@ -288,6 +396,7 @@ class ReferenceAnalysisDispatchServiceTest {
 
     private static class TestTransactionManager extends AbstractPlatformTransactionManager {
         private final List<Integer> propagationBehaviors = new ArrayList<>();
+        private RuntimeException beginFailure;
 
         @Override
         protected Object doGetTransaction() {
@@ -296,6 +405,7 @@ class ReferenceAnalysisDispatchServiceTest {
 
         @Override
         protected void doBegin(Object transaction, TransactionDefinition definition) {
+            if (beginFailure != null) throw beginFailure;
             propagationBehaviors.add(definition.getPropagationBehavior());
         }
 

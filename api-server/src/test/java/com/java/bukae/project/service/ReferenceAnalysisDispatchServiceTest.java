@@ -53,7 +53,8 @@ class ReferenceAnalysisDispatchServiceTest {
                 transactionManager,
                 accountLifecycleFence,
                 planAccessService,
-                readiness
+                readiness,
+                Runnable::run
         );
         ReflectionTestUtils.setField(service, "enabled", true);
         when(readiness.isDispatchEnabled()).thenReturn(false);

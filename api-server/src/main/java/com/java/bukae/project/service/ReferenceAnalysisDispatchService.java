@@ -16,8 +16,8 @@ import com.java.bukae.project.workflow.reference.ReferenceDispatchFailure;
 import com.java.bukae.project.workflow.reference.ReferenceIntelligenceTemporalContract;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
 import com.java.bukae.user.service.plan.PlanAccessService;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -37,10 +37,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class ReferenceAnalysisDispatchService {
 
     private final ReferenceAnalysisDispatchRepository dispatchRepository;
@@ -51,6 +51,27 @@ public class ReferenceAnalysisDispatchService {
     private final AccountLifecycleFence accountLifecycleFence;
     private final PlanAccessService planAccessService;
     private final ReferenceAnalysisDispatchReadiness readiness;
+    private final Executor dispatchExecutor;
+
+    public ReferenceAnalysisDispatchService(ReferenceAnalysisDispatchRepository dispatchRepository,
+                                            ReferenceAnalysisRepository referenceAnalysisRepository,
+                                            ReferenceAnalysisTemporalGateway temporalGateway,
+                                            ObjectMapper objectMapper,
+                                            PlatformTransactionManager transactionManager,
+                                            AccountLifecycleFence accountLifecycleFence,
+                                            PlanAccessService planAccessService,
+                                            ReferenceAnalysisDispatchReadiness readiness,
+                                            @Qualifier("apiExecutor") Executor dispatchExecutor) {
+        this.dispatchRepository = dispatchRepository;
+        this.referenceAnalysisRepository = referenceAnalysisRepository;
+        this.temporalGateway = temporalGateway;
+        this.objectMapper = objectMapper;
+        this.transactionManager = transactionManager;
+        this.accountLifecycleFence = accountLifecycleFence;
+        this.planAccessService = planAccessService;
+        this.readiness = readiness;
+        this.dispatchExecutor = dispatchExecutor;
+    }
 
     @Value("${app.temporal.enabled:false}")
     private boolean enabled;
@@ -238,17 +259,31 @@ public class ReferenceAnalysisDispatchService {
             return;
         }
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            dispatchById(dispatchId);
+            enqueueDispatch(dispatchId);
             return;
         }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                if (readiness.isDispatchEnabled()) {
-                    dispatchById(dispatchId);
-                }
+                enqueueDispatch(dispatchId);
             }
         });
+    }
+
+    private void enqueueDispatch(UUID dispatchId) {
+        try {
+            dispatchExecutor.execute(() -> {
+                try {
+                    dispatchById(dispatchId);
+                } catch (RuntimeException exception) {
+                    log.warn("Reference workflow dispatch task failed: dispatch_id={} failure={}",
+                            dispatchId, sanitizedFailure(exception));
+                }
+            });
+        } catch (RuntimeException exception) {
+            log.warn("Reference workflow dispatch enqueue failed: dispatch_id={} failure={}",
+                    dispatchId, sanitizedFailure(exception));
+        }
     }
 
     private TransactionTemplate newDispatchTransactionTemplate() {
