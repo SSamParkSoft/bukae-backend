@@ -12,8 +12,8 @@ import com.java.bukae.project.workflow.ProjectWorkflowStartResult;
 import com.java.bukae.project.workflow.common.CommonReferenceAnalysisTemporalGateway;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
 import com.java.bukae.user.service.plan.PlanAccessService;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -26,6 +26,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 
 @Slf4j
 @Service
@@ -36,19 +37,22 @@ public class CommonReferenceAnalysisDispatchService {
     private final PlatformTransactionManager transactionManager;
     private final AccountLifecycleFence accountLifecycleFence;
     private final PlanAccessService planAccessService;
+    private final Executor dispatchExecutor;
 
     public CommonReferenceAnalysisDispatchService(CommonReferenceAnalysisDispatchRepository repository,
                                                   CommonReferenceAnalysisRepository analysisRepository,
                                                   CommonReferenceAnalysisTemporalGateway gateway,
                                                   PlatformTransactionManager transactionManager,
                                                   AccountLifecycleFence accountLifecycleFence,
-                                                  PlanAccessService planAccessService) {
+                                                  PlanAccessService planAccessService,
+                                                  @Qualifier("apiExecutor") Executor dispatchExecutor) {
         this.repository = repository;
         this.analysisRepository = analysisRepository;
         this.gateway = gateway;
         this.transactionManager = transactionManager;
         this.accountLifecycleFence = accountLifecycleFence;
         this.planAccessService = planAccessService;
+        this.dispatchExecutor = dispatchExecutor;
     }
 
     @Value("${app.temporal.enabled:false}")
@@ -184,10 +188,30 @@ public class CommonReferenceAnalysisDispatchService {
         return dispatch;
     }
 
+    private void enqueueDispatch(UUID dispatchId) {
+        try {
+            dispatchExecutor.execute(() -> {
+                try {
+                    dispatchById(dispatchId);
+                } catch (RuntimeException error) {
+                    log.warn("Common Reference workflow dispatch task failed: dispatch_id={} failure_type={}",
+                            dispatchId, error.getClass().getSimpleName());
+                }
+            });
+        } catch (RuntimeException error) {
+            log.warn("Common Reference workflow dispatch enqueue failed: dispatch_id={} failure_type={}",
+                    dispatchId, error.getClass().getSimpleName());
+        }
+    }
+
     private void dispatchByIdAfterCommit(UUID dispatchId) {
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            enqueueDispatch(dispatchId);
+            return;
+        }
         org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                 new org.springframework.transaction.support.TransactionSynchronization() {
-                    @Override public void afterCommit() { dispatchById(dispatchId); }
+                    @Override public void afterCommit() { enqueueDispatch(dispatchId); }
                 });
     }
 }

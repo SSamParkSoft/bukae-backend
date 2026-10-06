@@ -15,6 +15,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.Mockito.*;
 
 class CommonReferenceAnalysisDispatchServiceTest {
@@ -24,9 +25,11 @@ class CommonReferenceAnalysisDispatchServiceTest {
     private final PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
     private final AccountLifecycleFence accountLifecycleFence = mock(AccountLifecycleFence.class);
     private final PlanAccessService planAccessService = mock(PlanAccessService.class);
+    private final java.util.List<Runnable> queuedTasks = new java.util.ArrayList<>();
+    private final java.util.concurrent.Executor dispatchExecutor = mock(java.util.concurrent.Executor.class);
     private final CommonReferenceAnalysisDispatchService service =
             new CommonReferenceAnalysisDispatchService(repository, analysisRepository, gateway, transactionManager,
-                    accountLifecycleFence, planAccessService);
+                    accountLifecycleFence, planAccessService, dispatchExecutor);
 
     @Test
     void defaultClosedFencePreventsSchedulerClaimAndAdmission() {
@@ -119,4 +122,107 @@ class CommonReferenceAnalysisDispatchServiceTest {
         assertThat(analysis.getStatus()).isEqualTo(com.java.bukae.project.entity.CommonReferenceAnalysisStatus.FAILED);
         verify(planAccessService).fail(userId, id);
     }
+
+    @Test
+    void committedAdmissionOnlyEnqueuesAndWorkerRechecksReadiness() {
+        var analysis = pendingAdmission();
+        var tx = new org.springframework.transaction.support.TransactionTemplate(new AdmissionTransactionManager());
+        tx.executeWithoutResult(status -> {
+            service.createPending(analysis, analysis.getUserId(), "key", "hash", ideationInput());
+            assertThat(queuedTasks).isEmpty();
+        });
+        assertThat(queuedTasks).hasSize(1);
+        verifyNoInteractions(transactionManager, gateway);
+        ReflectionTestUtils.setField(service, "referenceIdeationEnabled", false);
+
+        queuedTasks.removeFirst().run();
+
+        verifyNoInteractions(transactionManager, gateway);
+    }
+
+    @Test
+    void rolledBackAdmissionDoesNotEnqueue() {
+        var analysis = pendingAdmission();
+        new org.springframework.transaction.support.TransactionTemplate(new AdmissionTransactionManager())
+                .executeWithoutResult(status -> {
+                    service.createPending(analysis, analysis.getUserId(), "key", "hash", ideationInput());
+                    status.setRollbackOnly();
+                });
+
+        assertThat(queuedTasks).isEmpty();
+        verify(dispatchExecutor, never()).execute(any());
+        verifyNoInteractions(transactionManager, gateway);
+    }
+
+    @Test
+    void admissionWithoutSynchronizationEnqueuesAndWorkerFailureIsContained() {
+        var analysis = pendingAdmission();
+        var dispatch = service.createPending(analysis, analysis.getUserId(), "key", "hash", ideationInput());
+        assertThat(queuedTasks).hasSize(1);
+        verifyNoInteractions(transactionManager, gateway);
+        when(repository.findById(dispatch.getDispatchId())).thenReturn(java.util.Optional.of(dispatch));
+        when(transactionManager.getTransaction(any())).thenThrow(new IllegalStateException("secret database detail"));
+
+        assertThatCode(() -> queuedTasks.removeFirst().run()).doesNotThrowAnyException();
+
+        assertThat(dispatch.getStatus()).isEqualTo(com.java.bukae.project.entity.CommonReferenceAnalysisDispatchStatus.PENDING);
+        verifyNoInteractions(gateway);
+    }
+
+    @Test
+    void rejectedEnqueueKeepsPendingAndSchedulerRecovers() {
+        var analysis = pendingAdmission();
+        doThrow(new java.util.concurrent.RejectedExecutionException("secret executor detail"))
+                .when(dispatchExecutor).execute(any());
+        var admitted = new java.util.concurrent.atomic.AtomicReference<com.java.bukae.project.entity.CommonReferenceAnalysisDispatch>();
+        assertThatCode(() -> new org.springframework.transaction.support.TransactionTemplate(new AdmissionTransactionManager())
+                .executeWithoutResult(status -> admitted.set(service.createPending(
+                        analysis, analysis.getUserId(), "key", "hash", ideationInput())))).doesNotThrowAnyException();
+        var dispatch = admitted.get();
+        assertThat(dispatch.getStatus()).isEqualTo(com.java.bukae.project.entity.CommonReferenceAnalysisDispatchStatus.PENDING);
+        verifyNoInteractions(transactionManager, gateway);
+        when(repository.findTop20EligibleByStatusInAndNextAttemptAtLessThanEqualOrderByCreatedAtAsc(
+                anyList(), anyList(), any(), any())).thenReturn(java.util.List.of(dispatch));
+        when(repository.findById(dispatch.getDispatchId())).thenReturn(java.util.Optional.of(dispatch));
+        when(repository.findByIdForUpdate(dispatch.getDispatchId())).thenReturn(java.util.Optional.of(dispatch));
+        when(analysisRepository.findByCommonAnalysisIdAndUserIdForUpdate(analysis.getCommonAnalysisId(), analysis.getUserId()))
+                .thenReturn(java.util.Optional.of(analysis));
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        when(gateway.startWorkflow(any(), eq(dispatch.getWorkflowId()))).thenReturn(
+                com.java.bukae.project.workflow.ProjectWorkflowStartResult.started(dispatch.getWorkflowId(), "run"));
+
+        service.dispatchDue();
+
+        assertThat(dispatch.getStatus()).isEqualTo(com.java.bukae.project.entity.CommonReferenceAnalysisDispatchStatus.DISPATCHED);
+    }
+
+    private com.java.bukae.project.entity.CommonReferenceAnalysis pendingAdmission() {
+        ReflectionTestUtils.setField(service, "enabled", true);
+        ReflectionTestUtils.setField(service, "referenceIdeationEnabled", true);
+        var analysis = com.java.bukae.project.entity.CommonReferenceAnalysis.createReferenceIdeation(
+                UUID.randomUUID(), java.util.List.of(UUID.randomUUID(), UUID.randomUUID()), "key");
+        ReflectionTestUtils.setField(analysis, "commonAnalysisId", UUID.randomUUID());
+        when(repository.save(any())).thenAnswer(invocation -> {
+            var dispatch = (com.java.bukae.project.entity.CommonReferenceAnalysisDispatch) invocation.getArgument(0);
+            ReflectionTestUtils.setField(dispatch, "dispatchId", UUID.randomUUID());
+            return dispatch;
+        });
+        doAnswer(invocation -> {
+            queuedTasks.add(invocation.getArgument(0));
+            return null;
+        }).when(dispatchExecutor).execute(any());
+        return analysis;
+    }
+
+    private java.util.Map<String, Object> ideationInput() {
+        return java.util.Map.of("contractVersion", com.java.bukae.project.entity.CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1);
+    }
+
+    private static class AdmissionTransactionManager extends org.springframework.transaction.support.AbstractPlatformTransactionManager {
+        @Override protected Object doGetTransaction() { return new Object(); }
+        @Override protected void doBegin(Object transaction, TransactionDefinition definition) { }
+        @Override protected void doCommit(org.springframework.transaction.support.DefaultTransactionStatus status) { }
+        @Override protected void doRollback(org.springframework.transaction.support.DefaultTransactionStatus status) { }
+    }
+
 }
