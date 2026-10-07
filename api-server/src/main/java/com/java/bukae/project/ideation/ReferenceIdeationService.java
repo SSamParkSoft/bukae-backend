@@ -104,7 +104,9 @@ public class ReferenceIdeationService {
                 refs.get(i).getReferenceAnalysisId()));
         lineageRepository.saveAll(lineage);
         dispatchService.createPending(analysis, userId, storedKey, hash, workflowInput(analysis, userId, refs, hash));
-        return response(analysis, userId);
+        return ReferenceIdeationResponse.from(analysis, refs.stream().map(ref ->
+                new ReferenceIdeationResponse.Source(ref.getSourceId(), ref.getReferenceAnalysisId(), ref.getPlatform(),
+                        ref.getPlatformVideoId(), ref.getSourceUrl(), null)).toList());
     }
 
     @Transactional(readOnly = true)
