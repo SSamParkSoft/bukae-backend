@@ -25,7 +25,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class TemporalRuntimeDiagnostics implements ApplicationListener<TemporalWorkerStartup.WorkerStartedEvent> {
 
-    static final long POLLER_FRESHNESS_SECONDS = 30L;
+    static final long POLLER_FRESHNESS_SECONDS = 75L;
 
     private final ApplicationContext applicationContext;
     private final TemporalWorkflowProperties properties;
