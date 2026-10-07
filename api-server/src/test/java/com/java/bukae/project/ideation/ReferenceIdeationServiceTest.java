@@ -68,6 +68,51 @@ class ReferenceIdeationServiceTest {
     }
 
     @Test
+    void freshAdmissionReusesValidatedSourcesAndReplayStillResolvesOwnedLineage() throws Exception {
+        ReflectionTestUtils.setField(service, "temporalEnabled", true);
+        ReflectionTestUtils.setField(service, "ideationEnabled", true);
+        UUID user = UUID.randomUUID();
+        List<ReferenceAnalysis> refs = java.util.stream.IntStream.range(0, 2).mapToObj(index ->
+                ReferenceAnalysis.builder().referenceAnalysisId(UUID.randomUUID()).userId(user)
+                        .sourceId(UUID.randomUUID()).platform("YOUTUBE").platformVideoId("video-" + index)
+                        .sourceUrl("https://example.com/" + index).thumbnailStorageKey("old/thumbnail")
+                        .contractVersion(ReferenceAnalysis.CONTRACT_VERSION_V3)
+                        .status(ReferenceAnalysisStatus.COMPLETED).resultPayload(ReferenceAnalysisV3Fixture.result()).build()).toList();
+        var request = new CreateReferenceIdeationRequest(refs.stream().map(ref ->
+                new CreateReferenceIdeationRequest.SourceSelection(ref.getSourceId().toString(), ref.getReferenceAnalysisId().toString())).toList());
+        for (var ref : refs) given(referenceRepository.findByReferenceAnalysisIdAndUserId(ref.getReferenceAnalysisId(), user))
+                .willReturn(Optional.of(ref));
+        given(commonRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+
+        var fresh = service.admit(user, request, "key");
+
+        org.assertj.core.api.Assertions.assertThat(fresh.sources()).containsExactlyElementsOf(refs.stream().map(ref ->
+                new ReferenceIdeationResponse.Source(ref.getSourceId(), ref.getReferenceAnalysisId(), ref.getPlatform(),
+                        ref.getPlatformVideoId(), ref.getSourceUrl(), null)).toList());
+        org.assertj.core.api.Assertions.assertThat(fresh.promptAvailable()).isFalse();
+        org.assertj.core.api.Assertions.assertThat(fresh.reportAvailable()).isFalse();
+        org.mockito.Mockito.verify(lineageRepository, org.mockito.Mockito.never()).findByIdCommonAnalysisIdOrderByIdOrdinalAsc(any());
+        for (var ref : refs) org.mockito.Mockito.verify(referenceRepository).findByReferenceAnalysisIdAndUserId(ref.getReferenceAnalysisId(), user);
+        org.mockito.Mockito.verifyNoMoreInteractions(referenceRepository);
+
+        var analysis = com.java.bukae.project.entity.CommonReferenceAnalysis.createReferenceIdeation(user,
+                refs.stream().map(ReferenceAnalysis::getSourceId).toList(), "key");
+        given(commonRepository.findByUserIdAndIdempotencyKey(any(), any())).willReturn(Optional.of(analysis));
+        var dispatch = org.mockito.Mockito.mock(com.java.bukae.project.entity.CommonReferenceAnalysisDispatch.class);
+        given(dispatch.getRequestHash()).willReturn(ReflectionTestUtils.invokeMethod(service, "hash", user, "key", request.sources()));
+        given(dispatchRepository.findByCommonAnalysisId(analysis.getCommonAnalysisId())).willReturn(Optional.of(dispatch));
+        given(lineageRepository.findByIdCommonAnalysisIdOrderByIdOrdinalAsc(analysis.getCommonAnalysisId())).willReturn(
+                java.util.stream.IntStream.range(0, 2).mapToObj(index -> com.java.bukae.project.entity.CommonReferenceAnalysisLineage.of(
+                        analysis.getCommonAnalysisId(), index, refs.get(index).getSourceId(), com.java.bukae.project.entity.HistoryItemType.REFERENCE,
+                        refs.get(index).getReferenceAnalysisId())).toList());
+        var replay = service.admit(user, request, "key");
+        org.assertj.core.api.Assertions.assertThat(replay.sources()).isEqualTo(fresh.sources());
+        org.mockito.Mockito.verify(lineageRepository).findByIdCommonAnalysisIdOrderByIdOrdinalAsc(analysis.getCommonAnalysisId());
+        for (var ref : refs) org.mockito.Mockito.verify(referenceRepository, org.mockito.Mockito.times(2))
+                .findByReferenceAnalysisIdAndUserId(ref.getReferenceAnalysisId(), user);
+    }
+
+    @Test
     void closedGateRejectsAdmissionBeforePersistence() {
         UUID user = UUID.randomUUID();
         CreateReferenceIdeationRequest request = new CreateReferenceIdeationRequest(List.of(

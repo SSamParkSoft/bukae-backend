@@ -6,9 +6,14 @@ import com.java.bukae.user.entity.account.User;
 import com.java.bukae.user.entity.account.UserStatus;
 import com.java.bukae.user.repository.account.UserRepository;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.FlushModeType;
 import jakarta.persistence.PersistenceContext;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 @Component
@@ -26,10 +31,41 @@ public class AccountLifecycleFence {
         if (userId == null) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
+        boolean transactionScoped = TransactionSynchronizationManager.isActualTransactionActive()
+                && TransactionSynchronizationManager.isSynchronizationActive()
+                && entityManager.isJoinedToTransaction();
+        AcquiredLocks acquired = transactionScoped ? TransactionSynchronizationManager.getSynchronizations().stream()
+                .filter(AcquiredLocks.class::isInstance).map(AcquiredLocks.class::cast).findFirst().orElse(null) : null;
+        if (acquired != null && acquired.reusable && acquired.userIds.contains(userId)) {
+            // JPA native AUTO queries flush pending writes; preserve that visibility when eliding SQL.
+            if (entityManager.getFlushMode() == FlushModeType.AUTO) entityManager.flush();
+            return;
+        }
         entityManager.createNativeQuery(
                         "SELECT pg_advisory_xact_lock(hashtextextended(CAST(:userId AS text), 936))")
                 .setParameter("userId", userId)
                 .getSingleResult();
+        if (transactionScoped) {
+            if (acquired == null) {
+                acquired = new AcquiredLocks();
+                TransactionSynchronizationManager.registerSynchronization(acquired);
+            }
+            if (acquired.reusable) acquired.userIds.add(userId);
+        }
+    }
+
+    private static final class AcquiredLocks implements TransactionSynchronization {
+        private final Set<UUID> userIds = new HashSet<>();
+        private boolean reusable = true;
+
+        @Override public void savepoint(Object savepoint) { userIds.clear(); }
+        // Later rollback callbacks may acquire locks before the database rolls back.
+        // Those locks can be released by rollback, so do not memoize again in this transaction.
+        @Override public void savepointRollback(Object savepoint) { disable(); }
+        @Override public void beforeCompletion() { disable(); }
+        @Override public void afterCompletion(int status) { disable(); }
+
+        private void disable() { reusable = false; userIds.clear(); }
     }
 
     public User lockActive(UUID userId) {
