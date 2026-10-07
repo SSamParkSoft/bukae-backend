@@ -9,6 +9,9 @@ import io.temporal.client.WorkflowClient;
 import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.worker.WorkerFactory;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.MockedStatic;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationEventPublisher;
@@ -27,6 +30,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -139,7 +144,7 @@ class TemporalRuntimeDiagnosticsTest {
         when(blockingStub.getSystemInfo(any())).thenReturn(GetSystemInfoResponse.newBuilder().build());
         when(blockingStub.describeTaskQueue(any()))
                 .thenReturn(noPollerResponse())
-                .thenReturn(pollerResponse(Instant.now().minusSeconds(31)));
+                .thenReturn(pollerResponse(Instant.now().minusSeconds(76)));
         TemporalRuntimeDiagnostics diagnostics = diagnostics(properties, readiness, startup, stubs);
 
         diagnostics.refreshDispatchReadiness();
@@ -155,6 +160,51 @@ class TemporalRuntimeDiagnosticsTest {
         assertThat(readiness.snapshot().queueObservations().get(0).latestLastAccessAt()).isNull();
         assertThat(readiness.snapshot().queueObservations().get(1).fresh()).isFalse();
         assertThat(readiness.snapshot().queueObservations().get(1).latestLastAccessAt()).isNotNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "60, 70, true",
+            "75, 75, true",
+            "76, 0, false",
+            "0, 76, false",
+            "-1, 0, false",
+            "0, -1, false"
+    })
+    void bothRequiredQueuesMustHavePollersWithinSeventyFiveSeconds(
+            long workflowPollAgeSeconds,
+            long activityPollAgeSeconds,
+            boolean expectedReady
+    ) {
+        Instant observedAt = Instant.parse("2026-10-07T00:00:00Z");
+        TemporalWorkflowProperties properties = enabledProperties();
+        ReferenceAnalysisDispatchReadiness readiness = new ReferenceAnalysisDispatchReadiness(properties);
+        TemporalWorkerStartup startup = mock(TemporalWorkerStartup.class);
+        when(startup.isStarted()).thenReturn(true);
+        WorkflowServiceStubs stubs = mock(WorkflowServiceStubs.class);
+        WorkflowServiceGrpc.WorkflowServiceBlockingStub blockingStub = mock(WorkflowServiceGrpc.WorkflowServiceBlockingStub.class);
+        when(stubs.blockingStub()).thenReturn(blockingStub);
+        when(blockingStub.withDeadlineAfter(anyLong(), any(TimeUnit.class))).thenReturn(blockingStub);
+        when(blockingStub.withWaitForReady()).thenReturn(blockingStub);
+        when(blockingStub.getSystemInfo(any())).thenReturn(GetSystemInfoResponse.newBuilder().build());
+        when(blockingStub.describeTaskQueue(any()))
+                .thenReturn(workflowPollAgeSeconds < 0
+                        ? noPollerResponse() : pollerResponse(observedAt.minusSeconds(workflowPollAgeSeconds)))
+                .thenReturn(activityPollAgeSeconds < 0
+                        ? noPollerResponse() : pollerResponse(observedAt.minusSeconds(activityPollAgeSeconds)));
+        TemporalRuntimeDiagnostics diagnostics = diagnostics(properties, readiness, startup, stubs);
+
+        try (MockedStatic<Instant> clock = mockStatic(Instant.class, CALLS_REAL_METHODS)) {
+            clock.when(Instant::now).thenReturn(observedAt);
+            diagnostics.refreshDispatchReadiness();
+        }
+
+        assertThat(readiness.isDispatchEnabled()).isEqualTo(expectedReady);
+        assertThat(readiness.snapshot().code()).isEqualTo(
+                expectedReady ? "TEMPORAL_DISPATCH_READY" : "BACKEND_POLLER_NOT_READY");
+        assertThat(readiness.snapshot().queueObservations()).hasSize(2)
+                .allMatch(observation -> observation.readinessRequired()
+                        && observation.cutoffAt().equals(observedAt.minusSeconds(75)));
     }
 
     @Test

@@ -20,7 +20,7 @@ import static org.mockito.Mockito.when;
 class TemporalRuntimePollerContractTest {
 
     @Test
-    void backendActivityPollerWithinThirtySecondsIsAuthoritative() {
+    void backendActivityPollerWithinSeventyFiveSecondsIsAuthoritative() {
         WorkflowServiceStubs stubs = mock(WorkflowServiceStubs.class);
         WorkflowServiceGrpc.WorkflowServiceBlockingStub blockingStub = mock(WorkflowServiceGrpc.WorkflowServiceBlockingStub.class);
         when(stubs.blockingStub()).thenReturn(blockingStub);
@@ -38,13 +38,13 @@ class TemporalRuntimePollerContractTest {
     }
 
     @Test
-    void backendActivityPollerOlderThanThirtySecondsBlocksCapability() {
+    void backendActivityPollerOlderThanSeventyFiveSecondsBlocksCapability() {
         WorkflowServiceStubs stubs = mock(WorkflowServiceStubs.class);
         WorkflowServiceGrpc.WorkflowServiceBlockingStub blockingStub = mock(WorkflowServiceGrpc.WorkflowServiceBlockingStub.class);
         when(stubs.blockingStub()).thenReturn(blockingStub);
         when(blockingStub.withDeadlineAfter(anyLong(), any(TimeUnit.class))).thenReturn(blockingStub);
         when(blockingStub.describeTaskQueue(any()))
-                .thenReturn(pollerResponse(Instant.now().minusSeconds(31)));
+                .thenReturn(pollerResponse(Instant.now().minusSeconds(76)));
 
         TemporalRuntimeDiagnostics diagnostics = diagnostics();
 
