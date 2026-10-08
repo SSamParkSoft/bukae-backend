@@ -297,7 +297,7 @@ grep -Fq "${pool_name}: \${{ vars.${pool_name} || '10' }}" "$WORKFLOW_FILE" \
   || fail "Hikari pool workflow input must default to 10"
 [[ "$(grep -c "$pool_name" "$WORKFLOW_FILE")" == 3 ]] \
   || fail "Hikari pool input must reach both required input lists"
-for invalid_value in 0 -1 31 100 abc 1.5 01 '1;echo invalid' $'20\n21' $'20\r21'; do
+for invalid_value in 0 -1 81 100 abc 1.5 01 '1;echo invalid' $'20\n21' $'20\r21'; do
   if env "$pool_name=$invalid_value" "$PARAMETER_BUILDER" >/dev/null 2>&1; then
     fail "builder accepted invalid Hikari pool input"
   fi
@@ -305,7 +305,7 @@ done
 if env -u "$pool_name" "$PARAMETER_BUILDER" >/dev/null 2>&1; then
   fail "builder accepted missing Hikari pool input"
 fi
-for pool_value in 1 10 20 30; do
+for pool_value in 1 10 20 30 31 50 60 80; do
   pool_parameters_json=$(env "$pool_name=$pool_value" "$PARAMETER_BUILDER")
   jq -e --arg value "$pool_name=$pool_value" --arg marker "API_HIKARI_MAXIMUM_POOL_SIZE_EFFECTIVE=$pool_value" \
     'any(.commands[]; startswith("printf") and contains($value) and contains("tee -a /tmp/bukae-api.env"))
