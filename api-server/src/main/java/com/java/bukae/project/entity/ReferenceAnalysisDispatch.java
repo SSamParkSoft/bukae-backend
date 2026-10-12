@@ -18,6 +18,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -26,6 +27,7 @@ import java.util.Map;
 import java.util.UUID;
 
 @Entity
+@DynamicUpdate
 @Access(AccessType.FIELD)
 @Table(
         name = "reference_analysis_dispatches",

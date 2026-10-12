@@ -1,5 +1,6 @@
 package com.java.bukae.project.service;
 
+import com.java.bukae.project.persistence.DbWriteBoundary;
 import com.java.bukae.project.persistence.PersistenceTimeBudget;
 
 import com.java.bukae.project.dto.response.CommonReferenceAnalysisResponse;
@@ -53,6 +54,7 @@ public class CommonReferenceAnalysisService {
         }
     }
 
+    @DbWriteBoundary
     @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public CommonReferenceAnalysisResponse markAnalyzing(UUID userId, UUID id) {
         persistenceTimeBudget.apply();

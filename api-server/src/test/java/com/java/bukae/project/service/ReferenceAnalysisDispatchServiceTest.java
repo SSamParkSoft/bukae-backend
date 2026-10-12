@@ -55,7 +55,7 @@ class ReferenceAnalysisDispatchServiceTest {
                 planAccessService,
                 readiness,
                 Runnable::run
-        );
+        , new com.java.bukae.project.persistence.DbWriteGate(16, 0), org.mockito.Mockito.mock(com.java.bukae.project.persistence.PersistenceTimeBudget.class));
         ReflectionTestUtils.setField(service, "enabled", true);
         when(readiness.isDispatchEnabled()).thenReturn(false);
     }
