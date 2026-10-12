@@ -1,10 +1,5 @@
 package com.java.bukae.project.service;
 
-import com.java.bukae.project.persistence.DbWriteBoundary;
-import com.java.bukae.project.persistence.DbWriteGate;
-import com.java.bukae.project.persistence.DbWriteBusyException;
-import com.java.bukae.project.persistence.DbWriteTransactionTemplate;
-import com.java.bukae.project.persistence.PersistenceTimeBudget;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.project.entity.ReferenceAnalysis;
@@ -53,8 +48,6 @@ public class ReferenceAnalysisDispatchService {
     private final ReferenceAnalysisTemporalGateway temporalGateway;
     private final ObjectMapper objectMapper;
     private final PlatformTransactionManager transactionManager;
-    private final DbWriteGate dbWriteGate;
-    private final PersistenceTimeBudget persistenceTimeBudget;
     private final AccountLifecycleFence accountLifecycleFence;
     private final PlanAccessService planAccessService;
     private final ReferenceAnalysisDispatchReadiness readiness;
@@ -68,15 +61,12 @@ public class ReferenceAnalysisDispatchService {
                                             AccountLifecycleFence accountLifecycleFence,
                                             PlanAccessService planAccessService,
                                             ReferenceAnalysisDispatchReadiness readiness,
-                                            @Qualifier("apiExecutor") Executor dispatchExecutor,
-                                                  DbWriteGate dbWriteGate, PersistenceTimeBudget persistenceTimeBudget) {
+                                            @Qualifier("apiExecutor") Executor dispatchExecutor) {
         this.dispatchRepository = dispatchRepository;
         this.referenceAnalysisRepository = referenceAnalysisRepository;
         this.temporalGateway = temporalGateway;
         this.objectMapper = objectMapper;
         this.transactionManager = transactionManager;
-        this.dbWriteGate = dbWriteGate;
-        this.persistenceTimeBudget = persistenceTimeBudget;
         this.accountLifecycleFence = accountLifecycleFence;
         this.planAccessService = planAccessService;
         this.readiness = readiness;
@@ -86,10 +76,8 @@ public class ReferenceAnalysisDispatchService {
     @Value("${app.temporal.enabled:false}")
     private boolean enabled;
 
-    @DbWriteBoundary
-    @Transactional(timeout = PersistenceTimeBudget.HTTP_TRANSACTION_TIMEOUT_SECONDS)
+    @Transactional
     public ReferenceAnalysisDispatch createPending(ReferenceAnalysis analysis) {
-        persistenceTimeBudget.applyHttp();
         ReferenceAnalysisDispatch existing = dispatchRepository
                 .findByReferenceAnalysisId(analysis.getReferenceAnalysisId())
                 .orElse(null);
@@ -133,25 +121,13 @@ public class ReferenceAnalysisDispatchService {
         if (command == null) {
             return;
         }
-        ProjectWorkflowStartResult result;
         try {
-            result = temporalGateway.startWorkflow(command.request());
-        } catch (DbWriteBusyException busy) {
-            log.debug("Dispatch workflow start deferred: dispatch_id={}", dispatchId);
-            return;
+            ProjectWorkflowStartResult result = temporalGateway.startWorkflow(command.request());
+            markDispatched(dispatchId, result.runId());
         } catch (RuntimeException exception) {
             boolean deadLettered = markFailed(dispatchId, exception);
             log.warn("Reference workflow dispatch failed: dispatch_id={} reference_analysis_id={} dead_lettered={}",
                     dispatchId, command.request().referenceAnalysisId(), deadLettered, exception);
-            return;
-        }
-        try {
-            markDispatched(dispatchId, result.runId());
-        } catch (RuntimeException acknowledgementFailure) {
-            // Temporal already confirmed the start. A lost DB acknowledgement cannot prove failure.
-            // Keep the durable lease for retry/recovery; never consume a failure attempt or plan usage.
-            log.warn("Reference workflow start acknowledgement deferred: dispatch_id={} failure_type={}",
-                    dispatchId, acknowledgementFailure.getClass().getSimpleName());
         }
     }
 
@@ -311,7 +287,7 @@ public class ReferenceAnalysisDispatchService {
     }
 
     private TransactionTemplate newDispatchTransactionTemplate() {
-        TransactionTemplate transaction = new DbWriteTransactionTemplate(transactionManager, dbWriteGate, persistenceTimeBudget);
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
         // afterCommit callbacks run before Spring fully clears the committing transaction resources.
         // A fresh transaction is required before executing pessimistic locks or status writes.
         transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);

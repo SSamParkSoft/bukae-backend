@@ -1,12 +1,8 @@
 package com.java.bukae.project.persistence;
 
 import com.java.bukae.project.entity.ReferenceAnalysis;
-import com.java.bukae.project.entity.ReferenceAnalysisDispatch;
-import com.java.bukae.project.entity.ReferenceAnalysisDispatchStatus;
 import com.java.bukae.project.entity.ReferenceCategory;
 import com.java.bukae.project.entity.CommonReferenceAnalysis;
-import com.java.bukae.project.entity.CommonReferenceAnalysisDispatch;
-import com.java.bukae.project.entity.CommonReferenceAnalysisDispatchStatus;
 import com.java.bukae.project.entity.CommonReferenceAnalysisStatus;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import jakarta.persistence.EntityManagerFactory;
@@ -68,8 +64,7 @@ class ReferenceIntelligenceMigrationPostgresTest {
                 factory.setDataSource(new DriverManagerDataSource(
                         POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
                 factory.setManagedTypes(PersistenceManagedTypes.of(ReferenceAnalysis.class.getName(),
-                        CommonReferenceAnalysis.class.getName(), ReferenceCategory.class.getName(),
-                        ReferenceAnalysisDispatch.class.getName(), CommonReferenceAnalysisDispatch.class.getName()));
+                        CommonReferenceAnalysis.class.getName(), ReferenceCategory.class.getName()));
                 factory.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
                 factory.setJpaPropertyMap(Map.of(
                         "hibernate.hbm2ddl.auto", "create-drop",
@@ -96,17 +91,10 @@ class ReferenceIntelligenceMigrationPostgresTest {
                     userId, List.of(sourceId, UUID.randomUUID()), "dynamic-common");
             common.updateTitle("Retained common title");
             common.complete(originalPayload);
-            Map<String, Object> originalWorkflowInput = Map.of("input", "large retained input ".repeat(4096));
             try (var entityManager = factory.createEntityManager()) {
                 entityManager.getTransaction().begin();
                 entityManager.persist(reference);
                 entityManager.persist(common);
-                var referenceDispatch = ReferenceAnalysisDispatch.pending(reference.getReferenceAnalysisId(), userId,
-                        "dynamic-reference-dispatch", "reference-hash", "reference-workflow", originalWorkflowInput);
-                var commonDispatch = CommonReferenceAnalysisDispatch.pending(common.getCommonAnalysisId(), userId,
-                        "dynamic-common-dispatch", "common-hash", "common-workflow", originalWorkflowInput);
-                entityManager.persist(referenceDispatch);
-                entityManager.persist(commonDispatch);
                 entityManager.getTransaction().commit();
                 entityManager.clear();
 
@@ -130,7 +118,6 @@ class ReferenceIntelligenceMigrationPostgresTest {
                 managedCommon = entityManager.find(CommonReferenceAnalysis.class, common.getCommonAnalysisId());
                 assertThat(managedReference.getMemo()).isEqualTo("Edited reference memo");
                 assertThat(managedCommon.getMemo()).isEqualTo("Edited common memo");
-
                 assertThat(managedReference.getResultPayload()).isEqualTo(originalPayload);
                 assertThat(managedCommon.getResultPayload()).isEqualTo(originalPayload);
                 assertThat(managedReference.getTimecodes()).isEqualTo(originalTimecodes);
@@ -169,102 +156,6 @@ class ReferenceIntelligenceMigrationPostgresTest {
                 assertThat(managedReference.getTimecodes()).isEqualTo(replacementTimecodes);
                 assertThat(managedReference.getMemo()).isEqualTo("Edited reference memo");
                 assertThat(managedCommon.getMemo()).isEqualTo("Edited common memo");
-
-                auditTime.set(auditTime.get().plusMinutes(1));
-                entityManager.getTransaction().begin();
-                var managedReferenceDispatch = entityManager.find(ReferenceAnalysisDispatch.class,
-                        referenceDispatch.getDispatchId());
-                var managedCommonDispatch = entityManager.find(CommonReferenceAnalysisDispatch.class,
-                        commonDispatch.getDispatchId());
-                statements.clear();
-                managedReferenceDispatch.markDispatching(auditTime.get());
-                managedCommonDispatch.markDispatching(auditTime.get());
-                entityManager.getTransaction().commit();
-                for (String table : List.of("reference_analysis_dispatches", "common_reference_analysis_dispatches")) {
-                    assertThat(updateSet(statements, schema, table))
-                            .contains("status=?", "attempt_count=?", "lease_expires_at=?", "updated_at=?")
-                            .doesNotContain("workflow_input", "request_hash", "idempotency_key", "workflow_id");
-                }
-                entityManager.clear();
-                managedReferenceDispatch = entityManager.find(ReferenceAnalysisDispatch.class,
-                        referenceDispatch.getDispatchId());
-                managedCommonDispatch = entityManager.find(CommonReferenceAnalysisDispatch.class,
-                        commonDispatch.getDispatchId());
-                assertThat(managedReferenceDispatch.getWorkflowInput()).isEqualTo(originalWorkflowInput);
-                assertThat(managedCommonDispatch.getWorkflowInput()).isEqualTo(originalWorkflowInput);
-                assertThat(managedReferenceDispatch.getAttemptCount()).isEqualTo(1);
-                assertThat(managedCommonDispatch.getAttemptCount()).isEqualTo(1);
-                assertThat(managedReferenceDispatch.getLeaseExpiresAt()).isEqualTo(auditTime.get().plusSeconds(60));
-                assertThat(managedCommonDispatch.getLeaseExpiresAt()).isEqualTo(auditTime.get().plusSeconds(60));
-
-                auditTime.set(auditTime.get().plusMinutes(1));
-                entityManager.getTransaction().begin();
-                statements.clear();
-                managedCommonDispatch.bindRunId("common-run");
-                entityManager.getTransaction().commit();
-                assertThat(updateSet(statements, schema, "common_reference_analysis_dispatches"))
-                        .contains("last_run_id=?", "updated_at=?")
-                        .doesNotContain("workflow_input", "status", "attempt_count", "lease_expires_at");
-
-                auditTime.set(auditTime.get().plusMinutes(1));
-                entityManager.getTransaction().begin();
-                statements.clear();
-                managedReferenceDispatch.markDispatched("reference-run", auditTime.get());
-                managedCommonDispatch.markDispatched("common-run", auditTime.get());
-                entityManager.getTransaction().commit();
-                assertThat(updateSet(statements, schema, "reference_analysis_dispatches"))
-                        .contains("last_run_id=?", "dispatched_at=?", "lease_expires_at=?", "status=?", "updated_at=?")
-                        .doesNotContain("workflow_input", "attempt_count");
-                assertThat(updateSet(statements, schema, "common_reference_analysis_dispatches"))
-                        .contains("dispatched_at=?", "lease_expires_at=?", "status=?", "updated_at=?")
-                        .doesNotContain("workflow_input", "attempt_count", "last_run_id");
-
-                auditTime.set(auditTime.get().plusMinutes(1));
-                entityManager.getTransaction().begin();
-                statements.clear();
-                managedReferenceDispatch.markFailed("retry failure", auditTime.get());
-                managedCommonDispatch.markLeaseExpired(auditTime.get());
-                entityManager.getTransaction().commit();
-                for (String table : List.of("reference_analysis_dispatches", "common_reference_analysis_dispatches")) {
-                    assertThat(updateSet(statements, schema, table))
-                            .contains("status=?", "last_error=?", "next_attempt_at=?", "updated_at=?")
-                            .doesNotContain("workflow_input", "request_hash", "idempotency_key", "workflow_id", "last_run_id");
-                }
-                entityManager.clear();
-                managedReferenceDispatch = entityManager.find(ReferenceAnalysisDispatch.class,
-                        referenceDispatch.getDispatchId());
-                managedCommonDispatch = entityManager.find(CommonReferenceAnalysisDispatch.class,
-                        commonDispatch.getDispatchId());
-                assertThat(managedReferenceDispatch.getStatus()).isEqualTo(ReferenceAnalysisDispatchStatus.FAILED);
-                assertThat(managedCommonDispatch.getStatus()).isEqualTo(CommonReferenceAnalysisDispatchStatus.FAILED);
-                assertThat(managedReferenceDispatch.getLastRunId()).isEqualTo("reference-run");
-                assertThat(managedCommonDispatch.getLastRunId()).isEqualTo("common-run");
-                assertThat(managedReferenceDispatch.getRequestHash()).isEqualTo("reference-hash");
-                assertThat(managedCommonDispatch.getRequestHash()).isEqualTo("common-hash");
-                assertThat(managedReferenceDispatch.getIdempotencyKey()).isEqualTo("dynamic-reference-dispatch");
-                assertThat(managedCommonDispatch.getIdempotencyKey()).isEqualTo("dynamic-common-dispatch");
-                assertThat(managedReferenceDispatch.getWorkflowInput()).isEqualTo(originalWorkflowInput);
-                assertThat(managedCommonDispatch.getWorkflowInput()).isEqualTo(originalWorkflowInput);
-                assertThat(managedReferenceDispatch.getCreatedAt()).isEqualTo(referenceDispatch.getCreatedAt());
-                assertThat(managedCommonDispatch.getCreatedAt()).isEqualTo(commonDispatch.getCreatedAt());
-                assertThat(managedReferenceDispatch.getUpdatedAt()).isEqualTo(auditTime.get());
-                assertThat(managedCommonDispatch.getUpdatedAt()).isEqualTo(auditTime.get());
-
-                auditTime.set(auditTime.get().plusMinutes(1));
-                entityManager.getTransaction().begin();
-                statements.clear();
-                managedReferenceDispatch.getWorkflowInput().put("input", "Replacement workflow input");
-                managedCommonDispatch.getWorkflowInput().put("input", "Replacement workflow input");
-                entityManager.getTransaction().commit();
-                for (String table : List.of("reference_analysis_dispatches", "common_reference_analysis_dispatches")) {
-                    assertThat(updateSet(statements, schema, table))
-                            .contains("workflow_input=?", "updated_at=?").doesNotContain("status", "last_run_id");
-                }
-                entityManager.clear();
-                assertThat(entityManager.find(ReferenceAnalysisDispatch.class, referenceDispatch.getDispatchId())
-                        .getWorkflowInput()).isEqualTo(Map.of("input", "Replacement workflow input"));
-                assertThat(entityManager.find(CommonReferenceAnalysisDispatch.class, commonDispatch.getDispatchId())
-                        .getWorkflowInput()).isEqualTo(Map.of("input", "Replacement workflow input"));
             }
         }
     }

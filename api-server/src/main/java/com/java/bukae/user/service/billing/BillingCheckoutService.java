@@ -1,6 +1,5 @@
 package com.java.bukae.user.service.billing;
 
-import com.java.bukae.project.persistence.DbWriteBoundary;
 import com.java.bukae.config.ApplicationClockConfig;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
@@ -38,13 +37,10 @@ public class BillingCheckoutService {
     private final AccountLifecycleFence lifecycleFence;
     private final BillingCustomerKeyFactory customerKeyFactory;
     private final Clock applicationClock;
-    private final com.java.bukae.project.persistence.PersistenceTimeBudget persistenceTimeBudget;
 
-    @DbWriteBoundary
-    @Transactional(timeout = com.java.bukae.project.persistence.PersistenceTimeBudget.HTTP_TRANSACTION_TIMEOUT_SECONDS)
+    @Transactional
     public BillingCheckoutSessionResponse createSession(
             UUID userId, BillingProductCode productCode, String idempotencyKey) {
-        persistenceTimeBudget.applyHttp();
         requirePurchaseEnabled(userId, productCode, idempotencyKey);
         var user = lifecycleFence.lockActive(userId);
         if (!billingProperties.purchaseEnabled() && !user.hasAdminAccess()) {

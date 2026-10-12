@@ -67,15 +67,6 @@ public class GlobalExceptionHandler {
         @Value("${app.alert.include-request-payload:false}")
         private boolean includeRequestPayloadInSlackAlert;
 
-        @ExceptionHandler(com.java.bukae.project.persistence.DbWriteBusyException.class)
-        public ResponseEntity<ErrorResponse> handleDbWriteBusy(
-                        com.java.bukae.project.persistence.DbWriteBusyException ex, HttpServletRequest request) {
-                ResponseEntity<ErrorResponse> response = createErrorResponseEntity(HttpStatus.SERVICE_UNAVAILABLE,
-                                "DB_WRITE_BUSY", "Database write capacity is temporarily busy", request);
-                return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header("Retry-After", "1")
-                                .body(response.getBody());
-        }
-
         /**
          * [Custom Business Exception]
          * 개발자가 의도적으로 발생시킨 비즈니스 예외 처리 (예: 중복 이메일, 잔액 부족 등)

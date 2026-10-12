@@ -73,7 +73,7 @@ class BillingCheckoutServiceTest {
                 repository,
                 lifecycleFence,
                 customerKeyFactory,
-                Clock.fixed(NOW, ApplicationClockConfig.SEOUL_ZONE), org.mockito.Mockito.mock(com.java.bukae.project.persistence.PersistenceTimeBudget.class));
+                Clock.fixed(NOW, ApplicationClockConfig.SEOUL_ZONE));
     }
 
     @Test
@@ -155,7 +155,7 @@ class BillingCheckoutServiceTest {
                 repository,
                 lifecycleFence,
                 customerKeyFactory,
-                Clock.fixed(NOW, ApplicationClockConfig.SEOUL_ZONE), org.mockito.Mockito.mock(com.java.bukae.project.persistence.PersistenceTimeBudget.class));
+                Clock.fixed(NOW, ApplicationClockConfig.SEOUL_ZONE));
 
         assertThatThrownBy(() -> disabled.createSession(USER_ID, BillingProductCode.PRO_MONTHLY, IDEMPOTENCY_KEY))
                 .isInstanceOf(BusinessException.class)
@@ -171,7 +171,7 @@ class BillingCheckoutServiceTest {
                 .willReturn(User.builder().id(USER_ID).roles(Set.of(Role.ADMIN)).build());
         BillingCheckoutService disabled = new BillingCheckoutService(
                 new BillingProperties(false, "toss"), TOSS_PROPERTIES, new SubscriptionProductCatalog(),
-                repository, lifecycleFence, customerKeyFactory, Clock.fixed(NOW, ApplicationClockConfig.SEOUL_ZONE), org.mockito.Mockito.mock(com.java.bukae.project.persistence.PersistenceTimeBudget.class));
+                repository, lifecycleFence, customerKeyFactory, Clock.fixed(NOW, ApplicationClockConfig.SEOUL_ZONE));
 
         var response = disabled.createSession(USER_ID, BillingProductCode.PRO_MONTHLY, IDEMPOTENCY_KEY);
 
@@ -183,7 +183,7 @@ class BillingCheckoutServiceTest {
     void adminStillNeedsTossAdapterToOpenCheckout() {
         BillingCheckoutService disabled = new BillingCheckoutService(
                 new BillingProperties(false, "disabled"), TOSS_PROPERTIES, new SubscriptionProductCatalog(),
-                repository, lifecycleFence, customerKeyFactory, Clock.fixed(NOW, ApplicationClockConfig.SEOUL_ZONE), org.mockito.Mockito.mock(com.java.bukae.project.persistence.PersistenceTimeBudget.class));
+                repository, lifecycleFence, customerKeyFactory, Clock.fixed(NOW, ApplicationClockConfig.SEOUL_ZONE));
 
         assertThatThrownBy(() -> disabled.createSession(USER_ID, BillingProductCode.PRO_MONTHLY, IDEMPOTENCY_KEY))
                 .isInstanceOf(BusinessException.class)
