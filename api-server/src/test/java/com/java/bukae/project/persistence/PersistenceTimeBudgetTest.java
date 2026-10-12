@@ -95,8 +95,9 @@ class PersistenceTimeBudgetTest {
     void joinedCallbackCannotWidenDispatchSocketBudget() throws Exception {
         Connection connection = mock(Connection.class);
         TransactionSynchronizationManager.initSynchronization();
-        PersistenceTimeBudget.applyToConnection(connection, 5_000);
+        PersistenceTimeBudget.applyToConnection(connection, 12_000);
         PersistenceTimeBudget.applyToConnection(connection, 45_000);
+        verify(connection).setNetworkTimeout(any(), eq(12_000));
         verify(connection, never()).setNetworkTimeout(any(), eq(45_000));
         assertThat(TransactionSynchronizationManager.getSynchronizations()).hasSize(1);
     }

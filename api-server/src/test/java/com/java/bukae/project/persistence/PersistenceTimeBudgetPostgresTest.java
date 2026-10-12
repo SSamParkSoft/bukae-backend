@@ -1,5 +1,8 @@
 package com.java.bukae.project.persistence;
 
+import jakarta.persistence.EntityManager;
+import org.hibernate.Session;
+import org.hibernate.jdbc.Work;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -16,6 +19,9 @@ import java.sql.SQLException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
 
 @Tag("postgres")
 @Testcontainers(disabledWithoutDocker = true)
@@ -25,8 +31,61 @@ class PersistenceTimeBudgetPostgresTest {
 
     @AfterEach
     void clearSynchronization() {
+        TransactionSynchronizationManager.setActualTransactionActive(false);
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    void httpBudgetLetsSixSecondStatementFinishAndPostgresCancelBeforeSocketWithoutReplacingConnection() throws Exception {
+        try (HikariDataSource pool = pool()) {
+            int originalTimeout;
+            int backendPid;
+            TransactionSynchronizationManager.initSynchronization();
+            TransactionSynchronizationManager.setActualTransactionActive(true);
+            try (Connection connection = pool.getConnection()) {
+                originalTimeout = connection.getNetworkTimeout();
+                backendPid = backendPid(connection);
+                connection.setAutoCommit(false);
+                EntityManager entityManager = mock(EntityManager.class);
+                Session session = mock(Session.class);
+                when(entityManager.unwrap(Session.class)).thenReturn(session);
+                doAnswer(invocation -> {
+                    invocation.getArgument(0, Work.class).execute(connection);
+                    return null;
+                }).when(session).doWork(any(Work.class));
+
+                new PersistenceTimeBudget(entityManager).applyHttp();
+
+                assertThat(connection.getNetworkTimeout()).isEqualTo(12_000);
+                try (var statement = connection.createStatement()) {
+                    // Use JDBC directly so this test isolates production LOCAL/server vs socket deadlines.
+                    assertThat(statement.getQueryTimeout()).isZero();
+                    statement.execute("select pg_sleep(6)");
+                    SQLException cancellation = assertThrows(SQLException.class,
+                            () -> statement.execute("select pg_sleep(15)"));
+                    assertThat(cancellation.getSQLState()).isEqualTo("57014");
+                    assertThat(cancellation.getMessage()).contains("statement timeout");
+                    assertThat(connection.isClosed()).isFalse();
+                }
+                connection.rollback();
+                complete(TransactionSynchronization.STATUS_ROLLED_BACK);
+                assertThat(connection.getNetworkTimeout()).isEqualTo(originalTimeout);
+            }
+            TransactionSynchronizationManager.clearSynchronization();
+            TransactionSynchronizationManager.setActualTransactionActive(false);
+            try (Connection reused = pool.getConnection()) {
+                assertThat(backendPid(reused)).isEqualTo(backendPid);
+                assertThat(reused.getNetworkTimeout()).isEqualTo(originalTimeout);
+                try (var statement = reused.createStatement();
+                     var result = statement.executeQuery(
+                             "select current_setting('statement_timeout'), current_setting('lock_timeout')")) {
+                    result.next();
+                    assertThat(result.getString(1)).isEqualTo("0");
+                    assertThat(result.getString(2)).isEqualTo("0");
+                }
+            }
         }
     }
 
