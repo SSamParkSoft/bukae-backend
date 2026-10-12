@@ -1,5 +1,6 @@
 package com.java.bukae.project.ideation;
 
+import com.java.bukae.project.persistence.DbWriteBoundary;
 import com.java.bukae.project.persistence.PersistenceTimeBudget;
 
 import com.java.bukae.exception.BusinessException;
@@ -74,8 +75,10 @@ public class ReferenceIdeationService {
     @Value("${app.temporal.reference-ideation-enabled:false}")
     private boolean ideationEnabled;
 
-    @Transactional
+    @DbWriteBoundary
+    @Transactional(timeout = com.java.bukae.project.persistence.PersistenceTimeBudget.HTTP_TRANSACTION_TIMEOUT_SECONDS)
     public ReferenceIdeationResponse admit(UUID userId, CreateReferenceIdeationRequest request, String idempotencyKey) {
+        persistenceTimeBudget.applyHttp();
         if (userId == null) throw new BusinessException(ErrorCode.LOGIN_REQUIRED);
         String key = requireKey(idempotencyKey);
         if (request == null || request.sources() == null || request.sources().size() != 2) throw error(ErrorCode.REFERENCE_IDEATION_SELECTION_INVALID);
@@ -137,6 +140,7 @@ public class ReferenceIdeationService {
                 normalizedLimit, normalizedOffset, hasMore);
     }
 
+    @DbWriteBoundary
     @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public com.java.bukae.project.dto.response.CommonReferenceAnalysisResponse persistIdeationResult(
             UUID userId, UUID id, Map<String, Object> result, String workflowId, String runId, String requestHash
@@ -169,6 +173,7 @@ public class ReferenceIdeationService {
         return com.java.bukae.project.dto.response.CommonReferenceAnalysisResponse.from(analysis);
     }
 
+    @DbWriteBoundary
     @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public com.java.bukae.project.dto.response.CommonReferenceAnalysisResponse recordIdeationFailure(
             UUID userId, UUID id, String failure, String workflowId, String runId, String requestHash

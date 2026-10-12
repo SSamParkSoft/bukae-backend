@@ -1,5 +1,10 @@
 package com.java.bukae.project.ideation;
 
+import com.java.bukae.project.persistence.DbWriteBoundary;
+import com.java.bukae.project.persistence.DbWriteGate;
+import com.java.bukae.project.persistence.DbWriteBusyException;
+import com.java.bukae.project.persistence.DbWriteTransactionTemplate;
+import com.java.bukae.project.persistence.PersistenceTimeBudget;
 import com.java.bukae.project.entity.CommonReferenceAnalysis;
 import com.java.bukae.project.entity.CommonReferenceAnalysisDispatch;
 import com.java.bukae.project.entity.CommonReferenceAnalysisDispatchStatus;
@@ -45,6 +50,8 @@ public class ReferenceIdeationTemporalReconciler {
     private final ObjectProvider<WorkflowServiceStubs> workflowServiceStubsProvider;
     private final TemporalWorkflowProperties temporalProperties;
     private final PlatformTransactionManager transactionManager;
+    private final DbWriteGate dbWriteGate;
+    private final PersistenceTimeBudget persistenceTimeBudget;
     private final AccountLifecycleFence accountLifecycleFence;
     private LocalDateTime sweepCutoff;
     private LocalDateTime lastCreatedAt;
@@ -148,7 +155,7 @@ public class ReferenceIdeationTemporalReconciler {
     }
 
     private TransactionTemplate newTransaction() {
-        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        TransactionTemplate transaction = new DbWriteTransactionTemplate(transactionManager, dbWriteGate, persistenceTimeBudget);
         transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         return transaction;
     }

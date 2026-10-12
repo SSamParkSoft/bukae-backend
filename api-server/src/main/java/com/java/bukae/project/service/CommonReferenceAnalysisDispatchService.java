@@ -1,5 +1,10 @@
 package com.java.bukae.project.service;
 
+import com.java.bukae.project.persistence.DbWriteBoundary;
+import com.java.bukae.project.persistence.DbWriteGate;
+import com.java.bukae.project.persistence.DbWriteBusyException;
+import com.java.bukae.project.persistence.DbWriteTransactionTemplate;
+import com.java.bukae.project.persistence.PersistenceTimeBudget;
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.project.entity.CommonReferenceAnalysis;
@@ -35,6 +40,8 @@ public class CommonReferenceAnalysisDispatchService {
     private final CommonReferenceAnalysisRepository analysisRepository;
     private final CommonReferenceAnalysisTemporalGateway gateway;
     private final PlatformTransactionManager transactionManager;
+    private final DbWriteGate dbWriteGate;
+    private final PersistenceTimeBudget persistenceTimeBudget;
     private final AccountLifecycleFence accountLifecycleFence;
     private final PlanAccessService planAccessService;
     private final Executor dispatchExecutor;
@@ -45,11 +52,14 @@ public class CommonReferenceAnalysisDispatchService {
                                                   PlatformTransactionManager transactionManager,
                                                   AccountLifecycleFence accountLifecycleFence,
                                                   PlanAccessService planAccessService,
-                                                  @Qualifier("apiExecutor") Executor dispatchExecutor) {
+                                                  @Qualifier("apiExecutor") Executor dispatchExecutor,
+                                                  DbWriteGate dbWriteGate, PersistenceTimeBudget persistenceTimeBudget) {
         this.repository = repository;
         this.analysisRepository = analysisRepository;
         this.gateway = gateway;
         this.transactionManager = transactionManager;
+        this.dbWriteGate = dbWriteGate;
+        this.persistenceTimeBudget = persistenceTimeBudget;
         this.accountLifecycleFence = accountLifecycleFence;
         this.planAccessService = planAccessService;
         this.dispatchExecutor = dispatchExecutor;
@@ -61,10 +71,12 @@ public class CommonReferenceAnalysisDispatchService {
     @Value("${app.temporal.reference-ideation-enabled:false}")
     private boolean referenceIdeationEnabled;
 
-    @Transactional
+    @DbWriteBoundary
+    @Transactional(timeout = PersistenceTimeBudget.HTTP_TRANSACTION_TIMEOUT_SECONDS)
     public CommonReferenceAnalysisDispatch createPending(CommonReferenceAnalysis analysis, UUID userId,
                                                          String idempotencyKey, String requestHash,
                                                          Map<String, Object> input) {
+        persistenceTimeBudget.applyHttp();
         if (analysis == null || !CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1.equals(analysis.getContractVersion())
                 || !isDispatchReady()) {
             throw new IllegalStateException("common reference dispatch is fenced");
@@ -94,12 +106,23 @@ public class CommonReferenceAnalysisDispatchService {
         if (!isDispatchReadyFor(dispatchId)) return;
         CommonReferenceAnalysisDispatch dispatch = claim(dispatchId);
         if (dispatch == null) return;
+        ProjectWorkflowStartResult started;
         try {
-            ProjectWorkflowStartResult started = gateway.startWorkflow(dispatch.getWorkflowInput(), dispatch.getWorkflowId());
-            markDispatched(dispatchId, started.runId());
+            started = gateway.startWorkflow(dispatch.getWorkflowInput(), dispatch.getWorkflowId());
+        } catch (DbWriteBusyException busy) {
+            log.debug("Dispatch workflow start deferred: dispatch_id={}", dispatchId);
+            return;
         } catch (RuntimeException error) {
             markFailed(dispatchId, error);
             log.warn("Common Reference workflow dispatch failed: dispatch_id={}", dispatchId, error);
+            return;
+        }
+        try {
+            markDispatched(dispatchId, started.runId());
+        } catch (RuntimeException acknowledgementFailure) {
+            // The confirmed Temporal start remains authoritative despite a failed DB acknowledgement.
+            log.warn("Common Reference workflow start acknowledgement deferred: dispatch_id={} failure_type={}",
+                    dispatchId, acknowledgementFailure.getClass().getSimpleName());
         }
     }
 
@@ -177,7 +200,7 @@ public class CommonReferenceAnalysisDispatchService {
     }
 
     private TransactionTemplate newTransaction() {
-        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        TransactionTemplate transaction = new DbWriteTransactionTemplate(transactionManager, dbWriteGate, persistenceTimeBudget);
         transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         return transaction;
     }

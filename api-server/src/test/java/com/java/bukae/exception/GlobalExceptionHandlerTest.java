@@ -28,6 +28,17 @@ class GlobalExceptionHandlerTest {
     private SlackWebhookService slackWebhookService;
 
     @Test
+    void temporaryDbWriteBusyReturnsRetryable503() {
+        GlobalExceptionHandler handler = new GlobalExceptionHandler(slackWebhookService);
+        ResponseEntity<ErrorResponse> response = handler.handleDbWriteBusy(
+                new com.java.bukae.project.persistence.DbWriteBusyException(),
+                new MockHttpServletRequest("POST", "/api/v1/reference-analyses"));
+        assertThat(response.getStatusCode().value()).isEqualTo(503);
+        assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("1");
+        verifyNoInteractions(slackWebhookService);
+    }
+
+    @Test
     void handleBusinessException_shouldNotAlertExpected4xxByDefault() {
         GlobalExceptionHandler handler = new GlobalExceptionHandler(slackWebhookService);
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/auth/refresh");

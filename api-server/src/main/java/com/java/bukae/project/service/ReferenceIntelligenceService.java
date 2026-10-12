@@ -1,5 +1,6 @@
 package com.java.bukae.project.service;
 
+import com.java.bukae.project.persistence.DbWriteBoundary;
 import com.java.bukae.project.persistence.PersistenceTimeBudget;
 
 import com.java.bukae.exception.BusinessException;
@@ -85,12 +86,14 @@ public class ReferenceIntelligenceService {
     private final ReferenceAnalysisV3CanonicalResultValidator canonicalResultValidator =
             new ReferenceAnalysisV3CanonicalResultValidator();
 
-    @Transactional
+    @DbWriteBoundary
+    @Transactional(timeout = com.java.bukae.project.persistence.PersistenceTimeBudget.HTTP_TRANSACTION_TIMEOUT_SECONDS)
     public ReferenceAnalysisResponse createIndividual(
             UUID userId,
             CreateReferenceAnalysisRequest request,
             String idempotencyKey
     ) {
+        persistenceTimeBudget.applyHttp();
         requireUserId(userId);
         String key = requireIdempotencyKey(idempotencyKey);
         List<UUID> categoryIds = request.categoryIds() == null ? List.of() : request.categoryIds();
@@ -270,6 +273,7 @@ public class ReferenceIntelligenceService {
     }
 
     /** Temporal metadata callback boundary. Admission already reserved plan capacity. */
+    @DbWriteBoundary
     @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public ReferenceAnalysisResponse markMetadataPending(UUID userId, UUID referenceAnalysisId) {
         persistenceTimeBudget.apply();
@@ -284,6 +288,7 @@ public class ReferenceIntelligenceService {
     }
 
     /** Validates metadata for an already admitted individual analysis. */
+    @DbWriteBoundary
     @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public ReferenceAnalysisResponse authorizeAfterMetadata(
             UUID userId,
@@ -298,6 +303,7 @@ public class ReferenceIntelligenceService {
                 timecodes);
     }
 
+    @DbWriteBoundary
     @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public ReferenceAnalysisResponse authorizeAfterMetadata(
             UUID userId,
@@ -322,6 +328,7 @@ public class ReferenceIntelligenceService {
         return response(referenceAnalysisRepository.save(analysis));
     }
 
+    @DbWriteBoundary
     @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public ReferenceAnalysisResponse persistIndividualResult(
             UUID userId,
@@ -332,6 +339,7 @@ public class ReferenceIntelligenceService {
         return persistIndividualResult(userId, referenceAnalysisId, resultPayload, timecodes, UUID.randomUUID());
     }
 
+    @DbWriteBoundary
     @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public ReferenceAnalysisResponse persistIndividualResult(
             UUID userId,
@@ -343,6 +351,7 @@ public class ReferenceIntelligenceService {
         return persistIndividualResult(userId, referenceAnalysisId, resultPayload, timecodes, persistenceAckId, null);
     }
 
+    @DbWriteBoundary
     @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public ReferenceAnalysisResponse persistIndividualResult(
             UUID userId,
@@ -356,6 +365,7 @@ public class ReferenceIntelligenceService {
                 userId, referenceAnalysisId, resultPayload, timecodes, persistenceAckId, thumbnailStorageKey).response();
     }
 
+    @DbWriteBoundary
     @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public ReferencePersistenceOutcome persistIndividualResultOutcome(
             UUID userId,
@@ -438,6 +448,7 @@ public class ReferenceIntelligenceService {
                         + "/thumbnail.jpg");
     }
 
+    @DbWriteBoundary
     @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public ReferenceAnalysisResponse recordFailure(
             UUID userId,
@@ -447,6 +458,7 @@ public class ReferenceIntelligenceService {
         return recordFailureOutcome(userId, referenceAnalysisId, failure).response();
     }
 
+    @DbWriteBoundary
     @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public ReferenceFailureOutcome recordFailureOutcome(
             UUID userId,
@@ -476,8 +488,10 @@ public class ReferenceIntelligenceService {
     public record ReferenceFailureOutcome(ReferenceAnalysisResponse response, String accessStatus) {
     }
 
-    @Transactional
+    @DbWriteBoundary
+    @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public ReferenceCleanupReceiptResponse recordCleanupReceipt(ReferenceCleanupReceiptResponse receipt) {
+        persistenceTimeBudget.apply();
         requireCleanupReceipt(receipt);
         ReferenceCleanupReceipt existingReceipt = referenceCleanupReceiptRepository
                 .findBySourceIdAndWorkFileIdAndReceiptVersion(
@@ -512,7 +526,8 @@ public class ReferenceIntelligenceService {
      * Records durable cleanup intent and returns the exact AI-owned delete payload.
      * This method only persists/dispatches the contract; it never touches the file.
      */
-    @Transactional
+    @DbWriteBoundary
+    @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public ReferenceWorkFileDeletePayload prepareReferenceCleanup(
             UUID userId,
             UUID referenceAnalysisId,
@@ -523,6 +538,7 @@ public class ReferenceIntelligenceService {
             ReferenceCleanupTrigger trigger,
             int attempt
     ) {
+        persistenceTimeBudget.apply();
         ReferenceAnalysis analysis = ownedIndividual(userId, referenceAnalysisId);
         if (!StringUtils.hasText(workFileId) || !StringUtils.hasText(workFilePath) || attempt < 1) {
             throw invalid("cleanup work file와 attempt가 필요합니다.");

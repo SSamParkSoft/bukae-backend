@@ -55,7 +55,7 @@ class ReferenceIdeationTemporalReconcilerTest {
         TemporalWorkflowProperties properties = new TemporalWorkflowProperties();
         properties.setNamespace("test");
         reconciler = new ReferenceIdeationTemporalReconciler(analysisRepository, dispatchRepository,
-                ideationService, stubsProvider, properties, transactionManager, accountLifecycleFence);
+                ideationService, stubsProvider, properties, transactionManager, new com.java.bukae.project.persistence.DbWriteGate(16, 0), org.mockito.Mockito.mock(com.java.bukae.project.persistence.PersistenceTimeBudget.class), accountLifecycleFence);
         UUID userId = UUID.randomUUID();
         UUID id = UUID.randomUUID();
         analysis = CommonReferenceAnalysis.createReferenceIdeation(userId,
