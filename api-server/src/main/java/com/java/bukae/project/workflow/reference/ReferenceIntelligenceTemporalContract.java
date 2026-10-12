@@ -20,6 +20,8 @@ public final class ReferenceIntelligenceTemporalContract {
     public static final String AI_WORKER = "ReferenceIntelligenceAiWorker";
 
     public static final String FETCH_REFERENCE_METADATA = "fetchReferenceMetadata";
+    public static final String CLEANUP_REFERENCE_PREPARED_SOURCE = "cleanupReferencePreparedSource";
+    public static final String PREPARED_SOURCE_VERSION = "reference-prepared-source.v1";
     public static final String METADATA_PAYLOAD_VERSION = "reference-metadata.v1";
     public static final String MARK_METADATA_PENDING = "markReferenceAnalysisMetadataPending";
     public static final String AUTHORIZE_REFERENCE_ANALYSIS = "authorizeReferenceAnalysis";

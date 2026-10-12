@@ -62,3 +62,12 @@
 - Successful subscription renewal is finalized by one local transaction after provider I/O: account lifecycle lock → renewal attempt → source subscription → payment transaction. The replacement subscription uses the immutable renewal snapshot; a late or contradictory provider callback remains `REVIEW_REQUIRED`.
 - Renewal reconciliation is target-only, max-one, and query-only. It claims the exact reviewed attempt once, calls the provider outside the database transaction, never calls `chargeBilling`, and settles only a validated `DONE` response with matching order, amount, currency, and payment identity.
 - Individual reference analysis reserves a Beta trial slot or records Pro use at admission. The operation is completed or failed with result persistence; credit-ledger recovery controls are removed.
+
+## Reference prepared source handoff
+
+- `ReferenceAnalysisPipelineWorkflow`는 metadata scheduling 전에 `Workflow.getVersion("reference-prepared-source-v1", DEFAULT_VERSION, 1)`로 실행 경로를 고정한다. 기존 history는 요청/활동 순서를 유지한다.
+- 새 실행의 `fetchReferenceMetadata` 요청은 optional `includePreparedSource=true`를 포함한다. AI가 반환한 optional `metadata.preparedSource`는 `reference-prepared-source.v1` transport이며 `referenceAnalysisId`, `sourceId`, `originalUrl`, `platform`, `mode=apify_external_uri`, `fileUri`, `mimeType`, `durationSec`, `selectedField`, `kvsStoreId`, `kvsRecordKey`를 담는다. 토큰은 담지 않는다.
+- Backend는 `preparedSource`를 authorization metadata에서 제거해 기존 원본 metadata만 저장하고, 분석 요청의 top-level `preparedSource`로 전달한다. canonical result bundle, public API, DB schema는 바뀌지 않는다. artifact가 없으면 기존 분석을 실행한다.
+- 새 경로의 metadata 및 artifact 재사용 분석 활동은 heartbeat timeout 30초와 `WAIT_CANCELLATION_COMPLETED`를 적용해 취소 완료까지 기다린다. artifact가 없는 분석은 기존 heartbeat 없는 activity options를 유지한다. artifact가 있으면 성공·실패·취소의 finally에서 detached cancellation scope로 AI queue의 `cleanupReferencePreparedSource`를 실행한다. cleanup timeout은 start-to-close 30초/schedule-to-close 60초, 최대 1회다. 오류는 원래 terminal 결과를 바꾸지 않는다.
+- cleanup 요청은 `{schemaVersion:reference-prepared-source.v1, referenceAnalysisId, sourceId, originalUrl, platform, preparedSource}`, 응답은 `{cleanupAttempted:true}`다. TikTok KVS DELETE는 best-effort이고 Instagram은 no-op이다. 재사용 분석의 외부 삭제는 workflow cleanup이 소유하며 legacy 분석은 AI engine이 소유한다.
+- rollout은 AI 먼저, Backend 다음이다. 구 AI 응답의 artifact 부재는 호환되지만 새 Backend cleanup activity는 AI에 먼저 등록해야 한다.

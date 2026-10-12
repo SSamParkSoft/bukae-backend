@@ -6,6 +6,14 @@ import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.client.WorkflowStub;
+import io.temporal.client.WorkflowFailedException;
+import io.temporal.activity.Activity;
+import io.temporal.testing.WorkflowReplayer;
+import io.temporal.failure.ApplicationFailure;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import io.temporal.testing.TestWorkflowEnvironment;
 import io.temporal.worker.Worker;
 import org.junit.jupiter.api.AfterEach;
@@ -19,6 +27,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ReferenceAnalysisPipelineWorkflowIdentityTest {
 
@@ -26,6 +35,17 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
 
     @BeforeEach
     void setUp() {
+        StubAiActivities.LAST_ANALYSIS_REQUEST.set(null);
+        StubAiActivities.LAST_METADATA_REQUEST.set(null);
+        StubAiActivities.LAST_CLEANUP_REQUEST.set(null);
+        StubPersistenceActivities.LAST_AUTHORIZATION.set(null);
+        StubPersistenceActivities.rejectAuthorization = false;
+        StubAiActivities.prepared = false;
+        StubAiActivities.failAnalysis = false;
+        StubAiActivities.failCleanup = false;
+        StubAiActivities.blockAnalysis = false;
+        StubAiActivities.analysisStarted = new CountDownLatch(1);
+        StubAiActivities.analysisDrained = false;
         testEnvironment = TestWorkflowEnvironment.newInstance();
 
         Worker lifecycleWorker = testEnvironment.newWorker(
@@ -38,7 +58,7 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
 
         Worker aiWorker = testEnvironment.newWorker(
                 ReferenceIntelligenceTemporalContract.AI_ANALYSIS_TASK_QUEUE);
-        aiWorker.registerActivitiesImplementations(new StubAiActivities());
+        aiWorker.registerActivitiesImplementations(new StubAiActivities(), new StubCleanupActivities());
 
         testEnvironment.start();
     }
@@ -81,6 +101,152 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
         assertThat(analysisRequest.get("runId")).isEqualTo(execution.getRunId());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"INSTAGRAM", "TIKTOK"})
+    void preparedSourceIsForwardedWithoutPersistingTransportMetadata(String platform) throws Exception {
+        StubAiActivities.prepared = true;
+        var workflow = workflow(platform);
+        var result = workflow.run(request(platform));
+        assertThat(result.status()).isEqualTo(ReferenceAnalysisStatus.COMPLETED);
+        assertThat(StubAiActivities.LAST_METADATA_REQUEST.get()).containsEntry("includePreparedSource", true);
+        assertThat(((Map<?, ?>) StubPersistenceActivities.LAST_AUTHORIZATION.get().get("metadata"))
+                .containsKey("preparedSource")).isFalse();
+        assertThat(StubAiActivities.LAST_ANALYSIS_REQUEST.get().get("preparedSource"))
+                .isEqualTo(StubAiActivities.LAST_CLEANUP_REQUEST.get().get("preparedSource"));
+        assertThat(StubAiActivities.LAST_CLEANUP_REQUEST.get()).containsEntry("platform", platform);
+        WorkflowReplayer.replayWorkflowExecution(
+                testEnvironment.getWorkflowClient().fetchHistory(WorkflowStub.fromTyped(workflow).getExecution().getWorkflowId()),
+                ReferenceAnalysisPipelineWorkflowImpl.class);
+    }
+
+    @Test
+    void absentArtifactDoesNotScheduleCleanup() {
+        var workflow = workflow("YOUTUBE");
+        workflow.run(request("YOUTUBE"));
+        var history = testEnvironment.getWorkflowClient().fetchHistory(
+                WorkflowStub.fromTyped(workflow).getExecution().getWorkflowId());
+        var analysisSchedule = history.getHistory().getEventsList().stream()
+                .filter(event -> event.hasActivityTaskScheduledEventAttributes()
+                        && event.getActivityTaskScheduledEventAttributes().getActivityType().getName()
+                        .equals(ReferenceIntelligenceTemporalContract.ANALYZE_INDIVIDUAL_REFERENCE))
+                .findFirst().orElseThrow().getActivityTaskScheduledEventAttributes();
+        assertThat(analysisSchedule.getHeartbeatTimeout().getSeconds()).isZero();
+        assertThat(StubAiActivities.LAST_ANALYSIS_REQUEST.get()).doesNotContainKey("preparedSource");
+        assertThat(StubAiActivities.LAST_CLEANUP_REQUEST.get()).isNull();
+    }
+
+    @Test
+    void failedAnalysisStillCleansPreparedSource() {
+        StubAiActivities.prepared = true;
+        StubAiActivities.failAnalysis = true;
+        assertThat(workflow("TIKTOK").run(request("TIKTOK")).status()).isEqualTo(ReferenceAnalysisStatus.FAILED);
+        assertThat(StubAiActivities.LAST_CLEANUP_REQUEST.get()).isNotNull();
+    }
+
+    @Test
+    void rejectedAuthorizationCleansArtifactWithoutStartingAnalysis() {
+        StubAiActivities.prepared = true;
+        StubPersistenceActivities.rejectAuthorization = true;
+        assertThat(workflow("TIKTOK").run(request("TIKTOK")).status()).isEqualTo(ReferenceAnalysisStatus.FAILED);
+        assertThat(StubAiActivities.LAST_ANALYSIS_REQUEST.get()).isNull();
+        assertThat(StubAiActivities.LAST_CLEANUP_REQUEST.get()).isNotNull();
+    }
+
+    @Test
+    void cleanupFailureDoesNotReplaceSuccessfulResult() {
+        StubAiActivities.prepared = true;
+        StubAiActivities.failCleanup = true;
+        assertThat(workflow("TIKTOK").run(request("TIKTOK")).status()).isEqualTo(ReferenceAnalysisStatus.COMPLETED);
+    }
+
+    @Test
+    void cancellationWaitsForAnalysisToDrainBeforeDetachedCleanup() throws Exception {
+        StubAiActivities.prepared = true;
+        StubAiActivities.blockAnalysis = true;
+        var workflow = workflow("TIKTOK");
+        WorkflowClient.start(workflow::run, request("TIKTOK"));
+        assertThat(StubAiActivities.analysisStarted.await(10, TimeUnit.SECONDS)).isTrue();
+        var stub = WorkflowStub.fromTyped(workflow);
+        stub.cancel();
+        assertThatThrownBy(() -> stub.getResult(ReferenceAnalysisPipelineResult.class))
+                .isInstanceOf(WorkflowFailedException.class);
+        assertThat(StubAiActivities.analysisDrained).isTrue();
+        assertThat(StubAiActivities.LAST_CLEANUP_REQUEST.get()).isNotNull();
+    }
+
+    @Test
+    void preVersionHistoryReplaysWithoutPreparedSourceActivities() throws Exception {
+        testEnvironment.close();
+        testEnvironment = TestWorkflowEnvironment.newInstance();
+        testEnvironment.newWorker(ReferenceIntelligenceTemporalContract.WORKFLOW_TASK_QUEUE)
+                .registerWorkflowImplementationTypes(LegacyWorkflow.class);
+        testEnvironment.newWorker(ReferenceIntelligenceTemporalContract.BACKEND_PERSISTENCE_TASK_QUEUE)
+                .registerActivitiesImplementations(new StubPersistenceActivities());
+        testEnvironment.newWorker(ReferenceIntelligenceTemporalContract.AI_ANALYSIS_TASK_QUEUE)
+                .registerActivitiesImplementations(new StubAiActivities(), new StubCleanupActivities());
+        testEnvironment.start();
+        var workflow = workflow("TIKTOK");
+        assertThat(workflow.run(request("TIKTOK")).status()).isEqualTo(ReferenceAnalysisStatus.COMPLETED);
+        var history = testEnvironment.getWorkflowClient().fetchHistory(
+                WorkflowStub.fromTyped(workflow).getExecution().getWorkflowId());
+        WorkflowReplayer.replayWorkflowExecution(history, ReferenceAnalysisPipelineWorkflowImpl.class);
+        assertThat(StubAiActivities.LAST_METADATA_REQUEST.get()).doesNotContainKey("includePreparedSource");
+        assertThat(StubAiActivities.LAST_CLEANUP_REQUEST.get()).isNull();
+    }
+
+    /** Generates the pre-change activity sequence, without a version marker. */
+    public static class LegacyWorkflow implements ReferenceAnalysisPipelineWorkflow {
+        @Override
+        public ReferenceAnalysisPipelineResult run(ReferenceAnalysisPipelineRequest request) {
+            var persistence = io.temporal.workflow.Workflow.newActivityStub(ReferenceAnalysisTemporalActivities.class,
+                    io.temporal.activity.ActivityOptions.newBuilder()
+                            .setTaskQueue(ReferenceIntelligenceTemporalContract.BACKEND_PERSISTENCE_TASK_QUEUE)
+                            .setStartToCloseTimeout(java.time.Duration.ofSeconds(15))
+                            .setScheduleToCloseTimeout(java.time.Duration.ofMinutes(5))
+                            .setRetryOptions(io.temporal.common.RetryOptions.newBuilder()
+                                    .setInitialInterval(java.time.Duration.ofSeconds(1)).setBackoffCoefficient(2.0)
+                                    .setMaximumInterval(java.time.Duration.ofSeconds(10)).setMaximumAttempts(5).build()).build());
+            var ai = io.temporal.workflow.Workflow.newActivityStub(
+                    ReferenceAnalysisPipelineWorkflowImpl.ReferenceAnalysisAiActivities.class,
+                    io.temporal.activity.ActivityOptions.newBuilder()
+                            .setTaskQueue(ReferenceIntelligenceTemporalContract.AI_ANALYSIS_TASK_QUEUE)
+                            .setStartToCloseTimeout(java.time.Duration.ofSeconds(1800))
+                            .setScheduleToCloseTimeout(java.time.Duration.ofSeconds(1860))
+                            .setRetryOptions(io.temporal.common.RetryOptions.newBuilder().setMaximumAttempts(1).build()).build());
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("referenceAnalysisId", request.referenceAnalysisId());
+            payload.put("sourceId", request.sourceId());
+            payload.put("workflowId", request.workflowId());
+            payload.put("runId", io.temporal.workflow.Workflow.getInfo().getRunId());
+            persistence.markReferenceAnalysisMetadataPending(payload);
+            var metadata = ai.fetchReferenceMetadata(payload);
+            payload.put("metadata", metadata);
+            persistence.authorizeReferenceAnalysis(payload);
+            var result = ai.analyzeIndividualReference(payload);
+            payload.put("result", result);
+            payload.put("persistenceAckId", UUID.randomUUID());
+            var ack = persistence.persistReferenceAnalysisResult(payload);
+            return new ReferenceAnalysisPipelineResult(ReferenceIntelligenceTemporalContract.WORKFLOW_RESULT_VERSION,
+                    request.referenceAnalysisId(), request.sourceId(), ReferenceAnalysisStatus.COMPLETED,
+                    ack.persistenceAckId(), null);
+        }
+    }
+
+    private ReferenceAnalysisPipelineWorkflow workflow(String platform) {
+        return testEnvironment.getWorkflowClient().newWorkflowStub(ReferenceAnalysisPipelineWorkflow.class,
+                WorkflowOptions.newBuilder().setTaskQueue(ReferenceIntelligenceTemporalContract.WORKFLOW_TASK_QUEUE)
+                        .setWorkflowId("prepared-" + platform + "-" + UUID.randomUUID()).build());
+    }
+
+    private ReferenceAnalysisPipelineRequest request(String platform) {
+        Map<String, Object> source = source();
+        source.put("platform", platform);
+        source.put("originalUrl", "https://example.com/" + platform);
+        return new ReferenceAnalysisPipelineRequest(ReferenceIntelligenceTemporalContract.WORKFLOW_INPUT_VERSION,
+                ReferenceAnalysis.CONTRACT_VERSION_V3, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                source, "prepared-fixture-hash", "prepared-fixture");
+    }
+
     private Map<String, Object> source() {
         Map<String, Object> source = new LinkedHashMap<>();
         source.put("originalUrl", "https://youtu.be/short");
@@ -95,15 +261,49 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
     private static final class StubAiActivities implements ReferenceAnalysisPipelineWorkflowImpl.ReferenceAnalysisAiActivities {
 
         private static final AtomicReference<Map<String, Object>> LAST_ANALYSIS_REQUEST = new AtomicReference<>();
+        private static final AtomicReference<Map<String, Object>> LAST_METADATA_REQUEST = new AtomicReference<>();
+        private static final AtomicReference<Map<String, Object>> LAST_CLEANUP_REQUEST = new AtomicReference<>();
+        private static boolean prepared, failAnalysis, failCleanup, blockAnalysis;
+        private static volatile boolean analysisDrained;
+        private static CountDownLatch analysisStarted;
 
         @Override
         public Map<String, Object> fetchReferenceMetadata(Map<String, Object> request) {
-            return Map.of("durationSec", 120.0d);
+            LAST_METADATA_REQUEST.set(new LinkedHashMap<>(request));
+            if (!prepared) return Map.of("durationSec", 120.0d);
+            Map<String, Object> artifact = new LinkedHashMap<>();
+            artifact.put("schemaVersion", ReferenceIntelligenceTemporalContract.PREPARED_SOURCE_VERSION);
+            for (String field : List.of("referenceAnalysisId", "sourceId", "originalUrl", "platform")) {
+                artifact.put(field, request.get(field));
+            }
+            artifact.put("mode", "apify_external_uri");
+            artifact.put("fileUri", "https://api.apify.com/v2/key-value-stores/store/records/video");
+            artifact.put("mimeType", "video/mp4");
+            artifact.put("durationSec", 120.0d);
+            artifact.put("selectedField", "videoUrl");
+            artifact.put("kvsStoreId", "store");
+            artifact.put("kvsRecordKey", "video");
+            return Map.of("durationSec", 120.0d, "preparedSource", artifact);
         }
 
         @Override
         public Map<String, Object> analyzeIndividualReference(Map<String, Object> request) {
             LAST_ANALYSIS_REQUEST.set(new LinkedHashMap<>(request));
+            if (failAnalysis) throw ApplicationFailure.newNonRetryableFailure("fixture failure", "INTERNAL");
+            if (blockAnalysis) {
+                analysisStarted.countDown();
+                try {
+                    while (true) {
+                        Thread.sleep(20);
+                        Activity.getExecutionContext().heartbeat("waiting");
+                    }
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(interrupted);
+                } finally {
+                    analysisDrained = true;
+                }
+            }
             Map<String, Object> privateThumbnail = new LinkedHashMap<>();
             privateThumbnail.put("schemaVersion", "reference-analysis-thumbnail.v1");
             privateThumbnail.put("thumbnailStorageKey", null);
@@ -119,7 +319,22 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
         }
     }
 
+    private static final class StubCleanupActivities implements ReferenceAnalysisPipelineWorkflowImpl.ReferencePreparedSourceCleanupActivities {
+        @Override
+        public Map<String, Object> cleanupReferencePreparedSource(Map<String, Object> request) {
+            if (StubAiActivities.blockAnalysis && !StubAiActivities.analysisDrained) {
+                throw new AssertionError("cleanup must wait for analysis cancellation completion");
+            }
+            StubAiActivities.LAST_CLEANUP_REQUEST.set(new LinkedHashMap<>(request));
+            if (StubAiActivities.failCleanup) throw ApplicationFailure.newNonRetryableFailure("cleanup fixture", "INTERNAL");
+            return Map.of("cleanupAttempted", true);
+        }
+    }
+
     private static final class StubPersistenceActivities implements ReferenceAnalysisTemporalActivities {
+
+        private static final AtomicReference<Map<String, Object>> LAST_AUTHORIZATION = new AtomicReference<>();
+        private static boolean rejectAuthorization;
 
         @Override
         public void markReferenceAnalysisMetadataPending(Map<String, Object> request) {
@@ -127,11 +342,12 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
 
         @Override
         public ReferenceAnalysisAuthorizationAck authorizeReferenceAnalysis(Map<String, Object> request) {
+            LAST_AUTHORIZATION.set(new LinkedHashMap<>(request));
             return new ReferenceAnalysisAuthorizationAck(
                     ReferenceIntelligenceTemporalContract.AUTHORIZATION_ACK_VERSION,
                     UUID.fromString(request.get("referenceAnalysisId").toString()),
                     UUID.fromString(request.get("sourceId").toString()),
-                    "AUTHORIZED", "ADMITTED", null, null);
+                    rejectAuthorization ? "REJECTED" : "AUTHORIZED", "ADMITTED", null, null);
         }
 
         @Override
@@ -147,7 +363,9 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
 
         @Override
         public ReferenceAnalysisFailureAck recordReferenceAnalysisFailure(Map<String, Object> request) {
-            throw new AssertionError("identity fixture must not enter failure recording");
+            return new ReferenceAnalysisFailureAck(ReferenceIntelligenceTemporalContract.FAILURE_ACK_VERSION,
+                    UUID.fromString(request.get("referenceAnalysisId").toString()),
+                    UUID.fromString(request.get("sourceId").toString()), "APPLIED", "FAILED", "FAILED", null, null);
         }
     }
 }
