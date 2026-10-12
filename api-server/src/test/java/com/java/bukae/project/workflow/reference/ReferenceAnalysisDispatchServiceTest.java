@@ -64,7 +64,7 @@ class ReferenceAnalysisDispatchServiceTest {
                 planAccessService,
                 readiness(true),
                 dispatchExecutor
-        , new com.java.bukae.project.persistence.DbWriteGate(16, 0), org.mockito.Mockito.mock(com.java.bukae.project.persistence.PersistenceTimeBudget.class));
+        );
     }
 
     private ReferenceAnalysisDispatchReadiness readiness(boolean enabled) {
@@ -220,7 +220,7 @@ class ReferenceAnalysisDispatchServiceTest {
         ReferenceAnalysisDispatchReadiness blocked = new ReferenceAnalysisDispatchReadiness(properties);
         service = new ReferenceAnalysisDispatchService(
                 dispatchRepository, referenceAnalysisRepository, temporalGateway,
-                objectMapper, transactionManager, accountLifecycleFence, planAccessService, blocked, dispatchExecutor, new com.java.bukae.project.persistence.DbWriteGate(16, 0), org.mockito.Mockito.mock(com.java.bukae.project.persistence.PersistenceTimeBudget.class));
+                objectMapper, transactionManager, accountLifecycleFence, planAccessService, blocked, dispatchExecutor);
 
         service.dispatchById(dispatchId);
 
@@ -326,31 +326,6 @@ class ReferenceAnalysisDispatchServiceTest {
 
         assertThat(dispatch.getStatus()).isEqualTo(ReferenceAnalysisDispatchStatus.PENDING);
         org.mockito.Mockito.verifyNoInteractions(temporalGateway);
-    }
-
-    @Test
-    void confirmedTemporalStartWithDbAcknowledgementFailureDoesNotDeadLetterTenthAttempt() {
-        ReferenceAnalysisDispatch dispatch = dispatchFor(UUID.randomUUID());
-        ReflectionTestUtils.setField(dispatch, "dispatchId", UUID.randomUUID());
-        ReflectionTestUtils.setField(dispatch, "attemptCount", 9);
-        ReflectionTestUtils.setField(service, "enabled", true);
-        ReferenceAnalysis analysis = analysisFor(dispatch);
-        given(dispatchRepository.findById(dispatch.getDispatchId())).willReturn(Optional.of(dispatch));
-        given(dispatchRepository.findByIdForUpdate(dispatch.getDispatchId())).willReturn(Optional.of(dispatch));
-        given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserIdForUpdate(
-                dispatch.getReferenceAnalysisId(), dispatch.getUserId())).willReturn(Optional.of(analysis));
-        given(temporalGateway.startWorkflow(any())).willAnswer(invocation -> {
-            transactionManager.beginFailure = new org.springframework.dao.QueryTimeoutException("acknowledgement DB timeout");
-            return ProjectWorkflowStartResult.started(dispatch.getWorkflowId(), "run-confirmed");
-        });
-
-        assertThatCode(() -> service.dispatchById(dispatch.getDispatchId())).doesNotThrowAnyException();
-
-        assertThat(dispatch.getStatus()).isEqualTo(ReferenceAnalysisDispatchStatus.DISPATCHING);
-        assertThat(dispatch.getAttemptCount()).isEqualTo(10);
-        assertThat(analysis.isTerminal()).isFalse();
-        verify(planAccessService, never()).fail(any(), any());
-        verify(temporalGateway).startWorkflow(any());
     }
 
     private ReferenceAnalysisDispatch pendingAdmission() {

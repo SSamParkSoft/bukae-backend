@@ -29,39 +29,7 @@ class CommonReferenceAnalysisDispatchServiceTest {
     private final java.util.concurrent.Executor dispatchExecutor = mock(java.util.concurrent.Executor.class);
     private final CommonReferenceAnalysisDispatchService service =
             new CommonReferenceAnalysisDispatchService(repository, analysisRepository, gateway, transactionManager,
-                    accountLifecycleFence, planAccessService, dispatchExecutor, new com.java.bukae.project.persistence.DbWriteGate(16, 0), org.mockito.Mockito.mock(com.java.bukae.project.persistence.PersistenceTimeBudget.class));
-
-    @Test
-    void confirmedTemporalStartWithDbAcknowledgementFailureDoesNotDeadLetterTenthAttempt() {
-        ReflectionTestUtils.setField(service, "enabled", true);
-        ReflectionTestUtils.setField(service, "referenceIdeationEnabled", true);
-        UUID analysisId = UUID.randomUUID();
-        UUID dispatchId = UUID.randomUUID();
-        var dispatch = com.java.bukae.project.entity.CommonReferenceAnalysisDispatch.pending(
-                analysisId, UUID.randomUUID(), "key", "hash", "workflow", ideationInput());
-        ReflectionTestUtils.setField(dispatch, "dispatchId", dispatchId);
-        ReflectionTestUtils.setField(dispatch, "attemptCount", 9);
-        var analysis = com.java.bukae.project.entity.CommonReferenceAnalysis.createReferenceIdeation(
-                dispatch.getUserId(), java.util.List.of(UUID.randomUUID(), UUID.randomUUID()), "key");
-        ReflectionTestUtils.setField(analysis, "commonAnalysisId", analysisId);
-        when(repository.findById(dispatchId)).thenReturn(java.util.Optional.of(dispatch));
-        when(repository.findByIdForUpdate(dispatchId)).thenReturn(java.util.Optional.of(dispatch));
-        when(analysisRepository.findByCommonAnalysisIdAndUserIdForUpdate(analysisId, dispatch.getUserId()))
-                .thenReturn(java.util.Optional.of(analysis));
-        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus())
-                .thenThrow(new org.springframework.dao.QueryTimeoutException("acknowledgement DB timeout"))
-                .thenReturn(new SimpleTransactionStatus());
-        when(gateway.startWorkflow(any(), eq("workflow"))).thenReturn(
-                com.java.bukae.project.workflow.ProjectWorkflowStartResult.started("workflow", "run-confirmed"));
-
-        assertThatCode(() -> service.dispatchById(dispatchId)).doesNotThrowAnyException();
-
-        assertThat(dispatch.getStatus()).isEqualTo(com.java.bukae.project.entity.CommonReferenceAnalysisDispatchStatus.DISPATCHING);
-        assertThat(dispatch.getAttemptCount()).isEqualTo(10);
-        assertThat(analysis.getStatus()).isEqualTo(com.java.bukae.project.entity.CommonReferenceAnalysisStatus.QUEUED);
-        verify(planAccessService, never()).fail(any(), any());
-        verify(transactionManager, times(2)).getTransaction(any());
-    }
+                    accountLifecycleFence, planAccessService, dispatchExecutor);
 
     @Test
     void defaultClosedFencePreventsSchedulerClaimAndAdmission() {

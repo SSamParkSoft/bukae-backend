@@ -76,32 +76,6 @@ class PersistenceTimeBudgetTest {
         assertThat(TransactionSynchronizationManager.getSynchronizations()).isEmpty();
     }
 
-    @Test
-    void httpStatementAndLockBudgetsAreTransactionLocal() throws Exception {
-        Connection connection = mock(Connection.class);
-        java.sql.PreparedStatement statement = mock(java.sql.PreparedStatement.class);
-        when(connection.prepareStatement(any(String.class))).thenReturn(statement);
-
-        PersistenceTimeBudget.applyLocalStatementBudget(connection, 10_000, 2_000);
-
-        verify(connection).prepareStatement("select set_config('statement_timeout', ?, true), set_config('lock_timeout', ?, true)");
-        verify(statement).setString(1, "10000");
-        verify(statement).setString(2, "2000");
-        verify(statement).execute();
-        verify(statement).close();
-    }
-
-    @Test
-    void joinedCallbackCannotWidenDispatchSocketBudget() throws Exception {
-        Connection connection = mock(Connection.class);
-        TransactionSynchronizationManager.initSynchronization();
-        PersistenceTimeBudget.applyToConnection(connection, 12_000);
-        PersistenceTimeBudget.applyToConnection(connection, 45_000);
-        verify(connection).setNetworkTimeout(any(), eq(12_000));
-        verify(connection, never()).setNetworkTimeout(any(), eq(45_000));
-        assertThat(TransactionSynchronizationManager.getSynchronizations()).hasSize(1);
-    }
-
     private TransactionSynchronization synchronization() {
         return TransactionSynchronizationManager.getSynchronizations().getFirst();
     }

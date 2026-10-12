@@ -16,7 +16,6 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -25,7 +24,6 @@ import java.util.Map;
 import java.util.UUID;
 
 @Entity
-@DynamicUpdate
 @Table(name = "common_reference_analysis_dispatches", indexes = {
         @Index(name = "idx_common_reference_dispatch_due", columnList = "status, next_attempt_at"),
         @Index(name = "idx_common_reference_dispatch_lease", columnList = "status, lease_expires_at")
