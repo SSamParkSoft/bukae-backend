@@ -111,6 +111,25 @@ class PostgresPersistenceSmokeTest {
     @Autowired
     private EntityManager entityManager;
 
+    @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(
+            propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    void persistenceStatementUsesSpringTransactionBudgetBeforeNetworkTimeout() {
+        var transaction = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        transaction.setTimeout(1);
+        assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
+            new PersistenceTimeBudget(entityManager).apply();
+            entityManager.createNativeQuery("select pg_sleep(10)").getSingleResult();
+        })).isInstanceOf(jakarta.persistence.QueryTimeoutException.class);
+
+        Integer result = transaction.execute(status ->
+                ((Number) entityManager.createNativeQuery("select 1").getSingleResult()).intValue());
+        assertThat(result).isEqualTo(1);
+    }
+
     @Test
     void projectHistoryQuery_shouldFilterAllowedPlatformsAndUseStableRetentionSort() {
         UUID userId = UUID.randomUUID();

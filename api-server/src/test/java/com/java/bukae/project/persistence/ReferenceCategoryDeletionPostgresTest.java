@@ -128,6 +128,7 @@ class ReferenceCategoryDeletionPostgresTest {
                 mock(ReferenceCleanupReceiptRepository.class),
                 mock(AccountLifecycleFence.class),
                 mock(PlanAccessService.class),
+                mock(PersistenceTimeBudget.class),
                 mock(ReferenceAnalysisDispatchService.class));
     }
 

@@ -131,6 +131,17 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
                         .equals(ReferenceIntelligenceTemporalContract.ANALYZE_INDIVIDUAL_REFERENCE))
                 .findFirst().orElseThrow().getActivityTaskScheduledEventAttributes();
         assertThat(analysisSchedule.getHeartbeatTimeout().getSeconds()).isZero();
+        var persistenceSchedules = history.getHistory().getEventsList().stream()
+                .filter(event -> event.hasActivityTaskScheduledEventAttributes())
+                .map(event -> event.getActivityTaskScheduledEventAttributes())
+                .filter(activity -> ReferenceIntelligenceTemporalContract.BACKEND_PERSISTENCE_TASK_QUEUE
+                        .equals(activity.getTaskQueue().getName()))
+                .toList();
+        assertThat(persistenceSchedules).isNotEmpty().allSatisfy(activity -> {
+            assertThat(activity.getStartToCloseTimeout().getSeconds()).isEqualTo(120);
+            assertThat(activity.getScheduleToCloseTimeout().getSeconds()).isEqualTo(300);
+            assertThat(activity.getRetryPolicy().getMaximumAttempts()).isEqualTo(5);
+        });
         assertThat(StubAiActivities.LAST_ANALYSIS_REQUEST.get()).doesNotContainKey("preparedSource");
         assertThat(StubAiActivities.LAST_CLEANUP_REQUEST.get()).isNull();
     }

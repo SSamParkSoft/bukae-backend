@@ -1,5 +1,7 @@
 package com.java.bukae.project.ideation;
 
+import com.java.bukae.project.persistence.PersistenceTimeBudget;
+
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.project.entity.CommonReferenceAnalysis;
@@ -44,6 +46,7 @@ public class ReferenceIdeationService {
     private final ReferenceIdeationContractValidator validator;
     private final AccountLifecycleFence accountLifecycleFence;
     private final PlanAccessService planAccessService;
+    private final PersistenceTimeBudget persistenceTimeBudget;
 
     @Autowired
     public ReferenceIdeationService(CommonReferenceAnalysisRepository commonRepository,
@@ -53,7 +56,8 @@ public class ReferenceIdeationService {
                                     CommonReferenceAnalysisDispatchService dispatchService,
                                     ReferenceIdeationContractValidator validator,
                                     AccountLifecycleFence accountLifecycleFence,
-                                    PlanAccessService planAccessService) {
+                                    PlanAccessService planAccessService,
+                                    PersistenceTimeBudget persistenceTimeBudget) {
         this.commonRepository = commonRepository;
         this.lineageRepository = lineageRepository;
         this.dispatchRepository = dispatchRepository;
@@ -62,6 +66,7 @@ public class ReferenceIdeationService {
         this.validator = validator;
         this.accountLifecycleFence = accountLifecycleFence;
         this.planAccessService = planAccessService;
+        this.persistenceTimeBudget = persistenceTimeBudget;
     }
 
     @Value("${app.temporal.enabled:false}")
@@ -132,10 +137,11 @@ public class ReferenceIdeationService {
                 normalizedLimit, normalizedOffset, hasMore);
     }
 
-    @Transactional
+    @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public com.java.bukae.project.dto.response.CommonReferenceAnalysisResponse persistIdeationResult(
             UUID userId, UUID id, Map<String, Object> result, String workflowId, String runId, String requestHash
     ) {
+        persistenceTimeBudget.apply();
         accountLifecycleFence.requireActiveForAccountMutation(userId);
         CommonReferenceAnalysis analysis = commonRepository.findByCommonAnalysisIdAndUserIdForUpdate(id, userId)
                 .filter(value -> CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1.equals(value.getContractVersion()))
@@ -163,10 +169,11 @@ public class ReferenceIdeationService {
         return com.java.bukae.project.dto.response.CommonReferenceAnalysisResponse.from(analysis);
     }
 
-    @Transactional
+    @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public com.java.bukae.project.dto.response.CommonReferenceAnalysisResponse recordIdeationFailure(
             UUID userId, UUID id, String failure, String workflowId, String runId, String requestHash
     ) {
+        persistenceTimeBudget.apply();
         accountLifecycleFence.requireActiveForAccountMutation(userId);
         CommonReferenceAnalysis analysis = commonRepository.findByCommonAnalysisIdAndUserIdForUpdate(id, userId)
                 .filter(value -> CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1.equals(value.getContractVersion()))

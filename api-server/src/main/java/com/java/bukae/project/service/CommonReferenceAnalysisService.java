@@ -1,5 +1,7 @@
 package com.java.bukae.project.service;
 
+import com.java.bukae.project.persistence.PersistenceTimeBudget;
+
 import com.java.bukae.project.dto.response.CommonReferenceAnalysisResponse;
 import com.java.bukae.project.dto.response.CommonReferenceAnalysisSelectedReferencesResponse;
 import com.java.bukae.project.entity.CommonReferenceAnalysis;
@@ -21,6 +23,7 @@ public class CommonReferenceAnalysisService {
     private final CommonReferenceThumbnailAssembler thumbnailAssembler;
     private final AccountLifecycleFence accountLifecycleFence;
     private final PlanAccessService planAccessService;
+    private final PersistenceTimeBudget persistenceTimeBudget;
 
     @Transactional(readOnly = true)
     public CommonReferenceAnalysisResponse getOwned(UUID userId, UUID id) {
@@ -50,8 +53,9 @@ public class CommonReferenceAnalysisService {
         }
     }
 
-    @Transactional
+    @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public CommonReferenceAnalysisResponse markAnalyzing(UUID userId, UUID id) {
+        persistenceTimeBudget.apply();
         accountLifecycleFence.requireActiveForAccountMutation(userId);
         CommonReferenceAnalysis analysis = ownedForUpdate(userId, id);
         if (!CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1.equals(analysis.getContractVersion())) {

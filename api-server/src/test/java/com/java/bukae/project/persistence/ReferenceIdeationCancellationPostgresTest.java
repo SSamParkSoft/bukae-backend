@@ -85,6 +85,7 @@ import static org.mockito.BDDMockito.given;
         AccountLifecycleFence.class,
         PlanAccessService.class,
         ReferenceIdeationService.class,
+        PersistenceTimeBudget.class,
         ReferenceIdeationContractValidator.class,
         CommonReferenceAnalysisService.class,
         CommonReferenceAnalysisTemporalActivitiesImpl.class

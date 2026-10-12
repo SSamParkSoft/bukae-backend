@@ -1,5 +1,7 @@
 package com.java.bukae.project.service;
 
+import com.java.bukae.project.persistence.PersistenceTimeBudget;
+
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.project.dto.request.CreateReferenceAnalysisRequest;
@@ -78,6 +80,7 @@ public class ReferenceIntelligenceService {
     private final ReferenceCleanupReceiptRepository referenceCleanupReceiptRepository;
     private final AccountLifecycleFence accountLifecycleFence;
     private final PlanAccessService planAccessService;
+    private final PersistenceTimeBudget persistenceTimeBudget;
     private final ReferenceAnalysisDispatchService referenceAnalysisDispatchService;
     private final ReferenceAnalysisV3CanonicalResultValidator canonicalResultValidator =
             new ReferenceAnalysisV3CanonicalResultValidator();
@@ -267,8 +270,9 @@ public class ReferenceIntelligenceService {
     }
 
     /** Temporal metadata callback boundary. Admission already reserved plan capacity. */
-    @Transactional
+    @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public ReferenceAnalysisResponse markMetadataPending(UUID userId, UUID referenceAnalysisId) {
+        persistenceTimeBudget.apply();
         accountLifecycleFence.requireActiveForAccountMutation(userId);
         ReferenceAnalysis analysis = ownedIndividualForUpdate(userId, referenceAnalysisId);
         if (analysis.isTerminal()) {
@@ -280,7 +284,7 @@ public class ReferenceIntelligenceService {
     }
 
     /** Validates metadata for an already admitted individual analysis. */
-    @Transactional
+    @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public ReferenceAnalysisResponse authorizeAfterMetadata(
             UUID userId,
             UUID referenceAnalysisId,
@@ -294,13 +298,14 @@ public class ReferenceIntelligenceService {
                 timecodes);
     }
 
-    @Transactional
+    @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public ReferenceAnalysisResponse authorizeAfterMetadata(
             UUID userId,
             UUID referenceAnalysisId,
             BigDecimal durationSec,
             List<Map<String, Object>> timecodes
     ) {
+        persistenceTimeBudget.apply();
         accountLifecycleFence.requireActiveForAccountMutation(userId);
         ReferenceAnalysis analysis = ownedIndividualForUpdate(userId, referenceAnalysisId);
         if (analysis.isTerminal()) {
@@ -317,7 +322,7 @@ public class ReferenceIntelligenceService {
         return response(referenceAnalysisRepository.save(analysis));
     }
 
-    @Transactional
+    @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public ReferenceAnalysisResponse persistIndividualResult(
             UUID userId,
             UUID referenceAnalysisId,
@@ -327,7 +332,7 @@ public class ReferenceIntelligenceService {
         return persistIndividualResult(userId, referenceAnalysisId, resultPayload, timecodes, UUID.randomUUID());
     }
 
-    @Transactional
+    @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public ReferenceAnalysisResponse persistIndividualResult(
             UUID userId,
             UUID referenceAnalysisId,
@@ -338,7 +343,7 @@ public class ReferenceIntelligenceService {
         return persistIndividualResult(userId, referenceAnalysisId, resultPayload, timecodes, persistenceAckId, null);
     }
 
-    @Transactional
+    @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public ReferenceAnalysisResponse persistIndividualResult(
             UUID userId,
             UUID referenceAnalysisId,
@@ -351,7 +356,7 @@ public class ReferenceIntelligenceService {
                 userId, referenceAnalysisId, resultPayload, timecodes, persistenceAckId, thumbnailStorageKey).response();
     }
 
-    @Transactional
+    @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public ReferencePersistenceOutcome persistIndividualResultOutcome(
             UUID userId,
             UUID referenceAnalysisId,
@@ -360,6 +365,7 @@ public class ReferenceIntelligenceService {
             UUID persistenceAckId,
             String thumbnailStorageKey
     ) {
+        persistenceTimeBudget.apply();
         accountLifecycleFence.requireActiveForAccountMutation(userId);
         ReferenceAnalysis analysis = ownedIndividualForUpdate(userId, referenceAnalysisId);
         if (analysis.isTerminal()) {
@@ -432,7 +438,7 @@ public class ReferenceIntelligenceService {
                         + "/thumbnail.jpg");
     }
 
-    @Transactional
+    @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public ReferenceAnalysisResponse recordFailure(
             UUID userId,
             UUID referenceAnalysisId,
@@ -441,12 +447,13 @@ public class ReferenceIntelligenceService {
         return recordFailureOutcome(userId, referenceAnalysisId, failure).response();
     }
 
-    @Transactional
+    @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
     public ReferenceFailureOutcome recordFailureOutcome(
             UUID userId,
             UUID referenceAnalysisId,
             ReferenceFailure failure
     ) {
+        persistenceTimeBudget.apply();
         accountLifecycleFence.requireActiveForAccountMutation(userId);
         ReferenceAnalysis analysis = ownedIndividualForUpdate(userId, referenceAnalysisId);
         if (analysis.isTerminal()) {

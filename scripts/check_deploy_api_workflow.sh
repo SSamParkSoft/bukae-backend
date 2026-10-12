@@ -314,6 +314,23 @@ for pool_value in 1 10 20 30 31 50 60 80; do
     <<<"$pool_parameters_json" >/dev/null || fail "Hikari pool runtime rendering/verification missing"
 done
 
+concurrency_name=APP_TEMPORAL_PERSISTENCE_MAX_CONCURRENT_ACTIVITIES
+grep -Fq "${concurrency_name}: \${{ vars.${concurrency_name} || '16' }}" "$WORKFLOW_FILE" \
+  || fail "persistence concurrency workflow input must default to 16"
+[[ "$(grep -c "$concurrency_name" "$WORKFLOW_FILE")" == 3 ]] \
+  || fail "persistence concurrency must reach both required input lists"
+for invalid_value in 0 -1 201 abc 1.5 '16;echo invalid' $'16\n17'; do
+  if env "$concurrency_name=$invalid_value" "$PARAMETER_BUILDER" >/dev/null 2>&1; then
+    fail "builder accepted invalid persistence concurrency: $invalid_value"
+  fi
+done
+for concurrency_value in 1 16 40 200; do
+  concurrency_parameters_json=$(env "$concurrency_name=$concurrency_value" "$PARAMETER_BUILDER")
+  jq -e --arg value "$concurrency_name=$concurrency_value" \
+    'any(.commands[]; startswith("printf") and contains($value) and contains("tee -a /tmp/bukae-api.env"))' \
+    <<<"$concurrency_parameters_json" >/dev/null || fail "persistence concurrency runtime rendering missing"
+done
+
 for rate_limit_name in APP_RATE_LIMIT_CAPACITY APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND; do
   grep -Fq "${rate_limit_name}: \${{ vars.${rate_limit_name} || '20' }}" "$WORKFLOW_FILE" \
     || fail "rate limit workflow input must default to 20: $rate_limit_name"

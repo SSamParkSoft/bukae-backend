@@ -26,7 +26,7 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
             ReferenceAnalysisTemporalActivities.class,
             ActivityOptions.newBuilder()
                     .setTaskQueue(ReferenceIntelligenceTemporalContract.BACKEND_PERSISTENCE_TASK_QUEUE)
-                    .setStartToCloseTimeout(Duration.ofSeconds(15))
+                    .setStartToCloseTimeout(Duration.ofSeconds(120))
                     .setScheduleToCloseTimeout(Duration.ofMinutes(5))
                     .setRetryOptions(RetryOptions.newBuilder()
                             .setInitialInterval(Duration.ofSeconds(1))

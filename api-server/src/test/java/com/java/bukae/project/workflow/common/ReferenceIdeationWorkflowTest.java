@@ -67,6 +67,18 @@ class ReferenceIdeationWorkflowTest {
         assertThat(activities.lastAiRequest.get()).containsEntry("contractVersion", "reference-ideation.v1");
         assertThat(activities.lastPersistRequest.get()).containsEntry("contractVersion", "reference-ideation.v1");
         assertThat(activities.failureCount.get()).isZero();
+        var persistenceSchedules = environment.getWorkflowClient().fetchHistory(workflowId)
+                .getHistory().getEventsList().stream()
+                .filter(event -> event.hasActivityTaskScheduledEventAttributes())
+                .map(event -> event.getActivityTaskScheduledEventAttributes())
+                .filter(activity -> CommonReferenceAnalysisTemporalContract.PERSISTENCE_TASK_QUEUE
+                        .equals(activity.getTaskQueue().getName()))
+                .toList();
+        assertThat(persistenceSchedules).hasSize(2).allSatisfy(activity -> {
+            assertThat(activity.getStartToCloseTimeout().getSeconds()).isEqualTo(120);
+            assertThat(activity.getScheduleToCloseTimeout().getSeconds()).isEqualTo(300);
+            assertThat(activity.getRetryPolicy().getMaximumAttempts()).isEqualTo(5);
+        });
     }
 
     private static Map<String, Object> source(String sourceId) {
