@@ -2,6 +2,7 @@ package com.java.bukae.project.workflow.reference;
 
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.entity.ReferenceFailure;
+import io.temporal.activity.ActivityCancellationType;
 import io.temporal.activity.ActivityInterface;
 import io.temporal.activity.ActivityMethod;
 import io.temporal.activity.ActivityOptions;
@@ -46,8 +47,31 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
                             .build())
                     .build());
 
+    private final ReferenceAnalysisAiActivities preparedSourceAiActivities = Workflow.newActivityStub(
+            ReferenceAnalysisAiActivities.class,
+            ActivityOptions.newBuilder()
+                    .setTaskQueue(ReferenceIntelligenceTemporalContract.AI_ANALYSIS_TASK_QUEUE)
+                    .setStartToCloseTimeout(Duration.ofSeconds(1800))
+                    .setScheduleToCloseTimeout(Duration.ofSeconds(1860))
+                    .setHeartbeatTimeout(Duration.ofSeconds(30))
+                    .setCancellationType(ActivityCancellationType.WAIT_CANCELLATION_COMPLETED)
+                    .setRetryOptions(RetryOptions.newBuilder().setMaximumAttempts(1).build())
+                    .build());
+
+    private final ReferencePreparedSourceCleanupActivities cleanupActivities = Workflow.newActivityStub(
+            ReferencePreparedSourceCleanupActivities.class,
+            ActivityOptions.newBuilder()
+                    .setTaskQueue(ReferenceIntelligenceTemporalContract.AI_ANALYSIS_TASK_QUEUE)
+                    .setStartToCloseTimeout(Duration.ofSeconds(30))
+                    .setScheduleToCloseTimeout(Duration.ofSeconds(60))
+                    .setRetryOptions(RetryOptions.newBuilder().setMaximumAttempts(1).build())
+                    .build());
+
     @Override
     public ReferenceAnalysisPipelineResult run(ReferenceAnalysisPipelineRequest request) {
+        int preparedSourceVersion = Workflow.getVersion(
+                "reference-prepared-source-v1", Workflow.DEFAULT_VERSION, 1);
+        Map<String, Object> preparedSource = null;
         try {
             Map<String, Object> metadataPending = baseRequest(request, "METADATA_PENDING");
             metadataPending.put("schemaVersion", ReferenceIntelligenceTemporalContract.METADATA_PAYLOAD_VERSION);
@@ -61,11 +85,26 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
             metadataRequest.put("platform", request.source().get("platform"));
             metadataRequest.put("platformVideoId", request.source().get("platformVideoId"));
             metadataRequest.put("durationSec", null);
-            Map<String, Object> metadata = aiActivities.fetchReferenceMetadata(metadataRequest);
+            if (preparedSourceVersion == 1) {
+                metadataRequest.put("includePreparedSource", true);
+            }
+            ReferenceAnalysisAiActivities selectedAiActivities = preparedSourceVersion == 1
+                    ? preparedSourceAiActivities : aiActivities;
+            Map<String, Object> metadata = selectedAiActivities.fetchReferenceMetadata(metadataRequest);
+            if (preparedSourceVersion == 1 && metadata.get("preparedSource") instanceof Map<?, ?> artifact) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> typedArtifact = (Map<String, Object>) artifact;
+                preparedSource = new LinkedHashMap<>(typedArtifact);
+            }
+            Map<String, Object> authorizationMetadata = metadata;
+            if (preparedSourceVersion == 1 && metadata.containsKey("preparedSource")) {
+                authorizationMetadata = new LinkedHashMap<>(metadata);
+                authorizationMetadata.remove("preparedSource");
+            }
 
             Map<String, Object> authorization = baseRequest(request, "AUTHORIZATION");
             authorization.put("schemaVersion", ReferenceIntelligenceTemporalContract.AUTHORIZATION_PAYLOAD_VERSION);
-            authorization.put("metadata", metadata);
+            authorization.put("metadata", authorizationMetadata);
             authorization.put("timecodes", List.of());
             ReferenceAnalysisAuthorizationAck authorizationAck =
                     persistenceActivities.authorizeReferenceAnalysis(authorization);
@@ -88,7 +127,11 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
             analysisRequest.put("source", source);
             analysisRequest.put("generatedAt", Instant.ofEpochMilli(Workflow.currentTimeMillis()).toString());
             analysisRequest.put("analysisContext", analysisContext(request));
-            Map<String, Object> result = aiActivities.analyzeIndividualReference(analysisRequest);
+            if (preparedSource != null) {
+                analysisRequest.put("preparedSource", preparedSource);
+            }
+            Map<String, Object> result = (preparedSource != null ? preparedSourceAiActivities : aiActivities)
+                    .analyzeIndividualReference(analysisRequest);
 
             UUID persistenceAckId = UUID.randomUUID();
             Map<String, Object> persistenceRequest = baseRequest(request, "PERSISTENCE");
@@ -113,6 +156,23 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
             );
         } catch (Throwable failure) {
             return failureResult(request, classify(request, failure));
+        } finally {
+            if (preparedSourceVersion == 1 && preparedSource != null) {
+                Map<String, Object> cleanupRequest = new LinkedHashMap<>();
+                cleanupRequest.put("schemaVersion", ReferenceIntelligenceTemporalContract.PREPARED_SOURCE_VERSION);
+                cleanupRequest.put("referenceAnalysisId", request.referenceAnalysisId());
+                cleanupRequest.put("sourceId", request.sourceId());
+                cleanupRequest.put("originalUrl", request.source().get("originalUrl"));
+                cleanupRequest.put("platform", request.source().get("platform"));
+                cleanupRequest.put("preparedSource", preparedSource);
+                Workflow.newDetachedCancellationScope(() -> {
+                    try {
+                        cleanupActivities.cleanupReferencePreparedSource(cleanupRequest);
+                    } catch (Exception cleanupFailure) {
+                        log.warn("Prepared reference source cleanup failed for {}", request.referenceAnalysisId());
+                    }
+                }).run();
+            }
         }
     }
 
@@ -242,6 +302,12 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
 
         @ActivityMethod(name = ReferenceIntelligenceTemporalContract.ANALYZE_INDIVIDUAL_REFERENCE)
         Map<String, Object> analyzeIndividualReference(Map<String, Object> request);
+    }
+
+    @ActivityInterface
+    public interface ReferencePreparedSourceCleanupActivities {
+        @ActivityMethod(name = ReferenceIntelligenceTemporalContract.CLEANUP_REFERENCE_PREPARED_SOURCE)
+        Map<String, Object> cleanupReferencePreparedSource(Map<String, Object> request);
     }
 
     private record FailureDescriptor(
