@@ -40,7 +40,8 @@ public class PersistenceTimeBudget {
             throw new IllegalStateException("Persistence time budget requires an active transaction");
         }
         entityManager.unwrap(Session.class).doWork(connection -> {
-            applyToConnection(connection, 5_000);
+            // Let PostgreSQL cancel at its 10-second statement deadline before the socket fails.
+            applyToConnection(connection, 12_000);
             applyLocalStatementBudget(connection, 10_000, 2_000);
         });
     }
