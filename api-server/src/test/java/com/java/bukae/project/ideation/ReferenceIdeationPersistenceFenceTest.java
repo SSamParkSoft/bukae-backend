@@ -1,5 +1,7 @@
 package com.java.bukae.project.ideation;
 
+import com.java.bukae.project.persistence.PersistenceTimeBudget;
+
 import com.java.bukae.project.entity.CommonReferenceAnalysis;
 import com.java.bukae.project.entity.CommonReferenceAnalysisDispatch;
 import com.java.bukae.project.entity.CommonReferenceAnalysisStatus;
@@ -29,6 +31,7 @@ import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
 class ReferenceIdeationPersistenceFenceTest {
+    @Mock private PersistenceTimeBudget persistenceTimeBudget;
     @Mock CommonReferenceAnalysisRepository commonRepository;
     @Mock CommonReferenceAnalysisLineageRepository lineageRepository;
     @Mock CommonReferenceAnalysisDispatchRepository dispatchRepository;
@@ -55,7 +58,7 @@ class ReferenceIdeationPersistenceFenceTest {
 
         ReferenceIdeationService service = new ReferenceIdeationService(commonRepository, lineageRepository,
                 dispatchRepository, referenceRepository, dispatchService,
-                new ReferenceIdeationContractValidator(), accountLifecycleFence, planAccessService);
+                new ReferenceIdeationContractValidator(), accountLifecycleFence, planAccessService, persistenceTimeBudget);
 
         assertThatThrownBy(() -> service.persistIdeationResult(user, id, result(sources), dispatch.getWorkflowId(), "late-run", "hash"))
                 .isInstanceOf(com.java.bukae.exception.BusinessException.class);
@@ -85,7 +88,7 @@ class ReferenceIdeationPersistenceFenceTest {
 
         ReferenceIdeationService service = new ReferenceIdeationService(commonRepository, lineageRepository,
                 dispatchRepository, referenceRepository, dispatchService,
-                new ReferenceIdeationContractValidator(), accountLifecycleFence, planAccessService);
+                new ReferenceIdeationContractValidator(), accountLifecycleFence, planAccessService, persistenceTimeBudget);
 
         assertThatThrownBy(() -> service.recordIdeationFailure(user, id, "INTERNAL", "workflow", "stale-run", "hash"))
                 .isInstanceOf(com.java.bukae.exception.BusinessException.class);
@@ -115,7 +118,7 @@ class ReferenceIdeationPersistenceFenceTest {
 
         ReferenceIdeationService service = new ReferenceIdeationService(commonRepository, lineageRepository,
                 dispatchRepository, referenceRepository, dispatchService,
-                new ReferenceIdeationContractValidator(), accountLifecycleFence, planAccessService);
+                new ReferenceIdeationContractValidator(), accountLifecycleFence, planAccessService, persistenceTimeBudget);
 
         assertThat(service.persistIdeationResult(user, id, result(sources), "workflow", "run-1", "hash").status())
                 .isEqualTo(CommonReferenceAnalysisStatus.COMPLETED);

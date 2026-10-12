@@ -18,7 +18,7 @@ public class CommonReferenceAnalysisWorkflowImpl implements CommonReferenceAnaly
             ReferenceIdeationTemporalActivities.class,
             ActivityOptions.newBuilder()
                     .setTaskQueue(CommonReferenceAnalysisTemporalContract.PERSISTENCE_TASK_QUEUE)
-                    .setStartToCloseTimeout(Duration.ofSeconds(15))
+                    .setStartToCloseTimeout(Duration.ofSeconds(120))
                     .setScheduleToCloseTimeout(Duration.ofMinutes(5))
                     .setRetryOptions(RetryOptions.newBuilder().setInitialInterval(Duration.ofSeconds(1))
                             .setBackoffCoefficient(2).setMaximumInterval(Duration.ofSeconds(10))
@@ -28,7 +28,7 @@ public class CommonReferenceAnalysisWorkflowImpl implements CommonReferenceAnaly
             CommonReferenceAnalysisTemporalActivities.class,
             ActivityOptions.newBuilder()
                     .setTaskQueue(CommonReferenceAnalysisTemporalContract.PERSISTENCE_TASK_QUEUE)
-                    .setStartToCloseTimeout(Duration.ofSeconds(15))
+                    .setStartToCloseTimeout(Duration.ofSeconds(120))
                     .setScheduleToCloseTimeout(Duration.ofMinutes(5))
                     .setRetryOptions(RetryOptions.newBuilder().setInitialInterval(Duration.ofSeconds(1))
                             .setBackoffCoefficient(2).setMaximumInterval(Duration.ofSeconds(10))

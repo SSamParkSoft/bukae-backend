@@ -2,6 +2,15 @@ package com.java.bukae.project.persistence;
 
 import com.java.bukae.project.entity.ReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceCategory;
+import com.java.bukae.project.entity.CommonReferenceAnalysis;
+import com.java.bukae.project.entity.CommonReferenceAnalysisStatus;
+import com.java.bukae.project.entity.ReferenceAnalysisStatus;
+import jakarta.persistence.EntityManagerFactory;
+import org.hibernate.resource.jdbc.spi.StatementInspector;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.data.auditing.DateTimeProvider;
+import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
 import org.springframework.orm.jpa.persistenceunit.PersistenceManagedTypes;
@@ -17,8 +26,14 @@ import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -29,6 +44,135 @@ class ReferenceIntelligenceMigrationPostgresTest {
 
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
+
+    @Test
+    void metadataUpdates_omitUnchangedJsonAndPreserveAuditingAndPayloadWrites() throws Exception {
+        String schema = "dynamic_update_" + UUID.randomUUID().toString().replace("-", "");
+        try (var connection = DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+             var statement = connection.createStatement()) {
+            statement.execute("CREATE SCHEMA " + schema);
+        }
+        List<String> statements = new ArrayList<>();
+        AtomicReference<LocalDateTime> auditTime = new AtomicReference<>(LocalDateTime.of(2026, 10, 12, 12, 0));
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.register(AuditingTestConfiguration.class);
+            context.registerBean("testDateTimeProvider", DateTimeProvider.class,
+                    () -> () -> Optional.of(auditTime.get()));
+            context.registerBean("entityManagerFactory", LocalContainerEntityManagerFactoryBean.class, () -> {
+                var factory = new LocalContainerEntityManagerFactoryBean();
+                factory.setDataSource(new DriverManagerDataSource(
+                        POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
+                factory.setManagedTypes(PersistenceManagedTypes.of(ReferenceAnalysis.class.getName(),
+                        CommonReferenceAnalysis.class.getName(), ReferenceCategory.class.getName()));
+                factory.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
+                factory.setJpaPropertyMap(Map.of(
+                        "hibernate.hbm2ddl.auto", "create-drop",
+                        "hibernate.default_schema", schema,
+                        "hibernate.physical_naming_strategy",
+                        "org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy",
+                        "hibernate.session_factory.statement_inspector", (StatementInspector) sql -> {
+                            statements.add(sql);
+                            return sql;
+                        }));
+                return factory;
+            });
+            context.refresh();
+            var factory = context.getBean(EntityManagerFactory.class);
+            UUID userId = UUID.randomUUID();
+            UUID sourceId = UUID.randomUUID();
+            Map<String, Object> originalPayload = Map.of("analysis", "large retained result ".repeat(4096));
+            List<Map<String, Object>> originalTimecodes = List.of(Map.of("startSec", 0, "endSec", 84));
+            var reference = ReferenceAnalysis.create(userId, sourceId, "https://youtu.be/retained",
+                    "YOUTUBE", "retained", "Retained title", "Original memo", "dynamic-reference", Set.of());
+            reference.authorizeMetadata(new BigDecimal("84.123"), originalTimecodes);
+            reference.complete(originalPayload);
+            var common = CommonReferenceAnalysis.createReferenceIdeation(
+                    userId, List.of(sourceId, UUID.randomUUID()), "dynamic-common");
+            common.updateTitle("Retained common title");
+            common.complete(originalPayload);
+            try (var entityManager = factory.createEntityManager()) {
+                entityManager.getTransaction().begin();
+                entityManager.persist(reference);
+                entityManager.persist(common);
+                entityManager.getTransaction().commit();
+                entityManager.clear();
+
+                auditTime.set(auditTime.get().plusMinutes(1));
+                entityManager.getTransaction().begin();
+                var managedReference = entityManager.find(ReferenceAnalysis.class, reference.getReferenceAnalysisId());
+                var managedCommon = entityManager.find(CommonReferenceAnalysis.class, common.getCommonAnalysisId());
+                statements.clear();
+                managedReference.updateMemo("Edited reference memo");
+                managedCommon.updateMemo("Edited common memo");
+                entityManager.getTransaction().commit();
+                assertThat(updateSet(statements, schema, "reference_analyses"))
+                        .contains("memo=?", "updated_at=?")
+                        .doesNotContain("result_payload", "timecodes", "source_id", "title", "status");
+                assertThat(updateSet(statements, schema, "common_reference_analyses"))
+                        .contains("memo=?", "updated_at=?")
+                        .doesNotContain("result_payload", "source_ids", "title", "status");
+                entityManager.clear();
+
+                managedReference = entityManager.find(ReferenceAnalysis.class, reference.getReferenceAnalysisId());
+                managedCommon = entityManager.find(CommonReferenceAnalysis.class, common.getCommonAnalysisId());
+                assertThat(managedReference.getMemo()).isEqualTo("Edited reference memo");
+                assertThat(managedCommon.getMemo()).isEqualTo("Edited common memo");
+                assertThat(managedReference.getResultPayload()).isEqualTo(originalPayload);
+                assertThat(managedCommon.getResultPayload()).isEqualTo(originalPayload);
+                assertThat(managedReference.getTimecodes()).isEqualTo(originalTimecodes);
+                assertThat(managedReference.getSourceId()).isEqualTo(sourceId);
+                assertThat(managedCommon.getSourceIds()).isEqualTo(common.getSourceIds());
+                assertThat(managedReference.getDurationSec()).isEqualByComparingTo("84.123");
+                assertThat(managedReference.getTitle()).isEqualTo(reference.getTitle());
+                assertThat(managedCommon.getTitle()).isEqualTo(common.getTitle());
+                assertThat(managedReference.getStatus()).isEqualTo(ReferenceAnalysisStatus.COMPLETED);
+                assertThat(managedCommon.getStatus()).isEqualTo(CommonReferenceAnalysisStatus.COMPLETED);
+                assertThat(managedReference.getContractVersion()).isEqualTo(reference.getContractVersion());
+                assertThat(managedCommon.getContractVersion()).isEqualTo(common.getContractVersion());
+                assertThat(managedReference.getCreatedAt()).isEqualTo(reference.getCreatedAt());
+                assertThat(managedCommon.getCreatedAt()).isEqualTo(common.getCreatedAt());
+                assertThat(managedReference.getUpdatedAt()).isEqualTo(auditTime.get());
+                assertThat(managedCommon.getUpdatedAt()).isEqualTo(auditTime.get());
+
+                Map<String, Object> replacementPayload = Map.of("analysis", "Replacement result");
+                List<Map<String, Object>> replacementTimecodes = List.of(Map.of("startSec", 1, "endSec", 82));
+                auditTime.set(auditTime.get().plusMinutes(1));
+                entityManager.getTransaction().begin();
+                statements.clear();
+                managedReference.authorizeMetadata(new BigDecimal("84.123"), replacementTimecodes);
+                managedReference.complete(replacementPayload);
+                managedCommon.complete(replacementPayload);
+                entityManager.getTransaction().commit();
+                assertThat(updateSet(statements, schema, "reference_analyses"))
+                        .contains("result_payload=?", "timecodes=?", "updated_at=?");
+                assertThat(updateSet(statements, schema, "common_reference_analyses"))
+                        .contains("result_payload=?", "updated_at=?").doesNotContain("source_ids");
+                entityManager.clear();
+                managedReference = entityManager.find(ReferenceAnalysis.class, reference.getReferenceAnalysisId());
+                managedCommon = entityManager.find(CommonReferenceAnalysis.class, common.getCommonAnalysisId());
+                assertThat(managedReference.getResultPayload()).isEqualTo(replacementPayload);
+                assertThat(managedCommon.getResultPayload()).isEqualTo(replacementPayload);
+                assertThat(managedReference.getTimecodes()).isEqualTo(replacementTimecodes);
+                assertThat(managedReference.getMemo()).isEqualTo("Edited reference memo");
+                assertThat(managedCommon.getMemo()).isEqualTo("Edited common memo");
+            }
+        }
+    }
+
+    private static String updateSet(List<String> statements, String schema, String table) {
+        List<String> updates = statements.stream()
+                .filter(sql -> sql.startsWith("update " + schema + "." + table + " set "))
+                .toList();
+        assertThat(updates).hasSize(1);
+        String sql = updates.getFirst();
+        return sql.substring(sql.indexOf(" set ") + 5, sql.indexOf(" where "));
+    }
+
+    @TestConfiguration
+    @EnableJpaAuditing(dateTimeProviderRef = "testDateTimeProvider")
+    static class AuditingTestConfiguration {
+    }
 
     @Test
     void forwardMigration_preservesSourceAndEnforcesReceiptContract() throws Exception {

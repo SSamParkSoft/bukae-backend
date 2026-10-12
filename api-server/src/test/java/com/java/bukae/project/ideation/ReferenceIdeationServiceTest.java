@@ -1,5 +1,7 @@
 package com.java.bukae.project.ideation;
 
+import com.java.bukae.project.persistence.PersistenceTimeBudget;
+
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.project.ReferenceAnalysisV3Fixture;
@@ -32,6 +34,7 @@ import static org.mockito.BDDMockito.given;
 
 @ExtendWith(MockitoExtension.class)
 class ReferenceIdeationServiceTest {
+    @Mock private PersistenceTimeBudget persistenceTimeBudget;
     @Mock CommonReferenceAnalysisRepository commonRepository;
     @Mock CommonReferenceAnalysisLineageRepository lineageRepository;
     @Mock CommonReferenceAnalysisDispatchRepository dispatchRepository;
@@ -41,7 +44,7 @@ class ReferenceIdeationServiceTest {
     @Mock PlanAccessService planAccessService;
     private ReferenceIdeationService service;
 
-    @BeforeEach void setUp() { service = new ReferenceIdeationService(commonRepository, lineageRepository, dispatchRepository, referenceRepository, dispatchService, new ReferenceIdeationContractValidator(), accountLifecycleFence, planAccessService); }
+    @BeforeEach void setUp() { service = new ReferenceIdeationService(commonRepository, lineageRepository, dispatchRepository, referenceRepository, dispatchService, new ReferenceIdeationContractValidator(), accountLifecycleFence, planAccessService, persistenceTimeBudget); }
 
     @Test
     void oldThumbnailKeysRemainHiddenWhileSourceLineageAndOwnershipStayIntact() {

@@ -18,6 +18,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -28,6 +29,7 @@ import java.util.Set;
 import java.util.UUID;
 
 @Entity
+@DynamicUpdate
 @Table(name = "common_reference_analyses", indexes = {
         @Index(name = "idx_common_reference_analyses_user_created", columnList = "user_id, created_at"),
         @Index(name = "uk_common_reference_analyses_idempotency", columnList = "user_id, idempotency_key", unique = true)

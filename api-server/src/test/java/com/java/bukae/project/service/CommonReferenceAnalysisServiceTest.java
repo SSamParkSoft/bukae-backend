@@ -1,5 +1,7 @@
 package com.java.bukae.project.service;
 
+import com.java.bukae.project.persistence.PersistenceTimeBudget;
+
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.project.entity.CommonReferenceAnalysis;
@@ -20,6 +22,7 @@ import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
 class CommonReferenceAnalysisServiceTest {
+    @Mock private PersistenceTimeBudget persistenceTimeBudget;
 
     @Mock private CommonReferenceAnalysisRepository commonRepository;
     @Mock private CommonReferenceThumbnailAssembler thumbnailAssembler;
@@ -35,7 +38,7 @@ class CommonReferenceAnalysisServiceTest {
         given(commonRepository.findByCommonAnalysisIdAndUserIdForUpdate(analysisId, userId))
                 .willReturn(Optional.of(legacy));
         CommonReferenceAnalysisService service = new CommonReferenceAnalysisService(
-                commonRepository, thumbnailAssembler, accountLifecycleFence, planAccessService);
+                commonRepository, thumbnailAssembler, accountLifecycleFence, planAccessService, persistenceTimeBudget);
 
         assertThatThrownBy(() -> service.markAnalyzing(userId, analysisId))
                 .isInstanceOfSatisfying(BusinessException.class,

@@ -1,5 +1,7 @@
 package com.java.bukae.project.service;
 
+import com.java.bukae.project.persistence.PersistenceTimeBudget;
+
 import com.java.bukae.project.ReferenceAnalysisV3Fixture;
 import com.java.bukae.project.dto.request.ReferenceArtifactUseRequest;
 import com.java.bukae.project.entity.ReferenceAnalysis;
@@ -26,6 +28,7 @@ import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
 class ReferenceArtifactUseServiceTest {
+    @Mock private PersistenceTimeBudget persistenceTimeBudget;
     @Mock ReferenceAnalysisRepository referenceAnalysisRepository;
     @Mock com.java.bukae.project.repository.CommonReferenceAnalysisRepository commonReferenceAnalysisRepository;
     @Mock com.java.bukae.project.repository.ReferencePromptRepository referencePromptRepository;

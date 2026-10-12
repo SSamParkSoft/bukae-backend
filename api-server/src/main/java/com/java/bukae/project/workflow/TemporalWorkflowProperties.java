@@ -18,6 +18,7 @@ public class TemporalWorkflowProperties {
     private String referenceIntelligenceLifecycleTaskQueue = "reference-intelligence-lifecycle";
     private String referenceIntelligencePersistenceTaskQueue = "reference-intelligence-persistence";
     private String referenceIntelligenceAnalysisTaskQueue = "reference-intelligence-analysis";
+    private int persistenceMaxConcurrentActivities = 16;
     private long workerStartRetryDelayMs = 5000L;
 
     public String buildProjectWorkflowId(String projectId) {

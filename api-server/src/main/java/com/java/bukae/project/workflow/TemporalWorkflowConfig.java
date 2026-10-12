@@ -5,6 +5,7 @@ import io.temporal.client.WorkflowClientOptions;
 import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.serviceclient.WorkflowServiceStubsOptions;
 import io.temporal.worker.Worker;
+import io.temporal.worker.WorkerOptions;
 import io.temporal.worker.WorkerFactory;
 import com.java.bukae.project.workflow.reference.ReferenceAnalysisPipelineWorkflowImpl;
 import com.java.bukae.project.workflow.reference.ReferenceAnalysisTemporalActivities;
@@ -81,11 +82,21 @@ public class TemporalWorkflowConfig {
                 ReferenceAnalysisPipelineWorkflowImpl.class,
                 CommonReferenceAnalysisWorkflowImpl.class);
         log.info("Reference/Common workflow worker 등록: taskQueue={}", properties.getReferenceIntelligenceLifecycleTaskQueue());
-        Worker referencePersistenceWorker = workerFactory.newWorker(properties.getReferenceIntelligencePersistenceTaskQueue());
+        Worker referencePersistenceWorker = workerFactory.newWorker(
+                properties.getReferenceIntelligencePersistenceTaskQueue(), persistenceWorkerOptions(properties));
         referencePersistenceWorker.registerActivitiesImplementations(
                 referenceAnalysisTemporalActivities, commonReferenceAnalysisTemporalActivities);
-        log.info("Reference/Common persistence worker 등록: taskQueue={}", properties.getReferenceIntelligencePersistenceTaskQueue());
+        log.info("Reference/Common persistence worker 등록: taskQueue={}, maxConcurrentActivities={}",
+                properties.getReferenceIntelligencePersistenceTaskQueue(), properties.getPersistenceMaxConcurrentActivities());
         return workerFactory;
+    }
+
+    static WorkerOptions persistenceWorkerOptions(TemporalWorkflowProperties properties) {
+        int concurrency = properties.getPersistenceMaxConcurrentActivities();
+        if (concurrency < 1) {
+            throw new IllegalArgumentException("Temporal persistence activity concurrency must be positive");
+        }
+        return WorkerOptions.newBuilder().setMaxConcurrentActivityExecutionSize(concurrency).build();
     }
 
     @Bean

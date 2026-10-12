@@ -1,5 +1,7 @@
 package com.java.bukae.project.service;
 
+import com.java.bukae.project.persistence.PersistenceTimeBudget;
+
 import com.java.bukae.exception.BusinessException;
 import com.java.bukae.project.dto.request.CreateReferenceAnalysisRequest;
 import com.java.bukae.project.dto.request.CreateReferenceCategoryRequest;
@@ -53,6 +55,7 @@ import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
 class ReferenceIntelligenceServiceTest {
+    @Mock private PersistenceTimeBudget persistenceTimeBudget;
 
     @Mock private ReferenceAnalysisRepository referenceAnalysisRepository;
     @Mock private CommonReferenceAnalysisRepository commonReferenceAnalysisRepository;

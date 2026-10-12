@@ -23,6 +23,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TemporalWorkerStartupTest {
 
     @Test
+    void persistenceConcurrencyDefaultsToSixteenAndSupportsIndependentOverride() {
+        TemporalWorkflowProperties properties = new TemporalWorkflowProperties();
+        assertThat(TemporalWorkflowConfig.persistenceWorkerOptions(properties)
+                .getMaxConcurrentActivityExecutionSize()).isEqualTo(16);
+        properties.setPersistenceMaxConcurrentActivities(7);
+        assertThat(TemporalWorkflowConfig.persistenceWorkerOptions(properties)
+                .getMaxConcurrentActivityExecutionSize()).isEqualTo(7);
+        properties.setPersistenceMaxConcurrentActivities(0);
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> TemporalWorkflowConfig.persistenceWorkerOptions(properties))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     @DisplayName("애플리케이션 준비 이벤트 이후 Temporal worker start를 비동기로 호출해야 한다")
     void startAsync_shouldStartWorkerFactory() {
         WorkerFactory workerFactory = mock(WorkerFactory.class);

@@ -56,6 +56,8 @@
 - Legacy Common admission/write execution is retired. Existing Common rows and history/detail reads remain unchanged for audit and display; no old row conversion is performed.
 - The reusable Common workflow/dispatch names now form the reference-ideation execution boundary only. Legacy contract rows are rejected before DB status marking, lease recovery/claim, or AI invocation.
 - Reference ideation runs on `reference-intelligence-lifecycle` and persists on `reference-intelligence-persistence`. Admission records Pro use and durable resource access in the dispatch transaction. Terminal callbacks acquire the account advisory lock before result/dispatch locks and finish the admitted operation atomically with the result. Failed operations cannot be completed by late success.
+- The persistence worker has its own activity limit (`APP_TEMPORAL_PERSISTENCE_MAX_CONCURRENT_ACTIVITIES`, default 16); this does not change AI slots or admission limits. Reference/ideation persistence activities allow 120 seconds per attempt, with the existing five-attempt/five-minute retry budget.
+- Persistence callback transaction roots use a 30-second Spring/Hibernate statement budget and a 45-second JDBC socket timeout through COMMIT. These are not a hard total wall-clock deadline; joined transactions retain their outer timeout. A lost COMMIT response has an unknown outcome, so existing terminal, account, and settlement fences remain authoritative on replay. The connection's original timeout is restored before reuse; unchanged JSON columns are omitted from analysis UPDATEs.
 
 ## Renewal recovery and Reference admission
 
