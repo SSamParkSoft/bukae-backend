@@ -4,8 +4,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.data.support.PageableExecutionUtils;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 public interface CombinedHistoryQueryRepository {
@@ -33,11 +35,123 @@ public interface CombinedHistoryQueryRepository {
         return findCombinedHistory(userId, platform, sort, categoryId, null, enforcementEnabled, now, pageable);
     }
 
-    @Query(value = """
-            WITH reference_category_ids AS (
+    default Page<CombinedHistoryRowProjection> findCombinedHistory(
+            UUID userId,
+            String platform,
+            String sort,
+            UUID categoryId,
+            String itemType,
+            boolean enforcementEnabled,
+            LocalDateTime now,
+            Pageable pageable
+    ) {
+        List<CombinedHistoryRowProjection> rows = findCombinedHistoryPage(
+                userId, platform, sort, categoryId, itemType, enforcementEnabled, now,
+                pageable.isPaged() ? pageable.getPageSize() : null,
+                pageable.isPaged() ? pageable.getOffset() : 0);
+        return PageableExecutionUtils.getPage(rows, pageable,
+                () -> countCombinedHistory(userId, platform, categoryId, itemType, enforcementEnabled, now));
+    }
+
+    // Shared eligibility keeps content and count aligned; arrays and row metadata are hydrated after paging.
+    String ELIGIBLE_HISTORY_KEYS = """
+            WITH eligible_common_leaves AS NOT MATERIALIZED (
+                SELECT cra.common_analysis_id, cra.created_at, cra.categories_customized,
+                       ra.reference_analysis_id, ra.platform
+                FROM common_reference_analyses cra
+                JOIN common_reference_analysis_lineage lineage
+                  ON lineage.common_analysis_id = cra.common_analysis_id
+                JOIN reference_analyses ra
+                  ON ra.source_id = lineage.leaf_source_id
+                 AND ra.user_id = cra.user_id
+                 AND (cra.contract_version = 'reference-common.v3'
+                      OR (cra.contract_version = 'reference-ideation.v1'
+                          AND lineage.selected_item_type = 'REFERENCE'
+                          AND ra.reference_analysis_id = lineage.selected_item_id))
+                WHERE cra.user_id = :userId
+                  AND cra.history_visibility = 'VISIBLE'
+                  AND cra.contract_version IN ('reference-common.v3', 'reference-ideation.v1')
+                  AND ra.contract_version = 'reference_analysis.v3'
+                  AND (
+                        ra.status <> 'COMPLETED'
+                        OR ra.result_payload ->> 'schemaVersion' = 'reference_analysis.v3'
+                  )
+            ), eligible_keys AS (
+                SELECT 'PROJECT' AS "itemType", p.project_id AS "itemId", p.retention_started_at AS "occurredAt"
+                FROM projects p
+                WHERE p.user_id = :userId
+                  AND p.history_visibility = 'VISIBLE'
+                  AND p.status = 'COMPLETED'
+                  AND p.retention_status IN ('ACTIVE', 'LEGACY_EXEMPT')
+                  AND p.retention_source_generation_request_id IS NOT NULL
+                  AND p.retention_started_at IS NOT NULL
+                  AND (
+                        :enforcementEnabled = false
+                        OR p.retention_status = 'LEGACY_EXEMPT'
+                        OR (p.retention_status = 'ACTIVE' AND p.retention_expires_at > :now)
+                  )
+                  AND (CAST(:platform AS varchar) IS NULL
+                       OR (p.retention_status = 'ACTIVE'
+                           AND p.retention_platform_type = CAST(:platform AS varchar)))
+                  AND (CAST(:categoryId AS uuid) IS NULL OR EXISTS (
+                      SELECT 1 FROM project_reference_categories filter_category
+                      WHERE filter_category.project_id = p.project_id
+                        AND filter_category.category_id = CAST(:categoryId AS uuid)
+                  ))
+                  AND (CAST(:itemType AS varchar) IS NULL OR CAST(:itemType AS varchar) = 'PROJECT')
+                UNION ALL
+                SELECT 'REFERENCE', ra.reference_analysis_id, ra.created_at
+                FROM reference_analyses ra
+                WHERE ra.user_id = :userId
+                  AND ra.history_visibility = 'VISIBLE'
+                  AND ra.contract_version = 'reference_analysis.v3'
+                  AND (
+                        ra.status <> 'COMPLETED'
+                        OR ra.result_payload ->> 'schemaVersion' = 'reference_analysis.v3'
+                  )
+                  AND (CAST(:platform AS varchar) IS NULL OR ra.platform = CAST(:platform AS varchar))
+                  AND (CAST(:categoryId AS uuid) IS NULL OR EXISTS (
+                      SELECT 1 FROM reference_analysis_categories filter_category
+                      WHERE filter_category.reference_analysis_id = ra.reference_analysis_id
+                        AND filter_category.category_id = CAST(:categoryId AS uuid)
+                  ))
+                  AND (CAST(:itemType AS varchar) IS NULL OR CAST(:itemType AS varchar) = 'REFERENCE')
+                UNION ALL
+                SELECT 'COMMON', leaf.common_analysis_id, leaf.created_at
+                FROM eligible_common_leaves leaf
+                LEFT JOIN reference_analysis_categories derived_category
+                  ON NOT leaf.categories_customized
+                 AND derived_category.reference_analysis_id = leaf.reference_analysis_id
+                 AND derived_category.category_id = CAST(:categoryId AS uuid)
+                LEFT JOIN common_reference_analysis_categories customized_category
+                  ON leaf.categories_customized
+                 AND customized_category.common_analysis_id = leaf.common_analysis_id
+                 AND customized_category.category_id = CAST(:categoryId AS uuid)
+                WHERE (CAST(:itemType AS varchar) IS NULL OR CAST(:itemType AS varchar) = 'COMMON')
+                GROUP BY leaf.common_analysis_id, leaf.created_at
+                HAVING (CAST(:platform AS varchar) IS NULL
+                        OR bool_or(leaf.platform = CAST(:platform AS varchar)))
+                   AND (CAST(:categoryId AS uuid) IS NULL
+                        OR bool_or(derived_category.category_id IS NOT NULL
+                                   OR customized_category.category_id IS NOT NULL))
+            )
+            """;
+
+    @Query(value = ELIGIBLE_HISTORY_KEYS + """
+            , paged_keys AS MATERIALIZED (
+                SELECT * FROM eligible_keys
+                ORDER BY
+                    CASE WHEN :sort = 'NEWEST' THEN "occurredAt" END DESC NULLS LAST,
+                    CASE WHEN :sort = 'OLDEST' THEN "occurredAt" END ASC NULLS LAST,
+                    "itemType" ASC,
+                    "itemId" ASC
+                LIMIT CAST(:pageSize AS integer) OFFSET :pageOffset
+            ), reference_category_ids AS (
                 SELECT rac.reference_analysis_id,
                        array_agg(DISTINCT rac.category_id ORDER BY rac.category_id) AS category_ids
                 FROM reference_analysis_categories rac
+                JOIN paged_keys page ON page."itemType" = 'REFERENCE'
+                                     AND page."itemId" = rac.reference_analysis_id
                 GROUP BY rac.reference_analysis_id
             ), common_leaf_base AS (
                 SELECT cra.common_analysis_id,
@@ -55,6 +169,8 @@ public interface CombinedHistoryQueryRepository {
                        ra.platform,
                        ra.thumbnail_storage_key
                 FROM common_reference_analyses cra
+                JOIN paged_keys page ON page."itemType" = 'COMMON'
+                                     AND page."itemId" = cra.common_analysis_id
                 JOIN common_reference_analysis_lineage lineage
                   ON lineage.common_analysis_id = cra.common_analysis_id
                 JOIN reference_analyses ra
@@ -107,6 +223,8 @@ public interface CombinedHistoryQueryRepository {
                            ARRAY[]::uuid[]
                        ) AS category_ids
                 FROM common_reference_analyses cra
+                JOIN paged_keys page ON page."itemType" = 'COMMON'
+                                     AND page."itemId" = cra.common_analysis_id
                 LEFT JOIN common_reference_analysis_categories crac
                   ON crac.common_analysis_id = cra.common_analysis_id
                 WHERE cra.user_id = :userId
@@ -170,6 +288,7 @@ public interface CombinedHistoryQueryRepository {
                     CAST(NULL AS uuid[]) AS "commonCategoryIds",
                     CAST(NULL AS varchar) AS "commonContractVersion"
                 FROM projects p
+                JOIN paged_keys page ON page."itemType" = 'PROJECT' AND page."itemId" = p.project_id
                 WHERE p.user_id = :userId
                   AND p.history_visibility = 'VISIBLE'
                   AND p.status = 'COMPLETED'
@@ -222,6 +341,7 @@ public interface CombinedHistoryQueryRepository {
                     CAST(NULL AS uuid[]),
                     CAST(NULL AS varchar)
                 FROM reference_analyses ra
+                JOIN paged_keys page ON page."itemType" = 'REFERENCE' AND page."itemId" = ra.reference_analysis_id
                 LEFT JOIN reference_category_ids rci
                   ON rci.reference_analysis_id = ra.reference_analysis_id
                 WHERE ra.user_id = :userId
@@ -286,123 +406,8 @@ public interface CombinedHistoryQueryRepository {
                 CASE WHEN :sort = 'OLDEST' THEN "occurredAt" END ASC NULLS LAST,
                 "itemType" ASC,
                 "itemId" ASC
-            """,
-            countQuery = """
-            WITH common_leaf_base AS (
-                SELECT cra.common_analysis_id,
-                       lineage.ordinal AS ordinal,
-                       lineage.leaf_source_id AS source_id,
-                       ra.reference_analysis_id,
-                       ra.platform,
-                       cra.contract_version,
-                       cra.categories_customized
-                FROM common_reference_analyses cra
-                JOIN common_reference_analysis_lineage lineage
-                  ON lineage.common_analysis_id = cra.common_analysis_id
-                JOIN reference_analyses ra
-                  ON ra.user_id = cra.user_id
-                 AND ra.source_id = lineage.leaf_source_id
-                 AND (cra.contract_version = 'reference-common.v3'
-                      OR (cra.contract_version = 'reference-ideation.v1'
-                          AND lineage.selected_item_type = 'REFERENCE'
-                          AND ra.reference_analysis_id = lineage.selected_item_id))
-                WHERE cra.user_id = :userId
-                  AND cra.history_visibility = 'VISIBLE'
-                  AND cra.contract_version IN ('reference-common.v3', 'reference-ideation.v1')
-                  AND ra.contract_version = 'reference_analysis.v3'
-                  AND (
-                        ra.status <> 'COMPLETED'
-                        OR ra.result_payload ->> 'schemaVersion' = 'reference_analysis.v3'
-                  )
-            ), common_derived_category_aggregates AS (
-                SELECT leaf.common_analysis_id,
-                       array_agg(DISTINCT leaf.platform ORDER BY leaf.platform) AS platforms,
-                       bool_or(leaf.categories_customized) AS categories_customized,
-                       COALESCE(
-                           array_agg(DISTINCT rac.category_id ORDER BY rac.category_id)
-                               FILTER (WHERE rac.category_id IS NOT NULL),
-                           ARRAY[]::uuid[]
-                       ) AS category_ids
-                FROM common_leaf_base leaf
-                LEFT JOIN reference_analysis_categories rac
-                  ON rac.reference_analysis_id = leaf.reference_analysis_id
-                GROUP BY leaf.common_analysis_id
-            ), common_custom_category_aggregates AS (
-                SELECT cra.common_analysis_id,
-                       COALESCE(
-                           array_agg(DISTINCT crac.category_id ORDER BY crac.category_id)
-                               FILTER (WHERE crac.category_id IS NOT NULL),
-                           ARRAY[]::uuid[]
-                       ) AS category_ids
-                FROM common_reference_analyses cra
-                LEFT JOIN common_reference_analysis_categories crac
-                  ON crac.common_analysis_id = cra.common_analysis_id
-                WHERE cra.user_id = :userId
-                  AND cra.history_visibility = 'VISIBLE'
-                GROUP BY cra.common_analysis_id
-            ), common_aggregates AS (
-                SELECT derived.common_analysis_id,
-                       derived.platforms,
-                       CASE WHEN derived.categories_customized
-                            THEN customized.category_ids
-                            ELSE derived.category_ids
-                       END AS category_ids
-                FROM common_derived_category_aggregates derived
-                JOIN common_custom_category_aggregates customized
-                  ON customized.common_analysis_id = derived.common_analysis_id
-            ), combined AS (
-                SELECT p.project_id AS item_id
-                FROM projects p
-                WHERE p.user_id = :userId
-                  AND p.history_visibility = 'VISIBLE'
-                  AND p.status = 'COMPLETED'
-                  AND p.retention_status IN ('ACTIVE', 'LEGACY_EXEMPT')
-                  AND p.retention_source_generation_request_id IS NOT NULL
-                  AND p.retention_started_at IS NOT NULL
-                  AND (
-                        :enforcementEnabled = false
-                        OR p.retention_status = 'LEGACY_EXEMPT'
-                        OR (p.retention_status = 'ACTIVE' AND p.retention_expires_at > :now)
-                  )
-                  AND (CAST(:platform AS varchar) IS NULL
-                       OR (p.retention_status = 'ACTIVE'
-                           AND p.retention_platform_type = CAST(:platform AS varchar)))
-                  AND (CAST(:categoryId AS uuid) IS NULL OR EXISTS (
-                      SELECT 1 FROM project_reference_categories filter_category
-                      WHERE filter_category.project_id = p.project_id
-                        AND filter_category.category_id = CAST(:categoryId AS uuid)
-                  ))
-                  AND (CAST(:itemType AS varchar) IS NULL OR CAST(:itemType AS varchar) = 'PROJECT')
-                UNION ALL
-                SELECT ra.reference_analysis_id
-                FROM reference_analyses ra
-                WHERE ra.user_id = :userId
-                  AND ra.history_visibility = 'VISIBLE'
-                  AND ra.contract_version = 'reference_analysis.v3'
-                  AND (
-                        ra.status <> 'COMPLETED'
-                        OR ra.result_payload ->> 'schemaVersion' = 'reference_analysis.v3'
-                  )
-                  AND (CAST(:platform AS varchar) IS NULL OR ra.platform = CAST(:platform AS varchar))
-                  AND (CAST(:categoryId AS uuid) IS NULL OR EXISTS (
-                      SELECT 1 FROM reference_analysis_categories filter_category
-                      WHERE filter_category.reference_analysis_id = ra.reference_analysis_id
-                        AND filter_category.category_id = CAST(:categoryId AS uuid)
-                  ))
-                  AND (CAST(:itemType AS varchar) IS NULL OR CAST(:itemType AS varchar) = 'REFERENCE')
-                UNION ALL
-                SELECT common.common_analysis_id
-                FROM common_aggregates common
-                WHERE (CAST(:platform AS varchar) IS NULL
-                       OR CAST(:platform AS varchar) = ANY(common.platforms))
-                  AND (CAST(:categoryId AS uuid) IS NULL
-                       OR CAST(:categoryId AS uuid) = ANY(common.category_ids))
-                  AND (CAST(:itemType AS varchar) IS NULL OR CAST(:itemType AS varchar) = 'COMMON')
-            )
-            SELECT COUNT(*) FROM combined
-            """,
-            nativeQuery = true)
-    Page<CombinedHistoryRowProjection> findCombinedHistory(
+            """, nativeQuery = true)
+    List<CombinedHistoryRowProjection> findCombinedHistoryPage(
             @Param("userId") UUID userId,
             @Param("platform") String platform,
             @Param("sort") String sort,
@@ -410,6 +415,17 @@ public interface CombinedHistoryQueryRepository {
             @Param("itemType") String itemType,
             @Param("enforcementEnabled") boolean enforcementEnabled,
             @Param("now") LocalDateTime now,
-            Pageable pageable
+            @Param("pageSize") Integer pageSize,
+            @Param("pageOffset") long pageOffset
+    );
+
+    @Query(value = ELIGIBLE_HISTORY_KEYS + "SELECT COUNT(*) FROM eligible_keys", nativeQuery = true)
+    long countCombinedHistory(
+            @Param("userId") UUID userId,
+            @Param("platform") String platform,
+            @Param("categoryId") UUID categoryId,
+            @Param("itemType") String itemType,
+            @Param("enforcementEnabled") boolean enforcementEnabled,
+            @Param("now") LocalDateTime now
     );
 }

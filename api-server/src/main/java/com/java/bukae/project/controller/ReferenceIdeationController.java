@@ -1,6 +1,7 @@
 package com.java.bukae.project.controller;
 
 import com.java.bukae.project.ideation.CreateReferenceIdeationRequest;
+import com.java.bukae.project.admission.PublicAdmissionCoordinator;
 import com.java.bukae.project.ideation.ReferenceIdeationHistoryResponse;
 import com.java.bukae.project.ideation.ReferenceIdeationResponse;
 import com.java.bukae.project.ideation.ReferenceIdeationService;
@@ -35,6 +36,7 @@ import java.util.UUID;
 @RequestMapping("/api/v1/reference-ideations")
 public class ReferenceIdeationController {
     private final ReferenceIdeationService service;
+    private final PublicAdmissionCoordinator admissionCoordinator;
     private final ReferenceIdeationArtifactUseService artifactUseService;
     private final ObjectReader requestReader;
     private final ObjectReader artifactUseRequestReader;
@@ -42,8 +44,9 @@ public class ReferenceIdeationController {
 
     public ReferenceIdeationController(ReferenceIdeationService service,
                                        ReferenceIdeationArtifactUseService artifactUseService,
-                                       ObjectMapper mapper, Validator validator) {
+                                       ObjectMapper mapper, Validator validator, PublicAdmissionCoordinator admissionCoordinator) {
         this.service = service;
+        this.admissionCoordinator = admissionCoordinator;
         this.artifactUseService = artifactUseService;
         this.validator = validator;
         // Keep the new request closed without changing the legacy Jackson contract.
@@ -70,7 +73,8 @@ public class ReferenceIdeationController {
                 || request.sources().stream().anyMatch(Objects::isNull)) {
             throw new BusinessException(ErrorCode.REFERENCE_IDEATION_SELECTION_INVALID);
         }
-        return ResponseEntity.accepted().body(service.admit(userId, request, idempotencyKey));
+        return ResponseEntity.accepted().body(admissionCoordinator.admit(userId, "REFERENCE_IDEATION", idempotencyKey, request,
+                () -> service.admit(userId, request, idempotencyKey)));
     }
 
     @GetMapping("/{referenceIdeationId}")

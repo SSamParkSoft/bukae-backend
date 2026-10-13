@@ -54,6 +54,33 @@ public class AccountLifecycleFence {
         }
     }
 
+    /** Nonblocking acquisition for a fresh public admission transaction only. */
+    public boolean tryLock(UUID userId) {
+        if (userId == null) throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || !TransactionSynchronizationManager.isSynchronizationActive()
+                || !entityManager.isJoinedToTransaction()) {
+            throw new IllegalStateException("Admission fence requires an active joined transaction");
+        }
+        AcquiredLocks acquired = TransactionSynchronizationManager.getSynchronizations().stream()
+                .filter(AcquiredLocks.class::isInstance).map(AcquiredLocks.class::cast).findFirst().orElse(null);
+        if (acquired != null && acquired.reusable && acquired.userIds.contains(userId)) {
+            if (entityManager.getFlushMode() == FlushModeType.AUTO) entityManager.flush();
+            return true;
+        }
+        boolean locked = Boolean.TRUE.equals(entityManager.createNativeQuery(
+                        "SELECT pg_try_advisory_xact_lock(hashtextextended(CAST(:userId AS text), 936))")
+                .setParameter("userId", userId).getSingleResult());
+        if (locked) {
+            if (acquired == null) {
+                acquired = new AcquiredLocks();
+                TransactionSynchronizationManager.registerSynchronization(acquired);
+            }
+            if (acquired.reusable) acquired.userIds.add(userId);
+        }
+        return locked;
+    }
+
     private static final class AcquiredLocks implements TransactionSynchronization {
         private final Set<UUID> userIds = new HashSet<>();
         private boolean reusable = true;

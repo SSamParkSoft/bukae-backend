@@ -40,6 +40,11 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @Tag("postgres")
 @DataJpaTest
@@ -76,6 +81,38 @@ class CombinedHistoryQueryRepositoryPostgresTest {
     private CommonReferenceAnalysisLineageRepository commonReferenceAnalysisLineageRepository;
     @Autowired
     private ReferenceAnalysisRepository referenceAnalysisRepository;
+
+    @Test
+    void combinedHistory_countsOnlyWhenThePageCannotDetermineTheTotal() {
+        UUID userId = UUID.randomUUID();
+        LocalDateTime now = LocalDateTime.of(2026, 8, 1, 0, 0);
+        CombinedHistoryQueryRepository repository = mock(CombinedHistoryQueryRepository.class, CALLS_REAL_METHODS);
+        CombinedHistoryRowProjection row = mock(CombinedHistoryRowProjection.class);
+        when(repository.findCombinedHistoryPage(userId, null, "NEWEST", null, null, false, now, 20, 0))
+                .thenReturn(List.of(row));
+
+        Page<CombinedHistoryRowProjection> partialFirst = repository.findCombinedHistory(
+                userId, null, "NEWEST", false, now, PageRequest.of(0, 20));
+        assertThat(partialFirst.getTotalElements()).isEqualTo(1);
+        verify(repository, never()).countCombinedHistory(userId, null, null, null, false, now);
+
+        when(repository.findCombinedHistoryPage(userId, null, "NEWEST", null, null, false, now, 1, 0))
+                .thenReturn(List.of(row));
+        when(repository.countCombinedHistory(userId, null, null, null, false, now)).thenReturn(2L);
+        Page<CombinedHistoryRowProjection> fullFirst = repository.findCombinedHistory(
+                userId, null, "NEWEST", false, now, PageRequest.of(0, 1));
+        assertThat(fullFirst.getTotalElements()).isEqualTo(2);
+        verify(repository).countCombinedHistory(userId, null, null, null, false, now);
+
+        when(repository.findCombinedHistoryPage(userId, null, "NEWEST", null, null, false, now, 1, 2))
+                .thenReturn(List.of());
+        Page<CombinedHistoryRowProjection> beyondLast = repository.findCombinedHistory(
+                userId, null, "NEWEST", false, now, PageRequest.of(2, 1));
+        assertThat(beyondLast.getContent()).isEmpty();
+        assertThat(beyondLast.getTotalElements()).isEqualTo(2);
+        verify(repository, org.mockito.Mockito.times(2))
+                .countCombinedHistory(userId, null, null, null, false, now);
+    }
 
     @Test
     void historyAndCombinedHistory_excludeCompletedLegacyV1ButKeepV3AndNonterminal() {
@@ -403,6 +440,105 @@ class CombinedHistoryQueryRepositoryPostgresTest {
             assertThat(row.getProjectId()).isEqualTo(project.getProjectId());
             assertThat(row.getCategoryIds()).containsExactly(firstCategory.getCategoryId());
         });
+
+        CommonReferenceAnalysis common = CommonReferenceAnalysis.createReferenceIdeation(
+                userId, List.of(reference.getSourceId()), "paged-common");
+        commonReferenceAnalysisRepository.saveAndFlush(common);
+        commonReferenceAnalysisLineageRepository.saveAndFlush(CommonReferenceAnalysisLineage.of(
+                common.getCommonAnalysisId(), 0, reference.getSourceId(), HistoryItemType.REFERENCE,
+                reference.getReferenceAnalysisId()));
+        entityManager.createNativeQuery("""
+                UPDATE common_reference_analyses SET created_at = TIMESTAMP '2026-07-27 09:00:00'
+                WHERE common_analysis_id = :commonId
+                """).setParameter("commonId", common.getCommonAnalysisId()).executeUpdate();
+        entityManager.clear();
+
+        for (String direction : List.of("NEWEST", "OLDEST")) {
+            List<UUID> pagedIds = new ArrayList<>();
+            for (int pageIndex = 0; pageIndex < 4; pageIndex++) {
+                Page<CombinedHistoryRowProjection> single = projectRepository.findCombinedHistory(
+                        userId, null, direction, false, LocalDateTime.of(2026, 8, 1, 0, 0),
+                        PageRequest.of(pageIndex, 1));
+                assertThat(single.getTotalElements()).isEqualTo(4);
+                assertThat(single.getContent()).hasSize(1);
+                pagedIds.add(single.getContent().getFirst().getItemId());
+            }
+            assertThat(pagedIds).containsExactlyElementsOf("NEWEST".equals(direction)
+                    ? List.of(common.getCommonAnalysisId(), otherReference.getReferenceAnalysisId(),
+                            reference.getReferenceAnalysisId(), project.getProjectId())
+                    : List.of(project.getProjectId(), reference.getReferenceAnalysisId(),
+                            common.getCommonAnalysisId(), otherReference.getReferenceAnalysisId()));
+            Page<CombinedHistoryRowProjection> beyondLast = projectRepository.findCombinedHistory(
+                    userId, null, direction, false, LocalDateTime.of(2026, 8, 1, 0, 0),
+                    PageRequest.of(4, 1));
+            assertThat(beyondLast.getContent()).isEmpty();
+            assertThat(beyondLast.getTotalElements()).isEqualTo(4);
+        }
+    }
+
+    @Test
+    void combinedHistory_filtersBeforePagingAndMatchesPlatformAndCategoryAcrossEligibleLeaves() {
+        UUID userId = persistUser();
+        ReferenceCategory category = persistCategory(userId, "eligible-page");
+        ReferenceAnalysis categorized = ReferenceAnalysis.create(
+                userId, UUID.randomUUID(), "https://youtu.be/eligible", "YOUTUBE", "eligible",
+                "categorized", null, "eligible-page-category", Set.of(category));
+        ReferenceAnalysis instagram = ReferenceAnalysis.create(
+                userId, UUID.randomUUID(), "https://www.instagram.com/reel/eligible", "INSTAGRAM", "eligible",
+                "instagram", null, "eligible-page-platform", Set.of());
+        entityManager.persist(categorized);
+        entityManager.persist(instagram);
+        entityManager.flush();
+
+        List<CommonReferenceAnalysis> matching = new ArrayList<>();
+        for (int index = 0; index < 4; index++) {
+            CommonReferenceAnalysis common = CommonReferenceAnalysis.createReferenceIdeation(
+                    userId, List.of(categorized.getSourceId(), instagram.getSourceId()), "eligible-" + index);
+            if (index == 2) {
+                common.replaceCategories(Set.of());
+            }
+            commonReferenceAnalysisRepository.saveAndFlush(common);
+            commonReferenceAnalysisLineageRepository.saveAllAndFlush(index == 3
+                    ? List.of(CommonReferenceAnalysisLineage.of(common.getCommonAnalysisId(), 0,
+                            categorized.getSourceId(), HistoryItemType.REFERENCE, instagram.getReferenceAnalysisId()))
+                    : List.of(
+                            CommonReferenceAnalysisLineage.of(common.getCommonAnalysisId(), 0,
+                                    categorized.getSourceId(), HistoryItemType.REFERENCE, categorized.getReferenceAnalysisId()),
+                            CommonReferenceAnalysisLineage.of(common.getCommonAnalysisId(), 1,
+                                    instagram.getSourceId(), HistoryItemType.REFERENCE, instagram.getReferenceAnalysisId())));
+            entityManager.createNativeQuery("""
+                    UPDATE common_reference_analyses SET created_at = :createdAt WHERE common_analysis_id = :commonId
+                    """).setParameter("createdAt", LocalDateTime.of(2026, 7, 20 + index, 9, 0))
+                    .setParameter("commonId", common.getCommonAnalysisId()).executeUpdate();
+            if (index < 2) {
+                matching.add(common);
+            }
+        }
+        // A hidden reference is still a valid common lineage leaf under the existing contract.
+        entityManager.createNativeQuery("""
+                UPDATE reference_analyses SET history_visibility = 'HIDDEN' WHERE reference_analysis_id = :referenceId
+                """).setParameter("referenceId", instagram.getReferenceAnalysisId()).executeUpdate();
+        entityManager.clear();
+
+        for (int pageIndex = 0; pageIndex < 3; pageIndex++) {
+            Page<CombinedHistoryRowProjection> page = projectRepository.findCombinedHistory(
+                    userId, "INSTAGRAM", "NEWEST", category.getCategoryId(), "COMMON", false,
+                    LocalDateTime.of(2026, 8, 1, 0, 0), PageRequest.of(pageIndex, 1));
+            assertThat(page.getTotalElements()).isEqualTo(2);
+            if (pageIndex == 2) {
+                assertThat(page.getContent()).isEmpty();
+            } else {
+                UUID expectedCommonId = matching.get(1 - pageIndex).getCommonAnalysisId();
+                assertThat(page.getContent()).singleElement().satisfies(row -> {
+                    assertThat(row.getItemId()).isEqualTo(expectedCommonId);
+                    assertThat(row.getCommonSourceIds()).containsExactly(categorized.getSourceId(), instagram.getSourceId());
+                    assertThat(row.getCommonReferenceAnalysisIds()).containsExactly(
+                            categorized.getReferenceAnalysisId(), instagram.getReferenceAnalysisId());
+                    assertThat(row.getCommonCategoryIds()).containsExactly(category.getCategoryId());
+                    assertThat(row.getCommonPlatforms()).containsExactly("INSTAGRAM", "YOUTUBE");
+                });
+            }
+        }
     }
 
     @Test

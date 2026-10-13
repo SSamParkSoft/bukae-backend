@@ -1,6 +1,7 @@
 package com.java.bukae.exception;
 
 import com.java.bukae.common.notification.SlackWebhookService;
+import com.java.bukae.project.admission.PublicAdmissionBusyException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -26,6 +27,22 @@ class GlobalExceptionHandlerTest {
 
     @Mock
     private SlackWebhookService slackWebhookService;
+
+    @Test
+    void publicAdmissionBusy_returnsRetryable503WithoutCriticalAlert() {
+        GlobalExceptionHandler handler = new GlobalExceptionHandler(slackWebhookService);
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/reference-analyses");
+
+        ResponseEntity<ErrorResponse> response = handler.handlePublicAdmissionBusy(
+                new PublicAdmissionBusyException(), request);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(503);
+        assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("1");
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().getCode()).isEqualTo("PUBLIC_ADMISSION_BUSY");
+        assertThat(response.getBody().getPath()).isEqualTo("/api/v1/reference-analyses");
+        verifyNoInteractions(slackWebhookService);
+    }
 
     @Test
     void handleBusinessException_shouldNotAlertExpected4xxByDefault() {
