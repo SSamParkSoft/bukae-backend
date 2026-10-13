@@ -76,8 +76,13 @@ class ReferenceIdeationControllerTest {
     @MockitoBean com.java.bukae.common.notification.SlackWebhookService slack;
     private ReferenceIdeationResponse queued;
 
+    @MockitoBean
+    private com.java.bukae.project.admission.PublicAdmissionCoordinator admissionCoordinator;
+
     @BeforeEach
     void setUp() throws Exception {
+        given(admissionCoordinator.admit(any(), any(), any(), any(), any())).willAnswer(invocation ->
+                ((java.util.function.Supplier<?>) invocation.getArgument(4)).get());
         Bucket bucket = mock(Bucket.class);
         given(bucket.tryConsume(1)).willReturn(true);
         given(rateLimitConfig.resolveBucket()).willReturn(bucket);

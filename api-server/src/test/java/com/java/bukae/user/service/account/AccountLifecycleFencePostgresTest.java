@@ -63,11 +63,120 @@ class AccountLifecycleFencePostgresTest {
     @Autowired UserRepository users;
     @Autowired EntityManager entityManager;
     @Autowired JdbcTemplate jdbc;
+    @Autowired javax.sql.DataSource dataSource;
     private TransactionTemplate tx;
     @BeforeEach void setUp() {
         tx = new TransactionTemplate(manager);
         SqlCounter.advisory.set(0); SqlCounter.rowLocks.set(0);
     }
+    @Test void publicAdmissionReleasesConnectionDuringBusyBackoffAndFollowersUseNoConnection() throws Exception {
+        UUID user = UUID.randomUUID();
+        var held = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var retriedBusy = new java.util.concurrent.CountDownLatch(2);
+        AccountLifecycleFence observedFence = org.mockito.Mockito.spy(fence);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            boolean acquired = (boolean) invocation.callRealMethod();
+            if (!acquired) retriedBusy.countDown();
+            return acquired;
+        }).when(observedFence).tryLock(user);
+        var coordinator = new com.java.bukae.project.admission.PublicAdmissionCoordinator(
+                new com.fasterxml.jackson.databind.ObjectMapper(), manager, observedFence);
+        var pool = dataSource.unwrap(com.zaxxer.hikari.HikariDataSource.class).getHikariPoolMXBean();
+        AtomicInteger admissionWrites = new AtomicInteger();
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(3)) {
+            var holder = executor.submit(() -> tx.executeWithoutResult(status -> {
+                fence.lock(user);
+                held.countDown();
+                try {
+                    if (!release.await(5, java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("release timeout");
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt(); throw new IllegalStateException(exception);
+                }
+            }));
+            assertThat(held.await(2, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            try {
+                var owner = executor.submit(() -> coordinator.admit(user, "REFERENCE_ANALYSIS", "key", "body", admissionWrites::incrementAndGet));
+                assertThat(retriedBusy.await(2, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                var followerThread = new java.util.concurrent.atomic.AtomicReference<Thread>();
+                var follower = executor.submit(() -> {
+                    followerThread.set(Thread.currentThread());
+                    return coordinator.admit(user, "REFERENCE_ANALYSIS", "key", "body", admissionWrites::incrementAndGet);
+                });
+                long followerDeadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(1);
+                while ((followerThread.get() == null || followerThread.get().getState() != Thread.State.TIMED_WAITING)
+                        && System.nanoTime() < followerDeadline) Thread.sleep(1);
+                assertThat(followerThread.get().getState()).isEqualTo(Thread.State.TIMED_WAITING);
+                // The only borrowed connection belongs to the independently held account fence.
+                long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(150);
+                while (pool.getActiveConnections() > 1 && System.nanoTime() < deadline) Thread.sleep(1);
+                assertThat(pool.getActiveConnections()).isEqualTo(1);
+                assertThat(admissionWrites.get()).isZero();
+                release.countDown();
+                assertThat(owner.get(2, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(1);
+                assertThat(follower.get(2, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(1);
+                assertThat(admissionWrites.get()).isEqualTo(1);
+            } finally { release.countDown(); }
+            holder.get(2, java.util.concurrent.TimeUnit.SECONDS);
+        }
+        assertThat(pool.getActiveConnections()).isZero();
+    }
+
+    @Test void tryLockReturnsBusyWithoutBlockingAndUsesSameExclusiveAccountFence() throws Exception {
+        UUID user = UUID.randomUUID();
+        var held = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            var owner = executor.submit(() -> tx.executeWithoutResult(status -> {
+                fence.lock(user);
+                held.countDown();
+                try {
+                    if (!release.await(5, java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("release timeout");
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(exception);
+                }
+            }));
+            assertThat(held.await(2, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            try {
+                tx.executeWithoutResult(status -> {
+                    assertThat(fence.tryLock(user)).isFalse();
+                    assertThat(physicalLocks()).isZero();
+                    // A distinct account is still admitted while this account is busy.
+                    assertThat(fence.tryLock(UUID.randomUUID())).isTrue();
+                    status.setRollbackOnly();
+                });
+            } finally { release.countDown(); }
+            owner.get(2, java.util.concurrent.TimeUnit.SECONDS);
+            tx.executeWithoutResult(status -> {
+                assertThat(fence.tryLock(user)).isTrue();
+                fence.lock(user);
+                assertThat(physicalLocks()).isEqualTo(1);
+            });
+        }
+    }
+
+    @Test void tryLockSharesSavepointInvalidationAndAutoFlushWithBlockingFence() {
+        UUID user = UUID.randomUUID();
+        tx.executeWithoutResult(status -> {
+            assertThat(fence.tryLock(user)).isTrue();
+            User created = users.save(newUser());
+            fence.lock(user);
+            assertThat(jdbc.queryForObject("select count(*) from users where id = ?", Integer.class, created.getId())).isEqualTo(1);
+            var session = entityManager.unwrap(org.hibernate.Session.class);
+            var point = session.doReturningWork(connection -> connection.setSavepoint());
+            TransactionSynchronizationManager.getSynchronizations().forEach(sync -> sync.savepoint(point));
+            UUID afterPoint = UUID.randomUUID();
+            assertThat(fence.tryLock(afterPoint)).isTrue();
+            TransactionSynchronizationManager.getSynchronizations().forEach(sync -> sync.savepointRollback(point));
+            session.doWork(connection -> connection.rollback(point));
+            assertThat(physicalLocks()).isEqualTo(1);
+            assertThat(fence.tryLock(afterPoint)).isTrue();
+            assertThat(physicalLocks()).isEqualTo(2);
+            session.doWork(connection -> connection.releaseSavepoint(point));
+        });
+    }
+
     @Test void sameTransactionReusesOnlySuccessfullyAcquiredSameUserLock() {
         UUID first = UUID.randomUUID(), second = UUID.randomUUID();
         tx.executeWithoutResult(status -> {

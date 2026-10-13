@@ -35,6 +35,7 @@ import java.util.UUID;
 
 import com.java.bukae.common.notification.SlackWebhookService;
 import com.java.bukae.common.constants.MdcConstants;
+import com.java.bukae.project.admission.PublicAdmissionBusyException;
 
 /**
  * [전역 예외 처리 핸들러]
@@ -66,6 +67,18 @@ public class GlobalExceptionHandler {
 
         @Value("${app.alert.include-request-payload:false}")
         private boolean includeRequestPayloadInSlackAlert;
+
+        @ExceptionHandler(PublicAdmissionBusyException.class)
+        public ResponseEntity<ErrorResponse> handlePublicAdmissionBusy(
+                        PublicAdmissionBusyException ex, HttpServletRequest request) {
+                log.warn("[접수 대기] TraceId: {}, URL: {}", getTraceId(), request.getRequestURI());
+                ErrorCode code = ErrorCode.PUBLIC_ADMISSION_BUSY;
+                ResponseEntity<ErrorResponse> response = createErrorResponseEntity(
+                                code.getStatus(), code.getCode(), code.getMessage(), request);
+                return ResponseEntity.status(response.getStatusCode())
+                                .header("Retry-After", "1")
+                                .body(response.getBody());
+        }
 
         /**
          * [Custom Business Exception]

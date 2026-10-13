@@ -9,6 +9,7 @@ import com.java.bukae.project.dto.response.ReferencePromptResponse;
 import com.java.bukae.project.dto.response.ReferenceArtifactUseResponse;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.service.ReferenceIntelligenceService;
+import com.java.bukae.project.admission.PublicAdmissionCoordinator;
 import com.java.bukae.security.principal.UserPrincipal;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +32,7 @@ import java.util.UUID;
 public class ReferenceIntelligenceController {
 
     private final ReferenceIntelligenceService referenceIntelligenceService;
+    private final PublicAdmissionCoordinator admissionCoordinator;
 
     @PostMapping
     public ResponseEntity<ReferenceAnalysisResponse> createIndividual(
@@ -38,7 +40,8 @@ public class ReferenceIntelligenceController {
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody CreateReferenceAnalysisRequest request
     ) {
-        return ResponseEntity.ok(referenceIntelligenceService.createIndividual(principal.getId(), request, idempotencyKey));
+        return ResponseEntity.ok(admissionCoordinator.admit(principal.getId(), "REFERENCE_ANALYSIS", idempotencyKey, request,
+                () -> referenceIntelligenceService.createIndividual(principal.getId(), request, idempotencyKey)));
     }
 
     @GetMapping("/{referenceAnalysisId}")
