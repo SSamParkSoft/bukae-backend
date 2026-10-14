@@ -110,7 +110,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
                     """).setParameter("payload", payload)
                     .setParameter("id", completed.getReferenceAnalysisId()).executeUpdate();
             entityManager.clear();
-            assertThat(projectRepository.findCombinedHistory(userId, null, "NEWEST", false,
+            assertThat(findCombinedHistory(userId, null, "NEWEST", false,
                     LocalDateTime.of(2026, 10, 14, 0, 0), PageRequest.of(0, 20)).getContent())
                     .extracting(CombinedHistoryRowProjection::getReferenceAnalysisId)
                     .containsExactly(nonterminal.getReferenceAnalysisId());
@@ -120,7 +120,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
                 WHERE reference_analysis_id = :id
                 """).setParameter("id", completed.getReferenceAnalysisId()).executeUpdate();
         entityManager.clear();
-        assertThat(projectRepository.findCombinedHistory(userId, null, "NEWEST", false,
+        assertThat(findCombinedHistory(userId, null, "NEWEST", false,
                 LocalDateTime.of(2026, 10, 14, 0, 0), PageRequest.of(0, 20)).getContent())
                 .extracting(CombinedHistoryRowProjection::getReferenceAnalysisId)
                 .containsExactlyInAnyOrder(completed.getReferenceAnalysisId(), nonterminal.getReferenceAnalysisId());
@@ -142,6 +142,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
         verify(repository).findCombinedHistoryPage(userId, null, "NEWEST", null, null, false, now, 20, 40);
         verify(repository).findCombinedHistory(userId, null, "NEWEST", false, now, PageRequest.of(2, 20));
         verify(repository).findCombinedHistory(userId, null, "NEWEST", null, null, false, now, PageRequest.of(2, 20));
+        verify(repository).findCombinedHistoryFallback(userId, null, "NEWEST", null, null, false, now, PageRequest.of(2, 20));
         org.mockito.Mockito.verifyNoMoreInteractions(repository);
     }
 
@@ -171,7 +172,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
                 for (boolean filtered : List.of(false, true)) {
                     for (int pageIndex = 0; pageIndex <= total / 20 + 1; pageIndex++) {
                         statistics.clear();
-                        Slice<CombinedHistoryRowProjection> page = projectRepository.findCombinedHistory(
+                        Slice<CombinedHistoryRowProjection> page = findCombinedHistory(
                                 userId, filtered ? "YOUTUBE" : null, direction,
                                 filtered ? category.getCategoryId() : null, null, false, now,
                                 PageRequest.of(pageIndex, 20));
@@ -222,7 +223,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
                 .extracting(ReferenceAnalysis::getReferenceAnalysisId)
                 .containsExactlyInAnyOrder(completedV3.getReferenceAnalysisId(), nonterminal.getReferenceAnalysisId());
 
-        Slice<CombinedHistoryRowProjection> combined = projectRepository.findCombinedHistory(
+        Slice<CombinedHistoryRowProjection> combined = findCombinedHistory(
                 userId, null, "NEWEST", false,
                 LocalDateTime.of(2026, 8, 1, 0, 0), PageRequest.of(0, 20));
         assertThat(combined.hasNext()).isFalse();
@@ -264,7 +265,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
                 .extracting(ReferenceAnalysis::getReferenceAnalysisId)
                 .containsExactlyInAnyOrder(valid.getReferenceAnalysisId(), nonterminal.getReferenceAnalysisId());
 
-        Slice<CombinedHistoryRowProjection> combined = projectRepository.findCombinedHistory(
+        Slice<CombinedHistoryRowProjection> combined = findCombinedHistory(
                 userId, null, "NEWEST", false,
                 LocalDateTime.of(2026, 8, 1, 0, 0), PageRequest.of(0, 20));
         assertThat(combined.hasNext()).isFalse();
@@ -451,7 +452,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
                 .executeUpdate();
         entityManager.clear();
 
-        Slice<CombinedHistoryRowProjection> page = projectRepository.findCombinedHistory(
+        Slice<CombinedHistoryRowProjection> page = findCombinedHistory(
                 userId,
                 null,
                 "NEWEST",
@@ -465,7 +466,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
         assertThat(newestReference.getItemType()).isEqualTo("REFERENCE");
         assertThat(newestReference.getReferenceAnalysisId()).isEqualTo(otherReference.getReferenceAnalysisId());
 
-        Slice<CombinedHistoryRowProjection> secondPage = projectRepository.findCombinedHistory(
+        Slice<CombinedHistoryRowProjection> secondPage = findCombinedHistory(
                 userId,
                 null,
                 "NEWEST",
@@ -479,7 +480,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
         assertThat(referenceRow.getCategoryIds())
                 .containsExactlyInAnyOrder(firstCategory.getCategoryId(), secondCategory.getCategoryId());
 
-        Slice<CombinedHistoryRowProjection> youtubeOnly = projectRepository.findCombinedHistory(
+        Slice<CombinedHistoryRowProjection> youtubeOnly = findCombinedHistory(
                 userId,
                 "YOUTUBE",
                 "OLDEST",
@@ -491,14 +492,14 @@ class CombinedHistoryQueryRepositoryPostgresTest {
                 .extracting(CombinedHistoryRowProjection::getItemType)
                 .containsExactly("PROJECT", "REFERENCE");
 
-        Slice<CombinedHistoryRowProjection> referencePage = projectRepository.findCombinedHistory(
+        Slice<CombinedHistoryRowProjection> referencePage = findCombinedHistory(
                 userId, null, "NEWEST", null, "REFERENCE", false,
                 LocalDateTime.of(2026, 8, 1, 0, 0), PageRequest.of(0, 1));
         assertThat(referencePage.hasNext()).isTrue();
         assertThat(referencePage.getContent()).singleElement()
                 .extracting(CombinedHistoryRowProjection::getItemType).isEqualTo("REFERENCE");
 
-        Slice<CombinedHistoryRowProjection> filteredReferencePage = projectRepository.findCombinedHistory(
+        Slice<CombinedHistoryRowProjection> filteredReferencePage = findCombinedHistory(
                 userId, "YOUTUBE", "NEWEST", firstCategory.getCategoryId(), "REFERENCE", false,
                 LocalDateTime.of(2026, 8, 1, 0, 0), PageRequest.of(0, 20));
         assertThat(filteredReferencePage.hasNext()).isFalse();
@@ -506,7 +507,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
                 .extracting(CombinedHistoryRowProjection::getReferenceAnalysisId)
                 .isEqualTo(reference.getReferenceAnalysisId());
 
-        Slice<CombinedHistoryRowProjection> filteredProjectPage = projectRepository.findCombinedHistory(
+        Slice<CombinedHistoryRowProjection> filteredProjectPage = findCombinedHistory(
                 userId, "YOUTUBE", "NEWEST", firstCategory.getCategoryId(), "PROJECT", false,
                 LocalDateTime.of(2026, 8, 1, 0, 0), PageRequest.of(0, 20));
         assertThat(filteredProjectPage.hasNext()).isFalse();
@@ -530,7 +531,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
         for (String direction : List.of("NEWEST", "OLDEST")) {
             List<UUID> pagedIds = new ArrayList<>();
             for (int pageIndex = 0; pageIndex < 4; pageIndex++) {
-                Slice<CombinedHistoryRowProjection> single = projectRepository.findCombinedHistory(
+                Slice<CombinedHistoryRowProjection> single = findCombinedHistory(
                         userId, null, direction, false, LocalDateTime.of(2026, 8, 1, 0, 0),
                         PageRequest.of(pageIndex, 1));
                 assertThat(single.hasNext()).isEqualTo(pageIndex < 3);
@@ -542,7 +543,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
                             reference.getReferenceAnalysisId(), project.getProjectId())
                     : List.of(project.getProjectId(), reference.getReferenceAnalysisId(),
                             common.getCommonAnalysisId(), otherReference.getReferenceAnalysisId()));
-            Slice<CombinedHistoryRowProjection> beyondLast = projectRepository.findCombinedHistory(
+            Slice<CombinedHistoryRowProjection> beyondLast = findCombinedHistory(
                     userId, null, direction, false, LocalDateTime.of(2026, 8, 1, 0, 0),
                     PageRequest.of(4, 1));
             assertThat(beyondLast.getContent()).isEmpty();
@@ -595,7 +596,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
         entityManager.clear();
 
         for (int pageIndex = 0; pageIndex < 3; pageIndex++) {
-            Slice<CombinedHistoryRowProjection> page = projectRepository.findCombinedHistory(
+            Slice<CombinedHistoryRowProjection> page = findCombinedHistory(
                     userId, "INSTAGRAM", "NEWEST", category.getCategoryId(), "COMMON", false,
                     LocalDateTime.of(2026, 8, 1, 0, 0), PageRequest.of(pageIndex, 1));
             assertThat(page.hasNext()).isEqualTo(pageIndex == 0);
@@ -641,7 +642,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
                         HistoryItemType.REFERENCE, second.getReferenceAnalysisId())));
         entityManager.clear();
 
-        Slice<CombinedHistoryRowProjection> derived = projectRepository.findCombinedHistory(
+        Slice<CombinedHistoryRowProjection> derived = findCombinedHistory(
                 userId, null, "NEWEST", category.getCategoryId(), "COMMON", false,
                 LocalDateTime.of(2026, 9, 22, 0, 0), PageRequest.of(0, 20));
         assertThat(derived.hasNext()).isFalse();
@@ -653,7 +654,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
         commonReferenceAnalysisRepository.saveAndFlush(loaded);
         entityManager.clear();
 
-        Slice<CombinedHistoryRowProjection> overridden = projectRepository.findCombinedHistory(
+        Slice<CombinedHistoryRowProjection> overridden = findCombinedHistory(
                 userId, null, "NEWEST", null, "COMMON", false,
                 LocalDateTime.of(2026, 9, 22, 0, 0), PageRequest.of(0, 20));
         assertThat(overridden.hasNext()).isFalse();
@@ -661,7 +662,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
             assertThat(row.getCommonCategoryIds()).isEmpty();
             assertThat(row.getCommonMemo()).isEqualTo("common memo");
         });
-        Slice<CombinedHistoryRowProjection> noLongerMatching = projectRepository.findCombinedHistory(
+        Slice<CombinedHistoryRowProjection> noLongerMatching = findCombinedHistory(
                 userId, null, "NEWEST", category.getCategoryId(), "COMMON", false,
                 LocalDateTime.of(2026, 9, 22, 0, 0), PageRequest.of(0, 20));
         assertThat(noLongerMatching.getContent()).isEmpty();
@@ -686,7 +687,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
                 CommonReferenceAnalysisLineage.of(common.getCommonAnalysisId(), 0, secondSourceId, HistoryItemType.REFERENCE, second.getReferenceAnalysisId()),
                 CommonReferenceAnalysisLineage.of(common.getCommonAnalysisId(), 1, firstSourceId, HistoryItemType.REFERENCE, first.getReferenceAnalysisId())));
 
-        Slice<CombinedHistoryRowProjection> page = projectRepository.findCombinedHistory(
+        Slice<CombinedHistoryRowProjection> page = findCombinedHistory(
                 userId, "INSTAGRAM", "NEWEST", null, false,
                 LocalDateTime.of(2026, 8, 1, 0, 0), PageRequest.of(0, 20));
 
@@ -749,12 +750,12 @@ class CombinedHistoryQueryRepositoryPostgresTest {
         }
         entityManager.clear();
 
-        Slice<CombinedHistoryRowProjection> page = projectRepository.findCombinedHistory(
+        Slice<CombinedHistoryRowProjection> page = findCombinedHistory(
                 userId, "YOUTUBE", "NEWEST", null, false,
                 LocalDateTime.of(2026, 8, 1, 0, 0), PageRequest.of(0, 20));
 
         assertThat(page.getContent()).hasSize(3);
-        Slice<CombinedHistoryRowProjection> basic = projectRepository.findCombinedHistory(
+        Slice<CombinedHistoryRowProjection> basic = findCombinedHistory(
                 userId, null, "NEWEST", null, false,
                 LocalDateTime.of(2026, 8, 1, 0, 0), PageRequest.of(0, 20));
         assertThat(basic.getContent()).extracting(CombinedHistoryRowProjection::getItemId)
@@ -772,7 +773,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
         assertThat(page.getContent()).extracting(CombinedHistoryRowProjection::getItemId)
                 .doesNotContain(foreignIdeation.getCommonAnalysisId());
 
-        Slice<CombinedHistoryRowProjection> categoryPage = projectRepository.findCombinedHistory(
+        Slice<CombinedHistoryRowProjection> categoryPage = findCombinedHistory(
                 userId, "YOUTUBE", "NEWEST", category.getCategoryId(), false,
                 LocalDateTime.of(2026, 8, 1, 0, 0), PageRequest.of(0, 20));
         assertThat(categoryPage.hasNext()).isFalse();
@@ -810,7 +811,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
                 WHERE reference_analysis_id = :id
                 """).setParameter("id", invalid.getReferenceAnalysisId()).executeUpdate();
         entityManager.clear();
-        Slice<CombinedHistoryRowProjection> page = projectRepository.findCombinedHistory(
+        Slice<CombinedHistoryRowProjection> page = findCombinedHistory(
                 userId, null, "NEWEST", null, "COMMON", false,
                 LocalDateTime.of(2026, 8, 1, 0, 0), PageRequest.of(0, 1));
         assertThat(page.getContent()).singleElement().satisfies(row -> {
@@ -852,7 +853,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
                 CommonReferenceAnalysisLineage.of(common.getCommonAnalysisId(), 3, valid.getSourceId(),
                         HistoryItemType.REFERENCE, valid.getReferenceAnalysisId())));
         entityManager.clear();
-        Slice<CombinedHistoryRowProjection> page = projectRepository.findCombinedHistory(
+        Slice<CombinedHistoryRowProjection> page = findCombinedHistory(
                 userId, null, "NEWEST", null, "COMMON", false,
                 LocalDateTime.of(2026, 8, 1, 0, 0), PageRequest.of(0, 20));
         assertThat(page.getContent()).singleElement().satisfies(row -> {
@@ -931,4 +932,18 @@ class CombinedHistoryQueryRepositoryPostgresTest {
                 name);
         return referenceCategoryRepository.saveAndFlush(category);
     }
+    // Existing tests deliberately exercise fallback within their uncommitted write fixture transaction.
+    private Slice<CombinedHistoryRowProjection> findCombinedHistory(UUID userId, String platform, String sort,
+            boolean enforcement, LocalDateTime now, org.springframework.data.domain.Pageable pageable) {
+        return findCombinedHistory(userId, platform, sort, null, null, enforcement, now, pageable);
+    }
+    private Slice<CombinedHistoryRowProjection> findCombinedHistory(UUID userId, String platform, String sort,
+            UUID category, boolean enforcement, LocalDateTime now, org.springframework.data.domain.Pageable pageable) {
+        return findCombinedHistory(userId, platform, sort, category, null, enforcement, now, pageable);
+    }
+    private Slice<CombinedHistoryRowProjection> findCombinedHistory(UUID userId, String platform, String sort,
+            UUID category, String itemType, boolean enforcement, LocalDateTime now, org.springframework.data.domain.Pageable pageable) {
+        return projectRepository.findCombinedHistoryFallback(userId, platform, sort, category, itemType, enforcement, now, pageable);
+    }
+
 }

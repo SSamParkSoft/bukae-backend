@@ -623,18 +623,32 @@ class Runner:
         with self.lock:
             statuses = Counter(r['status'] for r in self.records)
             pending = sum(not verified_terminal(r) for r in self.records)
+            limits = {'history': 2000, 'poll': 2000, 'admission_reference': 5000,
+                      'admission_ideation': 5000, 'payment_confirm': 5000}
             metrics = {}
             for group, samples in self.stats.items():
                 if group.startswith('completion_'):
                     metrics[group] = {'n': len(samples), 'latency_ms': percentiles(samples)}
                     continue
                 successful = [s['latency_ms'] for s in samples if s['valid']]
+                total = len(samples)
+                within_timeout = sum(s['valid'] and s['latency_ms'] <= TIMEOUT * 1000 for s in samples)
+                limit = limits.get(group)
+                slo_count = sum(s['valid'] and s['latency_ms'] <= limit for s in samples) if limit is not None else None
+                observed_elapsed = percentiles([s['latency_ms'] for s in samples])
+                observed_elapsed.update(
+                    measurement='observed_elapsed_including_censored_timeouts',
+                    timeout_censored_count=sum(s['error'] == 'TimeoutError' for s in samples))
                 metrics[group] = {'n': len(samples), 'successful': len(successful),
+                    'total_attempts': total,
+                    'valid_within_timeout': {'count': within_timeout,
+                        'percent': 100 * within_timeout / total if total else None, 'timeout_ms': TIMEOUT * 1000},
+                    'slo': {'count': slo_count, 'percent': 100 * slo_count / total if total else None,
+                        'limit_ms': limit, 'provisional': group == 'payment_confirm'} if limit is not None else None,
                     'status_counts': dict(Counter(str(s['status']) for s in samples)),
                     'error_counts': dict(Counter(s['error'] or 'invalid_response' for s in samples if not s['valid'])),
-                    'latency_ms': percentiles(successful)}
-            limits = {'history': 2000, 'poll': 2000, 'admission_reference': 5000,
-                      'admission_ideation': 5000, 'payment_confirm': 5000}
+                    'latency_ms': percentiles(successful), 'successful_latency_ms': percentiles(successful),
+                    'observed_elapsed_all_attempts_ms': observed_elapsed}
             checks = {group: {'p95_limit_ms': limit, 'provisional': group == 'payment_confirm',
                 'passed': (metrics.get(group, {}).get('latency_ms', {}).get('p95') is not None
                     and metrics[group]['latency_ms']['p95'] <= limit
@@ -657,6 +671,8 @@ class Runner:
                 'completion_measurement': ('recovery_start_to_validated_business_success_observed' if self.mode == 'recovery'
                                            else 'first_POST_start_to_validated_business_success_observed'),
                 'completion_slo_ms': None, 'status_counts': dict(statuses), 'completed': success,
+                'verified_terminal_status_counts': dict(Counter(r['status'] for r in self.records
+                    if r['status'] in ('COMPLETED', 'FAILED', 'PAID') and verified_terminal(r))),
                 'pending_or_unknown': pending, 'workflow_drain_requires_temporal_confirmation': True,
                 'owned_api_business_terminal': pending == 0,
                 'minimum_history_rounds_per_account': min(self.history_rounds.values(), default=0),

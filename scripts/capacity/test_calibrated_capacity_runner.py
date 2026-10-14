@@ -354,5 +354,86 @@ lock.close()
         self.assertEqual(m.admission_class(outcome(429, {'code': 'RATE_LIMITED'})), 'retryable')
         self.assertEqual(m.admission_class(outcome(503)), 'retryable')
 
+    def test_summary_reports_all_attempt_denominators_and_timeout_censoring(self):
+        runner = self.runner([])
+        runner.stats['history'] = [
+            dict(outcome(200, valid=True), latency_ms=2000),
+            dict(outcome(200, valid=True), latency_ms=3000),
+            dict(outcome(200, valid=True), latency_ms=15001),
+            dict(outcome(503), latency_ms=100),
+            dict(outcome(), latency_ms=16000, error='TimeoutError'),
+        ]
+        summary = runner.summary()
+        metric = summary['metrics']['history']
+        self.assertEqual(metric['total_attempts'], 5)
+        self.assertEqual(metric['successful'], 3)
+        self.assertEqual(metric['valid_within_timeout'],
+                         dict(count=2, percent=40, timeout_ms=15000))
+        self.assertEqual(metric['slo'],
+                         dict(count=1, percent=20, limit_ms=2000, provisional=False))
+        self.assertEqual(metric['successful_latency_ms'], metric['latency_ms'])
+        self.assertEqual(metric['latency_ms']['p50'], 3000)
+        self.assertEqual(metric['latency_ms']['p95'], 15001)
+        elapsed = metric['observed_elapsed_all_attempts_ms']
+        self.assertEqual(elapsed['p50'], 3000)
+        self.assertEqual(elapsed['p95'], 16000)
+        self.assertEqual(elapsed['timeout_censored_count'], 1)
+        self.assertEqual(elapsed['measurement'], 'observed_elapsed_including_censored_timeouts')
+        self.assertFalse(summary['checks']['history']['passed'])
+        self.assertEqual(summary['verified_terminal_status_counts'], {})
+        self.assertEqual(summary['pending_or_unknown'], 1)
+
+    def test_summary_slo_limits_are_inclusive_and_confirm_is_provisional(self):
+        runner = self.runner([])
+        for group, limit in [('poll', 2000), ('admission_reference', 5000),
+                             ('admission_ideation', 5000), ('payment_confirm', 5000)]:
+            runner.stats[group] = [dict(outcome(200, valid=True), latency_ms=limit),
+                                   dict(outcome(200, valid=True), latency_ms=limit + 1)]
+            metric = runner.summary()['metrics'][group]
+            self.assertEqual(metric['slo'], dict(count=1, percent=50, limit_ms=limit,
+                                               provisional=group == 'payment_confirm'))
+        runner.stats['payment_checkout'] = [dict(outcome(201, valid=True), latency_ms=15000)]
+        metric = runner.summary()['metrics']['payment_checkout']
+        self.assertIsNone(metric['slo'])
+        self.assertEqual(metric['valid_within_timeout']['count'], 1)
+        runner.stats['history'] = []
+        metric = runner.summary()['metrics']['history']
+        self.assertIsNone(metric['slo']['percent'])
+        self.assertIsNone(metric['valid_within_timeout']['percent'])
+        self.assertIsNone(metric['observed_elapsed_all_attempts_ms']['p95'])
+        runner.stats['completion_reference'] = [17000]
+        self.assertEqual(runner.summary()['metrics']['completion_reference'],
+                         dict(n=1, latency_ms=m.percentiles([17000])))
+
+    def test_summary_verified_terminal_counts_require_existing_proof(self):
+        runner = self.runner([])
+        runner.records = [
+            dict(status='COMPLETED', validatedResult=True, persistedTerminalStatus='COMPLETED'),
+            dict(status='COMPLETED', persistedTerminalStatus='COMPLETED'),
+            dict(status='FAILED', persistedTerminalStatus='FAILED'),
+            dict(status='FAILED'), dict(status='UNKNOWN_ADMISSION'), dict(status='PAID'),
+            dict(status='CONTRACT_FAILURE', persistedTerminalStatus='COMPLETED'),
+            dict(status='REJECTED'), dict(status='PAYMENT_FAILED'),
+        ]
+        summary = runner.summary()
+        self.assertEqual(summary['verified_terminal_status_counts'],
+                         dict(COMPLETED=1, FAILED=1, PAID=1))
+        self.assertEqual(summary['pending_or_unknown'], 3)
+        self.assertEqual(summary['completed'], 2)
+        self.assertFalse(summary['owned_api_business_terminal'])
+
+    def test_payment_client_exception_does_not_report_verified_business_failure(self):
+        runner = self.runner([])
+        runner.accounts[0]['kind'] = runner.records[0]['kind'] = 'payment'
+        class BrokenProvider:
+            def run_payment(self, adapter, user, run_id):
+                raise RuntimeError('client failure before provider outcome')
+        runner.provider = BrokenProvider()
+        runner.payment(0)
+        self.assertEqual(runner.records[0]['status'], 'PAYMENT_FAILED')
+        self.assertEqual(runner.summary()['verified_terminal_status_counts'], {})
+        # Compatibility predicate remains unchanged; this is reporting only.
+        self.assertTrue(runner.summary()['owned_api_business_terminal'])
+
 if __name__ == '__main__':
     unittest.main()

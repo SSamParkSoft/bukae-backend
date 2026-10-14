@@ -1,6 +1,12 @@
 package com.java.bukae.project.service;
 
 import com.java.bukae.config.JpaConfig;
+import com.java.bukae.project.ReferenceAnalysisV2Fixture;
+import com.java.bukae.project.repository.CombinedHistoryRowProjection;
+import org.springframework.data.domain.PageRequest;
+import jakarta.persistence.EntityManager;
+import java.util.ArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 import com.java.bukae.project.dto.response.ProjectHistoryItemResponse;
 import com.java.bukae.project.entity.CommonReferenceAnalysis;
 import com.java.bukae.project.entity.CommonReferenceAnalysisLineage;
@@ -96,6 +102,7 @@ class HistoryConnectionBoundaryPostgresTest {
     @Autowired ReferenceCategoryRepository categories;
     @Autowired PlatformTransactionManager transactions;
     @Autowired EntityManagerFactory entityManagerFactory;
+    @Autowired EntityManager entityManager;
     @Autowired DataSource dataSource;
     @MockitoSpyBean CommonReferenceThumbnailAssembler assembler;
     @MockitoSpyBean ProjectHistoryItemMapper projectMapper;
@@ -111,7 +118,7 @@ class HistoryConnectionBoundaryPostgresTest {
     }
 
     @Test
-    void scalarHistorySelectIsAutocommitAndReturnsConnectionBeforePresentationMapping() throws SQLException {
+    void scalarHistorySnapshotReturnsConnectionBeforePresentationMapping() throws SQLException {
         UUID userId = new TransactionTemplate(transactions).execute(status -> {
             UUID id = user();
             ReferenceAnalysis first = reference(id, "first");
@@ -146,8 +153,8 @@ class HistoryConnectionBoundaryPostgresTest {
         assertThat(page.items().stream().filter(item -> item.common() != null).findFirst().orElseThrow()
                 .common().selectedReferences()).hasSize(2);
         assertThat(mapped).hasValue(1);
-        assertThat(observed.historySelects).hasValue(1);
-        assertThat(statistics.getPrepareStatementCount()).isEqualTo(1);
+        assertThat(observed.historySelects).hasValue(5);
+        assertThat(statistics.getPrepareStatementCount()).isEqualTo(6);
         assertThat(pool.getHikariPoolMXBean().getActiveConnections()).isZero();
     }
 
@@ -188,6 +195,96 @@ class HistoryConnectionBoundaryPostgresTest {
         assertThat(dataSource.unwrap(HikariDataSource.class).getHikariPoolMXBean().getActiveConnections()).isZero();
     }
 
+    @Test
+    void splitMatchesFallbackAllColumnsForCommittedMixedOwnershipAndRawCategories() throws Exception {
+        UUID userId = new TransactionTemplate(transactions).execute(status -> {
+            UUID id = user();
+            ReferenceCategory category = categories.saveAndFlush(ReferenceCategory.create(id, "mixed", "mixed"));
+            ReferenceAnalysis valid = references.saveAndFlush(ReferenceAnalysis.create(id, UUID.randomUUID(),
+                    "https://youtu.be/valid", "YOUTUBE", "valid", "valid", null, "mixed-valid", Set.of(category)));
+            ReferenceAnalysis invalid = ReferenceAnalysis.create(id, UUID.randomUUID(), "https://youtu.be/invalid",
+                    "YOUTUBE", "invalid", "invalid", null, "mixed-invalid", Set.of());
+            invalid.authorizeMetadata(1.5, List.of());invalid.markPersisting();invalid.complete(ReferenceAnalysisV2Fixture.result());
+            references.saveAndFlush(invalid);
+            ReferenceAnalysis foreign = reference(user(), "foreign");
+            CommonReferenceAnalysis common = commons.saveAndFlush(CommonReferenceAnalysis.create(id,
+                    List.of(valid.getSourceId(), invalid.getSourceId(), foreign.getSourceId()), "mixed", "mixed-common"));
+            lineage.saveAllAndFlush(List.of(
+                    CommonReferenceAnalysisLineage.of(common.getCommonAnalysisId(), 0, valid.getSourceId(), HistoryItemType.REFERENCE, valid.getReferenceAnalysisId()),
+                    CommonReferenceAnalysisLineage.of(common.getCommonAnalysisId(), 1, invalid.getSourceId(), HistoryItemType.REFERENCE, invalid.getReferenceAnalysisId()),
+                    CommonReferenceAnalysisLineage.of(common.getCommonAnalysisId(), 2, foreign.getSourceId(), HistoryItemType.REFERENCE, foreign.getReferenceAnalysisId())));
+            CommonReferenceAnalysis custom = CommonReferenceAnalysis.createReferenceIdeation(id, List.of(valid.getSourceId()), "mixed-custom");
+            custom.replaceCategories(Set.of());commons.saveAndFlush(custom);
+            lineage.saveAndFlush(CommonReferenceAnalysisLineage.of(custom.getCommonAnalysisId(),0,valid.getSourceId(),HistoryItemType.REFERENCE,valid.getReferenceAnalysisId()));
+            Project project = Project.create(id,"mixed-project");project.updateStatus(ProjectStatus.COMPLETED,ProjectCurrentStep.RESULT);
+            UUID generation=UUID.randomUUID();project.captureRetentionSnapshot(generation,ProjectPlatformType.YOUTUBE,generation,
+                    ProjectRetentionPlan.BETA,LocalDateTime.of(2026,10,1,0,0),LocalDateTime.of(2026,11,1,0,0));
+            project.replaceReferenceCategories(Set.of(category));projects.saveAndFlush(project);
+            entityManager.createNativeQuery("ALTER TABLE reference_analyses ALTER COLUMN source_url DROP NOT NULL").executeUpdate();
+            entityManager.createNativeQuery("UPDATE reference_analyses SET source_url=NULL WHERE reference_analysis_id=:id")
+                    .setParameter("id",invalid.getReferenceAnalysisId()).executeUpdate();
+            return id;
+        });
+        LocalDateTime now=LocalDateTime.of(2026,10,14,0,0);
+        for(String sort:List.of("NEWEST","OLDEST")) for(int size:List.of(1,2,3,20)) {
+            var pageable=PageRequest.of(0,size);
+            var fast=projects.findCombinedHistory(userId,null,sort,false,now,pageable);
+            var full=projects.findCombinedHistoryFallback(userId,null,sort,null,null,false,now,pageable);
+            assertThat(columns(fast.getContent())).isEqualTo(columns(full.getContent()));
+            assertThat(fast.hasNext()).isEqualTo(full.hasNext());
+        }
+        var rows=projects.findCombinedHistory(userId,null,"NEWEST",false,now,PageRequest.of(0,20)).getContent();
+        assertThat(rows).extracting(CombinedHistoryRowProjection::getItemType).contains("PROJECT","REFERENCE","COMMON");
+        assertThat(rows.stream().filter(row->row.getCommonPresentationSourceIds()!=null).toList())
+                .anySatisfy(row->{assertThat(row.getCommonPresentationSourceIds()).hasSize(2);
+                    assertThat(row.getCommonSourceIds()).hasSize(1);assertThat(row.getCommonPresentationSourceUrls()).containsNull();});
+    }
+
+    @Test
+    void firstPageUsesNewSnapshotTransactionAndBoundaryLookahead() {
+        LocalDateTime now = LocalDateTime.of(2026,10,14,0,0);
+        for (int total : List.of(0,20,21,40,41)) {
+            UUID userId = new TransactionTemplate(transactions).execute(status -> {
+                UUID id=user();
+                for(int index=0;index<total;index++) reference(id,"boundary-"+index);
+                return id;
+            });
+            new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                assertThat(entityManager.createNativeQuery("SELECT current_setting('transaction_isolation')")
+                        .getSingleResult()).isEqualTo("read committed");
+                var fast=projects.findCombinedHistory(userId,null,"NEWEST",false,now,PageRequest.of(0,20));
+                assertThat(fast.getContent()).hasSize(Math.min(20,total));
+                assertThat(fast.hasNext()).isEqualTo(total>20);
+                assertThat(entityManager.createNativeQuery("SELECT current_setting('transaction_isolation')")
+                        .getSingleResult()).isEqualTo("read committed");
+            });
+        }
+    }
+
+    @Test
+    void splitSnapshotSurvivesCommittedWriterBetweenKeysAndHydration() throws Exception {
+        UUID userId=new TransactionTemplate(transactions).execute(status->{UUID id=user();reference(id,"before");return id;});
+        HistoryDataSource observed=(HistoryDataSource)dataSource;
+        observed.beforeHydration.set(()->{
+            try(var c=dataSource.getConnection();var s=c.prepareStatement("UPDATE reference_analyses SET title='after' WHERE user_id=?")) {
+                assertThat(c.getAutoCommit()).isTrue();s.setObject(1,userId);assertThat(s.executeUpdate()).isEqualTo(1);
+            } catch(SQLException failure){throw new IllegalStateException(failure);}
+        });
+        var page=projects.findCombinedHistory(userId,null,"NEWEST",false,LocalDateTime.of(2026,10,14,0,0),PageRequest.of(0,20));
+        assertThat(page.getContent()).extracting(CombinedHistoryRowProjection::getReferenceTitle).containsExactly("before");
+        assertThat(observed.beforeHydration).hasValue(null);
+        var fresh=projects.findCombinedHistory(userId,null,"NEWEST",false,LocalDateTime.of(2026,10,14,0,0),PageRequest.of(0,20));
+        assertThat(fresh.getContent()).extracting(CombinedHistoryRowProjection::getReferenceTitle).containsExactly("after");
+    }
+
+    private List<List<Object>> columns(List<CombinedHistoryRowProjection> rows) throws Exception {
+        var getters=java.util.Arrays.stream(CombinedHistoryRowProjection.class.getMethods())
+                .sorted(java.util.Comparator.comparing(java.lang.reflect.Method::getName)).toList();
+        List<List<Object>> result=new ArrayList<>();
+        for(var row:rows){List<Object> values=new ArrayList<>();for(var getter:getters){Object value=getter.invoke(row);
+            values.add(value instanceof Object[] array ? java.util.Arrays.asList(array) : value);}result.add(values);}return result;
+    }
+
     private UUID user() {
         String key = UUID.randomUUID().toString();
         return users.saveAndFlush(User.builder().email("history-connection-" + key + "@example.com")
@@ -215,16 +312,28 @@ class HistoryConnectionBoundaryPostgresTest {
 
     static class HistoryDataSource extends DelegatingDataSource {
         final AtomicInteger historySelects = new AtomicInteger();
+        final AtomicReference<Runnable> beforeHydration = new AtomicReference<>();
         HistoryDataSource(DataSource source) { super(source); }
         @Override public Connection getConnection() throws SQLException {
             Connection connection = super.getConnection();
             return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class[]{Connection.class},
                     (proxy, method, args) -> {
                         if (method.getName().equals("prepareStatement") && args[0] instanceof String sql
-                                && sql.contains("candidate_keys AS MATERIALIZED")) {
-                            assertThat(connection.getAutoCommit()).isTrue();
-                            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+                                && (sql.contains("WITH eligible_keys(") || sql.contains("WITH paged_keys AS MATERIALIZED"))) {
+                            assertThat(connection.getAutoCommit()).isFalse();
+                            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+                            assertThat(TransactionSynchronizationManager.isCurrentTransactionReadOnly()).isTrue();
+                            try (var check = connection.createStatement(); var mode = check.executeQuery(
+                                    "SELECT current_setting('transaction_isolation'), current_setting('transaction_read_only')")) {
+                                mode.next();
+                                assertThat(mode.getString(1)).isEqualTo("repeatable read");
+                                assertThat(mode.getString(2)).isEqualTo("on");
+                            }
                             historySelects.incrementAndGet();
+                            if (sql.contains("WITH paged_keys AS MATERIALIZED")) {
+                                Runnable writer = beforeHydration.getAndSet(null);
+                                if (writer != null) writer.run();
+                            }
                         }
                         try { return method.invoke(connection, args); }
                         catch (InvocationTargetException exception) { throw exception.getCause(); }
