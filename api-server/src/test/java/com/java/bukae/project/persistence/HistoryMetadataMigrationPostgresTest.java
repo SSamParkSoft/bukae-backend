@@ -12,13 +12,93 @@ import java.sql.DriverManager;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Tag("postgres")
 @Testcontainers(disabledWithoutDocker = true)
 class HistoryMetadataMigrationPostgresTest {
 
     @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17.6-alpine");
+
+    @Test
+    void resultSchemaVersionMigrationPreservesLegacyRowsAndTracksRawWrites() throws Exception {
+        try (var connection = DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+             var statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE reference_analyses (id integer PRIMARY KEY, result_payload jsonb)");
+            try {
+                statement.executeUpdate("""
+                        INSERT INTO reference_analyses VALUES
+                        (1, '{"schemaVersion":"reference_analysis.v3"}'),
+                        (2, '{"schemaVersion":"reference_analysis.v2"}'),
+                        (3, '{}'), (4, NULL), (5, 'null'), (6, '42'), (7, '[]'),
+                        (8, '{"schemaVersion":null}'), (9, '{"schemaVersion":3}'),
+                        (10, '{"schemaVersion":{"bad":true}}'), (11, '"scalar"')
+                        """);
+                String migration = Files.readString(Path.of(
+                        "../ops/database/2026-10-14-reference-result-schema-version.sql"));
+                statement.execute(migration);
+                statement.execute(migration);
+                try (var result = statement.executeQuery("""
+                        SELECT count(*) AS rows,
+                               count(*) FILTER (WHERE result_schema_version IS DISTINCT FROM
+                                                       (result_payload ->> 'schemaVersion')) AS mismatches
+                        FROM reference_analyses
+                        """)) {
+                    assertThat(result.next()).isTrue();
+                    assertThat(result.getInt("rows")).isEqualTo(11);
+                    assertThat(result.getInt("mismatches")).isZero();
+                }
+                statement.executeUpdate("""
+                        UPDATE reference_analyses SET result_payload = '{"schemaVersion":"reference_analysis.v3"}'
+                        WHERE id = 2
+                        """);
+                statement.executeUpdate("""
+                        INSERT INTO reference_analyses (id, result_payload)
+                        VALUES (12, '{"schemaVersion":"reference_analysis.v3"}')
+                        """);
+                try (var result = statement.executeQuery("""
+                        SELECT count(*) FROM reference_analyses
+                        WHERE id IN (2, 12) AND result_schema_version = 'reference_analysis.v3'
+                        """)) {
+                    assertThat(result.next()).isTrue();
+                    assertThat(result.getInt(1)).isEqualTo(2);
+                }
+                statement.executeUpdate("UPDATE reference_analyses SET result_payload = NULL WHERE id = 1");
+                try (var result = statement.executeQuery(
+                        "SELECT result_schema_version FROM reference_analyses WHERE id = 1")) {
+                    assertThat(result.next()).isTrue();
+                    assertThat(result.getString(1)).isNull();
+                }
+                assertThatThrownBy(() -> statement.executeUpdate(
+                        "UPDATE reference_analyses SET result_schema_version = 'forged' WHERE id = 1"))
+                        .isInstanceOf(java.sql.SQLException.class);
+            } finally {
+                statement.execute("ROLLBACK");
+                statement.execute("DROP TABLE reference_analyses");
+            }
+        }
+    }
+
+    @Test
+    void resultSchemaVersionMigrationRejectsExistingWritableColumn() throws Exception {
+        try (var connection = DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+             var statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE reference_analyses (result_payload jsonb, result_schema_version text)");
+            try {
+                String migration = Files.readString(Path.of(
+                        "../ops/database/2026-10-14-reference-result-schema-version.sql"));
+                assertThatThrownBy(() -> statement.execute(migration))
+                        .isInstanceOf(java.sql.SQLException.class)
+                        .hasMessageContaining("result_schema_version must be the expected stored generated text column");
+            } finally {
+                statement.execute("ROLLBACK");
+                statement.execute("DROP TABLE reference_analyses");
+            }
+        }
+    }
 
     @Test
     void migrationIsRerunnableAndJoinDeletesCascadeWithoutDeletingHistoryItems() throws Exception {

@@ -169,6 +169,7 @@ tasks.register('postgresTest', Test) {
     group = 'verification'
     systemProperty 'spring.profiles.active', 'test'
     inputs.files(
+            file('../ops/database/2026-10-14-reference-result-schema-version.sql'),
             file('../ops/database/2026-09-15-unlimited-plan-reset.sql'),
             file('../ops/database/2026-09-15-unlimited-plan-verification.sql'),
             file('../ops/database/2026-09-22-admin-plan-access.sql'),

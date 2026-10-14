@@ -24,6 +24,7 @@ import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
@@ -98,6 +99,16 @@ class HistoryConnectionBoundaryPostgresTest {
     @Autowired DataSource dataSource;
     @MockitoSpyBean CommonReferenceThumbnailAssembler assembler;
     @MockitoSpyBean ProjectHistoryItemMapper projectMapper;
+
+    @BeforeEach
+    void installUnmappedHistoryResultVersionColumn() throws SQLException {
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("""
+                    ALTER TABLE reference_analyses ADD COLUMN IF NOT EXISTS result_schema_version text
+                    GENERATED ALWAYS AS (result_payload ->> 'schemaVersion') STORED
+                    """);
+        }
+    }
 
     @Test
     void scalarHistorySelectIsAutocommitAndReturnsConnectionBeforePresentationMapping() throws SQLException {

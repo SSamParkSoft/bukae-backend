@@ -20,6 +20,7 @@ import com.java.bukae.user.repository.account.UserRepository;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -54,7 +55,7 @@ import static org.mockito.Mockito.when;
 class CombinedHistoryQueryRepositoryPostgresTest {
 
     @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17.6-alpine");
 
     @DynamicPropertySource
     static void registerPostgresProperties(DynamicPropertyRegistry registry) {
@@ -82,6 +83,48 @@ class CombinedHistoryQueryRepositoryPostgresTest {
     private CommonReferenceAnalysisLineageRepository commonReferenceAnalysisLineageRepository;
     @Autowired
     private ReferenceAnalysisRepository referenceAnalysisRepository;
+
+    @BeforeEach
+    void installUnmappedHistoryResultVersionColumn() {
+        entityManager.createNativeQuery("""
+                ALTER TABLE reference_analyses ADD COLUMN IF NOT EXISTS result_schema_version text
+                GENERATED ALWAYS AS (result_payload ->> 'schemaVersion') STORED
+                """).executeUpdate();
+    }
+
+    @Test
+    void combinedHistory_tracksRawPayloadVersionChangesAndKeepsNonterminalRows() {
+        UUID userId = persistUser();
+        ReferenceAnalysis completed = completed(userId, "raw-version", ReferenceAnalysisV3Fixture.result());
+        ReferenceAnalysis nonterminal = ReferenceAnalysis.create(
+                userId, UUID.randomUUID(), "https://youtu.be/raw-running", "YOUTUBE", "raw-running",
+                "running", null, "raw-running", Set.of());
+        entityManager.persist(completed);
+        entityManager.persist(nonterminal);
+        entityManager.flush();
+        for (String payload : List.of("{}", "null", "42", "[]", "{\"schemaVersion\":null}",
+                "{\"schemaVersion\":\"reference_analysis.v2\"}")) {
+            entityManager.createNativeQuery("""
+                    UPDATE reference_analyses SET result_payload = CAST(:payload AS jsonb)
+                    WHERE reference_analysis_id = :id
+                    """).setParameter("payload", payload)
+                    .setParameter("id", completed.getReferenceAnalysisId()).executeUpdate();
+            entityManager.clear();
+            assertThat(projectRepository.findCombinedHistory(userId, null, "NEWEST", false,
+                    LocalDateTime.of(2026, 10, 14, 0, 0), PageRequest.of(0, 20)).getContent())
+                    .extracting(CombinedHistoryRowProjection::getReferenceAnalysisId)
+                    .containsExactly(nonterminal.getReferenceAnalysisId());
+        }
+        entityManager.createNativeQuery("""
+                UPDATE reference_analyses SET result_payload = '{"schemaVersion":"reference_analysis.v3"}'
+                WHERE reference_analysis_id = :id
+                """).setParameter("id", completed.getReferenceAnalysisId()).executeUpdate();
+        entityManager.clear();
+        assertThat(projectRepository.findCombinedHistory(userId, null, "NEWEST", false,
+                LocalDateTime.of(2026, 10, 14, 0, 0), PageRequest.of(0, 20)).getContent())
+                .extracting(CombinedHistoryRowProjection::getReferenceAnalysisId)
+                .containsExactlyInAnyOrder(completed.getReferenceAnalysisId(), nonterminal.getReferenceAnalysisId());
+    }
 
     @Test
     void combinedHistory_usesVisibleSizeOffsetAndOnlyOneQuery() {
