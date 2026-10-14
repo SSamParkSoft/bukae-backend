@@ -1,10 +1,10 @@
 package com.java.bukae.project.repository;
 
-import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Slice;
+import org.springframework.data.domain.SliceImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import org.springframework.data.support.PageableExecutionUtils;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -12,7 +12,7 @@ import java.util.UUID;
 
 public interface CombinedHistoryQueryRepository {
 
-    default Page<CombinedHistoryRowProjection> findCombinedHistory(
+    default Slice<CombinedHistoryRowProjection> findCombinedHistory(
             UUID userId,
             String platform,
             String sort,
@@ -23,7 +23,7 @@ public interface CombinedHistoryQueryRepository {
         return findCombinedHistory(userId, platform, sort, null, null, enforcementEnabled, now, pageable);
     }
 
-    default Page<CombinedHistoryRowProjection> findCombinedHistory(
+    default Slice<CombinedHistoryRowProjection> findCombinedHistory(
             UUID userId,
             String platform,
             String sort,
@@ -35,7 +35,7 @@ public interface CombinedHistoryQueryRepository {
         return findCombinedHistory(userId, platform, sort, categoryId, null, enforcementEnabled, now, pageable);
     }
 
-    default Page<CombinedHistoryRowProjection> findCombinedHistory(
+    default Slice<CombinedHistoryRowProjection> findCombinedHistory(
             UUID userId,
             String platform,
             String sort,
@@ -49,11 +49,10 @@ public interface CombinedHistoryQueryRepository {
                 userId, platform, sort, categoryId, itemType, enforcementEnabled, now,
                 pageable.isPaged() ? pageable.getPageSize() : null,
                 pageable.isPaged() ? pageable.getOffset() : 0);
-        return PageableExecutionUtils.getPage(rows, pageable,
-                () -> countCombinedHistory(userId, platform, categoryId, itemType, enforcementEnabled, now));
+        return new SliceImpl<>(rows, pageable, pageable.isPaged() && !rows.isEmpty() && rows.getFirst().getHasNext());
     }
 
-    // Shared eligibility keeps content and count aligned; arrays and row metadata are hydrated after paging.
+    // Eligibility selects keys first; only the visible page hydrates arrays and row metadata.
     String ELIGIBLE_HISTORY_KEYS = """
             WITH eligible_common_leaves AS NOT MATERIALIZED (
                 SELECT cra.common_analysis_id, cra.created_at, cra.categories_customized,
@@ -117,6 +116,30 @@ public interface CombinedHistoryQueryRepository {
                   ))
                   AND (CAST(:itemType AS varchar) IS NULL OR CAST(:itemType AS varchar) = 'REFERENCE')
                 UNION ALL
+                SELECT 'COMMON', cra.common_analysis_id, cra.created_at
+                FROM common_reference_analyses cra
+                WHERE CAST(:platform AS varchar) IS NULL
+                  AND CAST(:categoryId AS uuid) IS NULL
+                  AND cra.user_id = :userId
+                  AND cra.history_visibility = 'VISIBLE'
+                  AND cra.contract_version IN ('reference-common.v3', 'reference-ideation.v1')
+                  AND (CAST(:itemType AS varchar) IS NULL OR CAST(:itemType AS varchar) = 'COMMON')
+                  AND EXISTS (
+                      SELECT 1
+                      FROM common_reference_analysis_lineage lineage
+                      JOIN reference_analyses ra
+                        ON ra.source_id = lineage.leaf_source_id
+                       AND ra.user_id = cra.user_id
+                       AND (cra.contract_version = 'reference-common.v3'
+                            OR (cra.contract_version = 'reference-ideation.v1'
+                                AND lineage.selected_item_type = 'REFERENCE'
+                                AND ra.reference_analysis_id = lineage.selected_item_id))
+                      WHERE lineage.common_analysis_id = cra.common_analysis_id
+                        AND ra.contract_version = 'reference_analysis.v3'
+                        AND (ra.status <> 'COMPLETED'
+                             OR ra.result_payload ->> 'schemaVersion' = 'reference_analysis.v3')
+                  )
+                UNION ALL
                 SELECT 'COMMON', leaf.common_analysis_id, leaf.created_at
                 FROM eligible_common_leaves leaf
                 LEFT JOIN reference_analysis_categories derived_category
@@ -127,7 +150,8 @@ public interface CombinedHistoryQueryRepository {
                   ON leaf.categories_customized
                  AND customized_category.common_analysis_id = leaf.common_analysis_id
                  AND customized_category.category_id = CAST(:categoryId AS uuid)
-                WHERE (CAST(:itemType AS varchar) IS NULL OR CAST(:itemType AS varchar) = 'COMMON')
+                WHERE (CAST(:platform AS varchar) IS NOT NULL OR CAST(:categoryId AS uuid) IS NOT NULL)
+                  AND (CAST(:itemType AS varchar) IS NULL OR CAST(:itemType AS varchar) = 'COMMON')
                 GROUP BY leaf.common_analysis_id, leaf.created_at
                 HAVING (CAST(:platform AS varchar) IS NULL
                         OR bool_or(leaf.platform = CAST(:platform AS varchar)))
@@ -138,14 +162,22 @@ public interface CombinedHistoryQueryRepository {
             """;
 
     @Query(value = ELIGIBLE_HISTORY_KEYS + """
-            , paged_keys AS MATERIALIZED (
+            , candidate_keys AS MATERIALIZED (
                 SELECT * FROM eligible_keys
                 ORDER BY
                     CASE WHEN :sort = 'NEWEST' THEN "occurredAt" END DESC NULLS LAST,
                     CASE WHEN :sort = 'OLDEST' THEN "occurredAt" END ASC NULLS LAST,
                     "itemType" ASC,
                     "itemId" ASC
-                LIMIT CAST(:pageSize AS integer) OFFSET :pageOffset
+                LIMIT (CAST(:pageSize AS integer) + 1) OFFSET :pageOffset
+            ), paged_keys AS MATERIALIZED (
+                SELECT * FROM candidate_keys
+                ORDER BY
+                    CASE WHEN :sort = 'NEWEST' THEN "occurredAt" END DESC NULLS LAST,
+                    CASE WHEN :sort = 'OLDEST' THEN "occurredAt" END ASC NULLS LAST,
+                    "itemType" ASC,
+                    "itemId" ASC
+                LIMIT CAST(:pageSize AS integer)
             ), reference_category_ids AS (
                 SELECT rac.reference_analysis_id,
                        array_agg(DISTINCT rac.category_id ORDER BY rac.category_id) AS category_ids
@@ -399,7 +431,8 @@ public interface CombinedHistoryQueryRepository {
                        OR CAST(:categoryId AS uuid) = ANY(common.category_ids))
                   AND (CAST(:itemType AS varchar) IS NULL OR CAST(:itemType AS varchar) = 'COMMON')
             )
-            SELECT *
+            SELECT combined.*,
+                   EXISTS (SELECT 1 FROM candidate_keys OFFSET CAST(:pageSize AS integer)) AS "hasNext"
             FROM combined
             ORDER BY
                 CASE WHEN :sort = 'NEWEST' THEN "occurredAt" END DESC NULLS LAST,
@@ -419,13 +452,4 @@ public interface CombinedHistoryQueryRepository {
             @Param("pageOffset") long pageOffset
     );
 
-    @Query(value = ELIGIBLE_HISTORY_KEYS + "SELECT COUNT(*) FROM eligible_keys", nativeQuery = true)
-    long countCombinedHistory(
-            @Param("userId") UUID userId,
-            @Param("platform") String platform,
-            @Param("categoryId") UUID categoryId,
-            @Param("itemType") String itemType,
-            @Param("enforcementEnabled") boolean enforcementEnabled,
-            @Param("now") LocalDateTime now
-    );
 }

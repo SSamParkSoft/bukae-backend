@@ -5,6 +5,8 @@ import java.util.UUID;
 
 public interface CombinedHistoryRowProjection {
 
+    boolean getHasNext();
+
     String getItemType();
 
     UUID getItemId();

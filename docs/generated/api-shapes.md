@@ -103,8 +103,6 @@
   ],
   "page": 0,
   "size": 5,
-  "totalElements": 2,
-  "totalPages": 1,
   "hasPrevious": false,
   "hasNext": false
 }
