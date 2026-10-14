@@ -17,7 +17,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -26,7 +27,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -37,6 +37,7 @@ public class HistoryService {
     private final ProjectHistoryItemMapper projectHistoryItemMapper;
     private final Clock applicationClock;
     private final CommonReferenceThumbnailAssembler commonReferenceThumbnailAssembler;
+    private final TransactionTemplate projectReadTransaction;
 
     @Autowired
     public HistoryService(
@@ -44,26 +45,18 @@ public class HistoryService {
             ProjectRetentionFeatureGate projectRetentionFeatureGate,
             ProjectHistoryItemMapper projectHistoryItemMapper,
             Clock applicationClock,
-            CommonReferenceThumbnailAssembler commonReferenceThumbnailAssembler
+            CommonReferenceThumbnailAssembler commonReferenceThumbnailAssembler,
+            PlatformTransactionManager transactionManager
     ) {
         this.projectRepository = projectRepository;
         this.projectRetentionFeatureGate = projectRetentionFeatureGate;
         this.projectHistoryItemMapper = projectHistoryItemMapper;
         this.applicationClock = applicationClock;
-        this.commonReferenceThumbnailAssembler = commonReferenceThumbnailAssembler;
+        this.commonReferenceThumbnailAssembler = Objects.requireNonNull(commonReferenceThumbnailAssembler);
+        this.projectReadTransaction = new TransactionTemplate(Objects.requireNonNull(transactionManager));
+        this.projectReadTransaction.setReadOnly(true);
     }
 
-    // Kept for focused callers that do not need completed Common lineage presentation.
-    public HistoryService(
-            ProjectRepository projectRepository,
-            ProjectRetentionFeatureGate projectRetentionFeatureGate,
-            ProjectHistoryItemMapper projectHistoryItemMapper,
-            Clock applicationClock
-    ) {
-        this(projectRepository, projectRetentionFeatureGate, projectHistoryItemMapper, applicationClock, null);
-    }
-
-    @Transactional(readOnly = true)
     public CombinedHistoryPageResponse getHistory(
             UUID userId,
             ProjectHistoryPlatform platform,
@@ -74,7 +67,6 @@ public class HistoryService {
         return getHistory(userId, platform, sort, null, null, false, page, size);
     }
 
-    @Transactional(readOnly = true)
     public CombinedHistoryPageResponse getHistory(
             UUID userId,
             ProjectHistoryPlatform platform,
@@ -86,7 +78,6 @@ public class HistoryService {
         return getHistory(userId, platform, sort, categoryId, null, false, page, size);
     }
 
-    @Transactional(readOnly = true)
     public CombinedHistoryPageResponse getHistory(
             UUID userId,
             ProjectHistoryPlatform platform,
@@ -99,7 +90,6 @@ public class HistoryService {
         return getHistory(userId, platform, sort, categoryId, itemType, false, page, size);
     }
 
-    @Transactional(readOnly = true)
     public CombinedHistoryPageResponse getHistory(
             UUID userId,
             ProjectHistoryPlatform platform,
@@ -124,34 +114,20 @@ public class HistoryService {
                 now(),
                 pageRequest);
 
-        Map<UUID, Project> projectsById = projectRepository.findAllById(
-                        result.getContent().stream()
-                                .map(CombinedHistoryRowProjection::getProjectId)
-                                .filter(Objects::nonNull)
-                                .toList()
-                ).stream()
-                .collect(Collectors.toMap(Project::getProjectId, Function.identity()));
-
-        Map<UUID, List<UUID>> presentationSourceIdsByCommonId = result.getContent().stream()
-                .filter(row -> "COMMON".equals(row.getItemType()))
-                .filter(row -> CommonReferenceAnalysisStatus.COMPLETED.name().equals(row.getCommonStatus())
-                        || (com.java.bukae.project.entity.CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1
-                                .equals(row.getCommonContractVersion())
-                        && (CommonReferenceAnalysisStatus.QUEUED.name().equals(row.getCommonStatus())
-                        || CommonReferenceAnalysisStatus.ANALYZING.name().equals(row.getCommonStatus())
-                        || CommonReferenceAnalysisStatus.PERSISTING.name().equals(row.getCommonStatus()))))
-                .collect(Collectors.toMap(
-                        CombinedHistoryRowProjection::getCommonAnalysisId,
-                        row -> orderedUuidList(row.getCommonSourceIds()),
-                        (left, right) -> left,
-                        java.util.LinkedHashMap::new));
-        Map<UUID, CommonReferenceThumbnailAssembler.HistoryPresentation> commonPresentations =
-                commonReferenceThumbnailAssembler == null || presentationSourceIdsByCommonId.isEmpty()
-                        ? Map.of()
-                        : commonReferenceThumbnailAssembler.assembleHistory(userId, presentationSourceIdsByCommonId);
+        List<UUID> projectIds = result.getContent().stream()
+                .map(CombinedHistoryRowProjection::getProjectId).filter(Objects::nonNull).toList();
+        Map<UUID, ProjectHistoryItemResponse> projectsById = projectIds.isEmpty() ? Map.of()
+                : projectReadTransaction.execute(status -> projectRepository.findAllById(projectIds).stream()
+                        .collect(Collectors.toMap(Project::getProjectId, project -> {
+                            ProjectHistoryItemResponse mapped = projectHistoryItemMapper.toResponse(project);
+                            if (mapped.generationRequestId() == null) {
+                                throw new IllegalStateException("combined history project requires generationRequestId");
+                            }
+                            return mapped;
+                        })));
 
         List<CombinedHistoryItemResponse> items = result.getContent().stream()
-                .map(row -> toItem(userId, row, projectsById, commonPresentations, includeMetadata))
+                .map(row -> toItem(row, projectsById, includeMetadata))
                 .toList();
         return new CombinedHistoryPageResponse(
                 items,
@@ -163,21 +139,15 @@ public class HistoryService {
     }
 
     private CombinedHistoryItemResponse toItem(
-            UUID userId,
             CombinedHistoryRowProjection row,
-            Map<UUID, Project> projectsById,
-            Map<UUID, CommonReferenceThumbnailAssembler.HistoryPresentation> commonPresentations,
+            Map<UUID, ProjectHistoryItemResponse> projectsById,
             boolean includeMetadata
     ) {
         CombinedHistoryItemResponse.ItemType itemType = CombinedHistoryItemResponse.ItemType.valueOf(row.getItemType());
         if (itemType == CombinedHistoryItemResponse.ItemType.PROJECT) {
-            Project project = projectsById.get(row.getProjectId());
-            if (project == null) {
+            ProjectHistoryItemResponse projectItem = projectsById.get(row.getProjectId());
+            if (projectItem == null) {
                 throw new IllegalStateException("combined history project projection is missing its project row");
-            }
-            ProjectHistoryItemResponse projectItem = projectHistoryItemMapper.toResponse(project);
-            if (projectItem.generationRequestId() == null) {
-                throw new IllegalStateException("combined history project requires generationRequestId");
             }
             return new CombinedHistoryItemResponse(itemType, row.getItemId(), "COMPLETED", row.getOccurredAt(), projectItem, null);
         }
@@ -189,8 +159,14 @@ public class HistoryService {
             List<UUID> referenceAnalysisIds = orderedUuidList(row.getCommonReferenceAnalysisIds());
             List<String> platforms = stringList(row.getCommonPlatforms());
             List<UUID> categoryIds = uuidList(row.getCommonCategoryIds());
-            CommonReferenceThumbnailAssembler.HistoryPresentation presentation = commonPresentations.get(
-                    row.getCommonAnalysisId());
+            boolean present = status == CommonReferenceAnalysisStatus.COMPLETED
+                    || (com.java.bukae.project.entity.CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1
+                            .equals(row.getCommonContractVersion())
+                    && (status == CommonReferenceAnalysisStatus.QUEUED
+                        || status == CommonReferenceAnalysisStatus.ANALYZING
+                        || status == CommonReferenceAnalysisStatus.PERSISTING));
+            CommonReferenceThumbnailAssembler.HistoryPresentation presentation = present
+                    ? commonReferenceThumbnailAssembler.assembleHistory(sourceIds, row) : null;
             List<CombinedHistoryItemResponse.CommonThumbnailSlot> mosaic = presentation == null ? List.of()
                     : presentation.thumbnailMosaic().stream().map(slot -> new CombinedHistoryItemResponse.CommonThumbnailSlot(
                             slot.sourceId(), slot.platform(), slot.thumbnailUrl())).toList();

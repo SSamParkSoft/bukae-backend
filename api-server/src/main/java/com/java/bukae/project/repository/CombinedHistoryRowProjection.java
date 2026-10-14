@@ -64,4 +64,16 @@ public interface CombinedHistoryRowProjection {
     UUID[] getCommonCategoryIds();
 
     String getCommonContractVersion();
+
+    Integer[] getCommonPresentationOrdinals();
+
+    UUID[] getCommonPresentationSourceIds();
+
+    UUID[] getCommonPresentationReferenceAnalysisIds();
+
+    String[] getCommonPresentationPlatforms();
+
+    String[] getCommonPresentationPlatformVideoIds();
+
+    String[] getCommonPresentationSourceUrls();
 }
