@@ -16,18 +16,19 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.SliceImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.TransactionDefinition;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -35,6 +36,8 @@ import static org.mockito.Mockito.verify;
 @ExtendWith(MockitoExtension.class)
 class HistoryServiceTest {
 
+    @Mock
+    private PlatformTransactionManager transactionManager;
     @Mock
     private ProjectRepository projectRepository;
     @Mock
@@ -105,13 +108,18 @@ class HistoryServiceTest {
                 userId, "YOUTUBE", "OLDEST", null, null, false, now, pageRequest
         )).willReturn(new SliceImpl<>(List.of(projectRow, referenceRow), pageRequest, true));
         given(projectRepository.findAllById(List.of(projectId))).willReturn(List.of(project));
+        given(transactionManager.getTransaction(org.mockito.ArgumentMatchers.any())).willAnswer(invocation -> {
+            TransactionDefinition definition = invocation.getArgument(0);
+            assertThat(definition.isReadOnly()).isTrue();
+            return new SimpleTransactionStatus();
+        });
         given(projectHistoryItemMapper.toResponse(project)).willReturn(projectResponse);
 
         CombinedHistoryPageResponse response = new HistoryService(
                 projectRepository,
                 projectRetentionFeatureGate,
                 projectHistoryItemMapper,
-                applicationClock
+                applicationClock, commonReferenceThumbnailAssembler, transactionManager
         ).getHistory(userId, ProjectHistoryPlatform.YOUTUBE, ProjectHistorySort.OLDEST, -1, 2);
 
         assertThat(response.page()).isZero();
@@ -152,22 +160,22 @@ class HistoryServiceTest {
         PageRequest pageRequest = PageRequest.of(0, 20);
         given(projectRepository.findCombinedHistory(userId, null, "NEWEST", null, null, false, now, pageRequest))
                 .willReturn(new SliceImpl<>(List.of(referenceRow), pageRequest, false));
-        given(projectRepository.findAllById(List.of())).willReturn(List.of());
 
         org.mockito.Mockito.lenient().when(referenceRow.getReferenceThumbnailStorageKey()).thenReturn("users/old/references/old/thumbnail.jpg");
 
         CombinedHistoryPageResponse response = new HistoryService(projectRepository, projectRetentionFeatureGate,
                 projectHistoryItemMapper, applicationClock,
-                commonReferenceThumbnailAssembler).getHistory(userId, null, null, 0, 20);
+                commonReferenceThumbnailAssembler, transactionManager).getHistory(userId, null, null, 0, 20);
 
         assertThat(response.items()).singleElement().extracting(CombinedHistoryItemResponse::itemType)
                 .isEqualTo(CombinedHistoryItemResponse.ItemType.REFERENCE);
         assertThat(response.items().getFirst().reference().thumbnailUrl()).isNull();
-        org.mockito.Mockito.verifyNoInteractions(commonReferenceThumbnailAssembler);
+        org.mockito.Mockito.verifyNoInteractions(commonReferenceThumbnailAssembler, transactionManager);
+        verify(projectRepository, org.mockito.Mockito.never()).findAllById(org.mockito.ArgumentMatchers.any());
     }
 
     @Test
-    void pendingIdeationHistoryUsesBatchPresentationWhileLegacyAndTerminalRowsStayEmpty() {
+    void pendingIdeationHistoryUsesPurePresentationWhileLegacyAndTerminalRowsStayEmpty() {
         UUID userId = UUID.randomUUID();
         UUID completedId = UUID.randomUUID();
         UUID queuedId = UUID.randomUUID();
@@ -187,27 +195,29 @@ class HistoryServiceTest {
         Map<UUID, List<UUID>> expectedSourceIds = new LinkedHashMap<>();
         rows.subList(0, 4).forEach(row -> expectedSourceIds.put(
                 row.getCommonAnalysisId(), List.of(row.getCommonSourceIds())));
-        Map<UUID, CommonReferenceThumbnailAssembler.HistoryPresentation> presentations = new LinkedHashMap<>();
-        expectedSourceIds.forEach((commonId, sourceIds) -> presentations.put(commonId,
-                new CommonReferenceThumbnailAssembler.HistoryPresentation(
-                        List.of(),
-                        List.of(new CommonSelectedReferenceEmbed(
-                                sourceIds.get(0), UUID.randomUUID(), "YOUTUBE", "video", "https://example.com/video")))));
+        for (CombinedHistoryRowProjection row : rows.subList(0, 4)) {
+            List<UUID> sourceIds = expectedSourceIds.get(row.getCommonAnalysisId());
+            given(commonReferenceThumbnailAssembler.assembleHistory(sourceIds, row)).willReturn(
+                    new CommonReferenceThumbnailAssembler.HistoryPresentation(List.of(),
+                            List.of(new CommonSelectedReferenceEmbed(sourceIds.get(0), UUID.randomUUID(),
+                                    "YOUTUBE", "video", "https://example.com/video"))));
+        }
         LocalDateTime now = LocalDateTime.of(2026, 9, 22, 12, 0);
         PageRequest pageRequest = PageRequest.of(0, 20);
         given(projectRetentionFeatureGate.enforcementEnabled()).willReturn(false);
         given(applicationClock.instant()).willReturn(Instant.parse("2026-09-22T03:00:00Z"));
         given(projectRepository.findCombinedHistory(userId, null, "NEWEST", null, null, false, now, pageRequest))
                 .willReturn(new SliceImpl<>(rows, pageRequest, false));
-        given(projectRepository.findAllById(List.of())).willReturn(List.of());
-        given(commonReferenceThumbnailAssembler.assembleHistory(userId, expectedSourceIds))
-                .willReturn(Map.copyOf(presentations));
 
         CombinedHistoryPageResponse response = new HistoryService(projectRepository, projectRetentionFeatureGate,
                 projectHistoryItemMapper, applicationClock,
-                commonReferenceThumbnailAssembler).getHistory(userId, null, null, 0, 20);
+                commonReferenceThumbnailAssembler, transactionManager).getHistory(userId, null, null, 0, 20);
 
-        verify(commonReferenceThumbnailAssembler).assembleHistory(userId, expectedSourceIds);
+        rows.subList(0, 4).forEach(row -> verify(commonReferenceThumbnailAssembler)
+                .assembleHistory(expectedSourceIds.get(row.getCommonAnalysisId()), row));
+        org.mockito.Mockito.verifyNoMoreInteractions(commonReferenceThumbnailAssembler);
+        org.mockito.Mockito.verifyNoInteractions(transactionManager);
+        verify(projectRepository, org.mockito.Mockito.never()).findAllById(org.mockito.ArgumentMatchers.any());
         assertThat(response.items().subList(0, 4))
                 .allSatisfy(item -> assertThat(item.common().selectedReferences()).hasSize(1));
         assertThat(response.items().subList(4, 7))

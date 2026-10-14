@@ -739,6 +739,88 @@ class CombinedHistoryQueryRepositoryPostgresTest {
     }
 
     @Test
+    void combinedHistory_rawPresentationRetainsInvalidExtraLeafAndParallelNullPositions() {
+        UUID userId = persistUser();
+        ReferenceAnalysis first = completed(userId, "raw-first", ReferenceAnalysisV3Fixture.result());
+        ReferenceAnalysis invalid = completed(userId, "raw-invalid", ReferenceAnalysisV2Fixture.result());
+        ReferenceAnalysis last = completed(userId, "raw-last", ReferenceAnalysisV3Fixture.result());
+        for (ReferenceAnalysis leaf : List.of(first, invalid, last)) entityManager.persist(leaf);
+        entityManager.flush();
+        CommonReferenceAnalysis common = CommonReferenceAnalysis.create(
+                userId, List.of(last.getSourceId(), invalid.getSourceId(), first.getSourceId()),
+                "raw", "raw-presentation");
+        commonReferenceAnalysisRepository.saveAndFlush(common);
+        commonReferenceAnalysisLineageRepository.saveAllAndFlush(List.of(
+                CommonReferenceAnalysisLineage.of(common.getCommonAnalysisId(), 2, first.getSourceId(),
+                        HistoryItemType.REFERENCE, first.getReferenceAnalysisId()),
+                CommonReferenceAnalysisLineage.of(common.getCommonAnalysisId(), 0, last.getSourceId(),
+                        HistoryItemType.REFERENCE, last.getReferenceAnalysisId()),
+                CommonReferenceAnalysisLineage.of(common.getCommonAnalysisId(), 1, invalid.getSourceId(),
+                        HistoryItemType.REFERENCE, invalid.getReferenceAnalysisId())));
+        // Legacy nullable metadata retains its position in every parallel array.
+        entityManager.createNativeQuery("ALTER TABLE reference_analyses ALTER COLUMN platform_video_id DROP NOT NULL")
+                .executeUpdate();
+        entityManager.createNativeQuery("ALTER TABLE reference_analyses ALTER COLUMN source_url DROP NOT NULL")
+                .executeUpdate();
+        entityManager.createNativeQuery("""
+                UPDATE reference_analyses SET platform_video_id = NULL, source_url = NULL
+                WHERE reference_analysis_id = :id
+                """).setParameter("id", invalid.getReferenceAnalysisId()).executeUpdate();
+        entityManager.clear();
+        Slice<CombinedHistoryRowProjection> page = projectRepository.findCombinedHistory(
+                userId, null, "NEWEST", null, "COMMON", false,
+                LocalDateTime.of(2026, 8, 1, 0, 0), PageRequest.of(0, 1));
+        assertThat(page.getContent()).singleElement().satisfies(row -> {
+            assertThat(row.getCommonSourceIds()).containsExactly(last.getSourceId(), first.getSourceId());
+            assertThat(row.getCommonPresentationOrdinals()).containsExactly(0, 1, 2);
+            assertThat(row.getCommonPresentationSourceIds()).containsExactly(
+                    last.getSourceId(), invalid.getSourceId(), first.getSourceId());
+            assertThat(row.getCommonPresentationReferenceAnalysisIds()).containsExactly(
+                    last.getReferenceAnalysisId(), invalid.getReferenceAnalysisId(), first.getReferenceAnalysisId());
+            assertThat(row.getCommonPresentationPlatforms()).containsExactly("YOUTUBE", "YOUTUBE", "YOUTUBE");
+            assertThat(row.getCommonPresentationPlatformVideoIds()).containsExactly("raw-last", null, "raw-first");
+            assertThat(row.getCommonPresentationSourceUrls()).containsExactly(
+                    "https://youtu.be/raw-last", null, "https://youtu.be/raw-first");
+            assertThat(row.getCommonThumbnailStorageKeys()).isNull();
+        });
+        assertThat(page.hasNext()).isFalse();
+    }
+
+    @Test
+    void combinedHistory_rawPresentationEnforcesOwnerAndIdeationSelectedReferenceJoin() {
+        UUID userId = persistUser();
+        ReferenceAnalysis valid = completed(userId, "raw-owned", ReferenceAnalysisV3Fixture.result());
+        ReferenceAnalysis wrongSelected = completed(userId, "raw-wrong-selected", ReferenceAnalysisV3Fixture.result());
+        ReferenceAnalysis selectedProject = completed(userId, "raw-project-selected", ReferenceAnalysisV3Fixture.result());
+        ReferenceAnalysis foreign = completed(persistUser(), "raw-foreign", ReferenceAnalysisV3Fixture.result());
+        for (ReferenceAnalysis leaf : List.of(valid, wrongSelected, selectedProject, foreign)) entityManager.persist(leaf);
+        entityManager.flush();
+        CommonReferenceAnalysis common = CommonReferenceAnalysis.createReferenceIdeation(
+                userId, List.of(foreign.getSourceId(), wrongSelected.getSourceId(),
+                        selectedProject.getSourceId(), valid.getSourceId()), "raw-ownership");
+        commonReferenceAnalysisRepository.saveAndFlush(common);
+        commonReferenceAnalysisLineageRepository.saveAllAndFlush(List.of(
+                CommonReferenceAnalysisLineage.of(common.getCommonAnalysisId(), 0, foreign.getSourceId(),
+                        HistoryItemType.REFERENCE, foreign.getReferenceAnalysisId()),
+                CommonReferenceAnalysisLineage.of(common.getCommonAnalysisId(), 1, wrongSelected.getSourceId(),
+                        HistoryItemType.REFERENCE, valid.getReferenceAnalysisId()),
+                CommonReferenceAnalysisLineage.of(common.getCommonAnalysisId(), 2, selectedProject.getSourceId(),
+                        HistoryItemType.PROJECT, selectedProject.getReferenceAnalysisId()),
+                CommonReferenceAnalysisLineage.of(common.getCommonAnalysisId(), 3, valid.getSourceId(),
+                        HistoryItemType.REFERENCE, valid.getReferenceAnalysisId())));
+        entityManager.clear();
+        Slice<CombinedHistoryRowProjection> page = projectRepository.findCombinedHistory(
+                userId, null, "NEWEST", null, "COMMON", false,
+                LocalDateTime.of(2026, 8, 1, 0, 0), PageRequest.of(0, 20));
+        assertThat(page.getContent()).singleElement().satisfies(row -> {
+            assertThat(row.getCommonSourceIds()).containsExactly(valid.getSourceId());
+            assertThat(row.getCommonPresentationOrdinals()).containsExactly(3);
+            assertThat(row.getCommonPresentationSourceIds()).containsExactly(valid.getSourceId());
+            assertThat(row.getCommonPresentationReferenceAnalysisIds()).containsExactly(valid.getReferenceAnalysisId());
+        });
+    }
+
+    @Test
     void historyThumbnailBatchProjectionMapsNativeCommonAnalysisIdAlias() {
         UUID userId = persistUser();
         UUID commonId;

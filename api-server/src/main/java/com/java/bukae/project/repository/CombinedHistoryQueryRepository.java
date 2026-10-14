@@ -185,7 +185,7 @@ public interface CombinedHistoryQueryRepository {
                 JOIN paged_keys page ON page."itemType" = 'REFERENCE'
                                      AND page."itemId" = rac.reference_analysis_id
                 GROUP BY rac.reference_analysis_id
-            ), common_leaf_base AS (
+            ), common_raw_leaves AS MATERIALIZED (
                 SELECT cra.common_analysis_id,
                        cra.title,
                        cra.memo,
@@ -199,7 +199,11 @@ public interface CombinedHistoryQueryRepository {
                        lineage.leaf_source_id AS source_id,
                        ra.reference_analysis_id,
                        ra.platform,
-                       ra.thumbnail_storage_key
+                       ra.platform_video_id,
+                       ra.source_url,
+                       (ra.contract_version = 'reference_analysis.v3'
+                        AND (ra.status <> 'COMPLETED'
+                             OR ra.result_payload ->> 'schemaVersion' = 'reference_analysis.v3')) AS eligible_leaf
                 FROM common_reference_analyses cra
                 JOIN paged_keys page ON page."itemType" = 'COMMON'
                                      AND page."itemId" = cra.common_analysis_id
@@ -208,18 +212,25 @@ public interface CombinedHistoryQueryRepository {
                 JOIN reference_analyses ra
                   ON ra.source_id = lineage.leaf_source_id
                  AND ra.user_id = cra.user_id
-                 AND (cra.contract_version = 'reference-common.v3'
+                 AND (cra.contract_version IS DISTINCT FROM 'reference-ideation.v1'
                       OR (cra.contract_version = 'reference-ideation.v1'
                           AND lineage.selected_item_type = 'REFERENCE'
                           AND ra.reference_analysis_id = lineage.selected_item_id))
                 WHERE cra.user_id = :userId
                   AND cra.history_visibility = 'VISIBLE'
                   AND cra.contract_version IN ('reference-common.v3', 'reference-ideation.v1')
-                  AND ra.contract_version = 'reference_analysis.v3'
-                  AND (
-                        ra.status <> 'COMPLETED'
-                        OR ra.result_payload ->> 'schemaVersion' = 'reference_analysis.v3'
-                  )
+            ), common_leaf_base AS (
+                SELECT * FROM common_raw_leaves WHERE eligible_leaf
+            ), common_presentation_aggregates AS (
+                SELECT common_analysis_id,
+                       array_agg(ordinal ORDER BY ordinal) AS ordinals,
+                       array_agg(source_id ORDER BY ordinal) AS source_ids,
+                       array_agg(reference_analysis_id ORDER BY ordinal) AS reference_analysis_ids,
+                       array_agg(platform ORDER BY ordinal) AS platforms,
+                       array_agg(platform_video_id ORDER BY ordinal) AS platform_video_ids,
+                       array_agg(source_url ORDER BY ordinal) AS source_urls
+                FROM common_raw_leaves
+                GROUP BY common_analysis_id
             ), common_source_aggregates AS (
                 SELECT common_analysis_id,
                        max(title) AS title,
@@ -233,7 +244,7 @@ public interface CombinedHistoryQueryRepository {
                        array_agg(source_id ORDER BY ordinal) AS source_ids,
                        array_agg(reference_analysis_id ORDER BY ordinal) AS reference_analysis_ids,
                        array_agg(DISTINCT platform ORDER BY platform) AS platforms,
-                       array_agg(thumbnail_storage_key ORDER BY ordinal) AS thumbnail_storage_keys
+                       CAST(NULL AS varchar[]) AS thumbnail_storage_keys
                 FROM common_leaf_base
                 GROUP BY common_analysis_id
             ), common_derived_category_aggregates AS (
@@ -275,11 +286,19 @@ public interface CombinedHistoryQueryRepository {
                        source.reference_analysis_ids,
                        source.platforms,
                        source.thumbnail_storage_keys,
+                       presentation.ordinals AS presentation_ordinals,
+                       presentation.source_ids AS presentation_source_ids,
+                       presentation.reference_analysis_ids AS presentation_reference_analysis_ids,
+                       presentation.platforms AS presentation_platforms,
+                       presentation.platform_video_ids AS presentation_platform_video_ids,
+                       presentation.source_urls AS presentation_source_urls,
                        CASE WHEN source.categories_customized
                             THEN customized.category_ids
                             ELSE derived.category_ids
                        END AS category_ids
                 FROM common_source_aggregates source
+                JOIN common_presentation_aggregates presentation
+                  ON presentation.common_analysis_id = source.common_analysis_id
                 JOIN common_derived_category_aggregates derived
                   ON derived.common_analysis_id = source.common_analysis_id
                 JOIN common_custom_category_aggregates customized
@@ -318,7 +337,13 @@ public interface CombinedHistoryQueryRepository {
                     CAST(NULL AS timestamp) AS "commonCreatedAt",
                     CAST(NULL AS timestamp) AS "commonUpdatedAt",
                     CAST(NULL AS uuid[]) AS "commonCategoryIds",
-                    CAST(NULL AS varchar) AS "commonContractVersion"
+                    CAST(NULL AS varchar) AS "commonContractVersion",
+                    CAST(NULL AS integer[]) AS "commonPresentationOrdinals",
+                    CAST(NULL AS uuid[]) AS "commonPresentationSourceIds",
+                    CAST(NULL AS uuid[]) AS "commonPresentationReferenceAnalysisIds",
+                    CAST(NULL AS varchar[]) AS "commonPresentationPlatforms",
+                    CAST(NULL AS varchar[]) AS "commonPresentationPlatformVideoIds",
+                    CAST(NULL AS varchar[]) AS "commonPresentationSourceUrls"
                 FROM projects p
                 JOIN paged_keys page ON page."itemType" = 'PROJECT' AND page."itemId" = p.project_id
                 WHERE p.user_id = :userId
@@ -371,7 +396,13 @@ public interface CombinedHistoryQueryRepository {
                     CAST(NULL AS timestamp),
                     CAST(NULL AS timestamp),
                     CAST(NULL AS uuid[]),
-                    CAST(NULL AS varchar)
+                    CAST(NULL AS varchar),
+                    CAST(NULL AS integer[]),
+                    CAST(NULL AS uuid[]),
+                    CAST(NULL AS uuid[]),
+                    CAST(NULL AS varchar[]),
+                    CAST(NULL AS varchar[]),
+                    CAST(NULL AS varchar[])
                 FROM reference_analyses ra
                 JOIN paged_keys page ON page."itemType" = 'REFERENCE' AND page."itemId" = ra.reference_analysis_id
                 LEFT JOIN reference_category_ids rci
@@ -423,7 +454,13 @@ public interface CombinedHistoryQueryRepository {
                     common.created_at,
                     common.updated_at,
                     common.category_ids,
-                    common.contract_version
+                    common.contract_version,
+                    common.presentation_ordinals,
+                    common.presentation_source_ids,
+                    common.presentation_reference_analysis_ids,
+                    common.presentation_platforms,
+                    common.presentation_platform_video_ids,
+                    common.presentation_source_urls
                 FROM common_aggregates common
                 WHERE (CAST(:platform AS varchar) IS NULL
                        OR CAST(:platform AS varchar) = ANY(common.platforms))
