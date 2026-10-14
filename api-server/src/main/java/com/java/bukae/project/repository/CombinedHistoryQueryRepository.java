@@ -73,7 +73,7 @@ public interface CombinedHistoryQueryRepository {
                   AND ra.contract_version = 'reference_analysis.v3'
                   AND (
                         ra.status <> 'COMPLETED'
-                        OR ra.result_payload ->> 'schemaVersion' = 'reference_analysis.v3'
+                        OR ra.result_schema_version = 'reference_analysis.v3'
                   )
             ), eligible_keys AS (
                 SELECT 'PROJECT' AS "itemType", p.project_id AS "itemId", p.retention_started_at AS "occurredAt"
@@ -106,7 +106,7 @@ public interface CombinedHistoryQueryRepository {
                   AND ra.contract_version = 'reference_analysis.v3'
                   AND (
                         ra.status <> 'COMPLETED'
-                        OR ra.result_payload ->> 'schemaVersion' = 'reference_analysis.v3'
+                        OR ra.result_schema_version = 'reference_analysis.v3'
                   )
                   AND (CAST(:platform AS varchar) IS NULL OR ra.platform = CAST(:platform AS varchar))
                   AND (CAST(:categoryId AS uuid) IS NULL OR EXISTS (
@@ -137,7 +137,7 @@ public interface CombinedHistoryQueryRepository {
                       WHERE lineage.common_analysis_id = cra.common_analysis_id
                         AND ra.contract_version = 'reference_analysis.v3'
                         AND (ra.status <> 'COMPLETED'
-                             OR ra.result_payload ->> 'schemaVersion' = 'reference_analysis.v3')
+                             OR ra.result_schema_version = 'reference_analysis.v3')
                   )
                 UNION ALL
                 SELECT 'COMMON', leaf.common_analysis_id, leaf.created_at
@@ -203,7 +203,7 @@ public interface CombinedHistoryQueryRepository {
                        ra.source_url,
                        (ra.contract_version = 'reference_analysis.v3'
                         AND (ra.status <> 'COMPLETED'
-                             OR ra.result_payload ->> 'schemaVersion' = 'reference_analysis.v3')) AS eligible_leaf
+                             OR ra.result_schema_version = 'reference_analysis.v3')) AS eligible_leaf
                 FROM common_reference_analyses cra
                 JOIN paged_keys page ON page."itemType" = 'COMMON'
                                      AND page."itemId" = cra.common_analysis_id
@@ -216,9 +216,6 @@ public interface CombinedHistoryQueryRepository {
                       OR (cra.contract_version = 'reference-ideation.v1'
                           AND lineage.selected_item_type = 'REFERENCE'
                           AND ra.reference_analysis_id = lineage.selected_item_id))
-                WHERE cra.user_id = :userId
-                  AND cra.history_visibility = 'VISIBLE'
-                  AND cra.contract_version IN ('reference-common.v3', 'reference-ideation.v1')
             ), common_leaf_base AS (
                 SELECT * FROM common_raw_leaves WHERE eligible_leaf
             ), common_presentation_aggregates AS (
@@ -270,8 +267,6 @@ public interface CombinedHistoryQueryRepository {
                                      AND page."itemId" = cra.common_analysis_id
                 LEFT JOIN common_reference_analysis_categories crac
                   ON crac.common_analysis_id = cra.common_analysis_id
-                WHERE cra.user_id = :userId
-                  AND cra.history_visibility = 'VISIBLE'
                 GROUP BY cra.common_analysis_id
             ), common_aggregates AS (
                 SELECT source.common_analysis_id,
@@ -346,26 +341,6 @@ public interface CombinedHistoryQueryRepository {
                     CAST(NULL AS varchar[]) AS "commonPresentationSourceUrls"
                 FROM projects p
                 JOIN paged_keys page ON page."itemType" = 'PROJECT' AND page."itemId" = p.project_id
-                WHERE p.user_id = :userId
-                  AND p.history_visibility = 'VISIBLE'
-                  AND p.status = 'COMPLETED'
-                  AND p.retention_status IN ('ACTIVE', 'LEGACY_EXEMPT')
-                  AND p.retention_source_generation_request_id IS NOT NULL
-                  AND p.retention_started_at IS NOT NULL
-                  AND (
-                        :enforcementEnabled = false
-                        OR p.retention_status = 'LEGACY_EXEMPT'
-                        OR (p.retention_status = 'ACTIVE' AND p.retention_expires_at > :now)
-                  )
-                  AND (CAST(:platform AS varchar) IS NULL
-                       OR (p.retention_status = 'ACTIVE'
-                           AND p.retention_platform_type = CAST(:platform AS varchar)))
-                  AND (CAST(:categoryId AS uuid) IS NULL OR EXISTS (
-                      SELECT 1 FROM project_reference_categories filter_category
-                      WHERE filter_category.project_id = p.project_id
-                        AND filter_category.category_id = CAST(:categoryId AS uuid)
-                  ))
-                  AND (CAST(:itemType AS varchar) IS NULL OR CAST(:itemType AS varchar) = 'PROJECT')
                 UNION ALL
                 SELECT
                     'REFERENCE',
@@ -407,23 +382,6 @@ public interface CombinedHistoryQueryRepository {
                 JOIN paged_keys page ON page."itemType" = 'REFERENCE' AND page."itemId" = ra.reference_analysis_id
                 LEFT JOIN reference_category_ids rci
                   ON rci.reference_analysis_id = ra.reference_analysis_id
-                WHERE ra.user_id = :userId
-                  AND ra.history_visibility = 'VISIBLE'
-                  AND ra.contract_version = 'reference_analysis.v3'
-                  AND (
-                        ra.status <> 'COMPLETED'
-                        OR ra.result_payload ->> 'schemaVersion' = 'reference_analysis.v3'
-                  )
-                  AND (CAST(:platform AS varchar) IS NULL
-                       OR ra.platform = CAST(:platform AS varchar))
-                  AND (CAST(:categoryId AS uuid) IS NULL
-                       OR EXISTS (
-                           SELECT 1
-                           FROM reference_analysis_categories filter_category
-                           WHERE filter_category.reference_analysis_id = ra.reference_analysis_id
-                             AND filter_category.category_id = CAST(:categoryId AS uuid)
-                       ))
-                  AND (CAST(:itemType AS varchar) IS NULL OR CAST(:itemType AS varchar) = 'REFERENCE')
                 UNION ALL
                 SELECT
                     'COMMON',
@@ -462,11 +420,6 @@ public interface CombinedHistoryQueryRepository {
                     common.presentation_platform_video_ids,
                     common.presentation_source_urls
                 FROM common_aggregates common
-                WHERE (CAST(:platform AS varchar) IS NULL
-                       OR CAST(:platform AS varchar) = ANY(common.platforms))
-                  AND (CAST(:categoryId AS uuid) IS NULL
-                       OR CAST(:categoryId AS uuid) = ANY(common.category_ids))
-                  AND (CAST(:itemType AS varchar) IS NULL OR CAST(:itemType AS varchar) = 'COMMON')
             )
             SELECT combined.*,
                    EXISTS (SELECT 1 FROM candidate_keys OFFSET CAST(:pageSize AS integer)) AS "hasNext"
