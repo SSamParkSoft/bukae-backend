@@ -143,7 +143,7 @@ class HistoryControllerTest {
                                         LocalDateTime.now(),
                                         LocalDateTime.now(),
                                         List.of(categoryId)))),
-                2, 3, 8, 3, true, true);
+                2, 3, true, true);
         given(historyService.getHistory(userId, ProjectHistoryPlatform.YOUTUBE, ProjectHistorySort.OLDEST,
                 null, null, false, 2, 3))
                 .willReturn(response);
@@ -166,7 +166,8 @@ class HistoryControllerTest {
                 .andExpect(jsonPath("$.items[0].href").doesNotExist())
                 .andExpect(jsonPath("$.page").value(2))
                 .andExpect(jsonPath("$.size").value(3))
-                .andExpect(jsonPath("$.totalElements").value(8));
+                .andExpect(jsonPath("$.totalElements").doesNotExist())
+                .andExpect(jsonPath("$.totalPages").doesNotExist());
     }
 
     @Test
@@ -181,7 +182,7 @@ class HistoryControllerTest {
         UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
         given(historyService.getHistory(userId, null, ProjectHistorySort.NEWEST, null,
                 com.java.bukae.project.entity.HistoryItemType.REFERENCE, false, 1, 4))
-                .willReturn(new CombinedHistoryPageResponse(List.of(), 1, 4, 0, 0, false, false));
+                .willReturn(new CombinedHistoryPageResponse(List.of(), 1, 4, false, false));
 
         mockMvc.perform(get("/api/v1/history")
                         .param("itemType", "REFERENCE")
@@ -215,12 +216,12 @@ class HistoryControllerTest {
                 null, null, false, 0, 20))
                 .willReturn(new CombinedHistoryPageResponse(List.of(new CombinedHistoryItemResponse(
                         CombinedHistoryItemResponse.ItemType.COMMON, commonId, "COMPLETED", LocalDateTime.now(),
-                        null, null, legacyCommon)), 0, 20, 1, 1, false, false));
+                        null, null, legacyCommon)), 0, 20, false, false));
         given(historyService.getHistory(userId, null, ProjectHistorySort.NEWEST,
                 null, null, true, 0, 20))
                 .willReturn(new CombinedHistoryPageResponse(List.of(new CombinedHistoryItemResponse(
                         CombinedHistoryItemResponse.ItemType.COMMON, commonId, "COMPLETED", LocalDateTime.now(),
-                        null, null, metadataCommon)), 0, 20, 1, 1, false, false));
+                        null, null, metadataCommon)), 0, 20, false, false));
 
         mockMvc.perform(get("/api/v1/history")
                         .param("size", "20")

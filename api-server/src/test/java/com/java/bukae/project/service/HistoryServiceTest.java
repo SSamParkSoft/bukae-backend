@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.SliceImpl;
 import org.springframework.data.domain.PageRequest;
 
 import java.time.Clock;
@@ -103,7 +103,7 @@ class HistoryServiceTest {
         given(applicationClock.instant()).willReturn(Instant.parse("2026-08-01T03:00:00Z"));
         given(projectRepository.findCombinedHistory(
                 userId, "YOUTUBE", "OLDEST", null, null, false, now, pageRequest
-        )).willReturn(new PageImpl<>(List.of(projectRow, referenceRow), pageRequest, 7));
+        )).willReturn(new SliceImpl<>(List.of(projectRow, referenceRow), pageRequest, true));
         given(projectRepository.findAllById(List.of(projectId))).willReturn(List.of(project));
         given(projectHistoryItemMapper.toResponse(project)).willReturn(projectResponse);
 
@@ -116,8 +116,6 @@ class HistoryServiceTest {
 
         assertThat(response.page()).isZero();
         assertThat(response.size()).isEqualTo(2);
-        assertThat(response.totalElements()).isEqualTo(7);
-        assertThat(response.totalPages()).isEqualTo(4);
         assertThat(response.hasPrevious()).isFalse();
         assertThat(response.hasNext()).isTrue();
         assertThat(response.items()).hasSize(2);
@@ -153,7 +151,7 @@ class HistoryServiceTest {
         given(applicationClock.instant()).willReturn(Instant.parse("2026-09-01T03:00:00Z"));
         PageRequest pageRequest = PageRequest.of(0, 20);
         given(projectRepository.findCombinedHistory(userId, null, "NEWEST", null, null, false, now, pageRequest))
-                .willReturn(new PageImpl<>(List.of(referenceRow), pageRequest, 1));
+                .willReturn(new SliceImpl<>(List.of(referenceRow), pageRequest, false));
         given(projectRepository.findAllById(List.of())).willReturn(List.of());
 
         org.mockito.Mockito.lenient().when(referenceRow.getReferenceThumbnailStorageKey()).thenReturn("users/old/references/old/thumbnail.jpg");
@@ -200,7 +198,7 @@ class HistoryServiceTest {
         given(projectRetentionFeatureGate.enforcementEnabled()).willReturn(false);
         given(applicationClock.instant()).willReturn(Instant.parse("2026-09-22T03:00:00Z"));
         given(projectRepository.findCombinedHistory(userId, null, "NEWEST", null, null, false, now, pageRequest))
-                .willReturn(new PageImpl<>(rows, pageRequest, rows.size()));
+                .willReturn(new SliceImpl<>(rows, pageRequest, false));
         given(projectRepository.findAllById(List.of())).willReturn(List.of());
         given(commonReferenceThumbnailAssembler.assembleHistory(userId, expectedSourceIds))
                 .willReturn(Map.copyOf(presentations));

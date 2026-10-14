@@ -14,7 +14,7 @@ import com.java.bukae.project.entity.ReferenceFailure;
 import com.java.bukae.project.repository.CombinedHistoryRowProjection;
 import com.java.bukae.project.repository.ProjectRepository;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Slice;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -114,7 +114,7 @@ public class HistoryService {
         int normalizedSize = Math.min(20, Math.max(1, size));
         ProjectHistorySort normalizedSort = sort == null ? ProjectHistorySort.NEWEST : sort;
         PageRequest pageRequest = PageRequest.of(normalizedPage, normalizedSize);
-        Page<CombinedHistoryRowProjection> result = projectRepository.findCombinedHistory(
+        Slice<CombinedHistoryRowProjection> result = projectRepository.findCombinedHistory(
                 userId,
                 platform != null ? platform.name() : null,
                 normalizedSort.name(),
@@ -157,8 +157,6 @@ public class HistoryService {
                 items,
                 result.getNumber(),
                 result.getSize(),
-                result.getTotalElements(),
-                result.getTotalPages(),
                 result.hasPrevious(),
                 result.hasNext()
         );

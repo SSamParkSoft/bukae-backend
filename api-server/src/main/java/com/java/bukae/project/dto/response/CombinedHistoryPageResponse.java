@@ -6,8 +6,6 @@ public record CombinedHistoryPageResponse(
         List<CombinedHistoryItemResponse> items,
         int page,
         int size,
-        long totalElements,
-        int totalPages,
         boolean hasPrevious,
         boolean hasNext
 ) {

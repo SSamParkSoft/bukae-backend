@@ -295,7 +295,7 @@ GET /api/v1/history?page=0&size=5&platform=YOUTUBE&sort=NEWEST
 - transport에는 Frontend navigation `href`를 넣지 않는다.
 - Reference category join은 서버에서 `DISTINCT` UUID 배열로 집계하므로 category 수에 따라 item/count/page가 중복되지 않는다.
 - Reference status는 `QUEUED|METADATA_PENDING|ANALYZING|PERSISTING|COMPLETED|FAILED|EXPIRED`를 그대로 전달한다.
-- 응답 envelope는 `items`, `page`, `size`, `totalElements`, `totalPages`, `hasPrevious`, `hasNext`를 포함한다.
+- 통합 history 응답 envelope는 `items`, `page`, `size`, `hasPrevious`, `hasNext`를 포함한다. `totalElements`, `totalPages`는 제공하지 않으며, 다음 페이지 존재 여부만 추가 후보 1개로 확인한다. 개별 history API의 페이지 계약은 유지한다.
 
 ## 레퍼런스 기반 기획 — reference-ideation.v1
 
