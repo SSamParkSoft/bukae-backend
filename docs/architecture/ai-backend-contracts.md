@@ -1,5 +1,15 @@
 # AI Backend Contracts
 
+## Source access restriction codes (2026-10-15)
+
+Apify `error=restricted_page` is normalized before video URI extraction. An explicit `This content is age-restricted` description maps to `SOURCE_AGE_RESTRICTED`; other restricted-page responses map to `SOURCE_ACCESS_RESTRICTED`. Both are terminal and non-retryable. Raw provider error descriptions, URLs and credentials are never forwarded as user messages. Unknown causes retain generic failure behavior rather than being inferred as age restrictions.
+
+These two codes use the existing Backend-recognized `REFERENCE_ANALYSIS_FAILURE` / `reference-analysis-error.v1` details shape with exactly `schemaVersion`, `code`, `retryable`, `referenceAnalysisId`, `sourceId`, `applicationAttempt`, `stage`. Stage is `MATERIALIZATION`; applicationAttempt is 1 or 2. No duration keys are included for these codes. This change does not redesign legacy failure shapes or their existing generic fallback.
+
+Backend persists the bounded enum and exposes it in the unchanged `{code,message,retryable}` failure object. `message` remains static safe compatibility text; frontend-owned code resources select display copy. Both new codes have `retryable=false`. No result/metadata/prepared-source schema, activity sequence, authorization or settlement policy changes. Recognition of the new codes uses the `reference-source-restrictions-v1` Workflow version marker: histories without the marker retain the previous INTERNAL classification during replay; new histories record the marker and preserve the cause.
+
+Deploy additive frontend schema/resources first, Backend support second, AI producer last. Older Backend code degrades new causes to `INTERNAL`; older frontend strict schemas cannot parse the new codes. Roll back the producer before removing consumers; retained persisted codes still require compatible consumers. Keep the workflow version-marker compatibility branch while corresponding histories can replay; reverting the marker blindly is not a safe rollback. No database migration is required by the checked varchar enum mapping.
+
 ## 표시 썸네일 URL 폐기 (2026-10-01)
 
 - API history/project/ideation의 `thumbnailUrl`은 null이다. 저장된 과거 thumbnail key가 있어도 표시용 Storage signing을 호출하지 않는다.

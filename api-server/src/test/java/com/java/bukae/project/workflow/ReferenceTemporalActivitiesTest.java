@@ -173,6 +173,24 @@ class ReferenceTemporalActivitiesTest {
                         org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = ReferenceFailure.class,
+            names = {"SOURCE_AGE_RESTRICTED", "SOURCE_ACCESS_RESTRICTED"})
+    void failureActivityPersistsRestrictionIgnoringVendorDescription(ReferenceFailure failure) {
+        var activities = new ReferenceAnalysisTemporalActivitiesImpl(referenceIntelligenceService);
+        UUID analysisId = UUID.randomUUID(), sourceId = UUID.randomUUID(), userId = UUID.randomUUID();
+        when(referenceIntelligenceService.recordFailureOutcome(userId, analysisId, failure))
+                .thenReturn(new ReferenceIntelligenceService.ReferenceFailureOutcome(
+                        response(analysisId, sourceId, ReferenceAnalysisStatus.FAILED), "FAILED"));
+        var ack = activities.recordReferenceAnalysisFailure(Map.of(
+                "schemaVersion", ReferenceIntelligenceTemporalContract.FAILURE_PAYLOAD_VERSION,
+                "referenceAnalysisId", analysisId, "sourceId", sourceId, "userId", userId,
+                "attempt", 2, "stage", "MATERIALIZATION",
+                "failure", Map.of("code", failure.name(), "message", "vendor secret", "retryable", false)));
+        verify(referenceIntelligenceService).recordFailureOutcome(userId, analysisId, failure);
+        assertThat(ack.resultStatus()).isEqualTo("FAILED");
+    }
+
     @Test
     void failureActivity_mapsUnknownFailureToInternalAndReturnsTerminalFailureAck() {
         ReferenceAnalysisTemporalActivitiesImpl activities =

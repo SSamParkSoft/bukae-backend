@@ -1,5 +1,7 @@
 # Workflow Signals
 
+2026-10-15: source access restriction adds terminal `SOURCE_AGE_RESTRICTED` / `SOURCE_ACCESS_RESTRICTED` codes to the existing typed failure path. Exact new-code details are `{schemaVersion,code,retryable,referenceAnalysisId,sourceId,applicationAttempt,stage}` with `stage=MATERIALIZATION`, `retryable=false`; no new activity/signal or result schema. Backend uses the `reference-source-restrictions-v1` version marker to preserve previous INTERNAL classification on older histories; retain marker compatibility on rollback. Raw provider descriptions are not public messages. See `docs/architecture/ai-backend-contracts.md`.
+
 ## 현재 실행 정책 (2026-09-30)
 
 - 활성 생성 흐름은 `POST /api/v1/reference-analyses`, `POST /api/v1/reference-ideations`다. Reference 분석과 ideation workflow/activity, plan admission, 결과/이력/PDF 조회 및 ownership 검증을 유지한다.

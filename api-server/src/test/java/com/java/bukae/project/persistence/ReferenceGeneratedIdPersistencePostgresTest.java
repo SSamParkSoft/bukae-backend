@@ -64,6 +64,23 @@ class ReferenceGeneratedIdPersistencePostgresTest {
     @Autowired private CommonReferenceAnalysisRepository commonReferenceAnalysisRepository;
     @Autowired private ReferencePromptRepository referencePromptRepository;
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = com.java.bukae.project.entity.ReferenceFailure.class,
+            names = {"SOURCE_AGE_RESTRICTED", "SOURCE_ACCESS_RESTRICTED"})
+    void restrictionPersistsAndProjects(com.java.bukae.project.entity.ReferenceFailure failure) {
+        User user = persistUser("restriction");
+        var analysis = ReferenceAnalysis.create(user.getId(), UUID.randomUUID(), "https://youtu.be/restricted",
+                "YOUTUBE", "restricted", null, null, UUID.randomUUID().toString(), Set.of());
+        analysis.fail(failure);
+        var saved = referenceAnalysisRepository.saveAndFlush(analysis);
+        entityManager.clear();
+        var loaded = referenceAnalysisRepository.findById(saved.getReferenceAnalysisId()).orElseThrow();
+        assertThat(loaded.getFailure()).isEqualTo(failure);
+        var publicFailure = com.java.bukae.project.dto.response.ReferenceAnalysisResponse.from(loaded).failure();
+        assertThat(publicFailure.code()).isEqualTo(failure.name());
+        assertThat(publicFailure.retryable()).isFalse();
+    }
+
     @Test
     void referenceCategoryFactory_persistsWithGeneratedUuid() {
         User user = persistUser("category");
