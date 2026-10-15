@@ -83,8 +83,10 @@ def ideation_body(seeds):
 
 def validate_history_fixture(payload, expected_total):
     if (not isinstance(payload,dict)
-            or type(payload.get('totalElements')) is not int
-            or payload['totalElements']!=expected_total
+            or type(payload.get('page')) is not int or payload['page']!=0
+            or type(payload.get('size')) is not int or payload['size']!=20
+            or payload.get('hasPrevious') is not False
+            or payload.get('hasNext') is not False
             or not isinstance(payload.get('items'),list)
             or len(payload['items'])!=expected_total):
         raise ValueError('Combined history fixture count mismatch')

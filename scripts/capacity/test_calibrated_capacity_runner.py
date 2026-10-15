@@ -39,6 +39,38 @@ class Validator:
         return 'fake-validated-digest'
 
 
+class HistoryFixtureTests(unittest.TestCase):
+    def history(self, count):
+        return dict(items=[{} for _ in range(count)], page=0, size=20,
+                    hasPrevious=False, hasNext=False)
+
+    def test_current_slice_accepts_exact_owned_fixture_without_total(self):
+        for count in (20, 0):
+            with self.subTest(count=count):
+                m.validate_history_fixture(self.history(count), count)
+
+    def test_rejects_extra_visible_history_and_incorrect_fixture_count(self):
+        for count in (20, 0):
+            for changes in (dict(hasNext=True), dict(items=[{}] * (count + 1)),
+                            dict(items=[{}] * max(0, count - 1)) if count else dict(items=None)):
+                with self.subTest(count=count, changes=changes):
+                    with self.assertRaisesRegex(ValueError, 'fixture count mismatch'):
+                        m.validate_history_fixture(dict(self.history(count), **changes), count)
+
+    def test_rejects_missing_or_invalid_slice_metadata(self):
+        for field, invalid in (('page', 1), ('page', False), ('size', 10),
+                               ('hasPrevious', True), ('hasNext', 0)):
+            for missing in (False, True):
+                payload = self.history(20)
+                if missing:
+                    payload.pop(field)
+                else:
+                    payload[field] = invalid
+                with self.subTest(field=field, missing=missing):
+                    with self.assertRaisesRegex(ValueError, 'fixture count mismatch'):
+                        m.validate_history_fixture(payload, 20)
+
+
 class AdmissionTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
