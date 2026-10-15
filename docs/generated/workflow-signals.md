@@ -122,6 +122,13 @@ gateway 구현과 ai 저장소의 workflow spec을 함께 참고한다.
 - Reference admission reserves a Beta trial slot or records Pro use. Persistence/failure finishes the same operation atomically with result state under the account advisory lock.
 - `RECOVERY_DEFERRED`, credit acknowledgements and exact credit-recovery controls are removed. Workflow queues and AI input/result schemas remain unchanged.
 
+## Reference source text and title
+
+- New workflows use `Workflow.getVersion("reference-source-text-v1", DEFAULT_VERSION, 1)` to send optional `includeSourceText=true` to `fetchReferenceMetadata`. Replays of older histories preserve their previous activity inputs.
+- Opted-in `reference-metadata.v1` responses include `sourceText: string | null`: YouTube `snippet.title`, Instagram `caption`, or Clockworks TikTok `text`. Backend forwards this original text unchanged in `analysisRequest.source.sourceText`; a missing field from an older AI remains compatible. It is a sibling of `preparedSource`, whose closed schema does not change.
+- Metadata authorization fills only a blank `ReferenceAnalysis.title` from the first nonblank trimmed source-text line, at most 200 UTF-16 units without splitting a surrogate pair. Explicit user titles and subsequent renames win; metadata and reference-history rename share the row lock. No raw-text entity column or migration is added.
+- Provider text is untrusted prompt context, not an instruction or observed video evidence. Legacy local-download rollback may return null text without another provider request. Deploy compatible AI before Backend; rollback must retain the new workflow version-marker compatibility for histories already started.
+
 ## Reference prepared source handoff
 
 - `ReferenceAnalysisPipelineWorkflow`는 metadata scheduling 전에 `Workflow.getVersion("reference-prepared-source-v1", DEFAULT_VERSION, 1)`로 실행 경로를 고정한다. 기존 history는 요청/활동 순서를 유지한다.

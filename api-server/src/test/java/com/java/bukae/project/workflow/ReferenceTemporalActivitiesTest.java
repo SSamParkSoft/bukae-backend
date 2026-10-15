@@ -34,28 +34,33 @@ class ReferenceTemporalActivitiesTest {
     @Mock
     private ReferenceIntelligenceService referenceIntelligenceService;
 
-    @Test
-    void authorizeActivity_delegatesMetadataAndReturnsAdmittedAck() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.NullSource
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"  Original title\n#tag  "})
+    void authorizeActivity_delegatesMetadataAndReturnsAdmittedAck(String sourceText) {
         ReferenceAnalysisTemporalActivitiesImpl activities =
                 new ReferenceAnalysisTemporalActivitiesImpl(referenceIntelligenceService);
         UUID referenceAnalysisId = UUID.randomUUID();
         UUID sourceId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
         when(referenceIntelligenceService.authorizeAfterMetadata(
-                eq(userId), eq(referenceAnalysisId), eq(BigDecimal.valueOf(120).setScale(3)), eq(List.of())))
+                eq(userId), eq(referenceAnalysisId), eq(BigDecimal.valueOf(120).setScale(3)), eq(List.of()), eq(sourceText)))
                 .thenReturn(response(referenceAnalysisId, sourceId, ReferenceAnalysisStatus.ANALYZING));
 
+        Map<String, Object> metadata = new java.util.LinkedHashMap<>();
+        metadata.put("durationSec", 120.0d);
+        if (sourceText != null) metadata.put("sourceText", sourceText);
         ReferenceAnalysisAuthorizationAck ack = activities.authorizeReferenceAnalysis(Map.of(
                 "schemaVersion", ReferenceIntelligenceTemporalContract.AUTHORIZATION_PAYLOAD_VERSION,
                 "referenceAnalysisId", referenceAnalysisId,
                 "sourceId", sourceId,
                 "userId", userId,
                 "stage", "AUTHORIZATION",
-                "metadata", Map.of("durationSec", 120.0d),
+                "metadata", metadata,
                 "timecodes", List.of()));
 
         verify(referenceIntelligenceService).authorizeAfterMetadata(
-                userId, referenceAnalysisId, BigDecimal.valueOf(120).setScale(3), List.of());
+                userId, referenceAnalysisId, BigDecimal.valueOf(120).setScale(3), List.of(), sourceText);
         assertThat(ack.schemaVersion()).isEqualTo(ReferenceIntelligenceTemporalContract.AUTHORIZATION_ACK_VERSION);
         assertThat(ack.status()).isEqualTo("AUTHORIZED");
         assertThat(ack.accessStatus()).isEqualTo("ADMITTED");
@@ -79,7 +84,7 @@ class ReferenceTemporalActivitiesTest {
                 "stage", "AUTHORIZATION", "metadata", Map.of("durationSec", 181.0d), "timecodes", List.of()));
 
         verify(referenceIntelligenceService, never()).authorizeAfterMetadata(
-                eq(userId), eq(referenceAnalysisId), eq(new BigDecimal("181.000")), eq(List.of()));
+                eq(userId), eq(referenceAnalysisId), eq(new BigDecimal("181.000")), eq(List.of()), eq(null));
         assertThat(ack.status()).isEqualTo("TERMINAL");
         assertThat(ack.accessStatus()).isEqualTo("TERMINAL");
     }

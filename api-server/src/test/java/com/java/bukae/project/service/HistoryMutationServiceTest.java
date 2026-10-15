@@ -72,7 +72,7 @@ class HistoryMutationServiceTest {
                 userId, UUID.randomUUID(), "https://youtu.be/reference", "YOUTUBE", "reference",
                 "reference", "old", "reference-key", Set.of(category));
         ReflectionTestUtils.setField(reference, "referenceAnalysisId", UUID.randomUUID());
-        given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserId(
+        given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserIdForUpdate(
                 reference.getReferenceAnalysisId(), userId)).willReturn(Optional.of(reference));
         service.mutateSingle(userId, "REFERENCE", reference.getReferenceAnalysisId().toString(),
                 new HistoryMutationRequest(null, null, "   ", List.of()), "reference-metadata");
@@ -102,7 +102,7 @@ class HistoryMutationServiceTest {
         ReflectionTestUtils.setField(reference, "referenceAnalysisId", UUID.randomUUID());
         given(referenceCategoryRepository.findByCategoryIdAndUserId(category.getCategoryId(), userId))
                 .willReturn(Optional.of(category));
-        given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserId(
+        given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserIdForUpdate(
                 reference.getReferenceAnalysisId(), userId)).willReturn(Optional.of(reference));
 
         AtomicReference<HistoryMutationOperation> recorded = new AtomicReference<>();
@@ -125,6 +125,6 @@ class HistoryMutationServiceTest {
         verify(referenceCategoryRepository, times(1))
                 .findByCategoryIdAndUserId(category.getCategoryId(), userId);
         verify(referenceAnalysisRepository, times(1))
-                .findByReferenceAnalysisIdAndUserId(reference.getReferenceAnalysisId(), userId);
+                .findByReferenceAnalysisIdAndUserIdForUpdate(reference.getReferenceAnalysisId(), userId);
     }
 }

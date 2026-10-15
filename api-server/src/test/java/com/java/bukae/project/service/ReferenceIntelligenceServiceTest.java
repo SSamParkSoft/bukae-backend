@@ -301,6 +301,41 @@ class ReferenceIntelligenceServiceTest {
     }
 
     @Test
+    void metadataTitleUsesFirstNonblankLineAndPreservesUserTitle() {
+        UUID userId = UUID.randomUUID();
+        UUID analysisId = UUID.randomUUID();
+        ReferenceAnalysis analysis = ReferenceAnalysis.create(
+                userId, UUID.randomUUID(), "https://youtu.be/video", "YOUTUBE", "video",
+                null, null, "key", Set.of());
+        given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserIdForUpdate(analysisId, userId))
+                .willReturn(Optional.of(analysis));
+        given(referenceAnalysisRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        service.authorizeAfterMetadata(userId, analysisId, new java.math.BigDecimal("120"), List.of(),
+                "\n  \n  원본 제목 #tag  \nsecond line");
+        assertThat(analysis.getTitle()).isEqualTo("원본 제목 #tag");
+        analysis.updateTitle("User rename");
+        service.authorizeAfterMetadata(userId, analysisId, new java.math.BigDecimal("120"), List.of(), "Provider title");
+        assertThat(analysis.getTitle()).isEqualTo("User rename");
+    }
+
+    @Test
+    void metadataTitlePreservesAbsentTextAndUtf16Boundary() {
+        ReferenceAnalysis analysis = ReferenceAnalysis.create(
+                UUID.randomUUID(), UUID.randomUUID(), "https://youtu.be/video", "YOUTUBE", "video",
+                "  ", null, "key", Set.of());
+        analysis.fillTitleFromSourceText(null);
+        analysis.fillTitleFromSourceText("\n  \n");
+        assertThat(analysis.getTitle()).isEqualTo("  ");
+        analysis.fillTitleFromSourceText("a".repeat(199) + "😀" + "tail");
+        assertThat(analysis.getTitle()).isEqualTo("a".repeat(199));
+        ReferenceAnalysis exact = ReferenceAnalysis.create(
+                UUID.randomUUID(), UUID.randomUUID(), "https://youtu.be/exact", "YOUTUBE", "exact",
+                null, null, "exact", Set.of());
+        exact.fillTitleFromSourceText("a".repeat(198) + "😀tail");
+        assertThat(exact.getTitle()).isEqualTo("a".repeat(198) + "😀").hasSize(200);
+    }
+
+    @Test
     void resultPersistenceCompletesPlanOperationWithDurableResult() {
         UUID userId = UUID.randomUUID();
         UUID analysisId = UUID.randomUUID();

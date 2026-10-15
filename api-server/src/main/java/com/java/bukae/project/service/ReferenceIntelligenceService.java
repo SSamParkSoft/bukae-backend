@@ -305,6 +305,17 @@ public class ReferenceIntelligenceService {
             BigDecimal durationSec,
             List<Map<String, Object>> timecodes
     ) {
+        return authorizeAfterMetadata(userId, referenceAnalysisId, durationSec, timecodes, null);
+    }
+
+    @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
+    public ReferenceAnalysisResponse authorizeAfterMetadata(
+            UUID userId,
+            UUID referenceAnalysisId,
+            BigDecimal durationSec,
+            List<Map<String, Object>> timecodes,
+            String sourceText
+    ) {
         persistenceTimeBudget.apply();
         accountLifecycleFence.requireActiveForAccountMutation(userId);
         ReferenceAnalysis analysis = ownedIndividualForUpdate(userId, referenceAnalysisId);
@@ -319,6 +330,7 @@ public class ReferenceIntelligenceService {
         analysis.markMetadataPending();
         validateDurationAndTimecodes(durationSec, timecodes);
         analysis.authorizeMetadata(durationSec, timecodes);
+        analysis.fillTitleFromSourceText(sourceText);
         return response(referenceAnalysisRepository.save(analysis));
     }
 

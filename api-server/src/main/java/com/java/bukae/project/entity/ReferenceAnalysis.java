@@ -225,6 +225,21 @@ public class ReferenceAnalysis extends BaseTimeEntity {
         this.title = title;
     }
 
+    public void fillTitleFromSourceText(String sourceText) {
+        if ((title != null && !title.isBlank()) || sourceText == null) {
+            return;
+        }
+        sourceText.lines().map(String::strip).filter(line -> !line.isBlank()).findFirst()
+                .ifPresent(line -> {
+                    int end = Math.min(200, line.length());
+                    if (end < line.length() && Character.isHighSurrogate(line.charAt(end - 1))
+                            && Character.isLowSurrogate(line.charAt(end))) {
+                        end--;
+                    }
+                    this.title = line.substring(0, end);
+                });
+    }
+
     public void updateMemo(String memo) {
         this.memo = memo;
     }

@@ -157,7 +157,7 @@ public class HistoryMutationService {
                         project.getStatus().name(), project.getTitle());
             }
             case "REFERENCE" -> {
-                ReferenceAnalysis analysis = referenceAnalysisRepository.findByReferenceAnalysisIdAndUserId(ref.itemId, userId)
+                ReferenceAnalysis analysis = referenceAnalysisRepository.findByReferenceAnalysisIdAndUserIdForUpdate(ref.itemId, userId)
                         .orElseThrow(() -> new BusinessException(ErrorCode.HISTORY_ITEM_NOT_FOUND));
                 if (title != null) analysis.updateTitle(title);
                 if (visibility != null) analysis.updateHistoryVisibility(visibility);
