@@ -41,6 +41,7 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
         StubPersistenceActivities.LAST_AUTHORIZATION.set(null);
         StubPersistenceActivities.rejectAuthorization = false;
         StubAiActivities.prepared = false;
+        StubAiActivities.sourceText = null;
         StubAiActivities.failAnalysis = false;
         StubAiActivities.failCleanup = false;
         StubAiActivities.blockAnalysis = false;
@@ -186,11 +187,24 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
     }
 
     @Test
-    void preVersionHistoryReplaysWithoutPreparedSourceActivities() throws Exception {
+    void sourceTextIsOptedInAndForwardedWithoutUsingRequestTitle() {
+        String original = "  Original #tag\nsecond line  ";
+        StubAiActivities.sourceText = original;
+        assertThat(workflow("YOUTUBE").run(request("YOUTUBE")).status()).isEqualTo(ReferenceAnalysisStatus.COMPLETED);
+        assertThat(StubAiActivities.LAST_METADATA_REQUEST.get()).containsEntry("includeSourceText", true);
+        assertThat(((Map<?, ?>) StubAiActivities.LAST_ANALYSIS_REQUEST.get().get("source")).get("sourceText"))
+                .isEqualTo(original);
+        assertThat(((Map<?, ?>) StubPersistenceActivities.LAST_AUTHORIZATION.get().get("metadata")).get("sourceText"))
+                .isEqualTo(original);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void preSourceTextHistoryReplaysWithoutSourceText(boolean preparedVersion) throws Exception {
         testEnvironment.close();
         testEnvironment = TestWorkflowEnvironment.newInstance();
         testEnvironment.newWorker(ReferenceIntelligenceTemporalContract.WORKFLOW_TASK_QUEUE)
-                .registerWorkflowImplementationTypes(LegacyWorkflow.class);
+                .registerWorkflowImplementationTypes(preparedVersion ? LegacyPreparedWorkflow.class : LegacyWorkflow.class);
         testEnvironment.newWorker(ReferenceIntelligenceTemporalContract.BACKEND_PERSISTENCE_TASK_QUEUE)
                 .registerActivitiesImplementations(new StubPersistenceActivities());
         testEnvironment.newWorker(ReferenceIntelligenceTemporalContract.AI_ANALYSIS_TASK_QUEUE)
@@ -201,14 +215,20 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
         var history = testEnvironment.getWorkflowClient().fetchHistory(
                 WorkflowStub.fromTyped(workflow).getExecution().getWorkflowId());
         WorkflowReplayer.replayWorkflowExecution(history, ReferenceAnalysisPipelineWorkflowImpl.class);
-        assertThat(StubAiActivities.LAST_METADATA_REQUEST.get()).doesNotContainKey("includePreparedSource");
+        assertThat(StubAiActivities.LAST_METADATA_REQUEST.get()).doesNotContainKeys("includePreparedSource", "includeSourceText");
         assertThat(StubAiActivities.LAST_CLEANUP_REQUEST.get()).isNull();
     }
 
     /** Generates the pre-change activity sequence, without a version marker. */
     public static class LegacyWorkflow implements ReferenceAnalysisPipelineWorkflow {
+        protected boolean preparedVersion() { return false; }
+
         @Override
         public ReferenceAnalysisPipelineResult run(ReferenceAnalysisPipelineRequest request) {
+            if (preparedVersion()) {
+                io.temporal.workflow.Workflow.getVersion("reference-prepared-source-v1",
+                        io.temporal.workflow.Workflow.DEFAULT_VERSION, 1);
+            }
             var persistence = io.temporal.workflow.Workflow.newActivityStub(ReferenceAnalysisTemporalActivities.class,
                     io.temporal.activity.ActivityOptions.newBuilder()
                             .setTaskQueue(ReferenceIntelligenceTemporalContract.BACKEND_PERSISTENCE_TASK_QUEUE)
@@ -243,6 +263,11 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
         }
     }
 
+    public static class LegacyPreparedWorkflow extends LegacyWorkflow {
+        @Override
+        protected boolean preparedVersion() { return true; }
+    }
+
     private ReferenceAnalysisPipelineWorkflow workflow(String platform) {
         return testEnvironment.getWorkflowClient().newWorkflowStub(ReferenceAnalysisPipelineWorkflow.class,
                 WorkflowOptions.newBuilder().setTaskQueue(ReferenceIntelligenceTemporalContract.WORKFLOW_TASK_QUEUE)
@@ -275,13 +300,15 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
         private static final AtomicReference<Map<String, Object>> LAST_METADATA_REQUEST = new AtomicReference<>();
         private static final AtomicReference<Map<String, Object>> LAST_CLEANUP_REQUEST = new AtomicReference<>();
         private static boolean prepared, failAnalysis, failCleanup, blockAnalysis;
+        private static String sourceText;
         private static volatile boolean analysisDrained;
         private static CountDownLatch analysisStarted;
 
         @Override
         public Map<String, Object> fetchReferenceMetadata(Map<String, Object> request) {
             LAST_METADATA_REQUEST.set(new LinkedHashMap<>(request));
-            if (!prepared) return Map.of("durationSec", 120.0d);
+            if (!prepared) return sourceText == null ? Map.of("durationSec", 120.0d)
+                    : Map.of("durationSec", 120.0d, "sourceText", sourceText);
             Map<String, Object> artifact = new LinkedHashMap<>();
             artifact.put("schemaVersion", ReferenceIntelligenceTemporalContract.PREPARED_SOURCE_VERSION);
             for (String field : List.of("referenceAnalysisId", "sourceId", "originalUrl", "platform")) {

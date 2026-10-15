@@ -47,7 +47,8 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
             BigDecimal durationSec = com.java.bukae.project.service.ReferenceDurationCanonicalizer
                     .validateCanonical(metadata.get("durationSec"));
             response = referenceIntelligenceService.authorizeAfterMetadata(
-                    userId, referenceAnalysisId, durationSec, timecodes);
+                    userId, referenceAnalysisId, durationSec, timecodes,
+                    metadata.get("sourceText") instanceof String sourceText ? sourceText : null);
         } catch (ReferenceDurationContractException exception) {
             response = referenceIntelligenceService.recordFailureOutcome(
                     userId, referenceAnalysisId, ReferenceFailure.DURATION_CONTRACT_INVALID).response();

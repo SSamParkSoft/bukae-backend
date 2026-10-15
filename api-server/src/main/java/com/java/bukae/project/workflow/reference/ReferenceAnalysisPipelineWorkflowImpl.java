@@ -71,6 +71,8 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
     public ReferenceAnalysisPipelineResult run(ReferenceAnalysisPipelineRequest request) {
         int preparedSourceVersion = Workflow.getVersion(
                 "reference-prepared-source-v1", Workflow.DEFAULT_VERSION, 1);
+        int sourceTextVersion = Workflow.getVersion(
+                "reference-source-text-v1", Workflow.DEFAULT_VERSION, 1);
         Map<String, Object> preparedSource = null;
         try {
             Map<String, Object> metadataPending = baseRequest(request, "METADATA_PENDING");
@@ -87,6 +89,9 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
             metadataRequest.put("durationSec", null);
             if (preparedSourceVersion == 1) {
                 metadataRequest.put("includePreparedSource", true);
+            }
+            if (sourceTextVersion == 1) {
+                metadataRequest.put("includeSourceText", true);
             }
             ReferenceAnalysisAiActivities selectedAiActivities = preparedSourceVersion == 1
                     ? preparedSourceAiActivities : aiActivities;
@@ -124,6 +129,9 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
             source.put("platform", request.source().get("platform"));
             source.put("platformVideoId", request.source().get("platformVideoId"));
             source.put("durationSec", metadata.get("durationSec"));
+            if (sourceTextVersion == 1 && metadata.containsKey("sourceText")) {
+                source.put("sourceText", metadata.get("sourceText"));
+            }
             analysisRequest.put("source", source);
             analysisRequest.put("generatedAt", Instant.ofEpochMilli(Workflow.currentTimeMillis()).toString());
             analysisRequest.put("analysisContext", analysisContext(request));
