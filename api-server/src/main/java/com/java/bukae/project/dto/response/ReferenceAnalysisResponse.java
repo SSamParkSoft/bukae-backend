@@ -117,12 +117,16 @@ public record ReferenceAnalysisResponse(
         String code = switch (failure) {
             case PROVIDER_RATE_LIMITED -> "PROVIDER_RATE_LIMITED";
             case SOURCE_UNAVAILABLE -> "SOURCE_UNAVAILABLE";
+            case SOURCE_AGE_RESTRICTED -> "SOURCE_AGE_RESTRICTED";
+            case SOURCE_ACCESS_RESTRICTED -> "SOURCE_ACCESS_RESTRICTED";
             case DURATION_CONTRACT_INVALID -> "REFERENCE_DURATION_CONTRACT_INVALID";
             default -> "INTERNAL";
         };
         String message = switch (code) {
             case "PROVIDER_RATE_LIMITED" -> "AI provider rate limit이 발생했습니다.";
             case "SOURCE_UNAVAILABLE" -> "원본 영상을 준비할 수 없습니다.";
+            case "SOURCE_AGE_RESTRICTED" -> "연령 제한이 있는 영상은 분석할 수 없습니다. 다른 영상 링크를 입력해 주세요.";
+            case "SOURCE_ACCESS_RESTRICTED" -> "원본 플랫폼에서 접근이 제한된 영상입니다. 공개된 다른 영상 링크를 입력해 주세요.";
             case "REFERENCE_DURATION_CONTRACT_INVALID" -> "원본 영상 duration 계약이 올바르지 않습니다.";
             default -> "Reference analysis를 처리하지 못했습니다.";
         };

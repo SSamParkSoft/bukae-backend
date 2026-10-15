@@ -43,6 +43,10 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
         StubAiActivities.prepared = false;
         StubAiActivities.sourceText = null;
         StubAiActivities.failAnalysis = false;
+        StubAiActivities.failureCode = null;
+        StubAiActivities.failureAtMetadata = false;
+        StubAiActivities.malformedDetails = false;
+        StubPersistenceActivities.LAST_FAILURE.set(null);
         StubAiActivities.failCleanup = false;
         StubAiActivities.blockAnalysis = false;
         StubAiActivities.analysisStarted = new CountDownLatch(1);
@@ -145,6 +149,39 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
         });
         assertThat(StubAiActivities.LAST_ANALYSIS_REQUEST.get()).doesNotContainKey("preparedSource");
         assertThat(StubAiActivities.LAST_CLEANUP_REQUEST.get()).isNull();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"SOURCE_AGE_RESTRICTED,true", "SOURCE_ACCESS_RESTRICTED,true",
+            "SOURCE_AGE_RESTRICTED,false", "SOURCE_ACCESS_RESTRICTED,false"})
+    void typedRestrictionAcrossMetadataAndAnalysis(String code, boolean metadata) throws Exception {
+        StubAiActivities.failureCode = code;
+        StubAiActivities.failureAtMetadata = metadata;
+        var workflow = workflow("YOUTUBE");
+        var result = workflow.run(request("YOUTUBE"));
+        assertThat(result.status()).isEqualTo(ReferenceAnalysisStatus.FAILED);
+        assertThat(result.failure()).isEqualTo(com.java.bukae.project.entity.ReferenceFailure.valueOf(code));
+        var failureRequest = StubPersistenceActivities.LAST_FAILURE.get();
+        assertThat(failureRequest).containsEntry("stage", "MATERIALIZATION").containsEntry("attempt", 1);
+        var failure = (Map<?, ?>) failureRequest.get("failure");
+        assertThat(failure.get("code")).isEqualTo(code);
+        assertThat(failure.get("retryable")).isEqualTo(false);
+        assertThat(failure.get("message").toString()).doesNotContain("vendor", "secret");
+        assertThat(StubAiActivities.LAST_ANALYSIS_REQUEST.get() == null).isEqualTo(metadata);
+        WorkflowReplayer.replayWorkflowExecution(testEnvironment.getWorkflowClient().fetchHistory(
+                WorkflowStub.fromTyped(workflow).getExecution().getWorkflowId()), ReferenceAnalysisPipelineWorkflowImpl.class);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"UNKNOWN_RESTRICTION,false", "SOURCE_AGE_RESTRICTED,true"})
+    void unknownAndMalformedDetailsStayInternal(String code, boolean malformed) {
+        StubAiActivities.failureCode = code;
+        StubAiActivities.failureAtMetadata = true;
+        StubAiActivities.malformedDetails = malformed;
+        assertThat(workflow("YOUTUBE").run(request("YOUTUBE")).failure())
+                .isEqualTo(com.java.bukae.project.entity.ReferenceFailure.INTERNAL);
+        assertThat(StubPersistenceActivities.LAST_FAILURE.get().get("failure").toString())
+                .doesNotContain("vendor", "secret", code);
     }
 
     @Test
@@ -301,12 +338,24 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
         private static final AtomicReference<Map<String, Object>> LAST_CLEANUP_REQUEST = new AtomicReference<>();
         private static boolean prepared, failAnalysis, failCleanup, blockAnalysis;
         private static String sourceText;
+        private static String failureCode;
+        private static boolean failureAtMetadata, malformedDetails;
         private static volatile boolean analysisDrained;
         private static CountDownLatch analysisStarted;
+
+        private ApplicationFailure typedFailure(Map<String, Object> request) {
+            Map<String, Object> details = new LinkedHashMap<>(Map.of(
+                    "schemaVersion", "reference-analysis-error.v1", "code", failureCode, "retryable", false,
+                    "referenceAnalysisId", request.get("referenceAnalysisId"), "sourceId", request.get("sourceId"),
+                    "applicationAttempt", 2, "stage", "MATERIALIZATION"));
+            if (malformedDetails) details.put("message", "vendor secret");
+            return ApplicationFailure.newNonRetryableFailure("vendor secret description", "REFERENCE_ANALYSIS_FAILURE", details);
+        }
 
         @Override
         public Map<String, Object> fetchReferenceMetadata(Map<String, Object> request) {
             LAST_METADATA_REQUEST.set(new LinkedHashMap<>(request));
+            if (failureCode != null && failureAtMetadata) throw typedFailure(request);
             if (!prepared) return sourceText == null ? Map.of("durationSec", 120.0d)
                     : Map.of("durationSec", 120.0d, "sourceText", sourceText);
             Map<String, Object> artifact = new LinkedHashMap<>();
@@ -327,6 +376,7 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
         @Override
         public Map<String, Object> analyzeIndividualReference(Map<String, Object> request) {
             LAST_ANALYSIS_REQUEST.set(new LinkedHashMap<>(request));
+            if (failureCode != null && !failureAtMetadata) throw typedFailure(request);
             if (failAnalysis) throw ApplicationFailure.newNonRetryableFailure("fixture failure", "INTERNAL");
             if (blockAnalysis) {
                 analysisStarted.countDown();
@@ -373,6 +423,7 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
 
         private static final AtomicReference<Map<String, Object>> LAST_AUTHORIZATION = new AtomicReference<>();
         private static boolean rejectAuthorization;
+        private static final AtomicReference<Map<String, Object>> LAST_FAILURE = new AtomicReference<>();
 
         @Override
         public void markReferenceAnalysisMetadataPending(Map<String, Object> request) {
@@ -401,6 +452,7 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
 
         @Override
         public ReferenceAnalysisFailureAck recordReferenceAnalysisFailure(Map<String, Object> request) {
+            LAST_FAILURE.set(new LinkedHashMap<>(request));
             return new ReferenceAnalysisFailureAck(ReferenceIntelligenceTemporalContract.FAILURE_ACK_VERSION,
                     UUID.fromString(request.get("referenceAnalysisId").toString()),
                     UUID.fromString(request.get("sourceId").toString()), "APPLIED", "FAILED", "FAILED", null, null);

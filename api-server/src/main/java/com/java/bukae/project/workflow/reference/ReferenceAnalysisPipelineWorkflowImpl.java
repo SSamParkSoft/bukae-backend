@@ -250,7 +250,11 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
                     String code = code(details.get("code"));
                     String stage = stage(details.get("stage"));
                     int applicationAttempt = applicationAttempt(details.get("applicationAttempt"));
-                    if (code != null && stage != null && applicationAttempt > 0) {
+                    boolean sourceRestriction = "SOURCE_AGE_RESTRICTED".equals(code)
+                            || "SOURCE_ACCESS_RESTRICTED".equals(code);
+                    if (code != null && stage != null && applicationAttempt > 0
+                            && (!sourceRestriction || (Boolean.FALSE.equals(details.get("retryable"))
+                            && "MATERIALIZATION".equals(stage)))) {
                         return FailureDescriptor.terminal(code, stage, applicationAttempt);
                     }
                 }
@@ -276,6 +280,9 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
     private String code(Object value) {
         return switch (String.valueOf(value)) {
             case "PROVIDER_RATE_LIMITED", "SOURCE_UNAVAILABLE", "INTERNAL" -> String.valueOf(value);
+            case "SOURCE_AGE_RESTRICTED", "SOURCE_ACCESS_RESTRICTED" ->
+                    Workflow.getVersion("reference-source-restrictions-v1", Workflow.DEFAULT_VERSION, 1)
+                            == Workflow.DEFAULT_VERSION ? null : String.valueOf(value);
             default -> null;
         };
     }
@@ -299,6 +306,8 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
         return switch (code) {
             case "PROVIDER_RATE_LIMITED" -> ReferenceFailure.PROVIDER_RATE_LIMITED;
             case "SOURCE_UNAVAILABLE" -> ReferenceFailure.SOURCE_UNAVAILABLE;
+            case "SOURCE_AGE_RESTRICTED" -> ReferenceFailure.SOURCE_AGE_RESTRICTED;
+            case "SOURCE_ACCESS_RESTRICTED" -> ReferenceFailure.SOURCE_ACCESS_RESTRICTED;
             default -> ReferenceFailure.INTERNAL;
         };
     }
@@ -329,6 +338,8 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
             String message = switch (code) {
                 case "PROVIDER_RATE_LIMITED" -> "AI provider rate limit이 발생했습니다.";
                 case "SOURCE_UNAVAILABLE" -> "원본 영상을 준비할 수 없습니다.";
+                case "SOURCE_AGE_RESTRICTED" -> "연령 제한이 있는 영상은 분석할 수 없습니다. 다른 영상 링크를 입력해 주세요.";
+                case "SOURCE_ACCESS_RESTRICTED" -> "원본 플랫폼에서 접근이 제한된 영상입니다. 공개된 다른 영상 링크를 입력해 주세요.";
                 default -> "Reference analysis를 처리하지 못했습니다.";
             };
             return new FailureDescriptor(code, stage, false, message, applicationAttempt);

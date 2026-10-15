@@ -208,6 +208,8 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
         return switch (String.valueOf(raw)) {
             case "PROVIDER_RATE_LIMITED" -> ReferenceFailure.PROVIDER_RATE_LIMITED;
             case "SOURCE_UNAVAILABLE" -> ReferenceFailure.SOURCE_UNAVAILABLE;
+            case "SOURCE_AGE_RESTRICTED" -> ReferenceFailure.SOURCE_AGE_RESTRICTED;
+            case "SOURCE_ACCESS_RESTRICTED" -> ReferenceFailure.SOURCE_ACCESS_RESTRICTED;
             case "DURATION_CONTRACT_INVALID", "REFERENCE_DURATION_CONTRACT_INVALID" ->
                     ReferenceFailure.DURATION_CONTRACT_INVALID;
             case "INTERNAL" -> ReferenceFailure.INTERNAL;

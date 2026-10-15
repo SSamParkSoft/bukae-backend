@@ -15,6 +15,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ReferenceAnalysisResponseV2Test {
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "SOURCE_AGE_RESTRICTED,연령 제한이 있는 영상은 분석할 수 없습니다. 다른 영상 링크를 입력해 주세요.",
+            "SOURCE_ACCESS_RESTRICTED,원본 플랫폼에서 접근이 제한된 영상입니다. 공개된 다른 영상 링크를 입력해 주세요."})
+    void restrictionProjectsSafeFailure(String code, String message) {
+        var analysis = ReferenceAnalysis.create(UUID.randomUUID(), UUID.randomUUID(), "https://youtu.be/restricted",
+                "YOUTUBE", "restricted", null, null, UUID.randomUUID().toString(), Set.of());
+        analysis.fail(com.java.bukae.project.entity.ReferenceFailure.valueOf(code));
+        assertThat(ReferenceAnalysisResponse.from(analysis).failure())
+                .isEqualTo(new ReferenceAnalysisFailureResponse(code, message, false));
+    }
+
     @Test
     void completedLegacyV1ProjectsToFailedV2EnvelopeWithoutResult() {
         ReferenceAnalysis analysis = completed(ReferenceAnalysisV1Fixture.result(), 10.0d);
