@@ -292,6 +292,79 @@ export BILLING_SLACK_WEBHOOK_URL=
 
 parameters_json=$($PARAMETER_BUILDER)
 
+# Execute only the MCP env writer, never deployment commands. This protects the
+# workflow -> preserved inputs -> helper -> Docker env-file boundary with fake keys.
+python3 - "$WORKFLOW_FILE" "$PARAMETER_BUILDER" <<'PY_MCP'
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+workflow = Path(sys.argv[1]).read_text()
+builder = sys.argv[2]
+names = ["MCP_ENABLED", "MCP_AUTH_ENABLED", "MCP_ALLOWED_HOSTS", "MCP_AUTH_ISSUER",
+         "MCP_AUTH_RESOURCE", "MCP_AUTH_SIGNING_KEY_JWK", "MCP_AUTH_ENCRYPTION_KEY",
+         "MCP_AUTH_PREVIOUS_PUBLIC_JWKS"]
+public_defaults = {"MCP_ENABLED": "false", "MCP_AUTH_ENABLED": "false",
+                   "MCP_ALLOWED_HOSTS": "localhost:*,127.0.0.1:*"}
+for name in names:
+    source = "secrets" if name in {"MCP_AUTH_SIGNING_KEY_JWK", "MCP_AUTH_ENCRYPTION_KEY"} else "vars"
+    expression = name + ": ${{ " + source + "." + name
+    if name in public_defaults:
+        expression += " || '" + public_defaults[name] + "'"
+    expression += " }}"
+    assert expression in workflow, f"MCP workflow source/default missing: {name}"
+    assert sum(name in line for line in workflow.splitlines()) == 3 + (2 if name in names[3:] else 0), f"MCP input preservation missing: {name}"
+
+env = {key: value for key, value in os.environ.items() if not key.startswith("MCP_")}
+def build(values):
+    return subprocess.run([builder], env=env | values, capture_output=True, text=True)
+
+def rendered_values(result):
+    assert result.returncode == 0, result.stderr
+    commands = json.loads(result.stdout)["commands"]
+    writers = [command for command in commands if command.startswith("printf '%s' ")
+               and "base64 --decode" in command and "tee -a /tmp/bukae-api.env" in command]
+    assert len(writers) == 1, "one encoded MCP env writer required"
+    # Stub sudo only for this isolated env writer; real deployment is never run.
+    with tempfile.TemporaryDirectory() as directory:
+        target = Path(directory) / "runtime.env"
+        writer = writers[0].replace("/tmp/bukae-api.env", str(target))
+        run = subprocess.run(["bash", "-c", 'sudo() { "$@"; }; ' + writer],
+                             capture_output=True, text=True)
+        assert run.returncode == 0 and not run.stdout and not run.stderr, "MCP writer leaked output"
+        return dict(line.split("=", 1) for line in target.read_text().splitlines())
+
+defaults = rendered_values(build({}))
+assert defaults == {name: public_defaults.get(name, "") for name in names}, "unsafe MCP OFF defaults"
+configured = {"MCP_ENABLED": "true", "MCP_AUTH_ENABLED": "true", "MCP_ALLOWED_HOSTS": "mcp.bukae.co.kr",
+              "MCP_AUTH_ISSUER": "https://mcp.bukae.co.kr", "MCP_AUTH_RESOURCE": "https://mcp.bukae.co.kr/mcp",
+              "MCP_AUTH_SIGNING_KEY_JWK": '{"kid":"fake\\key\'$(exit 99)`exit 98`__MCP_ENABLED__"}',
+              "MCP_AUTH_ENCRYPTION_KEY": "fake'$(exit 97)`exit 96`\\key",
+              "MCP_AUTH_PREVIOUS_PUBLIC_JWKS": '{"keys":[]}'}
+assert rendered_values(build(configured)) == configured, "MCP env values changed or executed as shell"
+configured["MCP_AUTH_PREVIOUS_PUBLIC_JWKS"] = ""
+assert rendered_values(build(configured)) == configured, "previous public JWKS must remain optional"
+for name in names[2:7]:
+    result = build(configured | {name: ""})
+    assert result.returncode != 0 and not result.stdout, f"MCP ON accepted missing {name}"
+for name in names[:2]:
+    for invalid in ["TRUE", "1", "yes", ""]:
+        result = build(configured | {name: invalid})
+        assert result.returncode != 0 and not result.stdout, f"MCP accepted invalid flag {name}"
+for flags in [("true", "false"), ("false", "true")]:
+    result = build(configured | dict(zip(names[:2], flags)))
+    assert result.returncode != 0 and not result.stdout, "MCP accepted inconsistent gates"
+for name in names:
+    for newline in ["\n", "\r"]:
+        result = build(configured | {name: "redacted-value" + newline + "INJECTED=true"})
+        assert result.returncode != 0 and not result.stdout, f"MCP accepted env injection: {name}"
+        assert "redacted-value" not in result.stderr, "MCP validation leaked input"
+print("MCP deployment env contract passed")
+PY_MCP
+
 pool_name=SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE
 grep -Fq "${pool_name}: \${{ vars.${pool_name} || '10' }}" "$WORKFLOW_FILE" \
   || fail "Hikari pool workflow input must default to 10"

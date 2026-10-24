@@ -25,6 +25,9 @@ public class HttpCookieOAuth2AuthorizationRequestRepository
 
     private final OAuth2AuthorizationRequestCookieCodec authorizationRequestCookieCodec;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.java.bukae.security.mcp.McpBrowserFlowService mcpBrowserFlows;
+
     /**
      * 쿠키에서 OAuth2 인증 요청 정보를 로드합니다.
      * <p>
@@ -54,6 +57,8 @@ public class HttpCookieOAuth2AuthorizationRequestRepository
             return;
         }
 
+        if (mcpBrowserFlows != null) mcpBrowserFlows.bindGoogleAuthorization(request, authorizationRequest);
+
         // Store a signed JSON DTO, not Java native serialization.
         // Client-provided serialized objects must never be deserialized from cookies.
         CookieUtils.addCookie(request, response, OAUTH2_AUTHORIZATION_REQUEST_COOKIE_NAME,
@@ -80,6 +85,7 @@ public class HttpCookieOAuth2AuthorizationRequestRepository
     public OAuth2AuthorizationRequest removeAuthorizationRequest(HttpServletRequest request,
             HttpServletResponse response) {
         OAuth2AuthorizationRequest authorizationRequest = this.loadAuthorizationRequest(request);
+        if (mcpBrowserFlows != null) mcpBrowserFlows.markGoogleCallback(request, authorizationRequest);
 
         // 인증 프로세스가 진행되므로, 인증 요청 쿠키는 더 이상 필요하지 않아 삭제 처리
         CookieUtils.deleteCookie(request, response, OAUTH2_AUTHORIZATION_REQUEST_COOKIE_NAME);

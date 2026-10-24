@@ -2,7 +2,10 @@ package com.java.bukae.project.service;
 
 import com.java.bukae.project.persistence.PersistenceTimeBudget;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.java.bukae.exception.BusinessException;
+import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.user.entity.plan.PlanResourceType;
 import com.java.bukae.project.dto.request.CreateReferenceAnalysisRequest;
 import com.java.bukae.project.dto.request.CreateReferenceCategoryRequest;
 import com.java.bukae.project.dto.response.ReferenceCleanupReceiptResponse;
@@ -52,6 +55,8 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class ReferenceIntelligenceServiceTest {
@@ -227,6 +232,76 @@ class ReferenceIntelligenceServiceTest {
         verify(referenceAnalysisRepository).findPublicByReferenceAnalysisIdAndUserId(
                 referenceAnalysisId, userId, ReferenceAnalysis.CONTRACT_VERSION_V3);
         verify(referenceAnalysisRepository, never()).findByReferenceAnalysisIdAndUserId(referenceAnalysisId, userId);
+    }
+
+    @Test
+    void getIndividual_scopesSameIdToOwnerAndReadsPublicResultWithoutSideEffects() throws Exception {
+        UUID owner = UUID.randomUUID(), otherUser = UUID.randomUUID(), analysisId = UUID.randomUUID();
+        ReferenceAnalysis analysis = completedFor(owner, "owned-read", ReferenceAnalysisV3Fixture.result());
+        ReflectionTestUtils.setField(analysis, "referenceAnalysisId", analysisId);
+        analysis.attachThumbnailStorageKey("users/private/thumbnail.jpg");
+        given(referenceAnalysisRepository.findPublicByReferenceAnalysisIdAndUserId(
+                analysisId, owner, ReferenceAnalysis.CONTRACT_VERSION_V3)).willReturn(Optional.of(analysis));
+        given(referenceAnalysisRepository.findPublicByReferenceAnalysisIdAndUserId(
+                analysisId, otherUser, ReferenceAnalysis.CONTRACT_VERSION_V3)).willReturn(Optional.empty());
+        given(planAccessService.canUseProResource(owner, PlanResourceType.REFERENCE_ANALYSIS, analysisId))
+                .willReturn(true);
+
+        var response = service.getIndividual(owner, analysisId);
+
+        assertThat(response.referenceAnalysisId()).isEqualTo(analysisId);
+        assertThat(response.result()).isEqualTo(analysis.getResultPayload())
+                .doesNotContainKeys("thumbnailStorageKey", "thumbnail_storage_key");
+        assertThat(new ObjectMapper().writeValueAsString(response)).doesNotContain("thumbnailStorageKey", "users/private/");
+        assertThat(response.promptAvailable()).isTrue();
+        assertThat(response.reportAvailable()).isTrue();
+        assertThatThrownBy(() -> service.getIndividual(otherUser, analysisId))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.NOT_FOUND));
+
+        verify(referenceAnalysisRepository).findPublicByReferenceAnalysisIdAndUserId(
+                analysisId, owner, ReferenceAnalysis.CONTRACT_VERSION_V3);
+        verify(referenceAnalysisRepository).findPublicByReferenceAnalysisIdAndUserId(
+                analysisId, otherUser, ReferenceAnalysis.CONTRACT_VERSION_V3);
+        verify(planAccessService).canUseProResource(owner, PlanResourceType.REFERENCE_ANALYSIS, analysisId);
+        verifyNoMoreInteractions(referenceAnalysisRepository, planAccessService);
+        verifyNoInteractions(referenceAnalysisDispatchService, accountLifecycleFence, persistenceTimeBudget,
+                commonReferenceAnalysisRepository, referencePromptRepository, referenceCategoryRepository,
+                referenceCleanupReceiptRepository);
+    }
+
+    @Test
+    void history_keepsOwnerFiltersPaginationAndArtifactAvailabilityWithoutWrites() {
+        UUID owner = UUID.randomUUID(), categoryId = UUID.randomUUID();
+        ReferenceAnalysis allowed = completedFor(owner, "allowed", ReferenceAnalysisV3Fixture.result());
+        ReferenceAnalysis gated = completedFor(owner, "gated", ReferenceAnalysisV3Fixture.result());
+        UUID allowedId = UUID.randomUUID(), gatedId = UUID.randomUUID();
+        ReflectionTestUtils.setField(allowed, "referenceAnalysisId", allowedId);
+        ReflectionTestUtils.setField(gated, "referenceAnalysisId", gatedId);
+        PageRequest page = PageRequest.of(1, 2);
+        given(referenceAnalysisRepository.findHistoryCreatedAtAsc(owner, "COMPLETED", categoryId, page))
+                .willReturn(new PageImpl<>(List.of(allowed, gated), page, 5));
+        given(planAccessService.canUseProResource(owner, PlanResourceType.REFERENCE_ANALYSIS, allowedId)).willReturn(true);
+        given(planAccessService.canUseProResource(owner, PlanResourceType.REFERENCE_ANALYSIS, gatedId)).willReturn(false);
+
+        var response = service.history(owner, 1, 2, ReferenceAnalysisStatus.COMPLETED, "CREATED_AT_ASC", categoryId);
+
+        assertThat(response.items()).extracting(ReferenceAnalysisHistoryItemResponse::referenceAnalysisId)
+                .containsExactly(allowedId, gatedId);
+        assertThat(response.items()).extracting(ReferenceAnalysisHistoryItemResponse::promptAvailable)
+                .containsExactly(true, false);
+        assertThat(response.items()).extracting(ReferenceAnalysisHistoryItemResponse::reportAvailable)
+                .containsExactly(true, false);
+        assertThat(response.page()).isEqualTo(1);
+        assertThat(response.size()).isEqualTo(2);
+        assertThat(response.totalElements()).isEqualTo(5);
+        assertThat(response.hasNext()).isTrue();
+        assertThat(response.hasPrevious()).isTrue();
+        verify(referenceAnalysisRepository).findHistoryCreatedAtAsc(owner, "COMPLETED", categoryId, page);
+        verify(planAccessService).canUseProResource(owner, PlanResourceType.REFERENCE_ANALYSIS, allowedId);
+        verify(planAccessService).canUseProResource(owner, PlanResourceType.REFERENCE_ANALYSIS, gatedId);
+        verifyNoMoreInteractions(referenceAnalysisRepository, planAccessService);
+        verifyNoInteractions(referenceAnalysisDispatchService, accountLifecycleFence, persistenceTimeBudget);
     }
 
     @Test

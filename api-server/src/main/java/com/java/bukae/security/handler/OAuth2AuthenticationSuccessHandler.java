@@ -56,6 +56,9 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
     private final ObjectMapper objectMapper; // JSON 응답 변환용
     private final OAuthRedirectValidator redirectValidator;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.java.bukae.security.mcp.McpBrowserFlowService mcpBrowserFlows;
+
     @org.springframework.beans.factory.annotation.Value("${app.oauth2.access-token-query-enabled:false}")
     private boolean accessTokenQueryEnabled;
 
@@ -86,6 +89,9 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
         } catch (BusinessException e) {
             // [예외 처리] 비즈니스 로직(유효하지 않은 URI 등) 위반 시 표준 에러 응답 반환
             sendErrorResponse(response, e);
+        } catch (org.springframework.web.server.ResponseStatusException e) {
+            clearAuthenticationAttributes(request, response);
+            response.sendError(e.getStatusCode().value(), e.getReason());
         } catch (Exception e) {
             // [예외 처리] 예상치 못한 시스템 오류
             log.error("[OAuth2] 핸들러 처리 중 예상치 못한 오류 발생", e);
@@ -98,12 +104,14 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
             Authentication authentication) {
         Optional<String> redirectUri = CookieUtils.getCookie(request, REDIRECT_URI_PARAM_COOKIE_NAME)
                 .map(Cookie::getValue);
-        String targetUrl = redirectValidator.resolveAuthorizedRedirectUri(redirectUri);
-
         UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
+        // Only a provider-state-bound MCP login can return to the fixed backend resume path.
+        String targetUrl = mcpBrowserFlows != null && mcpBrowserFlows.isBoundGoogleCallback(request)
+                ? mcpBrowserFlows.completeGoogleLogin(request, principal.getId())
+                : redirectValidator.resolveAuthorizedRedirectUri(redirectUri);
         String resolvedTargetUrl = Objects.requireNonNull(targetUrl);
 
-        if (accessTokenQueryEnabled) {
+        if (accessTokenQueryEnabled && !(mcpBrowserFlows != null && mcpBrowserFlows.isBoundGoogleCallback(request))) {
             // Legacy compatibility only. Generate this before issuing refresh state so a failure cannot leak a session.
             String accessToken = jwtTokenProvider.generateAccessToken(authentication);
             resolvedTargetUrl = UriComponentsBuilder.fromUriString(resolvedTargetUrl)

@@ -45,6 +45,9 @@ public class OAuth2AuthenticationFailureHandler extends SimpleUrlAuthenticationF
         private final HttpCookieOAuth2AuthorizationRequestRepository httpCookieOAuth2AuthorizationRequestRepository;
         private final OAuthRedirectValidator redirectValidator;
 
+        @org.springframework.beans.factory.annotation.Autowired(required = false)
+        private com.java.bukae.security.mcp.McpBrowserFlowService mcpBrowserFlows;
+
         /**
          * 인증 실패 시 호출되는 메인 메서드
          *
@@ -56,6 +59,13 @@ public class OAuth2AuthenticationFailureHandler extends SimpleUrlAuthenticationF
         @Override
         public void onAuthenticationFailure(HttpServletRequest request, HttpServletResponse response,
                         AuthenticationException exception) throws IOException {
+
+                if (mcpBrowserFlows != null && mcpBrowserFlows.isBoundGoogleCallback(request)) {
+                        String target = mcpBrowserFlows.failGoogleLogin(request);
+                        httpCookieOAuth2AuthorizationRequestRepository.removeAuthorizationRequestCookies(request, response);
+                        getRedirectStrategy().sendRedirect(request, response, target);
+                        return;
+                }
 
                 // =================================================================================
                 // 1. Target URL 결정 (Failover Strategy)
