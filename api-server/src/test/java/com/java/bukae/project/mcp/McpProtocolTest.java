@@ -12,8 +12,8 @@ import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
 import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.json.schema.jackson2.DefaultJsonSchemaValidator;
-import io.modelcontextprotocol.server.McpServerFeatures;
-import io.modelcontextprotocol.server.McpSyncServer;
+import io.modelcontextprotocol.server.McpStatelessServerFeatures;
+import io.modelcontextprotocol.server.McpStatelessSyncServer;
 import io.modelcontextprotocol.spec.McpSchema;
 import jakarta.validation.Validation;
 import jakarta.validation.constraints.NotNull;
@@ -55,7 +55,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class McpProtocolTest {
     private static final String PUBLIC_ROOT = "contracts/reference-ideation-public-v1/";
     @LocalServerPort int port;
-    @Autowired McpSyncServer server;
+    @Autowired McpStatelessSyncServer server;
     @Autowired SchemaGenerator generator;
     @Autowired ObjectMapper mapper;
 
@@ -84,7 +84,7 @@ class McpProtocolTest {
             assertThat(client.listTools().tools()).isEmpty();
             assertThat(server.listTools()).isEmpty();
             var probe = McpSchema.Tool.builder("schema_probe", schema).outputSchema(outputSchema).build();
-            server.addTool(McpServerFeatures.SyncToolSpecification.builder().tool(probe)
+            server.addTool(McpStatelessServerFeatures.SyncToolSpecification.builder().tool(probe)
                     .callHandler((exchange, request) -> {
                         calls.incrementAndGet();
                         try {
@@ -152,19 +152,54 @@ class McpProtocolTest {
         // JDK HttpClient는 Host 재정의를 금지하므로 이 HTTP 경계만 raw socket으로 검증한다.
         try (var socket = new Socket("localhost", port)) {
             socket.setSoTimeout(5000);
-            socket.getOutputStream().write(("GET /mcp HTTP/1.1\r\nHost: untrusted.example\r\nConnection: close\r\n\r\n")
+            socket.getOutputStream().write(("POST /mcp HTTP/1.1\r\nHost: untrusted.example\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                     .getBytes(StandardCharsets.US_ASCII));
             var response = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
             assertThat(response.readLine()).contains("421");
         }
         var client = HttpClient.newHttpClient();
         var foreign = client.send(HttpRequest.newBuilder(URI.create(baseUrl() + "/mcp"))
-                .header("Origin", "https://untrusted.example").GET().build(), HttpResponse.BodyHandlers.discarding());
+                .header("Origin", "https://untrusted.example").POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.discarding());
         assertThat(foreign.statusCode()).isEqualTo(403);
         var oversized = client.send(HttpRequest.newBuilder(URI.create(baseUrl() + "/mcp"))
                 .header("Accept", "application/json, text/event-stream").header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString("x".repeat(64 * 1024 + 1))).build(), HttpResponse.BodyHandlers.discarding());
         assertThat(oversized.statusCode()).isEqualTo(413);
+    }
+
+    @Test
+    void statelessContextKeepsConcurrentUsersSeparateDespiteSharedSessionHeader() throws Exception {
+        String firstUser = "11111111-1111-4111-8111-111111111111";
+        String secondUser = "22222222-2222-4222-8222-222222222222";
+        var entered = new java.util.concurrent.CountDownLatch(2);
+        server.addTool(McpStatelessServerFeatures.SyncToolSpecification.builder()
+                .tool(McpSchema.Tool.builder("principal_probe", Map.of("type", "object")).build())
+                .callHandler((context, request) -> {
+                    var principal = (com.java.bukae.security.mcp.McpRequestPrincipal) context.get(
+                            com.java.bukae.security.mcp.McpRequestPrincipal.ATTRIBUTE);
+                    entered.countDown();
+                    try {
+                        if (!entered.await(5, java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("No concurrent peer");
+                    } catch (InterruptedException error) { throw new IllegalStateException(error); }
+                    return McpSchema.CallToolResult.builder().addTextContent(principal.userId().toString()).build();
+                }).build());
+        try (var first = probeClient(firstUser); var second = probeClient(secondUser);
+             var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            first.initialize(); second.initialize();
+            var a = executor.submit(() -> first.callTool(new McpSchema.CallToolRequest("principal_probe", Map.of())));
+            var b = executor.submit(() -> second.callTool(new McpSchema.CallToolRequest("principal_probe", Map.of())));
+            assertThat(((McpSchema.TextContent) a.get(10, java.util.concurrent.TimeUnit.SECONDS).content().getFirst()).text()).isEqualTo(firstUser);
+            assertThat(((McpSchema.TextContent) b.get(10, java.util.concurrent.TimeUnit.SECONDS).content().getFirst()).text()).isEqualTo(secondUser);
+        } finally { server.removeTool("principal_probe"); }
+        assertThat(server.listTools()).isEmpty();
+    }
+
+    private io.modelcontextprotocol.client.McpSyncClient probeClient(String user) {
+        return McpClient.sync(HttpClientStreamableHttpTransport.builder(baseUrl())
+                .jsonMapper(new JacksonMcpJsonMapper(mapper)).endpoint("/mcp")
+                .requestBuilder(HttpRequest.newBuilder().header("X-Test-User", user)
+                        .header("Mcp-Session-Id", "same-untrusted-session"))
+                .build()).requestTimeout(Duration.ofSeconds(10)).build();
     }
 
     private String baseUrl() { return "http://localhost:" + port; }
@@ -179,5 +214,18 @@ class McpProtocolTest {
     @ImportAutoConfiguration({ServletWebServerFactoryAutoConfiguration.class,
             DispatcherServletAutoConfiguration.class, WebMvcAutoConfiguration.class, JacksonAutoConfiguration.class,
             PropertyPlaceholderAutoConfiguration.class})
-    static class TransportHarness { }
+    static class TransportHarness {
+        @org.springframework.context.annotation.Bean
+        org.springframework.boot.web.servlet.FilterRegistrationBean<jakarta.servlet.Filter> testPrincipalFixture() {
+            // Test-only upstream authentication fixture. Production never trusts these headers.
+            jakarta.servlet.Filter filter = (request, response, chain) -> {
+                String user = ((jakarta.servlet.http.HttpServletRequest) request).getHeader("X-Test-User");
+                if (user != null) request.setAttribute(com.java.bukae.security.mcp.McpRequestPrincipal.ATTRIBUTE,
+                        new com.java.bukae.security.mcp.McpRequestPrincipal(UUID.fromString(user), "client", UUID.randomUUID(),
+                                "family-" + user, java.util.Set.of("reference:read")));
+                chain.doFilter(request, response);
+            };
+            return new org.springframework.boot.web.servlet.FilterRegistrationBean<>(filter);
+        }
+    }
 }

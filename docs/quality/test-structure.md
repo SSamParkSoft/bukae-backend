@@ -10,12 +10,17 @@
 ### PR CI 선별 실행
 
 - `scripts/run_api_ci.py`가 PR base/head의 merge-base부터 전체 변경을 확인한다. CI checkout은 PR merge 결과를 유지한다.
-- 감사된 전용 경계(ideation, reference/common workflow, ReferenceIdeation/ReferenceIntelligence controller, 지정된 분석 서비스와 CommonReferenceAnalysis entity, ideation public/internal bundle) 및 project의 `*Test.java`만 변경되면 `com.java.bukae.project.*` 테스트를 실행한다. 정확한 allowlist는 스크립트가 기준이다.
-- 일반분석·기획·이력·워크플로·project PostgreSQL 회귀를 함께 포함한다. project 패키지 전체 제품 코드를 선별 대상으로 간주하지 않는다.
-- 공용 코드, SQL, 설정, 의존성, 빌드/CI/선택기, 미분류 경로, diff 실패, 빈 변경은 전체 테스트로 돌아간다. rename은 삭제/추가 양쪽 경로를 검사한다. docs의 Markdown만 선별 판단에서 제외하며 docs-only도 이 실행기를 호출하면 전체 실행한다.
-- 한 번의 Gradle 호출로 `test [--tests ...] postgresTest [--tests ...] bootJar`를 실행한다. 필터가 맞는 테스트를 못 찾으면 Gradle 기본 실패를 유지한다. 테스트 소스 컴파일·Spring/컨테이너 기동·bootJar는 여전히 필요하다.
-- 로그에 선택 범위·이유·명령을 출력한다. GitHub Actions 수동 실행(`workflow_dispatch`)은 PR SHA가 없으므로 전체 테스트다. 로컬 강제 전체: `python3 scripts/run_api_ci.py --full`; 선택만 확인: `CI_BASE_SHA=<base SHA> CI_HEAD_SHA=<head SHA> python3 scripts/run_api_ci.py --dry-run`.
-- 선택기 검증: `python3 scripts/test_run_api_ci.py`. 테스트 삭제/캐시 추가 없음. 선택기를 도입·변경하는 PR 자체는 전체 실행이며 실제 시간 절감은 후속 전용 변경 PR에서 측정한다.
+- 감사된 전용 경계(ideation, reference/common workflow, ReferenceIdeation/ReferenceIntelligence controller, 지정된 분석 서비스와 CommonReferenceAnalysis entity, ideation public/internal bundle) 및 project의 `*Test.java`만 변경되면 `com.java.bukae.project.*` 테스트를 실행한다. 일반분석·기획·이력·워크플로·project PostgreSQL 회귀를 유지한다. project 제품 코드 전체를 허용하지 않는다.
+- MCP 범위는 `MCP_FILES`의 명시 파일만 허용한다. config에 있는 `McpConfigTest`/`McpSecurityIntegrationTest`, project 아래 `McpProtocolTest`, MCP principal 테스트도 포함한다. persistence-free 범위는 `test`만 실행하고 `postgresTest`를 계획적으로 생략한다. DB 경계는 `MCP_POSTGRES_FILES`로 구분하며 기존 `postgresTest`에서 해당 PostgreSQL 테스트를 실행한다. 아직 감사되지 않은 신규 파일은 전체 실행이다. OAuth request policy의 authorization-store 조회, client provisioner의 JDBC 저장, 연결 entity/repository/service 및 grant provider 변경은 DB 범위다. `McpGrantLifecyclePostgresTest`의 실제 SAS endpoint/rotation/revoke 검증과 credential round-trip을 함께 실행한다. 같은 클래스의 순수 unit 테스트 파일만 바꿀 때는 일반 MCP 범위를 사용한다. Resource security config/converter와 연결 관리 controller/DTO는 DB 범위에 포함한다.
+- 기존 `CreateReferenceAnalysisRequest`, `ReferenceIdeationResponse`와 public fixture 변경은 project 회귀에 포함된 `McpProtocolTest`로 MCP 소비 계약도 검증한다. 현재 MCP 운영 도구는 업무 service를 호출하지 않는다. 이후 도구가 service를 사용하면 같은 PR에서 그 service→MCP 테스트 매핑을 추가해야 한다.
+- MCP browser flow/filter/consent/응답 handler, 전용 browser config 및 consent template은 `mcp-browser` 범위다. 이 경계는 session/DB와 기존 Google callback을 함께 사용하므로 MCP 일반·PostgreSQL 테스트에 기존 Google 성공/실패 handler와 OAuth cookie repository 테스트를 추가한다. 해당 Google 공유 파일 자체를 바꾸면 전체 실행한다. browser 범위가 섞이면 MCP DB 범위를 포함하며 같은 class를 중복 추가하지 않는다.
+- MCP 만료 정리 service/scheduler 변경은 DB 범위에 포함한다. scheduler의 실행 등록·OFF 조건은 일반 테스트, 7일 갱신·최초 연결 제한 제거·활성 replay 근거 보존·만료 credential 정리와 동시성은 기존 `McpGrantLifecyclePostgresTest`에서 검증한다. SQL·저장 구성 변경은 기존 보수적 전체 실행 규칙을 유지한다.
+- project와 MCP가 함께 변경되면 필터 합집합을 사용한다. project wildcard에 포함된 `McpProtocolTest`를 별도 필터로 중복 추가하지 않는다. 한 번의 Gradle 호출로 `test [--tests ...] [postgresTest --tests ...] bootJar`를 실행하며 JUnit `postgres` tag 분리는 유지한다. 별도 MCP 테스트 task는 없다.
+- 필터 no-match 실패를 끄지 않는다. 예상 class의 소스가 없으면 실행 전에 실패하며, 실행 후 XML에 예상 class의 테스트가 하나도 없으면 실패한다. 소스 컴파일과 bootJar도 유지한다.
+- 공용 보안 chain, Google 로그인, user 공용 코드, SQL, 전역 설정, BOM/의존성, 빌드/CI/선택기, 미분류 경로, diff 실패, 빈 변경은 전체 테스트다. `security/**`와 `user/**` 전체를 허용하지 않는다. rename은 삭제/추가 양쪽 경로를 검사한다. docs의 Markdown만 선별 판단에서 제외하며 docs-only도 이 실행기를 호출하면 전체 실행한다.
+- 로그와 `GITHUB_STEP_SUMMARY`에 범위·이유·필터 명령·실제 보고 class/테스트 수·Gradle 전체 시간 및 task별 시간/결과를 남긴다. XML 시간은 테스트 실행 시간이며 캐시 결과일 수 있다. compile·일반 테스트·PostgreSQL·bootJar 시간은 같은 Gradle 호출의 임시 관측 hook에서 수집한다. 변경 감지·runner 준비 시간은 Actions step 시간과 함께 비교한다.
+- GitHub Actions 수동 실행(`workflow_dispatch`)은 PR SHA가 없으므로 전체 테스트다. 로컬 강제 전체: `python3 scripts/run_api_ci.py --full`; 선택만 확인: `CI_BASE_SHA=<base SHA> CI_HEAD_SHA=<head SHA> python3 scripts/run_api_ci.py --dry-run`.
+- 선택기 검증: `python3 scripts/test_run_api_ci.py` (Java/Docker 불필요). 선택기를 바꾸는 PR 자체와 M1 최초 도입 PR은 공용 인증/BOM/SQL 변경 때문에 전체 실행이다. 이후 감사된 MCP 전용 변경은 좁은 범위를 사용한다. 테스트 삭제나 no-match 무시로 시간을 줄이지 않으며 동일 runner/cache 조건에서 실제 제외 범위와 시간을 함께 확인한다.
 
 ### Unit / slice 테스트
 

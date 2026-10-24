@@ -9,7 +9,7 @@ import com.java.bukae.security.oauth.CustomOAuth2UserService;
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
-import io.modelcontextprotocol.server.McpSyncServer;
+import io.modelcontextprotocol.server.McpStatelessSyncServer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
@@ -47,7 +47,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.verify;
 
-/** 실제 두 필터 체인과 SDK Servlet의 우선순위를 검증하며 업무 service/DB는 띄우지 않는다. */
+/** 실제 AS/MCP/web 필터 체인과 SDK Servlet의 우선순위를 검증하며 업무 service/DB는 띄우지 않는다. */
 @SpringBootTest(classes = McpSecurityIntegrationTest.Application.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"app.mcp.enabled=true", "app.jwt.issuer=https://issuer.example.test",
@@ -55,7 +55,7 @@ import static org.mockito.Mockito.verify;
 class McpSecurityIntegrationTest {
     static final String SECRET = "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=";
     @LocalServerPort int port;
-    @Autowired McpSyncServer server;
+    @Autowired McpStatelessSyncServer server;
     @MockitoBean UserAccessTokenValidator userAccessTokenValidator;
     @MockitoBean CustomOAuth2UserService customOAuth2UserService;
     @MockitoBean OAuth2AuthenticationSuccessHandler successHandler;
@@ -74,6 +74,7 @@ class McpSecurityIntegrationTest {
                 .signWith(key, Jwts.SIG.HS256).compact();
         var client = HttpClient.newHttpClient();
         assertThat(server.listTools()).isEmpty();
+        assertThat(send(client, "/.well-known/oauth-protected-resource/mcp", "GET", null, false)).isEqualTo(404);
         assertThat(send(client, "/", "GET", null, false)).isEqualTo(200);
         assertThat(send(client, "/api/v1/mcp-http-regression", "GET", null, false)).isEqualTo(401);
         assertThat(send(client, "/api/v1/mcp-http-regression", "GET", token, false)).isEqualTo(200);
@@ -95,7 +96,7 @@ class McpSecurityIntegrationTest {
     }
 
     @Configuration(proxyBeanMethods = false)
-    @Import({McpConfig.class, SecurityConfig.class, JwtAuthenticationEntryPoint.class,
+    @Import({McpConfig.class, McpAuthorizationServerConfig.class, SecurityConfig.class, JwtAuthenticationEntryPoint.class,
             JwtAccessDeniedHandler.class, HttpRegressionEndpoints.class})
     @ImportAutoConfiguration({ServletWebServerFactoryAutoConfiguration.class,
             DispatcherServletAutoConfiguration.class, WebMvcAutoConfiguration.class, JacksonAutoConfiguration.class,

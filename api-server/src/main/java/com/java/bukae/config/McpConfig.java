@@ -15,9 +15,12 @@ import com.github.victools.jsonschema.module.jakarta.validation.JakartaValidatio
 import com.github.victools.jsonschema.module.jakarta.validation.JakartaValidationOption;
 import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.server.McpServer;
-import io.modelcontextprotocol.server.McpSyncServer;
+import io.modelcontextprotocol.server.McpStatelessSyncServer;
+import io.modelcontextprotocol.common.McpTransportContext;
+import com.java.bukae.security.mcp.McpRequestPrincipal;
+import java.util.Map;
 import io.modelcontextprotocol.server.transport.DefaultServerTransportSecurityValidator;
-import io.modelcontextprotocol.server.transport.HttpServletStreamableServerTransportProvider;
+import io.modelcontextprotocol.server.transport.HttpServletStatelessServerTransport;
 import io.modelcontextprotocol.spec.McpSchema;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -34,6 +37,7 @@ import org.springframework.security.web.SecurityFilterChain;
 
 /** MCP 전송 등록과 웹 인증에서 분리된 진입 경계를 구성한다. */
 @Configuration(proxyBeanMethods = false)
+@org.springframework.context.annotation.Import(McpResourceSecurityConfig.class)
 public class McpConfig {
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnProperty(name = "app.mcp.enabled", havingValue = "true")
@@ -64,33 +68,38 @@ public class McpConfig {
         }
 
         @Bean
-        HttpServletStreamableServerTransportProvider mcpTransport(ObjectMapper objectMapper,
+        HttpServletStatelessServerTransport mcpTransport(ObjectMapper objectMapper,
                 @Value("${app.mcp.allowed-hosts:localhost:*,127.0.0.1:*}") List<String> allowedHosts) {
-            // OAuth 연결 전에는 로컬 transport 검증만 허용한다. 공개 활성화 시 M1에서
-            // 실제 resource host/origin과 전용 인증을 함께 설정해야 한다.
+            // 공개 활성화 시 고정 resource host/origin과 전용 인증을 함께 설정해야 한다.
             org.springframework.util.Assert.notEmpty(allowedHosts, "MCP allowed hosts must not be empty");
             var headers = DefaultServerTransportSecurityValidator.builder();
             allowedHosts.forEach(headers::allowedHost);
-            return HttpServletStreamableServerTransportProvider.builder()
+            return HttpServletStatelessServerTransport.builder()
                     .jsonMapper(new JacksonMcpJsonMapper(objectMapper))
-                    .mcpEndpoint("/mcp")
+                    .messageEndpoint("/mcp")
+                    .contextExtractor(request -> {
+                        Object principal = request.getAttribute(McpRequestPrincipal.ATTRIBUTE);
+                        return principal instanceof McpRequestPrincipal verified
+                                ? McpTransportContext.create(Map.of(McpRequestPrincipal.ATTRIBUTE, verified))
+                                : McpTransportContext.EMPTY;
+                    })
                     .maxRequestSize(64 * 1024)
                     .httpHeaderValidator(headers.build())
                     .build();
         }
 
         @Bean
-        ServletRegistrationBean<HttpServletStreamableServerTransportProvider> mcpServlet(
-                HttpServletStreamableServerTransportProvider mcpTransport) {
+        ServletRegistrationBean<HttpServletStatelessServerTransport> mcpServlet(
+                HttpServletStatelessServerTransport mcpTransport) {
             var registration = new ServletRegistrationBean<>(mcpTransport, "/mcp");
             registration.setAsyncSupported(true);
             return registration;
         }
 
         @Bean(destroyMethod = "close")
-        McpSyncServer mcpServer(HttpServletStreamableServerTransportProvider mcpTransport,
+        McpStatelessSyncServer mcpServer(HttpServletStatelessServerTransport mcpTransport,
                 ObjectMapper objectMapper) {
-            // M0에는 실제 데이터 도구를 등록하지 않는다. 테스트 probe도 운영 bean에 넣지 않는다.
+            // 인증·연결 관리 단계에는 실제 데이터 도구를 등록하지 않는다. 테스트 probe도 운영 bean에 넣지 않는다.
             return McpServer.sync(mcpTransport)
                     .jsonMapper(new JacksonMcpJsonMapper(objectMapper))
                     .serverInfo("bukae", "0.0.1")
@@ -101,8 +110,9 @@ public class McpConfig {
 
     @Bean
     @Order(0)
+    @ConditionalOnProperty(name = "app.mcp.auth.enabled", havingValue = "false", matchIfMissing = true)
     SecurityFilterChain mcpSecurityFilterChain(HttpSecurity http) throws Exception {
-        // M0에서는 설정을 켜도 연결 권한이 없다. M1의 전용 토큰/연결 검사 전까지
+        // auth OFF에서는 전송 설정과 무관하게 M0 차단을 유지한다.
         // 웹 JWT·쿠키가 MCP 인증으로 해석되지 않도록 메인 필터 체인보다 먼저 차단한다.
         return http.securityMatcher("/mcp", "/mcp/**")
                 .csrf(AbstractHttpConfigurer::disable)

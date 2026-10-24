@@ -25,12 +25,130 @@ class ApiCiSelectionTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(ci.select_scope([path])[0], 'project')
 
+    def test_mcp_dedicated_tests_select_explicit_scope_without_database_task(self):
+        for path in ci.MCP_FILES:
+            with self.subTest(path=path):
+                self.assertEqual(ci.select_scope([path])[0], 'mcp')
+        command = ci.gradle_command('mcp')
+        self.assertNotIn('postgresTest', command)
+        self.assertIn('com.java.bukae.config.McpConfigTest', command)
+        self.assertIn('com.java.bukae.project.mcp.McpProtocolTest', command)
+        self.assertEqual(command[-1], 'bootJar')
+
+    def test_browser_runtime_includes_google_consumers_and_postgres(self):
+        for path in ci.MCP_BROWSER_FILES:
+            with self.subTest(path=path):
+                scope, _ = ci.select_scope([path])
+                self.assertEqual(scope, 'mcp-browser')
+                filters = ci.test_filters(scope)
+                self.assertEqual(filters['postgresTest'], ci.MCP_POSTGRES_TESTS)
+                for consumer in ci.MCP_BROWSER_CONSUMERS:
+                    self.assertIn(consumer, filters['test'])
+        scope, _ = ci.select_scope([
+            next(iter(ci.MCP_BROWSER_FILES)), next(iter(ci.MCP_POSTGRES_FILES)),
+            ci.MAIN + 'ideation/ReferenceIdeationResponse.java',
+        ])
+        self.assertEqual(scope, 'project+mcp-browser')
+        for patterns in ci.test_filters(scope).values():
+            self.assertEqual(len(patterns), len(set(patterns)))
+        for consumer in ci.MCP_BROWSER_CONSUMERS:
+            path = 'api-server/src/test/java/' + consumer.replace('.', '/') + '.java'
+            self.assertEqual(ci.select_scope([path])[0], 'full')
+
+    def test_d_e_runtime_selects_database_but_test_edits_do_not(self):
+        prefix = 'api-server/src/main/java/com/java/bukae/'
+        for suffix in ['config/McpResourceSecurityConfig.java',
+                       'security/mcp/McpResourceAuthenticationConverter.java',
+                       'user/controller/McpConnectionController.java',
+                       'user/dto/auth/McpConnectionsResponse.java']:
+            self.assertEqual(ci.select_scope([prefix + suffix])[0], 'mcp-db')
+        for name in ['com.java.bukae.config.McpResourceSecurityIntegrationTest',
+                     'com.java.bukae.security.mcp.McpBrowserFlowTest',
+                     'com.java.bukae.user.controller.McpConnectionControllerTest']:
+            self.assertIn(name, ci.test_filters('mcp')['test'])
+            self.assertEqual(ci.select_scope([
+                'api-server/src/test/java/' + name.replace('.', '/') + '.java'])[0], 'mcp')
+
+    def test_a_b_runtime_sources_include_native_sas_database_consumer(self):
+        prefix = 'api-server/src/main/java/com/java/bukae/'
+        for suffix in [
+            'security/mcp/McpCredentialCleanupService.java',
+            'security/mcp/McpCredentialCleanupScheduler.java',
+            'security/mcp/McpOAuthRequestPolicy.java',
+            'security/mcp/McpClientProvisioner.java',
+            'security/mcp/McpAuthorizationService.java',
+            'security/mcp/McpGrantAuthenticationProvider.java',
+            'user/service/auth/McpConnectionService.java',
+            'user/entity/auth/McpConnection.java',
+            'user/repository/auth/McpConnectionRepository.java',
+        ]:
+            with self.subTest(path=suffix):
+                scope, _ = ci.select_scope([prefix + suffix])
+                self.assertEqual(scope, 'mcp-db')
+                self.assertIn('com.java.bukae.security.mcp.McpGrantLifecyclePostgresTest',
+                              ci.test_filters(scope)['postgresTest'])
+                self.assertIn('com.java.bukae.security.mcp.McpOAuthRequestPolicyTest',
+                              ci.test_filters(scope)['test'])
+
+    def test_new_dedicated_config_and_shared_user_security_changes_remain_full(self):
+        prefix = 'api-server/src/main/java/com/java/bukae/'
+        for suffix in [
+            'config/McpAuthorizationServerConfig.java',
+            'config/McpAuthorizationPersistenceConfig.java',
+            'security/mcp/UnknownAuthenticationFilter.java',
+            'user/service/account/AccountLifecycleFence.java',
+            'user/repository/account/UserRepository.java',
+        ]:
+            with self.subTest(path=suffix):
+                self.assertEqual(ci.select_scope([prefix + suffix])[0], 'full')
+
+    def test_mcp_persistence_scope_keeps_tag_separation_and_unions_project(self):
+        with patch.object(ci, 'MCP_POSTGRES_FILES', {'dedicated-persistence.java'}):
+            scope, _ = ci.select_scope(['dedicated-persistence.java'])
+            self.assertEqual(scope, 'mcp-db')
+            self.assertEqual(ci.test_filters(scope)['postgresTest'], ci.MCP_POSTGRES_TESTS)
+            command = ci.gradle_command(scope)
+            self.assertEqual(command.count('test'), 1)
+            self.assertEqual(command.count('postgresTest'), 1)
+            self.assertEqual(command.count('bootJar'), 1)
+            scope, _ = ci.select_scope(['dedicated-persistence.java', ci.MAIN + 'ideation/X.java'])
+            filters = ci.test_filters(scope)
+            self.assertEqual(scope, 'project+mcp-db')
+            self.assertEqual(filters['postgresTest'],
+                             ('com.java.bukae.project.*',) + ci.MCP_POSTGRES_TESTS)
+            self.assertNotIn(ci.MCP_POSTGRES_TESTS[0], filters['test'])
+
+    def test_mixed_scopes_union_without_overlapping_project_class_filters(self):
+        scope, _ = ci.select_scope([
+            ci.MAIN + 'ideation/ReferenceIdeationResponse.java',
+            'api-server/src/test/java/com/java/bukae/config/McpConfigTest.java',
+        ])
+        self.assertEqual(scope, 'project+mcp')
+        filters = ci.test_filters(scope)
+        self.assertIn('com.java.bukae.project.*', filters['test'])
+        self.assertIn('com.java.bukae.config.McpConfigTest', filters['test'])
+        self.assertNotIn('com.java.bukae.project.mcp.McpProtocolTest', filters['test'])
+        for patterns in filters.values():
+            self.assertEqual(len(patterns), len(set(patterns)))
+
+    def test_existing_schema_input_selects_project_and_mcp_consumer(self):
+        scope, reasons = ci.select_scope([ci.MAIN + 'dto/request/CreateReferenceAnalysisRequest.java'])
+        self.assertEqual(scope, 'project')
+        self.assertTrue(any('McpProtocolTest' in reason for reason in reasons))
+
+    def test_missing_expected_test_fails_before_gradle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, 'Expected CI test source missing'):
+                ci.validate_manifest(Path(directory), 'mcp')
+
     def test_shared_unknown_and_build_changes_force_full(self):
         for path in [ci.MAIN + 'entity/Project.java',
                      'api-server/src/main/java/com/java/bukae/exception/ErrorCode.java',
                      'api-server/src/main/resources/application.yml',
                      'api-server/src/test/resources/application-test.yml',
                      'api-server/build.gradle', '.github/workflows/ci-api.yml',
+                     'api-server/src/main/java/com/java/bukae/config/SecurityConfig.java',
+                     'api-server/src/main/java/com/java/bukae/security/handler/OAuth2AuthenticationSuccessHandler.java',
                      'scripts/run_api_ci.py', 'scripts/test_run_api_ci.py',
                      'ops/database/new-migration.sql',
                      'api-server/src/main/java/com/java/bukae/user/service/UserService.java',
@@ -50,6 +168,34 @@ class ApiCiSelectionTest(unittest.TestCase):
         self.assertEqual(ci.gradle_command('full'),
                          ['./gradlew', '--no-daemon', 'test', 'postgresTest', 'bootJar'])
 
+    def test_expected_result_missing_or_empty_fails_even_when_other_classes_match(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            result = repo / 'api-server/build/test-results/test'
+            result.mkdir(parents=True)
+            for name in ci.MCP_TESTS[:-1]:
+                (result / f'TEST-{name}.xml').write_text(
+                    f'<testsuite name="{name}" tests="1" skipped="0" time="0.1"/>')
+            with self.assertRaisesRegex(ValueError, 'Expected CI test results missing'):
+                ci.test_results(repo, 'mcp')
+            name = ci.MCP_TESTS[-1]
+            (result / f'TEST-{name}.xml').write_text(
+                f'<testsuite name="{name}" tests="0" skipped="0" time="0"/>')
+            with self.assertRaisesRegex(ValueError, 'Expected CI test results missing'):
+                ci.test_results(repo, 'mcp')
+
+    def test_mcp_results_report_counts_and_class_names(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            result = repo / 'api-server/build/test-results/test'
+            result.mkdir(parents=True)
+            for name in ci.MCP_TESTS:
+                (result / f'TEST-{name}.xml').write_text(
+                    f'<testsuite name="{name}" tests="2" skipped="1" time="0.2"/>')
+            lines = ci.test_results(repo, 'mcp')
+            self.assertTrue(any(f'tests={len(ci.MCP_TESTS) * 2}' in line for line in lines))
+            self.assertTrue(any('McpProtocolTest' in line for line in lines))
+
     def test_missing_or_invalid_diff_uses_full(self):
         with patch.object(ci, 'changed_files', side_effect=ValueError('bad SHA')):
             self.assertEqual(ci.selection(Path('.'), 'bad', 'bad')[0], 'full')
@@ -61,7 +207,11 @@ class ApiCiSelectionTest(unittest.TestCase):
             with patch.object(ci.subprocess, 'run') as run:
                 run.return_value.returncode = 7
                 self.assertEqual(ci.main([]), 7)
-                run.assert_called_once_with(ci.gradle_command('project'), cwd=ci.ROOT / 'api-server')
+                self.assertEqual(run.call_count, 1)
+                actual = run.call_args.args[0]
+                self.assertEqual(actual[:-2], ci.gradle_command('project'))
+                self.assertEqual(actual[-2], '--init-script')
+                self.assertEqual(run.call_args.kwargs, {'cwd': ci.ROOT / 'api-server'})
 
     def test_dry_run_does_not_execute_gradle(self):
         with patch.object(ci.subprocess, 'run') as run:

@@ -29,13 +29,15 @@ class McpConfigTest {
     private final WebApplicationContextRunner contextRunner = new WebApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(SecurityAutoConfiguration.class, PropertyPlaceholderAutoConfiguration.class,
                     WebMvcAutoConfiguration.class, JacksonAutoConfiguration.class))
-            .withUserConfiguration(McpConfig.class, WebHarness.class);
+            .withUserConfiguration(McpConfig.class, McpAuthorizationPersistenceConfig.class, WebHarness.class);
 
     @Test
     void mcpIsDisabledByDefaultAndCannotFallThroughToWebAuthentication() {
         contextRunner.run(context -> {
             assertThat(context).hasNotFailed();
             assertThat(context).doesNotHaveBean("mcpServer");
+            assertThat(context).doesNotHaveBean("mcpCredentialCleanup");
+            assertThat(context).doesNotHaveBean("mcpCredentialCleanupScheduler");
             var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
             for (String path : new String[]{"/mcp", "/mcp/", "/mcp/child"}) {
                 mvc.perform(get(path)).andExpect(status().isForbidden());

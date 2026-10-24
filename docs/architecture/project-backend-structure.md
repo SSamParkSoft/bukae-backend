@@ -207,13 +207,22 @@
 
 ## MCP adapter 추가 시 배치 기준
 
-2026-10-24 M0 기반은 `config/McpConfig.java`에 구현했다. `app.mcp.enabled`는 기본 `false`이며, 켜도 `/mcp`와 하위 경로는 M1의 전용 인증 도입 전까지 별도 SecurityFilterChain에서 모든 요청을 거부한다. 기존 웹 JWT·쿠키로 MCP를 사용할 수 없다. SDK Servlet Streamable HTTP 전송과 DTO/Jakarta 기반 schema 생성기만 등록하며 운영 도구는 없다.
+MCP는 기존 HTTP API 옆의 별도 진입 adapter다. `app.mcp.enabled`와 `app.mcp.auth.enabled`는 기본 `false`다. 전송만 켜서는 접근할 수 없으며, 인증까지 활성화하려면 고정 issuer/resource·지속 보관 키·사전 등록 client·DB schema가 필요하다. 기존 웹 JWT·쿠키로 MCP를 사용할 수 없다. 실제 분석·인사이트 도구는 후속 단계이며 운영 도구 목록은 비어 있다.
 
-- SDK는 `mcp-core`/`mcp-json-jackson2` 2.1.0을 직접 사용해 Boot 3 MVC·Jackson 2를 유지한다. 전송 본문은 64 KiB로 제한하며 기본 Host는 localhost/127.0.0.1, Origin allowlist는 비어 있다. 실제 공개 host/origin·OAuth 연결은 M1에서 함께 확정한다.
+- SDK는 `mcp-core`/`mcp-json-jackson2` 2.1.0의 stateless Servlet 전송을 사용해 Boot 3 MVC·Jackson 2를 유지한다. 전송 본문은 64 KiB로 제한하며 기본 Host는 localhost/127.0.0.1, Origin allowlist는 비어 있다. 공개 Host는 배포 설정으로 명시한다. `Mcp-Session-Id`는 로그인이나 사용자 식별 수단이 아니다.
 - schema 생성기는 victools 4.38.0의 Jackson/Jakarta 모듈을 사용한다. schema만으로 `@NotBlank` 공백·소유권·관계 조건이 검증되지는 않는다. 각 도구는 기존 DTO의 Bean Validation과 service 검사를 명시적으로 실행해야 한다. Java 정규식과 JSON Schema 정규식 호환이 확인되지 않아 `@Pattern`의 자동 광고는 켜지 않는다.
 - `McpProtocolTest`는 격리된 테스트 서버에서만 SDK client 초기화·빈 운영 도구 목록·DTO schema·기존 공개 fixture를 확인한다. 테스트용 probe는 운영 등록에 포함하지 않는다. 공개 JSON Schema bundle은 기존 테스트 fixture 위치와 digest를 유지하며 runtime에서 읽지 않는다.
 
-아래 도구·인증 adapter 배치는 후속 단계 설계다. M0가 OAuth 연결이나 실제 사용자 도구 구현 완료를 뜻하지 않는다.
+인증과 제품 연결의 책임은 다음처럼 나눈다.
+
+- `config/McpAuthorizationServerConfig`는 Spring Authorization Server의 표준 endpoint·발급 정책·서명 키를, `config/McpBrowserSecurityConfig`는 짧은 로그인/동의 브라우저 경계를 조립한다. 기존 Google 로그인 handler에는 검증된 MCP flow의 고정 복귀 분기만 둔다.
+- `security/mcp`는 OAuth 저장 adapter·credential 암호화·code/refresh 재사용 방어·브라우저 flow·MCP 요청 인증을 담당한다. 표준 SAS provider를 재사용하며 OAuth protocol을 제품 service에 넣지 않는다.
+- `user/{entity,repository,service}/auth/McpConnection*`는 사용자 연결·소유권·승인 family·철회를 관리한다. `user/controller/McpConnectionController`와 `user/dto/auth/McpConnectionsResponse`는 기존 웹 인증으로 연결 목록과 해제를 제공한다. 연결 서비스는 MCP SDK나 SAS 타입에 의존하지 않는다.
+- refresh는 발급/회전 시점부터 7일이며 연결 만료도 현재 refresh에 맞춰 갱신한다. 최초 연결 기준 최대 수명은 없다. `security/mcp/McpCredentialCleanupService`는 종료된 grant와 불필요한 credential 기록을 잠금·재검사 후 정리하며, 사용 중인 family의 replay 근거와 안정적인 연결 ID는 유지한다. 전용 scheduler는 인증 ON에서만 생성되고 기존 웹 토큰 정리와 실행기를 공유하지 않는다.
+- 각 MCP HTTP 요청에서 검증한 user/client/connection/family/scopes는 불변 `McpRequestPrincipal`로 만들어 SDK request context로 전달한다. 비동기 경계에서 security thread-local이 유지된다고 가정하지 않는다. 현재 DB 연결·계정 상태를 매번 확인하므로 철회는 다음 요청부터 적용된다.
+- SQL·키·설치별 client 준비와 OFF 복구 절차는 [MCP OAuth 운영 준비](../operations/mcp-oauth.md)에 둔다. 실제 외부 AI 앱 연결 검증과 운영 배포는 별도 단계다.
+
+후속 업무 도구는 아래 배치 기준을 따른다.
 
 - 도구 진입점은 `project/mcp`, 등록·전송 설정은 `config/McpConfig.java`, MCP 인증 처리는 `security/mcp`에 둔다. 기존 `project/controller`는 HTTP 진입점으로 유지한다.
 - `project/mcp`는 기존 `project/dto/request|response`, `project/ideation`, `project/service`, `project/admission`을 참조한다. 서비스가 MCP SDK/adapter를 참조하거나 adapter가 HTTP controller·repository를 직접 호출하지 않는다.

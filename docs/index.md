@@ -46,6 +46,7 @@
 ## Operations
 
 - `operations/open-items.md`
+- `operations/mcp-oauth.md` — MCP 인증 설정·개별 client 준비·중지 절차
 
 ## Generated
 
