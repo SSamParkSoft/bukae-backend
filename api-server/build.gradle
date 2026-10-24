@@ -36,6 +36,15 @@ dependencies {
     // - WebFlux 미사용 → 단순하고 예측 가능한 스레드 모델
     implementation 'org.springframework.boot:spring-boot-starter-web'
 
+    // Servlet 전송을 직접 등록해 Boot 3 / Jackson 2 경계를 유지한다.
+    implementation 'io.modelcontextprotocol.sdk:mcp-core:2.1.0'
+    implementation 'io.modelcontextprotocol.sdk:mcp-json-jackson2:2.1.0'
+
+    // 도구 스키마의 필드와 제약은 공개 DTO/Jakarta 정의에서 생성한다.
+    implementation 'com.github.victools:jsonschema-generator:4.38.0'
+    implementation 'com.github.victools:jsonschema-module-jackson:4.38.0'
+    implementation 'com.github.victools:jsonschema-module-jakarta-validation:4.38.0'
+
     // ✔ 요청 DTO 유효성 검사 (@NotNull, @Size 등)
     implementation 'org.springframework.boot:spring-boot-starter-validation'
 
@@ -118,7 +127,7 @@ dependencies {
     testImplementation 'io.temporal:temporal-testing:1.28.1'
 
     // ✔ Executable Draft 2020-12 contract fixture validation
-    testImplementation 'com.networknt:json-schema-validator:2.0.1'
+    testImplementation 'com.networknt:json-schema-validator:2.0.4'
 
     // ✔ JUnit 플랫폼 런처
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
