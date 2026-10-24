@@ -17,6 +17,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.security.authentication.AuthenticationProvider;
+import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationServerMetadata;
@@ -216,7 +217,14 @@ public class McpAuthorizationServerConfig {
                 McpBrowserFlowService flows,
                 McpAuthorizationService authorizations) {
             as.clientAuthentication(
-                    client -> client.authenticationConverters(this::confidentialConverters));
+                    client -> client.authenticationConverters(this::confidentialConverters)
+                            .authenticationProviders(providers -> providers.forEach(provider -> {
+                                if (provider instanceof ClientSecretAuthenticationProvider secrets) {
+                                    // SAS는 전역 web BCrypt bean을 자동 선택하지만 MCP secret은 {bcrypt} 접두사를 쓴다.
+                                    // MCP provider만 분리해 기존 로그인 비밀번호 저장/검증 계약을 유지한다.
+                                    secrets.setPasswordEncoder(PasswordEncoderFactories.createDelegatingPasswordEncoder());
+                                }
+                            })));
             as.authorizationEndpoint(
                     endpoint -> {
                         endpoint.consentPage(issuer + "/mcp-auth/consent");
