@@ -1,5 +1,16 @@
 package com.java.bukae.config;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.java.bukae.exception.BusinessException;
+import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.project.dto.response.ReferenceAnalysisHistoryPageResponse;
+import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
+import com.java.bukae.project.entity.ReferenceAnalysisStatus;
+import com.java.bukae.project.entity.CommonReferenceAnalysisStatus;
+import com.java.bukae.project.ideation.ReferenceIdeationHistoryResponse;
+import com.java.bukae.project.ideation.ReferenceIdeationResponse;
+import com.java.bukae.project.ideation.ReferenceIdeationService;
+import com.java.bukae.project.service.ReferenceIntelligenceService;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
 import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
 import com.java.bukae.security.jwt.JwtAccessDeniedHandler;
@@ -35,6 +46,7 @@ import org.springframework.boot.autoconfigure.security.servlet.SecurityFilterAut
 import org.springframework.boot.autoconfigure.web.servlet.DispatcherServletAutoConfiguration;
 import org.springframework.boot.autoconfigure.web.servlet.ServletWebServerFactoryAutoConfiguration;
 import org.springframework.boot.autoconfigure.web.servlet.WebMvcAutoConfiguration;
+import org.springframework.boot.autoconfigure.validation.ValidationAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
@@ -63,6 +75,9 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 /** 실제 Tomcat/production resource·web 체인. DB 상태만 대체하며 JWT decoder/filter는 그대로 실행한다. */
 @SpringBootTest(classes = McpResourceSecurityIntegrationTest.Application.class,
@@ -82,6 +97,9 @@ class McpResourceSecurityIntegrationTest {
     private final HttpClient http = HttpClient.newHttpClient();
     @LocalServerPort int port;
     @Autowired McpStatelessSyncServer server;
+    @Autowired ObjectMapper mapper;
+    @MockitoBean ReferenceIntelligenceService analyses;
+    @MockitoBean ReferenceIdeationService ideations;
     @MockitoBean McpConnectionService connections;
     @MockitoBean RegisteredClientRepository clients;
     @MockitoBean UserAccessTokenValidator userAccessTokenValidator;
@@ -102,7 +120,7 @@ class McpResourceSecurityIntegrationTest {
     }
 
     @Test
-    void challengeMetadataAndRealStatelessProtocolKeepProductionToolsEmpty() throws Exception {
+    void challengeMetadataAndRealStatelessProtocolAdvertiseOnlyFourReadTools() throws Exception {
         var anonymous = request("/mcp", null, null);
         assertThat(anonymous.statusCode()).isEqualTo(401);
         assertThat(anonymous.headers().firstValue("WWW-Authenticate")).contains(
@@ -115,10 +133,103 @@ class McpResourceSecurityIntegrationTest {
         assertThat(request("/mcp", token(KEY, Map.of("scope", "reference:read")), null).statusCode()).isEqualTo(200);
         assertThat(request("/mcp", token, "arbitrary-untrusted-session").statusCode()).isEqualTo(200);
         assertThat(request("/mcp", token(PREVIOUS_KEY, Map.of()), null).statusCode()).isEqualTo(200);
-        assertThat(server.listTools()).isEmpty();
+        assertThat(server.listTools()).hasSize(4);
         var tools = post(token, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}", null);
         assertThat(tools.statusCode()).isEqualTo(200);
-        assertThat(tools.body()).contains("\"tools\":[]");
+        assertThat(mapper.readTree(tools.body()).path("result").path("tools").findValuesAsText("name"))
+                .containsExactlyInAnyOrder("list_reference_analyses", "get_reference_analysis",
+                        "list_reference_ideations", "get_reference_ideation");
+        assertThat(tools.body()).doesNotContain("create_reference", "userId");
+        verifyNoInteractions(analyses, ideations);
+    }
+
+    @Test
+    void realToolCallsCarryVerifiedOwnerAcrossSdkBoundaryAndOnlyInvokeReadServices() throws Exception {
+        UUID analysisId = UUID.randomUUID(), ideationId = UUID.randomUUID();
+        given(analyses.history(USER, 0, 20, null, "CREATED_AT_DESC", null))
+                .willReturn(new ReferenceAnalysisHistoryPageResponse(List.of(), 0, 20, 0, 0, false, false));
+        given(analyses.getIndividual(USER, analysisId)).willReturn(new ReferenceAnalysisResponse(
+                ReferenceAnalysisResponse.SCHEMA_VERSION, analysisId, UUID.randomUUID(),
+                "https://example.test/video", "YOUTUBE", "video", null, "분석", null,
+                ReferenceAnalysisStatus.QUEUED, null, null, null, null));
+        given(ideations.listOwned(USER, 20, 0)).willReturn(new ReferenceIdeationHistoryResponse(
+                ReferenceIdeationHistoryResponse.SCHEMA_VERSION, List.of(), 20, 0, false));
+        given(ideations.getOwned(USER, ideationId)).willReturn(new ReferenceIdeationResponse(
+                ReferenceIdeationResponse.SCHEMA_VERSION, ideationId, List.of(), List.of(),
+                CommonReferenceAnalysisStatus.QUEUED, null, null, false, false, null, null));
+
+        String token = token(KEY, Map.of());
+        for (var call : List.of(
+                toolCall("list_reference_analyses", Map.of()),
+                toolCall("get_reference_analysis", Map.of("analysisId", analysisId.toString())),
+                toolCall("list_reference_ideations", Map.of()),
+                toolCall("get_reference_ideation", Map.of("ideationId", ideationId.toString())))) {
+            var response = post(token, call, null);
+            assertThat(response.statusCode()).isEqualTo(200);
+            var result = mapper.readTree(response.body());
+            assertThat(result.has("error")).as(response.body()).isFalse();
+            assertThat(result.path("result").path("isError").asBoolean()).as(response.body()).isFalse();
+            assertThat(result.path("result").has("structuredContent")).isTrue();
+        }
+        verify(analyses).history(USER, 0, 20, null, "CREATED_AT_DESC", null);
+        verify(analyses).getIndividual(USER, analysisId);
+        verify(ideations).listOwned(USER, 20, 0);
+        verify(ideations).getOwned(USER, ideationId);
+        verifyNoMoreInteractions(analyses, ideations);
+    }
+
+    @Test
+    void toolCallsCannotSupplyAnOwnerAndRevokedTokensCannotReachServices() throws Exception {
+        String token = token(KEY, Map.of());
+        var forged = post(token, toolCall("list_reference_analyses",
+                Map.of("userId", UUID.randomUUID().toString())), null);
+        assertThat(forged.statusCode()).isEqualTo(200);
+        var body = mapper.readTree(forged.body());
+        assertThat(body.has("error") || body.path("result").path("isError").asBoolean()).isTrue();
+        given(connections.findActiveFamily(FAMILY)).willReturn(null);
+        assertThat(post(token, toolCall("list_reference_analyses", Map.of()), null).statusCode()).isEqualTo(401);
+        verifyNoInteractions(analyses, ideations);
+    }
+
+    @Test
+    void missingOrForeignResourceProducesOnlySafePublicFailure() throws Exception {
+        UUID foreignId = UUID.randomUUID();
+        given(analyses.getIndividual(USER, foreignId))
+                .willThrow(new BusinessException(ErrorCode.NOT_FOUND, "private storage path and owner"));
+        var response = post(token(KEY, Map.of()),
+                toolCall("get_reference_analysis", Map.of("analysisId", foreignId.toString())), null);
+        assertThat(response.statusCode()).isEqualTo(200);
+        var result = mapper.readTree(response.body()).path("result");
+        assertThat(result.path("isError").asBoolean()).isTrue();
+        assertThat(result.path("structuredContent").path("code").asText()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+        assertThat(response.body()).doesNotContain("private storage path and owner");
+        verify(analyses).getIndividual(USER, foreignId);
+        verifyNoMoreInteractions(analyses, ideations);
+    }
+
+    private String toolCall(String name, Map<String, Object> arguments) throws Exception {
+        return mapper.writeValueAsString(Map.of("jsonrpc", "2.0", "id", 3, "method", "tools/call",
+                "params", Map.of("name", name, "arguments", arguments)));
+    }
+
+    @Test
+    void optionalToolArgumentsCanBeOmittedForDefaultListQueries() throws Exception {
+        given(analyses.history(USER, 0, 20, null, "CREATED_AT_DESC", null))
+                .willReturn(new ReferenceAnalysisHistoryPageResponse(List.of(), 0, 20, 0, 0, false, false));
+        given(ideations.listOwned(USER, 20, 0)).willReturn(new ReferenceIdeationHistoryResponse(
+                ReferenceIdeationHistoryResponse.SCHEMA_VERSION, List.of(), 20, 0, false));
+        for (String tool : List.of("list_reference_analyses", "list_reference_ideations")) {
+            String request = mapper.writeValueAsString(Map.of("jsonrpc", "2.0", "id", 4,
+                    "method", "tools/call", "params", Map.of("name", tool)));
+            var response = post(token(KEY, Map.of()), request, null);
+            assertThat(response.statusCode()).isEqualTo(200);
+            var result = mapper.readTree(response.body()).path("result");
+            assertThat(result.path("isError").asBoolean()).as(response.body()).isFalse();
+            assertThat(result.path("structuredContent").path("data").path("items").isArray()).isTrue();
+        }
+        verify(analyses).history(USER, 0, 20, null, "CREATED_AT_DESC", null);
+        verify(ideations).listOwned(USER, 20, 0);
+        verifyNoMoreInteractions(analyses, ideations);
     }
 
     @Test
@@ -225,7 +336,8 @@ class McpResourceSecurityIntegrationTest {
     @ImportAutoConfiguration({ServletWebServerFactoryAutoConfiguration.class,
             DispatcherServletAutoConfiguration.class, WebMvcAutoConfiguration.class, JacksonAutoConfiguration.class,
             PropertyPlaceholderAutoConfiguration.class, SecurityAutoConfiguration.class,
-            SecurityFilterAutoConfiguration.class, OAuth2ClientAutoConfiguration.class})
+            SecurityFilterAutoConfiguration.class, OAuth2ClientAutoConfiguration.class,
+            ValidationAutoConfiguration.class})
     static class Application {
         @Bean
         JWKSource<SecurityContext> mcpJwkSource() {

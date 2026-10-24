@@ -41,6 +41,11 @@ PROJECT_FILES = {
 # Explicit audited inventory, not security/** or config/** allowlists. These
 # test files/transport context do not exercise DB state. Runtime OAuth/storage
 # sources below also select native SAS + real PostgreSQL consumers.
+MCP_READ_CONSUMERS = (
+    'com.java.bukae.project.service.ReferenceIntelligenceServiceTest',
+    'com.java.bukae.project.ideation.ReferenceIdeationServiceTest',
+    'com.java.bukae.project.dto.response.ReferenceAnalysisResponseV2Test',
+)
 MCP_TESTS = (
     'com.java.bukae.config.McpConfigTest',
     'com.java.bukae.config.McpSecurityIntegrationTest',
@@ -48,16 +53,24 @@ MCP_TESTS = (
     'com.java.bukae.security.mcp.McpBrowserFlowTest',
     'com.java.bukae.user.controller.McpConnectionControllerTest',
     'com.java.bukae.project.mcp.McpProtocolTest',
+    'com.java.bukae.project.mcp.ReferenceReadToolsTest',
     'com.java.bukae.security.mcp.McpRequestPrincipalTest',
     'com.java.bukae.security.mcp.McpOAuthRequestPolicyTest',
     'com.java.bukae.security.mcp.McpCredentialCipherTest',
     'com.java.bukae.security.mcp.McpClientProvisionerTest',
     'com.java.bukae.security.mcp.McpCredentialCleanupSchedulerTest',
+    *MCP_READ_CONSUMERS,
 )
 MCP_FILES = {
     'api-server/src/main/java/com/java/bukae/config/McpConfig.java',
     'api-server/src/main/java/com/java/bukae/security/mcp/McpRequestPrincipal.java',
-    *('api-server/src/test/java/' + name.replace('.', '/') + '.java' for name in MCP_TESTS),
+    MAIN + 'mcp/ReferenceAnalysisTools.java',
+    MAIN + 'mcp/ReferenceIdeationTools.java',
+    MAIN + 'mcp/McpReadToolSupport.java',
+    # Existing service test edits retain their broader project scope. They are
+    # consumers of MCP read adapters, not MCP-exclusive source files.
+    *('api-server/src/test/java/' + name.replace('.', '/') + '.java'
+      for name in MCP_TESTS if name not in MCP_READ_CONSUMERS),
 }
 
 # Persistence tests use the existing postgresTest task, never the regular task.
@@ -151,6 +164,9 @@ def test_filters(scope: str) -> dict[str, tuple[str, ...]]:
     patterns = []
     if 'project' in scope.split('+'):
         patterns.append('com.java.bukae.project.*')
+        # Project DTO/service changes also affect the authenticated Servlet
+        # adapter. Its test lives outside project.*, so retain it explicitly.
+        patterns.append('com.java.bukae.config.McpResourceSecurityIntegrationTest')
     if 'mcp' in scope:
         patterns.extend(name for name in MCP_TESTS
                         if not any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns))
@@ -168,7 +184,11 @@ def test_filters(scope: str) -> dict[str, tuple[str, ...]]:
 def expected_tests(scope: str) -> tuple[str, ...]:
     if scope == 'full':
         return ()
-    expected = list(MCP_TESTS) if 'mcp' in scope else ['com.java.bukae.project.mcp.McpProtocolTest']
+    expected = list(MCP_TESTS) if 'mcp' in scope else [
+        'com.java.bukae.project.mcp.McpProtocolTest',
+        'com.java.bukae.project.mcp.ReferenceReadToolsTest',
+        'com.java.bukae.config.McpResourceSecurityIntegrationTest',
+    ]
     if needs_postgres(scope):
         expected.extend(MCP_POSTGRES_TESTS)
     if 'mcp-browser' in scope.split('+'):

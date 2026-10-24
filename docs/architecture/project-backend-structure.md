@@ -207,11 +207,11 @@
 
 ## MCP adapter 추가 시 배치 기준
 
-MCP는 기존 HTTP API 옆의 별도 진입 adapter다. `app.mcp.enabled`와 `app.mcp.auth.enabled`는 기본 `false`다. 전송만 켜서는 접근할 수 없으며, 인증까지 활성화하려면 고정 issuer/resource·지속 보관 키·사전 등록 client·DB schema가 필요하다. 기존 웹 JWT·쿠키로 MCP를 사용할 수 없다. 실제 분석·인사이트 도구는 후속 단계이며 운영 도구 목록은 비어 있다.
+MCP는 기존 HTTP API 옆의 별도 진입 adapter다. `app.mcp.enabled`와 `app.mcp.auth.enabled`는 기본 `false`다. 전송만 켜서는 접근할 수 없으며, 인증까지 활성화하려면 고정 issuer/resource·지속 보관 키·사전 등록 client·DB schema가 필요하다. 기존 웹 JWT·쿠키로 MCP를 사용할 수 없다. 전송과 인증이 모두 활성화되면 분석·인사이트 목록/상세 조회 4종을 등록한다. 생성·artifact 이용 도구는 등록하지 않는다.
 
 - SDK는 `mcp-core`/`mcp-json-jackson2` 2.1.0의 stateless Servlet 전송을 사용해 Boot 3 MVC·Jackson 2를 유지한다. 전송 본문은 64 KiB로 제한하며 기본 Host는 localhost/127.0.0.1, Origin allowlist는 비어 있다. 공개 Host는 배포 설정으로 명시한다. `Mcp-Session-Id`는 로그인이나 사용자 식별 수단이 아니다.
 - schema 생성기는 victools 4.38.0의 Jackson/Jakarta 모듈을 사용한다. schema만으로 `@NotBlank` 공백·소유권·관계 조건이 검증되지는 않는다. 각 도구는 기존 DTO의 Bean Validation과 service 검사를 명시적으로 실행해야 한다. Java 정규식과 JSON Schema 정규식 호환이 확인되지 않아 `@Pattern`의 자동 광고는 켜지 않는다.
-- `McpProtocolTest`는 격리된 테스트 서버에서만 SDK client 초기화·빈 운영 도구 목록·DTO schema·기존 공개 fixture를 확인한다. 테스트용 probe는 운영 등록에 포함하지 않는다. 공개 JSON Schema bundle은 기존 테스트 fixture 위치와 digest를 유지하며 runtime에서 읽지 않는다.
+- `McpProtocolTest`는 격리된 테스트 서버에서만 SDK client 초기화·인증 OFF 구성의 빈 도구 목록·DTO schema·기존 공개 fixture를 확인한다. 테스트용 probe는 운영 등록에 포함하지 않는다. 공개 JSON Schema bundle은 기존 테스트 fixture 위치와 digest를 유지하며 runtime에서 읽지 않는다.
 
 인증과 제품 연결의 책임은 다음처럼 나눈다.
 
@@ -222,11 +222,15 @@ MCP는 기존 HTTP API 옆의 별도 진입 adapter다. `app.mcp.enabled`와 `ap
 - 각 MCP HTTP 요청에서 검증한 user/client/connection/family/scopes는 불변 `McpRequestPrincipal`로 만들어 SDK request context로 전달한다. 비동기 경계에서 security thread-local이 유지된다고 가정하지 않는다. 현재 DB 연결·계정 상태를 매번 확인하므로 철회는 다음 요청부터 적용된다.
 - SQL·키·설치별 client 준비와 OFF 복구 절차는 [MCP OAuth 운영 준비](../operations/mcp-oauth.md)에 둔다. 실제 외부 AI 앱 연결 검증과 운영 배포는 별도 단계다.
 
-후속 업무 도구는 아래 배치 기준을 따른다.
+조회 도구와 후속 생성 도구는 아래 배치 기준을 따른다.
 
 - 도구 진입점은 `project/mcp`, 등록·전송 설정은 `config/McpConfig.java`, MCP 인증 처리는 `security/mcp`에 둔다. 기존 `project/controller`는 HTTP 진입점으로 유지한다.
 - `project/mcp`는 기존 `project/dto/request|response`, `project/ideation`, `project/service`, `project/admission`을 참조한다. 서비스가 MCP SDK/adapter를 참조하거나 adapter가 HTTP controller·repository를 직접 호출하지 않는다.
 - DTO 제약·검증기·공개 mapper를 재사용하되, 입력 파싱과 검증 실행은 각 adapter가 책임진다. HTTP의 `@Valid`가 MCP에서도 자동 실행된다고 가정하지 않는다.
+- `ReferenceAnalysisTools`와 `ReferenceIdeationTools`는 검증된 request context에서 userId와 `reference:read`를 확인하고 기존 조회 service를 호출한다. 사용자 입력으로 userId를 받지 않는다. 조회 전용 도구는 admission·workflow·artifact 이용 기록을 호출하지 않는다.
+- `McpReadToolSupport`는 MCP 입력 schema/엄격한 타입·Bean Validation, 안전한 공개 오류, 응답 크기 제한만 담당하는 package-private helper다. SDK의 protocol/schema 거부는 표준 MCP 응답을 유지하고, adapter 검증·업무 오류는 `{code,message,retryable}`로 반환한다. HTTP DTO·업무 검증을 복제하거나 공통 상위 service를 만들지 않는다. 상세 결과의 공개 section 선택은 adapter 책임이다.
+- 상세 분석 section은 `videoSummary`, `transcriptSegments`, `scenes`, `frameworkStages`, 인사이트는 `ideas`다. 공개 응답의 상태·실패·artifact 가용성 의미를 유지한다. 목록은 기존 DTO에 있는 metadata만 제공하므로 분석 URL은 상세에서 조회하며 인사이트 제목을 임의 생성하지 않는다.
+- 결과는 structured envelope와 같은 JSON text를 함께 반환한다. structured envelope는 UTF-8 24 KiB, 전체 CallToolResult는 64 KiB 이내다. 큰 section은 통째로 생략하고 `partial`·`omittedSections`·`truncatedPaths`·`nextRetrieval`로 축소 조회 또는 웹 조회 방법을 표시한다. metadata 자체가 너무 크면 안전한 오류를 반환한다. 내부 payload/비공개 필드나 prompt/PDF 접근 경로를 추가하지 않는다.
 - 생성 adapter는 비트랜잭션 경계에서 기존 `PublicAdmissionCoordinator`를 거쳐 service를 호출한다. coordinator는 활성 트랜잭션을 금지하므로 기존 `@Transactional` 생성 service 안으로 옮기지 않는다.
 - 같은 구성요소를 호출하는 코드 몇 줄을 합치기 위한 공통 facade나 전체 패키지 이동을 선행하지 않는다. 실제 정책 조립이 복잡해지거나 누락이 반복될 때 해당 범위만 다시 판단한다.
 - 내부 workflow/runtime DTO 및 entity는 공개 계약으로 노출하지 않는다. 새 패키지·클래스는 해당 기능 구현 단계에 필요한 것만 만든다.

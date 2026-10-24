@@ -1,0 +1,313 @@
+package com.java.bukae.project.mcp;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.github.victools.jsonschema.generator.*;
+import com.github.victools.jsonschema.module.jackson.JacksonModule;
+import com.github.victools.jsonschema.module.jakarta.validation.JakartaValidationModule;
+import com.java.bukae.exception.BusinessException;
+import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.project.dto.response.*;
+import com.java.bukae.project.entity.ReferenceAnalysisStatus;
+import com.java.bukae.project.ideation.*;
+import com.java.bukae.project.service.ReferenceIntelligenceService;
+import com.java.bukae.security.mcp.McpRequestPrincipal;
+import io.modelcontextprotocol.common.McpTransportContext;
+import io.modelcontextprotocol.server.McpStatelessServerFeatures.SyncToolSpecification;
+import io.modelcontextprotocol.spec.McpSchema;
+import io.modelcontextprotocol.json.schema.jackson2.DefaultJsonSchemaValidator;
+import jakarta.validation.Validation;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.util.*;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.*;
+
+class ReferenceReadToolsTest {
+    private final ObjectMapper mapper = JsonMapper.builder().findAndAddModules().build();
+    private final ReferenceIntelligenceService analyses = mock(ReferenceIntelligenceService.class);
+    private final ReferenceIdeationService ideations = mock(ReferenceIdeationService.class);
+    private final UUID owner = UUID.fromString("11111111-1111-4111-8111-111111111111");
+    private final UUID id = UUID.fromString("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+    private List<SyncToolSpecification> tools;
+    private McpTransportContext context;
+
+    @BeforeEach
+    void setUp() {
+        var generator = new SchemaGenerator(new SchemaGeneratorConfigBuilder(mapper,
+                SchemaVersion.DRAFT_2020_12, OptionPreset.PLAIN_JSON)
+                .with(new JacksonModule()).with(new JakartaValidationModule())
+                .with(Option.NULLABLE_FIELDS_BY_DEFAULT, Option.NULLABLE_ARRAY_ITEMS_ALLOWED).build());
+        try (var factory = Validation.buildDefaultValidatorFactory()) {
+            tools = new ArrayList<>(new ReferenceAnalysisTools(analyses, mapper, generator, factory.getValidator()).specifications());
+            tools.addAll(new ReferenceIdeationTools(ideations, mapper, generator, factory.getValidator()).specifications());
+        }
+        context = McpTransportContext.create(Map.of(McpRequestPrincipal.ATTRIBUTE,
+                new McpRequestPrincipal(owner, "client", UUID.randomUUID(), "grant", Set.of("reference:read"))));
+    }
+
+    @Test
+    void registersExactlyFourReadOnlyToolsWithClosedInputs() {
+        assertThat(tools).extracting(value -> value.tool().name()).containsExactly(
+                "list_reference_analyses", "get_reference_analysis", "list_reference_ideations", "get_reference_ideation");
+        tools.forEach(tool -> {
+            assertThat(tool.tool().annotations().readOnlyHint()).isTrue();
+            assertThat(tool.tool().inputSchema().get("additionalProperties")).isEqualTo(false);
+        });
+    }
+
+    @Test
+    void advertisedSchemasRejectExplicitNullJustLikeRuntimeButAllowOmittedOptionals() {
+        var schemaValidator = new DefaultJsonSchemaValidator(mapper);
+        var listSchema = tools.getFirst().tool().inputSchema();
+        assertThat(schemaValidator.validate(listSchema, Map.of()).valid()).isTrue();
+        var explicitNull = new LinkedHashMap<String, Object>();
+        explicitNull.put("page", null);
+        assertThat(schemaValidator.validate(listSchema, explicitNull).valid()).isFalse();
+        assertThat(error(call("list_reference_analyses", explicitNull))).isEqualTo(ErrorCode.INVALID_INPUT_VALUE.getCode());
+        var sectionsNull = new LinkedHashMap<String, Object>();
+        sectionsNull.put("analysisId", id.toString());
+        sectionsNull.put("sections", Arrays.asList((Object) null));
+        assertThat(schemaValidator.validate(tools.get(1).tool().inputSchema(), sectionsNull).valid()).isFalse();
+        assertThat(error(call("get_reference_analysis", sectionsNull))).isEqualTo(ErrorCode.INVALID_INPUT_VALUE.getCode());
+        verifyNoInteractions(analyses, ideations);
+    }
+
+    @Test
+    void principalAndScopeAreRequiredBeforeServicesRun() {
+        context = McpTransportContext.EMPTY;
+        assertThat(error(call("list_reference_analyses", Map.of()))).isEqualTo(ErrorCode.LOGIN_REQUIRED.getCode());
+        context = McpTransportContext.create(Map.of(McpRequestPrincipal.ATTRIBUTE,
+                new McpRequestPrincipal(owner, "client", UUID.randomUUID(), "grant", Set.of())));
+        assertThat(error(call("list_reference_ideations", Map.of()))).isEqualTo(ErrorCode.ACCESS_DENIED.getCode());
+        verifyNoInteractions(analyses, ideations);
+    }
+
+    @Test
+    void rejectsUnknownFieldsCoercionBoundsMalformedUuidAndSectionsBeforeService() {
+        for (Map<String, Object> invalid : List.<Map<String, Object>>of(Map.of("userId", owner.toString()), Map.of("page", "1"),
+                Map.of("page", 1.5), Map.of("page", -1), Map.of("pageSize", 0), Map.of("pageSize", 21),
+                Map.of("page", Integer.MAX_VALUE / 20 + 1),
+                Map.of("status", "BOGUS"), Map.of("sort", "BOGUS"), Map.of("status", 0), Map.of("sort", 0))) {
+            assertThat(new DefaultJsonSchemaValidator(mapper).validate(tools.getFirst().tool().inputSchema(), invalid).valid())
+                    .as(invalid.toString()).isFalse();
+            assertThat(error(call("list_reference_analyses", invalid))).isEqualTo(ErrorCode.INVALID_INPUT_VALUE.getCode());
+        }
+        for (Map<String, Object> invalid : List.<Map<String, Object>>of(
+                Map.of("analysisId", id.toString(), "sections", List.of("prompt")),
+                Map.of("analysisId", id.toString(), "sections", List.of(0)),
+                Map.of("analysisId", id.toString(), "sections", Arrays.asList((Object) null)),
+                Map.of("analysisId", id.toString(), "sections", List.of("scenes", "scenes")))) {
+            assertThat(new DefaultJsonSchemaValidator(mapper).validate(tools.get(1).tool().inputSchema(), invalid).valid())
+                    .as(invalid.toString()).isFalse();
+            assertThat(error(call("get_reference_analysis", invalid))).isEqualTo(ErrorCode.INVALID_INPUT_VALUE.getCode());
+        }
+        // M0의 공용 생성기는 Java @Pattern을 광고하지 않는다. 실제 UUID 경계는 Bean Validation이 보장한다.
+        assertThat(error(call("list_reference_analyses", Map.of("categoryId", "1-1-1-1-1"))))
+                .isEqualTo(ErrorCode.INVALID_INPUT_VALUE.getCode());
+        assertThat(error(call("get_reference_analysis", Map.of("analysisId", "1-1-1-1-1"))))
+                .isEqualTo(ErrorCode.INVALID_INPUT_VALUE.getCode());
+        assertThat(error(call("list_reference_ideations", Map.of("offset", Integer.MAX_VALUE))))
+                .isEqualTo(ErrorCode.INVALID_INPUT_VALUE.getCode());
+        assertThat(error(call("list_reference_ideations", Map.of("limit", 21))))
+                .isEqualTo(ErrorCode.INVALID_INPUT_VALUE.getCode());
+        verifyNoInteractions(analyses, ideations);
+    }
+
+    @Test
+    void listUsesVerifiedOwnerAndDefaultsPreservingPagination() {
+        when(analyses.history(owner, 0, 20, null, "CREATED_AT_DESC", null))
+                .thenReturn(new ReferenceAnalysisHistoryPageResponse(List.of(), 0, 20, 41, 3, true, false));
+        var result = tree(call("list_reference_analyses", Map.of()));
+        assertThat(result.at("/data/totalElements").asInt()).isEqualTo(41);
+        assertThat(result.at("/data/nextPage").asInt()).isEqualTo(1);
+        verify(analyses).history(owner, 0, 20, null, "CREATED_AT_DESC", null);
+        when(ideations.listOwned(owner, 20, 0)).thenReturn(new ReferenceIdeationHistoryResponse(
+                ReferenceIdeationHistoryResponse.SCHEMA_VERSION, List.of(), 20, 0, true));
+        assertThat(tree(call("list_reference_ideations", Map.of())).at("/data/nextOffset").asInt()).isEqualTo(20);
+        verify(ideations).listOwned(owner, 20, 0);
+    }
+
+    @Test
+    void omittedArgumentsUseListDefaults() {
+        when(analyses.history(owner, 0, 20, null, "CREATED_AT_DESC", null))
+                .thenReturn(new ReferenceAnalysisHistoryPageResponse(List.of(), 0, 20, 0, 0, false, false));
+        when(ideations.listOwned(owner, 20, 0)).thenReturn(new ReferenceIdeationHistoryResponse(
+                ReferenceIdeationHistoryResponse.SCHEMA_VERSION, List.of(), 20, 0, false));
+        assertThat(call("list_reference_analyses", null).isError()).isFalse();
+        assertThat(call("list_reference_ideations", null).isError()).isFalse();
+        verify(analyses).history(owner, 0, 20, null, "CREATED_AT_DESC", null);
+        verify(ideations).listOwned(owner, 20, 0);
+    }
+
+    @Test
+    void largestPageKeepsJpaOffsetWithinIntRange() {
+        int page = Integer.MAX_VALUE / 20;
+        when(analyses.history(owner, page, 20, null, "CREATED_AT_DESC", null))
+                .thenReturn(new ReferenceAnalysisHistoryPageResponse(List.of(), page, 20, 0, 0, false, true));
+        assertThat(new DefaultJsonSchemaValidator(mapper).validate(tools.getFirst().tool().inputSchema(), Map.of("page", page)).valid())
+                .isTrue();
+        assertThat(call("list_reference_analyses", Map.of("page", page)).isError()).isFalse();
+        verify(analyses).history(owner, page, 20, null, "CREATED_AT_DESC", null);
+    }
+
+    @Test
+    void selectedAnalysisSectionUsesPublicDtoAndExcludesNestedPrivateKeys() throws Exception {
+        var result = analysisResult();
+        ((Map<String, Object>) result.get("videoSummary")).put("systemPrompt", "secret");
+        when(analyses.getIndividual(owner, id)).thenReturn(analysis(ReferenceAnalysisStatus.COMPLETED, null, result));
+        var response = call("get_reference_analysis", Map.of("analysisId", id.toString(), "sections", List.of("videoSummary")));
+        var body = tree(response);
+        assertThat(body.at("/data/result/schemaVersion").asText()).isEqualTo("reference_analysis.v3");
+        assertThat(body.at("/data/result/videoSummary/content").asText()).isEqualTo("요약");
+        assertThat(body.at("/data/result").has("scenes")).isFalse();
+        assertThat(body.at("/partial").asBoolean()).isTrue();
+        assertThat(mapper.writeValueAsString(response)).doesNotContain("systemPrompt", "secret");
+        assertThat(((McpSchema.TextContent) response.content().getFirst()).text()).isEqualTo(mapper.writeValueAsString(response.structuredContent()));
+    }
+
+    @Test
+    void unrequestedMalformedSectionDoesNotBreakSelectedPublicSection() throws Exception {
+        var result = analysisResult();
+        result.put("videoSummary", Map.of("content", Map.of("secret", "internal")));
+        when(analyses.getIndividual(owner, id)).thenReturn(analysis(ReferenceAnalysisStatus.COMPLETED, null, result));
+        assertThat(call("get_reference_analysis", Map.of("analysisId", id.toString(), "sections", List.of("scenes"))).isError()).isFalse();
+        assertThat(error(call("get_reference_analysis", Map.of("analysisId", id.toString())))).isEqualTo("RESULT_UNAVAILABLE");
+    }
+
+    @Test
+    void ideationUsesPublicFixtureKeepsSourceAndAvailabilityMetadataAndProjectsAllIdeaTypes() throws Exception {
+        var fixture = ideationFixture();
+        when(ideations.getOwned(owner, id)).thenReturn(fixture);
+        var response = tree(call("get_reference_ideation", Map.of("ideationId", id.toString())));
+        assertThat(response.at("/data/result")).isEqualTo(mapper.valueToTree(fixture.result()));
+        assertThat(response.at("/data/sources")).isEqualTo(mapper.valueToTree(fixture.sources()));
+        assertThat(response.at("/data/promptAvailable").asBoolean()).isFalse();
+        when(ideations.listOwned(owner, 20, 0)).thenReturn(new ReferenceIdeationHistoryResponse(
+                ReferenceIdeationHistoryResponse.SCHEMA_VERSION, List.of(fixture), 20, 0, true));
+        var list = tree(call("list_reference_ideations", Map.of()));
+        assertThat(list.at("/data/items/0").has("result")).isFalse();
+        assertThat(list.path("partial").asBoolean()).isTrue();
+        assertThat(list.path("omittedSections").toString()).contains("ideas");
+        verify(ideations).getOwned(owner, id);
+        verify(ideations).listOwned(owner, 20, 0);
+        verifyNoInteractions(analyses);
+    }
+
+    @Test
+    void nestedIdeationPrivateFieldsAreExcludedAndMalformedLegacyResultIsExplicit() throws Exception {
+        var fixture = ideationFixture();
+        var ideas = (List<Map<String, Object>>) fixture.result().get("ideas");
+        ideas.get(0).put("systemPrompt", "secret");
+        ((Map<String, Object>) ideas.get(2).get("sourceApplications")).put("privateMedia", "secret");
+        when(ideations.getOwned(owner, id)).thenReturn(fixture);
+        assertThat(mapper.writeValueAsString(call("get_reference_ideation", Map.of("ideationId", id.toString()))))
+                .doesNotContain("systemPrompt", "privateMedia", "secret");
+        ideas.get(0).put("title", Map.of("privateMedia", "secret"));
+        assertThat(error(call("get_reference_ideation", Map.of("ideationId", id.toString())))).isEqualTo("RESULT_UNAVAILABLE");
+        when(ideations.getOwned(owner, id)).thenThrow(new BusinessException(ErrorCode.REFERENCE_IDEATION_NOT_FOUND, "secret"));
+        assertThat(error(call("get_reference_ideation", Map.of("ideationId", id.toString()))))
+                .isEqualTo(ErrorCode.REFERENCE_IDEATION_NOT_FOUND.getCode());
+    }
+
+    @Test
+    void failedExpiredAndUnsupportedResponsesKeepFailureAndDoNotExposeUnexpectedResult() {
+        var failure = new ReferenceAnalysisFailureResponse("SOURCE_UNAVAILABLE", "원본 영상을 준비할 수 없습니다.", false);
+        for (var status : List.of(ReferenceAnalysisStatus.FAILED, ReferenceAnalysisStatus.EXPIRED, ReferenceAnalysisStatus.QUEUED)) {
+            when(analyses.getIndividual(owner, id)).thenReturn(analysis(status, failure, Map.of("internal", "secret")));
+            var response = tree(call("get_reference_analysis", Map.of("analysisId", id.toString())));
+            assertThat(response.at("/data/status").asText()).isEqualTo(status.name());
+            assertThat(response.at("/data/failure/code").asText()).isEqualTo("SOURCE_UNAVAILABLE");
+            assertThat(response.at("/data/failure/retryable").asBoolean()).isFalse();
+            assertThat(response.at("/data/result").isNull()).isTrue();
+        }
+        var unsupported = new ReferenceAnalysisFailureResponse(ReferenceAnalysisResponse.VERSION_UNSUPPORTED_CODE,
+                "Reference analysis V3 결과를 사용할 수 없습니다.", false);
+        when(analyses.getIndividual(owner, id)).thenReturn(analysis(ReferenceAnalysisStatus.FAILED, unsupported, null));
+        assertThat(tree(call("get_reference_analysis", Map.of("analysisId", id.toString())))
+                .at("/data/failure/code").asText()).isEqualTo(ReferenceAnalysisResponse.VERSION_UNSUPPORTED_CODE);
+        when(analyses.getIndividual(owner, id)).thenReturn(analysis(ReferenceAnalysisStatus.COMPLETED, null,
+                Map.of("schemaVersion", "reference_analysis.v2")));
+        assertThat(error(call("get_reference_analysis", Map.of("analysisId", id.toString())))).isEqualTo("RESULT_UNAVAILABLE");
+    }
+
+    @Test
+    void businessAndUnexpectedErrorsNeverExposeExceptionMessages() {
+        when(analyses.getIndividual(owner, id)).thenThrow(new BusinessException(ErrorCode.NOT_FOUND, "sql secret"));
+        var notFound = call("get_reference_analysis", Map.of("analysisId", id.toString()));
+        assertThat(error(notFound)).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+        assertThat(tree(notFound).path("message").asText()).isEqualTo(ErrorCode.NOT_FOUND.getMessage());
+        doThrow(new IllegalStateException("sql secret")).when(analyses).getIndividual(owner, id);
+        assertThat(error(call("get_reference_analysis", Map.of("analysisId", id.toString())))).isEqualTo("INTERNAL");
+    }
+
+    @Test
+    void oversizedUnicodeAndEscapedContentHasHonestOmissionsAndBothPayloadCaps() throws Exception {
+        var result = analysisResult();
+        ((Map<String, Object>) result.get("videoSummary")).put("content", "한글\"\\\n".repeat(10000));
+        when(analyses.getIndividual(owner, id)).thenReturn(analysis(ReferenceAnalysisStatus.COMPLETED, null, result));
+        var response = call("get_reference_analysis", Map.of("analysisId", id.toString()));
+        var body = tree(response);
+        assertThat(body.path("partial").asBoolean()).isTrue();
+        assertThat(body.path("truncatedPaths").toString()).contains("result.videoSummary");
+        assertThat(body.path("nextRetrieval").asText()).contains("sections", "웹");
+        assertThat(mapper.writeValueAsBytes(response.structuredContent()).length).isLessThanOrEqualTo(24 * 1024);
+        assertThat(mapper.writeValueAsBytes(response).length).isLessThanOrEqualTo(64 * 1024);
+    }
+
+    @Test
+    void fullCallToolResultEscapingCapAppliesEvenBelowStructuredCap() throws Exception {
+        var result = analysisResult();
+        ((Map<String, Object>) result.get("videoSummary")).put("content", "\"".repeat(11200));
+        when(analyses.getIndividual(owner, id)).thenReturn(analysis(ReferenceAnalysisStatus.COMPLETED, null, result));
+        var response = call("get_reference_analysis", Map.of("analysisId", id.toString(), "sections", List.of("videoSummary")));
+        assertThat(tree(response).path("truncatedPaths").toString()).contains("result.videoSummary");
+        assertThat(mapper.writeValueAsBytes(response.structuredContent()).length).isLessThanOrEqualTo(24 * 1024);
+        assertThat(mapper.writeValueAsBytes(response).length).isLessThanOrEqualTo(64 * 1024);
+    }
+
+    @Test
+    void oversizedMetadataReturnsExplicitBoundedError() {
+        var item = new ReferenceAnalysisHistoryItemResponse(id, UUID.randomUUID(), "가".repeat(30000),
+                "YOUTUBE", "v", ReferenceAnalysisStatus.COMPLETED, null, null, List.of());
+        when(analyses.history(owner, 0, 20, null, "CREATED_AT_DESC", null)).thenReturn(
+                new ReferenceAnalysisHistoryPageResponse(List.of(item), 0, 20, 1, 1, false, false));
+        assertThat(error(call("list_reference_analyses", Map.of()))).isEqualTo("RESPONSE_TOO_LARGE");
+    }
+
+    private McpSchema.CallToolResult call(String name, Map<String, Object> args) {
+        return tools.stream().filter(tool -> tool.tool().name().equals(name)).findFirst().orElseThrow()
+                .callHandler().apply(context, new McpSchema.CallToolRequest(name, args));
+    }
+
+    private JsonNode tree(McpSchema.CallToolResult result) { return mapper.valueToTree(result.structuredContent()); }
+    private String error(McpSchema.CallToolResult result) {
+        assertThat(result.isError()).isTrue();
+        assertThat(tree(result).path("retryable").asBoolean()).isFalse();
+        return tree(result).path("code").asText();
+    }
+
+    private Map<String, Object> analysisResult() throws Exception {
+        try (var stream = getClass().getClassLoader().getResourceAsStream(
+                "contracts/reference-analysis-common-insights-v3/individual-v3-bundle-r1/fixtures/individual-v3-valid.json")) {
+            return mapper.readValue(stream, new com.fasterxml.jackson.core.type.TypeReference<LinkedHashMap<String, Object>>() {});
+        }
+    }
+
+    private ReferenceIdeationResponse ideationFixture() throws Exception {
+        try (var stream = getClass().getClassLoader().getResourceAsStream(
+                "contracts/reference-ideation-public-v1/fixtures/response-completed.json")) {
+            return mapper.readValue(stream, ReferenceIdeationResponse.class);
+        }
+    }
+
+    private ReferenceAnalysisResponse analysis(ReferenceAnalysisStatus status, ReferenceAnalysisFailureResponse failure, Map<String, Object> result) {
+        return new ReferenceAnalysisResponse(ReferenceAnalysisResponse.SCHEMA_VERSION, id, UUID.randomUUID(),
+                "https://example.com", "YOUTUBE", "video", new BigDecimal("84.5"), "제목", "메모", status,
+                failure, result, null, null, false, false);
+    }
+}

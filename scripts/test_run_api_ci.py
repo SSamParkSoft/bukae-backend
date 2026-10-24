@@ -135,6 +135,21 @@ class ApiCiSelectionTest(unittest.TestCase):
         scope, reasons = ci.select_scope([ci.MAIN + 'dto/request/CreateReferenceAnalysisRequest.java'])
         self.assertEqual(scope, 'project')
         self.assertTrue(any('McpProtocolTest' in reason for reason in reasons))
+        self.assertIn('com.java.bukae.config.McpResourceSecurityIntegrationTest',
+                      ci.test_filters(scope)['test'])
+
+    def test_read_adapters_include_actual_service_and_public_response_consumers(self):
+        for name in ('ReferenceAnalysisTools', 'ReferenceIdeationTools', 'McpReadToolSupport'):
+            scope, _ = ci.select_scope([ci.MAIN + 'mcp/' + name + '.java'])
+            self.assertEqual(scope, 'mcp')
+            self.assertNotIn('postgresTest', ci.test_filters(scope))
+            for consumer in ('com.java.bukae.project.mcp.ReferenceReadToolsTest',
+                             'com.java.bukae.project.service.ReferenceIntelligenceServiceTest',
+                             'com.java.bukae.project.ideation.ReferenceIdeationServiceTest',
+                             'com.java.bukae.project.dto.response.ReferenceAnalysisResponseV2Test'):
+                self.assertIn(consumer, ci.test_filters(scope)['test'])
+                self.assertIn(consumer, ci.expected_tests(scope))
+        self.assertEqual(ci.select_scope([ci.MAIN + 'mcp/UnknownWriteTool.java'])[0], 'full')
 
     def test_missing_expected_test_fails_before_gradle(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -163,6 +178,7 @@ class ApiCiSelectionTest(unittest.TestCase):
     def test_filters_apply_to_both_tasks_and_build_remains(self):
         self.assertEqual(ci.gradle_command('project'), [
             './gradlew', '--no-daemon', 'test', '--tests', 'com.java.bukae.project.*',
+            '--tests', 'com.java.bukae.config.McpResourceSecurityIntegrationTest',
             'postgresTest', '--tests', 'com.java.bukae.project.*', 'bootJar',
         ])
         self.assertEqual(ci.gradle_command('full'),

@@ -9,6 +9,10 @@ import org.springframework.boot.autoconfigure.web.servlet.WebMvcAutoConfiguratio
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
+import org.springframework.core.type.filter.RegexPatternTypeFilter;
+import org.springframework.mock.env.MockEnvironment;
+import java.util.regex.Pattern;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -61,6 +65,23 @@ class McpConfigTest {
                     .content("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}"))
                     .andExpect(status().isForbidden());
         });
+    }
+
+    @Test
+    void componentScanRequiresBothFlagsForReadToolsEvenWhenNestedConfigurationIsDiscoveredDirectly() {
+        // 실제 앱의 package scan은 중첩 구성도 독립 발견한다. 전송만 OFF인 중지 설정에서도
+        // 조회 bean이 SchemaGenerator를 요구해 기존 앱 부팅을 막지 않아야 한다.
+        for (boolean transport : new boolean[]{false, true}) {
+            for (boolean auth : new boolean[]{false, true}) {
+                var scanner = new ClassPathScanningCandidateComponentProvider(false);
+                scanner.addIncludeFilter(new RegexPatternTypeFilter(Pattern.compile(".*McpConfig.*ReadToolsConfiguration")));
+                scanner.setEnvironment(new MockEnvironment()
+                        .withProperty("app.mcp.enabled", String.valueOf(transport))
+                        .withProperty("app.mcp.auth.enabled", String.valueOf(auth)));
+                var candidates = scanner.findCandidateComponents("com.java.bukae.config");
+                assertThat(candidates).hasSize(transport && auth ? 1 : 0);
+            }
+        }
     }
 
     @Configuration(proxyBeanMethods = false)

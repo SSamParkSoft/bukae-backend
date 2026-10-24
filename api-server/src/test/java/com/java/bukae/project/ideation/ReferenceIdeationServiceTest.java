@@ -6,6 +6,10 @@ import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.project.ReferenceAnalysisV3Fixture;
 import com.java.bukae.project.entity.ReferenceAnalysis;
+import com.java.bukae.project.entity.CommonReferenceAnalysis;
+import com.java.bukae.user.entity.plan.PlanResourceType;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.repository.CommonReferenceAnalysisDispatchRepository;
 import com.java.bukae.project.repository.CommonReferenceAnalysisLineageRepository;
@@ -25,11 +29,18 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import org.mockito.ArgumentCaptor;
 import static org.mockito.BDDMockito.given;
 
 @ExtendWith(MockitoExtension.class)
@@ -49,9 +60,14 @@ class ReferenceIdeationServiceTest {
     @Test
     void oldThumbnailKeysRemainHiddenWhileSourceLineageAndOwnershipStayIntact() {
         UUID user = UUID.randomUUID(), first = UUID.randomUUID(), second = UUID.randomUUID();
+        UUID otherUser = UUID.randomUUID();
         UUID firstRef = UUID.randomUUID(), secondRef = UUID.randomUUID();
         var analysis = com.java.bukae.project.entity.CommonReferenceAnalysis.createReferenceIdeation(user, List.of(first, second), "key");
+        ReflectionTestUtils.setField(analysis, "commonAnalysisId", UUID.randomUUID());
+        analysis.complete(Map.of("schemaVersion", "reference_ideation.v1"));
         given(commonRepository.findByCommonAnalysisIdAndUserId(analysis.getCommonAnalysisId(), user)).willReturn(Optional.of(analysis));
+        given(commonRepository.findByCommonAnalysisIdAndUserId(analysis.getCommonAnalysisId(), otherUser)).willReturn(Optional.empty());
+        given(planAccessService.canUseProResource(user, PlanResourceType.IDEATION, analysis.getCommonAnalysisId())).willReturn(true);
         given(lineageRepository.findByIdCommonAnalysisIdOrderByIdOrdinalAsc(analysis.getCommonAnalysisId())).willReturn(List.of(
                 com.java.bukae.project.entity.CommonReferenceAnalysisLineage.of(analysis.getCommonAnalysisId(), 0, first,
                         com.java.bukae.project.entity.HistoryItemType.REFERENCE, firstRef),
@@ -68,6 +84,70 @@ class ReferenceIdeationServiceTest {
         org.assertj.core.api.Assertions.assertThat(response.sources()).extracting(ReferenceIdeationResponse.Source::referenceAnalysisId).containsExactly(firstRef, secondRef);
         org.assertj.core.api.Assertions.assertThat(response.sources()).extracting(ReferenceIdeationResponse.Source::sourceUrl).containsOnly("https://example.com/video");
         org.assertj.core.api.Assertions.assertThat(response.sources()).extracting(ReferenceIdeationResponse.Source::thumbnailUrl).containsOnlyNulls();
+        assertThat(response.result()).isEqualTo(analysis.getResultPayload());
+        assertThat(response.promptAvailable()).isTrue();
+        assertThat(response.reportAvailable()).isTrue();
+        assertThatThrownBy(() -> service.getOwned(otherUser, analysis.getCommonAnalysisId()))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.REFERENCE_IDEATION_NOT_FOUND));
+        verify(commonRepository).findByCommonAnalysisIdAndUserId(analysis.getCommonAnalysisId(), user);
+        verify(commonRepository).findByCommonAnalysisIdAndUserId(analysis.getCommonAnalysisId(), otherUser);
+        verify(lineageRepository).findByIdCommonAnalysisIdOrderByIdOrdinalAsc(analysis.getCommonAnalysisId());
+        for (UUID refId : List.of(firstRef, secondRef)) {
+            verify(referenceRepository).findByReferenceAnalysisIdAndUserId(refId, user);
+        }
+        verify(planAccessService).canUseProResource(user, PlanResourceType.IDEATION, analysis.getCommonAnalysisId());
+        verifyNoMoreInteractions(commonRepository, lineageRepository, referenceRepository, planAccessService);
+        verifyNoInteractions(dispatchRepository, dispatchService, accountLifecycleFence, persistenceTimeBudget);
+    }
+
+    @Test
+    void listOwned_usesOwnerOffsetAndLookaheadWithoutMappingExtraRowOrWriting() {
+        UUID owner = UUID.randomUUID();
+        CommonReferenceAnalysis allowed = CommonReferenceAnalysis.createReferenceIdeation(owner, List.of(), "allowed");
+        CommonReferenceAnalysis gated = CommonReferenceAnalysis.createReferenceIdeation(owner, List.of(), "gated");
+        CommonReferenceAnalysis lookahead = CommonReferenceAnalysis.createReferenceIdeation(owner, List.of(), "lookahead");
+        ReflectionTestUtils.setField(allowed, "commonAnalysisId", UUID.randomUUID());
+        ReflectionTestUtils.setField(gated, "commonAnalysisId", UUID.randomUUID());
+        ReflectionTestUtils.setField(lookahead, "commonAnalysisId", UUID.randomUUID());
+        allowed.complete(Map.of("schemaVersion", "reference_ideation.v1"));
+        gated.complete(Map.of("schemaVersion", "reference_ideation.v1"));
+        given(commonRepository.findByUserIdAndContractVersionOrderByCreatedAtDescCommonAnalysisIdDesc(
+                eq(owner), eq(CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1), any(Pageable.class)))
+                .willReturn(new PageImpl<>(List.of(allowed, gated, lookahead)))
+                .willReturn(new PageImpl<>(List.of(gated)));
+        given(planAccessService.canUseProResource(owner, PlanResourceType.IDEATION, allowed.getCommonAnalysisId()))
+                .willReturn(true);
+        given(planAccessService.canUseProResource(owner, PlanResourceType.IDEATION, gated.getCommonAnalysisId()))
+                .willReturn(false);
+
+        var page = service.listOwned(owner, 2, 3);
+        var lastPage = service.listOwned(owner, 2, 5);
+
+        assertThat(page.items()).extracting(ReferenceIdeationResponse::referenceIdeationId)
+                .containsExactly(allowed.getCommonAnalysisId(), gated.getCommonAnalysisId());
+        assertThat(page.items()).extracting(ReferenceIdeationResponse::promptAvailable).containsExactly(true, false);
+        assertThat(page.items()).extracting(ReferenceIdeationResponse::reportAvailable).containsExactly(true, false);
+        assertThat(page.limit()).isEqualTo(2);
+        assertThat(page.offset()).isEqualTo(3);
+        assertThat(page.hasMore()).isTrue();
+        assertThat(lastPage.items()).extracting(ReferenceIdeationResponse::referenceIdeationId)
+                .containsExactly(gated.getCommonAnalysisId());
+        assertThat(lastPage.hasMore()).isFalse();
+        ArgumentCaptor<Pageable> pages = ArgumentCaptor.forClass(Pageable.class);
+        verify(commonRepository, org.mockito.Mockito.times(2))
+                .findByUserIdAndContractVersionOrderByCreatedAtDescCommonAnalysisIdDesc(
+                        eq(owner), eq(CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1), pages.capture());
+        assertThat(pages.getAllValues()).extracting(Pageable::getOffset).containsExactly(3L, 5L);
+        assertThat(pages.getAllValues()).extracting(Pageable::getPageSize).containsOnly(3);
+        verify(lineageRepository).findByIdCommonAnalysisIdOrderByIdOrdinalAsc(allowed.getCommonAnalysisId());
+        verify(lineageRepository, org.mockito.Mockito.times(2))
+                .findByIdCommonAnalysisIdOrderByIdOrdinalAsc(gated.getCommonAnalysisId());
+        verify(planAccessService).canUseProResource(owner, PlanResourceType.IDEATION, allowed.getCommonAnalysisId());
+        verify(planAccessService, org.mockito.Mockito.times(2))
+                .canUseProResource(owner, PlanResourceType.IDEATION, gated.getCommonAnalysisId());
+        verifyNoMoreInteractions(commonRepository, lineageRepository, planAccessService);
+        verifyNoInteractions(referenceRepository, dispatchRepository, dispatchService, accountLifecycleFence, persistenceTimeBudget);
     }
 
     @Test

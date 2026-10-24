@@ -18,11 +18,17 @@ import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.server.McpStatelessSyncServer;
 import io.modelcontextprotocol.common.McpTransportContext;
 import com.java.bukae.security.mcp.McpRequestPrincipal;
+import com.java.bukae.project.mcp.ReferenceAnalysisTools;
+import com.java.bukae.project.mcp.ReferenceIdeationTools;
+import com.java.bukae.project.service.ReferenceIntelligenceService;
+import com.java.bukae.project.ideation.ReferenceIdeationService;
+import jakarta.validation.Validator;
 import java.util.Map;
 import io.modelcontextprotocol.server.transport.DefaultServerTransportSecurityValidator;
 import io.modelcontextprotocol.server.transport.HttpServletStatelessServerTransport;
 import io.modelcontextprotocol.spec.McpSchema;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.web.servlet.ServletRegistrationBean;
 import java.util.List;
@@ -98,13 +104,35 @@ public class McpConfig {
 
         @Bean(destroyMethod = "close")
         McpStatelessSyncServer mcpServer(HttpServletStatelessServerTransport mcpTransport,
-                ObjectMapper objectMapper) {
-            // 인증·연결 관리 단계에는 실제 데이터 도구를 등록하지 않는다. 테스트 probe도 운영 bean에 넣지 않는다.
-            return McpServer.sync(mcpTransport)
+                ObjectMapper objectMapper,
+                ObjectProvider<ReferenceAnalysisTools> analysisTools,
+                ObjectProvider<ReferenceIdeationTools> ideationTools) {
+            var builder = McpServer.sync(mcpTransport)
                     .jsonMapper(new JacksonMcpJsonMapper(objectMapper))
                     .serverInfo("bukae", "0.0.1")
-                    .capabilities(McpSchema.ServerCapabilities.builder().tools(false).build())
-                    .build();
+                    .capabilities(McpSchema.ServerCapabilities.builder().tools(false).build());
+            // 인증이 꺼진 전송 전용 구성에는 사용자 서비스를 주입하거나 도구를 광고하지 않는다.
+            // 개별 호출은 transport context의 검증된 사용자로 기존 소유자 조회 서비스를 사용한다.
+            analysisTools.ifAvailable(tools -> builder.tools(tools.specifications()));
+            ideationTools.ifAvailable(tools -> builder.tools(tools.specifications()));
+            return builder.build();
+        }
+
+        @Configuration(proxyBeanMethods = false)
+        // 중첩 @Configuration도 component scan의 독립 후보이므로 부모의 조건에 의존하지 않는다.
+        @ConditionalOnProperty(name = {"app.mcp.enabled", "app.mcp.auth.enabled"}, havingValue = "true")
+        static class ReadToolsConfiguration {
+            @Bean
+            ReferenceAnalysisTools referenceAnalysisTools(ReferenceIntelligenceService service,
+                    ObjectMapper mapper, SchemaGenerator generator, Validator validator) {
+                return new ReferenceAnalysisTools(service, mapper, generator, validator);
+            }
+
+            @Bean
+            ReferenceIdeationTools referenceIdeationTools(ReferenceIdeationService service,
+                    ObjectMapper mapper, SchemaGenerator generator, Validator validator) {
+                return new ReferenceIdeationTools(service, mapper, generator, validator);
+            }
         }
     }
 
