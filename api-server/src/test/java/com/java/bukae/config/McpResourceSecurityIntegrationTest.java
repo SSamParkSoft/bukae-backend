@@ -85,7 +85,8 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
         properties = {"app.mcp.enabled=true", "app.mcp.auth.enabled=true",
                 "app.mcp.auth.issuer=https://api.example.test", "app.mcp.auth.resource=https://api.example.test/mcp",
                 "app.cors.allowed-origins=http://localhost:3000", "app.jwt.issuer=https://web.example.test",
-                "app.jwt.audience=bukae-api", "app.jwt.secret=" + McpSecurityIntegrationTest.SECRET})
+                "app.jwt.audience=bukae-api", "app.jwt.secret=" + McpSecurityIntegrationTest.SECRET,
+                "app.rate-limit.capacity=10000", "app.rate-limit.refill-tokens-per-second=10000"})
 class McpResourceSecurityIntegrationTest {
     private static final String ISSUER = "https://api.example.test";
     private static final String RESOURCE = ISSUER + "/mcp";
@@ -331,7 +332,7 @@ class McpResourceSecurityIntegrationTest {
     }
 
     @Configuration(proxyBeanMethods = false)
-    @Import({McpConfig.class, SecurityConfig.class, JwtAuthenticationEntryPoint.class,
+    @Import({McpConfig.class, RateLimitConfig.class, SecurityConfig.class, JwtAuthenticationEntryPoint.class,
             JwtAccessDeniedHandler.class, McpConnectionController.class})
     @ImportAutoConfiguration({ServletWebServerFactoryAutoConfiguration.class,
             DispatcherServletAutoConfiguration.class, WebMvcAutoConfiguration.class, JacksonAutoConfiguration.class,

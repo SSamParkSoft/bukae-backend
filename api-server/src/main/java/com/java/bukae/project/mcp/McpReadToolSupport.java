@@ -24,8 +24,9 @@ final class McpReadToolSupport {
     private final ObjectMapper strictMapper;
     private final SchemaGenerator generator;
     private final Validator validator;
+    private final McpReadLimits limits;
 
-    McpReadToolSupport(ObjectMapper mapper, SchemaGenerator generator, Validator validator) {
+    McpReadToolSupport(ObjectMapper mapper, SchemaGenerator generator, Validator validator, McpReadLimits limits) {
         this.mapper = mapper;
         this.strictMapper = mapper.copy().disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
                 .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
@@ -33,6 +34,7 @@ final class McpReadToolSupport {
                 .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
         this.generator = generator;
         this.validator = validator;
+        this.limits = limits;
     }
 
     <T> SyncToolSpecification specification(String name, String description, Class<T> input,
@@ -59,10 +61,19 @@ final class McpReadToolSupport {
                             if (raw == null || !raw.isObject() || containsNull(raw)) throw new IllegalArgumentException();
                             parsed = strictMapper.treeToValue(raw, input);
                             if (!validator.validate(parsed).isEmpty()) throw new IllegalArgumentException();
+                            if (raw.path("sections").isArray()) {
+                                var seen = new HashSet<JsonNode>();
+                                for (JsonNode section : raw.path("sections")) {
+                                    if (!seen.add(section)) throw new IllegalArgumentException();
+                                }
+                            }
                         } catch (Exception invalidInput) {
                             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
                         }
-                        return result(handler.apply(principal.userId(), parsed), false);
+                        return result(limits.execute(principal.userId(), () -> handler.apply(principal.userId(), parsed)), false);
+                    } catch (McpReadLimits.Rejected rejected) {
+                        return result(Map.of("code", rejected.code(), "message", "조회가 일시 제한되었습니다. 잠시 후 다시 시도해 주세요.",
+                                "retryable", true), true);
                     } catch (BusinessException failure) {
                         return error(failure.getErrorCode().getCode(), failure.getErrorCode().getMessage());
                     } catch (PublicResultUnavailable unavailable) {

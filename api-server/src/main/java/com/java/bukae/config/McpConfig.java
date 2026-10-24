@@ -19,6 +19,7 @@ import io.modelcontextprotocol.server.McpStatelessSyncServer;
 import io.modelcontextprotocol.common.McpTransportContext;
 import com.java.bukae.security.mcp.McpRequestPrincipal;
 import com.java.bukae.project.mcp.ReferenceAnalysisTools;
+import com.java.bukae.project.mcp.McpReadLimits;
 import com.java.bukae.project.mcp.ReferenceIdeationTools;
 import com.java.bukae.project.service.ReferenceIntelligenceService;
 import com.java.bukae.project.ideation.ReferenceIdeationService;
@@ -123,15 +124,18 @@ public class McpConfig {
         @ConditionalOnProperty(name = {"app.mcp.enabled", "app.mcp.auth.enabled"}, havingValue = "true")
         static class ReadToolsConfiguration {
             @Bean
+            McpReadLimits mcpReadLimits() { return new McpReadLimits(); }
+
+            @Bean
             ReferenceAnalysisTools referenceAnalysisTools(ReferenceIntelligenceService service,
-                    ObjectMapper mapper, SchemaGenerator generator, Validator validator) {
-                return new ReferenceAnalysisTools(service, mapper, generator, validator);
+                    ObjectMapper mapper, SchemaGenerator generator, Validator validator, McpReadLimits limits) {
+                return new ReferenceAnalysisTools(service, mapper, generator, validator, limits);
             }
 
             @Bean
             ReferenceIdeationTools referenceIdeationTools(ReferenceIdeationService service,
-                    ObjectMapper mapper, SchemaGenerator generator, Validator validator) {
-                return new ReferenceIdeationTools(service, mapper, generator, validator);
+                    ObjectMapper mapper, SchemaGenerator generator, Validator validator, McpReadLimits limits) {
+                return new ReferenceIdeationTools(service, mapper, generator, validator, limits);
             }
         }
     }

@@ -217,6 +217,7 @@ MCP는 기존 HTTP API 옆의 별도 진입 adapter다. `app.mcp.enabled`와 `ap
 
 - `config/McpAuthorizationServerConfig`는 Spring Authorization Server의 표준 endpoint·발급 정책·서명 키를, `config/McpBrowserSecurityConfig`는 짧은 로그인/동의 브라우저 경계를 조립한다. 기존 Google 로그인 handler에는 검증된 MCP flow의 고정 복귀 분기만 둔다.
 - `security/mcp`는 OAuth 저장 adapter·credential 암호화·code/refresh 재사용 방어·브라우저 flow·MCP 요청 인증을 담당한다. 표준 SAS provider를 재사용하며 OAuth protocol을 제품 service에 넣지 않는다.
+- `security/mcp/McpRequestLimitFilter`는 명시적으로 Security보다 앞에 등록하며 전용 MCP/OAuth 경로의 IP bucket을 검사한다. 기존 전역 웹 필터는 유지하고 원본 forwarded header를 신뢰하지 않는다. `project/mcp/McpReadLimits`는 네 조회 도구가 공유하는 사용자별 token bucket과 프로세스 callback 동시성 한도를 소유한다. 검증 후 실제 서비스 호출에만 permit을 잡고 예외에서도 반환한다.
 - `user/{entity,repository,service}/auth/McpConnection*`는 사용자 연결·소유권·승인 family·철회를 관리한다. `user/controller/McpConnectionController`와 `user/dto/auth/McpConnectionsResponse`는 기존 웹 인증으로 연결 목록과 해제를 제공한다. 연결 서비스는 MCP SDK나 SAS 타입에 의존하지 않는다.
 - refresh는 발급/회전 시점부터 7일이며 연결 만료도 현재 refresh에 맞춰 갱신한다. 최초 연결 기준 최대 수명은 없다. `security/mcp/McpCredentialCleanupService`는 종료된 grant와 불필요한 credential 기록을 잠금·재검사 후 정리하며, 사용 중인 family의 replay 근거와 안정적인 연결 ID는 유지한다. 전용 scheduler는 인증 ON에서만 생성되고 기존 웹 토큰 정리와 실행기를 공유하지 않는다.
 - 각 MCP HTTP 요청에서 검증한 user/client/connection/family/scopes는 불변 `McpRequestPrincipal`로 만들어 SDK request context로 전달한다. 비동기 경계에서 security thread-local이 유지된다고 가정하지 않는다. 현재 DB 연결·계정 상태를 매번 확인하므로 철회는 다음 요청부터 적용된다.
@@ -228,7 +229,7 @@ MCP는 기존 HTTP API 옆의 별도 진입 adapter다. `app.mcp.enabled`와 `ap
 - `project/mcp`는 기존 `project/dto/request|response`, `project/ideation`, `project/service`, `project/admission`을 참조한다. 서비스가 MCP SDK/adapter를 참조하거나 adapter가 HTTP controller·repository를 직접 호출하지 않는다.
 - DTO 제약·검증기·공개 mapper를 재사용하되, 입력 파싱과 검증 실행은 각 adapter가 책임진다. HTTP의 `@Valid`가 MCP에서도 자동 실행된다고 가정하지 않는다.
 - `ReferenceAnalysisTools`와 `ReferenceIdeationTools`는 검증된 request context에서 userId와 `reference:read`를 확인하고 기존 조회 service를 호출한다. 사용자 입력으로 userId를 받지 않는다. 조회 전용 도구는 admission·workflow·artifact 이용 기록을 호출하지 않는다.
-- `McpReadToolSupport`는 MCP 입력 schema/엄격한 타입·Bean Validation, 안전한 공개 오류, 응답 크기 제한만 담당하는 package-private helper다. SDK의 protocol/schema 거부는 표준 MCP 응답을 유지하고, adapter 검증·업무 오류는 `{code,message,retryable}`로 반환한다. HTTP DTO·업무 검증을 복제하거나 공통 상위 service를 만들지 않는다. 상세 결과의 공개 section 선택은 adapter 책임이다.
+- `McpReadToolSupport`는 MCP 입력 schema/엄격한 타입·Bean Validation, 안전한 공개 오류, 응답 크기 제한 및 공유 조회 한도 적용을 담당하는 package-private helper다. SDK의 protocol/schema 거부는 표준 MCP 응답을 유지하고, adapter 검증·업무 오류는 `{code,message,retryable}`로 반환한다. HTTP DTO·업무 검증을 복제하거나 공통 상위 service를 만들지 않는다. 상세 결과의 공개 section 선택은 adapter 책임이다.
 - 상세 분석 section은 `videoSummary`, `transcriptSegments`, `scenes`, `frameworkStages`, 인사이트는 `ideas`다. 공개 응답의 상태·실패·artifact 가용성 의미를 유지한다. 목록은 기존 DTO에 있는 metadata만 제공하므로 분석 URL은 상세에서 조회하며 인사이트 제목을 임의 생성하지 않는다.
 - 결과는 structured envelope와 같은 JSON text를 함께 반환한다. structured envelope는 UTF-8 24 KiB, 전체 CallToolResult는 64 KiB 이내다. 큰 section은 통째로 생략하고 `partial`·`omittedSections`·`truncatedPaths`·`nextRetrieval`로 축소 조회 또는 웹 조회 방법을 표시한다. metadata 자체가 너무 크면 안전한 오류를 반환한다. 내부 payload/비공개 필드나 prompt/PDF 접근 경로를 추가하지 않는다.
 - 생성 adapter는 비트랜잭션 경계에서 기존 `PublicAdmissionCoordinator`를 거쳐 service를 호출한다. coordinator는 활성 트랜잭션을 금지하므로 기존 `@Transactional` 생성 service 안으로 옮기지 않는다.

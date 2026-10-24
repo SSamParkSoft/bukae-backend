@@ -50,6 +50,8 @@ MCP_TESTS = (
     'com.java.bukae.config.McpConfigTest',
     'com.java.bukae.config.McpSecurityIntegrationTest',
     'com.java.bukae.config.McpResourceSecurityIntegrationTest',
+    'com.java.bukae.config.McpRequestLimitFilterTest',
+    'com.java.bukae.config.McpPreauthenticationLimitIntegrationTest',
     'com.java.bukae.security.mcp.McpBrowserFlowTest',
     'com.java.bukae.user.controller.McpConnectionControllerTest',
     'com.java.bukae.project.mcp.McpProtocolTest',
@@ -67,6 +69,8 @@ MCP_FILES = {
     MAIN + 'mcp/ReferenceAnalysisTools.java',
     MAIN + 'mcp/ReferenceIdeationTools.java',
     MAIN + 'mcp/McpReadToolSupport.java',
+    MAIN + 'mcp/McpReadLimits.java',
+    'api-server/src/main/java/com/java/bukae/security/mcp/McpRequestLimitFilter.java',
     # Existing service test edits retain their broader project scope. They are
     # consumers of MCP read adapters, not MCP-exclusive source files.
     *('api-server/src/test/java/' + name.replace('.', '/') + '.java'

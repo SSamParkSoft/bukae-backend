@@ -16,9 +16,9 @@ public final class ReferenceIdeationTools {
     private final McpReadToolSupport support;
 
     public ReferenceIdeationTools(ReferenceIdeationService service, ObjectMapper mapper,
-                                  SchemaGenerator generator, Validator validator) {
+                                  SchemaGenerator generator, Validator validator, McpReadLimits limits) {
         this.service = service;
-        this.support = new McpReadToolSupport(mapper, generator, validator);
+        this.support = new McpReadToolSupport(mapper, generator, validator, limits);
     }
 
     public List<SyncToolSpecification> specifications() {

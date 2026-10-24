@@ -1,6 +1,9 @@
 package com.java.bukae.config;
 
 import com.java.bukae.security.mcp.McpRequestPrincipal;
+import com.java.bukae.security.mcp.McpRequestLimitFilter;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.boot.autoconfigure.security.SecurityProperties;
 import com.java.bukae.security.mcp.McpResourceAuthenticationConverter;
 import com.java.bukae.user.service.auth.McpConnectionService;
 import com.nimbusds.jose.JWSAlgorithm;
@@ -41,6 +44,14 @@ import java.util.Map;
 @org.springframework.context.annotation.Import(McpResourceSecurityConfig.ProtectedResourceMetadata.class)
 public class McpResourceSecurityConfig {
     public static final String METADATA_PATH = "/.well-known/oauth-protected-resource/mcp";
+
+    @Bean
+    FilterRegistrationBean<McpRequestLimitFilter> mcpRequestLimitFilter(RateLimitConfig policy) {
+        // Filter 자체는 bean/component로 등록하지 않아 servlet 자동 등록과 중복 실행되지 않는다.
+        var registration = new FilterRegistrationBean<>(new McpRequestLimitFilter(policy));
+        registration.setOrder(SecurityProperties.DEFAULT_FILTER_ORDER - 1);
+        return registration;
+    }
 
     @Bean
     @Order(0)

@@ -36,6 +36,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
 import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -105,9 +106,10 @@ class McpGrantLifecyclePostgresTest {
                 "DROP TABLE IF EXISTS mcp_spent_refresh, mcp_authorization_token_lookup,"
                         + " oauth2_authorization_consent, oauth2_authorization,"
                         + " oauth2_registered_client, mcp_connection CASCADE");
-        new ResourceDatabasePopulator(
-                        new FileSystemResource("../ops/database/2026-10-24-mcp-oauth.sql"))
-                .execute(jdbc.getDataSource());
+        var schema = new ResourceDatabasePopulator(
+                new FileSystemResource("../ops/database/2026-10-24-mcp-oauth.sql"));
+        schema.setSeparator(ScriptUtils.EOF_STATEMENT_SEPARATOR);
+        schema.execute(jdbc.getDataSource());
         var clients = new JdbcRegisteredClientRepository(jdbc);
         client =
                 RegisteredClient.withId(UUID.randomUUID().toString())
@@ -756,9 +758,10 @@ class McpGrantLifecyclePostgresTest {
                 "DROP TABLE mcp_spent_refresh, mcp_authorization_token_lookup,"
                         + " oauth2_authorization_consent, oauth2_authorization, mcp_connection,"
                         + " oauth2_registered_client CASCADE");
-        new ResourceDatabasePopulator(
-                        new FileSystemResource("../ops/database/2026-10-24-mcp-oauth.sql"))
-                .execute(jdbc.getDataSource());
+        var schema = new ResourceDatabasePopulator(
+                new FileSystemResource("../ops/database/2026-10-24-mcp-oauth.sql"));
+        schema.setSeparator(ScriptUtils.EOF_STATEMENT_SEPARATOR);
+        schema.execute(jdbc.getDataSource());
         assertThat(users.findById(userId)).isPresent();
         assertThat(users.count()).isEqualTo(usersBefore);
         var factory = new LocalContainerEntityManagerFactoryBean();

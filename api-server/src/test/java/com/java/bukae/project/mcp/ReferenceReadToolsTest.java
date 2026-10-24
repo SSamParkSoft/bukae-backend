@@ -42,12 +42,69 @@ class ReferenceReadToolsTest {
                 SchemaVersion.DRAFT_2020_12, OptionPreset.PLAIN_JSON)
                 .with(new JacksonModule()).with(new JakartaValidationModule())
                 .with(Option.NULLABLE_FIELDS_BY_DEFAULT, Option.NULLABLE_ARRAY_ITEMS_ALLOWED).build());
+        var limits = new McpReadLimits();
         try (var factory = Validation.buildDefaultValidatorFactory()) {
-            tools = new ArrayList<>(new ReferenceAnalysisTools(analyses, mapper, generator, factory.getValidator()).specifications());
-            tools.addAll(new ReferenceIdeationTools(ideations, mapper, generator, factory.getValidator()).specifications());
+            tools = new ArrayList<>(new ReferenceAnalysisTools(analyses, mapper, generator, factory.getValidator(), limits).specifications());
+            tools.addAll(new ReferenceIdeationTools(ideations, mapper, generator, factory.getValidator(), limits).specifications());
         }
         context = McpTransportContext.create(Map.of(McpRequestPrincipal.ATTRIBUTE,
                 new McpRequestPrincipal(owner, "client", UUID.randomUUID(), "grant", Set.of("reference:read"))));
+    }
+
+    @Test
+    void rateIsSharedAcrossToolsAndConnectionsForTheSameUser() {
+        when(analyses.history(owner, 0, 20, null, "CREATED_AT_DESC", null))
+                .thenReturn(new ReferenceAnalysisHistoryPageResponse(List.of(), 0, 20, 0, 0, false, false));
+        when(ideations.listOwned(owner, 20, 0)).thenReturn(new ReferenceIdeationHistoryResponse(
+                ReferenceIdeationHistoryResponse.SCHEMA_VERSION, List.of(), 20, 0, false));
+        for (int i = 0; i < 60; i++) {
+            context = McpTransportContext.create(Map.of(McpRequestPrincipal.ATTRIBUTE,
+                    new McpRequestPrincipal(owner, "client-" + i, UUID.randomUUID(), "grant-" + i, Set.of("reference:read"))));
+            assertThat(call(i % 2 == 0 ? "list_reference_analyses" : "list_reference_ideations", Map.of()).isError()).isFalse();
+        }
+        clearInvocations(analyses, ideations);
+        var denied = call("get_reference_analysis", Map.of("analysisId", id.toString()));
+        assertThat(denied.isError()).isTrue();
+        assertThat(tree(denied).path("code").asText()).isEqualTo("RATE_LIMITED");
+        assertThat(tree(denied).path("retryable").asBoolean()).isTrue();
+        assertThat(error(call("get_reference_analysis", Map.of("analysisId", "invalid"))))
+                .isEqualTo(ErrorCode.INVALID_INPUT_VALUE.getCode());
+        context = McpTransportContext.EMPTY;
+        assertThat(error(call("list_reference_analyses", Map.of()))).isEqualTo(ErrorCode.LOGIN_REQUIRED.getCode());
+        verifyNoInteractions(analyses, ideations);
+    }
+
+    @Test
+    void globalCallbackCapRejectsFifthAndReleasesPermitsOnSuccessAndFailure() throws Exception {
+        var entered = new java.util.concurrent.CountDownLatch(4);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        when(analyses.history(owner, 0, 20, null, "CREATED_AT_DESC", null)).thenAnswer(invocation -> {
+            entered.countDown();
+            if (!release.await(10, java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("timeout");
+            return new ReferenceAnalysisHistoryPageResponse(List.of(), 0, 20, 0, 0, false, false);
+        });
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(4)) {
+            var pending = new ArrayList<java.util.concurrent.Future<McpSchema.CallToolResult>>();
+            try {
+                for (int i = 0; i < 4; i++) pending.add(executor.submit(() -> call("list_reference_analyses", Map.of())));
+                assertThat(entered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                var otherUser = McpTransportContext.create(Map.of(McpRequestPrincipal.ATTRIBUTE,
+                        new McpRequestPrincipal(UUID.randomUUID(), "other-client", UUID.randomUUID(), "other-grant", Set.of("reference:read"))));
+                var busy = tools.get(2).callHandler().apply(otherUser, new McpSchema.CallToolRequest("list_reference_ideations", Map.of()));
+                assertThat(busy.isError()).isTrue();
+                assertThat(tree(busy).path("code").asText()).isEqualTo("BUSY");
+                assertThat(tree(busy).path("retryable").asBoolean()).isTrue();
+                verifyNoInteractions(ideations);
+            } finally { release.countDown(); }
+            for (var future : pending) assertThat(future.get(5, java.util.concurrent.TimeUnit.SECONDS).isError()).isFalse();
+        }
+        when(ideations.listOwned(owner, 20, 0)).thenThrow(new BusinessException(ErrorCode.ACCESS_DENIED));
+        for (int i = 0; i < 5; i++) {
+            assertThat(error(call("list_reference_ideations", Map.of()))).isEqualTo(ErrorCode.ACCESS_DENIED.getCode());
+        }
+        doThrow(new IllegalStateException("private database failure")).when(ideations).listOwned(owner, 20, 0);
+        for (int i = 0; i < 5; i++) assertThat(error(call("list_reference_ideations", Map.of()))).isEqualTo("INTERNAL");
+        assertThat(call("list_reference_analyses", Map.of()).isError()).isFalse();
     }
 
     @Test

@@ -40,6 +40,8 @@ class McpConfigTest {
         contextRunner.run(context -> {
             assertThat(context).hasNotFailed();
             assertThat(context).doesNotHaveBean("mcpServer");
+            assertThat(context).doesNotHaveBean("mcpRequestLimitFilter");
+            assertThat(context).doesNotHaveBean("mcpReadLimits");
             assertThat(context).doesNotHaveBean("mcpCredentialCleanup");
             assertThat(context).doesNotHaveBean("mcpCredentialCleanupScheduler");
             var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();

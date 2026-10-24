@@ -1,5 +1,7 @@
 -- MCP OAuth additive schema. Apply manually before deploying the new JPA entity, even with auth OFF.
 -- SAS 1.5.8 JDBC column contract; text holds authenticated ciphertext on PostgreSQL.
+-- Commit schema and client-role isolation together; never expose intermediate default grants.
+BEGIN;
 
 CREATE TABLE oauth2_registered_client (
     id varchar(100) NOT NULL,
@@ -103,3 +105,31 @@ CREATE TABLE mcp_spent_refresh (
 CREATE INDEX mcp_spent_refresh_family_idx ON mcp_spent_refresh(authorization_id);
 -- Dedicated daily MCP cleanup removes due grants and cascades credential digests/spent hashes.
 -- One product connection row per user/client remains for stable IDs and idempotent revoke.
+
+-- JDBC backend-only credentials must not inherit Supabase public-schema client access.
+-- No client policies are intentional. Keep owner bypass for backend persistence/cleanup.
+ALTER TABLE public.oauth2_registered_client ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.oauth2_authorization ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.oauth2_authorization_consent ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.mcp_authorization_token_lookup ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.mcp_connection ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.mcp_spent_refresh ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE public.oauth2_registered_client, public.oauth2_authorization,
+    public.oauth2_authorization_consent, public.mcp_authorization_token_lookup,
+    public.mcp_connection, public.mcp_spent_refresh FROM PUBLIC;
+
+-- Plain PostgreSQL installations need not have the Supabase client roles.
+DO $$
+DECLARE
+    client_role text;
+BEGIN
+    FOR client_role IN SELECT rolname FROM pg_roles WHERE rolname IN ('anon', 'authenticated') LOOP
+        EXECUTE format(
+            'REVOKE ALL ON TABLE public.oauth2_registered_client, public.oauth2_authorization, public.oauth2_authorization_consent, public.mcp_authorization_token_lookup, public.mcp_connection, public.mcp_spent_refresh FROM %I',
+            client_role
+        );
+    END LOOP;
+END $$;
+
+COMMIT;

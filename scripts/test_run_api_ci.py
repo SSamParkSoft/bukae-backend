@@ -35,6 +35,20 @@ class ApiCiSelectionTest(unittest.TestCase):
         self.assertIn('com.java.bukae.project.mcp.McpProtocolTest', command)
         self.assertEqual(command[-1], 'bootJar')
 
+    def test_mcp_limits_select_the_real_preauth_and_read_consumers(self):
+        for suffix in ['project/mcp/McpReadLimits.java',
+                       'security/mcp/McpRequestLimitFilter.java']:
+            with self.subTest(suffix=suffix):
+                scope, _ = ci.select_scope(['api-server/src/main/java/com/java/bukae/' + suffix])
+                self.assertEqual(scope, 'mcp')
+                command = ci.gradle_command(scope)
+                self.assertIn('com.java.bukae.config.McpPreauthenticationLimitIntegrationTest', command)
+                self.assertIn('com.java.bukae.config.McpRequestLimitFilterTest', command)
+                self.assertIn('com.java.bukae.project.mcp.ReferenceReadToolsTest', command)
+                self.assertNotIn('postgresTest', command)
+        self.assertEqual(ci.select_scope([
+            'api-server/src/main/java/com/java/bukae/config/McpResourceSecurityConfig.java'])[0], 'mcp-db')
+
     def test_browser_runtime_includes_google_consumers_and_postgres(self):
         for path in ci.MCP_BROWSER_FILES:
             with self.subTest(path=path):
