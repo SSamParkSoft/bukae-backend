@@ -6,6 +6,9 @@ import com.java.bukae.security.mcp.McpBrowserAuthenticationFilter;
 import com.java.bukae.security.mcp.McpBrowserFlowService;
 import com.java.bukae.security.mcp.McpGrantAuthenticationProvider;
 import com.java.bukae.security.mcp.McpOAuthRequestPolicy;
+import com.java.bukae.security.mcp.McpPublicClientAuthentication;
+import com.java.bukae.security.mcp.McpRefreshTokenGenerator;
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
@@ -83,6 +86,8 @@ public class McpAuthorizationServerConfig {
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnProperty(name = "app.mcp.auth.enabled", havingValue = "true")
     public static class Enabled {
+        @Value("${app.mcp.dcr.enabled:false}")
+        private boolean dcrEnabled;
         private final String issuer;
         private final String resource;
         private final RSAKey signingKey;
@@ -175,6 +180,16 @@ public class McpAuthorizationServerConfig {
         }
 
         @Bean
+        OAuth2TokenGenerator<?> mcpTokenGenerator(
+                com.nimbusds.jose.jwk.source.JWKSource<SecurityContext> keys,
+                OAuth2TokenCustomizer<JwtEncodingContext> customizer) {
+            var jwt = new JwtGenerator(new NimbusJwtEncoder(keys));
+            jwt.setJwtCustomizer(customizer);
+            return new DelegatingOAuth2TokenGenerator(jwt, new OAuth2AccessTokenGenerator(),
+                    new McpRefreshTokenGenerator());
+        }
+
+        @Bean
         @Order(-10)
         SecurityFilterChain mcpAuthorizationServerChain(
                 HttpSecurity http,
@@ -189,7 +204,7 @@ public class McpAuthorizationServerConfig {
             return http.securityMatcher(configurer.getEndpointsMatcher())
                     .with(
                             configurer,
-                            as -> configureEndpoints(as, policy, responses, flows, authorizations))
+                            as -> configureEndpoints(as, policy, responses, flows, authorizations, clients))
                     .requestCache(AbstractHttpConfigurer::disable)
                     .securityContext(
                             context ->
@@ -215,16 +230,24 @@ public class McpAuthorizationServerConfig {
                 McpOAuthRequestPolicy policy,
                 McpAuthorizationResponseHandler responses,
                 McpBrowserFlowService flows,
-                McpAuthorizationService authorizations) {
+                McpAuthorizationService authorizations, RegisteredClientRepository clients) {
+            var publicClients = new McpPublicClientAuthentication(clients);
             as.clientAuthentication(
-                    client -> client.authenticationConverters(this::confidentialConverters)
-                            .authenticationProviders(providers -> providers.forEach(provider -> {
-                                if (provider instanceof ClientSecretAuthenticationProvider secrets) {
-                                    // SAS는 전역 web BCrypt bean을 자동 선택하지만 MCP secret은 {bcrypt} 접두사를 쓴다.
-                                    // MCP provider만 분리해 기존 로그인 비밀번호 저장/검증 계약을 유지한다.
-                                    secrets.setPasswordEncoder(PasswordEncoderFactories.createDelegatingPasswordEncoder());
+                    client -> client.authenticationConverters(converters -> {
+                                clientConverters(converters);
+                                converters.add(publicClients);
+                            })
+                            .authenticationProviders(providers -> {
+                                providers.add(0, publicClients);
+                                for (var provider : providers) {
+                                    if (provider instanceof ClientSecretAuthenticationProvider secrets) {
+                                        // SAS는 전역 web BCrypt bean을 자동 선택하지만 MCP secret은 {bcrypt} 접두사를 쓴다.
+                                        // MCP provider만 분리해 기존 로그인 비밀번호 저장/검증 계약을 유지한다.
+                                        secrets.setPasswordEncoder(
+                                                PasswordEncoderFactories.createDelegatingPasswordEncoder());
+                                    }
                                 }
-                            })));
+                            }));
             as.authorizationEndpoint(
                     endpoint -> {
                         endpoint.consentPage(issuer + "/mcp-auth/consent");
@@ -252,12 +275,13 @@ public class McpAuthorizationServerConfig {
                     endpoint -> endpoint.authorizationServerMetadataCustomizer(this::metadata));
         }
 
-        private void confidentialConverters(List<AuthenticationConverter> converters) {
+        private void clientConverters(List<AuthenticationConverter> converters) {
             converters.removeIf(
                     converter ->
                             !(converter instanceof ClientSecretBasicAuthenticationConverter
                                     || converter
-                                            instanceof ClientSecretPostAuthenticationConverter));
+                                            instanceof ClientSecretPostAuthenticationConverter
+                                    || converter instanceof PublicClientAuthenticationConverter));
         }
 
         private void grantConverters(List<AuthenticationConverter> converters) {
@@ -302,6 +326,7 @@ public class McpAuthorizationServerConfig {
 
         private void metadata(OAuth2AuthorizationServerMetadata.Builder metadata) {
             metadata.claim("authorization_response_iss_parameter_supported", true);
+            if (dcrEnabled) metadata.claim("registration_endpoint", issuer + "/oauth2/register");
             metadata.tlsClientCertificateBoundAccessTokens(false);
             metadata.claims(
                     claims -> {
@@ -333,12 +358,14 @@ public class McpAuthorizationServerConfig {
                                 methods.clear();
                                 methods.add("client_secret_basic");
                                 methods.add("client_secret_post");
+                                methods.add("none");
                             })
                     .tokenEndpointAuthenticationMethods(
                             methods -> {
                                 methods.clear();
                                 methods.add("client_secret_basic");
                                 methods.add("client_secret_post");
+                                methods.add("none");
                             });
         }
     }

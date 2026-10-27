@@ -60,6 +60,8 @@ MCP_TESTS = (
     'com.java.bukae.security.mcp.McpOAuthRequestPolicyTest',
     'com.java.bukae.security.mcp.McpCredentialCipherTest',
     'com.java.bukae.security.mcp.McpClientProvisionerTest',
+    'com.java.bukae.config.McpDynamicRegistrationConfigTest',
+    'com.java.bukae.security.mcp.McpDcrRegistrationTest',
     'com.java.bukae.security.mcp.McpCredentialCleanupSchedulerTest',
     *MCP_READ_CONSUMERS,
 )
@@ -81,10 +83,19 @@ MCP_FILES = {
 MCP_POSTGRES_TESTS = (
     'com.java.bukae.security.mcp.McpAuthorizationPersistencePostgresTest',
     'com.java.bukae.security.mcp.McpGrantLifecyclePostgresTest',
+    'com.java.bukae.security.mcp.McpDcrRegistrationPostgresTest',
 )
 # Request policy performs authorization-store lookups; provisioner's CLI writes
 # clients. Their pure harness edits can skip DB, but runtime edits cannot.
 MCP_POSTGRES_FILES = {
+    # New registrations and public-client grants share the persisted OAuth boundary.
+    'api-server/src/main/java/com/java/bukae/config/McpDynamicRegistrationConfig.java',
+    *('api-server/src/main/java/com/java/bukae/security/mcp/' + name + '.java' for name in (
+        'McpClientPolicy', 'McpDcrController', 'McpDcrFilter', 'McpDcrRequest',
+        'McpDcrService', 'McpDcrRedirectPolicy',
+        'McpPublicClientAuthentication', 'McpRefreshTokenGenerator',
+    )),
+
     'api-server/src/main/java/com/java/bukae/security/mcp/McpCredentialCleanupService.java',
     'api-server/src/main/java/com/java/bukae/security/mcp/McpCredentialCleanupScheduler.java',
     'api-server/src/main/java/com/java/bukae/config/McpResourceSecurityConfig.java',

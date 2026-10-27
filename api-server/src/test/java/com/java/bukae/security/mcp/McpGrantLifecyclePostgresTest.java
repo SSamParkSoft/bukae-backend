@@ -568,13 +568,15 @@ class McpGrantLifecyclePostgresTest {
                                     new com.fasterxml.jackson.databind.node.TextNode(
                                             "client_secret_basic"),
                                     new com.fasterxml.jackson.databind.node.TextNode(
-                                            "client_secret_post"));
+                                            "client_secret_post"),
+                                    new com.fasterxml.jackson.databind.node.TextNode("none"));
                     assertThat(metadata.path("revocation_endpoint_auth_methods_supported"))
                             .containsExactlyInAnyOrder(
                                     new com.fasterxml.jackson.databind.node.TextNode(
                                             "client_secret_basic"),
                                     new com.fasterxml.jackson.databind.node.TextNode(
-                                            "client_secret_post"));
+                                            "client_secret_post"),
+                                    new com.fasterxml.jackson.databind.node.TextNode("none"));
                     assertThat(
                                     metadata.path("tls_client_certificate_bound_access_tokens")
                                             .asBoolean())
@@ -740,6 +742,117 @@ class McpGrantLifecyclePostgresTest {
                                             .param("resource", "https://api.example/mcp"))
                             .andExpect(status().isBadRequest());
                 });
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void publicDcrPkceConsentRefreshReplayAndCrossClientIsolationUseNativePostgresFlow(boolean withRefresh) throws Exception {
+        var request = McpDcrRequest.parse(new ObjectMapper().readTree("""
+                {"redirect_uris":["https://claude.ai/api/mcp/auth_callback"],
+                 "token_endpoint_auth_method":"none", "grant_types":%s}
+                """.formatted(withRefresh ? "[\"authorization_code\",\"refresh_token\"]" : "[\"authorization_code\"]")));
+        var registry = new JdbcRegisteredClientRepository(jdbc);
+        var registrations = new McpDcrService(jdbc, registry, manager, 100);
+        var registration = registrations.register(request);
+        client = registry.findByClientId((String) registration.get("client_id"));
+        var other = registry.findByClientId((String) registrations.register(request).get("client_id"));
+        assertThat(registration).doesNotContainKey("client_secret");
+        assertThat(client.getClientId()).isNotEqualTo(other.getClientId());
+        // New registration is OFF here: existing public clients must still refresh and revoke.
+        browserRunner().run(context -> {
+            assertThat(context).hasNotFailed();
+            var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+            mvc.perform(get("/.well-known/oauth-authorization-server"))
+                    .andExpect(jsonPath("$.registration_endpoint").doesNotExist());
+            var web = refreshSessions.issueForLogin(userId, new org.springframework.mock.web.MockHttpServletRequest());
+            var cookie = new jakarta.servlet.http.Cookie("refresh_token", web.rawToken());
+            String verifier = "p".repeat(43);
+            String challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(
+                    java.security.MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
+            var authorize = mvc.perform(get("/oauth2/authorize").cookie(cookie)
+                    .queryParam("response_type", "code").queryParam("client_id", client.getClientId())
+                    .queryParam("redirect_uri", "https://claude.ai/api/mcp/auth_callback")
+                    .queryParam("scope", "reference:read").queryParam("state", "public-state")
+                    .queryParam("resource", "https://api.example/mcp")
+                    .queryParam("code_challenge", challenge).queryParam("code_challenge_method", "S256"))
+                    .andExpect(status().is3xxRedirection()).andReturn();
+            String state = queryParameter(authorize.getResponse().getRedirectedUrl(), "state");
+            assertThat(state).isNotBlank();
+            var session = (org.springframework.mock.web.MockHttpSession) authorize.getRequest().getSession();
+            var page = mvc.perform(get("/mcp-auth/consent").queryParam("state", state).session(session).cookie(cookie))
+                    .andExpect(status().isOk()).andReturn();
+            var csrf = (org.springframework.security.web.csrf.CsrfToken) page.getRequest()
+                    .getAttribute(org.springframework.security.web.csrf.CsrfToken.class.getName());
+            var approval = mvc.perform(post("/oauth2/authorize").session(session).cookie(cookie)
+                    .param("client_id", client.getClientId()).param("state", state)
+                    .param("scope", "reference:read").param("decision", "approve")
+                    .param(csrf.getParameterName(), csrf.getToken()))
+                    .andExpect(status().is3xxRedirection()).andReturn();
+            String code = queryParameter(approval.getResponse().getRedirectedUrl(), "code");
+            assertThat(queryParameter(approval.getResponse().getRedirectedUrl(), "iss")).isEqualTo("https://api.example");
+            if (!withRefresh) {
+                var pendingCode = service.findByToken(code, new OAuth2TokenType("code"));
+                // Exchange late in the five-minute code window; the access lifetime starts now.
+                var late = Instant.now().minusSeconds(290);
+                service.save(OAuth2Authorization.from(pendingCode)
+                        .token(new OAuth2AuthorizationCode(code, late, late.plusSeconds(300))).build());
+                jdbc.update("update mcp_connection set expires_at=? where authorization_id=?",
+                        java.sql.Timestamp.from(late.plusSeconds(300)), pendingCode.getId());
+            }
+            mvc.perform(publicCode(code, "wrong".repeat(10)))
+                    .andExpect(status().isBadRequest());
+            var token = mvc.perform(publicCode(code, verifier)).andExpect(status().isOk()).andReturn();
+            var json = new ObjectMapper().readTree(token.getResponse().getContentAsString());
+            String refresh = json.path("refresh_token").asText();
+            if (!withRefresh) {
+                assertThat(json.has("refresh_token")).isFalse();
+                var accessClaims = SignedJWT.parse(json.path("access_token").asText()).getJWTClaimsSet();
+                String codeOnlyFamily = accessClaims.getStringClaim("authorization_id");
+                var accessExpiry = service.findById(codeOnlyFamily).getAccessToken().getToken().getExpiresAt();
+                assertThat(accessExpiry).isBetween(Instant.now().plusSeconds(590), Instant.now().plusSeconds(610));
+                assertThat(product.findActiveFamily(codeOnlyFamily).expiresAt()).isEqualTo(accessExpiry);
+                jdbc.update("update oauth2_authorization set authorization_code_expires_at=current_timestamp - interval '1 second' where id=?",
+                        codeOnlyFamily);
+                assertThat(product.findActiveFamily(codeOnlyFamily)).isNotNull();
+                return;
+            }
+            assertThat(refresh).isNotBlank();
+            var claims = SignedJWT.parse(json.path("access_token").asText()).getJWTClaimsSet();
+            assertThat(claims.getAudience()).containsExactly("https://api.example/mcp");
+            String family = claims.getStringClaim("authorization_id");
+            mvc.perform(publicRefresh(other.getClientId(), refresh)).andExpect(status().isBadRequest());
+            mvc.perform(post("/oauth2/revoke").param("client_id", other.getClientId()).param("token", refresh))
+                    .andExpect(status().isOk());
+            assertThat(product.findActiveFamily(family)).isNotNull();
+            var rotated = mvc.perform(publicRefresh(client.getClientId(), refresh)).andExpect(status().isOk()).andReturn();
+            String next = new ObjectMapper().readTree(rotated.getResponse().getContentAsString()).path("refresh_token").asText();
+            assertThat(next).isNotBlank().isNotEqualTo(refresh);
+            mvc.perform(publicRefresh(client.getClientId(), refresh)).andExpect(status().isBadRequest());
+            assertThat(product.findActiveFamily(family)).isNull();
+            mvc.perform(publicRefresh(client.getClientId(), next)).andExpect(status().isBadRequest());
+            var toRevoke = issue("public-explicit-revoke");
+            // A native issued refresh always has an access token; preserve that SAS invariant.
+            service.save(OAuth2Authorization.from(toRevoke).accessToken(new OAuth2AccessToken(
+                    OAuth2AccessToken.TokenType.BEARER, "public-revoke-access", Instant.now(),
+                    Instant.now().plusSeconds(600), Set.of("reference:read"))).build());
+            mvc.perform(post("/oauth2/revoke").param("client_id", client.getClientId())
+                    .param("token", "refresh-public-explicit-revoke"))
+                    .andExpect(status().isOk());
+            assertThat(product.findActiveFamily(toRevoke.getId())).isNull();
+            mvc.perform(publicRefresh(client.getClientId(), "refresh-public-explicit-revoke"))
+                    .andExpect(status().isBadRequest());
+        });
+    }
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder publicCode(String code, String verifier) {
+        return post("/oauth2/token").param("client_id", client.getClientId())
+                .param("grant_type", "authorization_code").param("code", code).param("code_verifier", verifier)
+                .param("redirect_uri", "https://claude.ai/api/mcp/auth_callback").param("resource", "https://api.example/mcp");
+    }
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder publicRefresh(String clientId, String refresh) {
+        return post("/oauth2/token").param("client_id", clientId).param("grant_type", "refresh_token")
+                .param("refresh_token", refresh).param("resource", "https://api.example/mcp");
     }
 
     @TestConfiguration(proxyBeanMethods = false)

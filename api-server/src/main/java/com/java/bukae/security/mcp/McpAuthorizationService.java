@@ -75,6 +75,18 @@ public final class McpAuthorizationService implements OAuth2AuthorizationService
                             connections.renewLocked(connection, stored.getId(), refresh.getExpiresAt());
                         }
                     }
+                    if (connection != null && stored.getRefreshToken() == null
+                            && stored.getAccessToken() != null && stored.getAccessToken().isActive()) {
+                        var access = stored.getAccessToken().getToken();
+                        boolean issued = previous == null || previous.getAccessToken() == null
+                                || !previous.getAccessToken().getToken().getTokenValue().equals(access.getTokenValue());
+                        if (issued) {
+                            // Code-only clients have no refresh deadline. Successful exchange starts
+                            // the full access lifetime, even near code expiry; unexchanged codes stay at five minutes.
+                            if (access.getExpiresAt() == null) throw new IllegalStateException("Access deadline required");
+                            connections.renewLocked(connection, stored.getId(), access.getExpiresAt());
+                        }
+                    }
                     authorizations.save(stored);
                     if (connection != null && (!connection.getStatus().equals("ACTIVE")
                             || !connection.getAuthorizationId().equals(stored.getId())))

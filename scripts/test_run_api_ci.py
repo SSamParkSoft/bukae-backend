@@ -49,6 +49,23 @@ class ApiCiSelectionTest(unittest.TestCase):
         self.assertEqual(ci.select_scope([
             'api-server/src/main/java/com/java/bukae/config/McpResourceSecurityConfig.java'])[0], 'mcp-db')
 
+    def test_dcr_changes_keep_registration_and_grant_database_regressions(self):
+        for path in [
+            'config/McpDynamicRegistrationConfig.java',
+            'security/mcp/McpDcrController.java',
+            'security/mcp/McpDcrService.java',
+            'security/mcp/McpClientPolicy.java',
+        ]:
+            scope, _ = ci.select_scope(['api-server/src/main/java/com/java/bukae/' + path])
+            self.assertEqual(scope, 'mcp-db')
+            filters = ci.test_filters(scope)
+            self.assertIn('com.java.bukae.security.mcp.McpDcrRegistrationTest', filters['test'])
+            self.assertIn('com.java.bukae.security.mcp.McpDcrRegistrationPostgresTest', filters['postgresTest'])
+            self.assertIn('com.java.bukae.security.mcp.McpGrantLifecyclePostgresTest', filters['postgresTest'])
+        # Shared OAuth/security configuration still requires the full suite.
+        self.assertEqual(ci.select_scope([
+            'api-server/src/main/java/com/java/bukae/config/McpAuthorizationServerConfig.java'])[0], 'full')
+
     def test_browser_runtime_includes_google_consumers_and_postgres(self):
         for path in ci.MCP_BROWSER_FILES:
             with self.subTest(path=path):

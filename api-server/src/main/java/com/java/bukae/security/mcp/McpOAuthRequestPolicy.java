@@ -23,6 +23,14 @@ public final class McpOAuthRequestPolicy
         new OAuth2AuthorizationCodeRequestAuthenticationValidator().accept(context);
         OAuth2AuthorizationCodeRequestAuthenticationToken request = context.getAuthentication();
         var client = context.getRegisteredClient();
+        if (client.getClientAuthenticationMethods().contains(ClientAuthenticationMethod.NONE)) {
+            try {
+                McpClientPolicy.validate(client);
+            } catch (IllegalArgumentException error) {
+                throw new OAuth2AuthorizationCodeRequestAuthenticationException(
+                        new OAuth2Error(OAuth2ErrorCodes.INVALID_REQUEST), request);
+            }
+        }
         if (!client.getRedirectUris().contains(request.getRedirectUri())
                 || !resource.equals(request.getAdditionalParameters().get("resource"))
                 || !"S256".equals(request.getAdditionalParameters().get("code_challenge_method"))
@@ -31,8 +39,7 @@ public final class McpOAuthRequestPolicy
                 || !challenge.matches("[A-Za-z0-9_-]{43}")
                 || request.getScopes().isEmpty()
                 || !java.util.Set.of("reference:read").containsAll(request.getScopes())
-                || client.getClientAuthenticationMethods()
-                        .contains(ClientAuthenticationMethod.NONE)) {
+) {
             throw new OAuth2AuthorizationCodeRequestAuthenticationException(
                     new OAuth2Error(OAuth2ErrorCodes.INVALID_REQUEST), request);
         }
