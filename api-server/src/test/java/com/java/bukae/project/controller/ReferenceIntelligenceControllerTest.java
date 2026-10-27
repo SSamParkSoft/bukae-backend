@@ -9,6 +9,7 @@ import com.java.bukae.project.dto.request.ReferenceArtifactUseRequest;
 import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
 import com.java.bukae.project.dto.response.ReferenceArtifactUseResponse;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
+import com.java.bukae.project.dto.ProjectHistoryPlatform;
 import com.java.bukae.project.service.ReferenceIntelligenceService;
 import com.java.bukae.security.handler.OAuth2AuthenticationFailureHandler;
 import com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandler;
@@ -189,7 +190,7 @@ class ReferenceIntelligenceControllerTest {
         UUID queuedSourceId = UUID.randomUUID();
         UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
         LocalDateTime now = LocalDateTime.now();
-        given(referenceIntelligenceService.history(userId, 0, 20, null, "CREATED_AT_DESC", null))
+        given(referenceIntelligenceService.history(userId, 0, 20, null, "CREATED_AT_DESC", null, null))
                 .willReturn(new ReferenceAnalysisHistoryPageResponse(
                         List.of(
                                 new ReferenceAnalysisHistoryItemResponse(
@@ -214,6 +215,33 @@ class ReferenceIntelligenceControllerTest {
                 .andExpect(jsonPath("$.items[1].referenceAnalysisId").value(queuedId.toString()))
                 .andExpect(jsonPath("$.items[1].status").value("QUEUED"))
                 .andExpect(jsonPath("$.totalElements").value(2));
+    }
+
+    @Test
+    void history_combinesOptionalPlatformWithExistingFilters() throws Exception {
+        UUID userId = UUID.randomUUID(), categoryId = UUID.randomUUID();
+        UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
+        for (var platform : ProjectHistoryPlatform.values()) {
+            given(referenceIntelligenceService.history(userId, 1, 2, ReferenceAnalysisStatus.COMPLETED,
+                    "CREATED_AT_ASC", categoryId, platform))
+                    .willReturn(new ReferenceAnalysisHistoryPageResponse(List.of(), 1, 2, 5, 3, true, true));
+            mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/reference-analyses")
+                            .param("platform", platform.name()).param("status", "COMPLETED")
+                            .param("categoryId", categoryId.toString()).param("sort", "CREATED_AT_ASC")
+                            .param("page", "1").param("size", "2")
+                            .with(Objects.requireNonNull(authentication(new UsernamePasswordAuthenticationToken(
+                                    principal, null, principal.getAuthorities())))))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(5));
+            Mockito.verify(referenceIntelligenceService).history(userId, 1, 2, ReferenceAnalysisStatus.COMPLETED,
+                    "CREATED_AT_ASC", categoryId, platform);
+        }
+        for (String invalid : List.of("BOGUS", "youtube")) {
+            mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/reference-analyses")
+                            .param("platform", invalid)
+                            .with(Objects.requireNonNull(authentication(new UsernamePasswordAuthenticationToken(
+                                    principal, null, principal.getAuthorities())))))
+                    .andExpect(status().isBadRequest());
+        }
     }
 
     @Test

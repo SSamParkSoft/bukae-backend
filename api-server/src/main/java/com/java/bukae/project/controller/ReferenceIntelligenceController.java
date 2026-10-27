@@ -8,6 +8,7 @@ import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
 import com.java.bukae.project.dto.response.ReferencePromptResponse;
 import com.java.bukae.project.dto.response.ReferenceArtifactUseResponse;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
+import com.java.bukae.project.dto.ProjectHistoryPlatform;
 import com.java.bukae.project.service.ReferenceIntelligenceService;
 import com.java.bukae.project.admission.PublicAdmissionCoordinator;
 import com.java.bukae.security.principal.UserPrincipal;
@@ -70,10 +71,11 @@ public class ReferenceIntelligenceController {
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) ReferenceAnalysisStatus status,
             @RequestParam(defaultValue = "CREATED_AT_DESC") String sort,
-            @RequestParam(required = false) UUID categoryId
+            @RequestParam(required = false) UUID categoryId,
+            @RequestParam(required = false) ProjectHistoryPlatform platform
     ) {
         return ResponseEntity.ok(referenceIntelligenceService.history(
-                principal.getId(), page, size, status, sort, categoryId));
+                principal.getId(), page, size, status, sort, categoryId, platform));
     }
 
     @PostMapping("/prompts")

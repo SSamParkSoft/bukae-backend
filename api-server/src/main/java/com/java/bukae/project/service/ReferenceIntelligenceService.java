@@ -18,6 +18,7 @@ import com.java.bukae.project.dto.response.ReferenceArtifactUseResponse;
 import com.java.bukae.project.entity.CommonReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceAnalysis;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
+import com.java.bukae.project.dto.ProjectHistoryPlatform;
 import com.java.bukae.project.entity.ReferenceCategory;
 import com.java.bukae.project.entity.ReferenceCleanupStatus;
 import com.java.bukae.project.entity.ReferenceCleanupTrigger;
@@ -142,7 +143,8 @@ public class ReferenceIntelligenceService {
             int size,
             ReferenceAnalysisStatus status,
             String sort,
-            UUID categoryId
+            UUID categoryId,
+            ProjectHistoryPlatform platform
     ) {
         requireUserId(userId);
         int normalizedPage = Math.max(0, page);
@@ -156,11 +158,13 @@ public class ReferenceIntelligenceService {
                         userId,
                         status == null ? null : status.name(),
                         categoryId,
+                        platform == null ? null : platform.name(),
                         pageRequest)
                 : referenceAnalysisRepository.findHistoryCreatedAtDesc(
                         userId,
                         status == null ? null : status.name(),
                         categoryId,
+                        platform == null ? null : platform.name(),
                         pageRequest);
         List<ReferenceAnalysisHistoryItemResponse> items = result.getContent().stream()
                 .map(analysis -> ReferenceAnalysisHistoryItemResponse.from(

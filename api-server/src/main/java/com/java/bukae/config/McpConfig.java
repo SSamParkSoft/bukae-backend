@@ -133,6 +133,8 @@ public class McpConfig {
             }
 
             @Bean
+            // 기획 조회 일시 중지는 등록 자체를 막아 캐시된 도구 이름의 직접 호출도 차단한다.
+            @ConditionalOnProperty(name = "app.mcp.ideation-read-enabled", havingValue = "true")
             ReferenceIdeationTools referenceIdeationTools(ReferenceIdeationService service,
                     ObjectMapper mapper, SchemaGenerator generator, Validator validator, McpReadLimits limits) {
                 return new ReferenceIdeationTools(service, mapper, generator, validator, limits);

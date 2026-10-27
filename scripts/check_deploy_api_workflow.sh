@@ -307,12 +307,12 @@ builder = sys.argv[2]
 names = ["MCP_ENABLED", "MCP_AUTH_ENABLED", "MCP_ALLOWED_HOSTS", "MCP_AUTH_ISSUER",
          "MCP_AUTH_RESOURCE", "MCP_AUTH_SIGNING_KEY_JWK", "MCP_AUTH_ENCRYPTION_KEY",
          "MCP_AUTH_PREVIOUS_PUBLIC_JWKS", "MCP_DCR_ENABLED", "MCP_DCR_MAX_BODY_BYTES",
-         "MCP_DCR_PER_IP_PER_MINUTE", "MCP_DCR_GLOBAL_PER_MINUTE", "MCP_DCR_MAX_CLIENTS"]
+         "MCP_DCR_PER_IP_PER_MINUTE", "MCP_DCR_GLOBAL_PER_MINUTE", "MCP_DCR_MAX_CLIENTS", "MCP_IDEATION_READ_ENABLED"]
 public_defaults = {"MCP_ENABLED": "false", "MCP_AUTH_ENABLED": "false",
                    "MCP_ALLOWED_HOSTS": "localhost:*,127.0.0.1:*",
                    "MCP_DCR_ENABLED": "false", "MCP_DCR_MAX_BODY_BYTES": "16384",
                    "MCP_DCR_PER_IP_PER_MINUTE": "10", "MCP_DCR_GLOBAL_PER_MINUTE": "60",
-                   "MCP_DCR_MAX_CLIENTS": "10000"}
+                   "MCP_DCR_MAX_CLIENTS": "10000", "MCP_IDEATION_READ_ENABLED": "false"}
 for name in names:
     source = "secrets" if name in {"MCP_AUTH_SIGNING_KEY_JWK", "MCP_AUTH_ENCRYPTION_KEY"} else "vars"
     expression = name + ": ${{ " + source + "." + name
@@ -350,14 +350,14 @@ configured = {"MCP_ENABLED": "true", "MCP_AUTH_ENABLED": "true", "MCP_ALLOWED_HO
               "MCP_AUTH_PREVIOUS_PUBLIC_JWKS": '{"keys":[]}',
               "MCP_DCR_ENABLED": "true", "MCP_DCR_MAX_BODY_BYTES": "32768",
               "MCP_DCR_PER_IP_PER_MINUTE": "15", "MCP_DCR_GLOBAL_PER_MINUTE": "90",
-              "MCP_DCR_MAX_CLIENTS": "20000"}
+              "MCP_DCR_MAX_CLIENTS": "20000", "MCP_IDEATION_READ_ENABLED": "true"}
 assert rendered_values(build(configured)) == configured, "MCP env values changed or executed as shell"
 configured["MCP_AUTH_PREVIOUS_PUBLIC_JWKS"] = ""
 assert rendered_values(build(configured)) == configured, "previous public JWKS must remain optional"
 for name in names[2:7]:
     result = build(configured | {name: ""})
     assert result.returncode != 0 and not result.stdout, f"MCP ON accepted missing {name}"
-for name in [*names[:2], "MCP_DCR_ENABLED"]:
+for name in [*names[:2], "MCP_DCR_ENABLED", "MCP_IDEATION_READ_ENABLED"]:
     for invalid in ["TRUE", "1", "yes", ""]:
         result = build(configured | {name: invalid})
         assert result.returncode != 0 and not result.stdout, f"MCP accepted invalid flag {name}"

@@ -15,6 +15,7 @@ import com.java.bukae.project.ReferenceAnalysisV3Fixture;
 import com.java.bukae.project.entity.ReferenceAnalysis;
 import com.java.bukae.project.ReferenceAnalysisV2Fixture;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
+import com.java.bukae.project.dto.ProjectHistoryPlatform;
 import com.java.bukae.project.entity.ReferenceCleanupStatus;
 import com.java.bukae.project.entity.ReferenceCleanupTrigger;
 import com.java.bukae.project.entity.ReferenceFailure;
@@ -203,16 +204,18 @@ class ReferenceIntelligenceServiceTest {
                 userId,
                 null,
                 null,
+                null,
                 PageRequest.of(0, 20)))
                 .willReturn(new PageImpl<>(List.of(completed, queued), PageRequest.of(0, 20), 2));
 
-        var response = service.history(userId, 0, 20, null, "CREATED_AT_DESC", null);
+        var response = service.history(userId, 0, 20, null, "CREATED_AT_DESC", null, null);
 
         assertThat(response.totalElements()).isEqualTo(2);
         assertThat(response.items()).extracting(ReferenceAnalysisHistoryItemResponse::status)
                 .containsExactly(ReferenceAnalysisStatus.COMPLETED, ReferenceAnalysisStatus.QUEUED);
         verify(referenceAnalysisRepository).findHistoryCreatedAtDesc(
                 userId,
+                null,
                 null,
                 null,
                 PageRequest.of(0, 20));
@@ -279,12 +282,12 @@ class ReferenceIntelligenceServiceTest {
         ReflectionTestUtils.setField(allowed, "referenceAnalysisId", allowedId);
         ReflectionTestUtils.setField(gated, "referenceAnalysisId", gatedId);
         PageRequest page = PageRequest.of(1, 2);
-        given(referenceAnalysisRepository.findHistoryCreatedAtAsc(owner, "COMPLETED", categoryId, page))
+        given(referenceAnalysisRepository.findHistoryCreatedAtAsc(owner, "COMPLETED", categoryId, "YOUTUBE", page))
                 .willReturn(new PageImpl<>(List.of(allowed, gated), page, 5));
         given(planAccessService.canUseProResource(owner, PlanResourceType.REFERENCE_ANALYSIS, allowedId)).willReturn(true);
         given(planAccessService.canUseProResource(owner, PlanResourceType.REFERENCE_ANALYSIS, gatedId)).willReturn(false);
 
-        var response = service.history(owner, 1, 2, ReferenceAnalysisStatus.COMPLETED, "CREATED_AT_ASC", categoryId);
+        var response = service.history(owner, 1, 2, ReferenceAnalysisStatus.COMPLETED, "CREATED_AT_ASC", categoryId, ProjectHistoryPlatform.YOUTUBE);
 
         assertThat(response.items()).extracting(ReferenceAnalysisHistoryItemResponse::referenceAnalysisId)
                 .containsExactly(allowedId, gatedId);
@@ -297,7 +300,7 @@ class ReferenceIntelligenceServiceTest {
         assertThat(response.totalElements()).isEqualTo(5);
         assertThat(response.hasNext()).isTrue();
         assertThat(response.hasPrevious()).isTrue();
-        verify(referenceAnalysisRepository).findHistoryCreatedAtAsc(owner, "COMPLETED", categoryId, page);
+        verify(referenceAnalysisRepository).findHistoryCreatedAtAsc(owner, "COMPLETED", categoryId, "YOUTUBE", page);
         verify(planAccessService).canUseProResource(owner, PlanResourceType.REFERENCE_ANALYSIS, allowedId);
         verify(planAccessService).canUseProResource(owner, PlanResourceType.REFERENCE_ANALYSIS, gatedId);
         verifyNoMoreInteractions(referenceAnalysisRepository, planAccessService);

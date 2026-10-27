@@ -10,6 +10,7 @@ import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.project.dto.response.*;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
+import com.java.bukae.project.dto.ProjectHistoryPlatform;
 import com.java.bukae.project.ideation.*;
 import com.java.bukae.project.service.ReferenceIntelligenceService;
 import com.java.bukae.security.mcp.McpRequestPrincipal;
@@ -53,7 +54,7 @@ class ReferenceReadToolsTest {
 
     @Test
     void rateIsSharedAcrossToolsAndConnectionsForTheSameUser() {
-        when(analyses.history(owner, 0, 20, null, "CREATED_AT_DESC", null))
+        when(analyses.history(owner, 0, 20, null, "CREATED_AT_DESC", null, null))
                 .thenReturn(new ReferenceAnalysisHistoryPageResponse(List.of(), 0, 20, 0, 0, false, false));
         when(ideations.listOwned(owner, 20, 0)).thenReturn(new ReferenceIdeationHistoryResponse(
                 ReferenceIdeationHistoryResponse.SCHEMA_VERSION, List.of(), 20, 0, false));
@@ -78,7 +79,7 @@ class ReferenceReadToolsTest {
     void globalCallbackCapRejectsFifthAndReleasesPermitsOnSuccessAndFailure() throws Exception {
         var entered = new java.util.concurrent.CountDownLatch(4);
         var release = new java.util.concurrent.CountDownLatch(1);
-        when(analyses.history(owner, 0, 20, null, "CREATED_AT_DESC", null)).thenAnswer(invocation -> {
+        when(analyses.history(owner, 0, 20, null, "CREATED_AT_DESC", null, null)).thenAnswer(invocation -> {
             entered.countDown();
             if (!release.await(10, java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("timeout");
             return new ReferenceAnalysisHistoryPageResponse(List.of(), 0, 20, 0, 0, false, false);
@@ -123,9 +124,12 @@ class ReferenceReadToolsTest {
         var listSchema = tools.getFirst().tool().inputSchema();
         assertThat(schemaValidator.validate(listSchema, Map.of()).valid()).isTrue();
         var explicitNull = new LinkedHashMap<String, Object>();
-        explicitNull.put("page", null);
-        assertThat(schemaValidator.validate(listSchema, explicitNull).valid()).isFalse();
-        assertThat(error(call("list_reference_analyses", explicitNull))).isEqualTo(ErrorCode.INVALID_INPUT_VALUE.getCode());
+        for (String field : List.of("page", "platform")) {
+            explicitNull.clear();
+            explicitNull.put(field, null);
+            assertThat(schemaValidator.validate(listSchema, explicitNull).valid()).isFalse();
+            assertThat(error(call("list_reference_analyses", explicitNull))).isEqualTo(ErrorCode.INVALID_INPUT_VALUE.getCode());
+        }
         var sectionsNull = new LinkedHashMap<String, Object>();
         sectionsNull.put("analysisId", id.toString());
         sectionsNull.put("sections", Arrays.asList((Object) null));
@@ -149,6 +153,7 @@ class ReferenceReadToolsTest {
         for (Map<String, Object> invalid : List.<Map<String, Object>>of(Map.of("userId", owner.toString()), Map.of("page", "1"),
                 Map.of("page", 1.5), Map.of("page", -1), Map.of("pageSize", 0), Map.of("pageSize", 21),
                 Map.of("page", Integer.MAX_VALUE / 20 + 1),
+                Map.of("platform", "BOGUS"), Map.of("platform", "youtube"), Map.of("platform", 0), Map.of("platform", List.of("YOUTUBE")),
                 Map.of("status", "BOGUS"), Map.of("sort", "BOGUS"), Map.of("status", 0), Map.of("sort", 0))) {
             assertThat(new DefaultJsonSchemaValidator(mapper).validate(tools.getFirst().tool().inputSchema(), invalid).valid())
                     .as(invalid.toString()).isFalse();
@@ -177,12 +182,12 @@ class ReferenceReadToolsTest {
 
     @Test
     void listUsesVerifiedOwnerAndDefaultsPreservingPagination() {
-        when(analyses.history(owner, 0, 20, null, "CREATED_AT_DESC", null))
+        when(analyses.history(owner, 0, 20, null, "CREATED_AT_DESC", null, null))
                 .thenReturn(new ReferenceAnalysisHistoryPageResponse(List.of(), 0, 20, 41, 3, true, false));
         var result = tree(call("list_reference_analyses", Map.of()));
         assertThat(result.at("/data/totalElements").asInt()).isEqualTo(41);
         assertThat(result.at("/data/nextPage").asInt()).isEqualTo(1);
-        verify(analyses).history(owner, 0, 20, null, "CREATED_AT_DESC", null);
+        verify(analyses).history(owner, 0, 20, null, "CREATED_AT_DESC", null, null);
         when(ideations.listOwned(owner, 20, 0)).thenReturn(new ReferenceIdeationHistoryResponse(
                 ReferenceIdeationHistoryResponse.SCHEMA_VERSION, List.of(), 20, 0, true));
         assertThat(tree(call("list_reference_ideations", Map.of())).at("/data/nextOffset").asInt()).isEqualTo(20);
@@ -190,26 +195,41 @@ class ReferenceReadToolsTest {
     }
 
     @Test
+    void listAcceptsEachPlatformAndCombinesFiltersBeforePagination() {
+        for (var platform : ProjectHistoryPlatform.values()) {
+            when(analyses.history(owner, 1, 2, ReferenceAnalysisStatus.COMPLETED, "CREATED_AT_ASC", id, platform))
+                    .thenReturn(new ReferenceAnalysisHistoryPageResponse(List.of(), 1, 2, 5, 3, true, true));
+            var arguments = Map.<String, Object>of("platform", platform.name(), "status", "COMPLETED",
+                    "categoryId", id.toString(), "sort", "CREATED_AT_ASC", "page", 1, "pageSize", 2);
+            assertThat(new DefaultJsonSchemaValidator(mapper).validate(tools.getFirst().tool().inputSchema(), arguments).valid()).isTrue();
+            var result = tree(call("list_reference_analyses", arguments));
+            assertThat(result.at("/data/totalElements").asInt()).isEqualTo(5);
+            assertThat(result.at("/data/nextPage").asInt()).isEqualTo(2);
+            verify(analyses).history(owner, 1, 2, ReferenceAnalysisStatus.COMPLETED, "CREATED_AT_ASC", id, platform);
+        }
+    }
+
+    @Test
     void omittedArgumentsUseListDefaults() {
-        when(analyses.history(owner, 0, 20, null, "CREATED_AT_DESC", null))
+        when(analyses.history(owner, 0, 20, null, "CREATED_AT_DESC", null, null))
                 .thenReturn(new ReferenceAnalysisHistoryPageResponse(List.of(), 0, 20, 0, 0, false, false));
         when(ideations.listOwned(owner, 20, 0)).thenReturn(new ReferenceIdeationHistoryResponse(
                 ReferenceIdeationHistoryResponse.SCHEMA_VERSION, List.of(), 20, 0, false));
         assertThat(call("list_reference_analyses", null).isError()).isFalse();
         assertThat(call("list_reference_ideations", null).isError()).isFalse();
-        verify(analyses).history(owner, 0, 20, null, "CREATED_AT_DESC", null);
+        verify(analyses).history(owner, 0, 20, null, "CREATED_AT_DESC", null, null);
         verify(ideations).listOwned(owner, 20, 0);
     }
 
     @Test
     void largestPageKeepsJpaOffsetWithinIntRange() {
         int page = Integer.MAX_VALUE / 20;
-        when(analyses.history(owner, page, 20, null, "CREATED_AT_DESC", null))
+        when(analyses.history(owner, page, 20, null, "CREATED_AT_DESC", null, null))
                 .thenReturn(new ReferenceAnalysisHistoryPageResponse(List.of(), page, 20, 0, 0, false, true));
         assertThat(new DefaultJsonSchemaValidator(mapper).validate(tools.getFirst().tool().inputSchema(), Map.of("page", page)).valid())
                 .isTrue();
         assertThat(call("list_reference_analyses", Map.of("page", page)).isError()).isFalse();
-        verify(analyses).history(owner, page, 20, null, "CREATED_AT_DESC", null);
+        verify(analyses).history(owner, page, 20, null, "CREATED_AT_DESC", null, null);
     }
 
     @Test
@@ -331,7 +351,7 @@ class ReferenceReadToolsTest {
     void oversizedMetadataReturnsExplicitBoundedError() {
         var item = new ReferenceAnalysisHistoryItemResponse(id, UUID.randomUUID(), "가".repeat(30000),
                 "YOUTUBE", "v", ReferenceAnalysisStatus.COMPLETED, null, null, List.of());
-        when(analyses.history(owner, 0, 20, null, "CREATED_AT_DESC", null)).thenReturn(
+        when(analyses.history(owner, 0, 20, null, "CREATED_AT_DESC", null, null)).thenReturn(
                 new ReferenceAnalysisHistoryPageResponse(List.of(item), 0, 20, 1, 1, false, false));
         assertThat(error(call("list_reference_analyses", Map.of()))).isEqualTo("RESPONSE_TOO_LARGE");
     }

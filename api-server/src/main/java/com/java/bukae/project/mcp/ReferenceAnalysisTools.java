@@ -3,6 +3,7 @@ package com.java.bukae.project.mcp;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.victools.jsonschema.generator.SchemaGenerator;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
+import com.java.bukae.project.dto.ProjectHistoryPlatform;
 import com.java.bukae.project.service.ReferenceIntelligenceService;
 import io.modelcontextprotocol.server.McpStatelessServerFeatures.SyncToolSpecification;
 import jakarta.validation.Validator;
@@ -23,7 +24,7 @@ public final class ReferenceAnalysisTools {
 
     public List<SyncToolSpecification> specifications() {
         return List.of(support.specification("list_reference_analyses",
-                        "본인 분석 목록. page 기본 0, pageSize 기본 20(1~20). 결과/URL은 get_reference_analysis로 조회합니다.",
+                        "본인 분석 목록. platform 생략 시 전체, 지정 시 INSTAGRAM/YOUTUBE/TIKTOK 중 하나. page 기본 0, pageSize 기본 20(1~20). 결과/URL은 get_reference_analysis로 조회합니다.",
                         ListInput.class, this::list),
                 support.specification("get_reference_analysis",
                         "본인 분석의 공개 상태/실패/결과. sections 생략 시 모든 공개 section. 프롬프트/PDF는 제공하지 않습니다. 크기 초과 section은 명시하며 단독 sections 또는 부캐 웹에서 확인합니다.",
@@ -35,7 +36,7 @@ public final class ReferenceAnalysisTools {
     // JPA의 firstResult는 int다. 모든 허용 pageSize에서 page*size가 범위를 넘지 않아야 한다.
     public record ListInput(@Min(0) @Max(Integer.MAX_VALUE / 20) Integer page,
                             @Min(1) @Max(20) Integer pageSize, ReferenceAnalysisStatus status,
-                            @Pattern(regexp = McpReadToolSupport.UUID_PATTERN) String categoryId, Sort sort) { }
+                            @Pattern(regexp = McpReadToolSupport.UUID_PATTERN) String categoryId, Sort sort, ProjectHistoryPlatform platform) { }
     public record GetInput(@NotNull @Pattern(regexp = McpReadToolSupport.UUID_PATTERN) String analysisId,
                            @Size(min = 1, max = 4) List<@NotNull Section> sections) { }
 
@@ -44,7 +45,7 @@ public final class ReferenceAnalysisTools {
         int size = input.pageSize() == null ? 20 : input.pageSize();
         var response = service.history(owner, page, size, input.status(),
                 input.sort() == null ? Sort.CREATED_AT_DESC.name() : input.sort().name(),
-                input.categoryId() == null ? null : UUID.fromString(input.categoryId()));
+                input.categoryId() == null ? null : UUID.fromString(input.categoryId()), input.platform());
         var data = support.publicMetadata(response);
         data.put("nextPage", response.hasNext() ? page + 1 : null);
         return support.list(data, false, List.of(),

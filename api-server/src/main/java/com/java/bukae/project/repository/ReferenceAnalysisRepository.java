@@ -47,6 +47,7 @@ public interface ReferenceAnalysisRepository extends JpaRepository<ReferenceAnal
 
     List<ReferenceAnalysis> findAllBySourceIdInAndUserId(Collection<UUID> sourceIds, UUID userId);
 
+    // Apply filters in both content and count queries so pagination describes the filtered owner set.
     @Query(value = """
             SELECT DISTINCT analysis.*
             FROM reference_analyses analysis
@@ -54,6 +55,7 @@ public interface ReferenceAnalysisRepository extends JpaRepository<ReferenceAnal
               ON category.reference_analysis_id = analysis.reference_analysis_id
             WHERE analysis.user_id = :userId
               AND analysis.contract_version = 'reference_analysis.v3'
+              AND (CAST(:platform AS varchar) IS NULL OR analysis.platform = CAST(:platform AS varchar))
               AND (CAST(:status AS varchar) IS NULL OR analysis.status = CAST(:status AS varchar))
               AND (CAST(:categoryId AS uuid) IS NULL OR category.category_id = CAST(:categoryId AS uuid))
               AND (
@@ -70,6 +72,7 @@ public interface ReferenceAnalysisRepository extends JpaRepository<ReferenceAnal
               ON category.reference_analysis_id = analysis.reference_analysis_id
             WHERE analysis.user_id = :userId
               AND analysis.contract_version = 'reference_analysis.v3'
+              AND (CAST(:platform AS varchar) IS NULL OR analysis.platform = CAST(:platform AS varchar))
               AND (CAST(:status AS varchar) IS NULL OR analysis.status = CAST(:status AS varchar))
               AND (CAST(:categoryId AS uuid) IS NULL OR category.category_id = CAST(:categoryId AS uuid))
               AND (
@@ -82,6 +85,7 @@ public interface ReferenceAnalysisRepository extends JpaRepository<ReferenceAnal
             @Param("userId") UUID userId,
             @Param("status") String status,
             @Param("categoryId") UUID categoryId,
+            @Param("platform") String platform,
             Pageable pageable
     );
 
@@ -92,6 +96,7 @@ public interface ReferenceAnalysisRepository extends JpaRepository<ReferenceAnal
               ON category.reference_analysis_id = analysis.reference_analysis_id
             WHERE analysis.user_id = :userId
               AND analysis.contract_version = 'reference_analysis.v3'
+              AND (CAST(:platform AS varchar) IS NULL OR analysis.platform = CAST(:platform AS varchar))
               AND (CAST(:status AS varchar) IS NULL OR analysis.status = CAST(:status AS varchar))
               AND (CAST(:categoryId AS uuid) IS NULL OR category.category_id = CAST(:categoryId AS uuid))
               AND (
@@ -108,6 +113,7 @@ public interface ReferenceAnalysisRepository extends JpaRepository<ReferenceAnal
               ON category.reference_analysis_id = analysis.reference_analysis_id
             WHERE analysis.user_id = :userId
               AND analysis.contract_version = 'reference_analysis.v3'
+              AND (CAST(:platform AS varchar) IS NULL OR analysis.platform = CAST(:platform AS varchar))
               AND (CAST(:status AS varchar) IS NULL OR analysis.status = CAST(:status AS varchar))
               AND (CAST(:categoryId AS uuid) IS NULL OR category.category_id = CAST(:categoryId AS uuid))
               AND (
@@ -120,6 +126,7 @@ public interface ReferenceAnalysisRepository extends JpaRepository<ReferenceAnal
             @Param("userId") UUID userId,
             @Param("status") String status,
             @Param("categoryId") UUID categoryId,
+            @Param("platform") String platform,
             Pageable pageable
     );
 }
