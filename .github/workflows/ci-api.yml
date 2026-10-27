@@ -9,6 +9,8 @@ on:
       - ".github/workflows/deploy-api.yml"
       - "scripts/run_api_ci.py"
       - "scripts/test_run_api_ci.py"
+      - "scripts/build_api_ssm_parameters.sh"
+      - "scripts/check_deploy_api_workflow.sh"
       - "ops/database/**"
 
 permissions:

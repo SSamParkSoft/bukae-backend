@@ -8,6 +8,22 @@ import org.springframework.security.oauth2.server.authorization.client.Registere
 
 class McpClientProvisionerTest {
     @Test
+    void dynamicPublicAndCodeOnlyClientsKeepExactStoredContract() {
+        var issued = McpClientPolicy.create("Claude", java.util.Set.of("https://claude.ai/api/mcp/auth_callback"),
+                "none", java.util.Set.of(org.springframework.security.oauth2.core.AuthorizationGrantType.AUTHORIZATION_CODE), true);
+        assertThat(issued.secret()).isNull();
+        assertThat(issued.client().getClientSecret()).isNull();
+        assertThat(issued.client().getClientIdIssuedAt()).isNotNull();
+        assertThat(issued.client().getAuthorizationGrantTypes()).hasSize(1);
+        McpClientPolicy.validate(issued.client());
+        assertThatThrownBy(() -> McpClientPolicy.validate(RegisteredClient.from(issued.client())
+                .clientSecret("{bcrypt}unexpected").build())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> McpClientPolicy.validate(RegisteredClient.from(issued.client())
+                .redirectUris(uris -> { uris.clear(); uris.add("https://evil.example/callback"); }).build()))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void oldThirtyDayClientIsRejectedUntilReprovisioned() {
         var provisioned = McpClientProvisioner.create("App", "https://client.example/callback", "client_secret_basic");
         var legacy = RegisteredClient.from(provisioned.client())

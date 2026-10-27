@@ -6,7 +6,7 @@ M1 인증·연결 관리와 M2 분석·기획 인사이트 조회 4종이 구현
 
 1. `ops/database/2026-10-24-mcp-oauth.sql`의 additive DDL을 승인된 배포 절차로 적용한다. 새 JPA entity의 schema 검증 때문에 인증을 OFF로 배포하더라도 테이블을 먼저 준비한다. SQL 전체를 하나의 트랜잭션으로 실행하며, 일부 CREATE만 따로 적용하지 않는다.
 2. 고정 HTTPS issuer와 `/mcp` resource, 공개 Host, 지속 보관할 서명·암호화 키를 준비한다.
-3. 설치별 confidential client를 등록한다. 공용 secret을 여러 사용자에게 배포하지 않는다.
+3. URL-only 연결은 아래 DCR 설정을 사용한다. 기존 설치별 confidential client는 유지하며, 공용 secret을 여러 사용자에게 배포하지 않는다.
 4. backend 인증·전송과 frontend 연결 관리 화면을 제한된 환경에서 검증한 뒤 활성화한다. 실제 외부 AI 앱별 설치 수용 검증은 별도로 수행한다.
 
 기존 Google OAuth client에서 backend origin의 `/login/oauth2/code/google` callback이 허용되는지 확인한다. MCP 로그인은 같은 backend origin의 짧은 session과 서명된 provider state를 사용하고 `/mcp-auth/resume`으로 돌아온다. 일반 웹 로그인은 기존 frontend finalize 경로를 유지한다.
@@ -25,6 +25,11 @@ OAuth 테이블 6개는 backend JDBC 전용이다. SQL은 테이블 생성과 �
 | `MCP_AUTH_SIGNING_KEY_JWK` | 현재 서명에 사용할 private RSA JWK와 고유 `kid` |
 | `MCP_AUTH_ENCRYPTION_KEY` | OAuth credential 저장용 256-bit 키의 Base64 값 |
 | `MCP_AUTH_PREVIOUS_PUBLIC_JWKS` | 서명 키 교체 시 이전 public key들을 담는 JWK Set. 없으면 비워 둠 |
+| `MCP_DCR_ENABLED` | 신규 자동 등록·metadata 광고 활성화. 기본 `false`; MCP 인증·전송 ON 필요 |
+| `MCP_DCR_MAX_BODY_BYTES` | 등록 본문 최대 크기. 기본 16,384; 허용 1–65,536 bytes |
+| `MCP_DCR_PER_IP_PER_MINUTE` | IP당 분당 등록 시도. 기본 10; 허용 1–10,000 |
+| `MCP_DCR_GLOBAL_PER_MINUTE` | 프로세스 전체 분당 등록 시도. 기본 60; 허용 1–10,000 |
+| `MCP_DCR_MAX_CLIENTS` | DB의 DCR 등록 총량 상한. 기본 10,000; 허용 1–100,000 |
 
 키는 재시작 때 새로 만들지 않는다. 암호화 키를 바꾸면 기존 저장 credential을 읽을 수 없으므로, 서명 키 교체와 구분한다. 서명 키 교체 시 이전 public key는 기존 access token의 최대 유효기간 동안 유지한다.
 
@@ -38,6 +43,7 @@ OAuth 테이블 6개는 backend JDBC 전용이다. SQL은 테이블 생성과 �
 | `MCP_ALLOWED_HOSTS` | `mcp.bukae.co.kr` |
 | `MCP_AUTH_ISSUER` | `https://mcp.bukae.co.kr` |
 | `MCP_AUTH_RESOURCE` | `https://mcp.bukae.co.kr/mcp` |
+| `MCP_DCR_ENABLED` | 호환 버전 초기 배포는 `false`; 승인된 앱별 연결 검증 때 `true` |
 
 GitHub production Secrets에는 `MCP_AUTH_SIGNING_KEY_JWK`, `MCP_AUTH_ENCRYPTION_KEY`를 저장한다. 키 교체 때만 public key 집합인 `MCP_AUTH_PREVIOUS_PUBLIC_JWKS`를 Variables에 추가한다. private JWK는 한 줄 JSON이어야 한다. 실제 키·client secret·사용자 계정 정보는 문서·테스트 fixture·빌드 로그에 기록하지 않는다.
 
@@ -51,7 +57,7 @@ GitHub production Secrets에는 `MCP_AUTH_SIGNING_KEY_JWK`, `MCP_AUTH_ENCRYPTION
 4. Google OAuth client의 승인 redirect URI에 `https://mcp.bukae.co.kr/login/oauth2/code/google`을 **추가**하고 기존 URI를 유지한다. backend `OAUTH_REDIRECT_URIS`는 별도의 로그인 후 frontend 목적지 allowlist이므로 이 Google 등록을 대체하지 않는다.
 5. 기존 쿠키는 host-only다. `api.bukae.co.kr`에서 로그인한 쿠키가 MCP hostname으로 공유된다고 가정하지 않는다. 최초 MCP 연결에서는 Google 로그인이 다시 필요할 수 있고, Google 세션 재사용과 부캐 쿠키 재사용은 별도로 검증한다. 이를 위해 쿠키 Domain을 확장하지 않는다.
 
-운영자 확인·배포는 승인된 CI/CD·관리 경로를 이용한다. 이번 M3에서 사용자가 필요 시 SSH 사용을 명시적으로 허용했으므로 서버 읽기 확인은 Lightsail의 임시 인증서와 AWS가 제공한 host key 검증으로 수행했다. 이 허용은 운영 변경·배포 승인을 대신하지 않는다. 새 호스트 설정 확인 전 MCP를 ON으로 활성화하지 않는다.
+운영자 확인·배포는 승인된 CI/CD·관리 경로를 이용한다. 과거 M3에서 받은 SSH 허용은 이후 작업의 권한이 아니다. 현재 프로젝트 규칙에 따라 SSH 기반 작업은 수행하지 않는다. 새 호스트 설정 확인 전 MCP를 ON으로 활성화하지 않는다.
 
 서버에서 Nginx 1.24·Certbot nginx installer 및 `/etc/nginx/sites-enabled/` 구조를 확인했다. [MCP bootstrap vhost](../../ops/nginx/mcp.bukae.co.kr.conf)는 기존 API 컨테이너의 `127.0.0.1:8080`으로 연결한다. 별도 site로 설치하고 `nginx -t` 후 reload한 다음, 기존 Certbot 계정으로 `certbot --nginx --non-interactive --redirect --cert-name mcp.bukae.co.kr -d mcp.bukae.co.kr`을 실행하는 적용안이다. Certbot이 생성하는 TLS·HTTP redirect/갱신 설정은 서버에 보관한다. bootstrap 파일 자체는 HTTP 설정이므로 **인증서 발급·HTTPS 검증 전 사용 안내와 MCP 활성화를 하지 않는다.** 기존 site가 있으면 덮어쓰지 말고 먼저 대조한다. 실패 시 새 site를 비활성화하고 Nginx 검증 후 reload하며, 기존 API site와 인증서는 유지한다.
 
@@ -68,9 +74,33 @@ GitHub production Secrets에는 `MCP_AUTH_SIGNING_KEY_JWK`, `MCP_AUTH_ENCRYPTION
 
 출처: [Claude 커스텀 연결](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp), [Claude OAuth](https://claude.com/docs/connectors/building/authentication), [ChatGPT 커스텀 MCP](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt), [OpenAI OAuth](https://developers.openai.com/plugins/build/auth), [Gemini 커스텀 앱](https://support.google.com/gemini/answer/17209137?hl=en).
 
-현재 부캐는 설치별 사전 등록 confidential client만 지원한다. URL만 입력하면 모든 사용자의 등록이 자동으로 끝나는 서비스가 아니다. 제한 검증에는 별도 발급한 client ID·secret을 앱의 자체 OAuth client 입력에 사용한다. 공개 client secret 공유, 인증 우회, 임시 공용 계정으로 설치 단계를 줄이지 않는다. DCR/CIMD 또는 일반 사용자용 등록 자동화는 이번에 임의 추가하지 않는다.
+위 표는 M3 당시 조사 기록이다. 후속 DCR 구현의 대상은 ChatGPT·Claude이며, 아래 URL-only 경로의 실제 앱 검증을 통과하기 전에는 지원 완료로 표시하지 않는다. 과거 수동 Claude 연결 성공도 DCR 성공의 증거로 사용하지 않는다. 계정 요금제·커스텀 연결 지원 조건은 앱별 검증 시 다시 확인한다.
 
 Claude의 공식 hosted callback은 `https://claude.ai/api/mcp/auth_callback`이다. ChatGPT는 현재 연결 관리 화면이 제시하는 정확한 callback URI를 확인해 등록한다. 앱의 OAuth client 값·인증 방식·callback은 provisioning과 일치해야 한다. 각 앱에서 최초 동의·거부·조회 4종·access 만료 후 refresh·연결 해제·서버 재시작 후 재연결을 확인한다. `offline_access`는 OIDC의 갱신 요청 관례이지 모든 OAuth 서버의 필수 scope로 간주하지 않는다. 현재 `reference:read`에서 발급되는 회전 refresh가 실제 앱에서 동작하는지 검증한다.
+
+## URL-only DCR 연결
+
+사용자는 원격 주소 `https://mcp.bukae.co.kr/mcp`를 입력하고 부캐 로그인·조회 권한 동의를 진행한다. Claude의 OAuth client 선택은 ‘자동으로 등록’이다. Client ID·secret은 클라이언트 앱이 자동 등록·보관하며 사용자에게 복사하도록 요구하지 않는다. CIMD·`private_key_jwt`는 이번 범위에 포함하지 않는다. 새 분석·새 인사이트 생성(M4/M5)은 계속 보류한다.
+
+- `MCP_AUTH_ENABLED=true` 및 `MCP_DCR_ENABLED=true`일 때 `POST /oauth2/register`를 제공하고 AS metadata에 `registration_endpoint`를 광고한다. OFF에서는 해당 경로가 404다. 신규 등록에 initial access token이나 사용자 세션을 요구하지 않으며, 등록 자체는 사용자 데이터 권한·연결·grant를 만들지 않는다.
+- JSON `redirect_uris`는 1–4개, 이번 대상은 정확한 `https://chatgpt.com/connector_platform_oauth_redirect` 또는 `https://claude.ai/api/mcp/auth_callback`이다. 서로 다른 앱 callback 혼합·wildcard·query·fragment·다른 host는 거부한다. 실제 앱이 다른 주소를 요구하면 공식 근거와 연결 증거를 확인한 후 좁게 추가한다.
+- `token_endpoint_auth_method`는 명시적 `none`, `client_secret_basic`, `client_secret_post`를 지원한다. 생략 시 RFC7591 기본값 `client_secret_basic`이다. secret 방식은 최초 201 응답으로만 raw secret을 전달하고 해시를 저장한다. public `none`은 client 식별일 뿐 비밀 인증이 아니며 PKCE S256·code/client/resource 결합·사용자 동의가 필요하다.
+- `grant_types` 생략 시 `authorization_code`; 명시된 `refresh_token`만 추가한다. `response_types`는 `code`, scope는 `reference:read`다. 요청하지 않은 refresh 권한을 확대하지 않는다. 성공 응답에 실제 등록 설정을 반환하며 등록 관리용 token·수정/삭제 API는 발급하지 않는다.
+- 앱 이름은 신뢰 증명이 아니다. callback에 따라 통제된 표시명을 사용하고 외부 계정 이메일을 알거나 검증했다고 표시하지 않는다. 알 수 없는 확장 필드는 권한에 반영하지 않고 무시하며 URL·logo·JWKS를 가져오지 않는다.
+- public refresh 발급·client 식별만 SAS 확장으로 처리한다. 기존 code PKCE, grant 잠금, refresh 회전·재사용 탐지·철회 정책을 재사용한다. 기존 수동 secret client도 계속 지원하며, 공통 `McpClientPolicy`를 수동 발급·DCR·부팅 검증에서 사용한다.
+- refresh 없는 code-only 등록도 지원한다. 미교환 code의 연결은 5분 만료를 유지하고, 성공한 교환 후에는 발급된 access token의 10분 만료까지 연결이 유효하다. 그 이후 자동 갱신 없이 재인증해야 하므로 7일 갱신 정책은 refresh를 요청한 등록에만 적용한다.
+
+등록 속도 제한은 **프로세스별**이다. IP는 신뢰 프록시에서 정규화한 Servlet 원격 주소만 사용하며, 요청의 임의 `X-Forwarded-For`를 직접 읽지 않는다. IP 캐시는 최대 1,000개다. 등록 DB 상한은 PostgreSQL transaction advisory lock 아래 count+save하여 여러 프로세스에서도 보장한다. DB 작업은 transaction 10초·lock 3초·statement 8초로 제한한다. 한도 초과는 429·`Retry-After`, 저장소 일시 실패는 안전한 503·`Retry-After`다. 응답은 `no-store`다.
+
+총량 포화는 `MCP_DCR_CAPACITY_REACHED` WARN과 등록 429로 관측한다. 운영 로그 경보에서 이 marker를 감시하도록 설정 확인이 필요하다. 이번 변경은 외부 알림 채널을 새로 만들지 않는다. 포화 상태에서는 신규 등록만 거부하고 기존 사용자 연결을 삭제하지 않는다. 각 자동 등록은 새로운 client ID이며 이름/callback이 같다고 병합하지 않는다. 등록 client에는 임의의 7일/30일 만료나 자동 삭제를 넣지 않으며, 기존 만료 grant 정리와 구분한다.
+
+### 배포·검증·복구 순서
+
+1. 기존 테이블을 재사용한다. 이번 DCR에 추가 SQL migration은 없다. DCR public/secret과 기존 client를 읽는 호환 버전을 먼저 DCR OFF로 배포한다. 신규 변수를 GitHub Variables → 배포 helper → 컨테이너로 전달했는지 확인한다.
+2. 승인 후 DCR을 켜고 두 앱 각각 ID/Secret을 비운 자동 등록 → 로그인·동의 → 4종 조회 → access 만료 후 refresh → 해제 후 차단 → 재연결을 검증한다. 앱의 실제 payload/auth method/callback과 계정 조건도 확인하되 secret/token은 기록하지 않는다. 현재 로컬·PostgreSQL 검증은 이 실앱 검증을 대체하지 않는다.
+3. 검증 후 frontend `NEXT_PUBLIC_MCP_ENABLED=true`로 빌드·배포한다. 백엔드 등록 설정과 프런트 노출 설정은 별개다. 실제 성공한 배포와 운영 화면까지 확인한다.
+4. 신규 등록만 중지하려면 `MCP_DCR_ENABLED=false`로 변경한다. 이미 등록된 public/secret client의 갱신·철회는 유지된다. 등록이 0개인 부팅은 DCR ON일 때만 허용하므로, 빈 registry의 DCR을 끌 때는 MCP 인증·전송도 함께 OFF로 준비한다.
+5. DCR 행이 생긴 뒤 secret-only 구버전 이미지로 되돌리면 부팅 검증에 실패할 수 있다. 복구 기준은 DCR 데이터 호환 버전이며 기존 client/grant를 일괄 삭제하지 않는다. 전체 MCP 중지는 아래 절차를 따른다.
 
 ## 운영자 전용 provisioning
 

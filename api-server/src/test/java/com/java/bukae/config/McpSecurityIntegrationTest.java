@@ -80,6 +80,40 @@ class McpSecurityIntegrationTest {
     @MockitoBean ClientRegistrationRepository clientRegistrationRepository;
 
     @Test
+    void publicBearerClientIdentificationRejectsUnknownAndDuplicateParameters() {
+        var issued = com.java.bukae.security.mcp.McpClientPolicy.create("Claude",
+                java.util.Set.of("https://claude.ai/api/mcp/auth_callback"), "none",
+                java.util.Set.of(org.springframework.security.oauth2.core.AuthorizationGrantType.AUTHORIZATION_CODE,
+                        org.springframework.security.oauth2.core.AuthorizationGrantType.REFRESH_TOKEN), true);
+        var handler = new com.java.bukae.security.mcp.McpPublicClientAuthentication(
+                new InMemoryRegisteredClientRepository(issued.client()));
+        var request = new org.springframework.mock.web.MockHttpServletRequest("POST", "/oauth2/token");
+        request.setParameter("grant_type", "refresh_token");
+        request.setParameter("refresh_token", "bearer");
+        request.setParameter("client_id", "unknown");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> handler.authenticate(handler.convert(request)))
+                .isInstanceOf(org.springframework.security.oauth2.core.OAuth2AuthenticationException.class);
+        request.setParameter("client_id", issued.client().getClientId(), issued.client().getClientId());
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> handler.convert(request))
+                .isInstanceOf(org.springframework.security.oauth2.core.OAuth2AuthenticationException.class);
+        request.setParameter("client_id", issued.client().getClientId());
+        request.setParameter("grant_type", "refresh_token", "authorization_code");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> handler.convert(request))
+                .isInstanceOf(org.springframework.security.oauth2.core.OAuth2AuthenticationException.class);
+    }
+
+    @Test
+    void emptyRegistryRequiresDcr() {
+        var jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
+        given(jdbc.queryForList("select id from oauth2_registered_client", String.class))
+                .willReturn(List.of());
+        var config = new McpAuthorizationPersistenceConfig();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> config.mcpRegisteredClients(jdbc, false))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(config.mcpRegisteredClients(jdbc, true)).isNotNull();
+    }
+
+    @Test
     void enabledNativeServletStaysBlockedWhileRealWebChainKeepsItsAuthenticationContract() throws Exception {
         given(userAccessTokenValidator.validate(any())).willReturn(OAuth2TokenValidatorResult.success());
         var key = Keys.hmacShaKeyFor(Base64.getDecoder().decode(SECRET));

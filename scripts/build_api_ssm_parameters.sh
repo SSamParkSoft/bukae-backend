@@ -46,11 +46,18 @@ MCP_AUTH_RESOURCE="${MCP_AUTH_RESOURCE-}"
 MCP_AUTH_SIGNING_KEY_JWK="${MCP_AUTH_SIGNING_KEY_JWK-}"
 MCP_AUTH_ENCRYPTION_KEY="${MCP_AUTH_ENCRYPTION_KEY-}"
 MCP_AUTH_PREVIOUS_PUBLIC_JWKS="${MCP_AUTH_PREVIOUS_PUBLIC_JWKS-}"
+MCP_DCR_ENABLED="${MCP_DCR_ENABLED-false}"
+MCP_DCR_MAX_BODY_BYTES="${MCP_DCR_MAX_BODY_BYTES-16384}"
+MCP_DCR_PER_IP_PER_MINUTE="${MCP_DCR_PER_IP_PER_MINUTE-10}"
+MCP_DCR_GLOBAL_PER_MINUTE="${MCP_DCR_GLOBAL_PER_MINUTE-60}"
+MCP_DCR_MAX_CLIENTS="${MCP_DCR_MAX_CLIENTS-10000}"
 mcp_variables=(
   MCP_ENABLED MCP_AUTH_ENABLED MCP_ALLOWED_HOSTS MCP_AUTH_ISSUER MCP_AUTH_RESOURCE
   MCP_AUTH_SIGNING_KEY_JWK MCP_AUTH_ENCRYPTION_KEY MCP_AUTH_PREVIOUS_PUBLIC_JWKS
+  MCP_DCR_ENABLED MCP_DCR_MAX_BODY_BYTES MCP_DCR_PER_IP_PER_MINUTE
+  MCP_DCR_GLOBAL_PER_MINUTE MCP_DCR_MAX_CLIENTS
 )
-for variable_name in MCP_ENABLED MCP_AUTH_ENABLED; do
+for variable_name in MCP_ENABLED MCP_AUTH_ENABLED MCP_DCR_ENABLED; do
   case "${!variable_name}" in
     true|false) ;;
     *) echo "${variable_name} must be exactly true or false" >&2; exit 1 ;;
@@ -60,6 +67,23 @@ if [[ "$MCP_ENABLED" != "$MCP_AUTH_ENABLED" ]]; then
   echo 'MCP transport and authentication must be enabled together' >&2
   exit 1
 fi
+if [[ "$MCP_DCR_ENABLED" == true && "$MCP_AUTH_ENABLED" != true ]]; then
+  echo 'DCR requires MCP transport and authentication' >&2
+  exit 1
+fi
+# Bound configuration before generating commands, including while registration is OFF.
+for variable_name in MCP_DCR_MAX_BODY_BYTES MCP_DCR_PER_IP_PER_MINUTE MCP_DCR_GLOBAL_PER_MINUTE MCP_DCR_MAX_CLIENTS; do
+  variable_value=${!variable_name}
+  case "$variable_name" in
+    MCP_DCR_MAX_BODY_BYTES) dcr_maximum=65536 ;;
+    MCP_DCR_MAX_CLIENTS) dcr_maximum=100000 ;;
+    *) dcr_maximum=10000 ;;
+  esac
+  if [[ ! "$variable_value" =~ ^[1-9][0-9]{0,5}$ ]] || (( variable_value > dcr_maximum )); then
+    echo "${variable_name} must be an integer between 1 and ${dcr_maximum}" >&2
+    exit 1
+  fi
+done
 if [[ "$MCP_ENABLED" == true ]]; then
   for variable_name in MCP_ALLOWED_HOSTS MCP_AUTH_ISSUER MCP_AUTH_RESOURCE MCP_AUTH_SIGNING_KEY_JWK MCP_AUTH_ENCRYPTION_KEY; do
     variable_value=${!variable_name}
@@ -146,7 +170,9 @@ fi
 # contains shell quotes, substitutions or template-like text. Never log payload.
 mcp_runtime_env_base64=$(jq -nr '
   ["MCP_ENABLED", "MCP_AUTH_ENABLED", "MCP_ALLOWED_HOSTS", "MCP_AUTH_ISSUER", "MCP_AUTH_RESOURCE",
-   "MCP_AUTH_SIGNING_KEY_JWK", "MCP_AUTH_ENCRYPTION_KEY", "MCP_AUTH_PREVIOUS_PUBLIC_JWKS"]
+   "MCP_AUTH_SIGNING_KEY_JWK", "MCP_AUTH_ENCRYPTION_KEY", "MCP_AUTH_PREVIOUS_PUBLIC_JWKS",
+   "MCP_DCR_ENABLED", "MCP_DCR_MAX_BODY_BYTES", "MCP_DCR_PER_IP_PER_MINUTE",
+   "MCP_DCR_GLOBAL_PER_MINUTE", "MCP_DCR_MAX_CLIENTS"]
   | map(. as $name | $name + "=" + env["BUKAE_SSM_" + $name])
   | join("\n") + "\n" | @base64
 ')

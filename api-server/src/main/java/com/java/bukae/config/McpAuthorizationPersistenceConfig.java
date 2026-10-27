@@ -18,13 +18,13 @@ import org.springframework.transaction.PlatformTransactionManager;
 @ConditionalOnProperty(name = "app.mcp.auth.enabled", havingValue = "true")
 public class McpAuthorizationPersistenceConfig {
     @Bean
-    RegisteredClientRepository mcpRegisteredClients(JdbcTemplate jdbc) {
+    RegisteredClientRepository mcpRegisteredClients(JdbcTemplate jdbc, @Value("${app.mcp.dcr.enabled:false}") boolean dcrEnabled) {
         var clients = new JdbcRegisteredClientRepository(jdbc);
         var ids = jdbc.queryForList("select id from oauth2_registered_client", String.class);
-        if (ids.isEmpty())
+        if (ids.isEmpty() && !dcrEnabled)
             throw new IllegalStateException(
-                    "MCP requires individually provisioned confidential clients");
-        ids.forEach(id -> McpClientProvisioner.validate(clients.findById(id)));
+                    "MCP requires a registered client when DCR is disabled");
+        ids.forEach(id -> McpClientPolicy.validate(clients.findById(id)));
         return clients;
     }
 
