@@ -48,8 +48,18 @@ public record CombinedHistoryItemResponse(
             ReferenceFailure failure,
             LocalDateTime createdAt,
             LocalDateTime updatedAt,
-            List<UUID> categoryIds
+            List<UUID> categoryIds,
+            @JsonInclude(JsonInclude.Include.NON_NULL) ReferenceSourceMetadataSummary sourceMetadata
     ) {
+        public ReferenceHistory(
+                UUID referenceAnalysisId, UUID sourceId, String title, String memo, String platform,
+                String platformVideoId, String thumbnailUrl, ReferenceAnalysisStatus status, ReferenceFailure failure,
+                LocalDateTime createdAt, LocalDateTime updatedAt, List<UUID> categoryIds
+        ) {
+            this(referenceAnalysisId, sourceId, title, memo, platform, platformVideoId, thumbnailUrl, status, failure,
+                    createdAt, updatedAt, categoryIds, null);
+        }
+
         public ReferenceHistory(
                 UUID referenceAnalysisId,
                 UUID sourceId,

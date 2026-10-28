@@ -80,21 +80,21 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 /** 실제 Tomcat/production resource·web 체인. DB 상태만 대체하며 JWT decoder/filter는 그대로 실행한다. */
-@SpringBootTest(classes = McpResourceSecurityIntegrationTest.Application.class,
+@SpringBootTest(classes = McpResourceSecurityHarness.Application.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"app.mcp.enabled=true", "app.mcp.auth.enabled=true",
                 "app.mcp.auth.issuer=https://api.example.test", "app.mcp.auth.resource=https://api.example.test/mcp",
                 "app.cors.allowed-origins=http://localhost:3000", "app.jwt.issuer=https://web.example.test",
                 "app.jwt.audience=bukae-api", "app.jwt.secret=" + McpSecurityIntegrationTest.SECRET,
                 "app.rate-limit.capacity=10000", "app.rate-limit.refill-tokens-per-second=10000"})
-class McpResourceSecurityIntegrationTest {
-    private static final String ISSUER = "https://api.example.test";
-    private static final String RESOURCE = ISSUER + "/mcp";
-    private static final String FAMILY = "immutable-authorization-family";
-    private static final UUID USER = UUID.randomUUID();
-    private static final UUID CONNECTION = UUID.randomUUID();
-    private static final RSAKey KEY = key("current");
-    private static final RSAKey PREVIOUS_KEY = key("previous");
+abstract class McpResourceSecurityHarness {
+    static final String ISSUER = "https://api.example.test";
+    static final String RESOURCE = ISSUER + "/mcp";
+    static final String FAMILY = "immutable-authorization-family";
+    static final UUID USER = UUID.randomUUID();
+    static final UUID CONNECTION = UUID.randomUUID();
+    static final RSAKey KEY = key("current");
+    static final RSAKey PREVIOUS_KEY = key("previous");
     private final HttpClient http = HttpClient.newHttpClient();
     @LocalServerPort int port;
     @Autowired McpStatelessSyncServer server;
@@ -120,6 +120,78 @@ class McpResourceSecurityIntegrationTest {
                 .redirectUri("https://client.example.test/callback").scope("reference:read").build());
     }
 
+    HttpResponse<String> request(String path, String token, String session) throws Exception {
+        if (path.equals("/mcp")) return send(path, token, initialize(), null, session);
+        return send(path, token, null, null, session);
+    }
+
+    HttpResponse<String> post(String token, String body, String cookie) throws Exception {
+        return send("/mcp", token, body, cookie, null);
+    }
+
+    private HttpResponse<String> send(String path, String token, String body, String cookie, String session) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
+        if (body == null) request.GET();
+        else request.header("Content-Type", "application/json").header("Accept", "application/json, text/event-stream")
+                .header("MCP-Protocol-Version", "2025-11-25").POST(HttpRequest.BodyPublishers.ofString(body));
+        if (token != null) request.header("Authorization", "Bearer " + token);
+        if (cookie != null) request.header("Cookie", cookie);
+        if (session != null) request.header("Mcp-Session-Id", session);
+        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    static String initialize() {
+        return "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"security-test\",\"version\":\"1\"}}}";
+    }
+
+    static McpConnectionService.ConnectionView active() {
+        return new McpConnectionService.ConnectionView(CONNECTION, USER, "registered-id", FAMILY,
+                Set.of("reference:read"), Instant.now(), Instant.now().plusSeconds(600));
+    }
+
+    static String token(RSAKey signingKey, Map<String, Object> overrides) throws Exception {
+        var now = Instant.now();
+        var claims = new JWTClaimsSet.Builder().issuer(ISSUER).audience(RESOURCE).subject(USER.toString())
+                .issueTime(Date.from(now)).expirationTime(Date.from(now.plusSeconds(600)))
+                .jwtID(UUID.randomUUID().toString()).claim("client_id", "installed-client")
+                .claim("authorization_id", FAMILY).claim("connection_id", CONNECTION.toString()).claim("scope", Set.of("reference:read"));
+        overrides.forEach(claims::claim);
+        var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(signingKey.getKeyID()).build(), claims.build());
+        jwt.sign(new RSASSASigner(signingKey));
+        return jwt.serialize();
+    }
+
+    static String webToken() {
+        var now = Instant.now();
+        return Jwts.builder().subject(USER.toString()).issuer("https://web.example.test")
+                .audience().add("bukae-api").and().issuedAt(Date.from(now))
+                .expiration(Date.from(now.plusSeconds(600)))
+                .signWith(Keys.hmacShaKeyFor(Base64.getDecoder().decode(McpSecurityIntegrationTest.SECRET)), Jwts.SIG.HS256).compact();
+    }
+
+    static RSAKey key(String kid) {
+        try { return new RSAKeyGenerator(2048).keyID(kid).generate(); }
+        catch (Exception error) { throw new IllegalStateException(error); }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @Import({McpConfig.class, RateLimitConfig.class, SecurityConfig.class, JwtAuthenticationEntryPoint.class,
+            JwtAccessDeniedHandler.class, McpConnectionController.class})
+    @ImportAutoConfiguration({ServletWebServerFactoryAutoConfiguration.class,
+            DispatcherServletAutoConfiguration.class, WebMvcAutoConfiguration.class, JacksonAutoConfiguration.class,
+            PropertyPlaceholderAutoConfiguration.class, SecurityAutoConfiguration.class,
+            SecurityFilterAutoConfiguration.class, OAuth2ClientAutoConfiguration.class,
+            ValidationAutoConfiguration.class})
+    static class Application {
+        @Bean
+        JWKSource<SecurityContext> mcpJwkSource() {
+            return new ImmutableJWKSet<>(new JWKSet(List.of(KEY, PREVIOUS_KEY.toPublicJWK())));
+        }
+    }
+}
+
+@org.springframework.test.context.TestPropertySource(properties = "app.mcp.ideation-read-enabled=true")
+class McpResourceSecurityIntegrationTest extends McpResourceSecurityHarness {
     @Test
     void challengeMetadataAndRealStatelessProtocolAdvertiseOnlyFourReadTools() throws Exception {
         var anonymous = request("/mcp", null, null);
@@ -147,7 +219,7 @@ class McpResourceSecurityIntegrationTest {
     @Test
     void realToolCallsCarryVerifiedOwnerAcrossSdkBoundaryAndOnlyInvokeReadServices() throws Exception {
         UUID analysisId = UUID.randomUUID(), ideationId = UUID.randomUUID();
-        given(analyses.history(USER, 0, 20, null, "CREATED_AT_DESC", null))
+        given(analyses.history(USER, 0, 20, null, "CREATED_AT_DESC", null, null))
                 .willReturn(new ReferenceAnalysisHistoryPageResponse(List.of(), 0, 20, 0, 0, false, false));
         given(analyses.getIndividual(USER, analysisId)).willReturn(new ReferenceAnalysisResponse(
                 ReferenceAnalysisResponse.SCHEMA_VERSION, analysisId, UUID.randomUUID(),
@@ -172,7 +244,7 @@ class McpResourceSecurityIntegrationTest {
             assertThat(result.path("result").path("isError").asBoolean()).as(response.body()).isFalse();
             assertThat(result.path("result").has("structuredContent")).isTrue();
         }
-        verify(analyses).history(USER, 0, 20, null, "CREATED_AT_DESC", null);
+        verify(analyses).history(USER, 0, 20, null, "CREATED_AT_DESC", null, null);
         verify(analyses).getIndividual(USER, analysisId);
         verify(ideations).listOwned(USER, 20, 0);
         verify(ideations).getOwned(USER, ideationId);
@@ -215,7 +287,7 @@ class McpResourceSecurityIntegrationTest {
 
     @Test
     void optionalToolArgumentsCanBeOmittedForDefaultListQueries() throws Exception {
-        given(analyses.history(USER, 0, 20, null, "CREATED_AT_DESC", null))
+        given(analyses.history(USER, 0, 20, null, "CREATED_AT_DESC", null, null))
                 .willReturn(new ReferenceAnalysisHistoryPageResponse(List.of(), 0, 20, 0, 0, false, false));
         given(ideations.listOwned(USER, 20, 0)).willReturn(new ReferenceIdeationHistoryResponse(
                 ReferenceIdeationHistoryResponse.SCHEMA_VERSION, List.of(), 20, 0, false));
@@ -228,7 +300,7 @@ class McpResourceSecurityIntegrationTest {
             assertThat(result.path("isError").asBoolean()).as(response.body()).isFalse();
             assertThat(result.path("structuredContent").path("data").path("items").isArray()).isTrue();
         }
-        verify(analyses).history(USER, 0, 20, null, "CREATED_AT_DESC", null);
+        verify(analyses).history(USER, 0, 20, null, "CREATED_AT_DESC", null, null);
         verify(ideations).listOwned(USER, 20, 0);
         verifyNoMoreInteractions(analyses, ideations);
     }
@@ -277,72 +349,26 @@ class McpResourceSecurityIntegrationTest {
         assertThat(request(management, web, null).statusCode()).isEqualTo(200);
     }
 
-    private HttpResponse<String> request(String path, String token, String session) throws Exception {
-        if (path.equals("/mcp")) return send(path, token, initialize(), null, session);
-        return send(path, token, null, null, session);
-    }
 
-    private HttpResponse<String> post(String token, String body, String cookie) throws Exception {
-        return send("/mcp", token, body, cookie, null);
-    }
+}
 
-    private HttpResponse<String> send(String path, String token, String body, String cookie, String session) throws Exception {
-        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
-        if (body == null) request.GET();
-        else request.header("Content-Type", "application/json").header("Accept", "application/json, text/event-stream")
-                .header("MCP-Protocol-Version", "2025-11-25").POST(HttpRequest.BodyPublishers.ofString(body));
-        if (token != null) request.header("Authorization", "Bearer " + token);
-        if (cookie != null) request.header("Cookie", cookie);
-        if (session != null) request.header("Mcp-Session-Id", session);
-        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
-    }
-
-    private static String initialize() {
-        return "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"security-test\",\"version\":\"1\"}}}";
-    }
-
-    private static McpConnectionService.ConnectionView active() {
-        return new McpConnectionService.ConnectionView(CONNECTION, USER, "registered-id", FAMILY,
-                Set.of("reference:read"), Instant.now(), Instant.now().plusSeconds(600));
-    }
-
-    private static String token(RSAKey signingKey, Map<String, Object> overrides) throws Exception {
-        var now = Instant.now();
-        var claims = new JWTClaimsSet.Builder().issuer(ISSUER).audience(RESOURCE).subject(USER.toString())
-                .issueTime(Date.from(now)).expirationTime(Date.from(now.plusSeconds(600)))
-                .jwtID(UUID.randomUUID().toString()).claim("client_id", "installed-client")
-                .claim("authorization_id", FAMILY).claim("connection_id", CONNECTION.toString()).claim("scope", Set.of("reference:read"));
-        overrides.forEach(claims::claim);
-        var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(signingKey.getKeyID()).build(), claims.build());
-        jwt.sign(new RSASSASigner(signingKey));
-        return jwt.serialize();
-    }
-
-    private static String webToken() {
-        var now = Instant.now();
-        return Jwts.builder().subject(USER.toString()).issuer("https://web.example.test")
-                .audience().add("bukae-api").and().issuedAt(Date.from(now))
-                .expiration(Date.from(now.plusSeconds(600)))
-                .signWith(Keys.hmacShaKeyFor(Base64.getDecoder().decode(McpSecurityIntegrationTest.SECRET)), Jwts.SIG.HS256).compact();
-    }
-
-    private static RSAKey key(String kid) {
-        try { return new RSAKeyGenerator(2048).keyID(kid).generate(); }
-        catch (Exception error) { throw new IllegalStateException(error); }
-    }
-
-    @Configuration(proxyBeanMethods = false)
-    @Import({McpConfig.class, RateLimitConfig.class, SecurityConfig.class, JwtAuthenticationEntryPoint.class,
-            JwtAccessDeniedHandler.class, McpConnectionController.class})
-    @ImportAutoConfiguration({ServletWebServerFactoryAutoConfiguration.class,
-            DispatcherServletAutoConfiguration.class, WebMvcAutoConfiguration.class, JacksonAutoConfiguration.class,
-            PropertyPlaceholderAutoConfiguration.class, SecurityAutoConfiguration.class,
-            SecurityFilterAutoConfiguration.class, OAuth2ClientAutoConfiguration.class,
-            ValidationAutoConfiguration.class})
-    static class Application {
-        @Bean
-        JWKSource<SecurityContext> mcpJwkSource() {
-            return new ImmutableJWKSet<>(new JWKSet(List.of(KEY, PREVIOUS_KEY.toPublicJWK())));
+class McpIdeationReadPausedIntegrationTest extends McpResourceSecurityHarness {
+    @Test
+    void defaultPauseAdvertisesOnlyAnalysisAndRejectsCachedIdeationCalls() throws Exception {
+        String token = token(KEY, Map.of());
+        var tools = post(token, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}", null);
+        assertThat(tools.statusCode()).isEqualTo(200);
+        assertThat(mapper.readTree(tools.body()).path("result").path("tools").findValuesAsText("name"))
+                .containsExactlyInAnyOrder("list_reference_analyses", "get_reference_analysis");
+        assertThat(server.listTools()).hasSize(2);
+        for (String name : List.of("list_reference_ideations", "get_reference_ideation")) {
+            var response = post(token, mapper.writeValueAsString(Map.of("jsonrpc", "2.0", "id", 3,
+                    "method", "tools/call", "params", Map.of("name", name,
+                    "arguments", name.startsWith("get_") ? Map.of("ideationId", UUID.randomUUID().toString()) : Map.of()))), null);
+            assertThat(response.statusCode()).isEqualTo(200);
+            assertThat(mapper.readTree(response.body()).path("error").path("code").asInt()).isEqualTo(-32602);
+            assertThat(mapper.readTree(response.body()).path("error").path("message").asText()).startsWith("Unknown tool:");
         }
+        verifyNoInteractions(analyses, ideations);
     }
 }

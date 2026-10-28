@@ -1,6 +1,7 @@
 package com.java.bukae.project.dto.response;
 
 import com.java.bukae.project.entity.ReferenceAnalysis;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -19,8 +20,18 @@ public record ReferenceAnalysisHistoryItemResponse(
         LocalDateTime updatedAt,
         List<UUID> categoryIds,
         boolean promptAvailable,
-        boolean reportAvailable
+        boolean reportAvailable,
+        @JsonInclude(JsonInclude.Include.NON_NULL) ReferenceSourceMetadataSummary sourceMetadata
 ) {
+    public ReferenceAnalysisHistoryItemResponse(
+            UUID referenceAnalysisId, UUID sourceId, String title, String platform, String platformVideoId,
+            ReferenceAnalysisStatus status, LocalDateTime createdAt, LocalDateTime updatedAt, List<UUID> categoryIds,
+            boolean promptAvailable, boolean reportAvailable
+    ) {
+        this(referenceAnalysisId, sourceId, title, platform, platformVideoId, status, createdAt, updatedAt,
+                categoryIds, promptAvailable, reportAvailable, null);
+    }
+
     public ReferenceAnalysisHistoryItemResponse(
             UUID referenceAnalysisId, UUID sourceId, String title, String platform, String platformVideoId,
             ReferenceAnalysisStatus status, LocalDateTime createdAt, LocalDateTime updatedAt, List<UUID> categoryIds
@@ -45,7 +56,8 @@ public record ReferenceAnalysisHistoryItemResponse(
                 analysis.getUpdatedAt(),
                 analysis.getCategories().stream().map(category -> category.getCategoryId()).toList(),
                 proArtifactsAvailable,
-                proArtifactsAvailable
+                proArtifactsAvailable,
+                ReferenceSourceMetadataSummary.from(analysis.getSourceMetadata())
         );
     }
 }

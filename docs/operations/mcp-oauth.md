@@ -1,6 +1,8 @@
 # MCP OAuth 운영 준비
 
-M1 인증·연결 관리와 M2 분석·기획 인사이트 조회 4종이 구현되어 있다. M3는 공개 주소·배포 설정·호출 제한·앱별 실제 연결을 준비하는 단계다. 기본 설정은 OFF이며, 이 문서는 운영 SQL 적용이나 배포 승인을 대신하지 않는다.
+M1 인증·연결 관리와 M2 분석·기획 인사이트 조회 4종이 구현되어 있다. 현재 기획 인사이트 조회는 일시 중지하며 MCP 인증·전송이 ON이면 기본으로 `list_reference_analyses`, `get_reference_analysis` 2종만 제공한다. M3는 공개 주소·배포 설정·호출 제한·앱별 실제 연결을 준비하는 단계다. 기본 설정은 OFF이며, 이 문서는 운영 SQL 적용이나 배포 승인을 대신하지 않는다.
+
+`list_reference_analyses`의 선택 `platform`은 `INSTAGRAM`, `YOUTUBE`, `TIKTOK` 중 하나다. 생략하면 전체 플랫폼을 조회하며 `status`, `categoryId`, `sort`, 페이지 조건과 함께 적용한다. HTTP `GET /api/v1/reference-analyses`도 같은 선택 query parameter를 사용한다. 필터는 소유자·공개 계약 제한과 함께 DB 조회 및 전체 개수에 적용된다.
 
 ## 설정과 준비 순서
 
@@ -19,6 +21,7 @@ OAuth 테이블 6개는 backend JDBC 전용이다. SQL은 테이블 생성과 �
 | --- | --- |
 | `MCP_ENABLED` | MCP 전송 활성화. 기본 `false` |
 | `MCP_AUTH_ENABLED` | 위임 인증 활성화. 기본 `false`; 전송 활성화도 필요 |
+| `MCP_IDEATION_READ_ENABLED` | 기획 인사이트 조회 2종 등록. 기본 `false`; `true`로 배포하면 기존 구현으로 복구 |
 | `MCP_ALLOWED_HOSTS` | 전송에서 허용할 Host. 기본값은 로컬 개발 주소 |
 | `MCP_AUTH_ISSUER` | 경로 없는 고정 HTTPS origin |
 | `MCP_AUTH_RESOURCE` | issuer 뒤에 `/mcp`를 붙인 정확한 URI |
@@ -40,6 +43,7 @@ OAuth 테이블 6개는 backend JDBC 전용이다. SQL은 테이블 생성과 �
 | GitHub production Variables | 값 |
 | --- | --- |
 | `MCP_ENABLED`, `MCP_AUTH_ENABLED` | 준비 중 둘 다 `false`; 제한 연결 검증 시작 시 둘 다 `true` |
+| `MCP_IDEATION_READ_ENABLED` | 일시 중지는 `false`; 기획 조회 복구 시에만 `true` |
 | `MCP_ALLOWED_HOSTS` | `mcp.bukae.co.kr` |
 | `MCP_AUTH_ISSUER` | `https://mcp.bukae.co.kr` |
 | `MCP_AUTH_RESOURCE` | `https://mcp.bukae.co.kr/mcp` |
@@ -152,6 +156,8 @@ frontend 빌드 시 `NEXT_PUBLIC_MCP_ENABLED=true`를 설정해야 설정 창의
 MCP token은 기존 웹 API나 연결 관리 API의 로그인 수단이 아니다. 웹 JWT·쿠키도 `/mcp`의 인증 수단이 아니다.
 
 ## 철회와 중지
+
+기획 조회만 중지하려면 `MCP_IDEATION_READ_ENABLED=false`로 배포한다. `tools/list`에서 두 기획 도구가 빠지며 이전 목록을 캐시한 클라이언트의 직접 호출도 unknown tool 오류로 거부한다. 분석 조회 2종·기존 웹 HTTP 기획 기능·저장 데이터·OAuth 연결은 유지한다. `true`로 다시 배포하면 기존 기획 조회 2종이 복구된다. 앱 연결 검증은 현재 2종을 기준으로 하며 아래 과거 M3/DCR의 4종 검증 기록은 복구 시 추가 검증 범위다.
 
 연결 해제는 이후 MCP 요청과 토큰 재발급을 거부한다. 이미 접수된 작업이나 외부 앱에 전달된 결과는 회수하지 않는다. 웹 로그아웃과 MCP 연결 해제는 별개다.
 

@@ -48,7 +48,8 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
                     .validateCanonical(metadata.get("durationSec"));
             response = referenceIntelligenceService.authorizeAfterMetadata(
                     userId, referenceAnalysisId, durationSec, timecodes,
-                    metadata.get("sourceText") instanceof String sourceText ? sourceText : null);
+                    metadata.get("sourceText") instanceof String sourceText ? sourceText : null,
+                    metadata.get("sourceMetadata"));
         } catch (ReferenceDurationContractException exception) {
             response = referenceIntelligenceService.recordFailureOutcome(
                     userId, referenceAnalysisId, ReferenceFailure.DURATION_CONTRACT_INVALID).response();

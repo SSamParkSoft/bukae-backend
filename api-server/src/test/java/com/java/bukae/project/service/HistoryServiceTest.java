@@ -175,6 +175,41 @@ class HistoryServiceTest {
     }
 
     @Test
+    void referenceSourceMetadataUsesSharedSummaryOnlyWhenRequestedAndOmitsLegacySnapshots() throws Exception {
+        UUID owner = UUID.randomUUID(), id = UUID.randomUUID();
+        LocalDateTime now = LocalDateTime.of(2026, 10, 28, 12, 0);
+        var row = mock(CombinedHistoryRowProjection.class);
+        given(row.getItemType()).willReturn("REFERENCE");
+        given(row.getItemId()).willReturn(id);
+        given(row.getReferenceAnalysisId()).willReturn(id);
+        given(row.getReferenceStatus()).willReturn("QUEUED");
+        given(applicationClock.instant()).willReturn(Instant.parse("2026-10-28T03:00:00Z"));
+        var page = PageRequest.of(0, 20);
+        given(projectRepository.findCombinedHistory(owner, null, "NEWEST", null, null, false, now, page))
+                .willReturn(new SliceImpl<>(List.of(row), page, false));
+        String snapshot = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(Map.of(
+                "schemaVersion", "reference-source-metadata.v1", "collectedAt", "2026-10-28T01:00:00Z",
+                "viewCount", 0, "caption", "private-list-text", "comments", Map.of("selection", "LATEST", "items", List.of())));
+        given(row.getReferenceSourceMetadata()).willReturn(snapshot);
+        var service = new HistoryService(projectRepository, projectRetentionFeatureGate, projectHistoryItemMapper,
+                applicationClock, commonReferenceThumbnailAssembler, transactionManager);
+        var included = service.getHistory(owner, null, null, null, null, true, 0, 20);
+        assertThat(included.items().getFirst().reference().sourceMetadata().viewCount()).isZero();
+        var json = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules().valueToTree(included);
+        assertThat(json.at("/items/0/reference/sourceMetadata/viewCount").longValue()).isZero();
+        assertThat(json.at("/items/0/reference/sourceMetadata").has("caption")).isFalse();
+        assertThat(json.at("/items/0/reference/sourceMetadata").has("comments")).isFalse();
+        var excluded = service.getHistory(owner, null, null, null, null, false, 0, 20);
+        assertThat(excluded.items().getFirst().reference().sourceMetadata()).isNull();
+        verify(row, org.mockito.Mockito.times(1)).getReferenceSourceMetadata();
+        given(row.getReferenceSourceMetadata()).willReturn(null);
+        var legacy = service.getHistory(owner, null, null, null, null, true, 0, 20);
+        assertThat(legacy.items().getFirst().reference().sourceMetadata()).isNull();
+        assertThat(new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules().valueToTree(legacy)
+                .at("/items/0/reference").has("sourceMetadata")).isFalse();
+    }
+
+    @Test
     void pendingIdeationHistoryUsesPurePresentationWhileLegacyAndTerminalRowsStayEmpty() {
         UUID userId = UUID.randomUUID();
         UUID completedId = UUID.randomUUID();

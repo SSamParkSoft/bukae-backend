@@ -50,6 +50,7 @@ MCP_TESTS = (
     'com.java.bukae.config.McpConfigTest',
     'com.java.bukae.config.McpSecurityIntegrationTest',
     'com.java.bukae.config.McpResourceSecurityIntegrationTest',
+    'com.java.bukae.config.McpIdeationReadPausedIntegrationTest',
     'com.java.bukae.config.McpRequestLimitFilterTest',
     'com.java.bukae.config.McpPreauthenticationLimitIntegrationTest',
     'com.java.bukae.security.mcp.McpBrowserFlowTest',
@@ -65,6 +66,12 @@ MCP_TESTS = (
     'com.java.bukae.security.mcp.McpCredentialCleanupSchedulerTest',
     *MCP_READ_CONSUMERS,
 )
+# Gradle selects test classes; a package-private sibling can live in another
+# class's Java source. Source validation and path selection use the same owner.
+TEST_SOURCE_OWNERS = {
+    'com.java.bukae.config.McpIdeationReadPausedIntegrationTest':
+        'com.java.bukae.config.McpResourceSecurityIntegrationTest',
+}
 MCP_FILES = {
     'api-server/src/main/java/com/java/bukae/config/McpConfig.java',
     'api-server/src/main/java/com/java/bukae/security/mcp/McpRequestPrincipal.java',
@@ -75,7 +82,7 @@ MCP_FILES = {
     'api-server/src/main/java/com/java/bukae/security/mcp/McpRequestLimitFilter.java',
     # Existing service test edits retain their broader project scope. They are
     # consumers of MCP read adapters, not MCP-exclusive source files.
-    *('api-server/src/test/java/' + name.replace('.', '/') + '.java'
+    *('api-server/src/test/java/' + TEST_SOURCE_OWNERS.get(name, name).replace('.', '/') + '.java'
       for name in MCP_TESTS if name not in MCP_READ_CONSUMERS),
 }
 
@@ -213,7 +220,8 @@ def expected_tests(scope: str) -> tuple[str, ...]:
 
 def validate_manifest(repo: Path, scope: str) -> None:
     for name in expected_tests(scope):
-        path = repo / 'api-server/src/test/java' / (name.replace('.', '/') + '.java')
+        source_owner = TEST_SOURCE_OWNERS.get(name, name)
+        path = repo / 'api-server/src/test/java' / (source_owner.replace('.', '/') + '.java')
         if not path.is_file():
             raise ValueError(f'Expected CI test source missing: {name} ({path})')
 

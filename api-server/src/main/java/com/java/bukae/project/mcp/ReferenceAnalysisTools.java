@@ -3,6 +3,7 @@ package com.java.bukae.project.mcp;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.victools.jsonschema.generator.SchemaGenerator;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
+import com.java.bukae.project.dto.ProjectHistoryPlatform;
 import com.java.bukae.project.service.ReferenceIntelligenceService;
 import io.modelcontextprotocol.server.McpStatelessServerFeatures.SyncToolSpecification;
 import jakarta.validation.Validator;
@@ -23,28 +24,35 @@ public final class ReferenceAnalysisTools {
 
     public List<SyncToolSpecification> specifications() {
         return List.of(support.specification("list_reference_analyses",
-                        "본인 분석 목록. page 기본 0, pageSize 기본 20(1~20). 결과/URL은 get_reference_analysis로 조회합니다.",
+                        "본인 분석 목록. platform 생략 시 전체, 지정 시 INSTAGRAM/YOUTUBE/TIKTOK 중 하나. page 기본 0, pageSize 기본 20(1~20). *_COUNT_DESC 정렬은 해당 수치가 있는 항목만 반환하며 0도 포함합니다. sourceMetadata는 수집 시점 수치 요약이며 실시간 값이 아닙니다. 결과/URL은 get_reference_analysis로 조회합니다.",
                         ListInput.class, this::list),
                 support.specification("get_reference_analysis",
-                        "본인 분석의 공개 상태/실패/결과. sections 생략 시 모든 공개 section. 프롬프트/PDF는 제공하지 않습니다. 크기 초과 section은 명시하며 단독 sections 또는 부캐 웹에서 확인합니다.",
+                        "본인 분석의 공개 상태/실패/결과. sections 생략 시 모든 공개 분석 section. sections=[]로 분석 결과를 생략할 수 있습니다. sourceMetadataSections 생략 시 metrics만, caption/comments 등은 명시 선택합니다. sourceMetadata 수치는 수집 시점 snapshot이며 실시간 값이 아닙니다. 프롬프트/PDF는 제공하지 않습니다. 크기 초과 section은 명시하며 단독 sections 또는 부캐 웹에서 확인합니다.",
                         GetInput.class, this::get));
     }
 
     public enum Section { videoSummary, transcriptSegments, scenes, frameworkStages }
-    public enum Sort { CREATED_AT_DESC, CREATED_AT_ASC }
+    public enum Sort { CREATED_AT_DESC, CREATED_AT_ASC, VIEW_COUNT_DESC, LIKE_COUNT_DESC,
+        COMMENT_COUNT_DESC, SHARE_COUNT_DESC, SAVE_COUNT_DESC }
+    public enum SourceMetadataSection { metrics, title, caption, description, author, hashtags, comments }
     // JPA의 firstResult는 int다. 모든 허용 pageSize에서 page*size가 범위를 넘지 않아야 한다.
     public record ListInput(@Min(0) @Max(Integer.MAX_VALUE / 20) Integer page,
                             @Min(1) @Max(20) Integer pageSize, ReferenceAnalysisStatus status,
-                            @Pattern(regexp = McpReadToolSupport.UUID_PATTERN) String categoryId, Sort sort) { }
+                            @Pattern(regexp = McpReadToolSupport.UUID_PATTERN) String categoryId, Sort sort, ProjectHistoryPlatform platform) { }
     public record GetInput(@NotNull @Pattern(regexp = McpReadToolSupport.UUID_PATTERN) String analysisId,
-                           @Size(min = 1, max = 4) List<@NotNull Section> sections) { }
+                           @Size(max = 4) List<@NotNull Section> sections,
+                           @Size(min = 1, max = 7) List<@NotNull SourceMetadataSection> sourceMetadataSections) {
+        public GetInput(String analysisId, List<Section> sections) {
+            this(analysisId, sections, null);
+        }
+    }
 
     private Map<String, Object> list(UUID owner, ListInput input) {
         int page = input.page() == null ? 0 : input.page();
         int size = input.pageSize() == null ? 20 : input.pageSize();
         var response = service.history(owner, page, size, input.status(),
                 input.sort() == null ? Sort.CREATED_AT_DESC.name() : input.sort().name(),
-                input.categoryId() == null ? null : UUID.fromString(input.categoryId()));
+                input.categoryId() == null ? null : UUID.fromString(input.categoryId()), input.platform());
         var data = support.publicMetadata(response);
         data.put("nextPage", response.hasNext() ? page + 1 : null);
         return support.list(data, false, List.of(),
@@ -55,9 +63,45 @@ public final class ReferenceAnalysisTools {
         var selected = McpReadToolSupport.sections(input.sections(), Section.values());
         var response = service.getIndividual(owner, UUID.fromString(input.analysisId()));
         var result = response.status() == ReferenceAnalysisStatus.COMPLETED ? publicResult(response.result(), selected) : null;
-        return support.detail(support.publicMetadata(response), result, selected,
+        var data = support.publicMetadata(response);
+        // DTO에는 전체 snapshot이 있다. 선택/크기 제한을 거치기 전에 자동 복사되지 않게 분리한다.
+        Object snapshot = data.remove("sourceMetadata");
+        var metadata = snapshot instanceof Map<?, ?> map ? map : null;
+        var metadataSections = input.sourceMetadataSections() == null ? List.of("metrics")
+                : McpReadToolSupport.sections(input.sourceMetadataSections(), SourceMetadataSection.values());
+        return support.detail(data, result, selected,
                 Arrays.stream(Section.values()).map(Enum::name).toList(),
-                "누락된 section은 get_reference_analysis에서 같은 analysisId와 sections=[section]로 조회합니다. 단일 section도 제한을 넘으면 부캐 웹 상세에서 확인하세요.");
+                "누락된 분석은 같은 analysisId와 sections=[section], 원본 metadata는 sourceMetadataSections=[section]로 선택하세요. 다른 분석 section을 줄여 재시도하고 단일 항목도 제한을 넘으면 부캐 웹 상세에서 확인하세요.",
+                metadataProvenance(metadata), metadataGroups(metadata), metadataSections);
+    }
+
+    private Map<String, Object> metadataProvenance(Map<?, ?> metadata) {
+        var provenance = new LinkedHashMap<String, Object>();
+        if (metadata != null) for (String field : List.of("schemaVersion", "collectedAt", "publishedAt")) {
+            if (metadata.get(field) != null) provenance.put(field, metadata.get(field));
+        }
+        return provenance;
+    }
+
+    private Map<String, Map<String, Object>> metadataGroups(Map<?, ?> metadata) {
+        var groups = new LinkedHashMap<String, Map<String, Object>>();
+        if (metadata == null) return groups;
+        // 공개 typed DTO 변환 결과만 사용한다. 정규화/개인정보 검증은 공용 DTO 경계가 담당한다.
+        for (var section : SourceMetadataSection.values()) {
+            String name = section.name();
+            var fields = new LinkedHashMap<String, Object>();
+            var keys = section == SourceMetadataSection.metrics
+                    ? List.of("viewCount", "likeCount", "commentCount", "shareCount", "saveCount", "viewCountSource")
+                    : List.of(name);
+            for (String key : keys) if (metadata.get(key) != null) fields.put(key, metadata.get(key));
+            if (metadata.get("truncatedFields") instanceof List<?> truncated) {
+                var selectedTruncated = truncated.stream().filter(field -> field instanceof String text
+                        && (text.equals(name) || text.startsWith(name + ".") || text.startsWith(name + "["))).toList();
+                if (!selectedTruncated.isEmpty()) fields.put("truncatedFields", selectedTruncated);
+            }
+            if (!fields.isEmpty()) groups.put(name, fields);
+        }
+        return groups;
     }
 
     private Map<String, Object> publicResult(Map<String, Object> raw, List<String> selected) {

@@ -32,6 +32,9 @@ class ApiCiSelectionTest(unittest.TestCase):
         command = ci.gradle_command('mcp')
         self.assertNotIn('postgresTest', command)
         self.assertIn('com.java.bukae.config.McpConfigTest', command)
+        self.assertIn('com.java.bukae.config.McpIdeationReadPausedIntegrationTest', command)
+        self.assertNotIn('api-server/src/test/java/com/java/bukae/config/McpIdeationReadPausedIntegrationTest.java',
+                         ci.MCP_FILES)
         self.assertIn('com.java.bukae.project.mcp.McpProtocolTest', command)
         self.assertEqual(command[-1], 'bootJar')
 
@@ -230,6 +233,11 @@ class ApiCiSelectionTest(unittest.TestCase):
                 f'<testsuite name="{name}" tests="0" skipped="0" time="0"/>')
             with self.assertRaisesRegex(ValueError, 'Expected CI test results missing'):
                 ci.test_results(repo, 'mcp')
+
+    def test_real_repository_manifests_resolve_shared_source_test_classes(self):
+        for scope in ('mcp', 'mcp-db', 'mcp-browser', 'project+mcp', 'project+mcp-browser'):
+            with self.subTest(scope=scope):
+                ci.validate_manifest(ci.ROOT, scope)
 
     def test_mcp_results_report_counts_and_class_names(self):
         with tempfile.TemporaryDirectory() as directory:

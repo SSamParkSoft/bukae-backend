@@ -44,7 +44,7 @@ class ReferenceTemporalActivitiesTest {
         UUID sourceId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
         when(referenceIntelligenceService.authorizeAfterMetadata(
-                eq(userId), eq(referenceAnalysisId), eq(BigDecimal.valueOf(120).setScale(3)), eq(List.of()), eq(sourceText)))
+                eq(userId), eq(referenceAnalysisId), eq(BigDecimal.valueOf(120).setScale(3)), eq(List.of()), eq(sourceText), eq(null)))
                 .thenReturn(response(referenceAnalysisId, sourceId, ReferenceAnalysisStatus.ANALYZING));
 
         Map<String, Object> metadata = new java.util.LinkedHashMap<>();
@@ -60,10 +60,23 @@ class ReferenceTemporalActivitiesTest {
                 "timecodes", List.of()));
 
         verify(referenceIntelligenceService).authorizeAfterMetadata(
-                userId, referenceAnalysisId, BigDecimal.valueOf(120).setScale(3), List.of(), sourceText);
+                userId, referenceAnalysisId, BigDecimal.valueOf(120).setScale(3), List.of(), sourceText, null);
         assertThat(ack.schemaVersion()).isEqualTo(ReferenceIntelligenceTemporalContract.AUTHORIZATION_ACK_VERSION);
         assertThat(ack.status()).isEqualTo("AUTHORIZED");
         assertThat(ack.accessStatus()).isEqualTo("ADMITTED");
+    }
+
+    @Test
+    void authorizeActivityForwardsOptionalSnapshotToExistingAuthorizationBoundary() {
+        var activities = new ReferenceAnalysisTemporalActivitiesImpl(referenceIntelligenceService);
+        UUID id = UUID.randomUUID(), source = UUID.randomUUID(), owner = UUID.randomUUID();
+        var snapshot = Map.of("schemaVersion", "reference-source-metadata.v1", "collectedAt", "2026-10-27T01:00:00Z", "viewCount", 0);
+        when(referenceIntelligenceService.authorizeAfterMetadata(owner, id, new BigDecimal("120.000"), List.of(), null, snapshot))
+                .thenReturn(response(id, source, ReferenceAnalysisStatus.ANALYZING));
+        activities.authorizeReferenceAnalysis(Map.of("schemaVersion", ReferenceIntelligenceTemporalContract.AUTHORIZATION_PAYLOAD_VERSION,
+                "referenceAnalysisId", id, "sourceId", source, "userId", owner, "stage", "AUTHORIZATION",
+                "metadata", Map.of("durationSec", 120, "sourceMetadata", snapshot), "timecodes", List.of()));
+        verify(referenceIntelligenceService).authorizeAfterMetadata(owner, id, new BigDecimal("120.000"), List.of(), null, snapshot);
     }
 
     @Test
@@ -84,7 +97,7 @@ class ReferenceTemporalActivitiesTest {
                 "stage", "AUTHORIZATION", "metadata", Map.of("durationSec", 181.0d), "timecodes", List.of()));
 
         verify(referenceIntelligenceService, never()).authorizeAfterMetadata(
-                eq(userId), eq(referenceAnalysisId), eq(new BigDecimal("181.000")), eq(List.of()), eq(null));
+                eq(userId), eq(referenceAnalysisId), eq(new BigDecimal("181.000")), eq(List.of()), eq(null), eq(null));
         assertThat(ack.status()).isEqualTo("TERMINAL");
         assertThat(ack.accessStatus()).isEqualTo("TERMINAL");
     }

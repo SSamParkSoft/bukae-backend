@@ -15,6 +15,7 @@ import com.java.bukae.project.ReferenceAnalysisV3Fixture;
 import com.java.bukae.project.entity.ReferenceAnalysis;
 import com.java.bukae.project.ReferenceAnalysisV2Fixture;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
+import com.java.bukae.project.dto.ProjectHistoryPlatform;
 import com.java.bukae.project.entity.ReferenceCleanupStatus;
 import com.java.bukae.project.entity.ReferenceCleanupTrigger;
 import com.java.bukae.project.entity.ReferenceFailure;
@@ -203,16 +204,18 @@ class ReferenceIntelligenceServiceTest {
                 userId,
                 null,
                 null,
+                null,
                 PageRequest.of(0, 20)))
                 .willReturn(new PageImpl<>(List.of(completed, queued), PageRequest.of(0, 20), 2));
 
-        var response = service.history(userId, 0, 20, null, "CREATED_AT_DESC", null);
+        var response = service.history(userId, 0, 20, null, "CREATED_AT_DESC", null, null);
 
         assertThat(response.totalElements()).isEqualTo(2);
         assertThat(response.items()).extracting(ReferenceAnalysisHistoryItemResponse::status)
                 .containsExactly(ReferenceAnalysisStatus.COMPLETED, ReferenceAnalysisStatus.QUEUED);
         verify(referenceAnalysisRepository).findHistoryCreatedAtDesc(
                 userId,
+                null,
                 null,
                 null,
                 PageRequest.of(0, 20));
@@ -279,12 +282,12 @@ class ReferenceIntelligenceServiceTest {
         ReflectionTestUtils.setField(allowed, "referenceAnalysisId", allowedId);
         ReflectionTestUtils.setField(gated, "referenceAnalysisId", gatedId);
         PageRequest page = PageRequest.of(1, 2);
-        given(referenceAnalysisRepository.findHistoryCreatedAtAsc(owner, "COMPLETED", categoryId, page))
+        given(referenceAnalysisRepository.findHistoryCreatedAtAsc(owner, "COMPLETED", categoryId, "YOUTUBE", page))
                 .willReturn(new PageImpl<>(List.of(allowed, gated), page, 5));
         given(planAccessService.canUseProResource(owner, PlanResourceType.REFERENCE_ANALYSIS, allowedId)).willReturn(true);
         given(planAccessService.canUseProResource(owner, PlanResourceType.REFERENCE_ANALYSIS, gatedId)).willReturn(false);
 
-        var response = service.history(owner, 1, 2, ReferenceAnalysisStatus.COMPLETED, "CREATED_AT_ASC", categoryId);
+        var response = service.history(owner, 1, 2, ReferenceAnalysisStatus.COMPLETED, "CREATED_AT_ASC", categoryId, ProjectHistoryPlatform.YOUTUBE);
 
         assertThat(response.items()).extracting(ReferenceAnalysisHistoryItemResponse::referenceAnalysisId)
                 .containsExactly(allowedId, gatedId);
@@ -297,7 +300,7 @@ class ReferenceIntelligenceServiceTest {
         assertThat(response.totalElements()).isEqualTo(5);
         assertThat(response.hasNext()).isTrue();
         assertThat(response.hasPrevious()).isTrue();
-        verify(referenceAnalysisRepository).findHistoryCreatedAtAsc(owner, "COMPLETED", categoryId, page);
+        verify(referenceAnalysisRepository).findHistoryCreatedAtAsc(owner, "COMPLETED", categoryId, "YOUTUBE", page);
         verify(planAccessService).canUseProResource(owner, PlanResourceType.REFERENCE_ANALYSIS, allowedId);
         verify(planAccessService).canUseProResource(owner, PlanResourceType.REFERENCE_ANALYSIS, gatedId);
         verifyNoMoreInteractions(referenceAnalysisRepository, planAccessService);
@@ -373,6 +376,53 @@ class ReferenceIntelligenceServiceTest {
                 Map.of("startTimeSec", 0, "endTimeSec", 10)));
         verify(planAccessService).requireAdmitted(userId, analysisId);
         assertThat(analysis.getStatus()).isEqualTo(ReferenceAnalysisStatus.ANALYZING);
+    }
+
+    @Test
+    void sourceSnapshotPersistsOnceAndCannotRefreshThroughReplayOrTerminalCallbacks() {
+        UUID owner = UUID.randomUUID(), id = UUID.randomUUID();
+        var analysis = ReferenceAnalysis.create(owner, UUID.randomUUID(), "https://youtu.be/video", "YOUTUBE", "video",
+                "User title", null, "snapshot-key", Set.of());
+        given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserIdForUpdate(id, owner)).willReturn(Optional.of(analysis));
+        given(referenceAnalysisRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        var snapshot = Map.of("schemaVersion", "reference-source-metadata.v1", "collectedAt", "2026-10-27T01:00:00Z",
+                "viewCount", 0, "title", "Provider title", "raw", "private");
+        var response = service.authorizeAfterMetadata(owner, id, new java.math.BigDecimal("120"), List.of(), null, snapshot);
+        assertThat(response.sourceMetadata().viewCount()).isZero();
+        assertThat(response.sourceMetadata().title()).isEqualTo("Provider title");
+        assertThat(response.title()).isEqualTo("User title");
+        assertThat(analysis.getSourceMetadata()).doesNotContainKey("raw");
+        service.authorizeAfterMetadata(owner, id, new java.math.BigDecimal("120"), List.of(), null, Map.of());
+        assertThat(analysis.getSourceMetadata()).containsEntry("viewCount", 0L);
+        analysis.fail(ReferenceFailure.INTERNAL);
+        service.authorizeAfterMetadata(owner, id, new java.math.BigDecimal("120"), List.of(), null, Map.of());
+        assertThat(analysis.getSourceMetadata()).containsEntry("viewCount", 0L);
+        assertThat(analysis.getStatus()).isEqualTo(ReferenceAnalysisStatus.FAILED);
+    }
+
+    @Test
+    void malformedOptionalSnapshotDoesNotFailCoreAuthorization() {
+        UUID owner = UUID.randomUUID(), id = UUID.randomUUID();
+        var analysis = ReferenceAnalysis.create(owner, UUID.randomUUID(), "https://youtu.be/video", "YOUTUBE", "video",
+                null, null, "bad-snapshot-key", Set.of());
+        given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserIdForUpdate(id, owner)).willReturn(Optional.of(analysis));
+        given(referenceAnalysisRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        var response = service.authorizeAfterMetadata(owner, id, new java.math.BigDecimal("120"), List.of(), null, "malformed");
+        assertThat(response.status()).isEqualTo(ReferenceAnalysisStatus.ANALYZING);
+        assertThat(response.sourceMetadata()).isNull();
+    }
+
+    @Test
+    void metricSortUsesSharedDatabaseQueryBeforePagination() {
+        UUID owner = UUID.randomUUID(), category = UUID.randomUUID();
+        var page = org.springframework.data.domain.PageRequest.of(1, 20);
+        for (var entry : Map.of("VIEW_COUNT_DESC", "viewCount", "LIKE_COUNT_DESC", "likeCount",
+                "COMMENT_COUNT_DESC", "commentCount", "SHARE_COUNT_DESC", "shareCount", "SAVE_COUNT_DESC", "saveCount").entrySet()) {
+            given(referenceAnalysisRepository.findHistoryMetricDesc(owner, "QUEUED", category, "YOUTUBE", entry.getValue(), page))
+                    .willReturn(new org.springframework.data.domain.PageImpl<>(List.of(), page, 0));
+            service.history(owner, 1, 99, ReferenceAnalysisStatus.QUEUED, entry.getKey(), category, ProjectHistoryPlatform.YOUTUBE);
+            verify(referenceAnalysisRepository).findHistoryMetricDesc(owner, "QUEUED", category, "YOUTUBE", entry.getValue(), page);
+        }
     }
 
     @Test

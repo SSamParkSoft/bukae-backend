@@ -217,7 +217,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
         entityManager.clear();
 
         Page<ReferenceAnalysis> history = referenceAnalysisRepository.findHistoryCreatedAtDesc(
-                userId, null, null, PageRequest.of(0, 20));
+                userId, null, null, null, PageRequest.of(0, 20));
         assertThat(history.getTotalElements()).isEqualTo(2);
         assertThat(history.getContent())
                 .extracting(ReferenceAnalysis::getReferenceAnalysisId)
@@ -259,7 +259,7 @@ class CombinedHistoryQueryRepositoryPostgresTest {
         entityManager.clear();
 
         Page<ReferenceAnalysis> history = referenceAnalysisRepository.findHistoryCreatedAtDesc(
-                userId, null, null, PageRequest.of(0, 20));
+                userId, null, null, null, PageRequest.of(0, 20));
         assertThat(history.getTotalElements()).isEqualTo(2);
         assertThat(history.getContent())
                 .extracting(ReferenceAnalysis::getReferenceAnalysisId)
@@ -306,13 +306,13 @@ class CombinedHistoryQueryRepositoryPostgresTest {
         entityManager.clear();
 
         Page<ReferenceAnalysis> ascPage0 = referenceAnalysisRepository.findHistoryCreatedAtAsc(
-                userId, null, null, PageRequest.of(0, 3, Sort.unsorted()));
+                userId, null, null, null, PageRequest.of(0, 3, Sort.unsorted()));
         Page<ReferenceAnalysis> ascPage1 = referenceAnalysisRepository.findHistoryCreatedAtAsc(
-                userId, null, null, PageRequest.of(1, 3, Sort.unsorted()));
+                userId, null, null, null, PageRequest.of(1, 3, Sort.unsorted()));
         Page<ReferenceAnalysis> descPage0 = referenceAnalysisRepository.findHistoryCreatedAtDesc(
-                userId, null, null, PageRequest.of(0, 3, Sort.unsorted()));
+                userId, null, null, null, PageRequest.of(0, 3, Sort.unsorted()));
         Page<ReferenceAnalysis> descPage1 = referenceAnalysisRepository.findHistoryCreatedAtDesc(
-                userId, null, null, PageRequest.of(1, 3, Sort.unsorted()));
+                userId, null, null, null, PageRequest.of(1, 3, Sort.unsorted()));
 
         assertThat(ascPage0.getTotalElements()).isEqualTo(6);
         assertThat(ascPage1.getTotalElements()).isEqualTo(6);
@@ -337,13 +337,72 @@ class CombinedHistoryQueryRepositoryPostgresTest {
         assertThat(descIds).containsExactly(later, id1, id2, id3, id4, earlier).doesNotHaveDuplicates();
 
         Page<ReferenceAnalysis> completedOnly = referenceAnalysisRepository.findHistoryCreatedAtAsc(
-                userId, "COMPLETED", null, PageRequest.of(0, 20, Sort.unsorted()));
+                userId, "COMPLETED", null, null, PageRequest.of(0, 20, Sort.unsorted()));
         assertThat(completedOnly.getTotalElements()).isEqualTo(6);
         Page<ReferenceAnalysis> categoryFiltered = referenceAnalysisRepository.findHistoryCreatedAtAsc(
-                userId, null, category.getCategoryId(), PageRequest.of(0, 20, Sort.unsorted()));
+                userId, null, category.getCategoryId(), null, PageRequest.of(0, 20, Sort.unsorted()));
         assertThat(categoryFiltered.getTotalElements()).isEqualTo(1);
         assertThat(categoryFiltered.getContent()).extracting(ReferenceAnalysis::getReferenceAnalysisId)
                 .containsExactly(id1);
+    }
+
+    @Test
+    void nativeHistoryPlatformFilter_preservesCountsPagesOwnershipAndAdmissionInBothDirections() {
+        UUID owner = persistUser(), otherOwner = persistUser();
+        ReferenceCategory category = persistCategory(owner, "platform");
+        ReferenceCategory secondCategory = persistCategory(owner, "platform-second");
+        LocalDateTime time = LocalDateTime.of(2026, 10, 27, 12, 0);
+        List<UUID> expected = new ArrayList<>();
+        for (int index = 0; index < 3; index++) {
+            UUID id = UUID.randomUUID();
+            persistCompletedV3(owner, id, time.plusMinutes(index), Set.of(category, secondCategory));
+            expected.add(id);
+        }
+        // Competing rows must be excluded before LIMIT and COUNT, including legacy contracts.
+        UUID instagram = UUID.randomUUID(), tiktok = UUID.randomUUID(), uncategorized = UUID.randomUUID();
+        UUID queued = UUID.randomUUID(), legacy = UUID.randomUUID(), invalidPayload = UUID.randomUUID();
+        for (UUID id : List.of(instagram, tiktok, queued, legacy, invalidPayload)) {
+            persistCompletedV3(owner, id, time.plusMinutes(5), Set.of(category));
+        }
+        persistCompletedV3(owner, uncategorized, time.plusMinutes(5), Set.of());
+        persistCompletedV3(otherOwner, UUID.randomUUID(), time.plusMinutes(5), Set.of());
+        entityManager.createNativeQuery("UPDATE reference_analyses SET platform = 'INSTAGRAM' WHERE reference_analysis_id = :id")
+                .setParameter("id", instagram).executeUpdate();
+        entityManager.createNativeQuery("UPDATE reference_analyses SET platform = 'TIKTOK' WHERE reference_analysis_id = :id")
+                .setParameter("id", tiktok).executeUpdate();
+        entityManager.createNativeQuery("UPDATE reference_analyses SET status = 'QUEUED' WHERE reference_analysis_id = :id")
+                .setParameter("id", queued).executeUpdate();
+        entityManager.createNativeQuery("UPDATE reference_analyses SET contract_version = 'reference_analysis.v2' WHERE reference_analysis_id = :id")
+                .setParameter("id", legacy).executeUpdate();
+        entityManager.createNativeQuery("UPDATE reference_analyses SET result_payload = '{\"schemaVersion\":\"reference_analysis.v2\"}'::jsonb WHERE reference_analysis_id = :id")
+                .setParameter("id", invalidPayload).executeUpdate();
+        entityManager.clear();
+        for (boolean ascending : List.of(true, false)) {
+            List<UUID> actual = new ArrayList<>();
+            for (int page = 0; page < 2; page++) {
+                var request = PageRequest.of(page, 2);
+                var result = ascending
+                        ? referenceAnalysisRepository.findHistoryCreatedAtAsc(owner, "COMPLETED", category.getCategoryId(), "YOUTUBE", request)
+                        : referenceAnalysisRepository.findHistoryCreatedAtDesc(owner, "COMPLETED", category.getCategoryId(), "YOUTUBE", request);
+                assertThat(result.getTotalElements()).isEqualTo(3);
+                assertThat(result.getTotalPages()).isEqualTo(2);
+                assertThat(result.hasNext()).isEqualTo(page == 0);
+                actual.addAll(result.getContent().stream().map(ReferenceAnalysis::getReferenceAnalysisId).toList());
+            }
+            assertThat(actual).containsExactlyElementsOf(ascending ? expected : expected.reversed());
+        }
+        for (String platform : List.of("INSTAGRAM", "TIKTOK")) {
+            var result = referenceAnalysisRepository.findHistoryCreatedAtDesc(owner, null, null, platform, PageRequest.of(0, 1));
+            assertThat(result.getTotalElements()).isEqualTo(1);
+            assertThat(result.getContent()).extracting(ReferenceAnalysis::getPlatform).containsExactly(platform);
+        }
+        var empty = referenceAnalysisRepository.findHistoryCreatedAtAsc(otherOwner, null, null, "INSTAGRAM", PageRequest.of(0, 1));
+        assertThat(empty.getTotalElements()).isZero();
+        assertThat(empty.getContent()).isEmpty();
+        var unfiltered = referenceAnalysisRepository.findHistoryCreatedAtAsc(owner, null, null, null, PageRequest.of(0, 2));
+        assertThat(unfiltered.getTotalElements()).isEqualTo(7);
+        var youtube = referenceAnalysisRepository.findHistoryCreatedAtAsc(owner, null, null, "YOUTUBE", PageRequest.of(0, 2));
+        assertThat(youtube.getTotalElements()).isEqualTo(5);
     }
 
     private void persistCompletedV3(
@@ -862,6 +921,31 @@ class CombinedHistoryQueryRepositoryPostgresTest {
             assertThat(row.getCommonPresentationSourceIds()).containsExactly(valid.getSourceId());
             assertThat(row.getCommonPresentationReferenceAnalysisIds()).containsExactly(valid.getReferenceAnalysisId());
         });
+    }
+
+    @Test
+    void sourceMetadataProjectionIsAvailableInFastHydrationAndFilteredFallback() throws Exception {
+        UUID owner = persistUser();
+        var withSnapshot = completed(owner, "snapshot-projection", ReferenceAnalysisV3Fixture.result());
+        withSnapshot.attachSourceMetadata(java.util.Map.of("schemaVersion", "reference-source-metadata.v1",
+                "collectedAt", "2026-10-28T01:00:00Z", "viewCount", 0, "caption", "source caption"));
+        var old = completed(owner, "snapshot-absent", ReferenceAnalysisV3Fixture.result());
+        entityManager.persist(withSnapshot);
+        entityManager.persist(old);
+        entityManager.flush();
+        entityManager.clear();
+        for (String platform : new String[]{null, "YOUTUBE"}) {
+            var rows = platform == null
+                    ? projectRepository.hydrateReferenceHistory(owner, List.of(withSnapshot.getReferenceAnalysisId(), old.getReferenceAnalysisId()), false)
+                    : findCombinedHistory(owner, platform, "NEWEST", false,
+                            LocalDateTime.of(2026, 10, 28, 0, 0), PageRequest.of(0, 20)).getContent();
+            assertThat(rows).hasSize(2);
+            var snapshotRow = rows.stream().filter(row -> withSnapshot.getReferenceAnalysisId().equals(row.getReferenceAnalysisId())).findFirst().orElseThrow();
+            var summary = com.java.bukae.project.dto.response.ReferenceSourceMetadataSummary.fromJson(snapshotRow.getReferenceSourceMetadata());
+            assertThat(summary.viewCount()).isZero();
+            assertThat(rows.stream().filter(row -> old.getReferenceAnalysisId().equals(row.getReferenceAnalysisId())).findFirst().orElseThrow()
+                    .getReferenceSourceMetadata()).isNull();
+        }
     }
 
     @Test
