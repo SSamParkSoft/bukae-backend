@@ -285,6 +285,16 @@ class ReferenceIntelligenceMigrationPostgresTest {
                 }
             }).isInstanceOf(SQLException.class);
 
+            // Current entity validation needs every additive column, while retained historical rows stay unbackfilled.
+            try (var statement = connection.createStatement()) {
+                statement.execute(Files.readString(Path.of("../ops/database/2026-10-27-reference-source-metadata.sql")));
+                try (var result = statement.executeQuery(
+                        "SELECT source_id, source_metadata FROM reference_analyses WHERE reference_analysis_id='" + analysisId + "'")) {
+                    assertThat(result.next()).isTrue();
+                    assertThat(result.getObject("source_id", UUID.class)).isEqualTo(sourceId);
+                    assertThat(result.getObject("source_metadata")).isNull();
+                }
+            }
             validateReferenceAnalysisHibernateSchema();
         }
     }
