@@ -379,6 +379,53 @@ class ReferenceIntelligenceServiceTest {
     }
 
     @Test
+    void sourceSnapshotPersistsOnceAndCannotRefreshThroughReplayOrTerminalCallbacks() {
+        UUID owner = UUID.randomUUID(), id = UUID.randomUUID();
+        var analysis = ReferenceAnalysis.create(owner, UUID.randomUUID(), "https://youtu.be/video", "YOUTUBE", "video",
+                "User title", null, "snapshot-key", Set.of());
+        given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserIdForUpdate(id, owner)).willReturn(Optional.of(analysis));
+        given(referenceAnalysisRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        var snapshot = Map.of("schemaVersion", "reference-source-metadata.v1", "collectedAt", "2026-10-27T01:00:00Z",
+                "viewCount", 0, "title", "Provider title", "raw", "private");
+        var response = service.authorizeAfterMetadata(owner, id, new java.math.BigDecimal("120"), List.of(), null, snapshot);
+        assertThat(response.sourceMetadata().viewCount()).isZero();
+        assertThat(response.sourceMetadata().title()).isEqualTo("Provider title");
+        assertThat(response.title()).isEqualTo("User title");
+        assertThat(analysis.getSourceMetadata()).doesNotContainKey("raw");
+        service.authorizeAfterMetadata(owner, id, new java.math.BigDecimal("120"), List.of(), null, Map.of());
+        assertThat(analysis.getSourceMetadata()).containsEntry("viewCount", 0L);
+        analysis.fail(ReferenceFailure.INTERNAL);
+        service.authorizeAfterMetadata(owner, id, new java.math.BigDecimal("120"), List.of(), null, Map.of());
+        assertThat(analysis.getSourceMetadata()).containsEntry("viewCount", 0L);
+        assertThat(analysis.getStatus()).isEqualTo(ReferenceAnalysisStatus.FAILED);
+    }
+
+    @Test
+    void malformedOptionalSnapshotDoesNotFailCoreAuthorization() {
+        UUID owner = UUID.randomUUID(), id = UUID.randomUUID();
+        var analysis = ReferenceAnalysis.create(owner, UUID.randomUUID(), "https://youtu.be/video", "YOUTUBE", "video",
+                null, null, "bad-snapshot-key", Set.of());
+        given(referenceAnalysisRepository.findByReferenceAnalysisIdAndUserIdForUpdate(id, owner)).willReturn(Optional.of(analysis));
+        given(referenceAnalysisRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        var response = service.authorizeAfterMetadata(owner, id, new java.math.BigDecimal("120"), List.of(), null, "malformed");
+        assertThat(response.status()).isEqualTo(ReferenceAnalysisStatus.ANALYZING);
+        assertThat(response.sourceMetadata()).isNull();
+    }
+
+    @Test
+    void metricSortUsesSharedDatabaseQueryBeforePagination() {
+        UUID owner = UUID.randomUUID(), category = UUID.randomUUID();
+        var page = org.springframework.data.domain.PageRequest.of(1, 20);
+        for (var entry : Map.of("VIEW_COUNT_DESC", "viewCount", "LIKE_COUNT_DESC", "likeCount",
+                "COMMENT_COUNT_DESC", "commentCount", "SHARE_COUNT_DESC", "shareCount", "SAVE_COUNT_DESC", "saveCount").entrySet()) {
+            given(referenceAnalysisRepository.findHistoryMetricDesc(owner, "QUEUED", category, "YOUTUBE", entry.getValue(), page))
+                    .willReturn(new org.springframework.data.domain.PageImpl<>(List.of(), page, 0));
+            service.history(owner, 1, 99, ReferenceAnalysisStatus.QUEUED, entry.getKey(), category, ProjectHistoryPlatform.YOUTUBE);
+            verify(referenceAnalysisRepository).findHistoryMetricDesc(owner, "QUEUED", category, "YOUTUBE", entry.getValue(), page);
+        }
+    }
+
+    @Test
     void metadataTitleUsesFirstNonblankLineAndPreservesUserTitle() {
         UUID userId = UUID.randomUUID();
         UUID analysisId = UUID.randomUUID();

@@ -153,7 +153,19 @@ public class ReferenceIntelligenceService {
                 ? Sort.Direction.ASC
                 : Sort.Direction.DESC;
         PageRequest pageRequest = PageRequest.of(normalizedPage, normalizedSize, Sort.unsorted());
-        Page<ReferenceAnalysis> result = direction == Sort.Direction.ASC
+        String metric = switch (sort == null ? "" : sort.toUpperCase(java.util.Locale.ROOT)) {
+            case "VIEW_COUNT_DESC" -> "viewCount";
+            case "LIKE_COUNT_DESC" -> "likeCount";
+            case "COMMENT_COUNT_DESC" -> "commentCount";
+            case "SHARE_COUNT_DESC" -> "shareCount";
+            case "SAVE_COUNT_DESC" -> "saveCount";
+            default -> null;
+        };
+        Page<ReferenceAnalysis> result = metric != null
+                ? referenceAnalysisRepository.findHistoryMetricDesc(userId,
+                        status == null ? null : status.name(), categoryId,
+                        platform == null ? null : platform.name(), metric, pageRequest)
+                : direction == Sort.Direction.ASC
                 ? referenceAnalysisRepository.findHistoryCreatedAtAsc(
                         userId,
                         status == null ? null : status.name(),
@@ -320,6 +332,14 @@ public class ReferenceIntelligenceService {
             List<Map<String, Object>> timecodes,
             String sourceText
     ) {
+        return authorizeAfterMetadata(userId, referenceAnalysisId, durationSec, timecodes, sourceText, null);
+    }
+
+    @Transactional(timeout = PersistenceTimeBudget.TRANSACTION_TIMEOUT_SECONDS)
+    public ReferenceAnalysisResponse authorizeAfterMetadata(
+            UUID userId, UUID referenceAnalysisId, BigDecimal durationSec,
+            List<Map<String, Object>> timecodes, String sourceText, Object sourceMetadata
+    ) {
         persistenceTimeBudget.apply();
         accountLifecycleFence.requireActiveForAccountMutation(userId);
         ReferenceAnalysis analysis = ownedIndividualForUpdate(userId, referenceAnalysisId);
@@ -335,6 +355,7 @@ public class ReferenceIntelligenceService {
         validateDurationAndTimecodes(durationSec, timecodes);
         analysis.authorizeMetadata(durationSec, timecodes);
         analysis.fillTitleFromSourceText(sourceText);
+        analysis.attachSourceMetadata(ReferenceSourceMetadataNormalizer.normalize(sourceMetadata));
         return response(referenceAnalysisRepository.save(analysis));
     }
 

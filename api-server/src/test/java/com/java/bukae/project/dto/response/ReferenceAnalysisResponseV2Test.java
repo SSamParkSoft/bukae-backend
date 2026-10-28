@@ -85,6 +85,24 @@ class ReferenceAnalysisResponseV2Test {
         assertThat(response.result()).isNull();
     }
 
+    @Test
+    void sourceMetadataWireProjectionOmitsAbsentFieldsAndKeepsListSummarySmall() throws Exception {
+        var analysis = completed(ReferenceAnalysisV3Fixture.result(), 1.5d);
+        var json = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
+        assertThat(json.valueToTree(ReferenceAnalysisResponse.from(analysis)).has("sourceMetadata")).isFalse();
+        assertThat(json.valueToTree(ReferenceAnalysisHistoryItemResponse.from(analysis)).has("sourceMetadata")).isFalse();
+        analysis.attachSourceMetadata(java.util.Map.of("schemaVersion", "reference-source-metadata.v1",
+                "collectedAt", "2026-10-27T01:00:00Z", "viewCount", 0, "caption", "Provider caption"));
+        var detail = json.valueToTree(ReferenceAnalysisResponse.from(analysis)).get("sourceMetadata");
+        assertThat(detail.get("viewCount").longValue()).isZero();
+        assertThat(detail.get("caption").textValue()).isEqualTo("Provider caption");
+        assertThat(detail.has("likeCount")).isFalse();
+        var summary = json.valueToTree(ReferenceAnalysisHistoryItemResponse.from(analysis)).get("sourceMetadata");
+        assertThat(summary.get("viewCount").longValue()).isZero();
+        assertThat(summary.has("caption")).isFalse();
+        assertThat(summary.has("comments")).isFalse();
+    }
+
     private ReferenceAnalysis completed(java.util.Map<String, Object> result, double durationSec) {
         ReferenceAnalysis analysis = ReferenceAnalysis.create(
                 UUID.randomUUID(), UUID.randomUUID(), "https://youtu.be/reference", "YOUTUBE", "reference",

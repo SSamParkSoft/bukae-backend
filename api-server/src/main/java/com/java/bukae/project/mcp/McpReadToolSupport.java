@@ -42,7 +42,9 @@ final class McpReadToolSupport {
         ObjectNode schema = generator.generateSchema(input);
         schema.put("additionalProperties", false);
         rejectAdvertisedNulls(schema);
-        if (schema.path("properties").path("sections") instanceof ObjectNode sections) sections.put("uniqueItems", true);
+        for (String field : List.of("sections", "sourceMetadataSections")) {
+            if (schema.path("properties").path(field) instanceof ObjectNode sections) sections.put("uniqueItems", true);
+        }
         return SyncToolSpecification.builder().tool(McpSchema.Tool.builder(name, mapper.convertValue(schema, MAP))
                 .description(description)
                 .annotations(McpSchema.ToolAnnotations.builder().readOnlyHint(true)
@@ -61,10 +63,12 @@ final class McpReadToolSupport {
                             if (raw == null || !raw.isObject() || containsNull(raw)) throw new IllegalArgumentException();
                             parsed = strictMapper.treeToValue(raw, input);
                             if (!validator.validate(parsed).isEmpty()) throw new IllegalArgumentException();
-                            if (raw.path("sections").isArray()) {
-                                var seen = new HashSet<JsonNode>();
-                                for (JsonNode section : raw.path("sections")) {
-                                    if (!seen.add(section)) throw new IllegalArgumentException();
+                            for (String field : List.of("sections", "sourceMetadataSections")) {
+                                if (raw.path(field).isArray()) {
+                                    var seen = new HashSet<JsonNode>();
+                                    for (JsonNode section : raw.path(field)) {
+                                        if (!seen.add(section)) throw new IllegalArgumentException();
+                                    }
                                 }
                             }
                         } catch (Exception invalidInput) {
@@ -129,24 +133,68 @@ final class McpReadToolSupport {
 
     Map<String, Object> detail(Map<String, Object> data, Map<String, Object> available,
                                List<String> selected, List<String> all, String next) {
+        return detail(data, available, selected, all, next, Map.of(), Map.of(), List.of());
+    }
+
+    Map<String, Object> detail(Map<String, Object> data, Map<String, Object> available,
+                               List<String> selected, List<String> all, String next,
+                               Map<String, Object> provenance, Map<String, Map<String, Object>> metadataGroups,
+                               List<String> metadataSections) {
         var omitted = new ArrayList<>(all);
         omitted.removeAll(selected);
         var truncated = new ArrayList<String>();
         var result = available == null ? null : new LinkedHashMap<String, Object>();
         if (result != null) result.put("schemaVersion", available.get("schemaVersion"));
         data.put("result", result);
+        var snapshot = new LinkedHashMap<>(provenance);
+        if (!provenance.isEmpty()) data.put("sourceMetadata", snapshot);
+        // 뒤에 붙는 metadata 누락 표시까지 예약해야 경계 근처 분석 결과도 최종 envelope를 넘지 않는다.
+        var metadataPaths = metadataGroups.keySet().stream().map(name -> "sourceMetadata." + name).toList();
         // 결과는 section 단위로만 제한한다. 문자열/JSON을 잘라 완전한 결과처럼 보이게 하지 않는다.
         if (result != null) for (String section : selected) {
             result.put(section, available.get(section));
-            if (!fits(envelope(data, !omitted.isEmpty(), omitted, truncated, next))) {
+            if (!fitsDetail(data, omitted, truncated, next, metadataPaths)) {
                 result.remove(section);
                 omitted.add(section);
                 truncated.add("result." + section);
             }
         }
+        // 분석 section을 먼저 확보한다. 큰 caption/comments가 기존 선택 결과를 밀어내지 않는다.
+        for (var entry : metadataGroups.entrySet()) {
+            String path = "sourceMetadata." + entry.getKey();
+            if (!metadataSections.contains(entry.getKey())) {
+                omitted.add(path);
+                continue;
+            }
+            var previous = new LinkedHashMap<>(snapshot);
+            var fields = entry.getValue();
+            snapshot.putAll(fields);
+            if (previous.get("truncatedFields") instanceof List<?> prior
+                    && fields.get("truncatedFields") instanceof List<?> added) {
+                var merged = new ArrayList<Object>(prior);
+                merged.addAll(added);
+                snapshot.put("truncatedFields", merged);
+            }
+            if (!fitsDetail(data, omitted, truncated, next, metadataPaths)) {
+                snapshot.clear();
+                snapshot.putAll(previous);
+                omitted.add(path);
+                truncated.add(path);
+            }
+        }
         var envelope = envelope(data, !omitted.isEmpty(), omitted, truncated, next);
         if (!fits(envelope)) throw new ResponseTooLarge();
         return envelope;
+    }
+
+    private boolean fitsDetail(Map<String, Object> data, List<String> omitted, List<String> truncated,
+                               String next, List<String> metadataPaths) {
+        var reservedOmitted = new LinkedHashSet<>(omitted);
+        reservedOmitted.addAll(metadataPaths);
+        var reservedTruncated = new LinkedHashSet<>(truncated);
+        reservedTruncated.addAll(metadataPaths);
+        return fits(envelope(data, !reservedOmitted.isEmpty(), List.copyOf(reservedOmitted),
+                List.copyOf(reservedTruncated), next));
     }
 
     private Map<String, Object> envelope(Object data, boolean partial, List<String> omitted,

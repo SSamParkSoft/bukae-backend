@@ -6,6 +6,7 @@ import com.java.bukae.project.dto.ProjectHistorySort;
 import com.java.bukae.project.dto.response.CombinedHistoryItemResponse;
 import com.java.bukae.project.dto.response.CombinedHistoryPageResponse;
 import com.java.bukae.project.dto.response.ProjectHistoryItemResponse;
+import com.java.bukae.project.dto.response.ReferenceSourceMetadataSummary;
 import com.java.bukae.project.entity.CommonReferenceAnalysisStatus;
 import com.java.bukae.project.entity.HistoryItemType;
 import com.java.bukae.project.entity.Project;
@@ -196,7 +197,9 @@ public class HistoryService {
                 failure,
                 row.getReferenceCreatedAt(),
                 row.getReferenceUpdatedAt(),
-                categoryIds
+                categoryIds,
+                includeMetadata ? ReferenceSourceMetadataSummary.fromJson(
+                        row.getReferenceSourceMetadata()) : null
         );
         return new CombinedHistoryItemResponse(itemType, row.getItemId(), status.name(), row.getOccurredAt(), null, reference, null);
     }

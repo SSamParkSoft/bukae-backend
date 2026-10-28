@@ -305,7 +305,8 @@ common_raw_leaves AS MATERIALIZED (
                     CAST(NULL AS uuid[]) AS "commonPresentationReferenceAnalysisIds",
                     CAST(NULL AS varchar[]) AS "commonPresentationPlatforms",
                     CAST(NULL AS varchar[]) AS "commonPresentationPlatformVideoIds",
-                    CAST(NULL AS varchar[]) AS "commonPresentationSourceUrls"
+                    CAST(NULL AS varchar[]) AS "commonPresentationSourceUrls",
+                    CAST(NULL AS text) AS "referenceSourceMetadata"
                 FROM projects p
                 JOIN paged_keys page ON page."itemType" = 'PROJECT' AND page."itemId" = p.project_id
 
@@ -346,7 +347,8 @@ common_raw_leaves AS MATERIALIZED (
                     CAST(NULL AS uuid[]),
                     CAST(NULL AS varchar[]),
                     CAST(NULL AS varchar[]),
-                    CAST(NULL AS varchar[])
+                    CAST(NULL AS varchar[]),
+                    CAST(ra.source_metadata AS text)
                 FROM reference_analyses ra
                 JOIN paged_keys page ON page."itemType" = 'REFERENCE' AND page."itemId" = ra.reference_analysis_id
                 LEFT JOIN reference_category_ids rci
@@ -389,7 +391,8 @@ common_raw_leaves AS MATERIALIZED (
                     common.presentation_reference_analysis_ids,
                     common.presentation_platforms,
                     common.presentation_platform_video_ids,
-                    common.presentation_source_urls
+                    common.presentation_source_urls,
+                    CAST(NULL AS text)
                 FROM common_aggregates common
             """;
     static final String FINAL_PAGE = """
@@ -415,7 +418,7 @@ common_raw_leaves AS MATERIALIZED (
                      CASE WHEN :sort = 'OLDEST' THEN "occurredAt" END ASC NULLS LAST,
                      "itemType" ASC, "itemId" ASC LIMIT :keyLimit
             """;
-    static final String ROW_COLUMNS = "\"itemType\",\"itemId\",\"occurredAt\",\"projectId\",\"referenceAnalysisId\",\"sourceId\",\"referenceTitle\",\"referenceMemo\",\"referencePlatform\",\"referencePlatformVideoId\",\"referenceThumbnailStorageKey\",\"referenceStatus\",\"referenceFailure\",\"referenceCreatedAt\",\"referenceUpdatedAt\",\"categoryIds\",\"commonAnalysisId\",\"commonSourceIds\",\"commonReferenceAnalysisIds\",\"commonPlatforms\",\"commonThumbnailStorageKeys\",\"commonTitle\",\"commonMemo\",\"commonStatus\",\"commonFailure\",\"commonCreatedAt\",\"commonUpdatedAt\",\"commonCategoryIds\",\"commonContractVersion\",\"commonPresentationOrdinals\",\"commonPresentationSourceIds\",\"commonPresentationReferenceAnalysisIds\",\"commonPresentationPlatforms\",\"commonPresentationPlatformVideoIds\",\"commonPresentationSourceUrls\"";
+    static final String ROW_COLUMNS = "\"itemType\",\"itemId\",\"occurredAt\",\"projectId\",\"referenceAnalysisId\",\"sourceId\",\"referenceTitle\",\"referenceMemo\",\"referencePlatform\",\"referencePlatformVideoId\",\"referenceThumbnailStorageKey\",\"referenceStatus\",\"referenceFailure\",\"referenceCreatedAt\",\"referenceUpdatedAt\",\"categoryIds\",\"commonAnalysisId\",\"commonSourceIds\",\"commonReferenceAnalysisIds\",\"commonPlatforms\",\"commonThumbnailStorageKeys\",\"commonTitle\",\"commonMemo\",\"commonStatus\",\"commonFailure\",\"commonCreatedAt\",\"commonUpdatedAt\",\"commonCategoryIds\",\"commonContractVersion\",\"commonPresentationOrdinals\",\"commonPresentationSourceIds\",\"commonPresentationReferenceAnalysisIds\",\"commonPresentationPlatforms\",\"commonPresentationPlatformVideoIds\",\"commonPresentationSourceUrls\",\"referenceSourceMetadata\"";
     static final String PROJECT_PAGE_KEYS = """
             WITH paged_keys AS MATERIALIZED (SELECT 'PROJECT' AS "itemType", project_id AS "itemId" FROM projects WHERE project_id IN (:ids) AND user_id = :userId), 
             """;

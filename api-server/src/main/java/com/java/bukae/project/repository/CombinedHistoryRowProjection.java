@@ -23,6 +23,8 @@ public interface CombinedHistoryRowProjection {
 
     String getReferenceMemo();
 
+    String getReferenceSourceMetadata();
+
     String getReferencePlatform();
 
     String getReferencePlatformVideoId();

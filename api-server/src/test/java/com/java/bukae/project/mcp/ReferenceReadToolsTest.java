@@ -356,6 +356,155 @@ class ReferenceReadToolsTest {
         assertThat(error(call("list_reference_analyses", Map.of()))).isEqualTo("RESPONSE_TOO_LARGE");
     }
 
+    @Test
+    void metricSortEnumsAdvertiseAndDelegateAllSharedServiceFilters() {
+        for (var sort : ReferenceAnalysisTools.Sort.values()) {
+            when(analyses.history(owner, 1, 2, ReferenceAnalysisStatus.COMPLETED, sort.name(), id, ProjectHistoryPlatform.TIKTOK))
+                    .thenReturn(new ReferenceAnalysisHistoryPageResponse(List.of(), 1, 2, 0, 0, false, false));
+            var args = Map.<String, Object>of("sort", sort.name(), "page", 1, "pageSize", 2,
+                    "status", "COMPLETED", "categoryId", id.toString(), "platform", "TIKTOK");
+            assertThat(new DefaultJsonSchemaValidator(mapper).validate(tools.getFirst().tool().inputSchema(), args).valid()).isTrue();
+            assertThat(call("list_reference_analyses", args).isError()).isFalse();
+            verify(analyses).history(owner, 1, 2, ReferenceAnalysisStatus.COMPLETED, sort.name(), id, ProjectHistoryPlatform.TIKTOK);
+        }
+    }
+
+    @Test
+    void metadataSelectionIsClosedUniqueAndAllowsMetadataOnlyAnalysisSections() throws Exception {
+        for (Object selection : List.of(List.of(), List.of("unknown"), List.of("comments", "comments"), List.of(0))) {
+            var args = Map.<String, Object>of("analysisId", id.toString(), "sourceMetadataSections", selection);
+            assertThat(new DefaultJsonSchemaValidator(mapper).validate(tools.get(1).tool().inputSchema(), args).valid()).isFalse();
+            assertThat(error(call("get_reference_analysis", args))).isEqualTo(ErrorCode.INVALID_INPUT_VALUE.getCode());
+        }
+        verifyNoInteractions(analyses);
+        when(analyses.getIndividual(owner, id)).thenReturn(analysisWithMetadata(metadata()));
+        var args = Map.<String, Object>of("analysisId", id.toString(), "sections", List.of(),
+                "sourceMetadataSections", List.of("comments", "caption"));
+        assertThat(new DefaultJsonSchemaValidator(mapper).validate(tools.get(1).tool().inputSchema(), args).valid()).isTrue();
+        var body = tree(call("get_reference_analysis", args));
+        assertThat(body.at("/data/result").size()).isEqualTo(1);
+        assertThat(body.at("/data/sourceMetadata/caption").asText()).isEqualTo("원본 캡션");
+        assertThat(body.at("/data/sourceMetadata/comments/selection").asText()).isEqualTo("LATEST");
+        assertThat(body.at("/data/sourceMetadata/comments/items/0/text").asText()).isEqualTo("댓글");
+        assertThat(body.at("/data/sourceMetadata").has("viewCount")).isFalse();
+        assertThat(body.at("/data/sourceMetadata/publishedAt").asText()).isEqualTo("2026-10-01T00:00:00Z");
+    }
+
+    @Test
+    void defaultDetailMetadataIsCompactSnapshotAndOldResponseKeepsMetadataAbsent() throws Exception {
+        when(analyses.getIndividual(owner, id)).thenReturn(analysisWithMetadata(metadata()));
+        var body = tree(call("get_reference_analysis", Map.of("analysisId", id.toString())));
+        var snapshot = body.at("/data/sourceMetadata");
+        assertThat(snapshot.path("viewCount").longValue()).isZero();
+        assertThat(snapshot.has("shareCount")).isFalse();
+        assertThat(snapshot.path("collectedAt").asText()).isEqualTo("2026-10-26T00:00:00Z");
+        assertThat(snapshot.has("caption")).isFalse();
+        assertThat(snapshot.has("comments")).isFalse();
+        assertThat(body.path("omittedSections").toString()).contains("sourceMetadata.caption", "sourceMetadata.comments");
+        when(analyses.getIndividual(owner, id)).thenReturn(analysis(ReferenceAnalysisStatus.COMPLETED, null, analysisResult()));
+        assertThat(tree(call("get_reference_analysis", Map.of("analysisId", id.toString()))).at("/data").has("sourceMetadata")).isFalse();
+    }
+
+    @Test
+    void listMetadataIsPublicSummaryWithZeroAndNoSourceText() throws Exception {
+        var values = new LinkedHashMap<String, Object>();
+        values.put("referenceAnalysisId", id);
+        values.put("platform", "YOUTUBE");
+        values.put("status", "COMPLETED");
+        values.put("categoryIds", List.of());
+        var summary = new LinkedHashMap<>(metadata());
+        for (String field : List.of("caption", "comments", "publishedAt")) summary.remove(field);
+        values.put("sourceMetadata", summary);
+        var item = mapper.convertValue(values, ReferenceAnalysisHistoryItemResponse.class);
+        when(analyses.history(owner, 0, 20, null, "CREATED_AT_DESC", null, null)).thenReturn(
+                new ReferenceAnalysisHistoryPageResponse(List.of(item), 0, 20, 1, 1, false, false));
+        var snapshot = tree(call("list_reference_analyses", Map.of())).at("/data/items/0/sourceMetadata");
+        assertThat(snapshot.path("viewCount").longValue()).isZero();
+        assertThat(snapshot.has("shareCount")).isFalse();
+        assertThat(snapshot.has("caption")).isFalse();
+        assertThat(snapshot.has("comments")).isFalse();
+    }
+
+    @Test
+    void oversizedSelectedMetadataIsOmittedWholeWithoutLosingChosenAnalysis() throws Exception {
+        var snapshot = metadata();
+        snapshot.put("caption", "한글\"\\\n".repeat(3000));
+        snapshot.put("comments", Map.of("selection", "LATEST", "limit", 10, "returnedCount", 10,
+                "items", java.util.stream.IntStream.range(0, 10).mapToObj(i -> Map.of("text", "한글\"\\\n".repeat(350))).toList()));
+        when(analyses.getIndividual(owner, id)).thenReturn(analysisWithMetadata(snapshot));
+        var response = call("get_reference_analysis", Map.of("analysisId", id.toString(), "sections", List.of("videoSummary"),
+                "sourceMetadataSections", List.of("metrics", "caption", "comments")));
+        assertThat(response.isError()).isFalse();
+        var body = tree(response);
+        assertThat(body.at("/data/result/videoSummary/content").asText()).isEqualTo("요약");
+        assertThat(body.at("/data/sourceMetadata/viewCount").longValue()).isZero();
+        assertThat(body.at("/data/sourceMetadata").has("caption")).isFalse();
+        assertThat(body.at("/data/sourceMetadata").has("comments")).isFalse();
+        assertThat(body.path("truncatedPaths").toString()).contains("sourceMetadata.caption", "sourceMetadata.comments");
+        assertThat(body.path("omittedSections").toString()).contains("sourceMetadata.caption", "sourceMetadata.comments");
+        assertThat(body.path("partial").asBoolean()).isTrue();
+        assertThat(body.path("nextRetrieval").asText()).contains("sourceMetadataSections", "웹");
+        assertThat(mapper.writeValueAsBytes(response.structuredContent()).length).isLessThanOrEqualTo(24 * 1024);
+        assertThat(mapper.writeValueAsBytes(response).length).isLessThanOrEqualTo(64 * 1024);
+        // Unselected large metadata must not bypass projection through the DTO envelope.
+        var compact = call("get_reference_analysis", Map.of("analysisId", id.toString(), "sections", List.of("videoSummary")));
+        assertThat(compact.isError()).isFalse();
+        assertThat(tree(compact).at("/data/sourceMetadata").has("comments")).isFalse();
+        assertThat(tree(compact).path("truncatedPaths").isEmpty()).isTrue();
+    }
+
+    @Test
+    void nearBudgetAnalysisAndMetadataMarkersAlwaysProduceBoundedEnvelope() throws Exception {
+        for (int length : List.of(22000, 23000, 24000, 24500)) {
+            var result = analysisResult();
+            ((Map<String, Object>) result.get("videoSummary")).put("content", "x".repeat(length));
+            var snapshot = metadata();
+            snapshot.put("caption", "가".repeat(15000));
+            when(analyses.getIndividual(owner, id)).thenReturn(analysisWithMetadata(snapshot, result));
+            var response = call("get_reference_analysis", Map.of("analysisId", id.toString(),
+                    "sections", List.of("videoSummary"), "sourceMetadataSections", List.of("caption")));
+            assertThat(response.isError()).as("content length %s", length).isFalse();
+            assertThat(tree(response).path("truncatedPaths").toString()).contains("sourceMetadata.caption");
+            if (length == 22000) assertThat(tree(response).at("/data/result/videoSummary/content").asText()).hasSize(length);
+            assertThat(mapper.writeValueAsBytes(response.structuredContent()).length).isLessThanOrEqualTo(24 * 1024);
+            assertThat(mapper.writeValueAsBytes(response).length).isLessThanOrEqualTo(64 * 1024);
+        }
+    }
+
+    @Test
+    void collectedEmptyCommentsAndProviderTruncationRemainVisibleOnlyWhenSelected() throws Exception {
+        var snapshot = metadata();
+        snapshot.put("comments", Map.of("selection", "LATEST", "limit", 10, "returnedCount", 0, "items", List.of()));
+        snapshot.put("truncatedFields", List.of("caption"));
+        when(analyses.getIndividual(owner, id)).thenReturn(analysisWithMetadata(snapshot));
+        var selected = tree(call("get_reference_analysis", Map.of("analysisId", id.toString(), "sections", List.of(),
+                "sourceMetadataSections", List.of("caption", "comments"))));
+        assertThat(selected.at("/data/sourceMetadata/comments/returnedCount").intValue()).isZero();
+        assertThat(selected.at("/data/sourceMetadata/comments/items").isEmpty()).isTrue();
+        assertThat(selected.at("/data/sourceMetadata/truncatedFields").toString()).contains("caption");
+        var defaults = tree(call("get_reference_analysis", Map.of("analysisId", id.toString())));
+        assertThat(defaults.at("/data/sourceMetadata").has("truncatedFields")).isFalse();
+    }
+
+    private Map<String, Object> metadata() {
+        return new LinkedHashMap<>(Map.of("schemaVersion", "reference-source-metadata.v1",
+                "collectedAt", "2026-10-26T00:00:00Z", "viewCount", 0L, "likeCount", 7L,
+                "viewCountSource", "statistics.viewCount", "publishedAt", "2026-10-01T00:00:00Z", "caption", "원본 캡션",
+                "comments", Map.of("selection", "LATEST", "limit", 10, "returnedCount", 1,
+                        "items", List.of(Map.of("text", "댓글", "likeCount", 0L)))));
+    }
+
+    private ReferenceAnalysisResponse analysisWithMetadata(Map<String, Object> metadata) throws Exception {
+        return analysisWithMetadata(metadata, analysisResult());
+    }
+
+    private ReferenceAnalysisResponse analysisWithMetadata(Map<String, Object> metadata, Map<String, Object> result) {
+        var response = mapper.convertValue(analysis(ReferenceAnalysisStatus.COMPLETED, null, result),
+                new com.fasterxml.jackson.core.type.TypeReference<LinkedHashMap<String, Object>>() {});
+        response.put("sourceMetadata", ReferenceSourceMetadataResponse.from(metadata));
+        return mapper.convertValue(response, ReferenceAnalysisResponse.class);
+    }
+
     private McpSchema.CallToolResult call(String name, Map<String, Object> args) {
         return tools.stream().filter(tool -> tool.tool().name().equals(name)).findFirst().orElseThrow()
                 .callHandler().apply(context, new McpSchema.CallToolRequest(name, args));

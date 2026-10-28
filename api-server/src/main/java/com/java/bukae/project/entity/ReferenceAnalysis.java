@@ -89,6 +89,11 @@ public class ReferenceAnalysis extends BaseTimeEntity {
     @Column(name = "result_payload", columnDefinition = "jsonb")
     private Map<String, Object> resultPayload;
 
+    // Source/provider facts stay separate from the canonical AI analysis result.
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "source_metadata", columnDefinition = "jsonb")
+    private Map<String, Object> sourceMetadata;
+
     /** Durable public-contract admission marker. NULL is retained legacy/unknown data. */
     @Column(name = "contract_version", length = 64)
     @Builder.Default
@@ -204,6 +209,10 @@ public class ReferenceAnalysis extends BaseTimeEntity {
 
     public void authorizeMetadata(double durationSec, List<Map<String, Object>> timecodes) {
         authorizeMetadata(BigDecimal.valueOf(durationSec), timecodes);
+    }
+
+    public void attachSourceMetadata(Map<String, Object> sourceMetadata) {
+        this.sourceMetadata = sourceMetadata;
     }
 
     public void markPersisting() {

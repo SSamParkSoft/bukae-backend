@@ -924,6 +924,31 @@ class CombinedHistoryQueryRepositoryPostgresTest {
     }
 
     @Test
+    void sourceMetadataProjectionIsAvailableInFastHydrationAndFilteredFallback() throws Exception {
+        UUID owner = persistUser();
+        var withSnapshot = completed(owner, "snapshot-projection", ReferenceAnalysisV3Fixture.result());
+        withSnapshot.attachSourceMetadata(java.util.Map.of("schemaVersion", "reference-source-metadata.v1",
+                "collectedAt", "2026-10-28T01:00:00Z", "viewCount", 0, "caption", "source caption"));
+        var old = completed(owner, "snapshot-absent", ReferenceAnalysisV3Fixture.result());
+        entityManager.persist(withSnapshot);
+        entityManager.persist(old);
+        entityManager.flush();
+        entityManager.clear();
+        for (String platform : new String[]{null, "YOUTUBE"}) {
+            var rows = platform == null
+                    ? projectRepository.hydrateReferenceHistory(owner, List.of(withSnapshot.getReferenceAnalysisId(), old.getReferenceAnalysisId()), false)
+                    : findCombinedHistory(owner, platform, "NEWEST", false,
+                            LocalDateTime.of(2026, 10, 28, 0, 0), PageRequest.of(0, 20)).getContent();
+            assertThat(rows).hasSize(2);
+            var snapshotRow = rows.stream().filter(row -> withSnapshot.getReferenceAnalysisId().equals(row.getReferenceAnalysisId())).findFirst().orElseThrow();
+            var summary = com.java.bukae.project.dto.response.ReferenceSourceMetadataSummary.fromJson(snapshotRow.getReferenceSourceMetadata());
+            assertThat(summary.viewCount()).isZero();
+            assertThat(rows.stream().filter(row -> old.getReferenceAnalysisId().equals(row.getReferenceAnalysisId())).findFirst().orElseThrow()
+                    .getReferenceSourceMetadata()).isNull();
+        }
+    }
+
+    @Test
     void historyThumbnailBatchProjectionMapsNativeCommonAnalysisIdAlias() {
         UUID userId = persistUser();
         UUID commonId;

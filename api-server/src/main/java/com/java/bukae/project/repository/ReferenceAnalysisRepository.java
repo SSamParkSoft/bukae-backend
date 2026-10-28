@@ -129,4 +129,39 @@ public interface ReferenceAnalysisRepository extends JpaRepository<ReferenceAnal
             @Param("platform") String platform,
             Pageable pageable
     );
+    // EXISTS avoids category fan-out; one filter expression is shared by content and count.
+    String METRIC_HISTORY_FILTERS = """
+            FROM reference_analyses analysis
+            WHERE analysis.user_id = :userId
+              AND analysis.contract_version = 'reference_analysis.v3'
+              AND (CAST(:platform AS varchar) IS NULL OR analysis.platform = CAST(:platform AS varchar))
+              AND (CAST(:status AS varchar) IS NULL OR analysis.status = CAST(:status AS varchar))
+              AND (CAST(:categoryId AS uuid) IS NULL OR EXISTS (
+                    SELECT 1 FROM reference_analysis_categories category
+                    WHERE category.reference_analysis_id = analysis.reference_analysis_id
+                      AND category.category_id = CAST(:categoryId AS uuid)))
+              AND (analysis.status <> 'COMPLETED'
+                   OR analysis.result_payload ->> 'schemaVersion' = 'reference_analysis.v3')
+              AND CASE
+                    WHEN jsonb_typeof(analysis.source_metadata -> CAST(:metric AS text)) = 'number'
+                         AND (analysis.source_metadata ->> CAST(:metric AS text)) ~ '^[0-9]{1,19}$'
+                    THEN CAST(analysis.source_metadata ->> CAST(:metric AS text) AS numeric) <= 9223372036854775807
+                    ELSE false
+                  END
+            """;
+
+    @Query(value = "SELECT analysis.* " + METRIC_HISTORY_FILTERS + """
+            ORDER BY CAST(analysis.source_metadata ->> CAST(:metric AS text) AS numeric) DESC,
+                     analysis.created_at DESC NULLS LAST,
+                     analysis.reference_analysis_id ASC
+            """, countQuery = "SELECT COUNT(*) " + METRIC_HISTORY_FILTERS, nativeQuery = true)
+    Page<ReferenceAnalysis> findHistoryMetricDesc(
+            @Param("userId") UUID userId,
+            @Param("status") String status,
+            @Param("categoryId") UUID categoryId,
+            @Param("platform") String platform,
+            @Param("metric") String metric,
+            Pageable pageable
+    );
+
 }

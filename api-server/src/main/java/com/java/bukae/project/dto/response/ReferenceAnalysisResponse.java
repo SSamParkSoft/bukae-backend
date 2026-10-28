@@ -1,6 +1,7 @@
 package com.java.bukae.project.dto.response;
 
 import com.java.bukae.project.entity.ReferenceAnalysis;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.java.bukae.project.entity.ReferenceFailure;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.service.ReferenceAnalysisV3CanonicalResultValidator;
@@ -28,12 +29,24 @@ public record ReferenceAnalysisResponse(
         LocalDateTime createdAt,
         LocalDateTime updatedAt,
         boolean promptAvailable,
-        boolean reportAvailable
+        boolean reportAvailable,
+        @JsonInclude(JsonInclude.Include.NON_NULL) ReferenceSourceMetadataResponse sourceMetadata
 ) {
     public static final String SCHEMA_VERSION = "reference-analysis-response.v3";
     public static final String CANONICAL_RESULT_SCHEMA_VERSION = "reference_analysis.v3";
     public static final String VERSION_UNSUPPORTED_CODE = "REFERENCE_ANALYSIS_VERSION_UNSUPPORTED";
     private static final String VERSION_UNSUPPORTED_MESSAGE = "Reference analysis V3 결과를 사용할 수 없습니다.";
+
+    public ReferenceAnalysisResponse(
+            String schemaVersion, UUID referenceAnalysisId, UUID sourceId, String sourceUrl,
+            String platform, String platformVideoId, BigDecimal durationSec, String title, String memo,
+            ReferenceAnalysisStatus status, ReferenceAnalysisFailureResponse failure, Map<String, Object> result,
+            LocalDateTime createdAt, LocalDateTime updatedAt, boolean promptAvailable, boolean reportAvailable
+    ) {
+        this(schemaVersion, referenceAnalysisId, sourceId, sourceUrl, platform, platformVideoId,
+                durationSec, title, memo, status, failure, result, createdAt, updatedAt,
+                promptAvailable, reportAvailable, null);
+    }
 
     public ReferenceAnalysisResponse(
             String schemaVersion, UUID referenceAnalysisId, UUID sourceId, String sourceUrl,
@@ -80,7 +93,8 @@ public record ReferenceAnalysisResponse(
                 analysis.getCreatedAt(),
                 analysis.getUpdatedAt(),
                 proArtifactsAvailable,
-                proArtifactsAvailable
+                proArtifactsAvailable,
+                ReferenceSourceMetadataResponse.from(analysis.getSourceMetadata())
         );
     }
 
