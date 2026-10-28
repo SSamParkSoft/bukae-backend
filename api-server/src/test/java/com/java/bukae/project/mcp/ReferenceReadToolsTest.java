@@ -406,6 +406,42 @@ class ReferenceReadToolsTest {
     }
 
     @Test
+    void metadataOnlyDetailKeepsSourceTextDurationAndCollectedMetricsTogether() throws Exception {
+        var snapshot = metadata();
+        String caption = "원본 캡션\n#태그";
+        String sourceTitle = "피식대학 참교육하는 오스틴";
+        String description = "#shorts #피식대학 #메코클 #오스틴";
+        snapshot.put("title", sourceTitle);
+        snapshot.put("caption", caption);
+        snapshot.put("description", description);
+        snapshot.put("commentCount", 0L);
+        when(analyses.getIndividual(owner, id)).thenReturn(analysisWithMetadata(snapshot));
+
+        // UI와 같은 저장 필드를 조회한다. 원문 선택이 최상위 길이나 실제 0을 누락시키면 안 된다.
+        var response = call("get_reference_analysis", Map.of("analysisId", id.toString(),
+                "sections", List.of(), "sourceMetadataSections", List.of("metrics", "title", "caption", "description")));
+        assertThat(response.isError()).isFalse();
+        var body = tree(response);
+        assertThat(body.at("/data/durationSec").decimalValue()).isEqualByComparingTo("84.5");
+        var actual = body.at("/data/sourceMetadata");
+        // 사용자 편집용 제목과 수집한 원본 제목은 서로 대체하지 않는다.
+        assertThat(body.at("/data/title").asText()).isEqualTo("제목");
+        assertThat(actual.path("title").asText()).isEqualTo(sourceTitle);
+        assertThat(actual.path("caption").asText()).isEqualTo(caption);
+        assertThat(actual.path("description").asText()).isEqualTo(description);
+        assertThat(actual.path("collectedAt").asText()).isEqualTo("2026-10-26T00:00:00Z");
+        assertThat(actual.path("viewCount").isNumber()).isTrue();
+        assertThat(actual.path("viewCount").longValue()).isZero();
+        assertThat(actual.path("likeCount").longValue()).isEqualTo(7L);
+        assertThat(actual.path("commentCount").isNumber()).isTrue();
+        assertThat(actual.path("commentCount").longValue()).isZero();
+        assertThat(actual.has("shareCount")).isFalse();
+        assertThat(actual.has("comments")).isFalse();
+        assertThat(body.at("/data/result").fieldNames()).toIterable().containsExactly("schemaVersion");
+        assertThat(body.path("truncatedPaths").isEmpty()).isTrue();
+    }
+
+    @Test
     void listMetadataIsPublicSummaryWithZeroAndNoSourceText() throws Exception {
         var values = new LinkedHashMap<String, Object>();
         values.put("referenceAnalysisId", id);
