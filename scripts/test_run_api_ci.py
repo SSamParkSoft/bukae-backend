@@ -105,6 +105,17 @@ class ApiCiSelectionTest(unittest.TestCase):
             path = 'api-server/src/test/java/' + consumer.replace('.', '/') + '.java'
             self.assertEqual(ci.select_scope([path])[0], 'full')
 
+    def test_browser_filter_and_template_keep_rendered_form_regressions(self):
+        for path in [
+            'api-server/src/main/java/com/java/bukae/security/mcp/McpBrowserAuthenticationFilter.java',
+            'api-server/src/main/resources/templates/mcp/consent.html',
+        ]:
+            with self.subTest(path=path):
+                scope, _ = ci.select_scope([path])
+                for test in ['McpConsentMvcTest', 'McpConsentRenderingTest']:
+                    self.assertIn('com.java.bukae.security.mcp.' + test,
+                                  ci.test_filters(scope)['test'])
+
     def test_d_e_runtime_selects_database_but_test_edits_do_not(self):
         prefix = 'api-server/src/main/java/com/java/bukae/'
         for suffix in ['config/McpResourceSecurityConfig.java',

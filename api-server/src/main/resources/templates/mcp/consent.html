@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>부캐 앱 연결</title>
-<!-- 부캐 웹 globals.css의 팔레트·SUIT를 반영한다. OAuth 화면은 외부 요청 없이 표시하도록 폰트·아이콘을 자체 제공한다. -->
+<!-- 부캐 웹 globals.css의 팔레트·SUIT를 반영한다. 브랜드 폰트·아이콘은 자체 제공하고 계정 사진은 저장된 HTTPS URL을 referrer 없이 표시한다. -->
 <style>@font-face{font-family:SUIT;font-style:normal;font-weight:400;font-display:swap;src:url('/mcp-auth/assets/SUIT-Regular.woff2') format('woff2')}@font-face{font-family:SUIT;font-style:normal;font-weight:500;font-display:swap;src:url('/mcp-auth/assets/SUIT-Medium.woff2') format('woff2')}
 
 .bk-stage{--bk-bg:#17171b;--bk-white:#fff;--bk-accent:#aefffa;box-sizing:border-box;background:var(--bk-bg);color:var(--bk-white);font-family:SUIT,system-ui,sans-serif;letter-spacing:-.04em;min-height:100dvh;padding:48px 24px;display:flex;align-items:center;justify-content:center;color-scheme:dark}
@@ -18,8 +18,9 @@
 .bk-eyebrow{font-size:12px;line-height:1.4;font-weight:500;color:#ffffff99;margin:0 0 8px}
 .bk-title{font-size:24px;font-weight:500;line-height:1.4;letter-spacing:-.04em;margin:0;color:#fff;overflow-wrap:anywhere}
 .bk-account{display:flex;align-items:center;gap:12px;padding:16px;margin:24px 0;background:#ffffff0a;border:1px solid #ffffff1a;border-radius:16px}
-.bk-avatar{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:36px;height:36px;border-radius:50%;background:#ffffff0d;color:#ffffffb3}
+.bk-avatar{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;flex-shrink:0;width:36px;height:36px;border-radius:50%;background:#ffffff0d;color:#ffffffb3}
 .bk-avatar svg{width:18px;height:18px}
+.bk-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .bk-name{font-size:14px;font-weight:500;line-height:1.6;margin:0;color:#fff}
 .bk-email{font-size:12px;font-weight:400;line-height:1.4;margin:3px 0 0;color:#ffffff99;overflow-wrap:anywhere}
 .bk-label{font-size:14px;font-weight:400;line-height:1.6;margin:0;color:#ffffffb3}
@@ -55,10 +56,10 @@
 <svg th:if="${clientPresentation.icon == 'generic'}" role="img" th:aria-label="${clientPresentation.name}" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
 </span></div>
 <header class="bk-heading"><p class="bk-eyebrow">부캐 앱 연결</p><h1 class="bk-title"><span th:text="${clientPresentation.name}"></span> 앱을 연결할까요?</h1></header>
-<div class="bk-account"><span class="bk-avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg></span><div><p class="bk-name" th:text="${consent.user.name}"></p><p class="bk-email" th:text="${consent.user.email}"></p></div></div>
+<div class="bk-account"><span class="bk-avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg><img th:if="${consent.user.profileImageUrl != null}" th:src="${consent.user.profileImageUrl}" alt="" referrerpolicy="no-referrer" onerror="this.remove()"></span><div><p class="bk-name" th:text="${consent.user.name}"></p><p class="bk-email" th:text="${consent.user.email}"></p></div></div>
 <p class="bk-label">이 앱에 다음 권한을 허용합니다.</p>
 <ul class="bk-permissions">
-<li th:if="${consent.scopes.contains('reference:read')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 6-11 11-5-5"/></svg><div><p class="bk-permission-title">저장된 레퍼런스 조회</p><p class="bk-permission-detail">조회수·좋아요·댓글 수 확인</p><p class="bk-permission-detail">플랫폼·카테고리별로 골라 보기</p><p class="bk-permission-detail">조회수·좋아요순으로 정렬</p></div></li>
+<li th:if="${consent.scopes.contains('reference:read')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 6-11 11-5-5"/></svg><div><p class="bk-permission-title">저장된 레퍼런스 조회</p><p class="bk-permission-detail">조회수·좋아요·댓글 수 확인</p><p class="bk-permission-detail">플랫폼·카테고리별로 골라 보기</p><p class="bk-permission-detail">조회수·좋아요순으로 정렬</p><p class="bk-permission-detail">분석을 바탕으로 기획 프롬프트 받기</p></div></li>
 <li th:if="${consent.scopes.contains('reference:create')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 6-11 11-5-5"/></svg><div><p class="bk-permission-title">새 영상 분석 요청</p><p class="bk-permission-detail">영상 링크로 분석 요청·결과 확인</p></div></li>
 </ul>
 <p class="bk-policy" th:if="${consent.scopes.contains('reference:create')}">영상 분석에는 부캐 웹과 동일한 요금제·이용 권한 정책이 적용됩니다.</p>

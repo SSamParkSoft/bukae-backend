@@ -46,7 +46,7 @@ class McpConsentRenderingTest {
     void permissionCopyAndBothPostFormsPreserveAuthorizationInputs() {
         String html = consent("ChatGPT", Set.of("reference:read", "reference:create"));
         assertThat(html).contains("조회수·좋아요·댓글 수 확인", "플랫폼·카테고리별로 골라 보기",
-                "조회수·좋아요순으로 정렬", "영상 링크로 분석 요청·결과 확인", "동일한 요금제·이용 권한 정책",
+                "조회수·좋아요순으로 정렬", "분석을 바탕으로 기획 프롬프트 받기", "영상 링크로 분석 요청·결과 확인", "동일한 요금제·이용 권한 정책",
                 "name=\"scope\" value=\"reference:read\"", "name=\"scope\" value=\"reference:create\"",
                 "name=\"decision\" value=\"approve\"", "name=\"decision\" value=\"cancel\"");
         for (String repeated : Set.of("<form method=\"post\" action=\"/oauth2/authorize\">",
@@ -58,6 +58,19 @@ class McpConsentRenderingTest {
                 "새 영상 분석 요청", "영상 링크로 분석 요청·결과 확인", "동일한 요금제·이용 권한 정책", "value=\"reference:create\"");
         assertThat(consent("Claude", Set.of("reference:create"))).doesNotContain(
                 "저장된 레퍼런스 조회", "플랫폼·카테고리별로 골라 보기", "value=\"reference:read\"");
+    }
+
+    @Test
+    void accountPhotoUsesHttpsAndKeepsFallbackWithoutSendingConsentReferrer() {
+        assertThat(consent("ChatGPT", Set.of("reference:read"), "Creator", "creator@example.test",
+                "https://images.example.test/avatar.png"))
+                .contains("src=\"https://images.example.test/avatar.png\"", "referrerpolicy=\"no-referrer\"",
+                        "onerror=\"this.remove()\"", "bk-avatar", "<circle cx=\"12\" cy=\"8\"");
+        for (String invalid : Set.of("", "  ", "http://images.example.test/avatar.png",
+                "javascript:alert(1)", "//images.example.test/avatar.png", "https://", "not a url")) {
+            String html = consent("ChatGPT", Set.of("reference:read"), "Creator", "creator@example.test", invalid);
+            assertThat(html).doesNotContain("referrerpolicy=", "onerror=");
+        }
     }
 
     @Test
@@ -80,6 +93,8 @@ class McpConsentRenderingTest {
         Path directory = Path.of(preview);
         Files.createDirectories(directory);
         Files.writeString(directory.resolve("chatgpt.html"), html);
+        Files.writeString(directory.resolve("profile.html"), consent("ChatGPT", Set.of("reference:read", "reference:create"),
+                "샘플 계정", "creator@example.com", "https://images.example.test/avatar.svg"));
         Files.writeString(directory.resolve("claude.html"), consent("Claude (dynamic registration)", Set.of("reference:read")));
         Files.writeString(directory.resolve("unknown.html"), consent("<외부 앱> VeryLongUnknownApplicationName".repeat(4), Set.of("reference:read", "reference:create"), "아주긴샘플계정이름".repeat(6), "longcreator".repeat(8) + "@example.com"));
         Files.writeString(directory.resolve("error.html"), error());
@@ -97,8 +112,12 @@ class McpConsentRenderingTest {
     }
 
     private String consent(String name, Set<String> scopes, String userName, String email) {
+        return consent(name, scopes, userName, email, null);
+    }
+
+    private String consent(String name, Set<String> scopes, String userName, String email, String photo) {
         var request = new MockHttpServletRequest();
-        var user = new McpBrowserFlowService.BrowserUser(UUID.fromString("11111111-1111-4111-8111-111111111111"), userName, email);
+        var user = new McpBrowserFlowService.BrowserUser(UUID.fromString("11111111-1111-4111-8111-111111111111"), userName, email, photo);
         when(flows.consent(request, "fixture-state")).thenReturn(
                 new McpBrowserFlowService.Consent(user, "fixture-client", name, "fixture-state", scopes));
         var model = new ExtendedModelMap();
