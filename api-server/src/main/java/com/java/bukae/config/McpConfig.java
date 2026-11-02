@@ -116,7 +116,12 @@ public class McpConfig {
                 ObjectProvider<ReferencePlanningTools> planningTools) {
             var builder = McpServer.sync(mcpTransport)
                     .jsonMapper(new JacksonMcpJsonMapper(objectMapper))
-                    .serverInfo("bukae", "0.0.1")
+                    // 기존 공개 브랜드 자산을 표준 metadata로 전달한다. 실제 표시는 MCP 클라이언트가 결정한다.
+                    .serverInfo(McpSchema.Implementation.builder("bukae", "0.0.1")
+                            .icons(List.of(McpSchema.Icon.builder(
+                                            "https://mcp.bukae.co.kr/mcp-auth/assets/bukae.svg")
+                                    .mimeType("image/svg+xml").sizes(List.of("48x48")).build()))
+                            .build())
                     .capabilities(McpSchema.ServerCapabilities.builder().tools(false).build());
             // 인증이 꺼진 전송 전용 구성에는 사용자 서비스를 주입하거나 도구를 광고하지 않는다.
             // 개별 호출은 transport context의 검증된 사용자로 기존 소유자 조회 서비스를 사용한다.
