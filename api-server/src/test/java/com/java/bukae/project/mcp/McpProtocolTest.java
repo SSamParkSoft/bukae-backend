@@ -80,7 +80,11 @@ class McpProtocolTest {
                 .jsonMapper(new JacksonMcpJsonMapper(mapper)).endpoint("/mcp").build();
         try (var client = McpClient.sync(transport).requestTimeout(Duration.ofSeconds(10)).build();
              var validators = Validation.buildDefaultValidatorFactory()) {
-            assertThat(client.initialize().protocolVersion()).isEqualTo("2025-11-25");
+            var initialized = client.initialize();
+            assertThat(initialized.protocolVersion()).isEqualTo("2025-11-25");
+            assertThat(initialized.serverInfo().icons()).containsExactly(
+                    McpSchema.Icon.builder("https://mcp.bukae.co.kr/mcp-auth/assets/bukae.svg")
+                            .mimeType("image/svg+xml").sizes(List.of("48x48")).build());
             assertThat(client.listTools().tools()).isEmpty();
             assertThat(server.listTools()).isEmpty();
             var probe = McpSchema.Tool.builder("schema_probe", schema).outputSchema(outputSchema).build();
