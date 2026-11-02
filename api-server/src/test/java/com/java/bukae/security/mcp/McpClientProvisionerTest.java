@@ -24,6 +24,20 @@ class McpClientProvisionerTest {
     }
 
     @Test
+    void publicAndConfidentialAllowedScopesMayUpgradeWithoutChangingGrants() {
+        for (String method : java.util.List.of("none", "client_secret_basic", "client_secret_post")) {
+            var issued = McpClientPolicy.create("Claude", java.util.Set.of(McpDcrRedirectPolicy.CLAUDE),
+                    method, java.util.Set.of(org.springframework.security.oauth2.core.AuthorizationGrantType.AUTHORIZATION_CODE), true);
+            var upgraded = RegisteredClient.from(issued.client()).scope("reference:create").build();
+            McpClientPolicy.validate(upgraded);
+            assertThat(upgraded.getAuthorizationGrantTypes()).isEqualTo(issued.client().getAuthorizationGrantTypes());
+            assertThatThrownBy(() -> McpClientPolicy.validate(RegisteredClient.from(upgraded)
+                    .scopes(values -> values.remove("reference:read")).build()))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
     void oldThirtyDayClientIsRejectedUntilReprovisioned() {
         var provisioned = McpClientProvisioner.create("App", "https://client.example/callback", "client_secret_basic");
         var legacy = RegisteredClient.from(provisioned.client())

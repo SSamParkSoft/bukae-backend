@@ -11,13 +11,15 @@ import java.util.Map;
 public final class McpDcrController {
     private final McpDcrService service;
     private final ObjectMapper json;
+    @org.springframework.beans.factory.annotation.Value("${app.mcp.reference-create-enabled:false}")
+    private boolean createEnabled;
     public McpDcrController(McpDcrService service, ObjectMapper json) { this.service = service; this.json = json; }
 
     @PostMapping(value = "/oauth2/register", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, Object>> register(@RequestBody(required = false) byte[] body) {
         try {
             var reader = json.reader().with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
-            var request = McpDcrRequest.parse(reader.readTree(body == null ? new byte[0] : body));
+            var request = McpDcrRequest.parse(reader.readTree(body == null ? new byte[0] : body), createEnabled);
             return ResponseEntity.status(201).cacheControl(CacheControl.noStore()).body(service.register(request));
         } catch (java.io.IOException malformed) {
             return invalid("invalid_client_metadata", "Malformed registration JSON");

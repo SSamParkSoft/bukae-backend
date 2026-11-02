@@ -7,8 +7,12 @@ import java.util.Set;
 
 /** RFC7591 생략 기본값을 적용하며 외부 메타데이터나 요청한 비밀 값은 채택하지 않는다. */
 public record McpDcrRequest(String name, Set<String> redirects, String method,
-        Set<AuthorizationGrantType> grants) {
+        Set<AuthorizationGrantType> grants, Set<String> scopes) {
     public static McpDcrRequest parse(JsonNode json) {
+        return parse(json, false);
+    }
+
+    public static McpDcrRequest parse(JsonNode json, boolean createEnabled) {
         if (json == null || !json.isObject()) throw invalid("JSON object is required");
         var redirects = strings(json, "redirect_uris", null);
         String name;
@@ -26,12 +30,16 @@ public record McpDcrRequest(String name, Set<String> redirects, String method,
             throw invalid("Only authorization_code and optional refresh_token are supported");
         if (!strings(json, "response_types", Set.of("code")).equals(Set.of("code")))
             throw invalid("Only code response_type is supported");
-        if (json.has("scope") && !"reference:read".equals(text(json, "scope")))
-            throw invalid("Only reference:read scope is supported");
+        Set<String> scopes = McpScopePolicy.defaults(createEnabled);
+        if (json.has("scope")) {
+            String requested = text(json, "scope");
+            scopes = Set.copyOf(java.util.Arrays.asList(requested.split(" ", -1)));
+            if (!McpScopePolicy.validGrant(scopes)) throw invalid("Unsupported MCP scope set");
+        }
         var grants = new LinkedHashSet<AuthorizationGrantType>();
         grantNames.forEach(value -> grants.add(new AuthorizationGrantType(value)));
         // URL/name/logo extension fields are never fetched or trusted as verified app identity.
-        return new McpDcrRequest(name, Set.copyOf(redirects), method, Set.copyOf(grants));
+        return new McpDcrRequest(name, Set.copyOf(redirects), method, Set.copyOf(grants), scopes);
     }
 
     private static String text(JsonNode json, String field) {

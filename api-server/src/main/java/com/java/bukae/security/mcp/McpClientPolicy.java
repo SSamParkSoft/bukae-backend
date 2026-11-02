@@ -21,6 +21,12 @@ public final class McpClientPolicy {
 
     public static IssuedClient create(String name, Set<String> redirects, String method,
             Set<AuthorizationGrantType> grants, boolean dynamic) {
+        return create(name, redirects, method, grants, dynamic, Set.of(McpScopePolicy.READ));
+    }
+
+    public static IssuedClient create(String name, Set<String> redirects, String method,
+            Set<AuthorizationGrantType> grants, boolean dynamic, Set<String> scopes) {
+        Assert.isTrue(McpScopePolicy.validGrant(scopes), "Unsupported MCP scope set");
         Assert.hasText(name, "Client display name is required");
         Assert.isTrue(name.length() <= 200, "Client display name is too long");
         Assert.isTrue(METHODS.contains(method), "Unsupported client authentication method");
@@ -36,7 +42,7 @@ public final class McpClientPolicy {
                 .clientId(UUID.randomUUID().toString()).clientIdIssuedAt(java.time.Instant.now()).clientName(name)
                 .clientAuthenticationMethod(new ClientAuthenticationMethod(method))
                 .authorizationGrantTypes(values -> values.addAll(grants))
-                .redirectUris(values -> values.addAll(redirects)).scope("reference:read")
+                .redirectUris(values -> values.addAll(redirects)).scopes(values -> values.addAll(scopes))
                 .clientSettings(settings.build())
                 .tokenSettings(TokenSettings.builder()
                         .authorizationCodeTimeToLive(Duration.ofMinutes(5))
@@ -67,7 +73,7 @@ public final class McpClientPolicy {
                         && Set.of(AuthorizationGrantType.AUTHORIZATION_CODE, AuthorizationGrantType.REFRESH_TOKEN).containsAll(grants)
                         && (dynamic || grants.contains(AuthorizationGrantType.REFRESH_TOKEN)),
                 "MCP client supports code and optional refresh grants only");
-        Assert.isTrue(client.getScopes().equals(Set.of("reference:read"))
+        Assert.isTrue(McpScopePolicy.validGrant(client.getScopes())
                         && client.getClientSettings().isRequireProofKey()
                         && client.getClientSettings().isRequireAuthorizationConsent(),
                 "MCP client requires PKCE and explicit consent");

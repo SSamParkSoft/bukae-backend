@@ -1,6 +1,29 @@
 package com.java.bukae.project.persistence;
 
 import com.java.bukae.config.JpaConfig;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.java.bukae.exception.BusinessException;
+import com.java.bukae.exception.ErrorCode;
+import com.java.bukae.project.admission.PublicAdmissionCoordinator;
+import com.java.bukae.project.dto.request.CreateReferenceAnalysisRequest;
+import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
+import com.java.bukae.project.repository.*;
+import com.java.bukae.project.service.ReferenceIntelligenceService;
+import com.java.bukae.project.service.ReferenceAnalysisDispatchService;
+import com.java.bukae.project.workflow.ReferenceAnalysisDispatchReadiness;
+import com.java.bukae.project.workflow.reference.ReferenceAnalysisTemporalGateway;
+import com.java.bukae.user.entity.account.Role;
+import com.java.bukae.user.entity.plan.PlanOperationStatus;
+import com.java.bukae.user.repository.plan.*;
+import com.java.bukae.user.service.account.AccountLifecycleFence;
+import com.java.bukae.user.service.plan.PlanAccessService;
+import com.java.bukae.user.service.subscription.CurrentSubscriptionStateService;
+import java.time.Clock;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 import com.java.bukae.project.entity.*;
 import com.java.bukae.project.repository.ReferenceAnalysisRepository;
 import com.java.bukae.project.repository.ReferenceCategoryRepository;
@@ -35,7 +58,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DataJpaTest
 @Testcontainers(disabledWithoutDocker = true)
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import(JpaConfig.class)
+@Import({JpaConfig.class, AccountLifecycleFence.class})
 class ReferenceSourceMetadataPostgresTest {
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
@@ -57,6 +80,137 @@ class ReferenceSourceMetadataPostgresTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired EntityManager entityManager;
     @Autowired PlatformTransactionManager transactionManager;
+
+    @Autowired CommonReferenceAnalysisRepository commonReferences;
+    @Autowired ReferencePromptRepository prompts;
+    @Autowired ReferenceCleanupReceiptRepository cleanupReceipts;
+    @Autowired ReferenceAnalysisDispatchRepository dispatches;
+    @Autowired PlanOperationRepository operations;
+    @Autowired PlanResourceGrantRepository grants;
+    @Autowired PlanSubscriptionLockRepository planSubscriptions;
+    @Autowired AccountLifecycleFence fence;
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void durableAdmissionSurvivesIndependentCoordinatorsAndServiceReconstruction() throws Exception {
+        UUID owner = adminUser();
+        var request = new CreateReferenceAnalysisRequest("https://youtu.be/admission", " original ", List.of(), " ");
+        var start = new CyclicBarrier(2);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> {
+                start.await();
+                return admit(owner, "durable", request);
+            });
+            var second = executor.submit(() -> {
+                start.await();
+                return admit(owner, "durable", request);
+            });
+            UUID id = first.get(15, TimeUnit.SECONDS).referenceAnalysisId();
+            assertThat(second.get(15, TimeUnit.SECONDS).referenceAnalysisId()).isEqualTo(id);
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                ReferenceAnalysis stored = references.findById(id).orElseThrow();
+                stored.updateTitle("edited");
+                stored.updateMemo("edited");
+            });
+            // Both coordinator and service are freshly constructed; no process-local cache can serve replay.
+            assertThat(admit(owner, "durable", new CreateReferenceAnalysisRequest(
+                    " https://youtu.be/admission ", "original", null, null)).referenceAnalysisId()).isEqualTo(id);
+            assertAdmissionCounts(owner, 1);
+            assertThatThrownBy(() -> admit(owner, "durable", new CreateReferenceAnalysisRequest(
+                    "https://youtu.be/different", "original", null, null)))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(error -> ((BusinessException) error).getErrorCode())
+                    .isEqualTo(ErrorCode.REFERENCE_ANALYSIS_IDEMPOTENCY_KEY_REUSED);
+            assertAdmissionCounts(owner, 1);
+            UUID other = adminUser();
+            assertThat(admit(other, "durable", request).referenceAnalysisId()).isNotEqualTo(id);
+            assertAdmissionCounts(other, 1);
+        }
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void admissionRollsBackFingerprintPlanAndDispatchTogetherAndFailedReplayStaysConflict() {
+        UUID owner = adminUser();
+        var request = new CreateReferenceAnalysisRequest("https://youtu.be/rollback", null, null, null);
+        var service = admissionService();
+        var coordinator = new PublicAdmissionCoordinator(new ObjectMapper(), transactionManager, fence);
+        assertThatThrownBy(() -> coordinator.admit(owner, "reference", "rollback", request, () -> {
+            service.createIndividual(owner, request, "rollback");
+            throw new IllegalStateException("fail before commit");
+        })).isInstanceOf(IllegalStateException.class);
+        assertAdmissionCounts(owner, 0);
+        UUID id = admit(owner, "rollback", request).referenceAnalysisId();
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            admissionPlan().fail(owner, id);
+            references.findById(id).orElseThrow().fail(ReferenceFailure.INTERNAL);
+        });
+        assertThatThrownBy(() -> admit(owner, "rollback", request))
+                .isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getErrorCode())
+                .isEqualTo(ErrorCode.PLAN_OPERATION_CONFLICT);
+        assertThat(operations.findByOperationId(id).orElseThrow().getStatus()).isEqualTo(PlanOperationStatus.FAILED);
+        assertAdmissionCounts(owner, 1);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void tenNewAdmissionsRemainQueuedWithoutPendingCountCapAndPlanDenialWritesNothing() {
+        UUID owner = adminUser();
+        for (int index = 0; index < 10; index++) {
+            var result = admit(owner, "queued-" + index, new CreateReferenceAnalysisRequest(
+                    "https://youtu.be/queued-" + index, null, null, null));
+            assertThat(result.status()).isEqualTo(ReferenceAnalysisStatus.QUEUED);
+        }
+        assertAdmissionCounts(owner, 10);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM plan_operations WHERE user_id=? AND status='IN_FLIGHT'",
+                Integer.class, owner)).isEqualTo(10);
+        UUID denied = new TransactionTemplate(transactionManager).execute(status -> {
+            UUID id = user();
+            users.findById(id).orElseThrow().markBetaTrialIneligible();
+            return id;
+        });
+        assertThatThrownBy(() -> admit(denied, "denied", new CreateReferenceAnalysisRequest(
+                "https://youtu.be/denied", null, null, null))).isInstanceOf(BusinessException.class);
+        assertAdmissionCounts(denied, 0);
+    }
+
+    private UUID adminUser() {
+        return new TransactionTemplate(transactionManager).execute(status -> users.saveAndFlush(User.builder()
+                .email(UUID.randomUUID() + "@example.com").name("admission-admin").provider("test")
+                .providerId(UUID.randomUUID().toString()).roles(Set.of(Role.ADMIN)).build()).getId());
+    }
+
+    private ReferenceAnalysisResponse admit(UUID owner, String key, CreateReferenceAnalysisRequest request) {
+        ReferenceIntelligenceService service = admissionService();
+        return new PublicAdmissionCoordinator(new ObjectMapper(), transactionManager, fence)
+                .admit(owner, "reference", key, request, () -> service.createIndividual(owner, request, key));
+    }
+
+    private PlanAccessService admissionPlan() {
+        var subscriptionState = mock(CurrentSubscriptionStateService.class);
+        org.mockito.BDDMockito.given(subscriptionState.state(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any())).willReturn(
+                com.java.bukae.user.service.subscription.CurrentSubscriptionState.BETA);
+        return new PlanAccessService(operations, grants, planSubscriptions, users, fence,
+                subscriptionState, Clock.systemUTC());
+    }
+
+    private ReferenceIntelligenceService admissionService() {
+        PlanAccessService plan = admissionPlan();
+        var dispatch = new ReferenceAnalysisDispatchService(dispatches, references,
+                mock(ReferenceAnalysisTemporalGateway.class), new ObjectMapper(), transactionManager, fence,
+                plan, mock(ReferenceAnalysisDispatchReadiness.class), command -> { });
+        return new ReferenceIntelligenceService(references, commonReferences, prompts, categories, cleanupReceipts,
+                fence, plan, new PersistenceTimeBudget(entityManager), dispatch);
+    }
+
+    private void assertAdmissionCounts(UUID owner, int expected) {
+        for (String table : List.of("reference_analyses", "reference_analysis_dispatches", "plan_operations")) {
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE user_id=?", Integer.class, owner))
+                    .as(table).isEqualTo(expected);
+        }
+    }
 
     @Test
     void metricSortsApplyBeforePagingWithZeroMissingFiltersAndStableTies() {

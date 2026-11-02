@@ -57,6 +57,7 @@ MCP_TESTS = (
     'com.java.bukae.user.controller.McpConnectionControllerTest',
     'com.java.bukae.project.mcp.McpProtocolTest',
     'com.java.bukae.project.mcp.ReferenceReadToolsTest',
+    'com.java.bukae.project.mcp.ReferenceAnalysisCreateToolsTest',
     'com.java.bukae.security.mcp.McpRequestPrincipalTest',
     'com.java.bukae.security.mcp.McpOAuthRequestPolicyTest',
     'com.java.bukae.security.mcp.McpCredentialCipherTest',
@@ -78,6 +79,8 @@ MCP_FILES = {
     MAIN + 'mcp/ReferenceAnalysisTools.java',
     MAIN + 'mcp/ReferenceIdeationTools.java',
     MAIN + 'mcp/McpReadToolSupport.java',
+    MAIN + 'mcp/McpToolSupport.java',
+    MAIN + 'mcp/ReferenceAnalysisCreateTools.java',
     MAIN + 'mcp/McpReadLimits.java',
     'api-server/src/main/java/com/java/bukae/security/mcp/McpRequestLimitFilter.java',
     # Existing service test edits retain their broader project scope. They are
@@ -98,7 +101,7 @@ MCP_POSTGRES_FILES = {
     # New registrations and public-client grants share the persisted OAuth boundary.
     'api-server/src/main/java/com/java/bukae/config/McpDynamicRegistrationConfig.java',
     *('api-server/src/main/java/com/java/bukae/security/mcp/' + name + '.java' for name in (
-        'McpClientPolicy', 'McpDcrController', 'McpDcrFilter', 'McpDcrRequest',
+        'McpClientPolicy', 'McpScopePolicy', 'McpDcrController', 'McpDcrFilter', 'McpDcrRequest',
         'McpDcrService', 'McpDcrRedirectPolicy',
         'McpPublicClientAuthentication', 'McpRefreshTokenGenerator',
     )),

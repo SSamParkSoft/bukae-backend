@@ -75,6 +75,103 @@ class ReferenceIntelligenceServiceTest {
     @InjectMocks private ReferenceIntelligenceService service;
 
     @Test
+    void individualReplayUsesOriginalNormalizedFingerprintAfterMetadataEdits() {
+        UUID userId = UUID.randomUUID();
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        for (UUID id : List.of(first, second)) {
+            ReferenceCategory category = ReferenceCategory.create(userId, "category", "category");
+            ReflectionTestUtils.setField(category, "categoryId", id);
+            given(referenceCategoryRepository.findByCategoryIdAndUserId(id, userId)).willReturn(Optional.of(category));
+        }
+        given(referenceAnalysisRepository.save(any())).willAnswer(invocation -> {
+            ReferenceAnalysis analysis = invocation.getArgument(0);
+            ReflectionTestUtils.setField(analysis, "referenceAnalysisId", UUID.randomUUID());
+            return analysis;
+        });
+        service.createIndividual(userId, new CreateReferenceAnalysisRequest(
+                " https://youtu.be/video ", " title ", List.of(first, second), "  "), "replay");
+        ArgumentCaptor<ReferenceAnalysis> captor = ArgumentCaptor.forClass(ReferenceAnalysis.class);
+        verify(referenceAnalysisRepository).save(captor.capture());
+        ReferenceAnalysis stored = captor.getValue();
+        assertThat(stored.getAdmissionFingerprint()).startsWith("v1:").hasSize(67);
+        String originalFingerprint = stored.getAdmissionFingerprint();
+        stored.updateTitle("edited title");
+        stored.updateMemo("edited memo");
+        stored.replaceCategories(Set.of());
+        given(referenceAnalysisRepository.findByUserIdAndIdempotencyKey(userId, "replay")).willReturn(Optional.of(stored));
+        var replay = service.createIndividual(userId, new CreateReferenceAnalysisRequest(
+                "https://youtu.be/video", "title", List.of(second, first), null), "replay");
+        assertThat(replay.referenceAnalysisId()).isEqualTo(stored.getReferenceAnalysisId());
+        assertThat(stored.getAdmissionFingerprint()).isEqualTo(originalFingerprint);
+        verify(referenceAnalysisDispatchService).createPending(stored);
+        verify(referenceAnalysisRepository).save(any());
+    }
+
+    @Test
+    void individualReplayRejectsChangedPayloadBeforePlanAdmissionOrDispatch() {
+        UUID userId = UUID.randomUUID();
+        ReferenceAnalysis existing = ReferenceAnalysis.create(userId, UUID.randomUUID(),
+                "https://youtu.be/video", "YOUTUBE", "video", null, null, "key", Set.of(),
+                ReferenceAdmissionFingerprint.of("https://youtu.be/video", null, null, List.of()));
+        given(referenceAnalysisRepository.findByUserIdAndIdempotencyKey(userId, "key")).willReturn(Optional.of(existing));
+        for (CreateReferenceAnalysisRequest changed : List.of(
+                new CreateReferenceAnalysisRequest("https://youtu.be/other", null, List.of(), null),
+                new CreateReferenceAnalysisRequest("https://youtu.be/video", "changed", List.of(), null),
+                new CreateReferenceAnalysisRequest("https://youtu.be/video", null, List.of(), "changed"))) {
+            assertThatThrownBy(() -> service.createIndividual(userId, changed, "key"))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(error -> ((BusinessException) error).getErrorCode())
+                    .isEqualTo(ErrorCode.REFERENCE_ANALYSIS_IDEMPOTENCY_KEY_REUSED);
+        }
+        verifyNoInteractions(planAccessService, referenceAnalysisDispatchService);
+        verify(referenceAnalysisRepository, never()).save(any());
+    }
+
+    @Test
+    void admissionFingerprintCanonicalizesCategorySetAndFramesTextWithoutAmbiguity() {
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        String original = ReferenceAdmissionFingerprint.of("https://youtu.be/video", " title ", null,
+                List.of(first, second));
+        assertThat(ReferenceAdmissionFingerprint.of("https://youtu.be/video", "title", "  ",
+                List.of(second, first, first))).isEqualTo(original);
+        assertThat(ReferenceAdmissionFingerprint.of("https://youtu.be/video", "title", null,
+                List.of(first))).isNotEqualTo(original);
+        assertThat(ReferenceAdmissionFingerprint.of("https://youtu.be/video", "a;b", "c", List.of()))
+                .isNotEqualTo(ReferenceAdmissionFingerprint.of("https://youtu.be/video", "a", "b;c", List.of()));
+    }
+
+    @Test
+    void individualAdmissionStillRejectsDuplicateCategoryInput() {
+        UUID owner = UUID.randomUUID();
+        UUID categoryId = UUID.randomUUID();
+        given(referenceCategoryRepository.findByCategoryIdAndUserId(categoryId, owner))
+                .willReturn(Optional.of(ReferenceCategory.create(owner, "test", "test")));
+        assertThatThrownBy(() -> service.createIndividual(owner, new CreateReferenceAnalysisRequest(
+                "https://youtu.be/video", null, List.of(categoryId, categoryId), null), "duplicate"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("중복");
+        verifyNoInteractions(planAccessService, referenceAnalysisDispatchService);
+        verify(referenceAnalysisRepository, never()).save(any());
+    }
+
+    @Test
+    void individualLegacyNullFingerprintRetainsKeyOnlyReplay() {
+        UUID userId = UUID.randomUUID();
+        ReferenceAnalysis legacy = ReferenceAnalysis.create(userId, UUID.randomUUID(),
+                "https://youtu.be/video", "YOUTUBE", "video", null, null, "legacy", Set.of());
+        given(referenceAnalysisRepository.findByUserIdAndIdempotencyKey(userId, "legacy")).willReturn(Optional.of(legacy));
+        service.createIndividual(userId, new CreateReferenceAnalysisRequest(
+                "https://youtu.be/other", "changed", List.of(), "changed"), "legacy");
+        assertThat(legacy.getAdmissionFingerprint()).isNull();
+        verify(planAccessService).admit(userId, com.java.bukae.user.entity.plan.PlanOperationType.REFERENCE_ANALYSIS,
+                null, PlanResourceType.REFERENCE_ANALYSIS, null, false);
+        verifyNoInteractions(referenceAnalysisDispatchService);
+        verify(referenceAnalysisRepository, never()).save(any());
+    }
+
+    @Test
     void updateCategory_trimsNameAndPersistsNormalizedName() {
         UUID userId = UUID.randomUUID();
         UUID categoryId = UUID.randomUUID();

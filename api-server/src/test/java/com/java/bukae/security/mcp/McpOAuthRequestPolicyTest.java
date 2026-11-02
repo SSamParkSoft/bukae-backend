@@ -48,6 +48,30 @@ class McpOAuthRequestPolicyTest {
                     .withUserConfiguration(McpAuthorizationServerConfig.class, Harness.class);
 
     @Test
+    void explicitScopeRequestsNeverDefaultToClientCapabilities() {
+        var client = RegisteredClient.from(new Harness().clients().findByClientId("client"))
+                .scope("reference:create").build();
+        for (var scopes : java.util.List.of(java.util.Set.<String>of(), java.util.Set.of("reference:create"),
+                java.util.Set.of("reference:read", "unknown"))) {
+            assertThatThrownBy(() -> validateScopes(client, scopes)).isInstanceOf(OAuth2AuthenticationException.class);
+        }
+        validateScopes(client, java.util.Set.of("reference:read"));
+        validateScopes(client, java.util.Set.of("reference:read", "reference:create"));
+        assertThatThrownBy(() -> validateScopes(new Harness().clients().findByClientId("client"),
+                java.util.Set.of("reference:read", "reference:create"))).isInstanceOf(OAuth2AuthenticationException.class);
+    }
+
+    private void validateScopes(RegisteredClient client, java.util.Set<String> scopes) {
+        var request = new org.springframework.security.oauth2.server.authorization.authentication
+                .OAuth2AuthorizationCodeRequestAuthenticationToken("https://api.example/oauth2/authorize", "client",
+                org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated("user", "", java.util.List.of()),
+                "https://client.example/callback", "state", scopes,
+                java.util.Map.of("resource", RESOURCE, "code_challenge_method", "S256", "code_challenge", "a".repeat(43)));
+        new McpOAuthRequestPolicy(RESOURCE).accept(org.springframework.security.oauth2.server.authorization.authentication
+                .OAuth2AuthorizationCodeRequestAuthenticationContext.with(request).registeredClient(client).build());
+    }
+
+    @Test
     void authOffDoesNotAdvertiseOrExposeEndpointsDespiteWebAuthentication() {
         runner.run(
                 context -> {

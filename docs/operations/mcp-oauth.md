@@ -130,11 +130,11 @@ java -Dloader.main=com.java.bukae.security.mcp.McpClientProvisioner \
 - `MCP_PROVISION_AUTH_METHOD`: `client_secret_basic` 또는 `client_secret_post`
 - `MCP_PROVISION_JDBC_URL`, `MCP_PROVISION_DB_USER`, `MCP_PROVISION_DB_PASSWORD`: 대상 DB 접속 정보
 
-지원 grant는 authorization code와 refresh뿐이다. PKCE S256과 동의가 필수이며, 현재 scope는 `reference:read`다. Code는 5분, access token은 10분, refresh token은 발급·교체 시점부터 7일이다. refresh는 매번 회전하며 연결의 유효기간도 현재 refresh 만료 시각에 맞춰 갱신한다. 최초 연결일부터 계산하는 별도의 최대 수명은 없다. 7일간 토큰 갱신이 없으면 재인증이 필요하다. 외부 앱의 자동 갱신도 포함하므로 사용자 활동을 추적하는 정책과는 다르다.
+지원 grant는 authorization code와 refresh뿐이다. PKCE S256과 동의가 필수이며, 기본 scope는 `reference:read`이며, 생성 권한을 허용한 client는 `reference:read reference:create`를 요청할 수 있다. Code는 5분, access token은 10분, refresh token은 발급·교체 시점부터 7일이다. refresh는 매번 회전하며 연결의 유효기간도 현재 refresh 만료 시각에 맞춰 갱신한다. 최초 연결일부터 계산하는 별도의 최대 수명은 없다. 7일간 토큰 갱신이 없으면 재인증이 필요하다. 외부 앱의 자동 갱신도 포함하므로 사용자 활동을 추적하는 정책과는 다르다.
 
 미배포 M1의 이전 30일 설정으로 만든 개발용 client는 새 7일 정책으로 다시 준비해야 한다. 시작 시 등록 client의 token 설정을 검증하며 기존 client를 묵시적으로 수정하지 않는다. 운영 DB provisioning은 별도 승인 절차를 따른다.
 
-authorize·code 교환·refresh 요청에는 모두 설정된 `/mcp` URI와 같은 `resource`를 하나씩 전송해야 한다. scope를 새로 늘리려면 사용자 동의가 필요하다. 현재 구현은 `reference:read` 이외의 scope를 지원하지 않는다.
+authorize·code 교환·refresh 요청에는 모두 설정된 `/mcp` URI와 같은 `resource`를 하나씩 전송해야 한다. scope를 새로 늘리려면 사용자 동의가 필요하다. 허용 집합은 `reference:read` 또는 `reference:read reference:create`이며 create 단독 요청은 거부한다.
 
 ## M3 호출 제한과 검증 경계
 
@@ -176,3 +176,16 @@ MCP 인증이 ON일 때 매일 04:00 UTC에 전용 정리 작업이 실행된다
 - 물리적으로 계정이 삭제되어 연결이 사라진 grant도 마지막 credential 만료 후 정리된다. 등록 client와 서명·암호화 키는 자동 삭제 대상이 아니다.
 
 정리 실패는 로그에서 확인하고 다음 실행에서 재시도한다. 운영 적용 전에는 변경된 additive SQL과 애플리케이션 버전을 함께 준비한다. 기존 웹 로그인 토큰 저장소와 정리 스케줄러는 별도로 유지한다.
+
+
+## M4 생성 권한 재동의
+
+배포 전에 `ops/database/2026-11-02-reference-admission-fingerprint.sql`을 승인된 DB 변경 절차로 적용한다. 생성 flag가 OFF여도 새 바이너리는 이 열을 읽으므로 DB가 먼저 준비되어야 한다. 기존 NULL 행은 과거 재시도 정책을 유지하며 수정 가능한 제목·메모에서 fingerprint를 역산해 채우지 않는다.
+
+`MCP_REFERENCE_CREATE_ENABLED=true` 공개 시 신규 DCR의 scope 생략 기본값과 OAuth/resource 메타데이터는 read+create를 제공한다. 명시한 read 요청은 그대로 유지한다. 등록 scope는 앱이 요청할 수 있는 상한이며 사용자 승인이나 token grant가 아니다. 동의 화면과 발급 token은 실제 요청·승인한 scope만 반영한다.
+
+기존 public/confidential client의 허용 scope 확장은 운영자의 명시 선택으로만 실행한다. 별도 운영 승인 후 public `client_id` 목록을 확정하고 `ops/database/2026-11-02-mcp-reference-create-clients.sql`을 `psql -v ON_ERROR_STOP=1 -v client_ids='["approved-client-id"]' -f ...`로 적용한다. 같은 목록으로 반복 실행해도 이미 확장된 행은 변하지 않는다. 빈 목록은 아무 행도 변경하지 않는다. 적용 전후 각 선택 client의 `scopes`를 조회해 read+create 여부를 확인한다. 이 작업은 기존 ID·secret·grant 설정과 사용자 consent·authorization·connection·token을 수정하지 않는다.
+
+그 뒤 ChatGPT에서 새 scope를 요청하는 재동의/재연결을 수행한다. 기존 client ID/secret을 다시 발급하거나 사용자에게 입력시키지 않는다. read-only token은 client capability 확장 후에도 생성할 수 없고, refresh 요청으로 권한을 늘릴 수 없다. read+create 승인 후 새 token에 두 scope가 들어있는지 실제 앱에서 확인해야 한다. 로컬 OAuth 통합 테스트는 실제 ChatGPT의 재연결 UX를 보장하지 않는다.
+
+생성 공개 중단은 `MCP_REFERENCE_CREATE_ENABLED=false`로 배포한다. 생성 도구가 제거되지만 기존 read+create token의 읽기·refresh·철회는 유지한다. 기존 capability/grant를 되돌리거나 create를 모르는 구버전 바이너리로 단순 rollback하지 않는다.

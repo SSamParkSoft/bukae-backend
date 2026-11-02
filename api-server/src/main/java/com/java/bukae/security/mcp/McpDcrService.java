@@ -28,7 +28,7 @@ public final class McpDcrService {
     }
 
     public Map<String, Object> register(McpDcrRequest request) {
-        var issued = McpClientPolicy.create(request.name(), request.redirects(), request.method(), request.grants(), true);
+        var issued = McpClientPolicy.create(request.name(), request.redirects(), request.method(), request.grants(), true, request.scopes());
         transaction.executeWithoutResult(status -> {
             // Transaction-scoped PostgreSQL lock serializes count+save across backend instances.
             jdbc.execute("set local lock_timeout = '3s'");
@@ -52,7 +52,7 @@ public final class McpDcrService {
         result.put("token_endpoint_auth_method", request.method());
         result.put("grant_types", client.getAuthorizationGrantTypes().stream().map(value -> value.getValue()).sorted().toList());
         result.put("response_types", java.util.List.of("code"));
-        result.put("scope", "reference:read");
+        result.put("scope", McpScopePolicy.format(client.getScopes()));
         if (issued.secret() != null) {
             result.put("client_secret", issued.secret());
             result.put("client_secret_expires_at", 0);

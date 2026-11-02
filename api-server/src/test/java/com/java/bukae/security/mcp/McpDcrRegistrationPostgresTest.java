@@ -40,6 +40,21 @@ class McpDcrRegistrationPostgresTest {
         assertThat(secret.get("client_secret")).isNotNull();
         assertThat(clients.findByClientId((String)secret.get("client_id")).getClientSecret()).startsWith("{bcrypt}")
                 .doesNotContain((String)secret.get("client_secret"));
+        // Explicit upgrade targets public/confidential IDs, leaving unrelated installations intact.
+        String upgrade = java.nio.file.Files.readString(java.nio.file.Path.of(
+                "../ops/database/2026-11-02-mcp-reference-create-clients.sql"))
+                .replace(":'client_ids'", "'[\"" + one.get("client_id") + "\",\"" + secret.get("client_id") + "\"]'");
+        var originalSettings = loaded.getClientSettings().getSettings();
+        jdbc.execute(upgrade);
+        jdbc.execute(upgrade);
+        for (Object id : List.of(one.get("client_id"), secret.get("client_id"))) {
+            var upgraded = clients.findByClientId((String) id);
+            assertThat(upgraded.getScopes()).containsExactlyInAnyOrder("reference:read", "reference:create");
+            McpClientPolicy.validate(upgraded);
+        }
+        assertThat(clients.findByClientId((String) one.get("client_id")).getClientSettings().getSettings())
+                .isEqualTo(originalSettings);
+        assertThat(clients.findByClientId((String) two.get("client_id")).getScopes()).containsExactly("reference:read");
         // Multiple service instances model the multi-process count+save race on one PostgreSQL lock.
         jdbc.update("delete from oauth2_registered_client where client_id=?", secret.get("client_id"));
         var start = new CountDownLatch(1);

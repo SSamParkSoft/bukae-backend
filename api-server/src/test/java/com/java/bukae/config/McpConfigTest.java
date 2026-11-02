@@ -86,6 +86,34 @@ class McpConfigTest {
         }
     }
 
+    @Test
+    void componentScanRegistersCreateOnlyWhenTransportAuthAndCreateAreEnabled() {
+        for (boolean transport : new boolean[]{false, true}) {
+            for (boolean auth : new boolean[]{false, true}) {
+                for (boolean create : new boolean[]{false, true}) {
+                    var scanner = new ClassPathScanningCandidateComponentProvider(false);
+                    scanner.addIncludeFilter(new RegexPatternTypeFilter(Pattern.compile(".*McpConfig.*CreateToolsConfiguration")));
+                    scanner.setEnvironment(new MockEnvironment()
+                            .withProperty("app.mcp.enabled", String.valueOf(transport))
+                            .withProperty("app.mcp.auth.enabled", String.valueOf(auth))
+                            .withProperty("app.mcp.reference-create-enabled", String.valueOf(create)));
+                    assertThat(scanner.findCandidateComponents("com.java.bukae.config"))
+                            .hasSize(transport && auth && create ? 1 : 0);
+                }
+            }
+        }
+    }
+
+    @Test
+    void createFlagCannotRegisterToolsWithoutAuthentication() {
+        contextRunner.withPropertyValues("app.mcp.enabled=true", "app.mcp.reference-create-enabled=true")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).doesNotHaveBean("referenceAnalysisCreateTools");
+                    assertThat(context).doesNotHaveBean("referenceAnalysisTools");
+                });
+    }
+
     @Configuration(proxyBeanMethods = false)
     @EnableWebSecurity
     static class WebHarness {
