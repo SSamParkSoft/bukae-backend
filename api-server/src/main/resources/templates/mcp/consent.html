@@ -1,14 +1,83 @@
 <!doctype html>
 <html lang="ko" xmlns:th="http://www.thymeleaf.org">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>부캐 앱 연결</title>
-<style>body{margin:0;background:#f5f7fb;color:#172338;font:16px/1.65 system-ui,sans-serif}main{overflow-wrap:anywhere;max-width:440px;margin:10vh auto;padding:32px;background:#fff;border:1px solid #dce3ed;border-radius:20px}h1{font-size:26px;line-height:1.4}p{color:#43536a}.brand{font-weight:700;color:#315ce8}.account{padding:12px 16px;background:#f2f5fb;border-radius:10px}button{width:100%;padding:13px 18px;border:0;border-radius:10px;font:inherit;font-weight:600;cursor:pointer}.approve{background:#315ce8;color:white}.cancel{margin-top:10px;background:#edf0f5;color:#31415a}button:focus-visible{outline:3px solid #f6aa35;outline-offset:3px}small{display:block;color:#5e6e85;margin-top:20px}@media(max-width:520px){main{margin:24px 16px;padding:24px}}</style></head>
-<body><main><div class="brand">부캐</div>
-<section th:if="${error}"><h1>연결을 완료하지 못했어요</h1><p th:text="${error}"></p></section>
-<section th:if="${consent}"><h1><span th:text="${consent.clientName}"></span> 앱을 연결할까요?</h1>
-<p class="account"><strong th:text="${consent.user.name}"></strong><br><span th:text="${consent.user.email}"></span></p>
-<p>이 앱에 다음 권한을 허용합니다.</p><ul><li th:if="${consent.scopes.contains('reference:read')}">저장된 레퍼런스 조회</li><li th:if="${consent.scopes.contains('reference:create')}">새 영상 분석 요청</li></ul>
-<p th:if="${consent.scopes.contains('reference:create')}">영상 분석에는 부캐 웹과 동일한 요금제·이용 권한 정책이 적용됩니다.</p>
-<form method="post" action="/oauth2/authorize"><input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}"><input type="hidden" name="client_id" th:value="${consent.clientId}"><input type="hidden" name="state" th:value="${consent.state}"><input th:each="scope : ${consent.scopes}" type="hidden" name="scope" th:value="${scope}"><button class="approve" name="decision" value="approve">허용하고 연결</button></form>
-<form method="post" action="/oauth2/authorize"><input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}"><input type="hidden" name="client_id" th:value="${consent.clientId}"><input type="hidden" name="state" th:value="${consent.state}"><button class="cancel" name="decision" value="cancel">취소</button></form>
-<small>설정의 ‘연결된 앱’에서 언제든 연결을 해제할 수 있습니다.</small></section>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>부캐 앱 연결</title>
+<!-- 부캐 웹 globals.css의 팔레트·SUIT를 반영한다. OAuth 화면은 외부 요청 없이 표시하도록 폰트·아이콘을 자체 제공한다. -->
+<style>@font-face{font-family:SUIT;font-style:normal;font-weight:400;font-display:swap;src:url('/mcp-auth/assets/SUIT-Regular.woff2') format('woff2')}@font-face{font-family:SUIT;font-style:normal;font-weight:500;font-display:swap;src:url('/mcp-auth/assets/SUIT-Medium.woff2') format('woff2')}
+
+.bk-stage{--bk-bg:#17171b;--bk-white:#fff;--bk-accent:#aefffa;box-sizing:border-box;background:var(--bk-bg);color:var(--bk-white);font-family:SUIT,system-ui,sans-serif;letter-spacing:-.04em;min-height:100dvh;padding:48px 24px;display:flex;align-items:center;justify-content:center;color-scheme:dark}
+.bk-stage *{box-sizing:border-box}
+.bk-panel{width:100%;max-width:440px;border:1px solid #ffffff1a;border-radius:16px;padding:32px;background:#17171b}
+.bk-connection{display:flex;align-items:center;justify-content:center;gap:0;margin-bottom:28px}
+.bk-connection-mark{display:flex;align-items:center;justify-content:center;width:64px;height:64px;border:1px solid #ffffff1a;border-radius:16px;background:#ffffff0a}
+.bk-connection-mark img{display:block;width:36px;height:36px}
+.bk-connection-mark:first-child img{transform:translate(2px,-2px)}
+.bk-connection-line{width:44px;height:2px;background:repeating-linear-gradient(to right,#ffffff1a 0 2px,transparent 2px 6px);flex-shrink:0}
+.bk-heading{text-align:center}
+.bk-eyebrow{font-size:12px;line-height:1.4;font-weight:500;color:#ffffff99;margin:0 0 8px}
+.bk-title{font-size:24px;font-weight:500;line-height:1.4;letter-spacing:-.04em;margin:0;color:#fff;overflow-wrap:anywhere}
+.bk-account{display:flex;align-items:center;gap:12px;padding:16px;margin:24px 0;background:#ffffff0a;border:1px solid #ffffff1a;border-radius:16px}
+.bk-avatar{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:36px;height:36px;border-radius:50%;background:#ffffff0d;color:#ffffffb3}
+.bk-avatar svg{width:18px;height:18px}
+.bk-name{font-size:14px;font-weight:500;line-height:1.6;margin:0;color:#fff}
+.bk-email{font-size:12px;font-weight:400;line-height:1.4;margin:3px 0 0;color:#ffffff99;overflow-wrap:anywhere}
+.bk-label{font-size:14px;font-weight:400;line-height:1.6;margin:0;color:#ffffffb3}
+.bk-permissions{list-style:none;padding:0;margin:16px 0 0;display:grid;gap:20px}
+.bk-permissions li{display:flex;align-items:flex-start;gap:10px;font-size:14px;line-height:1.6;font-weight:400;color:#fff}
+.bk-permissions svg{width:16px;height:16px;margin-top:3px;color:#aefffa;flex-shrink:0}
+.bk-permission-title{font-size:14px;line-height:1.6;font-weight:500;margin:0;color:#fff}
+.bk-permission-detail{display:flex;align-items:flex-start;gap:6px;font-size:12px;line-height:1.6;font-weight:400;margin:6px 0 0 12px;color:#ffffffb3;word-break:keep-all;overflow-wrap:anywhere}
+.bk-permission-detail::before{content:'•';flex-shrink:0;color:#ffffff99}
+.bk-policy{word-break:keep-all;overflow-wrap:anywhere;font-size:12px;font-weight:400;line-height:1.6;color:#ffffff99;margin:16px 0 0}
+.bk-actions{display:grid;gap:8px;margin-top:28px}
+.bk-action{display:flex;align-items:center;justify-content:center;width:100%;min-height:44px;border-radius:8px;font-family:inherit;font-size:14px;line-height:1.4;font-weight:500;letter-spacing:-.04em;border:1px solid transparent;padding:12px 16px}
+.bk-primary{background:#aefffa;color:#17171b}
+.bk-primary:hover{background:#d1fffc}
+.bk-secondary{border-color:#ffffff26;background:#ffffff0d;color:#fff}
+.bk-secondary:hover{background:#ffffff1a}
+.bk-footnote{word-break:keep-all;overflow-wrap:anywhere;font-size:12px;font-weight:400;line-height:1.6;color:#ffffff99;text-align:center;margin:20px 0 0}
+@media(max-width:460px){.bk-stage{padding:32px 16px}.bk-panel{padding:24px}}
+.bk-stage{margin:0}.bk-account>div{min-width:0}.bk-name{overflow-wrap:anywhere}.bk-action{cursor:pointer}.bk-action:focus-visible{outline:3px solid #aefffa;outline-offset:3px}.bk-actions form{margin:0}.bk-error{font-size:14px;line-height:1.6;color:#ffffffb3;overflow-wrap:anywhere}</style>
+</head>
+<body class="bk-stage"><main class="bk-panel">
+<section th:if="${error}">
+<div class="bk-connection"><span class="bk-connection-mark"><img src="/mcp-auth/assets/bukae.svg" alt="부캐"></span></div>
+<header class="bk-heading"><p class="bk-eyebrow">부캐 앱 연결</p><h1 class="bk-title">연결을 완료하지 못했어요</h1></header>
+<p class="bk-error" role="alert" th:text="${error}"></p>
+</section>
+<section th:if="${consent}">
+<div class="bk-connection" th:aria-label="${'부캐와 ' + clientPresentation.name + ' 연결'}">
+<span class="bk-connection-mark"><img src="/mcp-auth/assets/bukae.svg" alt="부캐"></span>
+<span class="bk-connection-line" aria-hidden="true"></span>
+<span class="bk-connection-mark">
+<img th:if="${clientPresentation.icon != 'generic'}" th:src="${'/mcp-auth/assets/' + clientPresentation.icon + '.svg'}" th:alt="${clientPresentation.name}">
+<svg th:if="${clientPresentation.icon == 'generic'}" role="img" th:aria-label="${clientPresentation.name}" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+</span></div>
+<header class="bk-heading"><p class="bk-eyebrow">부캐 앱 연결</p><h1 class="bk-title"><span th:text="${clientPresentation.name}"></span> 앱을 연결할까요?</h1></header>
+<div class="bk-account"><span class="bk-avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg></span><div><p class="bk-name" th:text="${consent.user.name}"></p><p class="bk-email" th:text="${consent.user.email}"></p></div></div>
+<p class="bk-label">이 앱에 다음 권한을 허용합니다.</p>
+<ul class="bk-permissions">
+<li th:if="${consent.scopes.contains('reference:read')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 6-11 11-5-5"/></svg><div><p class="bk-permission-title">저장된 레퍼런스 조회</p><p class="bk-permission-detail">조회수·좋아요·댓글 수 확인</p><p class="bk-permission-detail">플랫폼·카테고리별로 골라 보기</p><p class="bk-permission-detail">조회수·좋아요순으로 정렬</p></div></li>
+<li th:if="${consent.scopes.contains('reference:create')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 6-11 11-5-5"/></svg><div><p class="bk-permission-title">새 영상 분석 요청</p><p class="bk-permission-detail">영상 링크로 분석 요청·결과 확인</p></div></li>
+</ul>
+<p class="bk-policy" th:if="${consent.scopes.contains('reference:create')}">영상 분석에는 부캐 웹과 동일한 요금제·이용 권한 정책이 적용됩니다.</p>
+<div class="bk-actions">
+<form method="post" action="/oauth2/authorize">
+<input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+<input type="hidden" name="client_id" th:value="${consent.clientId}">
+<input type="hidden" name="state" th:value="${consent.state}">
+<input th:each="scope : ${consent.scopes}" type="hidden" name="scope" th:value="${scope}">
+<button class="bk-action bk-primary" name="decision" value="approve">허용하고 연결</button>
+</form>
+<form method="post" action="/oauth2/authorize">
+<input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+<input type="hidden" name="client_id" th:value="${consent.clientId}">
+<input type="hidden" name="state" th:value="${consent.state}">
+
+<button class="bk-action bk-secondary" name="decision" value="cancel">취소</button>
+</form>
+</div>
+<p class="bk-footnote">설정의 ‘연결된 앱’에서 언제든 연결을 해제할 수 있습니다.</p>
+</section>
 </main></body></html>

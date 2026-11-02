@@ -39,7 +39,7 @@ public final class ReferenceAnalysisCreateTools {
 
     public List<SyncToolSpecification> specifications() {
         return List.of(support.specification("create_reference_analysis",
-                "영상 URL 한 개를 비동기로 접수합니다. requestKey는 AI가 의도마다 생성하고 같은 요청 재시도 동안 유지하세요. 사용자가 별도 발급할 필요는 없습니다. request는 기존 sourceUrl 필수, title/categoryIds/memo 선택 입력입니다. 응답 ID는 get_reference_analysis(analysisId=referenceAnalysisId)로 조회하세요. 이전 분석 완료나 조회를 기다리지 않고 다음 URL을 다른 requestKey로 접수할 수 있습니다. 자동 재접수나 완료 대기는 하지 않습니다.",
+                "사용자가 Instagram Reels, YouTube, TikTok 영상 URL로 새 분석을 원할 때 사용합니다. 특정 요청 문구는 필요 없습니다. 다른 의도 없이 영상 URL만 전달한 경우도 새 분석 요청으로 처리합니다. 기존 분석 여부·저장된 결과 조회를 요청하거나 분석하지 말라고 한 경우에는 생성하지 마세요. 영상 URL 한 개를 비동기로 접수하며 여러 URL은 URL마다 호출합니다. requestKey는 AI가 의도마다 생성하고 같은 요청 재시도 동안 유지하세요. 사용자가 별도 발급할 필요는 없습니다. request는 sourceUrl 필수, title/categoryIds/memo 선택 입력입니다. 응답 ID는 get_reference_analysis(analysisId=referenceAnalysisId)로 조회하세요. 이전 분석 완료나 조회를 기다리지 않고 다음 URL을 다른 requestKey로 접수할 수 있습니다. 자동 재접수나 완료 대기는 하지 않습니다.",
                 CreateInput.class, McpScopePolicy.CREATE,
                 McpSchema.ToolAnnotations.builder().readOnlyHint(false).destructiveHint(false)
                         .idempotentHint(true).openWorldHint(true).build(), this::create, failure -> {

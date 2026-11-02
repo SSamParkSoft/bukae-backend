@@ -189,3 +189,11 @@ MCP 인증이 ON일 때 매일 04:00 UTC에 전용 정리 작업이 실행된다
 그 뒤 ChatGPT에서 새 scope를 요청하는 재동의/재연결을 수행한다. 기존 client ID/secret을 다시 발급하거나 사용자에게 입력시키지 않는다. read-only token은 client capability 확장 후에도 생성할 수 없고, refresh 요청으로 권한을 늘릴 수 없다. read+create 승인 후 새 token에 두 scope가 들어있는지 실제 앱에서 확인해야 한다. 로컬 OAuth 통합 테스트는 실제 ChatGPT의 재연결 UX를 보장하지 않는다.
 
 생성 공개 중단은 `MCP_REFERENCE_CREATE_ENABLED=false`로 배포한다. 생성 도구가 제거되지만 기존 read+create token의 읽기·refresh·철회는 유지한다. 기존 capability/grant를 되돌리거나 create를 모르는 구버전 바이너리로 단순 rollback하지 않는다.
+
+## 웹·MCP 공통 분석 기획 지침
+
+기획 지침의 단일 원본은 `api-server/src/main/resources/prompts/reference-analysis-planning-guide.v1.md`다. 웹은 `GET /api/v1/reference-analyses/{analysisId}/planning-guide`의 `version`·`instructions`에 기존 분석 JSON을 붙여 복사용 프롬프트를 만든다. MCP의 `get_reference_planning_guide`는 같은 본문을 반환하고, 분석 자료는 기존 `get_reference_analysis`로 조회하도록 안내한다. 새 기획을 서버에서 생성하거나 저장하지 않으며 PDF도 제공하지 않는다.
+
+두 경로 모두 기존 분석 소유권·완료/지원 형식·프롬프트 이용 권한을 확인한다. MCP는 기존 `reference:read`와 조회 제한을 사용하므로 추가 OAuth 권한 동의는 필요 없다. 지침 조회 자체는 artifact 사용 기록을 만들지 않으며, 웹에서 실제 복사할 때의 기존 사용 기록은 유지한다. MCP 응답 예산을 초과하면 지침을 잘라 반환하지 않고 오류를 반환한다.
+
+배포는 backend endpoint/도구를 먼저 제공하고 frontend를 뒤에 배포한다. 새 웹은 로컬 기획 지침 사본으로 대체하지 않으므로 endpoint가 없거나 조회에 실패하면 재시도 안내를 표시한다. MCP 도구 목록을 갱신하면 새 도구가 반영된다. `create_reference_analysis`는 특정 명령어 대신 지원 영상 URL과 새 분석 의도를 기준으로 선택하도록 안내하며, 명시적 기존 결과 조회·분석 금지 요청에는 생성하지 않는다.

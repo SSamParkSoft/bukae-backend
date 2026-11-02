@@ -43,6 +43,8 @@ PROJECT_FILES = {
 # sources below also select native SAS + real PostgreSQL consumers.
 MCP_READ_CONSUMERS = (
     'com.java.bukae.project.service.ReferenceIntelligenceServiceTest',
+    'com.java.bukae.project.service.ReferencePlanningGuideServiceTest',
+    'com.java.bukae.project.controller.ReferenceIntelligenceControllerTest',
     'com.java.bukae.project.ideation.ReferenceIdeationServiceTest',
     'com.java.bukae.project.dto.response.ReferenceAnalysisResponseV2Test',
 )
@@ -81,6 +83,12 @@ MCP_FILES = {
     MAIN + 'mcp/McpReadToolSupport.java',
     MAIN + 'mcp/McpToolSupport.java',
     MAIN + 'mcp/ReferenceAnalysisCreateTools.java',
+    MAIN + 'mcp/ReferencePlanningTools.java',
+    # The shared text/service is read-only; its HTTP controller and service
+    # consumers stay in MCP_READ_CONSUMERS so template-only edits keep both paths.
+    MAIN + 'service/ReferencePlanningGuideService.java',
+    MAIN + 'dto/response/ReferencePlanningGuideResponse.java',
+    'api-server/src/main/resources/prompts/reference-analysis-planning-guide.v1.md',
     MAIN + 'mcp/McpReadLimits.java',
     'api-server/src/main/java/com/java/bukae/security/mcp/McpRequestLimitFilter.java',
     # Existing service test edits retain their broader project scope. They are

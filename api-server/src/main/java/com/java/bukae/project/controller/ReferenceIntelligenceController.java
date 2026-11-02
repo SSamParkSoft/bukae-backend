@@ -6,10 +6,12 @@ import com.java.bukae.project.dto.request.ReferenceArtifactUseRequest;
 import com.java.bukae.project.dto.response.ReferenceAnalysisHistoryPageResponse;
 import com.java.bukae.project.dto.response.ReferenceAnalysisResponse;
 import com.java.bukae.project.dto.response.ReferencePromptResponse;
+import com.java.bukae.project.dto.response.ReferencePlanningGuideResponse;
 import com.java.bukae.project.dto.response.ReferenceArtifactUseResponse;
 import com.java.bukae.project.entity.ReferenceAnalysisStatus;
 import com.java.bukae.project.dto.ProjectHistoryPlatform;
 import com.java.bukae.project.service.ReferenceIntelligenceService;
+import com.java.bukae.project.service.ReferencePlanningGuideService;
 import com.java.bukae.project.admission.PublicAdmissionCoordinator;
 import com.java.bukae.security.principal.UserPrincipal;
 import jakarta.validation.Valid;
@@ -34,6 +36,7 @@ public class ReferenceIntelligenceController {
 
     private final ReferenceIntelligenceService referenceIntelligenceService;
     private final PublicAdmissionCoordinator admissionCoordinator;
+    private final ReferencePlanningGuideService planningGuideService;
 
     @PostMapping
     public ResponseEntity<ReferenceAnalysisResponse> createIndividual(
@@ -51,6 +54,14 @@ public class ReferenceIntelligenceController {
             @PathVariable UUID referenceAnalysisId
     ) {
         return ResponseEntity.ok(referenceIntelligenceService.getIndividual(principal.getId(), referenceAnalysisId));
+    }
+
+    @GetMapping("/{referenceAnalysisId}/planning-guide")
+    public ResponseEntity<ReferencePlanningGuideResponse> getPlanningGuide(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable UUID referenceAnalysisId
+    ) {
+        return ResponseEntity.ok(planningGuideService.getGuide(principal.getId(), referenceAnalysisId));
     }
 
     @PostMapping("/{referenceAnalysisId}/artifacts/use")

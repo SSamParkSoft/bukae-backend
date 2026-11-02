@@ -19,6 +19,8 @@ import io.modelcontextprotocol.server.McpStatelessSyncServer;
 import io.modelcontextprotocol.common.McpTransportContext;
 import com.java.bukae.security.mcp.McpRequestPrincipal;
 import com.java.bukae.project.mcp.ReferenceAnalysisTools;
+import com.java.bukae.project.mcp.ReferencePlanningTools;
+import com.java.bukae.project.service.ReferencePlanningGuideService;
 import com.java.bukae.project.mcp.ReferenceAnalysisCreateTools;
 import com.java.bukae.project.admission.PublicAdmissionCoordinator;
 import com.java.bukae.project.mcp.McpReadLimits;
@@ -110,7 +112,8 @@ public class McpConfig {
                 ObjectMapper objectMapper,
                 ObjectProvider<ReferenceAnalysisTools> analysisTools,
                 ObjectProvider<ReferenceIdeationTools> ideationTools,
-                ObjectProvider<ReferenceAnalysisCreateTools> createTools) {
+                ObjectProvider<ReferenceAnalysisCreateTools> createTools,
+                ObjectProvider<ReferencePlanningTools> planningTools) {
             var builder = McpServer.sync(mcpTransport)
                     .jsonMapper(new JacksonMcpJsonMapper(objectMapper))
                     .serverInfo("bukae", "0.0.1")
@@ -120,6 +123,7 @@ public class McpConfig {
             analysisTools.ifAvailable(tools -> builder.tools(tools.specifications()));
             ideationTools.ifAvailable(tools -> builder.tools(tools.specifications()));
             createTools.ifAvailable(tools -> builder.tools(tools.specifications()));
+            planningTools.ifAvailable(tools -> builder.tools(tools.specifications()));
             return builder.build();
         }
 
@@ -146,6 +150,12 @@ public class McpConfig {
             ReferenceAnalysisTools referenceAnalysisTools(ReferenceIntelligenceService service,
                     ObjectMapper mapper, SchemaGenerator generator, Validator validator, McpReadLimits limits) {
                 return new ReferenceAnalysisTools(service, mapper, generator, validator, limits);
+            }
+
+            @Bean
+            ReferencePlanningTools referencePlanningTools(ReferencePlanningGuideService service,
+                    ObjectMapper mapper, SchemaGenerator generator, Validator validator, McpReadLimits limits) {
+                return new ReferencePlanningTools(service, mapper, generator, validator, limits);
             }
 
             @Bean

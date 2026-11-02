@@ -61,6 +61,7 @@ import org.springframework.security.oauth2.server.authorization.client.Registere
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -176,7 +177,8 @@ abstract class McpResourceSecurityHarness {
 
     @Configuration(proxyBeanMethods = false)
     @Import({McpConfig.class, RateLimitConfig.class, SecurityConfig.class, JwtAuthenticationEntryPoint.class,
-            JwtAccessDeniedHandler.class, McpConnectionController.class})
+            JwtAccessDeniedHandler.class, McpConnectionController.class,
+            com.java.bukae.project.service.ReferencePlanningGuideService.class})
     @ImportAutoConfiguration({ServletWebServerFactoryAutoConfiguration.class,
             DispatcherServletAutoConfiguration.class, WebMvcAutoConfiguration.class, JacksonAutoConfiguration.class,
             PropertyPlaceholderAutoConfiguration.class, SecurityAutoConfiguration.class,
@@ -206,14 +208,36 @@ class McpResourceSecurityIntegrationTest extends McpResourceSecurityHarness {
         assertThat(request("/mcp", token(KEY, Map.of("scope", "reference:read")), null).statusCode()).isEqualTo(200);
         assertThat(request("/mcp", token, "arbitrary-untrusted-session").statusCode()).isEqualTo(200);
         assertThat(request("/mcp", token(PREVIOUS_KEY, Map.of()), null).statusCode()).isEqualTo(200);
-        assertThat(server.listTools()).hasSize(4);
+        assertThat(server.listTools()).hasSize(5);
         var tools = post(token, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}", null);
         assertThat(tools.statusCode()).isEqualTo(200);
         assertThat(mapper.readTree(tools.body()).path("result").path("tools").findValuesAsText("name"))
                 .containsExactlyInAnyOrder("list_reference_analyses", "get_reference_analysis",
-                        "list_reference_ideations", "get_reference_ideation");
+                        "list_reference_ideations", "get_reference_ideation", "get_reference_planning_guide");
         assertThat(tools.body()).doesNotContain("create_reference", "userId");
         verifyNoInteractions(analyses, ideations);
+    }
+
+    @Test
+    void planningGuideUsesVerifiedOwnerAndCanonicalResourceWithoutArtifactMutation() throws Exception {
+        UUID id = UUID.randomUUID();
+        given(analyses.getIndividual(USER, id)).willReturn(new ReferenceAnalysisResponse(
+                ReferenceAnalysisResponse.SCHEMA_VERSION, id, null, null, null, null, null,
+                null, null, ReferenceAnalysisStatus.COMPLETED, null,
+                Map.of("schemaVersion", "reference_analysis.v3"), null, null, true, true));
+        var response = post(token(KEY, Map.of()), mapper.writeValueAsString(Map.of("jsonrpc", "2.0", "id", 8,
+                "method", "tools/call", "params", Map.of("name", "get_reference_planning_guide",
+                        "arguments", Map.of("analysisId", id.toString())))), null);
+        assertThat(response.statusCode()).isEqualTo(200);
+        var result = mapper.readTree(response.body()).path("result");
+        assertThat(result.path("isError").asBoolean()).isFalse();
+        var data = result.path("structuredContent").path("data");
+        assertThat(data.path("referenceAnalysisId").asText()).isEqualTo(id.toString());
+        assertThat(data.path("version").asText()).isEqualTo("reference-analysis-planning-guide.v1");
+        assertThat(data.path("instructions").asText()).isEqualTo(new org.springframework.core.io.ClassPathResource(
+                "prompts/reference-analysis-planning-guide.v1.md").getContentAsString(StandardCharsets.UTF_8).stripTrailing());
+        verify(analyses).getIndividual(USER, id);
+        verifyNoMoreInteractions(analyses);
     }
 
     @Test
@@ -375,8 +399,8 @@ class McpIdeationReadPausedIntegrationTest extends McpResourceSecurityHarness {
         var tools = post(token, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}", null);
         assertThat(tools.statusCode()).isEqualTo(200);
         assertThat(mapper.readTree(tools.body()).path("result").path("tools").findValuesAsText("name"))
-                .containsExactlyInAnyOrder("list_reference_analyses", "get_reference_analysis");
-        assertThat(server.listTools()).hasSize(2);
+                .containsExactlyInAnyOrder("list_reference_analyses", "get_reference_analysis", "get_reference_planning_guide");
+        assertThat(server.listTools()).hasSize(3);
         for (String name : List.of("list_reference_ideations", "get_reference_ideation")) {
             var response = post(token, mapper.writeValueAsString(Map.of("jsonrpc", "2.0", "id", 3,
                     "method", "tools/call", "params", Map.of("name", name,

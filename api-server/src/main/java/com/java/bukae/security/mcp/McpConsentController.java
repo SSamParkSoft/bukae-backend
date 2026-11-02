@@ -18,8 +18,23 @@ public class McpConsentController {
 
     @GetMapping("/mcp-auth/consent")
     String consent(HttpServletRequest request, @RequestParam String state, Model model) {
-        model.addAttribute("consent", flows.consent(request, state));
+        var consent = flows.consent(request, state);
+        model.addAttribute("consent", consent);
+        model.addAttribute("clientPresentation", ClientPresentation.from(consent.clientName()));
         return "mcp/consent";
+    }
+
+    /** 표시 전용 매핑. 등록된 전체 이름만 인식하며 OAuth client 식별·권한에는 관여하지 않는다. */
+    public record ClientPresentation(String name, String icon) {
+        static ClientPresentation from(String name) {
+            return switch (name) {
+                case "ChatGPT", "ChatGPT (dynamic registration)" ->
+                        new ClientPresentation("ChatGPT", "openai");
+                case "Claude", "Claude (dynamic registration)" ->
+                        new ClientPresentation("Claude", "claude");
+                default -> new ClientPresentation(name, "generic");
+            };
+        }
     }
 
     @GetMapping("/mcp-auth/resume")
