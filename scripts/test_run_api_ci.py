@@ -185,6 +185,20 @@ class ApiCiSelectionTest(unittest.TestCase):
                 self.assertIn(consumer, ci.expected_tests(scope))
         self.assertEqual(ci.select_scope([ci.MAIN + 'mcp/UnknownWriteTool.java'])[0], 'full')
 
+    def test_create_adapter_and_scope_policy_keep_their_consumers(self):
+        for name in ('ReferenceAnalysisCreateTools', 'McpToolSupport'):
+            scope, _ = ci.select_scope([ci.MAIN + 'mcp/' + name + '.java'])
+            self.assertEqual(scope, 'mcp')
+            self.assertIn('com.java.bukae.project.mcp.ReferenceAnalysisCreateToolsTest',
+                          ci.test_filters(scope)['test'])
+            self.assertIn('com.java.bukae.project.mcp.ReferenceReadToolsTest',
+                          ci.test_filters(scope)['test'])
+        scope, _ = ci.select_scope([
+            'api-server/src/main/java/com/java/bukae/security/mcp/McpScopePolicy.java'])
+        self.assertEqual(scope, 'mcp-db')
+        self.assertIn('com.java.bukae.security.mcp.McpGrantLifecyclePostgresTest',
+                      ci.test_filters(scope)['postgresTest'])
+
     def test_missing_expected_test_fails_before_gradle(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(ValueError, 'Expected CI test source missing'):

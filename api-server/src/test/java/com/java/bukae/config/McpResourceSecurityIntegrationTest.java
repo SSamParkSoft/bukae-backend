@@ -319,6 +319,22 @@ class McpResourceSecurityIntegrationTest extends McpResourceSecurityHarness {
     }
 
     @Test
+    void previouslyGrantedCreateScopesStillAuthenticateWhenCreatePublicationIsOff() throws Exception {
+        given(clients.findById("registered-id")).willReturn(RegisteredClient.withId("registered-id")
+                .clientId("installed-client").authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+                .redirectUri("https://client.example.test/callback").scope("reference:read").scope("reference:create").build());
+        given(connections.findActiveFamily(FAMILY)).willReturn(new McpConnectionService.ConnectionView(
+                CONNECTION, USER, "registered-id", FAMILY, Set.of("reference:read", "reference:create"),
+                Instant.now(), Instant.now().plusSeconds(600)));
+        assertThat(request("/mcp", token(KEY, Map.of("scope", List.of("reference:read", "reference:create"))), null)
+                .statusCode()).isEqualTo(200);
+        assertThat(request("/mcp", token(KEY, Map.of("scope", "reference:create")), null).statusCode()).isEqualTo(401);
+        given(connections.findActiveFamily(FAMILY)).willReturn(active());
+        assertThat(request("/mcp", token(KEY, Map.of("scope", List.of("reference:read", "reference:create"))), null)
+                .statusCode()).isEqualTo(401);
+    }
+
+    @Test
     void signedClaimsMustMatchCurrentOwnershipClientScopeIssuerAudienceAndExpiry() throws Exception {
         for (Map<String, Object> claims : List.<Map<String, Object>>of(
                 Map.of("aud", "https://other.example.test/mcp"), Map.of("iss", "https://other.example.test"),

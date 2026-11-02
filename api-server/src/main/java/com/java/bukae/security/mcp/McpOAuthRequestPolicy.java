@@ -38,7 +38,7 @@ public final class McpOAuthRequestPolicy
                         instanceof String challenge)
                 || !challenge.matches("[A-Za-z0-9_-]{43}")
                 || request.getScopes().isEmpty()
-                || !java.util.Set.of("reference:read").containsAll(request.getScopes())
+                || !McpScopePolicy.validGrant(request.getScopes())
 ) {
             throw new OAuth2AuthorizationCodeRequestAuthenticationException(
                     new OAuth2Error(OAuth2ErrorCodes.INVALID_REQUEST), request);
@@ -74,6 +74,13 @@ public final class McpOAuthRequestPolicy
                         throw new OAuth2AuthenticationException(new OAuth2Error("invalid_target"));
                     }
                 }
+                if (authentication instanceof OAuth2RefreshTokenAuthenticationToken refresh
+                        && !refresh.getScopes().isEmpty()
+                        && !McpScopePolicy.validGrant(refresh.getScopes())) {
+                    throw new OAuth2AuthenticationException(new OAuth2Error(OAuth2ErrorCodes.INVALID_SCOPE));
+                }
+                // SAS additionally checks the requested refresh scopes against the original grant.
+                // Client capability upgrades must never become token grant upgrades.
                 return delegate.authenticate(authentication);
             }
 

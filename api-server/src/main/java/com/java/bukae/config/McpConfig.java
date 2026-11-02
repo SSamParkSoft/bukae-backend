@@ -19,6 +19,8 @@ import io.modelcontextprotocol.server.McpStatelessSyncServer;
 import io.modelcontextprotocol.common.McpTransportContext;
 import com.java.bukae.security.mcp.McpRequestPrincipal;
 import com.java.bukae.project.mcp.ReferenceAnalysisTools;
+import com.java.bukae.project.mcp.ReferenceAnalysisCreateTools;
+import com.java.bukae.project.admission.PublicAdmissionCoordinator;
 import com.java.bukae.project.mcp.McpReadLimits;
 import com.java.bukae.project.mcp.ReferenceIdeationTools;
 import com.java.bukae.project.service.ReferenceIntelligenceService;
@@ -107,7 +109,8 @@ public class McpConfig {
         McpStatelessSyncServer mcpServer(HttpServletStatelessServerTransport mcpTransport,
                 ObjectMapper objectMapper,
                 ObjectProvider<ReferenceAnalysisTools> analysisTools,
-                ObjectProvider<ReferenceIdeationTools> ideationTools) {
+                ObjectProvider<ReferenceIdeationTools> ideationTools,
+                ObjectProvider<ReferenceAnalysisCreateTools> createTools) {
             var builder = McpServer.sync(mcpTransport)
                     .jsonMapper(new JacksonMcpJsonMapper(objectMapper))
                     .serverInfo("bukae", "0.0.1")
@@ -116,7 +119,20 @@ public class McpConfig {
             // 개별 호출은 transport context의 검증된 사용자로 기존 소유자 조회 서비스를 사용한다.
             analysisTools.ifAvailable(tools -> builder.tools(tools.specifications()));
             ideationTools.ifAvailable(tools -> builder.tools(tools.specifications()));
+            createTools.ifAvailable(tools -> builder.tools(tools.specifications()));
             return builder.build();
+        }
+
+        @Configuration(proxyBeanMethods = false)
+        // component scan은 중첩 구성도 직접 발견하므로 세 flag를 모두 검사한다.
+        @ConditionalOnProperty(name = {"app.mcp.enabled", "app.mcp.auth.enabled",
+                "app.mcp.reference-create-enabled"}, havingValue = "true")
+        static class CreateToolsConfiguration {
+            @Bean
+            ReferenceAnalysisCreateTools referenceAnalysisCreateTools(PublicAdmissionCoordinator coordinator,
+                    ReferenceIntelligenceService service, ObjectMapper mapper, SchemaGenerator generator, Validator validator) {
+                return new ReferenceAnalysisCreateTools(coordinator, service, mapper, generator, validator);
+            }
         }
 
         @Configuration(proxyBeanMethods = false)

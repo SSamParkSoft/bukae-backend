@@ -106,6 +106,10 @@ public class ReferenceAnalysis extends BaseTimeEntity {
     @Column(name = "idempotency_key", nullable = false, length = 128)
     private String idempotencyKey;
 
+    /** Original admission only: editable metadata must never change replay identity. NULL retains legacy key-only replay. */
+    @Column(name = "admission_fingerprint", length = 67, updatable = false)
+    private String admissionFingerprint;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "cleanup_status", nullable = false, length = 30)
     @Builder.Default
@@ -178,6 +182,16 @@ public class ReferenceAnalysis extends BaseTimeEntity {
             String idempotencyKey,
             Set<ReferenceCategory> categories
     ) {
+        return create(userId, sourceId, sourceUrl, platform, platformVideoId, title, memo,
+                idempotencyKey, categories, null);
+    }
+
+    /** Stores the admission identity once, separately from later metadata edits. */
+    public static ReferenceAnalysis create(
+            UUID userId, UUID sourceId, String sourceUrl, String platform, String platformVideoId,
+            String title, String memo, String idempotencyKey, Set<ReferenceCategory> categories,
+            String admissionFingerprint
+    ) {
         ReferenceAnalysis analysis = ReferenceAnalysis.builder()
                 .userId(userId)
                 .sourceId(sourceId)
@@ -187,6 +201,7 @@ public class ReferenceAnalysis extends BaseTimeEntity {
                 .title(title)
                 .memo(memo)
                 .idempotencyKey(idempotencyKey)
+                .admissionFingerprint(admissionFingerprint)
                 .contractVersion(CONTRACT_VERSION_V3)
                 .categories(new LinkedHashSet<>(categories))
                 .build();

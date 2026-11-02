@@ -745,8 +745,10 @@ class McpGrantLifecyclePostgresTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
-    void publicDcrPkceConsentRefreshReplayAndCrossClientIsolationUseNativePostgresFlow(boolean withRefresh) throws Exception {
+    @org.junit.jupiter.params.provider.CsvSource({"true,false,false", "true,false,true", "true,true,true", "false,true,true"})
+    void publicDcrPkceConsentRefreshReplayAndCrossClientIsolationUseNativePostgresFlow(boolean withRefresh, boolean createGrant, boolean createCapability) throws Exception {
+        String requestedScope = createGrant ? "reference:read reference:create" : "reference:read";
+        String[] grantedScopes = requestedScope.split(" ");
         var request = McpDcrRequest.parse(new ObjectMapper().readTree("""
                 {"redirect_uris":["https://claude.ai/api/mcp/auth_callback"],
                  "token_endpoint_auth_method":"none", "grant_types":%s}
@@ -755,6 +757,11 @@ class McpGrantLifecyclePostgresTest {
         var registrations = new McpDcrService(jdbc, registry, manager, 100);
         var registration = registrations.register(request);
         client = registry.findByClientId((String) registration.get("client_id"));
+        if (createCapability) {
+            client = org.springframework.security.oauth2.server.authorization.client.RegisteredClient
+                    .from(client).scope(McpScopePolicy.CREATE).build();
+            registry.save(client);
+        }
         var other = registry.findByClientId((String) registrations.register(request).get("client_id"));
         assertThat(registration).doesNotContainKey("client_secret");
         assertThat(client.getClientId()).isNotEqualTo(other.getClientId());
@@ -772,7 +779,7 @@ class McpGrantLifecyclePostgresTest {
             var authorize = mvc.perform(get("/oauth2/authorize").cookie(cookie)
                     .queryParam("response_type", "code").queryParam("client_id", client.getClientId())
                     .queryParam("redirect_uri", "https://claude.ai/api/mcp/auth_callback")
-                    .queryParam("scope", "reference:read").queryParam("state", "public-state")
+                    .queryParam("scope", requestedScope).queryParam("state", "public-state")
                     .queryParam("resource", "https://api.example/mcp")
                     .queryParam("code_challenge", challenge).queryParam("code_challenge_method", "S256"))
                     .andExpect(status().is3xxRedirection()).andReturn();
@@ -781,11 +788,15 @@ class McpGrantLifecyclePostgresTest {
             var session = (org.springframework.mock.web.MockHttpSession) authorize.getRequest().getSession();
             var page = mvc.perform(get("/mcp-auth/consent").queryParam("state", state).session(session).cookie(cookie))
                     .andExpect(status().isOk()).andReturn();
+            String html = page.getResponse().getContentAsString();
+            assertThat(html).contains("저장된 레퍼런스 조회");
+            if (createGrant) assertThat(html).contains("새 영상 분석 요청", "reference:create");
+            else assertThat(html).doesNotContain("새 영상 분석 요청", "value=\"reference:create\"");
             var csrf = (org.springframework.security.web.csrf.CsrfToken) page.getRequest()
                     .getAttribute(org.springframework.security.web.csrf.CsrfToken.class.getName());
             var approval = mvc.perform(post("/oauth2/authorize").session(session).cookie(cookie)
                     .param("client_id", client.getClientId()).param("state", state)
-                    .param("scope", "reference:read").param("decision", "approve")
+                    .param("scope", grantedScopes).param("decision", "approve")
                     .param(csrf.getParameterName(), csrf.getToken()))
                     .andExpect(status().is3xxRedirection()).andReturn();
             String code = queryParameter(approval.getResponse().getRedirectedUrl(), "code");
@@ -803,6 +814,8 @@ class McpGrantLifecyclePostgresTest {
                     .andExpect(status().isBadRequest());
             var token = mvc.perform(publicCode(code, verifier)).andExpect(status().isOk()).andReturn();
             var json = new ObjectMapper().readTree(token.getResponse().getContentAsString());
+            assertThat(SignedJWT.parse(json.path("access_token").asText()).getJWTClaimsSet()
+                    .getStringListClaim("scope")).containsExactlyInAnyOrder(grantedScopes);
             String refresh = json.path("refresh_token").asText();
             if (!withRefresh) {
                 assertThat(json.has("refresh_token")).isFalse();
@@ -824,8 +837,18 @@ class McpGrantLifecyclePostgresTest {
             mvc.perform(post("/oauth2/revoke").param("client_id", other.getClientId()).param("token", refresh))
                     .andExpect(status().isOk());
             assertThat(product.findActiveFamily(family)).isNotNull();
+            mvc.perform(publicRefresh(client.getClientId(), refresh).param("scope", "reference:create"))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_scope"));
+            if (!createGrant) {
+                mvc.perform(publicRefresh(client.getClientId(), refresh)
+                        .param("scope", "reference:read reference:create"))
+                        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_scope"));
+            }
             var rotated = mvc.perform(publicRefresh(client.getClientId(), refresh)).andExpect(status().isOk()).andReturn();
-            String next = new ObjectMapper().readTree(rotated.getResponse().getContentAsString()).path("refresh_token").asText();
+            var rotatedJson = new ObjectMapper().readTree(rotated.getResponse().getContentAsString());
+            assertThat(SignedJWT.parse(rotatedJson.path("access_token").asText()).getJWTClaimsSet()
+                    .getStringListClaim("scope")).containsExactlyInAnyOrder(grantedScopes);
+            String next = rotatedJson.path("refresh_token").asText();
             assertThat(next).isNotBlank().isNotEqualTo(refresh);
             mvc.perform(publicRefresh(client.getClientId(), refresh)).andExpect(status().isBadRequest());
             assertThat(product.findActiveFamily(family)).isNull();

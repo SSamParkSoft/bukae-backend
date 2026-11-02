@@ -6,8 +6,9 @@
 <section th:if="${error}"><h1>연결을 완료하지 못했어요</h1><p th:text="${error}"></p></section>
 <section th:if="${consent}"><h1><span th:text="${consent.clientName}"></span> 앱을 연결할까요?</h1>
 <p class="account"><strong th:text="${consent.user.name}"></strong><br><span th:text="${consent.user.email}"></span></p>
-<p>이 앱에 다음 권한을 허용합니다.</p><ul><li>저장된 레퍼런스 조회</li></ul>
-<form method="post" action="/oauth2/authorize"><input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}"><input type="hidden" name="client_id" th:value="${consent.clientId}"><input type="hidden" name="state" th:value="${consent.state}"><input type="hidden" name="scope" value="reference:read"><button class="approve" name="decision" value="approve">허용하고 연결</button></form>
+<p>이 앱에 다음 권한을 허용합니다.</p><ul><li th:if="${consent.scopes.contains('reference:read')}">저장된 레퍼런스 조회</li><li th:if="${consent.scopes.contains('reference:create')}">새 영상 분석 요청</li></ul>
+<p th:if="${consent.scopes.contains('reference:create')}">영상 분석에는 부캐 웹과 동일한 요금제·이용 권한 정책이 적용됩니다.</p>
+<form method="post" action="/oauth2/authorize"><input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}"><input type="hidden" name="client_id" th:value="${consent.clientId}"><input type="hidden" name="state" th:value="${consent.state}"><input th:each="scope : ${consent.scopes}" type="hidden" name="scope" th:value="${scope}"><button class="approve" name="decision" value="approve">허용하고 연결</button></form>
 <form method="post" action="/oauth2/authorize"><input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}"><input type="hidden" name="client_id" th:value="${consent.clientId}"><input type="hidden" name="state" th:value="${consent.state}"><button class="cancel" name="decision" value="cancel">취소</button></form>
 <small>설정의 ‘연결된 앱’에서 언제든 연결을 해제할 수 있습니다.</small></section>
 </main></body></html>

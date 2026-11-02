@@ -88,6 +88,8 @@ public class McpAuthorizationServerConfig {
     public static class Enabled {
         @Value("${app.mcp.dcr.enabled:false}")
         private boolean dcrEnabled;
+        @Value("${app.mcp.reference-create-enabled:false}")
+        private boolean createEnabled;
         private final String issuer;
         private final String resource;
         private final RSAKey signingKey;
@@ -325,6 +327,10 @@ public class McpAuthorizationServerConfig {
         }
 
         private void metadata(OAuth2AuthorizationServerMetadata.Builder metadata) {
+            metadata.scopes(scopes -> {
+                scopes.clear();
+                scopes.addAll(com.java.bukae.security.mcp.McpScopePolicy.defaults(createEnabled));
+            });
             metadata.claim("authorization_response_iss_parameter_supported", true);
             if (dcrEnabled) metadata.claim("registration_endpoint", issuer + "/oauth2/register");
             metadata.tlsClientCertificateBoundAccessTokens(false);

@@ -71,6 +71,7 @@ public enum ErrorCode {
     REFERENCE_IDEATION_INTERNAL(HttpStatus.INTERNAL_SERVER_ERROR, "REFERENCE_IDEATION_INTERNAL", "Reference ideation을 처리할 수 없습니다."),
     REFERENCE_IDEATION_RESULT_UNAVAILABLE(HttpStatus.CONFLICT, "REFERENCE_IDEATION_RESULT_UNAVAILABLE", "Reference ideation 결과를 사용할 수 없습니다."),
     REFERENCE_ANALYSIS_VERSION_UNSUPPORTED(HttpStatus.CONFLICT, "REFERENCE_ANALYSIS_VERSION_UNSUPPORTED", "Reference analysis V2를 사용할 수 없습니다."),
+    REFERENCE_ANALYSIS_IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "REFERENCE_ANALYSIS_IDEMPOTENCY_KEY_REUSED", "동일한 분석 요청 키가 다른 요청에 사용되었습니다."),
 
     // =========================================================================
     // Auth & Security (인증/권한)

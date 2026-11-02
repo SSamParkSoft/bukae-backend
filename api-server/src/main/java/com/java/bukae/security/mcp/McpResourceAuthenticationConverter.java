@@ -36,7 +36,7 @@ public final class McpResourceAuthenticationConverter implements Converter<Jwt, 
             if (connection == null || !connection.id().equals(connectionId)
                     || !connection.userId().equals(userId)
                     || !connection.authorizationId().equals(family)
-                    || !Set.of("reference:read").containsAll(scopes)
+                    || !McpScopePolicy.validGrant(scopes)
                     || !connection.scopes().containsAll(scopes)) throw invalidToken();
             // JWT client_id는 공개 ID, 연결은 SAS의 내부 registered-client ID를 저장한다.
             // 이 매핑까지 대조해야 다른 설치의 서명된 token도 연결을 빌려 쓸 수 없다.

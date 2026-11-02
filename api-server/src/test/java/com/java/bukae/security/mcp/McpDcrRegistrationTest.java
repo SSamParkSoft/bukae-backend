@@ -32,6 +32,22 @@ class McpDcrRegistrationTest {
     }
 
     @Test
+    void scopeDefaultsFollowPublicationFlagWithoutExpandingExplicitRead() throws Exception {
+        assertThat(McpDcrRequest.parse(json.readTree(BODY)).scopes()).containsExactly("reference:read");
+        assertThat(McpDcrRequest.parse(json.readTree(BODY), true).scopes())
+                .containsExactlyInAnyOrder("reference:read", "reference:create");
+        String explicit = BODY.substring(0, BODY.length() - 1) + ",\"scope\":\"reference:read\"}";
+        assertThat(McpDcrRequest.parse(json.readTree(explicit), true).scopes()).containsExactly("reference:read");
+        String both = explicit.replace("reference:read", "reference:create reference:read");
+        assertThat(McpDcrRequest.parse(json.readTree(both), false).scopes())
+                .containsExactlyInAnyOrder("reference:read", "reference:create");
+        for (String invalid : List.of("reference:create", "", "reference:read reference:write")) {
+            assertThatThrownBy(() -> McpDcrRequest.parse(json.readTree(explicit.replace("reference:read", invalid)), true))
+                    .isInstanceOf(McpDcrRequest.Invalid.class);
+        }
+    }
+
+    @Test
     void rejectsUnsupportedUrisGrantsScopesAndMalformedTypes() throws Exception {
         for (String uri : List.of("https://claude.ai/api/mcp/auth_callback/", "https://claude.ai.evil.test/api/mcp/auth_callback",
                 "https://claude.ai/api/mcp/auth_callback?x=y", "https://claude.ai@evil.test/api/mcp/auth_callback",

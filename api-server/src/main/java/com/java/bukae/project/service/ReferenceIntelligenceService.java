@@ -101,8 +101,16 @@ public class ReferenceIntelligenceService {
         ParsedSource source = parseSource(request.sourceUrl());
         Set<ReferenceCategory> categories = ownedCategories(userId, categoryIds);
         accountLifecycleFence.requireActiveForAccountMutation(userId);
+        String fingerprint = ReferenceAdmissionFingerprint.of(source.normalizedUrl(),
+                trimToNull(request.title()), trimToNull(request.memo()), categoryIds);
         ReferenceAnalysis existing = referenceAnalysisRepository.findByUserIdAndIdempotencyKey(userId, key).orElse(null);
         if (existing != null) {
+            // Compare the immutable original input, never the user's subsequently edited metadata.
+            // Legacy NULL rows keep their historical key-only replay and plan failure behavior.
+            if (existing.getAdmissionFingerprint() != null
+                    && !existing.getAdmissionFingerprint().equals(fingerprint)) {
+                throw new BusinessException(ErrorCode.REFERENCE_ANALYSIS_IDEMPOTENCY_KEY_REUSED);
+            }
             planAccessService.admit(userId, PlanOperationType.REFERENCE_ANALYSIS,
                     existing.getReferenceAnalysisId(), PlanResourceType.REFERENCE_ANALYSIS,
                     existing.getReferenceAnalysisId(), false);
@@ -117,7 +125,8 @@ public class ReferenceIntelligenceService {
                 trimToNull(request.title()),
                 trimToNull(request.memo()),
                 key,
-                categories
+                categories,
+                fingerprint
         );
         ReferenceAnalysis saved = referenceAnalysisRepository.save(analysis);
         planAccessService.admit(userId, PlanOperationType.REFERENCE_ANALYSIS,

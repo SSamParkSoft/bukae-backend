@@ -110,6 +110,46 @@ class ReferenceIntelligenceControllerTest {
     }
 
     @Test
+    void createIndividual_returnsDurablePayloadConflictAs409() throws Exception {
+        UUID owner = UUID.randomUUID();
+        UserPrincipal principal = UserPrincipal.createFromToken(owner, "user@test.com", Collections.emptyList());
+        given(referenceIntelligenceService.createIndividual(eq(owner), any(), eq("reused")))
+                .willThrow(new com.java.bukae.exception.BusinessException(
+                        com.java.bukae.exception.ErrorCode.REFERENCE_ANALYSIS_IDEMPOTENCY_KEY_REUSED));
+        mockMvc.perform(post("/api/v1/reference-analyses")
+                        .with(authentication(new UsernamePasswordAuthenticationToken(
+                                principal, null, principal.getAuthorities())))
+                        .with(csrf()).header("Idempotency-Key", "reused")
+                        .contentType("application/json")
+                        .content("{\"sourceUrl\":\"https://youtu.be/different\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REFERENCE_ANALYSIS_IDEMPOTENCY_KEY_REUSED"));
+    }
+
+    @Test
+    void createIndividual_acceptsTenAdditionalRequestsWhileResponsesRemainQueued() throws Exception {
+        UUID owner = UUID.randomUUID();
+        UserPrincipal principal = UserPrincipal.createFromToken(owner, "user@test.com", Collections.emptyList());
+        given(referenceIntelligenceService.createIndividual(eq(owner), any(), any())).willAnswer(invocation -> {
+            com.java.bukae.project.dto.request.CreateReferenceAnalysisRequest request = invocation.getArgument(1);
+            return new ReferenceAnalysisResponse(ReferenceAnalysisResponse.SCHEMA_VERSION,
+                    UUID.randomUUID(), UUID.randomUUID(), request.sourceUrl(), "YOUTUBE", "queued", null,
+                    null, null, ReferenceAnalysisStatus.QUEUED, null, null, LocalDateTime.now(), LocalDateTime.now());
+        });
+        for (int index = 0; index < 10; index++) {
+            mockMvc.perform(post("/api/v1/reference-analyses")
+                            .with(authentication(new UsernamePasswordAuthenticationToken(
+                                    principal, null, principal.getAuthorities())))
+                            .with(csrf()).header("Idempotency-Key", "queued-" + index)
+                            .contentType("application/json")
+                            .content("{\"sourceUrl\":\"https://youtu.be/queued-" + index + "\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("QUEUED"));
+        }
+        Mockito.verify(referenceIntelligenceService, Mockito.times(10)).createIndividual(eq(owner), any(), any());
+    }
+
+    @Test
     void shootingGuideRoute_isRemoved() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID referenceAnalysisId = UUID.randomUUID();

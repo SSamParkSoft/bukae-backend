@@ -288,6 +288,12 @@ class ReferenceIntelligenceMigrationPostgresTest {
             // Current entity validation needs every additive column, while retained historical rows stay unbackfilled.
             try (var statement = connection.createStatement()) {
                 statement.execute(Files.readString(Path.of("../ops/database/2026-10-27-reference-source-metadata.sql")));
+                String admissionMigration = Files.readString(Path.of("../ops/database/2026-11-02-reference-admission-fingerprint.sql"));
+                statement.execute(admissionMigration);
+                statement.execute(admissionMigration); // Deployment retries must be harmless.
+                try (var retained = statement.executeQuery("SELECT admission_fingerprint FROM reference_analyses")) {
+                    while (retained.next()) assertThat(retained.getString(1)).isNull();
+                }
                 try (var result = statement.executeQuery(
                         "SELECT source_id, source_metadata FROM reference_analyses WHERE reference_analysis_id='" + analysisId + "'")) {
                     assertThat(result.next()).isTrue();

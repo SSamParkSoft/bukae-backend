@@ -102,6 +102,8 @@ public class McpResourceSecurityConfig {
     static class ProtectedResourceMetadata {
         private final String issuer;
         private final String resource;
+        @Value("${app.mcp.reference-create-enabled:false}")
+        private boolean createEnabled;
 
         ProtectedResourceMetadata(@Value("${app.mcp.auth.issuer}") String issuer,
                 @Value("${app.mcp.auth.resource}") String resource) {
@@ -112,7 +114,7 @@ public class McpResourceSecurityConfig {
         @GetMapping(METADATA_PATH)
         Map<String, Object> metadata() {
             return Map.of("resource", resource, "authorization_servers", List.of(issuer),
-                    "scopes_supported", List.of("reference:read"), "bearer_methods_supported", List.of("header"));
+                    "scopes_supported", com.java.bukae.security.mcp.McpScopePolicy.defaults(createEnabled), "bearer_methods_supported", List.of("header"));
         }
     }
 }
