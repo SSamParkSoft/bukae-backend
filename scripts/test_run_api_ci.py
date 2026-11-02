@@ -11,6 +11,22 @@ import run_api_ci as ci
 
 
 class ApiCiSelectionTest(unittest.TestCase):
+    def test_shared_planning_guide_keeps_http_and_mcp_consumers(self):
+        paths = [
+            ci.MAIN + 'mcp/ReferencePlanningTools.java',
+            ci.MAIN + 'service/ReferencePlanningGuideService.java',
+            ci.MAIN + 'dto/response/ReferencePlanningGuideResponse.java',
+            'api-server/src/main/resources/prompts/reference-analysis-planning-guide.v1.md',
+        ]
+        for path in paths:
+            with self.subTest(path=path):
+                scope, _ = ci.select_scope([path])
+                self.assertEqual(scope, 'mcp')
+                filters = ci.test_filters(scope)['test']
+                self.assertIn('com.java.bukae.project.mcp.ReferenceReadToolsTest', filters)
+                self.assertIn('com.java.bukae.project.service.ReferencePlanningGuideServiceTest', filters)
+                self.assertIn('com.java.bukae.project.controller.ReferenceIntelligenceControllerTest', filters)
+
     def test_dedicated_ideation_selects_project_regressions(self):
         scope, _ = ci.select_scope([
             ci.MAIN + 'ideation/ReferenceIdeationService.java',

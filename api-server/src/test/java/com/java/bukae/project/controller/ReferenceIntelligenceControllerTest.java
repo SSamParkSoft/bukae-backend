@@ -67,6 +67,9 @@ class ReferenceIntelligenceControllerTest {
     private ReferenceIntelligenceService referenceIntelligenceService;
 
     @MockitoBean
+    private com.java.bukae.project.service.ReferencePlanningGuideService planningGuideService;
+
+    @MockitoBean
     private JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
     @MockitoBean
     private JwtAccessDeniedHandler jwtAccessDeniedHandler;
@@ -107,6 +110,44 @@ class ReferenceIntelligenceControllerTest {
             response.sendError(HttpServletResponse.SC_FORBIDDEN);
             return null;
         }).given(jwtAccessDeniedHandler).handle(any(), any(), any());
+    }
+
+    @Test
+    void planningGuideUsesAuthenticatedOwnerWithoutRecordingArtifact() throws Exception {
+        UUID owner = UUID.randomUUID(), id = UUID.randomUUID();
+        var principal = UserPrincipal.createFromToken(owner, "user@test.com", Collections.emptyList());
+        given(planningGuideService.getGuide(owner, id)).willReturn(
+                new com.java.bukae.project.dto.response.ReferencePlanningGuideResponse(
+                        "reference-analysis-planning-guide.v1", "공통 지침\n"));
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(
+                        "/api/v1/reference-analyses/{id}/planning-guide", id)
+                        .with(authentication(new UsernamePasswordAuthenticationToken(
+                                principal, null, principal.getAuthorities()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value("reference-analysis-planning-guide.v1"))
+                .andExpect(jsonPath("$.instructions").value("공통 지침\n"));
+        Mockito.verify(planningGuideService).getGuide(owner, id);
+        Mockito.verifyNoInteractions(referenceIntelligenceService);
+    }
+
+    @Test
+    void planningGuidePreservesOwnerStateAndPlanErrors() throws Exception {
+        UUID owner = UUID.randomUUID(), id = UUID.randomUUID();
+        var principal = UserPrincipal.createFromToken(owner, "user@test.com", Collections.emptyList());
+        for (var code : List.of(com.java.bukae.exception.ErrorCode.NOT_FOUND,
+                com.java.bukae.exception.ErrorCode.INVALID_INPUT_VALUE,
+                com.java.bukae.exception.ErrorCode.REFERENCE_ANALYSIS_VERSION_UNSUPPORTED,
+                com.java.bukae.exception.ErrorCode.PRO_SUBSCRIPTION_REQUIRED)) {
+            Mockito.doThrow(new com.java.bukae.exception.BusinessException(code))
+                    .when(planningGuideService).getGuide(owner, id);
+            mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(
+                            "/api/v1/reference-analyses/{id}/planning-guide", id)
+                            .with(authentication(new UsernamePasswordAuthenticationToken(
+                                    principal, null, principal.getAuthorities()))))
+                    .andExpect(status().is(code.getStatus().value()))
+                    .andExpect(jsonPath("$.code").value(code.getCode()));
+        }
+        Mockito.verifyNoInteractions(referenceIntelligenceService);
     }
 
     @Test

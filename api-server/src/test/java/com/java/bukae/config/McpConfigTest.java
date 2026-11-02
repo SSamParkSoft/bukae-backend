@@ -111,6 +111,7 @@ class McpConfigTest {
                     assertThat(context).hasNotFailed();
                     assertThat(context).doesNotHaveBean("referenceAnalysisCreateTools");
                     assertThat(context).doesNotHaveBean("referenceAnalysisTools");
+                    assertThat(context).doesNotHaveBean("referencePlanningTools");
                 });
     }
 

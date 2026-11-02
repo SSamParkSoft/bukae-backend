@@ -31,6 +31,7 @@ import static org.mockito.Mockito.*;
 class ReferenceReadToolsTest {
     private final ObjectMapper mapper = JsonMapper.builder().findAndAddModules().build();
     private final ReferenceIntelligenceService analyses = mock(ReferenceIntelligenceService.class);
+    private final com.java.bukae.project.service.ReferencePlanningGuideService planning = mock(com.java.bukae.project.service.ReferencePlanningGuideService.class);
     private final ReferenceIdeationService ideations = mock(ReferenceIdeationService.class);
     private final UUID owner = UUID.fromString("11111111-1111-4111-8111-111111111111");
     private final UUID id = UUID.fromString("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
@@ -47,9 +48,55 @@ class ReferenceReadToolsTest {
         try (var factory = Validation.buildDefaultValidatorFactory()) {
             tools = new ArrayList<>(new ReferenceAnalysisTools(analyses, mapper, generator, factory.getValidator(), limits).specifications());
             tools.addAll(new ReferenceIdeationTools(ideations, mapper, generator, factory.getValidator(), limits).specifications());
+            tools.addAll(new ReferencePlanningTools(planning, mapper, generator, factory.getValidator(), limits).specifications());
         }
         context = McpTransportContext.create(Map.of(McpRequestPrincipal.ATTRIBUTE,
                 new McpRequestPrincipal(owner, "client", UUID.randomUUID(), "grant", Set.of("reference:read"))));
+    }
+
+    @Test
+    void planningGuidePreservesSharedTextAndDirectsExplicitPublicResultRetrieval() {
+        var guide = new ReferencePlanningGuideResponse("reference-analysis-planning-guide.v1", "한글 지침\n원본");
+        when(planning.getGuide(owner, id)).thenReturn(guide);
+        var result = call("get_reference_planning_guide", Map.of("analysisId", id.toString()));
+        assertThat(result.isError()).isFalse();
+        var body = tree(result);
+        assertThat(body.path("data").path("referenceAnalysisId").asText()).isEqualTo(id.toString());
+        assertThat(body.path("data").path("version").asText()).isEqualTo(guide.version());
+        assertThat(body.path("data").path("instructions").asText()).isEqualTo(guide.instructions());
+        assertThat(body.path("nextRetrieval").asText()).contains("get_reference_analysis", "videoSummary",
+                "transcriptSegments", "scenes", "frameworkStages", "지어내지");
+        assertThat(body.path("partial").asBoolean()).isFalse();
+        verify(planning).getGuide(owner, id);
+        verifyNoInteractions(analyses, ideations);
+    }
+
+    @Test
+    void planningGuideRejectsUntrustedInputScopeAndOversizeWithoutTruncatingInstructions() {
+        for (var invalid : List.of(Map.<String, Object>of(), Map.<String, Object>of("analysisId", "bad"),
+                Map.<String, Object>of("analysisId", id.toString(), "userId", owner.toString()))) {
+            assertThat(error(call("get_reference_planning_guide", invalid))).isEqualTo(ErrorCode.INVALID_INPUT_VALUE.getCode());
+        }
+        context = McpTransportContext.create(Map.of(McpRequestPrincipal.ATTRIBUTE,
+                new McpRequestPrincipal(owner, "client", UUID.randomUUID(), "grant", Set.of("reference:analysis:create"))));
+        assertThat(error(call("get_reference_planning_guide", Map.of("analysisId", id.toString())))).isEqualTo(ErrorCode.ACCESS_DENIED.getCode());
+        verifyNoInteractions(planning);
+        context = McpTransportContext.create(Map.of(McpRequestPrincipal.ATTRIBUTE,
+                new McpRequestPrincipal(owner, "client", UUID.randomUUID(), "grant", Set.of("reference:read"))));
+        when(planning.getGuide(owner, id)).thenReturn(new ReferencePlanningGuideResponse("v", "한".repeat(24 * 1024)));
+        assertThat(error(call("get_reference_planning_guide", Map.of("analysisId", id.toString())))).isEqualTo("RESPONSE_TOO_LARGE");
+    }
+
+    @Test
+    void planningGuideSharesReadLimitAndPreservesPlanDenial() {
+        when(planning.getGuide(owner, id)).thenThrow(new BusinessException(ErrorCode.PRO_SUBSCRIPTION_REQUIRED));
+        for (int i = 0; i < 60; i++) {
+            assertThat(error(call("get_reference_planning_guide", Map.of("analysisId", id.toString()))))
+                    .isEqualTo(ErrorCode.PRO_SUBSCRIPTION_REQUIRED.getCode());
+        }
+        var denied = call("get_reference_analysis", Map.of("analysisId", id.toString()));
+        assertThat(tree(denied).path("code").asText()).isEqualTo("RATE_LIMITED");
+        verifyNoInteractions(analyses);
     }
 
     @Test
@@ -109,9 +156,9 @@ class ReferenceReadToolsTest {
     }
 
     @Test
-    void registersExactlyFourReadOnlyToolsWithClosedInputs() {
+    void registersReadOnlyToolsWithClosedInputs() {
         assertThat(tools).extracting(value -> value.tool().name()).containsExactly(
-                "list_reference_analyses", "get_reference_analysis", "list_reference_ideations", "get_reference_ideation");
+                "list_reference_analyses", "get_reference_analysis", "list_reference_ideations", "get_reference_ideation", "get_reference_planning_guide");
         tools.forEach(tool -> {
             assertThat(tool.tool().annotations().readOnlyHint()).isTrue();
             assertThat(tool.tool().inputSchema().get("additionalProperties")).isEqualTo(false);
