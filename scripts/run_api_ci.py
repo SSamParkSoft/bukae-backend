@@ -135,6 +135,9 @@ MCP_POSTGRES_FILES = {
 # Browser callbacks call this flow through existing Google handlers/repository.
 # Keep those consumers without allowlisting edits to the shared Google boundary.
 MCP_BROWSER_CONSUMERS = (
+    # A rendered consent form must survive its browser's subsequent asset requests.
+    'com.java.bukae.security.mcp.McpConsentMvcTest',
+    'com.java.bukae.security.mcp.McpConsentRenderingTest',
     'com.java.bukae.security.handler.OAuth2AuthenticationSuccessHandlerTest',
     'com.java.bukae.security.handler.OAuth2AuthenticationFailureHandlerTest',
     'com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepositoryTest',

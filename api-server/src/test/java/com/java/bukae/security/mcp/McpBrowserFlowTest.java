@@ -95,9 +95,12 @@ class McpBrowserFlowTest {
         var user = mock(User.class);
         when(user.getId()).thenReturn(userId);
         when(user.getStatus()).thenReturn(UserStatus.ACTIVE);
+        when(user.getProfileImageUrl()).thenReturn("https://images.example.test/avatar.png");
         when(users.findById(userId)).thenReturn(Optional.of(user));
         when(sessions.findActiveUserId("web-session")).thenReturn(Optional.of(userId));
         request.setCookies(new Cookie("refresh_token", "web-session"));
+        assertThat(flows.browserUser(request).orElseThrow().profileImageUrl())
+                .isEqualTo("https://images.example.test/avatar.png");
         assertThat(flows.resume(request))
                 .startsWith("/oauth2/authorize?")
                 .doesNotContain("returnTo");

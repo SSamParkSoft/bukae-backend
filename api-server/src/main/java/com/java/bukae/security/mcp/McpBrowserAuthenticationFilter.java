@@ -26,6 +26,9 @@ public final class McpBrowserAuthenticationFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
+        // 공개 정적 리소스에 인증을 재구성하면 session 인증 전략이 방금 렌더링한 CSRF를 지운다.
+        // 브라우저 인증 경로의 검증은 유지하고, 자산은 웹 로그인 문맥 없이 제공한다.
+        if (request.getRequestURI().startsWith("/mcp-auth/assets/")) return true;
         return !(request.getServletPath().equals("/oauth2/authorize")
                 || request.getRequestURI().equals("/oauth2/authorize")
                 || request.getRequestURI().startsWith("/mcp-auth/"));

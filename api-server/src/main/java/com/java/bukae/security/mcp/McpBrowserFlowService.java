@@ -53,7 +53,7 @@ public final class McpBrowserFlowService {
                 .flatMap(cookie -> sessions.findActiveUserId(cookie.getValue()))
                 .flatMap(users::findById)
                 .filter(user -> user.getStatus() == UserStatus.ACTIVE)
-                .map(user -> new BrowserUser(user.getId(), user.getName(), user.getEmail()));
+                .map(user -> new BrowserUser(user.getId(), user.getName(), user.getEmail(), user.getProfileImageUrl()));
     }
 
     // 같은 SAS validator를 통과한 요청만 session에 보관한다. 임의 return URL은 받지 않는다.
@@ -258,7 +258,18 @@ public final class McpBrowserFlowService {
                 HttpStatus.FORBIDDEN, "연결 요청을 확인할 수 없습니다. 앱에서 다시 연결해 주세요.");
     }
 
-    public record BrowserUser(UUID id, String name, String email) {}
+    /** 프로필은 표시용 HTTPS URL만 노출하며 서버에서는 외부 이미지를 가져오지 않는다. */
+    public record BrowserUser(UUID id, String name, String email, String profileImageUrl) {
+        public BrowserUser {
+            try {
+                var uri = profileImageUrl == null ? null : java.net.URI.create(profileImageUrl);
+                if (uri == null || !"https".equalsIgnoreCase(uri.getScheme())
+                        || uri.getHost() == null || uri.getUserInfo() != null) profileImageUrl = null;
+            } catch (IllegalArgumentException invalid) {
+                profileImageUrl = null;
+            }
+        }
+    }
 
     public record Consent(
             BrowserUser user,
