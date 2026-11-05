@@ -6,6 +6,7 @@ import com.github.victools.jsonschema.generator.*;
 import com.github.victools.jsonschema.module.jackson.JacksonModule;
 import com.github.victools.jsonschema.module.jakarta.validation.JakartaValidationModule;
 import com.github.victools.jsonschema.module.jakarta.validation.JakartaValidationOption;
+import com.java.bukae.exception.BusinessException;
 import com.java.bukae.exception.ErrorCode;
 import com.java.bukae.project.admission.*;
 import com.java.bukae.project.dto.request.CreateReferenceAnalysisRequest;
@@ -66,6 +67,38 @@ class ReferenceAnalysisCreateToolsTest {
         assertThat(body.path("nextRetrieval").asText()).contains("get_reference_analysis", "analysisId=" + analysis);
         verify(coordinator).admit(eq(owner), eq("REFERENCE_ANALYSIS"), anyString(),
                 eq(new CreateReferenceAnalysisRequest("https://youtu.be/video", null, null, null)), any());
+    }
+
+    @Test
+    void exhaustedBetaTrialIncludesPricingLinkInTextAndStructuredError() throws Exception {
+        doThrow(new BusinessException(ErrorCode.BETA_TRIAL_EXHAUSTED, "private admission detail"))
+                .when(service).createIndividual(any(), any(), anyString());
+
+        var result = call(input("k"), connection, "g", Set.of("reference:read", "reference:create"));
+        var body = mapper.valueToTree(result.structuredContent());
+        assertThat(result.isError()).isTrue();
+        assertThat(body.path("code").asText()).isEqualTo("PLAN001");
+        assertThat(body.path("retryable").asBoolean()).isFalse();
+        assertThat(body.path("message").asText()).contains(ErrorCode.BETA_TRIAL_EXHAUSTED.getMessage(),
+                "요금제 확인", "https://bukae.co.kr/pricing");
+        assertThat(body.path("action")).isEqualTo(mapper.valueToTree(Map.of(
+                "label", "요금제 확인", "url", "https://bukae.co.kr/pricing")));
+        assertThat(mapper.readTree(((McpSchema.TextContent) result.content().getFirst()).text())).isEqualTo(body);
+        assertThat(result.toString()).doesNotContain("private admission detail");
+        assertThat(tool.tool().description()).contains("PLAN001", "요금제 확인", "자동 재시도하지");
+        verify(service).createIndividual(eq(owner), any(), anyString());
+    }
+
+    @Test
+    void otherBusinessErrorsKeepExistingResponseWithoutPricingAction() {
+        doThrow(new BusinessException(ErrorCode.PLAN_ACCESS_PENDING, "private admission detail"))
+                .when(service).createIndividual(any(), any(), anyString());
+
+        var result = call(input("k"), connection, "g", Set.of("reference:read", "reference:create"));
+        assertThat(result.isError()).isTrue();
+        assertThat(result.structuredContent()).isEqualTo(Map.of(
+                "code", ErrorCode.PLAN_ACCESS_PENDING.getCode(),
+                "message", ErrorCode.PLAN_ACCESS_PENDING.getMessage(), "retryable", false));
     }
 
     @Test
