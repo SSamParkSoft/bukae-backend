@@ -17,6 +17,7 @@ import java.util.function.Function;
 /** 읽기/생성의 전송 계약만 공유한다. 조회 제한·projection·접수 정책은 각 어댑터에 남긴다. */
 final class McpToolSupport {
     static final String UUID_PATTERN = "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$";
+    private static final String PRICING_URL = "https://bukae.co.kr/pricing";
     private static final TypeReference<LinkedHashMap<String, Object>> MAP = new TypeReference<>() {};
     private final ObjectMapper mapper;
     private final ObjectMapper strictMapper;
@@ -56,7 +57,7 @@ final class McpToolSupport {
                 } catch (Exception invalid) { throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE); }
                 return result(handler.apply(principal, parsed), false);
             } catch (BusinessException failure) {
-                return result(error(failure.getErrorCode().getCode(), failure.getErrorCode().getMessage()), true);
+                return result(error(failure.getErrorCode()), true);
             } catch (Exception failure) {
                 // 분류기는 고정 공개 문구만 반환한다. SQL/provider 예외 상세는 전송하지 않는다.
                 return result(failureBody.apply(failure), true);
@@ -142,6 +143,17 @@ final class McpToolSupport {
             return McpSchema.CallToolResult.builder().structuredContent(body)
                     .addTextContent(mapper.writeValueAsString(body)).isError(error).build();
         } catch (Exception invalid) { throw new IllegalStateException("Cannot serialize public MCP result", invalid); }
+    }
+
+    private static Map<String, Object> error(ErrorCode code) {
+        if (code == ErrorCode.BETA_TRIAL_EXHAUSTED) {
+            // 진행 중 예약도 한도에 포함하므로 원문을 보존한다. action을 읽지 않는 클라이언트에도 URL을 전달한다.
+            return Map.of("code", code.getCode(),
+                    "message", code.getMessage() + " 계속 이용하려면 요금제 확인: " + PRICING_URL,
+                    "retryable", false,
+                    "action", Map.of("label", "요금제 확인", "url", PRICING_URL));
+        }
+        return error(code.getCode(), code.getMessage());
     }
 
     static Map<String, Object> error(String code, String message) {
