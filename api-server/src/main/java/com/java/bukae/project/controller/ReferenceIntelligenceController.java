@@ -29,6 +29,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
 
+import static com.java.bukae.project.dto.response.ReferenceFailurePublicMapper.isV2;
+
 @RestController
 @RequestMapping("/api/v1/reference-analyses")
 @RequiredArgsConstructor
@@ -42,18 +44,24 @@ public class ReferenceIntelligenceController {
     public ResponseEntity<ReferenceAnalysisResponse> createIndividual(
             @AuthenticationPrincipal UserPrincipal principal,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
-            @Valid @RequestBody CreateReferenceAnalysisRequest request
+            @Valid @RequestBody CreateReferenceAnalysisRequest request,
+            @RequestParam(required = false) String errorContract
     ) {
-        return ResponseEntity.ok(admissionCoordinator.admit(principal.getId(), "REFERENCE_ANALYSIS", idempotencyKey, request,
-                () -> referenceIntelligenceService.createIndividual(principal.getId(), request, idempotencyKey)));
+        // Followers can request a different wire contract; project only after the shared admission completes.
+        ReferenceAnalysisResponse admitted = admissionCoordinator.admit(principal.getId(), "REFERENCE_ANALYSIS", idempotencyKey, request,
+                () -> referenceIntelligenceService.createIndividual(principal.getId(), request, idempotencyKey, true));
+        return ResponseEntity.ok(admitted.forErrorContract(isV2(errorContract)));
     }
 
     @GetMapping("/{referenceAnalysisId}")
     public ResponseEntity<ReferenceAnalysisResponse> getIndividual(
             @AuthenticationPrincipal UserPrincipal principal,
-            @PathVariable UUID referenceAnalysisId
+            @PathVariable UUID referenceAnalysisId,
+            @RequestParam(required = false) String errorContract
     ) {
-        return ResponseEntity.ok(referenceIntelligenceService.getIndividual(principal.getId(), referenceAnalysisId));
+        return ResponseEntity.ok(isV2(errorContract)
+                ? referenceIntelligenceService.getIndividual(principal.getId(), referenceAnalysisId, true)
+                : referenceIntelligenceService.getIndividual(principal.getId(), referenceAnalysisId));
     }
 
     @GetMapping("/{referenceAnalysisId}/planning-guide")
@@ -83,7 +91,8 @@ public class ReferenceIntelligenceController {
             @RequestParam(required = false) ReferenceAnalysisStatus status,
             @RequestParam(defaultValue = "CREATED_AT_DESC") String sort,
             @RequestParam(required = false) UUID categoryId,
-            @RequestParam(required = false) ProjectHistoryPlatform platform
+            @RequestParam(required = false) ProjectHistoryPlatform platform,
+            @RequestParam(required = false) String errorContract
     ) {
         return ResponseEntity.ok(referenceIntelligenceService.history(
                 principal.getId(), page, size, status, sort, categoryId, platform));

@@ -3,6 +3,8 @@ package com.java.bukae.project.workflow.common;
 import com.java.bukae.project.entity.CommonReferenceAnalysis;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.testing.TestWorkflowEnvironment;
+import io.temporal.testing.WorkflowReplayer;
+import io.temporal.failure.ApplicationFailure;
 import io.temporal.worker.Worker;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -81,6 +83,86 @@ class ReferenceIdeationWorkflowTest {
         });
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"KOREAN_NARRATIVE_REQUIRED", "MODEL_OUTPUT_INVALID",
+            "PROVIDER_TEMPORARY_ERROR", "PROVIDER_RATE_LIMITED", "UNKNOWN", "WRONG_ID", "REORDERED_SOURCES", "RAW_BUG"})
+    void terminalTypedFailurePreservesCodeAndNeverRetriesAi(String code) throws Exception {
+        UUID id = UUID.randomUUID();
+        List<String> ids = List.of(UUID.randomUUID().toString(), UUID.randomUUID().toString());
+        Map<String, Object> request = Map.of("contractVersion", CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1,
+                "commonAnalysisId", id.toString(), "referenceIdeationId", id.toString(), "sourceIds", ids,
+                "sources", List.of(source(ids.get(0)), source(ids.get(1))));
+        activities.failureCode = code;
+        String workflowId = CommonReferenceAnalysisTemporalContract.WORKFLOW_ID_PREFIX + id;
+        CommonReferenceAnalysisWorkflow workflow = environment.getWorkflowClient().newWorkflowStub(
+                CommonReferenceAnalysisWorkflow.class,
+                WorkflowOptions.newBuilder().setTaskQueue(CommonReferenceAnalysisTemporalContract.LIFECYCLE_TASK_QUEUE)
+                        .setWorkflowId(workflowId).build());
+        assertThat(workflow.run(request)).containsEntry("resultStatus", "FAILED");
+        assertThat(activities.lastFailureRequest.get()).containsEntry("failure", java.util.Set.of("UNKNOWN", "WRONG_ID", "REORDERED_SOURCES", "RAW_BUG").contains(code) ? "INTERNAL" : code);
+        assertThat(activities.aiCount.get()).isEqualTo(1);
+        assertThat(activities.failureCount.get()).isEqualTo(1);
+        assertThat(activities.persistenceCount.get()).isZero();
+        WorkflowReplayer.replayWorkflowExecution(environment.getWorkflowClient().fetchHistory(workflowId),
+                CommonReferenceAnalysisWorkflowImpl.class);
+    }
+
+    @Test
+    void oldIdeationFailureHistoryReplaysWithInternal() throws Exception {
+        environment.close();
+        environment = TestWorkflowEnvironment.newInstance();
+        activities = new StubActivities();
+        activities.failureCode = "MODEL_OUTPUT_INVALID";
+        environment.newWorker(CommonReferenceAnalysisTemporalContract.LIFECYCLE_TASK_QUEUE)
+                .registerWorkflowImplementationTypes(LegacyIdeationFailureWorkflow.class);
+        environment.newWorker(CommonReferenceAnalysisTemporalContract.PERSISTENCE_TASK_QUEUE)
+                .registerActivitiesImplementations(activities);
+        environment.newWorker(CommonReferenceAnalysisTemporalContract.AI_TASK_QUEUE)
+                .registerActivitiesImplementations(activities);
+        environment.start();
+        UUID id = UUID.randomUUID();
+        List<String> ids = List.of(UUID.randomUUID().toString(), UUID.randomUUID().toString());
+        Map<String, Object> request = Map.of("contractVersion", CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1,
+                "commonAnalysisId", id.toString(), "referenceIdeationId", id.toString(), "sourceIds", ids,
+                "sources", List.of(source(ids.get(0)), source(ids.get(1))));
+        String workflowId = CommonReferenceAnalysisTemporalContract.WORKFLOW_ID_PREFIX + id;
+        CommonReferenceAnalysisWorkflow workflow = environment.getWorkflowClient().newWorkflowStub(
+                CommonReferenceAnalysisWorkflow.class,
+                WorkflowOptions.newBuilder().setTaskQueue(CommonReferenceAnalysisTemporalContract.LIFECYCLE_TASK_QUEUE)
+                        .setWorkflowId(workflowId).build());
+        assertThat(workflow.run(request)).containsEntry("resultStatus", "FAILED");
+        assertThat(activities.lastFailureRequest.get()).containsEntry("failure", "INTERNAL");
+        WorkflowReplayer.replayWorkflowExecution(environment.getWorkflowClient().fetchHistory(workflowId),
+                CommonReferenceAnalysisWorkflowImpl.class);
+    }
+
+    public static class LegacyIdeationFailureWorkflow implements CommonReferenceAnalysisWorkflow {
+        @Override
+        public Map<String, Object> run(Map<String, Object> request) {
+            var options = io.temporal.activity.ActivityOptions.newBuilder()
+                    .setTaskQueue(CommonReferenceAnalysisTemporalContract.PERSISTENCE_TASK_QUEUE)
+                    .setStartToCloseTimeout(java.time.Duration.ofSeconds(120)).build();
+            var persistence = io.temporal.workflow.Workflow.newActivityStub(CommonReferenceAnalysisTemporalActivities.class, options);
+            var terminal = io.temporal.workflow.Workflow.newActivityStub(ReferenceIdeationTemporalActivities.class, options);
+            var ai = io.temporal.workflow.Workflow.newActivityStub(ReferenceIdeationAiActivities.class,
+                    io.temporal.activity.ActivityOptions.newBuilder()
+                            .setTaskQueue(CommonReferenceAnalysisTemporalContract.AI_TASK_QUEUE)
+                            .setStartToCloseTimeout(java.time.Duration.ofSeconds(1800))
+                            .setRetryOptions(io.temporal.common.RetryOptions.newBuilder().setMaximumAttempts(1).build()).build());
+            persistence.markCommonReferenceAnalyzing(request);
+            Map<String, Object> payload = new LinkedHashMap<>(request);
+            payload.put("workflowId", io.temporal.workflow.Workflow.getInfo().getWorkflowId());
+            payload.put("runId", io.temporal.workflow.Workflow.getInfo().getRunId());
+            try { ai.analyzeReferenceIdeation(payload); }
+            catch (Exception ignored) {
+                payload.put("failure", "INTERNAL");
+                terminal.recordReferenceIdeationFailure(payload);
+            }
+            return Map.of("schemaVersion", CommonReferenceAnalysisTemporalContract.WORKFLOW_INPUT_VERSION,
+                    "commonAnalysisId", UUID.fromString(String.valueOf(request.get("commonAnalysisId"))), "resultStatus", "FAILED");
+        }
+    }
+
     private static Map<String, Object> source(String sourceId) {
         return Map.of("sourceId", sourceId, "referenceAnalysisId", UUID.randomUUID().toString(),
                 "videoSummary", Map.of("content", "콘텐츠", "flow", "흐름",
@@ -89,6 +171,8 @@ class ReferenceIdeationWorkflowTest {
 
     private static final class StubActivities
             implements CommonReferenceAnalysisTemporalActivities, ReferenceIdeationTemporalActivities, ReferenceIdeationAiActivities {
+        private String failureCode;
+        private final AtomicReference<Map<String, Object>> lastFailureRequest = new AtomicReference<>();
         private final AtomicInteger aiCount = new AtomicInteger();
         private final AtomicInteger persistenceCount = new AtomicInteger();
         private final AtomicInteger failureCount = new AtomicInteger();
@@ -101,6 +185,22 @@ class ReferenceIdeationWorkflowTest {
         public Map<String, Object> analyzeReferenceIdeation(Map<String, Object> request) {
             aiCount.incrementAndGet();
             lastAiRequest.set(new LinkedHashMap<>(request));
+            if ("RAW_BUG".equals(failureCode)) throw new IllegalStateException("MODEL_OUTPUT_INVALID");
+            if (failureCode != null) {
+                Map<String, Object> details = new LinkedHashMap<>(request);
+                details.keySet().retainAll(java.util.Set.of("referenceIdeationId", "sourceIds", "workflowId", "runId"));
+                details.put("schemaVersion", "reference-ideation.activity-error.v1");
+                details.put("code", java.util.Set.of("WRONG_ID", "REORDERED_SOURCES").contains(failureCode) ? "MODEL_OUTPUT_INVALID" : failureCode);
+                if ("WRONG_ID".equals(failureCode)) details.put("referenceIdeationId", UUID.randomUUID().toString());
+                if ("REORDERED_SOURCES".equals(failureCode)) {
+                    List<?> ids = (List<?>) request.get("sourceIds");
+                    details.put("sourceIds", List.of(ids.get(1), ids.get(0)));
+                }
+                details.put("retryable", false);
+                details.put("applicationAttempt", 1);
+                details.put("stage", "VALIDATION");
+                throw ApplicationFailure.newNonRetryableFailure("vendor secret", "ReferenceIdeationFailure", details);
+            }
             return envelope(request);
         }
 
@@ -114,6 +214,7 @@ class ReferenceIdeationWorkflowTest {
         @Override
         public CommonReferenceAnalysisFailureAck recordReferenceIdeationFailure(Map<String, Object> request) {
             failureCount.incrementAndGet();
+            lastFailureRequest.set(new LinkedHashMap<>(request));
             return new CommonReferenceAnalysisFailureAck(CommonReferenceAnalysisTemporalContract.FAILURE_ACK_VERSION,
                     UUID.fromString(String.valueOf(request.get("commonAnalysisId"))), "FAILED", "FAILED",
                     LocalDateTime.now(), null, null);

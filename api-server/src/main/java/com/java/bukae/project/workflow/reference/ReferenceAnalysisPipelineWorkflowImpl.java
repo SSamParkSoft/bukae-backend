@@ -73,6 +73,9 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
                 "reference-prepared-source-v1", Workflow.DEFAULT_VERSION, 1);
         int sourceTextVersion = Workflow.getVersion(
                 "reference-source-text-v1", Workflow.DEFAULT_VERSION, 1);
+        // Keep failure activity payloads unchanged when replaying histories created before typed failures.
+        int failureContractVersion = Workflow.getVersion(
+                "reference-terminal-failure-v1", Workflow.DEFAULT_VERSION, 1);
         Map<String, Object> preparedSource = null;
         try {
             Map<String, Object> metadataPending = baseRequest(request, "METADATA_PENDING");
@@ -163,7 +166,7 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
                     null
             );
         } catch (Throwable failure) {
-            return failureResult(request, classify(request, failure));
+            return failureResult(request, classify(request, failure, failureContractVersion));
         } finally {
             if (preparedSourceVersion == 1 && preparedSource != null) {
                 Map<String, Object> cleanupRequest = new LinkedHashMap<>();
@@ -232,24 +235,32 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
         return context;
     }
 
-    private FailureDescriptor classify(ReferenceAnalysisPipelineRequest request, Throwable failure) {
+    private FailureDescriptor classify(ReferenceAnalysisPipelineRequest request, Throwable failure, int failureContractVersion) {
         ApplicationFailure applicationFailure = applicationFailure(failure);
         if (applicationFailure != null
                 && ReferenceIntelligenceTemporalContract.ACTIVITY_FAILURE_TYPE.equals(applicationFailure.getType())) {
             try {
                 @SuppressWarnings("unchecked")
                 Map<String, Object> details = applicationFailure.getDetails().get(0, Map.class);
+                boolean legacyDurationEnvelope = failureContractVersion == 1 && details != null
+                        && details.keySet().equals(java.util.Set.of("schemaVersion", "code", "retryable",
+                        "referenceAnalysisId", "sourceId", "durationSec", "maxDurationSec", "applicationAttempt"))
+                        && java.util.Set.of("SOURCE_UNAVAILABLE", "INVALID_INPUT", "UNSUPPORTED_PLATFORM", "METADATA_UNAVAILABLE",
+                        "DURATION_EXCEEDED", "DURATION_CONTRACT_INVALID", "REFERENCE_DURATION_CONTRACT_INVALID")
+                        .contains(String.valueOf(details.get("code")));
                 if (details != null
-                        && details.keySet().equals(java.util.Set.of(
+                        && (legacyDurationEnvelope || details.keySet().equals(java.util.Set.of(
                         "schemaVersion", "code", "retryable", "referenceAnalysisId", "sourceId",
-                        "applicationAttempt", "stage"))
+                        "applicationAttempt", "stage")))
                         && ReferenceIntelligenceTemporalContract.ACTIVITY_ERROR_VERSION.equals(details.get("schemaVersion"))
                         && details.get("retryable") instanceof Boolean
                         && request.referenceAnalysisId().toString().equals(String.valueOf(details.get("referenceAnalysisId")))
                         && request.sourceId().toString().equals(String.valueOf(details.get("sourceId")))) {
-                    String code = code(details.get("code"));
-                    String stage = stage(details.get("stage"));
+                    String code = code(details.get("code"), failureContractVersion);
+                    String stage = legacyDurationEnvelope ? "MATERIALIZATION" : stage(details.get("stage"));
                     int applicationAttempt = applicationAttempt(details.get("applicationAttempt"));
+                    if (failureContractVersion == 1 && details.get("applicationAttempt") instanceof Number number
+                            && number.doubleValue() != applicationAttempt) applicationAttempt = -1;
                     boolean sourceRestriction = "SOURCE_AGE_RESTRICTED".equals(code)
                             || "SOURCE_ACCESS_RESTRICTED".equals(code);
                     if (code != null && stage != null && applicationAttempt > 0
@@ -277,9 +288,13 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
         return null;
     }
 
-    private String code(Object value) {
+    private String code(Object value, int failureContractVersion) {
         return switch (String.valueOf(value)) {
             case "PROVIDER_RATE_LIMITED", "SOURCE_UNAVAILABLE", "INTERNAL" -> String.valueOf(value);
+            case "KOREAN_NARRATIVE_REQUIRED", "MODEL_OUTPUT_INVALID", "PROVIDER_TEMPORARY_ERROR",
+                    "INVALID_INPUT", "UNSUPPORTED_PLATFORM", "METADATA_UNAVAILABLE", "DURATION_EXCEEDED",
+                    "DURATION_CONTRACT_INVALID" -> failureContractVersion == 1 ? String.valueOf(value) : null;
+            case "REFERENCE_DURATION_CONTRACT_INVALID" -> failureContractVersion == 1 ? "DURATION_CONTRACT_INVALID" : null;
             case "SOURCE_AGE_RESTRICTED", "SOURCE_ACCESS_RESTRICTED" ->
                     Workflow.getVersion("reference-source-restrictions-v1", Workflow.DEFAULT_VERSION, 1)
                             == Workflow.DEFAULT_VERSION ? null : String.valueOf(value);
@@ -303,13 +318,11 @@ public class ReferenceAnalysisPipelineWorkflowImpl implements ReferenceAnalysisP
     }
 
     private ReferenceFailure toReferenceFailure(String code) {
-        return switch (code) {
-            case "PROVIDER_RATE_LIMITED" -> ReferenceFailure.PROVIDER_RATE_LIMITED;
-            case "SOURCE_UNAVAILABLE" -> ReferenceFailure.SOURCE_UNAVAILABLE;
-            case "SOURCE_AGE_RESTRICTED" -> ReferenceFailure.SOURCE_AGE_RESTRICTED;
-            case "SOURCE_ACCESS_RESTRICTED" -> ReferenceFailure.SOURCE_ACCESS_RESTRICTED;
-            default -> ReferenceFailure.INTERNAL;
-        };
+        try {
+            return ReferenceFailure.valueOf(code);
+        } catch (IllegalArgumentException ignored) {
+            return ReferenceFailure.INTERNAL;
+        }
     }
 
     @ActivityInterface

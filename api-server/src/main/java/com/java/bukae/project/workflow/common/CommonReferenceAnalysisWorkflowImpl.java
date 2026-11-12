@@ -4,6 +4,7 @@ import com.java.bukae.project.entity.CommonReferenceAnalysis;
 import io.temporal.activity.ActivityOptions;
 import io.temporal.common.RetryOptions;
 import io.temporal.failure.ActivityFailure;
+import io.temporal.failure.ApplicationFailure;
 import io.temporal.failure.CanceledFailure;
 import io.temporal.workflow.Workflow;
 
@@ -53,6 +54,9 @@ public class CommonReferenceAnalysisWorkflowImpl implements CommonReferenceAnaly
         if (!commonId.equals(uuid(request.get("referenceIdeationId")))) {
             throw new IllegalArgumentException("reference ideation identity does not match common analysis identity");
         }
+        // Old histories must continue recording INTERNAL with identical activity inputs.
+        int failureContractVersion = Workflow.getVersion(
+                "ideation-terminal-failure-v1", Workflow.DEFAULT_VERSION, 1);
         try {
             persistence.markCommonReferenceAnalyzing(request);
             return runIdeation(request, commonId);
@@ -61,13 +65,46 @@ public class CommonReferenceAnalysisWorkflowImpl implements CommonReferenceAnaly
             failure.put("runId", Workflow.getInfo().getRunId());
             boolean canceled = error instanceof CanceledFailure
                     || error instanceof ActivityFailure && error.getCause() instanceof CanceledFailure;
-            failure.put("failure", canceled ? "EXPIRED" : "INTERNAL");
+            failure.put("failure", canceled ? "EXPIRED" : failureContractVersion == 1
+                    ? typedFailureCode(request, error) : "INTERNAL");
             CommonReferenceAnalysisFailureAck[] detachedAck = new CommonReferenceAnalysisFailureAck[1];
             Workflow.newDetachedCancellationScope(() -> detachedAck[0] =
                     ideationPersistence.recordReferenceIdeationFailure(ideationFailureRequest(failure))).run();
             CommonReferenceAnalysisFailureAck ack = detachedAck[0];
             return Map.of("schemaVersion", CommonReferenceAnalysisTemporalContract.WORKFLOW_INPUT_VERSION,
                     "commonAnalysisId", commonId, "resultStatus", ack.resultStatus());
+        }
+    }
+
+    private String typedFailureCode(Map<String, Object> request, Throwable error) {
+        Throwable current = error;
+        while (current != null && !(current instanceof ApplicationFailure)) current = current.getCause();
+        if (!(current instanceof ApplicationFailure failure)
+                || !"ReferenceIdeationFailure".equals(failure.getType())) return "INTERNAL";
+        try {
+            Map<?, ?> details = failure.getDetails().get(0, Map.class);
+            if (details == null || !details.keySet().equals(Set.of("schemaVersion", "code", "retryable",
+                    "referenceIdeationId", "sourceIds", "workflowId", "runId", "applicationAttempt", "stage"))
+                    || !"reference-ideation.activity-error.v1".equals(details.get("schemaVersion"))
+                    || !(details.get("retryable") instanceof Boolean)
+                    || !String.valueOf(request.get("referenceIdeationId")).equals(String.valueOf(details.get("referenceIdeationId")))
+                    || !request.get("sourceIds").equals(details.get("sourceIds"))
+                    || !Workflow.getInfo().getWorkflowId().equals(details.get("workflowId"))
+                    || !Workflow.getInfo().getRunId().equals(details.get("runId"))
+                    || !positiveIntegral(details.get("applicationAttempt"))
+                    || ((Number) details.get("applicationAttempt")).intValue() > 2
+                    || !Set.of("VALIDATION", "GEMINI", "INTERNAL").contains(details.get("stage"))) return "INTERNAL";
+            // These are producer-declared terminal causes, never deductions from provider messages.
+            return switch (String.valueOf(details.get("code"))) {
+                case "KOREAN_NARRATIVE_REQUIRED", "MODEL_OUTPUT_INVALID", "PROVIDER_TEMPORARY_ERROR",
+                        "PROVIDER_RATE_LIMITED", "SOURCE_UNAVAILABLE", "SOURCE_AGE_RESTRICTED",
+                        "SOURCE_ACCESS_RESTRICTED", "INVALID_INPUT", "UNSUPPORTED_PLATFORM", "METADATA_UNAVAILABLE",
+                        "DURATION_EXCEEDED", "DURATION_CONTRACT_INVALID" -> String.valueOf(details.get("code"));
+                case "REFERENCE_DURATION_CONTRACT_INVALID" -> "DURATION_CONTRACT_INVALID";
+                default -> "INTERNAL";
+            };
+        } catch (RuntimeException ignored) {
+            return "INTERNAL";
         }
     }
 

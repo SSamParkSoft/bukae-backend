@@ -101,6 +101,13 @@ public class HistoryService {
             int page,
             int size
     ) {
+        return getHistory(userId, platform, sort, categoryId, itemType, includeMetadata, page, size, false);
+    }
+
+    public CombinedHistoryPageResponse getHistory(
+            UUID userId, ProjectHistoryPlatform platform, ProjectHistorySort sort, UUID categoryId,
+            HistoryItemType itemType, boolean includeMetadata, int page, int size, boolean errorContractV2
+    ) {
         int normalizedPage = Math.max(0, page);
         int normalizedSize = Math.min(20, Math.max(1, size));
         ProjectHistorySort normalizedSort = sort == null ? ProjectHistorySort.NEWEST : sort;
@@ -128,7 +135,7 @@ public class HistoryService {
                         })));
 
         List<CombinedHistoryItemResponse> items = result.getContent().stream()
-                .map(row -> toItem(row, projectsById, includeMetadata))
+                .map(row -> toItem(row, projectsById, includeMetadata, errorContractV2))
                 .toList();
         return new CombinedHistoryPageResponse(
                 items,
@@ -142,7 +149,8 @@ public class HistoryService {
     private CombinedHistoryItemResponse toItem(
             CombinedHistoryRowProjection row,
             Map<UUID, ProjectHistoryItemResponse> projectsById,
-            boolean includeMetadata
+            boolean includeMetadata,
+            boolean errorContractV2
     ) {
         CombinedHistoryItemResponse.ItemType itemType = CombinedHistoryItemResponse.ItemType.valueOf(row.getItemType());
         if (itemType == CombinedHistoryItemResponse.ItemType.PROJECT) {
@@ -155,7 +163,7 @@ public class HistoryService {
 
         if (itemType == CombinedHistoryItemResponse.ItemType.COMMON) {
             CommonReferenceAnalysisStatus status = CommonReferenceAnalysisStatus.valueOf(row.getCommonStatus());
-            ReferenceFailure failure = row.getCommonFailure() == null ? null : ReferenceFailure.valueOf(row.getCommonFailure());
+            ReferenceFailure failure = publicFailure(row.getCommonFailure(), errorContractV2);
             List<UUID> sourceIds = orderedUuidList(row.getCommonSourceIds());
             List<UUID> referenceAnalysisIds = orderedUuidList(row.getCommonReferenceAnalysisIds());
             List<String> platforms = stringList(row.getCommonPlatforms());
@@ -183,7 +191,7 @@ public class HistoryService {
         }
 
         ReferenceAnalysisStatus status = ReferenceAnalysisStatus.valueOf(row.getReferenceStatus());
-        ReferenceFailure failure = row.getReferenceFailure() == null ? null : ReferenceFailure.valueOf(row.getReferenceFailure());
+        ReferenceFailure failure = publicFailure(row.getReferenceFailure(), errorContractV2);
         List<UUID> categoryIds = uuidList(row.getCategoryIds());
         CombinedHistoryItemResponse.ReferenceHistory reference = new CombinedHistoryItemResponse.ReferenceHistory(
                 row.getReferenceAnalysisId(),
@@ -202,6 +210,13 @@ public class HistoryService {
                         row.getReferenceSourceMetadata()) : null
         );
         return new CombinedHistoryItemResponse(itemType, row.getItemId(), status.name(), row.getOccurredAt(), null, reference, null);
+    }
+
+    private ReferenceFailure publicFailure(String code, boolean errorContractV2) {
+        ReferenceFailure stored = code == null ? null : ReferenceFailure.valueOf(code);
+        // Legacy strict enum consumers cannot deserialize the newly persisted failure values.
+        return errorContractV2 ? stored
+                : com.java.bukae.project.dto.response.ReferenceFailurePublicMapper.legacyFailure(stored);
     }
 
     private List<UUID> uuidList(UUID[] values) {

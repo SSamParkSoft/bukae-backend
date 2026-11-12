@@ -34,9 +34,11 @@ public class HistoryController implements HistoryControllerDocs {
             @RequestParam(defaultValue = "NEWEST") ProjectHistorySort sort,
             @RequestParam(required = false) UUID categoryId,
             @RequestParam(required = false) HistoryItemType itemType,
-            @RequestParam(defaultValue = "false") boolean includeMetadata
+            @RequestParam(defaultValue = "false") boolean includeMetadata,
+            @RequestParam(required = false) String errorContract
     ) {
-        return ResponseEntity.ok(historyService.getHistory(
-                principal.getId(), platform, sort, categoryId, itemType, includeMetadata, page, size));
+        return ResponseEntity.ok(com.java.bukae.project.dto.response.ReferenceFailurePublicMapper.isV2(errorContract)
+                ? historyService.getHistory(principal.getId(), platform, sort, categoryId, itemType, includeMetadata, page, size, true)
+                : historyService.getHistory(principal.getId(), platform, sort, categoryId, itemType, includeMetadata, page, size));
     }
 }

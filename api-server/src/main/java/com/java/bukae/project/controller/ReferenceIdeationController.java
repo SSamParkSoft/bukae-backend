@@ -32,6 +32,8 @@ import java.io.IOException;
 import java.util.Objects;
 import java.util.UUID;
 
+import static com.java.bukae.project.dto.response.ReferenceFailurePublicMapper.isV2;
+
 @RestController
 @RequestMapping("/api/v1/reference-ideations")
 public class ReferenceIdeationController {
@@ -60,7 +62,8 @@ public class ReferenceIdeationController {
     public ResponseEntity<ReferenceIdeationResponse> create(
             @AuthenticationPrincipal UserPrincipal principal,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
-            @RequestBody JsonNode body
+            @RequestBody JsonNode body,
+            @RequestParam(required = false) String errorContract
     ) {
         UUID userId = owner(principal);
         CreateReferenceIdeationRequest request;
@@ -73,27 +76,32 @@ public class ReferenceIdeationController {
                 || request.sources().stream().anyMatch(Objects::isNull)) {
             throw new BusinessException(ErrorCode.REFERENCE_IDEATION_SELECTION_INVALID);
         }
-        return ResponseEntity.accepted().body(admissionCoordinator.admit(userId, "REFERENCE_IDEATION", idempotencyKey, request,
-                () -> service.admit(userId, request, idempotencyKey)));
+        ReferenceIdeationResponse admitted = admissionCoordinator.admit(userId, "REFERENCE_IDEATION", idempotencyKey, request,
+                () -> service.admit(userId, request, idempotencyKey, true));
+        return ResponseEntity.accepted().body(admitted.forErrorContract(isV2(errorContract)));
     }
 
     @GetMapping("/{referenceIdeationId}")
     public ReferenceIdeationResponse get(
             @AuthenticationPrincipal UserPrincipal principal,
-            @PathVariable String referenceIdeationId
+            @PathVariable String referenceIdeationId,
+            @RequestParam(required = false) String errorContract
     ) {
-        return service.getOwned(owner(principal), parseId(referenceIdeationId));
+        return isV2(errorContract) ? service.getOwned(owner(principal), parseId(referenceIdeationId), true)
+                : service.getOwned(owner(principal), parseId(referenceIdeationId));
     }
 
     @GetMapping
     public ReferenceIdeationHistoryResponse history(
             @AuthenticationPrincipal UserPrincipal principal,
             @RequestParam(defaultValue = "20") int limit,
-            @RequestParam(defaultValue = "0") int offset
+            @RequestParam(defaultValue = "0") int offset,
+            @RequestParam(required = false) String errorContract
     ) {
         UUID userId = owner(principal);
         if (limit < 1 || limit > 100 || offset < 0) throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
-        return service.listOwned(userId, limit, offset);
+        return isV2(errorContract) ? service.listOwned(userId, limit, offset, true)
+                : service.listOwned(userId, limit, offset);
     }
 
     @PostMapping("/{commonAnalysisId}/artifacts/use")
