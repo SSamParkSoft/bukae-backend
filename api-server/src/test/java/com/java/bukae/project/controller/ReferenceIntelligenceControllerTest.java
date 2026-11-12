@@ -112,6 +112,59 @@ class ReferenceIntelligenceControllerTest {
         }).given(jwtAccessDeniedHandler).handle(any(), any(), any());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"", "v1", "V2", "v2"})
+    void coalescedCreateProjectsEachCallersExplicitContract(String contract) throws Exception {
+        UUID owner = UUID.randomUUID();
+        var principal = UserPrincipal.createFromToken(owner, "user@test.com", Collections.emptyList());
+        var analysis = com.java.bukae.project.entity.ReferenceAnalysis.create(owner, UUID.randomUUID(),
+                "https://youtu.be/failed", "YOUTUBE", "failed", null, null, "same", java.util.Set.of());
+        analysis.fail(com.java.bukae.project.entity.ReferenceFailure.KOREAN_NARRATIVE_REQUIRED);
+        // Simulate a follower receiving the winner's same canonical DTO, regardless of its query.
+        var shared = ReferenceAnalysisResponse.from(analysis, true, false, true, false);
+        org.mockito.Mockito.doReturn(shared).when(admissionCoordinator).admit(any(), any(), any(), any(), any());
+        var request = post("/api/v1/reference-analyses")
+                .header("Idempotency-Key", "same").contentType("application/json")
+                .content("{\"sourceUrl\":\"https://youtu.be/failed\"}")
+                .with(authentication(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities())));
+        if (!contract.isEmpty()) request.param("errorContract", contract);
+        mockMvc.perform(request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.failure.code").value("v2".equals(contract) ? "KOREAN_NARRATIVE_REQUIRED" : "INTERNAL"))
+                .andExpect(jsonPath("$.failure.retryable").value("v2".equals(contract)))
+                .andExpect(jsonPath("$.categoryIds").doesNotExist());
+    }
+
+    @Test
+    void explicitV2RoutesCreateAndDetailWithoutChangingHistoryFields() throws Exception {
+        UUID owner = UUID.randomUUID(), id = UUID.randomUUID();
+        var principal = UserPrincipal.createFromToken(owner, "user@test.com", Collections.emptyList());
+        var auth = authentication(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
+        var analysis = com.java.bukae.project.entity.ReferenceAnalysis.create(owner, UUID.randomUUID(),
+                "https://youtu.be/failed", "YOUTUBE", "failed", "제목", "메모", "v2", java.util.Set.of());
+        analysis.fail(com.java.bukae.project.entity.ReferenceFailure.MODEL_OUTPUT_INVALID);
+        given(referenceIntelligenceService.createIndividual(eq(owner), any(), eq("v2"), eq(true)))
+                .willReturn(ReferenceAnalysisResponse.from(analysis, true, false, true, false));
+        given(referenceIntelligenceService.getIndividual(owner, id, true))
+                .willReturn(ReferenceAnalysisResponse.from(analysis, true, false, true, true));
+        mockMvc.perform(post("/api/v1/reference-analyses").param("errorContract", "v2").with(auth)
+                        .header("Idempotency-Key", "v2").contentType("application/json")
+                        .content("{\"sourceUrl\":\"https://youtu.be/failed\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.failure.code").value("MODEL_OUTPUT_INVALID"))
+                .andExpect(jsonPath("$.failure.retryable").value(true))
+                .andExpect(jsonPath("$.categoryIds").doesNotExist());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(
+                        "/api/v1/reference-analyses/{id}", id).param("errorContract", "v2").with(auth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.failure.retryable").value(true))
+                .andExpect(jsonPath("$.categoryIds").isArray());
+        given(referenceIntelligenceService.history(owner, 0, 20, null, "CREATED_AT_DESC", null, null))
+                .willReturn(new ReferenceAnalysisHistoryPageResponse(List.of(), 0, 20, 0, 0, false, false));
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(
+                        "/api/v1/reference-analyses").param("errorContract", "v2").with(auth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+        Mockito.verify(referenceIntelligenceService).createIndividual(eq(owner), any(), eq("v2"), eq(true));
+        Mockito.verify(referenceIntelligenceService).getIndividual(owner, id, true);
+    }
+
     @Test
     void planningGuideUsesAuthenticatedOwnerWithoutRecordingArtifact() throws Exception {
         UUID owner = UUID.randomUUID(), id = UUID.randomUUID();
@@ -154,7 +207,7 @@ class ReferenceIntelligenceControllerTest {
     void createIndividual_returnsDurablePayloadConflictAs409() throws Exception {
         UUID owner = UUID.randomUUID();
         UserPrincipal principal = UserPrincipal.createFromToken(owner, "user@test.com", Collections.emptyList());
-        given(referenceIntelligenceService.createIndividual(eq(owner), any(), eq("reused")))
+        given(referenceIntelligenceService.createIndividual(eq(owner), any(), eq("reused"), eq(true)))
                 .willThrow(new com.java.bukae.exception.BusinessException(
                         com.java.bukae.exception.ErrorCode.REFERENCE_ANALYSIS_IDEMPOTENCY_KEY_REUSED));
         mockMvc.perform(post("/api/v1/reference-analyses")
@@ -171,7 +224,7 @@ class ReferenceIntelligenceControllerTest {
     void createIndividual_acceptsTenAdditionalRequestsWhileResponsesRemainQueued() throws Exception {
         UUID owner = UUID.randomUUID();
         UserPrincipal principal = UserPrincipal.createFromToken(owner, "user@test.com", Collections.emptyList());
-        given(referenceIntelligenceService.createIndividual(eq(owner), any(), any())).willAnswer(invocation -> {
+        given(referenceIntelligenceService.createIndividual(eq(owner), any(), any(), eq(true))).willAnswer(invocation -> {
             com.java.bukae.project.dto.request.CreateReferenceAnalysisRequest request = invocation.getArgument(1);
             return new ReferenceAnalysisResponse(ReferenceAnalysisResponse.SCHEMA_VERSION,
                     UUID.randomUUID(), UUID.randomUUID(), request.sourceUrl(), "YOUTUBE", "queued", null,
@@ -187,7 +240,7 @@ class ReferenceIntelligenceControllerTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.status").value("QUEUED"));
         }
-        Mockito.verify(referenceIntelligenceService, Mockito.times(10)).createIndividual(eq(owner), any(), any());
+        Mockito.verify(referenceIntelligenceService, Mockito.times(10)).createIndividual(eq(owner), any(), any(), eq(true));
     }
 
     @Test
@@ -211,7 +264,7 @@ class ReferenceIntelligenceControllerTest {
         UUID referenceAnalysisId = UUID.randomUUID();
         UUID sourceId = UUID.randomUUID();
         UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
-        given(referenceIntelligenceService.createIndividual(any(), any(), eq("source-only-controller")))
+        given(referenceIntelligenceService.createIndividual(any(), any(), eq("source-only-controller"), eq(true)))
                 .willReturn(new ReferenceAnalysisResponse(
                         ReferenceAnalysisResponse.SCHEMA_VERSION,
                         referenceAnalysisId,
@@ -244,7 +297,7 @@ class ReferenceIntelligenceControllerTest {
         UUID referenceAnalysisId = UUID.randomUUID();
         UUID sourceId = UUID.randomUUID();
         UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
-        given(referenceIntelligenceService.createIndividual(any(), any(), eq("duration-controller")))
+        given(referenceIntelligenceService.createIndividual(any(), any(), eq("duration-controller"), eq(true)))
                 .willReturn(new ReferenceAnalysisResponse(
                         ReferenceAnalysisResponse.SCHEMA_VERSION, referenceAnalysisId, sourceId,
                         "https://youtu.be/duration", "YOUTUBE", "duration", new BigDecimal("84.123"),

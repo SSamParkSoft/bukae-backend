@@ -70,8 +70,10 @@ class ReferenceIdeationPersistenceFenceTest {
         verify(dispatchRepository, org.mockito.Mockito.times(3)).findByCommonAnalysisIdForUpdate(id);
     }
 
-    @Test
-    void failureCallbackIsFencedBeforeChangingAnIdeationStatus() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"INTERNAL", "KOREAN_NARRATIVE_REQUIRED",
+            "MODEL_OUTPUT_INVALID", "PROVIDER_TEMPORARY_ERROR", "PROVIDER_RATE_LIMITED"})
+    void failureCallbackIsFencedBeforeChangingAnIdeationStatus(String failureCode) {
         UUID user = UUID.randomUUID();
         UUID id = UUID.randomUUID();
         List<UUID> sources = List.of(UUID.randomUUID(), UUID.randomUUID());
@@ -90,12 +92,13 @@ class ReferenceIdeationPersistenceFenceTest {
                 dispatchRepository, referenceRepository, dispatchService,
                 new ReferenceIdeationContractValidator(), accountLifecycleFence, planAccessService, persistenceTimeBudget);
 
-        assertThatThrownBy(() -> service.recordIdeationFailure(user, id, "INTERNAL", "workflow", "stale-run", "hash"))
+        assertThatThrownBy(() -> service.recordIdeationFailure(user, id, failureCode, "workflow", "stale-run", "hash"))
                 .isInstanceOf(com.java.bukae.exception.BusinessException.class);
-        assertThat(service.recordIdeationFailure(user, id, "INTERNAL", "workflow", "run-1", "hash").status())
+        assertThat(service.recordIdeationFailure(user, id, failureCode, "workflow", "run-1", "hash").status())
                 .isEqualTo(CommonReferenceAnalysisStatus.FAILED);
         assertThat(service.persistIdeationResult(user, id, result(sources), "workflow", "run-1", "hash").status())
                 .isEqualTo(CommonReferenceAnalysisStatus.FAILED);
+        assertThat(analysis.getFailure().name()).isEqualTo(failureCode);
         verify(planAccessService).fail(user, id);
         verify(planAccessService, org.mockito.Mockito.never()).complete(user, id);
     }

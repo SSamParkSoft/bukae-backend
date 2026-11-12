@@ -298,6 +298,35 @@ GET /api/v1/history?page=0&size=5&platform=YOUTUBE&sort=NEWEST
 - `GET /api/v1/history?includeMetadata=true`의 `REFERENCE` 항목은 optional `reference.sourceMetadata`를 제공한다. `ReferenceSourceMetadataSummary`와 같은 수집 시점·카운터 요약이며 원본 caption/comments는 포함하지 않는다. 실제 0은 유지하고, 구형 snapshot 부재·invalid snapshot·`includeMetadata=false`는 필드를 생략한다. 기존 필터·정렬·페이지 의미는 유지한다.
 - 통합 history 응답 envelope는 `items`, `page`, `size`, `hasPrevious`, `hasNext`를 포함한다. `totalElements`, `totalPages`는 제공하지 않으며, 다음 페이지 존재 여부만 추가 후보 1개로 확인한다. 개별 history API의 페이지 계약은 유지한다.
 
+## 레퍼런스 오류 opt-in — `errorContract=v2`
+
+다음 API에 정확한 query `errorContract=v2`를 지정하면 새 오류 표시 계약을 사용한다.
+
+- `POST /api/v1/reference-analyses`, `GET /api/v1/reference-analyses/{referenceAnalysisId}`
+- `GET /api/v1/reference-analyses` (기존 목록에는 failure 필드가 없어 응답 필드 변경 없음)
+- `POST /api/v1/reference-ideations`, `GET /api/v1/reference-ideations/{referenceIdeationId}`, `GET /api/v1/reference-ideations`
+- `GET /api/v1/history` (기존 raw enum `reference.failure`/`common.failure` 형태 유지)
+
+query 생략 또는 다른 값은 기존 field set, 코드 집합과 `retryable=false`를 그대로 유지한다.
+새 저장 enum `KOREAN_NARRATIVE_REQUIRED`, `MODEL_OUTPUT_INVALID`, `PROVIDER_TEMPORARY_ERROR`는
+기본 상세/create에서 `INTERNAL`, 기본 통합 history에서도 기존 `INTERNAL` enum으로 축약한다.
+기획은 기본 응답에서 기존 generic `INTERNAL` failure를 유지한다. schemaVersion은 바뀌지 않는다.
+동일 키 동시 생성 요청의 admission 결과를 공유해도 공개 계약은 각 요청의 query에 따라 별도로 투영한다.
+
+opt-in 상세/create/기획 목록의 `failure`는 기존 `{code,message,retryable}` 형태를 유지하고 저장된 코드를 보존한다.
+`DURATION_CONTRACT_INVALID`의 공개 코드는 기존 개별 계약과 같은 `REFERENCE_DURATION_CONTRACT_INVALID`다.
+`KOREAN_NARRATIVE_REQUIRED`, `MODEL_OUTPUT_INVALID`, `PROVIDER_TEMPORARY_ERROR`, `PROVIDER_RATE_LIMITED`에만
+`retryable=true`다. 이는 사용자의 동일 입력 새 실행 가능성을 뜻하며 Temporal 자동 retry나 접수 승인이 아니다.
+나머지 입력/source/기간 만료/저장/정리/내부 실패는 false이며 과거 `INTERNAL` 원인을 추정하지 않는다.
+공개 message는 한국어 안전 문구로 생성하며 provider 예외 원문을 노출하지 않는다.
+통합 history는 기존 failure enum을 그대로 확장하고 별도 retryable/message 필드를 추가하지 않는다.
+
+`GET /api/v1/reference-analyses/{referenceAnalysisId}?errorContract=v2`에만 `categoryIds: UUID[]`를 추가한다.
+분류 없음은 빈 배열이며 기본 상세에는 null key도 추가하지 않는다. 생성 응답에는 categoryIds를 추가하지 않는다.
+개별 재실행은 원래 sourceUrl/title/memo/categoryIds로 기존 create POST와 새 Idempotency-Key를 사용한다.
+기획은 기존 순서의 두 `{sourceId,referenceAnalysisId}`를 재사용한다. 전송 결과가 불명확하면 같은 key와 payload를 유지한다.
+전용 retry API/DB 필드/backfill 없이 기존 권한·요금제·슬롯·멱등성 검사를 다시 적용한다.
+
 ## 레퍼런스 기반 기획 — reference-ideation.v1
 
 서버 선행 계약이다. 실제 AI/Backend 배포 및 완료 응답 검증 후 프론트가 구현한다. 기존 `/api/v1/history/common` 상세에 신규 결과를 섞지 않는다. 통합 `GET /api/v1/history`는 신규 행에만 `common.contractVersion: "reference-ideation.v1"`을 추가하여 새 상세 경로로 연결한다. 과거 결과 변환·신규 결과용 구버전 renderer는 제공하지 않는다.

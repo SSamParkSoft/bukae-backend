@@ -58,6 +58,22 @@ class ReferenceIdeationServiceTest {
     @BeforeEach void setUp() { service = new ReferenceIdeationService(commonRepository, lineageRepository, dispatchRepository, referenceRepository, dispatchService, new ReferenceIdeationContractValidator(), accountLifecycleFence, planAccessService, persistenceTimeBudget); }
 
     @Test
+    void optInDetailAndHistoryPreserveFailedCodeWithoutRecoveringHistoricalInternal() {
+        UUID owner = UUID.randomUUID(), id = UUID.randomUUID();
+        var analysis = CommonReferenceAnalysis.createReferenceIdeation(owner, List.of(), "failure-v2");
+        ReflectionTestUtils.setField(analysis, "commonAnalysisId", id);
+        analysis.fail(com.java.bukae.project.entity.ReferenceFailure.PROVIDER_TEMPORARY_ERROR);
+        given(commonRepository.findByCommonAnalysisIdAndUserId(id, owner)).willReturn(java.util.Optional.of(analysis));
+        given(commonRepository.findByUserIdAndContractVersionOrderByCreatedAtDescCommonAnalysisIdDesc(
+                eq(owner), eq(CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1), any(Pageable.class)))
+                .willReturn(new PageImpl<>(List.of(analysis)));
+        assertThat(service.getOwned(owner, id).failure().code()).isEqualTo("INTERNAL");
+        assertThat(service.getOwned(owner, id, true).failure().code()).isEqualTo("PROVIDER_TEMPORARY_ERROR");
+        assertThat(service.listOwned(owner, 20, 0).items().getFirst().failure().retryable()).isFalse();
+        assertThat(service.listOwned(owner, 20, 0, true).items().getFirst().failure().retryable()).isTrue();
+    }
+
+    @Test
     void oldThumbnailKeysRemainHiddenWhileSourceLineageAndOwnershipStayIntact() {
         UUID user = UUID.randomUUID(), first = UUID.randomUUID(), second = UUID.randomUUID();
         UUID otherUser = UUID.randomUUID();

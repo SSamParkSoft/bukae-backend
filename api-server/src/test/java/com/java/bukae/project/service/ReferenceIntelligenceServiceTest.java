@@ -75,6 +75,27 @@ class ReferenceIntelligenceServiceTest {
     @InjectMocks private ReferenceIntelligenceService service;
 
     @Test
+    void optInDetailLoadsOwnedFailureAndCategoriesWhileDefaultKeepsLegacyContract() {
+        UUID owner = UUID.randomUUID(), id = UUID.randomUUID();
+        var category = ReferenceCategory.create(owner, "분류", "분류");
+        ReflectionTestUtils.setField(category, "categoryId", UUID.randomUUID());
+        var analysis = ReferenceAnalysis.create(owner, UUID.randomUUID(), "https://youtu.be/failed",
+                "YOUTUBE", "failed", "제목", "메모", "detail-v2", Set.of(category));
+        analysis.fail(ReferenceFailure.MODEL_OUTPUT_INVALID);
+        given(referenceAnalysisRepository.findPublicByReferenceAnalysisIdAndUserId(id, owner, ReferenceAnalysis.CONTRACT_VERSION_V3))
+                .willReturn(Optional.of(analysis));
+        var legacy = service.getIndividual(owner, id);
+        var opted = service.getIndividual(owner, id, true);
+        assertThat(legacy.failure().code()).isEqualTo("INTERNAL");
+        assertThat(legacy.categoryIds()).isNull();
+        assertThat(opted.failure().code()).isEqualTo("MODEL_OUTPUT_INVALID");
+        assertThat(opted.failure().retryable()).isTrue();
+        assertThat(opted.categoryIds()).containsExactly(category.getCategoryId());
+        assertThat(opted.title()).isEqualTo("제목");
+        assertThat(opted.memo()).isEqualTo("메모");
+    }
+
+    @Test
     void individualReplayUsesOriginalNormalizedFingerprintAfterMetadataEdits() {
         UUID userId = UUID.randomUUID();
         UUID first = UUID.randomUUID();

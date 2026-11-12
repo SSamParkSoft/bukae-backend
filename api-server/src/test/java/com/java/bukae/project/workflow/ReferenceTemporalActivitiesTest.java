@@ -188,7 +188,9 @@ class ReferenceTemporalActivitiesTest {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.EnumSource(value = ReferenceFailure.class,
-            names = {"SOURCE_AGE_RESTRICTED", "SOURCE_ACCESS_RESTRICTED"})
+            names = {"SOURCE_AGE_RESTRICTED", "SOURCE_ACCESS_RESTRICTED", "KOREAN_NARRATIVE_REQUIRED",
+                    "MODEL_OUTPUT_INVALID", "PROVIDER_TEMPORARY_ERROR", "PROVIDER_RATE_LIMITED", "INVALID_INPUT",
+                    "UNSUPPORTED_PLATFORM", "METADATA_UNAVAILABLE", "DURATION_EXCEEDED", "DURATION_CONTRACT_INVALID"})
     void failureActivityPersistsRestrictionIgnoringVendorDescription(ReferenceFailure failure) {
         var activities = new ReferenceAnalysisTemporalActivitiesImpl(referenceIntelligenceService);
         UUID analysisId = UUID.randomUUID(), sourceId = UUID.randomUUID(), userId = UUID.randomUUID();

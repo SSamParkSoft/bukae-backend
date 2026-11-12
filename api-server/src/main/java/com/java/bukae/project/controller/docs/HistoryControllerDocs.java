@@ -59,6 +59,8 @@ public interface HistoryControllerDocs {
             @Parameter(description = "optional item type filter")
             @RequestParam(required = false) HistoryItemType itemType,
             @Parameter(description = "include opt-in Common metadata")
-            @RequestParam(defaultValue = "false") boolean includeMetadata
+            @RequestParam(defaultValue = "false") boolean includeMetadata,
+            @Parameter(description = "v2 preserves new failure codes; omission keeps the legacy enum set")
+            @RequestParam(required = false) String errorContract
     );
 }

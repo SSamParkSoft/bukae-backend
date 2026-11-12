@@ -17,6 +17,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ReferenceAnalysisPipelineWorkflowTest {
 
     @Test
+    void storedFailureCodesFitExistingColumn() {
+        assertThat(ReferenceFailure.values()).allSatisfy(failure ->
+                assertThat(failure.name().length()).isLessThanOrEqualTo(40));
+    }
+
+    @Test
     void workflowContract_usesDeterministicProjectlessIdentityAndVersionedResult() throws Exception {
         Method workflowMethod = ReferenceAnalysisPipelineWorkflow.class
                 .getDeclaredMethod("run", ReferenceAnalysisPipelineRequest.class);

@@ -27,6 +27,57 @@ class ReferenceAnalysisResponseV2Test {
                 .isEqualTo(new ReferenceAnalysisFailureResponse(code, message, false));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(com.java.bukae.project.entity.ReferenceFailure.class)
+    void optInFailureContractPreservesCodesWithoutChangingLegacyFields(
+            com.java.bukae.project.entity.ReferenceFailure failure) {
+        var analysis = ReferenceAnalysis.create(UUID.randomUUID(), UUID.randomUUID(), "https://youtu.be/failed",
+                "YOUTUBE", "failed", "제목", "메모", UUID.randomUUID().toString(), Set.of());
+        analysis.fail(failure);
+        var legacy = ReferenceAnalysisResponse.from(analysis);
+        var opted = ReferenceAnalysisResponse.from(analysis, true, false, true, true);
+        String expectedCode = failure == com.java.bukae.project.entity.ReferenceFailure.DURATION_CONTRACT_INVALID
+                ? "REFERENCE_DURATION_CONTRACT_INVALID" : failure.name();
+        assertThat(opted.failure().code()).isEqualTo(expectedCode);
+        assertThat(opted.failure().retryable()).isEqualTo(Set.of("KOREAN_NARRATIVE_REQUIRED", "MODEL_OUTPUT_INVALID",
+                "PROVIDER_TEMPORARY_ERROR", "PROVIDER_RATE_LIMITED").contains(failure.name()));
+        assertThat(legacy.failure().retryable()).isFalse();
+        String legacyCode = switch (failure) {
+            case PROVIDER_RATE_LIMITED, SOURCE_UNAVAILABLE, SOURCE_AGE_RESTRICTED, SOURCE_ACCESS_RESTRICTED -> failure.name();
+            case DURATION_CONTRACT_INVALID -> "REFERENCE_DURATION_CONTRACT_INVALID";
+            default -> "INTERNAL";
+        };
+        assertThat(legacy.failure().code()).isEqualTo(legacyCode);
+        var json = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
+        var legacyJson = json.valueToTree(legacy);
+        var optedJson = json.valueToTree(opted);
+        assertThat(legacyJson.has("categoryIds")).isFalse();
+        assertThat(optedJson.path("categoryIds").isArray()).isTrue();
+        // The extension is detail-only; create/internal response paths retain their original field set.
+        assertThat(json.valueToTree(ReferenceAnalysisResponse.from(analysis, true, false, true, false))
+                .has("categoryIds")).isFalse();
+        assertThat(opted.schemaVersion()).isEqualTo(legacy.schemaVersion());
+        var ideation = com.java.bukae.project.entity.CommonReferenceAnalysis.createReferenceIdeation(
+                UUID.randomUUID(), List.of(), "failed");
+        ideation.fail(failure);
+        var oldIdeation = com.java.bukae.project.ideation.ReferenceIdeationResponse.from(ideation, List.of());
+        var newIdeation = com.java.bukae.project.ideation.ReferenceIdeationResponse.from(ideation, List.of(), false, true);
+        assertThat(oldIdeation.failure()).isEqualTo(new ReferenceAnalysisFailureResponse(
+                "INTERNAL", "Reference ideation을 처리하지 못했습니다.", false));
+        assertThat(newIdeation.failure().code()).isEqualTo(expectedCode);
+        assertThat(newIdeation.failure().retryable()).isEqualTo(opted.failure().retryable());
+    }
+
+    @Test
+    void optInDetailPreservesActualCategoryIds() {
+        var category = com.java.bukae.project.entity.ReferenceCategory.create(UUID.randomUUID(), "분류", "분류");
+        org.springframework.test.util.ReflectionTestUtils.setField(category, "categoryId", UUID.randomUUID());
+        var analysis = ReferenceAnalysis.create(UUID.randomUUID(), UUID.randomUUID(), "https://youtu.be/failed",
+                "YOUTUBE", "failed", "제목", "메모", "categories", Set.of(category));
+        assertThat(ReferenceAnalysisResponse.from(analysis, true, false, true, true).categoryIds())
+                .containsExactly(category.getCategoryId());
+    }
+
     @Test
     void completedLegacyV1ProjectsToFailedV2EnvelopeWithoutResult() {
         ReferenceAnalysis analysis = completed(ReferenceAnalysisV1Fixture.result(), 10.0d);

@@ -11,6 +11,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Map;
+import java.util.List;
 import java.util.UUID;
 
 public record ReferenceAnalysisResponse(
@@ -30,12 +31,25 @@ public record ReferenceAnalysisResponse(
         LocalDateTime updatedAt,
         boolean promptAvailable,
         boolean reportAvailable,
-        @JsonInclude(JsonInclude.Include.NON_NULL) ReferenceSourceMetadataResponse sourceMetadata
+        @JsonInclude(JsonInclude.Include.NON_NULL) ReferenceSourceMetadataResponse sourceMetadata,
+        @JsonInclude(JsonInclude.Include.NON_NULL) List<UUID> categoryIds
 ) {
     public static final String SCHEMA_VERSION = "reference-analysis-response.v3";
     public static final String CANONICAL_RESULT_SCHEMA_VERSION = "reference_analysis.v3";
     public static final String VERSION_UNSUPPORTED_CODE = "REFERENCE_ANALYSIS_VERSION_UNSUPPORTED";
     private static final String VERSION_UNSUPPORTED_MESSAGE = "Reference analysis V3 결과를 사용할 수 없습니다.";
+
+    public ReferenceAnalysisResponse(
+            String schemaVersion, UUID referenceAnalysisId, UUID sourceId, String sourceUrl,
+            String platform, String platformVideoId, BigDecimal durationSec, String title, String memo,
+            ReferenceAnalysisStatus status, ReferenceAnalysisFailureResponse failure, Map<String, Object> result,
+            LocalDateTime createdAt, LocalDateTime updatedAt, boolean promptAvailable, boolean reportAvailable,
+            ReferenceSourceMetadataResponse sourceMetadata
+    ) {
+        this(schemaVersion, referenceAnalysisId, sourceId, sourceUrl, platform, platformVideoId,
+                durationSec, title, memo, status, failure, result, createdAt, updatedAt,
+                promptAvailable, reportAvailable, sourceMetadata, null);
+    }
 
     public ReferenceAnalysisResponse(
             String schemaVersion, UUID referenceAnalysisId, UUID sourceId, String sourceUrl,
@@ -71,6 +85,13 @@ public record ReferenceAnalysisResponse(
             boolean v2Compatible,
             boolean proArtifactsAvailable
     ) {
+        return from(analysis, v2Compatible, proArtifactsAvailable, false, false);
+    }
+
+    public static ReferenceAnalysisResponse from(
+            ReferenceAnalysis analysis, boolean v2Compatible, boolean proArtifactsAvailable,
+            boolean errorContractV2, boolean includeCategories
+    ) {
         boolean versionUnsupported = analysis.getStatus() == ReferenceAnalysisStatus.COMPLETED && !v2Compatible;
         ReferenceAnalysisStatus publicStatus = versionUnsupported
                 ? ReferenceAnalysisStatus.FAILED
@@ -86,7 +107,7 @@ public record ReferenceAnalysisResponse(
                 analysis.getTitle(),
                 analysis.getMemo(),
                 publicStatus,
-                versionUnsupported ? versionUnsupportedFailure() : failure(analysis.getFailure()),
+                versionUnsupported ? versionUnsupportedFailure() : failure(analysis.getFailure(), errorContractV2),
                 publicStatus == ReferenceAnalysisStatus.COMPLETED
                         ? ReferenceResultPublicMapper.withoutPrivateMediaIdentity(analysis.getResultPayload())
                         : null,
@@ -94,8 +115,23 @@ public record ReferenceAnalysisResponse(
                 analysis.getUpdatedAt(),
                 proArtifactsAvailable,
                 proArtifactsAvailable,
-                ReferenceSourceMetadataResponse.from(analysis.getSourceMetadata())
+                ReferenceSourceMetadataResponse.from(analysis.getSourceMetadata()),
+                errorContractV2 && includeCategories
+                        ? analysis.getCategories().stream().map(category -> category.getCategoryId()).toList() : null
         );
+    }
+
+    /** Project after admission coalescing so concurrent legacy/v2 callers never share wire contracts. */
+    public ReferenceAnalysisResponse forErrorContract(boolean errorContractV2) {
+        if (errorContractV2 || failure == null || VERSION_UNSUPPORTED_CODE.equals(failure.code())) return this;
+        String storedCode = "REFERENCE_DURATION_CONTRACT_INVALID".equals(failure.code())
+                ? "DURATION_CONTRACT_INVALID" : failure.code();
+        ReferenceFailure stored;
+        try { stored = ReferenceFailure.valueOf(storedCode); }
+        catch (IllegalArgumentException unknown) { stored = ReferenceFailure.INTERNAL; }
+        return new ReferenceAnalysisResponse(schemaVersion, referenceAnalysisId, sourceId, sourceUrl,
+                platform, platformVideoId, durationSec, title, memo, status, failure(stored, false), result,
+                createdAt, updatedAt, promptAvailable, reportAvailable, sourceMetadata, null);
     }
 
     private static boolean isV2Schema(ReferenceAnalysis analysis) {
@@ -124,7 +160,8 @@ public record ReferenceAnalysisResponse(
         return new ReferenceAnalysisFailureResponse(VERSION_UNSUPPORTED_CODE, VERSION_UNSUPPORTED_MESSAGE, false);
     }
 
-    private static ReferenceAnalysisFailureResponse failure(ReferenceFailure failure) {
+    private static ReferenceAnalysisFailureResponse failure(ReferenceFailure failure, boolean errorContractV2) {
+        if (errorContractV2) return ReferenceFailurePublicMapper.failure(failure, false);
         if (failure == null) {
             return null;
         }

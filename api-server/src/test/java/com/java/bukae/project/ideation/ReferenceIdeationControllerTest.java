@@ -93,9 +93,47 @@ class ReferenceIdeationControllerTest {
         queued = mapper.readValue(fixture("response-queued.json"), ReferenceIdeationResponse.class);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"", "v1", "V2", "v2"})
+    void coalescedCreateRetainsLegacyFailureForEachNonOptedInCaller(String contract) throws Exception {
+        var analysis = com.java.bukae.project.entity.CommonReferenceAnalysis.createReferenceIdeation(USER_ID, List.of(), "same");
+        analysis.fail(com.java.bukae.project.entity.ReferenceFailure.MODEL_OUTPUT_INVALID);
+        var shared = ReferenceIdeationResponse.from(analysis, List.of(), false, true);
+        org.mockito.Mockito.doReturn(shared).when(admissionCoordinator).admit(any(), any(), any(), any(), any());
+        var request = post(ROUTE).with(auth()).header("Idempotency-Key", "same")
+                .contentType(APPLICATION_JSON).content(fixture("create-request-valid.json"));
+        if (!contract.isEmpty()) request.param("errorContract", contract);
+        mvc.perform(request).andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.failure.code").value("v2".equals(contract) ? "MODEL_OUTPUT_INVALID" : "INTERNAL"))
+                .andExpect(jsonPath("$.failure.retryable").value("v2".equals(contract)));
+    }
+
+    @Test
+    void explicitV2RoutesCreateDetailAndHistory() throws Exception {
+        var analysis = com.java.bukae.project.entity.CommonReferenceAnalysis.createReferenceIdeation(USER_ID, List.of(), "v2");
+        analysis.fail(com.java.bukae.project.entity.ReferenceFailure.PROVIDER_TEMPORARY_ERROR);
+        var failed = ReferenceIdeationResponse.from(analysis, List.of(), false, true);
+        UUID id = UUID.randomUUID();
+        given(service.admit(eq(USER_ID), any(), eq("v2"), eq(true))).willReturn(failed);
+        given(service.getOwned(USER_ID, id, true)).willReturn(failed);
+        given(service.listOwned(USER_ID, 20, 0, true)).willReturn(new ReferenceIdeationHistoryResponse(
+                ReferenceIdeationHistoryResponse.SCHEMA_VERSION, List.of(failed), 20, 0, false));
+        mvc.perform(post(ROUTE).param("errorContract", "v2").with(auth()).header("Idempotency-Key", "v2")
+                        .contentType(APPLICATION_JSON).content(fixture("create-request-valid.json")))
+                .andExpect(status().isAccepted()).andExpect(jsonPath("$.failure.code").value("PROVIDER_TEMPORARY_ERROR"))
+                .andExpect(jsonPath("$.failure.retryable").value(true));
+        mvc.perform(get(ROUTE + "/{id}", id).param("errorContract", "v2").with(auth()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.failure.code").value("PROVIDER_TEMPORARY_ERROR"));
+        mvc.perform(get(ROUTE).param("errorContract", "v2").with(auth()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].failure.retryable").value(true));
+        verify(service).admit(eq(USER_ID), any(), eq("v2"), eq(true));
+        verify(service).getOwned(USER_ID, id, true);
+        verify(service).listOwned(USER_ID, 20, 0, true);
+    }
+
     @Test
     void createUses202AndPreservesOrderedSelections() throws Exception {
-        given(service.admit(eq(USER_ID), any(), eq("ideation-create"))).willReturn(queued);
+        given(service.admit(eq(USER_ID), any(), eq("ideation-create"), eq(true))).willReturn(queued);
         mvc.perform(post(ROUTE).with(auth()).header("Idempotency-Key", "ideation-create")
                         .contentType(APPLICATION_JSON).content(fixture("create-request-valid.json")))
                 .andExpect(status().isAccepted())
@@ -103,7 +141,7 @@ class ReferenceIdeationControllerTest {
                 .andExpect(jsonPath("$.referenceIdeationId").value(queued.referenceIdeationId().toString()))
                 .andExpect(jsonPath("$.commonAnalysisId").doesNotExist());
         var selection = ArgumentCaptor.forClass(CreateReferenceIdeationRequest.class);
-        verify(service).admit(eq(USER_ID), selection.capture(), eq("ideation-create"));
+        verify(service).admit(eq(USER_ID), selection.capture(), eq("ideation-create"), eq(true));
         assertThat(selection.getValue()).isEqualTo(mapper.readValue(fixture("create-request-valid.json"), CreateReferenceIdeationRequest.class));
     }
 

@@ -92,6 +92,13 @@ public class ReferenceIntelligenceService {
             CreateReferenceAnalysisRequest request,
             String idempotencyKey
     ) {
+        return createIndividual(userId, request, idempotencyKey, false);
+    }
+
+    @Transactional
+    public ReferenceAnalysisResponse createIndividual(
+            UUID userId, CreateReferenceAnalysisRequest request, String idempotencyKey, boolean errorContractV2
+    ) {
         requireUserId(userId);
         String key = requireIdempotencyKey(idempotencyKey);
         List<UUID> categoryIds = request.categoryIds() == null ? List.of() : request.categoryIds();
@@ -114,7 +121,7 @@ public class ReferenceIntelligenceService {
             planAccessService.admit(userId, PlanOperationType.REFERENCE_ANALYSIS,
                     existing.getReferenceAnalysisId(), PlanResourceType.REFERENCE_ANALYSIS,
                     existing.getReferenceAnalysisId(), false);
-            return response(existing);
+            return response(existing, errorContractV2, false);
         }
         ReferenceAnalysis analysis = ReferenceAnalysis.create(
                 userId,
@@ -133,16 +140,21 @@ public class ReferenceIntelligenceService {
                 saved.getReferenceAnalysisId(), PlanResourceType.REFERENCE_ANALYSIS,
                 saved.getReferenceAnalysisId(), false);
         referenceAnalysisDispatchService.createPending(saved);
-        return response(saved);
+        return response(saved, errorContractV2, false);
     }
 
     @Transactional(readOnly = true)
     public ReferenceAnalysisResponse getIndividual(UUID userId, UUID referenceAnalysisId) {
+        return getIndividual(userId, referenceAnalysisId, false);
+    }
+
+    @Transactional(readOnly = true)
+    public ReferenceAnalysisResponse getIndividual(UUID userId, UUID referenceAnalysisId, boolean errorContractV2) {
         requireUserId(userId);
         ReferenceAnalysis analysis = referenceAnalysisRepository
                 .findPublicByReferenceAnalysisIdAndUserId(referenceAnalysisId, userId, ReferenceAnalysis.CONTRACT_VERSION_V3)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "individual analysis를 찾을 수 없습니다."));
-        return response(analysis);
+        return response(analysis, errorContractV2, true);
     }
 
     @Transactional(readOnly = true)
@@ -646,18 +658,22 @@ public class ReferenceIntelligenceService {
     }
 
     private ReferenceAnalysisResponse response(ReferenceAnalysis analysis) {
+        return response(analysis, false, false);
+    }
+
+    private ReferenceAnalysisResponse response(ReferenceAnalysis analysis, boolean errorContractV2, boolean includeCategories) {
         boolean artifactsAvailable = artifactsAvailable(analysis);
         if (analysis.getStatus() != ReferenceAnalysisStatus.COMPLETED) {
-            return ReferenceAnalysisResponse.from(analysis, true, artifactsAvailable);
+            return ReferenceAnalysisResponse.from(analysis, true, artifactsAvailable, errorContractV2, includeCategories);
         }
         if (analysis.getDurationSec() == null) {
-            return ReferenceAnalysisResponse.from(analysis, false, artifactsAvailable);
+            return ReferenceAnalysisResponse.from(analysis, false, artifactsAvailable, errorContractV2, includeCategories);
         }
         try {
             canonicalResultValidator.validate(analysis.getResultPayload(), analysis.getDurationSec());
-            return ReferenceAnalysisResponse.from(analysis, true, artifactsAvailable);
+            return ReferenceAnalysisResponse.from(analysis, true, artifactsAvailable, errorContractV2, includeCategories);
         } catch (RuntimeException invalidV2Result) {
-            return ReferenceAnalysisResponse.from(analysis, false, false);
+            return ReferenceAnalysisResponse.from(analysis, false, false, errorContractV2, includeCategories);
         }
     }
 

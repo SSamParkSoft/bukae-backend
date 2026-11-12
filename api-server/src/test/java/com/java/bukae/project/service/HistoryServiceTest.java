@@ -49,6 +49,35 @@ class HistoryServiceTest {
     @Mock
     private CommonReferenceThumbnailAssembler commonReferenceThumbnailAssembler;
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = com.java.bukae.project.entity.ReferenceFailure.class,
+            names = {"KOREAN_NARRATIVE_REQUIRED", "MODEL_OUTPUT_INVALID", "PROVIDER_TEMPORARY_ERROR", "PROVIDER_RATE_LIMITED"})
+    void historyNewFailuresAreExplicitlyOptInForReferenceAndCommon(com.java.bukae.project.entity.ReferenceFailure failure) {
+        UUID owner = UUID.randomUUID();
+        var now = LocalDateTime.of(2026, 8, 1, 12, 0);
+        given(applicationClock.instant()).willReturn(Instant.parse("2026-08-01T03:00:00Z"));
+        var reference = mock(CombinedHistoryRowProjection.class);
+        given(reference.getItemType()).willReturn("REFERENCE");
+        given(reference.getReferenceStatus()).willReturn("FAILED");
+        given(reference.getReferenceFailure()).willReturn(failure.name());
+        var common = mock(CombinedHistoryRowProjection.class);
+        given(common.getItemType()).willReturn("COMMON");
+        given(common.getCommonStatus()).willReturn("FAILED");
+        given(common.getCommonFailure()).willReturn(failure.name());
+        given(projectRepository.findCombinedHistory(owner, null, "NEWEST", null, null, false, now, PageRequest.of(0, 20)))
+                .willReturn(new SliceImpl<>(List.of(reference, common)));
+        var service = new HistoryService(projectRepository, projectRetentionFeatureGate, projectHistoryItemMapper,
+                applicationClock, commonReferenceThumbnailAssembler, transactionManager);
+        var legacy = service.getHistory(owner, null, null, null, null, false, 0, 20);
+        var opted = service.getHistory(owner, null, null, null, null, false, 0, 20, true);
+        var expectedLegacy = failure == com.java.bukae.project.entity.ReferenceFailure.PROVIDER_RATE_LIMITED
+                ? failure : com.java.bukae.project.entity.ReferenceFailure.INTERNAL;
+        assertThat(legacy.items().get(0).reference().failure()).isEqualTo(expectedLegacy);
+        assertThat(legacy.items().get(1).common().failure()).isEqualTo(expectedLegacy);
+        assertThat(opted.items().get(0).reference().failure()).isEqualTo(failure);
+        assertThat(opted.items().get(1).common().failure()).isEqualTo(failure);
+    }
+
     @Test
     void getHistory_shouldMapProjectAndReferenceUnionWithGlobalPageMetadata() {
         UUID userId = UUID.randomUUID();

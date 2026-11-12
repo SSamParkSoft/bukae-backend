@@ -76,6 +76,12 @@ public class ReferenceIdeationService {
 
     @Transactional
     public ReferenceIdeationResponse admit(UUID userId, CreateReferenceIdeationRequest request, String idempotencyKey) {
+        return admit(userId, request, idempotencyKey, false);
+    }
+
+    @Transactional
+    public ReferenceIdeationResponse admit(UUID userId, CreateReferenceIdeationRequest request, String idempotencyKey,
+                                           boolean errorContractV2) {
         if (userId == null) throw new BusinessException(ErrorCode.LOGIN_REQUIRED);
         String key = requireKey(idempotencyKey);
         if (request == null || request.sources() == null || request.sources().size() != 2) throw error(ErrorCode.REFERENCE_IDEATION_SELECTION_INVALID);
@@ -94,7 +100,7 @@ public class ReferenceIdeationService {
             if (!hash(userId, key, request.sources()).equals(dispatch.getRequestHash())) {
                 throw error(ErrorCode.REFERENCE_IDEATION_IDEMPOTENCY_KEY_REUSED);
             }
-            return response(existing, userId);
+            return response(existing, userId, errorContractV2);
         }
         if (!temporalEnabled || !ideationEnabled) throw error(ErrorCode.REFERENCE_IDEATION_UNAVAILABLE);
         List<ReferenceAnalysis> refs = resolveSources(userId, request.sources());
@@ -111,19 +117,29 @@ public class ReferenceIdeationService {
         dispatchService.createPending(analysis, userId, storedKey, hash, workflowInput(analysis, userId, refs, hash));
         return ReferenceIdeationResponse.from(analysis, refs.stream().map(ref ->
                 new ReferenceIdeationResponse.Source(ref.getSourceId(), ref.getReferenceAnalysisId(), ref.getPlatform(),
-                        ref.getPlatformVideoId(), ref.getSourceUrl(), null)).toList());
+                        ref.getPlatformVideoId(), ref.getSourceUrl(), null)).toList(), false, errorContractV2);
     }
 
     @Transactional(readOnly = true)
     public ReferenceIdeationResponse getOwned(UUID userId, UUID id) {
+        return getOwned(userId, id, false);
+    }
+
+    @Transactional(readOnly = true)
+    public ReferenceIdeationResponse getOwned(UUID userId, UUID id, boolean errorContractV2) {
         CommonReferenceAnalysis analysis = commonRepository.findByCommonAnalysisIdAndUserId(id, userId)
                 .filter(value -> CommonReferenceAnalysis.CONTRACT_VERSION_IDEATION_V1.equals(value.getContractVersion()))
                 .orElseThrow(() -> error(ErrorCode.REFERENCE_IDEATION_NOT_FOUND));
-        return response(analysis, userId);
+        return response(analysis, userId, errorContractV2);
     }
 
     @Transactional(readOnly = true)
     public ReferenceIdeationHistoryResponse listOwned(UUID userId, int limit, int offset) {
+        return listOwned(userId, limit, offset, false);
+    }
+
+    @Transactional(readOnly = true)
+    public ReferenceIdeationHistoryResponse listOwned(UUID userId, int limit, int offset, boolean errorContractV2) {
         int normalizedLimit = Math.min(100, Math.max(1, limit));
         int normalizedOffset = Math.max(0, offset);
         var rows = commonRepository.findByUserIdAndContractVersionOrderByCreatedAtDescCommonAnalysisIdDesc(
@@ -132,7 +148,7 @@ public class ReferenceIdeationService {
                         Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "commonAnalysisId"))));
         boolean hasMore = rows.getContent().size() > normalizedLimit;
         List<ReferenceIdeationResponse> items = rows.getContent().subList(0, Math.min(normalizedLimit, rows.getContent().size())).stream()
-                .map(row -> response(row, userId)).toList();
+                .map(row -> response(row, userId, errorContractV2)).toList();
         return new ReferenceIdeationHistoryResponse(ReferenceIdeationHistoryResponse.SCHEMA_VERSION, items,
                 normalizedLimit, normalizedOffset, hasMore);
     }
@@ -252,7 +268,7 @@ public class ReferenceIdeationService {
         return input;
     }
 
-    private ReferenceIdeationResponse response(CommonReferenceAnalysis analysis, UUID userId) {
+    private ReferenceIdeationResponse response(CommonReferenceAnalysis analysis, UUID userId, boolean errorContractV2) {
         List<com.java.bukae.project.entity.CommonReferenceAnalysisLineage> lineage = lineageRepository
                 .findByIdCommonAnalysisIdOrderByIdOrdinalAsc(analysis.getCommonAnalysisId());
         List<ReferenceIdeationResponse.Source> sources = new ArrayList<>();
@@ -276,7 +292,7 @@ public class ReferenceIdeationService {
                 && analysis.getResultPayload() != null
                 && planAccessService.canUseProResource(
                 userId, PlanResourceType.IDEATION, analysis.getCommonAnalysisId());
-        return ReferenceIdeationResponse.from(analysis, sources, available);
+        return ReferenceIdeationResponse.from(analysis, sources, available, errorContractV2);
     }
 
     private record OffsetLimitPageable(int offset, int pageSize, Sort sort) implements org.springframework.data.domain.Pageable {

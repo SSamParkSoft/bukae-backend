@@ -46,6 +46,7 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
         StubAiActivities.failureCode = null;
         StubAiActivities.failureAtMetadata = false;
         StubAiActivities.malformedDetails = false;
+        StubAiActivities.legacyDurationDetails = false;
         StubPersistenceActivities.LAST_FAILURE.set(null);
         StubAiActivities.failCleanup = false;
         StubAiActivities.blockAnalysis = false;
@@ -153,7 +154,10 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({"SOURCE_AGE_RESTRICTED,true", "SOURCE_ACCESS_RESTRICTED,true",
-            "SOURCE_AGE_RESTRICTED,false", "SOURCE_ACCESS_RESTRICTED,false"})
+            "SOURCE_AGE_RESTRICTED,false", "SOURCE_ACCESS_RESTRICTED,false",
+            "KOREAN_NARRATIVE_REQUIRED,false", "MODEL_OUTPUT_INVALID,false", "PROVIDER_TEMPORARY_ERROR,false",
+            "PROVIDER_RATE_LIMITED,false", "INVALID_INPUT,true", "UNSUPPORTED_PLATFORM,true",
+            "METADATA_UNAVAILABLE,true", "DURATION_EXCEEDED,true", "DURATION_CONTRACT_INVALID,true"})
     void typedRestrictionAcrossMetadataAndAnalysis(String code, boolean metadata) throws Exception {
         StubAiActivities.failureCode = code;
         StubAiActivities.failureAtMetadata = metadata;
@@ -168,6 +172,32 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
         assertThat(failure.get("retryable")).isEqualTo(false);
         assertThat(failure.get("message").toString()).doesNotContain("vendor", "secret");
         assertThat(StubAiActivities.LAST_ANALYSIS_REQUEST.get() == null).isEqualTo(metadata);
+        WorkflowReplayer.replayWorkflowExecution(testEnvironment.getWorkflowClient().fetchHistory(
+                WorkflowStub.fromTyped(workflow).getExecution().getWorkflowId()), ReferenceAnalysisPipelineWorkflowImpl.class);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"INVALID_INPUT", "UNSUPPORTED_PLATFORM",
+            "METADATA_UNAVAILABLE", "DURATION_EXCEEDED", "REFERENCE_DURATION_CONTRACT_INVALID"})
+    void existingMetadataEnvelopePreservesKnownCode(String code) {
+        StubAiActivities.failureCode = code;
+        StubAiActivities.failureAtMetadata = true;
+        StubAiActivities.legacyDurationDetails = true;
+        assertThat(workflow("YOUTUBE").run(request("YOUTUBE")).failure().name())
+                .isEqualTo("REFERENCE_DURATION_CONTRACT_INVALID".equals(code) ? "DURATION_CONTRACT_INVALID" : code);
+    }
+
+    @Test
+    void sourceMaterializationLegacyEnvelopePreservesUnavailableAtAnalysis() throws Exception {
+        StubAiActivities.failureCode = "SOURCE_UNAVAILABLE";
+        StubAiActivities.legacyDurationDetails = true;
+        var workflow = workflow("YOUTUBE");
+        assertThat(workflow.run(request("YOUTUBE")).failure())
+                .isEqualTo(com.java.bukae.project.entity.ReferenceFailure.SOURCE_UNAVAILABLE);
+        assertThat(StubAiActivities.LAST_ANALYSIS_REQUEST.get()).isNotNull();
+        Map<?, ?> failure = (Map<?, ?>) StubPersistenceActivities.LAST_FAILURE.get().get("failure");
+        assertThat(failure.get("code")).isEqualTo("SOURCE_UNAVAILABLE");
+        assertThat(failure.get("retryable")).isEqualTo(false);
         WorkflowReplayer.replayWorkflowExecution(testEnvironment.getWorkflowClient().fetchHistory(
                 WorkflowStub.fromTyped(workflow).getExecution().getWorkflowId()), ReferenceAnalysisPipelineWorkflowImpl.class);
     }
@@ -256,6 +286,54 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
         assertThat(StubAiActivities.LAST_CLEANUP_REQUEST.get()).isNull();
     }
 
+    @Test
+    void oldFailureHistoryReplaysWithInternalInsteadOfNewTypedCode() throws Exception {
+        testEnvironment.close();
+        testEnvironment = TestWorkflowEnvironment.newInstance();
+        testEnvironment.newWorker(ReferenceIntelligenceTemporalContract.WORKFLOW_TASK_QUEUE)
+                .registerWorkflowImplementationTypes(LegacyFailureWorkflow.class);
+        testEnvironment.newWorker(ReferenceIntelligenceTemporalContract.BACKEND_PERSISTENCE_TASK_QUEUE)
+                .registerActivitiesImplementations(new StubPersistenceActivities());
+        testEnvironment.newWorker(ReferenceIntelligenceTemporalContract.AI_ANALYSIS_TASK_QUEUE)
+                .registerActivitiesImplementations(new StubAiActivities());
+        testEnvironment.start();
+        StubAiActivities.failureCode = "MODEL_OUTPUT_INVALID";
+        StubAiActivities.failureAtMetadata = true;
+        var workflow = workflow("YOUTUBE");
+        assertThat(workflow.run(request("YOUTUBE")).failure())
+                .isEqualTo(com.java.bukae.project.entity.ReferenceFailure.INTERNAL);
+        WorkflowReplayer.replayWorkflowExecution(testEnvironment.getWorkflowClient().fetchHistory(
+                WorkflowStub.fromTyped(workflow).getExecution().getWorkflowId()), ReferenceAnalysisPipelineWorkflowImpl.class);
+    }
+
+    public static class LegacyFailureWorkflow implements ReferenceAnalysisPipelineWorkflow {
+        @Override
+        public ReferenceAnalysisPipelineResult run(ReferenceAnalysisPipelineRequest request) {
+            var persistence = io.temporal.workflow.Workflow.newActivityStub(ReferenceAnalysisTemporalActivities.class,
+                    io.temporal.activity.ActivityOptions.newBuilder()
+                            .setTaskQueue(ReferenceIntelligenceTemporalContract.BACKEND_PERSISTENCE_TASK_QUEUE)
+                            .setStartToCloseTimeout(java.time.Duration.ofSeconds(120)).build());
+            var ai = io.temporal.workflow.Workflow.newActivityStub(
+                    ReferenceAnalysisPipelineWorkflowImpl.ReferenceAnalysisAiActivities.class,
+                    io.temporal.activity.ActivityOptions.newBuilder()
+                            .setTaskQueue(ReferenceIntelligenceTemporalContract.AI_ANALYSIS_TASK_QUEUE)
+                            .setStartToCloseTimeout(java.time.Duration.ofSeconds(1800))
+                            .setRetryOptions(io.temporal.common.RetryOptions.newBuilder().setMaximumAttempts(1).build()).build());
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("referenceAnalysisId", request.referenceAnalysisId());
+            payload.put("sourceId", request.sourceId());
+            persistence.markReferenceAnalysisMetadataPending(payload);
+            try { ai.fetchReferenceMetadata(payload); }
+            catch (Exception ignored) {
+                payload.put("failure", Map.of("code", "INTERNAL", "message", "reference analysis failed", "retryable", false));
+                persistence.recordReferenceAnalysisFailure(payload);
+            }
+            return new ReferenceAnalysisPipelineResult(ReferenceIntelligenceTemporalContract.WORKFLOW_RESULT_VERSION,
+                    request.referenceAnalysisId(), request.sourceId(), ReferenceAnalysisStatus.FAILED, null,
+                    com.java.bukae.project.entity.ReferenceFailure.INTERNAL);
+        }
+    }
+
     /** Generates the pre-change activity sequence, without a version marker. */
     public static class LegacyWorkflow implements ReferenceAnalysisPipelineWorkflow {
         protected boolean preparedVersion() { return false; }
@@ -339,7 +417,7 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
         private static boolean prepared, failAnalysis, failCleanup, blockAnalysis;
         private static String sourceText;
         private static String failureCode;
-        private static boolean failureAtMetadata, malformedDetails;
+        private static boolean failureAtMetadata, malformedDetails, legacyDurationDetails;
         private static volatile boolean analysisDrained;
         private static CountDownLatch analysisStarted;
 
@@ -348,6 +426,11 @@ class ReferenceAnalysisPipelineWorkflowIdentityTest {
                     "schemaVersion", "reference-analysis-error.v1", "code", failureCode, "retryable", false,
                     "referenceAnalysisId", request.get("referenceAnalysisId"), "sourceId", request.get("sourceId"),
                     "applicationAttempt", 2, "stage", "MATERIALIZATION"));
+            if (legacyDurationDetails) {
+                details.remove("stage");
+                details.put("durationSec", "SOURCE_UNAVAILABLE".equals(failureCode) ? 120 : null);
+                details.put("maxDurationSec", "SOURCE_UNAVAILABLE".equals(failureCode) ? null : 180);
+            }
             if (malformedDetails) details.put("message", "vendor secret");
             return ApplicationFailure.newNonRetryableFailure("vendor secret description", "REFERENCE_ANALYSIS_FAILURE", details);
         }

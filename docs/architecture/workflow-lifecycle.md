@@ -1,5 +1,14 @@
 # Workflow Lifecycle
 
+## Typed terminal failures (2026-11-12)
+
+- New reference/ideation executions preserve `KOREAN_NARRATIVE_REQUIRED`, `MODEL_OUTPUT_INVALID`, `PROVIDER_TEMPORARY_ERROR`, existing provider/source/input/duration codes into `ReferenceFailure`; unknown or malformed failures remain `INTERNAL`. All stored enum names fit the existing 40-character failure column. No schema migration or historical backfill is performed.
+- Individual AI uses `REFERENCE_ANALYSIS_FAILURE` / `reference-analysis-error.v1` with exact `{schemaVersion,code,retryable,referenceAnalysisId,sourceId,applicationAttempt,stage}`. Existing source-materialization/input/metadata/duration envelopes retain exact `{schemaVersion,code,retryable,referenceAnalysisId,sourceId,durationSec,maxDurationSec,applicationAttempt}` and are mapped to `MATERIALIZATION` only for their existing codes. Restriction errors still require `MATERIALIZATION` and `retryable=false`.
+- Ideation AI uses `ReferenceIdeationFailure` / `reference-ideation.activity-error.v1` with exact `{schemaVersion,code,retryable,referenceIdeationId,sourceIds,workflowId,runId,applicationAttempt,stage}`. Backend validates analysis identity, ordered sources, workflow/run identity, integral attempt 1–2 and stage `VALIDATION|GEMINI|INTERNAL`. Invalid envelopes fail closed to `INTERNAL`; raw provider messages never drive classification or public text.
+- Workflow markers `reference-terminal-failure-v1` and `ideation-terminal-failure-v1` preserve old classification/activity payload semantics on replay. Keep both markers when rolling back; older binaries without the new enum names cannot safely read newly stored failures.
+- Terminal AI retry flags remain internal orchestration information. Public manual retryability is computed separately under the opt-in error contract. AI activities remain max one Temporal attempt, persistence keeps its existing bounded retry policy, cancellation/terminal fencing and prepared-source cleanup stay unchanged.
+
+
 ## 표시 썸네일 URL 폐기 (2026-10-01)
 
 - API history/project/ideation의 `thumbnailUrl`은 null이다. 저장된 과거 thumbnail key가 있어도 표시용 Storage signing을 호출하지 않는다.

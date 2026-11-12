@@ -208,6 +208,13 @@ public class ReferenceAnalysisTemporalActivitiesImpl implements ReferenceAnalysi
     private ReferenceFailure parseFailure(Object raw) {
         return switch (String.valueOf(raw)) {
             case "PROVIDER_RATE_LIMITED" -> ReferenceFailure.PROVIDER_RATE_LIMITED;
+            case "KOREAN_NARRATIVE_REQUIRED" -> ReferenceFailure.KOREAN_NARRATIVE_REQUIRED;
+            case "MODEL_OUTPUT_INVALID" -> ReferenceFailure.MODEL_OUTPUT_INVALID;
+            case "PROVIDER_TEMPORARY_ERROR" -> ReferenceFailure.PROVIDER_TEMPORARY_ERROR;
+            case "INVALID_INPUT" -> ReferenceFailure.INVALID_INPUT;
+            case "UNSUPPORTED_PLATFORM" -> ReferenceFailure.UNSUPPORTED_PLATFORM;
+            case "METADATA_UNAVAILABLE" -> ReferenceFailure.METADATA_UNAVAILABLE;
+            case "DURATION_EXCEEDED" -> ReferenceFailure.DURATION_EXCEEDED;
             case "SOURCE_UNAVAILABLE" -> ReferenceFailure.SOURCE_UNAVAILABLE;
             case "SOURCE_AGE_RESTRICTED" -> ReferenceFailure.SOURCE_AGE_RESTRICTED;
             case "SOURCE_ACCESS_RESTRICTED" -> ReferenceFailure.SOURCE_ACCESS_RESTRICTED;

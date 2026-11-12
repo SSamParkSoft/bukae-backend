@@ -104,6 +104,18 @@ class HistoryControllerTest {
     }
 
     @Test
+    void explicitV2HistoryUsesOptInMapping() throws Exception {
+        UUID owner = UUID.randomUUID();
+        var principal = UserPrincipal.createFromToken(owner, "user@test.com", Collections.emptyList());
+        given(historyService.getHistory(owner, null, ProjectHistorySort.NEWEST, null, null, false, 0, 5, true))
+                .willReturn(new CombinedHistoryPageResponse(List.of(), 0, 5, false, false));
+        mockMvc.perform(get("/api/v1/history").param("errorContract", "v2")
+                        .with(authentication(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+        org.mockito.Mockito.verify(historyService).getHistory(owner, null, ProjectHistorySort.NEWEST, null, null, false, 0, 5, true);
+    }
+
+    @Test
     void getHistory_shouldReturnUnionFieldsWithoutHref() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID projectId = UUID.randomUUID();
