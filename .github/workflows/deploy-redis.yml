@@ -1,0 +1,53 @@
+name: Deploy Redis
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'ops/redis/**'
+      - 'scripts/*redis*'
+      - '.github/workflows/deploy-redis.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'ops/redis/**'
+      - 'scripts/*redis*'
+      - '.github/workflows/deploy-redis.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-redis-main
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo python3 scripts/test_redis_install.py
+      - run: python3 scripts/test_redis_docker.py
+      - run: git diff --check
+
+  install-redis:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: verify
+    runs-on: [self-hosted, Linux, X64, bukae-production-deploy]
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install fixed Redis helper
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          command -v python3 >/dev/null
+          sudo install -o root -g root -m 0750 "$GITHUB_WORKSPACE/scripts/deploy-redis-on-runner.py" /usr/local/sbin/bukae-deploy-redis
+          sudo install -o root -g root -m 0440 "$GITHUB_WORKSPACE/ops/redis/sudoers/bukae-deploy-redis-runner" /etc/sudoers.d/bukae-deploy-redis-runner
+          sudo visudo -cf /etc/sudoers.d/bukae-deploy-redis-runner >/dev/null
+      - name: Apply Redis and verify existing API
+        run: |
+          set -euo pipefail
+          sudo -n /usr/local/sbin/bukae-deploy-redis
+          sudo -n docker exec bukae-api-server wget -qO- http://127.0.0.1:8080/actuator/health/liveness | python3 -c 'import json,sys; assert json.load(sys.stdin)["status"] == "UP"'
+          echo API_LIVENESS=PASS

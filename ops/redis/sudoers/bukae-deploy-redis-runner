@@ -1,0 +1,2 @@
+Cmnd_Alias BUKAE_REDIS_DEPLOY = /usr/local/sbin/bukae-deploy-redis ""
+bukae-deploy ALL=(root) NOPASSWD: BUKAE_REDIS_DEPLOY
