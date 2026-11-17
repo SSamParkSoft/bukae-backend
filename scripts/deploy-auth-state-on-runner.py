@@ -284,13 +284,56 @@ def invalidate():
             break
 
 
-def signed_token(values, subject):
-    secret = values.get('APP_JWT_SECRET', '')
+def jwt_key(secret):
+    """Match JJWT 0.12.6 Base64.decodeFast, including unpadded input and edge trimming."""
+    raw = secret.encode()
+    alphabet = {char: index for index, char in enumerate('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/')}
+    alphabet['='] = 0
     try:
-        decoded = base64.b64decode(secret, validate=True)
-    except ValueError:
-        decoded = b''
-    key = decoded if len(decoded) >= 32 else secret.encode()
+        if not secret:
+            return raw
+        start, end = 0, len(secret) - 1
+        # JJWT trims invalid Latin-1 edge characters, but rejects invalid interior characters.
+        while start < end and ord(secret[start]) <= 255 and secret[start] not in alphabet:
+            start += 1
+        while end > 0 and ord(secret[end]) <= 255 and secret[end] not in alphabet:
+            end -= 1
+        if ord(secret[start]) > 255 or ord(secret[end]) > 255:
+            return raw
+        padding = (2 if end > 0 and secret[end - 1] == '=' else 1) if secret[end] == '=' else 0
+        count = end - start + 1
+        separators = (count // 78) * 2 if len(secret) > 76 and secret[76] == '\r' else 0
+        length = ((count - separators) * 6 >> 3) - padding
+        if length < 0:
+            return raw
+        decoded = bytearray()
+        groups = 0
+        while len(decoded) < (length // 3) * 3:
+            value = 0
+            for _ in range(4):
+                value = (value << 6) | alphabet[secret[start]]
+                start += 1
+            decoded.extend(value.to_bytes(3, 'big'))
+            groups += 1
+            if separators and groups == 19:
+                start += 2
+                groups = 0
+        if len(decoded) < length:
+            value, shift = 0, 18
+            while start <= end - padding:
+                value |= alphabet[secret[start]] << shift
+                start += 1
+                shift -= 6
+            for shift in range(16, -1, -8):
+                if len(decoded) < length:
+                    decoded.append((value >> shift) & 255)
+        return bytes(decoded) if len(decoded) >= 32 else raw
+    except (KeyError, IndexError, ValueError, OverflowError):
+        return raw
+
+
+def signed_token(values, subject):
+    key = jwt_key(values.get('APP_JWT_SECRET', ''))
     require(len(key) >= 32, 'JWT signing configuration invalid')
     require(values.get('APP_JWT_ISSUER') and values.get('APP_JWT_AUDIENCE'), 'JWT claims configuration missing')
     now = int(time.time())
@@ -325,7 +368,12 @@ def ready_status(app, subject, expected):
     state = redis(app, 'HMGET', PREFIX + str(subject), 'generation', 'phase', 'status', user=USER)
     info = redis(app, 'INFO', 'server', user=USER)
     generation = next((line.split(':', 1)[1] for line in info.splitlines() if line.startswith('run_id:')), None)
-    require(state == [generation, 'READY', expected], 'HTTP auth-state projection mismatch')
+    # Fixed categories only: never include subject, state contents, generation or credentials.
+    require(isinstance(state, list) and len(state) == 3, 'HTTP auth-state projection malformed')
+    require(state != [None, None, None], 'HTTP auth-state projection missing')
+    require(generation is not None and state[0] == generation, 'HTTP auth-state projection generation mismatch')
+    require(state[1] == 'READY', 'HTTP auth-state projection phase mismatch')
+    require(state[2] == expected, 'HTTP auth-state projection status mismatch')
 
 
 def http_smoke(values, app):
