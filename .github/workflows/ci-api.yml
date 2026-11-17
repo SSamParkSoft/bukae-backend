@@ -11,6 +11,8 @@ on:
       - "scripts/test_run_api_ci.py"
       - "scripts/build_api_ssm_parameters.sh"
       - "scripts/check_deploy_api_workflow.sh"
+      - "scripts/deploy-auth-state-on-runner.py"
+      - "scripts/test_deploy_auth_state.py"
       - "ops/database/**"
 
 permissions:
@@ -33,6 +35,11 @@ jobs:
 
       - name: Check deployment workflow contract
         run: ../scripts/check_deploy_api_workflow.sh
+
+      - name: Check auth-state deployment helper
+        env:
+          BUKAE_AUTH_STATE_DOCKER_TEST: '1'
+        run: python3 ../scripts/test_deploy_auth_state.py
 
       - name: Set up Java 21
         uses: actions/setup-java@v4

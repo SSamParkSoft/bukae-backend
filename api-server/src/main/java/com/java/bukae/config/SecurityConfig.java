@@ -368,8 +368,13 @@ public class SecurityConfig {
                                 JwtValidators.createDefaultWithIssuer(jwtIssuer),
                                 timestampValidator,
                                 audienceValidator));
-                validators.add(userAccessTokenValidator);
-                decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(validators));
+                OAuth2TokenValidator<Jwt> standard = new DelegatingOAuth2TokenValidator<>(validators);
+                decoder.setJwtValidator(jwt -> {
+                        // Delegating validators aggregate all failures; account I/O must only run
+                        // after issuer, audience and timestamp checks have succeeded.
+                        var result = standard.validate(jwt);
+                        return result.hasErrors() ? result : userAccessTokenValidator.validate(jwt);
+                });
                 return decoder;
         }
 

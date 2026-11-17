@@ -47,6 +47,7 @@
 
 - `operations/open-items.md`
 - `operations/mcp-oauth.md` — MCP 인증 설정·개별 client 준비·중지 절차
+- `operations/auth-state.md` — 일반 JWT 인증의 Redis 상태 반영·복구·활성화 조건
 
 ## Generated
 

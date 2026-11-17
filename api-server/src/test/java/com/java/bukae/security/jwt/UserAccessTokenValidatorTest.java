@@ -119,6 +119,26 @@ class UserAccessTokenValidatorTest {
         assertThat(result.hasErrors()).isFalse();
     }
 
+    @Test
+    void enabledCacheCutoffAndOperationalFailureNeverFallBackToRepository() {
+        var coordinator = org.mockito.Mockito.mock(com.java.bukae.security.authstate.AuthStateCoordinator.class);
+        given(coordinator.enabled()).willReturn(true);
+        var beans = new org.springframework.beans.factory.support.StaticListableBeanFactory();
+        beans.addBean("coordinator", coordinator);
+        var validator = new UserAccessTokenValidator(userRepository,
+                beans.getBeanProvider(com.java.bukae.security.authstate.AuthStateCoordinator.class), true);
+        UUID id = UUID.randomUUID();
+        Instant cutoff = Instant.parse("2026-11-17T00:00:00.123456Z");
+        given(coordinator.read(id)).willReturn(new com.java.bukae.security.authstate.AuthStateStore.Snapshot(
+                com.java.bukae.security.authstate.AuthStateStore.Phase.READY, "ACTIVE", cutoff));
+        assertThat(validator.validate(jwt(id.toString(), cutoff)).hasErrors()).isTrue();
+        assertThat(validator.validate(jwt(id.toString(), cutoff.plusNanos(1))).hasErrors()).isFalse();
+        given(coordinator.read(id)).willThrow(new com.java.bukae.security.authstate.AuthStateUnavailableException("offline"));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> validator.validate(jwt(id.toString(), cutoff)))
+                .isInstanceOf(org.springframework.security.oauth2.core.OAuth2AuthenticationException.class);
+        org.mockito.Mockito.verifyNoInteractions(userRepository);
+    }
+
     private UserAccessTokenValidator validatorFor(UserStatus status, Instant revokedAt) {
         given(accessState.getStatus()).willReturn(status);
         lenient().when(accessState.getAccessRevokedAt()).thenReturn(revokedAt);

@@ -21,6 +21,19 @@ class JwtAuthenticationEntryPointTest {
     private final JwtAuthenticationEntryPoint entryPoint = new JwtAuthenticationEntryPoint(objectMapper);
 
     @Test
+    void operationalStateFailureReturns503WithoutRefreshSignal() throws Exception {
+        var request = new MockHttpServletRequest("GET", "/api/v1/users/me");
+        var response = new MockHttpServletResponse();
+        entryPoint.commence(request, response,
+                new org.springframework.security.authentication.AuthenticationServiceException("unavailable",
+                        new com.java.bukae.security.authstate.AuthStateUnavailableException("unavailable")));
+        assertThat(response.getStatus()).isEqualTo(503);
+        assertThat(response.getHeader("Retry-After")).isEqualTo("1");
+        assertThat(objectMapper.readTree(response.getContentAsString()).path("message").asText())
+                .isEqualTo(ErrorCode.AUTH_STATE_UNAVAILABLE.getMessage());
+    }
+
+    @Test
     void commence_shouldMapExpiredJwtValidationCauseToTokenExpired() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/users/me");
         MockHttpServletResponse response = new MockHttpServletResponse();

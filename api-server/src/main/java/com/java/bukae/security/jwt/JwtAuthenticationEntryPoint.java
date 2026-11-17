@@ -67,7 +67,10 @@ public class JwtAuthenticationEntryPoint implements AuthenticationEntryPoint {
 
                 ErrorCode errorCode;
 
-                if (isExpiredBearer(authException)) {
+                if (findCause(authException, com.java.bukae.security.authstate.AuthStateUnavailableException.class) != null) {
+                        errorCode = ErrorCode.AUTH_STATE_UNAVAILABLE;
+                        response.setHeader("Retry-After", "1");
+                } else if (isExpiredBearer(authException)) {
                         errorCode = ErrorCode.TOKEN_EXPIRED;
                 } else if (authException instanceof InvalidBearerTokenException) {
                         errorCode = ErrorCode.LOGIN_REQUIRED;
@@ -82,6 +85,7 @@ public class JwtAuthenticationEntryPoint implements AuthenticationEntryPoint {
                 ErrorResponse errorResponse = ErrorResponse.builder()
                                 .timestamp(LocalDateTime.now())
                                 .status(errorCode.getStatus().value())
+                                .code(errorCode.getCode())
                                 .error(errorCode.getStatus().getReasonPhrase()) // "Unauthorized"
                                 .message(errorCode.getMessage())
                                 .path(requestUri)

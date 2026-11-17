@@ -380,6 +380,73 @@ for name in names:
 print("MCP deployment env contract passed")
 PY_MCP
 
+# Auth credentials stay on the production host; only the opt-in flag crosses CI.
+python3 - "$WORKFLOW_FILE" "$PARAMETER_BUILDER" <<'PY_AUTH_STATE'
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+workflow = Path(sys.argv[1]).read_text()
+builder = sys.argv[2]
+source = Path(builder).read_text()
+name = "APP_AUTH_STATE_ENABLED"
+assert name + ": ${{ vars." + name + " || 'false' }}" in workflow
+assert sum(name in line for line in workflow.splitlines()) == 3, "auth flag must reach both input lists"
+assert "APP_AUTH_STATE_REDIS_PASSWORD" not in workflow, "Redis credential must not cross CI"
+for path in ["scripts/deploy-auth-state-on-runner.py", "scripts/test_deploy_auth_state.py"]:
+    assert "- '" + path + "'" in workflow, "auth helper must trigger deployment"
+assert 'sudo install -o root -g root -m 0750 "$auth_state_source" "$auth_state_target"' in workflow
+assert "$(sudo /usr/bin/stat -c '%u:%g:%a' \"$auth_state_target\")" in workflow
+assert '$(sudo /usr/bin/sha256sum "$auth_state_target"' in workflow
+assert "python3 scripts/test_deploy_auth_state.py" in workflow
+base = dict(os.environ)
+base.pop(name, None)
+sentinel = "must-remain-local-redacted-auth-password"
+def render(value=None):
+    env = base | {"APP_AUTH_STATE_REDIS_PASSWORD": sentinel}
+    if value is not None: env[name] = value
+    return subprocess.run([builder], env=env, capture_output=True, text=True)
+def commands(value=None):
+    result = render(value)
+    assert result.returncode == 0, result.stderr
+    assert sentinel not in result.stdout and "APP_AUTH_STATE_REDIS_PASSWORD" not in result.stdout
+    return json.loads(result.stdout)["commands"]
+def position(lines, marker):
+    matches = [i for i, line in enumerate(lines) if marker in line]
+    assert len(matches) == 1, marker
+    return matches[0]
+for value in [None, "false", "true"]:
+    lines = commands(value)
+    effective = value or "false"
+    assert "AUTH_STATE_ENABLED='" + effective + "'" in lines
+    writer = next(line for line in lines if line.startswith("printf") and "APP_AUTH_STATE_ENABLED=" in line)
+    for expected in [name + "=" + effective, "APP_AUTH_STATE_REDIS_HOST=127.0.0.1",
+                     "APP_AUTH_STATE_REDIS_USERNAME=bukae_auth", "APP_AUTH_STATE_REDIS_COMMAND_TIMEOUT=500ms",
+                     "APP_AUTH_STATE_MAX_CONCURRENT_LOADS=4"]:
+        assert expected in writer, expected
+    lock = position(lines, "exec 9>/var/lock/bukae-deploy.lock")
+    prepare = position(lines, "deploy.py prepare")
+    stop = position(lines, "sudo docker stop bukae-api-server")
+    stopped = position(lines, "AUTH_STATE_DEPLOY=BLOCKED reason=PREVIOUS_API_RUNNING")
+    quarantine = position(lines, "OLD_QUARANTINED=1")
+    invalidate = position(lines, "deploy.py invalidate")
+    start = position(lines, "if ! sudo docker run -d")
+    health = position(lines, "if [ \"$HEALTHY\" != \"1\" ]; then fail_api_deploy docker_health")
+    verify = position(lines, "deploy.py verify")
+    remove = min(i for i, line in enumerate(lines) if 'sudo docker rm "$OLD_QUARANTINE_NAME"' in line)
+    assert lock < prepare < stop < stopped < quarantine < invalidate < start < health < verify < remove
+    assert "fail_api_deploy auth_state_invalidate" in lines[invalidate]
+    assert "fail_api_deploy auth_state_verify" in lines[verify]
+for invalid in ["", "TRUE", "1", "yes", "true;exit 99", "true\nINJECTED=true", "true\rfalse"]:
+    result = render(invalid)
+    assert result.returncode != 0 and not result.stdout, "invalid auth flag accepted"
+for mode in ["invalidate", "verify"]:
+    assert 'if [ "$AUTH_STATE_ENABLED" = true ]; then\n  ' in source
+    assert 'if ! sudo python3 /usr/local/lib/bukae/auth-state/deploy.py ' + mode in source
+print("Auth state deployment env/order contract passed")
+PY_AUTH_STATE
+
 pool_name=SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE
 grep -Fq "${pool_name}: \${{ vars.${pool_name} || '10' }}" "$WORKFLOW_FILE" \
   || fail "Hikari pool workflow input must default to 10"

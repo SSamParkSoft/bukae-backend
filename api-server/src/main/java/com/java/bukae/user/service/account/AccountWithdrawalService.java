@@ -50,6 +50,21 @@ public class AccountWithdrawalService {
 
     private final EntityManager entityManager;
 
+    private com.java.bukae.security.authstate.AuthStateCoordinator authState;
+
+    @org.springframework.beans.factory.annotation.Value("${app.auth-state.enabled:false}")
+    private boolean authStateEnabled;
+
+    @jakarta.annotation.PostConstruct
+    void requireEnabledCoordinator() {
+        if (authStateEnabled && authState == null) throw new IllegalStateException("Auth state coordinator is required");
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void configureAuthState(com.java.bukae.security.authstate.AuthStateCoordinator coordinator) {
+        this.authState = coordinator;
+    }
+
     @Transactional(readOnly = true)
     public WithdrawalCheckResponse check(UUID userId) {
         requireUserId(userId);
@@ -70,6 +85,8 @@ public class AccountWithdrawalService {
             return check;
         }
 
+        // Redis must deny new access before any durable withdrawal mutation begins.
+        if (authState != null) authState.preBlock(userId);
         projectWorkflowOutboxRepository.deadLetterPendingOrFailedByUserId(userId, "owner_withdrawn");
 
         String originalProvider = user.getProvider();

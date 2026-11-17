@@ -40,6 +40,7 @@ public enum ErrorCode {
     SYSTEM_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "C503", "치명적인 시스템 오류가 발생했습니다."),
     TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "C504", "요청 횟수가 너무 많습니다. 잠시 후 다시 시도해주세요."),
     EXTERNAL_API_LIMIT_EXCEEDED(HttpStatus.SERVICE_UNAVAILABLE, "C505", "외부 API 요청 한도를 초과했습니다. 잠시 후 다시 시도해주세요."),
+    AUTH_STATE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "AUTH_STATE_UNAVAILABLE", "계정 접근 확인이 지연되고 있습니다. 잠시 후 다시 시도해 주세요."),
     PUBLIC_ADMISSION_BUSY(HttpStatus.SERVICE_UNAVAILABLE, "PUBLIC_ADMISSION_BUSY", "요청 접수 확인이 지연되고 있습니다. 잠시 후 다시 확인해 주세요."),
 
     HISTORY_MUTATION_EMPTY(HttpStatus.BAD_REQUEST, "HISTORY_MUTATION_EMPTY", "history mutation 항목이 필요합니다."),
