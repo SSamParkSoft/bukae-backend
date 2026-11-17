@@ -25,13 +25,27 @@ fi
 ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 if [[ "${BASH_SOURCE[0]}" == "/usr/local/sbin/bukae-deploy-api" ]]; then
   SMOKE_SOURCE="/usr/local/lib/bukae/monitoring/smoke-check.sh"
+  AUTH_STATE_SOURCE="/usr/local/lib/bukae/auth-state/deploy.py"
 else
   SMOKE_SOURCE="$ROOT_DIR/ops/monitoring/smoke-check.sh"
+  AUTH_STATE_SOURCE="$ROOT_DIR/scripts/deploy-auth-state-on-runner.py"
 fi
 command -v sha256sum >/dev/null 2>&1 || { echo "sha256sum-required" >&2; exit 1; }
 [[ -f "$SMOKE_SOURCE" ]] || { echo "tracked-smoke-source-missing" >&2; exit 1; }
 SMOKE_SOURCE_SHA256=$(sha256sum "$SMOKE_SOURCE" | awk '{print $1}')
 [[ "$SMOKE_SOURCE_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "invalid-smoke-digest" >&2; exit 1; }
+
+APP_AUTH_STATE_ENABLED="${APP_AUTH_STATE_ENABLED-false}"
+case "$APP_AUTH_STATE_ENABLED" in
+  true|false) ;;
+  *) echo 'APP_AUTH_STATE_ENABLED must be exactly true or false' >&2; exit 1 ;;
+esac
+AUTH_STATE_SOURCE_SHA256=
+if [[ "$APP_AUTH_STATE_ENABLED" == true ]]; then
+  [[ -f "$AUTH_STATE_SOURCE" ]] || { echo 'tracked-auth-state-source-missing' >&2; exit 1; }
+  AUTH_STATE_SOURCE_SHA256=$(sha256sum "$AUTH_STATE_SOURCE" | awk '{print $1}')
+  [[ "$AUTH_STATE_SOURCE_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo 'invalid-auth-state-digest' >&2; exit 1; }
+fi
 
 BILLING_SLACK_WEBHOOK_URL="${BILLING_SLACK_WEBHOOK_URL:-}"
 APP_TEMPORAL_PERSISTENCE_MAX_CONCURRENT_ACTIVITIES="${APP_TEMPORAL_PERSISTENCE_MAX_CONCURRENT_ACTIVITIES:-16}"
@@ -97,7 +111,7 @@ if [[ "$MCP_ENABLED" == true ]]; then
 fi
 
 required_variables=(
-  "${mcp_variables[@]}"
+  "${mcp_variables[@]}" APP_AUTH_STATE_ENABLED
   API_IMAGE API_IMAGE_TAG API_IMAGE_REF API_JAVA_MAX_RAM_PERCENTAGE
   DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD TEMPORAL_TARGET_HOST
   APP_INTERNAL_WORKER_PROGRESS_TOKEN APP_MONITORING_PROMETHEUS_BASE_URL
@@ -185,6 +199,8 @@ exec 9>/var/lock/bukae-deploy.lock
 if ! flock -w 30 9; then echo 'Backend deployment lock acquisition failed'; exit 1; fi
 echo 'Backend deployment lock acquired'
 SMOKE_SOURCE_SHA256='__SMOKE_SOURCE_SHA256__'
+AUTH_STATE_ENABLED='__APP_AUTH_STATE_ENABLED__'
+AUTH_STATE_SOURCE_SHA256='__AUTH_STATE_SOURCE_SHA256__'
 SMOKE_PATH=/usr/local/lib/bukae/monitoring/smoke-check.sh
 API_RUNTIME_ENV_DIR=/etc/bukae-api-server
 API_RUNTIME_ENV_PATH=${API_RUNTIME_ENV_DIR}/runtime.env
@@ -321,6 +337,7 @@ printf '%s\n' 'APP_TEMPORAL_REFERENCE_IDEATION_ENABLED=__APP_TEMPORAL_REFERENCE_
 printf '%s' '__MCP_RUNTIME_ENV_BASE64__' | base64 --decode | sudo tee -a /tmp/bukae-api.env >/dev/null
 printf '%s\n' 'APP_RATE_LIMIT_CAPACITY=__APP_RATE_LIMIT_CAPACITY__' 'APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND=__APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND__' | sudo tee -a /tmp/bukae-api.env >/dev/null
 printf '%s\n' 'SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=__SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE__' | sudo tee -a /tmp/bukae-api.env >/dev/null
+printf '%s\n' 'APP_AUTH_STATE_ENABLED=__APP_AUTH_STATE_ENABLED__' 'APP_AUTH_STATE_REDIS_HOST=127.0.0.1' 'APP_AUTH_STATE_REDIS_PORT=6379' 'APP_AUTH_STATE_REDIS_USERNAME=bukae_auth' 'APP_AUTH_STATE_REDIS_COMMAND_TIMEOUT=500ms' 'APP_AUTH_STATE_MAX_CONCURRENT_LOADS=4' | sudo tee -a /tmp/bukae-api.env >/dev/null
 printf '%s\n' 'APP_TEMPORAL_PERSISTENCE_MAX_CONCURRENT_ACTIVITIES=__APP_TEMPORAL_PERSISTENCE_MAX_CONCURRENT_ACTIVITIES__' | sudo tee -a /tmp/bukae-api.env >/dev/null
 for KEY in APP_BILLING_RENEWAL_RECONCILIATION_ENABLED; do sudo grep -Eq "^${KEY}=(true|false)$" /tmp/bukae-api.env || { echo "Invalid recovery boolean: ${KEY}"; exit 1; }; done
 if ! sudo grep -qx 'APP_TEMPORAL_REFERENCE_IDEATION_ENABLED=__APP_TEMPORAL_REFERENCE_IDEATION_ENABLED__' /tmp/bukae-api.env; then echo 'Reference ideation gate render failed'; exit 1; fi
@@ -340,11 +357,26 @@ printf '%s\n' 'APP_ACCOUNT_IDENTITY_PEPPER=__APP_ACCOUNT_IDENTITY_PEPPER__' 'APP
 REQUIRED_TOSS_VARS='APP_TOSS_CLIENT_KEY APP_TOSS_SECRET_KEY APP_BILLING_RETURN_BASE_URL APP_BILLING_KEY_ENCRYPTION_KEY APP_BILLING_KEY_ENCRYPTION_KEY_VERSION'; for KEY in $REQUIRED_TOSS_VARS; do if ! sudo grep -Eq "^${KEY}=.+$" /tmp/bukae-api.env; then echo "Missing or blank required Toss variable: ${KEY}"; exit 1; fi; done; RETURN_BASE_URL=$(sudo sed -n 's/^APP_BILLING_RETURN_BASE_URL=//p' /tmp/bukae-api.env); if ! printf '%s' "${RETURN_BASE_URL}" | grep -Eq '^https://[^/?[:space:]]+([/?][^[:space:]]*)?$'; then echo 'APP_BILLING_RETURN_BASE_URL must be HTTPS with a host'; exit 1; fi; ENCRYPTION_KEY=$(sudo sed -n 's/^APP_BILLING_KEY_ENCRYPTION_KEY=//p' /tmp/bukae-api.env); KEY_FILE=/tmp/bukae-billing-key.bin; rm -f "${KEY_FILE}"; if ! printf '%s' "${ENCRYPTION_KEY}" | base64 --decode > "${KEY_FILE}" 2>/dev/null; then rm -f "${KEY_FILE}"; echo 'APP_BILLING_KEY_ENCRYPTION_KEY must be valid Base64'; exit 1; fi; DECODED_BYTES=$(wc -c < "${KEY_FILE}"); rm -f "${KEY_FILE}"; if [ "${DECODED_BYTES}" -ne 32 ]; then echo 'APP_BILLING_KEY_ENCRYPTION_KEY must decode to exactly 32 bytes'; exit 1; fi; KEY_VERSION=$(sudo sed -n 's/^APP_BILLING_KEY_ENCRYPTION_KEY_VERSION=//p' /tmp/bukae-api.env); if ! printf '%s' "${KEY_VERSION}" | grep -Eq '^[1-9][0-9]*$'; then echo 'APP_BILLING_KEY_ENCRYPTION_KEY_VERSION must be positive'; exit 1; fi; echo 'Toss configuration preflight passed (values redacted)'
 API_DEPLOY_MIN_AVAILABLE_MB=__API_DEPLOY_MIN_AVAILABLE_MB__; AVAILABLE_MB=$(awk '/MemAvailable:/ {print int($2/1024)}' /proc/meminfo); echo API deploy memory preflight: available=${AVAILABLE_MB}MiB required=${API_DEPLOY_MIN_AVAILABLE_MB}MiB; if [ ${AVAILABLE_MB} -lt ${API_DEPLOY_MIN_AVAILABLE_MB} ]; then echo 'Not enough available memory before API replacement'; exit 1; fi
 TEMPORAL_READINESS_PATH=/usr/local/sbin/bukae-temporal-only-readiness; TEMPORAL_PRECHECK_ATTEMPTS=8; TEMPORAL_PRECHECK_PASS=0; TEMPORAL_PRECHECK_REASON=; for TEMPORAL_PRECHECK_ATTEMPT in $(seq 1 "${TEMPORAL_PRECHECK_ATTEMPTS}"); do if [ -x "${TEMPORAL_READINESS_PATH}" ]; then TEMPORAL_PRECHECK_RESULT=$(sudo env AI_IMAGE_REFERENCE=diagnostic/disabled@sha256:0000000000000000000000000000000000000000000000000000000000000000 timeout 15s "${TEMPORAL_READINESS_PATH}" 2>&1 || true); TEMPORAL_PRECHECK_REASON_CANDIDATE=$(printf '%s\n' "${TEMPORAL_PRECHECK_RESULT}" | sed -nE 's/^TEMPORAL_ONLY_READINESS=BLOCKED:([a-z0-9_]+) *$/\1/p; s/^TEMPORAL_READINESS=BLOCKED:([a-z0-9_]+) *$/\1/p' | head -n 1); if [ -n "${TEMPORAL_PRECHECK_REASON_CANDIDATE}" ]; then TEMPORAL_PRECHECK_REASON=${TEMPORAL_PRECHECK_REASON_CANDIDATE}; fi; if printf '%s\n' "${TEMPORAL_PRECHECK_RESULT}" | grep -Eq '^TEMPORAL_ONLY_READINESS=PASS *$|^TEMPORAL_READINESS=PASS *$'; then TEMPORAL_PRECHECK_PASS=1; break; fi; fi; if [ "${TEMPORAL_PRECHECK_ATTEMPT}" -lt "${TEMPORAL_PRECHECK_ATTEMPTS}" ]; then sleep 2; fi; done; if [ "${TEMPORAL_PRECHECK_PASS}" != "1" ]; then if [ -n "${TEMPORAL_PRECHECK_REASON}" ]; then printf 'TEMPORAL_PRECHECK=BLOCKED reason=%s\n' "${TEMPORAL_PRECHECK_REASON}"; else echo 'TEMPORAL_PRECHECK=BLOCKED'; fi; exit 1; fi; echo 'TEMPORAL_PRECHECK=PASS'
+if [ "$AUTH_STATE_ENABLED" = true ]; then
+  AUTH_STATE_PATH=/usr/local/lib/bukae/auth-state/deploy.py
+  [ "$(sudo /usr/bin/stat -c '%u:%g:%a' "$AUTH_STATE_PATH")" = '0:0:750' ] || { echo 'AUTH_STATE_DEPLOY=BLOCKED reason=HELPER_PROVENANCE'; exit 1; }
+  [ "$(sudo /usr/bin/sha256sum "$AUTH_STATE_PATH" | awk '{print $1}')" = "$AUTH_STATE_SOURCE_SHA256" ] || { echo 'AUTH_STATE_DEPLOY=BLOCKED reason=HELPER_DIGEST'; exit 1; }
+  # The root helper provisions credentials locally; never serialize the password in CI commands.
+  sudo python3 /usr/local/lib/bukae/auth-state/deploy.py prepare
+fi
 if [ -n "$OLD_IMAGE" ]; then
   sudo docker stop bukae-api-server || true
+  if [ "$AUTH_STATE_ENABLED" = true ] && [ "$(sudo docker inspect --format='{{.State.Running}}' bukae-api-server)" != false ]; then
+    echo 'AUTH_STATE_DEPLOY=BLOCKED reason=PREVIOUS_API_RUNNING'
+    exit 1
+  fi
   sudo docker rename bukae-api-server "$OLD_QUARANTINE_NAME"
   OLD_QUARANTINED=1
   printf 'API_DEPLOY_PREVIOUS_QUARANTINED name=%s image=%s\n' "$OLD_QUARANTINE_NAME" "$OLD_IMAGE"
+fi
+if [ "$AUTH_STATE_ENABLED" = true ]; then
+  # Old admission must stop before invalidating projections across a cache-mode cutover.
+  if ! sudo python3 /usr/local/lib/bukae/auth-state/deploy.py invalidate; then fail_api_deploy auth_state_invalidate; fi
 fi
 sudo mv -f "$API_RUNTIME_ENV_TMP" "$API_RUNTIME_ENV_PATH"
 API_RUNTIME_ENV_TMP=
@@ -366,6 +398,9 @@ echo 'API_HIKARI_MAXIMUM_POOL_SIZE_EFFECTIVE=__SPRING_DATASOURCE_HIKARI_MAXIMUMP
 HEALTHY=0; for i in $(seq 1 40); do DOCKER_HEALTH=$(sudo docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' bukae-api-server 2>/dev/null || true); if [ "$DOCKER_HEALTH" = "healthy" ]; then HEALTHY=1; echo "API health check passed: docker=$DOCKER_HEALTH"; break; fi; echo "Waiting for API health: attempt=$i docker=${DOCKER_HEALTH:-unknown}"; sleep 3; done; if [ "$HEALTHY" != "1" ]; then echo 'API health check failed'; sudo docker logs --tail 300 bukae-api-server || true; sudo docker inspect --format='OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}} Error={{.State.Error}}' bukae-api-server || true; dmesg -T 2>/dev/null | tail -100 | grep -Ei 'oom|out of memory|killed process' || true; fi
 if [ "$HEALTHY" != "1" ]; then fail_api_deploy docker_health; fi
 API_LIVENESS=$(timeout 5s sudo docker exec bukae-api-server wget -qO- http://127.0.0.1:8080/actuator/health/liveness 2>/dev/null || true); if printf '%s' "$API_LIVENESS" | grep -q '"status":"UP"'; then echo 'API_LIVENESS=PASS'; else echo 'API_LIVENESS=BLOCKED'; fail_api_deploy api_liveness; fi
+if [ "$AUTH_STATE_ENABLED" = true ]; then
+  if ! sudo python3 /usr/local/lib/bukae/auth-state/deploy.py verify; then fail_api_deploy auth_state_verify; fi
+fi
 REFERENCE_READINESS_BODY_FILE=$(mktemp /tmp/bukae-reference-readiness.XXXXXX)
 reference_readiness_monotonic_ms() { awk '{print int($1 * 1000)}' /proc/uptime; }
 parse_reference_readiness() {
@@ -630,7 +665,7 @@ echo "API_IMAGE_RETENTION=PASS removed_image_count=${API_IMAGES_REMOVED}"
 COMMANDS
 )
 
-rendered_commands=$(jq -cn --arg template "$commands_template" --arg smoke_source_sha256 "$SMOKE_SOURCE_SHA256" --arg mcp_runtime_env_base64 "$mcp_runtime_env_base64" '
+rendered_commands=$(jq -cn --arg template "$commands_template" --arg smoke_source_sha256 "$SMOKE_SOURCE_SHA256" --arg mcp_runtime_env_base64 "$mcp_runtime_env_base64" --arg auth_state_source_sha256 "$AUTH_STATE_SOURCE_SHA256" '
   ($template | split("\n") | map(
     select(length > 0)
     | reduce (env | to_entries[] | select(.key | startswith("BUKAE_SSM_"))) as $item
@@ -639,6 +674,7 @@ rendered_commands=$(jq -cn --arg template "$commands_template" --arg smoke_sourc
          | gsub($placeholder; $item.value)
         )
     | gsub("__SMOKE_SOURCE_SHA256__"; $smoke_source_sha256)
+    | gsub("__AUTH_STATE_SOURCE_SHA256__"; $auth_state_source_sha256)
     | gsub("__MCP_RUNTIME_ENV_BASE64__"; $mcp_runtime_env_base64)
   ) | {commands: .})
 ')

@@ -8,6 +8,8 @@ on:
       - 'api-server/**'
       - 'scripts/build_api_ssm_parameters.sh'
       - 'scripts/check_deploy_api_workflow.sh'
+      - 'scripts/deploy-auth-state-on-runner.py'
+      - 'scripts/test_deploy_auth_state.py'
       - 'ops/monitoring/smoke-check.sh'
       - '.github/workflows/deploy-api.yml'
 
@@ -29,6 +31,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash scripts/check_deploy_api_workflow.sh
+      - run: python3 scripts/test_deploy_auth_state.py
+        env:
+          BUKAE_AUTH_STATE_DOCKER_TEST: '1'
       - uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
@@ -82,6 +87,7 @@ jobs:
       APP_BILLING_RENEWAL_RECONCILIATION_ENABLED: ${{ vars.APP_BILLING_RENEWAL_RECONCILIATION_ENABLED || 'false' }}
       APP_BILLING_RENEWAL_RECONCILIATION_TARGET_ORDER_ID: ${{ vars.APP_BILLING_RENEWAL_RECONCILIATION_TARGET_ORDER_ID || '' }}
       APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS: ${{ vars.APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS || '1' }}
+      APP_AUTH_STATE_ENABLED: ${{ vars.APP_AUTH_STATE_ENABLED || 'false' }}
       APP_TEMPORAL_REFERENCE_IDEATION_ENABLED: ${{ vars.APP_TEMPORAL_REFERENCE_IDEATION_ENABLED || 'false' }}
       MCP_ENABLED: ${{ vars.MCP_ENABLED || 'false' }}
       MCP_IDEATION_READ_ENABLED: ${{ vars.MCP_IDEATION_READ_ENABLED || 'false' }}
@@ -146,9 +152,12 @@ jobs:
           readonly helper_target=/usr/local/sbin/bukae-deploy-api
           readonly smoke_source="$GITHUB_WORKSPACE/ops/monitoring/smoke-check.sh"
           readonly smoke_target=/usr/local/lib/bukae/monitoring/smoke-check.sh
+          readonly auth_state_source="$GITHUB_WORKSPACE/scripts/deploy-auth-state-on-runner.py"
+          readonly auth_state_target=/usr/local/lib/bukae/auth-state/deploy.py
 
           test -f "$helper_source"
           test -f "$smoke_source"
+          test -f "$auth_state_source"
           helper_sha256=$(sha256sum "$helper_source" | awk '{print $1}')
           smoke_sha256=$(sha256sum "$smoke_source" | awk '{print $1}')
 
@@ -161,6 +170,11 @@ jobs:
           [[ "$(sudo /usr/bin/stat -c '%u:%g:%a' "$smoke_target")" = '0:0:750' ]]
           [[ "$(sudo /usr/bin/sha256sum "$helper_target" | awk '{print $1}')" = "$helper_sha256" ]]
           [[ "$(sudo /usr/bin/sha256sum "$smoke_target" | awk '{print $1}')" = "$smoke_sha256" ]]
+          auth_state_sha256=$(sha256sum "$auth_state_source" | awk '{print $1}')
+          sudo install -d -o root -g root -m 0750 /usr/local/lib/bukae/auth-state
+          sudo install -o root -g root -m 0750 "$auth_state_source" "$auth_state_target"
+          [[ "$(sudo /usr/bin/stat -c '%u:%g:%a' "$auth_state_target")" = '0:0:750' ]]
+          [[ "$(sudo /usr/bin/sha256sum "$auth_state_target" | awk '{print $1}')" = "$auth_state_sha256" ]]
           sudo systemctl daemon-reload
       - name: Validate runtime input presence
         shell: bash
@@ -179,7 +193,7 @@ jobs:
             SUPABASE_BUCKET_NAME SUPABASE_SIGNED_URL_TTL_SECONDS
               BILLING_PURCHASE_ENABLED BILLING_PAYMENT_ADAPTER
             APP_BILLING_RENEWAL_RECONCILIATION_ENABLED APP_BILLING_RENEWAL_RECONCILIATION_TARGET_ORDER_ID APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS
-              APP_TEMPORAL_REFERENCE_IDEATION_ENABLED APP_TEMPORAL_PERSISTENCE_MAX_CONCURRENT_ACTIVITIES
+              APP_AUTH_STATE_ENABLED APP_TEMPORAL_REFERENCE_IDEATION_ENABLED APP_TEMPORAL_PERSISTENCE_MAX_CONCURRENT_ACTIVITIES
             APP_RATE_LIMIT_CAPACITY APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND
             SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE
             APP_TOSS_CLIENT_KEY APP_TOSS_SECRET_KEY APP_BILLING_RETURN_BASE_URL APP_BILLING_KEY_ENCRYPTION_KEY APP_BILLING_KEY_ENCRYPTION_KEY_VERSION
@@ -233,7 +247,7 @@ jobs:
             SUPABASE_BUCKET_NAME SUPABASE_SIGNED_URL_TTL_SECONDS
               BILLING_PURCHASE_ENABLED BILLING_PAYMENT_ADAPTER
             APP_BILLING_RENEWAL_RECONCILIATION_ENABLED APP_BILLING_RENEWAL_RECONCILIATION_TARGET_ORDER_ID APP_BILLING_RENEWAL_RECONCILIATION_MAX_ATTEMPTS
-              APP_TEMPORAL_REFERENCE_IDEATION_ENABLED APP_TEMPORAL_PERSISTENCE_MAX_CONCURRENT_ACTIVITIES
+              APP_AUTH_STATE_ENABLED APP_TEMPORAL_REFERENCE_IDEATION_ENABLED APP_TEMPORAL_PERSISTENCE_MAX_CONCURRENT_ACTIVITIES
             APP_RATE_LIMIT_CAPACITY APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND
             SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE
             APP_TOSS_CLIENT_KEY APP_TOSS_SECRET_KEY APP_BILLING_RETURN_BASE_URL APP_BILLING_KEY_ENCRYPTION_KEY APP_BILLING_KEY_ENCRYPTION_KEY_VERSION

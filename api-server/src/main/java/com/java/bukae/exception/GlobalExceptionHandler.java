@@ -68,7 +68,17 @@ public class GlobalExceptionHandler {
         @Value("${app.alert.include-request-payload:false}")
         private boolean includeRequestPayloadInSlackAlert;
 
-        @ExceptionHandler(PublicAdmissionBusyException.class)
+        @ExceptionHandler(com.java.bukae.security.authstate.AuthStateUnavailableException.class)
+    public ResponseEntity<ErrorResponse> handleAuthStateUnavailable(
+            com.java.bukae.security.authstate.AuthStateUnavailableException exception, HttpServletRequest request) {
+        ErrorCode code = ErrorCode.AUTH_STATE_UNAVAILABLE;
+        return ResponseEntity.status(code.getStatus()).header("Retry-After", "1").body(ErrorResponse.builder()
+                .timestamp(LocalDateTime.now()).status(code.getStatus().value()).code(code.getCode())
+                .error(code.getStatus().getReasonPhrase()).message(code.getMessage())
+                .path(request.getRequestURI()).build());
+    }
+
+    @ExceptionHandler(PublicAdmissionBusyException.class)
         public ResponseEntity<ErrorResponse> handlePublicAdmissionBusy(
                         PublicAdmissionBusyException ex, HttpServletRequest request) {
                 log.warn("[접수 대기] TraceId: {}, URL: {}", getTraceId(), request.getRequestURI());

@@ -58,6 +58,17 @@ class SecurityConfigTest {
                 .isInstanceOf(NullPointerException.class);
     }
 
+    @Test
+    void jwtDecoder_invalidStandardClaimsNeverLookupAccount() {
+        UserAccessTokenValidator userValidator = mock(UserAccessTokenValidator.class);
+        SecurityConfig config = configWith(userValidator);
+        configureJwt(config);
+        ReflectionTestUtils.setField(config, "jwtAudience", "other-audience");
+        assertThatThrownBy(() -> config.jwtDecoder().decode(token(configuredKey(), UUID.randomUUID())))
+                .isInstanceOf(JwtValidationException.class);
+        org.mockito.Mockito.verifyNoInteractions(userValidator);
+    }
+
     private SecurityConfig configWith(UserAccessTokenValidator userValidator) {
         return new SecurityConfig(
                 mock(JwtAuthenticationEntryPoint.class),
