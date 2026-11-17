@@ -202,6 +202,36 @@ class DeployContracts(unittest.TestCase):
             self.assertEqual(claims['aud'], ['audience'])
             self.assertEqual(claims['exp'] - claims['iat'], 60)
 
+    def test_jjwt_0126_key_resolution_golden_vectors(self):
+        # Captured from actual JJWT Decoders.BASE64 + the application's 32-byte fallback.
+        import base64
+        vectors = [
+            ('x' * 43, 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxw='),
+            ('x' * 44, 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'),
+            ('x' * 45, 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'),
+            ('AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8', 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8='),
+            (' AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8= ', 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8='),
+            ('a' * 76 + '\r\n' + 'a' * 4, 'a' * 80),
+        ]
+        for secret, expected in vectors:
+            with self.subTest(length=len(secret)):
+                self.assertEqual(auth.jwt_key(secret), base64.b64decode(expected))
+        for secret in ['raw-secret-' * 4, 'x' * 20 + '-' + 'x' * 24, 'short', '\u0100' + 'x' * 43]:
+            with self.subTest(length=len(secret)):
+                self.assertEqual(auth.jwt_key(secret), secret.encode())
+
+    def test_projection_errors_distinguish_safe_failure_categories(self):
+        states = [([None, None, None], 'epoch', 'missing'),
+                  (['old', 'READY', 'NOT_FOUND'], 'epoch', 'generation mismatch'),
+                  (['epoch', 'CHANGING', None], 'epoch', 'phase mismatch'),
+                  (['epoch', 'READY', 'ACTIVE'], 'epoch', 'status mismatch')]
+        for state, epoch, category in states:
+            with self.subTest(category=category), patch.object(auth, 'redis', side_effect=[state, 'run_id:' + epoch + '\r\n']):
+                with self.assertRaisesRegex(auth.DeployError, category):
+                    auth.ready_status('secret', 'probe-id', 'NOT_FOUND')
+        with patch.object(auth, 'redis', side_effect=[['epoch', 'READY', 'NOT_FOUND'], 'run_id:epoch\r\n']):
+            auth.ready_status('secret', 'probe-id', 'NOT_FOUND')
+
     @unittest.skipUnless(os.environ.get('BUKAE_AUTH_STATE_DOCKER_TEST') == '1', 'opt-in disposable real Redis fixture')
     def test_real_redis_acl_lua_and_prefix_only_invalidation(self):
         image = 'redis@sha256:da23c2478319ceb4903857d77a2fd7aa5137d9e9d4c8165dafbacedac6403e95'
