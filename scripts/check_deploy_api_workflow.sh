@@ -445,6 +445,45 @@ for mode in ["invalidate", "verify"]:
     assert 'if [ "$AUTH_STATE_ENABLED" = true ]; then\n  ' in source
     assert 'if ! sudo python3 /usr/local/lib/bukae/auth-state/deploy.py ' + mode in source
 print("Auth state deployment env/order contract passed")
+
+feedback = "APP_FEEDBACK_ENABLED"
+assert feedback + ": ${{ vars." + feedback + " || 'false' }}" in workflow
+assert sum(feedback in line for line in workflow.splitlines()) == 3, "feedback flag must reach both input lists"
+assert "APP_FEEDBACK_REDIS_PASSWORD" not in workflow
+schema_check = "--file ops/database/2026-11-18-feedback-schema-verification.sql"
+assert workflow.index(schema_check) < workflow.index('sudo --preserve-env="$preserve_env"')
+assert "PGPASSWORD=\"$DB_PASSWORD\" PGCONNECT_TIMEOUT=10 PGSSLMODE=require timeout 20s" in workflow
+assert "FEEDBACK_SCHEMA=BLOCKED" in workflow
+
+def render_feedback(value=None, auth="true"):
+    env = base | {name: auth, "APP_FEEDBACK_REDIS_PASSWORD": sentinel}
+    env.pop(feedback, None)
+    if value is not None:
+        env[feedback] = value
+    return subprocess.run([builder], env=env, capture_output=True, text=True)
+
+for value in [None, "false", "true"]:
+    result = render_feedback(value)
+    assert result.returncode == 0, result.stderr
+    assert sentinel not in result.stdout and "APP_FEEDBACK_REDIS_PASSWORD" not in result.stdout
+    lines = json.loads(result.stdout)["commands"]
+    effective = value or "false"
+    assert "FEEDBACK_ENABLED='" + effective + "'" in lines
+    writer = next(line for line in lines if line.startswith("printf") and feedback + "=" in line)
+    assert feedback + "=" + effective in writer
+    guard = 'if [ "$FEEDBACK_ENABLED" = true ]; then'
+    prepare = position(lines, "deploy.py feedback_prepare")
+    verify = position(lines, "deploy.py feedback_verify")
+    remove = min(i for i, line in enumerate(lines) if 'sudo docker rm "$OLD_QUARANTINE_NAME"' in line)
+    assert lines[prepare - 2] == guard and lines[verify - 1] == guard
+    assert (position(lines, "Backend deployment lock acquired") < position(lines, "deploy.py prepare") < prepare <
+            position(lines, "sudo docker stop bukae-api-server") < position(lines, "if ! sudo docker run -d") <
+            position(lines, "Feedback gate effective env verification failed") < verify < remove)
+    assert "fail_api_deploy feedback_verify" in lines[verify]
+for value, auth in [("", "true"), ("true\nINJECTED=true", "true"), ("true", "false")]:
+    result = render_feedback(value, auth)
+    assert result.returncode != 0 and not result.stdout
+print("Feedback deployment env/order contract passed")
 PY_AUTH_STATE
 
 pool_name=SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE

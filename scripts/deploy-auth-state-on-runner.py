@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Root-only auth-state activation helper, invoked inside the API deployment lock."""
+"""Root-only Redis feature activation helper, invoked inside the API deployment lock."""
 import hashlib
 import base64
 import hmac
@@ -26,6 +26,12 @@ USER = 'bukae_auth'
 PREFIX = 'bukae:auth:state:'
 COMMANDS = ('eval', 'info', 'scan', 'hmget', 'hset', 'hdel', 'persist', 'pexpire', 'del',
             'ping', 'hello', 'auth', 'select', 'client|setinfo', 'client|setname')
+FEEDBACK_USER = 'bukae_feedback'
+FEEDBACK_PREFIX = 'bukae:feedback:v1:'
+FEEDBACK_COMMANDS = ('hello', 'ping', 'client|setinfo', 'eval', 'info|memory', 'info|persistence', 'waitaof',
+                     'hget', 'hset', 'hdel', 'hpexpire', 'zscore', 'zcard', 'zpopmin', 'zadd', 'zremrangebyscore',
+                     'get', 'set', 'del', 'pexpire', 'time', 'xadd', 'xlen', 'xgroup|create',
+                     'xreadgroup', 'xautoclaim', 'xpending', 'xrange', 'xackdel', 'xdel')
 
 
 class DeployError(RuntimeError):
@@ -137,13 +143,13 @@ def acl_records(lines):
     return result
 
 
-def validate_acl(records, admin, app):
+def validate_acl(records, admin, app, user=USER):
     require('default' in records and 'off' in records['default'] and 'on' not in records['default'], 'default ACL enabled')
     expected_admin = '#' + hashlib.sha256(admin.encode()).hexdigest()
     require('bukae' in records and expected_admin in records['bukae'] and 'on' in records['bukae']
             and '+@all' in records['bukae'] and '~*' in records['bukae'], 'admin ACL mismatch')
-    if USER in records:
-        hashes = [part for part in records[USER] if part.startswith('#')]
+    if user in records:
+        hashes = [part for part in records[user] if part.startswith('#')]
         require(hashes == ['#' + hashlib.sha256(app.encode()).hexdigest()], 'saved app credential mismatch')
 
 
@@ -265,6 +271,81 @@ def prepare():
     require(redis(admin, 'ACL', 'SETUSER', USER, *rules) == 'OK', 'app ACL installation failed')
     probe(app)
     write_in_place(target, merge_env(content, app), 0o600)
+
+
+def feedback_rules(password):
+    return ['reset', 'on', '#' + hashlib.sha256(password.encode()).hexdigest(), '~' + FEEDBACK_PREFIX + '*', '-@all',
+            *('+' + command for command in FEEDBACK_COMMANDS)]
+
+
+def persist_feedback_acl(path, disk, rules):
+    records = acl_records(disk.splitlines())
+    if FEEDBACK_USER in records:
+        require(records[FEEDBACK_USER] == rules, 'persistent feedback ACL differs')
+        return
+    secure_path(path, 0o444)
+    # Preserve other ACL entries byte for byte and keep the inode mounted by Docker.
+    record = ('' if disk.endswith('\n') else '\n') + 'user ' + FEEDBACK_USER + ' ' + ' '.join(rules) + '\n'
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW)
+    with os.fdopen(fd, 'ab', buffering=0) as target:
+        info = os.fstat(target.fileno())
+        require(info.st_uid == 0 and info.st_nlink == 1 and stat.S_ISREG(info.st_mode), 'unsafe open file')
+        try:
+            encoded = record.encode('ascii')
+            require(target.write(encoded) == len(encoded), 'feedback ACL write incomplete')
+            os.fsync(target.fileno())
+        except Exception:
+            target.truncate(info.st_size)
+            os.fsync(target.fileno())
+            raise
+
+
+def feedback_env(password):
+    return {'APP_FEEDBACK_ENABLED': 'true', 'APP_FEEDBACK_REDIS_HOST': '127.0.0.1',
+            'APP_FEEDBACK_REDIS_PORT': '6379', 'APP_FEEDBACK_REDIS_USERNAME': FEEDBACK_USER,
+            'APP_FEEDBACK_REDIS_PASSWORD': password}
+
+
+def probe_feedback(admin, app):
+    # Check scoped permissions without enqueueing a production feedback record or touching auth keys.
+    require(redis(app, 'PING', user=FEEDBACK_USER) == 'PONG', 'feedback ACL authentication failed')
+    require(redis(admin, 'ACL', 'DRYRUN', FEEDBACK_USER, 'XADD', FEEDBACK_PREFIX + 'queue', '*', 'probe', '1') == 'OK',
+            'feedback stream ACL probe failed')
+    require(redis(admin, 'ACL', 'DRYRUN', FEEDBACK_USER, 'DEL', PREFIX + 'probe') != 'OK', 'feedback ACL permits auth keys')
+    require(redis(admin, 'ACL', 'DRYRUN', FEEDBACK_USER, 'FLUSHDB') != 'OK', 'feedback ACL permits database flush')
+
+
+def feedback_prepare():
+    target = api_env_path()
+    content = read_file(target, 0o600)
+    values = env_values(content)
+    require(values.get('APP_FEEDBACK_ENABLED') == 'true', 'feedback activation flag missing')
+    require(values.get('APP_AUTH_STATE_ENABLED') == 'true', 'feedback requires Redis auth state')
+    admin = saved_secret('password')
+    path = redis_preflight(admin)
+    app = saved_secret('feedback-password', create=True)
+    disk = read_file(path, 0o444)
+    validate_acl(acl_records(disk.splitlines()), admin, app, FEEDBACK_USER)
+    validate_acl(acl_records(redis(admin, 'ACL', 'LIST')), admin, app, FEEDBACK_USER)
+    rules = feedback_rules(app)
+    persist_feedback_acl(path, disk, rules)
+    require(redis(admin, 'ACL', 'SETUSER', FEEDBACK_USER, *rules) == 'OK', 'feedback ACL installation failed')
+    probe_feedback(admin, app)
+    wanted = feedback_env(app)
+    remaining = [line for line in content.splitlines() if line.split('=', 1)[0] not in wanted]
+    write_in_place(target, '\n'.join(remaining + [key + '=' + value for key, value in wanted.items()]) + '\n', 0o600)
+
+
+def feedback_verify():
+    app = saved_secret('feedback-password')
+    admin = saved_secret('password')
+    redis_preflight(admin)
+    runtime = inspect(API)
+    require(runtime['State']['Running'] and runtime['State'].get('Health', {}).get('Status') == 'healthy', 'API unhealthy')
+    actual = env_values('\n'.join(runtime['Config']['Env']))
+    require(actual.get('APP_AUTH_STATE_ENABLED') == 'true', 'runtime feedback requires Redis auth state')
+    require(all(actual.get(key) == value for key, value in feedback_env(app).items()), 'runtime feedback env mismatch')
+    probe_feedback(admin, app)
 
 
 def invalidate():
@@ -426,18 +507,22 @@ def verify():
 
 
 def main():
-    require(os.geteuid() == 0 and len(sys.argv) == 2 and sys.argv[1] in ('prepare', 'invalidate', 'verify'), 'root and fixed mode required')
+    require(os.geteuid() == 0 and len(sys.argv) == 2 and sys.argv[1] in
+            ('prepare', 'invalidate', 'verify', 'feedback_prepare', 'feedback_verify'), 'root and fixed mode required')
     os.umask(0o077)
-    globals()[sys.argv[1]]()
-    print('AUTH_STATE_' + sys.argv[1].upper() + '=PASS')
+    mode = sys.argv[1]
+    globals()[mode]()
+    marker = mode if mode.startswith('feedback_') else 'auth_state_' + mode
+    print(marker.upper() + '=PASS')
 
 
 if __name__ == '__main__':
+    service = 'FEEDBACK' if len(sys.argv) == 2 and sys.argv[1] in ('feedback_prepare', 'feedback_verify') else 'AUTH_STATE'
     try:
         main()
     except DeployError as error:
-        print('AUTH_STATE=FAIL reason=' + str(error), file=sys.stderr)
+        print(service + '=FAIL reason=' + str(error), file=sys.stderr)
         sys.exit(1)
     except Exception:
-        print('AUTH_STATE=FAIL reason=host operation failed', file=sys.stderr)
+        print(service + '=FAIL reason=host operation failed', file=sys.stderr)
         sys.exit(1)

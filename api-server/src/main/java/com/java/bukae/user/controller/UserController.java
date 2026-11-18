@@ -14,6 +14,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -46,7 +48,13 @@ public class UserController implements UserControllerDocs {
     @Override
     @DeleteMapping("/me")
     public ResponseEntity<WithdrawalCheckResponse> withdraw(
-            @AuthenticationPrincipal UserPrincipal principal) {
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestHeader(value = "X-Expected-User-Id", required = false) String expectedUserId) {
+        // A second tab can change the shared cookie while this account's withdrawal dialog is open.
+        // Older clients omit the assertion; the authenticated principal is always the mutation target.
+        if (expectedUserId != null && !principal.getId().toString().equalsIgnoreCase(expectedUserId)) {
+            throw new AccessDeniedException("Withdrawal account changed");
+        }
         requireWithdrawalFeature(principal);
         WithdrawalCheckResponse result = accountWithdrawalService.withdraw(principal.getId());
         if (result.allowed()) {

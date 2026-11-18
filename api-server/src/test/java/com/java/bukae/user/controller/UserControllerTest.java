@@ -190,6 +190,18 @@ class UserControllerTest {
         }
 
         @Test
+        void withdraw_afterCookieAccountChanged_rejectsBeforeMutation() throws Exception {
+                var principal = UserPrincipal.createFromToken(UUID.randomUUID(), "user@test.com", Collections.emptyList());
+                mockMvc.perform(delete("/api/v1/users/me")
+                                .header("X-Expected-User-Id", UUID.randomUUID().toString())
+                                .with(csrf())
+                                .with(SecurityMockMvcRequestPostProcessors.authentication(
+                                        new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))
+                        .andExpect(status().isForbidden());
+                verifyNoInteractions(accountWithdrawalService, accountWithdrawalFeatureGate);
+        }
+
+        @Test
         void withdraw_whenAllowed_returns204() throws Exception {
                 UUID userId = UUID.randomUUID();
                 UserPrincipal principal = UserPrincipal.createFromToken(userId, "user@test.com", Collections.emptyList());
@@ -197,6 +209,7 @@ class UserControllerTest {
                 given(accountWithdrawalService.withdraw(userId)).willReturn(WithdrawalCheckResponse.allowedResponse());
 
                 mockMvc.perform(delete("/api/v1/users/me")
+                                .header("X-Expected-User-Id", userId.toString())
                                 .with(csrf())
                                 .with(SecurityMockMvcRequestPostProcessors.authentication(
                                         new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()))))

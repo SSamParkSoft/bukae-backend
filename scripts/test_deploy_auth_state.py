@@ -129,6 +129,61 @@ class DeployContracts(unittest.TestCase):
         self.assertIn('secret-password\n', run.call_args.kwargs['input'])
         self.assertIn('#private-hash', run.call_args.kwargs['input'])
 
+    def test_feedback_acl_append_is_idempotent_and_preserves_auth_bytes(self):
+        admin, feedback = 'a' * 64, 'c' * 64
+        disk = ('user default off\n' + 'user bukae on #' + hashlib.sha256(admin.encode()).hexdigest()
+                + ' ~* +@all\n' + 'user bukae_auth on ~bukae:auth:state:* +ping\n')
+        rules = auth.feedback_rules(feedback)
+        real_fstat = os.fstat
+
+        def root_owned(fd):
+            result = real_fstat(fd)
+            return SimpleNamespace(st_uid=0, st_nlink=result.st_nlink, st_mode=result.st_mode, st_size=result.st_size)
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(auth, 'secure_path'), \
+                patch.object(os, 'fstat', side_effect=root_owned):
+            path = Path(directory) / 'users.acl'
+            path.write_text(disk)
+            inode = path.stat().st_ino
+            auth.persist_feedback_acl(path, disk, rules)
+            persisted = path.read_text()
+            auth.persist_feedback_acl(path, persisted, rules)
+            self.assertEqual(path.stat().st_ino, inode)
+            self.assertEqual(path.read_text(), disk + 'user bukae_feedback ' + ' '.join(rules) + '\n')
+            self.assertNotIn(feedback, persisted)
+            with self.assertRaisesRegex(auth.DeployError, 'feedback ACL differs'):
+                auth.persist_feedback_acl(path, persisted, auth.feedback_rules('d' * 64))
+            self.assertEqual(path.read_text(), persisted)
+
+    def test_feedback_prepare_requires_explicit_opt_in_and_only_merges_its_env(self):
+        admin, app = 'a' * 64, 'b' * 64
+        disk = 'user default off\nuser bukae on #' + hashlib.sha256(admin.encode()).hexdigest() + ' ~* +@all\n'
+        preserved = 'APP_AUTH_STATE_ENABLED=true\nAPP_AUTH_STATE_REDIS_PASSWORD=preserved\n'
+        target, acl = Path('/safe/runtime'), Path('/safe/users.acl')
+        with patch.object(auth, 'api_env_path', return_value=target), \
+                patch.object(auth, 'saved_secret', side_effect=[admin, app]) as saved, \
+                patch.object(auth, 'redis_preflight', return_value=acl), \
+                patch.object(auth, 'redis', side_effect=[disk.splitlines(), 'OK']) as redis, \
+                patch.object(auth, 'persist_feedback_acl') as persist, \
+                patch.object(auth, 'probe_feedback') as probe, patch.object(auth, 'write_in_place') as write:
+            with patch.object(auth, 'read_file', return_value=preserved + 'APP_FEEDBACK_ENABLED=false\n'):
+                with self.assertRaisesRegex(auth.DeployError, 'activation flag missing'):
+                    auth.feedback_prepare()
+                saved.assert_not_called()
+            with patch.object(auth, 'read_file', return_value='APP_FEEDBACK_ENABLED=true\n'):
+                with self.assertRaisesRegex(auth.DeployError, 'requires Redis auth state'):
+                    auth.feedback_prepare()
+                saved.assert_not_called()
+            with patch.object(auth, 'read_file', side_effect=[preserved + 'APP_FEEDBACK_ENABLED=true\n', disk]):
+                auth.feedback_prepare()
+            self.assertEqual(saved.call_args.args, ('feedback-password',))
+            self.assertEqual(saved.call_args.kwargs, {'create': True})
+            self.assertEqual(redis.call_args.args, (admin, 'ACL', 'SETUSER', auth.FEEDBACK_USER, *auth.feedback_rules(app)))
+            persist.assert_called_once_with(acl, disk, auth.feedback_rules(app))
+            probe.assert_called_once_with(admin, app)
+            env = auth.env_values(write.call_args.args[1])
+            self.assertEqual(env, auth.env_values(preserved) | auth.feedback_env(app))
+
     def test_invalidation_deletes_only_auth_prefix_and_requires_api_stopped(self):
         calls = []
         def redis(password, *args):
@@ -236,7 +291,7 @@ class DeployContracts(unittest.TestCase):
     def test_real_redis_acl_lua_and_prefix_only_invalidation(self):
         image = 'redis@sha256:da23c2478319ceb4903857d77a2fd7aa5137d9e9d4c8165dafbacedac6403e95'
         name = 'bukae-auth-activation-test-' + secrets.token_hex(8)
-        admin, app = secrets.token_hex(32), secrets.token_hex(32)
+        admin, app, feedback = (secrets.token_hex(32) for _ in range(3))
         with tempfile.TemporaryDirectory() as directory:
             release = Path(directory) / ('release-' + secrets.token_hex(8))
             release.mkdir()
@@ -255,7 +310,24 @@ class DeployContracts(unittest.TestCase):
                     with patch.object(auth, 'BASE', Path(directory)), patch.object(auth, 'secure_path'), patch.object(auth, 'inspect', return_value=runtime):
                         self.assertEqual(auth.redis_preflight(admin), acl)
                     self.assertEqual(auth.redis(admin, 'ACL', 'SETUSER', auth.USER, *auth.app_rules(app)), 'OK')
-                    auth.probe(app)
+                    existing_auth = auth.redis(admin, 'ACL', 'GETUSER', auth.USER)
+                    for _ in range(2):
+                        self.assertEqual(auth.redis(admin, 'ACL', 'SETUSER', auth.FEEDBACK_USER,
+                                                    *auth.feedback_rules(feedback)), 'OK')
+                        self.assertEqual(auth.redis(admin, 'ACL', 'GETUSER', auth.USER), existing_auth)
+                        auth.probe(app)
+                        auth.probe_feedback(admin, feedback)
+                    queue = auth.FEEDBACK_PREFIX + 'queue'
+                    record = auth.redis(feedback, 'XADD', queue, '*', 'probe', '1', user=auth.FEEDBACK_USER)
+                    self.assertIn('used_memory:', auth.redis(feedback, 'INFO', 'memory', user=auth.FEEDBACK_USER))
+                    self.assertEqual(auth.redis(feedback, 'XGROUP', 'CREATE', queue, 'worker', '0', user=auth.FEEDBACK_USER), 'OK')
+                    auth.redis(feedback, 'XREADGROUP', 'GROUP', 'worker', 'test-consumer', 'STREAMS', queue, '>', user=auth.FEEDBACK_USER)
+                    self.assertEqual(auth.redis(feedback, 'XACKDEL', queue, 'worker', 'ACKED', 'IDS', '1', record,
+                                                user=auth.FEEDBACK_USER), [1])
+                    self.assertEqual(auth.redis(feedback, 'XLEN', queue, user=auth.FEEDBACK_USER), 0)
+                    with self.assertRaises(auth.DeployError):
+                        auth.redis(feedback, 'EVAL', "return redis.call('DEL', ARGV[1])", 0,
+                                   auth.PREFIX + 'delete-me', user=auth.FEEDBACK_USER)
                     auth.redis(admin, 'SET', 'feedback:preserve', 'sentinel')
                     auth.redis(admin, 'HSET', auth.PREFIX + 'delete-me', 'phase', 'CHANGING')
                     real_run = auth.run
