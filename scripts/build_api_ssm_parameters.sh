@@ -40,6 +40,15 @@ case "$APP_AUTH_STATE_ENABLED" in
   true|false) ;;
   *) echo 'APP_AUTH_STATE_ENABLED must be exactly true or false' >&2; exit 1 ;;
 esac
+APP_FEEDBACK_ENABLED="${APP_FEEDBACK_ENABLED-false}"
+case "$APP_FEEDBACK_ENABLED" in
+  true|false) ;;
+  *) echo 'APP_FEEDBACK_ENABLED must be exactly true or false' >&2; exit 1 ;;
+esac
+if [[ "$APP_FEEDBACK_ENABLED" == true && "$APP_AUTH_STATE_ENABLED" != true ]]; then
+  echo 'APP_FEEDBACK_ENABLED requires APP_AUTH_STATE_ENABLED=true' >&2
+  exit 1
+fi
 AUTH_STATE_SOURCE_SHA256=
 if [[ "$APP_AUTH_STATE_ENABLED" == true ]]; then
   [[ -f "$AUTH_STATE_SOURCE" ]] || { echo 'tracked-auth-state-source-missing' >&2; exit 1; }
@@ -111,7 +120,7 @@ if [[ "$MCP_ENABLED" == true ]]; then
 fi
 
 required_variables=(
-  "${mcp_variables[@]}" APP_AUTH_STATE_ENABLED
+  "${mcp_variables[@]}" APP_AUTH_STATE_ENABLED APP_FEEDBACK_ENABLED
   API_IMAGE API_IMAGE_TAG API_IMAGE_REF API_JAVA_MAX_RAM_PERCENTAGE
   DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD TEMPORAL_TARGET_HOST
   APP_INTERNAL_WORKER_PROGRESS_TOKEN APP_MONITORING_PROMETHEUS_BASE_URL
@@ -200,6 +209,7 @@ if ! flock -w 30 9; then echo 'Backend deployment lock acquisition failed'; exit
 echo 'Backend deployment lock acquired'
 SMOKE_SOURCE_SHA256='__SMOKE_SOURCE_SHA256__'
 AUTH_STATE_ENABLED='__APP_AUTH_STATE_ENABLED__'
+FEEDBACK_ENABLED='__APP_FEEDBACK_ENABLED__'
 AUTH_STATE_SOURCE_SHA256='__AUTH_STATE_SOURCE_SHA256__'
 SMOKE_PATH=/usr/local/lib/bukae/monitoring/smoke-check.sh
 API_RUNTIME_ENV_DIR=/etc/bukae-api-server
@@ -338,6 +348,7 @@ printf '%s' '__MCP_RUNTIME_ENV_BASE64__' | base64 --decode | sudo tee -a /tmp/bu
 printf '%s\n' 'APP_RATE_LIMIT_CAPACITY=__APP_RATE_LIMIT_CAPACITY__' 'APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND=__APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND__' | sudo tee -a /tmp/bukae-api.env >/dev/null
 printf '%s\n' 'SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=__SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE__' | sudo tee -a /tmp/bukae-api.env >/dev/null
 printf '%s\n' 'APP_AUTH_STATE_ENABLED=__APP_AUTH_STATE_ENABLED__' 'APP_AUTH_STATE_REDIS_HOST=127.0.0.1' 'APP_AUTH_STATE_REDIS_PORT=6379' 'APP_AUTH_STATE_REDIS_USERNAME=bukae_auth' 'APP_AUTH_STATE_REDIS_COMMAND_TIMEOUT=500ms' 'APP_AUTH_STATE_MAX_CONCURRENT_LOADS=4' | sudo tee -a /tmp/bukae-api.env >/dev/null
+printf '%s\n' 'APP_FEEDBACK_ENABLED=__APP_FEEDBACK_ENABLED__' | sudo tee -a /tmp/bukae-api.env >/dev/null
 printf '%s\n' 'APP_TEMPORAL_PERSISTENCE_MAX_CONCURRENT_ACTIVITIES=__APP_TEMPORAL_PERSISTENCE_MAX_CONCURRENT_ACTIVITIES__' | sudo tee -a /tmp/bukae-api.env >/dev/null
 for KEY in APP_BILLING_RENEWAL_RECONCILIATION_ENABLED; do sudo grep -Eq "^${KEY}=(true|false)$" /tmp/bukae-api.env || { echo "Invalid recovery boolean: ${KEY}"; exit 1; }; done
 if ! sudo grep -qx 'APP_TEMPORAL_REFERENCE_IDEATION_ENABLED=__APP_TEMPORAL_REFERENCE_IDEATION_ENABLED__' /tmp/bukae-api.env; then echo 'Reference ideation gate render failed'; exit 1; fi
@@ -364,6 +375,10 @@ if [ "$AUTH_STATE_ENABLED" = true ]; then
   # The root helper provisions credentials locally; never serialize the password in CI commands.
   sudo python3 /usr/local/lib/bukae/auth-state/deploy.py prepare
 fi
+if [ "$FEEDBACK_ENABLED" = true ]; then
+  # Prepare the feedback ACL and runtime secret before stopping the old API. Queue keys survive redeploys.
+  sudo python3 /usr/local/lib/bukae/auth-state/deploy.py feedback_prepare
+fi
 if [ -n "$OLD_IMAGE" ]; then
   sudo docker stop bukae-api-server || true
   if [ "$AUTH_STATE_ENABLED" = true ] && [ "$(sudo docker inspect --format='{{.State.Running}}' bukae-api-server)" != false ]; then
@@ -383,6 +398,7 @@ API_RUNTIME_ENV_TMP=
 sudo rm -f /tmp/bukae-api.env
 if ! sudo docker run -d --name bukae-api-server --network host --restart always --memory=__API_DOCKER_MEMORY_LIMIT__ --memory-reservation=__API_DOCKER_MEMORY_RESERVATION__ --memory-swap=__API_DOCKER_MEMORY_SWAP__ --log-driver json-file --log-opt max-size=__API_DOCKER_LOG_MAX_SIZE__ --log-opt max-file=__API_DOCKER_LOG_MAX_FILE__ --env-file "$API_RUNTIME_ENV_PATH" __API_IMAGE_REF__; then echo 'API container start command failed'; sudo docker inspect --format='OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}} Error={{.State.Error}}' bukae-api-server 2>/dev/null || true; fail_api_deploy start_command; fi
 if ! sudo docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' bukae-api-server | grep -qx 'APP_TEMPORAL_REFERENCE_IDEATION_ENABLED=__APP_TEMPORAL_REFERENCE_IDEATION_ENABLED__'; then echo 'Reference ideation gate effective env verification failed'; fail_api_deploy reference_ideation_gate; fi
+if ! sudo docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' bukae-api-server | grep -qx 'APP_FEEDBACK_ENABLED=__APP_FEEDBACK_ENABLED__'; then echo 'Feedback gate effective env verification failed'; fail_api_deploy feedback_gate; fi
 for RATE_LIMIT_ENV in 'APP_RATE_LIMIT_CAPACITY=__APP_RATE_LIMIT_CAPACITY__' 'APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND=__APP_RATE_LIMIT_REFILL_TOKENS_PER_SECOND__'; do
   if ! sudo docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' bukae-api-server | grep -qx "$RATE_LIMIT_ENV"; then
     echo 'Rate limit effective env verification failed'
@@ -400,6 +416,9 @@ if [ "$HEALTHY" != "1" ]; then fail_api_deploy docker_health; fi
 API_LIVENESS=$(timeout 5s sudo docker exec bukae-api-server wget -qO- http://127.0.0.1:8080/actuator/health/liveness 2>/dev/null || true); if printf '%s' "$API_LIVENESS" | grep -q '"status":"UP"'; then echo 'API_LIVENESS=PASS'; else echo 'API_LIVENESS=BLOCKED'; fail_api_deploy api_liveness; fi
 if [ "$AUTH_STATE_ENABLED" = true ]; then
   if ! sudo python3 /usr/local/lib/bukae/auth-state/deploy.py verify; then fail_api_deploy auth_state_verify; fi
+fi
+if [ "$FEEDBACK_ENABLED" = true ]; then
+  if ! sudo python3 /usr/local/lib/bukae/auth-state/deploy.py feedback_verify; then fail_api_deploy feedback_verify; fi
 fi
 REFERENCE_READINESS_BODY_FILE=$(mktemp /tmp/bukae-reference-readiness.XXXXXX)
 reference_readiness_monotonic_ms() { awk '{print int($1 * 1000)}' /proc/uptime; }

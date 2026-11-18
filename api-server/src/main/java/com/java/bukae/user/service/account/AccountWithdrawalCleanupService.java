@@ -1,5 +1,6 @@
 package com.java.bukae.user.service.account;
 
+import com.java.bukae.feedback.FeedbackWriter;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.service.ProjectStorageAssetService;
 import com.java.bukae.user.entity.account.AccountWithdrawalCleanup;
@@ -33,6 +34,7 @@ public class AccountWithdrawalCleanupService {
     private final ProjectRepository projectRepository;
     private final ProjectStorageAssetService storageAssetService;
     private final AccountWithdrawalProjectDataRepository projectDataRepository;
+    private final FeedbackWriter feedbackWriter;
     private final AccountWithdrawalFeatureGate featureGate;
     private final TransactionTemplate transactionTemplate;
 
@@ -42,6 +44,7 @@ public class AccountWithdrawalCleanupService {
             ProjectRepository projectRepository,
             ProjectStorageAssetService storageAssetService,
             AccountWithdrawalProjectDataRepository projectDataRepository,
+            FeedbackWriter feedbackWriter,
             AccountWithdrawalFeatureGate featureGate,
             PlatformTransactionManager transactionManager
     ) {
@@ -50,6 +53,7 @@ public class AccountWithdrawalCleanupService {
         this.projectRepository = projectRepository;
         this.storageAssetService = storageAssetService;
         this.projectDataRepository = projectDataRepository;
+        this.feedbackWriter = feedbackWriter;
         this.featureGate = featureGate;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
@@ -133,6 +137,7 @@ public class AccountWithdrawalCleanupService {
             }
             projectDataRepository.anonymizeRetainedTelemetry(claim.userId(), claim.projectIds());
             projectDataRepository.deleteProjectData(claim.userId(), claim.projectIds());
+            feedbackWriter.deleteForWithdrawnUser(claim.userId());
             cleanup.complete(Instant.now());
             cleanupRepository.save(cleanup);
             return true;

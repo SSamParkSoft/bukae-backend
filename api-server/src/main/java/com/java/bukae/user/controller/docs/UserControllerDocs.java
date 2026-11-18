@@ -34,5 +34,6 @@ public interface UserControllerDocs {
 
         @Operation(summary = "회원탈퇴 요청")
         ResponseEntity<WithdrawalCheckResponse> withdraw(
-                @Parameter(hidden = true) UserPrincipal principal);
+                @Parameter(hidden = true) UserPrincipal principal,
+                @Parameter(description = "탈퇴를 확인한 계정 ID") String expectedUserId);
 }

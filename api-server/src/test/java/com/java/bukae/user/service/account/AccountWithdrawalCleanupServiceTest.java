@@ -1,5 +1,6 @@
 package com.java.bukae.user.service.account;
 
+import com.java.bukae.feedback.FeedbackWriter;
 import com.java.bukae.project.repository.ProjectRepository;
 import com.java.bukae.project.service.ProjectStorageAssetService;
 import com.java.bukae.user.entity.account.AccountWithdrawalCleanup;
@@ -28,6 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class AccountWithdrawalCleanupServiceTest {
@@ -37,6 +39,7 @@ class AccountWithdrawalCleanupServiceTest {
     @Mock private ProjectRepository projectRepository;
     @Mock private ProjectStorageAssetService storageAssetService;
     @Mock private AccountWithdrawalProjectDataRepository projectDataRepository;
+    @Mock private FeedbackWriter feedbackWriter;
     private AccountWithdrawalCleanupService service;
 
     private UUID userId;
@@ -50,7 +53,7 @@ class AccountWithdrawalCleanupServiceTest {
                 .status(AccountWithdrawalCleanupStatus.PENDING).attempts(0)
                 .nextAttemptAt(Instant.now()).createdAt(Instant.now()).updatedAt(Instant.now()).build();
         service = new AccountWithdrawalCleanupService(cleanupRepository, userRepository, projectRepository, storageAssetService,
-                projectDataRepository, new AccountWithdrawalFeatureGate(true, ""), new ImmediateTransactionManager());
+                projectDataRepository, feedbackWriter, new AccountWithdrawalFeatureGate(true, ""), new ImmediateTransactionManager());
         org.mockito.Mockito.lenient().when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(User.builder()
                 .id(userId).email("withdrawn@example.test").name("withdrawn").provider("withdrawn")
                 .providerId(userId.toString()).status(UserStatus.WITHDRAWN).build()));
@@ -67,6 +70,7 @@ class AccountWithdrawalCleanupServiceTest {
         assertThat(service.processOne(userId)).isTrue();
         verify(projectDataRepository).anonymizeRetainedTelemetry(any(), any());
         verify(projectDataRepository).deleteProjectData(any(), any());
+        verify(feedbackWriter).deleteForWithdrawnUser(userId);
         assertThat(cleanup.getStatus()).isEqualTo(AccountWithdrawalCleanupStatus.COMPLETED);
     }
 
@@ -76,9 +80,17 @@ class AccountWithdrawalCleanupServiceTest {
                 .deleteCanonicalProjectAssets(any(), any());
 
         assertThat(service.processOne(userId)).isFalse();
-        org.mockito.Mockito.verifyNoInteractions(projectDataRepository);
+        verifyNoInteractions(projectDataRepository, feedbackWriter);
         assertThat(cleanup.getStatus()).isEqualTo(AccountWithdrawalCleanupStatus.RETRYABLE_FAILED);
         assertThat(cleanup.getLastError()).isEqualTo("RuntimeException");
+    }
+
+    @Test
+    void feedbackDeletionFailure_schedulesCleanupRetry() {
+        doThrow(new RuntimeException("feedback deletion")).when(feedbackWriter).deleteForWithdrawnUser(userId);
+
+        assertThat(service.processOne(userId)).isFalse();
+        assertThat(cleanup.getStatus()).isEqualTo(AccountWithdrawalCleanupStatus.RETRYABLE_FAILED);
     }
 
     private static class ImmediateTransactionManager implements PlatformTransactionManager {

@@ -188,6 +188,7 @@ tasks.register('postgresTest', Test) {
     maxHeapSize = '2g'
     systemProperty 'spring.test.context.cache.maxSize', '2'
     inputs.files(
+            file('../ops/database/2026-11-18-feedback-submissions.sql'),
             file('../ops/database/2026-10-14-reference-result-schema-version.sql'),
             file('../ops/database/2026-10-27-reference-source-metadata.sql'),
             file('../ops/database/2026-10-24-mcp-oauth.sql'),
