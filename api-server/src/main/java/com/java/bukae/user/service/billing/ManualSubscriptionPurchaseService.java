@@ -9,6 +9,7 @@ import com.java.bukae.user.entity.billing.BillingProductCode;
 import com.java.bukae.user.entity.billing.PaymentTransaction;
 import com.java.bukae.user.entity.billing.PaymentTransactionStatus;
 import com.java.bukae.user.entity.subscription.ProductCode;
+import com.java.bukae.user.repository.plan.ProGiftGrantRepository;
 import com.java.bukae.user.repository.billing.PaymentTransactionRepository;
 import com.java.bukae.user.service.payment.ManualPaymentAdapter;
 import com.java.bukae.user.service.payment.PaymentPort;
@@ -42,6 +43,7 @@ public class ManualSubscriptionPurchaseService {
     private final Clock applicationClock;
     private final AccountLifecycleFence lifecycleFence;
     private final BillingNotificationService billingNotificationService;
+    private final ProGiftGrantRepository giftRepository;
 
     @Transactional
     public SubscriptionPurchaseResponse purchase(UUID userId, ProductCode productCode, String idempotencyKey) {
@@ -73,7 +75,8 @@ public class ManualSubscriptionPurchaseService {
         if (transaction.getStatus() == PaymentTransactionStatus.PAID) {
             return response(transaction);
         }
-        if (transaction.getStatus() != PaymentTransactionStatus.CREATED) {
+        if (transaction.getStatus() != PaymentTransactionStatus.CREATED
+                || giftRepository.blocksNewPurchase(userId, now())) {
             throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
         }
 

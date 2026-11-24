@@ -17,6 +17,7 @@ import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -90,6 +91,26 @@ class SubscriptionCancellationServiceTest {
         verify(fence, never()).lockActive(USER_ID);
         verify(subscriptions).findByIdForUpdate(SUBSCRIPTION_ID);
         org.assertj.core.api.Assertions.assertThat(source.getStatus()).isEqualTo(SubscriptionStatus.ACTIVE);
+    }
+
+    @Test
+    void cancelAndResumeDuringGiftPreserveTheOriginalPaidEnd() {
+        SubscriptionRepository subscriptions = mock(SubscriptionRepository.class);
+        Subscription source = source();
+        LocalDateTime paidEnd = source.getServiceEndAt();
+        LocalDateTime giftEnd = paidEnd.plusDays(30);
+        source.deferRenewalUntil(giftEnd);
+        when(subscriptions.findByIdForUpdate(SUBSCRIPTION_ID)).thenReturn(Optional.of(source));
+        Clock duringGift = Clock.fixed(paidEnd.plusDays(1).atZone(ApplicationClockConfig.SEOUL_ZONE).toInstant(),
+                ApplicationClockConfig.SEOUL_ZONE);
+        SubscriptionCancellationService service = new SubscriptionCancellationService(subscriptions,
+                mock(BillingRenewalAttemptRepository.class), mock(AccountLifecycleFence.class), duringGift,
+                mock(BillingNotificationService.class));
+
+        assertThat(service.cancel(USER_ID, SUBSCRIPTION_ID).getStatus()).isEqualTo(SubscriptionStatus.CANCEL_SCHEDULED);
+        assertThat(service.resume(USER_ID, SUBSCRIPTION_ID).getStatus()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(source.getServiceEndAt()).isEqualTo(paidEnd);
+        assertThat(source.effectiveServiceEndAt()).isEqualTo(giftEnd);
     }
 
     @Test

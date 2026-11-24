@@ -36,7 +36,7 @@ public class BillingNotificationService {
     public void cancellationRequested(Subscription subscription) {
         afterCommit(() -> {
             Map<String, String> fields = fields(subscription);
-            fields.put("이용 종료일 (KST)", DATE_TIME.format(subscription.getServiceEndAt()));
+            fields.put("이용 종료일 (KST)", DATE_TIME.format(subscription.effectiveServiceEndAt()));
             return new Notification("구독 해지 신청", fields);
         });
     }

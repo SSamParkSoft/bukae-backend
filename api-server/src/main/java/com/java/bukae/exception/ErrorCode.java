@@ -96,6 +96,8 @@ public enum ErrorCode {
     PRO_SUBSCRIPTION_REQUIRED(HttpStatus.FORBIDDEN, "PLAN002", "Pro 구독이 필요한 기능입니다."),
     PLAN_ACCESS_PENDING(HttpStatus.CONFLICT, "PLAN003", "결제 처리가 끝난 뒤 다시 이용해 주세요."),
     PLAN_OPERATION_CONFLICT(HttpStatus.CONFLICT, "PLAN004", "이용 요청의 상태가 일치하지 않습니다."),
+    PRO_GIFT_REQUEST_ID_REUSED(HttpStatus.CONFLICT, "PRO_GIFT_REQUEST_ID_REUSED", "이미 다른 지급 요청에 사용된 requestId입니다."),
+    PRO_GIFT_BILLING_IN_PROGRESS(HttpStatus.CONFLICT, "PRO_GIFT_BILLING_IN_PROGRESS", "결제, 갱신 또는 환불 상태를 확인한 뒤 다시 시도해 주세요."),
 
     // =========================================================================
     // Payment (결제)

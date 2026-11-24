@@ -12,6 +12,7 @@ import com.java.bukae.user.repository.account.UserRepository;
 import com.java.bukae.user.repository.plan.PlanOperationRepository;
 import com.java.bukae.user.repository.plan.PlanResourceGrantRepository;
 import com.java.bukae.user.repository.plan.PlanSubscriptionLockRepository;
+import com.java.bukae.user.repository.plan.ProGiftGrantRepository;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
 import com.java.bukae.user.service.subscription.CurrentSubscriptionState;
 import com.java.bukae.user.service.subscription.CurrentSubscriptionStateService;
@@ -31,6 +32,7 @@ public class PlanAccessService {
     private final PlanOperationRepository operationRepository;
     private final PlanResourceGrantRepository grantRepository;
     private final PlanSubscriptionLockRepository subscriptionLockRepository;
+    private final ProGiftGrantRepository giftGrantRepository;
     private final UserRepository userRepository;
     private final AccountLifecycleFence lifecycleFence;
     private final CurrentSubscriptionStateService subscriptionStateService;
@@ -52,13 +54,17 @@ public class PlanAccessService {
         LocalDateTime now = now();
         PlanAccessBasis basis;
         UUID subscriptionId = null;
+        UUID giftGrantId = null;
         if (user.hasAdminAccess()) {
             basis = PlanAccessBasis.ADMIN;
         } else {
             AccessContext access = currentAccess(userId, now);
-            if (access.state() == CurrentSubscriptionState.PRO) {
+            if (access.subscriptionId() != null) {
                 basis = PlanAccessBasis.PRO;
-                subscriptionId = access.subscription().getSubscriptionId();
+                subscriptionId = access.subscriptionId();
+            } else if (access.giftGrantId() != null) {
+                basis = PlanAccessBasis.GIFT;
+                giftGrantId = access.giftGrantId();
             } else if (allowExistingResource
                     && grantRepository.existsByUserIdAndResourceTypeAndResourceId(userId, resourceType, resourceId)) {
                 basis = PlanAccessBasis.RESOURCE_GRANT;
@@ -83,9 +89,12 @@ public class PlanAccessService {
                 .status(PlanOperationStatus.IN_FLIGHT)
                 .accessBasis(basis)
                 .subscriptionId(subscriptionId)
+                .giftGrantId(giftGrantId)
                 .admittedAt(now)
                 .build());
-        if (basis == PlanAccessBasis.PRO) grant(userId, resourceType, resourceId, subscriptionId, now);
+        if (subscriptionId != null || giftGrantId != null) {
+            grant(userId, resourceType, resourceId, subscriptionId, giftGrantId, now);
+        }
     }
 
     @Transactional
@@ -124,12 +133,14 @@ public class PlanAccessService {
                     || !existing.getResourceId().equals(resourceId)) throw conflict();
             if (user.hasAdminAccess()) return;
             AccessContext access = currentAccess(userId, now);
-            if (access.state() == CurrentSubscriptionState.PRO) {
+            if (access.subscriptionId() != null) {
+                // A key from another entitlement cannot hide use of the current refundable period.
                 if (existing.getAccessBasis() != PlanAccessBasis.PRO
-                        || !access.subscription().getSubscriptionId().equals(existing.getSubscriptionId())) {
+                        || !access.subscriptionId().equals(existing.getSubscriptionId())) {
                     throw conflict();
                 }
             } else if ((existing.getAccessBasis() != PlanAccessBasis.PRO
+                    && existing.getAccessBasis() != PlanAccessBasis.GIFT
                     && existing.getAccessBasis() != PlanAccessBasis.RESOURCE_GRANT)
                     || !grantRepository.existsByUserIdAndResourceTypeAndResourceId(
                             userId, resourceType, resourceId)) {
@@ -140,14 +151,19 @@ public class PlanAccessService {
 
         PlanAccessBasis basis;
         UUID subscriptionId = null;
+        UUID giftGrantId = null;
         if (user.hasAdminAccess()) {
             basis = PlanAccessBasis.ADMIN;
         } else {
             AccessContext access = currentAccess(userId, now);
-            if (access.state() == CurrentSubscriptionState.PRO) {
+            if (access.subscriptionId() != null) {
                 basis = PlanAccessBasis.PRO;
-                subscriptionId = access.subscription().getSubscriptionId();
-                grant(userId, resourceType, resourceId, subscriptionId, now);
+                subscriptionId = access.subscriptionId();
+                grant(userId, resourceType, resourceId, subscriptionId, null, now);
+            } else if (access.giftGrantId() != null) {
+                basis = PlanAccessBasis.GIFT;
+                giftGrantId = access.giftGrantId();
+                grant(userId, resourceType, resourceId, null, giftGrantId, now);
             } else if (grantRepository.existsByUserIdAndResourceTypeAndResourceId(userId, resourceType, resourceId)) {
                 basis = PlanAccessBasis.RESOURCE_GRANT;
             } else {
@@ -163,6 +179,7 @@ public class PlanAccessService {
                 .status(PlanOperationStatus.SUCCEEDED)
                 .accessBasis(basis)
                 .subscriptionId(subscriptionId)
+                .giftGrantId(giftGrantId)
                 .idempotencyKey(idempotencyKey)
                 .admittedAt(now)
                 .completedAt(now)
@@ -182,6 +199,7 @@ public class PlanAccessService {
         CurrentSubscriptionState state = subscriptionStateService.state(userId, now);
         if (state == CurrentSubscriptionState.RECOVERY_PENDING) return false;
         return state == CurrentSubscriptionState.PRO
+                || giftGrantRepository.findActive(userId, now).isPresent()
                 || grantRepository.existsByUserIdAndResourceTypeAndResourceId(userId, resourceType, resourceId);
     }
 
@@ -195,7 +213,7 @@ public class PlanAccessService {
         if (user.hasAdminAccess()) return;
         PlanResourceGrant source = grantRepository.findByUserIdAndResourceTypeAndResourceId(userId, sourceType, sourceId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.PRO_SUBSCRIPTION_REQUIRED));
-        grant(userId, targetType, targetId, source.getSourceSubscriptionId(), now());
+        grant(userId, targetType, targetId, source.getSourceSubscriptionId(), source.getSourceGiftGrantId(), now());
     }
 
     @Transactional(readOnly = true)
@@ -224,10 +242,12 @@ public class PlanAccessService {
         if (state == CurrentSubscriptionState.RECOVERY_PENDING) {
             throw new BusinessException(ErrorCode.PLAN_ACCESS_PENDING);
         }
-        if (state == CurrentSubscriptionState.PRO && subscription == null) {
-            throw new BusinessException(ErrorCode.SYSTEM_ERROR);
+        if (state == CurrentSubscriptionState.PRO) {
+            if (subscription == null) throw new BusinessException(ErrorCode.SYSTEM_ERROR);
+            return new AccessContext(subscription.getSubscriptionId(), null);
         }
-        return new AccessContext(state, subscription);
+        UUID giftGrantId = giftGrantRepository.findActive(userId, now).map(ProGiftGrant::getId).orElse(null);
+        return new AccessContext(null, giftGrantId);
     }
 
     private PlanOperation ownedOperation(UUID userId, UUID operationId, boolean lock) {
@@ -247,13 +267,14 @@ public class PlanAccessService {
     }
 
     private void grant(UUID userId, PlanResourceType resourceType, UUID resourceId,
-                       UUID subscriptionId, LocalDateTime grantedAt) {
+                       UUID subscriptionId, UUID giftGrantId, LocalDateTime grantedAt) {
         if (grantRepository.existsByUserIdAndResourceTypeAndResourceId(userId, resourceType, resourceId)) return;
         grantRepository.save(PlanResourceGrant.builder()
                 .userId(userId)
                 .resourceType(resourceType)
                 .resourceId(resourceId)
                 .sourceSubscriptionId(subscriptionId)
+                .sourceGiftGrantId(giftGrantId)
                 .grantedAt(grantedAt)
                 .build());
     }
@@ -299,6 +320,6 @@ public class PlanAccessService {
         return new BusinessException(ErrorCode.PLAN_OPERATION_CONFLICT);
     }
 
-    private record AccessContext(CurrentSubscriptionState state, Subscription subscription) {
+    private record AccessContext(UUID subscriptionId, UUID giftGrantId) {
     }
 }

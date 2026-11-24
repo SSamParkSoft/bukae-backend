@@ -17,11 +17,13 @@ public class SubscriptionEndingItemService {
     private final SubscriptionRepository subscriptionRepository;
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public boolean endIfDue(UUID subscriptionId, LocalDateTime now) {
+    public boolean endGiftIfDue(UUID subscriptionId, LocalDateTime now) {
         Subscription subscription = subscriptionRepository.findByIdForUpdate(subscriptionId).orElse(null);
-        if (subscription == null || subscription.getStatus() != SubscriptionStatus.CANCEL_SCHEDULED
-                || subscription.getServiceEndAt().isAfter(now)) return false;
-        subscription.end(now);
+        if (subscription == null || subscription.getStatus() != SubscriptionStatus.CANCEL_SCHEDULED) return false;
+        // An extension can move the boundary after discovery, so use the locked row's current value.
+        LocalDateTime giftEndAt = subscription.getGiftDeferredUntil();
+        if (giftEndAt == null || giftEndAt.isAfter(now)) return false;
+        subscription.end(giftEndAt);
         return true;
     }
 }

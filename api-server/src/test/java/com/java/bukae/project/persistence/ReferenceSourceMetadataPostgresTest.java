@@ -88,6 +88,7 @@ class ReferenceSourceMetadataPostgresTest {
     @Autowired PlanOperationRepository operations;
     @Autowired PlanResourceGrantRepository grants;
     @Autowired PlanSubscriptionLockRepository planSubscriptions;
+    @Autowired ProGiftGrantRepository giftGrants;
     @Autowired AccountLifecycleFence fence;
 
     @Test
@@ -192,7 +193,7 @@ class ReferenceSourceMetadataPostgresTest {
         org.mockito.BDDMockito.given(subscriptionState.state(org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any())).willReturn(
                 com.java.bukae.user.service.subscription.CurrentSubscriptionState.BETA);
-        return new PlanAccessService(operations, grants, planSubscriptions, users, fence,
+        return new PlanAccessService(operations, grants, planSubscriptions, giftGrants, users, fence,
                 subscriptionState, Clock.systemUTC());
     }
 

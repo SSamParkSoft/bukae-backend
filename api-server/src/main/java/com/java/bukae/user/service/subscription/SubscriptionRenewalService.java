@@ -194,7 +194,7 @@ public class SubscriptionRenewalService {
             }
             Subscription source = subscriptionRepository.findByIdForUpdate(subscriptionId).orElse(null);
             if (source == null || !RENEWABLE.contains(source.getStatus())
-                    || !isPro(source.getProductCode()) || source.getServiceEndAt().isAfter(now)) {
+                    || !isPro(source.getProductCode()) || source.effectiveServiceEndAt().isAfter(now)) {
                 return;
             }
             String logicalKey = logicalKey(source);
@@ -447,7 +447,7 @@ public class SubscriptionRenewalService {
         return BillingRenewalAttempt.builder().renewalAttemptId(UUID.randomUUID())
                 .sourceSubscriptionId(source.getSubscriptionId()).paymentMethodId(method.getPaymentMethodId())
                 .logicalRenewalKey(logicalKey).attemptNumber(attemptNumber).providerOrderId(providerOrderId)
-                .originalDueAt(source.getServiceEndAt()).retryAt(retryAt)
+                .originalDueAt(source.effectiveServiceEndAt()).retryAt(retryAt)
                 .status(BillingRenewalAttemptStatus.PENDING)
                 .renewalAmountKrw(source.getTotalPriceKrw())
                 .renewalTermMonths(source.getTermMonths())
@@ -510,7 +510,7 @@ public class SubscriptionRenewalService {
     }
 
     private static String logicalKey(Subscription source) {
-        return "renewal:v1:" + source.getSubscriptionId() + ":" + source.getServiceEndAt()
+        return "renewal:v1:" + source.getSubscriptionId() + ":" + source.effectiveServiceEndAt()
                 + ":" + source.getProductCode();
     }
 

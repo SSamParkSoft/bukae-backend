@@ -13,6 +13,7 @@ import com.java.bukae.user.entity.billing.BillingFlow;
 import com.java.bukae.user.entity.billing.BillingProductCode;
 import com.java.bukae.user.entity.account.Role;
 import com.java.bukae.user.entity.account.User;
+import com.java.bukae.user.repository.plan.ProGiftGrantRepository;
 import com.java.bukae.user.repository.billing.BillingCheckoutSessionRepository;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
 import com.java.bukae.user.service.payment.BillingCustomerKeyFactory;
@@ -55,6 +56,7 @@ class BillingCheckoutServiceTest {
     private BillingCheckoutSessionRepository repository;
     private AccountLifecycleFence lifecycleFence;
     private BillingCustomerKeyFactory customerKeyFactory;
+    private final ProGiftGrantRepository gifts = mock(ProGiftGrantRepository.class);
     private BillingCheckoutService service;
 
     @BeforeEach
@@ -73,7 +75,7 @@ class BillingCheckoutServiceTest {
                 repository,
                 lifecycleFence,
                 customerKeyFactory,
-                Clock.fixed(NOW, ApplicationClockConfig.SEOUL_ZONE));
+                Clock.fixed(NOW, ApplicationClockConfig.SEOUL_ZONE), gifts);
     }
 
     @Test
@@ -105,6 +107,15 @@ class BillingCheckoutServiceTest {
         assertThat(saved.getProviderOrderId()).isEqualTo(response.orderId());
         assertThat(saved.getExpiresAt()).isEqualTo(
                 LocalDateTime.ofInstant(response.expiresAt(), ApplicationClockConfig.SEOUL_ZONE));
+    }
+
+    @Test
+    void outstandingGiftBlocksCheckoutBeforeSessionOrPaymentCreation() {
+        given(gifts.blocksNewPurchase(USER_ID, LocalDateTime.ofInstant(NOW, ApplicationClockConfig.SEOUL_ZONE)))
+                .willReturn(true);
+        assertThatThrownBy(() -> service.createSession(USER_ID, BillingProductCode.PRO_MONTHLY, IDEMPOTENCY_KEY))
+                .isInstanceOf(BusinessException.class);
+        verify(repository, never()).save(any());
     }
 
     @Test
@@ -155,7 +166,7 @@ class BillingCheckoutServiceTest {
                 repository,
                 lifecycleFence,
                 customerKeyFactory,
-                Clock.fixed(NOW, ApplicationClockConfig.SEOUL_ZONE));
+                Clock.fixed(NOW, ApplicationClockConfig.SEOUL_ZONE), gifts);
 
         assertThatThrownBy(() -> disabled.createSession(USER_ID, BillingProductCode.PRO_MONTHLY, IDEMPOTENCY_KEY))
                 .isInstanceOf(BusinessException.class)
@@ -171,7 +182,7 @@ class BillingCheckoutServiceTest {
                 .willReturn(User.builder().id(USER_ID).roles(Set.of(Role.ADMIN)).build());
         BillingCheckoutService disabled = new BillingCheckoutService(
                 new BillingProperties(false, "toss"), TOSS_PROPERTIES, new SubscriptionProductCatalog(),
-                repository, lifecycleFence, customerKeyFactory, Clock.fixed(NOW, ApplicationClockConfig.SEOUL_ZONE));
+                repository, lifecycleFence, customerKeyFactory, Clock.fixed(NOW, ApplicationClockConfig.SEOUL_ZONE), gifts);
 
         var response = disabled.createSession(USER_ID, BillingProductCode.PRO_MONTHLY, IDEMPOTENCY_KEY);
 
@@ -183,7 +194,7 @@ class BillingCheckoutServiceTest {
     void adminStillNeedsTossAdapterToOpenCheckout() {
         BillingCheckoutService disabled = new BillingCheckoutService(
                 new BillingProperties(false, "disabled"), TOSS_PROPERTIES, new SubscriptionProductCatalog(),
-                repository, lifecycleFence, customerKeyFactory, Clock.fixed(NOW, ApplicationClockConfig.SEOUL_ZONE));
+                repository, lifecycleFence, customerKeyFactory, Clock.fixed(NOW, ApplicationClockConfig.SEOUL_ZONE), gifts);
 
         assertThatThrownBy(() -> disabled.createSession(USER_ID, BillingProductCode.PRO_MONTHLY, IDEMPOTENCY_KEY))
                 .isInstanceOf(BusinessException.class)

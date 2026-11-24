@@ -24,7 +24,10 @@ import java.util.UUID;
         @Index(name = "idx_plan_operations_refund_use", columnList = "subscription_id, admitted_at"),
         @Index(name = "idx_plan_operations_user_status", columnList = "user_id, status")
 })
-@Check(constraints = "(operation_id is not null and idempotency_key is null) or (operation_id is null and idempotency_key is not null)")
+@Check(constraints = """
+        ((operation_id is not null and idempotency_key is null) or (operation_id is null and idempotency_key is not null))
+        and ((access_basis = 'GIFT') = (gift_grant_id is not null))
+        """)
 public class PlanOperation {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -58,6 +61,9 @@ public class PlanOperation {
 
     @Column(name = "subscription_id", columnDefinition = "uuid")
     private UUID subscriptionId;
+
+    @Column(name = "gift_grant_id", columnDefinition = "uuid")
+    private UUID giftGrantId;
 
     @Column(name = "idempotency_key", length = 200)
     private String idempotencyKey;

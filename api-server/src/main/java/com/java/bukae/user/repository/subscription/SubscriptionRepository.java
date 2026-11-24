@@ -18,7 +18,7 @@ import java.util.List;
 public interface SubscriptionRepository extends JpaRepository<Subscription, UUID> {
     interface EndingCandidate {
         UUID getSubscriptionId();
-        LocalDateTime getServiceEndAt();
+        LocalDateTime getEffectiveServiceEndAt();
     }
     interface RefundReviewCandidate {
         UUID getSubscriptionId();
@@ -26,7 +26,7 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, UUID
     }
     interface RenewalCandidate {
         UUID getSubscriptionId();
-        LocalDateTime getServiceEndAt();
+        LocalDateTime getEffectiveServiceEndAt();
     }
     boolean existsByUserIdAndStatusIn(UUID userId, Collection<SubscriptionStatus> statuses);
     Optional<Subscription> findTopByUserIdOrderByCreatedAtDesc(UUID userId);
@@ -45,17 +45,18 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, UUID
     Optional<UUID> findUserIdBySubscriptionId(@Param("subscriptionId") UUID subscriptionId);
 
     @Query(value = """
-            SELECT subscription_id AS "subscriptionId", service_end_at AS "serviceEndAt"
+            SELECT subscription_id AS "subscriptionId",
+                   COALESCE(gift_deferred_until, service_end_at) AS "effectiveServiceEndAt"
             FROM subscriptions
             WHERE status = 'ACTIVE'
               AND product_code IN ('PRO_MONTHLY', 'PRO_SIX_MONTH')
-              AND service_end_at <= :now
+              AND COALESCE(gift_deferred_until, service_end_at) <= :now
               AND NOT EXISTS (
                   SELECT 1 FROM billing_renewal_attempts attempt
                   WHERE attempt.source_subscription_id = subscriptions.subscription_id
                     AND attempt.attempt_number = 0
               )
-            ORDER BY service_end_at, subscription_id
+            ORDER BY "effectiveServiceEndAt", subscription_id
             LIMIT :batchSize
             """, nativeQuery = true)
     List<RenewalCandidate> findDueRenewalCandidates(
@@ -76,15 +77,17 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, UUID
     Optional<Subscription> findLatestCancellableByUserIdForUpdate(@Param("userId") UUID userId);
 
     @Query(value = """
-            SELECT subscription_id AS "subscriptionId", service_end_at AS "serviceEndAt"
+            SELECT subscription_id AS "subscriptionId",
+                   COALESCE(gift_deferred_until, service_end_at) AS "effectiveServiceEndAt"
             FROM subscriptions
             WHERE status = 'CANCEL_SCHEDULED'
-              AND service_end_at <= :now
-              AND (service_end_at, subscription_id) > (:afterEndAt, :afterSubscriptionId)
-            ORDER BY service_end_at, subscription_id
+              AND gift_deferred_until IS NOT NULL
+              AND COALESCE(gift_deferred_until, service_end_at) <= :now
+              AND (COALESCE(gift_deferred_until, service_end_at), subscription_id) > (:afterEndAt, :afterSubscriptionId)
+            ORDER BY "effectiveServiceEndAt", subscription_id
             LIMIT :batchSize
             """, nativeQuery = true)
-    List<EndingCandidate> findEndingCandidatesAfter(
+    List<EndingCandidate> findGiftEndingCandidatesAfter(
             @Param("now") LocalDateTime now,
             @Param("afterEndAt") LocalDateTime afterEndAt,
             @Param("afterSubscriptionId") UUID afterSubscriptionId,

@@ -20,25 +20,26 @@ public class SubscriptionEndingService {
     private final SubscriptionEndingItemService itemService;
     private final Clock applicationClock;
 
-    public int endDueSubscriptions() {
+    /** Closes subscriptions whose scheduled cancellation was deferred by a gift. */
+    public int endDueGiftDeferredSubscriptions() {
         LocalDateTime now = LocalDateTime.ofInstant(applicationClock.instant(), ApplicationClockConfig.SEOUL_ZONE);
         LocalDateTime afterEndAt = LocalDateTime.of(1970, 1, 1, 0, 0);
         UUID afterId = new UUID(0L, 0L);
         int ended = 0;
         while (true) {
             List<SubscriptionRepository.EndingCandidate> candidates =
-                    subscriptionRepository.findEndingCandidatesAfter(now, afterEndAt, afterId, BATCH_SIZE);
+                    subscriptionRepository.findGiftEndingCandidatesAfter(now, afterEndAt, afterId, BATCH_SIZE);
             if (candidates.isEmpty()) break;
             for (SubscriptionRepository.EndingCandidate candidate : candidates) {
                 try {
-                    if (itemService.endIfDue(candidate.getSubscriptionId(), now)) ended++;
+                    if (itemService.endGiftIfDue(candidate.getSubscriptionId(), now)) ended++;
                 } catch (RuntimeException exception) {
                     log.error("구독 종료 실패; 다음 구독을 계속 처리합니다: subscription_id={}",
                             candidate.getSubscriptionId(), exception);
                 }
             }
             SubscriptionRepository.EndingCandidate last = candidates.getLast();
-            afterEndAt = last.getServiceEndAt();
+            afterEndAt = last.getEffectiveServiceEndAt();
             afterId = last.getSubscriptionId();
             if (candidates.size() < BATCH_SIZE) break;
         }
