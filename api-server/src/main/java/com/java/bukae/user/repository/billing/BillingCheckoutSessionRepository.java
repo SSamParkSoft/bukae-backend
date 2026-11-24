@@ -1,15 +1,17 @@
 package com.java.bukae.user.repository.billing;
 
 import com.java.bukae.user.entity.billing.BillingCheckoutSession;
+import com.java.bukae.user.entity.billing.BillingCheckoutStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.Collection;
 
 public interface BillingCheckoutSessionRepository extends JpaRepository<BillingCheckoutSession, UUID> {
 
@@ -19,9 +21,12 @@ public interface BillingCheckoutSessionRepository extends JpaRepository<BillingC
     Optional<BillingCheckoutSession> findByUserIdAndIdempotencyKey(UUID userId, String idempotencyKey);
 
     boolean existsByUserIdAndStatusAndCheckoutSessionIdNot(
-            UUID userId, com.java.bukae.user.entity.billing.BillingCheckoutStatus status, UUID checkoutSessionId);
+            UUID userId, BillingCheckoutStatus status, UUID checkoutSessionId);
 
-    boolean existsByUserIdAndStatusIn(UUID userId, Collection<com.java.bukae.user.entity.billing.BillingCheckoutStatus> statuses);
+    boolean existsByUserIdAndStatusIn(UUID userId, Collection<BillingCheckoutStatus> statuses);
+
+    boolean existsByUserIdAndStatusInAndExpiresAtAfter(
+            UUID userId, Collection<BillingCheckoutStatus> statuses, LocalDateTime now);
 
     Optional<BillingCheckoutSession> findByProviderOrderId(String providerOrderId);
 

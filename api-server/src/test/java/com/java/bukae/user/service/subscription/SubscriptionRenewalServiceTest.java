@@ -10,9 +10,11 @@ import com.java.bukae.user.service.billing.BillingNotificationService;
 import com.java.bukae.user.service.payment.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.transaction.*;
 
 import java.time.*;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -56,6 +58,34 @@ class SubscriptionRenewalServiceTest {
                 Clock.fixed(Instant.parse("2026-07-23T00:00:00Z"), ZoneId.of("Asia/Seoul")),
                 noOpTransactions(), finalization, notifications);
         given(attempts.findSourceSubscriptionIdByRenewalAttemptId(any())).willReturn(Optional.of(SOURCE_ID));
+    }
+
+    @Test
+    void discoveryRechecksGiftDeferralUnderTheSourceLock() {
+        Subscription source = stubDueCandidate(D0, D0.plusDays(30));
+
+        service.runOnce();
+
+        assertThat(source.getStatus()).isEqualTo(SubscriptionStatus.ACTIVE);
+        verify(attempts, never()).save(any(BillingRenewalAttempt.class));
+        verifyNoInteractions(methods, toss);
+    }
+
+    @Test
+    void newAttemptSnapshotsGiftEndAsItsDueDate() {
+        Subscription source = stubDueCandidate(D0.minusDays(30), D0);
+        given(methods.findActiveByUserIdAndProviderForUpdate(USER_ID, "TOSS"))
+                .willReturn(Optional.of(method()));
+
+        service.runOnce();
+
+        ArgumentCaptor<BillingRenewalAttempt> captured = ArgumentCaptor.forClass(BillingRenewalAttempt.class);
+        verify(attempts).save(captured.capture());
+        BillingRenewalAttempt attempt = captured.getValue();
+        assertThat(attempt.getOriginalDueAt()).isEqualTo(D0);
+        assertThat(attempt.getLogicalRenewalKey()).contains(D0.toString());
+        assertThat(attempt.getRenewalAmountKrw()).isEqualTo(source.getTotalPriceKrw());
+        assertThat(source.getServiceEndAt()).isEqualTo(D0.minusDays(30));
     }
 
     @Test
@@ -172,6 +202,20 @@ class SubscriptionRenewalServiceTest {
         given(methods.findByIdForUpdate(METHOD_ID)).willReturn(Optional.of(method()));
         given(payments.findByProviderOrderIdForUpdate(attempt.getProviderOrderId()))
                 .willReturn(Optional.of(transaction));
+        return source;
+    }
+
+    private Subscription stubDueCandidate(LocalDateTime paidEnd, LocalDateTime giftEnd) {
+        Subscription source = Subscription.builder().subscriptionId(SOURCE_ID).userId(USER_ID)
+                .productCode(ProductCode.PRO_MONTHLY).status(SubscriptionStatus.ACTIVE)
+                .serviceStartAt(paidEnd.minusMonths(1)).serviceEndAt(paidEnd).totalPriceKrw(15_900L)
+                .termMonths(1).policyVersion("unlimited-v1").build();
+        source.deferRenewalUntil(giftEnd);
+        SubscriptionRepository.RenewalCandidate candidate = mock(SubscriptionRepository.RenewalCandidate.class);
+        given(candidate.getSubscriptionId()).willReturn(SOURCE_ID);
+        given(subscriptions.findDueRenewalCandidates(eq(D0), anyInt())).willReturn(List.of(candidate));
+        given(subscriptions.findUserIdBySubscriptionId(SOURCE_ID)).willReturn(Optional.of(USER_ID));
+        given(subscriptions.findByIdForUpdate(SOURCE_ID)).willReturn(Optional.of(source));
         return source;
     }
 

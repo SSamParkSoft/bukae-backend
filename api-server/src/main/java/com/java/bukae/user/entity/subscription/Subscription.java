@@ -17,7 +17,8 @@ import java.util.UUID;
         @Index(name = "idx_subscriptions_user_created", columnList = "user_id, created_at"),
         @Index(name = "idx_subscriptions_status_end", columnList = "status, service_end_at")
 })
-@Check(constraints = "total_price_krw > 0 and term_months > 0 and service_end_at > service_start_at")
+@Check(constraints = "total_price_krw > 0 and term_months > 0 and service_end_at > service_start_at"
+        + " and (gift_deferred_until is null or gift_deferred_until > service_end_at)")
 public class Subscription extends BaseTimeEntity {
     @Id @Column(name = "subscription_id", nullable = false, columnDefinition = "uuid")
     private UUID subscriptionId;
@@ -31,6 +32,8 @@ public class Subscription extends BaseTimeEntity {
     private LocalDateTime serviceStartAt;
     @Column(name = "service_end_at", nullable = false)
     private LocalDateTime serviceEndAt;
+    @Column(name = "gift_deferred_until")
+    private LocalDateTime giftDeferredUntil;
     @Column(name = "total_price_krw", nullable = false)
     private Long totalPriceKrw;
     @Column(name = "term_months", nullable = false)
@@ -59,6 +62,19 @@ public class Subscription extends BaseTimeEntity {
     @Builder.Default
     private Long version = 0L;
 
+    /** Moves the billing boundary while preserving the paid term used by refund and ledger readers. */
+    public void deferRenewalUntil(LocalDateTime until) {
+        if (until == null || !until.isAfter(serviceEndAt)) {
+            throw new IllegalArgumentException("선물 이용 종료일은 유료 이용 종료일 이후여야 합니다.");
+        }
+        giftDeferredUntil = until;
+    }
+
+    /** Cutoff for renewal or scheduled cancellation, including a gift immediately after the paid term. */
+    public LocalDateTime effectiveServiceEndAt() {
+        return giftDeferredUntil == null ? serviceEndAt : giftDeferredUntil;
+    }
+
     public void scheduleCancellation() {
         scheduleCancellation(LocalDateTime.now());
     }
@@ -81,7 +97,8 @@ public class Subscription extends BaseTimeEntity {
         if (status != SubscriptionStatus.CANCEL_SCHEDULED) {
             throw new IllegalStateException("취소 예약 구독만 취소를 철회할 수 있습니다.");
         }
-        if (now == null || serviceEndAt == null || !serviceEndAt.isAfter(now)) {
+        LocalDateTime effectiveEndAt = effectiveServiceEndAt();
+        if (now == null || effectiveEndAt == null || !effectiveEndAt.isAfter(now)) {
             throw new IllegalStateException("서비스 기간이 끝난 구독은 취소를 철회할 수 없습니다.");
         }
         status = SubscriptionStatus.ACTIVE;

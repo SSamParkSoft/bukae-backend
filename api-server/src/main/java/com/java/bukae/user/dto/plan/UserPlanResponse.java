@@ -1,5 +1,6 @@
 package com.java.bukae.user.dto.plan;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.java.bukae.user.entity.billing.BillingProductCode;
 import com.java.bukae.user.entity.subscription.ProductCode;
 import com.java.bukae.user.entity.subscription.SubscriptionStatus;
@@ -13,10 +14,14 @@ public record UserPlanResponse(
         CurrentSubscriptionState membershipState,
         boolean purchaseEnabled,
         CurrentSubscription currentSubscription,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Gift gift,
         Catalog catalog,
         BetaTrial betaTrial,
         Entitlements entitlements
 ) {
+    public record Gift(LocalDateTime startsAt, LocalDateTime endsAt) {
+    }
+
     public record CurrentSubscription(
             UUID subscriptionId,
             ProductCode productCode,

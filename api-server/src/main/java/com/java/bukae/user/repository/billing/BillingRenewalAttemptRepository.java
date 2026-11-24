@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -17,6 +18,17 @@ public interface BillingRenewalAttemptRepository extends JpaRepository<BillingRe
 
     Optional<BillingRenewalAttempt> findByLogicalRenewalKeyAndAttemptNumber(
             String logicalRenewalKey, int attemptNumber);
+
+    boolean existsBySourceSubscriptionIdAndAttemptNumber(UUID sourceSubscriptionId, int attemptNumber);
+
+    @Query("""
+            SELECT COUNT(attempt) > 0 FROM BillingRenewalAttempt attempt
+            WHERE attempt.status IN :statuses AND attempt.sourceSubscriptionId IN (
+                SELECT subscription.subscriptionId FROM Subscription subscription WHERE subscription.userId = :userId
+            )
+            """)
+    boolean existsForUserByStatusIn(
+            @Param("userId") UUID userId, @Param("statuses") Collection<BillingRenewalAttemptStatus> statuses);
 
     Optional<BillingRenewalAttempt> findByProviderOrderId(String providerOrderId);
 

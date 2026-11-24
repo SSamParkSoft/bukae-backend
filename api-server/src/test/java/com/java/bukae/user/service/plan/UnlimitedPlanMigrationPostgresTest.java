@@ -57,7 +57,7 @@ class UnlimitedPlanMigrationPostgresTest {
         apply(ADMIN_ACCESS);
         apply(ADMIN_ACCESS);
         apply("2026-09-15-unlimited-plan-verification.sql");
-        createOrValidate("validate");
+
 
         assertThat(jdbc.queryForMap("SELECT id, email, provider, provider_id, status FROM users WHERE id = ?", userId))
                 .isEqualTo(identity);
@@ -94,12 +94,39 @@ class UnlimitedPlanMigrationPostgresTest {
                 .isInstanceOf(RuntimeException.class);
         assertThatThrownBy(() -> jdbc.update("UPDATE plan_operations SET operation_type='GENERATION'"))
                 .isInstanceOf(RuntimeException.class);
-        insertSubscription(jdbc, userId, UUID.randomUUID());
+        UUID paidId = UUID.randomUUID();
+        insertSubscription(jdbc, userId, paidId);
         assertThatThrownBy(() -> insertSubscription(jdbc, userId, UUID.randomUUID()))
                 .isInstanceOf(RuntimeException.class);
         assertThatThrownBy(() -> insertCheckout(jdbc, userId, "TOP_UP_7000", "ONE_TIME_PAYMENT"))
                 .isInstanceOf(RuntimeException.class);
         insertCheckout(jdbc, userId, "PRO_MONTHLY", "BILLING_AUTH");
+
+        // Upgrade a real purchased period and a paid receipt. Gift issuance must never
+        // rewrite historical dates, payment identity or amount during migration.
+        jdbc.update("""
+                INSERT INTO payment_transactions(payment_transaction_id,user_id,product_code,status,payment_origin,
+                    amount_krw,currency,idempotency_key,payment_reference,subscription_id,paid_at,status_changed_at,version,created_at,updated_at)
+                VALUES (?,?,'PRO_MONTHLY','PAID','PG',15900,'KRW',?,?,?,now(),now(),0,now(),now())
+                """, UUID.randomUUID(), userId, "pg-order", "pg-reference", paidId);
+        var receipt = jdbc.queryForMap("select * from payment_transactions");
+        var paidPeriod = jdbc.queryForMap("select * from subscriptions");
+        apply("2026-11-24-admin-pro-gifts.sql");
+        createOrValidate("validate");
+        assertThat(jdbc.queryForMap("select * from payment_transactions")).isEqualTo(receipt);
+        var upgradedPeriod = jdbc.queryForMap("select * from subscriptions");
+        assertThat(upgradedPeriod).containsEntry("gift_deferred_until", null);
+        upgradedPeriod.remove("gift_deferred_until");
+        assertThat(upgradedPeriod).isEqualTo(paidPeriod);
+        UUID gift = UUID.randomUUID();
+        jdbc.update("""
+                insert into pro_gift_grants(id,user_id,granted_by,starts_at,ends_at,created_at)
+                values (?,?,?,timestamp '2027-01-31',timestamp '2027-02-28',now())
+                """, gift, userId, userId);
+        assertThatThrownBy(() -> jdbc.update("update plan_operations set access_basis='GIFT' where operation_id=?", operationId))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        jdbc.update("update plan_operations set access_basis='GIFT', gift_grant_id=? where operation_id=?", gift, operationId);
+        assertThat(jdbc.queryForMap("select * from payment_transactions")).isEqualTo(receipt);
 
         var replay = execute(RESET);
         assertThat(replay.getExitCode()).isNotZero();
@@ -112,7 +139,7 @@ class UnlimitedPlanMigrationPostgresTest {
         jdbc.execute("""
                 DROP TABLE billing_webhook_events, billing_renewal_attempts, billing_payment_methods,
                     billing_checkout_sessions, payment_transactions, subscriptions,
-                    plan_operations, plan_resource_grants
+                    plan_operations, plan_resource_grants, pro_gift_grants
                 """);
         jdbc.execute("ALTER TABLE users RENAME COLUMN beta_trial_eligible TO beta_initial_grant_eligible");
         jdbc.execute("ALTER TABLE account_identity_tombstones ADD COLUMN beta_granted boolean NOT NULL DEFAULT false");

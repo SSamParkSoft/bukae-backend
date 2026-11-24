@@ -77,12 +77,13 @@ class BillingNotificationServiceTest {
     @Test
     void cancellationSnapshotsEndDateBeforeAsyncDispatch() {
         Subscription subscription = subscription(ProductCode.PRO_MONTHLY, 15_900);
+        subscription.deferRenewalUntil(LocalDateTime.of(2026, 11, 21, 12, 0));
         service.cancellationRequested(subscription);
-        ReflectionTestUtils.setField(subscription, "serviceEndAt", LocalDateTime.of(2027, 1, 1, 0, 0));
+        ReflectionTestUtils.setField(subscription, "giftDeferredUntil", LocalDateTime.of(2027, 1, 1, 0, 0));
         commit();
 
         verify(slack).sendBillingNotification(eq("구독 해지 신청"), argThat(fields ->
-                fields.get("이용 종료일 (KST)").equals("2026-10-22 12:00")
+                fields.get("이용 종료일 (KST)").equals("2026-11-21 12:00")
                         && fields.get("구독 ID").equals(subscriptionId.toString())));
     }
 

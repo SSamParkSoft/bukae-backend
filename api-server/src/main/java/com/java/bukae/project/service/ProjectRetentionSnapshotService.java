@@ -6,13 +6,11 @@ import com.java.bukae.project.entity.Project;
 import com.java.bukae.project.entity.ProjectPlatformType;
 import com.java.bukae.project.entity.ProjectRetentionPlan;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
-import com.java.bukae.project.repository.BenchmarkSubmissionRepository;
 import com.java.bukae.user.entity.subscription.ProductCode;
+import com.java.bukae.user.repository.plan.ProGiftGrantRepository;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import io.micrometer.core.instrument.MeterRegistry;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,32 +33,20 @@ public class ProjectRetentionSnapshotService {
     private final ProjectStorageAssetService projectStorageAssetService;
     private final MeterRegistry meterRegistry;
 
-    @Autowired
+    private final ProGiftGrantRepository giftRepository;
+
     public ProjectRetentionSnapshotService(
             BenchmarkAnalysisRepository benchmarkAnalysisRepository,
             SubscriptionRepository subscriptionRepository,
             ProjectStorageAssetService projectStorageAssetService,
-            MeterRegistry meterRegistry
+            MeterRegistry meterRegistry,
+            ProGiftGrantRepository giftRepository
     ) {
         this.benchmarkAnalysisRepository = benchmarkAnalysisRepository;
         this.subscriptionRepository = subscriptionRepository;
         this.projectStorageAssetService = projectStorageAssetService;
         this.meterRegistry = meterRegistry;
-    }
-
-    public ProjectRetentionSnapshotService(
-            SubscriptionRepository subscriptionRepository,
-            MeterRegistry meterRegistry
-    ) {
-        this(null, subscriptionRepository, null, meterRegistry);
-    }
-
-    public ProjectRetentionSnapshotService(
-            BenchmarkAnalysisRepository benchmarkAnalysisRepository,
-            BenchmarkSubmissionRepository ignoredSubmissionRepository,
-            SubscriptionRepository subscriptionRepository
-    ) {
-        this(benchmarkAnalysisRepository, subscriptionRepository, null, new SimpleMeterRegistry());
+        this.giftRepository = giftRepository;
     }
 
     @Transactional
@@ -84,11 +70,11 @@ public class ProjectRetentionSnapshotService {
             throw new IllegalStateException("완료 generation completedAt이 없습니다.");
         }
 
-        ProjectRetentionPlan plan = subscriptionRepository
+        boolean hasPro = subscriptionRepository
                 .existsByUserIdAndProductCodeInAndServiceStartAtLessThanEqualAndServiceEndAtGreaterThan(
                         project.getUserId(), PRO_PRODUCTS, completedAt, completedAt)
-                ? ProjectRetentionPlan.PRO
-                : ProjectRetentionPlan.BETA;
+                || giftRepository.findActive(project.getUserId(), completedAt).isPresent();
+        ProjectRetentionPlan plan = hasPro ? ProjectRetentionPlan.PRO : ProjectRetentionPlan.BETA;
         project.captureRetentionSnapshot(
                 sourceGenerationRequestId,
                 platformType,

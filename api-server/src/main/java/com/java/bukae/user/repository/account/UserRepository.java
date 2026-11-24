@@ -2,6 +2,7 @@ package com.java.bukae.user.repository.account;
 
 import com.java.bukae.user.entity.account.User;
 import com.java.bukae.user.entity.account.UserStatus;
+import com.java.bukae.user.entity.account.Role;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -87,4 +88,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      */
     @EntityGraph(attributePaths = "roles")
     Optional<User> findWithRolesById(UUID id);
+
+    @Query("select count(u) > 0 from User u where u.id = :id and u.status = :status and :role member of u.roles")
+    boolean existsWithStatusAndRole(@Param("id") UUID id, @Param("status") UserStatus status, @Param("role") Role role);
 }

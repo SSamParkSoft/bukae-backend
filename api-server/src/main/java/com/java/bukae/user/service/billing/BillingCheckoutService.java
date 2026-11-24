@@ -11,6 +11,7 @@ import com.java.bukae.user.entity.billing.BillingCheckoutSession;
 import com.java.bukae.user.entity.billing.BillingCheckoutStatus;
 import com.java.bukae.user.entity.billing.BillingFlow;
 import com.java.bukae.user.entity.billing.BillingProductCode;
+import com.java.bukae.user.repository.plan.ProGiftGrantRepository;
 import com.java.bukae.user.repository.billing.BillingCheckoutSessionRepository;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
 import com.java.bukae.user.service.payment.BillingCustomerKeyFactory;
@@ -37,6 +38,7 @@ public class BillingCheckoutService {
     private final AccountLifecycleFence lifecycleFence;
     private final BillingCustomerKeyFactory customerKeyFactory;
     private final Clock applicationClock;
+    private final ProGiftGrantRepository giftRepository;
 
     @Transactional
     public BillingCheckoutSessionResponse createSession(
@@ -59,6 +61,10 @@ public class BillingCheckoutService {
         }
 
         Instant now = applicationClock.instant();
+        // The issuing transaction takes the same account fence and rejects an open checkout.
+        if (giftRepository.blocksNewPurchase(userId, LocalDateTime.ofInstant(now, ApplicationClockConfig.SEOUL_ZONE))) {
+            throw new BusinessException(ErrorCode.PAYMENT_STATE_CONFLICT);
+        }
         LocalDateTime expiresAt = LocalDateTime.ofInstant(
                 now.plusSeconds(SESSION_TTL_SECONDS), ApplicationClockConfig.SEOUL_ZONE);
         UUID checkoutSessionId = UUID.randomUUID();

@@ -8,6 +8,8 @@ import com.java.bukae.project.entity.ProjectPlatformType;
 import com.java.bukae.project.entity.ProjectRetentionPlan;
 import com.java.bukae.project.entity.ProjectRetentionStatus;
 import com.java.bukae.project.repository.BenchmarkAnalysisRepository;
+import com.java.bukae.user.repository.plan.ProGiftGrantRepository;
+import com.java.bukae.user.entity.plan.ProGiftGrant;
 import com.java.bukae.user.repository.subscription.SubscriptionRepository;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.DisplayName;
@@ -30,6 +32,9 @@ import static org.mockito.BDDMockito.given;
 class ProjectRetentionSnapshotServiceTest {
 
     @Mock
+    private ProGiftGrantRepository gifts;
+
+    @Mock
     private SubscriptionRepository subscriptionRepository;
 
     @Mock
@@ -42,8 +47,7 @@ class ProjectRetentionSnapshotServiceTest {
     @DisplayName("최종 generation이 실제 사용한 analysis와 완료 당시 Pro 플랜으로 snapshot을 고정한다")
     void captureOnProjectCompletion_shouldUseGenerationAnalysisAndProPlan() {
         ProjectRetentionSnapshotService service = new ProjectRetentionSnapshotService(
-                subscriptionRepository,
-                new SimpleMeterRegistry()
+                null, subscriptionRepository, null, new SimpleMeterRegistry(), gifts
         );
         UUID userId = UUID.randomUUID();
         Project project = Project.create(userId, "보관 프로젝트");
@@ -70,11 +74,29 @@ class ProjectRetentionSnapshotServiceTest {
     }
 
     @Test
+    void activeGiftAtCompletionCapturesProRetentionWithoutPaidSubscription() {
+        ProjectRetentionSnapshotService service = new ProjectRetentionSnapshotService(
+                null, subscriptionRepository, null, new SimpleMeterRegistry(), gifts);
+        Project project = Project.create(UUID.randomUUID(), "선물 이용 프로젝트");
+        project.capturePlatformSnapshot(ProjectPlatformType.INSTAGRAM);
+        LocalDateTime completedAt = LocalDateTime.of(2026, 11, 24, 10, 0);
+        GenerationRequest request = GenerationRequest.create(
+                project.getProjectId(), UUID.randomUUID(), "single", 1, "prompt.v1", "route.v1",
+                null, UUID.randomUUID(), ProjectPlatformType.INSTAGRAM, null, Map.of());
+        request.markCompleted(completedAt);
+        given(gifts.findActive(project.getUserId(), completedAt)).willReturn(Optional.of(ProGiftGrant.builder().build()));
+
+        service.captureOnProjectCompletion(project, request);
+
+        assertThat(project.getRetentionPlan()).isEqualTo(ProjectRetentionPlan.PRO);
+        assertThat(project.getRetentionExpiresAt()).isEqualTo(completedAt.plusDays(60));
+    }
+
+    @Test
     @DisplayName("완료시점에 Pro가 아니면 Beta 30일 snapshot을 기록한다")
     void captureOnProjectCompletion_shouldUseBetaPlanWhenNoProEntitlement() {
         ProjectRetentionSnapshotService service = new ProjectRetentionSnapshotService(
-                subscriptionRepository,
-                new SimpleMeterRegistry()
+                null, subscriptionRepository, null, new SimpleMeterRegistry(), gifts
         );
         Project project = Project.create(UUID.randomUUID(), "Beta 보관 프로젝트");
         UUID analysisId = UUID.randomUUID();
@@ -100,8 +122,7 @@ class ProjectRetentionSnapshotServiceTest {
     @DisplayName("completedAt 또는 지원하지 않는 platform이 없으면 snapshot을 확정하지 않는다")
     void captureOnProjectCompletion_shouldFailClosedForIncompleteEvidence() {
         ProjectRetentionSnapshotService service = new ProjectRetentionSnapshotService(
-                subscriptionRepository,
-                new SimpleMeterRegistry()
+                null, subscriptionRepository, null, new SimpleMeterRegistry(), gifts
         );
         Project project = Project.create(UUID.randomUUID(), "검증 실패 프로젝트");
         project.capturePlatformSnapshot(ProjectPlatformType.INSTAGRAM);
@@ -120,8 +141,7 @@ class ProjectRetentionSnapshotServiceTest {
     @DisplayName("compatibility 기간에 explicit platform이 없으면 ACTIVE snapshot을 만들지 않는다")
     void captureOnProjectCompletion_shouldObserveMissingPlatformWithoutSnapshot() {
         ProjectRetentionSnapshotService service = new ProjectRetentionSnapshotService(
-                subscriptionRepository,
-                new SimpleMeterRegistry()
+                null, subscriptionRepository, null, new SimpleMeterRegistry(), gifts
         );
         Project project = Project.create(UUID.randomUUID(), "platform 누락 프로젝트");
         GenerationRequest generationRequest = GenerationRequest.create(
@@ -142,7 +162,7 @@ class ProjectRetentionSnapshotServiceTest {
                 benchmarkAnalysisRepository,
                 subscriptionRepository,
                 projectStorageAssetService,
-                new SimpleMeterRegistry()
+                new SimpleMeterRegistry(), gifts
         );
         UUID userId = UUID.randomUUID();
         Project project = Project.create(userId, "프로젝트 제목");
@@ -197,7 +217,7 @@ class ProjectRetentionSnapshotServiceTest {
                 benchmarkAnalysisRepository,
                 subscriptionRepository,
                 projectStorageAssetService,
-                new SimpleMeterRegistry()
+                new SimpleMeterRegistry(), gifts
         );
         UUID userId = UUID.randomUUID();
         Project project = Project.create(userId, "프로젝트 제목");

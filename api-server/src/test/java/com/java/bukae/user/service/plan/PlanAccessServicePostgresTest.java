@@ -14,6 +14,7 @@ import com.java.bukae.user.repository.account.UserRepository;
 import com.java.bukae.user.repository.plan.PlanOperationRepository;
 import com.java.bukae.user.repository.plan.PlanResourceGrantRepository;
 import com.java.bukae.user.repository.plan.PlanSubscriptionLockRepository;
+import com.java.bukae.user.repository.plan.ProGiftGrantRepository;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
 import com.java.bukae.user.service.subscription.CurrentSubscriptionState;
 import com.java.bukae.user.service.subscription.CurrentSubscriptionStateService;
@@ -61,6 +62,7 @@ import static org.mockito.BDDMockito.given;
 @Timeout(value = 20, unit = TimeUnit.SECONDS)
 class PlanAccessServicePostgresTest {
     private static final Instant NOW = Instant.parse("2026-09-15T03:00:00Z");
+    private static final LocalDateTime NOW_SEOUL = LocalDateTime.ofInstant(NOW, ZoneOffset.ofHours(9));
 
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
@@ -81,6 +83,7 @@ class PlanAccessServicePostgresTest {
     @Autowired PlanOperationRepository operations;
     @Autowired PlanResourceGrantRepository grants;
     @Autowired PlanSubscriptionLockRepository subscriptions;
+    @Autowired ProGiftGrantRepository gifts;
     @Autowired JdbcTemplate jdbc;
     @MockitoBean CurrentSubscriptionStateService subscriptionStateService;
     @MockitoBean Clock applicationClock;
@@ -91,6 +94,7 @@ class PlanAccessServicePostgresTest {
     void setUp() {
         operations.deleteAll();
         grants.deleteAll();
+        gifts.deleteAll();
         subscriptions.deleteAll();
         users.deleteAll();
         User user = users.saveAndFlush(User.builder()
@@ -357,6 +361,58 @@ class PlanAccessServicePostgresTest {
     }
 
     @Test
+    void giftAccessLeavesDurableGrantsAndReplaysAfterExpiry() {
+        LocalDateTime expiry = NOW_SEOUL.plusMonths(1);
+        ProGiftGrant gift = gift(NOW_SEOUL, expiry);
+        UUID sourceId = UUID.randomUUID();
+        UUID targetId = UUID.randomUUID();
+        UUID opId = UUID.randomUUID();
+        service.admit(userId, PlanOperationType.GENERATION, opId, PlanResourceType.PROJECT, sourceId, false);
+        service.inheritProAccess(userId, PlanResourceType.PROJECT, sourceId, PlanResourceType.PROJECT, targetId);
+        service.recordArtifactUse(userId, PlanResourceType.PROJECT, targetId, PlanOperationType.PDF_DOWNLOAD, "gift");
+
+        given(applicationClock.instant()).willReturn(expiry.toInstant(ZoneOffset.ofHours(9)));
+        given(subscriptionStateService.state(userId, expiry)).willReturn(CurrentSubscriptionState.BETA);
+        service.admit(userId, PlanOperationType.GENERATION, opId, PlanResourceType.PROJECT, sourceId, false);
+        service.complete(userId, opId);
+        service.recordArtifactUse(userId, PlanResourceType.PROJECT, targetId, PlanOperationType.PDF_DOWNLOAD, "gift");
+
+        assertThat(service.canUseProResource(userId, PlanResourceType.PROJECT, targetId)).isTrue();
+        assertThat(service.canUseProResource(userId, PlanResourceType.PROJECT, UUID.randomUUID())).isFalse();
+        assertThat(operations.findByOperationId(opId).orElseThrow())
+                .extracting(PlanOperation::getStatus, PlanOperation::getAccessBasis,
+                        PlanOperation::getGiftGrantId, PlanOperation::getSubscriptionId)
+                .containsExactly(PlanOperationStatus.SUCCEEDED, PlanAccessBasis.GIFT, gift.getId(), null);
+        assertThat(operations.findByUserIdAndIdempotencyKey(userId, "gift").orElseThrow())
+                .extracting(PlanOperation::getAccessBasis, PlanOperation::getGiftGrantId, PlanOperation::getSubscriptionId)
+                .containsExactly(PlanAccessBasis.GIFT, gift.getId(), null);
+        assertThat(operations.count()).isEqualTo(2);
+        assertThat(grants.findAll()).hasSize(2).allSatisfy(grant -> {
+            assertThat(grant.getSourceGiftGrantId()).isEqualTo(gift.getId());
+            assertThat(grant.getSourceSubscriptionId()).isNull();
+        });
+        assertThat(service.trial(userId)).isEqualTo(new BetaTrial(2, 0, 0, 2));
+    }
+
+    @Test
+    void recoveryPendingBlocksActiveGiftAndFutureGiftDoesNotGrantEarlyAccess() {
+        LocalDateTime startsAt = NOW_SEOUL.plusDays(1);
+        gift(startsAt, startsAt.plusMonths(1));
+        UUID resourceId = UUID.randomUUID();
+        assertThat(service.canUseProResource(userId, PlanResourceType.PROJECT, resourceId)).isFalse();
+
+        given(applicationClock.instant()).willReturn(NOW.plusSeconds(86_400));
+        given(subscriptionStateService.state(userId, startsAt)).willReturn(CurrentSubscriptionState.RECOVERY_PENDING);
+        assertThat(service.canUseProResource(userId, PlanResourceType.PROJECT, resourceId)).isFalse();
+        assertThatThrownBy(() -> service.admit(userId, PlanOperationType.GENERATION, UUID.randomUUID(),
+                PlanResourceType.PROJECT, resourceId, false))
+                .isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getErrorCode())
+                .isEqualTo(ErrorCode.PLAN_ACCESS_PENDING);
+        assertThat(operations.count()).isZero();
+    }
+
+    @Test
     void activeAdminUsesEveryPlanPathWithoutSubscriptionGrantOrBetaUsage() {
         makeAdmin();
         LocalDateTime now = LocalDateTime.ofInstant(NOW, ZoneOffset.ofHours(9));
@@ -424,6 +480,11 @@ class PlanAccessServicePostgresTest {
 
     private void makeAdmin() {
         jdbc.update("INSERT INTO user_roles(user_id, role) VALUES (?, 'ADMIN')", userId);
+    }
+
+    private ProGiftGrant gift(LocalDateTime startsAt, LocalDateTime endsAt) {
+        return gifts.saveAndFlush(ProGiftGrant.builder().id(UUID.randomUUID()).userId(userId)
+                .grantedBy(userId).startsAt(startsAt).endsAt(endsAt).createdAt(NOW_SEOUL).build());
     }
 
     private void revokeAdmin() {

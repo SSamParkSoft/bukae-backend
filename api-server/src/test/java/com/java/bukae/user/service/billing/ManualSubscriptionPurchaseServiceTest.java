@@ -3,6 +3,7 @@ package com.java.bukae.user.service.billing;
 import com.java.bukae.user.config.BillingProperties;
 import com.java.bukae.user.entity.billing.*;
 import com.java.bukae.user.entity.subscription.*;
+import com.java.bukae.user.repository.plan.ProGiftGrantRepository;
 import com.java.bukae.user.repository.billing.PaymentTransactionRepository;
 import com.java.bukae.user.service.account.AccountLifecycleFence;
 import com.java.bukae.user.service.payment.*;
@@ -45,7 +46,7 @@ class ManualSubscriptionPurchaseServiceTest {
                 new BillingProperties(true, "manual"), new SubscriptionProductCatalog(), transactions,
                 paymentPort, adapter, activation,
                 Clock.fixed(Instant.parse("2026-07-15T04:00:00Z"), ZoneId.of("Asia/Seoul")), fence,
-                notifications);
+                notifications, mock(ProGiftGrantRepository.class));
 
         var response = service.purchase(userId, ProductCode.PRO_MONTHLY, "purchase-1");
 

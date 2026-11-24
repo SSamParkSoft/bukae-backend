@@ -20,7 +20,13 @@ import com.java.bukae.security.jwt.JwtAccessDeniedHandler;
 import com.java.bukae.security.jwt.JwtAuthenticationEntryPoint;
 import com.java.bukae.security.oauth.CustomOAuth2UserService;
 import com.java.bukae.security.repository.HttpCookieOAuth2AuthorizationRequestRepository;
+import com.java.bukae.user.controller.AdminProGiftController;
+import com.java.bukae.user.dto.plan.ProGiftGrantRequest;
+import com.java.bukae.user.dto.plan.ProGiftGrantResponse;
+import com.java.bukae.user.service.plan.ProGiftGrantService;
 import io.github.bucket4j.Bucket;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,30 +37,43 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.Date;
+import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willAnswer;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(controllers = {AdminMonitoringPageController.class, AdminSwaggerController.class})
+@WebMvcTest(controllers = {AdminMonitoringPageController.class, AdminSwaggerController.class, AdminProGiftController.class})
 @Import(SecurityConfig.class)
 @TestPropertySource(properties = {
         "spring.security.oauth2.client.registration.google.client-id=dummy",
         "spring.security.oauth2.client.registration.google.client-secret=dummy",
-        "app.cors.allowed-origins=http://localhost:3000"
+        "app.cors.allowed-origins=http://localhost:3000",
+        "app.jwt.secret=jwt-test-secret-012345678901234567890",
+        "app.jwt.issuer=https://issuer.example.test",
+        "app.jwt.audience=bukae-api"
 })
 class AdminMonitoringPageSecurityTest {
+    private static final String PRO_GIFT_API = "/api/v1/admin/pro-gifts";
+    private static final String PRO_GIFT_EMAIL = "gift@example.test";
 
     @Autowired
     private MockMvc mockMvc;
@@ -87,6 +106,8 @@ class AdminMonitoringPageSecurityTest {
     private com.java.bukae.security.jwt.UserAccessTokenValidator userAccessTokenValidator;
     @MockitoBean
     private SlackWebhookService slackWebhookService;
+    @MockitoBean
+    private ProGiftGrantService proGiftGrantService;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -213,6 +234,77 @@ class AdminMonitoringPageSecurityTest {
         mockMvc.perform(get("/v3/api-docs")
                         .cookie(new Cookie("refresh_token", "refresh-token")))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void proGiftRequiresBearerEvenWhenAdminRefreshCookieOpensSwagger() throws Exception {
+        given(adminCookieAccessService.verifyRefreshSession("refresh-token"))
+                .willReturn(AdminCookieAccessService.AdminCookieAccess.allowed(UUID.randomUUID()));
+
+        mockMvc.perform(post(PRO_GIFT_API).contentType(MediaType.APPLICATION_JSON)
+                        .content(giftBody(UUID.randomUUID()))
+                        .cookie(new Cookie("refresh_token", "refresh-token")))
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(proGiftGrantService);
+    }
+
+    @Test
+    void proGiftRejectsNonAdminBearer() throws Exception {
+        mockMvc.perform(post(PRO_GIFT_API).contentType(MediaType.APPLICATION_JSON)
+                        .content(giftBody(UUID.randomUUID()))
+                        .header("Authorization", bearer(UUID.randomUUID(), "ROLE_USER")))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(proGiftGrantService);
+    }
+
+    @Test
+    void proGiftValidatesRequestAndTakesActorFromAdminBearer() throws Exception {
+        UUID actor = UUID.randomUUID();
+        UUID requestId = UUID.randomUUID();
+        UUID target = UUID.randomUUID();
+        String bearer = bearer(actor, "ROLE_ADMIN");
+        OffsetDateTime startsAt = OffsetDateTime.parse("2026-05-16T17:00:00+09:00");
+        given(proGiftGrantService.grant(actor, new ProGiftGrantRequest(PRO_GIFT_EMAIL, requestId)))
+                .willReturn(new ProGiftGrantResponse(requestId, target, PRO_GIFT_EMAIL, startsAt, startsAt.plusMonths(1)));
+
+        for (String invalidBody : List.of("{}", giftBody("not-a-uuid"))) {
+            mockMvc.perform(post(PRO_GIFT_API).contentType(MediaType.APPLICATION_JSON)
+                            .content(invalidBody).header("Authorization", bearer))
+                    .andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(proGiftGrantService);
+
+        mockMvc.perform(post(PRO_GIFT_API).contentType(MediaType.APPLICATION_JSON)
+                        .content(giftBody(requestId)).header("Authorization", bearer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.requestId").value(requestId.toString()))
+                .andExpect(jsonPath("$.userId").value(target.toString()))
+                .andExpect(jsonPath("$.email").value(PRO_GIFT_EMAIL))
+                .andExpect(jsonPath("$.startsAt").value("2026-05-16T17:00:00+09:00"))
+                .andExpect(jsonPath("$.endsAt").value("2026-06-16T17:00:00+09:00"));
+    }
+
+    private static String giftBody(Object requestId) {
+        return """
+                {"email":"%s","requestId":"%s"}
+                """.formatted(PRO_GIFT_EMAIL, requestId);
+    }
+
+    private String bearer(UUID actor, String role) {
+        given(userAccessTokenValidator.validate(any())).willReturn(OAuth2TokenValidatorResult.success());
+        Instant now = Instant.now();
+        return "Bearer " + Jwts.builder()
+                .issuer("https://issuer.example.test")
+                .subject(actor.toString())
+                .audience().add("bukae-api").and()
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(now.plusSeconds(60)))
+                .claim("roles", List.of(role))
+                .signWith(Keys.hmacShaKeyFor("jwt-test-secret-012345678901234567890".getBytes(StandardCharsets.UTF_8)),
+                        Jwts.SIG.HS256)
+                .compact();
     }
 
     private MonitoringSummaryResponse summary() {

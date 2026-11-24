@@ -113,10 +113,12 @@ public class SubscriptionRenewalFinalizationService {
             }
         }
 
+        // The attempt freezes the billing boundary for both the live call and provider reconciliation.
+        LocalDateTime renewalStartAt = attempt.getOriginalDueAt();
         // The database permits only one active subscription per user.  Flush the
         // source transition before inserting the active replacement; the whole
         // method remains inside this transaction, so later failures roll it back.
-        source.end(attempt.getOriginalDueAt());
+        source.end(renewalStartAt);
         subscriptionRepository.flush();
 
         Snapshot snapshot = snapshot(attempt);
@@ -127,8 +129,8 @@ public class SubscriptionRenewalFinalizationService {
                 .userId(command.userId())
                 .productCode(source.getProductCode())
                 .status(SubscriptionStatus.ACTIVE)
-                .serviceStartAt(attempt.getOriginalDueAt())
-                .serviceEndAt(attempt.getOriginalDueAt().plusMonths(snapshot.termMonths()))
+                .serviceStartAt(renewalStartAt)
+                .serviceEndAt(renewalStartAt.plusMonths(snapshot.termMonths()))
                 .totalPriceKrw(snapshot.amountKrw())
                 .termMonths(snapshot.termMonths())
                 .policyVersion(snapshot.policyVersion())
